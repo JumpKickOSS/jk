@@ -7232,3 +7232,26 @@ nothing else) fails on main (`GRADLE_USER_HOME=<unset>`, `MAVEN_OPTS=<unset>`) a
 `TestWithEnvDefaults`, `SourceProjectBuilderTest`. The from-gradle run above, with no
 `GRADLE_USER_HOME` set, left nothing newer than a marker under `~/.gradle` and `~/.m2`; Gradle's
 caches and daemon went to the private home.
+
+## Branch `ci701`: the two CI failures on 27b8e266 (2026-12-02, worker ci701)
+
+**`TestJavaToolProgramsFollowCallersHome` on the Linux runner (java pack, network-gated).** The e2e
+guard refuses a child environment whose `GRADLE_USER_HOME` (and the like) names the real home once
+the test's user directory is taken out. On a runner the scratch root is `$RUNNER_TEMP`, inside the
+runner's home, and the test's second case passes a `t.TempDir()` of its own as the caller's
+`GRADLE_USER_HOME`: a sibling of the user directory, so the guard called it the real home. The guard
+now also takes out the suite's scratch roots (`TMPDIR`, and `GOTMPDIR`, where `t.TempDir` goes when
+set) when they lie strictly inside the real home; `~/.gradle` itself is still refused. Reproduced
+locally with `TMPDIR` and `GOTMPDIR` under the home: the same refusal at toolhome_test.go:87 on main,
+a pass here; `TestUserHomeCheckUnderTheRealHome` gains the case (fails on main's guard). A
+developer's `GOTMPDIR` outside the home hid it locally.
+
+**`TestRacyDigestIsSettled` on macOS (checks).** A test flake, not a product defect: the product
+settles racy digests as designed. The test waited for "a pass has run since and none is armed". An
+earlier test's pass, armed before the test's files were queued, can take them while still racy and
+queue them again; its count then satisfied the wait the moment the next pass cleared `armed`, before
+that pass had hashed `kept.jar`. The settle state now counts passes part way through their batch
+(`running`) and the test waits for none. A reproduction (a stale pass armed 44 ms in, the wait polled
+tightly) failed 53/100 on Linux and 51/100 on an arm64 Mac with the old wait, 0/100 with the new one;
+the real test alone passed 200/200 on the Mac before and after, with and without `-race` (the stale
+pass comes from earlier tests in the package run).
