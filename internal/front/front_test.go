@@ -142,3 +142,15 @@ func TestJobTracker(t *testing.T) {
 	}
 	tr.fold(7, "test", "output", json.RawMessage(`not json`)) // untracked types are not read
 }
+
+// A job asked over HTTP names neither its environment nor the audit's advisory source.
+func TestFromHTTPDropsEnvAndAuditSource(t *testing.T) {
+	var p protocol.SubmitParams
+	if err := json.Unmarshal([]byte(`{"verb":"audit","dir":"/w","ENV":{"A":"1"},"Build":{"audit":{"SOURCE":"http://elsewhere.invalid","severity":"high"}}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	fromHTTP(&p)
+	if p.Env != nil || p.Build.Audit.Source != "" || p.Build.Audit.Severity != "high" {
+		t.Errorf("%+v %+v", p.Env, p.Build.Audit)
+	}
+}

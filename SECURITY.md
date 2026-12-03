@@ -52,7 +52,7 @@ there is no boundary, this document says so.
     tells the agent to ask you to run `jk import` (running it is your consent).
     `[agent] import = true` allows it.
   - Jobs started from MCP or HTTP get the daemon's minimal environment, not a client's
-    (`internal/pipeline/doc.go`); an `env` in a `POST /api/jobs` body is dropped.
+    (`internal/pipeline/doc.go`); an `env` in a `POST /api/jobs` body is dropped, and so is `build.audit.source` (the advisory database a test points the audit at; from a request it would send the lock's package list where the request says).
   - `config set` and presets are refused, and `disk` cannot `nuke`.
   - Toolchain uninstall asks a person through the decision queue, when the agent host supports
     asking (an MCP host without elicitation is taken at its word).

@@ -70,7 +70,7 @@ func (b *httpBackends) Submit(_ context.Context, params json.RawMessage) (json.R
 		return nil, invalid("job/submit: dir is required")
 	}
 	p.Detach = true
-	p.Env = nil // the daemon's minimal environment, never one the request names
+	fromHTTP(&p)
 	dryRun := p.Build != nil && p.Build.Publish != nil && p.Build.Publish.DryRun
 	if b.f.cfg.Settings.Agent.outward(p.Verb, dryRun) {
 		return b.f.holdOutward(p)
@@ -80,6 +80,16 @@ func (b *httpBackends) Submit(_ context.Context, params json.RawMessage) (json.R
 		return nil, rpcErr(err)
 	}
 	return json.Marshal(protocol.JobOutcome{Job: j.ID, Status: protocol.JobDetached})
+}
+
+// fromHTTP drops what a job asked over HTTP may not choose: its environment (the daemon's minimal
+// one, never the request's) and the audit's advisory source (a test hook; from a request it would
+// send the lock's package list to a server the request names).
+func fromHTTP(p *protocol.SubmitParams) {
+	p.Env = nil
+	if p.Build != nil && p.Build.Audit != nil {
+		p.Build.Audit.Source = ""
+	}
 }
 
 // holdOutward is POST /api/jobs for a verb with effects beyond this machine: the job waits on a
