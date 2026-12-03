@@ -22,6 +22,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -154,9 +155,20 @@ final class GuardPins {
         return bytes.toByteArray();
     }
 
-    /** The shipped jar for {@code c}, when {@code c} is a starter pack at this pack's version. */
+    /**
+     * Earlier releases whose starter packs are this pack's byte for byte (their rules unchanged
+     * since, so the same jar and the same digest): a project that release's {@code jk new} or {@code
+     * jk migrate} pinned keeps its pins, with nothing to edit, after {@code jk self update}. Those
+     * packs were never published anywhere but in their pack. When a starter pack's rules change,
+     * the release that changes them drops this list (and publishes the older packs, or says what to
+     * edit): {@code packs/java/version_test.go} holds the rules to the digest these versions shipped.
+     */
+    static final Set<String> SAME_STARTER_PACKS_AS = Set.of("0.70.0");
+
+    /** The shipped jar for {@code c}, when {@code c} is a starter pack at this pack's version (or one {@link #SAME_STARTER_PACKS_AS}). */
     static @Nullable Shipped shippedFor(GuardPacks.Coordinate c) throws IOException {
-        if (!c.isFirstParty() || !c.version().equals(PackHostMain.VERSION)) return null;
+        if (!c.isFirstParty()) return null;
+        if (!c.version().equals(PackHostMain.VERSION) && !SAME_STARTER_PACKS_AS.contains(c.version())) return null;
         return shipped().get(c.artifact());
     }
 

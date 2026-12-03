@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## 0.70.1
 
+**Upgrading from 0.70.0.** `jk self update`. A project that jk 0.70.0 made (`jk new`) or migrated
+pins its starter guard packs at 0.70.0 (`cc.jumpkick.guards:<name>:0.70.0` in `jk-guards.toml`),
+which were published only inside 0.70.0's Java pack; this release ships the same rules and answers
+those pins with them, digest for digest, so `jk guard` passes with nothing to edit (without that,
+it refused them as "not in any repository the project reads").
+
 **Fixed.**
 - **A Go module whose `go` line is older than 1.24 failed to build when no newer Go was installed.**
   jk downloaded the line's last patch (Go 1.23.12 for `go 1.23`) and its build step stopped with

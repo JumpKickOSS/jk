@@ -215,6 +215,19 @@ func starterPackGuard(t *testing.T, e *env, dir string) {
 		t.Errorf("jk guard with a starter pack at a version nobody serves: %s", r)
 	}
 	write(t, rulesFile, rules)
+	// A project jk 0.70.0 made or migrated pins its starter packs at 0.70.0, which were published
+	// only inside that release's pack: the pack ships the same rules, so the pin still guards
+	// (GuardPins.SAME_STARTER_PACKS_AS) instead of "not in any repository" after jk self update.
+	if version != "0.70.0" {
+		write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "cc.jumpkick.guards:library:0.70.0", 1))
+		if r := e.jk(dir, "-O", "jsonl", "guard"); r.code != 0 || !strings.Contains(r.stdout, "5 rules over 1 member, clean") {
+			t.Errorf("jk guard with the library pack pinned by jk 0.70.0: %s", r)
+		}
+		if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, `version = "0.70.0"`) || !strings.Contains(lock, `source = "pack:java"`) {
+			t.Errorf("jk-lock.toml does not pin the 0.70.0 starter pack from the pack:\n%s", lock)
+		}
+		write(t, rulesFile, rules)
+	}
 }
 
 // noJFRNote fails when output holds the start-up note of a JFR recording (the test JVMs record

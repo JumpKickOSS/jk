@@ -79,6 +79,14 @@ class GuardPinsTest {
     void onlyAStarterPackAtThisPacksVersionIsShipped() throws Exception {
         assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:0.60.0")))
                 .isNull();
+        assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:0.0.1")))
+                .isNull();
+        // An earlier release with the same starter packs: the same jar as this version's, so its pins hold.
+        for (String earlier : GuardPins.SAME_STARTER_PACKS_AS) {
+            assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:" + earlier)))
+                    .isSameAs(GuardPins.shippedFor(
+                            GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:" + PackHostMain.VERSION)));
+        }
         assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("com.acme:library:" + PackHostMain.VERSION)))
                 .isNull();
     }
