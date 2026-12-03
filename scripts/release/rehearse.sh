@@ -476,9 +476,9 @@ run self update 2>&1 | tee "$S/work/update.log"
 grep -Eq "Updated jk $P (→|->) $V" "$S/work/update.log" || fail "the update did not say Updated jk $P → $V"
 [ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the update"
 ok "home A updated to $V; the Java pack's $V files $([ -d "$A/pack-payloads/java/$V" ] && echo "fetched by the update" || echo "not fetched by the update (the first build fetches them)")"
-# build, test and guard as they are, nothing edited; then `jk lock`, what a user runs next: a pin it
-# drops or a row it changes fails (the lock's generated-by line moving to $V only warns), and the
-# guard runs again over the lock it wrote.
+# build, test and guard as they are, nothing edited; then `jk lock`, what a user runs next: any byte
+# of jk-lock.toml it changes fails (a pin dropped, a row changed, its generated-by line moved to $V),
+# and the guard runs again over it.
 same_pins() { # DIR WHO: jk-guards.toml and jk-lock.toml in DIR as jk $P left them
   diff -u "$S/work/jk-guards.toml" "$1/jk-guards.toml" || fail "jk-guards.toml changed under $2"
   diff -u "$S/work/jk-lock.toml" "$1/jk-lock.toml" || fail "jk-lock.toml changed under $2"
@@ -492,11 +492,9 @@ after_update() { # DIR WHO JK…: build, test, guard; lock; guard
   ok "$who built, tested and guarded jk $P's project; jk-guards.toml and jk-lock.toml unchanged"
   (cd "$dir" && "$@" lock && "$@" guard) >"$log.lock" 2>&1 || { tail -30 "$log.lock"; diff -u "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || true; fail "$who: jk lock, then jk guard, failed on jk $P's project"; }
   grep -E "Lock >|Guard >|warning: rule pack" "$log.lock" | tail -3
-  diff -u -I '^generated-by = "jk [^"]*"$' "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || fail "$who: jk lock changed jk-lock.toml"
+  diff -u "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || fail "$who: jk lock changed jk-lock.toml"
   diff -u "$S/work/jk-guards.toml" "$dir/jk-guards.toml" || fail "$who: jk lock changed jk-guards.toml"
-  if cmp -s "$S/work/jk-lock.toml" "$dir/jk-lock.toml"; then ok "$who: jk lock left jk-lock.toml as it was, and the guard passed again"
-  else echo "WARN: $who: jk lock rewrote jk-lock.toml for its generated-by line alone ($P to $V): a diff in version control with nothing pinned changed"
-  fi
+  ok "$who: jk lock left jk-lock.toml byte for byte as it was, and the guard passed again"
 }
 t0=$(date +%s)
 after_update "$PA" "jk $V in home A" run
@@ -511,7 +509,7 @@ run self rollback
 (cd "$PA" && run build) >"$S/work/after-rollback.log" 2>&1 ||
   { tail -20 "$S/work/after-rollback.log"; fail "jk $P did not build its project again after the rollback"; }
 tail -2 "$S/work/after-rollback.log"
-diff -u -I '^generated-by = "jk [^"]*"$' "$S/work/jk-lock.toml" "$PA/jk-lock.toml" || fail "jk-lock.toml changed after the rollback"
+same_pins "$PA" "jk $P after the rollback"
 ok "home A rolled back to $P, which builds the project again"
 run self update
 [ "$(run --version)" = "jk $V" ] || fail "home A not on $V again"

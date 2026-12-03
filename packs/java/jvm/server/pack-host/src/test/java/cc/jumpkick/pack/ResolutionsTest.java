@@ -17,6 +17,17 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ResolutionsTest {
 
+    /** jk lock after jk self update: a member's lock text that differs only in its writer keeps its text. */
+    @Test
+    void a_lock_that_differs_only_in_its_writer_is_the_same_lock() {
+        String old = "version = 1\ngenerated-by = \"jk 0.70.1\"\nresolution-algorithm = \"pubgrub-v1\"\n";
+        String now = "version = 1\ngenerated-by = \"jk 0.70.2\"\nresolution-algorithm = \"pubgrub-v1\"\n";
+        assertThat(Resolutions.sameButWriter(old, now)).isTrue();
+        assertThat(Resolutions.sameButWriter(old.replace("\n", "\r\n"), now)).isTrue();
+        assertThat(Resolutions.sameButWriter(old, now.replace("pubgrub-v1", "other"))).isFalse();
+        assertThat(Resolutions.sameButWriter(null, now)).isFalse();
+    }
+
     /** The file a lock row names: its Maven type's extension, as jk's locator reads it. */
     @Test
     void a_jar_packaged_type_is_a_jar_and_any_other_type_its_own_extension() {

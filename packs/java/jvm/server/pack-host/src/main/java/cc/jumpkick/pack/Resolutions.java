@@ -197,7 +197,10 @@ final class Resolutions {
             if (view != null) adoptionReport(m, view, r.lock(), changes, fates, diags);
             // A member read from its jk workspace's own jk-lock.toml keeps no section in jkd's lock:
             // that file is the truth, and it is jk's, which jkd never writes.
-            if (!r.fromWorkspaceLock()) lockOut.put(id, r.lockText());
+            // A lock nothing changed but the writer's version keeps its text: jk lock after jk self
+            // update is no diff in the user's repository.
+            String original = lockIn.get(id) instanceof String t ? t : null;
+            if (!r.fromWorkspaceLock()) lockOut.put(id, sameButWriter(original, r.lockText()) ? original : r.lockText());
             for (List<Pkg> cp : listed(m, r)) {
                 for (Pkg k : cp) {
                     Map<String, Object> rp = packages.computeIfAbsent(k.id() + "@" + k.version(), x -> {
@@ -395,6 +398,19 @@ final class Resolutions {
         }
         String dropped = OldLockJdk.note(adopted.jdk());
         if (dropped != null) diags.add(J.obj("severity", "info", "code", "java:lock", "message", dropped));
+    }
+
+    /** True when {@code a} and {@code b} are the same lock text but for the writer lines ({@code generated-by…}). */
+    static boolean sameButWriter(@Nullable String a, String b) {
+        return a != null && withoutWriter(a).equals(withoutWriter(b));
+    }
+
+    private static String withoutWriter(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (String line : text.split("\r?\n", -1)) {
+            if (!line.startsWith("generated-by")) out.append(line).append('\n');
+        }
+        return out.toString();
     }
 
     private static Map<String, Object> manifestDiag(Members.Member m, String severity, String message) {
