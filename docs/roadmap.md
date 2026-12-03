@@ -612,7 +612,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   and bucket repositories named and their commands in the runbook; `scripts/release/rehearse.sh`
   runs steps 8–15 against a local site (`docs/design/release.md`), and since JK-KP94F updates the
   real previous release (the published binary, verified; or built from its tag) to the candidate,
-  its Java project then built, tested, guarded and locked in that home and in a fresh one;
+  its Java project then built, tested, guarded and locked in that home and in a fresh one, its lock
+  byte for byte (an earlier release's starter guard pins answered from `packs/java/guards/released.txt`,
+  which the checks hold to every version; `jk lock` never drops a pin it cannot find again, JK-NRF9X);
   `release.yml`'s build job runs alone as a rehearsal (dispatch or a `v*-rehearsal*` tag),
   untested on GitHub until the first dispatch. Not done: CI has never run on
   GitHub; Sigstore, SLSA and a real Authenticode signature on a release never produced; the tap and

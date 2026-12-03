@@ -305,9 +305,16 @@ the key its tag's `install.sh` builds in; or built from the tag) to the candidat
 pack pinned at its version) to build, test, guard and `jk lock` with `jk-guards.toml` and
 `jk-lock.toml` unchanged, in the updated home and in a fresh one; on `main` after a release the
 candidate is the next patch, set in the clone. Against the published 0.70.1 it found the next
-release's bug: unless `GuardPins.SAME_STARTER_PACKS_AS` names 0.70.1, 0.70.2's `jk lock` drops a
-0.70.1 project's guard pin and `jk guard` then refuses it (with that line added: `REHEARSAL
-PASSED`, 138 s; from the tag's source, 199 s; `docs/design/release.md`). `release.yml`'s build job
+release's bug: 0.70.2's `jk lock` dropped a 0.70.1 project's guard pin and `jk guard` then refused
+it. **Branch `guard-pins` (JK-NRF9X, JK-E20K9)** fixed it three ways: an earlier release's starter
+packs are answered from `packs/java/guards/released.txt` (per release and pack, the digest of its
+files; a version bump fails `TestStarterPacksRecorded` in the checks until its lines are added, and
+every release tag is held to its packs; a release whose rules differ is refused by name, never
+answered with this jk's); `jk lock` keeps a guard pin whose jar the store holds without asking a
+repository, and one it cannot find again stays in the lock while the resolve fails naming it and
+where it looked (ordinary dependencies already behaved so: e2e `TestJavaLockKeepsAVanishedDependency`);
+and a lock that differs only in `generated-by` is left alone. The rehearsal now demands
+`jk-lock.toml` byte for byte through update, `jk lock` and rollback (`docs/design/release.md`). `release.yml`'s build job
 runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signing, publish and
 environment skipped by a condition on the event; untested on GitHub until the first dispatch
 (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).

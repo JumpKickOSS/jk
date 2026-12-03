@@ -735,6 +735,17 @@ files and kept 0.70.1's; build, test, guard, lock and guard after it 2–3 s. So
 must name 0.70.1 in `SAME_STARTER_PACKS_AS` (the pre-tag checklist says so), and `jk lock` rewriting
 `generated-by` on an otherwise unchanged lock is a diff in every user's repository after an update.
 
+Branch `guard-pins` (JK-NRF9X, JK-E20K9) removed both: the starter packs of every release are
+recorded in `packs/java/guards/released.txt` (held by `TestStarterPacksRecorded`), `jk lock` keeps a
+pin it cannot find again and fails naming it, and leaves a lock alone when only `generated-by`
+would move. The rehearsal now fails on any byte of `jk-lock.toml` that `jk lock` or the rollback
+changes. Published 0.70.1 → 0.70.2 from the branch, one run under the heavy-run lock, loads 12–22:
+
+| Run | Result | Wall |
+|---|---|---|
+| published 0.70.1, `main` before the branch (`ffb8197b`) | fails as above: `jk lock` drops the `cc.jumpkick.guards:library:0.70.1` row (sha256 `9f57ed62…`, `pack:java`), `jk guard` refuses | about 175 s (load 3–6) |
+| published 0.70.1, the branch as it is (no patch) | `REHEARSAL PASSED`; `jk-guards.toml` and `jk-lock.toml` byte for byte through update, build, test, guard, `jk lock` and guard in homes A and B, and the rollback | 181 s |
+
 ## Pre-tag checklist
 
 On the commit to be tagged, before step 8:
