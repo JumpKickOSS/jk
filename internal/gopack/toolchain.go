@@ -109,6 +109,42 @@ func (r Request) Satisfied(ver string) bool {
 	return CompareVersions(ver, r.Min) >= 0
 }
 
+// Floor is the oldest Go toolchain the pack drives. Its build step runs go build -json and go
+// install -json, which Go 1.24 introduced (older go commands stop with "flag provided but not
+// defined: -json"); go test -json reports build failures as JSON events from 1.24 on, and
+// GOCACHEPROG (the jk-gocacheprog helper) is on by default from 1.24 (1.21 to 1.23 need
+// GOEXPERIMENT=cacheprog). Everything else the pack relies on is older: go list -json=<fields>
+// (1.19), GOTOOLCHAIN=local and the toolchain line (1.21), go vet -json, go env -json. A go.mod's
+// go line is a minimum, so a module that says go 1.21 builds with any Go from Floor on; an install
+// older than Floor is never selected, and an exact request below it is refused before anything
+// runs (docs/user/go.md, "Which Go builds a module").
+const Floor = "1.24"
+
+// BelowFloor reports whether a toolchain version is older than Floor.
+func BelowFloor(ver string) bool { return CompareVersions(ver, Floor) < 0 }
+
+// floorError is the refusal for a toolchain older than Floor: what asked for it, and what to do.
+func floorError(what, todo string) error {
+	return fmt.Errorf("%s, but the Go harness needs Go %s or newer (its build step runs go build -json, new in Go 1.24); %s", what, Floor, todo)
+}
+
+// exactTodo is what to do about an exact version below Floor.
+const exactTodo = "ask for a newer one in jk.toml's [go] version (\">=" + Floor + "\" takes any Go from " + Floor + " on), or remove it so go.mod's go line decides"
+
+// floored is the request with Floor as its least minimum. An exact request below Floor is an error.
+func (r Request) floored() (Request, error) {
+	if r.Exact {
+		if BelowFloor(r.Min) {
+			return r, floorError(fmt.Sprintf("Go %s is asked for exactly", r.Min), exactTodo)
+		}
+		return r, nil
+	}
+	if r.Min == "" || BelowFloor(r.Min) {
+		r.Min = Floor
+	}
+	return r, nil
+}
+
 // MemberRequest is the toolchain request a go.mod makes: the higher of its go and toolchain lines,
 // as a minimum (GOTOOLCHAIN=auto semantics), unless override (the [go] table's toolchain) is set.
 func MemberRequest(mf *ModFile, override string) (req Request, level string, err error) {
@@ -439,11 +475,16 @@ func DownloadFor(releases []Release, ver string, p protocol.Platform) (*protocol
 // Select turns a request into a pin, in this order: the lock's pin when it still satisfies and
 // is installed; an installed toolchain for the platform that satisfies (the oldest that does, so
 // the pin stays close to the go.mod's own minimum); otherwise a download: the pin when it still
-// satisfies, the exact version asked for, or the newest stable patch of the requested minor line.
-// An exact pin that still satisfies, or an exact request, binds: nothing else is chosen, and the
-// result says so.
+// satisfies, the exact version asked for, or a current release (pickRelease). An exact pin that
+// still satisfies, or an exact request, binds: nothing else is chosen, and the result says so.
+// Every request is raised to Floor first: nothing older is chosen, and an exact request below it
+// is refused.
 func Select(ctx context.Context, p protocol.SelectParams, index ReleaseIndex) (protocol.SelectResult, error) {
-	req, err := ParseRequest(p.Request)
+	asked, err := ParseRequest(p.Request)
+	if err != nil {
+		return protocol.SelectResult{}, err
+	}
+	req, err := asked.floored()
 	if err != nil {
 		return protocol.SelectResult{}, err
 	}
@@ -453,9 +494,34 @@ func Select(ctx context.Context, p protocol.SelectParams, index ReleaseIndex) (p
 			pinned, pinExact = Token(v, plat), p.Pin.Exact
 		}
 	}
+	if p.Pin != nil && p.Pin.Kind == Kind && p.Pin.Exact && pinned == "" {
+		if v, _, ok := ParseToken("toolchain:" + Kind + ":" + p.Pin.Identity); ok && asked.Satisfied(v) && BelowFloor(v) {
+			return protocol.SelectResult{}, floorError(fmt.Sprintf("Go %s is pinned exactly", v), "pin a newer one, or drop the exact pin so any satisfying Go builds")
+		}
+	}
 	res, err := selectToolchain(ctx, p, req, pinned, pinExact, index)
+	if err != nil && pinned == "" && !req.Exact {
+		err = tooOldNote(err, p, asked)
+	}
 	res.Exact = err == nil && (req.Exact || (pinExact && res.Toolchain == pinned))
 	return res, err
+}
+
+// tooOldNote adds to a selection error the installs that satisfy the go.mod but are older than
+// Floor, and what to do about them, so a machine with only an old Go hears why it is passed over.
+func tooOldNote(err error, p protocol.SelectParams, asked Request) error {
+	var old []string
+	for _, in := range p.Installed {
+		v, plat, ok := ParseToken(in.Toolchain)
+		if ok && plat.OS == p.Platform.OS && plat.Arch == p.Platform.Arch && asked.Satisfied(v) && BelowFloor(v) {
+			old = append(old, "go "+v+" at "+in.Home)
+		}
+	}
+	if len(old) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w; passed over: %s, older than Go %s: %w", err, strings.Join(old, ", "), Floor,
+		floorError("the module asks for "+asked.String(), "install Go "+Floor+" or newer, or let jk download one (not --offline)"))
 }
 
 func selectToolchain(ctx context.Context, p protocol.SelectParams, req Request, pinned string, pinExact bool, index ReleaseIndex) (protocol.SelectResult, error) {
@@ -513,8 +579,18 @@ func pickRelease(releases []Release, req Request, pinned string, plat protocol.P
 		}
 		return ""
 	}
-	// The newest stable release of the request's minor line that satisfies; else the newest
-	// stable release that does.
+	// A go line is a minimum, so a current release builds the module: the newest stable patch of
+	// the request's minor line while that line is still supported (one of the two newest stable
+	// minor lines, as the Go project supports them), else the newest stable release that
+	// satisfies. A go 1.21 module gets a current Go, not 1.21's last patch.
+	var lines []string
+	for _, r := range releases {
+		if l := version.Lang(r.Version); r.Stable && !slices.Contains(lines, l) {
+			lines = append(lines, l)
+		}
+	}
+	slices.SortFunc(lines, func(a, b string) int { return -version.Compare(a, b) })
+	supported := lines[:min(2, len(lines))]
 	lang := version.Lang(goVer(req.Min))
 	best, bestAny := "", ""
 	for _, r := range releases {
@@ -522,7 +598,7 @@ func pickRelease(releases []Release, req Request, pinned string, plat protocol.P
 		if !r.Stable || !req.Satisfied(v) || !has(v) {
 			continue
 		}
-		if req.Min != "" && version.Lang(r.Version) == lang && (best == "" || CompareVersions(v, best) > 0) {
+		if req.Min != "" && version.Lang(r.Version) == lang && slices.Contains(supported, lang) && (best == "" || CompareVersions(v, best) > 0) {
 			best = v
 		}
 		if bestAny == "" || CompareVersions(v, bestAny) > 0 {

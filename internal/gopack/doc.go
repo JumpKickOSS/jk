@@ -12,8 +12,9 @@
 //	toolchain/discover  where Go installs live (~/sdk/go*, GOTOOLCHAIN downloads, system dirs,
 //	                    GOROOT, go on PATH)
 //	toolchain/inspect   home/VERSION and home/pkg/tool/<os>_<arch>: toolchain:go:<ver>-<os>-<arch>
-//	toolchain/select    an installed toolchain that satisfies, else a go.dev/dl archive (URL,
-//	                    sha256 and size from the official JSON index) for jkd's installer
+//	toolchain/select    an installed toolchain that satisfies and is at least Floor (1.24), else a
+//	                    go.dev/dl archive of a current release (URL, sha256 and size from the
+//	                    official JSON index) for jkd's installer
 //	member/read         go.mod: module path as name, the go and toolchain lines as the request
 //	                    (a minimum, GOTOOLCHAIN=auto semantics; [go] version overrides), requires
 //	                    as declared packages (go:<path>), local replaces and go.work uses as

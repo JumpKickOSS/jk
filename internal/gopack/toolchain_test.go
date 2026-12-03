@@ -156,8 +156,14 @@ func TestSelect(t *testing.T) {
 		{"other platforms ignored", protocol.SelectParams{Request: ">=1.28", Installed: installed}, "", Token("1.28.0", linuxAmd64), "", true},
 		{"download newest patch of the minor", protocol.SelectParams{Request: ">=1.27.4", Installed: installed}, "", Token("1.27.4", linuxAmd64), "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz", false},
 		{"download exact", protocol.SelectParams{Request: "=1.25.0"}, "", Token("1.25.0", linuxAmd64), "https://go.dev/dl/go1.25.0.linux-amd64.tar.gz", false},
-		{"download pin", protocol.SelectParams{Request: ">=1.21", Pin: pinOf("1.21.0", false)}, "", Token("1.21.0", linuxAmd64), "https://go.dev/dl/go1.21.0.linux-amd64.tar.gz", false},
-		{"lang-only go line takes the newest of its line", protocol.SelectParams{Request: ">=1.26"}, "", Token("1.26.2", linuxAmd64), "https://go.dev/dl/go1.26.2.linux-amd64.tar.gz", false},
+		{"download pin", protocol.SelectParams{Request: ">=1.25", Pin: pinOf("1.25.0", false)}, "", Token("1.25.0", linuxAmd64), "https://go.dev/dl/go1.25.0.linux-amd64.tar.gz", false},
+		{"lang-only go line of a supported line takes the newest of its line", protocol.SelectParams{Request: ">=1.26"}, "", Token("1.26.2", linuxAmd64), "https://go.dev/dl/go1.26.2.linux-amd64.tar.gz", false},
+		{"go line of an unsupported line takes the newest release", protocol.SelectParams{Request: ">=1.25"}, "", Token("1.27.4", linuxAmd64), "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz", false},
+		{"go line below the floor takes a current release, not its last patch", protocol.SelectParams{Request: ">=1.21"}, "", Token("1.27.4", linuxAmd64), "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz", false},
+		{"no request takes the newest release", protocol.SelectParams{Request: ""}, "", Token("1.27.4", linuxAmd64), "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz", false},
+		{"install below the floor passed over for a download", protocol.SelectParams{Request: ">=1.21", Installed: []protocol.Install{inst("1.23.12")}}, "", Token("1.27.4", linuxAmd64), "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz", false},
+		{"install at the floor satisfies a lower go line", protocol.SelectParams{Request: ">=1.21", Installed: []protocol.Install{inst("1.23.12"), inst("1.24.0")}}, "/sdk/go1.24.0", Token("1.24.0", linuxAmd64), "", false},
+		{"soft pin below the floor dropped", protocol.SelectParams{Request: ">=1.21", Pin: pinOf("1.21.0", false)}, "", Token("1.27.4", linuxAmd64), "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz", false},
 		{"rc never chosen for a minimum", protocol.SelectParams{Request: ">=1.27rc1"}, "", Token("1.27.4", linuxAmd64), "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz", false},
 		{"offline with nothing installed", protocol.SelectParams{Request: ">=1.29", Offline: true, Installed: installed}, "", "", "", true},
 		{"no such release", protocol.SelectParams{Request: "=1.99.0"}, "", "", "", true},
@@ -180,6 +186,36 @@ func TestSelect(t *testing.T) {
 			}
 			if tt.download == "" && res.Download != nil || tt.download != "" && (res.Download == nil || res.Download.URL != tt.download) {
 				t.Errorf("download %+v, want %s", res.Download, tt.download)
+			}
+		})
+	}
+}
+
+// A request, pin or install below Floor is refused or passed over with a message that says what
+// the harness needs and what to do, never left to fail on go build's "-json".
+func TestSelectBelowFloor(t *testing.T) {
+	idx := loadIndex(t)
+	old := protocol.Install{Home: "/sdk/go1.23.12", Toolchain: Token("1.23.12", linuxAmd64), Version: "1.23.12"}
+	tests := []struct {
+		name string
+		p    protocol.SelectParams
+		want []string
+	}{
+		{"exact request", protocol.SelectParams{Request: "=1.23.4", Installed: []protocol.Install{old}}, []string{"Go 1.23.4 is asked for exactly", "needs Go 1.24 or newer", "go build -json"}},
+		{"exact pin", protocol.SelectParams{Request: ">=1.23", Pin: pinOf("1.23.12", true), Installed: []protocol.Install{old}}, []string{"Go 1.23.12 is pinned exactly", "needs Go 1.24 or newer"}},
+		{"offline with only an old install", protocol.SelectParams{Request: ">=1.21", Offline: true, Installed: []protocol.Install{old}}, []string{"offline", "passed over", "go 1.23.12 at /sdk/go1.23.12", "install Go 1.24 or newer"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.p.Kind, tt.p.Platform = Kind, linuxAmd64
+			res, err := Select(context.Background(), tt.p, idx)
+			if err == nil {
+				t.Fatalf("no error: %+v", res)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q lacks %q", err, w)
+				}
 			}
 		})
 	}

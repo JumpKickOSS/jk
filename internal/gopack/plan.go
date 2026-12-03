@@ -178,6 +178,12 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 		}
 		pc.toolchain, goBin = inst.Toolchain, goExe(inst.Home)
 	}
+	if v, _, ok := ParseToken(pc.toolchain); ok && BelowFloor(v) {
+		// Selection never binds one (Select); a toolchain bound some other way is refused here,
+		// before go runs, rather than failing on go build's "flag provided but not defined: -json".
+		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:toolchain",
+			Message: fmt.Sprintf("member %s: %v", m.Member, floorError("the bound toolchain is Go "+v, "install Go "+Floor+" or newer, or let jk download one (not --offline)"))}}, nil
+	}
 	p.mu.Lock()
 	pc.root = p.root
 	if pc.root == "" {

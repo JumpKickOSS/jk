@@ -416,6 +416,34 @@ func TestPlanNoToolchain(t *testing.T) {
 	}
 }
 
+// A toolchain older than Floor is refused before go runs: an unbound member never takes an old
+// install, and a bound one gets a diagnostic that names what the harness needs.
+func TestPlanBelowFloor(t *testing.T) {
+	old := protocol.Install{Home: "/sdk/go1.23.12", Toolchain: Token("1.23.12", linuxAmd64), Version: "1.23.12"}
+	r, mod := newReplay(t)
+	p := New(Options{Runner: r, Installs: func() []protocol.Install { return []protocol.Install{old} }})
+	res, err := p.plan(context.Background(), protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Platform: linuxAmd64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Actions) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != "go:toolchain" {
+		t.Errorf("unbound with only an old install: %+v", res)
+	}
+	r, mod = newReplay(t)
+	p = New(Options{Runner: r, Installs: fakeInstalls})
+	res, err = p.plan(context.Background(), protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Platform: linuxAmd64,
+		Toolchains: []protocol.BoundToolchain{{Member: "planmod", Toolchain: old.Toolchain, Home: old.Home}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Actions) != 0 || len(res.Diagnostics) != 1 || !strings.Contains(res.Diagnostics[0].Message, "needs Go 1.24 or newer") {
+		t.Errorf("bound to Go 1.23.12: %+v", res)
+	}
+	if len(r.calls) != 0 {
+		t.Errorf("go ran for a toolchain below the floor: %v", r.calls)
+	}
+}
+
 // A real go list over a module made in a temporary directory: the plan the pack makes from the
 // real go command matches the one from the recording.
 func TestPlanRealGoList(t *testing.T) {

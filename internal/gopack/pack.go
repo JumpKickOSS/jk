@@ -767,7 +767,7 @@ func (p *Pack) defaultInstall(req Request) *protocol.Install {
 		installs = FindInstalls(nil)
 	}
 	for i := range installs {
-		if req.Satisfied(installs[i].Version) {
+		if req.Satisfied(installs[i].Version) && !BelowFloor(installs[i].Version) {
 			return &installs[i]
 		}
 	}
