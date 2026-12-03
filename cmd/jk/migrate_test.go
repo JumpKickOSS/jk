@@ -151,8 +151,9 @@ func readTree(t *testing.T, root string) map[string]string {
 	return out
 }
 
-// jk migrate --dry-run lists every file it would change and the lock it would translate, writes
-// nothing and starts no daemon; jk migrate writes; a second run changes nothing and says so.
+// jk migrate --dry-run lists every file it would change and previews the lock it would translate
+// with a jk lock job on a scratch copy under the jk home (removed after), writing nothing in the
+// workspace; jk migrate writes; a second run changes nothing and says so.
 func TestMigrateDryRunWriteIdempotent(t *testing.T) {
 	ws := t.TempDir()
 	writeTree(t, ws, map[string]string{
@@ -162,8 +163,12 @@ func TestMigrateDryRunWriteIdempotent(t *testing.T) {
 	})
 	before := readTree(t, ws)
 	h := migrateHarness(t)
-	if code := h.run("migrate", "--dry-run", ws); code != 0 {
-		t.Fatalf("dry run: exit %d\n%s%s", code, h.out, h.err)
+	h.run("migrate", "--dry-run", ws) // its exit is the previewed lock job's (the fake's replay)
+	if len(h.d.submits) != 1 || h.d.submits[0].Verb != "lock" || !strings.HasPrefix(h.d.submits[0].Dir, osfile.LongPath(filepath.Join(h.c.homeDir, "cache", "migrate-"))) {
+		t.Fatalf("the dry run previewed no lock on a scratch copy: %+v", h.d.submits)
+	}
+	if left, _ := filepath.Glob(filepath.Join(h.c.homeDir, "cache", "migrate-*")); len(left) > 0 {
+		t.Errorf("the scratch copy is left: %v", left)
 	}
 	out := h.out.String()
 	for _, want := range []string{"would rewrite jk.toml", "would rewrite a/jk.toml", "would translate jk-lock.toml (jk 0.53.0, 1 rows)", "dry run: nothing written", "one-way"} {
@@ -173,9 +178,6 @@ func TestMigrateDryRunWriteIdempotent(t *testing.T) {
 	}
 	if got := readTree(t, ws); fmt.Sprint(got) != fmt.Sprint(before) {
 		t.Errorf("the dry run changed files")
-	}
-	if h.d.dials != 0 {
-		t.Errorf("the dry run dialled the daemon")
 	}
 
 	// A workspace whose lock is already this jk's: only the manifests change.
