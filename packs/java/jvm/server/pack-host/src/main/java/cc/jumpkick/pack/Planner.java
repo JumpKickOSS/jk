@@ -273,17 +273,12 @@ final class Planner {
                         "trees",
                         picked.readTrees.isEmpty() ? null : new ArrayList<Object>(picked.readTrees),
                         "dirs",
-                        BuildLogic.readDirs(planned(p), workspaceRoot(p))));
-    }
-
-    /** The members a plan request names, those read. */
-    private List<Members.Member> planned(Map<String, Object> p) {
-        List<Members.Member> out = new ArrayList<>();
-        for (Map<String, Object> in : J.maps(p, "members")) {
-            Members.Member m = members.get(J.str(in, "member", "."));
-            if (m != null) out.add(m);
-        }
-        return out;
+                        BuildLogic.readDirs(
+                                members,
+                                J.maps(p, "members").stream()
+                                        .map(in -> J.str(in, "member", "."))
+                                        .toList(),
+                                workspaceRoot(p))));
     }
 
     /** Whether the plan ends with the guard lanes: jk guard, or a test run asked for with -g. */

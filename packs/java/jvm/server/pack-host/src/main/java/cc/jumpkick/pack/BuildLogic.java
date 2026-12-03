@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * A module's build-logic stem scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build]
@@ -235,16 +237,18 @@ final class BuildLogic {
      * at its root, is Groovy (the packages its resolution lists for jkd to fetch), else none.
      */
     /**
-     * The build-logic directories a plan or a resolution of {@code ms} reads, each member's and its
+     * The build-logic directories a plan or a resolution of the members {@code ids} reads, each member's and its
      * root's, present or not, for jkd's plan cache ({@code PlanReads.dirs}): a script added,
      * removed or edited there (which scripts run, whether one runs always, whether the Groovy host's
      * jars are listed) makes a kept answer stale. The descriptor's {@code planCache} names the
      * default {@code .jk/scripts}; these add a {@code [build] logic} directory and a jk workspace
      * root that is not jkd's.
      */
-    static List<Object> readDirs(Iterable<Members.Member> ms, Path workspaceRoot) {
-        java.util.Set<String> out = new java.util.TreeSet<>();
-        for (Members.Member m : ms) {
+    static List<Object> readDirs(Members members, Iterable<String> ids, Path workspaceRoot) {
+        Set<String> out = new TreeSet<>();
+        for (String id : ids) {
+            Members.Member m = members.get(id);
+            if (m == null) continue;
             BuildLogicToml.watched(m.dir()).ifPresent(d -> out.add(d.toString()));
             BuildLogicToml.watched(RootLogic.root(m, workspaceRoot)).ifPresent(d -> out.add(d.toString()));
         }
