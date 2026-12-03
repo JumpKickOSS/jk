@@ -4,10 +4,7 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## 0.70.1 (unreleased)
-
-Not released yet: the heading becomes `## 0.70.1` with the version bump that releases it
-(`TestOneVersion` holds the newest plain `## <version>` heading to the version in the tree).
+## 0.70.1
 
 **Fixed.**
 - **A Go module whose `go` line is older than 1.24 failed to build when no newer Go was installed.**
@@ -26,7 +23,6 @@ Not released yet: the heading becomes `## 0.70.1` with the version bump that rel
   manifests only; `jk build` then failed with "not pinned by digest … run `jk lock`". `jk lock` now
   always completes the lock, keeping every version and digest it holds and adding each missing pin,
   and `jk lock -F` asks the harness again instead of a remembered answer.
-
 - **`jk import settings.gradle.kts` (or `settings.gradle`) was refused** with "no pack imports
   settings.gradle.kts". The Java-only jk imported a multi-project Gradle build from its settings
   file; jk imports it again, the same as from the build script beside it, and a directory with

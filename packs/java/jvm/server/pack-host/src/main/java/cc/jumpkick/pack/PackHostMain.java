@@ -37,7 +37,7 @@ public final class PackHostMain {
      * The version the descriptor reports: the jk release this pack ships in (a release build refuses
      * a pack whose describe.json names another, internal/release/dist), and the key scheme's version.
      */
-    static final String VERSION = "0.70.0";
+    static final String VERSION = "0.70.1";
 
     /**
      * Java's rules for jkd's refactorings (descriptor graph.refactor): an identifier that is no

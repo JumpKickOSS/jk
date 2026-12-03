@@ -311,7 +311,11 @@ Verified after publishing: the ed25519 signatures and every archive against `SHA
 workflow (disabled in the repository's settings), the Sigstore bundles checked with cosign, the
 macOS and Windows clean-home checks, the Homebrew tap and Scoop bucket, jk-examples' branch.
 
-**For 0.70.1 (unreleased; branch `oldgo`).** A Go module whose `go` line is older than 1.24 failed on
+**0.70.1 is being cut** from the commit that moves the tree's version to 0.70.1 (branch `bump`:
+`packs/java/jvm/jk.toml`, the pack host, the guard packs' pin, the plugin fixture, `CHANGELOG.md`'s
+`## 0.70.1`); what follows is what it carries.
+
+**For 0.70.1 (branch `oldgo`).** A Go module whose `go` line is older than 1.24 failed on
 a machine without a newer Go: 0.70.0 downloaded the line's last patch (1.23.12) and `go build -json`
 does not exist before 1.24. The Go harness now has a floor, Go 1.24 (`gopack.Floor`): the go line is
 a minimum raised to it, a download is a current release, an older install is passed over, an exact
@@ -321,8 +325,7 @@ a build demands (a Kotlin compiler plugin's `[[plugin]]` row deleted, or never w
 pre-release jk) said "up to date" because the manifests had not moved, and the build sent the user
 back to `jk lock`; a lock job now never resolves frozen, so every pinned kind is written back with
 nothing moved, and `jk lock -F` skips the plan cache (`e2e/BENCH.md`, branch `lockloop`).
-
-module"; `CHANGELOG.md` 0.70.1). Branch `impfix`: `jk import` takes a build root's
+Branch `impfix`: `jk import` takes a build root's
 `settings.gradle*` again (the Java pack's descriptor gives it the role `import`); converting an old
 lock whose every member is refused (an Android project) replaces it, so every verb gives the
 refusal instead of sending the user between `jk migrate` and `jk lock` (`protocol.IsRefusal`: an

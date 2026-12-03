@@ -15,7 +15,7 @@ import (
 
 // sdkVersion is the version TestJavaThirdPartyPlugin publishes the pack's own plugin SDK under in
 // its private Maven repository: the SDK a third-party plugin compiles against and forks with.
-const sdkVersion = "0.70.0"
+const sdkVersion = "0.70.1"
 
 // seedPluginSDK lays the plugin SDK and jk-host jars the pack ships (packs/java/lib) into repo, a
 // directory in Maven's layout the test serves as JumpKick's repository (JK_OFFICIAL_REPO_URL: the

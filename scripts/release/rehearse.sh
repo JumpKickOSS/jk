@@ -80,7 +80,7 @@ git clone -q --no-hardlinks "$WT" "$S/src"
 cd "$S/src"
 [ "$(git rev-parse --show-toplevel)" = "$S/src" ] || fail "the clone is not its own repository"
 V=$(sed -n 's/^version = "\(.*\)"$/\1/p' packs/java/jvm/jk.toml)
-[ "$V" = 0.70.0 ] || fail "the tree's version is $V"
+[ "$V" = 0.70.1 ] || fail "the tree's version is $V"
 grep -q "\"version\":\"$V\"" packs/java/describe.json || fail "the assembled pack does not describe itself as $V: assemble it again"
 ok "release $V; the pack's lib holds $(find packs/java/lib -name "*.jar" | wc -l) jars"
 
