@@ -52,6 +52,7 @@ func TestOneVersion(t *testing.T) {
 // order) as each release GuardPins.SAME_STARTER_PACKS_AS names shipped it.
 var starterPacksShipped = map[string]string{
 	"0.70.0": "aa3bda1be2fcc12d3f7cd9eb7c1e02cc1678ddad8f2f241d648b6a990508c297",
+	"0.70.1": "aa3bda1be2fcc12d3f7cd9eb7c1e02cc1678ddad8f2f241d648b6a990508c297",
 }
 
 // The pack host answers a starter guard pack pinned at an earlier release with its own jar

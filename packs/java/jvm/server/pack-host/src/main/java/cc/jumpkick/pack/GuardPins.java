@@ -163,7 +163,7 @@ final class GuardPins {
      * the release that changes them drops this list (and publishes the older packs, or says what to
      * edit): {@code packs/java/version_test.go} holds the rules to the digest these versions shipped.
      */
-    static final Set<String> SAME_STARTER_PACKS_AS = Set.of("0.70.0");
+    static final Set<String> SAME_STARTER_PACKS_AS = Set.of("0.70.0", "0.70.1");
 
     /** The shipped jar for {@code c}, when {@code c} is a starter pack at this pack's version (or one {@link #SAME_STARTER_PACKS_AS}). */
     static @Nullable Shipped shippedFor(GuardPacks.Coordinate c) throws IOException {
