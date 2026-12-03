@@ -129,6 +129,7 @@ var settling struct {
 	mu      sync.Mutex
 	pending map[string]fstamp.Stamp
 	armed   bool
+	running int   // passes that have taken their batch and not finished it, for tests
 	passes  int64 // passes run, for tests
 }
 
@@ -160,6 +161,7 @@ func settlePass() {
 	settling.mu.Lock()
 	batch := settling.pending
 	settling.pending, settling.armed = nil, false
+	settling.running++
 	settling.mu.Unlock()
 	for p, st := range batch {
 		fi, err := os.Stat(p)
@@ -177,6 +179,7 @@ func settlePass() {
 		_, _ = sumFileIn(p, fi, false)
 	}
 	settling.mu.Lock()
+	settling.running--
 	settling.passes++
 	settling.mu.Unlock()
 }

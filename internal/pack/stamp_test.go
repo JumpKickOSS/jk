@@ -108,10 +108,14 @@ func TestRacyDigestIsSettled(t *testing.T) {
 	if err := os.WriteFile(moved, []byte("two"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Settled: a pass has run since, none is armed and none is part way through its batch. An
+	// earlier test's pass, armed before these files were queued, may take them while still racy
+	// and queue them again; its count alone, seen while the next pass is still hashing, ended the
+	// wait before kept was remembered (macOS CI, 2026-12-03).
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		settling.mu.Lock()
-		done := settling.passes > passes && !settling.armed
+		done := settling.passes > passes && !settling.armed && settling.running == 0
 		settling.mu.Unlock()
 		if done {
 			break
