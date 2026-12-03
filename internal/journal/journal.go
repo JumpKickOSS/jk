@@ -590,6 +590,18 @@ func (j *Journal) reserve(ws *wsState) (int64, error) {
 	return n, cas.WriteFileAtomic(filepath.Join(j.wsDir(ws.key), seqFile), []byte(strconv.FormatInt(n, 10)+"\n"), 0o600)
 }
 
+// Workspaces are the directories of every workspace the journal keeps runs of (as recorded,
+// in the platform's separators): the workspaces this home has built.
+func (j *Journal) Workspaces() []string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := make([]string, 0, len(j.workspaces))
+	for _, ws := range j.workspaces {
+		out = append(out, filepath.FromSlash(ws.dir))
+	}
+	return out
+}
+
 // Prune applies retention to every workspace: runs past the count, then runs past the age, never
 // one still being recorded.
 func (j *Journal) Prune() (removed int, err error) {

@@ -367,6 +367,22 @@ func (p *Pipeline) memoryBook(root string) pack.MemoryBook {
 // Journal is the pipeline's journal (for the daemon's history queries).
 func (p *Pipeline) Journal() *journal.Journal { return p.journal }
 
+// Workspaces are the workspaces jkd serves: the roots this process opened (for a client, a job,
+// an agent's session) and those the journal keeps runs of. The HTTP routes' paths stay inside
+// them (internal/front).
+func (p *Pipeline) Workspaces() []string {
+	p.mu.Lock()
+	out := make([]string, 0, len(p.workspaces))
+	for root := range p.workspaces {
+		out = append(out, root)
+	}
+	p.mu.Unlock()
+	if p.journal != nil {
+		out = append(out, p.journal.Workspaces()...)
+	}
+	return out
+}
+
 // Close shuts every pack host and worker down (the drain's last step).
 func (p *Pipeline) Close(ctx context.Context) error {
 	p.stopSampler()

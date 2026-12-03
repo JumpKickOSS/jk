@@ -271,7 +271,7 @@ func Start(cfg Config) (*Front, error) {
 	srv, err := httpapi.New(httpapi.Options{
 		Token: token, Version: d.Version(), StartedAt: time.UnixMilli(d.Started()),
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
-		JobVerbs: cfg.Settings.Agent.JobVerbs,
+		JobVerbs: cfg.Settings.Agent.JobVerbs, Confine: f.confineHTTP,
 		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
 		Web:  web.Static(),
 		Logf: func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
@@ -308,6 +308,28 @@ func Start(cfg Config) (*Front, error) {
 	}()
 	log.Info("http serving", "url", f.url)
 	return f, nil
+}
+
+// confineHTTP is the HTTP routes' path check (httpapi.Options.Confine): path must lie in a
+// workspace this daemon serves (one the pipeline opened or the journal keeps runs of) or in
+// `[agent] roots`, by the test MCP's arguments pass (mcp.Confinement.Allows); `[agent] confine =
+// false` lifts it. A request cannot add a workspace: only the operator's jk, or an agent's session
+// inside its own, opens one.
+func (f *Front) confineHTTP(path string) error {
+	a := f.cfg.Settings.Agent
+	cf := mcp.Confinement{Off: a.Unconfined, Roots: a.Roots}
+	var served []string
+	if ws, ok := f.cfg.Pipeline.(interface{ Workspaces() []string }); ok {
+		served = ws.Workspaces()
+	}
+	if cf.Allows(served, path) {
+		return nil
+	}
+	msg := "refused: " + path + " is outside the workspaces this jk serves (those built or opened with jk on this machine"
+	if len(a.Roots) > 0 {
+		msg += ", and " + strings.Join(a.Roots, ", ")
+	}
+	return &httpapi.Error{Code: httpapi.CodeAuth, Message: msg + "); open it with the jk CLI first"}
 }
 
 // listen binds the configured address, else 127.0.0.1 on the port last bound, else any port.

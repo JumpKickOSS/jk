@@ -19,6 +19,8 @@ import (
 const EpochHeader = "X-Jk-Engine-Epoch"
 
 // routes registers the REST surface. ROUTES.md is the table with each route's Java predecessor.
+// A route that takes a directory or a file from the request names where, through confined
+// (confine.go): those paths stay inside the workspaces the daemon serves.
 func (s *Server) routes() {
 	m := s.mux
 	api := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.authed(s.epochGate(h), authAPI)) }
@@ -26,20 +28,20 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/identity", s.identity)
 	// Exempt from the epoch gate: status is how a page learns the epoch.
 	m.Handle("GET /api/status", s.authed(s.status, authAPI))
-	api("POST /api/jobs", s.submit)
+	api("POST /api/jobs", s.confined(s.submit, jobPaths...))
 	api("GET /api/jobs/{id}", s.job)
 	api("POST /api/jobs/{id}/cancel", s.control("cancel"))
 	api("POST /api/jobs/{id}/suspend", s.control("suspend"))
 	api("POST /api/jobs/{id}/resume", s.control("resume"))
-	api("POST /api/cancel", s.cancel)
+	api("POST /api/cancel", s.confined(s.cancel, inBody("dir")))
 	m.Handle("GET /api/jobs/{id}/events", s.authed(s.epochGate(s.jobStream), authStream))
 	m.Handle("GET /api/events", s.authed(s.dashboardStream, authStream))
 	api("POST /api/events/{stream}", s.presence)
-	api("GET /api/project", s.project)
-	api("GET /api/project/model", s.projectModel)
-	api("GET /api/history", s.history)
-	api("GET /api/history/{id}", s.record)
-	api("GET /api/history/{id}/details", s.details)
+	api("GET /api/project", s.confined(s.project, inQuery("dir")))
+	api("GET /api/project/model", s.confined(s.projectModel, inQuery("dir")))
+	api("GET /api/history", s.confined(s.history, inQuery("dir"), historyQuery("before")))
+	api("GET /api/history/{id}", s.confined(s.record, historySegment("id")))
+	api("GET /api/history/{id}/details", s.confined(s.details, historySegment("id")))
 	api("GET /api/config", s.config)
 	api("GET /api/toolchains", s.toolchains)
 	api("GET /api/decisions", s.decisions)

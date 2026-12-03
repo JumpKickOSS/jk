@@ -27,18 +27,35 @@ type errOutside struct{ msg string }
 
 func (e *errOutside) Error() string { return e.msg }
 
-// check is nil when path (absolute) may be used by a call whose workspace is root ("" for none).
-func (cf Confinement) check(root, path string) error {
+// Allows reports whether path (absolute) may be named by a request whose workspaces are given:
+// it lies, once links are resolved on both sides ([osfile.Within]), in one of them or in one of
+// Roots, or confinement is off. The agent channel's one test, for MCP's arguments and the HTTP
+// routes' paths (internal/httpapi, internal/front) alike.
+func (cf Confinement) Allows(workspaces []string, path string) bool {
 	if cf.Off {
-		return nil
+		return true
 	}
-	if root != "" && osfile.Within(root, path) {
-		return nil
+	for _, r := range workspaces {
+		if r != "" && osfile.Within(r, path) {
+			return true
+		}
 	}
 	for _, r := range cf.Roots {
 		if osfile.Within(r, path) {
-			return nil
+			return true
 		}
+	}
+	return false
+}
+
+// check is nil when path (absolute) may be used by a call whose workspace is root ("" for none).
+func (cf Confinement) check(root, path string) error {
+	var roots []string
+	if root != "" {
+		roots = []string{root}
+	}
+	if cf.Allows(roots, path) {
+		return nil
 	}
 	var msg string
 	if root == "" {

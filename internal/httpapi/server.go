@@ -37,7 +37,12 @@ type Options struct {
 	Jobs   Jobs
 	// JobVerbs are the verbs POST /api/jobs starts; nil is [DefaultJobVerbs]. Any other verb is
 	// refused (403) before the backend hears of it.
-	JobVerbs    []string
+	JobVerbs []string
+	// Confine is asked about every path a request names (a route's `dir`, a job's output files, a
+	// history id's workspace), absolute and cleaned, and again as the kernel walks it, before the
+	// route runs; an error refuses the request with its code (403 for CodeAuth) and text. Nil takes
+	// paths as given. See confine.go.
+	Confine     func(path string) error
 	Projects    Projects
 	Ide         IdeModels
 	History     History

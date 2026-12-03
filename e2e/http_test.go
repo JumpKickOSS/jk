@@ -124,6 +124,15 @@ func TestHTTPSurface(t *testing.T) {
 		t.Errorf("no epoch header")
 	}
 
+	// HTTP builds only where jkd already serves a workspace: the operator's jk opens it.
+	if resp, body := h.do("POST", "/api/jobs", protocol.SubmitParams{Verb: "build", Dir: dir}, true); resp.StatusCode != 403 ||
+		!strings.Contains(string(body), "outside the workspaces") {
+		t.Errorf("a build over HTTP in a workspace jkd never opened: %d %s", resp.StatusCode, body)
+	}
+	if r := e.jk(dir, "test"); r.code != 0 {
+		t.Fatalf("jk test: %s", r)
+	}
+
 	t0 := time.Now()
 	resp, body = h.do("POST", "/api/jobs", protocol.SubmitParams{Verb: "build", Dir: dir}, true)
 	var out protocol.JobOutcome
