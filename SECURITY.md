@@ -67,6 +67,15 @@ there is no boundary, this document says so.
     else is a 403 naming the reason, before anything is read, built or written there. A request
     cannot add a workspace: your jk (any build or command in it) or an agent's session in its own
     opens one. `[agent] confine = false` lifts this as it does MCP's.
+  - **A job's pack sections take only what each pack declares.** `build.packs` (each pack's own
+    request options, opaque to the core) is checked by one rule (`pack.ConfinedRequestPaths`): a
+    key is taken only when its pack's descriptor lists it in `requestKeys`, as a value (a switch
+    the pack never treats as a path, program or address) or as a path (held to the workspaces as
+    above); any other key, a pack that declares none, or a pack that is not loaded is a 400 naming
+    the key. The Go pack declares `race` and `short`; its `testFlags` (go test's own flags, which
+    write where `-coverprofile` or `-outputdir` say and run what `-exec` names) is refused here;
+    the Java and Node packs read nothing from it and declare nothing. MCP's tools cannot send
+    pack sections at all, and the CLI sends none. `[agent] confine = false` lifts this too.
 
   **Not confined:** the HTTP token is your credential, not an agent's. Whoever holds it can use
   the dashboard's routes in every workspace jkd serves (`POST /api/jobs` within the verb

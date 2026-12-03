@@ -2495,6 +2495,17 @@ the merge itself changed, each with a test:
   verb runs bare and with arguments; other verbs, chained, piped, substituted, redirected,
   variable-prefixed or path-qualified commands are held; the ask list holds under a user's
   `Bash(jk *)`. Claude Code ignores a project's `permissions.allow` until the folder is trusted.
+  Branch `packs-confine` (JK-66M8P, JK-1CTMH, 2026-12-03): a job's `build.packs` (each pack's own
+  request options, opaque to the core) is held by one rule (`pack.ConfinedRequestPaths`, reached
+  through `httpapi.Options.PackPaths`): a key is taken from HTTP only when its pack's descriptor
+  lists it in `requestKeys`, as a value or as a path (then confined like the rest); anything else
+  is a 400 naming the key. Only the Go pack reads a section (`race`, `short`, `testFlags`); it
+  declares `race` and `short`. On main before it, `testFlags: ["-coverprofile=<outside>"]` over
+  HTTP wrote the profile outside every workspace (`TestHTTPJobPackSectionsConfined`,
+  `TestConfinedPackSections`). MCP's tools take no pack section and the CLI sends none.
+  `GET /api/history/{id}` and `/details` take the ids `GET /api/history` gives (`<n>@<absolute
+  workspace>`, `/` escaped as `%2F`; every real id was a 400 before) with the workspace still
+  confined (`TestHTTPHistoryRecordByID`, `TestRoutes`).
 - *Security, the pre-release review's holes* (`secfix`, 2026-12-01): every output path, removal,
   state directory, test ledger and the results file is judged as the kernel walks it from the
   workspace root (`osfile.LinkOnTheWay`, shared with MCP's path check and `jk clean`); a link or

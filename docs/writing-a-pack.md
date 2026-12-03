@@ -141,6 +141,16 @@ if you cannot name your inputs: nothing is then reused. `JK_PLAN_CACHE=0` turns 
 plan honoured. A job whose selection sets a part that a pack planning test actions did not list
 fails, naming the pack and the parts, rather than run every test.
 
+### Your request section
+
+`request.packs.<your pack>` is yours: options the core never reads (the Go pack's `race`, `short`
+and `testFlags`). The operator's own `jk` may send any key. A caller jkd confines (an HTTP job
+today) may send only the keys your descriptor lists in `requestKeys`, each `{"key", "kind"}`:
+`value` promises you never take it as a path, a program, a tool argument that may read or write a
+file or reach a host, or an address; `path` is a string or an array of absolute paths jkd holds to
+the workspaces it serves before you see them. Any other key, in any case, is refused with a 400
+naming it. List nothing and the whole section is refused there.
+
 ### Toolchains are data
 
 Describe each kind completely in the descriptor (`ToolchainKindDecl`): the level rule, identity
