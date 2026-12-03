@@ -11,7 +11,12 @@
 // new format changes nothing.
 package manifest
 
-import "slices"
+import (
+	"slices"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+)
 
 // Pack is the JVM pack's id, and so the name of its table.
 const Pack = "java"
@@ -96,6 +101,47 @@ func Map(p []string) []string {
 		return p
 	}
 	return in(Pack)
+}
+
+// Dropped is why the value written at the dotted path p in the old format has no place in the new
+// one, or "" when it has one. The rewrite leaves such a statement out (Notes says so). One key is:
+// [env] strict, the Java jk's switch for keeping test JVMs to an allow-list of variables, which went
+// with the allow-list (tests get the caller's environment, and a result is keyed on the variables
+// it read); jkd refuses the key.
+func Dropped(p []string) string {
+	if len(p) == 2 && p[0] == "env" && p[1] == "strict" {
+		return "tests get the caller's environment here, and a result is keyed on the variables it read; there is no allow-list to keep them to"
+	}
+	return ""
+}
+
+// Notes are what the rewrite of src leaves out, one line each ("[env] strict: dropped: <why>"),
+// in the order of the paths; none for a file that is not TOML or drops nothing.
+func Notes(src []byte) []string {
+	var doc map[string]any
+	if toml.Unmarshal(src, &doc) != nil {
+		return nil
+	}
+	var out []string
+	var walk func(path []string, v any)
+	walk = func(path []string, v any) {
+		if why := Dropped(path); why != "" {
+			out = append(out, "["+strings.Join(path[:len(path)-1], ".")+"] "+path[len(path)-1]+": dropped: "+why)
+			return
+		}
+		if m, ok := v.(map[string]any); ok {
+			keys := make([]string, 0, len(m))
+			for k := range m {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, k := range keys {
+				walk(append(slices.Clone(path), k), m[k])
+			}
+		}
+	}
+	walk(nil, doc)
+	return out
 }
 
 // mapTable is where a table header written at p goes; unlike Map, [java] itself stays [java]

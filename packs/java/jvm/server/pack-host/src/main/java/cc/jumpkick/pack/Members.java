@@ -35,7 +35,9 @@ import org.jspecify.annotations.Nullable;
  * is read as jk's flat text ({@link ManifestTranslation}) with {@link JkBuildParser#parseLocal}
  * (never through jk's own workspace locator, whose root format is not jkd's), with the core fields
  * jkd sent and the keys the member inherits from the workspace root's {@code [java]} table
- * ({@code group}, {@code version}, the {@code kotlin}, {@code groovy} and {@code scala} versions) written in front of it.
+ * ({@code group}, {@code version}, the {@code kotlin}, {@code groovy} and {@code scala} versions) written in front of it;
+ * the root's profiles, suites, {@code [publish]}, image registry and env scope are merged in after
+ * ({@link RootInheritance}).
  *
  * <p>A dependency written {@code lib.workspace = true} whose key names a sibling (by the member
  * names jkd lists in {@code workspace}) is a member edge: its id goes in {@code dependsOn}, and
@@ -383,7 +385,9 @@ final class Members {
                         return new JkBuild[] {l, JkBuildParser.parse(toml)};
                     }
                     String prefix = inheritedFromRoot(l, p, pack, rootPack);
-                    return new JkBuild[] {l, prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml)};
+                    JkBuild b = prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml);
+                    // The root's profiles, suites, [publish], image registry and env scope.
+                    return new JkBuild[] {l, RootInheritance.apply(b, RootInheritance.rootModel(id, dir), dir)};
                 });
                 local = read[0];
                 build = read[1];

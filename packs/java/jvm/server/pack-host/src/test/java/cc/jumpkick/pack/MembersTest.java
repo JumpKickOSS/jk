@@ -289,4 +289,84 @@ class MembersTest {
                 .containsExactly("**/ForceGuavaCompilation*", "**/DummyJavadocClass*", "gen/**");
         assertThat(J.strs(filters.get(0), "include")).isEmpty();
     }
+
+    /** A workspace in jkd's format: a root manifest {@code root} and member {@code lib} with {@code member}; lib read. */
+    private static Members.Member readLib(Path dir, String root, String member) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"ws\"\nversion = \"1.0\"\n[workspace]\nmembers = [\"lib\"]\n" + root);
+        Path lib = Files.createDirectories(dir.resolve("lib"));
+        Files.writeString(lib.resolve("jk.toml"), "name = \"lib\"\n[java]\nversion = 25\n" + member);
+        Members members = new Members(() -> "s");
+        Map<String, Object> r = members.read(J.obj("member", "lib", "dir", lib.toString(), "version", "1.0"));
+        assertThat(J.maps(r, "diagnostics")).as("%s", r.get("diagnostics")).isEmpty();
+        return members.get("lib");
+    }
+
+    /**
+     * A profile the root declares is every member's (jkd checks {@code -P} against the root): its
+     * javac flags, core env and the pack's jvm-args reach a member that declares none, and a
+     * member's profile of the same name merges as the Java jk merged it.
+     */
+    @Test
+    void aMemberTakesTheRootsProfiles(@TempDir Path dir) throws Exception {
+        Members.Member m = readLib(
+                dir,
+                "[profiles.ci]\nenv = { CI = \"1\" }\n[profiles.ci.java]\njavac = [\"-Werror\"]\n",
+                "[profiles.ci]\nenv = { LIB = \"2\" }\n[profiles.local]\nenv = { L = \"3\" }\n");
+        var ci = m.build().profiles().resolve("ci");
+        assertThat(ci.javacArgs()).containsExactly("-Werror");
+        assertThat(ci.env()).containsEntry("CI", "1").containsEntry("LIB", "2");
+        assertThat(m.build().profiles().contains("local")).isTrue();
+    }
+
+    /** A suite the root declares is a suite of every member; a member adds settings to it, never claims. */
+    @Test
+    void aMemberTakesTheRootsSuites(@TempDir Path dir) throws Exception {
+        Members.Member m = readLib(
+                dir,
+                "[test.suites.slow]\ntags = [\"slow\"]\n",
+                "[test.suites.slow]\ntimeout = \"5m\"\n[test.suites.own]\ntags = [\"own\"]\n");
+        var suites = m.build().build().testSuites();
+        assertThat(suites).containsKeys("slow", "own");
+        assertThat(suites.get("slow").tags()).containsExactly("slow");
+    }
+
+    /** The root's [publish] (both halves) for a member that writes none, the root's skip excepted. */
+    @Test
+    void aMemberTakesTheRootsPublishTable(@TempDir Path dir) throws Exception {
+        Members.Member m = readLib(
+                dir, "[publish]\nskip = true\nsbom = true\n[java.publish]\nurl = \"https://example.com/ws\"\n", "");
+        assertThat(m.build().publish()).isNotNull();
+        assertThat(m.build().publish().url()).isEqualTo("https://example.com/ws");
+        assertThat(m.build().publish().sbom()).isTrue();
+        assertThat(m.build().publish().skip()).isFalse();
+        Members.Member own = readLib(
+                Files.createDirectories(dir.resolve("own")),
+                "[java.publish]\nurl = \"https://example.com/ws\"\n",
+                "[java.publish]\nurl = \"https://example.com/lib\"\n");
+        assertThat(own.build().publish().url()).isEqualTo("https://example.com/lib");
+    }
+
+    /** The root's image registry facts reach a member; the image's name stays the member's own. */
+    @Test
+    void aMemberTakesTheRootsImageRegistry(@TempDir Path dir) throws Exception {
+        Members.Member m = readLib(
+                dir,
+                "[java.image]\nregistry = \"ghcr.io/example\"\nname = \"root-image\"\n",
+                "[java.image]\nname = \"lib-image\"\n");
+        assertThat(m.build().image().registry()).isEqualTo("ghcr.io/example");
+        assertThat(m.build().image().name()).isEqualTo("lib-image");
+    }
+
+    /** The root's [env] scope for a member that names none; the root's vars stay the root's. */
+    @Test
+    void aMemberTakesTheRootsEnvScope(@TempDir Path dir) throws Exception {
+        Members.Member m = readLib(dir, "[env]\nscope = [\"SPRING_*\"]\nrequire = [\"ROOT_ONLY\"]\n", "");
+        assertThat(m.build().build().env().scope()).containsExactly("SPRING_*");
+        assertThat(m.build().build().env().require()).isEmpty();
+        Members.Member own = readLib(
+                Files.createDirectories(dir.resolve("own")),
+                "[env]\nscope = [\"SPRING_*\"]\n",
+                "[env]\nscope = [\"LIB_*\"]\n");
+        assertThat(own.build().build().env().scope()).containsExactly("LIB_*");
+    }
 }

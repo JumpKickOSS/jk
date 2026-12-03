@@ -11,7 +11,8 @@
 // lists, and its jk-guards.toml, whose starter guard packs (cc.jumpkick.guards:library and the
 // others the Java pack ships) move to the pack's version. With no path, the current directory. --check writes nothing, lists the files that would
 // change and exits 1 when there are any. A file the rewrite cannot express without changing its
-// meaning is refused (exit 2) and, for a workspace, nothing is written.
+// meaning is refused (exit 2) and, for a workspace, nothing is written. A key the new format has no
+// place for ([env] strict) is left out, and a "note: <file>: …" line says so and why.
 package main
 
 import (
@@ -41,12 +42,24 @@ func run(argv []string) int {
 	if len(paths) == 0 {
 		paths = []string{"."}
 	}
-	var changed []string
+	var changed, notes []string
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "jk-manifest-rewrite:", err)
 			return 2
+		}
+		// What a rewrite leaves out, read before anything is written.
+		files := []string{p}
+		if info.IsDir() {
+			files, _ = manifest.WorkspaceFiles(p)
+		}
+		for _, f := range files {
+			if src, err := os.ReadFile(f); err == nil {
+				for _, n := range manifest.Notes(src) {
+					notes = append(notes, "note: "+filepath.Clean(f)+": "+n)
+				}
+			}
 		}
 		if info.IsDir() {
 			c, err := manifest.RewriteWorkspace(p, !*check)
@@ -72,6 +85,9 @@ func run(argv []string) int {
 	}
 	for _, f := range changed {
 		fmt.Println(verb, f)
+	}
+	for _, n := range notes {
+		fmt.Println(n)
 	}
 	if *check && len(changed) > 0 {
 		return 1

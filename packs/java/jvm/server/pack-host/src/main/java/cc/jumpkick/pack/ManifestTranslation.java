@@ -77,6 +77,25 @@ final class ManifestTranslation {
         return b.substring(0, Math.max(0, b.length() - 1));
     }
 
+    /**
+     * The tables of {@code text} (a root's manifest, in jkd's format or already flat) that its
+     * members inherit, as jk's flat text: the profiles, the test suites (with the rest of {@code
+     * [test]}, which nothing takes from a root), {@code [publish]}, {@code [image]} and {@code
+     * [env]} ({@link RootInheritance}). Everything else of the root (its own dependencies, its member
+     * list, another pack's tables) is left out, so the text parses as a module whatever the root
+     * holds. "" when it holds none of them or is not valid TOML.
+     */
+    static String inheritedTables(String text) {
+        TomlParseResult doc = Toml.parse(text);
+        if (doc.hasErrors()) return "";
+        Map<String, Object> out = new LinkedHashMap<>();
+        walk(doc, new ArrayList<>(), out, false);
+        out.keySet().retainAll(RootInheritance.TABLES);
+        StringBuilder b = new StringBuilder();
+        emit(b, List.of(), out);
+        return b.toString();
+    }
+
     private static void walk(TomlTable table, List<String> path, Map<String, Object> out, boolean modules) {
         for (Map.Entry<String, Object> e : table.entrySet()) {
             List<String> p = new ArrayList<>(path);
