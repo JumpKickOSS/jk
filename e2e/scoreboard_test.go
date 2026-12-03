@@ -61,6 +61,14 @@ import (
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
 //	JK_E2E_SCOREBOARD_UNTIL=build every system stops after its build step (no test, usages or guard):
 //	                          alternating build-only runs of two jk trees on one machine
+//	JK_E2E_SCOREBOARD_WARM=1  both jks start their timed steps from a home whose stores already hold
+//	                          the project's dependencies: an untimed `import` and `build -S` in another
+//	                          copy first, then the daemon (engine) stopped and the action records
+//	                          removed, so neither side's timed import or build measures a cold
+//	                          download the other's does not (the stores keep what was fetched)
+//	JK_E2E_SCOREBOARD_JK_IMPORT=<file> the build file the Go jk's timed `jk import` reads (by default the
+//	                          first one its packs recognise: spock-example's pom.xml, where the Java-only
+//	                          jk is given its Gradle settings file)
 //	JK_E2E_SCOREBOARD_TRACE=1 also every sample's processes, per step, to <work>/logs/<project>/<system>-<step>.trace:
 //	                          "<ms> <pid> <ppid> <rss KiB> <comm> <cpu ms>" lines, a "# <ms> <pid> <cmdline>" line on a
 //	                          process's first sample (the process tree over time: what is alive at the peak)
@@ -428,8 +436,23 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		res.JK[name] = st
 		return st, r
 	}
+	importArgs := append([]string{"import"}, strings.Fields(os.Getenv("JK_E2E_SCOREBOARD_JK_IMPORT"))...)
+	if sbWarm() && p.tool != "go" {
+		// The stores warmed in another copy, untimed; the timed steps start with no daemon and no
+		// action records, as the Java-only jk's do.
+		warm := sbCopy(t, src, t.TempDir())
+		r := e.jk(warm, importArgs...)
+		_ = os.WriteFile(filepath.Join(logs, "jk-warm-import.log"), []byte(r.String()), 0o644)
+		r = e.jk(warm, append([]string{"-O", "jsonl", "build", "-S"}, p.jkBuild...)...)
+		_ = os.WriteFile(filepath.Join(logs, "jk-warm-build.log"), []byte(r.String()), 0o644)
+		e.stopDaemon()
+		killMarked(markers)
+		if err := os.RemoveAll(filepath.Join(e.home, "cache", "actions")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if p.tool != "go" {
-		st, r := step("import", "import")
+		st, r := step("import", importArgs...)
 		st.Note = importNote(r.stdout + r.stderr)
 		keepManifests(dir, filepath.Join(logs, "jk-manifests"))
 		if !st.OK {
@@ -623,6 +646,10 @@ func sbEdit(t *testing.T, dir, rel string) {
 
 // sbBuildOnly says whether every system stops after its build step (JK_E2E_SCOREBOARD_UNTIL=build).
 func sbBuildOnly() bool { return os.Getenv("JK_E2E_SCOREBOARD_UNTIL") == "build" }
+
+// sbWarm says whether both jks warm their stores in another copy before the timed steps
+// (JK_E2E_SCOREBOARD_WARM=1).
+func sbWarm() bool { return os.Getenv("JK_E2E_SCOREBOARD_WARM") == "1" }
 
 // sbLinkJDKs gives the Go jk's private user home the machine's JDKs in its ~/.jdks, linked: the
 // ones in ~/.jdks, which the Java-only jk finds there whatever HOME says (its JVM's user.home is
@@ -1322,6 +1349,21 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 				file = f
 				break
 			}
+		}
+	}
+	if sbWarm() {
+		// As the Go jk's (JK_E2E_SCOREBOARD_WARM): the stores warmed in another copy, untimed, then
+		// the engine stopped and its action records removed.
+		warm := sbCopy(t, src, filepath.Join(root, "warm"))
+		jkBin := filepath.Join(root, "jkhome", "bin", "jk")
+		_, _, text := sbExec(t, warm, vars, limit, []string{jkBin, "import", file})
+		_ = os.WriteFile(filepath.Join(logs, "old-warm-import.log"), []byte(text), 0o644)
+		_, _, text = sbExec(t, warm, vars, limit, append([]string{jkBin, "-O", "jsonl", "build", "-S"}, p.jkBuild...))
+		_ = os.WriteFile(filepath.Join(logs, "old-warm-build.log"), []byte(text), 0o644)
+		_ = exec.Command(homeSh, root, "--stop").Run()
+		killMarked([]string{root})
+		if err := os.RemoveAll(filepath.Join(root, "jkhome", "cache", "actions")); err != nil {
+			t.Fatal(err)
 		}
 	}
 	st, _ := run("import", "import", file)
