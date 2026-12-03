@@ -2121,6 +2121,25 @@ The graph extractor is registered in jkd through `graphsvc.Config.Extractors`, w
 given the same. Static mode (`sqlpack.Build`) exists, but no tool serves it. The tree-sitter floor,
 Liquibase, Alembic, the agent tools, code-side uses, live mode and other dialects are not built.
 
+Static gaps closed (branch `sql-static`, JK-T36K4):
+- **Migrations apply in order in the graph.** A file's place in its series is `graph.File.Order`.
+  `graph.AnchorHistory` keeps standing definitions apart from those a later migration undid (a
+  table's drop ends its columns). A rename, drop, drop-and-recreate, table rename or schema move
+  leaves the old name no longer defined. `anchors.Changes` reports the uses outside the history,
+  naming the migration and the new name, and no longer lists the earlier migration's definition.
+  Flyway, golang-migrate (`.down.sql` not applied), Prisma and numbered plain files are ordered;
+  undo files and unnumbered files are in no series. Tests: `TestMigrationHistory` (16 cases),
+  `TestRenameRecordAcrossRefreshes`, `TestAnchorHistory`, `TestFileOrderAndGaps`.
+- **Statements not followed are kept** (`graph.File.Gaps`). Such a file is final but partial.
+  Answers about a table or column name the gaps of their series and count those files, and
+  graph status fills `PartialFiles` (`TestUnfollowedStatementsInAnswers`, `TestGapsCapped`,
+  `TestGapsAreFinalButPartial`).
+- **Keys, indexes and enums are `sql` symbols**, with a foreign key's uses of its target table and
+  columns (`TestKeysIndexesEnumsInTheGraph`, e2e `TestSQLSchemaInTheGraph`). Cost on a synthetic
+  300-table schema: graph 2,927 → 4,427 nodes and 4,565 → 6,065 edges, snapshot 661 → 971 KB, jkd RSS within noise (anonymous, 10 s after the index 72–74 → 74–75 MB, after the parser idled out 18.3–19.5 → 18.8–18.9 MB); `e2e/BENCH.md` "Branch `sql-static`".
+Not done: a renamed table's columns under the new name (the renaming migration is read alone),
+history for keys, indexes and enums, and Liquibase.
+
 Design: designed with measurements (`docs/design/sql.md`): the
 parser per dialect (PostgreSQL: libpg_query 18.1.0 as WebAssembly on wazero, tree-identical to
 native on 18,453 statements; tree-sitter as the floor; SQLite, MySQL, T-SQL, Oracle candidates

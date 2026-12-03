@@ -187,6 +187,16 @@ func TestMigrationHistory(t *testing.T) {
 			stale: []string{"column:orders.note ->  app/Repo.java:2 (edited db/migration/V2__dt.sql)",
 				"column:orders.status ->  app/Repo.java:1 (edited db/migration/V2__dt.sql)",
 				"table:orders ->  app/Repo.java:3 (edited db/migration/V2__dt.sql)"}},
+		{name: "SQL Server, read by the floor: drop and recreate a table",
+			base:    map[string]string{fly + "V1__init.sql": "CREATE TABLE [orders] (\n  [id] int,\n  [status] nvarchar(20),\n  [note] text\n);\nGO\n"},
+			edit:    map[string]string{fly + "V2__re.sql": "DROP TABLE [orders];\nCREATE TABLE [orders] ([id] int, [state] nvarchar(20));\n"},
+			current: []string{"table:orders", "column:orders.id", "column:orders.state"}, gone: []string{"column:orders.status", "column:orders.note"},
+			stale: []string{"column:orders.note ->  app/Repo.java:2 (edited db/migration/V2__re.sql)",
+				"column:orders.status ->  app/Repo.java:1 (edited db/migration/V2__re.sql)"}},
+		{name: "SQLite, read by the floor: an added column stands, a rename is not read",
+			base:    map[string]string{"migrations/1_init.up.sql": "CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT, note TEXT);\n"},
+			edit:    map[string]string{"migrations/2_more.up.sql": "ALTER TABLE orders ADD COLUMN shipped TEXT;\nALTER TABLE orders RENAME COLUMN status TO state; -- AUTOINCREMENT\n"},
+			current: []string{"column:orders.shipped", "column:orders.status"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

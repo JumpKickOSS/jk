@@ -25,6 +25,11 @@ type Effect struct {
 	// At is the byte offset in the statement's text where the name is written, Len its length
 	// (0 when the name is not written there).
 	At, Len int
+	// From is the symbol the fact is of ("" the file): a foreign key's uses of its target.
+	From string
+	// Sym, when set, is a key, index or enum the statement defines or drops (Rel), not an
+	// anchor: Kind and Name are empty.
+	Sym *SymFact
 	// floor: read by the floor, not an exact parser (a lead: graph.Inferred).
 	floor bool
 }
@@ -48,6 +53,9 @@ type interp struct {
 	lenient bool
 	// effects receives what each statement does to tables and columns (nil: not wanted).
 	effects func(Effect)
+
+	// from is the symbol the anchor facts being emitted are of ("" the file).
+	from string
 
 	// The statement being applied.
 	file string
@@ -183,7 +191,7 @@ func (in *interp) effect(rel, kind, name string, at int) {
 	} else {
 		at = -1
 	}
-	in.effects(Effect{Rel: rel, Kind: kind, Name: name, At: at, Len: n})
+	in.effects(Effect{Rel: rel, Kind: kind, Name: name, At: at, Len: n, From: in.from})
 }
 
 // tableName is the anchor name of schema.table.
@@ -414,8 +422,11 @@ func (in *interp) columnConstraints(sc *catalog.Schema, t *catalog.Table, c *cat
 		case "CONSTR_PRIMARY":
 			c.Nullable = false
 			t.PrimaryKey = &catalog.Key{Name: orName(str(con, "conname"), t.Name+"_pkey"), Columns: []string{c.Name}}
+			in.symbol(graph.RelDefines, keyFact(sc.Name, t.Name, "primary key", t.PrimaryKey.Name, t.PrimaryKey.Columns), conAt(con))
 		case "CONSTR_UNIQUE":
-			t.Uniques = append(t.Uniques, catalog.Key{Name: orName(str(con, "conname"), t.Name+"_"+c.Name+"_key"), Columns: []string{c.Name}})
+			k := catalog.Key{Name: orName(str(con, "conname"), t.Name+"_"+c.Name+"_key"), Columns: []string{c.Name}}
+			t.Uniques = append(t.Uniques, k)
+			in.symbol(graph.RelDefines, keyFact(sc.Name, t.Name, "unique key", k.Name, k.Columns), conAt(con))
 		case "CONSTR_FOREIGN":
 			in.foreignKey(sc, t, con, []string{c.Name})
 		case "CONSTR_CHECK":
@@ -453,8 +464,11 @@ func (in *interp) tableConstraint(sc *catalog.Schema, t *catalog.Table, con node
 				c.Nullable = false
 			}
 		}
+		in.symbol(graph.RelDefines, keyFact(sc.Name, t.Name, "primary key", t.PrimaryKey.Name, keys), conAt(con))
 	case "CONSTR_UNIQUE":
-		t.Uniques = append(t.Uniques, catalog.Key{Name: orName(str(con, "conname"), t.Name+"_"+strings.Join(keys, "_")+"_key"), Columns: keys})
+		k := catalog.Key{Name: orName(str(con, "conname"), t.Name+"_"+strings.Join(keys, "_")+"_key"), Columns: keys}
+		t.Uniques = append(t.Uniques, k)
+		in.symbol(graph.RelDefines, keyFact(sc.Name, t.Name, "unique key", k.Name, keys), conAt(con))
 	case "CONSTR_FOREIGN":
 		in.foreignKey(sc, t, con, names(list(con, "fk_attrs")))
 	case "CONSTR_CHECK":
@@ -470,7 +484,7 @@ func (in *interp) tableConstraint(sc *catalog.Schema, t *catalog.Table, con node
 	}
 }
 
-func (in *interp) foreignKey(sc *catalog.Schema, t *catalog.Table, con node, cols []string) {
+func (in *interp) foreignKey(sc *catalog.Schema, t *catalog.Table, con node, fkCols []string) {
 	pk := obj(con, "pktable")
 	tschema := in.schemaOf(pk)
 	target := str(pk, "relname")
@@ -483,13 +497,39 @@ func (in *interp) foreignKey(sc *catalog.Schema, t *catalog.Table, con node, col
 			}
 		}
 	}
-	name := orName(str(con, "conname"), t.Name+"_"+strings.Join(cols, "_")+"_fkey")
-	t.ForeignKeys = append(t.ForeignKeys, catalog.ForeignKey{Name: name, Columns: cols, TargetSchema: tschema, Target: target,
-		TargetColumns: tcols, OnDelete: fkAction(str(con, "fk_del_action")), OnUpdate: fkAction(str(con, "fk_upd_action"))})
+	name := orName(str(con, "conname"), t.Name+"_"+strings.Join(fkCols, "_")+"_fkey")
+	fk := catalog.ForeignKey{Name: name, Columns: fkCols, TargetSchema: tschema, Target: target,
+		TargetColumns: tcols, OnDelete: fkAction(str(con, "fk_del_action")), OnUpdate: fkAction(str(con, "fk_upd_action"))}
+	t.ForeignKeys = append(t.ForeignKeys, fk)
+	sig := "FOREIGN KEY " + cols(fkCols) + " REFERENCES " + strings.TrimPrefix(tableName(tschema, target), "public.")
+	if len(tcols) > 0 {
+		sig += " " + cols(tcols)
+	}
+	if fk.OnDelete != "" {
+		sig += " ON DELETE " + strings.ToUpper(fk.OnDelete)
+	}
+	if fk.OnUpdate != "" {
+		sig += " ON UPDATE " + strings.ToUpper(fk.OnUpdate)
+	}
+	sym := keySymbol(sc.Name, t.Name, name)
+	in.symbol(graph.RelDefines, SymFact{ID: sym, Name: name, Kind: graph.KindConstant, Subkind: "foreign key", Signature: sig}, conAt(con))
+	// The key's uses of what it references: an edge from the key to the table and each column.
+	in.from = sym
 	in.effect(graph.RelUses, graph.AnchorTable, tableName(tschema, target), loc(pk))
 	for _, c := range tcols {
 		in.effect(graph.RelUses, graph.AnchorColumn, columnName(tschema, target, c), -1)
 	}
+	in.from = ""
+}
+
+// conAt is where a constraint's name is written (its CONSTRAINT name, else the keyword): -1 when
+// the tree does not say.
+func conAt(con node) int {
+	at := loc(con)
+	if at < 0 || str(con, "conname") == "" {
+		return at
+	}
+	return at + len("CONSTRAINT ")
 }
 
 func fkAction(a string) string {
@@ -602,8 +642,12 @@ func (in *interp) alterTable(s node) {
 		case "AT_AddConstraint":
 			in.tableConstraint(sc, t, inner(def, "Constraint"))
 		case "AT_DropConstraint":
+			kind, _ := t.ConstraintKind(col)
 			if !t.DropConstraint(col) && !boolean(cmd, "missing_ok") && !in.lenient {
 				in.refuse("DROP CONSTRAINT " + col + " on " + t.Name + ", which no earlier statement creates")
+			}
+			if kind != "check" { // a check is no symbol; one of unknown kind (made in another file) may be a key
+				in.symbol(graph.RelDrops, SymFact{ID: keySymbol(sc.Name, t.Name, col)}, -1)
 			}
 		case "AT_AttachPartition":
 			pc := inner(def, "PartitionCmd")
@@ -661,20 +705,36 @@ func (in *interp) rename(s node) {
 			}
 		})
 	case "OBJECT_TABCONSTRAINT":
-		if _, t := in.existing(rv, boolean(s, "missing_ok")); t != nil {
-			in.renameConstraint(t, str(s, "subname"), newName)
+		if sc, t := in.existing(rv, boolean(s, "missing_ok")); t != nil {
+			from := str(s, "subname")
+			sub, sig := t.ConstraintKind(from)
+			in.renameConstraint(t, from, newName)
+			if sub != "check" { // a check is no symbol
+				in.symbol(graph.RelDrops, SymFact{ID: keySymbol(sc.Name, t.Name, from)}, -1)
+				in.symbol(graph.RelDefines, SymFact{ID: keySymbol(sc.Name, t.Name, newName), Name: newName, Kind: graph.KindConstant,
+					Subkind: orName(sub, "constraint"), Signature: sig}, -1)
+			}
 		}
 	case "OBJECT_INDEX":
+		from := str(rv, "relname")
+		sub, sig := "index", ""
 		for _, sc := range in.db.Schemas {
 			for _, t := range sc.Tables {
 				for i := range t.Indexes {
-					if t.Indexes[i].Name == str(rv, "relname") {
+					if t.Indexes[i].Name == from {
 						t.Indexes[i].Name = newName
+						if t.Indexes[i].Unique {
+							sub = "unique index"
+						}
+						sig = indexSignature(t, t.Indexes[i])
 					}
 				}
-				in.renameConstraint(t, str(rv, "relname"), newName)
+				in.renameConstraint(t, from, newName)
 			}
 		}
+		schema := in.schemaOf(rv)
+		in.symbol(graph.RelDrops, SymFact{ID: indexSymbol(schema, from)}, loc(rv))
+		in.symbol(graph.RelDefines, SymFact{ID: indexSymbol(schema, newName), Name: newName, Kind: graph.KindConstant, Subkind: sub, Signature: sig}, -1)
 	case "OBJECT_SCHEMA":
 		if sc := in.db.Schema(str(s, "subname"), false); sc != nil {
 			sc.Name = newName
@@ -682,11 +742,15 @@ func (in *interp) rename(s node) {
 	case "OBJECT_TYPE":
 		ns := names(list(inner(obj(s, "object"), "List"), "items"))
 		schema, name := in.qualified(ns)
+		var values []string
 		if sc := in.db.Schema(schema, false); sc != nil {
 			if e := sc.Enum(name); e != nil {
 				e.Name = newName
+				values = e.Values
 			}
 		}
+		in.symbol(graph.RelDrops, SymFact{ID: enumSymbol(schema, name)}, -1)
+		in.enumSymbols(schema, newName, values)
 	}
 }
 
@@ -725,6 +789,7 @@ func (in *interp) drop(s node) {
 		if len(ns) == 0 {
 			continue
 		}
+		nsAt := minLoc(o)
 		switch str(s, "removeType") {
 		case "OBJECT_TABLE", "OBJECT_VIEW", "OBJECT_MATVIEW", "OBJECT_FOREIGN_TABLE":
 			rv := node{"relname": ns[len(ns)-1]}
@@ -737,6 +802,12 @@ func (in *interp) drop(s node) {
 				for _, c := range t.Columns {
 					in.effect(graph.RelDrops, graph.AnchorColumn, columnName(sc.Name, t.Name, c.Name), -1)
 				}
+				for _, k := range t.ConstraintNames() {
+					in.symbol(graph.RelDrops, SymFact{ID: keySymbol(sc.Name, t.Name, k)}, -1)
+				}
+				for _, x := range t.Indexes {
+					in.symbol(graph.RelDrops, SymFact{ID: indexSymbol(sc.Name, x.Name)}, -1)
+				}
 				sc.DropTable(t.Name)
 			}
 			in.effect(graph.RelDrops, graph.AnchorTable, tableName(schema, ns[len(ns)-1]), -1)
@@ -747,11 +818,19 @@ func (in *interp) drop(s node) {
 					t.Indexes = slices.DeleteFunc(t.Indexes, func(x catalog.Index) bool { return x.Name == name })
 				}
 			}
+			schema, _ := in.qualified(ns)
+			in.symbol(graph.RelDrops, SymFact{ID: indexSymbol(schema, name)}, nsAt)
 		case "OBJECT_TYPE":
 			schema, name := in.qualified(ns)
 			if sc := in.db.Schema(schema, false); sc != nil {
+				if e := sc.Enum(name); e != nil {
+					for _, v := range e.Values {
+						in.symbol(graph.RelDrops, SymFact{ID: enumValueSymbol(schema, name, v)}, -1)
+					}
+				}
 				sc.Enums = slices.DeleteFunc(sc.Enums, func(e *catalog.Enum) bool { return e.Name == name })
 			}
+			in.symbol(graph.RelDrops, SymFact{ID: enumSymbol(schema, name)}, nsAt)
 		case "OBJECT_SEQUENCE":
 			schema, name := in.qualified(ns)
 			if sc := in.db.Schema(schema, false); sc != nil {
@@ -800,6 +879,28 @@ func (in *interp) createIndex(s node) {
 		return
 	}
 	t.Indexes = append(t.Indexes, x)
+	sub := "index"
+	if x.Unique {
+		sub = "unique index"
+	}
+	at := -1
+	if n := str(s, "idxname"); n != "" {
+		at = strings.Index(in.src, n) // written before ON; a quoted or upper-case name is not found
+	}
+	in.symbol(graph.RelDefines, SymFact{ID: indexSymbol(sc.Name, x.Name), Name: x.Name, Kind: graph.KindConstant, Subkind: sub,
+		Signature: indexSignature(t, x)}, at)
+}
+
+// indexSignature is "[UNIQUE ]INDEX ON <table> (<columns>)[ USING <method>]".
+func indexSignature(t *catalog.Table, x catalog.Index) string {
+	sig := "INDEX ON " + quoteIdent(t.Name) + " (" + strings.Join(x.Columns, ", ") + ")"
+	if x.Unique {
+		sig = "UNIQUE " + sig
+	}
+	if x.Method != "" && x.Method != "btree" {
+		sig += " USING " + x.Method
+	}
+	return sig
 }
 
 func (in *interp) createView(s node) {
@@ -1021,7 +1122,24 @@ func (in *interp) createEnum(s node) {
 		}
 		return
 	}
-	sc.Enums = append(sc.Enums, &catalog.Enum{Name: name, Values: names(list(s, "vals")), Span: in.span()})
+	e := &catalog.Enum{Name: name, Values: names(list(s, "vals")), Span: in.span()}
+	sc.Enums = append(sc.Enums, e)
+	in.enumSymbols(schema, name, e.Values)
+}
+
+// enumSymbols defines enum schema.name and its values.
+func (in *interp) enumSymbols(schema, name string, values []string) {
+	q := make([]string, len(values))
+	for i, v := range values {
+		q[i] = "'" + strings.ReplaceAll(v, "'", "''") + "'"
+	}
+	id := enumSymbol(schema, name)
+	in.symbol(graph.RelDefines, SymFact{ID: id, Name: name, Kind: graph.KindEnum, Subkind: "enum",
+		Signature: "ENUM (" + strings.Join(q, ", ") + ")"}, -1)
+	for i, v := range values {
+		in.symbol(graph.RelDefines, SymFact{ID: enumValueSymbol(schema, name, v), Name: v, Parent: id, Kind: graph.KindConstant,
+			Subkind: "enum value", Signature: q[i]}, -1)
+	}
 }
 
 func (in *interp) alterEnum(s node) {
@@ -1039,18 +1157,26 @@ func (in *interp) alterEnum(s node) {
 		e = &catalog.Enum{Name: name}
 		sc.Enums = append(sc.Enums, e)
 	}
+	enumID := enumSymbol(schema, name)
+	value := func(v string) SymFact {
+		return SymFact{ID: enumValueSymbol(schema, name, v), Name: v, Parent: enumID, Kind: graph.KindConstant, Subkind: "enum value",
+			Signature: "'" + strings.ReplaceAll(v, "'", "''") + "'"}
+	}
 	if old := str(s, "oldVal"); old != "" {
 		for i, v := range e.Values {
 			if v == old {
 				e.Values[i] = str(s, "newVal")
 			}
 		}
+		in.symbol(graph.RelDrops, SymFact{ID: enumValueSymbol(schema, name, old)}, -1)
+		in.symbol(graph.RelDefines, value(str(s, "newVal")), -1)
 		return
 	}
 	v := str(s, "newVal")
 	if slices.Contains(e.Values, v) {
 		return
 	}
+	in.symbol(graph.RelDefines, value(v), -1)
 	at := len(e.Values)
 	if nb := str(s, "newValNeighbor"); nb != "" {
 		if i := slices.Index(e.Values, nb); i >= 0 {

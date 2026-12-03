@@ -654,6 +654,12 @@ Section B, started:
   splitter identical to libpg_query's. Cost: jkd +2.85 MB, and no heap with no SQL. Not built:
   the tree-sitter floor (a token scanner instead), Liquibase and Alembic, the agent tools, code-side
   uses, live mode, other dialects.
+- **SQL static gaps closed** (branch `sql-static`, JK-T36K4). Migrations apply in order in the
+  graph, so a name a later migration renamed or dropped is no longer current. The stale report
+  points at the code that still names it and at the migration. Statements not followed are kept
+  and named in answers, and the files holding them are counted as partial. Keys, indexes and enums
+  are `sql` symbols, and a foreign key has edges to what it references. Cost: graph 2,927 → 4,427 nodes and 4,565 → 6,065 edges, snapshot 661 → 971 KB, jkd RSS within noise (anonymous, 10 s after the index 72–74 → 74–75 MB, after the parser idled out 18.3–19.5 → 18.8–18.9 MB); `e2e/BENCH.md` "Branch `sql-static`".
+  Left: a renamed table's columns under the new name, history for keys and indexes, Liquibase.
 - **SQL design** (`docs/design/sql.md`, ticket JK-V56CZ). The
   PostgreSQL race is decided by measurement: libpg_query 18.1.0 compiled to WebAssembly and run on
   wazero gives native's exact tree on all 18,453 statements of Smaq's corpus plus GitLab, Mattermost,

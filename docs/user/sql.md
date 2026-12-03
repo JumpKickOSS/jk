@@ -22,6 +22,16 @@ dropped or renamed away:
 - Every `*.sql` file in the workspace, statement by statement. Each table and column a statement
   creates is a definition, a column `ALTER` or index changes it (`alters`), a `DROP` or `RENAME`
   removes the old name (`drops`), and a foreign key's target is a use.
+- Keys, indexes and enums are `sql` symbols, declared where a migration makes them, so
+  `jk code find '*_pkey'` lists them. Each has a kind word: primary key, unique
+  key, foreign key, index, unique index, enum, or enum value. Ids are
+  `sql . . . orders#orders_pkey.` for a key (under its table),
+  `sql . . . orders_status_idx.` for an index (index names are per schema), and
+  `sql . . . order_status#` and `…order_status#paid.` for an enum and its values. A schema other
+  than `public` comes first (`billing/invoices#invoices_pkey.`). A foreign key uses the table
+  and columns it references, so `usages` of `table:customers` lists
+  `orders.orders_customer_id_fkey`. A later migration that drops or renames one is a `drops`
+  reference to it.
 - Migrations apply in order. A name stands only until a later migration of its series renames
   or drops it (or drops or renames its table). After that, the earlier definition is history,
   not a current definition. A file that still names the old name is reported after the next
@@ -88,6 +98,12 @@ dropped or renamed away:
   renames the table is read alone and does not know the columns, so `column:purchases.status`
   is not in the graph after `ALTER TABLE orders RENAME TO purchases`. The old columns are
   reported as `now purchases.status`.
+- Keys, indexes and enums have no history yet. One that a later migration drops is listed with
+  that `drops` reference, but it is still declared. A table dropped in another migration does
+  not drop its keys. A foreign key whose target columns are not written (`REFERENCES orders`)
+  names the target's primary key only when that key is in the same file. Check constraints,
+  sequences, domains and routines are not symbols. Files the floor reads (other dialects) give
+  no symbols.
 - Liquibase, Alembic, sqlc's `schema:` and `jk.toml`'s `[sql]` overrides are not read.
 - Exact parsers for SQLite, MySQL, SQL Server and Oracle, and live mode (reading a running
   database's catalog), are not built.

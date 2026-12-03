@@ -7358,3 +7358,30 @@ ABI 10.4 s (load 3.6); the third run is level with it. The pinned jk's guard ove
 test, `UnixSocketPathsTest#the_short_root_leaves_room_for_a_real_engine_socket_name`, is in
 `shared/host`, which this branch does not touch: the build home's temp root is too long for its
 socket budget).
+
+## Branch `sql-static`: SQL migrations in order, gaps kept, keys as symbols (worker w-sql, 2026-12-03)
+
+Linux amd64, 24 cores, other workers beside this one. "main" is 0dd377ac; "branch" is this branch's
+third commit (keys, indexes and enums as symbols, on top of the order and the gaps). The schema
+is synthetic, made by a short script that is not kept: 300 tables over 81 Flyway migrations. One
+migration creates 30 enums of 6 values. Sixty create 5 tables each, and each table has 7 or 8
+columns, a primary key, a unique key, a foreign key to an earlier table and an index. Twenty
+more rename, add, retype and index columns and add enum values. It has a `go.mod` so that the
+directory is a workspace. Each run starts with a fresh private home and runs
+`jk code status --refresh`. `/proc/<jkd>/status` is read 10 s and 140 s after the index (the
+parser idles out after 2 minutes). Three interleaved pairs were run.
+
+| | main | branch |
+|---|---|---|
+| graph nodes / edges | 2,927 / 4,565 | 4,427 / 6,065 (+51 % / +33 %) |
+| snapshot / linker facts / frozen linker | 661 / 64 / 476 KB | 971 / 152 / 662 KB |
+| refresh wall (load 3–44) | 1.50, 4.31, 1.80 s | 1.62, 1.89, 1.49 s |
+| RssAnon at 10 s | 74.4, 72.3, 73.4 MB | 74.1, 74.9, 74.2 MB |
+| RssAnon at 140 s | 18.3, 18.5, 19.5 MB | 18.9, 18.8, 18.8 MB |
+| VmHWM | 151–158 MB | 158–163 MB |
+
+The added nodes are 1,200 keys and indexes and 230 enums and values. The graph costs about one
+node and one edge per key, index or enum value. The heap after the index is within noise. The
+peak is 0–5 % higher, and three runs are not enough to separate that from noise. The order
+and gaps add two string ids to each linker file state and two strings to each fragment entry:
+about 40 bytes a file. They are not measured separately on a large tree.

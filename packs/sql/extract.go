@@ -61,7 +61,7 @@ type Extractor struct {
 }
 
 // Version changes with the parser module and with what this package emits.
-var extractorVersion = "3+" + pgwasm.ModuleSum()[:12]
+var extractorVersion = "4+" + pgwasm.ModuleSum()[:12]
 
 func (x *Extractor) Name() string     { return "sql" }
 func (x *Extractor) Version() string  { return extractorVersion }
@@ -86,16 +86,37 @@ func (x *Extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 	undo := Undoes(p)
 	in := newInterp(&catalog.Catalog{}, true)
 	type key struct {
-		rel, kind, name string
-		at              int
+		rel, kind, name, from string
+		at                    int
 	}
 	seen := map[key]bool{}
+	declared := map[string]bool{}
 	in.effects = func(e Effect) {
-		rel := e.Rel
-		if undo && (rel == graph.RelDefines || rel == graph.RelDrops) {
-			rel = RelAlters
+		if e.Sym != nil {
+			// An undo file declares and drops no key, index or enum.
+			if undo {
+				return
+			}
+			sp := spanAt(text, lines, e.At, e.Len)
+			switch {
+			case e.Rel == graph.RelDrops:
+				b.Ref(graph.Ref{To: e.Sym.ID, Rel: graph.RelDrops, Span: sp})
+			case !declared[e.Sym.ID]:
+				declared[e.Sym.ID] = true
+				b.Decl(graph.Decl{Symbol: e.Sym.ID, Kind: e.Sym.Kind, Subkind: e.Sym.Subkind, Name: e.Sym.Name,
+					Span: sp, Extent: sp, Parent: e.Sym.Parent, Signature: e.Sym.Signature})
+			}
+			return
 		}
-		k := key{rel, e.Kind, e.Name, e.At}
+		rel := e.Rel
+		from := e.From
+		if undo {
+			from = ""
+			if rel == graph.RelDefines || rel == graph.RelDrops {
+				rel = RelAlters
+			}
+		}
+		k := key{rel, e.Kind, e.Name, from, e.At}
 		if seen[k] {
 			return
 		}
@@ -104,7 +125,7 @@ func (x *Extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 		if e.floor {
 			grade = graph.Inferred
 		}
-		b.Anchor("", e.Kind, e.Name, rel, grade, spanAt(text, lines, e.At, e.Len))
+		b.Anchor(from, e.Kind, e.Name, rel, grade, spanAt(text, lines, e.At, e.Len))
 	}
 	gaps := newGapList(Sniff(text))
 	readInto(context.Background(), x.parse(), in, p, text, func(o outcome, st Stmt, why string) {

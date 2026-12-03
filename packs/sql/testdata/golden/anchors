@@ -16,6 +16,10 @@ defines column:billing.invoices.order_id declared 5:5
 defines table:billing.invoices declared 3:14
 uses column:orders.id declared 3:0
 uses table:orders declared 5:32
+decl primary key sql . . . billing/invoices#invoices_pkey. 4:19 "PRIMARY KEY (id)" parent=""
+decl foreign key sql . . . billing/invoices#invoices_order_id_fkey. 5:21 "FOREIGN KEY (order_id) REFERENCES orders (id)" parent=""
+from sql . . . billing/invoices#invoices_order_id_fkey.: uses column:orders.id
+from sql . . . billing/invoices#invoices_order_id_fkey.: uses table:orders
 gap 8 DO $$ BEGIN RAISE NOTICE 'backfill'; END $$: a DO block (static mode runs no procedural code)
 == flyway/src/main/resources/db/migration/V1_1__items.sql
 order flyway/src/main/resources/db/migration | 000000000000000000001.00000000000000000001
@@ -25,6 +29,9 @@ defines column:items.sku declared 3:5
 defines column:items.tags declared 5:5
 defines table:items declared 1:14
 uses table:orders declared 7:65
+decl primary key sql . . . items#items_pkey. 6:5 "PRIMARY KEY (order_id, sku)" parent=""
+decl foreign key sql . . . items#items_order_fk. 7:16 "FOREIGN KEY (order_id) REFERENCES orders" parent=""
+from sql . . . items#items_order_fk.: uses table:orders
 == flyway/src/main/resources/db/migration/V1__init.sql
 order flyway/src/main/resources/db/migration | 000000000000000000001
 alters table:orders declared 19:37
@@ -42,6 +49,17 @@ defines table:orders declared 11:14
 uses column:customers.id declared 11:0
 uses column:orders.customer_id declared 19:0
 uses table:customers declared 13:44
+decl enum sql . . . order_status# 2:0 "ENUM ('new', 'paid', 'shipped')" parent=""
+decl enum value sql . . . order_status#new. 2:0 "'new'" parent="sql . . . order_status#"
+decl enum value sql . . . order_status#paid. 2:0 "'paid'" parent="sql . . . order_status#"
+decl enum value sql . . . order_status#shipped. 2:0 "'shipped'" parent="sql . . . order_status#"
+decl primary key sql . . . customers#customers_pkey. 5:52 "PRIMARY KEY (id)" parent=""
+decl unique key sql . . . customers#customers_email_key. 6:30 "UNIQUE (email)" parent=""
+decl primary key sql . . . orders#orders_pkey. 12:27 "PRIMARY KEY (id)" parent=""
+decl foreign key sql . . . orders#orders_customer_id_fkey. 13:33 "FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE" parent=""
+decl index sql . . . orders_customer_idx. 19:14 "INDEX ON orders (customer_id)" parent=""
+from sql . . . orders#orders_customer_id_fkey.: uses column:customers.id
+from sql . . . orders#orders_customer_id_fkey.: uses table:customers
 == flyway/src/main/resources/db/migration/V2__rename_status.sql
 order flyway/src/main/resources/db/migration | 000000000000000000002
 alters table:customers declared 4:59
@@ -51,6 +69,8 @@ defines column:orders.shipped_at declared 2:31
 defines column:orders.state declared 1:0
 drops column:orders.note declared 2:0
 drops column:orders.status declared 1:0
+decl enum value sql . . . order_status#cancelled. 3:0 "'cancelled'" parent="sql . . . order_status#"
+decl unique index sql . . . customers_email_lower. 4:34 "UNIQUE INDEX ON customers (lower(email))" parent=""
 == kitchen/schema.sql
 alters column:archive.copy_of.created declared 24:0
 alters column:archive.copy_of.mood declared 24:0
@@ -123,6 +143,18 @@ drops table:copy_of declared 22:13
 drops table:nothing_here declared 25:0
 drops table:snapshot declared 26:0
 uses column:kid.extra declared 19:0
+decl enum sql . . . mood# 3:0 "ENUM ('sad', 'ok')" parent=""
+decl enum value sql . . . mood#ok. 3:0 "'ok'" parent="sql . . . mood#"
+decl enum value sql . . . mood#sad. 3:0 "'sad'" parent="sql . . . mood#"
+decl enum value sql . . . mood#happy. 4:0 "'happy'" parent="sql . . . mood#"
+decl primary key sql . . . Mixed#Mixed_pkey. 15:32 "PRIMARY KEY (\"Id\")" parent=""
+decl primary key sql . . . kid#kid_pk. 17:32 "PRIMARY KEY (id)" parent=""
+decl primary key sql . . . kid#kid_pkey. 18:0 "PRIMARY KEY (id)" parent=""
+decl index sql . . . kid_extra. 19:14 "INDEX ON kid (extra) USING gin" parent=""
+decl index sql . . . kid_extra_trgm. 20:0 "INDEX ON kid (extra) USING gin" parent=""
+drops sql . . . mood#ok. 4:0
+drops sql . . . kid#kid_pk. 18:0
+drops sql . . . kid_extra. 20:13
 gap 30 CREATE VIEW opaque AS SELECT * FROM generate_series(1, 3): the columns of view public.opaque (a select list it cannot expand)
 == migrate/db/migrations/000001_users.down.sql
 alters table:users declared 1:0
@@ -132,6 +164,7 @@ defines column:users.id declared 2:5
 defines column:users.login declared 3:5
 defines column:users.profile declared 4:5
 defines table:users declared 1:14
+decl primary key sql . . . users#users_pkey. 2:15 "PRIMARY KEY (id)" parent=""
 == migrate/db/migrations/000002_sessions.down.sql
 alters table:sessions declared 1:0
 == migrate/db/migrations/000002_sessions.up.sql
@@ -141,6 +174,9 @@ defines column:sessions.token declared 3:5
 defines column:sessions.user_id declared 4:5
 defines table:sessions declared 2:14
 uses table:users declared 4:41
+decl primary key sql . . . sessions#sessions_pkey. 3:16 "PRIMARY KEY (token)" parent=""
+decl foreign key sql . . . sessions#sessions_user_id_fkey. 4:30 "FOREIGN KEY (user_id) REFERENCES users ON DELETE CASCADE" parent=""
+from sql . . . sessions#sessions_user_id_fkey.: uses table:users
 == migrate/db/migrations/000010_login_unique.up.sql
 order migrate/db/migrations | 000000000000000000010
 alters column:users.login declared 1:0
@@ -149,6 +185,7 @@ defines column:accounts.login declared 2:0
 defines table:accounts declared 2:0
 drops column:users.login declared 2:0
 drops table:users declared 2:13
+decl unique key sql . . . users#users_login_key. 1:71 "UNIQUE (login)" parent=""
 == mixed/mysql.sql
 alters table:accounts inferred 6:13
 defines column:accounts.bio inferred 6:35
@@ -168,5 +205,6 @@ defines column:products.price declared 12:5
 defines column:products.title declared 11:5
 defines table:broken inferred 25:14
 defines table:products declared 9:14
+decl primary key sql . . . products#products_pkey. 17:49 "PRIMARY KEY (id)" parent=""
 gap 24 CREATE RULE products_ins AS ON INSERT TO public.products DO …: CREATE RULE
 gap 25 CREATE TABLE public.broken (id int,, oops): a syntax error: syntax error at or near ","

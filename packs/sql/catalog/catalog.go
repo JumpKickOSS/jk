@@ -280,6 +280,46 @@ func (t *Table) DropConstraint(name string) bool {
 	return found || len(t.Uniques)+len(t.ForeignKeys)+len(t.Checks)+len(t.Indexes) < n
 }
 
+// ConstraintKind is the kind of t's constraint name ("primary key", "unique key", "foreign key",
+// "check"; "" when t has none of that name) and how it reads ("PRIMARY KEY (id)").
+func (t *Table) ConstraintKind(name string) (kind, text string) {
+	list := func(cs []string) string { return "(" + strings.Join(cs, ", ") + ")" }
+	if t.PrimaryKey != nil && t.PrimaryKey.Name == name {
+		return "primary key", "PRIMARY KEY " + list(t.PrimaryKey.Columns)
+	}
+	for _, k := range t.Uniques {
+		if k.Name == name {
+			return "unique key", "UNIQUE " + list(k.Columns)
+		}
+	}
+	for _, k := range t.ForeignKeys {
+		if k.Name == name {
+			return "foreign key", "FOREIGN KEY " + list(k.Columns) + " REFERENCES " + k.Target + " " + list(k.TargetColumns)
+		}
+	}
+	for _, k := range t.Checks {
+		if k.Name == name {
+			return "check", "CHECK " + k.Expr
+		}
+	}
+	return "", ""
+}
+
+// ConstraintNames are the names of t's keys: primary, unique and foreign.
+func (t *Table) ConstraintNames() []string {
+	var out []string
+	if t.PrimaryKey != nil {
+		out = append(out, t.PrimaryKey.Name)
+	}
+	for _, k := range t.Uniques {
+		out = append(out, k.Name)
+	}
+	for _, k := range t.ForeignKeys {
+		out = append(out, k.Name)
+	}
+	return out
+}
+
 // Tables are every table of every schema, schema by schema in order.
 func (c *Catalog) Tables() []QualifiedTable {
 	var out []QualifiedTable
