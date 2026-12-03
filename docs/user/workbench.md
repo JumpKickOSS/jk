@@ -64,6 +64,40 @@ A harness knows one ecosystem. jkd finds them in `jkd --packs <dir>`, `$JK_PACKS
 A Go-only workspace never starts a JVM (`TestGoOnlyStartsNoJVM`). Java and Go members build in one
 action graph.
 
+### Go: which Go builds a module
+
+A `go.mod`'s `go` line is a minimum (its `toolchain` line a suggested minimum, the higher of the
+two counts), as the go command itself reads it: any newer Go builds the module, at the language
+version the `go` line names. jk binds one Go per module, in this order:
+
+1. an installed Go that satisfies the line and is **Go 1.24 or newer**, the oldest such: on `PATH`,
+   `GOROOT`, `~/sdk/go*`, the go command's own toolchain downloads, the usual system directories,
+   or one jk installed earlier;
+2. otherwise, unless the run is `--offline`, a download from go.dev (verified by its SHA-256, into
+   jk's store): the newest patch of the line's minor version while the Go project still supports
+   that line (one of the two newest), else the newest stable release. A module that says `go 1.21`
+   gets a current Go, not 1.21's last patch. Once installed it is found as in 1, so later builds
+   do not download again.
+
+`[go] version` in `jk.toml` overrides the request: `"1.26"` (at least) or `"=1.26.2"` (exactly that
+one, downloaded if absent). Go runs with `GOTOOLCHAIN=local`, so the go command never switches to
+another toolchain behind jk's back.
+
+**Why 1.24.** jk's build step runs `go build -json` / `go install -json`, which Go 1.24 introduced,
+and reads `go test -json`'s build-failure events, also new in 1.24; the `GOCACHEPROG` helper
+(`JK_GO_CACHEPROG=1`) needs 1.24 too. An older Go that satisfies the line is passed over (a newer
+one is downloaded); offline, or for an exact `[go] version` below 1.24, jk refuses before running
+anything and says what it needs. jk 0.70.0 instead downloaded the line's last patch (1.23.12 for
+`go 1.23`) and failed with `flag provided but not defined: -json`. This is a choice, reversible:
+the alternative, running old toolchains without `-json` and parsing their plain output, was not
+taken because nothing a supported Go lacks needs it.
+
+**What the cache keys.** Every action names the toolchain it actually ran with
+(`toolchain:go:<version>-<os>-<arch>`), not the `go` line: two machines that bind different Go
+releases share the build and vet steps (their keys admit any Go, since the go command's own cache
+keys the exact compiler) but not links, tests or installed binaries, whose keys hold the exact
+version.
+
 ### Go: when `jk test` answers without starting `go`
 
 `jk test` (and the test step of `jk build`) runs `go test -json`. The go command's own test cache

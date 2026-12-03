@@ -4,6 +4,21 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## 0.70.1 (unreleased)
+
+Not released yet: the heading becomes `## 0.70.1` with the version bump that releases it
+(`TestOneVersion` holds the newest plain `## <version>` heading to the version in the tree).
+
+**Fixed.**
+- **A Go module whose `go` line is older than 1.24 failed to build when no newer Go was installed.**
+  jk downloaded the line's last patch (Go 1.23.12 for `go 1.23`) and its build step stopped with
+  `flag provided but not defined: -json` (`go build -json` is new in Go 1.24). A `go` line is a
+  minimum, so jk now downloads a current Go (the line's newest patch while the Go project still
+  supports the line, else the newest stable release) and never binds a Go older than 1.24, the
+  oldest its Go harness drives. A local Go that satisfies the line but is older than 1.24 is passed
+  over for a download; offline, or with an exact `[go] version` below 1.24, jk refuses before
+  running anything and says what it needs (`docs/user/workbench.md`, "Which Go builds a module").
+
 ## 0.70.0
 
 The first release of the Go JumpKick: the client `jk`, the daemon `jkd` and the `GOCACHEPROG`
@@ -144,6 +159,9 @@ Where it is slower or heavier than the Java-only jk or the project's own tool, `
 ("What this run says") and `e2e/BENCH.md` say so, row by row.
 
 **Known gaps.**
+- Known issue, fixed in 0.70.1: with no Go 1.24 or newer installed, a module whose `go` line is
+  older than 1.24 fails its build with `flag provided but not defined: -json`. Install a current Go
+  (or write `[go] version = "1.24"` in its `jk.toml`) until then.
 - macOS and Windows: CI's daily run checks both and runs the end-to-end suite on both without the
   Java pack; the Java pack's suites, the self-host build and the scoreboard run only on Linux, and
   the daemon as a user service is systemd only.

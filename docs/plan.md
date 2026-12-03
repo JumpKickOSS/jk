@@ -311,6 +311,13 @@ Verified after publishing: the ed25519 signatures and every archive against `SHA
 workflow (disabled in the repository's settings), the Sigstore bundles checked with cosign, the
 macOS and Windows clean-home checks, the Homebrew tap and Scoop bucket, jk-examples' branch.
 
+**For 0.70.1 (unreleased; branch `oldgo`).** A Go module whose `go` line is older than 1.24 failed on
+a machine without a newer Go: 0.70.0 downloaded the line's last patch (1.23.12) and `go build -json`
+does not exist before 1.24. The Go harness now has a floor, Go 1.24 (`gopack.Floor`): the go line is
+a minimum raised to it, a download is a current release, an older install is passed over, an exact
+request below it is refused before anything runs (`docs/user/workbench.md`, "Which Go builds a
+module"; `CHANGELOG.md` 0.70.1).
+
 What this repository holds against each phase. "Done" means code with tests that pass here
 (`go test -race -short ./...`, `go test ./e2e ./packs/java`); "vetted" means `GOOS=windows|darwin go
 vet` passes and nothing was run on that platform (since branch `ports`, 2026-11-28, the suites run on
