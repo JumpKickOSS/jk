@@ -269,8 +269,12 @@ lock's row if the store holds that jar, else it is refused by name, saying to pi
 The record cannot fall behind: `packs/java/version_test.go` (`TestStarterPacksRecorded`, in the
 checks) fails a tree whose version has no lines, naming them (`JK_STARTER_PACKS_RECORD=1` appends
 them), and holds every release tag the checkout has to the packs at that tag. Any other pack or
-version is fetched as jk's lock fetches one. A pack that cannot be pinned is a warning on the
-resolve and the guard's refusal by name. A jk workspace whose members read its own
+version is fetched as jk's lock fetches one. `lock` keeps a row whose jar the store holds without
+asking a repository (as it keeps a member's pins); `update` fetches again. A pack that cannot be
+pinned is an error on the resolve naming the pack, where it was looked for (the starter packs, the
+first-party shelf, each repository, user information left out) and what to do, and its row is kept:
+the resolve fails and the lock is not written, so a pin gone from its repository is never dropped
+(which left the guard saying "run jk lock" for ever). A jk workspace whose members read its own
 jk-format lock (jk's tree, a workspace the Java jk locked) gets no rows: jkd never writes that file,
 and the guard reads it as it is, with the pin of each starter pack the rules extend at the pack's
 version put in for the Java jk's release it records (`Quality.ownLockView`, an info diagnostic).

@@ -197,3 +197,75 @@ func TestJavaLoginsAsJkReadsThem(t *testing.T) {
 		})
 	}
 }
+
+// A dependency jk-lock.toml pins that its repository no longer serves (removed, or the repository
+// gone): jk lock in the home whose store holds it keeps the lock as it is; in a fresh home (another
+// machine, a CI runner) it fails naming the package and leaves jk-lock.toml byte for byte, never
+// dropping the row (JK-NRF9X).
+func TestJavaLockKeepsAVanishedDependency(t *testing.T) {
+	jar := corpJar(t)
+	pom := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+<groupId>com.corp</groupId><artifactId>secret-lib</artifactId><version>1.0</version><packaging>jar</packaging></project>
+`)
+	files := map[string][]byte{}
+	for name, body := range map[string][]byte{
+		"/maven/com/corp/secret-lib/1.0/secret-lib-1.0.pom": pom,
+		"/maven/com/corp/secret-lib/1.0/secret-lib-1.0.jar": jar,
+	} {
+		files[name] = body
+		s1, s2 := sha1.Sum(body), sha256.Sum256(body)
+		files[name+".sha1"] = []byte(hex.EncodeToString(s1[:]))
+		files[name+".sha256"] = []byte(hex.EncodeToString(s2[:]))
+	}
+	var mu sync.Mutex
+	gone := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		body, found := files[req.URL.Path]
+		found = found && !gone
+		mu.Unlock()
+		if !found {
+			http.NotFound(w, req)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	online := func(e *env) *env {
+		e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") })
+		return e
+	}
+	dir := fixture(t, "javaapp")
+	text := strings.Replace(read(t, filepath.Join(dir, "jk.toml")), "commons-lang3 = \"3.21.0\"\n",
+		"commons-lang3 = \"3.21.0\"\nsecret-lib = { group = \"com.corp\", name = \"secret-lib\", version = \"1.0\" }\n", 1)
+	text += "\n[java.repositories.corp]\nurl = \"" + srv.URL + "/maven/\"\ngroups = [\"com.corp\"]\n"
+	write(t, filepath.Join(dir, "jk.toml"), text)
+	lockFile := filepath.Join(dir, "jk-lock.toml")
+
+	a := online(javaEnv(t))
+	if r := a.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock with the repository serving secret-lib: %s", r)
+	}
+	lock := read(t, lockFile)
+	if !strings.Contains(lock, "secret-lib") {
+		t.Fatalf("jk-lock.toml pins no secret-lib:\n%s", lock)
+	}
+	mu.Lock()
+	gone = true
+	mu.Unlock()
+	if r := a.jk(dir, "lock", "-F"); r.code != 0 {
+		t.Errorf("jk lock -F in the home whose store holds secret-lib, the repository serving nothing: %s", r)
+	}
+	if got := read(t, lockFile); got != lock {
+		t.Errorf("jk lock in the home whose store holds secret-lib changed jk-lock.toml:\n%s", got)
+	}
+	b := online(javaEnv(t))
+	r := b.jk(dir, "lock")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "secret-lib") {
+		t.Errorf("jk lock in a fresh home, secret-lib served nowhere: want a failure naming it: %s", r)
+	}
+	if got := read(t, lockFile); got != lock {
+		t.Errorf("jk lock that failed over secret-lib served nowhere rewrote jk-lock.toml:\n%s", got)
+	}
+}

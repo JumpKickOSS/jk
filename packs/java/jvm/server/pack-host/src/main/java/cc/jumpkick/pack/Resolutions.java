@@ -414,7 +414,8 @@ final class Resolutions {
      * root of the members resolved here pinned again unless {@code frozen} (the lock is the truth
      * then, and a pack it lacks is the guard's refusal, "run jk lock"). A jk workspace whose own
      * jk-format lock the members read ({@link GuardPins#ownLock}) keeps its pins there. A pack that
-     * cannot be pinned is a warning: the build goes on, and the guard names the pack it cannot load.
+     * cannot be pinned is an error naming it, where it was looked for and what to do, and its prior
+     * row stays ({@link GuardPins#pin}): the lock is not written over a pin that could not be read.
      */
     private List<Object> guardRows(
             Map<String, Object> lockIn,
@@ -447,19 +448,13 @@ final class Resolutions {
             String rel = e.getKey();
             Path root = roots.get(rel);
             if (!"frozen".equals(mode)) {
-                List<String> problems = new ArrayList<>();
-                List<GuardPins.Pin> pins = pinScoped(e.getValue(), root, rel, offline, problems);
-                for (String problem : problems) {
-                    diags.add(J.obj(
-                            "severity",
-                            "warning",
-                            "code",
-                            "java:guards",
-                            "message",
-                            problem,
-                            "location",
-                            J.obj("file", root.resolve(GuardPacks.FRAGMENT).toString())));
-                }
+                List<String> errors = new ArrayList<>();
+                List<String> warnings = new ArrayList<>();
+                List<GuardPins.Pin> prior = byRel.getOrDefault(rel, List.of());
+                List<GuardPins.Pin> pins =
+                        pinScoped(e.getValue(), root, rel, offline, prior, "update".equals(mode), errors, warnings);
+                for (String problem : errors) guardDiag(diags, "error", root, problem);
+                for (String problem : warnings) guardDiag(diags, "warning", root, problem);
                 if (pins.isEmpty()) byRel.remove(rel);
                 else byRel.put(rel, pins);
             }
@@ -470,21 +465,47 @@ final class Resolutions {
         return rows;
     }
 
-    /** {@link GuardPins#pin} with the owner's repositories, offline for this call alone when asked. */
+    private static void guardDiag(List<Object> diags, String severity, Path root, String message) {
+        diags.add(J.obj(
+                "severity",
+                severity,
+                "code",
+                "java:guards",
+                "message",
+                message,
+                "location",
+                J.obj("file", root.resolve(GuardPacks.FRAGMENT).toString())));
+    }
+
+    /**
+     * {@link GuardPins#pin} with the owner's repositories, offline for this call alone when asked: a
+     * pack that cannot be pinned is in {@code errors} (the resolve fails, and the lock keeps its
+     * row), a rules file that cannot be read in {@code warnings} (the guard says what is wrong).
+     */
     private List<GuardPins.Pin> pinScoped(
-            Members.Member owner, Path root, String rel, boolean offline, List<String> problems) throws Exception {
+            Members.Member owner,
+            Path root,
+            String rel,
+            boolean offline,
+            List<GuardPins.Pin> prior,
+            boolean refresh,
+            List<String> errors,
+            List<String> warnings)
+            throws Exception {
         if (offline && !SessionContext.current().config().offlineOr(false)) {
             Session s = SessionContext.current();
             return SessionContext.where(
-                    s.withConfig(s.config().withOffline(true)), () -> pinScoped(owner, root, rel, true, problems));
+                    s.withConfig(s.config().withOffline(true)),
+                    () -> pinScoped(owner, root, rel, true, prior, refresh, errors, warnings));
         }
         Cas cas = JkStores.storeCas();
         try {
-            return GuardPins.pin(root, rel, () -> repositories(effective(owner), cas), JkDirs.store(), problems);
+            return GuardPins.pin(
+                    root, rel, () -> repositories(effective(owner), cas), JkDirs.store(), prior, refresh, errors);
         } catch (IOException | RuntimeException unreadable) {
             // The guard loads the rules file and says what is wrong with it; a build goes on.
-            problems.add("rule packs of " + root.resolve(GuardPacks.FRAGMENT) + ": " + unreadable.getMessage());
-            return List.of();
+            warnings.add("rule packs of " + root.resolve(GuardPacks.FRAGMENT) + ": " + unreadable.getMessage());
+            return List.copyOf(prior);
         }
     }
 
@@ -495,7 +516,7 @@ final class Resolutions {
     List<GuardPins.Pin> guardPins(Path root, String rel, Members.Member owner, List<String> problems) throws Exception {
         List<GuardPins.Pin> kept = guardPins.get(root);
         if (kept != null) return kept;
-        return pinScoped(owner, root, rel, offlineByEnv(), problems);
+        return pinScoped(owner, root, rel, offlineByEnv(), List.of(), false, problems, problems);
     }
 
     /**

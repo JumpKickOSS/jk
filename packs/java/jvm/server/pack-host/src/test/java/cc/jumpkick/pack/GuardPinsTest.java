@@ -3,16 +3,21 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.cache.Cas;
 import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
+import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.testing.RepoRoot;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -129,6 +134,80 @@ class GuardPinsTest {
                     .as(s.artifact() + " at " + PackHostMain.VERSION + " in " + GuardPins.RELEASED)
                     .isEqualTo(s.files());
         }
+    }
+
+    /** A file: repository that holds nothing. */
+    private static GuardPins.Repos emptyRepository(Path tmp) throws Exception {
+        Path m2 = Files.createDirectories(tmp.resolve("m2"));
+        RepoGroup group = new RepoGroup(List.of(new MavenRepo("acme", m2.toUri(), new Http(), new Cas(tmp.resolve("cas")))));
+        return () -> group;
+    }
+
+    private static Path rules(Path root, String extended) throws Exception {
+        Files.createDirectories(root);
+        Files.writeString(
+                root.resolve(GuardPacks.FRAGMENT),
+                "[guards]\nextends = [\"" + extended + "\"]\n",
+                StandardCharsets.UTF_8);
+        return root;
+    }
+
+    @Test
+    void aPinWhoseJarTheStoreHoldsIsKeptWithoutAskingAnyRepository(@TempDir Path tmp) throws Exception {
+        Path root = rules(tmp.resolve("proj"), "com.acme:rules:1.0.0");
+        byte[] jar = GuardPins.jar(pack(tmp.resolve("acme"), "[guards.no-x]\nkind = \"forbid\"\n"));
+        GuardPins.Shipped staged = new GuardPins.Shipped("rules", jar, Hashing.sha256Hex(jar), "");
+        Path store = tmp.resolve("store");
+        GuardPins.stage(store, List.of(staged));
+        GuardPins.Pin prior = new GuardPins.Pin(".", "com.acme:rules", "1.0.0", staged.sha256(), "acme+https://repo.acme.test/");
+        GuardPins.Repos never = () -> {
+            throw new AssertionError("a kept pin asks no repository");
+        };
+        List<String> problems = new ArrayList<>();
+        assertThat(GuardPins.pin(root, ".", never, store, List.of(prior), false, problems)).containsExactly(prior);
+        assertThat(problems).isEmpty();
+    }
+
+    @Test
+    void aPinNothingServesKeepsItsRowAndFailsNamingItAndWhereItWasLookedFor(@TempDir Path tmp) throws Exception {
+        Path root = rules(tmp.resolve("proj"), "com.acme:rules:1.0.0");
+        GuardPins.Pin prior = new GuardPins.Pin(".", "com.acme:rules", "1.0.0", "ab".repeat(32), "acme+https://repo.acme.test/");
+        GuardPins.Repos none = emptyRepository(tmp);
+        List<String> problems = new ArrayList<>();
+        // The store does not hold its jar, and no repository serves it: the row stays, and the resolve fails.
+        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(prior), false, problems))
+                .containsExactly(prior);
+        assertThat(problems).singleElement().asString()
+                .contains("com.acme:rules:1.0.0")
+                .contains("looked in: acme (file:")
+                .contains("jk-lock.toml keeps its pin (sha256 abababababab")
+                .contains("move the pin in [guards] extends");
+        // A resolve that moves pins (jk build --update-lock) fails the same way and keeps the row.
+        problems.clear();
+        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(prior), true, problems))
+                .containsExactly(prior);
+        assertThat(problems).hasSize(1);
+        // With no row to keep there is none, and the same refusal.
+        problems.clear();
+        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(), false, problems))
+                .isEmpty();
+        assertThat(problems).singleElement().asString()
+                .contains("com.acme:rules:1.0.0 is not in any repository the project reads (looked in: ")
+                .contains("add the repository that publishes it")
+                .doesNotContain("keeps its pin");
+        // A row of another version is not this pin's.
+        problems.clear();
+        GuardPins.Pin other = new GuardPins.Pin(".", "com.acme:rules", "0.9.0", "cd".repeat(32), "acme+https://repo.acme.test/");
+        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(other), false, problems))
+                .isEmpty();
+    }
+
+    @Test
+    void aRepositoryURLsUserInformationIsNeverSaid() {
+        assertThat(GuardPins.withoutUserInfo(java.net.URI.create("https://user:secret@repo.acme.test/m2/")))
+                .isEqualTo("https://repo.acme.test/m2/");
+        assertThat(GuardPins.withoutUserInfo(java.net.URI.create("https://repo.acme.test/m2/")))
+                .isEqualTo("https://repo.acme.test/m2/");
     }
 
     private static GuardPacks.Coordinate at(String pack, String version) {

@@ -215,6 +215,23 @@ func starterPackGuard(t *testing.T, e *env, dir string) {
 		t.Errorf("jk guard with a starter pack at a version nobody serves: %s", r)
 	}
 	write(t, rulesFile, rules)
+	// A pin jk-lock.toml holds whose jar nothing serves any more (gone from its repository, or a
+	// release's own starter pack): jk lock keeps the row and fails naming the pack, never drops it,
+	// which would leave jk guard saying "run jk lock" for ever (JK-NRF9X).
+	lockFile := filepath.Join(dir, "jk-lock.toml")
+	lockBefore := read(t, lockFile)
+	write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "com.acme.gone:rules:1.0.0", 1))
+	pinned := lockBefore + "\n[[pack.java.guards]]\npack = \"com.acme.gone:rules\"\nroot = \".\"\nsha256 = \"" +
+		strings.Repeat("ab", 32) + "\"\nsource = \"acme+https://repo.acme.invalid/\"\nversion = \"1.0.0\"\n"
+	write(t, lockFile, pinned)
+	if r := e.jk(dir, "-O", "jsonl", "lock"); r.code == 0 || !strings.Contains(r.stdout, "com.acme.gone:rules:1.0.0") || !strings.Contains(r.stdout, "keeps its pin") {
+		t.Errorf("jk lock over a pin nothing serves: want a failure naming it and keeping its row: %s", r)
+	}
+	if got := read(t, lockFile); got != pinned {
+		t.Errorf("jk lock that failed over a pin nothing serves rewrote jk-lock.toml:\n%s", got)
+	}
+	write(t, lockFile, lockBefore)
+	write(t, rulesFile, rules)
 	// A project jk 0.70.0 made or migrated pins its starter packs at 0.70.0, which were published
 	// only inside that release's pack: the pack ships the same rules, so the pin still guards
 	// (guards/released.txt, GuardPins.shippedFor) instead of "not in any repository" after jk self update.

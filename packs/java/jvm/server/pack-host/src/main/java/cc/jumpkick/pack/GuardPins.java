@@ -14,6 +14,7 @@ import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoGroup;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -275,12 +276,28 @@ final class GuardPins {
         RepoGroup get() throws IOException;
     }
 
+    /** {@link #pin(Path, String, Repos, Path, List, boolean, List)} with no prior rows. */
+    static List<Pin> pin(Path root, String rel, Repos repos, Path store, List<String> problems) throws IOException {
+        return pin(root, rel, repos, store, List.of(), false, problems);
+    }
+
     /**
      * The pins for every pack {@code root}'s rules file extends, as {@code rel} (the root relative to
-     * jkd's workspace root) names the root; a pack that cannot be pinned is an error in {@code
-     * problems}, and has no row, so the guard refuses it by name.
+     * jkd's workspace root) names the root. A starter pack this pack ships at that version (or at a
+     * release that shipped the same files, {@link #shippedFor}) is pinned to its jar. Any other pack
+     * keeps its {@code prior} row (the lock's, same pack and version) while the store holds that
+     * jar, as a lock-mode resolve keeps what the lock holds; else it is fetched, a first-party
+     * shelf first, then the project's repositories. With {@code refresh} (a resolve that moves pins)
+     * it is fetched whatever the prior row, and a fetch that finds it takes its bytes.
+     *
+     * <p>A pack that cannot be pinned is an error in {@code problems} naming the pack, where it was
+     * looked for and what to do, and its prior row is kept: a pin that disappeared from a repository
+     * is never dropped from the lock (the next guard would only say "run jk lock" again), and a
+     * prior row whose bytes a repository no longer serves is never replaced by other bytes.
      */
-    static List<Pin> pin(Path root, String rel, Repos repos, Path store, List<String> problems) throws IOException {
+    static List<Pin> pin(
+            Path root, String rel, Repos repos, Path store, List<Pin> prior, boolean refresh, List<String> problems)
+            throws IOException {
         List<Pin> out = new ArrayList<>();
         if (!Files.isRegularFile(GuardsPresence.rulesFile(root))) return out;
         for (String declared : GuardPacks.declared(root)) {
@@ -294,31 +311,97 @@ final class GuardPins {
                 out.add(new Pin(rel, c.ga(), c.version(), s.sha256(), SHIPPED_SOURCE));
                 continue;
             }
+            Pin kept = null;
+            for (Pin p : prior) {
+                if (p.pack().equals(c.ga()) && p.version().equals(c.version()) && !p.sha256().isBlank()) kept = p;
+            }
+            if (kept != null && !refresh && inStore(c, kept, store)) {
+                out.add(kept.root().equals(rel) ? kept : new Pin(rel, kept.pack(), kept.version(), kept.sha256(), kept.source()));
+                continue;
+            }
+            String failure;
             try {
                 Pin fetched = fetched(c, rel, repos, store);
-                if (fetched != null) out.add(fetched);
-                else problems.add(unresolvable(c));
+                if (fetched != null && (kept == null || refresh || fetched.sha256().equals(kept.sha256()))) {
+                    out.add(fetched);
+                    continue;
+                }
+                failure = fetched == null
+                        ? unresolvable(c, where(c, repos, store))
+                        : "rule pack " + c.gav() + ": " + fetched.source() + " serves sha256 "
+                                + fetched.sha256().substring(0, 12) + "…, not the bytes jk-lock.toml pins";
             } catch (IOException e) {
-                problems.add("rule pack " + c.gav() + ": " + e.getMessage());
+                failure = "rule pack " + c.gav() + ": " + e.getMessage();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                problems.add("rule pack " + c.gav() + ": interrupted");
+                failure = "rule pack " + c.gav() + ": interrupted";
             }
+            if (kept != null) {
+                out.add(kept);
+                failure += "; jk-lock.toml keeps its pin (sha256 " + kept.sha256().substring(0, Math.min(12, kept.sha256().length()))
+                        + "…, from " + kept.source() + "), whose jar this machine's store does not hold. Restore that jar"
+                        + " (a store that guarded the project before holds it), or move the pin in [guards] extends";
+            }
+            problems.add(failure);
         }
         return out;
     }
 
+    /** Whether {@code store} holds the jar {@code pin} names, at its digest. */
+    static boolean inStore(GuardPacks.Coordinate c, Pin pin, Path store) {
+        try {
+            Path jar = GuardPacks.locateJar(c, pin.plugin(), store);
+            return jar != null && Hashing.sha256Hex(jar).equals(pin.sha256());
+        } catch (IOException | RuntimeException unreadable) {
+            return false;
+        }
+    }
+
+    /** Where {@link #pin} looked for {@code c}, for its refusal. */
+    private static String where(GuardPacks.Coordinate c, Repos repos, Path store) {
+        List<String> places = new ArrayList<>();
+        if (c.isFirstParty()) {
+            places.add("the starter packs this jk (" + PackHostMain.VERSION + ") ships");
+            if (!RepoArtifactStore.firstParty(store).isEmpty()) places.add("this machine's first-party shelf");
+        }
+        try {
+            for (var r : repos.get().repos()) {
+                places.add(r.name() + " (" + withoutUserInfo(r.baseUrl()) + ")");
+            }
+        } catch (IOException | RuntimeException e) {
+            places.add("the project's repositories (not read: " + e.getMessage() + ")");
+        }
+        return String.join(", ", places);
+    }
+
+    /** {@code u} without its user information, which may carry a credential. */
+    static String withoutUserInfo(URI u) {
+        if (u.getRawUserInfo() == null) return u.toString();
+        String authority = u.getRawAuthority();
+        String path = u.getRawPath() == null ? "" : u.getRawPath();
+        return u.getScheme() + "://" + authority.substring(authority.indexOf('@') + 1) + path;
+    }
+
     /**
-     * The refusal for a pack nothing serves: a starter pack at a release whose rules are not this
-     * pack's says so (answering it with these would run other rules under its pin), anything else
-     * as {@link GuardPacks#unresolvable}.
+     * The refusal for a pack nothing serves, naming where it was looked for: a starter pack at a
+     * release whose rules are not this pack's says so (answering it with these would run other rules
+     * under its pin); another starter pack names the version this jk ships.
      */
-    static String unresolvable(GuardPacks.Coordinate c) throws IOException {
-        if (!otherRules(c)) return GuardPacks.unresolvable(c, PackHostMain.VERSION);
-        return "rule pack " + c.gav() + " is not in any repository the project reads, and its rules are not the "
-                + c.artifact() + " rules this jk (" + PackHostMain.VERSION + ") ships: jk " + c.version()
-                + " shipped other ones. Pin " + c.ga() + ":" + PackHostMain.VERSION
-                + " in [guards] extends to take this jk's rules";
+    static String unresolvable(GuardPacks.Coordinate c, String where) throws IOException {
+        String base = "rule pack " + c.gav() + " is not in any repository the project reads (looked in: " + where + ")";
+        if (!c.isFirstParty()) return base + "; check the version, or add the repository that publishes it";
+        if (otherRules(c)) {
+            return base + "; its rules are not the " + c.artifact() + " rules this jk (" + PackHostMain.VERSION
+                    + ") ships: jk " + c.version() + " shipped other ones. Pin " + c.ga() + ":" + PackHostMain.VERSION
+                    + " in [guards] extends to take this jk's rules";
+        }
+        if (!shipped().containsKey(c.artifact())) {
+            return base + "; this jk (" + PackHostMain.VERSION + ") ships the starter packs "
+                    + String.join(", ", shipped().keySet());
+        }
+        return base + "; JumpKick's starter packs ship inside jk, and no release this jk knows shipped "
+                + c.ga() + " at " + c.version() + ". Pin " + c.ga() + ":" + PackHostMain.VERSION
+                + " in [guards] extends";
     }
 
     /** A pack from a first-party shelf, else from the repositories, as jk's lock fetches one. */
