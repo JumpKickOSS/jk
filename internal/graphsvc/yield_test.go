@@ -294,7 +294,17 @@ func TestWorkListsThePasses(t *testing.T) {
 	if _, _, err := s.Background(ctx, root); err != nil {
 		t.Fatal(err)
 	}
-	if w := s.Work(); len(w) != 1 || w[0].Running || !w[0].Background || w[0].Member != "." {
+	// Work never waits for a workspace's lock: while something holds it (the stop of running
+	// passes, a pass taking its files) it answers "refreshing", so the test reads again.
+	work := func() []Work {
+		w := s.Work()
+		for i := 0; i < 2000 && len(w) == 1 && w[0].Refreshing; i++ {
+			time.Sleep(5 * time.Millisecond)
+			w = s.Work()
+		}
+		return w
+	}
+	if w := work(); len(w) != 1 || w[0].Running || !w[0].Background || w[0].Member != "." {
 		t.Errorf("while a job runs: %+v, want the member's background pass queued", w)
 	}
 	time.Sleep(20 * time.Millisecond) // JobStarted's stop of running passes, which is asynchronous
@@ -302,11 +312,7 @@ func TestWorkListsThePasses(t *testing.T) {
 	for src.callCount() == 0 {
 		time.Sleep(5 * time.Millisecond)
 	}
-	w := s.Work()
-	for i := 0; i < 200 && len(w) == 1 && w[0].Refreshing; i++ { // the lock held a moment
-		time.Sleep(5 * time.Millisecond)
-		w = s.Work()
-	}
+	w := work()
 	if len(w) != 1 || !w[0].Running || !w[0].Background || w[0].Started.IsZero() {
 		t.Errorf("while it runs: %+v", w)
 	}
@@ -314,7 +320,7 @@ func TestWorkListsThePasses(t *testing.T) {
 	if _, err := s.Settled(ctx, root); err != nil {
 		t.Fatal(err)
 	}
-	if w := s.Work(); len(w) != 0 {
+	if w := work(); len(w) != 0 {
 		t.Errorf("after the passes landed: %+v", w)
 	}
 }
