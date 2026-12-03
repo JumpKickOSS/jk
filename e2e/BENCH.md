@@ -7080,3 +7080,57 @@ packtests rc 0 (63 s, load 16); `go test ./e2e ./packs/java/...` rc 0 (371 s, lo
 tree peak 2,253 MiB (last 37.5 s, 2,042 MiB; earlier runs 1,998–2,380 MiB; one run), no-op
 0.106 s, ABI edit 10.4 s. Not done: the network e2e under load, before and after (the race needs a
 POM fetched over the network while another solve waits; the seeded stores here hold them).
+
+## Branch `oldgo`: a Go module with an old `go` line and no newer Go (2026-12-02, worker oldgo, ticket go-old-toolchain-json)
+
+With no Go on the machine, a module whose `go.mod` says `go 1.23` made jk 0.70.0 download Go
+1.23.12 and fail: `go:build exited with code 2: … flag provided but not defined: -json`. Every test
+and scoreboard run had a newer Go on `PATH`, so nothing showed it.
+
+**Decision** (reversible; `docs/user/workbench.md`, "Which Go builds a module"): the `go` line is a
+minimum, raised to the harness's floor, Go 1.24 (`gopack.Floor`). An installed Go at or above both
+builds (the oldest such); otherwise a download of a current release: the line's newest patch while
+the Go project still supports that line (one of the two newest), else the newest stable. A Go that
+satisfies the line but is older than 1.24 is passed over; offline, or for an exact `[go] version`
+below 1.24, jk refuses before running anything and says what it needs. Running old toolchains
+without `-json` was not taken: nothing a supported Go lacks needs it. Keys: every action names the
+toolchain it ran with (`toolchain:go:<version>-<os>-<arch>`); build and vet are soft (any Go takes
+their hits, go's own cache keys the compiler), links, tests and installed binaries exact.
+
+**Floors of what the Go harness relies on** (the floor is the highest row):
+
+| what | oldest Go | where |
+|---|---|---|
+| `go build -json`, `go install -json` | 1.24 | the build step (`plan.go` `buildAction`) |
+| `go test -json` build-output / build-fail events | 1.24 (the `-json` flag itself 1.10) | `testjson` reads build failures from them |
+| `GOCACHEPROG` without `GOEXPERIMENT=cacheprog` | 1.24 (1.21–1.23 behind the experiment) | `JK_GO_CACHEPROG=1`, the graph pass's exact cache line |
+| `go list -json=<fields>` | 1.19 | `golist.ListArgs` |
+| `GOTOOLCHAIN=local`, the `toolchain` line | 1.21 (older ignore the variable) | every go run |
+| `GOTELEMETRY` | 1.23 (older ignore it) | passed through, keyed |
+| `go list -export -deps -test`, `go vet -json`, `go env -json` | 1.12 or older | graph pass, vet step, plan |
+| `-cover` reporting packages without tests | 1.22 behaviour change | only through user test flags; not a floor |
+
+**Before and after** (Linux, `PATH` without any Go, no `GOROOT`, private `HOME`, `JK_HOME` and
+module cache; binaries built from `main` at `b3554b71` and from this branch):
+
+| module | main (0.70.0 behaviour) | `oldgo` |
+|---|---|---|
+| `go 1.23`, `jk build` | installs 1.23.12, exit 1, `flag provided but not defined: -json` | installs 1.27.4, exit 0 |
+| `go 1.21`, `jk build` | installs 1.21.13, exit 1, the same | installs 1.27.4, exit 0 |
+| `go 1.21`, `jk test` | — | installs 1.27.4, exit 0 |
+| `go 1.21`, a fake Go 1.22.5 as the only Go, `--offline build` | (run online) binds and runs it: the fake's `go env -json` fails | exit 1 before anything runs: "passed over: go 1.22.5 at …, older than Go 1.24 … install Go 1.24 or newer, or let jk download one (not --offline)" |
+| the same, online | — | passes it over, installs 1.27.4, exit 0 |
+| `go 1.21`, `[go] version = "=1.23.4"` | installs and fails on `-json` | exit 1 before anything runs: "Go 1.23.4 is asked for exactly, but the Go harness needs Go 1.24 or newer …" |
+| 0.70.0 workaround `[go] version = "1.24"`, `go 1.23` | installs 1.24.x, exit 0 | — |
+
+Windows 11 test host (no Go installed; private `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `GOCACHE`,
+`JK_HOME`, all removed after): main, `go 1.23`: installs 1.23.12-windows-amd64, build exit 1 on
+`-json` (`jk test` alone passed: `go test -json` is old); `oldgo`, `go 1.23` and `go 1.21`: installs
+1.27.4-windows-amd64, build and test exit 0. `scripts/remote-check.sh --stages build,e2e --run
+'TestGoTooOldLocalGoRefused|TestGoOldGoLineDownloadsCurrentGo|TestTinyBuild'` there: ok (the network
+test skips without `JK_E2E_NETWORK`).
+
+Tests: `TestSelect` (current release for an old or unsupported line, installs below the floor
+passed over), `TestSelectBelowFloor`, `TestPlanBelowFloor` (a bound Go 1.23 gets a diagnostic, go
+never runs), e2e `TestGoTooOldLocalGoRefused` (offline, no network), `TestGoOldGoLineDownloadsCurrentGo`
+(`JK_E2E_NETWORK=1`: `go 1.21` and `go 1.23` build and test, one download of 1.27.4).
