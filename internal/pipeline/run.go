@@ -205,6 +205,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
 	ls, locks, modes := readLockState(w, req.FreshenLock || len(req.Update) > 0)
 	ls.replace = verb == "lock" // jk lock and jk update write over another version's lock
+	if verb == "lock" {
+		relock(modes)
+	}
 	if err := ls.legacyLockStop(verb, os.Getenv); err != nil {
 		return configFailure(emit, err), nil
 	}
@@ -224,8 +227,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	var plan *pack.Plan
 	for round := 0; ; round++ {
+		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
 		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
-			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock"})
+			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
+			NoCache: verb == "lock" && req.Force})
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.

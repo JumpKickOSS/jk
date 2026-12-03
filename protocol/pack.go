@@ -717,7 +717,7 @@ const (
 	// ResolveFrozen: the lock is the truth. Packages come from Lock alone; a member the lock does
 	// not cover, or whose manifest the lock no longer satisfies, is an error diagnostic (and the
 	// job fails with exit 6), never a new resolution. jkd asks frozen when the lock's recorded
-	// inputs still match the manifests.
+	// inputs still match the manifests, except for jk lock, which always asks ResolveLock.
 	ResolveFrozen = "frozen"
 	// ResolveLock: keep what the lock holds where it still satisfies the manifests, resolve the
 	// rest, and answer the new lock section (jkd writes it). Without a lock, a fresh resolution.

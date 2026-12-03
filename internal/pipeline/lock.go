@@ -25,7 +25,7 @@ import (
 // input digest for the pack matches Workspace.LockInputs) resolves frozen: the lock is the truth
 // and nothing is solved. A pack whose inputs moved, or that has no section yet, resolves in lock
 // mode: it keeps what still holds, solves the rest, and the job writes the new section back. A
-// request to freshen the lock resolves in update mode.
+// request to freshen the lock resolves in update mode. jk lock never resolves frozen (relock).
 type lockState struct {
 	file   string
 	lock   *workspace.Lock // as read; nil when there is none or it does not parse
@@ -73,6 +73,20 @@ func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string
 		}
 	}
 	return ls, locks, modes
+}
+
+// relock turns every frozen mode into lock mode: the job asked for the lock itself (jk lock), so no
+// pack takes the lock as the truth because its manifests did not move. The recorded inputs cover
+// the manifests only; a lock missing a row a build demands (a compiler plugin's pin, a tool's, a
+// guard pack's: deleted by hand, or written by a jk that did not pin it yet) is completed in lock
+// mode, every version and digest it holds kept, and is up to date only when the pack's answer is
+// the section it was given. A build still reads it frozen and names jk lock, which now fixes it.
+func relock(modes map[string]string) {
+	for pk, mode := range modes {
+		if mode == protocol.ResolveFrozen {
+			modes[pk] = protocol.ResolveLock
+		}
+	}
 }
 
 // readFile reads the lock file into ls: this jk's lock, or the foreign file's error (and the old

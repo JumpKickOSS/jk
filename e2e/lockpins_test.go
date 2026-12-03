@@ -1,0 +1,132 @@
+package e2e
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/transport"
+)
+
+// jk lock writes every pin jk build demands (JK-XQ25N). The lock's recorded inputs cover the
+// manifests only, so a lock missing a row a build needs (deleted by hand, or written by a jk that
+// did not pin it yet) used to be read frozen by jk lock too: "up to date", and jk build failed
+// with "not pinned by digest … run `jk lock`", a loop. jk lock now resolves in lock mode whatever
+// the inputs say, keeping every version and digest the lock holds; -F also skips the plan cache.
+
+// dropLockRow removes the first blank-line separated row of the lock file that starts with header
+// and holds needle (a member section's last row keeps the section's closing quotes).
+func dropLockRow(t *testing.T, file, header, needle string) {
+	t.Helper()
+	blocks := strings.Split(read(t, file), "\n\n")
+	for i, b := range blocks {
+		if !strings.HasPrefix(strings.TrimLeft(b, "\n"), header) || !strings.Contains(b, needle) {
+			continue
+		}
+		if strings.HasSuffix(strings.TrimRight(b, "\n"), "'''") {
+			blocks[i] = "'''" + b[len(strings.TrimRight(b, "\n")):]
+		} else {
+			blocks = append(blocks[:i], blocks[i+1:]...)
+		}
+		write(t, file, strings.Join(blocks, "\n\n"))
+		return
+	}
+	t.Fatalf("%s has no %s row holding %q", file, header, needle)
+}
+
+// lastPlanCache is the reused and asked counts of the last "plan cache" line in a home's jkd log.
+func lastPlanCache(t *testing.T, home string) (reused, asked int) {
+	t.Helper()
+	b, err := os.ReadFile(transport.Paths(home).Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		var l struct {
+			Msg    string `json:"msg"`
+			Reused *int   `json:"reused"`
+			Asked  int    `json:"asked"`
+		}
+		if json.Unmarshal([]byte(lines[i]), &l) == nil && l.Msg == "plan cache" && l.Reused != nil {
+			return *l.Reused, l.Asked
+		}
+	}
+	t.Fatalf("no \"plan cache\" line in jkd's log")
+	return 0, 0
+}
+
+// TestJavaLockRestoresMissingPins: a Kotlin member with kotlinx.serialization's compiler plugin.
+// Each pinned row a build demands (the plugin's [[plugin]] row, the Kotlin compiler's closure row,
+// one jar of that closure) is deleted in turn: jk lock (and jk lock -F) writes it back as it was,
+// with no version moved, and jk build passes. Before the fix jk lock said "up to date" and the
+// build failed naming jk lock.
+func TestJavaLockRestoresMissingPins(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langkotlinplugin")
+	lock := filepath.Join(dir, "jk-lock.toml")
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	complete := read(t, lock)
+	if !strings.Contains(complete, "kotlin-serialization-compiler-plugin-embeddable") {
+		t.Fatalf("the lock does not pin the serialization plugin:\n%s", complete)
+	}
+	if r := e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build over the complete lock: %s", r)
+	}
+
+	// The demand: without the plugin's row the build refuses, naming jk lock.
+	dropLockRow(t, lock, "[[plugin]]", "kotlin-serialization-compiler-plugin-embeddable")
+	if r := e.jk(dir, "build", "-S"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "not pinned by digest") ||
+		!strings.Contains(r.stdout+r.stderr, "jk lock") {
+		t.Fatalf("jk build without the plugin's pin: want a failure naming jk lock, got %s", r)
+	}
+	write(t, lock, complete)
+
+	for _, c := range []struct {
+		name, header, needle string
+		args                 []string
+	}{
+		{"kotlin compiler plugin", "[[plugin]]", "kotlin-serialization-compiler-plugin-embeddable", []string{"lock"}},
+		{"kotlin compiler closure", "[[tool]]", "closure = [", []string{"lock", "-F"}},
+		{"one jar of the closure", "[[tool]]", `"org.jetbrains.kotlin:kotlin-compiler-embeddable"`, []string{"lock"}},
+	} {
+		dropLockRow(t, lock, c.header, c.needle)
+		r := e.jk(dir, c.args...)
+		if r.code != 0 {
+			t.Fatalf("%s: jk %s: %s", c.name, strings.Join(c.args, " "), r)
+		}
+		if strings.Contains(r.stdout+r.stderr, "is up to date") {
+			t.Errorf("%s: jk %s called a lock missing the row up to date: %s", c.name, strings.Join(c.args, " "), r)
+		}
+		if got := read(t, lock); got != complete {
+			t.Fatalf("%s: jk %s did not write the lock back as it was:\n%s", c.name, strings.Join(c.args, " "), got)
+		}
+		if r := e.jk(dir, "build", "-S"); r.code != 0 {
+			t.Fatalf("%s: jk build after jk %s: %s", c.name, strings.Join(c.args, " "), r)
+		}
+	}
+
+	// A complete lock is up to date, from the plan cache; -F asks the pack again.
+	if r := e.jk(dir, "lock"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "is up to date") {
+		t.Fatalf("jk lock over the complete lock: want up to date, got %s", r)
+	}
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock again: %s", r)
+	}
+	if reused, _ := lastPlanCache(t, e.home); reused == 0 {
+		t.Logf("a second jk lock reused nothing from the plan cache")
+	}
+	if r := e.jk(dir, "lock", "-F"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "is up to date") {
+		t.Fatalf("jk lock -F over the complete lock: want up to date, got %s", r)
+	}
+	if reused, asked := lastPlanCache(t, e.home); reused != 0 || asked == 0 {
+		t.Errorf("jk lock -F: the plan cache answered %d calls (asked %d), want every pack asked", reused, asked)
+	}
+	if got := read(t, lock); got != complete {
+		t.Errorf("jk lock -F moved the complete lock:\n%s", got)
+	}
+}

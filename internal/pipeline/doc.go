@@ -20,8 +20,9 @@
 //     Dependencies are added, prerequisites first.
 //  3. Plan through internal/pack: member/read (core fields, the root's tables for inheritance, the
 //     workspace's members), deps/resolve with each pack's section of <root>/jk-lock.toml (frozen
-//     while the lock's recorded inputs match the manifests, lock mode otherwise, update when the
-//     request freshens the lock; a changed section is written back), toolchain binding (below),
+//     while the lock's recorded inputs match the manifests, lock mode otherwise and always for jk
+//     lock, update when the request freshens the lock; a changed section is written back; jk lock
+//     -F answers nothing from the plan cache), toolchain binding (below),
 //     plan/actions. A resolution error exits 6. Pack diagnostics are emitted with
 //     workspace-relative locations, and a diagnostic that names a manifest key is given that
 //     key's file:line:col. A refused plan fails the job with its diagnostics.

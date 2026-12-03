@@ -313,7 +313,15 @@ func TestLockState(t *testing.T) {
 	if wrote, err := ls.write(same); err != nil || wrote {
 		t.Errorf("an unchanged section was rewritten: %v %v", wrote, err)
 	}
-	if _, _, modes = readLockState(load(), true); modes["go"] != protocol.ResolveUpdate {
+	// jk lock never takes a fresh lock as the truth: a row a build demands may be missing from it
+	// (JK-XQ25N), so it resolves in lock mode, keeping what the lock holds.
+	_, locks, modes = readLockState(load(), false)
+	relock(modes)
+	if modes["go"] != protocol.ResolveLock || string(locks["go"]) == "" {
+		t.Errorf("jk lock over a fresh lock: modes %v locks %s", modes, locks["go"])
+	}
+	_, _, modes = readLockState(load(), true)
+	if relock(modes); modes["go"] != protocol.ResolveUpdate {
 		t.Errorf("freshen: %v", modes)
 	}
 	writeFiles(t, root, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26\n"})

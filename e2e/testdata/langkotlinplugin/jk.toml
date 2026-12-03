@@ -1,0 +1,18 @@
+# A Kotlin compiler plugin the member declares ([[java.kotlin-plugins]]): kotlinx.serialization's
+# code generation, which the compile loads only with the digest jk-lock.toml pins.
+name    = "serdemo"
+version = "1.0.0"
+
+[java]
+group   = "com.example"
+version = 25
+kotlin  = "2.4.21"
+
+[java.application]
+main = "demo.MainKt"
+
+[[java.kotlin-plugins]]
+coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable"
+
+[java.dependencies]
+kotlinx-serialization-json = "1.12.0"
