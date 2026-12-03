@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
+import cc.jumpkick.lock.JdkPin;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import java.nio.file.Files;
@@ -120,5 +121,22 @@ class ResolutionsTest {
         Map<String, Object> r = members.read(
                 J.obj("member", name, "dir", d.toString(), "version", "33.5.0-jre", "workspace", workspace));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
+    }
+
+    /**
+     * The Java jk's [jdk] is not carried; the note says why and how to pin it here: the suggestion
+     * as a preference, a requirement with --exact.
+     */
+    @Test
+    void the_old_locks_jdk_is_named_with_the_command_that_pins_it() {
+        assertThat(Resolutions.droppedJdk(null)).isNull();
+        assertThat(Resolutions.droppedJdk(new JdkPin("", "", "", ""))).isNull();
+        assertThat(Resolutions.droppedJdk(JdkPin.suggested("temurin", "25.0.4.1")))
+                .contains("suggested the JDK temurin-25.0.4.1; this lock does not carry it")
+                .contains("any JDK of that line")
+                .endsWith("`jk toolchain pin jdk temurin-25.0.4.1`");
+        assertThat(Resolutions.droppedJdk(new JdkPin("", "", "zulu", "21.0.5")))
+                .isEqualTo("the Java jk's lock required the JDK zulu-21.0.5; this lock does not carry it:"
+                        + " to require it again, `jk toolchain pin jdk zulu-21.0.5 --exact`");
     }
 }
