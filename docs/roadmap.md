@@ -58,7 +58,9 @@ direction, this file wins and `plan.md` is to be brought into line.
    roots as the member's layout, Boot's executable jar with the Grails line; no dev mode, no GSP
    precompilation, as under jk 0.60.0). **IntelliJ Platform plugins are in** (branch
    `batteries3`: the platform's modules provided to the compile, the tests in a headless IDE on
-   the distribution's jars, the plugin zip; no sandbox IDE, verifier or Marketplace publishing).
+   the distribution's jars, the plugin zip; no sandbox IDE, verifier or Marketplace publishing;
+   since branch `provided-kotlin`, JK-CAYY1, the provided jars reach kotlinc, groovyc and KSP as
+   they reach javac, so a Kotlin or Groovy IntelliJ member compiles).
    **Android is out of 0.70.0** (the owner's decision of 2026-12-01, JK-SEGFA: "Refuse Android
    loudly for 0.70.0"; planned after the first release): a member with an `[android]` table,
    `jk import` of a Gradle build that Gradle would build as Android (a project it includes

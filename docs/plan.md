@@ -1264,8 +1264,14 @@ tool and the paths in the worker's spec; the test-runtime ones fetched only wher
 JUnit Platform launcher on the tests' class path, not below it, when a provided jar registers a
 launcher service (the platform test framework's session listener). A packager's `[packaging]
 artifact-extension` names the jar action's output (`<name>-<version>.zip`). Groovy gets the
-grails-app roots; Kotlin or Groovy in an IntelliJ member does not see the provided jars (javac
-does). A member with no plugin table pays one map read per root lookup and nothing else. Tests
+grails-app roots; Kotlin or Groovy in an IntelliJ member did not see the provided jars (javac
+did) until branch `provided-kotlin` (JK-CAYY1): every compile worker (javac and Scala's joint
+compile, kotlinc, groovyc, KSP) takes its classpath from `PluginProvided.compileClasspath`, and
+the Kotlin, Groovy and KSP compiles ahead of javac take the provided tools' inputs with javac's
+classpath (`Langs.classpathOf`), so a changed provided jar compiles them again; e2e
+`TestJavaProvidedJarsReachEveryCompiler` (offline: a fake platform in a private repository; a
+Kotlin, a Groovy, a mixed and a Java member; the Kotlin member's tests see the `plugins` and
+`requires` bundled plugins and not an unnamed one). A member with no plugin table pays one map read per root lookup and nothing else. Tests
 that failed before: `PluginsTest` (a step that lists jars for the test JVMs runs; both carried),
 `PluginProvidedTest`, `PluginRootsTest`, Go `TestJavaSaysWhatItDoesNotBuild/grails` (network),
 e2e `TestJavaGrails` (network) and `TestJavaIntellij` (`JK_E2E_INTELLIJ=1`: the distribution is

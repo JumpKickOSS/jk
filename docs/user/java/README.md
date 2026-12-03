@@ -240,7 +240,9 @@ junit = "junit:junit:4.13.2"        # the platform's test bases are JUnit 3 Test
   `<idea-version since-build … until-build …>`, and the module's runtime dependencies.
 
 Not done, as under jk 0.60.0: running a sandbox IDE, the plugin verifier, Marketplace publishing.
-Kotlin or Groovy sources in an `[java.intellij]` member do not see the provided platform jars.
+Kotlin and Groovy sources compile against the provided platform jars as Java does. The bundled
+plugins `plugins` names join the test JVMs, not the compile: code that uses a bundled plugin's
+classes names that plugin's modules in `libraries` too.
 
 ## How it performs
 
