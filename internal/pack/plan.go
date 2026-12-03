@@ -606,7 +606,7 @@ func node(pa *PlannedAction, d protocol.Descriptor) *sched.Node {
 	n := &sched.Node{ID: pa.ID, Kind: pa.Kind, Stage: sched.Stage(stage), Deps: deps, Data: pa}
 	if c := pa.Cost; c != nil {
 		n.Weight = c.Weight
-		n.Needs = sched.Needs{Memory: c.MemoryBytes + c.ChildBytes, Slots: c.Threads}
+		n.Needs = sched.Needs{Memory: c.MemoryBytes + c.ChildBytes, Slots: c.Threads, Locks: c.Locks}
 	}
 	return n
 }

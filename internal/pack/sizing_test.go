@@ -105,3 +105,17 @@ func TestHostMemory(t *testing.T) {
 		t.Errorf("a host short of memory: %d, want the default %d", got, proc.GiB)
 	}
 }
+
+// An action's declared locks reach the scheduler (two actions naming one never run at once);
+// its memory and threads as before.
+func TestNodeCarriesCostLocks(t *testing.T) {
+	pa := &PlannedAction{Action: protocol.Action{ID: "a", Kind: "x:lint", Stage: "check",
+		Cost: &protocol.Cost{MemoryBytes: 10, ChildBytes: 5, Threads: 2, Locks: []string{"x:tools"}}}}
+	n := node(pa, protocol.Descriptor{})
+	if got := n.Needs.Locks; len(got) != 1 || got[0] != "x:tools" {
+		t.Fatalf("locks %v, want [x:tools]", got)
+	}
+	if n.Needs.Memory != 15 || n.Needs.Slots != 2 {
+		t.Fatalf("needs %+v", n.Needs)
+	}
+}

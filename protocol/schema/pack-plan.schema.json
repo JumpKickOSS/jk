@@ -758,6 +758,11 @@
         "childBasis": {
           "type": "string",
           "description": "What a remembered demand of those processes holds under, in the pack's own words (the runtime's line, the flags that shape its memory): a demand remembered under another basis is not handed back."
+        },
+        "locks": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Names the action holds exclusively while it runs: two actions naming one lock, in any job, never run at once (a pack's memory-heavy tools kept one at a time off the job's critical path). Not keyed."
         }
       },
       "additionalProperties": false

@@ -1245,6 +1245,10 @@ type Cost struct {
 	// words (the runtime's line, the flags that shape its memory): a demand remembered under
 	// another basis is not handed back. Absent is a basis of its own.
 	ChildBasis string `json:"childBasis,omitempty"`
+	// Locks are names the action holds exclusively while it runs: two actions naming one lock,
+	// in any job, never run at once (a pack's memory-heavy tools kept one at a time where they
+	// are not on the job's critical path). Waiting for one is said as such; it is not keyed.
+	Locks []string `json:"locks,omitempty"`
 }
 
 // TestReporting says how an action reports test results: neutral (its worker streams them) or
