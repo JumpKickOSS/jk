@@ -90,8 +90,16 @@ those, a member with a `jk.toml` takes the workspace root's pack. The core holds
 pack's top-level names, and names no language: `java` reaches it only as a pack id from a
 descriptor.
 
-A root's `[java.…]` tables are inherited by its members as the flat ones were: the pack applies
-`rootTables` (or, for a workspace jk's engine reads as its own, jk's own inheritance).
+A root's tables are inherited by its members as the flat ones were (or, for a workspace jk's
+engine reads as its own, by jk's own inheritance). From `rootTables` the Java pack writes the
+root's `[java]` `group`, `version` and `kotlin`/`groovy`/`scala` versions in front of a member that
+sets none, and folds the root's catalog, BOMs and managed pins into its solve; from the root's
+`jk.toml` it merges, by the Java jk's rules (`WorkspaceLoader`, `packs/java/.../RootInheritance`),
+the root's profiles (`[profiles.<n>]` with `[profiles.<n>.java]`; same-named ones merge), its
+`[test.suites.<n>]` (a member adds settings, never claims), its `[publish]` with `[java.publish]`
+(for a member that writes none; `skip` excepted), its `[java.image]` registry facts and its `[env]
+scope` (for a member that names none). The Java jk's `[env] strict` has no place here (tests get
+the caller's environment); the rewriter drops it with a note.
 
 ## The Java table
 
@@ -111,6 +119,7 @@ with its shape: a key stays a key (`group = "g"` → `[java] group = "g"`), a ta
 | `[workspace.dependencies]` | `[workspace.java.dependencies]` |
 | `[profiles.<name>] javac = […]` | `[profiles.<name>] java.javac = […]` (that is, `[profiles.<name>.java] javac`) |
 | `[test]`, `[publish]`, `[format]` | split, below |
+| `[env] strict` | dropped, with a note: tests get the caller's environment, so there is no allow-list to keep them to |
 
 ## The splits
 
@@ -182,8 +191,11 @@ error is that this jk.toml is in the format of jk 0.60 and earlier, naming what 
 slip, not a migration). A current manifest pays nothing: the shape is looked at only after a parse
 failed. A `jk-lock.toml` whose top level says `generated-by = "jk …"` is that jk's lock
 (`workspace.LegacyLockError`): every job stops on it before any work, naming `jk migrate`, except
-`jk lock`, which converts it (`JK_LEGACY_LOCK=read` lets a job read it as before; jk's own tests use
-it for jk's tree, which must stay buildable by the pinned Java jk).
+`jk lock`, which converts it. `JK_LEGACY_LOCK=read`, in jkd's own environment (the daemon's, not
+a job's), lets a job read it as before; it exists for jk's tree, whose copies jk's tests rewrite
+while the tree itself stays buildable by the pinned Java jk. A user has no use for it: an old lock
+beside migrated manifests is a half-done migration (the old jk refuses those manifests, so no tree
+serves both jks), and `jk lock` or `jk migrate` finishes it.
 
 `jk migrate` (`cmd/jk/migrate.go`) runs each installed pack's rewriter (`pack.json` `"migrate"`:
 the Java pack's is `bin/jk-manifest-rewrite`, this section's tool, so the rules have one
@@ -192,7 +204,9 @@ resolving pack (`{"adopt": "<text>"}` in place of its section, lock mode; `proto
 with the old file set aside while the packs read the workspace. The Java pack takes each member's
 rows of it as the prior of its solve, so every version and digest stays, and reports what was kept,
 moved, added and left out. Members a pack refuses are named and the others' pins written. Write by
-default, `--dry-run`, `--allow-dirty` (a dirty git tree is refused): `docs/user/java/migrating.md`.
+default, `--dry-run` (the same report, the lock's included, from the migration of a scratch copy
+under the jk home, removed after), `--allow-dirty` (a dirty git tree is refused):
+`docs/user/java/migrating.md`.
 
 ## The rewriter
 

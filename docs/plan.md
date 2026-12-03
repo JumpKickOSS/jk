@@ -2973,6 +2973,36 @@ a local site (`docs/design/release.md`, the runbook and the pre-tag checklist). 
 bucket repositories, the SDK on Central, everything the runbook lists under "What only the real
 release proves".
 
+**`jk migrate` follow-ups: root inheritance, the lock in a dry run, the old home** (branch
+`migrate-rest`, worker w-migrate, 2026-12-03; ticket JK-5JBTY; `docs/user/java/migrating.md`).
+- *A member takes the root's workspace facts.* Besides version, group, the language versions, the
+  catalog, BOMs and managed pins, a member of a workspace in jkd's format now takes, by the Java
+  jk's rules (`WorkspaceLoader`), the root's profiles (so `jk test -p ci`, which jkd checks against
+  the root, reaches a member that declares none: it was refused there as "no profile named"),
+  `[test.suites.<n>]`, `[publish]` with `[java.publish]` (`skip` excepted), the `[java.image]`
+  registry facts and `[env] scope` (`RootInheritance`, read from the root's `jk.toml` through the
+  manifest overlay). The Java jk's `[env] strict` went with the allow-list: jkd refuses it, and the
+  rewriter drops it with a note that `jk migrate` prints (`manifest.Dropped`, `Notes`). Tests:
+  `MembersTest` (one per key), `TestJavaMembersTakeTheRootsProfilesAndSuites`, `TestRewrite`,
+  `TestNotes`.
+- *`jk migrate --dry-run` previews the lock.* The migration runs on a scratch copy under the jk
+  home (the tree `jk verify` copies), and its `jk lock` report (rows kept, moved with their
+  reasons, added, left out; members refused) is printed as the workspace's, "wrote" read as "would
+  write"; the copy is removed and the exit is the real run's (`previewLock`; `TestJavaMigrate`).
+- *The old lock's `[jdk]`* is not carried, deliberately (its `suggested-version` was the JDK that jk
+  locked with, and a key here names the Java level only); the note now names the command that pins
+  it, and a `required-version` (dropped silently before) is named with `--exact`
+  (`Resolutions.droppedJdk`, `ResolutionsTest`).
+- *`jk storage` knows the old jk's leftovers.* `lib/jk-engine`, `cache/sha256` and
+  `cache/actions.jk-0.60` are listed with their sizes, an old engine still running from the home is
+  named (a process whose command line names `<home>/lib/jk-engine`, through `ps`; not on Windows),
+  and `jk storage --remove-old` stops it (SIGTERM, a kill after ten seconds) and removes them; at a
+  terminal `jk storage` asks (`internal/oldhome`; `TestStorageReportsAndRemovesTheOldJksLeftovers`,
+  `TestStorageStopsAnOldEngineStillRunning`, `TestEnginesAreThisHomesOnly`).
+- *`JK_LEGACY_LOCK=read` stays jk's own.* It is read from jkd's environment, and no user tree needs
+  it: the old jk refuses migrated manifests, so an old lock beside them is a half-done migration
+  that `jk lock` finishes (`docs/manifest.md`).
+
 ---
 
 ## 10. Open, with defaults (none blocks phase 0)

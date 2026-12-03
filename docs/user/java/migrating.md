@@ -20,7 +20,7 @@ A lock of the old format is refused the same way (`jk-lock.toml was written by j
 Commit (or stash) your work first, then, anywhere in the workspace:
 
 ```
-jk migrate --dry-run   # what would change; writes nothing
+jk migrate --dry-run   # what would change, the lock included; writes nothing
 jk migrate             # does it
 ```
 
@@ -43,6 +43,11 @@ workspace it lists). It:
    member. Rows no member reaches any more are named and dropped. A version that moves is a warning
    that names it (see below for the cases seen);
 4. prints every file it wrote.
+
+`--dry-run` prints the same plan and the same lock report (every row kept, moved, added or left
+out, and every member refused) without writing: it runs the migration on a scratch copy of the
+workspace under the jk home, prints what the copy's lock became as what the workspace's would
+become, and removes the copy. It exits 1 where the migration would.
 
 Run it twice and the second run says `nothing to migrate: already in this jk's format`.
 
@@ -109,6 +114,31 @@ member reaches any more is left out and named; that is not a move.
 The old lock's pins of the build plugins jk 0.60 shipped (`cc.jumpkick:jk-grails`, …) are not
 carried: this release ships its own.
 
+The old lock's `[jdk]` is not carried either, and the migration says so with the command that
+pins it here. Its `suggested-version` was the JDK that jk happened to lock with, not a choice:
+this jk's lock names the Java level a member asks for, and any JDK of that line builds it
+(`jk toolchain pin jdk temurin-25.0.4.1` makes one a preference). A `required-version` was a
+choice: `jk toolchain pin jdk <vendor>-<version> --exact` makes it one again.
+
+## What a member takes from the workspace root
+
+As under the old jk, a member takes from the root what it does not write itself: `version`, `[java]
+group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versions, the catalog
+(`[workspace.java.dependencies]`), the BOMs and managed pins, and these workspace facts, by the old
+jk's rules:
+
+| Root table | What a member gets |
+|---|---|
+| `[profiles.<name>]` (with `[profiles.<name>.java]`) | every profile the root declares; one the member declares too is merged (`env` and `jvm-args` add, a name both set takes the root's value; the root's `javac` wins) |
+| `[test.suites.<name>]` | every suite the root declares; a member may add `env`, `jvm-args`, `system-properties` or a `timeout` to one, not change which tests it claims |
+| `[publish]` with `[java.publish]` | the root's whole table when the member writes none, except `skip` |
+| `[java.image]` | the registry facts (registry, base, user, env, labels, tag, platforms), never the image's name, entry point or ports |
+| `[env] scope` | the root's when the member names none (`require`, `optional` and `vars` stay the root's) |
+
+The old jk's `[env] strict` is gone with the allow-list it kept (tests get the caller's
+environment, and a result is keyed on the variables it read): this jk refuses the key, and `jk
+migrate` drops it from every manifest with a note.
+
 ## Your jk home
 
 The installer replaces the `jk` binary in `~/.jk/bin`; the rest of `~/.jk` stays.
@@ -120,19 +150,18 @@ The installer replaces the `jk` binary in `~/.jk/bin`; the rest of `~/.jk` stays
 | `state/trusted-plugins.toml`, `state/trusted-sources.toml` | read: the trust lists keep their format |
 | JDKs installed by `jk jdk install` (`~/.jdks`) | found by discovery |
 | `cache/actions/` (the old action records) | renamed once to `cache/actions.jk-0.60`, so that this jk's cache prune never takes them for its own junk; nothing reads them |
-| `lib/jk-engine`, `state/engine`, `cache/sha256`, `changes/`, `test-store/` | left as they are, unread |
+| `lib/jk-engine`, `cache/sha256` | unread; `jk storage` lists them (with `cache/actions.jk-0.60`) and their sizes, and `jk storage --remove-old` removes them |
+| `state/engine`, `changes/`, `test-store/` | left as they are, unread |
 | `creds/` (registry logins) | read in place: the same files and format; a login whose secret the old jk kept in the OS keychain is not read by jkd itself |
 
-Nothing is deleted. The old engine, if it was running, keeps running until it idles out; `jk
-daemon stop` stops this jk's daemon, not that one.
+Nothing is deleted on its own. The old engine, if it was running, keeps running until it idles
+out; `jk daemon stop` stops this jk's daemon, not that one. `jk storage` says when it still runs
+from the home (Linux and macOS: a process whose command line names `<home>/lib/jk-engine`), and
+`jk storage --remove-old` stops it (it is asked to end, then killed after ten seconds) before it
+removes the leftovers. At a terminal, `jk storage` asks whether to do that now.
 
 ## What is missing
 
-- The old engine's leftovers (`lib/jk-engine`, `cache/sha256`, `cache/actions.jk-0.60`, …) are not
-  reported or offered for removal (`jk storage` does not know them).
-- `jk migrate --dry-run` cannot show what the lock translation will add or move: that is known only
-  once the lock is resolved.
-- The old lock's JDK suggestion (`[jdk] suggested-version`) is not carried; `jk toolchain pin`
-  pins one.
+- On Windows, `jk storage` does not find an old engine still running.
 - The first build after a migration rewrites the JumpKick section of `AGENTS.md` and `CLAUDE.md`
   for this jk (as every build does when the section is out of date).
