@@ -7298,3 +7298,20 @@ Cost on helm v3.19.0 (no-op `jk build -S`, 30 runs, twice, load 1.4–11): the c
 phase 679/691 → 716/724 µs median (+35 µs, about 5%: the extra stats of Go-less directories), the
 plan 2.31/2.31 → 2.44/2.42 ms, the wall 9 → 9 ms median. A real `go list` (engine restarted, 7 runs,
 twice) 223/227 → 226/221 ms: the walk after it is lost in the noise.
+
+## Branch `provided-kotlin`: a plugin's provided jars reach kotlinc, groovyc and KSP (2026-12-03, worker w-provided, JK-CAYY1)
+
+Before, on main `bdab735d` with the pack assembled from it, the new e2e
+`TestJavaProvidedJarsReachEveryCompiler` (a fake IntelliJ platform in a private file repository,
+offline) failed for the reason the ticket gives: the Kotlin and the mixed member stopped at
+`K.kt:3:21 Unresolved reference 'intellij'`, the Groovy one at `unable to resolve class
+com.intellij.fake.Thing`; javac alone saw the provided jar. After: all four members pass. With the
+fix's worker half but not its key half (`Langs.classpathOf` taking `classpath` inputs only), the
+step after the platform moves `Thing` leaves `compile-kotlin` and `compile-groovy` `cached`: the
+test fails there, so it holds the key. Gate on `171b9279` (build home `/var/tmp/w-provided/buildhome`):
+assemble rc 0, guard rc 0 (no KeyContract change asked), `checks.sh` rc 0 (369 s, load 5–9),
+`go test ./e2e ./packs/java/...` rc 0 (374 s, load 8–38), `TestSelfHostJavaTree` passed at load
+3.9: cold 36.6 s, tree peak 2,005 MiB, jkd 80 MiB, no-op 0.108 s, body edit 0.43 s, ABI edit
+10.2 s (last 37.2 s, 2,253 MiB, ABI 10.4 s; one run). `jk test -m server/pack-host` in the build
+home: 2,053 of 2,054 passed; `UnixSocketPathsTest#the_short_root_leaves_room_for_a_real_engine_socket_name`
+(jk-host, untouched) failed on this build home's temp root length.
