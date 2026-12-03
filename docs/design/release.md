@@ -761,10 +761,11 @@ On the commit to be tagged, before step 8:
 - [ ] **The release workflow's build job** passes on the commit as a rehearsal
       (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main`; "Rehearsing the release
       workflow").
-- [ ] **The starter guard packs of the previous release are answered.** When the version moves,
-      `GuardPins.SAME_STARTER_PACKS_AS` (and `starterPacksShipped` in `packs/java/version_test.go`)
-      names the release before it whose rules are unchanged, or a project that release made fails
-      `jk guard` after the update (the rehearsal's update step shows it).
+- [ ] **The starter guard packs are recorded at this version.** `packs/java/guards/released.txt` has
+      this version's line for every starter pack; `TestStarterPacksRecorded` (in the checks) fails
+      the version commit until it does, naming the lines (`JK_STARTER_PACKS_RECORD=1` appends them),
+      and holds every earlier release tag to its packs. Nothing to edit per release beyond that: a
+      later jk answers this release's pins from the record (the rehearsal's update step shows it).
 - [ ] **The scoreboard and the examples re-run on the tip** (`e2e/BENCH.md`'s scoreboard, every
       jk-examples scenario), and the figures quoted in the notes are the committed ones.
 - [ ] **The host-name scrub of the benchmark documents** is done (`e2e/BENCH.md`, `docs/`): no private

@@ -158,6 +158,10 @@ s = open("CHANGELOG.md").read(); i = s.index("\n## ") + 1
 open("CHANGELOG.md", "w").write(s[:i] + f"## {sys.argv[1]}\n\nA rehearsal of the next release.\n\n" + s[i:])
 PY
   (cd packs/java && go test -count=1 -run 'TestOneVersion$' .) || fail "TestOneVersion after setting $V"
+  # The starter guard packs recorded at the new version, as the version commit must (it fails
+  # TestStarterPacksRecorded otherwise).
+  (cd packs/java && JK_STARTER_PACKS_RECORD=1 go test -count=1 -run 'TestStarterPacksRecorded$' . >/dev/null &&
+    go test -count=1 -run 'TestStarterPacksRecorded$' .) || fail "TestStarterPacksRecorded after setting $V"
   git -c user.name=rehearsal -c user.email=rehearsal@invalid commit -q -am "rehearsal: version $V"
   ok "$V set in $(git show --stat --format= HEAD | tail -1)"
   REASSEMBLE=1

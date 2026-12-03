@@ -8,6 +8,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
+import cc.jumpkick.testing.RepoRoot;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -76,18 +77,61 @@ class GuardPinsTest {
     }
 
     @Test
-    void onlyAStarterPackAtThisPacksVersionIsShipped() throws Exception {
-        assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:0.60.0")))
+    void aStarterPackAtAnEarlierReleaseIsShippedOnlyWhenThatReleaseShippedTheseFiles(@TempDir Path tmp)
+            throws Exception {
+        Path guards = tmp.resolve("guards");
+        Path lib = pack(guards.resolve("library"), "[guards.no-x]\nkind = \"forbid\"\n");
+        String files = GuardPins.filesDigest(lib);
+        Files.writeString(
+                guards.resolve(GuardPins.RELEASED),
+                "# a comment\n0.69.0 library " + files + "\n0.68.0 library " + "0".repeat(64) + "\n",
+                StandardCharsets.UTF_8);
+        GuardPins.Starters all =
+                new GuardPins.Starters(GuardPins.shippedIn(guards), GuardPins.releasedIn(guards));
+        GuardPins.Shipped now = all.shipped().get("library");
+        assertThat(now.files()).isEqualTo(files);
+
+        assertThat(GuardPins.shippedFor(at("library", PackHostMain.VERSION), all)).isSameAs(now);
+        // The record says 0.69.0 shipped these files: the same jar answers its pin.
+        assertThat(GuardPins.shippedFor(at("library", "0.69.0"), all)).isSameAs(now);
+        assertThat(GuardPins.otherRules(at("library", "0.69.0"), all)).isFalse();
+        // 0.68.0 shipped other rules: never answered with these, and said so.
+        assertThat(GuardPins.shippedFor(at("library", "0.68.0"), all)).isNull();
+        assertThat(GuardPins.otherRules(at("library", "0.68.0"), all)).isTrue();
+        // A version the record does not name, a pack this pack does not ship, another group.
+        assertThat(GuardPins.shippedFor(at("library", "0.0.1"), all)).isNull();
+        assertThat(GuardPins.otherRules(at("library", "0.0.1"), all)).isFalse();
+        assertThat(GuardPins.shippedFor(at("spring", "0.69.0"), all)).isNull();
+        assertThat(GuardPins.shippedFor(
+                        GuardPacks.Coordinate.parse("com.acme:library:" + PackHostMain.VERSION), all))
                 .isNull();
-        assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:0.0.1")))
-                .isNull();
-        // An earlier release with the same starter packs: the same jar as this version's, so its pins hold.
-        for (String earlier : GuardPins.SAME_STARTER_PACKS_AS) {
-            assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:" + earlier)))
-                    .isSameAs(GuardPins.shippedFor(
-                            GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:" + PackHostMain.VERSION)));
+    }
+
+    @Test
+    void theFilesDigestIsTheOneTheGoTestRecords(@TempDir Path tmp) throws Exception {
+        // sha256 over "a-b\0x\0" + "a/c\0y\0" (path order puts '-' before '/'), as version_test.go sums it.
+        Path dir = Files.createDirectories(tmp.resolve("p/a"));
+        Files.writeString(dir.resolve("c"), "y");
+        Files.writeString(tmp.resolve("p/a-b"), "x");
+        assertThat(GuardPins.filesDigest(tmp.resolve("p")))
+                .isEqualTo(Hashing.sha256Hex("a-b\0x\0a/c\0y\0".getBytes(StandardCharsets.UTF_8)));
+        assertThat(GuardPins.releasedIn(tmp)).isEmpty();
+    }
+
+    @Test
+    void theTreesStarterPacksAreRecordedAtThisVersion() throws Exception {
+        Path guards = RepoRoot.dir(GuardPinsTest.class, "../guards");
+        Map<String, String> released = GuardPins.releasedIn(guards);
+        Map<String, GuardPins.Shipped> shipped = GuardPins.shippedIn(guards);
+        assertThat(shipped).isNotEmpty();
+        for (GuardPins.Shipped s : shipped.values()) {
+            assertThat(released.get(PackHostMain.VERSION + " " + s.artifact()))
+                    .as(s.artifact() + " at " + PackHostMain.VERSION + " in " + GuardPins.RELEASED)
+                    .isEqualTo(s.files());
         }
-        assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("com.acme:library:" + PackHostMain.VERSION)))
-                .isNull();
+    }
+
+    private static GuardPacks.Coordinate at(String pack, String version) {
+        return GuardPacks.Coordinate.parse("cc.jumpkick.guards:" + pack + ":" + version);
     }
 }

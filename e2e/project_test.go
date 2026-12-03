@@ -217,7 +217,7 @@ func starterPackGuard(t *testing.T, e *env, dir string) {
 	write(t, rulesFile, rules)
 	// A project jk 0.70.0 made or migrated pins its starter packs at 0.70.0, which were published
 	// only inside that release's pack: the pack ships the same rules, so the pin still guards
-	// (GuardPins.SAME_STARTER_PACKS_AS) instead of "not in any repository" after jk self update.
+	// (guards/released.txt, GuardPins.shippedFor) instead of "not in any repository" after jk self update.
 	if version != "0.70.0" {
 		write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "cc.jumpkick.guards:library:0.70.0", 1))
 		if r := e.jk(dir, "-O", "jsonl", "guard"); r.code != 0 || !strings.Contains(r.stdout, "5 rules over 1 member, clean") {

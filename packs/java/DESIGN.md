@@ -259,9 +259,18 @@ pack ships, else `<repository>+<url>` as jk's `[[plugin]]` rows say it). `lock` 
 each root of the members they resolve again (`GuardPins`); `frozen` keeps the rows. The starter
 packs (`cc.jumpkick.guards:{library,spring,monorepo,quarkus,helidon,android}`, which `jk new`'s
 templates extend at the pack's version, `$jk_version$`) ship in `guards/<name>/` beside `lib/`, each
-made a jar byte for byte the same from the same files, so its digest is a function of its rules; any
-other pack or version is fetched as jk's lock fetches one. A pack that cannot be pinned is a warning
-on the resolve and the guard's refusal by name. A jk workspace whose members read its own
+made a jar byte for byte the same from the same files, so its digest is a function of its rules.
+They are published nowhere else, so a project an earlier release made keeps pinning that release's
+version: `guards/released.txt` records, per release and pack, the digest of the pack's files, and a
+starter pack pinned at an earlier release is answered with this pack's jar exactly when that
+release's line is the pack's files now (the same rules, the same jar, the same lock row). A release
+whose line differs shipped other rules, and its pin is never answered with these: it keeps the
+lock's row if the store holds that jar, else it is refused by name, saying to pin this version.
+The record cannot fall behind: `packs/java/version_test.go` (`TestStarterPacksRecorded`, in the
+checks) fails a tree whose version has no lines, naming them (`JK_STARTER_PACKS_RECORD=1` appends
+them), and holds every release tag the checkout has to the packs at that tag. Any other pack or
+version is fetched as jk's lock fetches one. A pack that cannot be pinned is a warning on the
+resolve and the guard's refusal by name. A jk workspace whose members read its own
 jk-format lock (jk's tree, a workspace the Java jk locked) gets no rows: jkd never writes that file,
 and the guard reads it as it is, with the pin of each starter pack the rules extend at the pack's
 version put in for the Java jk's release it records (`Quality.ownLockView`, an info diagnostic).
