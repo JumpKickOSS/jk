@@ -20,10 +20,13 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The templates jk's own distribution carries: {@code app} and {@code library} in every language
- * that has them, copied from the checkout's {@code templates/} into the engine jar at {@link
- * #RESOURCE_ROOT}. They are the index's last layer, so {@code jk new} works on a fresh home with no
- * catalogue clone and no network, and a catalogue copy of the same id always wins.
+ * The templates the Java pack carries: every template {@code jk new} offers that no plugin bundles
+ * ({@code app}, {@code library}, {@code cli}, the plugin template, the Spring Boot and Ktor
+ * starters, …), kept in this source tree at {@link #RESOURCE_ROOT} and shipped in the engine jar,
+ * so they are versioned and released with the pack. They are the index's last layer, so {@code jk
+ * new} works on a fresh home with no network, and a copy of the same id in a configured catalogue
+ * or a local templates directory wins. {@code e2e} {@code TestJavaNewEveryTemplate} makes, tests,
+ * builds and guards every one.
  */
 public final class ShippedTemplates {
 

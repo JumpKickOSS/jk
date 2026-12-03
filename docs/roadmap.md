@@ -92,6 +92,23 @@ direction, this file wins and `plan.md` is to be brought into line.
    `languageVersion` is written as the `jdk` table's soft suggestion, and nothing like a profile fold
    exists there.
 
+9. **Templates live beside the pack that owns them and ship with it** (JK-ZH3SG, 2026-12-03;
+   decided by worker w-templates, reversible by reverting its commit). Every template `jk new`
+   offers has its source in this repository: the Java pack's own in
+   `packs/java/jvm/server/engine/src/main/resources/cc/jumpkick/giter8/shipped` (the engine jar),
+   a plugin's in `packs/java/jvm/plugins/<plugin>/src/main/resources/templates` (the plugin's
+   jar), so a template is versioned, released and fixed with the pack, offline from the first
+   run, and `jk new` lists what the installed packs offer (the core names no language). The ten
+   templates that had lived only in the Java-only jk's catalogue (`JumpKickOSS/jk-templates`,
+   cloned by `git` from GitHub's head on the first `jk new` of a template the pack lacked,
+   unversioned against the release, and once cloned shadowing the shipped copies) came from
+   `jk-java/templates/` (identical to the catalogue's head). That clone is retired: `[templates]
+   official` now defaults to none (a catalogue a user configures, and `[templates.sources]`, still
+   work), and a clone an earlier release left in the store is not listed. One checkout stays
+   canonical, so no side repository. The templates' own manifests stay in the Java-only jk's flat
+   format, which `jk new` moves through the pack's rewriter; `TestJavaNewEveryTemplate` holds every
+   template in the tree to jkd's format, tests that ran, a build, the guard and an unchanged tree.
+
 ## Two products, one engine
 
 Decided by the owner, 2026-11-28. The names are working names; he may rename later.
@@ -379,6 +396,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   of `packs/java/jvm` under the pinned jk: 136 failures on main (files of jk-java's root, a
   private home's temp paths), none now; `scripts/ci/java-pack-tests.sh` runs it (`docs/plan.md`
   Status). The daily CI job and the merge gate run it (`scripts/ci/gate.sh packtests`, branch `ciguard`); every push runs the pinned jk's guard over the tree.
+- **Templates: 24 of 26 pass, guarded** (branch `templates-home`, JK-ZH3SG, decision 9). All 26
+  templates `jk new` offers now have their source here (the ten the Java-only jk's catalogue held
+  came in) and `TestJavaNewEveryTemplate` runs in the e2e suite for every one the tree holds, no
+  list: jkd's manifest format, tests that ran (none is a failure), two builds, `jk guard`, an
+  unchanged tree. Offline from this machine's stores 19 pass and 7 skip as needing the network;
+  with the network (CI's daily network job) 5 of those 7 pass. Failing, product bugs in 0.70.1 as
+  on main: `java/plugin` (its test JVM lacks `cc.jumpkick.host.Log`) and `kotlin/quarkus/hello`
+  (Quarkus' Kotlin REST runtime missing from the test classpath though locked); `groovy/grails/hello`
+  had no test and now has one.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

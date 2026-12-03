@@ -15,8 +15,8 @@ import org.tomlj.TomlTable;
  *
  * <pre>{@code
  * [templates]
- * # Optional override of the official monorepo (default: JumpKickOSS/jk-templates).
- * official = "https://github.com/JumpKickOSS/jk-templates"
+ * # Optional: a catalogue jk new clones and lists before the templates the pack ships (default: none).
+ * official = "https://git.example/corp/jk-templates.git"
  *
  * # Third-party monorepos or single-template git roots (name → url or table).
  * [templates.sources]
@@ -24,15 +24,21 @@ import org.tomlj.TomlTable;
  * corp = { url = "https://git.example/corp/jk-templates.git", rev = "main" }
  * }</pre>
  *
- * <p>Lenient: missing/malformed config never fails a command — falls back to the built-in official
- * URI and an empty third-party list. There is no env layer here, which is why {@link
+ * <p>The templates JumpKick offers ship inside the Java pack, versioned with the release; the
+ * separate catalogue the Java-only jk cloned at {@code jk new} time ({@link #RETIRED_OFFICIAL}) is
+ * no longer a default, so with no {@code official} set nothing is cloned. Lenient: missing/malformed config never fails a command — falls back to no
+ * official catalogue and an empty third-party list. There is no env layer here, which is why {@link
  * MachineConfig#layer} is called with one argument: the precedence is the same rule with one fewer
  * layer, not a different rule.
  */
 public record JkTemplatesConfig(String officialUrl, List<Source> sources) {
 
-    /** Default official first-party templates monorepo. */
-    public static final String DEFAULT_OFFICIAL = "https://github.com/JumpKickOSS/jk-templates";
+    /**
+     * The catalogue the Java-only jk cloned by default. Its templates now ship in the Java pack, so it
+     * is no longer a default: a clone of it an earlier release left in the store is not listed
+     * unless {@code [templates] official} names it again (it would shadow the shipped copies).
+     */
+    public static final String RETIRED_OFFICIAL = "https://github.com/JumpKickOSS/jk-templates";
 
     /** The {@code [templates]} table and its key. */
     public static final UserConfigTable TEMPLATES = UserConfigTable.of("templates");
@@ -42,8 +48,8 @@ public record JkTemplatesConfig(String officialUrl, List<Source> sources) {
     /** {@code [templates.sources]}: names the user chooses. */
     public static final UserConfigTable SOURCES = UserConfigTable.open("templates", "sources");
 
-    /** {@code [templates] official}: a blank override is not an override. */
-    private static final MachineConfig<String> OFFICIAL = MachineConfig.of(DEFAULT_OFFICIAL);
+    /** {@code [templates] official}: none unless set. */
+    private static final MachineConfig<String> OFFICIAL = MachineConfig.of("");
 
     /**
      * A named third-party (or extra) git template source. {@code rev} is an optional branch/tag for
@@ -72,11 +78,16 @@ public record JkTemplatesConfig(String officialUrl, List<Source> sources) {
     public JkTemplatesConfig {
         Objects.requireNonNull(officialUrl, "officialUrl");
         sources = List.copyOf(Objects.requireNonNull(sources, "sources"));
-        if (officialUrl.isBlank()) officialUrl = DEFAULT_OFFICIAL;
+        officialUrl = officialUrl.strip();
     }
 
     public static JkTemplatesConfig defaults() {
-        return new JkTemplatesConfig(DEFAULT_OFFICIAL, List.of());
+        return new JkTemplatesConfig("", List.of());
+    }
+
+    /** Whether an official catalogue is configured at all. */
+    public boolean hasOfficial() {
+        return !officialUrl.isEmpty();
     }
 
     /** Load from {@code ~/.jk/config.toml}. */
@@ -88,7 +99,7 @@ public record JkTemplatesConfig(String officialUrl, List<Source> sources) {
      * As {@link #resolve()} against an explicit config path (tests).
      *
      * @throws UserConfigParseException when the file does not parse: its sources are where {@code
-     *     jk new} fetches from, and the official default is not a stand-in for them
+     *     jk new} fetches from, and the defaults are not a stand-in for them
      */
     public static JkTemplatesConfig resolve(Path userConfig) {
         return GlobalConfig.parseConfig(userConfig)

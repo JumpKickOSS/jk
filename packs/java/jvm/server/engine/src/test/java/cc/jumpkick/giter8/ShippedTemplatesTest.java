@@ -69,6 +69,40 @@ class ShippedTemplatesTest {
     }
 
     @Test
+    void an_earlier_releases_clone_of_the_retired_catalogue_does_not_shadow_the_shipped_one(@TempDir Path store)
+            throws IOException {
+        Path app = Files.createDirectories(
+                store.resolve(cc.jumpkick.templates.OfficialTemplatesFreshen.retiredCloneKey() + "/java/app.g8"));
+        Files.writeString(app.resolve(".jk-template.toml"), """
+                language = "java"
+                name = "app"
+                description = "A stale clone's app"
+                """);
+        Files.writeString(app.resolve("default.properties"), "name=app\n");
+
+        assertThat(Giter8TemplateIndex.resolve("app", null, List.of(store)))
+                .hasValueSatisfying(s -> assertThat(s.source()).isEqualTo(TemplateSpec.SOURCE_SHIPPED));
+    }
+
+    @Test
+    void the_catalogue_jk_java_published_ships_whole() {
+        // The templates the Java-only jk's catalogue (JumpKickOSS/jk-templates) held, now carried here.
+        assertThat(ShippedTemplates.list())
+                .extracting(TemplateSpec::id)
+                .contains(
+                        "java/cli",
+                        "java/cli-native",
+                        "java/plugin",
+                        "java/spring-boot/mcp",
+                        "java/spring-boot/webapp",
+                        "kotlin/cli",
+                        "kotlin/ktor-3",
+                        "kotlin/spring-boot/webapp",
+                        "scala/app",
+                        "groovy/app");
+    }
+
+    @Test
     void materialize_extracts_the_whole_tree() throws IOException {
         TemplateSpec app = ShippedTemplates.list().stream()
                 .filter(s -> s.id().equals("java/app"))

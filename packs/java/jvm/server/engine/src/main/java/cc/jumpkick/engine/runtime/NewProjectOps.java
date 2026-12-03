@@ -667,8 +667,9 @@ public final class NewProjectOps {
     static String notFound(String ref, boolean twoSegments, String templatesDir, String officialUrl) {
         String sep = templatesDir.contains("\\") ? "\\" : "/";
         String name = twoSegments ? ref.substring(ref.indexOf('/') + 1) : ref;
+        String catalogue = officialUrl.isBlank() ? "the templates the packs ship" : officialUrl;
         return "template not found: " + ref + "\nlooked in $JK_TEMPLATES, " + templatesDir + ", templates/ and "
-                + officialUrl + "\nto add one, write " + templatesDir + sep + "<lang>" + sep + "<framework>" + sep
+                + catalogue + "\nto add one, write " + templatesDir + sep + "<lang>" + sep + "<framework>" + sep
                 + name + ".g8 with a .jk-template.toml";
     }
 

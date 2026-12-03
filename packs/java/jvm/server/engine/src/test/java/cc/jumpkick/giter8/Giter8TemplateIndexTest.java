@@ -185,20 +185,21 @@ class Giter8TemplateIndexTest {
      */
     @Test
     void lang_slash_name_is_language_and_name(@TempDir Path temp) throws Exception {
-        writeTemplate(temp, "java", "spring-boot", "webapp", "boot", "\"traditional\"");
-        writeTemplate(temp, "kotlin", "none", "webapp", "plain kotlin", "\"traditional\"");
+        writeTemplate(temp, "java", "spring-boot", "storefront", "boot", "\"traditional\"");
+        writeTemplate(temp, "kotlin", "none", "storefront", "plain kotlin", "\"traditional\"");
         writeTemplate(temp, "java", "kotlin", "trap", "a framework named after a language", "\"traditional\"");
+        // A name no template the pack ships has (it ships java/ and kotlin/spring-boot/webapp).
         Giter8TemplateIndex.invalidate();
 
-        assertThat(Giter8TemplateIndex.resolve("java/webapp", null, List.of(temp))
+        assertThat(Giter8TemplateIndex.resolve("java/storefront", null, List.of(temp))
                         .map(TemplateSpec::id))
-                .contains("java/spring-boot/webapp");
-        assertThat(Giter8TemplateIndex.resolve("kotlin/webapp", null, List.of(temp))
+                .contains("java/spring-boot/storefront");
+        assertThat(Giter8TemplateIndex.resolve("kotlin/storefront", null, List.of(temp))
                         .map(TemplateSpec::id))
-                .contains("kotlin/webapp");
-        assertThat(Giter8TemplateIndex.resolve("spring-boot/webapp", "kotlin", List.of(temp))
+                .contains("kotlin/storefront");
+        assertThat(Giter8TemplateIndex.resolve("spring-boot/storefront", "kotlin", List.of(temp))
                         .map(TemplateSpec::id))
-                .contains("java/spring-boot/webapp");
+                .contains("java/spring-boot/storefront");
         assertThat(Giter8TemplateIndex.picker(List.of(temp)).stream().map(TemplateSpec::id))
                 .noneMatch(id -> id.contains("trap"));
     }

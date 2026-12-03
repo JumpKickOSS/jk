@@ -9,6 +9,8 @@ import cc.jumpkick.compat.ToolProvisioning;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.ManifestOverlay;
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.engine.runtime.NewProjectOps;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.TemplateLint;
@@ -34,6 +36,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 
 /**
  * The project/* family: starting a project from a template ({@code project/templates},
@@ -127,6 +130,10 @@ final class Projects {
         // The version a template pins JumpKick's own artifacts at (the starter guard packs, which
         // this pack ships: GuardPins): the release this pack is, not the Java tree it was built from.
         params.putIfAbsent("jk_version", PackHostMain.VERSION);
+        // And what only a release publishes (the plugin SDK the plugin template builds against):
+        // the same release, asked of no site. The Java tree's own version is a -SNAPSHOT that no
+        // repository serves, and jk's lookup of the newest release reads the Java-only jk's site.
+        params.putIfAbsent("jk_release", PackHostMain.VERSION);
         boolean standalone = J.bool(p, "standalone");
         String group = params.get("group");
         if ((group == null || group.isBlank()) && standalone) {
@@ -156,14 +163,14 @@ final class Projects {
                 null);
         Map<Path, String> root = standalone ? Map.of() : rootFlat(dir);
         if (J.bool(p, "dryRun")) {
-            NewProjectOps.Preview pv = ManifestOverlay.reading(root, () -> NewProjectOps.preview(req));
+            NewProjectOps.Preview pv = offlineByPack(() -> ManifestOverlay.reading(root, () -> NewProjectOps.preview(req)));
             return J.obj(
                     "dir", pv.path(),
                     "template", pv.template(),
                     "files", new ArrayList<Object>(pv.files()),
                     "manifest", rewriteText(pv.manifest()));
         }
-        NewProjectOps.Result r = ManifestOverlay.reading(root, () -> NewProjectOps.create(req));
+        NewProjectOps.Result r = offlineByPack(() -> ManifestOverlay.reading(root, () -> NewProjectOps.create(req)));
         Path made = r.path();
         try {
             rewrite(made);
@@ -180,6 +187,18 @@ final class Projects {
         written.sort(null);
         List<Object> files = new ArrayList<>(written);
         return J.obj("dir", made.toString(), "template", template == null ? "app" : template, "files", files);
+    }
+
+    /**
+     * {@code body}, under an offline session when the pack is offline ({@link
+     * Resolutions#OFFLINE_ENV}): a template's {@code maven()} defaults (the newest Quarkus BOM) then
+     * ask no repository, and the render fails saying the network is needed, as every other request
+     * of an offline pack keeps to this machine.
+     */
+    static <T> T offlineByPack(Callable<T> body) throws Exception {
+        Session s = SessionContext.current();
+        if (!Resolutions.offlineByEnv() || s.config().offlineOr(false)) return body.call();
+        return SessionContext.where(s.withConfig(s.config().withOffline(true)), body);
     }
 
     /**

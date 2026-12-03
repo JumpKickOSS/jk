@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shallow clone / fetch of the official Giter8 monorepo ({@code JumpKickOSS/jk-templates}) for engine
+ * Shallow clone / fetch of the Giter8 catalogues {@code [templates]} configures (none by default: the
+ * templates JumpKick offers ship in the Java pack) for engine
  * short-name resolution and the engine's update check. Fail-fast, quiet, no retries — the next
  * request or update check tries again.
  *
@@ -66,7 +67,9 @@ public final class OfficialTemplatesFreshen {
         if (log == null) log = s -> {};
         try {
             JkTemplatesConfig cfg = JkTemplatesConfig.resolve();
-            if (!markAttempt(parse(officialRef(cfg)).cacheKey(), Clock.SYSTEM.nanos())) return;
+            List<String> refs = refs(cfg);
+            if (refs.isEmpty()) return; // the templates ship with the pack; no catalogue is configured
+            if (!markAttempt(parse(refs.getFirst()).cacheKey(), Clock.SYSTEM.nanos())) return;
             refresh(cfg, log, true, proxy);
         } catch (Throwable t) {
             log.accept(skipped(t));
@@ -100,8 +103,8 @@ public final class OfficialTemplatesFreshen {
      * @throws IOException when {@code commit} is not a full commit id or git cannot fetch it
      */
     public static void freshenOfficialAt(String commit, Consumer<String> log, GitProxy proxy) throws IOException {
-        if (!JkTemplatesConfig.DEFAULT_OFFICIAL.equals(officialRef(JkTemplatesConfig.resolve()))) return;
-        freshenAt(JkTemplatesConfig.DEFAULT_OFFICIAL, commit, JkDirs.templates(), log, proxy);
+        if (!JkTemplatesConfig.RETIRED_OFFICIAL.equals(JkTemplatesConfig.resolve().officialUrl())) return;
+        freshenAt(JkTemplatesConfig.RETIRED_OFFICIAL, commit, JkDirs.templates(), log, proxy);
     }
 
     /** As {@link #freshenOfficialAt} for the catalog {@code ref}, cloned under {@code cacheRoot}. */
@@ -146,10 +149,24 @@ public final class OfficialTemplatesFreshen {
         ATTEMPTS.clear();
     }
 
-    static String officialRef(JkTemplatesConfig config) {
+    /** The git refs {@code config} names: its official catalogue when one is set, then every source. */
+    static List<String> refs(JkTemplatesConfig config) {
         JkTemplatesConfig cfg = config == null ? JkTemplatesConfig.defaults() : config;
-        String ref = cfg.officialUrl();
-        return ref == null || ref.isBlank() ? JkTemplatesConfig.DEFAULT_OFFICIAL : ref;
+        List<String> refs = new ArrayList<>();
+        if (cfg.hasOfficial()) refs.add(cfg.officialUrl());
+        for (JkTemplatesConfig.Source source : cfg.sources()) {
+            refs.add(source.gitRef());
+        }
+        return refs;
+    }
+
+    /**
+     * The store directory a clone of {@link JkTemplatesConfig#RETIRED_OFFICIAL} lands in, which the
+     * template index passes over unless the configuration names that catalogue again: an earlier
+     * release's clone would otherwise shadow the templates the pack ships.
+     */
+    public static String retiredCloneKey() {
+        return parse(JkTemplatesConfig.RETIRED_OFFICIAL).cacheKey();
     }
 
     /**
@@ -172,13 +189,8 @@ public final class OfficialTemplatesFreshen {
             JkTemplatesConfig cfg = config == null ? JkTemplatesConfig.defaults() : config;
             Path cacheRoot = JkDirs.templates();
             Files.createDirectories(cacheRoot);
-            List<String> refs = new ArrayList<>();
-            refs.add(officialRef(cfg));
-            for (JkTemplatesConfig.Source source : cfg.sources()) {
-                refs.add(source.gitRef());
-            }
             IOException first = null;
-            for (String ref : refs) {
+            for (String ref : refs(cfg)) {
                 try {
                     refreshRef(ref, cacheRoot, log, proxy);
                 } catch (IOException e) {

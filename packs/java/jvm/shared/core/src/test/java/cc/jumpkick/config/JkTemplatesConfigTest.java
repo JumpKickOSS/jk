@@ -12,9 +12,10 @@ import org.tomlj.Toml;
 class JkTemplatesConfigTest {
 
     @Test
-    void defaults_point_at_jk_templates() {
+    void defaults_name_no_catalogue_the_templates_ship_with_the_pack() {
         var d = JkTemplatesConfig.defaults();
-        assertThat(d.officialUrl()).isEqualTo("https://github.com/JumpKickOSS/jk-templates");
+        assertThat(d.officialUrl()).isEmpty();
+        assertThat(d.hasOfficial()).isFalse();
         assertThat(d.sources()).isEmpty();
     }
 
@@ -46,6 +47,6 @@ class JkTemplatesConfigTest {
     @Test
     void fromTomlRoot_empty_templates_table() {
         var root = Toml.parse("[config]\ncolor = \"auto\"\n");
-        assertThat(JkTemplatesConfig.fromTomlRoot(root).officialUrl()).isEqualTo(JkTemplatesConfig.DEFAULT_OFFICIAL);
+        assertThat(JkTemplatesConfig.fromTomlRoot(root).officialUrl()).isEmpty();
     }
 }

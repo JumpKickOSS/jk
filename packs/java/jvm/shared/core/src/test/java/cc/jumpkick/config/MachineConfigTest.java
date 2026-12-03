@@ -156,7 +156,7 @@ class MachineConfigTest {
                 // No env layer at all: the same rule with one fewer rank.
                 new Reader(
                         "JkTemplatesConfig.official",
-                        JkTemplatesConfig.DEFAULT_OFFICIAL,
+                        "",
                         "[templates]\nofficial = \"https://git.example/t\"\n",
                         "https://git.example/t",
                         null,

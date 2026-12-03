@@ -1,0 +1,7 @@
+# jk build outputs (`.jk/` is source and checked in)
+target/
+
+# the front end: its dependencies and the bundle Vite writes
+web/node_modules/
+web/dist/
+web/.vite/

@@ -1,0 +1,32 @@
+name = "app"
+description = "The service: a REST API under /api, and the SPA bundle served from classpath:static"
+
+[application]
+main = "$package$.Application"
+
+[spring-boot]
+version = "4.1.1"
+
+# `git.properties` and Boot's `META-INF/build-info.properties` in the jar: the commit, branch and
+# version the build came from.
+[build-info]
+
+# `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
+# with the image's own JVM.
+[image]
+name      = "$name$"
+aot-cache = true
+
+[dependencies]
+starter-webmvc = "org.springframework.boot:spring-boot-starter-webmvc"
+# the SPA bundle: web's resource jar, its dist/ under static/. `jk dev` also runs web's dev
+# server beside the app, on the locked Node.js, with no sidecar to declare.
+web = { workspace = true }
+
+[test-dependencies]
+starter-test = "org.springframework.boot:spring-boot-starter-test"
+
+# Null checking: every package is @NullMarked (package-info.java), and NullAway checks it at
+# compile time. The table brings JSpecify, Error Prone and NullAway at versions JumpKick tests
+# together.
+[nullness]

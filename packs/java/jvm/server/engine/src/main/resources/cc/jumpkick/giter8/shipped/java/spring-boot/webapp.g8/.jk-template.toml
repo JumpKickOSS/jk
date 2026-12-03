@@ -1,0 +1,5 @@
+language = "java"
+framework = "spring-boot"
+name = "webapp"
+description = "Spring Boot API + Vite/React SPA: a node web module JumpKick builds and the app serves from classpath:static"
+layouts = ["traditional"]
