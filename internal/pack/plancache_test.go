@@ -176,6 +176,28 @@ func TestPlanCacheInvalidation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}},
+		{name: "a file added to a declared dir", decl: `{"dirs":[{"path":".hooks"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", ".hooks/after.sh", "echo after\n") }},
+		{name: "a file in a declared dir edited", decl: `{"dirs":[{"path":".hooks"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", ".hooks/before.sh", "echo before, edited\n") }},
+		{name: "a file removed from a declared dir", decl: `{"dirs":[{"path":".hooks"}]}`, replan: true,
+			change: func(t *testing.T, e *env) {
+				if err := os.Remove(filepath.Join(e.lib.Dir, ".hooks", "before.sh")); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		{name: "a file made executable in a declared dir", decl: `{"dirs":[{"path":".hooks"}]}`,
+			change: func(t *testing.T, e *env) {
+				if err := os.Chmod(filepath.Join(e.lib.Dir, ".hooks", "before.sh"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		{name: "a file below a declared dir's subdirectory", decl: `{"dirs":[{"path":".hooks"}]}`,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", ".hooks/old/new.sh", "echo\n") }},
+		{name: "a declared dir appears", decl: `{"dirs":[{"path":".scripts"},{"path":".scripts","base":"workspace"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", ".scripts/after.sh", "echo\n") }},
+		{name: "a declared dir at the root appears", decl: `{"dirs":[{"path":".scripts"},{"path":".scripts","base":"workspace"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write(".", ".scripts/after.sh", "echo\n") }},
 		{name: "the pack's files", decl: `{}`, replan: true,
 			change: func(_ *testing.T, e *env) {
 				_ = os.WriteFile(filepath.Join(e.w.root, "packs", "toy", "lib.jar"), []byte("v2"), 0o644)
@@ -201,7 +223,8 @@ func TestPlanCacheInvalidation(t *testing.T) {
 			}
 			w, calls := planCacheWS(t, c.decl, withEnv("JK_TOY_READS="+read, "JK_TOY_PLANENV=TOY_FLAVOUR"))
 			w.write(".", "jk-lock.toml", "# v1\n")
-			lib := w.member("lib", "toy", `{"listed":true,"toolchain":"toy"}`, map[string]string{"src/a.txt": "pub fn a\n", "src/b.txt": "pub fn b\n", "jk.toml": "[toy]\n"})
+			lib := w.member("lib", "toy", `{"listed":true,"toolchain":"toy"}`, map[string]string{"src/a.txt": "pub fn a\n", "src/b.txt": "pub fn b\n", "jk.toml": "[toy]\n",
+				".hooks/before.sh": "echo before\n", ".hooks/old/keep.sh": "echo\n"})
 			e := &env{w: w, lib: lib, read: read,
 				req: PlanRequest{Members: []Member{lib}, Env: map[string]string{"TOY_FLAVOUR": "sweet"}, Bind: fakeBind{"toolchain:toy:v1"}}}
 			first := w.planReq(e.req)
@@ -583,6 +606,80 @@ func TestStampSetListings(t *testing.T) {
 	}
 	if _, ok := st.dirs[sub]; !ok {
 		t.Fatal("a tree over a listed directory did not walk below it")
+	}
+}
+
+// A reported dir is stamped by its entries and its files' content, not the directories below,
+// and an absent one by one stat: a file added, edited or removed is seen, a directory that
+// appears is seen, a file in a subdirectory is not.
+func TestStampSetDirs(t *testing.T) {
+	defer setRacyWindow(0)()
+	root := t.TempDir()
+	dir := filepath.Join(root, "scripts")
+	absent := filepath.Join(root, "absent")
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "after-build.sh")
+	if err := os.WriteFile(script, []byte("echo 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bump := func(p string) { // another tick than the stamp's, whatever the file system's granularity
+		earlier := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(p, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bump(script)
+	bump(dir)
+	stamped := func() *stampSet {
+		time.Sleep(20 * time.Millisecond)
+		st := newStampSet(time.Now(), "")
+		if why := st.addReported(&protocol.PlanReads{Dirs: []string{dir, absent}}); why != "" {
+			t.Fatal(why)
+		}
+		return st
+	}
+	st := stamped()
+	if len(st.dirs) != 2 || len(st.files) != 1 || !st.holds() {
+		t.Fatalf("dirs %d files %d holds %v", len(st.dirs), len(st.files), st.holds())
+	}
+	if err := os.WriteFile(filepath.Join(sub, "below.sh"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !st.holds() {
+		t.Fatal("a file added in a dir's subdirectory broke the dir")
+	}
+	if err := os.WriteFile(script, []byte("echo 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bump(script)
+	if st.holds() {
+		t.Fatal("a file edited in a dir was not seen")
+	}
+	st = stamped()
+	if err := os.WriteFile(filepath.Join(dir, "guard.sh"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bump(dir)
+	if st.holds() {
+		t.Fatal("a file added to a dir was not seen")
+	}
+	st = stamped()
+	if err := os.Remove(script); err != nil {
+		t.Fatal(err)
+	}
+	bump(dir)
+	if st.holds() {
+		t.Fatal("a file removed from a dir was not seen")
+	}
+	st = stamped()
+	if err := os.Mkdir(absent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if st.holds() {
+		t.Fatal("a dir that appeared was not seen")
 	}
 }
 

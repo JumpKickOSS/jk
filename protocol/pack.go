@@ -110,6 +110,11 @@ type PlanCacheDecl struct {
 	// Trees are directories whose listing the answers depend on: a file or directory added or
 	// removed anywhere below one makes the answers stale; an edit to a file's content does not.
 	Trees []PlanPath `json:"trees,omitempty"`
+	// Dirs are directories whose own entries and the content of each file among them the answers
+	// depend on, not the directories below (a directory of hook scripts the plan lists and reads):
+	// a file added, removed or edited there makes the answers stale. One that does not exist is
+	// stamped as absent, so its absence costs one stat to check.
+	Dirs []PlanPath `json:"dirs,omitempty"`
 	// An answer holding an action input given by digest (content the plan read) is reused only
 	// when it reports its reads.
 	//
@@ -147,6 +152,9 @@ type PlanReads struct {
 	// directories below) the answer depends on: the directory a file it read sits in, a PATH
 	// directory a program was looked up in. One that does not exist is stamped as absent.
 	Listings []string `json:"listings,omitempty"`
+	// Dirs are absolute directories whose own entries and the content of each file among them the
+	// answer depends on (PlanCacheDecl.Dirs). One that does not exist is stamped as absent.
+	Dirs []string `json:"dirs,omitempty"`
 	// Uncacheable says why the answer must not be reused (it read the network, the clock, a file
 	// it cannot name); empty when it may be.
 	Uncacheable string `json:"uncacheable,omitempty"`

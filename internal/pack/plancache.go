@@ -36,7 +36,8 @@ import (
 // against each member the request names, and those the answer reports (Reads). A file is checked
 // by its stamp, and by its content when the stamp moved or was too close to the write to vouch for
 // it; a tree by the stamp of every directory below it (an entry added or removed moves its
-// directory's stamp), and by the directory's listing when that stamp was racy. A pack that
+// directory's stamp), and by the directory's listing when that stamp was racy; a dir (a directory
+// of scripts) by its own stamp and each of its files', not a walk. A pack that
 // declares no planCache is never cached, nor is an answer that says it is uncacheable, a
 // deps/resolve that moved the lock, a plan/actions made while its pack's resolution moved, one
 // holding a step kind the descriptor names uncached, or one holding an input given by digest
@@ -638,6 +639,13 @@ func (s *stampSet) addDecl(decl *protocol.PlanCacheDecl, dirs []string, root, ho
 			}
 		}
 	}
+	for _, d := range decl.Dirs {
+		for _, p := range resolve(d) {
+			if !s.addDir(p) {
+				return false
+			}
+		}
+	}
 	return true
 }
 
@@ -669,6 +677,16 @@ func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 	for _, p := range r.Listings {
 		if !filepath.IsAbs(p) || !s.addListing(p) {
 			return "the directory " + p + " could not be listed"
+		}
+	}
+	for _, p := range r.Dirs {
+		if !filepath.IsAbs(p) || !s.addDir(p) {
+			return "the directory " + p + " could not be read"
+		}
+		for f, st := range s.files {
+			if filepath.Dir(f) == filepath.Clean(p) && st.exists && fresh(st.stamp) {
+				return "the file " + f + " was written during the plan"
+			}
 		}
 	}
 	for p, d := range s.dirs {
@@ -763,6 +781,38 @@ func (s *stampSet) addListing(dir string) bool {
 	}
 	s.dirs[dir] = ds
 	s.listed[dir] = true
+	return true
+}
+
+// addDir stamps one directory's entries (addListing) and the content of each file among them
+// (addFile), not the directories below: an absent directory is one stat to check, a present one
+// a stat of it and of each of its files.
+func (s *stampSet) addDir(dir string) bool {
+	dir = filepath.Clean(dir)
+	if !s.addListing(dir) {
+		return false
+	}
+	if !s.dirs[dir].exists {
+		return true
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range ents {
+		p := filepath.Join(dir, e.Name())
+		if e.IsDir() {
+			continue
+		}
+		if e.Type()&fs.ModeSymlink != 0 { // a link to a directory is an entry, not a file to read
+			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+				continue
+			}
+		}
+		if !s.addFile(p) {
+			return false
+		}
+	}
 	return true
 }
 

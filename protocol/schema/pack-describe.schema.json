@@ -923,6 +923,13 @@
           },
           "description": "Directories whose listing the answers depend on: a file or directory added or removed anywhere below one makes every answer stale. Edits to a file's content do not."
         },
+        "dirs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanPath"
+          },
+          "description": "Directories whose own entries and the content of each file among them the answers depend on, not the directories below (a directory of hook scripts the plan lists and reads): a file added, removed or edited there makes every answer stale. One that does not exist is stamped as absent."
+        },
         "uncachedKinds": {
           "type": "array",
           "items": {
@@ -979,6 +986,13 @@
             "type": "string"
           },
           "description": "Absolute directories whose own entries (names, not contents, not the directories below) the answer depends on: where a file it read sits, a PATH directory a program was looked up in. One that does not exist is stamped as absent."
+        },
+        "dirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Absolute directories whose own entries and the content of each file among them the answer depends on (planCache dirs). One that does not exist is stamped as absent."
         },
         "uncacheable": {
           "type": "string",

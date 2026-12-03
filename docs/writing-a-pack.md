@@ -118,11 +118,14 @@ environment (`planEnv`), the bound toolchains, and the inputs you name:
   root's, `"home"` for the jk home's), stamped absent when missing;
 - `trees`: directories whose listing matters (a file added or removed anywhere below); a content
   edit inside one does not re-plan;
+- `dirs`: directories whose own files matter, by name and content, not the directories below (a
+  directory of hook scripts the plan lists and reads, such as `.jk/scripts`): a file added, removed
+  or edited there re-plans; a missing one costs one stat to check;
 - `uncachedKinds`: step kinds whose keys come from state you cannot name (a plan holding one is
   never reused).
 
-Each answer may also report `reads` (absolute `files` and `trees`, or `uncacheable` with a
-reason). A resolution is reused only when it moved nothing (frozen, or a lock answer equal to the
+Each answer may also report `reads` (absolute `files`, `trees`, `listings` and `dirs`, or
+`uncacheable` with a reason). A resolution is reused only when it moved nothing (frozen, or a lock answer equal to the
 lock it was given); a plan only when its pack's resolution moved nothing; a plan holding an input
 given by `digest` only when it reports its reads. When an answer must come from your host after
 earlier ones came from the cache, jkd first replays those requests to it, so a host that keeps
