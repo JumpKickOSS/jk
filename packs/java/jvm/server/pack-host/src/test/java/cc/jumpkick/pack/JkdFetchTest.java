@@ -35,6 +35,9 @@ class JkdFetchTest {
     /** A jkd that answers each fetch/get with {@code body} written to a file, or refuses (HTTP 429). */
     private static final class FakeJkd implements JkdFetch.Caller {
         final List<String> asked = new ArrayList<>();
+        /** URLs answered not found. */
+        final List<String> missing = new ArrayList<>();
+
         final Path dir;
         String body = "<metadata>fresh</metadata>";
         boolean refuse;
@@ -51,6 +54,7 @@ class JkdFetchTest {
             if (refuse && (!refuseCentralOnly || url.contains("repo.maven.apache.org"))) {
                 throw new IOException(url + ": HTTP 429");
             }
+            if (missing.contains(url)) return J.obj("notFound", true);
             Path f = Files.createTempFile(dir, "fetch", ".body");
             Files.writeString(f, body);
             return J.obj("path", f.toString());
@@ -96,6 +100,56 @@ class JkdFetchTest {
             fetch.fetch(loop, new RepoCredential.Anonymous());
             fetch.fetch(loop, new RepoCredential.Anonymous());
         }
+        assertThat(jkd.asked).hasSize(7);
+    }
+
+    @Test
+    void aMissIsNotAskedAgainEvenByAnotherHostProcess(@TempDir Path tmp) throws Exception {
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        URI pom = URI.create("https://oss.sonatype.org/content/repositories/snapshots/g/a/1/a-1.pom");
+        URI snapshot =
+                URI.create("https://oss.sonatype.org/content/repositories/snapshots/g/a/1-SNAPSHOT/a-1-SNAPSHOT.pom");
+        jkd.missing.add(pom.toString());
+        jkd.missing.add(snapshot.toString());
+        JkdFetch fetch = new JkdFetch(jkd, "snapshots", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        RepoCredential anon = new RepoCredential.Anonymous();
+
+        assertThat(fetch.fetch(pom, anon)).isEmpty();
+        assertThat(fetch.fetch(pom, anon)).isEmpty();
+        // Another pack host process over the same store: still known, no request.
+        JkdFetch next = new JkdFetch(jkd, "snapshots", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        assertThat(next.fetch(pom, anon)).isEmpty();
+        assertThat(jkd.asked).containsExactly(pom.toString());
+
+        // A snapshot's file can appear at any time: asked each time.
+        next.fetch(snapshot, anon);
+        next.fetch(snapshot, anon);
+        assertThat(jkd.asked).hasSize(3);
+
+        // A forced session asks past the miss; a day later it is asked again, and once found it is
+        // forgotten.
+        Session s = SessionContext.current();
+        Session forced = s.withConfig(s.config().withForce(true));
+        assertThat(SessionContext.where(forced, () -> next.fetch(pom, anon))).isEmpty();
+        assertThat(jkd.asked).hasSize(4);
+        Path miss = metadata.resolve("misses").resolve(Hashing.sha256Hex(pom.toString()));
+        Files.setLastModifiedTime(miss, FileTime.from(Instant.now().minus(Duration.ofHours(25))));
+        jkd.missing.clear();
+        jkd.body = "<project/>";
+        assertThat(text(next.fetch(pom, anon))).isEqualTo("<project/>");
+        assertThat(miss).doesNotExist();
+        assertThat(jkd.asked).hasSize(5);
+
+        // A version list the repository lacks: not asked again for an hour, by any host process.
+        URI list = URI.create("https://oss.sonatype.org/content/repositories/snapshots/g/a/maven-metadata.xml");
+        jkd.missing.add(list.toString());
+        assertThat(next.fetch(list, anon)).isEmpty();
+        assertThat(fetch.fetch(list, anon)).isEmpty();
+        assertThat(jkd.asked).hasSize(6);
+        Path listMiss = metadata.resolve(Hashing.sha256Hex(list.toString()) + ".miss");
+        Files.setLastModifiedTime(listMiss, FileTime.from(Instant.now().minus(Duration.ofMinutes(61))));
+        assertThat(fetch.fetch(list, anon)).isEmpty();
         assertThat(jkd.asked).hasSize(7);
     }
 

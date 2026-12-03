@@ -88,15 +88,67 @@ final class JkdFetch implements RepoTransport {
         return metadata.resolve(Hashing.sha256Hex(uri.toString()));
     }
 
+    /**
+     * Where a release file's "not found" is kept for the version lists' day ({@link
+     * MavenMetadataCache#DEFAULT_TTL}): a file named by the URL's hash under {@code
+     * <metadata>/misses}, whose age is the miss's. {@link cc.jumpkick.repo.RepoMisses} keeps misses
+     * for the life of this process; this keeps them across pack host processes, so a project that
+     * declares a repository ahead of Central (a POM's snapshot repository: spock-example's) does not
+     * ask it again for every coordinate on each resolve after a restart or an idle-out (the warm
+     * first build after jk import asked it 104 times). A version list is the catalog
+     * cache's; a snapshot's file can appear at any time; a loopback repository is not remembered.
+     */
+    private @Nullable Path missFile(URI uri) {
+        if (metadata == null || uri.getPath() == null) return null;
+        String path = uri.getPath();
+        if (path.endsWith("/maven-metadata.xml") || path.contains("-SNAPSHOT")) return null;
+        if (RepositorySpec.loopback(uri.getHost())) return null;
+        return metadata.resolve("misses").resolve(Hashing.sha256Hex(uri.toString()));
+    }
+
+    /** A miss kept within {@code ttl}. */
+    private static boolean knownMiss(Path miss, Duration ttl) {
+        try {
+            Duration age = Duration.between(Files.getLastModifiedTime(miss).toInstant(), Clock.SYSTEM.instant());
+            return age.compareTo(ttl) < 0;
+        } catch (IOException absent) {
+            return false;
+        }
+    }
+
+    /** Record {@code miss} when the repository answered not found, else forget it. */
+    private static void keepMiss(Path miss, boolean notFound) {
+        try {
+            if (notFound) {
+                Files.createDirectories(miss.getParent());
+                Files.write(miss, new byte[0]);
+            } else {
+                Files.deleteIfExists(miss);
+            }
+        } catch (IOException notKept) {
+            // Only a request saved next time is lost.
+        }
+    }
+
     private static boolean fresh(Path body) throws IOException {
         if (!Files.isRegularFile(body) || Files.size(body) == 0) return false;
         Duration age = Duration.between(Files.getLastModifiedTime(body).toInstant(), Clock.SYSTEM.instant());
         return age.compareTo(MavenMetadataCache.DEFAULT_TTL) < 0;
     }
 
+    /**
+     * How long a repository's "no such version list" is answered without asking: {@link
+     * cc.jumpkick.repo.RepoMisses}' hour for catalogs, kept beside the cache so a pack host that
+     * restarted does not ask again every repository that lacks the artifact.
+     */
+    static final Duration LISTING_MISS_TTL = Duration.ofHours(1);
+
     /** A version list through the cache: fresh from disk, else from jkd (kept), else stale. */
     private Optional<byte[]> cachedListing(URI uri, Path body) throws IOException, InterruptedException {
         if (fresh(body)) return Optional.of(Files.readAllBytes(body));
+        Path miss = body.resolveSibling(body.getFileName() + ".miss");
+        boolean force = SessionContext.current().config().forceOr(false);
+        if (!force && !Files.isRegularFile(body) && knownMiss(miss, LISTING_MISS_TTL)) return Optional.empty();
         Path p;
         try {
             p = get(uri);
@@ -104,6 +156,7 @@ final class JkdFetch implements RepoTransport {
             if (Files.isRegularFile(body) && Files.size(body) > 0) return Optional.of(Files.readAllBytes(body));
             throw refused;
         }
+        keepMiss(miss, p == null);
         if (p == null) return Optional.empty();
         try {
             byte[] b = Files.readAllBytes(p);
@@ -165,6 +218,18 @@ final class JkdFetch implements RepoTransport {
         if (SessionContext.current().config().offlineOr(false)) throw new OfflineException(uri);
         // JK_PACK_JAVA_OFFLINE (tests, machines without a network): nothing leaves this machine.
         if (Resolutions.offlineByEnv() && !RepositorySpec.loopback(uri.getHost())) throw new OfflineException(uri);
+        Path miss = missFile(uri);
+        // A forced session asks past what was remembered, as RepoMisses lets it.
+        if (miss != null
+                && !SessionContext.current().config().forceOr(false)
+                && knownMiss(miss, MavenMetadataCache.DEFAULT_TTL)) return null;
+        Path got = route(uri);
+        if (miss != null) keepMiss(miss, got == null);
+        return got;
+    }
+
+    /** {@code uri} sent through jkd, routed as jk's Central failover routes it. */
+    private @Nullable Path route(URI uri) throws IOException, InterruptedException {
         // jk's Central failover (CentralMirror, as jk's Http applies it): while a refusal's window is
         // open every Central-bound request goes to Google's mirror; a 429 from Central opens it and
         // the refused request is sent there at once, so the solve that tripped it completes. The
