@@ -625,7 +625,7 @@ cache"). Done: jkd keeps a pack's `member/read`, `deps/resolve` and `plan/action
 `test/collect` answers (by report content) and reuses them without the host while every input
 holds: the request, the pack's identity (descriptor, every file of its directory, the host's
 runtime), the bound toolchains, the plan environment, the files and trees the descriptor's
-`planCache` names and the reads an answer reports (`internal/pack/plancache.go`). A resolution is
+`planCache` names (files by content, trees by listing, `dirs` by their own files' names and content) and the reads an answer reports (`internal/pack/plancache.go`). A resolution is
 reused only when it moved nothing, a plan only when its pack's resolution moved nothing, never one
 holding a step kind the pack calls uncached or an input given by digest without reads; a host
 asked after earlier answers came from the cache is first replayed them, and a replayed answer that
@@ -1175,7 +1175,7 @@ classpaths are the selected value's rows; an unselected mandatory dimension is a
 `after-compile`, `before-package`) run as one action each through jk's Groovy and Kotlin script
 hosts, keyed on the module's sources, manifest and lock; a `before-compile` script's output is
 compiled, the others' laid below the classes (`BuildLogic`, `TestJavaBuildLogic`); a root's
-`after-build` and `guard` stems still only warn. Day-one: lint/checkstyle, packaging/variants
+`after-build` and `guard` stems run since branch `rows3` (`PH/RootLogic`); a script added, removed, edited or given `jk: always` replans a no-op since branch `script-replan` (JK-BXJW1: `pack.json` names each member's and the root's `.jk/scripts` as plan cache `dirs`, and plan and resolve answers report a `[java.build] logic` directory as `reads.dirs`; before, the cached plan ran a removed script and failed, and ignored a new one; `TestJavaBuildLogicScriptReplan`, `TestJavaBuildLogicRootScriptReplan`). Day-one: lint/checkstyle, packaging/variants
 (`run.sh`), build-logic/line-count and lint/all-tools (Checkstyle, PMD, SpotBugs, detekt) pass
 every check; spring-petclinic imports with its `[java.lint]` (nohttp's Checkstyle rules on their
 classpath jar) and builds with it (`jk build -S` 15.9 s, 453 MiB, a first build in that home);
@@ -1186,7 +1186,7 @@ every process naming the private home; two runs each, load 4.3–7.2): lint/chec
 2.07/2.06 s and 500/481 MiB against 3.28/3.29 s and 584/598 MiB; line-count 2.51/2.13 s and 568/355
 MiB against 3.16/3.12 s and 582/582 MiB; variants (`--variant contentType=demo -S`) 1.30/1.30 s and
 330/332 MiB against 1.91/1.85 s and 510/446 MiB. Not done: `--aot-cache` (JK-JPRKD), a member's
-variant dependencies reaching its dependents, the root's build-logic stems.
+variant dependencies reaching its dependents.
 
 **Quarkus (branch `quarkus`, worker S42, JK-B7BT6, JK-K0AB1, 2026-12-01).** jk's Quarkus plugin is
 in `packs/java/jvm/plugins/quarkus` (its classes as jk 0.60.0 shipped them, its tests passing in

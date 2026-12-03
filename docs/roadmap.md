@@ -416,7 +416,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   allow list; not pushed): hotel-reservations' guard sees the whole workspace (a pack's members
   planned in one call), `jk test -g` runs a Node member's tests, and its `jk run` fails as the
   Java-only jk's does (no `jk dev` sidecars); supply-chain passes. Also root `after-build`/`guard`
-  stems, `jk import` on the client's `JAVA_HOME`, Gradle test argument providers (mockito-errorprone
+  stems (a script added, removed or edited replans a no-op since branch `script-replan`, JK-BXJW1), `jk import` on the client's `JAVA_HOME`, Gradle test argument providers (mockito-errorprone
   14/0), and cached `--aot-cache`/jlink startup caches (`keepTimes`). **Branch `quarkus`**:
   02-services/quarkus-rest passes build, test, `jk test -g`, guard and image (its `jk run` needs a
   database, as under the Java-only jk). **Branch `batteries2`**: 02-services/spring-boot-jpa-enhanced
