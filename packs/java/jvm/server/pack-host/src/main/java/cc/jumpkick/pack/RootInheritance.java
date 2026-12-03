@@ -50,8 +50,7 @@ final class RootInheritance {
     static @Nullable JkBuild rootModel(String id, Path dir) throws IOException {
         if (id.equals(".")) return null;
         Path root = dir;
-        for (int i = 0, n = Path.of(id).getNameCount(); i < n && root.getParent() != null; i++)
-            root = root.getParent();
+        for (int i = 0, n = Path.of(id).getNameCount(); i < n && root.getParent() != null; i++) root = root.getParent();
         Path toml = root.resolve(ManifestNames.MANIFEST);
         if (!Files.isRegularFile(toml)) return null;
         String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml, false));

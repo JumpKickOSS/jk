@@ -292,7 +292,8 @@ class MembersTest {
 
     /** A workspace in jkd's format: a root manifest {@code root} and member {@code lib} with {@code member}; lib read. */
     private static Members.Member readLib(Path dir, String root, String member) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), "name = \"ws\"\nversion = \"1.0\"\n[workspace]\nmembers = [\"lib\"]\n" + root);
+        Files.writeString(
+                dir.resolve("jk.toml"), "name = \"ws\"\nversion = \"1.0\"\n[workspace]\nmembers = [\"lib\"]\n" + root);
         Path lib = Files.createDirectories(dir.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), "name = \"lib\"\n[java]\nversion = 25\n" + member);
         Members members = new Members(() -> "s");

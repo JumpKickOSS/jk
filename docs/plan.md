@@ -2992,7 +2992,7 @@ release proves".
 - *The old lock's `[jdk]`* is not carried, deliberately (its `suggested-version` was the JDK that jk
   locked with, and a key here names the Java level only); the note now names the command that pins
   it, and a `required-version` (dropped silently before) is named with `--exact`
-  (`Resolutions.droppedJdk`, `ResolutionsTest`).
+  (`OldLockJdk`, `ResolutionsTest`).
 - *`jk storage` knows the old jk's leftovers.* `lib/jk-engine`, `cache/sha256` and
   `cache/actions.jk-0.60` are listed with their sizes, an old engine still running from the home is
   named (a process whose command line names `<home>/lib/jk-engine`, through `ps`; not on Windows),

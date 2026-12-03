@@ -129,13 +129,13 @@ class ResolutionsTest {
      */
     @Test
     void the_old_locks_jdk_is_named_with_the_command_that_pins_it() {
-        assertThat(Resolutions.droppedJdk(null)).isNull();
-        assertThat(Resolutions.droppedJdk(new JdkPin("", "", "", ""))).isNull();
-        assertThat(Resolutions.droppedJdk(JdkPin.suggested("temurin", "25.0.4.1")))
+        assertThat(OldLockJdk.note(null)).isNull();
+        assertThat(OldLockJdk.note(new JdkPin("", "", "", ""))).isNull();
+        assertThat(OldLockJdk.note(JdkPin.suggested("temurin", "25.0.4.1")))
                 .contains("suggested the JDK temurin-25.0.4.1; this lock does not carry it")
                 .contains("any JDK of that line")
                 .endsWith("`jk toolchain pin jdk temurin-25.0.4.1`");
-        assertThat(Resolutions.droppedJdk(new JdkPin("", "", "zulu", "21.0.5")))
+        assertThat(OldLockJdk.note(new JdkPin("", "", "zulu", "21.0.5")))
                 .isEqualTo("the Java jk's lock required the JDK zulu-21.0.5; this lock does not carry it:"
                         + " to require it again, `jk toolchain pin jdk zulu-21.0.5 --exact`");
     }
