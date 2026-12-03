@@ -302,9 +302,9 @@ public class SortLinesActionTest extends BasePlatformTestCase {
 		t.Errorf("a no-op build ran the packager or the test environment again (%v): %s", st, r)
 	}
 	// The headless IDE starts a program (/sbin/ldconfig), which takes the whole environment: its
-	// result is not cached, and the run says why.
-	if rootStep(st, "java:test") != "succeeded" || !strings.Contains(r.stdout+r.stderr, "its tests start programs") {
-		t.Errorf("the IDE's tests: java:test %q, want run again and said not cached for the programs they start\n%s",
+	// result is keyed on the program's file and every variable, and replays while they hold.
+	if rootStep(st, "java:test") != "cached" || strings.Contains(r.stdout+r.stderr, "test-not-cached") {
+		t.Errorf("the IDE's tests: java:test %q, want replayed (keyed on the program they start)\n%s",
 			rootStep(st, "java:test"), notCachedLines(r.stdout+r.stderr))
 	}
 }

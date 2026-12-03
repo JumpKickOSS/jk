@@ -15,6 +15,7 @@ import cc.jumpkick.test.SuiteReads;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,6 +89,7 @@ final class TestInputs {
             String readsToken,
             boolean networkAllowed,
             @Nullable String namesToken,
+            @Nullable String allNamesToken,
             @Nullable String uncacheable,
             Path readsFile,
             Path readsWorkspace,
@@ -109,16 +111,40 @@ final class TestInputs {
          */
         Map<String, Object> withReadable(Map<String, Object> key) {
             Map<String, Object> out = new LinkedHashMap<>(key);
-            if (namesToken != null) {
-                Map<String, Object> names = Map.of("name", ENV_NAMES, "digest", "sha256:" + namesToken);
-                out.put("readable", new ArrayList<Object>(List.of(names)));
-            }
+            List<Object> readable = new ArrayList<>();
+            if (namesToken != null) readable.add(Map.of("name", ENV_NAMES, "digest", "sha256:" + namesToken));
+            if (allNamesToken != null) readable.add(Map.of("name", ENV_ALL_NAMES, "digest", "sha256:" + allNamesToken));
+            if (!readable.isEmpty()) out.put("readable", readable);
             return out;
         }
     }
 
     /** The readable key item a run that listed the environment's names reports reading. */
     static final String ENV_NAMES = "envNames";
+
+    /**
+     * The readable key item a run that started a program reports reading: every name of the
+     * caller's a child program could see ({@link #wholeNames}), so a variable set or unset since
+     * reruns the suite; each one's value is keyed apart, by name ({@link TestReads#reported}).
+     */
+    static final String ENV_ALL_NAMES = "envAllNames";
+
+    /**
+     * The caller's variables a program a test starts sees (it gets the caller's whole environment
+     * beneath the test JVM's own): every name of {@code names} the module's {@code [env]} policy lets
+     * the test JVM see, less those jk fixes ({@code fixed}: keyed by their fixed value), the names
+     * that move between terminals of one user, jk's withheld ones and {@code JAVA_HOME} (the JDK the
+     * tests run on, keyed exactly). Sorted.
+     */
+    static List<String> wholeNames(Collection<String> names, SuiteEnvReads.Policy policy, Set<String> fixed) {
+        Set<String> out = new TreeSet<>();
+        for (String n : names) {
+            if (fixed.contains(n) || n.equals("JAVA_HOME") || SuiteEnvReads.volatileName(n) || BuildEnv.withheld(n))
+                continue;
+            if (policy.strict() ? policy.held(n) : policy.visible(n) || policy.held(n)) out.add(n);
+        }
+        return new ArrayList<>(out);
+    }
 
     static Plan of(Members.Member m) throws IOException {
         return of(m, TestSelection.DEFAULT);
@@ -176,6 +202,8 @@ final class TestInputs {
         // keys the plan on), keyed for a run that listed them, never a value it did not read: a
         // variable set or unset reruns such a suite, one whose value moved does only when read.
         String namesToken = Hashing.sha256Hex(String.join("\n", SuiteEnvReads.keyedNames(here.keySet(), policy)));
+        // Every name a program a test starts could see, keyed only for a run that started one.
+        String allNamesToken = Hashing.sha256Hex(String.join("\n", wholeNames(here.keySet(), policy, fixed.keySet())));
         return new Plan(
                 fixed,
                 envToken(fixed),
@@ -184,18 +212,26 @@ final class TestInputs {
                 describe(d),
                 network,
                 namesToken,
+                allNamesToken,
                 why,
                 SuiteReads.discoveredFile(m.dir(), selection),
                 SuiteReads.workspaceOf(m.dir()),
                 d);
     }
 
-    /** Why a suite that read {@code d} is not cached, or null when it may be. */
+    /**
+     * Why a suite that read {@code d} is not cached, or null when it may be: it reached another
+     * host, or started a program jk cannot tell apart from another of the same name ({@link
+     * TestPrograms#unknowable}). A program it can identify keys the result (by its file's content
+     * and the whole environment it saw, {@link TestReads#reported}) instead.
+     */
     static @Nullable String uncacheable(SuiteReads.Discovered d, boolean networkAllowed) {
-        if (d.env().whole() || !d.commands().isEmpty())
-            return "its tests start programs, which take the whole environment";
         if (d.network() && !networkAllowed)
             return "its tests reached " + d.hosts().iterator().next();
+        for (String c : new TreeSet<>(d.commands())) {
+            String why = TestPrograms.unknowable(c);
+            if (why != null) return why;
+        }
         return null;
     }
 

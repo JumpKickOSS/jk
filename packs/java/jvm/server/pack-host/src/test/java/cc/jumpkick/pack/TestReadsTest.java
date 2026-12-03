@@ -58,7 +58,7 @@ class TestReadsTest {
                 "envPolicy", Map.of("strict", false, "scope", List.of("E2E_*"), "declared", List.of()),
                 "callerEnv", List.of("E2E_FORWARDED"));
         var env = new SuiteEnvReads.Record(Set.of("E2E_READ", "E2E_FORWARDED", "OUT_OF_SCOPE"), false, false);
-        Map<String, Object> r = TestReads.reported(env, Set.of(data, top), ws, spec);
+        Map<String, Object> r = TestReads.reported(env, Set.of(data, top), ws, spec, List.of(), null);
         assertThat(r).isNotNull();
         // Keyed already (forwarded) and out of the scope's sight: not reported.
         assertThat(r.get("env")).isEqualTo(List.of("E2E_READ"));
@@ -71,18 +71,43 @@ class TestReadsTest {
         assertThat(r).doesNotContainKey("material");
 
         var listed = new SuiteEnvReads.Record(Set.of(), true, false);
-        assertThat(TestReads.reported(listed, Set.of(), ws, Map.of()))
+        assertThat(TestReads.reported(listed, Set.of(), ws, Map.of(), List.of(), null))
                 .isEqualTo(Map.of("material", List.of(TestInputs.ENV_NAMES)));
-        assertThat(TestReads.reported(SuiteEnvReads.Record.NONE, Set.of(), ws, Map.of()))
+        assertThat(TestReads.reported(SuiteEnvReads.Record.NONE, Set.of(), ws, Map.of(), List.of(), null))
                 .isNull();
     }
 
     @Test
-    void aSuiteThatListsStartsOrReachesOutIsNotCached() {
+    void aRunThatStartedAProgramReportsItsFileAndEveryNameTheProgramSaw(@TempDir Path ws) {
+        Map<String, Object> spec = Map.of(
+                "envPolicy", Map.of("strict", false, "scope", List.of(), "declared", List.of()),
+                "callerEnv", List.of("JAVA_TOOL_OPTIONS"));
+        var whole = new SuiteEnvReads.Record(Set.of("APP_MODE"), false, true);
+        List<String> names = TestInputs.wholeNames(
+                Set.of("APP_MODE", "PATH", "HOME", "OLDPWD", "JAVA_HOME", "TZ", "JAVA_TOOL_OPTIONS"),
+                SuiteEnvReads.Policy.NONE,
+                Set.of("HOME", "TZ"));
+        // jk fixes HOME and TZ, JAVA_HOME is the JDK's, OLDPWD moves between terminals.
+        assertThat(names).containsExactly("APP_MODE", "JAVA_TOOL_OPTIONS", "PATH");
+        Path ldconfig = Path.of("/sbin/ldconfig");
+        Map<String, Object> r = TestReads.reported(whole, Set.of(), ws, spec, List.of(ldconfig), names);
+        assertThat(r).isNotNull();
+        // JAVA_TOOL_OPTIONS is keyed already, as an input of the action.
+        assertThat(r.get("env")).isEqualTo(List.of("APP_MODE", "PATH"));
+        assertThat(r.get("files")).isEqualTo(List.of(ldconfig.toString()));
+        assertThat(r.get("material")).isEqualTo(List.of(TestInputs.ENV_ALL_NAMES));
+    }
+
+    @Test
+    void aSuiteThatReachesOutOrStartsAProgramJkCannotIdentifyIsNotCached() {
         var none = SuiteReads.Discovered.NONE;
         assertThat(TestInputs.uncacheable(none, false)).isNull();
-        assertThat(TestInputs.uncacheable(none.with(Set.of(), Set.of("git status"), Set.of()), false))
-                .contains("start programs");
+        // A program jk can identify keys the result instead (TestProgramsTest).
+        assertThat(TestInputs.uncacheable(none.with(Set.of(), Set.of("/sbin/ldconfig"), Set.of()), false))
+                .isNull();
+        assertThat(TestInputs.uncacheable(none.with(Set.of(), Set.of("bin/tool"), Set.of()), false))
+                .contains("bin/tool")
+                .contains("cannot identify");
         assertThat(TestInputs.uncacheable(none.with(Set.of(), Set.of(), Set.of("example.com")), false))
                 .contains("example.com");
         assertThat(TestInputs.uncacheable(none.with(Set.of(), Set.of(), Set.of("example.com")), true))

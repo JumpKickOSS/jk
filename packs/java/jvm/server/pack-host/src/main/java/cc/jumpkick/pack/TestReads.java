@@ -146,8 +146,27 @@ final class TestReads {
         if (probeMissing != null) return probeMissing;
         String why = TestInputs.uncacheable(SuiteReads.Discovered.NONE.with(read, started, hosts, env), networkAllowed);
         if (why != null) return why;
-        x.reads = reported(after.env(), read, workspace, spec);
+        // A program a test started is keyed by its file, found as the launch found it; the whole
+        // environment it saw, by every name and each one's value.
+        Map<String, String> caller = x.jobEnv();
+        TestPrograms.Resolved programs = TestPrograms.resolve(started, programSearchPath(spec, caller));
+        if (programs.unknowable() != null) return programs.unknowable();
+        List<String> whole = null;
+        if (after.env().whole()) {
+            if (caller == null)
+                return "its tests start a program, which sees the whole environment, and no caller's environment"
+                        + " came with the run to key it on";
+            whole = TestInputs.wholeNames(caller.keySet(), CaseRun.policy(J.map(spec, "envPolicy")), fixed);
+        }
+        x.reads = reported(after.env(), read, workspace, spec, programs.files(), whole);
         return null;
+    }
+
+    /** The {@code PATH} a test JVM had: the one jk fixed for it, else the caller's; null with neither. */
+    static @Nullable String programSearchPath(Map<String, Object> spec, @Nullable Map<String, String> caller) {
+        Object fixed = J.map(spec, "env").get("PATH");
+        if (fixed != null) return String.valueOf(fixed);
+        return caller == null ? null : caller.get("PATH");
     }
 
     /**
@@ -156,10 +175,18 @@ final class TestReads {
      * does not already hold ({@code callerEnv}), the files it read with the listing of each
      * directory they sit in where the workspace keys one ({@link SuiteReads#keysListing}, a module
      * directory's listing without its build output), and the environment's names when it listed
-     * them ({@link TestInputs#ENV_NAMES}). Null when it read none of these.
+     * them ({@link TestInputs#ENV_NAMES}). For a suite that started a program ({@code whole}, null
+     * when none did): each of those names ({@link TestInputs#wholeNames}) by value, and the names
+     * themselves ({@link TestInputs#ENV_ALL_NAMES}); {@code programs} are the files that identify
+     * the programs ({@link TestPrograms}), keyed by content. Null when it read none of these.
      */
     static @Nullable Map<String, Object> reported(
-            SuiteEnvReads.Record env, Set<Path> files, Path workspace, Map<String, Object> spec) {
+            SuiteEnvReads.Record env,
+            Set<Path> files,
+            Path workspace,
+            Map<String, Object> spec,
+            List<Path> programs,
+            @Nullable List<String> whole) {
         SuiteEnvReads.Policy policy = CaseRun.policy(J.map(spec, "envPolicy"));
         Set<String> keyedAlready = new TreeSet<>(J.strs(spec, "callerEnv"));
         List<Object> names = new ArrayList<>();
@@ -180,7 +207,18 @@ final class TestReads {
             boolean module = Files.isRegularFile(ManifestPaths.manifestIn(d));
             listings.add(J.obj("path", d.toString(), "except", module ? J.list(BuildLayout.TARGET) : null));
         }
-        List<Object> material = env.listed() ? J.list(TestInputs.ENV_NAMES) : List.of();
+        for (Path p : programs) {
+            String abs = p.toAbsolutePath().normalize().toString();
+            if (!paths.contains(abs)) paths.add(abs);
+        }
+        List<Object> material = new ArrayList<>();
+        if (env.listed()) material.add(TestInputs.ENV_NAMES);
+        if (whole != null) {
+            material.add(TestInputs.ENV_ALL_NAMES);
+            for (String n : whole) {
+                if (!keyedAlready.contains(n) && !names.contains(n)) names.add(n);
+            }
+        }
         if (names.isEmpty() && paths.isEmpty() && material.isEmpty()) return null;
         return J.obj("env", names, "files", paths, "dirs", listings, "material", material);
     }
