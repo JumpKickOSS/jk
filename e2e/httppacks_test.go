@@ -61,7 +61,7 @@ func TestHTTPJobPackSectionsConfined(t *testing.T) {
 		}
 	}
 	for name, packs := range map[string]map[string]any{
-		"unknown pack": {"nosuchpack": map[string]any{"x": 1}},
+		"unknown pack":  {"nosuchpack": map[string]any{"x": 1}},
 		"not an object": {"go": []string{"-race"}},
 	} {
 		resp, body := h.do("POST", "/api/jobs", map[string]any{"verb": "test", "dir": ws, "build": map[string]any{"packs": packs}}, true)
@@ -99,10 +99,8 @@ func TestHTTPHistoryRecordByID(t *testing.T) {
 	if resp, body := h.do("GET", "/api/history/"+esc, nil, true); resp.StatusCode != 200 || !strings.Contains(string(body), `"id":`+mustJSON(id)) {
 		t.Errorf("GET /api/history/%s: %d %.300s", esc, resp.StatusCode, body)
 	}
-	if resp, body := h.do("GET", "/api/history/"+esc+"/details", nil, true); resp.StatusCode != 200 && resp.StatusCode != 404 {
+	if resp, body := h.do("GET", "/api/history/"+esc+"/details", nil, true); resp.StatusCode != 200 || !strings.Contains(string(body), `"type":"job-started"`) {
 		t.Errorf("GET /api/history/%s/details: %d %.300s", esc, resp.StatusCode, body)
-	} else {
-		t.Logf("details: %d %.120s", resp.StatusCode, body)
 	}
 	other := url.PathEscape("1@" + t.TempDir())
 	if resp, body := h.do("GET", "/api/history/"+other, nil, true); resp.StatusCode != 403 || !strings.Contains(string(body), "outside the workspaces") {
