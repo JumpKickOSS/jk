@@ -7349,9 +7349,12 @@ keeps a suite that runs `bin/tool` (relative) uncached, one note a run. IntelliJ
 ticket's 3.2 s against 0.1 s) was not run: `TestJavaIntellij` needs the 1 GiB distribution.
 
 **Gate.** `scripts/ci/checks.sh` rc 0; `go test ./e2e ./packs/java/...` ok (e2e 329 s, packs/java
-374 s); `TestSelfHostJavaTree` passed twice, one run each at its load: cold 40.2 s, no-op 0.112 s,
-body edit 0.428 s, ABI edit 10.6 s, after idle 1.42 s, tree peak 2,100 MiB (load 6.7); cold 43.4 s,
-ABI 11.3 s (load 18.8). Against the last recorded (37.2 s, ABI 10.4 s at load 3.6) that is 3.0 s
-and 0.2 s slower at twice the load; the build path changed only by one readable key item per test
-action and the guard, which the self-host build does not plan, so the loss is not shown to be this
-branch's, nor shown not to be.
+374 s); `TestSelfHostJavaTree` passed three times, one run each at its load: cold 40.2 s, no-op
+0.112 s, body edit 0.428 s, ABI edit 10.6 s, after idle 1.42 s, tree peak 2,100 MiB (load 6.7);
+cold 43.4 s, ABI 11.3 s (load 18.8); on the final commits cold 37.1 s, no-op 0.112 s, body edit
+0.434 s, ABI edit 10.3 s, after idle 1.36 s (load 19). The last recorded: 37.2 s, no-op 0.106 s,
+ABI 10.4 s (load 3.6); the third run is level with it. The pinned jk's guard over
+`packs/java/jvm` is clean, and two builds of the tree leave `git status` empty (their one failing
+test, `UnixSocketPathsTest#the_short_root_leaves_room_for_a_real_engine_socket_name`, is in
+`shared/host`, which this branch does not touch: the build home's temp root is too long for its
+socket budget).
