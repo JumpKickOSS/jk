@@ -4,6 +4,7 @@ package cc.jumpkick.giter8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.templates.OfficialTemplatesFreshen;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -71,8 +72,7 @@ class ShippedTemplatesTest {
     @Test
     void an_earlier_releases_clone_of_the_retired_catalogue_does_not_shadow_the_shipped_one(@TempDir Path store)
             throws IOException {
-        Path app = Files.createDirectories(
-                store.resolve(cc.jumpkick.templates.OfficialTemplatesFreshen.retiredCloneKey() + "/java/app.g8"));
+        Path app = Files.createDirectories(store.resolve(OfficialTemplatesFreshen.retiredCloneKey() + "/java/app.g8"));
         Files.writeString(app.resolve(".jk-template.toml"), """
                 language = "java"
                 name = "app"

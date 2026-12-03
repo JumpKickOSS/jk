@@ -163,7 +163,8 @@ final class Projects {
                 null);
         Map<Path, String> root = standalone ? Map.of() : rootFlat(dir);
         if (J.bool(p, "dryRun")) {
-            NewProjectOps.Preview pv = offlineByPack(() -> ManifestOverlay.reading(root, () -> NewProjectOps.preview(req)));
+            NewProjectOps.Preview pv =
+                    offlineByPack(() -> ManifestOverlay.reading(root, () -> NewProjectOps.preview(req)));
             return J.obj(
                     "dir", pv.path(),
                     "template", pv.template(),

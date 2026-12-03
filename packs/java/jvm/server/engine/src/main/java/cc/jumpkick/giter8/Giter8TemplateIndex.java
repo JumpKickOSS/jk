@@ -229,7 +229,8 @@ public final class Giter8TemplateIndex {
      * it is configured.
      */
     private static @Nullable String retiredClone() {
-        if (JkTemplatesConfig.RETIRED_OFFICIAL.equals(JkTemplatesConfig.resolve().officialUrl())) return null;
+        if (JkTemplatesConfig.RETIRED_OFFICIAL.equals(
+                JkTemplatesConfig.resolve().officialUrl())) return null;
         return OfficialTemplatesFreshen.retiredCloneKey();
     }
 

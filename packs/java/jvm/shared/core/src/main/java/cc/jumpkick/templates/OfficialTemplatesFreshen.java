@@ -103,7 +103,8 @@ public final class OfficialTemplatesFreshen {
      * @throws IOException when {@code commit} is not a full commit id or git cannot fetch it
      */
     public static void freshenOfficialAt(String commit, Consumer<String> log, GitProxy proxy) throws IOException {
-        if (!JkTemplatesConfig.RETIRED_OFFICIAL.equals(JkTemplatesConfig.resolve().officialUrl())) return;
+        if (!JkTemplatesConfig.RETIRED_OFFICIAL.equals(
+                JkTemplatesConfig.resolve().officialUrl())) return;
         freshenAt(JkTemplatesConfig.RETIRED_OFFICIAL, commit, JkDirs.templates(), log, proxy);
     }
 
