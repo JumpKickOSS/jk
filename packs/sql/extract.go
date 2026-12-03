@@ -11,6 +11,7 @@ package sqlpack
 import (
 	"context"
 	"sort"
+	"strings"
 	"sync"
 
 	"jumpkick.build/jk/internal/graph"
@@ -60,7 +61,7 @@ type Extractor struct {
 }
 
 // Version changes with the parser module and with what this package emits.
-var extractorVersion = "2+" + pgwasm.ModuleSum()[:12]
+var extractorVersion = "3+" + pgwasm.ModuleSum()[:12]
 
 func (x *Extractor) Name() string     { return "sql" }
 func (x *Extractor) Version() string  { return extractorVersion }
@@ -76,7 +77,8 @@ func (x *Extractor) parse() *pgwasm.Parser {
 // Extract emits, per statement, the tables and columns it creates (defines), changes
 // (alters), removes or renames away (drops) and names as a foreign key's target (uses). Exact
 // facts are declared; the floor's are inferred. A file that undoes a migration defines
-// nothing: what it names, it alters.
+// nothing: what it names, it alters. The file's place in its series of migrations is its
+// order, and each statement it could not follow is a gap: the file is not read whole.
 func (x *Extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 	b := graph.NewBuilder(x, p, src, "sql")
 	text := string(src)
@@ -104,10 +106,88 @@ func (x *Extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 		}
 		b.Anchor("", e.Kind, e.Name, rel, grade, spanAt(text, lines, e.At, e.Len))
 	}
-	readInto(context.Background(), x.parse(), in, p, text, func(outcome, Stmt, string) {})
+	gaps := newGapList(Sniff(text))
+	readInto(context.Background(), x.parse(), in, p, text, func(o outcome, st Stmt, why string) {
+		if o == refused {
+			gaps.add(st, why)
+		}
+	})
 	f := b.Build()
 	f.Files[0].Order = Order(p)
+	f.Files[0].Gaps = gaps.list()
 	return f, nil
+}
+
+// maxGaps is how many statements not followed a file names; the rest are counted in one more.
+const maxGaps = 100
+
+// gapList collects the statements of one file the interpreter could not follow, as the graph
+// keeps them ([graph.File.Gaps]): each with its line, its first words and why. A file in another
+// dialect is one gap (every statement, the floor's leads), not one per statement.
+type gapList struct {
+	dialect string
+	foreign int // statements of a file in another dialect
+	gaps    []graph.Gap
+	more    int
+	last    int // the line of the last statement counted in more
+}
+
+func newGapList(dialect string) *gapList { return &gapList{dialect: dialect} }
+
+func (g *gapList) add(st Stmt, why string) {
+	switch {
+	case g.dialect != DialectPostgres:
+		g.foreign++
+	case len(g.gaps) < maxGaps:
+		g.gaps = append(g.gaps, graph.Gap{Line: max(st.Line, 1), Text: firstWords(st.Text), Why: why})
+	default:
+		g.more++
+		g.last = st.Line
+	}
+}
+
+func (g *gapList) list() []graph.Gap {
+	out := g.gaps
+	if g.foreign > 0 {
+		out = append([]graph.Gap{{Line: 1, Text: count(g.foreign, "statement") + " (the whole file)",
+			Why: g.dialect + " SQL: no exact parser for it in jkd, so the token floor read tables and columns only (inferred)"}}, out...)
+	}
+	if g.more > 0 {
+		out = append(out, graph.Gap{Line: max(g.last, 1), Text: count(g.more, "more statement"), Why: "not followed either (the first " + itoa(maxGaps) + " are named)"})
+	}
+	return out
+}
+
+// firstWords are a statement's first words, on one line and cut to about 60 bytes.
+func firstWords(text string) string {
+	w := strings.Fields(text)
+	var b strings.Builder
+	for _, f := range w {
+		if b.Len() > 0 && b.Len()+1+len(f) > 60 {
+			b.WriteString(" …")
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		if len(f) > 60 {
+			cut := 57
+			for cut > 0 && f[cut]&0xC0 == 0x80 {
+				cut--
+			}
+			b.WriteString(f[:cut] + "…")
+			break
+		}
+		b.WriteString(f)
+	}
+	return b.String()
+}
+
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return itoa(n) + " " + noun + "s"
 }
 
 // lineStarts are the byte offsets where each line of text starts.

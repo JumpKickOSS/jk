@@ -1758,6 +1758,12 @@ func (st *wsState) status(w Workspace) Status {
 		Extracted: st.extracted, CacheHits: st.hits}
 	if st.graph != nil {
 		s.Nodes, s.Edges = st.graph.Size()
+		st.graph.IDPrefix("file:", func(n graph.Node) bool {
+			if n.Partial {
+				s.PartialFiles++
+			}
+			return true
+		})
 	}
 	unplanned := st.unplanned()
 	byDir := map[string]*MemberStatus{}

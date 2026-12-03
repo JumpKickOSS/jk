@@ -132,7 +132,7 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 		return out, nil
 	}
 	out.State = "ready"
-	out.Files, out.Nodes, out.Edges = st.Files, st.Nodes, st.Edges
+	out.Files, out.Nodes, out.Edges, out.PartialFiles = st.Files, st.Nodes, st.Edges, st.PartialFiles
 	out.IndexedAt, out.IndexMs = ms(st.IndexedAt), st.IndexWall.Milliseconds()
 	out.RefreshedAt, out.RefreshMs = ms(st.RefreshedAt), st.RefreshWall.Milliseconds()
 	out.SnapshotPath = st.Snapshot

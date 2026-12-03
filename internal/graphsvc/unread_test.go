@@ -154,6 +154,9 @@ func TestCheckerProblemsMarkFilesPartial(t *testing.T) {
 	if u.Complete || u.Coverage.Partial != 1 || !strings.Contains(v.Note, "reported 1 problem") {
 		t.Errorf("with a problem in b.go: complete %v coverage %+v note %q", u.Complete, u.Coverage, v.Note)
 	}
+	if st, _ := s.Status(context.Background(), root); st.PartialFiles != 1 {
+		t.Errorf("status partial files %d", st.PartialFiles)
+	}
 }
 
 // When a changed file's syntactic extract fails, the exact facts read from its old content are
@@ -241,5 +244,58 @@ func TestPartialParseIsRetried(t *testing.T) {
 	}
 	if _, ok := s.keys.get(graph.CacheKey(x, "x.brk", graph.Digest([]byte("func Alpha(\n")))); !ok {
 		t.Error("the whole parse is not cached")
+	}
+}
+
+// A file whose extractor read it to the end but could not follow a part (graph.File.Gaps) is
+// final: not parsed again after partialRetry, yet not read whole in answers and counted among the
+// status's partial files; its gaps survive the snapshot a restart loads.
+func TestGapsAreFinalButPartial(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, map[string]string{"x.gap": "line one\nDO something\n"})
+	var offset atomic.Int64
+	src := &fakeSource{root: root, exact: true}
+	var calls atomic.Int32
+	x := graph.ExtractorFunc{ExtractorName: "gap", ExtractorVersion: "1", ExtractorTier: graph.Syntactic}
+	x.Func = func(p string, src []byte) (*graph.Fragment, error) {
+		calls.Add(1)
+		f := graph.NewBuilder(x, p, src, "sql").Build()
+		f.Files[0].Order = "\x001"
+		f.Files[0].Gaps = []graph.Gap{{Line: 2, Text: "DO something", Why: "a DO block"}}
+		return f, nil
+	}
+	open := func() *Service {
+		s := New(Config{StateDir: state, Now: func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }}, src)
+		s.register = func(r *graph.Registry) error { return r.Register(x, graph.Rule{Glob: "*.gap"}) }
+		return s
+	}
+	s := open()
+	v := mustGraph(t, s, root)
+	if gs := v.Graph.FileGaps("x.gap"); len(gs) != 1 || gs[0].Line != 2 {
+		t.Fatalf("gaps: %+v", gs)
+	}
+	if n, _ := v.Graph.Node(graph.FileID("x.gap")); !n.Partial {
+		t.Error("a file with gaps is read whole")
+	}
+	if st, _ := s.Status(context.Background(), root); st.PartialFiles != 1 {
+		t.Errorf("status partial files %d", st.PartialFiles)
+	}
+	offset.Store(int64(partialRetry + time.Second))
+	mustGraph(t, s, root)
+	if calls.Load() != 1 {
+		t.Errorf("a file with gaps was parsed %d times", calls.Load())
+	}
+	if _, err := s.Settled(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = open()
+	t.Cleanup(func() { s.Close() })
+	v = mustGraph(t, s, root)
+	if gs := v.Graph.FileGaps("x.gap"); len(gs) != 1 || calls.Load() != 1 {
+		t.Errorf("after a restart: gaps %+v, %d parses", gs, calls.Load())
+	}
+	if s, p, ok := v.Graph.FileOrder("x.gap"); !ok || s != "" || p != "1" {
+		t.Errorf("order after a restart: %q %q %v", s, p, ok)
 	}
 }

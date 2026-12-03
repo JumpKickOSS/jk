@@ -418,6 +418,10 @@ type Status struct {
 	Indexed      bool
 	Files        int
 	Nodes, Edges int
+	// PartialFiles counts the files the graph holds that were not read whole: a parse stopped
+	// early, an extractor could not follow a part ([graph.File.Gaps]), a type checker reported
+	// problems.
+	PartialFiles int
 	Members      []MemberStatus
 	// IndexedAt and IndexWall are the first full index (from an empty table).
 	IndexedAt time.Time

@@ -49,6 +49,18 @@ dropped or renamed away:
 - A file that looks like another dialect (MySQL backticks and `ENGINE=`, T-SQL `GO` and
   `[dbo]`, SQLite `AUTOINCREMENT`, Oracle `VARCHAR2`) is read only by that scanner. jkd has no
   exact parser for those dialects yet.
+- The graph keeps each statement it did not follow, with its file, line, first words and why.
+  A file in another dialect is kept as one entry for the whole file. Each file names up to
+  100 statements and counts the rest. Such a file is not read whole. `jk code status` counts it
+  among the partial files, and an answer about a table or column names what was not followed in
+  the files that name it and in every migration of their series. The answer counts those files
+  against its coverage, so a partial schema is never shown as whole:
+
+  ```
+  Not read whole: 1 part in 1 file defining it or its series was not followed, so what they do
+  to it is unknown: db/migration/V1_1__items.sql:8 DO $$ BEGIN RAISE NOTICE 'backfill'; END $$
+  (a DO block (static mode runs no procedural code)).
+  ```
 - Static mode (the schema built by applying a layout's files in order, `packs/sql`
   `sqlpack.Build`) counts every statement as applied, ignored (a `GRANT`, an `INSERT`) or not
   followed. Each statement it does not follow is named with its file and line: a `DO` block, a

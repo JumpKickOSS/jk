@@ -243,3 +243,22 @@ func (g *Graph) Successor(id string, end Edge) string {
 	}
 	return Rehome(id, end.To, got[0])
 }
+
+// SeriesFiles are the files of a series ([File.Order]), by place.
+func (g *Graph) SeriesFiles(series string) []string {
+	type at struct{ path, place string }
+	var got []at
+	prefix := series + "\x00"
+	g.IDPrefix("file:", func(n Node) bool {
+		if strings.HasPrefix(n.Signature, prefix) {
+			got = append(got, at{n.File, n.Signature[len(prefix):]})
+		}
+		return true
+	})
+	slices.SortFunc(got, func(a, b at) int { return cmp.Or(strings.Compare(a.place, b.place), strings.Compare(a.path, b.path)) })
+	out := make([]string, len(got))
+	for i, a := range got {
+		out[i] = a.path
+	}
+	return out
+}

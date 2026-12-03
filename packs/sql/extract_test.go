@@ -44,8 +44,14 @@ func TestExtractFixtures(t *testing.T) {
 			t.Fatalf("%s: %v", p, err)
 		}
 		b.WriteString("== " + p + "\n")
+		if o := f.Files[0].Order; o != "" {
+			b.WriteString("order " + strings.ReplaceAll(o, "\x00", " | ") + "\n")
+		}
 		for _, l := range anchorLines(f) {
 			b.WriteString(l + "\n")
+		}
+		for _, g := range f.Files[0].Gaps {
+			fmt.Fprintf(&b, "gap %d %s: %s\n", g.Line, g.Text, g.Why)
 		}
 	}
 	golden(t, "anchors", b.String())

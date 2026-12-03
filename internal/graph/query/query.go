@@ -54,6 +54,67 @@ type gaps struct {
 	// the marked sites besides them.
 	dynamic map[string]int
 	others  int
+	// unfollowed are the files with parts their extractor read but could not follow
+	// ([graph.File.Gaps]) among those an anchor answer rests on: the files that name the anchor
+	// and every file of their series (the migrations that build a schema).
+	unfollowed []fileGaps
+}
+
+// fileGaps are one file's gaps.
+type fileGaps struct {
+	path string
+	gaps []graph.Gap
+}
+
+// unfollowedOf are the files among paths, and the files of every series one of them is in, that
+// have gaps, in series order then by path.
+func unfollowedOf(g *graph.Graph, paths []string) []fileGaps {
+	var out []fileGaps
+	seen := map[string]bool{}
+	add := func(p string) {
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		if gs := g.FileGaps(p); len(gs) > 0 {
+			out = append(out, fileGaps{p, gs})
+		}
+	}
+	series := map[string]bool{}
+	for _, p := range compact(paths) {
+		if s, _, ok := g.FileOrder(p); ok && !series[s] {
+			series[s] = true
+			for _, f := range g.SeriesFiles(s) {
+				add(f)
+			}
+		}
+		add(p)
+	}
+	return out
+}
+
+// unfollowedLine says how much of what an anchor answer rests on was not followed, naming the
+// first places: "" when everything was.
+func (gp *gaps) unfollowedLine() string {
+	if len(gp.unfollowed) == 0 {
+		return ""
+	}
+	n := 0
+	var named []string
+	for _, f := range gp.unfollowed {
+		n += len(f.gaps)
+		for _, x := range f.gaps {
+			if len(named) < 5 {
+				named = append(named, fmt.Sprintf("%s:%d %s (%s)", f.path, x.Line, x.Text, x.Why))
+			}
+		}
+	}
+	s := fmt.Sprintf("Not read whole: %s in %s defining it or its series %s not followed, so what they do to it is unknown: %s",
+		count(n, "part"), count(len(gp.unfollowed), "file"), map[bool]string{true: "was", false: "were"}[n == 1], strings.Join(named, "; "))
+	if n > len(named) {
+		s += "; …"
+	}
+	return s + "."
 }
 
 // dynamicContext reports whether an edge's context says the call is dispatched at run time by
@@ -466,7 +527,7 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		}
 	}
 	if c.Partial > 0 {
-		why = append(why, fmt.Sprintf("%s %s not read whole (a parse stopped early, or the type checker reported problems there)", count(c.Partial, "file"), map[bool]string{true: "was", false: "were"}[c.Partial == 1]))
+		why = append(why, fmt.Sprintf("%s %s not read whole (a parse stopped early, a statement was not followed, or the type checker reported problems there)", count(c.Partial, "file"), map[bool]string{true: "was", false: "were"}[c.Partial == 1]))
 	}
 	if !t.Grounded() {
 		why = append(why, gp.dynamicLines()...)
@@ -855,6 +916,13 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.gaps.anchors = true
 		r.gaps.addUnextracted(&r.Coverage, g)
 		r.hist = historyOf(g, r.Targets[0].ID)
+		r.gaps.unfollowed = unfollowedOf(g, files)
+		for _, f := range r.gaps.unfollowed {
+			if n, ok := g.Node(graph.FileID(f.path)); ok && n.Kind != FileKindCode {
+				r.Coverage.Files++ // counted in coverageOf already when it is code
+				r.Coverage.Partial++
+			}
+		}
 	} else {
 		r.Coverage, r.gaps = scopedCoverage(g, r.Targets, schemesOf(r.Targets)...)
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
@@ -1079,6 +1147,9 @@ func (r UsagesResult) anchorText(budget int) string {
 	}
 	lines := []string{fmt.Sprintf("%s: %s, %s (%d declared, %d inferred).", head, count(defs, "definition"), count(uses, "use"), declared, inferred),
 		completeness(r.Tally, r.Coverage, r.gaps, "name it")}
+	if l := r.gaps.unfollowedLine(); l != "" {
+		lines = append(lines, l)
+	}
 	switch {
 	case r.hist != nil && r.hist.gone:
 		s := "No longer defined: renamed or dropped by " + strings.Join(r.hist.ends, ", ")
