@@ -181,7 +181,8 @@ func (f *fakeBackend) Record(ctx context.Context, id string) (json.RawMessage, e
 	if strings.HasPrefix(id, "9@") {
 		return nil, &Error{Code: CodeUnknownJob, Message: "no record"}
 	}
-	return json.RawMessage(`{"id":"` + id + `"}`), nil
+	// Encoded, never concatenated: a Windows id ("1@C:\\w\\ws") carries backslashes.
+	return json.Marshal(map[string]string{"id": id})
 }
 
 func (f *fakeBackend) Details(ctx context.Context, id string) (string, []byte, error) {

@@ -98,13 +98,22 @@ func TestHistoryIDs(t *testing.T) {
 			t.Errorf("parseHistoryID(%q) = %d %q %v", tc.id, b, ws, err)
 		}
 	}
-	raw, err := withID(protocol.RunRecord{Workspace: "/w", BuildNumber: 2, Verb: "build", State: protocol.RunFinished}, historyID(2, "/w"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil || m["id"] != "2@/w" || m["verb"] != "build" {
-		t.Errorf("withID: %s (%v)", raw, err)
+	// A Windows workspace carries backslashes and a drive colon: the id must survive the JSON round
+	// trip and parse back to the same workspace, on every platform.
+	for _, ws := range []string{"/w", `C:\w\ws`, `\\srv\share\a@b`} {
+		raw, err := withID(protocol.RunRecord{Workspace: ws, BuildNumber: 2, Verb: "build", State: protocol.RunFinished}, historyID(2, ws))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil || m["id"] != "2@"+ws || m["verb"] != "build" {
+			t.Errorf("withID(%q): %s (%v)", ws, raw, err)
+			continue
+		}
+		b, back, err := parseHistoryID(m["id"].(string))
+		if err != nil || b != 2 || back != ws {
+			t.Errorf("parseHistoryID(%q) = %d %q %v", m["id"], b, back, err)
+		}
 	}
 }
 
