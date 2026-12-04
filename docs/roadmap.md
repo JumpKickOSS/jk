@@ -385,6 +385,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   suites', classes kept together run beside the others. guava 582.9 → 405.0 s against Maven's 472.7 s, peak 3,570 → 4,490 MiB against Maven's 4,616
   (the second quiet box); assertj unchanged
   (54.8 s, Maven 58.8): its long chain under 7-core contention is a ticket.
+  Branch `sched-chain` (section 18, JK-V11NE): the scheduler admits ready steps longest remaining
+  chain first by their remembered walls (the pack's `cost.weight` before any run; the Java pack now
+  declares one from its sources), and a step whose chain is far longer than the rest keeps half the
+  slots from them while their work still fits beside it. assertj's test step 52.0 → 46.9 s warm and
+  55.5 → 46.6 s cold (three alternated pairs each, the second quiet box; Maven 58.8, the Java-only
+  jk 49.9†), peaks level; the bound an ideal schedule allows is about 39.7 s.
   Branch `hostmem` (section 15, JK-R89G5, JK-DD7FJ): `jk-java`'s launch can be given diagnostic
   flags (`JK_PACK_HOST_JVM_ARGS`); its floor loses `-Xms64m` and a 32 MiB mark stack (rest after a
   small build 199–203 → 158–162 MiB), a build's compiles no longer stay live through soft

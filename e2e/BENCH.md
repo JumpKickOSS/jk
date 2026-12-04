@@ -7781,3 +7781,70 @@ ok (e2e 431 s, packs/java 403 s, load 5.6 → 12.1); `TestJavaLockSolverSettings
 10.3 s, level with the last recorded; tree peak 2,329 MiB against 2,081-2,096 MiB in the last two
 (one run; the self-host tree is a jk workspace read from its own lock, which this branch does not
 touch, so not attributed, but recorded as a loss until a second run says otherwise).
+
+## Branch `sched-chain`: the critical chain keeps headroom (2026-12-04, worker w-sched, JK-V11NE)
+
+`TestRealProjects/assertj$` (`JK_E2E_SCOREBOARD_AFTER_TEST=0`, `_TRACE=1`; a fresh private home per
+run: import, `build -S`, then the timed `jk test`) on the second quiet box (bocaminipc-2: 7 CPUs,
+about 20 GiB, a container on the Mini PC, nothing else running; each run under its heavy lock and
+started below a one-minute load of 1.5), Temurin 17.0.21 / 25.0.5. *Warm*: `JK_E2E_SCOREBOARD_WARM=1`
+(stores filled by an untimed import and build in another copy); *cold*: nothing seeded. Main is
+`012bd2c9` with its own pack; *new* is this branch (Go and the Java pack). `success` and the counts
+were read first: 20504/0/45 on every run below. Test step wall s / tree peak MiB.
+
+| pair | main, warm | new, warm | main, cold | new, cold |
+|---|---|---|---|---|
+| 1 | 51.5 / 2,410 (0.3) | 46.1 / 2,405 (1.4) | 52.6 / 2,674 (1.4) | 46.3 / 2,368 (1.4) |
+| 2 | 52.0 / 2,768 (1.4) | 46.8 / 2,382 (1.4) | 59.3 / 2,420 (1.5) | 46.6 / 2,390 (1.4) |
+| 3 | 52.4 / 2,365 (1.4) | 47.9 / 2,440 (1.5) | 54.7 / 2,629 (1.4) | 46.9 / 2,513 (1.4) |
+
+Warm 52.0 → 46.9 s on average (−5.0 s, −10 %), cold 55.5 → 46.6 s (−8.9 s; main's cold runs spread
+52.6–59.3). Peaks level (2,365–2,768 against 2,368–2,513). Maven's 58.8 s and the Java-only jk's 49.9†
+s were measured on this box on 2026-12-01 (branch `testwall`): the test step is now under both.
+
+**Where the wall was** (the job's `-O jsonl` steps and the process trace, main, warm): the chain is
+assertj-core's test compile (ready at 0.6–1.1 s, it ran 30.2–31.0 s) then its one test JVM (20.2–20.5
+s); every other step had ended by 27 s. Alone, the compile takes 18.5–19.1 s (`exp-c6` below: every
+step off the chain held while it ran) and the JVM 20.2 s, so an ideal schedule ends at about 1 + 18.5 +
+20.2 = **39.7 s** (the bound); the CPU summed over the step (230 CPU-s, 33 s of 7 cores) is under it.
+Beside the compile, 0–20 s: 6.6–7.0 cores busy (the host's other compiles, assertj-core-tests' 7 s; the
+Kotlin compiler's worker, 1.5–1.9 cores for 9 s; a dozen suites' JVMs, 2.8–3.9 cores), every step
+charged one slot or two however many cores its JVM keeps busy; 25–55 s, 1.4–3.4 cores (the one test
+JVM). The order did not matter (the compile was
+admitted at 0.6–1.1 s); the share did.
+
+**What changed.** (1) `internal/sched/chain.go`: a job may carry a price model (the pipeline passes
+the steps' remembered walls of runs that did the work, `runOrder` in `internal/pipeline/journal.go`);
+ready steps are admitted longest remaining chain first by it, a step never run priced at its weight
+times its kind's rate; a model that knows nothing orders as the weights do. (2) `internal/sched/scheduler.go`
+`leadOver`/`fitsBeside`: while a step whose remaining chain is at least twice a waiting step's runs
+(or is ready, in its cache check, once its predecessor ended), the steps of its job far off its chain
+may use all but `Config.Headroom` slots, when by the estimates their work still fits beside the chain;
+one slot is always left to them, and a job whose chains count nodes (no history, no weights) keeps
+none. jkd keeps half its slots (`internal/pipeline/pipeline.go`). (3) The Java pack declares
+`cost.weight` (milliseconds from the member's own sources, `PH/Weights`): a first build knows its
+chain. After, warm: the compile 24.2–25.2 s, the JVM 21.3–22.0 s; 7 s of the bound is left, most of it
+the compile beside the Kotlin worker and the host's other compile (both one slot, both more than one
+core).
+
+**Tried** (the same box; a temporary knob naming the chain, not kept): every step off the chain held
+while the compile ran: the compile 18.5–19.1 s but the JVM 27.1–29.6 s with everything after it, 48.8–49.5
+s; three slots kept for the compile and the test alone: 47.5–49.0 s; the handoff before the fix in (2)
+(the test waited 0.7–1.7 s for slots its compile's headroom had just given away): 47.6–48.6 s. Headroom
+of 4 and 5 of 7 slots on this branch: 46.2–47.4 and 48.4–50.0 s (the compile 18.6–19.5 s at 5, the
+JVM slower beside what waited): half the slots is kept.
+
+**With history** (the session series' jk arm, `TestSessionSeries/assertj$`, two alternated pairs,
+the box; start loads its own steps': 2.1–5.2): `test` 53.7, 52.6 → 47.0, 48.1 s; `body-edit-test`
+(remembered walls order it) 27.8, 27.7 → 26.5, 26.3 s; `cold-build` 13.6, 12.7 → 13.3, 13.3 s; the
+other steps equal; peaks within 2,257–2,560 MiB on both.
+
+**Where assertj-core's test JVM goes** (JK-V11NE's second half; the workstation, its 7-CPU cgroup,
+`-m assertj-core` alone): one JVM, 14.0 s (2.3 cores), runs the 3,496 classes in one launcher call.
+Split (the plan's cold split when the member is alone): a listing JVM 2.0 s, two pull JVMs 12.5 s
+(25 JVM-s: about 3 ms a class more than the one JVM's, the launcher's discovery and run per class and
+the round trip, and each JVM's own warm-up), then the two converter classes run apart, 3.3 s: 18.9 s.
+Batching classes per `RUN` could take the 3 ms but not the listing JVM and the apart run; with both,
+two JVMs land near the one JVM's 14 s. Not built: a ticket (below). In the full build the plan's share
+gives this suite one JVM anyway (7 cores over 13 suites).
+

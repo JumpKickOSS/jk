@@ -3164,6 +3164,20 @@ merged workspace solve (per member by design). Ten jk-examples scenarios lock al
 ktor-petshop's two per-member rows (`e2e/BENCH.md`). Tests: `ResolutionsTest` (real solves over
 fixture repositories), `TestJavaLockSolverSettings`.
 
+**The critical chain keeps headroom** (branch `sched-chain`, worker w-sched, 2026-12-04; ticket
+JK-V11NE; `docs/design/leases.md` section 18, `e2e/BENCH.md` "Branch `sched-chain`"). assertj's test
+step was its core's test compile (30–31 s in the build, 18.5–19.1 s alone) then one 20 s test JVM:
+slots are not cores, and a dozen members' compiles and suites ran beside the compile. The scheduler
+orders ready steps by remaining chain in milliseconds (`sched.Job.Price`: the steps' remembered walls
+of runs that did the work; the pack's `cost.weight` times its kind's rate for a step never run; a job
+with neither orders as before), and a running or just-ready step whose chain is twice a waiting
+step's keeps `Headroom` slots (jkd: half) from the steps far off its chain while their estimated work
+fits beside it, one slot always left to them. The Java pack weighs compiles and suites by their
+sources (`PH/Weights`). assertj 52.0 → 46.9 s warm, 55.5 → 46.6 s cold, session `test` 53.2 → 47.6 s
+and `body-edit-test` 27.8 → 26.4 s (alternated pairs, the second quiet box), peaks level; gson,
+commons-text and the self-host build in `e2e/BENCH.md`. Tests: `internal/sched/chain_test.go`,
+`TestJavaActionsWeighTheirSources`.
+
 ## 9. Risks
 
 | Risk | Guard |

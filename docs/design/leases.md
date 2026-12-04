@@ -932,3 +932,39 @@ holds it); not changed.
 **Left.** gson's `test` is the host's compile of the tests (which verb compiles tests is a product
 decision: Maven's `package` does, `jk build -S` does not); lint runs under `jk guard` (JK-42FVY,
 decided 2026-12-03), so `body-edit-test` under `jk test` no longer runs it at all.
+
+## 18. Branch `sched-chain`: the critical chain keeps headroom (JK-V11NE)
+
+Status: built (2026-12-04, worker w-sched). Slots are what the scheduler grants; cores are what a
+step uses. A compile in the pack host or a Kotlin worker keeps two or more cores busy (JIT, collector,
+the compiler) on one slot, and a test JVM as many on its two, so a full set of slots oversubscribes
+the cores, and the step on the job's longest chain runs as slowly as the rest. On assertj that was
+assertj-core's test compile: 30–31 s in the build, 18.5–19.1 s alone (the second quiet box), followed
+by its 20 s test JVM (`e2e/BENCH.md`, "Branch `sched-chain`").
+
+**Chain order** (`internal/sched/chain.go`). A job's ready nodes were admitted by weighted height,
+and every Java action weighed 1, so heights counted nodes. A job may now carry a price model
+(`sched.Job.Price`); the pipeline passes the remembered walls of the runs of each step that did the
+work (`runOrder`, beside the ETA's model, which counts cache hits). Heights are then milliseconds:
+a known node costs its median wall, an unknown one its weight times its kind's median rate (else every
+kind's). A model that knows no node, with no weight declared, orders exactly as before. The Java pack
+declares `cost.weight` for its compiles and suites (`PH/Weights`: 4 ms per source), so a first build
+knows which chain is long.
+
+**Headroom** (`Scheduler.leadOver`, `fitsBeside`; `Config.Headroom`, jkd: half its slots). A job's
+*lead* is its running or ready node with the longest remaining chain, if that chain is at least twice
+a waiting node's. While it has one, that node may take only what leaves `Headroom` slots free (at most
+all but the lead's own and one), provided the job's work off the lead's chain (estimated slot-time of
+what has not settled) fits in the remaining slots within the lead's chain: otherwise the off-chain work
+is the longer part and takes everything, as before. A lead that ends keeps its headroom for the next
+step of its chain through that step's cache check (`Scheduler.ready`/`settled`), so the test does not
+wait for slots its compile just freed. Nothing waits longer than the lead runs; jobs share the budget
+as before. Tests: `internal/sched/chain_test.go` (chain-first order, no history ordered as weights, an
+unknown step priced by its kind's rate, off-chain steps beside the chain, the headroom, none without
+estimates, none when off-chain work is the longer part, one slot always left, the handoff through the
+check); `packs/java` `TestJavaActionsWeighTheirSources`.
+
+**Left.** Charging a step by the cores it keeps busy (a remembered CPU-per-wall per step, as memory is
+remembered) would let the headroom follow the lead's real width rather than half the slots. Batching a
+pull JVM's classes per `RUN` (section 14's split) takes about 3 ms a class but not the listing JVM nor
+the apart run; tickets in the branch's report.
