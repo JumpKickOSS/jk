@@ -390,7 +390,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   declares one from its sources), and a step whose chain is far longer than the rest keeps half the
   slots from them while their work still fits beside it. assertj's test step 52.0 → 46.9 s warm and
   55.5 → 46.6 s cold (three alternated pairs each, the second quiet box; Maven 58.8, the Java-only
-  jk 49.9†), peaks level; the bound an ideal schedule allows is about 39.7 s.
+  jk 49.9†), peaks level; the bound an ideal schedule allows is about 39.7 s. Loss: the self-host
+  build's cold peak about 200 MiB higher (the largest compiles now overlap in the host).
   Branch `hostmem` (section 15, JK-R89G5, JK-DD7FJ): `jk-java`'s launch can be given diagnostic
   flags (`JK_PACK_HOST_JVM_ARGS`); its floor loses `-Xms64m` and a 32 MiB mark stack (rest after a
   small build 199–203 → 158–162 MiB), a build's compiles no longer stay live through soft
