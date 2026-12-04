@@ -1,6 +1,7 @@
 #!/bin/sh
 # Puts the packages the Java tests' fixtures use (javatest.FixturePackages: commons-lang3, JUnit
-# Jupiter and its launcher, Lombok, their parents and BOMs), Groovy 6.0.0 (the Groovy fixtures'
+# Jupiter and its launcher, Lombok, their parents and BOMs, jspecify 1.0.0 and the 1.0.1 the plugin
+# SDK's jk-host names), Groovy 6.0.0 (the Groovy fixtures'
 # one dependency, which also compiles them) and the closure of the Kotlin 2.4.21
 # compiler the Kotlin fixtures build with into a build home's store, by having its pinned Java jk
 # build a one-class Java project and a one-file Kotlin project that declare them. Then prints the
@@ -17,7 +18,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 dir=${1:?usage: test-seed.sh <build home>}
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
-if [ ! -f "$dir/.test-seeded-3" ]; then
+if [ ! -f "$dir/.test-seeded-4" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
     mkdir -p "$p/src/main/java/fx" "$p/src/test/java/fx"
@@ -54,6 +55,9 @@ version = "0.1.0"
 java = 25
 kotlin = "2.4.21"
 
+[dependencies]
+jspecify = { group = "org.jspecify", version = "1.0.1" }
+
 [test-dependencies]
 junit-jupiter = "6.1.3"
 EOF
@@ -64,6 +68,6 @@ EOF
     (cd "$p" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
     # shellcheck disable=SC2086
     (cd "$k" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
-    : > "$dir/.test-seeded-3"
+    : > "$dir/.test-seeded-4"
 fi
 printf 'JK_HOME=%s\nJK_STORE_DIR=%s\nJK_M2_LOCAL=%s\n' "$dir/jkhome" "$dir/jkhome/store" "$dir/m2/repository"

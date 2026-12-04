@@ -28,13 +28,15 @@ import (
 
 // FixturePackages are the package directories (Maven layout, relative to a repository root) the
 // tests' fixtures resolve: commons-lang3 3.21.0, JUnit Jupiter 6.1.3 with the platform launcher,
-// Lombok 1.18.48, and the parents and BOMs their POMs name.
+// Lombok 1.18.48, the parents and BOMs their POMs name, and jspecify 1.0.1, which the plugin SDK's
+// jk-host names (a project that names only the SDK resolves it).
 var FixturePackages = []string{
 	"org/apache/apache/39",
 	"org/apache/commons/commons-lang3/3.21.0",
 	"org/apache/commons/commons-parent/105",
 	"org/apiguardian/apiguardian-api/1.1.2",
 	"org/jspecify/jspecify/1.0.0",
+	"org/jspecify/jspecify/1.0.1",
 	"org/junit/junit-bom/5.14.4",
 	"org/junit/junit-bom/6.1.3",
 	"org/junit/jupiter/junit-jupiter/6.1.3",
