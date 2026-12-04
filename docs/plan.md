@@ -359,6 +359,14 @@ runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signin
 environment skipped by a condition on the event; untested on GitHub until the first dispatch
 (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).
 
+**0.70.2 is being cut** from the commit that moves the tree's version to 0.70.2 (branch
+`release-0-70-2`: `packs/java/jvm/jk.toml` and its lock, the pack host, the guard packs' pin, the
+plugin fixture, the third-party test's SDK, `packs/java/guards/released.txt`'s 0.70.2 lines,
+`CHANGELOG.md`'s `## 0.70.2`, which says what it carries for a 0.70.1 user). Since 0.70.1 the
+`verify-release` workflow is enabled and has passed for 0.70.0 and 0.70.1 (`verify.sh` follows the
+site's redirect, `e3bf51b4`), and the Homebrew tap and Scoop bucket repositories exist (they serve
+KanArtist; jk is not in them yet, `docs/design/release.md`).
+
 **Released: 0.70.0 (2026-12-02).** Tag `v0.70.0` on `126e9054`, CI green on that commit (all
 thirteen jobs). The first release build stopped in its checks (the e2e package under `-race` outran
 go test's ten minutes; nothing was published), so the tag was moved once, before anything was

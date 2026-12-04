@@ -4,6 +4,102 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## 0.70.2
+
+**Upgrading from 0.70.1.** `jk self update`. Projects made or migrated by 0.70.0 or 0.70.1 keep
+their starter guard pins (`cc.jumpkick.guards:<name>:0.70.1` in `jk-guards.toml`): this release
+answers them from a checked record of what each release shipped, and `jk guard` passes with nothing
+to edit. The update fetches the Java pack's 0.70.2 files if the home used the pack, keeping 0.70.1's
+for `jk self rollback`. Three things to know before you start:
+- **Lint moved to `jk guard`.** `jk build` and `jk test` no longer run Checkstyle, PMD, SpotBugs or
+  detekt; `jk guard` and `jk test -g` do, and a finding fails the guard, not the build (below).
+- **Your lock may change at the next `jk lock`** (or the next build after a `jk.toml` edit): `jk
+  lock` now hands the solver what the Java-only jk's lock did (below, "Locks"). A build over an
+  unchanged manifest reads the lock and does not move it.
+- **If you write a jk plugin:** the plugin SDK POMs published for 0.70.0 and 0.70.1 lost their
+  dependency on `cc.jumpkick:jk-host`, so a plugin naming only `jk-plugin-sdk` failed its tests
+  with `NoClassDefFoundError: cc/jumpkick/host/Log`. On SDK 0.70.0 or 0.70.1, declare
+  `cc.jumpkick:jk-host` at the same version yourself; SDK 0.70.2's POM carries it again.
+
+**Fixed.**
+- **`jk lock` after an update broke `jk guard`.** On 0.70.1 a project pinned at an earlier release's
+  starter guard pack lost the pack's row at `jk lock` ("is not in any repository the project
+  reads"), and `jk guard` then refused the project, asking for `jk lock` again. `jk lock` now keeps
+  a guard pin whose jar the store holds; a guard pack that cannot be pinned is an error naming it
+  and where it was looked for, and the lock is left as it was. A lock that would differ only in its
+  `generated-by` line is left alone, so `jk lock` after `jk self update` is no diff.
+- **The plugin SDK's POM** keeps its compile dependency on `jk-host` (above); the release build
+  refuses a POM without it or with a coordinate declared twice.
+- **Quarkus' conditional dependencies were never locked.** `quarkus-rest-kotlin` (with
+  `quarkus-rest` and `quarkus-kotlin`) and `quarkus-vertx-kotlin` were neither locked nor shipped,
+  so a Kotlin Quarkus application failed to start (`ApplicationCoroutineScope`). A lock an earlier
+  release wrote gains the rows at the next build.
+- **What `jk lock` hands the solver.** `[java.resolve]` policies were not honoured (`platform =
+  "floor"`, `unmapped = "strict"`, and `pom-repositories = "ignore"`, which let a POM's own
+  repository serve a package); a workspace root's `[java.repositories]` and `[java.resolve]` did not
+  reach its members; with a BOM managing the Kotlin family (Spring Boot's), `kotlin-reflect` and its
+  kin took the BOM's version instead of the compiler's; a `kotlin` below the floor or given as two
+  parts (`"2.4"`) was not raised to the floor; `jk update` could move a version down from the lock
+  it replaced. Each now locks as the Java-only jk 0.60 did (`e2e/BENCH.md`, "What jk lock hands its
+  solver").
+- **A job's `build.packs` over HTTP** took any key: the Go pack's `testFlags` could write a coverage
+  profile outside every workspace. A key is now taken only when its pack declares it; anything else
+  is a 400 naming the key (`SECURITY.md`).
+- **The dashboard's routes stay in the workspaces jkd serves.** On 0.70.1 a holder of the HTTP
+  token could read another project, run a sibling's tests, have the audit write its VEX file anywhere
+  and cancel every job. Every path an HTTP route takes must now lie in a workspace the daemon opened
+  or keeps runs of, or in `[agent] roots`; anything else is a 403. An HTTP request's
+  `build.audit.source` is dropped, like its `env` (`SECURITY.md`).
+- **A member did not take the workspace root's profiles and suites.** `jk test -p ci` was refused in
+  a member that declared no profile of its own. A member now takes the root's profiles, test suites,
+  `[publish]`, image registry facts and `[env] scope` by the Java-only jk's rules
+  (`docs/user/java/migrating.md`, "What a member takes from the workspace root").
+- **Build-logic scripts added or removed did not replan.** A script added, removed, edited or made
+  executable in a member's or the root's `.jk/scripts` (or a `[java.build] logic` directory) ran
+  from, or failed on, a stale cached plan. Each now replans.
+- **A plugin's provided jars reached javac only.** kotlinc, groovyc and KSP now compile against them
+  too (an IntelliJ Platform plugin written in Kotlin or Groovy failed with unresolved references),
+  and a changed provided jar compiles the Kotlin or Groovy again.
+
+**Changed.**
+- **Lint runs under `jk guard`, not `jk build`.** `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt)
+  runs under `jk guard` and `jk test -g`, cached like any step. `jk build`, `jk test`, `jk install`
+  and `jk publish` do not lint. `[java.lint] run-on = "build"` puts the tools back in every verb that
+  builds the jar, under the same cache keys (`docs/user/java/migrating.md`, "Lint runs under `jk
+  guard`").
+- **`jk build -S` does not compile test sources.** Unchanged behaviour, now documented: a change that
+  breaks test code shows at the next `jk test` or plain `jk build`.
+- **Locks.** At the next `jk lock` (or build after a `jk.toml` edit), a lock written by 0.70.0 or
+  0.70.1 may change: the `kotlin` or `scala` field is recorded where the language is declared; a
+  Kotlin family a BOM manages moves to the compiler's version (`kotlin-reflect` 1.9.25 to 2.4.21
+  under Spring Boot 3.5); a `kotlin` below the floor or in two parts moves the standard library to
+  the floor (2.4.10); a member declaring `[java.resolve]` gets its policy's versions, or the conflict
+  it asks for; a workspace member gains the root's repositories and `[java.resolve]`; a Quarkus
+  project gains its conditional dependencies. On jk-examples' kotlin-cli, the lock `jk migrate`
+  wrote gained one line per member, `kotlin = "2.4.21"`, and nothing moved.
+- **An HTTP request cannot add a workspace.** Your jk (any command in the workspace) or an agent's
+  session opens one; a dashboard or API request naming another directory is refused.
+  `[agent] confine = false` lifts this.
+- **A guard pack that cannot be pinned is an error**, naming the pack and where it was looked for,
+  instead of a warning and a dropped row.
+- **Templates ship in the Java pack.** Every template `jk new` offers is in the pack, versioned with
+  the release and available offline. The clone of `JumpKickOSS/jk-templates` on first use is retired
+  (`[templates] official` defaults to none; a configured catalogue and `[templates.sources]` still
+  work), and a clone an earlier release left in the store is not listed.
+- **Guard results and suites that start a program are cached.** A repeat `jk guard` or `jk test -g`
+  with nothing changed runs no guard worker (on jk-examples' hotel-reservations, `jk test -g` 0.08 s
+  against 0.27-0.31 s). A suite whose tests start a program is keyed on that program's file and on
+  the whole environment, instead of never being cached; a program named by a relative path stays
+  uncached, with a note.
+- **`jk migrate --dry-run` previews the lock.** It runs the migration on a scratch copy under the jk
+  home and prints the lock report (rows kept, moved, added, left out; members refused) as the real
+  run would, writing nothing in the workspace. It therefore starts the daemon and may download
+  packages. It also prints the rewriters' notes, and the old lock's `[jdk]` is named with the
+  `jk toolchain` pin that keeps it.
+- **`jk storage --remove-old`.** `jk storage` lists what jk 0.60 left in the home (`lib/jk-engine`,
+  `cache/sha256`, `cache/actions.jk-0.60`) with sizes and an old engine still running from it;
+  `--remove-old` stops that engine and removes them (at a terminal, `jk storage` asks).
+
 ## 0.70.1
 
 **Upgrading from 0.70.0.** `jk self update`. A project that jk 0.70.0 made (`jk new`) or migrated
