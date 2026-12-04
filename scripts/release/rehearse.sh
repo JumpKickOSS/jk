@@ -365,10 +365,10 @@ refused "a repository file that is not the signed one (upload-repo.sh)" "does no
 cp "$S/work/sdk.jar" "$S/repo/cc/jumpkick/jk-plugin-sdk/$V/jk-plugin-sdk-$V.jar"
 
 step "the tap and bucket files, as the owner's tap and bucket repositories would hold them"
-mkdir -p "$S/tap/Formula" "$S/bucket/bucket"
+mkdir -p "$S/tap/Formula" "$S/bucket"
 cp "$S/www/releases/$V/jk.rb" "$S/tap/Formula/jk.rb"
-cp "$S/www/releases/$V/jk.json" "$S/bucket/bucket/jk.json"
-python3 -I - "$S/www/releases/$V/SHA256SUMS" "$S/tap/Formula/jk.rb" "$S/bucket/bucket/jk.json" "$BASE" "$V" <<'PY'
+cp "$S/www/releases/$V/jk.json" "$S/bucket/jk.json"
+python3 -I - "$S/www/releases/$V/SHA256SUMS" "$S/tap/Formula/jk.rb" "$S/bucket/jk.json" "$BASE" "$V" <<'PY'
 import json, re, sys
 sums = dict(reversed(l.split()) for l in open(sys.argv[1]))
 rb, js, base, v = open(sys.argv[2]).read(), json.load(open(sys.argv[3])), sys.argv[4], sys.argv[5]

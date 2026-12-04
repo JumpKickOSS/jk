@@ -72,5 +72,5 @@ gh release create "v$version" --verify-tag --title "jk $version" --notes-file "$
 if [ "$state" = pending ]; then
   echo "publish.sh: jk $version is a draft GitHub release; next: scripts/release/upload-site.sh $version, then gh release edit v$version --draft=false"
 else
-  echo "publish.sh: jk $version published; the Homebrew formula and Scoop manifest are jk.rb and jk.json in the release (the tap and bucket repositories take them by hand until they exist)"
+  echo "publish.sh: jk $version published; the Homebrew formula and Scoop manifest are jk.rb and jk.json in the release (the release operator commits them into the tap and the bucket after the release is verified: docs/design/release.md, step 14)"
 fi

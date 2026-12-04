@@ -478,20 +478,33 @@ Both repositories exist, are public, and already serve another product, KanArtis
 `ka.json` at its root and a README. jk is added beside what they hold, and nothing of KanArtist's is
 moved or rewritten:
 - the tap: `Formula/jk.rb` (a formula, beside the existing `Casks/`); users run
-  `brew install jumpkickoss/tap/jk`;
-- the bucket: the manifest's path is decided by a test of Scoop on Windows, not here. The question
-  it answers: if Scoop reads only `bucket/` once that directory exists, a `bucket/jk.json` would
-  hide the root's `ka.json`; jk's manifest goes where that test shows both `scoop install jk` and
-  `scoop install ka` still work. Users run `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket` then
-  `scoop install jk`.
-  <!-- RESULT OF THE SCOOP TEST (to be filled in by the owner): path of jk's manifest = ________ -->
-  **Path of jk's manifest in the bucket: TO BE FILLED IN from the Windows test.**
+  `brew install jumpkickoss/tap/jk`. Homebrew 7 refuses a third-party tap until it is trusted, and
+  naming the formula in full trusts it; a bare `brew install jk` after `brew tap` was not tested
+  and may need `brew trust`;
+- the bucket: `jk.json` at the bucket's root, beside `ka.json`. Not `bucket/jk.json`: with a
+  `bucket/` directory Scoop reads only that, and the root's `ka.json` disappears (`scoop search ka`
+  finds nothing from the bucket; `scoop info <bucket>/ka` says "Could not find manifest for 'ka' in
+  local buckets"). Users run `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket`
+  then `scoop install jk`.
 
 Each release's commit into them is the release operator's, after the release is verified (runbook
-step 14). Checked here: `TestManifests` (contents), `TestHomebrewFormulaStructure` (blocks, strings, one URL per
-platform: no Ruby on this machine), and the rehearsal, which checks every URL and digest in both
-files against the signed `SHA256SUMS`. Not checked: `brew audit`, `brew install` and `scoop
-install` (no macOS with Homebrew, no Windows with Scoop here).
+step 14). Checked here: `TestManifests` (contents), `TestHomebrewFormulaStructure` (blocks, strings,
+one URL per platform: no Ruby on this machine), and the rehearsal, which checks every URL and digest
+in both files against the signed `SHA256SUMS`.
+
+Tested on 2026-12-03 with 0.70.1's published `jk.rb` and `jk.json`, in throwaway local copies of
+the two repositories (nothing pushed); neither generated file needed a change:
+- **Scoop** (Windows x86-64, the root layout): the install checked the hash, the three executables'
+  Authenticode status is Valid, `packs\java` sits beside `bin\`, and `jk --version` says 0.70.1
+  through the shim; Scoop's `checkver` printed 0.70.1 and its autoupdate found both hashes in the
+  release's `SHA256SUMS`.
+- **Homebrew** 7.0.18 (macOS arm64, a private prefix): `brew audit --strict --online --new`,
+  `brew audit --tap` and `brew style` clean; install, `brew test` and `jk --version` passed, the
+  layout as intended; the cask in `Casks/` still resolves beside `Formula/`.
+- `brew livecheck jk` fails: the formula has no `livecheck` block, and adding one trips one of two
+  style rules that conflict. The formula stays as it is.
+- Not tested: the live repositories, an Intel Mac, Homebrew on Linux, Windows on arm64, an upgrade
+  from one version to the next.
 
 ## Releasing a version (the runbook; first run for 0.70.0)
 
@@ -601,15 +614,15 @@ without being read.
 14. **The release operator**, after the release is verified (step 13 green, step 15's Linux check
     passed), commits the version's formula and manifest into the tap and the bucket. Both
     repositories exist and hold KanArtist's files ("Homebrew tap and Scoop bucket"); add jk's
-    beside them and change nothing else. `$SCOOP_PATH` is the path that section records from the
-    Windows test (not yet decided):
+    beside them and change nothing else; the Scoop manifest goes at the bucket's root, never
+    under `bucket/`, which would hide `ka.json`:
     ```
     git clone https://github.com/JumpKickOSS/homebrew-tap /var/tmp/jk-tap
     mkdir -p /var/tmp/jk-tap/Formula && cp /var/tmp/jk-$V/jk.rb /var/tmp/jk-tap/Formula/jk.rb
     git -C /var/tmp/jk-tap add Formula/jk.rb && git -C /var/tmp/jk-tap commit -m "jk $V" && git -C /var/tmp/jk-tap push
     git clone https://github.com/JumpKickOSS/scoop-bucket /var/tmp/jk-bucket
-    mkdir -p "$(dirname /var/tmp/jk-bucket/$SCOOP_PATH)" && cp /var/tmp/jk-$V/jk.json /var/tmp/jk-bucket/$SCOOP_PATH
-    git -C /var/tmp/jk-bucket add $SCOOP_PATH && git -C /var/tmp/jk-bucket commit -m "jk $V" && git -C /var/tmp/jk-bucket push
+    cp /var/tmp/jk-$V/jk.json /var/tmp/jk-bucket/jk.json
+    git -C /var/tmp/jk-bucket add jk.json && git -C /var/tmp/jk-bucket commit -m "jk $V" && git -C /var/tmp/jk-bucket push
     ```
     Verify on a Mac: `brew install jumpkickoss/tap/jk && jk --version && brew test jk`; on Windows:
     `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket; scoop install jk; jk --version`,
@@ -709,7 +722,7 @@ assembled from that tree (a snapshot build: `JK_RELEASE_SNAPSHOT_PACK=1`, `jk-di
 | sign.sh | another key refused; signed; `jk-dist verify`: every file matches, every stub pins the pack archive as `SHA256SUMS` lists it |
 | publish.sh | a draft (stub `gh`), the pack archive among the assets |
 | upload-site.sh, upload-repo.sh | the site and the repository laid out locally; a changed SDK jar refused against the signed list; `verify.sh` (no cosign, no attestation here) |
-| tap, bucket | `Formula/jk.rb` (4 archives) and `bucket/jk.json` (2), every URL under the site and every digest the signed `SHA256SUMS`'s |
+| tap, bucket | `Formula/jk.rb` (4 archives) and the bucket's `jk.json` (2), every URL under the site and every digest the signed `SHA256SUMS`'s |
 | hosting.sh | the staged installers are the clone's |
 | install.sh, home B | 0.70.0; the stub only; 141 MB on disk |
 | Go project | built; no pack fetched |
@@ -811,7 +824,7 @@ On the commit to be tagged, before step 8:
       0.70.x), what is refused, the known gaps, and quote only committed figures.
 - [ ] **jk-examples' branch** is ready (below) and waits for the release.
 - [ ] **The tap and the bucket** are not touched before the tag: their two commits (`Formula/jk.rb`,
-      and jk's Scoop manifest at the path "Homebrew tap and Scoop bucket" records) are made by the
+      and `jk.json` at the bucket's root) are made by the
       release operator after the release is verified (runbook step 14).
 
 ## jk-examples
