@@ -231,10 +231,10 @@ func TestNodeModulesAfterNewHome(t *testing.T) {
 		t.Fatalf("npm ci left no install marker (%v): the test proves nothing", err)
 	}
 
-	// The home replaced: its daemon stopped, the home deleted, a new one.
-	first.stopDaemon()
-	if err := os.RemoveAll(first.home); err != nil {
-		t.Fatal(err)
+	// The home replaced: its daemon stopped and gone, the home deleted, a new one.
+	first.removeHome()
+	if _, err := os.Stat(first.home); !os.IsNotExist(err) {
+		t.Fatalf("the first home is still there (%v): the test proves nothing", err)
 	}
 	if err := os.Remove(page); err != nil {
 		t.Fatal(err)

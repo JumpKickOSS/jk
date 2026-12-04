@@ -25,12 +25,14 @@ package e2e
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -411,4 +413,45 @@ func reapHome(home string, recorded []proc.Owner, logf func(string, ...any)) {
 	if !gone(5 * time.Second) {
 		logf("jkd for %s survived a kill", home)
 	}
+}
+
+// removeHome deletes the env's home mid-test, as a user who replaces it would: its daemon is
+// stopped first and must be gone (a daemon serving a deleted home is not what such a test means),
+// then the tree is removed. Windows refuses to delete a file a process still has open, and a
+// process can read as exited (its exit code set) before the kernel has closed its handles; a
+// scanner may also open a file just written. So a sharing violation or a denied access is retried
+// for up to stopGrace there; any other error, or one that outlasts that, fails the test.
+func (e *env) removeHome() {
+	e.t.Helper()
+	e.stopDaemon()
+	live := reg.daemonsOf(e.home)
+	if pid := transport.ReadPID(transport.Paths(e.home)); pid > 0 {
+		live = append(live, proc.OwnerOf(pid))
+	}
+	for _, o := range live {
+		if o.StartMillis > 0 && o.Alive() {
+			e.t.Fatalf("jkd (pid %d) for %s still runs after the daemon was stopped: the home cannot be removed under it", o.PID, e.home)
+		}
+	}
+	start := time.Now()
+	for {
+		err := os.RemoveAll(e.home)
+		if err == nil {
+			if d := time.Since(start); d > time.Second {
+				e.t.Logf("removed %s %v after its daemon stopped", e.home, d.Round(time.Millisecond))
+			}
+			return
+		}
+		if !heldOpen(err) || time.Since(start) > stopGrace {
+			e.t.Fatalf("removing the home after its daemon stopped: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// heldOpen reports whether err is Windows refusing to delete a file another process has open
+// (ERROR_SHARING_VIOLATION) or an executable still running (ERROR_ACCESS_DENIED).
+func heldOpen(err error) bool {
+	var errno syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &errno) && (errno == 32 || errno == 5)
 }
