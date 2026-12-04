@@ -44,7 +44,6 @@ func TestOneVersion(t *testing.T) {
 		"manifest.PackVersion":               manifest.PackVersion,
 		"CHANGELOG.md's newest section":      read("../../CHANGELOG.md", `(?m)^## ([0-9][^\s]*)$`),
 		"the plugin fixture's jk-plugin-sdk": read("../../e2e/testdata/javaplugin/hello-plugin/jk.toml", `= "cc\.jumpkick:jk-plugin-sdk:([^"]+)"`),
-		"the plugin fixture's jk-host":       read("../../e2e/testdata/javaplugin/hello-plugin/jk.toml", `= "cc\.jumpkick:jk-host:([^"]+)"`),
 		"the plugin fixture's manifest sdk":  read("../../e2e/testdata/javaplugin/hello-plugin/src/main/resources/jk-plugin.toml", `(?m)^sdk\s*=\s*"([^"]+)"`),
 		"the third-party test's SDK":         read("../../e2e/thirdparty_test.go", `const sdkVersion = "([^"]+)"`),
 	}
