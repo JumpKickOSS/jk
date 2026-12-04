@@ -90,7 +90,7 @@ class InHostCancelTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"tool", "again", "stubborn", "executor", "pool"})
+    @ValueSource(strings = {"tool", "again", "stubborn", "executor", "pool", "zero"})
     void aCancelledInHostStepLeavesNoProcessAndNoThread(String mode) throws Exception {
         Path spec = dir.resolve(mode + ".spec");
         Files.writeString(spec, mode + " 600\n");

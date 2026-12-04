@@ -354,6 +354,12 @@ final class InHostPlugins {
                 exit = 1;
                 thrown = run.killed.get() ? id + ": cancelled" : id + ": " + cause;
             }
+            // A cancelled run fails whatever its plugin said: a tool killed below a shell that only
+            // waits ends 0, and a plugin may swallow the interrupt and say 0 as well.
+            if (run.killed.get()) {
+                if (exit == 0) exit = 1;
+                if (thrown == null) thrown = id + ": cancelled";
+            }
             out.flush();
             return lines.result(exit, thrown);
         } catch (ReflectiveOperationException e) {

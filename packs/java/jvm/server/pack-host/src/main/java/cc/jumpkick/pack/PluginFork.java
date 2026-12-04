@@ -343,10 +343,15 @@ final class PluginFork {
         });
     }
 
-    /** Kill {@code p} and every process below it (a plugin's own tool forks first). */
+    /**
+     * Kill {@code p} and every process below it (a plugin's own tool forks first): {@code p} before
+     * them, so it never sees them end and exits as if it had finished (a shell that waits on its
+     * children ends 0 when they are killed), and starts none after.
+     */
     static void killTree(Process p) {
-        p.descendants().forEach(ProcessHandle::destroyForcibly);
+        List<ProcessHandle> below = p.descendants().toList();
         p.destroyForcibly();
+        below.forEach(ProcessHandle::destroyForcibly);
     }
 
     private static File nullFile() {

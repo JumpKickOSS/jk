@@ -21,7 +21,9 @@ import java.util.concurrent.Executors;
  * once the first ends. {@code stubborn}: one tool, then a long sleep of the plugin's own. {@code
  * executor}: the tool started from a thread the plugin starts during its run. {@code pool}: from a
  * thread of a pool the plugin made that inherits nothing from the run (as a pool made before the
- * run, shared by its steps, would). {@code exit} and {@code halt}: the plugin tries to end the JVM.
+ * run, shared by its steps, would). {@code zero}: one tool, waited for through any interrupt, whose
+ * exit the plugin ignores, saying 0 however the tool ended (a plugin that swallows the cancel).
+ * {@code exit} and {@code halt}: the plugin tries to end the JVM.
  */
 public final class CancelFixturePlugin implements Plugin {
 
@@ -52,6 +54,20 @@ public final class CancelFixturePlugin implements Plugin {
             }
         }
         if (mode.equals("pool")) return POOL.submit(() -> tool(seconds, pids)).get();
+        if (mode.equals("zero")) {
+            Process p = start(seconds, pids);
+            boolean interrupted = false;
+            while (true) {
+                try {
+                    p.waitFor();
+                    break;
+                } catch (InterruptedException swallowed) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+            return 0;
+        }
         int exit = tool(seconds, pids);
         if (mode.equals("again")) exit = tool(seconds, pids);
         if (mode.equals("stubborn")) Thread.sleep(Long.parseLong(seconds) * 1000);
@@ -59,12 +75,16 @@ public final class CancelFixturePlugin implements Plugin {
     }
 
     private static int tool(String seconds, Path pids) throws Exception {
+        return start(seconds, pids).waitFor();
+    }
+
+    private static Process start(String seconds, Path pids) throws Exception {
         Process p =
                 ChildEnv.start(new ProcessBuilder("sh", "-c", "sleep " + seconds + " & sleep " + seconds + " & wait")
                         .redirectErrorStream(true)
                         .redirectOutput(ProcessBuilder.Redirect.DISCARD));
         Files.writeString(
                 pids, p.pid() + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        return p.waitFor();
+        return p;
     }
 }
