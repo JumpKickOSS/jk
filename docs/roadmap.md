@@ -410,6 +410,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   0.57–0.62 GiB (Maven 0.58) for 16 s of its quiet first-run wall (189 s, Maven 317). Still over
   Maven: gson, assertj, commons-collections' second run, commons-lang (the reused split's JVM count,
   a light JVM's own 130 MiB, the host).
+  Branch `oom-shape` (section 19, JK-PW64Q): a test JVM that ran out of heap without leaving the
+  heap mark (CI: starved, HotSpot never ran `OnOutOfMemoryError`) climbs on its own death words;
+  Metaspace, direct memory, threads and the array limit are named and never climbed.
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets

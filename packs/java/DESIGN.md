@@ -199,7 +199,10 @@ directory of its own (and a jk home of its own for a suite that runs engines,
 the suite read), a suite of under 30 s in one JVM, at most a quarter of the cores; before any record,
 one JVM per 40 test sources. The action declares a run slot per JVM and the memory above, and jkd
 admits it against the host's lease budget (no fixed share of the slots). jk's launcher also widens a
-pool while it runs and retries a suite that ran out of heap; the pack does neither.
+pool while it runs; the pack does not. A suite that ran out of heap runs again on twice the heap, as
+jk's launcher retried it (`CaseRun.climb`; a JVM counts as out of heap when it left HotSpot's heap
+mark or died of the heap in its own words, `TestJvmEnd`; Metaspace, direct memory, threads and the
+array limit are named, never climbed: `docs/design/leases.md` sections 16 and 19).
 
 **Environment** of a test JVM: the job's (the caller's, `jobEnv`; jkd's minimal one when the job
 carried none), under the module's `[env]` policy as jk applies it (`SuiteEnvReads.Policy`: `strict`

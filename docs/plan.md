@@ -3182,6 +3182,18 @@ loss, six of seven pairs); assertj on the workstation's 7 CPUs 34.2 → 32.5 s (
 `internal/sched/chain_test.go`,
 `TestJavaActionsWeighTheirSources`.
 
+**A test JVM's death by memory read from its own words too** (branch `oom-shape`, 2026-12-04; ticket
+JK-PW64Q; `docs/design/leases.md` section 19). CI run 47423121881: a test JVM that kept its heap full
+died starved ("OutOfMemoryError thrown from the UncaughtExceptionHandler in thread jk-test-runner")
+without the heap mark (HotSpot never ran `OnOutOfMemoryError`: its report is not among the JVM's
+lines), and the heap ladder, which read the mark alone, failed the step. The pack now reads each test
+JVM's death from the mark, HotSpot's report and the JVM's own death lines (`PH/TestJvmEnd`): an
+unmarked heap death climbs (said so), and Metaspace, direct buffer memory, native threads and the
+array limit, which a larger heap does not cure (Metaspace had climbed four times), are named and not
+climbed. Tests: `TestJvmEndTest`, `TestJavaTestHeapClimbsWithoutItsMark` (no mark by construction:
+outputs under a `;` directory), `TestJavaTestMemoryAHeapDoesNotCure`; `TestJavaTestHeapIsLearned`
+60 of 60 on 2 and 4 loaded CPUs (main 20 of 20; the CI death did not recur). Not proven: which allocation left the CI JVM unreported.
+
 ## 9. Risks
 
 | Risk | Guard |

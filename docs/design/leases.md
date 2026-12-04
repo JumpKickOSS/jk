@@ -974,3 +974,80 @@ alternated pairs rebased on 5e21c5f9: tree peak 2,089 → 2,030 MiB median; `e2e
 remembered) would let the headroom follow the lead's real width rather than half the slots. Batching a
 pull JVM's classes per `RUN` (section 14's split) takes about 3 ms a class but not the listing JVM nor
 the apart run; tickets in the branch's report.
+
+## 19. Branch `oom-shape`: how a test JVM's death by memory is read (JK-PW64Q)
+
+**The fault.** CI run 47423121881 (`java pack (ubuntu)`, 4 vCPUs): `TestJavaTestHeapIsLearned`'s third
+run holds 320 MiB in a static field on the learned 256 MiB heap and should climb once to 512 MiB.
+The step failed instead: "the test JVM exited 1: | Exception: java.lang.OutOfMemoryError thrown from
+the UncaughtExceptionHandler in thread "jk-test-runner" | *** java.lang.instrument ASSERTION FAILED
+***: "!errorOutstanding" with message can't create name string … JPLISAgent.c line: 838". The ladder
+(`CaseRun.climb`) read exactly one signal, the heap mark: a file HotSpot's `-XX:OnOutOfMemoryError=
+touch …/oom-%p` leaves. There was none, and none of the others was read:
+
+- *The mark.* HotSpot runs the command from `report_java_out_of_memory` (`utilities/debug.cpp`), once
+  per JVM, and first prints on stdout `#`, `# java.lang.OutOfMemoryError: <what>`, `# -XX:OnOutOfMemoryError=
+  …` and `#   Executing /bin/sh -c "touch …"`. The step's message keeps a JVM's last eight lines outside
+  the protocol, stdout and stderr together; it held three, none of them the report. So HotSpot never
+  ran the command in that JVM: no allocation it failed went through the reporting path. On JDK 25 the
+  paths that fail without reporting are allocations inside an `InternalOOMEMark`
+  (`memAllocator.cpp:123`): a deoptimisation reallocating scalar-replaced objects, and a C2 compile
+  request's constant and signature-class loading (`compileBroker.cpp:1427`), whose class loads run the
+  agent's `ClassFileLoadHook`; the JPLIS assertion ("can't create name string") is that hook failing
+  to allocate. Which allocation killed the CI JVM without a report is not proven: 80 local runs of the
+  test at 2–4 loaded CPUs (below) never died unmarked, and every experiment that exhausted the heap
+  outside such a scope reported (below).
+- *The exit code.* Not read for test JVMs (1 here: the `java` launcher's for an uncaught error in
+  `main`; 70 when the runner's own catch prints; 3 under a suite's `ExitOnOutOfMemoryError`).
+- *The words.* Not read: the pack matched no test-JVM text. The words were there: HotSpot's own line
+  for an error the uncaught-exception handler itself could not print, with no message (the starved
+  shape: the test kept the heap full, so neither the runner's header nor the stack trace could be
+  allocated).
+- *The runner's report.* The runner's catch prints `jk-test-runner: java.lang.OutOfMemoryError: …` when
+  it can; starved, it could not, and the pack did not read it either.
+
+**Experiments on JDK 25.0.4** (a 64 MiB JVM, `-XX:OnOutOfMemoryError=touch`, the test JVMs' collector
+flags): a heap filled in `main` or in a thread, then `main` dying of it, gives exactly the CI's starved
+line and is marked, with the report; Metaspace (`-XX:MaxMetaspaceSize`) and an array over the VM's
+limit are marked too, with "Metaspace" and "Requested array size exceeds VM limit" in the report, and a
+larger heap cures neither; direct buffer memory (`Bits.reserveMemory`, Java code) is not marked;
+`ExitOnOutOfMemoryError` and `CrashOnOutOfMemoryError` are marked and add "Terminating due to …"
+(exit 3) and "Aborting due to …"; ParallelGC's heap is marked as G1's.
+
+**The reading** (`PH/TestJvmEnd`, fed every line a test JVM prints outside the protocol by the pumps,
+per JVM). What ran out, in order: the message of the OutOfMemoryError the JVM died of, read only from
+the JVM's own death lines at a line's start (`Exception in thread "…" java.lang.OutOfMemoryError…`,
+HotSpot's starved `Exception: java.lang.OutOfMemoryError thrown from the UncaughtExceptionHandler…`,
+`Terminating due to …`, `Aborting due to …`, the runner's `jk-test-runner: java.lang.OutOfMemoryError…`),
+so a test printing an error it caught is no death; else what HotSpot's report named; else the heap when
+the JVM marked or died of an OutOfMemoryError it could not name (a heap too full to print: Metaspace
+and the array limit are always reported, and direct memory and threads leave the heap room to print
+their message). "Java heap space" (with "… failed reallocation of scalar replaced objects"), "GC
+overhead limit exceeded" and the runner's own "the tests' thread ended before its tests did" are the
+heap. The death's message wins over the report because the report names only the first exhaustion
+the VM threw, which a test may have provoked and caught. The heap climbs as before; a climb read
+from words alone says so ("… running it again at 512 MiB (it left no heap mark: read from its last
+words)"). Metaspace, direct buffer memory, native threads, the array limit and any other words are
+not climbed: an error `java:test-memory` names what ran out and the flag that raises it ("the test
+JVM ran out of Metaspace (more heap does not cure it: raise -XX:MaxMetaspaceSize in [java.test]
+jvm-args)"). A JVM that printed nothing and left no mark (a kill) is not a memory death here, as
+before (jkd's, JK-NMPPS). A JVM the idle watch killed is still a hang, never climbed.
+
+**Tests.** `TestJvmEndTest` (pack-host: the CI's lines verbatim and the experiments'), and in
+`packs/java`: `TestJavaTestHeapClimbsWithoutItsMark` (one JVM, and a JVM per class) reproduces the
+CI's death every run, not by luck: the run's outputs, and the marks directory with them, sit under a
+directory named `no;mark`, and HotSpot splits OnOutOfMemoryError's commands on `;`, so
+`SuiteHeapRun.onOutOfMemory` gives the JVMs no mark flag at all (a real path: a workspace or output
+directory with `;` or a quote never had a mark); 500 MiB
+held on 384 MiB then dies with the CI's starved line and the JPLIS assertion. On main both fail (no
+climb, the step fails); here both climb once to 768 MiB and pass. `TestJavaTestMemoryAHeapDoesNotCure`
+(Metaspace, direct memory): on main the Metaspace suite climbed the heap ladder four times (384 MiB
+to 3 GiB) and the direct one failed unnamed ("exited 70"); here each fails once, named. All skip
+before doing any work under `-short`, without an assembled pack or without a JDK 25 (`setup`).
+
+**Runs** (`TestJavaTestHeapIsLearned`, the workstation, the test pinned with `taskset` beside busy
+loops on the same CPUs, other workers' load besides): main, 2 CPUs and 3 loops, 20 of 20 passed (load
+5.7); this branch, 2 CPUs and 3 loops, 30 of 30 (load 5.4–6.0), and 4 CPUs and 4 loops, 30 of 30
+(load 6.5–6.9). Every one of the 60 climbed once, 256 to 512 MiB, on its mark; none died unmarked,
+so the CI's death did not recur here and the words were not needed (the test now logs run 3's
+climb, and the JVM's whole output when the climb was read from words).
