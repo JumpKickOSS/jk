@@ -322,6 +322,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   against 91.0–91.3 s, JVMs' peak 2,413–2,671 against 2,851–2,877 MiB. Still losing: commons-lang's
   warm test wall by 0.3–0.5 s (89.0–89.6 against 88.4–89.0 s, four runs and three), and 180 MiB of
   live heap `jk-java` keeps after a build.
+- **Idle pack hosts are bounded across workspaces** (branch `idle-hosts`, JK-4FR0Y): at most two
+  idle hosts of a pack per daemon, the least recently used shut down past that; status lists every
+  host with its workspace and says why leases exceed the budget. A host is still one per workspace
+  (one shared host is a ticket); a workspace whose host was retired pays a host start (554 ms no-op).
 - **Memory leases that learn: done for the Java pack** (branch `leaseslearn`, JK-A0T07,
   `docs/design/leases.md`). jkd reserves what a worker or an action's processes last held (the
   journal's `memory.json`, per workspace), below the ceiling the runtime is capped at; a worker or

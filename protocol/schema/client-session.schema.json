@@ -319,6 +319,10 @@
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "How much of the budget is leased now."
         },
+        "overBudget": {
+          "type": "string",
+          "description": "When leasedBytes is above budgetBytes, what holds the part past it: leases granted on the machine's free memory (overbooking), resident sets above their leases, other daemons' leases."
+        },
         "containment": {
           "type": "string",
           "description": "How hosts, workers and processes are held to the budget on this host: cgroup (with its limit), score-only (and why) or none."
@@ -429,6 +433,10 @@
         },
         "rssBytes": {
           "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "workspace": {
+          "type": "string",
+          "description": "The root of the workspace the host serves: an out-of-process host serves one workspace, so a pack may have one running per workspace."
         }
       },
       "required": [

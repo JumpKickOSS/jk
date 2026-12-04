@@ -602,11 +602,16 @@ func TestOverbookGrantsPastTheBudgetWhileTheHostHasRoomButNeverPastTwiceIt(t *te
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l, _ := newLedger(4*GiB, 8, func(c *LeaseConfig) { c.Overbook = tt.source })
-			var held int64
+			var held, overBytes int64
+			overLeases := 0
 			for _, b := range tt.held {
 				g := mustAcquire(t, l, Demand{Bytes: b, Owner: "held"})
 				defer g.Release()
 				held += b
+				if g.Overbooked() {
+					overLeases++
+					overBytes += b
+				}
 			}
 			if ok := l.AdmitsNow(Demand{Bytes: tt.next, Owner: "next"}); ok != tt.granted {
 				t.Fatalf("admits %v, want %v", ok, tt.granted)
@@ -621,6 +626,11 @@ func TestOverbookGrantsPastTheBudgetWhileTheHostHasRoomButNeverPastTwiceIt(t *te
 			}
 			if s := l.Snapshot(); s.Overbooked != held+tt.next-4*GiB {
 				t.Errorf("overbooked %s", FormatBytes(s.Overbooked))
+			}
+			// Status says what holds the part past the budget (ticket JK-4FR0Y).
+			if s := l.Snapshot(); s.OverbookedLeases != overLeases+1 || s.OverbookedBytes != overBytes+tt.next || s.Excess != 0 || s.Others != 0 {
+				t.Errorf("snapshot counts %d overbooked lease(s) of %s, excess %s, others %s; want %d of %s",
+					s.OverbookedLeases, FormatBytes(s.OverbookedBytes), FormatBytes(s.Excess), FormatBytes(s.Others), overLeases+1, FormatBytes(overBytes+tt.next))
 			}
 		})
 	}

@@ -106,3 +106,24 @@ func TestMachineAdmissionIsWired(t *testing.T) {
 		})
 	}
 }
+
+// Status says what holds leased memory past the budget, and nothing when it is within it (ticket
+// JK-4FR0Y: "47.6 GiB of 27.4 GiB budget leased" with no word why).
+func TestOverBudgetSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		snap proc.Snapshot
+		want string
+	}{
+		{name: "within the budget", snap: proc.Snapshot{Budget: 8 << 30, Charged: 4 << 30}},
+		{name: "overbooked", snap: proc.Snapshot{Budget: 8 << 30, Charged: 10 << 30, Overbooked: 2 << 30, OverbookedLeases: 3, OverbookedBytes: 3 << 30},
+			want: "2.0 GiB past it: 3 lease(s) of 3.0 GiB granted past it while the machine had the memory free"},
+		{name: "every cause", snap: proc.Snapshot{Budget: 8 << 30, Charged: 12 << 30, Overbooked: 4 << 30, OverbookedLeases: 1, OverbookedBytes: 1 << 30, Excess: 1 << 30, Others: 2 << 30},
+			want: "4.0 GiB past it: 1 lease(s) of 1.0 GiB granted past it while the machine had the memory free; 1.0 GiB resident above leases; 2.0 GiB leased by other daemons"},
+		{name: "no cause recorded", snap: proc.Snapshot{Budget: 8 << 30, Charged: 9 << 30, Overbooked: 1 << 30}, want: "1.0 GiB past it"},
+	} {
+		if got := overBudget(c.snap); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

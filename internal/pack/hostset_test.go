@@ -1,0 +1,113 @@
+package pack
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+// Workspaces built one after another keep at most the bound's idle hosts of a pack between them:
+// past it the least recently used idle host is shut down by the reap loop, a busy host neither
+// counts nor is stopped, and the workspace whose host went starts it again on its next use
+// (ticket JK-4FR0Y: one JVM per workspace the daemon ever built, until each one's idle-out).
+func TestIdleHostsPastTheBoundRetireLeastRecentlyUsed(t *testing.T) {
+	hosts := NewHostSet(2)
+	pools := NewPools()
+	ctx := context.Background()
+	var wss []*ws
+	for range 3 {
+		w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Hosts = hosts; c.Pools = pools }))
+		wss = append(wss, w)
+	}
+	host := func(i int) *Host {
+		h, err := wss[i].m.Host("toy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	use := func(i int) {
+		t.Helper()
+		if _, err := host(i).Describe(ctx); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond) // a coarse clock (Windows) still orders the uses
+	}
+	running := func() (out [3]bool) {
+		for i := range wss {
+			out[i] = host(i).Status().Running
+		}
+		return out
+	}
+	waitFor := func(want [3]bool, what string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for running() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: hosts running %v, want %v", what, running(), want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		// And it stays so: the bound stops no more than it must.
+		time.Sleep(100 * time.Millisecond)
+		if got := running(); got != want {
+			t.Fatalf("%s: hosts running %v after settling, want %v", what, got, want)
+		}
+	}
+
+	use(0)
+	use(1)
+	use(2)
+	waitFor([3]bool{false, true, true}, "three workspaces used in turn, two idle hosts kept")
+	if idle, busy := hosts.Running(); idle != 2 || busy != 0 {
+		t.Fatalf("the set counts %d idle and %d busy hosts, want 2 and 0", idle, busy)
+	}
+
+	release, err := host(1).Hold(ctx) // busy: neither counted nor stopped
+	if err != nil {
+		t.Fatal(err)
+	}
+	use(0) // started again
+	waitFor([3]bool{true, true, true}, "one busy and two idle")
+	release() // now three idle: 2 was used least recently
+	waitFor([3]bool{true, true, false}, "the busy host released")
+	if host(2).Status().Starts != 1 || host(0).Status().Starts != 2 {
+		t.Fatalf("starts: %d and %d, want workspace 0's host started twice and 2's once", host(0).Status().Starts, host(2).Status().Starts)
+	}
+
+	// A manager that shuts down leaves the set.
+	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_ = wss[0].m.Shutdown(sctx)
+	if n := len(hosts.all()); n != 2 {
+		t.Fatalf("the set holds %d hosts after one manager's shutdown, want 2", n)
+	}
+}
+
+// With no bound (0, and the default of a manager given no set) every idle host stays until its own
+// idle-out.
+func TestNoIdleHostBoundKeepsEveryHost(t *testing.T) {
+	hosts := NewHostSet(0)
+	ctx := context.Background()
+	var hs []*Host
+	for range 3 {
+		w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Hosts = hosts }))
+		h, err := w.m.Host("toy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.Describe(ctx); err != nil {
+			t.Fatal(err)
+		}
+		hs = append(hs, h)
+	}
+	time.Sleep(200 * time.Millisecond) // ten reap passes
+	for i, h := range hs {
+		if !h.Status().Running {
+			t.Fatalf("host %d was stopped with no bound", i)
+		}
+	}
+	if n := hosts.retireIdle(time.Now()); n != 0 {
+		t.Fatalf("retired %d with no bound", n)
+	}
+}

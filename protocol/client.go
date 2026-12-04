@@ -154,6 +154,10 @@ type DaemonMemory struct {
 	Containment string `json:"containment,omitempty"`
 	// QueuedJobs is how many jobs wait for the daemon's own memory (heap admission).
 	QueuedJobs int `json:"queuedJobs,omitempty"`
+	// OverBudget, when LeasedBytes is above BudgetBytes, says what holds the part past it: leases
+	// granted on the machine's free memory (overbooking), resident sets above their leases, other
+	// daemons' leases.
+	OverBudget string `json:"overBudget,omitempty"`
 }
 
 // HostVitals describe the machine.
@@ -187,6 +191,9 @@ type PackHostState struct {
 	PID       int    `json:"pid,omitempty"`
 	StartedAt int64  `json:"startedAt,omitempty"`
 	RSSBytes  int64  `json:"rssBytes,omitempty"`
+	// Workspace is the root of the workspace the host serves: an out-of-process host serves one
+	// workspace, so a pack may have one running per workspace.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 // WorkerCounts summarise the worker pools.

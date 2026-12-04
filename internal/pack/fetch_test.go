@@ -179,7 +179,7 @@ func TestHostAwaitingFetchIsNotShed(t *testing.T) {
 	<-entered
 	host := w.m.hosts["reg"]
 	far := w.m.cfg.Clock.Now().Add(time.Hour)
-	if host.stopIdle(far, 0) {
+	if host.stopIdle(far, 0, "test") {
 		t.Fatal("a host waiting on fetch/get was stopped as idle")
 	}
 	if (hostResident{host}).Idle() {

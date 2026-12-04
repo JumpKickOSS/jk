@@ -125,6 +125,10 @@ type HostStatus struct {
 	Inflight int
 	Starts   int
 	LastGone string // how the last run of it ended, when it ended on its own
+	// Workspace is the root of the workspace the host serves (each workspace has its own).
+	Workspace string
+	// RSSBytes is the host process's resident set at the ledger's last sample (0 in process).
+	RSSBytes int64
 }
 
 // Name is the pack's name.
@@ -152,8 +156,14 @@ func (h *Host) Status() HostStatus {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := HostStatus{Pack: h.name, Name: h.processName(), Inflight: h.inflight, Starts: h.starts, LastGone: h.lastGone}
+	if h.m != nil {
+		s.Workspace = h.m.cfg.WorkspaceRoot
+	}
 	if h.ep != nil && h.ep.alive() {
 		s.Running, s.PID = true, h.ep.pid
+		if h.ep.grant != nil {
+			s.RSSBytes = h.ep.grant.Resident()
+		}
 	}
 	return s
 }
@@ -634,8 +644,9 @@ func (h *Host) reapIdle(now time.Time) {
 	h.stopConn(context.Background(), c)
 }
 
-// stopIdle stops the host when it runs and has been idle at least minIdle; true when it did.
-func (h *Host) stopIdle(now time.Time, minIdle time.Duration) bool {
+// stopIdle stops the host when it runs and has been idle at least minIdle, saying why in the
+// log (why and its arguments); true when it did.
+func (h *Host) stopIdle(now time.Time, minIdle time.Duration, why string, args ...any) bool {
 	h.mu.Lock()
 	c := h.ep
 	if c == nil || h.inflight > 0 || now.Sub(h.lastUsed) < minIdle {
@@ -644,7 +655,7 @@ func (h *Host) stopIdle(now time.Time, minIdle time.Duration) bool {
 	}
 	h.ep = nil
 	h.mu.Unlock()
-	h.m.logf("%s: memory is short; shutting it down while idle", h.label())
+	h.m.logf(why, args...)
 	h.stopConn(context.Background(), c)
 	return true
 }

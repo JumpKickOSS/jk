@@ -123,6 +123,10 @@ type Config struct {
 	PoolMemory map[string]int64
 	// HostMemory reads the host's memory when a worker is sized; proc.ReadHostMemory by default.
 	HostMemory func() proc.HostMemory
+	// Hosts, when set, is the out-of-process hosts of every manager of the same daemon (one per
+	// workspace), holding the idle ones of each pack to its bound (HostSet). Nil: the manager's
+	// own, with no bound but each host's idle-out.
+	Hosts *HostSet
 	// Pools, when set, are worker pools shared with other managers (one per workspace) of the
 	// same daemon: a worker's identity names no workspace (pack, pool, toolchain, launch), so two
 	// workspaces share one set of worker processes. Nil: the manager's own.
@@ -269,6 +273,9 @@ func New(cfg Config) *Manager {
 	if cfg.Pools == nil {
 		cfg.Pools = NewPools()
 	}
+	if cfg.Hosts == nil {
+		cfg.Hosts = NewHostSet(0)
+	}
 	cfg.Pools.mu.Lock()
 	cfg.Pools.users++
 	cfg.Pools.mu.Unlock()
@@ -291,7 +298,11 @@ func (m *Manager) Register(d Descriptor) error {
 			h.runDir.Store(&dir)
 		}
 	}
-	return m.add(h)
+	if err := m.add(h); err != nil {
+		return err
+	}
+	m.cfg.Hosts.add(h)
+	return nil
 }
 
 // RegisterInProcess adds a pack whose host runs inside jkd.
@@ -377,6 +388,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	hosts := make([]*Host, 0, len(m.hosts))
 	for _, h := range m.hosts {
 		hosts = append(hosts, h)
+		m.cfg.Hosts.remove(h)
 	}
 	m.mu.Unlock()
 	var pools []*proc.Pool[*worker]
@@ -436,6 +448,8 @@ func (m *Manager) reapLoop(ctx context.Context) {
 		for _, h := range hosts {
 			h.reapIdle(now)
 		}
+		// Idle hosts of a pack past the daemon's bound, across its workspaces (HostSet).
+		m.cfg.Hosts.retireIdle(now)
 		// Exited workers' own cgroups: their kill counts and peaks are read, the groups removed.
 		m.cfg.Containment.Sweep()
 		for _, p := range pools {
@@ -486,7 +500,7 @@ func (m *Manager) ShedFor(level proc.PressureLevel) int {
 	}
 	now := m.cfg.Clock.Now()
 	for _, h := range hosts {
-		if h.inproc == nil && h.stopIdle(now, minIdle) {
+		if h.inproc == nil && h.stopIdle(now, minIdle, "%s: memory is short; shutting it down while idle", h.label()) {
 			n++
 		}
 	}

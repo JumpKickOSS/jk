@@ -69,7 +69,12 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 			Jobs:   []protocol.JobSummary{{Job: 7, Verb: "build", Dir: "/w/shop", State: protocol.JobLive, Since: hello.StartedAt}},
 			Memory: protocol.DaemonMemory{RSSBytes: 64 << 20, BudgetBytes: 8 << 30, LeasedBytes: 1 << 30},
 			Host:   protocol.HostVitals{Cores: 8, TotalMemoryBytes: 32 << 30, AvailableMemoryBytes: 16 << 30},
-			HTTP:   &protocol.Endpoint{URL: "http://127.0.0.1:8910/"},
+			Packs: []protocol.PackHostState{
+				{Pack: "go", State: "ready"},
+				{Pack: "java", Process: "jk-java", State: "busy", PID: 501, RSSBytes: 300 << 20, Workspace: "/w/shop"},
+				{Pack: "java", Process: "jk-java", State: "ready", PID: 502, RSSBytes: 150 << 20, Workspace: "/w/tools"},
+			},
+			HTTP: &protocol.Endpoint{URL: "http://127.0.0.1:8910/"},
 			Background: []protocol.BackgroundWork{
 				{Kind: "graph-pass", Dir: "/w/shop", Member: ".", State: "running", Since: hello.StartedAt + 57_000, Unasked: true},
 				{Kind: "graph-pass", Dir: "/w/shop", Member: "lib", State: "queued"},
@@ -339,6 +344,10 @@ func TestStatus(t *testing.T) {
 		" Live Jobs..: 1\n",
 		"   #7 build /w/shop live 1m\n",
 		" Memory.....: 64 MiB resident, 1.0 GiB of 8.0 GiB budget leased\n",
+		// One row per running host: an out-of-process host serves one workspace (ticket JK-4FR0Y).
+		" Pack go....: ready\n",
+		" Pack java..: jk-java busy (pid 501, 300 MiB) /w/shop\n",
+		" Pack java..: jk-java ready (pid 502, 150 MiB) /w/tools\n",
 		" Web UI.....: http://127.0.0.1:8910/\n",
 		" Background.: graph pass of /w/shop, running 3s, unasked: yields to builds\n",
 		" Background.: graph pass of /w/shop (member lib), queued\n",

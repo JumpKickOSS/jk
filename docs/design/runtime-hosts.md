@@ -317,7 +317,10 @@ jobs against jkd's own heap only.
 
 **What it costs that the engine did not.** Per workspace instead of per machine: a second
 workspace starts a second host and a second `javac` JVM. A test driver is a process per test
-action where the engine used a thread. Hosts and workers idle out where the engine stayed.
+action where the engine used a thread. Hosts and workers idle out where the engine stayed. Since
+JK-4FR0Y the daemon keeps at most two idle hosts of a pack across its workspaces (`pack.HostSet`,
+`JK_PACK_IDLE_HOSTS`), the least recently used idle one shut down past that; before, every
+workspace built kept its host for the whole idle-out (51 after the examples run).
 
 ## 2b. How other build tools do it
 

@@ -189,11 +189,17 @@ type Snapshot struct {
 	Reserved   int64 // the held leases' bytes alone, this process's
 	Resident   int64 // the watched processes' resident sets, as last sampled
 	Overbooked int64 // the part of Charged above Budget
-	Queued     int
-	Slots      int // slotted leases running, other processes included
-	SlotCap    int
-	Waiting    string // what the head needs and who holds it; "" when none waits
-	OverLease  string // workers far over their lease, largest first; "" when none
+	// What Charged holds beyond this process's reservations: resident sets above their leases
+	// (Excess) and other processes' leases (Others); and how many held leases were granted past
+	// the budget on the machine's free memory (OverbookedLeases, holding OverbookedBytes).
+	Excess, Others   int64
+	OverbookedLeases int
+	OverbookedBytes  int64
+	Queued           int
+	Slots            int // slotted leases running, other processes included
+	SlotCap          int
+	Waiting          string // what the head needs and who holds it; "" when none waits
+	OverLease        string // workers far over their lease, largest first; "" when none
 }
 
 // Leases is a ledger of byte leases with one queue of waiters. A lease that fits is granted at
@@ -415,6 +421,13 @@ func (g *Grant) MarkPeak() int64 {
 	return p
 }
 
+// Resident is the watched process's resident set at the last sample; 0 before the first.
+func (g *Grant) Resident() int64 {
+	g.l.mu.Lock()
+	defer g.l.mu.Unlock()
+	return max(0, g.w.rss)
+}
+
 // Ceiling is the lease's ceiling: the most its process may grow to.
 func (g *Grant) Ceiling() int64 {
 	g.l.mu.Lock()
@@ -577,6 +590,13 @@ func (l *Leases) Snapshot() Snapshot {
 	}
 	if charged > budget {
 		s.Overbooked = charged - budget
+	}
+	s.Excess, s.Others = l.excess, max(0, others.Bytes)
+	for _, w := range l.held {
+		if w.overbooked {
+			s.OverbookedLeases++
+			s.OverbookedBytes += w.d.Bytes
+		}
 	}
 	for _, w := range l.queue {
 		if !w.cancelled {

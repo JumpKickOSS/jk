@@ -2452,6 +2452,23 @@ shell has no `JAVA_HOME`; now linked into the private `~/.jdks`), the heap tests
 (macOS compresses them: 78 MiB remembered for 500 MiB). Mac after: e2e 163 passed, 0 failed, 43
 skipped (`e2e/BENCH.md`, "Branch `mace2e`").
 
+**Idle pack hosts bounded across workspaces (branch `idle-hosts`, JK-4FR0Y, 2026-12-04).** An
+out-of-process host serves one workspace (its root is in `pack/describe`), and was retired only by
+its own idle-out (`idleMs`, 10 minutes for `jk-java`), memory pressure, or a lease waiter; a new
+host's lease overbooks on free memory before any idle host is asked to yield, so a daemon building
+many workspaces in turn kept one JVM per workspace (the examples run: 51 idle hosts, 7.4 GiB).
+Now the daemon keeps at most two idle hosts of a pack across its workspaces (`pack.HostSet`,
+`JK_PACK_IDLE_HOSTS`, 0 for no bound): past that the least recently used idle one is shut down;
+busy hosts never count. `jk daemon status` lists every running host with its workspace and resident
+set (it showed one per pack), and says what holds leased memory past the budget (overbooked leases,
+resident sets above leases, other daemons). Tests: `TestIdleHostsPastTheBoundRetireLeastRecentlyUsed`,
+`TestNoIdleHostBoundKeepsEveryHost`, `TestOverBudgetSaysWhy`, `TestStatus`, the overbook snapshot,
+`TestJavaIdleHostsBoundedAcrossWorkspaces` (e2e). Eight one-class workspaces built in turn: hosts
+after the last 8 (1,532 MiB) before, 2–3 (≤ 490 MiB, 253 MiB settled) after; the Java-only jk
+0.60.0 on the same eight: 2–4 JVMs, 1,131 MiB at most, 382 MiB idle. The cost: a workspace whose
+host was retired starts it again (a no-op build 554 ms against 19 ms warm). One host shared by
+every workspace is the larger design (filed).
+
 ---
 
 **Platforms (branch `ports`, 2026-11-28).** jk and jkd ran on macOS 27.2 arm64 (an M4) and on

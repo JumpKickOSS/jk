@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
 )
@@ -170,6 +172,7 @@ func (p *Pipeline) ProjectInfo(ctx context.Context, in protocol.ProjectInfoParam
 func (p *Pipeline) Status(r *protocol.StatusResult) {
 	snap := p.leases.Snapshot()
 	r.Memory.BudgetBytes, r.Memory.LeasedBytes = snap.Budget, snap.Charged
+	r.Memory.OverBudget = overBudget(snap)
 	r.Memory.Containment = p.cfg.Containment.Report().String()
 	if p.admit != nil {
 		r.Memory.QueuedJobs = p.admit.Queued()
@@ -182,22 +185,34 @@ func (p *Pipeline) Status(r *protocol.StatusResult) {
 	p.mu.Unlock()
 	busy, idle := 0, 0
 	var rss int64
-	seen := map[string]bool{}
+	// Every running host: an out-of-process host serves one workspace, so a pack has one per
+	// workspace it serves (an in-process one is the same process in every workspace: listed once).
+	seen := map[int]bool{}
 	for _, e := range ws {
 		_, mgr := e.current()
 		if mgr == nil {
 			continue
 		}
 		for _, h := range mgr.Status() {
-			if !h.Running || seen[h.Pack] {
+			if !h.Running || seen[h.PID] {
 				continue
 			}
-			seen[h.Pack] = true
+			if h.PID == 0 {
+				if slices.ContainsFunc(r.Packs, func(s protocol.PackHostState) bool { return s.Pack == h.Pack && s.PID == 0 }) {
+					continue
+				}
+			} else {
+				seen[h.PID] = true
+			}
 			state := "ready"
 			if h.Inflight > 0 {
 				state = "busy"
 			}
-			r.Packs = append(r.Packs, protocol.PackHostState{Pack: h.Pack, Process: h.Name, State: state, PID: h.PID})
+			st := protocol.PackHostState{Pack: h.Pack, Process: h.Name, State: state, PID: h.PID, RSSBytes: h.RSSBytes}
+			if h.PID != 0 {
+				st.Workspace = h.Workspace
+			}
+			r.Packs = append(r.Packs, st)
 		}
 		if p.sharedPools() == nil {
 			i, b := mgr.Workers()
@@ -205,6 +220,9 @@ func (p *Pipeline) Status(r *protocol.StatusResult) {
 			rss += mgr.WorkerRSS()
 		}
 	}
+	slices.SortFunc(r.Packs, func(a, b protocol.PackHostState) int {
+		return cmp.Or(cmp.Compare(a.Pack, b.Pack), cmp.Compare(a.Workspace, b.Workspace), cmp.Compare(a.PID, b.PID))
+	})
 	if p.sharedPools() != nil { // the daemon's pools, shared by every workspace
 		idle, busy = p.pools.Workers()
 		rss = p.pools.WorkerRSS()
@@ -265,4 +283,26 @@ func (p *Pipeline) Toolchains(ctx context.Context, kind string, discover bool) (
 		}
 	}
 	return out, nil
+}
+
+// overBudget says what holds the leased memory past the budget ("" when it is within it): the
+// leases granted on the machine's free memory, resident sets above their leases, other daemons'.
+func overBudget(s proc.Snapshot) string {
+	if s.Overbooked <= 0 {
+		return ""
+	}
+	var why []string
+	if s.OverbookedLeases > 0 {
+		why = append(why, fmt.Sprintf("%d lease(s) of %s granted past it while the machine had the memory free", s.OverbookedLeases, proc.FormatBytes(s.OverbookedBytes)))
+	}
+	if s.Excess > 0 {
+		why = append(why, proc.FormatBytes(s.Excess)+" resident above leases")
+	}
+	if s.Others > 0 {
+		why = append(why, proc.FormatBytes(s.Others)+" leased by other daemons")
+	}
+	if len(why) == 0 {
+		return proc.FormatBytes(s.Overbooked) + " past it"
+	}
+	return proc.FormatBytes(s.Overbooked) + " past it: " + strings.Join(why, "; ")
 }

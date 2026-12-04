@@ -84,7 +84,8 @@ type Pipeline struct {
 	leases      *proc.Leases
 	admit       *proc.Admission // nil: every job is admitted at once
 	machine     *proc.MachineGate
-	pools       *pack.Pools // worker pools shared by every workspace's manager
+	pools       *pack.Pools   // worker pools shared by every workspace's manager
+	hosts       *pack.HostSet // every workspace's out-of-process pack hosts: the idle ones bounded per pack
 	pressure    proc.PressureSource
 	stopSampler context.CancelFunc
 	store       *cas.Store
@@ -217,6 +218,7 @@ func New(cfg Config) (*Pipeline, error) {
 	}
 	p.pressure = &proc.CachedPressure{Source: cfg.Pressure}
 	p.pools = pack.NewPools()
+	p.hosts = pack.NewHostSet(idleHosts())
 	p.machine = &proc.MachineGate{Pressure: p.pressure, Memory: cfg.Memory}
 	// Leases are charged at the larger of the lease and a worker's resident set (sampled every
 	// 2 s), and may go past the budget only while the host has room and pressure is normal.
@@ -602,7 +604,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: out, OutputLinksInto: p.outputLinksInto(), MemoryBudget: p.cfg.MemoryBudget,
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
 		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
-		Pressure: p.pressure, Pools: p.sharedPools(), Memory: p.memoryBook(root),
+		Pressure: p.pressure, Pools: p.sharedPools(), Hosts: p.hosts, Memory: p.memoryBook(root),
 		Fetch: registry.fetch, Put: registry.put, Login: registry.login,
 		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(), NoPlanCache: os.Getenv(PlanCacheEnv) == "0",
 		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
@@ -669,6 +671,23 @@ func (e *wsEntry) current() (*workspace.Workspace, *pack.Manager) {
 // HostIdleEnv overrides how long an idle pack host stays up, in milliseconds, whatever its
 // descriptor says: for measuring and testing what an idle-out costs.
 const HostIdleEnv = "JK_PACK_HOST_IDLE_MS"
+
+// IdleHostsEnv is how many idle out-of-process hosts of one pack the daemon keeps across its
+// workspaces (pack.DefaultIdleHosts when unset; 0 keeps every one until its own idle-out, as
+// before the bound): for measuring what the bound costs and saves.
+const IdleHostsEnv = "JK_PACK_IDLE_HOSTS"
+
+func idleHosts() int {
+	v, ok := os.LookupEnv(IdleHostsEnv)
+	if !ok {
+		return pack.DefaultIdleHosts
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 0 {
+		return pack.DefaultIdleHosts
+	}
+	return n
+}
 
 // PlanCacheEnv set to 0 turns the plan cache off: every planning answer comes from the pack host.
 const PlanCacheEnv = "JK_PLAN_CACHE"

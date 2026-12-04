@@ -284,6 +284,9 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 	mem := memSize(s.Memory.RSSBytes) + " resident"
 	if s.Memory.BudgetBytes > 0 {
 		mem += ", " + memSize(s.Memory.LeasedBytes) + " of " + memSize(s.Memory.BudgetBytes) + " budget leased"
+		if s.Memory.OverBudget != "" {
+			mem += " (" + s.Memory.OverBudget + ")"
+		}
 	}
 	row("Memory", mem)
 	if s.Host.Cores > 0 {
@@ -298,7 +301,14 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 			v = p.Process + " " + v
 		}
 		if p.PID > 0 {
-			v += " (pid " + strconv.Itoa(p.PID) + ")"
+			v += " (pid " + strconv.Itoa(p.PID)
+			if p.RSSBytes > 0 {
+				v += ", " + memSize(p.RSSBytes)
+			}
+			v += ")"
+		}
+		if p.Workspace != "" {
+			v += " " + p.Workspace
 		}
 		row("Pack "+p.Pack, v)
 	}
