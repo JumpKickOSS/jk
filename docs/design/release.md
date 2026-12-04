@@ -397,9 +397,14 @@ as jk-java has it.
 - `releases/latest/LATEST` is replaced: it held the Java jk's pointer with an RSA signature inside
   it. Old Java clients now read a pointer they cannot verify and stop updating (accepted by the owner).
   `releases/latest/VERSION`, which only the old clients wrote, stays and is read by nothing.
-- `releases/0.x/` of the Java jk stay. `releases/0.60.0/` must stay: `packs/java/build-home.sh`
-  downloads the pinned Java jk from it to build the Java pack. The Go `jk self update 0.60.0` is
-  refused (its `SHA256SUMS.sig` is RSA).
+- `releases/0.x/` of the Java jk are no longer offered (owner's decision, December 2026), 0.60.0
+  included, nor the 0.60.0 first-party artifacts under `repo/`. `packs/java/build-home.sh`
+  downloads the pinned 0.60.0 jk, and that jk its plugin workers, from `gs://jumpkick/bootstrap/`
+  (`0.60.0/`: the five pinned files, `SHA256SUMS`, `SHA256SUMS.sig`, `jk-repo-0.60.0.sha256`;
+  `repo/`: the jars and POMs `jk-repo-0.60.0.sha256` lists), byte-identical copies that are not a
+  release, served only as `https://storage.googleapis.com/jumpkick/bootstrap/` (the site redirects
+  `/releases` and `/repo`, not `/bootstrap`); docs/design/cutover.md section 3. The Go `jk self update 0.60.0` is refused (its
+  `SHA256SUMS.sig` is RSA).
 - `repo/`, `updates/` and the Hosting redirects to them (`/repo`, `/updates.json`, `/prices.toml`,
   `/rates.json`, `/libraries.toml`, `/jdks.json`) stay for the old clients and whatever reads them.
 

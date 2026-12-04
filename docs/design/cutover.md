@@ -135,10 +135,24 @@ baselines and `package-owners.txt` stay valid; everything of the Java pack in on
   against the release key `install.sh` carries, the same key as in the old repository's committed
   `install.sh`.
 - `packs/java/build-home.sh <dir>` downloads the client for the host and the engine jar from
-  `https://jumpkick.build/releases/0.60.0/`, refuses either unless it hashes to its pinned line
-  (nothing the site says at build time is trusted), unpacks the client into `<dir>/jkhome/bin`,
+  `https://storage.googleapis.com/jumpkick/bootstrap/0.60.0/` (`JK_BOOTSTRAP_URL` overrides the
+  base), refuses either unless it hashes to its pinned line (nothing the location says at build
+  time is trusted), unpacks the client into `<dir>/jkhome/bin`,
   materializes the engine (`jk self materialize`) and prints the private environment. The store and
   Maven repository start empty; jk installs the JDK it needs into `<dir>/jdks`.
+  jumpkick.build no longer offers any Java-era release, so neither `releases/0.60.0/` nor
+  `repo/cc/jumpkick/*/0.60.0/` is read. The bootstrap location (`gs://jumpkick/bootstrap/`) is
+  not a release and offers nothing to install: byte-identical copies of what the pinned jk needs
+  to build this tree. `0.60.0/` holds the five pinned files (engine jar; Linux x86_64 and
+  aarch64, macOS aarch64, Windows x86_64 clients) and the release's `SHA256SUMS`,
+  `SHA256SUMS.sig` and `jk-repo-0.60.0.sha256`; `repo/` holds the 0.60.0 first-party jars and
+  POMs `jk-repo-0.60.0.sha256` lists. The pinned jk fetches its plugin workers (the Java, Kotlin
+  and Groovy compilers, the test runner, the formatter, ...) on first use from `repo/` because
+  `build-home.sh` prints `JK_OFFICIAL_REPO_URL=<base>/repo/` and `JK_RELEASES_URL=<base>`; it
+  checks each against `jk-repo-0.60.0.sha256`, that against `SHA256SUMS`, and `SHA256SUMS`
+  against its signature by the release key built into the client, whose own digest the tree
+  pins. So the digests in the tree remain the trust root; nothing else at the location is
+  believed.
   `JK_PACK_SEED_M2` and `JK_PACK_SEED_JDKS` optionally start them from reflinked copies.
 - `packs/java/assemble.sh` builds `$here/jvm` by default (`JK_PACK_HOST_TREE` still names another
   tree) and takes `JAVA_HOME` from the build home's JDK when it is unset.

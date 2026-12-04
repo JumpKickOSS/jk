@@ -1,9 +1,17 @@
 # The released Java jk that builds this tree (docs/design/cutover.md, option A). The version is
 # ci-bootstrap-version beside this file; packs/java/build-home.sh downloads the client for its
-# host and the engine jar from https://jumpkick.build/releases/<version>/ and refuses either one
-# unless it hashes to the line below. These lines are the release's SHA256SUMS, copied after its
-# signature (SHA256SUMS.sig) verified against the release key the installers carry; the site's
-# own SHA256SUMS is not read at build time, so these digests are the only trust root.
+# host and the engine jar from https://storage.googleapis.com/jumpkick/bootstrap/<version>/
+# ($JK_BOOTSTRAP_URL overrides the base) and refuses either one unless it hashes to the line below.
+# These lines are the 0.60.0 release's SHA256SUMS, copied after its signature (SHA256SUMS.sig)
+# verified against the release key the old installers carried; they are the trust root of the
+# client and engine, and nothing at the location is believed for them.
+# The location is not a release and offers nothing to install (jumpkick.build no longer serves
+# any Java-era release): byte-identical copies of what this jk needs, kept for building this
+# tree. Beside these files it holds the release's SHA256SUMS, SHA256SUMS.sig and
+# jk-repo-<version>.sha256, and under repo/ the first-party jars and POMs of that version that
+# jk-repo lists; the pinned client fetches its plugin workers from there (JK_OFFICIAL_REPO_URL,
+# JK_RELEASES_URL, both printed by build-home.sh) and checks each against jk-repo, jk-repo against
+# SHA256SUMS, and SHA256SUMS against its signature by the release key built into the client.
 bfb347682929c1be7598d3593b5ac0cf39267b5bbc45ff9b808e2353fb87de69  jk-engine-0.60.0.jar
 c8fb538a7e100f43b2813ed374a1b7ef42ebc9da6814ab5280477138619f9855  jk-linux-x86_64-0.60.0.gz
 5e943b6e1b04f689c8d94f5ea3e9568a5cc1b97602620fde472e1ea6bcf57e7e  jk-linux-aarch64-0.60.0.gz

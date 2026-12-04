@@ -7,10 +7,16 @@
 #                                environment the Java jk runs under, one VAR=value per line
 #   build-home.sh <dir> --stop   stops the private engine that builds left running there
 #
-# The jk is the release that jvm/.jk/ci/ci-bootstrap-version names, downloaded from
-# $JK_BOOTSTRAP_RELEASES (default https://jumpkick.build/releases) and refused unless the client
-# for this host and the engine jar hash to the digests in jvm/.jk/ci/ci-bootstrap.sha256 (the
-# digests in the tree are the trust root; nothing the site says at build time is believed).
+# The jk is the Java-only release that jvm/.jk/ci/ci-bootstrap-version names, downloaded from
+# $JK_BOOTSTRAP_URL/<version>/ (default https://storage.googleapis.com/jumpkick/bootstrap: copies
+# of what that jk needs, not a release, nothing to install; jumpkick.build no longer serves
+# Java-era releases) and refused unless the client for this host and the engine jar hash to the
+# digests in jvm/.jk/ci/ci-bootstrap.sha256 (the digests in the tree are the trust root; nothing
+# the location says at build time is believed). The same base serves what that jk fetches on its
+# own while it builds: its plugin jars at its version from $JK_BOOTSTRAP_URL/repo/ (it reads
+# JK_OFFICIAL_REPO_URL), each checked against its release's jk-repo-<version>.sha256, which it
+# reads from $JK_BOOTSTRAP_URL/<version>/ (JK_RELEASES_URL) and checks against that release's
+# SHA256SUMS and its signature by the release key built into the pinned client.
 # The store and the Maven repository start empty: the first build fetches its dependencies from
 # Maven Central and Google's Maven repository, and jk installs the JDK it needs into <dir>/jdks.
 # Linux (x86_64, aarch64), macOS (aarch64) and Windows (x86_64, under Git for Windows' sh: the
@@ -38,6 +44,8 @@ if [ "$win" = 1 ] && [ -n "${USERPROFILE:-}" ]; then
     case "$dir" in "$p"/.jk*|"$p"/.m2*|"$p"/.gradle*|"$p") echo "build-home.sh: $dir is the owner's home" >&2; exit 2 ;; esac
 fi
 h=$dir/jkhome
+base=${JK_BOOTSTRAP_URL:-https://storage.googleapis.com/jumpkick/bootstrap}
+base=${base%/}
 # A port of its own: an installed jk's engine holds 8944.
 port=$(( 18944 + $(printf '%s' "$dir" | cksum | cut -d' ' -f1) % 1000 ))
 u=$dir/user
@@ -52,6 +60,8 @@ JK_SELF_UPDATE=0
 JK_NONINTERACTIVE=1
 JK_AGENTS=none
 JK_FORGE_CLI=0
+JK_RELEASES_URL=$base
+JK_OFFICIAL_REPO_URL=$base/repo/
 HOME=$u
 USERPROFILE=$u
 XDG_CONFIG_HOME=$u/.config
@@ -102,12 +112,12 @@ sha256() {
     fi
 }
 
-# fetch <name>: downloads release artifact <name> into $dl and checks it against the pinned digest.
+# fetch <name>: downloads pinned file <name> into $dl and checks it against the pinned digest.
 fetch() {
     want=$(awk -v n="$1" '!/^#/ && $2 == n { print $1 }' "$pins")
     [ -n "$want" ] || { echo "build-home.sh: $pins pins no digest for $1" >&2; exit 1; }
-    curl -fsSL --proto =https --proto-redir =https -o "$dl/$1" "$releases/$version/$1" \
-        || { echo "build-home.sh: could not download $releases/$version/$1" >&2; exit 1; }
+    curl -fsSL --proto =https --proto-redir =https -o "$dl/$1" "$base/$version/$1" \
+        || { echo "build-home.sh: could not download $base/$version/$1" >&2; exit 1; }
     got=$(sha256 "$dl/$1")
     [ "$got" = "$want" ] || { echo "build-home.sh: $1 hashes to $got, the tree pins $want; refused" >&2; exit 1; }
 }
@@ -116,7 +126,6 @@ if [ ! -f "$dir/.seeded" ]; then
     ci=$here/jvm/.jk/ci
     pins=$ci/ci-bootstrap.sha256
     version=$(tr -d ' \r\n' < "$ci/ci-bootstrap-version")
-    releases=${JK_BOOTSTRAP_RELEASES:-https://jumpkick.build/releases}
     case "$(uname -s)" in Linux) os=linux ;; Darwin) os=macos ;; MINGW*|MSYS*|CYGWIN*) os=windows ;; *) echo "build-home.sh: no pinned jk client for $(uname -s)" >&2; exit 1 ;; esac
     case "$(uname -m)" in x86_64|amd64) arch=x86_64 ;; aarch64|arm64) arch=aarch64 ;; *) echo "build-home.sh: no pinned jk client for $(uname -m)" >&2; exit 1 ;; esac
     rm -rf "$h" "$dir/m2" "$dir/jdks" "$u" "$dir/tmp" "$dir/download"

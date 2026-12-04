@@ -12,8 +12,8 @@
 #   3. checks the site now serves every file of VERSION/ as signed (jk-dist verify over HTTPS);
 #   4. only then moves the pointer: latest/LATEST.sig, then latest/LATEST, uncached;
 #   5. verifies LATEST as a client sees it.
-# Nothing is deleted: the older versions there (the Java-only jk's 0.x, which packs/java's build
-# downloads 0.60.0 from) stay.
+# Nothing is deleted by this script. (The Java pack's build downloads its pinned 0.60.0 files from
+# gs://<bucket>/bootstrap/, not from releases/.)
 #
 #   scripts/release/upload-site.sh VERSION DIR
 #

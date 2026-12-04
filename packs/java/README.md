@@ -43,7 +43,9 @@ JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test ./e2e -run TestSelfHostJavaTree -v   
 **Building the pack needs no installed jk and never touches the owner's home.** `JK_PACK_BUILD_HOME`
 names a directory `build-home.sh` makes once and reuses: the released Java jk that
 `jvm/.jk/ci/ci-bootstrap-version` names (0.60.0), its client for this host and its engine jar
-downloaded from `https://jumpkick.build/releases/<version>/` and refused unless each hashes to its
+downloaded from `https://storage.googleapis.com/jumpkick/bootstrap/<version>/` (`JK_BOOTSTRAP_URL`
+overrides the base; copies of what that jk needs, not a release; the same base serves the plugin
+workers that jk fetches on first use, docs/design/cutover.md section 3) and refused unless each hashes to its
 line in `jvm/.jk/ci/ci-bootstrap.sha256`; an empty store and Maven repository, which the first build
 fills from Maven Central and Google's Maven repository; the JDK jk finds (`JAVA_HOME`, `PATH`) or
 installs into the home. `JK_PACK_SEED_M2=<a Maven repository>` and `JK_PACK_SEED_JDKS=<a directory
