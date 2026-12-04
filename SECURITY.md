@@ -32,9 +32,11 @@ there is no boundary, this document says so.
     file (`run`'s `log`, `workspace`'s `path`, `import`'s `source`, `export`'s `out`), must lie in
     the session's workspace or a root you declare; anything else is refused, saying so. The
     workspace is the project `jk mcp` (or the `Jk-Project` header) pinned the session to, else the
-    first dir the session bound; `bind` cannot leave it. Links are resolved before the check. A call
-    with no session may name only the declared roots. The same holds for calls the `call` tool
-    makes. A `jk` that a coding agent's CLI started (told by the variables those CLIs set:
+    first dir the session bound; `bind` cannot leave it. Links are resolved before the check (on
+    Windows junctions too, and a short 8.3 name is its long name; a share, `\\host\share`, or a
+    device path is refused without being opened, so a request cannot make jkd connect to a host).
+    A call with no session may name only the declared roots. The same holds for calls the `call`
+    tool makes. A `jk` that a coding agent's CLI started (told by the variables those CLIs set:
     `CLAUDECODE`, `CODEX_SANDBOX`, `GEMINI_CLI`, …) refuses a `-C`/`--dir` or `-D`/`--config-file`
     outside the working directory's workspace; an agent with a shell picks its own working
     directory, so that one holds steered arguments, not the agent. `[agent] roots = [...]` in

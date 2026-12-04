@@ -10,9 +10,15 @@ import (
 
 // Within reports whether p is root or lies under it, once both are resolved through symbolic
 // links ([RealPath]): a link inside root that points out of it does not count as inside. On
-// Windows and macOS, whose usual file systems fold case, the comparison does too.
+// Windows and macOS, whose usual file systems fold case, the comparison does too. On Windows a p
+// on a volume that is neither a drive letter nor root's own (a share \\host\share, a device
+// \\.\x, a \\?\ path) is outside without being opened: resolving it would connect to that host.
 func Within(root, p string) bool {
-	root, p = RealPath(root), RealPath(p)
+	root = RealPath(root)
+	if foreignVolume(root, p) {
+		return false
+	}
+	p = RealPath(p)
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		root, p = strings.ToLower(root), strings.ToLower(p)
 	}

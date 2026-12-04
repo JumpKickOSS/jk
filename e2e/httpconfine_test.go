@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // The dashboard's routes that take a directory or a path (`?dir=`, a body's `dir` and file
@@ -20,6 +23,11 @@ import (
 // each refused with a 403 naming the reason, a relative path (a Windows drive path is one here)
 // with a 400, before the daemon reads, builds or writes anything there. A dir inside the
 // workspace, or reached through a link that stays inside, still answers.
+//
+// On Windows: `\` alone and `C:ws` are relative (to the daemon's current drive or its directory
+// on C:): 400. The drive's root, another drive, a share (\\host\share, refused without being
+// opened) and the sibling's 8.3 short name are outside: 403. The workspace by its short name and by
+// its long name is the workspace (the runner's TEMP is C:\Users\RUNNER~1\...).
 func TestHTTPRoutesConfinedToServedWorkspaces(t *testing.T) {
 	e := newEnv(t)
 	parent := t.TempDir()
@@ -67,7 +75,20 @@ func TestHTTPRoutesConfinedToServedWorkspaces(t *testing.T) {
 		{"sibling", sib},
 		{"dotdot", ws + string(filepath.Separator) + ".." + string(filepath.Separator) + "wsx"},
 		{"elsewhere", elsewhere},
-		{"root", string(filepath.Separator)},
+	}
+	if runtime.GOOS == "windows" {
+		vol := filepath.VolumeName(ws)
+		other := "D:"
+		if strings.EqualFold(vol, other) {
+			other = "E:"
+		}
+		escapes = append(escapes, escape{"root", vol + `\`}, escape{"other drive", other + strings.TrimPrefix(ws, vol)},
+			escape{"share", `\\192.0.2.1\share\ws`})
+		if s := shortPath(sib); s != sib {
+			escapes = append(escapes, escape{"sibling short name", s})
+		}
+	} else {
+		escapes = append(escapes, escape{"root", "/"})
 	}
 	if linked {
 		escapes = append(escapes, escape{"link-out", filepath.Join(ws, "out")},
@@ -78,6 +99,9 @@ func TestHTTPRoutesConfinedToServedWorkspaces(t *testing.T) {
 		// A Windows path is relative on this platform; on Windows the same resolver compares
 		// drives and short names through the real path (osfile.Within).
 		relative = append(relative, escape{"drive", `D:\elsewhere`}, escape{"short-name", `C:\PROGRA~1`})
+	} else {
+		// Rooted but not absolute: on the daemon's current drive, or in its directory on that drive.
+		relative = append(relative, escape{"rooted", `\`}, escape{"drive-relative", filepath.VolumeName(ws) + "ws"})
 	}
 
 	type route struct {
@@ -99,7 +123,7 @@ func TestHTTPRoutesConfinedToServedWorkspaces(t *testing.T) {
 		}},
 		{"POST /api/jobs audit.vex", func(p string) (*http.Response, []byte) {
 			return h.do("POST", "/api/jobs", map[string]any{"verb": "audit", "dir": ws,
-				"build": map[string]any{"audit": map[string]any{"vex": p + string(filepath.Separator) + "vex.json"}}}, true)
+				"build": map[string]any{"audit": map[string]any{"vex": strings.TrimSuffix(p, string(filepath.Separator)) + string(filepath.Separator) + "vex.json"}}}, true)
 		}},
 		{"POST /api/jobs targetDir", func(p string) (*http.Response, []byte) {
 			return h.do("POST", "/api/jobs", map[string]any{"verb": "build", "dir": ws, "build": map[string]any{"targetDir": p}}, true)
@@ -135,6 +159,14 @@ func TestHTTPRoutesConfinedToServedWorkspaces(t *testing.T) {
 	inside := []string{ws, filepath.Join(ws, "calc")}
 	if linked {
 		inside = append(inside, filepath.Join(ws, "in"))
+	}
+	if runtime.GOOS == "windows" {
+		// The other spelling of the same directory: long if TEMP was short, short if it was long.
+		for _, p := range []string{osfile.LongPath(ws), shortPath(ws), shortPath(filepath.Join(ws, "calc"))} {
+			if !slices.Contains(inside, p) {
+				inside = append(inside, p)
+			}
+		}
 	}
 	for _, p := range inside {
 		if resp, body := h.do("GET", "/api/project?dir="+q(p), nil, true); resp.StatusCode != 200 {
