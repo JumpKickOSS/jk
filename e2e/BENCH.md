@@ -7848,3 +7848,22 @@ Batching classes per `RUN` could take the 3 ms but not the listing JVM and the a
 two JVMs land near the one JVM's 14 s. Not built: a ticket (below). In the full build the plan's share
 gives this suite one JVM anyway (7 cores over 13 suites).
 
+**No loss elsewhere?** The box, warm, alternated (test step wall / peak; both arms red alike on gson's
+two JPMS cases, 4631/2): gson 14.5, 15.0 → 13.2, 13.0 s (988–1,079 → 995–997 MiB), build 7.2–7.4 →
+7.4–7.6 s; commons-text 15.5, 17.5 → 15.5, 17.3 s (2,248–2,620 → 2,112–2,419 MiB), 1832/0. The
+workstation's 7-CPU cgroup (24 threads shared with two other workers; start loads 3.0–3.9), assertj
+warm, two pairs: 33.3, 32.8 → 31.1, 31.4 s (2,407–2,844 → 2,192–2,298 MiB); the compile there is
+12.7 s alone and 18.3 s in main's build, 15.9–16.2 s in this branch's. **Self-host**
+(`TestSelfHostJavaTree`, the workstation, loads 4.4–5.9; main with its own pack, two runs, against
+this branch, three): cold 37.0, 38.9 → 36.2, 38.7, 36.8 s; **tree peak 1,973, 2,132 → 2,215, 2,452,
+2,113 MiB, a loss of about 200 MiB on average** (the host's heap: the order now starts the largest
+compiles first, so more of them overlap in the host; the last recorded 1,992–2,081); no-op 0.111,
+0.114 → 0.109, 0.110, 0.105 s; body edit 0.40, 0.49 → 0.43, 0.40, 0.46 s; ABI edit 10.4, 14.0 →
+10.3, 10.7, 10.7 s; after idle 1.37, 1.38 → 1.34, 1.37, 1.36 s.
+
+**Verification** (the workstation, each stage under the heavy lock): the pack assembled; the pinned
+jk's guard over `packs/java/jvm` clean (54 checks, no `KeyContract` digest asked), a build after it
+leaves `git status` empty; `scripts/ci/checks.sh` rc 0 (a first run failed `internal/tui`
+`TestLiveHoldAndPeek` at load 12, which passes 20 of 20 alone on this branch and on main, and the
+whole script passed again); `go test ./e2e ./packs/java/...` ok; `TestJavaActionsWeighTheirSources`
+and `internal/sched` (`-race`) pass.
