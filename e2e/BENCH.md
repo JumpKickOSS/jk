@@ -7662,7 +7662,17 @@ against 9.7), in the last six level (9.3–12.7 against 9.5–10.8). Three varia
 each with one change taken out (the version-list waves, the holder's copy, the checksum commit;
 the catalog warm too, two runs), were no faster than the branch, and the average request's
 latency at Google's mirror swung 30–57 ms between runs, which moves the resolve more than any of
-them. Stated as unexplained, not as level.
+them. Stated then as unexplained, not as level.
+
+Measured again to settle it (same box, eight strictly alternated pairs, main `012bd2c9` first, fresh
+home, each started below load 3, `success` read on all 16): level. Resolve 9.4–15.6 s on main
+(median 10.5) against 9.6–12.9 s after (median 10.55); build medians 13.55 against 13.05 s; after
+faster in three pairs, slower in five by 0.1–2.9 s, inside main's own spread. Both sides send the
+same 2,319 requests to Google's mirror (none to Central) at the same latency (median 23–33 ms on
+main, 21–34 ms after); after sends about 260 fewer version-list requests (124–138 each to Google's
+Maven and jk's shelf → 1 and 3). What moves a run is how many requests are in flight at once
+(means 6.1–9.4 on main, 6.6–9.4 after). The first eight pairs' gap did not come back and has no
+cause found; mirror latency drifting between runs is consistent with it and is not proven.
 
 **Background resolve after `jk import` (item 5): not built.** A plan cache hit for the first build
 needs a lock: `deps/resolve` without one is "an answer that moved the lock" and is never kept, so a
