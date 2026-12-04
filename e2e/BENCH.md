@@ -7725,3 +7725,59 @@ lint cases with `JK_PACK_JAVA_NETWORK=1`); the lint e2e tests with `JK_E2E_NETWO
 0.407 s, ABI edit 10.3 s, after idle 1.35 s (the last recorded: 37.6, 0.107, 0.397, 10.4, 1.35);
 tree peak 2,630 MiB against 2,081 recorded (2,353 in a run at load 8.3 before it): not attributed,
 the plan of a tree without `[java.lint]` is unchanged by this branch, and not re-measured.
+
+## What jk lock hands its solver (branch `solver-settings`, JK-XX1KM, 2026-12-03)
+
+The pack host's lock (`Resolutions`) built its `LockOrchestrator` with the project directory, the
+JDK level, the carried floors, the siblings and (since `template-bugs`) the plugins' conditional
+dependencies; the Java jk's `LockPipeline` also passed the `[resolve]` policies, the compiler
+versions, and in a workspace the root's repositories and `[resolve]`, and `jk update` floated from
+the lock it replaced. Each confirmed with a fixture locked by jk 0.60.0 and by this tree's pack
+(before, then after the fix; fixture repositories on disk and on loopback; Kotlin, Scala and Groovy
+from Central through the mirror):
+
+| fixture | jk 0.60.0 | pack before | pack after |
+|---|---|---|---|
+| `[resolve] platform = "floor"`, BOM y 1.0, a needs y 2.0 | y 2.0 | y 1.0 | y 2.0 |
+| `[resolve] unmapped = "strict"`, b→u 1.0, c→u 2.0 | refused (conflict on u) | u 2.0 | refused |
+| `[resolve] pom-repositories = "ignore"`, p's POM names the repository of s | refused (s in no declared repository) | s locked from the POM's repository | refused |
+| workspace root `[java.repositories]`, member needs w only there | w 1.0 | refused (w in no repository) | w 1.0 |
+| workspace root `[java.resolve] platform = "floor"` | y 2.0 | y 1.0 | y 2.0 |
+| `kotlin = "2.4.21"`, Spring Boot 3.5.0 BOM, kotlin-reflect | kotlin-reflect 2.4.21, `kotlin = "2.4.21"` | kotlin-reflect 1.9.25 (the BOM's), no `kotlin` | as jk 0.60.0 |
+| `kotlin = "2.3.21"` (below the floor 2.4.10) | stdlib 2.4.10, `kotlin = "2.4.10"` | stdlib 2.3.21, no `kotlin` | as jk 0.60.0 |
+| `kotlin = "2.4"` | stdlib 2.4.10, `kotlin = "2.4.10"` | refused (no kotlin-stdlib 2.4) | as jk 0.60.0 |
+| `jk update` after dropping c (b→u 1.0; the lock held u 2.0) | u 2.0 | u 1.0 | u 2.0 |
+
+`scala = "^3.8.0"` and `groovy = "^5.0.0"` lock alike on both after (12 and 11 rows; `scala =
+"3.10.1"` recorded). Fresh locks of ten jk-examples scenarios (jk-examples `f038f47` for jk 0.60.0,
+its JumpKick 0.70.0 manifests for this tree; empty private homes, artifact rows by name and
+version, the lock's `kotlin` and `scala` fields):
+
+| scenario | rows | differences |
+|---|---|---|
+| kotlin-cli, kotlin-library, codegen/protobuf, lint/all-tools | 15, 12, 14, 12 | none; `kotlin = "2.4.21"` now on both (the pack's had none) |
+| java-scala-mixed | 12 | none; `scala = "3.10.0"` on both (the pack's had none) |
+| groovy-cli, grails-app | 38, 181 | none |
+| quarkus-rest, spring-boot-kitchen-sink | 285, 98 | none |
+| ktor-petshop | 131 / 131 | the two rows of the per-member solve recorded above (kotlin-stdlib 2.3.21 shared in jk 0.60.0's; annotations 13.0 in domain), nothing else |
+
+**What a 0.70.0/0.70.1 user sees.** On kotlin-cli's lock as `jk migrate` (0.70.0) wrote it, this
+tree's `jk lock` adds one line per member section, `kotlin = "2.4.21"`, and moves nothing; `jk
+build` over the unchanged manifest leaves the lock as it is (the lock is read, not solved). So the
+rows change at the next `jk lock` or the next build after a `jk.toml` edit: the `kotlin`/`scala`
+field always (where the language is declared); the Kotlin family a platform manages moves to the
+compiler's (kotlin-reflect 1.9.25 → 2.4.21 under Spring Boot 3.5); a below-floor or two-part
+`kotlin` moves the stdlib to the floor (2.4.10); a member declaring `[java.resolve]` gets its
+policy's versions (or the conflict it asks for); a workspace member gains the root's repositories
+and `[java.resolve]`. The policy and workspace rows follow from the solve's constraints and were
+not run over an old lock.
+
+**Gate** (tip `37df17e4` plus the guard's fix to a test literal; the workstation, shared, each stage
+under the heavy lock): two assembles leave only the docs changed; the pinned jk's guard over
+`packs/java/jvm` clean (54 checks) after the test's loopback literal became a placeholder;
+`ResolutionsTest` 9 of 9; `scripts/ci/checks.sh` rc 0 (load 4.4); `go test ./e2e ./packs/java/...`
+ok (e2e 431 s, packs/java 403 s, load 5.6 → 12.1); `TestJavaLockSolverSettings` 5.2 s;
+`TestSelfHostJavaTree` passed at load 5.5: cold 37.0 s, no-op 0.111 s, body edit 0.389 s, ABI edit
+10.3 s, level with the last recorded; tree peak 2,329 MiB against 2,081-2,096 MiB in the last two
+(one run; the self-host tree is a jk workspace read from its own lock, which this branch does not
+touch, so not attributed, but recorded as a loss until a second run says otherwise).

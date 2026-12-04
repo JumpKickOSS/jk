@@ -261,7 +261,7 @@ class ResolutionsTest {
     @Test
     void a_members_lock_pins_the_compiler_its_stdlib_follows(@TempDir Path dir) throws Exception {
         Path repo = dir.resolve("repo");
-        fixtures(repo, dir.resolve("side"), "http://127.0.0.1:9/side/");
+        fixtures(repo, dir.resolve("side"), "https://side.example/maven/");
         for (String v : List.of("2.4.0", "2.4.21", "2.5.0-Beta1")) {
             put(repo, "org.jetbrains.kotlin", "kotlin-compiler-embeddable", v, List.of(), List.of(), "jar", null);
             put(repo, "org.jetbrains.kotlin", "kotlin-stdlib", v, List.of(), List.of(), "jar", null);

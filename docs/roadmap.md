@@ -438,6 +438,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   jk's lock passed the plugins' rule to the solve, the pack host's did not (JK-HFEDQ); a lock an
   earlier pack wrote gains the rows on the next build. `groovy/grails/hello` had no test and now
   has one.
+  The same audit of the rest of what the Java jk's lock gave its solver (JK-XX1KM) found five more
+  inputs the pack's lock never passed, each confirmed against jk 0.60.0 and now passed: the
+  `[java.resolve]` policies, the compiler versions (the lock's `kotlin`/`scala` and the Kotlin
+  family a platform manages), a workspace root's repositories and `[java.resolve]`, and `jk
+  update`'s floor; a 0.70.x lock gains or moves those rows at the next `jk lock` (a build over an
+  unchanged manifest reads the lock as it is).
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest
