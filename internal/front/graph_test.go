@@ -59,13 +59,28 @@ func TestGraphAnswersWithoutWaitingForTheExactPass(t *testing.T) {
 	r := g.reader()
 	ctx := context.Background()
 
-	start := time.Now()
-	u, err := r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: root, Query: "Hello"})
-	if err != nil {
-		t.Fatal(err)
+	// The exact pass cannot land while the gate is shut, so a question that waited for it would
+	// never return: answering at all is the claim. No wall-clock budget for the answer (a loaded
+	// Windows runner took 3.7 s for the refresh and the service's designed short look, which
+	// take ~0.26 s here); the deadline below only turns a hang into a failure.
+	type answer struct {
+		u   protocol.GraphUsagesResult
+		err error
 	}
-	if wall := time.Since(start); wall > 3*time.Second {
-		t.Errorf("the first question waited %v for the exact pass", wall)
+	first := make(chan answer, 1)
+	go func() {
+		u, err := r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: root, Query: "Hello"})
+		first <- answer{u, err}
+	}()
+	var u protocol.GraphUsagesResult
+	select {
+	case a := <-first:
+		if a.err != nil {
+			t.Fatal(a.err)
+		}
+		u = a.u
+	case <-time.After(2 * time.Minute):
+		t.Fatal("the first question did not answer while the exact pass was held: it waits for the pass")
 	}
 	if u.Tier != "syntactic" || len(u.Passes) != 1 || !u.Passes[0].First || u.Complete {
 		t.Errorf("first answer: tier %q passes %+v complete %v", u.Tier, u.Passes, u.Complete)
