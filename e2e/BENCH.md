@@ -7578,3 +7578,18 @@ cold 37.6 s, tree peak 2,081 MiB, no-op 0.107 s, body edit 0.397 s, ABI edit 10.
 1.35 s (the last recorded: cold 37.1-37.2 s, no-op 0.106-0.112 s, body edit 0.434 s, ABI 10.3-10.4 s,
 after idle 1.36 s). `TestJavaLintBesideTests` fails on main's pack (the two tools' windows overlap)
 and passes on this branch's; `TestJavaLint` passes; `CheckBesideTestsTest` (pack-host) passes.
+
+## The plugin SDK's POM and the pack's conditional dependencies (branch `template-bugs`, JK-SKECW, JK-HFEDQ, 2026-12-03)
+
+`TestJavaNewEveryTemplate` with `JK_E2E_NETWORK=1`, the two templates that were expected failures:
+`java/plugin` pass (2 tests, 4.9 s; guard 2.8 s; tree unchanged; 8.3 s), `kotlin/quarkus/hello`
+pass (1 test, 26.8 s; guard 3.8 s; tree unchanged; 31.7 s), load 4.7. Before (same test, same
+network, load 3): both failed their `jk test` as the table held them. `TestJavaThirdPartyPlugin`
+with the 0.70.1 SDK POM staged as published fails at the plugin's own test with
+`NoClassDefFoundError: cc/jumpkick/host/Log`; with the staging of this branch it passes (7.6 s).
+`TestJavaQuarkusConditionalDependencies` 20.1 s (network). **Gate** (tip `c9f4f858`): two
+assembles leave `git status` empty; the pinned jk's guard over `packs/java/jvm` clean;
+`scripts/ci/checks.sh` rc 0 (load 4.8 → 3.7); `go test ./e2e ./packs/java/...` ok (e2e 390 s,
+packs/java 384 s, load 3.7 → 12.9); `TestSelfHostJavaTree` passed at load 6.6: cold 37.5 s, no-op
+0.108 s, body edit 0.426 s, ABI edit 10.5 s, tree peak 2,096 MiB, level with the last recorded
+(37.2 s, 0.106 s, 10.4 s at load 3.6); one run, so a difference under a few percent is noise.
