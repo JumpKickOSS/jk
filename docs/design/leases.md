@@ -964,6 +964,12 @@ unknown step priced by its kind's rate, off-chain steps beside the chain, the he
 estimates, none when off-chain work is the longer part, one slot always left, the handoff through the
 check); `packs/java` `TestJavaActionsWeighTheirSources`.
 
+**Memory.** The headroom bounds what overlaps: on jk's own tree (24 slots, a first build ordered by
+the pack's weights) the host runs at most 12–13 compiles at once where main runs 17, and the host's
+cold peak, which comes as `shared/core`'s compile starts after that burst, is level or lower (seven
+alternated pairs rebased on 5e21c5f9: tree peak 2,089 → 2,030 MiB median; `e2e/BENCH.md`). The
+~200 MiB rise first recorded (two runs against three) did not recur; no lease change was needed.
+
 **Left.** Charging a step by the cores it keeps busy (a remembered CPU-per-wall per step, as memory is
 remembered) would let the headroom follow the lead's real width rather than half the slots. Batching a
 pull JVM's classes per `RUN` (section 14's split) takes about 3 ms a class but not the listing JVM nor

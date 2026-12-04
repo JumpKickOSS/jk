@@ -3175,8 +3175,11 @@ step's keeps `Headroom` slots (jkd: half) from the steps far off its chain while
 fits beside it, one slot always left to them. The Java pack weighs compiles and suites by their
 sources (`PH/Weights`). assertj 52.0 → 46.9 s warm, 55.5 → 46.6 s cold, session `test` 53.2 → 47.6 s
 and `body-edit-test` 27.8 → 26.4 s (alternated pairs, the second quiet box), peaks level; gson,
-commons-text level; the self-host build's cold wall level and its peak about 200 MiB higher (a loss:
-the largest compiles overlap in the host). Tests: `internal/sched/chain_test.go`,
+commons-text level. Rebased on 5e21c5f9, seven alternated self-host pairs (the workstation): the cold
+tree peak level, 2,089 → 2,030 MiB median (the ~200 MiB rise of two runs against three did not
+recur; at most 17 compiles in the host at once on main, 12–13 here), the cold wall 36.3 → 36.8 s (a
+loss, six of seven pairs); assertj on the workstation's 7 CPUs 34.2 → 32.5 s (five pairs). Tests:
+`internal/sched/chain_test.go`,
 `TestJavaActionsWeighTheirSources`.
 
 ## 9. Risks

@@ -7856,8 +7856,9 @@ warm, two pairs: 33.3, 32.8 → 31.1, 31.4 s (2,407–2,844 → 2,192–2,298 Mi
 12.7 s alone and 18.3 s in main's build, 15.9–16.2 s in this branch's. **Self-host**
 (`TestSelfHostJavaTree`, the workstation, loads 4.4–5.9; main with its own pack, two runs, against
 this branch, three): cold 37.0, 38.9 → 36.2, 38.7, 36.8 s; **tree peak 1,973, 2,132 → 2,215, 2,452,
-2,113 MiB, a loss of about 200 MiB on average** (the host's heap: the order now starts the largest
-compiles first, so more of them overlap in the host; the last recorded 1,992–2,081); no-op 0.111,
+2,113 MiB, a loss of about 200 MiB on average** (not recurring in seven pairs after the rebase:
+the last subsection; the reading then: the order now starts the largest compiles first, so more of
+them overlap in the host; the last recorded 1,992–2,081); no-op 0.111,
 0.114 → 0.109, 0.110, 0.105 s; body edit 0.40, 0.49 → 0.43, 0.40, 0.46 s; ABI edit 10.4, 14.0 →
 10.3, 10.7, 10.7 s; after idle 1.37, 1.38 → 1.34, 1.37, 1.36 s.
 
@@ -7867,3 +7868,49 @@ leaves `git status` empty; `scripts/ci/checks.sh` rc 0 (a first run failed `inte
 `TestLiveHoldAndPeek` at load 12, which passes 20 of 20 alone on this branch and on main, and the
 whole script passed again); `go test ./e2e ./packs/java/...` ok; `TestJavaActionsWeighTheirSources`
 and `internal/sched` (`-race`) pass.
+
+### Rebased on 5e21c5f9: the self-host peak again, and assertj (2026-12-04, JK-V11NE)
+
+**Self-host cold build**, `TestSelfHostJavaTree` (the workstation, 24 slots; main `5e21c5f9` with its
+own pack against this branch rebased onto it with its pack; seven pairs alternated main-first and
+branch-first, six of them back to back under one hold of the heavy lock; every run passed, `success`
+read before its numbers; `JK_E2E_HOSTMEM_OUT` kept each cold build's resident series and, new here,
+its `-O jsonl` events, so each sample is set against the steps running then). Cold wall s / tree peak
+MiB (one-minute load at the run's start):
+
+| pair | main | branch |
+|---|---|---|
+| 1 | 36.3 / 2,145 (14.5) | 37.2 / 1,946 (7.7) |
+| 2 | 38.0 / 2,028 (10.3) | 39.7 / 2,051 (27.3) |
+| 3 | 35.7 / 2,089 (6.9) | 36.4 / 2,030 (5.8) |
+| 4 | 36.1 / 2,168 (4.1) | 36.6 / 2,170 (4.4) |
+| 5 | 36.1 / 2,070 (4.0) | 36.8 / 2,012 (3.1) |
+| 6 | 55.0† / 2,131 (3.8) | 36.5 / 2,265 (3.3) |
+| 7 | 36.6 / 2,008 (11.6) | 37.1 / 2,002 (7.0) |
+
+† one stalled run (its plan 3.1 s, the rest of its steps late alike), left out of the wall median.
+
+Tree peak median 2,089 → 2,030 MiB (2,008–2,168 against 1,946–2,265; pair differences −199 to
++134, median −6): **level, not the ~200 MiB rise** the two-against-three runs above recorded. At the
+peak the tree is the host (1,865–2,192 MiB of it) and jkd (65–81); no fork is alive. Where: the host
+peaks at 9.3–11.8 s in ten of the fourteen runs (five of each arm; the other four at 17–29 s), as `shared/core`'s compile (5.2 s, the chain) starts right after the
+first burst of plugin compiles; the burst is where the scheduling differs: **at most 17 compiles in
+the host at once on main, 12–13 on the branch** (the chain keeps half the 24 slots while the plugins'
+estimated work fits beside it), so the branch's host takes the same garbage over a little longer and
+grows no more. The rise was not a mechanism; nothing changed for it.
+
+Loss: **cold wall 36.3 → 36.8 s median** (+0.4 to +1.7 s in six of seven pairs, pair 6 the other
+way). From the events (medians of the six pairs): the chain's steps start as early (`shared/core` 8.0
+→ 7.9 s) and the same work runs beside them, but `shared/client-io`, `server/toolchain` and
+`server/engine`'s compiles take 0.1–0.2 s more each, so `server/engine` starts 21.3 → 21.6 s and the
+job ends ~0.5 s later. Why those compiles run slower is not shown (the host's JIT warmed by fewer
+compiles at once is a guess, untested).
+
+**assertj `jk test`**, `TestRealProjects/assertj$` (`JK_E2E_SCOREBOARD_WARM=1`, `_AFTER_TEST=0`; the
+workstation in a 7-CPU, 20 GiB scope: `systemd-run --user --scope -p MemoryMax=20G taskset -c
+17-23`; five pairs alternated, back to back under one hold of the heavy lock; 20504/0/45 on every
+run). Test step wall s / tree peak MiB (load): main 34.2 / 2,638 (5.8), 35.0 / 2,651 (3.5), 33.8 /
+2,400 (3.2), 34.3 / 2,551 (3.2), 34.1 / 2,459 (3.1); branch 33.7 / 2,378 (4.3), 31.1 / 2,413 (5.0),
+31.7 / 2,689 (3.6), 32.8 / 2,478 (3.1), 32.5 / 2,820 (3.2). **34.2 → 32.5 s median** (−0.5 to −3.9 s,
+every pair), peaks level (2,551 → 2,478 median, ranges overlapping); build 9.0 → 9.2 s, 877 → 780
+MiB. The 52 → 47 s of the quiet box was not re-measured (the box was not used).
