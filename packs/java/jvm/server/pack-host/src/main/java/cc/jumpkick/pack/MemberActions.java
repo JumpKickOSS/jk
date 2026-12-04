@@ -443,7 +443,7 @@ final class MemberActions {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("planning " + m.name() + "'s plugin steps");
         }
-        out.addAll(steps.actions());
+        out.addAll(CheckBesideTests.locked(steps.actions(), want.tests() && want.runTests()));
         compileInputs.addAll(steps.compileInputs());
         testGenerated.addAll(steps.testCompileInputs());
         testJvmInputs.addAll(steps.testJvmInputs());

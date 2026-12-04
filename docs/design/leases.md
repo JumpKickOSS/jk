@@ -914,7 +914,7 @@ rule does not ratchet them up. What holds each peak:
 
 **Changed: check steps one at a time beside tests.** An action's cost may name locks
 (`protocol.Cost.Locks`, the scheduler's named mutexes, not keyed). The Java pack's check steps take
-`java:check-beside-tests` where the verb also runs the member's tests (`Plugins.CHECK_BESIDE_TESTS_LOCK`):
+`java:check-beside-tests` where the verb also runs the member's tests (`PH/CheckBesideTests`):
 the tools run in turn while the suite runs, off the critical path; `jk build -S` still runs them
 together, where they are the critical path (section 13). Measured, three alternated pairs on commons-io (`e2e/BENCH.md`): `body-edit-test` 1,885-1,947 →
 1,298-1,323 MiB (Maven 1,438) at 125.9-127.4 → 126.7-127.7 s (0.4 s on average, inside the base
