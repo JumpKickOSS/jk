@@ -62,24 +62,47 @@ func (r recording) ResultsPath() string {
 type priceModel struct {
 	walls map[string][]int64 // member \x00 step -> recent walls, newest first
 	steps map[string]string  // action id -> member \x00 step
+	// ran are the recent walls of the runs that did the work (no cache hit): what a step costs
+	// when it does run, which orders the job's ready steps (runOrder).
+	ran map[string][]int64
 }
 
 const priceSamples = 5
 
 func (p *Pipeline) prices(root string) priceModel {
-	pm := priceModel{walls: map[string][]int64{}, steps: map[string]string{}}
+	pm := priceModel{walls: map[string][]int64{}, steps: map[string]string{}, ran: map[string][]int64{}}
 	for _, run := range p.journal.StepRuns(root, 20) {
 		for _, s := range run.Steps {
 			if s.Suspended || (s.Status != "succeeded" && s.Status != "failed" && s.Status != "cached") {
 				continue
 			}
 			k := s.Member + "\x00" + s.Step
+			wall := max(0, s.DurationMs-s.WaitMs)
 			if len(pm.walls[k]) < priceSamples {
-				pm.walls[k] = append(pm.walls[k], max(0, s.DurationMs-s.WaitMs))
+				pm.walls[k] = append(pm.walls[k], wall)
+			}
+			if s.Status != "cached" && len(pm.ran[k]) < priceSamples {
+				pm.ran[k] = append(pm.ran[k], wall)
 			}
 		}
 	}
 	return pm
+}
+
+// runOrder is the model the scheduler orders a job's ready steps by: a step costs the median wall
+// of its recent runs that did the work, since one that is asked for again misses the cache. A step
+// never run is unpriced (the scheduler then prices it by its weight; sched.Job.Price).
+type runOrder struct{ pm priceModel }
+
+// Price implements sched.PriceModel.
+func (o runOrder) Price(n *sched.Node) (time.Duration, bool) {
+	ws := o.pm.ran[o.pm.key(n)]
+	if len(ws) == 0 {
+		return 0, false
+	}
+	s := slices.Clone(ws)
+	slices.Sort(s)
+	return time.Duration(s[len(s)/2]) * time.Millisecond, true
 }
 
 func (pm priceModel) key(n *sched.Node) string {

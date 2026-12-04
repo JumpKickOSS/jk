@@ -149,6 +149,11 @@ func (g *Graph) cycles() []string {
 // computeHeights is each node's weight plus the heaviest chain of dependents above it: how much
 // work, at least, is left once it starts.
 func (g *Graph) computeHeights() []int64 {
+	return g.heightsBy(func(i int) int64 { return g.nodes[i].weight() })
+}
+
+// heightsBy is computeHeights with each node costing cost(i) instead of its weight.
+func (g *Graph) heightsBy(cost func(i int) int64) []int64 {
 	h := make([]int64, len(g.nodes))
 	order := g.topo()
 	for k := len(order) - 1; k >= 0; k-- {
@@ -157,7 +162,7 @@ func (g *Graph) computeHeights() []int64 {
 		for _, d := range g.dependents[i] {
 			best = max(best, h[d])
 		}
-		h[i] = g.nodes[i].weight() + best
+		h[i] = max(1, cost(i)) + best
 	}
 	return h
 }

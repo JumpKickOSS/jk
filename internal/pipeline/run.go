@@ -371,6 +371,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			return x.Run(ctx, n, step)
 		}),
 		Cache: x, Sink: sched.SinkFunc(r.schedEvent),
+		// The steps' remembered walls order what is ready, longest remaining chain first.
+		Price: runOrder{r.prices},
 	})
 	if err != nil {
 		return protocol.JobOutcome{}, err

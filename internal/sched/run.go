@@ -64,7 +64,11 @@ type Job struct {
 	Sink  EventSink
 	Mode  Mode
 	// MaxParallel caps the job's running nodes; zero leaves only the scheduler's budget.
-	MaxParallel   int
+	MaxParallel int
+	// Price, when set, is what each node is expected to run for (remembered runs): ready nodes are
+	// admitted longest remaining chain first by it rather than by weights alone (chainHeights). It
+	// steers order only.
+	Price         PriceModel
 	DrainTimeout  time.Duration
 	CacheParallel int
 }
@@ -182,6 +186,8 @@ type jobRun struct {
 	job   Job
 	g     *Graph
 	clock Clock
+	// heights are the nodes' remaining chains, the order ready nodes are admitted in.
+	heights []int64
 
 	mu     sync.Mutex
 	inbox  []msg
@@ -242,7 +248,7 @@ func (s *Scheduler) Run(ctx context.Context, job Job) (*Result, error) {
 	if job.Sink == nil {
 		job.Sink = SinkFunc(func(Event) {})
 	}
-	j := &jobRun{s: s, job: job, g: job.Graph, clock: s.cfg.Clock, wake: make(chan struct{}, 1)}
+	j := &jobRun{s: s, job: job, g: job.Graph, clock: s.cfg.Clock, wake: make(chan struct{}, 1), heights: chainHeights(job.Graph, job.Price)}
 	j.nodes = make([]nodeState, j.g.Len())
 	j.runCtx, j.cancelRuns = context.WithCancel(context.WithoutCancel(ctx))
 	defer j.cancelRuns()
@@ -325,10 +331,10 @@ func (j *jobRun) emit(e Event) {
 	j.job.Sink.Event(e)
 }
 
-// byPriority orders nodes by height, then declaration.
+// byPriority orders nodes by remaining chain, then declaration.
 func (j *jobRun) byPriority(ids []int) {
 	slices.SortFunc(ids, func(a, b int) int {
-		if c := cmp.Compare(j.g.heights[b], j.g.heights[a]); c != 0 {
+		if c := cmp.Compare(j.heights[b], j.heights[a]); c != 0 {
 			return c
 		}
 		return cmp.Compare(a, b)
@@ -379,7 +385,7 @@ func safeCheck(ctx context.Context, c Cache, n *Node) (hit bool, err error) {
 func (j *jobRun) request(i int) {
 	st := &j.nodes[i]
 	st.phase = waitingRes
-	st.req = j.s.newRequest(j, i, j.g.nodes[i], j.g.heights[i])
+	st.req = j.s.newRequest(j, i, j.g.nodes[i], j.heights[i])
 	j.batch = append(j.batch, st.req)
 }
 
