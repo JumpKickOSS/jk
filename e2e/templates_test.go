@@ -268,10 +268,7 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 // build; its test must fail showing that text (another failure fails here); a pass fails here
 // too, until its entry is removed. Each is logged with its ticket, so the run never reads green
 // for it. No other skip list: a template with no product bug filed must pass.
-var knownTemplateFailures = map[string]struct{ ticket, text string }{
-	"java/plugin":          {"JK-SKECW", "NoClassDefFoundError: cc/jumpkick/host/Log"},
-	"kotlin/quarkus/hello": {"JK-HFEDQ", "ApplicationCoroutineScope"},
-}
+var knownTemplateFailures = map[string]struct{ ticket, text string }{}
 
 var templateKey = regexp.MustCompile(`(?m)^\s*(language|framework|name)\s*=\s*"([^"]*)"`)
 

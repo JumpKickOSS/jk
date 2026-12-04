@@ -404,16 +404,24 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   of `packs/java/jvm` under the pinned jk: 136 failures on main (files of jk-java's root, a
   private home's temp paths), none now; `scripts/ci/java-pack-tests.sh` runs it (`docs/plan.md`
   Status). The daily CI job and the merge gate run it (`scripts/ci/gate.sh packtests`, branch `ciguard`); every push runs the pinned jk's guard over the tree.
-- **Templates: 24 of 26 pass, guarded** (branch `templates-home`, JK-ZH3SG, decision 9). All 26
+- **Templates: 26 of 26 pass, guarded** (branch `templates-home`, JK-ZH3SG, decision 9; the last two
+  on branch `template-bugs`, JK-SKECW and JK-HFEDQ). All 26
   templates `jk new` offers now have their source here (the ten the Java-only jk's catalogue held
   came in) and `TestJavaNewEveryTemplate` runs in the e2e suite for every one the tree holds, no
   list: jkd's manifest format, tests that ran (none is a failure), two builds, `jk guard`, an
   unchanged tree. Offline from this machine's stores 19 pass and 7 skip as needing the network;
-  with the network (CI's daily network job) 5 of those 7 pass. Failing, product bugs in 0.70.1 as
-  on main: `java/plugin` (its test JVM lacks `cc.jumpkick.host.Log`) and `kotlin/quarkus/hello`
-  (Quarkus' Kotlin REST runtime missing from the test classpath though locked), JK-SKECW and
-  JK-HFEDQ, held as expected failures (their text must show, a pass fails); `groovy/grails/hello`
-  had no test and now has one.
+  with the network (CI's daily network job) all 7 pass; no expected failure is left. `java/plugin`
+  failed on the published plugin SDK: jk-plugin-sdk 0.70.0's and 0.70.1's POM name jk-host at
+  compile scope and again at test scope (the tree's `fixtures = true` edge), Maven and jk read the
+  last, and a plugin project lost jk-host (JK-SKECW). The SDK staging now drops test-scoped edges
+  and refuses a POM naming a coordinate twice or no compile edge onto jk-host, the tree's POM writer
+  no longer repeats an edge, the template pins jk-host beside the SDK while the published SDKs are
+  0.70.x, and the third-party plugin of the e2e test and the release rehearsal names only the SDK
+  and runs a test on it. `kotlin/quarkus/hello` failed because the pack's lock never followed
+  Quarkus's conditional dependencies (`quarkus-rest-kotlin` beside `quarkus-kotlin`): the Java
+  jk's lock passed the plugins' rule to the solve, the pack host's did not (JK-HFEDQ); a lock an
+  earlier pack wrote gains the rows on the next build. `groovy/grails/hello` had no test and now
+  has one.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

@@ -3031,10 +3031,10 @@ second `jk build`, `jk guard` (the starter pack pinned in the lock), `git status
 network (a Node member, a `maven()` default looked up at `jk new`, packages not here); 85 s at
 load 3. With `JK_E2E_NETWORK=1` (CI's daily network job runs it) the 7: `groovy/grails/hello`
 exited 0 having run no test (it had none: now `NoteTest`), `java/quarkus/hello`, both
-`spring-boot/webapp`, `kotlin/ktor-3` pass; `java/plugin` fails (its test JVM's `PluginMain`
-lacks `cc.jumpkick.host.Log`, the same on released 0.70.1) and `kotlin/quarkus/hello` fails
-(`ApplicationCoroutineScope` not found: `quarkus-rest-kotlin` is locked but not on the test
-classpath, the same on 0.70.1). Fixed on the way: an offline pack (`JK_PACK_JAVA_OFFLINE`) made
+`spring-boot/webapp`, `kotlin/ktor-3` pass; `java/plugin` failed (its test JVM's `PluginMain`
+lacked `cc.jumpkick.host.Log`, the same on released 0.70.1) and `kotlin/quarkus/hello` failed
+(`ApplicationCoroutineScope` not found, the same on 0.70.1); both pass since branch
+`template-bugs` (below). Fixed on the way: an offline pack (`JK_PACK_JAVA_OFFLINE`) made
 `jk new` under an online session (Quarkus' `maven()` default asked Central, `$jk_release$` the
 Java-only jk's release site), now offline (`Projects.offlineByPack`); `$jk_release$` is the
 pack's release, as `$jk_version$` (a development pack pinned an unpublished `-SNAPSHOT` SDK).
@@ -3062,6 +3062,27 @@ alternated pairs at 0.1-0.8 s more of a 127 s wall (inside the spread). gson's
 `GCTimeRatio=4` (gson about 90 MiB lower at equal walls, but branch `hostmem`'s cold-wall cost on
 jk's tree), the serial collector for test JVMs (10-30 MiB a JVM, no peak moved). Tests:
 `TestJavaLintBesideTests`, `TestNodeCarriesCostLocks`.
+
+**The last two templates pass: the plugin SDK's POM and the pack's conditional dependencies
+(branch `template-bugs`, JK-SKECW, JK-HFEDQ, 2026-12-03).** `java/plugin`: jk's test runner starts
+the test JVM through the SDK's `PluginMain`, which the tests' class path supplies when the module
+depends on the SDK; the published jk-plugin-sdk 0.70.0 and 0.70.1 POMs declare jk-host twice
+(compile, then test scope from the tree's `fixtures = true` edge), Maven and jk keep the last, so
+jk-host was not on a plugin project's class path. `jk-dist sdk` now drops a staged POM's
+test-scoped edges and refuses one declaring a coordinate twice or lacking a compile edge onto
+jk-host at the release's version (`internal/release/dist/sdk.go`, `TestStageSDKPOMKeepsTheHostEdge`);
+the tree's POM writer skips a sibling's fixtures edge and any repeat of an edge
+(`PublishablePom`, `PublishablePomTest`); the template pins jk-host beside the SDK (needed while
+the SDK it names is 0.70.0 or 0.70.1); `TestJavaThirdPartyPlugin` stages the tree's SDK as
+`jk-dist sdk` does and its plugin names only the SDK and has a test (the release rehearsal builds
+the same plugin against the published SDK): with the 0.70.1 POM it fails with the template's
+error. `kotlin/quarkus/hello`: the pack host's lock (`Resolutions`) never handed the solve the
+plugins' `[contribute.resolution.conditional-dependencies]` rules, so `quarkus-rest-kotlin` and
+`quarkus-vertx-kotlin` were never locked (the Java template has no conditional dependency to
+miss); now it does (`ResolutionsTest`, `TestJavaQuarkusConditionalDependencies`, the smallest
+project: quarkus-rest and quarkus-kotlin, no source), and a lock the earlier pack wrote gains the
+rows on the next `jk build`. With the network both templates pass every step (8.3 s and 31.7 s,
+load 4.7).
 
 ## 9. Risks
 
