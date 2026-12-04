@@ -704,7 +704,8 @@ public final class RepoGroup {
                     // The second wave: every last-resort repository the walk may still read, at once.
                     List<MavenRepo> rest = new ArrayList<>();
                     for (MavenRepo r : asked.subList(i, asked.size())) {
-                        if (!(releaseFound && union.containsAll(wanted)) || (snapshots && r.servesSnapshots())) rest.add(r);
+                        if (!(releaseFound && union.containsAll(wanted)) || (snapshots && r.servesSnapshots()))
+                            rest.add(r);
                     }
                     List<MavenRepo> wave = rest;
                     var legs = RepoLegs.legs(wave, r -> r.availableVersions(coord));

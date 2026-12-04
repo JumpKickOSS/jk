@@ -108,8 +108,7 @@ final class JkdFetch implements RepoTransport {
     }
 
     /** The checksum and signature suffixes a repository publishes beside a file. */
-    private static final List<String> SIDECARS =
-            List.of(".sha1", ".sha256", ".sha512", ".md5", ".asc");
+    private static final List<String> SIDECARS = List.of(".sha1", ".sha256", ".sha512", ".md5", ".asc");
 
     /** The file {@code uri} is a checksum or signature of, when it is one. */
     static Optional<URI> sidecarBody(URI uri) {

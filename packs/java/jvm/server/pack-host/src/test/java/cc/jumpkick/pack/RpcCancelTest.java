@@ -44,6 +44,9 @@ class RpcCancelTest {
         String[] lines = wire.toString(StandardCharsets.UTF_8).split("\n");
         assertThat(lines).hasSize(2);
         assertThat(lines[0]).contains("\"method\":\"fetch/get\"").contains("\"id\":1");
-        assertThat(lines[1]).contains("\"method\":\"$/cancel\"").contains("\"id\":1").doesNotContain("\"result\"");
+        assertThat(lines[1])
+                .contains("\"method\":\"$/cancel\"")
+                .contains("\"id\":1")
+                .doesNotContain("\"result\"");
     }
 }
