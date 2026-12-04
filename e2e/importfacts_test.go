@@ -160,12 +160,12 @@ func TestJavaImportLintAsMaven(t *testing.T) {
 	if !strings.Contains(manifest, `checkstyle-sources = ["src/main/java", "src/test/java"]`) || strings.Contains(manifest, "\nsources =") {
 		t.Errorf("the imported [java.lint] does not keep each tool's roots:\n%s", manifest)
 	}
-	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "guard")
 	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skipf("Checkstyle or PMD is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
 	}
 	if r.code != 0 {
-		t.Fatalf("jk build of the imported project with its lint: %s", r)
+		t.Fatalf("jk guard of the imported project with its lint: %s", r)
 	}
 	st := stepStatuses(t, r.stdout)
 	for _, step := range []string{". linted:java:plugin:lint-checkstyle", ". linted:java:plugin:lint-pmd"} {

@@ -363,8 +363,8 @@ func TestJavaImport(t *testing.T) {
 
 // TestJavaImportKeepsLint imports a POM whose build runs Checkstyle (commons-text's and
 // commons-lang's do, through commons-parent): the import writes [java.lint] from the plugin's
-// configuration, the pack runs it (jk's lint plugin through the bridge), and the project builds
-// with its lint. Before, the pack refused the table and the import left it out (docs/scoreboard.md).
+// configuration, says once that it runs under jk guard, and the pack runs it there (jk's lint
+// plugin through the bridge). Before, the pack refused the table and the import left it out (docs/scoreboard.md).
 func TestJavaImportKeepsLint(t *testing.T) {
 	e := pluginEnv(t, "lint", nil)
 	dir := t.TempDir()
@@ -406,15 +406,18 @@ func TestJavaImportKeepsLint(t *testing.T) {
 	if strings.Contains(r.stdout+r.stderr, "[lint] not written") {
 		t.Errorf("jk import left [lint] out:\n%s", r)
 	}
+	if n := strings.Count(r.stdout+r.stderr, "runs under `jk guard`"); n != 1 {
+		t.Errorf("jk import: want it to say once that the lint runs under jk guard, said %d times:\n%s", n, r)
+	}
 	if manifest := read(t, filepath.Join(dir, "jk.toml")); !strings.Contains(manifest, "[java.lint]") || !strings.Contains(manifest, "checkstyle.xml") {
 		t.Errorf("the imported jk.toml has no lint table naming the POM's rule set:\n%s", manifest)
 	}
-	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "guard")
 	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skipf("Checkstyle is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
 	}
 	if r.code != 0 {
-		t.Fatalf("jk build of the imported project: %s", r)
+		t.Fatalf("jk guard of the imported project: %s", r)
 	}
 	if st := stepStatuses(t, r.stdout); st[". linted:java:plugin:lint-checkstyle"] != "succeeded" {
 		t.Errorf("the imported lint did not run: %v", st)

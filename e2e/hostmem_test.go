@@ -136,7 +136,7 @@ func javaHostQuiet(e *env) int {
 
 // TestJavaHostMemory measures the Java pack host at rest and at its peak (JK_E2E_HOSTMEM=1;
 // snapshots in JK_E2E_HOSTMEM_OUT, default the test's temp directory): after a small build, after
-// ten lint builds that each change the linted source. JK_E2E_HOSTMEM_REST (seconds, default 45)
+// ten jk guard runs that each lint a changed source. JK_E2E_HOSTMEM_REST (seconds, default 45)
 // is how long the host rests before each snapshot. The host runs with Native Memory Tracking
 // (JK_PACK_HOST_JVM_ARGS, plus JK_E2E_HOSTMEM_JVM_ARGS). The self-host tree's states are
 // TestSelfHostJavaTree's with JK_E2E_HOSTMEM_OUT set.
@@ -194,7 +194,7 @@ func TestJavaHostMemory(t *testing.T) {
 	for i := range 10 {
 		writeAll(t, filepath.Join(dir, "src/main/java/demo/Lib.java"),
 			fmt.Sprintf("package demo;\n\npublic final class Lib {\n    public static final int notAConstantName = %d;\n}\n", i))
-		r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+		r := firstJavaBuild(t, e, dir, "-O", "jsonl", "guard")
 		if r.code != 0 {
 			t.Fatalf("lint build %d: %s", i, r)
 		}

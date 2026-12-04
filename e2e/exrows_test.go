@@ -249,14 +249,11 @@ println("generated")
 	}
 }
 
-// TestJavaLint: [java.lint] runs Checkstyle as a check after the compile (jk's lint plugin through
-// the bridge). A finding below fail-on is a warning at its file and line, replayed from the cache
-// on the next build; one at fail-on fails the build. Checkstyle is fetched as the lock pins it, so
-// offline this needs Checkstyle's closure in the local stores.
-// TestJavaLintBesideTests: where the verb also runs the member's tests (jk test), its check steps
-// hold one lock, so their tools run one at a time beside the test JVMs, off the job's critical path:
-// commons-io's test after a body edit held its three lint JVMs (1.1-1.3 GiB) beside the test JVMs
-// and the host, 1,878 MiB against Maven's 1,438 (e2e/BENCH.md, "Branch `test-heap`").
+// TestJavaLintBesideTests: jk test plans no lint step; jk test -g, which runs the guard lanes after
+// the tests, runs them, and its check steps hold one lock, so their tools run one at a time beside
+// the test JVMs, off the job's critical path: commons-io's test after a body edit held its three
+// lint JVMs (1.1-1.3 GiB) beside the test JVMs and the host, 1,878 MiB against Maven's 1,438
+// (e2e/BENCH.md, "Branch `test-heap`").
 func TestJavaLintBesideTests(t *testing.T) {
 	e := pluginEnv(t, "lint", nil)
 	dir := t.TempDir()
@@ -275,11 +272,20 @@ func TestJavaLintBesideTests(t *testing.T) {
 	writeAll(t, filepath.Join(dir, "src/test/java/demo/LibTest.java"), "package demo;\n\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nimport org.junit.jupiter.api.Test;\n\n"+
 		"class LibTest {\n    @Test\n    void one() throws Exception {\n        Thread.sleep(3000);\n        assertEquals(1, Lib.one());\n    }\n}\n")
 	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "test")
+	if r.code != 0 {
+		t.Fatalf("jk test: %s", r)
+	}
+	for step := range stepStatuses(t, r.stdout) {
+		if strings.Contains(step, ":java:plugin:lint-") {
+			t.Errorf("jk test planned %s: lint runs under jk guard and jk test -g", step)
+		}
+	}
+	r = e.jk(dir, "-O", "jsonl", "test", "-g")
 	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skipf("Checkstyle or PMD is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
 	}
 	if r.code != 0 {
-		t.Fatalf("jk test: %s", r)
+		t.Fatalf("jk test -g: %s", r)
 	}
 	// Each lint step's window, from its step-started to its step-finished event.
 	type window struct{ from, to float64 }
@@ -307,13 +313,18 @@ func TestJavaLintBesideTests(t *testing.T) {
 	}
 	cs, pmd := win["linted:java:plugin:lint-checkstyle"], win["linted:java:plugin:lint-pmd"]
 	if cs == nil || pmd == nil || cs.from == 0 || cs.to == 0 || pmd.from == 0 || pmd.to == 0 {
-		t.Fatalf("want both lint steps run by jk test, got %v\n%s", win, r)
+		t.Fatalf("want both lint steps run by jk test -g, got %v\n%s", win, r)
 	}
 	if cs.from < pmd.to && pmd.from < cs.to {
 		t.Errorf("the lint tools ran at once beside the tests: checkstyle %.0f-%.0f, pmd %.0f-%.0f", cs.from, cs.to, pmd.from, pmd.to)
 	}
 }
 
+// TestJavaLint: [java.lint] runs Checkstyle as a check after the compile (jk's lint plugin through
+// the bridge) under jk guard, not jk build. A finding below fail-on is a warning at its file and
+// line, replayed from the cache on the next guard; one at fail-on fails jk guard and not jk build.
+// run-on = "build" puts the step back in the build, under the same key (a cache hit). Checkstyle is
+// fetched as the lock pins it, so offline this needs Checkstyle's closure in the local stores.
 func TestJavaLint(t *testing.T) {
 	e := pluginEnv(t, "lint", nil)
 	dir := t.TempDir()
@@ -331,17 +342,22 @@ func TestJavaLint(t *testing.T) {
 	}
 	writeAll(t, filepath.Join(dir, "checkstyle.xml"), rules("warning"))
 	writeAll(t, filepath.Join(dir, "src/main/java/demo/Lib.java"), "package demo;\n\npublic final class Lib {\n    public static final int notAConstantName = 1;\n}\n")
-	procs := watchCmdlines([]string{filepath.Dir(e.home)})
+	const lint = ". linted:java:plugin:lint-checkstyle"
 	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[lint] != "" {
+		t.Fatalf("jk build: want it green with no lint step (%v)\n%s", st, r)
+	}
+	procs := watchCmdlines([]string{filepath.Dir(e.home)})
+	r = e.jk(dir, "-O", "jsonl", "guard")
 	seen := procs()
 	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skipf("Checkstyle is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
 	}
 	if r.code != 0 {
-		t.Fatalf("a warning below fail-on fails the build: %s", r)
+		t.Fatalf("a warning below fail-on fails jk guard: %s", r)
 	}
-	if st := stepStatuses(t, r.stdout); st[". linted:java:plugin:lint-checkstyle"] != "succeeded" {
-		t.Fatalf("the lint step did not run: %v\n%s", st, r)
+	if st := stepStatuses(t, r.stdout); st[lint] != "succeeded" {
+		t.Fatalf("jk guard did not run the lint step: %v\n%s", st, r)
 	}
 	// One process per lint step, Checkstyle's: the lint plugin runs in the pack host, not in a
 	// worker JVM of its own beside the tool (three of them held 166 MiB on commons-io).
@@ -386,17 +402,33 @@ func TestJavaLint(t *testing.T) {
 	if !warned(r.stdout) {
 		t.Errorf("no warning at Lib.java:4 for the constant's name:\n%s", r.stdout)
 	}
-	r = e.jk(dir, "-O", "jsonl", "build", "-S")
-	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". linted:java:plugin:lint-checkstyle"] == "succeeded" {
-		t.Errorf("a no-op build ran the lint step again: %v", st)
+	r = e.jk(dir, "-O", "jsonl", "guard")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[lint] != "cached" {
+		t.Errorf("a second identical jk guard: want the lint step replayed, got %v", st)
 	}
 	if !warned(r.stdout) {
 		t.Errorf("the cached lint step did not replay its warning:\n%s", r.stdout)
 	}
+	// run-on = "build": the step is back in the build, and the table without the key keys it.
+	manifest := read(t, filepath.Join(dir, "jk.toml"))
+	writeAll(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "[java.lint]\n", "[java.lint]\nrun-on = \"build\"\n", 1))
+	r = e.jk(dir, "-O", "jsonl", "build", "-S")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[lint] != "cached" || !warned(r.stdout) {
+		t.Errorf("run-on = \"build\": want jk build to replay the guard's lint step, got %v\n%s", st, r)
+	}
 	writeAll(t, filepath.Join(dir, "checkstyle.xml"), rules("error"))
 	r = e.jk(dir, "build", "-S")
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "notAConstantName") {
-		t.Errorf("an error-severity finding: want a failed build naming it, got %s", r)
+		t.Errorf("run-on = \"build\", an error-severity finding: want a failed build naming it, got %s", r)
+	}
+	// Without the key, the same finding fails jk guard and not jk build.
+	writeAll(t, filepath.Join(dir, "jk.toml"), manifest)
+	if r = e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Errorf("an error-severity finding failed jk build without run-on: %s", r)
+	}
+	r = e.jk(dir, "guard")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "notAConstantName") {
+		t.Errorf("an error-severity finding: want a failed jk guard naming it, got %s", r)
 	}
 }
 

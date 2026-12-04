@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Ctrl-C on a build whose lint step runs a real Checkstyle in the pack host: jk cancels the job,
+// Ctrl-C on a jk guard whose lint step runs a real Checkstyle in the pack host: jk cancels the job,
 // the Checkstyle JVM is gone within a bound, the step's lease is released (the next build starts
 // at once and runs its own Checkstyle), and the pack host lives on and serves that next build. The
 // rule set holds one line check whose pattern backtracks for hours on one source line, so the tool
@@ -52,7 +52,7 @@ func TestJavaLintCancel(t *testing.T) {
 		return out
 	}
 	const checkstyle = "com.puppycrawl.tools.checkstyle.Main"
-	cmd := exec.Command(filepath.Join(bin, exe("jk")), "-O", "jsonl", "build")
+	cmd := exec.Command(filepath.Join(bin, exe("jk")), "-O", "jsonl", "guard")
 	cmd.Dir = dir
 	cmd.Env = append([]string{}, e.vars...)
 	if err := e.checkEnv(cmd.Env); err != nil {
@@ -142,7 +142,7 @@ func TestJavaLintCancel(t *testing.T) {
 		code = ee.ExitCode()
 	}
 	if code != 130 {
-		t.Errorf("jk build exit %d after Ctrl-C, want 130\n%s", code, tail(text(), 30))
+		t.Errorf("jk guard exit %d after Ctrl-C, want 130\n%s", code, tail(text(), 30))
 	}
 	// The tool is gone within the bound: the host's cancel watch polls and kills the tree.
 	const bound = 10 * time.Second
@@ -161,7 +161,7 @@ func TestJavaLintCancel(t *testing.T) {
     <module name="ConstantName"/>
   </module>`))
 	t1 := time.Now()
-	r := e.jk(dir, "-O", "jsonl", "build")
+	r := e.jk(dir, "-O", "jsonl", "guard")
 	took := time.Since(t1)
 	if r.code != 0 {
 		t.Fatalf("the build after the cancel: %s", r)

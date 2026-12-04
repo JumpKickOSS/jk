@@ -33,6 +33,8 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		network bool
 		// plans is an action kind of the member's the plan must hold (the artifact is built).
 		plans string
+		// verb is the verb planned (build when empty); lacks an action kind the plan must not hold.
+		verb, lacks string
 	}{
 		// Kotlin, Scala and Groovy are compiled (branch langs; e2e TestJavaOtherLanguages*): a
 		// pin without sources compiles nothing more, as under jk. With sources the language's compile
@@ -66,8 +68,11 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// jk's model refuses a battery table no installed plugin reads: the member is said not
 		// built for what the pack lacks, never told to add a plugin under [plugins].
 		// Checkstyle, PMD, SpotBugs and detekt run through the plugin bridge as checks after the
-		// compile (e2e TestJavaLint*); the tools are not seeded, so the case needs the network.
-		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
+		// compile, under jk guard (e2e TestJavaLint*): a build plans none unless run-on = "build";
+		// the tools are not seeded, so the guard and run-on cases need the network.
+		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:jar", lacks: ":java:plugin:lint-checkstyle"},
+		{name: "lint guard", verb: "guard", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
+		{name: "lint run-on build", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"\nrun-on = \"build\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
 		// Quarkus is carried (branch quarkus): its augmentation after the compile and the fast-jar
 		// packager; its bootstrap tools and the extensions' closure are fetched, not seeded.
 		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", built: true, plans: ":java:plugin:quarkus-augment", network: true},
@@ -116,7 +121,11 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 			b := newBuilder(t, d, home, dir)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
+			verb := c.verb
+			if verb == "" {
+				verb = "build"
+			}
+			plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: verb, Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
 			var pe *pack.PlanError
 			if errors.As(err, &pe) && !c.built {
 				// A battery's table jk's model refuses outright (no plugin is installed in the
@@ -139,6 +148,9 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 				if a.Member == "." {
 					actions++
 					planned = planned || (c.plans != "" && strings.HasSuffix(a.ID, c.plans))
+					if c.lacks != "" && strings.HasSuffix(a.ID, c.lacks) {
+						t.Errorf("%s planned %s", verb, a.ID)
+					}
 				}
 			}
 			if c.plans != "" && !planned {
