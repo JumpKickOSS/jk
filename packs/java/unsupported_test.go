@@ -68,9 +68,10 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// jk's model refuses a battery table no installed plugin reads: the member is said not
 		// built for what the pack lacks, never told to add a plugin under [plugins].
 		// Checkstyle, PMD, SpotBugs and detekt run through the plugin bridge as checks after the
-		// compile, under jk guard (e2e TestJavaLint*): a build plans none unless run-on = "build";
-		// the tools are not seeded, so the guard and run-on cases need the network.
-		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:jar", lacks: ":java:plugin:lint-checkstyle"},
+		// compile, under jk guard (e2e TestJavaLint*): a build plans none unless run-on = "build".
+		// The lock pins the tools whatever the verb, and they are not seeded: every case needs the
+		// network.
+		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:jar", lacks: ":java:plugin:lint-checkstyle", network: true},
 		{name: "lint guard", verb: "guard", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
 		{name: "lint run-on build", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"\nrun-on = \"build\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
 		// Quarkus is carried (branch quarkus): its augmentation after the compile and the fast-jar
