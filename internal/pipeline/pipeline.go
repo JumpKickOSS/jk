@@ -241,7 +241,10 @@ func New(cfg Config) (*Pipeline, error) {
 		p.admit = proc.NewAdmission(proc.AdmissionConfig{Heap: proc.RuntimeHeap{Limit: cfg.HeapLimit},
 			Timing: proc.DefaultAdmissionTiming})
 	}
-	p.sched = sched.New(sched.Config{Slots: slots})
+	// A step whose remaining chain is far longer than the rest keeps half the slots from them while
+	// that work fits beside it (sched.Scheduler.leadOver): a compile on the critical path ran
+	// 1.4-2x slower beside a dozen members' work (JK-V11NE).
+	p.sched = sched.New(sched.Config{Slots: slots, Headroom: slots / 2})
 	var err error
 	if p.store, err = cas.Open(filepath.Join(cfg.Home, "cache", "cas")); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)

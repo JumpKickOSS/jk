@@ -186,8 +186,15 @@ type jobRun struct {
 	job   Job
 	g     *Graph
 	clock Clock
-	// heights are the nodes' remaining chains, the order ready nodes are admitted in.
-	heights []int64
+	// heights are the nodes' remaining chains, the order ready nodes are admitted in; estimated
+	// says they are times (or the pack's weights), not node counts (chainHeights).
+	heights   []int64
+	costs     []int64
+	estimated bool
+	// offWork is the slot-time (cost × slots) of the nodes not yet settled; the scheduler reads it
+	// under its lock (Scheduler.settled), as the work a lead's headroom would delay.
+	offWork     int64
+	settledWork []bool
 
 	mu     sync.Mutex
 	inbox  []msg
@@ -248,7 +255,12 @@ func (s *Scheduler) Run(ctx context.Context, job Job) (*Result, error) {
 	if job.Sink == nil {
 		job.Sink = SinkFunc(func(Event) {})
 	}
-	j := &jobRun{s: s, job: job, g: job.Graph, clock: s.cfg.Clock, wake: make(chan struct{}, 1), heights: chainHeights(job.Graph, job.Price)}
+	j := &jobRun{s: s, job: job, g: job.Graph, clock: s.cfg.Clock, wake: make(chan struct{}, 1)}
+	j.heights, j.costs, j.estimated = chainHeights(job.Graph, job.Price)
+	j.settledWork = make([]bool, len(j.costs))
+	for i, c := range j.costs {
+		j.offWork += c * int64(j.slotsOf(i))
+	}
 	j.nodes = make([]nodeState, j.g.Len())
 	j.runCtx, j.cancelRuns = context.WithCancel(context.WithoutCancel(ctx))
 	defer j.cancelRuns()
@@ -343,6 +355,9 @@ func (j *jobRun) byPriority(ids []int) {
 
 func (j *jobRun) becomeReady(ids []int) {
 	j.byPriority(ids)
+	if j.estimated && j.s.cfg.Headroom > 0 && len(ids) > 0 {
+		j.s.ready(j, ids)
+	}
 	for _, i := range ids {
 		st := &j.nodes[i]
 		st.queuedAt = j.clock.Now()
@@ -505,6 +520,11 @@ func safeRun(ctx context.Context, r Runner, n *Node, step *Step) (err error) {
 // settle records a terminal status and readies the dependents it unblocks.
 func (j *jobRun) settle(i int, s Status) {
 	st := &j.nodes[i]
+	if st.phase != running {
+		j.notGranted(i)
+	} else if j.estimated && j.s.cfg.Headroom > 0 {
+		j.s.settled(j, i, true)
+	}
 	st.phase = settled
 	st.status = s
 	if !s.OK() || j.stopping {
@@ -521,7 +541,19 @@ func (j *jobRun) settle(i int, s Status) {
 	j.becomeReady(ready)
 }
 
+// notGranted tells the scheduler that ready node i ends without a grant.
+func (j *jobRun) notGranted(i int) {
+	if j.estimated && j.s.cfg.Headroom > 0 {
+		j.s.settled(j, i, false)
+	}
+}
+
+func (j *jobRun) slotsOf(i int) int { return min(max(1, j.g.nodes[i].Needs.Slots), j.s.cfg.Slots) }
+
 func (j *jobRun) skip(i int, cause string) {
+	if j.nodes[i].phase != running {
+		j.notGranted(i)
+	}
 	st := &j.nodes[i]
 	st.result.Cause = cause
 	j.emit(Event{Kind: Skipped, Node: j.g.nodes[i], Cause: cause})

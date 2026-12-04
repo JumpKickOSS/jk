@@ -22,7 +22,10 @@ type Config struct {
 	Memory int64
 	// StarveAfter: see DefaultStarveAfter. Negative never reserves.
 	StarveAfter int
-	Clock       Clock
+	// Headroom is how many slots a running step keeps from the steps of its job whose remaining
+	// chain is far shorter than its own (leadOver); zero keeps none.
+	Headroom int
+	Clock    Clock
 }
 
 // Scheduler owns one resource budget and runs any number of graphs against it at once.
@@ -44,6 +47,12 @@ type share struct {
 	running int // nodes holding resources
 	slots   int
 	grants  uint64
+	// held are the job's requests holding resources, in grant order.
+	held []*request
+	// ready are the remaining chains of the job's nodes that are ready and hold nothing yet (in
+	// their cache check, or waiting), by node: a lead whose step just ended keeps its headroom for
+	// the next step of its chain while that one is checked.
+	ready map[int]int64
 }
 
 type request struct {
@@ -98,7 +107,7 @@ func (s *Scheduler) join(j *jobRun) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.jobSeq++
-	s.shares[j] = &share{seq: s.jobSeq}
+	s.shares[j] = &share{seq: s.jobSeq, ready: map[int]int64{}}
 }
 
 func (s *Scheduler) leave(j *jobRun) {
@@ -169,6 +178,9 @@ func (s *Scheduler) releaseLocked(r *request) {
 	if sh := s.shares[r.job]; sh != nil {
 		sh.running--
 		sh.slots -= r.slots
+		if i := slices.Index(sh.held, r); i >= 0 {
+			sh.held = slices.Delete(sh.held, i, i+1)
+		}
 	}
 }
 
@@ -247,6 +259,11 @@ func (s *Scheduler) fit(r *request, freeSlots int, freeMem int64, reserved map[s
 	if r.slots > freeSlots {
 		return Hold{HoldSlots, fmt.Sprintf("%d/%d slots in use", s.usedSlots, s.cfg.Slots)}, false
 	}
+	if lead := s.leadOver(sh, r); lead != nil {
+		if kept := s.headroom(lead); r.slots > freeSlots-kept {
+			return Hold{HoldSlots, fmt.Sprintf("%d/%d slots in use, %d kept for %s's chain", s.usedSlots, s.cfg.Slots, kept, lead.job.g.nodes[lead.node].ID)}, false
+		}
+	}
 	if s.cfg.Memory > 0 && r.mem > freeMem {
 		return Hold{HoldMemory, fmt.Sprintf("needs %s (%s free of %s)", formatBytes(r.mem), formatBytes(max(0, s.cfg.Memory-s.usedMem)), formatBytes(s.cfg.Memory))}, false
 	}
@@ -259,6 +276,90 @@ func (s *Scheduler) fit(r *request, freeSlots int, freeMem int64, reserved map[s
 		}
 	}
 	return Hold{}, false
+}
+
+// LeadRatio is how many times longer the remaining chain of a running node (its lead) must be than
+// a waiting node's of the same job for the lead to keep headroom from it.
+const LeadRatio = 2
+
+// ready notes that j's nodes are ready, with their remaining chains, until each is granted or
+// settles (settled).
+func (s *Scheduler) ready(j *jobRun, nodes []int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sh := s.shares[j]; sh != nil {
+		for _, i := range nodes {
+			sh.ready[i] = j.heights[i]
+		}
+	}
+}
+
+// settled notes that j's node i ended, ran (it held a grant) or not (a cache hit, a skip): its work
+// leaves the job's offWork, and a ready one's headroom, if it kept any, is given back.
+func (s *Scheduler) settled(j *jobRun, i int, ran bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !j.settledWork[i] {
+		j.settledWork[i] = true
+		j.offWork -= j.costs[i] * int64(j.slotsOf(i))
+	}
+	if sh := s.shares[j]; sh != nil && !ran {
+		if _, ok := sh.ready[i]; ok {
+			delete(sh.ready, i)
+			s.dispatch()
+		}
+	}
+}
+
+// leadOver is the running node of r's job whose remaining chain is at least LeadRatio times r's,
+// the longest such; nil when there is none or the scheduler keeps no headroom.
+//
+// The job's wall is its longest chain. A step on it that keeps more of the machine busy than the
+// one slot it is charged (a compiler in a runtime with its own JIT and collector threads) runs
+// slower beside work that could wait: steps far off the chain run beside it in all but the
+// headroom, and take it once the lead ends. At least one slot is always left to them, and a step
+// whose chain nears the lead's is never held, so nothing waits for more than the lead's run. A job
+// whose chains count nodes (no step priced, no weight declared) keeps no headroom.
+func (s *Scheduler) leadOver(sh *share, r *request) *request {
+	if sh == nil || s.cfg.Headroom <= 0 || !r.job.estimated {
+		return nil
+	}
+	var lead *request
+	for _, h := range sh.held {
+		if h.prio >= LeadRatio*r.prio && (lead == nil || h.prio > lead.prio) {
+			lead = h
+		}
+	}
+	// The chain's next step, ready but not yet granted, keeps the headroom its lead kept: the
+	// longest chain leads, held or not.
+	for i, prio := range sh.ready {
+		if i != r.node && prio >= LeadRatio*r.prio && (lead == nil || prio > lead.prio || prio == lead.prio && !lead.granted && i < lead.node) {
+			lead = &request{job: r.job, node: i, prio: prio, slots: r.job.slotsOf(i)}
+		}
+	}
+	if lead == nil || !s.fitsBeside(r.job, lead) {
+		return nil
+	}
+	return lead
+}
+
+// fitsBeside reports whether the job's work off lead's chain fits in the slots the headroom leaves
+// it, within the lead's remaining chain: held back, it still ends before the chain does, so the
+// headroom costs the job nothing by its estimates. Otherwise the steps off the chain are the
+// longer part of the job and take every slot.
+func (s *Scheduler) fitsBeside(j *jobRun, lead *request) bool {
+	beside := int64(s.cfg.Slots - max(1, lead.slots) - s.headroom(lead))
+	if beside <= 0 {
+		return false
+	}
+	off := j.offWork - lead.prio*int64(max(1, lead.slots))
+	return off <= beside*lead.prio
+}
+
+// headroom is how many slots lead keeps from steps far off its chain: Config.Headroom, at most
+// what leaves one slot beside the lead's own.
+func (s *Scheduler) headroom(lead *request) int {
+	return max(0, min(s.cfg.Headroom, s.cfg.Slots-max(1, lead.slots)-1))
 }
 
 func (s *Scheduler) setHold(r *request, h Hold) {
@@ -283,6 +384,8 @@ func (s *Scheduler) take(r *request) {
 		sh.running++
 		sh.slots += r.slots
 		sh.grants++
+		sh.held = append(sh.held, r)
+		delete(sh.ready, r.node)
 	}
 	r.job.post(msg{kind: msgGranted, node: r.node})
 }

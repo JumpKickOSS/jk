@@ -11,9 +11,17 @@ import "slices"
 // node it does not know costs its weight times the milliseconds per weight unit the known nodes of
 // its kind took (the median), else the known nodes of every kind. The figures steer order alone:
 // nothing waits for, or is skipped by, what they say.
-func chainHeights(g *Graph, price PriceModel) []int64 {
+//
+// costs are each node's own expected run in the heights' unit. estimated is false when the
+// heights say nothing of time: no node is priced and none declares a weight, so they count nodes.
+func chainHeights(g *Graph, price PriceModel) (heights, costs []int64, estimated bool) {
+	weighted := slices.ContainsFunc(g.nodes, func(n *Node) bool { return n.Weight > 0 })
+	costs = make([]int64, len(g.nodes))
+	for i, n := range g.nodes {
+		costs[i] = n.weight()
+	}
 	if price == nil {
-		return g.heights
+		return g.heights, costs, weighted
 	}
 	known := make([]int64, len(g.nodes))
 	perUnit := map[string][]float64{}
@@ -29,24 +37,25 @@ func chainHeights(g *Graph, price PriceModel) []int64 {
 		all = append(all, r)
 	}
 	if len(all) == 0 {
-		return g.heights
+		return g.heights, costs, weighted
 	}
 	global := median(all)
 	kindRate := make(map[string]float64, len(perUnit))
 	for k, rs := range perUnit {
 		kindRate[k] = median(rs)
 	}
-	return g.heightsBy(func(i int) int64 {
+	for i, n := range g.nodes {
 		if known[i] > 0 {
-			return known[i]
+			costs[i] = known[i]
+			continue
 		}
-		n := g.nodes[i]
 		rate, ok := kindRate[n.Kind]
 		if !ok {
 			rate = global
 		}
-		return int64(float64(n.weight()) * rate)
-	})
+		costs[i] = max(1, int64(float64(n.weight())*rate))
+	}
+	return g.heightsBy(func(i int) int64 { return costs[i] }), costs, true
 }
 
 func median(xs []float64) float64 {
