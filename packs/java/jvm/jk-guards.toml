@@ -720,7 +720,7 @@ kind        = "text"
 requires-jk = "0.52.0"
 files       = [
   "shared/core/src/main/resources/cc/jumpkick/docs/skill/*.md", "plugins/*/src/main/resources/templates/**/README.md",
-  "server/engine/src/main/resources/cc/jumpkick/giter8/shipped/**/README.md",
+  "server/engine/templates/jk-g8/**/README.md",
 ]
 languages   = ["prose", "html"]
 blank       = "prose"
@@ -740,7 +740,7 @@ kind        = "text"
 requires-jk = "0.52.0"
 files       = [
   "shared/core/src/main/resources/cc/jumpkick/docs/skill/*.md", "plugins/*/src/main/resources/templates/**/README.md",
-  "server/engine/src/main/resources/cc/jumpkick/giter8/shipped/**/README.md",
+  "server/engine/templates/jk-g8/**/README.md",
 ]
 languages   = ["prose", "html"]
 blank       = "prose"

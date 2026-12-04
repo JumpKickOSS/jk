@@ -685,9 +685,7 @@ class NewProjectOpsTest {
 
     /** A template tree the engine jar ships, in the checkout ({@code java/app}, {@code kotlin/library}, …). */
     private static Path shipped(String id) {
-        return RepoRoot.dir(
-                NewProjectOpsTest.class,
-                "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT + "/" + id + ".g8");
+        return RepoRoot.dir(NewProjectOpsTest.class, ShippedTemplates.TREE + "/" + id + ".g8");
     }
 
     private static void zip(ZipOutputStream out, String name, byte[] bytes) throws IOException {

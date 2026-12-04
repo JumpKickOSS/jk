@@ -59,6 +59,12 @@ options = [
 [install]
 product-lib = "jk-engine"
 
+[resources]
+# The templates jk new offers live in templates/jk-g8, not under src/main/resources/cc/jumpkick/…:
+# their giter8 directory names are long, and the short root keeps every tracked path within what
+# Windows checks out with default git settings (internal/release TestTrackedPathsFitWindows).
+dirs = ["templates"]
+
 [test-dependencies]
 jk-engine-api = { workspace = true, fixtures = true }
 jk-host = { workspace = true, fixtures = true }

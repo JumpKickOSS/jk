@@ -35,8 +35,7 @@ class WebappTemplateShapeTest {
                 modules = ["java", "kotlin"]
                 """);
         for (String lang : List.of("java", "kotlin")) {
-            Path g8 = REPO.resolve("server/engine/src/main/resources/cc/jumpkick/giter8/shipped/" + lang
-                    + "/spring-boot/webapp.g8/src/main/g8");
+            Path g8 = REPO.resolve("server/engine/templates/jk-g8/" + lang + "/spring-boot/webapp.g8/src/main/g8");
             // Away from the template's root jk.toml, whose placeholders are rendered only by jk new.
             Path web = tmp.resolve(lang);
             PathUtil.copyTree(g8.resolve("web"), web);

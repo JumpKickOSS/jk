@@ -44,7 +44,7 @@ public final class LocalTemplateCatalog {
      * official catalog ({@code cli}, the framework templates) lives in the catalog's own repository,
      * not in this one.
      */
-    static final String SHIPPED = "server/engine/src/main/resources/cc/jumpkick/giter8/shipped";
+    static final String SHIPPED = "server/engine/templates/jk-g8";
 
     private static @Nullable String url;
 

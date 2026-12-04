@@ -40,9 +40,7 @@ class NewProjectFormTest {
 
     @Test
     void a_template_adds_its_layouts_and_its_asks_and_lends_the_form_its_language() throws Exception {
-        Path app = RepoRoot.dir(
-                NewProjectFormTest.class,
-                "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT + "/kotlin/app.g8");
+        Path app = RepoRoot.dir(NewProjectFormTest.class, ShippedTemplates.TREE + "/kotlin/app.g8");
         NewProjectOps.TemplateForm template =
                 NewProjectOps.templateForm(app.toString(), null, requireNonNull(app.getParent()));
         Form form = NewProjectForm.of(template);

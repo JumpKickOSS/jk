@@ -56,10 +56,7 @@ class TestCompilePlanTest {
                         "com.example",
                         null,
                         null,
-                        RepoRoot.dir(
-                                        TestCompilePlanTest.class,
-                                        "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT + "/"
-                                                + template + ".g8")
+                        RepoRoot.dir(TestCompilePlanTest.class, ShippedTemplates.TREE + "/" + template + ".g8")
                                 .toString(),
                         true,
                         Map.of(),

@@ -22,16 +22,23 @@ import org.jspecify.annotations.Nullable;
 /**
  * The templates the Java pack carries: every template {@code jk new} offers that no plugin bundles
  * ({@code app}, {@code library}, {@code cli}, the plugin template, the Spring Boot and Ktor
- * starters, …), kept in this source tree at {@link #RESOURCE_ROOT} and shipped in the engine jar,
- * so they are versioned and released with the pack. They are the index's last layer, so {@code jk
- * new} works on a fresh home with no network, and a copy of the same id in a configured catalogue
- * or a local templates directory wins. {@code e2e} {@code TestJavaNewEveryTemplate} makes, tests,
+ * starters, …), kept in this source tree at {@link #TREE} and shipped in the engine jar at {@link
+ * #RESOURCE_ROOT}, so they are versioned and released with the pack. They are the index's last
+ * layer, so {@code jk new} works on a fresh home with no network, and a copy of the same id in a
+ * configured catalogue or a local templates directory wins. {@code e2e} {@code TestJavaNewEveryTemplate} makes, tests,
  * builds and guards every one.
  */
 public final class ShippedTemplates {
 
     /** Where the engine jar holds the trees, laid out as {@link TemplateLayout} says. */
-    public static final String RESOURCE_ROOT = "cc/jumpkick/giter8/shipped";
+    public static final String RESOURCE_ROOT = "jk-g8";
+
+    /**
+     * Where the Java tree keeps them, from its workspace root: a resource root of the engine module
+     * outside {@code src/main/resources}, short because giter8's conditional directory names are long
+     * and a Windows checkout with default git settings refuses a path past 259 characters.
+     */
+    public static final String TREE = "server/engine/templates/" + RESOURCE_ROOT;
 
     private ShippedTemplates() {}
 

@@ -64,6 +64,13 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
 - **Line endings.** LF everywhere (`.gitattributes`). Batch files are committed with CRLF and never
   converted: jk embeds `cmd/jk/wrapper/jk.bat`, and a release must not depend on a checkout's
   settings. On Windows set `git config --global core.autocrlf false`.
+- **Path lengths.** The repository checks out on Windows with default git settings into a
+  directory of up to 26 characters (`C:\Users\name\src\jk\`; CI's is `D:\a\jk\jk\`): no tracked
+  path is longer than 233 characters, no directory longer than 221 (Windows' 259 and 247 less
+  26), and `internal/release` `TestTrackedPathsFitWindows` fails one that is. Giter8 templates are
+  the long ones: the Java pack's own live in `packs/java/jvm/server/engine/templates/jk-g8`, not
+  under `src/main/resources`. Cloning deeper on Windows needs
+  `git config --global core.longpaths true`.
 - **Measurements.** Measure before and after, give the load average beside every timing, and treat
   one run on a busy machine as no evidence. Report a loss as a loss.
 

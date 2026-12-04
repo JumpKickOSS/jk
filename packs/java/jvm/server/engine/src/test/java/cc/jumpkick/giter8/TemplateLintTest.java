@@ -76,8 +76,8 @@ class TemplateLintTest {
         assertThat(result.checked()).isGreaterThanOrEqualTo(7);
     }
 
-    /** {@link ShippedTemplates#RESOURCE_ROOT} in the checkout. */
-    static final String SHIPPED = "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT;
+    /** {@link ShippedTemplates#TREE}: the shipped trees in the checkout. */
+    static final String SHIPPED = ShippedTemplates.TREE;
 
     private static Path template(Path root, String rel, String lang, String framework, String name, String props)
             throws Exception {

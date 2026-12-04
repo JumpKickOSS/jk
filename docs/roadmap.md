@@ -95,7 +95,9 @@ direction, this file wins and `plan.md` is to be brought into line.
 9. **Templates live beside the pack that owns them and ship with it** (JK-ZH3SG, 2026-12-03;
    decided by worker w-templates, reversible by reverting its commit). Every template `jk new`
    offers has its source in this repository: the Java pack's own in
-   `packs/java/jvm/server/engine/src/main/resources/cc/jumpkick/giter8/shipped` (the engine jar),
+   `packs/java/jvm/server/engine/templates/jk-g8` (a resource root of the engine module, so the
+   engine jar; kept out of `src/main/resources` so every tracked path fits a Windows checkout with
+   default git settings, held by `internal/release` `TestTrackedPathsFitWindows`),
    a plugin's in `packs/java/jvm/plugins/<plugin>/src/main/resources/templates` (the plugin's
    jar), so a template is versioned, released and fixed with the pack, offline from the first
    run, and `jk new` lists what the installed packs offer (the core names no language). The ten

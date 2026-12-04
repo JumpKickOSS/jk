@@ -31,7 +31,7 @@ class FrameworkTemplateEnvScopeTest {
     void each_framework_template_carries_the_scope_commented_out() throws IOException {
         Path repo = RepoRoot.find(FrameworkTemplateEnvScopeTest.class);
         List<Path> roots = new ArrayList<>();
-        roots.add(repo.resolve("server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT));
+        roots.add(repo.resolve(ShippedTemplates.TREE));
         for (String plugin : SCOPE.keySet())
             roots.add(repo.resolve("plugins/" + plugin + "/src/main/resources/templates"));
         int seen = 0;
