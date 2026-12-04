@@ -22,6 +22,15 @@ for `jk self rollback`. Three things to know before you start:
   `cc.jumpkick:jk-host` at the same version yourself; SDK 0.70.2's POM carries it again.
 
 **Fixed.**
+- **Windows: a path naming a network share made jkd connect to that host.** On 0.70.0 and 0.70.1,
+  on Windows only, a path argument such as `\\host\share\x` was opened before it was refused (or,
+  as the first `dir` of an MCP session, was taken as the workspace), so jkd connected to that host
+  over SMB, offering it the user's credentials. It could be reached through an MCP tool's `dir` or
+  path arguments, the dashboard's HTTP routes (with its token), and `-C`/`-D` of a jk an agent
+  started. A share, a device or a `\\?\` path is now refused before anything opens it, unless
+  `[agent] roots` names a root on that same share or `[agent] confine = false`; a drive letter
+  mapped to a share works as any drive. If you run agents with jk on Windows, update
+  (`SECURITY.md`).
 - **`jk lock` after an update broke `jk guard`.** On 0.70.1 a project pinned at an earlier release's
   starter guard pack lost the pack's row at `jk lock` ("is not in any repository the project
   reads"), and `jk guard` then refused the project, asking for `jk lock` again. `jk lock` now keeps
@@ -107,6 +116,12 @@ for `jk self rollback`. Three things to know before you start:
 - **`jk storage --remove-old`.** `jk storage` lists what jk 0.60 left in the home (`lib/jk-engine`,
   `cache/sha256`, `cache/actions.jk-0.60`) with sizes and an old engine still running from it;
   `--remove-old` stops that engine and removes them (at a terminal, `jk storage` asks).
+
+**Known.**
+- **A `jk dev` session whose client is killed can leave its processes running.** Seen once in CI:
+  the application and its sidecars were alive a minute after the client went away. Not reproduced
+  in 60 local tries under load; 0.70.0 and 0.70.1 very likely have it too. This release logs what
+  is needed to find it. If it happens, the processes have to be ended by hand.
 
 ## 0.70.1
 
