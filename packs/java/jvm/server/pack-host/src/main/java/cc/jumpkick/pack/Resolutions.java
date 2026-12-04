@@ -27,14 +27,13 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.Variants;
 import cc.jumpkick.model.WorkspaceMerge;
-import cc.jumpkick.plugin.manifest.PluginContributions;
-import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.repo.HttpTransport;
 import cc.jumpkick.repo.M2Dirs;
+import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.RepoCredentialResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.RepoMirrors;
-import cc.jumpkick.resolver.ConditionalDependencies;
+import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.ResolveObserver;
 import cc.jumpkick.runtime.LockClosures;
@@ -496,20 +495,6 @@ final class Resolutions {
     }
 
     /**
-     * The conditional dependencies the plugins active in the member declare (Quarkus's
-     * extensions: quarkus-rest beside quarkus-kotlin brings quarkus-rest-kotlin), as the solve
-     * follows them: without them a locked graph lacks what the extension's runtime needs, and the
-     * application fails as it starts.
-     */
-    static List<ConditionalDependencies.Rule> conditionalRules(JkBuild build, Path dir) {
-        List<ConditionalDependencies.Rule> out = new ArrayList<>();
-        for (PluginDescriptor.ConditionalDependencies c : PluginContributions.conditionalDependencies(build, dir)) {
-            out.add(new ConditionalDependencies.Rule(c.descriptor(), c.dependencies(), c.condition()));
-        }
-        return out;
-    }
-
-    /**
      * {@link #resolveMember(Members.Member, String, String, boolean, List)}; {@code adopting}: the
      * member is solved from {@code lockText} (its rows of the Java jk's lock) even while that lock
      * still sits on disk, since jk lock is writing jkd's over it.
@@ -536,18 +521,17 @@ final class Resolutions {
             if (lockFile != null) return fromWorkspaceLock(cas, m, lockFile);
         }
         WorkspaceMerge.Applied applied = applied(m);
-        JkBuild eff = applied.manifest();
+        JkBuild eff = MemberSolve.repositories(members, m, applied.manifest());
         Lockfile lock;
         if (lockText != null && "frozen".equals(mode)) {
             lock = LockfileReader.parse(lockText);
         } else {
             RepoGroup repos = repositories(eff, cas);
-            LockOrchestrator lo = new LockOrchestrator(repos)
-                    .withProjectDir(m.dir())
-                    .withJdkLevel(m.release())
-                    .withCarriedFloors(applied.carried())
-                    .withSiblingModules(siblingModules(m))
-                    .withConditionalDependencies(conditionalRules(eff, m.dir()));
+            // The lock a lock-mode solve keeps (its compiler and metadata pins included); none on update.
+            Lockfile pins = lockText == null || "update".equals(mode) ? null : LockfileReader.parse(lockText);
+            LanguageRuntimeInject.ToolVersions tools = MemberSolve.tools(eff, pins, repos);
+            LockOrchestrator lo = MemberSolve.orchestrator(
+                    repos, m, applied, siblingModules(m), MemberSolve.settings(members, m, eff), tools);
             boolean some = "update".equals(mode) && !update.isEmpty();
             if (lockText != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = LockfileReader.parse(lockText);
@@ -565,10 +549,22 @@ final class Resolutions {
                         List.of(),
                         true,
                         ResolveObserver.NOOP);
+            } else if (lockText != null && "update".equals(mode)) {
+                // jk update moves forward: the lock it replaces is a floor, never a preference, and
+                // the repositories' version lists are asked afresh, as jk update's were.
+                Lockfile floors = LockfileReader.parse(lockText);
+                lock = MavenMetadataCache.withForceRevalidate(() -> lo.lockFloating(
+                        Variants.unionDependencies(eff),
+                        floors,
+                        PackHostMain.VERSION,
+                        List.of(),
+                        true,
+                        ResolveObserver.NOOP));
             } else {
                 // Every variant value's dependencies at once: one lock serves each selection.
                 lock = lo.lock(Variants.unionDependencies(eff), PackHostMain.VERSION);
             }
+            lock = MemberSolve.stamped(lock, tools);
             // The member's declared plugins: a [[plugin]] row per pinned jar and the SDK floor it
             // forks with, as jk lock pins them (data only: nothing of a plugin runs to lock it).
             if (!eff.plugins().isEmpty()) {
@@ -609,7 +605,6 @@ final class Resolutions {
             // The [native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.
             // A pin that cannot be resolved now (offline) is left out: the native image's plan says so.
-            Lockfile pins = lockText == null || "update".equals(mode) ? null : LockfileReader.parse(lockText);
             try {
                 if (!offline) {
                     lock = LockPipeline.withNativePin(m.dir(), lock, pins, repos, LockPipeline.Progress.SILENT);
@@ -797,7 +792,8 @@ final class Resolutions {
         Optional<RepoCredential> inline = Optional.empty();
         if (realm != null) {
             for (Members.Member m : members.all().values()) {
-                for (RepositorySpec r : effective(m).repositories()) {
+                for (RepositorySpec r :
+                        MemberSolve.repositories(members, m, effective(m)).repositories()) {
                     if (r.name().equals(realm)
                             && sameOrigin(r.url(), url)
                             && r.credentialOpt().isPresent()) {

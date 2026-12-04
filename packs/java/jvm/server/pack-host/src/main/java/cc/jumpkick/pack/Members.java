@@ -191,6 +191,20 @@ final class Members {
         return out.toString();
     }
 
+    /**
+     * The {@code [java]} table of member {@code id}'s manifest, or with {@code root} of its
+     * workspace root's, as jkd sent it with the member's last read; empty when there is none.
+     */
+    Map<String, Object> packTable(String id, boolean root) {
+        Map<String, Object> p = paramsById.get(id);
+        return p == null ? Map.of() : J.map(J.map(p, root ? "rootTables" : "tables"), ManifestTranslation.PACK);
+    }
+
+    /** TOML {@code [name]} of {@code entries}, as jk's flat manifest spells it; "" when empty. */
+    static String tomlTable(String name, Map<String, Object> entries) {
+        return table(name, entries);
+    }
+
     /** The root's dependency tables jk's model folds into each member's solve. */
     static final List<String> ROOT_FOLDED = List.of("platform-dependencies", "managed-dependencies");
 

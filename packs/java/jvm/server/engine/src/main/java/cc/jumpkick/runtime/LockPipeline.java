@@ -414,7 +414,7 @@ public final class LockPipeline {
         boolean keepPins = policy.keepPins() && existing != null;
         // Compiler pins first: the solve injects each language's stdlib pinned to its compiler.
         LanguageRuntimeInject.ToolVersions tools =
-                resolveToolVersions(keepPins ? existing : null, pathPrep.repos(), progress, observer);
+                toolVersions(effective, keepPins ? existing : null, pathPrep.repos(), progress, observer);
         orchestrator.withToolVersions(tools);
         phases.begin(ResolveProfile::phaseResolve);
         Lockfile lock = solve(orchestrator, pathPrep.project(), existing, observer);
@@ -509,10 +509,11 @@ public final class LockPipeline {
      * lock written without it loses compiler provisioning. A compiler below its language's floor is
      * pinned at the version jk drives for it, and the lock's notes say so. Groovy has no lock field
      * of its own: its pin is the locked {@code org.apache.groovy:groovy} runtime, so an unpinned
-     * Groovy module ({@code null} here) keeps following its platform.
+     * Groovy module ({@code null} here) keeps following its platform. jkd's Java pack calls this
+     * before its own solve of {@code effective}.
      */
-    private LanguageRuntimeInject.ToolVersions resolveToolVersions(
-            @Nullable Lockfile pins, RepoGroup repos, Progress progress, ResolveObserver observer) {
+    public static LanguageRuntimeInject.ToolVersions toolVersions(
+            JkBuild effective, @Nullable Lockfile pins, RepoGroup repos, Progress progress, ResolveObserver observer) {
         String kotlin = pins != null && pins.kotlin() != null ? pins.kotlin() : resolveKotlinVersion(effective, repos);
         if (kotlin != null && KotlinResolver.belowFloor(kotlin)) {
             observer.onNote(KotlinResolver.floorNote(kotlin));
