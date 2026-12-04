@@ -1,6 +1,6 @@
 # Releases of the Go jk: build, sign, publish, install, update
 
-Status (2026-12-02): 0.70.0 is released (2026-12-02; `docs/plan.md` Status); 0.70.1 is being cut
+Status (2026-12-03): 0.70.0 and 0.70.1 are released (`docs/plan.md` Status); 0.70.2 is being cut
 with the same runbook, steps 8–15. Steps 1–7 of the runbook
 are done (the key, the GitHub environments and secrets, the public key in the installers and the
 binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
@@ -9,7 +9,8 @@ real previous release (its published binary, verified) to the candidate (results
 below). The release workflow's build job can be rehearsed on GitHub without publishing
 ("Rehearsing the release workflow"). The Java pack's jars are their own archive, fetched on first use; the plugin SDK
 is published with the release into jumpkick.build/repo; the Homebrew formula and the Scoop manifest
-are generated from the signed `SHA256SUMS`, for a tap and a bucket that do not exist yet.
+are generated from the signed `SHA256SUMS`, for the tap and the bucket that KanArtist already
+uses ("Homebrew tap and Scoop bucket"; jk has not been committed into them yet).
 
 ## The site
 
@@ -222,8 +223,8 @@ took 1 min 53 s at load 34.
    through Sigstore, for the archives and `SHA256SUMS`. It is checked with
    `gh attestation verify --signer-workflow`.
 
-`.github/workflows/verify-release.yml` re-verifies all three after every release and daily, for
-`LATEST` and every GitHub release.
+`.github/workflows/verify-release.yml` re-verifies all three daily and on request (runbook step 13),
+for `LATEST` and every GitHub release; it is enabled and has passed for 0.70.0 and 0.70.1.
 
 ## CI
 
@@ -470,15 +471,24 @@ under the release site and its SHA-256 from the verified `SHA256SUMS`; the archi
 (a Scoop manifest: amd64 and arm64, hashes pinned, `checkver` reading `LATEST`, `autoupdate` reading
 the next version's `SHA256SUMS`). `build.sh` makes them; the publish job makes them again after the
 Authenticode swap, before the signature, so they pin the signed Windows archives. They are release
-files, published with the version.
+files, published with the version, and committed into the tap and the bucket below.
 
-Neither channel exists yet, and the Java-only jk had none (no tap or bucket repository in
-JumpKickOSS, none in jk-java's release documents). The repositories they need, by Homebrew's and
-Scoop's naming rules: `JumpKickOSS/homebrew-tap` (`Formula/jk.rb`; users run
-`brew install jumpkickoss/tap/jk`) and `JumpKickOSS/scoop-bucket` (`bucket/jk.json`; users run
-`scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket` then `scoop install jk`).
-Creating them, and each release's commit into them, is the owner's (runbook step 14). Checked
-here: `TestManifests` (contents), `TestHomebrewFormulaStructure` (blocks, strings, one URL per
+Both repositories exist, are public, and already serve another product, KanArtist (`ka`):
+`JumpKickOSS/homebrew-tap` holds `Casks/` and a README, and `JumpKickOSS/scoop-bucket` holds
+`ka.json` at its root and a README. jk is added beside what they hold, and nothing of KanArtist's is
+moved or rewritten:
+- the tap: `Formula/jk.rb` (a formula, beside the existing `Casks/`); users run
+  `brew install jumpkickoss/tap/jk`;
+- the bucket: the manifest's path is decided by a test of Scoop on Windows, not here. The question
+  it answers: if Scoop reads only `bucket/` once that directory exists, a `bucket/jk.json` would
+  hide the root's `ka.json`; jk's manifest goes where that test shows both `scoop install jk` and
+  `scoop install ka` still work. Users run `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket` then
+  `scoop install jk`.
+  <!-- RESULT OF THE SCOOP TEST (to be filled in by the owner): path of jk's manifest = ________ -->
+  **Path of jk's manifest in the bucket: TO BE FILLED IN from the Windows test.**
+
+Each release's commit into them is the release operator's, after the release is verified (runbook
+step 14). Checked here: `TestManifests` (contents), `TestHomebrewFormulaStructure` (blocks, strings, one URL per
 platform: no Ruby on this machine), and the rehearsal, which checks every URL and digest in both
 files against the signed `SHA256SUMS`. Not checked: `brew audit`, `brew install` and `scoop
 install` (no macOS with Homebrew, no Windows with Scoop here).
@@ -536,7 +546,7 @@ without being read.
    `$BuiltinKeys` in install.ps1; `scripts/release/hosting.sh` and the build refuse two that differ).
    A later key is added beside it, space-separated, so installed clients keep verifying.
 8. **O**, the tag, once the pre-tag checklist below holds on the commit (`V` is the version, e.g.
-   `V=0.70.1`; the commands below use it):
+   `V=0.70.2`; the commands below use it):
    ```
    git tag -a v$V -m "jk $V" <commit> && git push origin v$V
    gh run list --repo JumpKickOSS/jk --workflow release.yml --limit 1     # the run's id
@@ -581,21 +591,29 @@ without being read.
     prints 1, and the file is this tag's `install.sh` (`cmp`).
 13. **O**: `gh release edit v$V --repo JumpKickOSS/jk --draft=false --latest`, then
     `gh workflow run verify-release.yml --repo JumpKickOSS/jk -f version=$V` and watch it pass
-    (ed25519, every file `SHA256SUMS` lists, the Sigstore bundles, the SLSA provenance).
-14. **owner** (first release only: the two repositories), then **O** each release, the tap and the
-    bucket:
+    (ed25519, every file `SHA256SUMS` lists, the Sigstore bundles, the SLSA provenance). The
+    workflow is enabled and has passed for 0.70.0 and 0.70.1 (run 47257483817, on `e3bf51b4`).
+    `verify.sh` follows the site's redirect (`curl -L`): jumpkick.build answers `/releases` with a
+    302 to the bucket, and without it the first run checked the redirect's own text and failed at
+    the first Sigstore bundle. The release workflow's own `verify` job runs it only when the
+    publish job uploaded the site (`JK_SITE_UPLOAD_COMMAND`, unset), so for now it is this manual
+    dispatch, after step 11.
+14. **The release operator**, after the release is verified (step 13 green, step 15's Linux check
+    passed), commits the version's formula and manifest into the tap and the bucket. Both
+    repositories exist and hold KanArtist's files ("Homebrew tap and Scoop bucket"); add jk's
+    beside them and change nothing else. `$SCOOP_PATH` is the path that section records from the
+    Windows test (not yet decided):
     ```
-    gh repo create JumpKickOSS/homebrew-tap --public --description "Homebrew tap for JumpKick (jk)"
-    gh repo create JumpKickOSS/scoop-bucket --public --description "Scoop bucket for JumpKick (jk)"
     git clone https://github.com/JumpKickOSS/homebrew-tap /var/tmp/jk-tap
     mkdir -p /var/tmp/jk-tap/Formula && cp /var/tmp/jk-$V/jk.rb /var/tmp/jk-tap/Formula/jk.rb
     git -C /var/tmp/jk-tap add Formula/jk.rb && git -C /var/tmp/jk-tap commit -m "jk $V" && git -C /var/tmp/jk-tap push
     git clone https://github.com/JumpKickOSS/scoop-bucket /var/tmp/jk-bucket
-    mkdir -p /var/tmp/jk-bucket/bucket && cp /var/tmp/jk-$V/jk.json /var/tmp/jk-bucket/bucket/jk.json
-    git -C /var/tmp/jk-bucket add bucket/jk.json && git -C /var/tmp/jk-bucket commit -m "jk $V" && git -C /var/tmp/jk-bucket push
+    mkdir -p "$(dirname /var/tmp/jk-bucket/$SCOOP_PATH)" && cp /var/tmp/jk-$V/jk.json /var/tmp/jk-bucket/$SCOOP_PATH
+    git -C /var/tmp/jk-bucket add $SCOOP_PATH && git -C /var/tmp/jk-bucket commit -m "jk $V" && git -C /var/tmp/jk-bucket push
     ```
     Verify on a Mac: `brew install jumpkickoss/tap/jk && jk --version && brew test jk`; on Windows:
-    `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket; scoop install jk; jk --version`.
+    `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket; scoop install jk; jk --version`,
+    and `scoop install ka` still finds KanArtist's manifest.
 15. **O**, the post-release check from clean homes, on each OS, then the record:
     - Linux: `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version`
       says `jk $V`; `jk self update --check` says it is the latest; `jk pack list` says the
@@ -671,8 +689,9 @@ The rehearsal cannot show these; each is checked at its step above:
 - Homebrew's `brew audit`/`brew install` and Scoop's install, from the real tap and bucket.
 
 What the owner does by hand: approve the deployment (step 9); the gcloud and Firebase logins for
-steps 11 and 12 (the maintainer's accounts); create the tap and bucket repositories (step 14); the
-Mac and Windows checks of steps 14 and 15; push the jk-examples branch.
+steps 11 and 12 (the maintainer's accounts); the Mac and Windows checks of steps 14 and 15; push the
+jk-examples branch. The release operator commits into the tap and the bucket (step 14) once the
+release is verified.
 
 ### The rehearsal (2026-12-01)
 
@@ -791,6 +810,9 @@ On the commit to be tagged, before step 8:
       migration from the Java jk is one way; later releases: what changes for an installed
       0.70.x), what is refused, the known gaps, and quote only committed figures.
 - [ ] **jk-examples' branch** is ready (below) and waits for the release.
+- [ ] **The tap and the bucket** are not touched before the tag: their two commits (`Formula/jk.rb`,
+      and jk's Scoop manifest at the path "Homebrew tap and Scoop bucket" records) are made by the
+      release operator after the release is verified (runbook step 14).
 
 ## jk-examples
 
