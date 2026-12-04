@@ -122,6 +122,9 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	rss := sampleTreeTo(e.home, series)
 	r := e.jk(tree, "-O", "jsonl", "build", "-S")
+	if memOut != "" { // the cold build's events (each step's window) beside its resident series
+		_ = os.WriteFile(filepath.Join(memOut, "selfhost-cold.jsonl"), []byte(r.stdout), 0o644)
+	}
 	if r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
