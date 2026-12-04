@@ -19,7 +19,8 @@ class LintVerbTest {
         assertThat(LintVerb.planned("lint", table, GUARD)).isTrue();
         assertThat(LintVerb.planned("lint", table, BUILD)).isFalse();
         assertThat(LintVerb.planned("lint", table, COMPILE)).isFalse();
-        assertThat(LintVerb.planned("lint", Map.of(LintVerb.KEY, "guard"), BUILD)).isFalse();
+        assertThat(LintVerb.planned("lint", Map.of(LintVerb.KEY, "guard"), BUILD))
+                .isFalse();
     }
 
     /** run-on = "build" puts the checks back in every verb that builds the jar, guard among them. */
