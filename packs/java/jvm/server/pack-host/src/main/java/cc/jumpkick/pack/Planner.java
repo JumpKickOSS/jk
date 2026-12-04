@@ -205,7 +205,8 @@ final class Planner {
                 picked,
                 diags,
                 J.maps(p, "upstream"),
-                testWidth(p, want, picked));
+                testWidth(p, want, picked),
+                judges(J.str(p, "verb", ""), want, picked.pick(), J.map(p, "request")));
         // jk run starts a member nothing else in the plan depends on: a dependency's own main
         // (the engine under the CLI) is not the program asked for.
         Set<String> dependedOn = new TreeSet<>();
@@ -284,6 +285,15 @@ final class Planner {
     /** Whether the plan ends with the guard lanes: jk guard, or a test run asked for with -g. */
     static boolean guardLanes(String verb, Want want, TestPick pick) {
         return "guard".equals(verb) || (want.runTests() && pick.guard());
+    }
+
+    /** Whether the plan judges the code: the guard lanes, not asked only to explain or freeze a rule. */
+    static boolean judges(String verb, Want want, TestPick pick, Map<String, Object> request) {
+        Map<String, Object> ask = J.map(request, "guard");
+        return guardLanes(verb, want, pick)
+                && !J.bool(ask, "explain")
+                && !J.bool(ask, "freeze")
+                && J.str(ask, "schema", "").isBlank();
     }
 
     /**

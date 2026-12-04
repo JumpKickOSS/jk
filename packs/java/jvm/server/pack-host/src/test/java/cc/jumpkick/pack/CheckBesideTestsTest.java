@@ -32,7 +32,7 @@ class CheckBesideTestsTest {
         assertThat(J.map(generate, "cost")).doesNotContainKey("locks");
     }
 
-    /** Where the verb runs no tests (jk build -S) the check steps run together, as before. */
+    /** Where the verb runs no tests (jk guard) the check steps run together, as before. */
     @Test
     void checkStepsRunTogetherWhereTheVerbRunsNoTests() {
         Map<String, Object> check = step("check");

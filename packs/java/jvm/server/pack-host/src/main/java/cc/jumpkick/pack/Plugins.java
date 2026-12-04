@@ -354,7 +354,8 @@ final class Plugins {
      * step its active plugins declare, in declaration order; a step only the test compile reads
      * (test protos) only when {@code tests} are planned, one that feeds the test JVMs only when
      * they also run ({@code runsTests}), a product the packager reads only when the jar is
-     * {@code packaged}, a check after the compile only when {@code checks} are, and a step that
+     * {@code packaged}, a check after the compile only where {@code checks} place it ({@link
+     * LintVerb}), and a step that
      * replaces the compiled classes ({@link ClassesTransform}) only where the {@code jar} is.
      */
     static Planned plan(
@@ -370,7 +371,7 @@ final class Plugins {
             boolean tests,
             boolean runsTests,
             boolean packaged,
-            boolean checks,
+            LintVerb.Checks checks,
             boolean jar)
             throws IOException, InterruptedException {
         bundled();
@@ -417,9 +418,9 @@ final class Plugins {
                 // planned where the packager is, for the jar.
                 boolean product = product(step, decls);
                 if (product && !packaged) continue;
-                // A check reads the compiled classes: planned where the verb builds the jar, not
-                // for jk compile or jk run, so its tools are fetched only then.
-                if (!product && check(step) && !checks) continue;
+                // A check reads the compiled classes: planned where LintVerb places it, never for
+                // jk compile or jk run, so its tools are fetched only then.
+                if (!product && check(step) && !LintVerb.planned(a, checks)) continue;
                 String stepId = prefix + "java:plugin:" + step.name();
                 if (transform) classesAction = stepId;
                 StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs, repos);
@@ -678,7 +679,7 @@ final class Plugins {
         outs.add(J.obj("name", DIAGNOSTICS, "path", "plugin/" + step.name() + ".diagnostics.jsonl", "kind", "file"));
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_RUN_STEP, step.name(), id)
-                .configValues(a.config().values())
+                .configValues(LintVerb.keyed(a))
                 .project(Plugins.facts(b, b.mainClass()));
         List<Object> headLines = new ArrayList<>(head.lines());
         return J.obj(

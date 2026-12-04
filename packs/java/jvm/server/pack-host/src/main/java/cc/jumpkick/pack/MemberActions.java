@@ -54,7 +54,8 @@ final class MemberActions {
             Planner.Picked picked,
             List<Object> diags,
             List<Map<String, Object>> upstream,
-            int testWidth) {}
+            int testWidth,
+            boolean judged) {}
 
     final Seams seams;
     final Members.Member m;
@@ -429,7 +430,7 @@ final class MemberActions {
                             want.tests(),
                             want.runTests(),
                             packaging != null,
-                            want.jar() && !want.program(),
+                            new LintVerb.Checks(want.jar() && !want.program(), seams.judged()),
                             want.jar())
                     : Plugins.Planned.NONE;
             if (plugged) {

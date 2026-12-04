@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 
 /**
  * The {@code [lint]} table jk's importer writes for a build's Checkstyle, SpotBugs or PMD. The pack
- * runs it through jk's lint plugin ({@link Plugins}); a pack laid down without that plugin reads the
+ * runs it through jk's lint plugin ({@link Plugins}) under {@code jk guard}, and the report says so
+ * once ({@link LintVerb}); a pack laid down without that plugin reads the
  * table as one no installed plugin reads, so a project imported with it would never build: then
  * the import takes the table out of the manifests it wrote and says so in place of the importer's
  * own row. The build file keeps the tools' configuration.
@@ -31,6 +32,10 @@ final class ImportedLint {
 
     /** How jk's manifest reading refuses the table (ManifestBuild's unowned-table check). */
     static final String REFUSAL = "[lint]: no installed plugin reads this table";
+
+    /** The report's one line on where a kept table runs ({@link LintVerb}). */
+    static final String RUNS_UNDER_GUARD = "lint ([java.lint]): runs under `jk guard` and `jk test -g`, not"
+            + " `jk build` or `jk test`; run-on = \"build\" in [java.lint] lints in every build too";
 
     /** Whether reading {@code text} (manifest {@code toml}, jk's flat format) refuses its [lint] table. */
     static boolean refuses(Path toml, String text) {
@@ -64,7 +69,7 @@ final class ImportedLint {
                 dropped = true;
             }
         }
-        if (!dropped) return issues;
+        if (!dropped) return kept(issues);
         List<String> out = new ArrayList<>();
         for (String issue : issues) {
             if (!issue.startsWith(IMPORTER_ROW)) out.add(issue);
@@ -72,6 +77,14 @@ final class ImportedLint {
         out.add("lint plugins (Checkstyle, SpotBugs, PMD): [lint] not written; jk's lint plugin is not laid down"
                 + " beside the Java pack, and a build would refuse the table. Their configuration stays in the build"
                 + " file");
+        return out;
+    }
+
+    /** {@code issues} with {@link #RUNS_UNDER_GUARD} once after them where the importer wrote the table. */
+    private static List<String> kept(List<String> issues) {
+        if (issues.stream().noneMatch(i -> i.startsWith(IMPORTER_ROW))) return issues;
+        List<String> out = new ArrayList<>(issues);
+        out.add(RUNS_UNDER_GUARD);
         return out;
     }
 

@@ -137,7 +137,7 @@ func (c *client) commands() []*args.Command {
 		c.releaseCommand(),
 		c.verifyCommand(),
 		c.migrateCommand(),
-		c.jobCommand("guard", "Guard", "Run the house-rule guards; explain or freeze a rule"),
+		c.jobCommand("guard", "Guard", "Run the house-rule guards and the lint checks; explain or freeze a rule"),
 		c.jobCommand("audit", "Audit", "Check the locked dependencies against known vulnerabilities"),
 		c.jobCommand("deny", "Deny", "Check the locked dependencies against the source and licence policy"),
 		func() *args.Command {

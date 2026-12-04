@@ -57,8 +57,23 @@ class ImportedLintTest {
         Path m = dir.resolve("jk.toml");
         Files.writeString(m, IMPORTED, StandardCharsets.UTF_8);
         List<String> issues = List.of(ImportedLint.IMPORTER_ROW + "; fail-on sets it");
-        assertThat(ImportedLint.drop(List.of(m), issues, (path, text) -> false)).isEqualTo(issues);
+        assertThat(ImportedLint.drop(List.of(m), issues, (path, text) -> false))
+                .containsExactly(issues.getFirst(), ImportedLint.RUNS_UNDER_GUARD);
         assertThat(Files.readString(m, StandardCharsets.UTF_8)).isEqualTo(IMPORTED);
+    }
+
+    /** The line on where the table runs comes once, however many modules' rows the importer wrote. */
+    @Test
+    void the_report_says_once_that_lint_runs_under_guard(@TempDir Path dir) throws Exception {
+        Path a = dir.resolve("a.toml");
+        Path b = dir.resolve("b.toml");
+        Files.writeString(a, IMPORTED, StandardCharsets.UTF_8);
+        Files.writeString(b, IMPORTED, StandardCharsets.UTF_8);
+        String row = ImportedLint.IMPORTER_ROW + "; fail-on sets it";
+        assertThat(ImportedLint.drop(List.of(a, b), List.of(row, row), (path, text) -> false))
+                .containsExactly(row, row, ImportedLint.RUNS_UNDER_GUARD);
+        assertThat(ImportedLint.drop(List.of(), List.of("x not imported"), (path, text) -> false))
+                .containsExactly("x not imported");
     }
 
     @Test

@@ -1,5 +1,6 @@
 # The built-in lint plugin's declarative manifest. Owns [lint]: each tool the table enables —
-# Checkstyle, PMD, SpotBugs, detekt — is one cached step after compile, forking the tool over the
+# Checkstyle, PMD, SpotBugs, detekt — is one cached step after compile, run by `jk guard` and
+# `jk test -g` (run-on = "build" adds every verb that builds the jar), forking the tool over the
 # module's sources (SpotBugs over its classes) and reading the tool's report back as the step's
 # diagnostics: file, line, the rule id and the message, so a finding lands in jk-results.md and
 # the MCP diagnostics like a compiler's. `jk explain` shows the steps as `lint-<tool>`.
@@ -21,6 +22,7 @@ checkstyle-sources = { type = "string-list", example = "[\"src/main/java\", \"sr
 pmd-sources    = { type = "string-list", example = "[\"src/main/java\", \"src/test/java\"]", hint = "PMD's own source roots, in place of sources (maven-pmd-plugin's <includeTests>)" }
 spotbugs-sources = { type = "string-list", example = "[\"src/main/java\"]", hint = "the source roots SpotBugs maps its findings to, in place of sources" }
 exclude        = { type = "string-list", default = [], example = "[\"**/generated/**\"]", hint = "module-relative Ant-style path globs Checkstyle and detekt leave out; PMD excludes through its ruleset, SpotBugs through spotbugs-exclude" }
+run-on         = { type = "string", one-of = ["guard", "build"], example = "build", hint = "the verbs the tools run in: guard (unset: jk guard and jk test -g judge the code, jk build and jk test do not lint) or build (every verb that builds the jar as well, as jk 0.70 did)" }
 fail-on        = { type = "string", default = "error", hint = "the finding severity that fails a step: error (the default), warning, or never — findings render as diagnostics either way; a tool's own <tool>-fail-on takes precedence" }
 checkstyle-fail-on = { type = "string", example = "warning", hint = "Checkstyle's own threshold, in place of fail-on: error, warning or never" }
 pmd-fail-on    = { type = "string", example = "warning", hint = "PMD's own threshold, in place of fail-on: error, warning or never" }

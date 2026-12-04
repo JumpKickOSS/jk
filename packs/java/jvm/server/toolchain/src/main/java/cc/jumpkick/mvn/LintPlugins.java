@@ -147,7 +147,7 @@ final class LintPlugins {
         if (sources.isEmpty()) return null;
         sources(sources, values);
         failOn(failOn, values);
-        report.warning("lint plugins: became [lint]; fail-on sets which severity fails the build");
+        report.warning("lint plugins: became [lint]; fail-on sets which severity fails a tool's step");
         return new PluginConfig("lint", values);
     }
 

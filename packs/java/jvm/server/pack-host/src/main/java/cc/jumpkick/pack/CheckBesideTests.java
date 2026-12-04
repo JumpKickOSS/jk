@@ -5,13 +5,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Where the verb also runs a member's tests ({@code jk test}, {@code jk build} without {@code -S}),
- * its check steps (Checkstyle, PMD, SpotBugs) hold one lock ({@code cost.locks}, the scheduler's
+ * Where the verb also runs a member's tests ({@code jk test -g}; {@code jk test} and {@code jk
+ * build} without {@code -S} under {@code [java.lint] run-on = "build"}, {@link LintVerb}), its
+ * check steps (Checkstyle, PMD, SpotBugs) hold one lock ({@code cost.locks}, the scheduler's
  * named mutex): their tools run one at a time beside the test JVMs, off the job's critical path,
  * instead of all at once. commons-io's test after a body edit held its three lint JVMs (1.1-1.3 GiB)
  * beside the test JVMs and the host, a 1,885-1,947 MiB peak against Maven's 1,438, whose {@code
  * test} runs no lint; one at a time, 1,298-1,323 MiB at the same wall (e2e/BENCH.md, "Branch {@code
- * test-heap}"). Where the verb runs no tests ({@code jk build -S}) the tools are the critical path
+ * test-heap}"). Where the verb runs no tests ({@code jk guard}) the tools are the critical path
  * and run together (docs/design/leases.md section 13).
  */
 final class CheckBesideTests {
