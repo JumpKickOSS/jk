@@ -5,6 +5,7 @@ import cc.jumpkick.engine.plugin.HeapFlags;
 import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.test.TestWorkers;
+import cc.jumpkick.util.KeychainSandbox;
 import com.sun.management.OperatingSystemMXBean;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -463,5 +464,35 @@ final class TestJvms {
         known.sort(Comparator.comparingLong((String c) -> walls.get(c)).reversed());
         known.addAll(unknown);
         return known;
+    }
+
+    /**
+     * Test JVM {@code worker}'s environment in a split suite, as jk's launcher gives each pooled JVM
+     * ({@code TestWorkerEnv.forWorker}): its own temp root; a state directory of its own under the
+     * run's; with {@code ownHome} a jk home of its own under the run's, the git configuration and
+     * keychain that live in it re-rooted there. The store, cache, JDKs and Maven repository stay shared.
+     */
+    static Map<String, String> workerEnv(Map<String, String> base, int worker, Path tmp, boolean ownHome) {
+        Map<String, String> out = new LinkedHashMap<>(base);
+        out.put("TMPDIR", tmp.toString());
+        out.put("TMP", tmp.toString());
+        out.put("TEMP", tmp.toString());
+        String state = base.get("JK_STATE_DIR");
+        if (state != null)
+            out.put("JK_STATE_DIR", Path.of(state).resolve("w" + worker).toString());
+        String home = base.get("JK_HOME");
+        if (ownHome && home != null) {
+            Path runHome = Path.of(home);
+            Path workerHome = runHome.resolve("w" + worker);
+            out.put("JK_HOME", workerHome.toString());
+            for (String name : List.of("GIT_CONFIG_GLOBAL", KeychainSandbox.ENV)) {
+                String value = base.get(name);
+                if (value == null) continue;
+                Path path = Path.of(value);
+                if (path.startsWith(runHome))
+                    out.put(name, workerHome.resolve(runHome.relativize(path)).toString());
+            }
+        }
+        return out;
     }
 }

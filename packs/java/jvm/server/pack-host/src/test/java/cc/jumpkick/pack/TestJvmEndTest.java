@@ -4,6 +4,9 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.pack.TestJvmEnd.Kind;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /** How a test JVM's end reads, from the lines JDK 25's HotSpot and the runner print as it dies. */
@@ -20,7 +23,7 @@ class TestJvmEndTest {
     };
 
     /**
-     * CI run 47423121881 (JK-PW64Q): a test that keeps the heap it filled, on a learned 256 MiB; the
+     * CI run 47423121881: a test that keeps the heap it filled, on a learned 256 MiB; the
      * JVM left no heap mark and printed no report, only HotSpot's line for an error its handler
      * could not print and the agent's failed class-load hook. Read from its words, the heap.
      */
@@ -45,6 +48,33 @@ class TestJvmEndTest {
         end.line("Exception: java.lang.OutOfMemoryError thrown from the UncaughtExceptionHandler in thread \"main\"");
         assertThat(end.kind(true)).isEqualTo(Kind.HEAP);
         assertThat(end.unmarked(true)).isFalse();
+    }
+
+    /** The ladder's question: the heap climbs, unmarked said; anything else is named to the error. */
+    @Test
+    void theHeapClimbsAndTheRestIsNamed() {
+        AtomicBoolean unmarked = new AtomicBoolean();
+        List<String> said = new ArrayList<>();
+        TestJvmEnd starved = ended("Exception: java.lang.OutOfMemoryError thrown from the UncaughtExceptionHandler in"
+                + " thread \"jk-test-runner\"");
+        assertThat(starved.heap("the test JVM", false, unmarked, said::add)).isTrue();
+        assertThat(unmarked).isTrue();
+        assertThat(said).isEmpty();
+        unmarked.set(false);
+        TestJvmEnd meta = ended("# java.lang.OutOfMemoryError: Metaspace");
+        assertThat(meta.heap("the test JVM running a.FooTest", true, unmarked, said::add))
+                .isFalse();
+        assertThat(unmarked).isFalse();
+        assertThat(said)
+                .containsExactly("the test JVM running a.FooTest ran out of Metaspace (more heap does not cure it:"
+                        + " raise -XX:MaxMetaspaceSize in [java.test] jvm-args)");
+        said.clear();
+        TestJvmEnd other = ended("jk-test-runner: java.lang.OutOfMemoryError: Out of space in CodeCache for adapters");
+        assertThat(other.heap("the test JVM", false, unmarked, said::add)).isFalse();
+        assertThat(said).containsExactly("the test JVM ran out of memory: Out of space in CodeCache for adapters");
+        assertThat(ended("all fine").heap("the test JVM", false, unmarked, said::add))
+                .isFalse();
+        assertThat(said).hasSize(1);
     }
 
     /** A mark alone (its report's lines lost) is the heap, as before. */
@@ -75,7 +105,8 @@ class TestJvmEndTest {
         assertThat(meta.kind(true).what).contains("MaxMetaspaceSize");
         assertThat(ended("# java.lang.OutOfMemoryError: Compressed class space").kind(true))
                 .isEqualTo(Kind.METASPACE);
-        assertThat(ended("# java.lang.OutOfMemoryError: Requested array size exceeds VM limit").kind(true))
+        assertThat(ended("# java.lang.OutOfMemoryError: Requested array size exceeds VM limit")
+                        .kind(true))
                 .isEqualTo(Kind.ARRAY);
     }
 
@@ -119,15 +150,18 @@ class TestJvmEndTest {
     /** ExitOnOutOfMemoryError's and CrashOnOutOfMemoryError's lines, and the runner's own error. */
     @Test
     void theJvmsOtherDeathLinesAreRead() {
-        assertThat(ended("Terminating due to java.lang.OutOfMemoryError: Java heap space").kind(false))
+        assertThat(ended("Terminating due to java.lang.OutOfMemoryError: Java heap space")
+                        .kind(false))
                 .isEqualTo(Kind.HEAP);
-        assertThat(ended("Aborting due to java.lang.OutOfMemoryError: Metaspace").kind(false))
+        assertThat(ended("Aborting due to java.lang.OutOfMemoryError: Metaspace")
+                        .kind(false))
                 .isEqualTo(Kind.METASPACE);
         assertThat(ended("jk-test-runner: java.lang.OutOfMemoryError: the tests' thread ended before its tests did,"
                                 + " of an error it could not record (the heap was full)")
                         .kind(false))
                 .isEqualTo(Kind.HEAP);
-        assertThat(ended("Exception in thread \"main\" java.lang.OutOfMemoryError").kind(false))
+        assertThat(ended("Exception in thread \"main\" java.lang.OutOfMemoryError")
+                        .kind(false))
                 .isEqualTo(Kind.HEAP);
         assertThat(ended("Exception in thread \"main\" java.lang.OutOfMemoryError: Java heap space: failed"
                                 + " reallocation of scalar replaced objects")
@@ -140,12 +174,14 @@ class TestJvmEndTest {
     void aTestsOwnMentionIsNoDeath() {
         assertThat(ended("caught java.lang.OutOfMemoryError: Java heap space").kind(false))
                 .isEqualTo(Kind.NONE);
-        assertThat(ended("\tat java.lang.OutOfMemoryError.<init>(OutOfMemoryError.java:40)").kind(false))
+        assertThat(ended("\tat java.lang.OutOfMemoryError.<init>(OutOfMemoryError.java:40)")
+                        .kind(false))
                 .isEqualTo(Kind.NONE);
         assertThat(ended("Exception in thread \"main\" java.lang.IllegalStateException: OutOfMemoryError")
                         .kind(false))
                 .isEqualTo(Kind.NONE);
-        assertThat(ended("Exception in thread \"main\" java.lang.OutOfMemoryErrorX").kind(false))
+        assertThat(ended("Exception in thread \"main\" java.lang.OutOfMemoryErrorX")
+                        .kind(false))
                 .isEqualTo(Kind.NONE);
     }
 }

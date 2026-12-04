@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -102,6 +104,25 @@ final class TestJvmEnd {
         if (died != null && !died.isEmpty()) return of(died);
         if (reported != null) return of(reported);
         return marked || died != null ? Kind.HEAP : Kind.NONE;
+    }
+
+    /**
+     * Whether the JVM {@code who}, {@code marked} or not, ran out of the heap, which a larger one
+     * cures; {@code unmarked} is set when only its words said so. A JVM that ran out of something a
+     * larger heap does not cure is said to have, to {@code error}.
+     */
+    synchronized boolean heap(String who, boolean marked, AtomicBoolean unmarked, Consumer<String> error) {
+        Kind kind = kind(marked);
+        if (kind == Kind.HEAP) {
+            if (!marked) unmarked.set(true);
+            return true;
+        }
+        if (kind != Kind.NONE) {
+            String named = named();
+            error.accept(
+                    who + " ran out of " + kind.what + (kind == Kind.OTHER && !named.isEmpty() ? ": " + named : ""));
+        }
+        return false;
     }
 
     /** The message the JVM named what ran out with: its death's, else HotSpot's report; "" for none. */

@@ -20,15 +20,12 @@ import cc.jumpkick.test.SuiteEnvReads;
 import cc.jumpkick.test.SuiteHeapRun;
 import cc.jumpkick.testrunner.TestRunner;
 import cc.jumpkick.testrunner.boot.TestBoot;
-import cc.jumpkick.util.KeychainSandbox;
-import com.sun.management.OperatingSystemMXBean;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.Writer;
-import java.lang.management.ManagementFactory;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -49,6 +46,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -479,7 +477,7 @@ final class CaseRun {
                 want,
                 jvms,
                 J.num(x.params, "childBytes", 0),
-                ramCeiling(),
+                TestJvms.ramBytes() / 4,
                 note -> diagnostic("info", "java:test-heap", note));
     }
 
@@ -504,27 +502,8 @@ final class CaseRun {
     /** A JVM the ladder climbs for left no heap mark: its own words said it ran out of heap. */
     private final AtomicBoolean unmarked = new AtomicBoolean();
 
-    /**
-     * Whether the test JVM {@code who} that ended as {@code end} says, {@code marked} or not, it ran
-     * out of the heap, which a larger one cures; one that ran out of something a larger heap does
-     * not cure is said to have, as an error.
-     */
-    private boolean ranOutOfHeap(String who, TestJvmEnd end, boolean marked) {
-        TestJvmEnd.Kind kind = end.kind(marked);
-        if (kind == TestJvmEnd.Kind.HEAP) {
-            if (end.unmarked(marked)) unmarked.set(true);
-            return true;
-        }
-        if (kind != TestJvmEnd.Kind.NONE) {
-            String named = end.named();
-            diagnostic(
-                    "error",
-                    "java:test-memory",
-                    who + " ran out of " + kind.what
-                            + (kind == TestJvmEnd.Kind.OTHER && !named.isEmpty() ? ": " + named : ""));
-        }
-        return false;
-    }
+    /** Where a test JVM that ran out of something a larger heap does not cure is said to have. */
+    private final Consumer<String> memoryError = m -> diagnostic("error", "java:test-memory", m);
 
     /** The classes a split run's JVMs held when they ran out of heap. */
     private final Set<String> ranOutClasses = new LinkedHashSet<>();
@@ -562,13 +541,14 @@ final class CaseRun {
             throws IOException, InterruptedException {
         long start = heapOverride > 0 ? heapOverride : J.num(spec, "heapBytes", 0);
         long held = Math.max(jvms * TestJvms.perJvm(start), J.num(x.params, "childBytes", 0));
-        long ceiling = ramCeiling();
+        long ceiling = TestJvms.ramBytes() / 4;
         List<Long> ranOut = new ArrayList<>(List.of(start));
         while (true) {
             List<String> again;
             Set<String> kept = Set.of();
             if (!split) {
-                if (anyHung || !ranOutOfHeap("the test JVM", oneShot, SuiteHeapRun.ranOut(marks(scratch, 0))))
+                if (anyHung
+                        || !oneShot.heap("the test JVM", SuiteHeapRun.ranOut(marks(scratch, 0)), unmarked, memoryError))
                     return exit;
                 again = List.of();
                 kept = finishedClean(tags);
@@ -654,14 +634,6 @@ final class CaseRun {
         return kept;
     }
 
-    /** A quarter of this host's RAM: the most heap a test JVM climbs to (jk's test ceiling). */
-    private static long ramCeiling() {
-        if (ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean os) {
-            return os.getTotalMemorySize() / 4;
-        }
-        return 0;
-    }
-
     /**
      * A suite split over {@code jvms} JVMs, as jk's launcher splits one ({@code PullWorkerPool}):
      * each pulls the next class from {@code classes} when it is ready ({@code TestRunner --pull}),
@@ -698,7 +670,7 @@ final class CaseRun {
                     reads.flags(),
                     List.of("--pull", "--worker=" + i, "--scan-classpath=" + scan),
                     tags);
-            Map<String, String> workerEnv = workerEnv(env, i, tmpDir, ownHome);
+            Map<String, String> workerEnv = TestJvms.workerEnv(env, i, tmpDir, ownHome);
             runs.add(JkThreads.platform().submit(() -> {
                 // Past the first, while another suite of this host runs a test JVM, this one waits.
                 if (id > first && TestJvmGate.awaitAlone(this, () -> queue.isEmpty() || call.cancelled)) joined.add(id);
@@ -772,7 +744,11 @@ final class CaseRun {
                 && !hung
                 && held != null
                 && !held.isEmpty()
-                && ranOutOfHeap("the test JVM running " + held, p.end, SuiteHeapRun.ranOut(marks(scratch, p.id)))) {
+                && p.end.heap(
+                        "the test JVM running " + held,
+                        SuiteHeapRun.ranOut(marks(scratch, p.id)),
+                        unmarked,
+                        memoryError)) {
             synchronized (ranOutClasses) {
                 ranOutClasses.add(held);
             }
@@ -862,36 +838,6 @@ final class CaseRun {
         } catch (IOException e) {
             // the process ended
         }
-    }
-
-    /**
-     * Test JVM {@code worker}'s environment in a split suite, as jk's launcher gives each pooled JVM
-     * ({@code TestWorkerEnv.forWorker}): its own temp root; a state directory of its own under the
-     * run's; with {@code ownHome} a jk home of its own under the run's, the git configuration and
-     * keychain that live in it re-rooted there. The store, cache, JDKs and Maven repository stay shared.
-     */
-    static Map<String, String> workerEnv(Map<String, String> base, int worker, Path tmp, boolean ownHome) {
-        Map<String, String> out = new LinkedHashMap<>(base);
-        out.put("TMPDIR", tmp.toString());
-        out.put("TMP", tmp.toString());
-        out.put("TEMP", tmp.toString());
-        String state = base.get("JK_STATE_DIR");
-        if (state != null)
-            out.put("JK_STATE_DIR", Path.of(state).resolve("w" + worker).toString());
-        String home = base.get("JK_HOME");
-        if (ownHome && home != null) {
-            Path runHome = Path.of(home);
-            Path workerHome = runHome.resolve("w" + worker);
-            out.put("JK_HOME", workerHome.toString());
-            for (String name : List.of("GIT_CONFIG_GLOBAL", KeychainSandbox.ENV)) {
-                String value = base.get(name);
-                if (value == null) continue;
-                Path path = Path.of(value);
-                if (path.startsWith(runHome))
-                    out.put(name, workerHome.resolve(runHome.relativize(path)).toString());
-            }
-        }
-        return out;
     }
 
     /** A module's {@code [env]} policy for its test JVMs, as the plan spells it. */
