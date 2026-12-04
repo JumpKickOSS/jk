@@ -17,7 +17,9 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Applies a {@link LockedClosure.Plan} to a resolved Quarkus application model.
@@ -49,6 +51,17 @@ final class LockedAppModel {
      * advice holds wherever it is said, by a build or by {@code jk lock} as it writes the lock.
      */
     static final String DROPPED = "not shipped, missing from jk-lock.toml; add to [dependencies]: ";
+
+    /**
+     * How a notice of a platform-specific native artifact begins: one a POM adds for the machine's
+     * own platform (by an OS profile or an OS-and-architecture name), which the lock does not hold
+     * for every platform, so adding it to the manifest is the wrong advice.
+     */
+    static final String PLATFORM = "not shipped, optional and platform-specific: ";
+
+    /** An operating system and architecture in an artifact id or classifier: native-linux-x86_64, osx-aarch_64. */
+    private static final Pattern OS_ARCH = Pattern.compile("(?:^|[-_.])(?:linux|osx|macos|mac|darwin|windows|win)[-_.]?"
+            + "(?:x86[-_]?64|x64|amd64|aarch[-_]?64|arm64|x86|i386|ppc64le|s390x|riscv64)(?:$|[-_.])");
 
     private LockedAppModel() {}
 
@@ -177,13 +190,48 @@ final class LockedAppModel {
         for (String override : plan.overrides()) {
             System.err.println(prefix + ": lock overrides " + override);
         }
-        if (!plan.unlocked().isEmpty()) {
-            notices.say(prefix, DROPPED + String.join(", ", plan.unlocked()));
+        List<String> missing = new ArrayList<>();
+        for (String coords : plan.unlocked()) {
+            if (platformSpecific(coords)) {
+                notices.say(prefix, platformNotice(coords));
+            } else {
+                missing.add(coords);
+            }
+        }
+        if (!missing.isEmpty()) {
+            notices.say(prefix, DROPPED + String.join(", ", missing));
         }
         if (!plan.unresolved().isEmpty()) {
             System.err.println(
                     prefix + ": locked but excluded by an extension: " + String.join(", ", plan.unresolved()));
         }
+    }
+
+    /**
+     * Whether {@code coords} ({@code group:artifact[:classifier]:version}) is one platform's native
+     * artifact: its artifact id or classifier names an operating system and an architecture.
+     */
+    static boolean platformSpecific(String coords) {
+        String[] parts = coords.split(":", -1);
+        for (int i = 1; i < parts.length - 1; i++) {
+            if (OS_ARCH.matcher(parts[i].toLowerCase(Locale.ROOT)).find()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * What a platform-specific artifact the lock does not hold means: the application goes without
+     * that native code, and the manifest is not where it belongs, since a dependency there is pinned
+     * on every platform.
+     */
+    static String platformNotice(String coords) {
+        String lost = coords.startsWith("com.aayushatharva.brotli4j:")
+                ? "Brotli (br) HTTP compression"
+                : "what that native code does";
+        return PLATFORM + coords + ", this machine's native library, which its POM adds for this platform only;"
+                + " jk-lock.toml locks no per-platform artifacts yet, so the application goes without it and"
+                + " loses " + lost + "; do not add it to [dependencies], which would pin this platform's jar on"
+                + " every platform";
     }
 
     /** Artifact identity as the model keys it: {@code group:artifact:classifier:type}. */

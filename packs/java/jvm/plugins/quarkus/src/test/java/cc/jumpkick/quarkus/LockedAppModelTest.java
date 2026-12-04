@@ -83,6 +83,60 @@ class LockedAppModelTest {
     }
 
     @Test
+    void a_platform_native_the_lock_lacks_is_called_optional_never_advised_into_the_manifest(@TempDir Path dir)
+            throws Exception {
+        Path appJar = Files.writeString(dir.resolve("app.jar"), "APP");
+        ApplicationModelBuilder model = new ApplicationModelBuilder();
+        model.setAppArtifact(ResolvedDependencyBuilder.newInstance()
+                .setGroupId("com.example")
+                .setArtifactId("app")
+                .setVersion("1.0.0")
+                .setResolvedPaths(PathList.of(appJar)));
+        model.addDependency(runtime("io.quarkus", "quarkus-core", "3.40.1", dir.resolve("quarkus-core.jar")));
+        // brotli4j's POM adds the machine's own natives by an OS profile; the lock holds none.
+        model.addDependency(
+                runtime("com.aayushatharva.brotli4j", "native-linux-x86_64", "1.24.0", dir.resolve("native.jar")));
+        model.addDependency(runtime("io.smallrye", "smallrye-conditional", "2.1.0", dir.resolve("conditional.jar")));
+        LockedClosure lock = LockedClosure.of(List.of(new LockedClosure.Artifact(
+                "io.quarkus", "quarkus-core", "3.40.1", dir.resolve("store/quarkus-core-3.40.1.jar"), false)));
+        Path notices = dir.resolve("notices.txt");
+
+        ApplicationModel enforced =
+                LockedAppModel.enforce(model.build(), lock, ForkNotices.to(notices), QuarkusAugmentMain.LOG_PREFIX);
+
+        assertThat(enforced.getRuntimeDependencies())
+                .extracting(ResolvedDependency::getArtifactId)
+                .containsExactly("quarkus-core");
+        assertThat(Files.readAllLines(notices))
+                .containsExactly(
+                        "not shipped, optional and platform-specific:"
+                                + " com.aayushatharva.brotli4j:native-linux-x86_64:1.24.0, this machine's native"
+                                + " library, which its POM adds for this platform only; jk-lock.toml locks no"
+                                + " per-platform artifacts yet, so the application goes without it and loses Brotli"
+                                + " (br) HTTP compression; do not add it to [dependencies], which would pin this"
+                                + " platform's jar on every platform",
+                        "not shipped, missing from jk-lock.toml; add to [dependencies]:"
+                                + " io.smallrye:smallrye-conditional:2.1.0");
+    }
+
+    @Test
+    void platform_specific_means_an_os_and_an_architecture_in_the_artifact_or_classifier() {
+        assertThat(LockedAppModel.platformSpecific("com.aayushatharva.brotli4j:native-osx-aarch64:1.24.0"))
+                .isTrue();
+        assertThat(LockedAppModel.platformSpecific("io.netty:netty-transport-native-epoll:linux-x86_64:4.2.0"))
+                .isTrue();
+        assertThat(LockedAppModel.platformSpecific("io.netty:netty-tcnative:windows-x86_64:2.0.70"))
+                .isTrue();
+        assertThat(LockedAppModel.platformSpecific("com.aayushatharva.brotli4j:brotli4j:1.24.0"))
+                .isFalse();
+        assertThat(LockedAppModel.platformSpecific("io.smallrye:smallrye-conditional:2.1.0"))
+                .isFalse();
+        // The group is not read: linux.x86_64 there names no artifact's platform.
+        assertThat(LockedAppModel.platformSpecific("org.linux.x86_64:tools:1.0"))
+                .isFalse();
+    }
+
+    @Test
     void a_closure_the_lock_covers_says_nothing(@TempDir Path dir) throws Exception {
         LockedClosure lock = LockedClosure.of(List.of(
                 new LockedClosure.Artifact("io.quarkus", "quarkus-core", "3.40.1", dir.resolve("core.jar"), false),
