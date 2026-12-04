@@ -1039,6 +1039,38 @@ func TestSessionSeriesTable(t *testing.T) {
 	t.Log("\n" + tables)
 }
 
+const (
+	sessBuildStep    = "cold-build"
+	sessTestStep     = "test"
+	sessCombinedStep = "cold-build + test"
+	sessMavenMark    = " ‡"
+)
+
+// sessCombinedCell is the derived row for one arm, from the recorded results of its cold-build
+// and test steps: wall and CPU summed, peak the larger of the two (the steps run one after the
+// other), † when either step failed. "—" when either step is missing. Nothing is measured again.
+func sessCombinedCell(a *sessArm) string {
+	var build, test *sessStep
+	if a != nil {
+		for _, st := range a.Steps {
+			switch st.Name {
+			case sessBuildStep:
+				build = st
+			case sessTestStep:
+				test = st
+			}
+		}
+	}
+	if build == nil || test == nil {
+		return "—"
+	}
+	c := fmt.Sprintf("%.2f / %.1f / %d", build.WallS+test.WallS, build.CPUS+test.CPUS, max(build.PeakMiB, test.PeakMiB))
+	if !build.OK || !test.OK {
+		c += "†"
+	}
+	return c
+}
+
 // sessRatio is the reference's total over jk's (above 1: jk is faster), 0 when either is missing.
 func sessRatio(r *sessResult) float64 {
 	j, o := r.Arms["jk"], r.Arms[r.Tool]
@@ -1126,10 +1158,21 @@ func sessTables(rs []*sessResult) string {
 			}
 			return c, w
 		}
+		mavenRef := r.Tool == "maven"
 		for i, s := range sessionSteps {
 			jc, jw := cell(j, i)
 			oc, ow := cell(o, i)
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", s.name, jc, oc, jw, ow)
+			name := s.name
+			if mavenRef && name == sessTestStep {
+				name += sessMavenMark
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", name, jc, oc, jw, ow)
+			if s.name == sessTestStep {
+				fmt.Fprintf(&b, "| %s | %s | %s | derived | derived |\n", sessCombinedStep, sessCombinedCell(j), sessCombinedCell(o))
+			}
+		}
+		if mavenRef {
+			fmt.Fprintf(&b, "\n%s the own tool compiled the tests in its build step; compare `%s`.\n", strings.TrimSpace(sessMavenMark), sessCombinedStep)
 		}
 	}
 	return b.String()
@@ -1173,6 +1216,38 @@ func TestSessionSeriesData(t *testing.T) {
 		if err := sessionCheckEdits(t, dir, sessionEditsByProject[p.name]); err != nil {
 			t.Errorf("%s: %v", p.name, err)
 		}
+	}
+}
+
+// TestSessionSeriesCombinedRow checks the derived `cold-build + test` row and the Maven mark on
+// made-up step results.
+func TestSessionSeriesCombinedRow(t *testing.T) {
+	arm := func(name string, build, test sessStep) *sessArm {
+		build.Name, test.Name = sessBuildStep, sessTestStep
+		build.OK = true
+		return &sessArm{Arm: name, Steps: []*sessStep{&build, {Name: "build-again", OK: true}, &test}, TotalWall: 1}
+	}
+	mk := func(tool string) *sessResult {
+		return &sessResult{Project: "p", Tool: tool, Arms: map[string]*sessArm{
+			"jk": arm("jk", sessStep{WallS: 8.28, CPUS: 32.9, PeakMiB: 587}, sessStep{WallS: 14.29, CPUS: 63.5, PeakMiB: 1281, OK: true}),
+			tool: arm(tool, sessStep{WallS: 31.43, CPUS: 104.1, PeakMiB: 1213}, sessStep{WallS: 8.62, CPUS: 29.2, PeakMiB: 536}),
+		}}
+	}
+	out := sessTables([]*sessResult{mk("maven")})
+	for _, want := range []string{
+		"| cold-build + test | 22.57 / 96.4 / 1281 | 40.05 / 133.3 / 1213† | derived | derived |",
+		"| test ‡ |",
+		"‡ the own tool compiled the tests in its build step; compare `cold-build + test`.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("maven tables lack %q:\n%s", want, out)
+		}
+	}
+	if gr := sessTables([]*sessResult{mk("gradle")}); strings.Contains(gr, "‡") || !strings.Contains(gr, "| cold-build + test |") {
+		t.Errorf("gradle tables carry the Maven mark or lack the combined row:\n%s", gr)
+	}
+	if got := sessCombinedCell(&sessArm{Steps: []*sessStep{{Name: sessBuildStep, OK: true}}}); got != "—" {
+		t.Errorf("a missing test step gives %q, want —", got)
 	}
 }
 
