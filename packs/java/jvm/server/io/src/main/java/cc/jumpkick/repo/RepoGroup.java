@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
@@ -671,17 +672,24 @@ public final class RepoGroup {
             if (cached != null) VERSIONS_CACHE.remove(key, cached);
         }
         List<MavenRepo> asked = new ArrayList<>();
+        int firstWave = 0; // the eligible repositories among asked; the last-resort ones follow
         for (MavenRepo repo : candidates) {
             if (isLocalInstall(repo)) continue;
-            if (repo.servesReleases() || (snapshots && repo.servesSnapshots())) asked.add(repo);
+            if (repo.servesReleases() || (snapshots && repo.servesSnapshots())) {
+                asked.add(repo);
+                if (eligible.contains(repo)) firstWave = asked.size();
+            }
         }
         // With nothing asked for by name the first catalog that answers ends the walk, so it alone
         // is read. When a version is wanted, every catalog is read at once and folded in repository
         // order: the answer a repo-by-repo walk gives, at the wall of the slowest remote rather than
-        // the sum of them.
+        // the sum of them. The last-resort repositories (the bound specialists: jk's shelf, Google's
+        // Maven, which serve none of the group) are a second wave, started only when the eligible
+        // ones left the walk unanswered: read at once with the first, they cost a request each for
+        // every coordinate whose versions were listed, and their answers were skipped.
         boolean fanOut = asked.size() > 1 && (!wanted.isEmpty() || snapshots);
-        List<RepoLegs.Leg<List<String>>> catalogs =
-                fanOut ? RepoLegs.legs(asked, repo -> repo.availableVersions(coord)) : List.of();
+        List<RepoLegs.Leg<List<String>>> catalogs = new ArrayList<>();
+        if (fanOut) catalogs.addAll(RepoLegs.legs(asked.subList(0, firstWave), repo -> repo.availableVersions(coord)));
         LinkedHashSet<String> union = new LinkedHashSet<>();
         boolean releaseFound = false;
         // A repository passed over said nothing about the coordinate, so the walk's answer is this
@@ -692,6 +700,19 @@ public final class RepoGroup {
             for (int i = 0; i < asked.size(); i++) {
                 MavenRepo repo = asked.get(i);
                 if (releaseFound && union.containsAll(wanted) && !(snapshots && repo.servesSnapshots())) continue;
+                if (fanOut && i == catalogs.size()) {
+                    // The second wave: every last-resort repository the walk may still read, at once.
+                    List<MavenRepo> rest = new ArrayList<>();
+                    for (MavenRepo r : asked.subList(i, asked.size())) {
+                        if (!(releaseFound && union.containsAll(wanted)) || (snapshots && r.servesSnapshots())) rest.add(r);
+                    }
+                    List<MavenRepo> wave = rest;
+                    var legs = RepoLegs.legs(wave, r -> r.availableVersions(coord));
+                    for (MavenRepo r : asked.subList(i, asked.size())) {
+                        int at = wave.indexOf(r);
+                        catalogs.add(at >= 0 ? legs.get(at) : RepoLegs.Leg.finished(new CompletableFuture<>()));
+                    }
+                }
                 List<String> found;
                 try {
                     found = fanOut ? RepoLegs.await(catalogs.get(i).future()) : repo.availableVersions(coord);
@@ -1001,6 +1022,15 @@ public final class RepoGroup {
             throws IOException, InterruptedException {
         int networkLegs = candidates.size();
         Optional<RepoFetched> local = Optional.empty();
+        MavenRepo holder = fanOut.holder();
+        if (!resolve && holder != null && candidates.contains(holder)) {
+            // The POM's holder settles the artifact, as its network answer does below (it is asked
+            // first): its copy on this machine is the answer, and the repositories ahead of it, which
+            // already missed the POM, are not asked for the file. Without this a warm resolve asked
+            // a snapshot repository declared ahead of Central for every jar Central's copy held.
+            Optional<MavenRepo.Fetched> held = localProbe.probe(holder, coord);
+            if (held.isPresent()) return Optional.of(new RepoFetched(holder, held.get()));
+        }
         for (int i = 0; i < candidates.size(); i++) {
             MavenRepo repo = candidates.get(i);
             Optional<MavenRepo.Fetched> hit = localProbe.probe(repo, coord);
