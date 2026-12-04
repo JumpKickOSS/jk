@@ -20,7 +20,6 @@ import (
 
 	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/packs/java/manifest"
-	"jumpkick.build/jk/protocol"
 )
 
 // Every template this tree holds (a .jk-template.toml anywhere under packs/: the trees a pack
@@ -36,7 +35,9 @@ import (
 //
 // Offline (JK_E2E_NETWORK unset), the stores are copies of this machine's (reflinked where the
 // file system can), every request any child sends goes to a recording proxy that answers nothing,
-// and a template whose packages those stores do not hold is skipped, naming it; with
+// and a template whose packages those stores do not hold is skipped, naming them, unless the stores
+// are packs/java/test-seed.sh --templates' and it seeded that template: then it fails, naming them
+// and the seed (templateSeed); with
 // JK_E2E_NETWORK=1 (CI's daily network job) everything is fetched and every template must pass.
 // JK_E2E_TEMPLATES_SEED=none starts from empty stores (a new user's first run, with the network),
 // =fixtures from the fixtures' packages only, =all from copies of this machine's stores either way. JK_E2E_TEMPLATES=1 adds jk run (a server stopped a
@@ -112,7 +113,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(strings.Split(only, ","), id) })
 	}
 	audit := os.Getenv("JK_E2E_TEMPLATES") == "1"
+	seed := readTemplateSeed(t)
 	var table, bad, skipped, expected []string
+	var excused [][2]int  // the proxy's requests of templates whose packages the stores lack (said in their rows)
 	var restoreSDK func() // the official repository as it was, after a template that took the tree's SDK
 	sdkNote := ""
 	for _, id := range ids {
@@ -151,9 +154,25 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 				bad = append(bad, id+": "+what)
 			}
 		}
-		// offlineMiss is a step that failed resolving offline: the stores here lack the
-		// template's packages, which JK_E2E_NETWORK=1 fetches. Never a skip with the network.
-		offlineMiss := func(r result) bool { return !network && r.code == protocol.ExitResolve }
+		// offlineMiss rows a step that failed offline because the stores lack the template's
+		// packages (templateSeed says whether that is a skip or a failure); never with the network.
+		offlineMiss := func(code int, out string) bool {
+			if network {
+				return false
+			}
+			askedMu.Lock()
+			n := len(asked) - before
+			askedMu.Unlock()
+			pkgs, ok := storeMiss(code, out, n)
+			if !ok {
+				return false
+			}
+			askedMu.Lock()
+			excused = append(excused, [2]int{before, len(asked)})
+			askedMu.Unlock()
+			row(seed.missRow(id, pkgs))
+			return true
+		}
 		if r := e.jk(top, "new", "-t", id, "-U", "com.acme", name); r.code != 0 {
 			if !network && strings.Contains(r.stdout+r.stderr, "require the network") {
 				// A default the template looks up when it is made (the newest Quarkus BOM).
@@ -179,8 +198,7 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		log := dayOneLog{dir: os.Getenv("JK_E2E_DAYONE_OUT"), id: name}
 		r := e.jk(dir, "-O", "jsonl", "test")
 		log.write("test", r.String())
-		if offlineMiss(r) {
-			row("skip: its packages are not in this machine's stores (JK_E2E_NETWORK=1 fetches them)")
+		if offlineMiss(r.code, r.stdout+r.stderr) {
 			continue
 		}
 		known, isKnown := knownTemplateFailures[id]
@@ -192,6 +210,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			// The steps the known failure does not reach still hold: the project compiles and
 			// packages (jk build runs the tests too, so without them here).
 			if b := e.jk(dir, "-O", "jsonl", "build", "--skip-tests"); b.code != 0 {
+				if offlineMiss(b.code, b.stdout+b.stderr) {
+					continue
+				}
 				row(fmt.Sprintf("known test failure (%s), and build exit %d: %s", known.ticket, b.code, firstError(b)))
 				continue
 			}
@@ -209,6 +230,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		}
 		cases := fmt.Sprintf("%d tests, %v", n, r.wall.Round(100*time.Millisecond))
 		if r := e.jk(dir, "-O", "jsonl", "build"); r.code != 0 {
+			if offlineMiss(r.code, r.stdout+r.stderr) {
+				continue
+			}
 			row(fmt.Sprintf("tests ran (%s); build exit %d: %s", cases, r.code, firstError(r)))
 			continue
 		}
@@ -235,6 +259,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			run = "; run " + strings.TrimPrefix(run, "pass ")
 		}
 		guard := dayOneStep(t, e, dir, &log, "guard", "guard")
+		if !strings.HasPrefix(guard, "pass") && offlineMiss(exitOf(guard), guard) {
+			continue
+		}
 		if !strings.HasPrefix(guard, "pass") {
 			row(fmt.Sprintf("tests ran (%s)%s; guard %s", cases, run, guard))
 			continue
@@ -275,8 +302,16 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 	}
 	askedMu.Lock()
 	defer askedMu.Unlock()
-	if len(asked) > 0 {
-		t.Errorf("offline, %d requests reached the network (the proxy):\n  %s", len(asked), strings.Join(asked, "\n  "))
+	// A request of a template whose packages the stores lack is said in its row; any other is a
+	// child reaching for the network offline.
+	var stray []string
+	for i, a := range asked {
+		if !slices.ContainsFunc(excused, func(r [2]int) bool { return i >= r[0] && i < r[1] }) {
+			stray = append(stray, a)
+		}
+	}
+	if len(stray) > 0 {
+		t.Errorf("offline, %d requests reached the network (the proxy):\n  %s", len(stray), strings.Join(stray, "\n  "))
 	}
 }
 

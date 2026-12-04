@@ -32,7 +32,8 @@
 #   JK_GATE_SELFHOST_LOCK    a file the self-host stage holds with flock (a machine that runs
 #                            several gates sets one); unset, no lock
 #   JK_GATE_SEED_SUITES=1    the Go suites copy the fixtures' packages from the build home's store
-#                            (packs/java/test-seed.sh), for a machine with no ~/.m2 and jk store
+#                            and what the shipped templates resolve (packs/java/test-seed.sh
+#                            --templates), for a machine with no ~/.m2 and jk store
 #                            (a fresh CI runner); otherwise they run with the real HOME and no
 #                            JK_HOME, JK_STORE_DIR or JK_M2_LOCAL, and each test makes its own
 #                            private home seeded read-only from the account's stores
@@ -130,7 +131,7 @@ stage_checks() { scripts/ci/checks.sh; }
 suite_env() {
   printf 'TMPDIR=%s\n' "$gotmp"
   if [ "${JK_GATE_SEED_SUITES:-}" = 1 ]; then
-    packs/java/test-seed.sh "$home"
+    packs/java/test-seed.sh "$home" --templates
   fi
 }
 

@@ -10,12 +10,30 @@
 # (packs/java/javatest). Without it, on a machine with no ~/.m2 and no jk store, every Java test
 # skips naming what is missing, and the Kotlin ones fail offline.
 #
-#   test-seed.sh <build home>       the JK_PACK_BUILD_HOME assemble.sh built with (made if absent)
+# With --templates it also seeds what the shipped templates resolve with their default answers
+# (TestJavaNewEveryTemplate offline): every template of the Java pack's engine that is a language's
+# own (packs/java/jvm/server/engine/templates/jk-g8/<language>/<name>.g8: no framework, no Node
+# member), except java/plugin, whose plugin SDK pin is the release's own version, which only the
+# release publishes. The list is read from that tree, and each is made with this tree's jk new and
+# put through jk test, jk build and jk guard by this tree's jk and jkd with the assembled pack
+# (packs/java/lib) and the network, as the test does offline (with [format] enforce off), into the
+# same store and Maven repository: what the templates resolve is what this tree's resolver asks
+# for, so neither a template's edit nor a resolver change can outrun the seed. It is done again
+# whenever packs/java differs from what the last pass seeded (its git tree, and any uncommitted
+# change under it), so a cached build home is re-seeded when it must be. It needs go and the
+# assembled pack; a template that fails here is said on stderr and still listed, so the test fails
+# on it rather than skipping it. It prints one more variable, JK_E2E_TEMPLATES_SEEDED: the file
+# listing the templates seeded, by which the test tells a seeded store (a template's missing
+# package is a failure naming it and this script) from a developer's own (a skip).
 #
-#   env $(packs/java/test-seed.sh /var/tmp/jk-pack-build) go test ./e2e ./packs/java/...
+#   test-seed.sh <build home> [--templates]  the JK_PACK_BUILD_HOME assemble.sh built with (made if absent)
+#
+#   env $(packs/java/test-seed.sh /var/tmp/jk-pack-build --templates) go test ./e2e ./packs/java/...
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-dir=${1:?usage: test-seed.sh <build home>}
+dir=${1:?usage: test-seed.sh <build home> [--templates]}
+templates=${2:-}
+case "$templates" in ""|--templates) ;; *) echo "usage: test-seed.sh <build home> [--templates]" >&2; exit 2 ;; esac
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
 if [ ! -f "$dir/.test-seeded-4" ]; then
@@ -71,3 +89,88 @@ EOF
     : > "$dir/.test-seeded-4"
 fi
 printf 'JK_HOME=%s\nJK_STORE_DIR=%s\nJK_M2_LOCAL=%s\n' "$dir/jkhome" "$dir/jkhome/store" "$dir/m2/repository"
+[ "$templates" = --templates ] || exit 0
+
+# The templates' pass. Its marker is what packs/java was when it last ran.
+root=$(cd "$here/../.." && pwd)
+tdir=$here/jvm/server/engine/templates/jk-g8
+list=$dir/test-seed-templates.txt
+want=$( { git -C "$root" rev-parse HEAD:packs/java 2>/dev/null || date +%s; git -C "$root" status --porcelain -- packs/java 2>/dev/null; git -C "$root" diff HEAD -- packs/java 2>/dev/null; } | cksum | tr -d ' ')
+ids=
+for t in "$tdir"/*/*.g8; do
+    [ -f "$t/.jk-template.toml" ] || continue
+    lang=$(basename "$(dirname "$t")")
+    name=$(basename "$t" .g8)
+    [ "$lang/$name" = java/plugin ] && continue
+    [ -n "$(find "$t" -name package.json)" ] && continue
+    ids="$ids $lang/$name"
+done
+if [ -f "$list" ] && [ "$(sed -n 's/^# marker //p' "$list")" = "$want" ]; then
+    printf 'JK_E2E_TEMPLATES_SEEDED=%s\n' "$list"
+    exit 0
+fi
+w=$dir/tmp/test-seed-templates
+rm -rf "$w"
+mkdir -p "$w/bin" "$w/user" "$w/projects"
+failed=
+bad() { failed="$failed $1"; echo "test-seed.sh: template $1: $2 (listed anyway: TestJavaNewEveryTemplate fails on it offline)" >&2; }
+if ! command -v go >/dev/null 2>&1 || [ ! -f "$here/describe.json" ]; then
+    for id in $ids; do bad "$id" "not seeded: the templates' pass needs go and the assembled pack (packs/java/assemble.sh)"; done
+elif ! (cd "$root" && go build -o "$w/bin/" ./cmd/jk ./cmd/jkd >&2); then
+    for id in $ids; do bad "$id" "not seeded: this tree's jk and jkd did not build"; done
+else
+    jdk=${JAVA_HOME:-}
+    if [ -z "$jdk" ]; then
+        for j in "$dir"/jdks/*/bin/java; do [ -x "$j" ] && jdk=${j%/bin/java}; done
+    fi
+    # This tree's jk, as the e2e harness runs it: a private jk home and user home, the build home's
+    # store and Maven repository, the assembled pack, no forge CLI, no user or system git config.
+    tjk() {
+        env -u JK_PACK_JAVA_OFFLINE HOME="$w/user" USERPROFILE="$w/user" JAVA_TOOL_OPTIONS="-Duser.home=$w/user" \
+            XDG_CONFIG_HOME="$w/user/.config" XDG_CACHE_HOME="$w/user/.cache" XDG_DATA_HOME="$w/user/.local/share" XDG_STATE_HOME="$w/user/.local/state" \
+            JK_HOME="$w/jkhome" JK_STORE_DIR="$dir/jkhome/store" JK_M2_LOCAL="$dir/m2/repository" \
+            JK_PACKS="$root/packs" JK_DAEMON_EXE="$w/bin/jkd" JK_FORGE_CLI=0 NO_COLOR=1 \
+            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null ${jdk:+JAVA_HOME="$jdk"} "$w/bin/jk" "$@"
+    }
+    trap '"$here/build-home.sh" "$dir" --stop >/dev/null 2>&1 || true; tjk daemon stop >/dev/null 2>&1 || true' EXIT
+    for id in $ids; do
+        name=t-$(printf '%s' "$id" | tr '/.' '--')
+        p=$w/projects/$name
+        if ! (cd "$w/projects" && tjk new -t "$id" -U com.acme "$name" >&2); then bad "$id" "jk new failed"; continue; fi
+        # As the test runs it offline: the formatters' jars are not seeded.
+        awk 'BEGIN{f=0} /^\[/{f=($0=="[format]")} f && /^enforce *= *true/{print "enforce = false"; next} {print}' "$p/jk.toml" > "$p/jk.toml.new" && mv "$p/jk.toml.new" "$p/jk.toml"
+        for verb in test build guard; do
+            if ! (cd "$p" && tjk "$verb" >&2); then bad "$id" "jk $verb failed with the network"; break; fi
+        done
+    done
+    # This tree's jkd keeps every package file the templates' builds used in its own home's
+    # package cache (by sha256), which the tests do not copy; they copy the store's records and the
+    # Maven repository, and the pack takes a file from the Maven repository when its digest is the
+    # record's. So each of those files is laid down there, at the path of the record naming it,
+    # beside its POM.
+    central=$dir/jkhome/store/repos/central
+    find "$central" -name '*.jk' -type f | while IFS= read -r memo; do
+        sha=$(sed -n 4p "$memo")
+        [ ${#sha} -eq 64 ] || continue
+        for src in "$w/jkhome/cache/packages/$(printf '%s' "$sha" | cut -c1-2)/$sha"/*; do
+            [ -f "$src" ] || continue
+            rel=$(dirname "${memo#"$central"/}")/$(basename "$src")
+            dst=$dir/m2/repository/$rel
+            [ -f "$dst" ] && continue
+            mkdir -p "$(dirname "$dst")"
+            cp --reflink=auto "$src" "$dst" 2>/dev/null || cp "$src" "$dst"
+            # With the version's POM and module from the store, so the directory is a whole one
+            # (a test seeds a package from the Maven repository when it holds the POM).
+            for f in "$(dirname "$memo")"/*.pom "$(dirname "$memo")"/*.module; do
+                if [ -f "$f" ] && [ ! -f "$(dirname "$dst")/$(basename "$f")" ]; then cp "$f" "$(dirname "$dst")/"; fi
+            done
+        done
+    done
+fi
+{
+    echo "# The templates packs/java/test-seed.sh --templates seeded into this build home's store."
+    echo "# marker $want"
+    for id in $ids; do echo "$id"; done
+} > "$list"
+[ -z "$failed" ] || echo "test-seed.sh: templates that did not pass with the network:$failed" >&2
+printf 'JK_E2E_TEMPLATES_SEEDED=%s\n' "$list"
