@@ -31,6 +31,12 @@ const sdkVersion = "0.70.2"
 // (packs/java/lib), jk-plugin-sdk's POM naming jk-host as the published one does.
 func seedPluginSDK(t *testing.T, repo string) {
 	t.Helper()
+	seedPluginSDKAt(t, repo, sdkVersion)
+}
+
+// seedPluginSDKAt is seedPluginSDK at version.
+func seedPluginSDKAt(t *testing.T, repo, version string) {
+	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -39,12 +45,12 @@ func seedPluginSDK(t *testing.T, repo string) {
 	mods := map[string]string{"jk-host": filepath.Join(shared, "host"), "jk-plugin-sdk": filepath.Join(shared, "plugin-sdk")}
 	built := true
 	for a, mod := range mods {
-		_, plain := os.Stat(filepath.Join(mod, "target", a+"-"+sdkVersion+".pom"))
-		_, snapshot := os.Stat(filepath.Join(mod, "target", a+"-"+sdkVersion+"-SNAPSHOT.pom"))
+		_, plain := os.Stat(filepath.Join(mod, "target", a+"-"+version+".pom"))
+		_, snapshot := os.Stat(filepath.Join(mod, "target", a+"-"+version+"-SNAPSHOT.pom"))
 		built = built && (plain == nil || snapshot == nil)
 	}
 	if built {
-		if _, err := dist.StageSDK(context.Background(), dist.SDKOptions{Version: sdkVersion, Modules: mods, Out: repo, AllowSnapshot: true}); err != nil {
+		if _, err := dist.StageSDK(context.Background(), dist.SDKOptions{Version: version, Modules: mods, Out: repo, AllowSnapshot: true}); err != nil {
 			t.Fatalf("staging the SDK the Java tree built, as a release does: %v", err)
 		}
 		return
@@ -61,18 +67,18 @@ func seedPluginSDK(t *testing.T, repo string) {
 		if jar == "" {
 			t.Skipf("the Java pack's lib holds no %s jar", a)
 		}
-		dir := filepath.Join(repo, "cc", "jumpkick", a, sdkVersion)
+		dir := filepath.Join(repo, "cc", "jumpkick", a, version)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		copyFile(t, jar, filepath.Join(dir, a+"-"+sdkVersion+".jar"), 0o644)
+		copyFile(t, jar, filepath.Join(dir, a+"-"+version+".jar"), 0o644)
 		deps := ""
 		if a == "jk-plugin-sdk" {
-			deps = `<dependencies><dependency><groupId>cc.jumpkick</groupId><artifactId>jk-host</artifactId><version>` + sdkVersion + `</version></dependency></dependencies>`
+			deps = `<dependencies><dependency><groupId>cc.jumpkick</groupId><artifactId>jk-host</artifactId><version>` + version + `</version></dependency></dependencies>`
 		}
-		write(t, filepath.Join(dir, a+"-"+sdkVersion+".pom"), `<?xml version="1.0" encoding="UTF-8"?>
+		write(t, filepath.Join(dir, a+"-"+version+".pom"), `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
-<groupId>cc.jumpkick</groupId><artifactId>`+a+`</artifactId><version>`+sdkVersion+`</version>`+deps+`</project>
+<groupId>cc.jumpkick</groupId><artifactId>`+a+`</artifactId><version>`+version+`</version>`+deps+`</project>
 `)
 	}
 }

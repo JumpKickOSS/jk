@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -112,7 +113,14 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 	}
 	audit := os.Getenv("JK_E2E_TEMPLATES") == "1"
 	var table, bad, skipped, expected []string
+	var restoreSDK func() // the official repository as it was, after a template that took the tree's SDK
+	sdkNote := ""
 	for _, id := range ids {
+		if restoreSDK != nil {
+			restoreSDK()
+			restoreSDK = nil
+		}
+		sdkNote = ""
 		name := "t-" + strings.NewReplacer("/", "-", ".", "-").Replace(id)
 		dir := filepath.Join(top, name)
 		askedMu.Lock()
@@ -128,6 +136,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			askedMu.Unlock()
 			if len(hosts) > 0 {
 				what += fmt.Sprintf(" (requests: %v)", hosts)
+			}
+			if sdkNote != "" {
+				what += " (" + sdkNote + ")"
 			}
 			table = append(table, fmt.Sprintf("| %s | %s | %v |", id, what, time.Since(start).Round(100*time.Millisecond)))
 			switch {
@@ -155,6 +166,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		if changed, err := manifest.RewriteWorkspace(dir, false); err != nil || len(changed) > 0 {
 			row(fmt.Sprintf("new wrote a manifest not in jkd's format: %v %v", changed, err))
 			continue
+		}
+		if network {
+			restoreSDK, sdkNote = treePluginSDK(t, e, top, dir)
 		}
 		if !network && hasFile(dir, "package.json") {
 			// A front end's packages come from npm's registry, which no store here seeds.
@@ -241,6 +255,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		}
 		row(fmt.Sprintf("pass: %s%s; guard %s; tree unchanged", cases, run, strings.TrimPrefix(guard, "pass ")))
 	}
+	if restoreSDK != nil {
+		restoreSDK()
+	}
 	mode := "offline, this machine's stores"
 	if network {
 		mode = "with the network"
@@ -261,6 +278,60 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 	if len(asked) > 0 {
 		t.Errorf("offline, %d requests reached the network (the proxy):\n  %s", len(asked), strings.Join(asked, "\n  "))
 	}
+}
+
+// officialRepo is the repository the Java pack fetches cc.jumpkick packages from (RepositorySpec.JUMPKICK).
+const officialRepo = "https://jumpkick.build/repo/"
+
+var pluginSDKPin = regexp.MustCompile(`"cc\.jumpkick:jk-plugin-sdk:([^"]+)"`)
+
+// treePluginSDK, with the network, gives a project jk new made that pins the plugin SDK (the plugin
+// template pins the SDK of the release that scaffolds it, $jk_release$) that SDK when the official
+// repository does not serve it: on a release candidate the tree's own version, which only the
+// release publishes. It asks the official repository for the pinned POM; served, the project
+// resolves the published SDK as a user's does, and nothing changes (so after the release this
+// tests the published SDK). Not served, the tree's SDK is staged as a release stages it (jk-dist
+// sdk, seedPluginSDKAt) and served ahead of the official repository, everything else redirected
+// to it, through JK_OFFICIAL_REPO_URL in the daemon's environment (it restarts to take it) until
+// restore. What jk new wrote is not touched. The note says which SDK the project resolved.
+func treePluginSDK(t *testing.T, e *env, top, dir string) (restore func(), note string) {
+	t.Helper()
+	m := pluginSDKPin.FindStringSubmatch(read(t, filepath.Join(dir, "jk.toml")))
+	if m == nil {
+		return nil, ""
+	}
+	v := m[1]
+	pom := officialRepo + "cc/jumpkick/jk-plugin-sdk/" + v + "/jk-plugin-sdk-" + v + ".pom"
+	if resp, err := http.Head(pom); err == nil {
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return nil, "the published plugin SDK " + v
+		}
+	}
+	staged := filepath.Join(t.TempDir(), "jumpkick-repo")
+	seedPluginSDKAt(t, staged, v)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if fi, err := os.Stat(filepath.Join(staged, filepath.FromSlash(rel))); err == nil && !fi.IsDir() {
+			http.ServeFile(w, r, filepath.Join(staged, filepath.FromSlash(rel)))
+			return
+		}
+		http.Redirect(w, r, officialRepo+rel, http.StatusFound)
+	}))
+	setRepo := func(url string) {
+		e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_OFFICIAL_REPO_URL=") })
+		if url != "" {
+			e.vars = append(e.vars, "JK_OFFICIAL_REPO_URL="+url)
+		}
+		if r := e.jk(top, "daemon", "stop"); r.code != 0 {
+			t.Fatalf("jk daemon stop, for the official repository to change: %s", r)
+		}
+	}
+	setRepo(srv.URL + "/")
+	return func() {
+		setRepo("")
+		srv.Close()
+	}, "the tree's plugin SDK " + v + ", staged: the official repository does not serve it yet"
 }
 
 // knownTemplateFailures are the templates whose tests fail on a product bug that has a ticket, each
