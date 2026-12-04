@@ -60,6 +60,14 @@ for `jk self rollback`. Three things to know before you start:
 - **A plugin's provided jars reached javac only.** kotlinc, groovyc and KSP now compile against them
   too (an IntelliJ Platform plugin written in Kotlin or Groovy failed with unresolved references),
   and a changed provided jar compiles the Kotlin or Groovy again.
+- **Three messages said what is not so.** `jk code query`'s hint named `jk graph neighbors`, which
+  this jk does not have; it names `jk code usages <Type.method>` now, and a test holds every hint, MCP
+  text, the guide `jk agents` writes and `docs/user` to the command table. `[java.deny]` made `jk
+  build`, `jk guard` and `jk publish` warn "built without deny": the policy is checked by `jk deny`,
+  as under the Java-only jk, never by a build, and the warning is gone. A Quarkus build told you to
+  add `com.aayushatharva.brotli4j:native-linux-x86_64` to `[dependencies]`, which would pin a Linux
+  jar on every platform; it now says the artifact is optional and platform-specific, that the
+  application goes without Brotli HTTP compression, and not to add it.
 
 **Changed.**
 - **Lint runs under `jk guard`, not `jk build`.** `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt)
