@@ -11,6 +11,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.pom.PomXml;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -185,6 +186,10 @@ public final class PublishablePom {
         if (!any) return;
 
         sb.append("  <dependencies>\n");
+        // Maven reads a POM declaring one group:artifact:type:classifier twice as its last
+        // declaration: a test-scoped repeat of a compile edge would take the edge from every
+        // consumer. Scopes go broadest first, so the first declaration is the one kept.
+        Set<String> declared = new HashSet<>();
         for (Scope s : order) {
             String mavenScope = PomXml.mavenScope(s);
             for (Dependency d : jkBuild.dependencies().of(s)) {
@@ -201,6 +206,16 @@ public final class PublishablePom {
                 // A tests-kind sibling edge names the sibling's test-jar — an artifact jk never
                 // publishes. Test scope is not transitive, so consumers lose nothing.
                 if (d.isTestsKind() && workspaceSiblings.contains(d.module())) {
+                    continue;
+                }
+                // A fixtures edge names a sibling's test fixtures, which jk never publishes either:
+                // as a plain coordinate it would only repeat the sibling's main edge.
+                if (d.isFixtures() && workspaceSiblings.contains(d.module())) {
+                    continue;
+                }
+                String type = d.isTestsKind() ? "test-jar" : "jar";
+                String classifier = d.isTestsKind() ? "tests" : Objects.requireNonNullElse(d.classifier(), "");
+                if (!declared.add(d.group() + ":" + d.name() + ":" + type + ":" + classifier)) {
                     continue;
                 }
                 PomXml.appendDependency(sb, d, versionOf(d, locked), mavenScope);

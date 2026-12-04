@@ -79,6 +79,42 @@ class PublishablePomTest {
     }
 
     @Test
+    void a_fixtures_edge_onto_a_sibling_never_shadows_its_main_edge() {
+        // jk-plugin-sdk 0.70.0/0.70.1 shipped a POM naming jk-host twice, compile then test (its
+        // `fixtures = true` test edge): Maven and jk read the last, and a plugin built on the SDK
+        // lost jk-host at run time.
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.put(Scope.MAIN, List.of(Dependency.of("host", "com.example:host", VersionSelector.parse("=1.0.0"))));
+        byScope.put(
+                Scope.TEST,
+                List.of(Dependency.of("host", "com.example:host", VersionSelector.parse("=1.0.0"))
+                        .withFixtures(true)));
+        JkBuild project =
+                new JkBuild(new Project("com.example", "sdk", "1.0.0", 17), new JkBuild.Dependencies(byScope));
+
+        String xml =
+                PublishablePom.render(project, null, Set.of("com.example:host")).xml();
+
+        assertThat(xml.split("<artifactId>host</artifactId>", -1)).hasSize(2);
+        String edge = xml.substring(xml.indexOf("<artifactId>host</artifactId>"));
+        assertThat(edge.substring(0, edge.indexOf("</dependency>"))).doesNotContain("<scope>");
+    }
+
+    @Test
+    void a_coordinate_declared_in_two_scopes_is_written_once_at_the_broader() {
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.put(Scope.MAIN, List.of(new Dependency("com.acme:lib", VersionSelector.parse("=1.0"))));
+        byScope.put(Scope.TEST, List.of(new Dependency("com.acme:lib", VersionSelector.parse("=1.0"))));
+        JkBuild project =
+                new JkBuild(new Project("com.example", "widget", "1.0.0", 21), new JkBuild.Dependencies(byScope));
+
+        String xml = PublishablePom.render(project, null, Set.of()).xml();
+
+        assertThat(xml.split("<artifactId>lib</artifactId>", -1)).hasSize(2);
+        assertThat(xml).doesNotContain("<scope>test</scope>");
+    }
+
+    @Test
     void tests_kind_sibling_edge_survives_without_sibling_context() {
         // Without workspace context (legacy 2-arg render) behavior is unchanged.
         EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);

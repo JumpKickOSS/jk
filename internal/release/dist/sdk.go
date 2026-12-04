@@ -96,6 +96,10 @@ func StageSDK(ctx context.Context, o SDKOptions) (map[string]string, error) {
 				if !bytes.Contains(b, []byte("<artifactId>"+a+"</artifactId>\n  <version>"+o.Version+"</version>")) {
 					return nil, fmt.Errorf("%s is not the POM of %s:%s:%s", src, SDKGroup, a, o.Version)
 				}
+				b = dropTestScoped(b)
+				if err := checkSDKPOM(a, o.Version, b); err != nil {
+					return nil, fmt.Errorf("%s: %w", src, err)
+				}
 			}
 			name := a + "-" + o.Version + suffix
 			if err := writeWithSums(dir, name, b, out, o.Out); err != nil {
@@ -122,6 +126,93 @@ func StageSDK(ctx context.Context, o SDKOptions) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// dropTestScoped is pom without the <dependency> blocks of test scope. A consumer never reads a
+// test-scoped edge (Maven does not follow one), but a POM that declares a coordinate twice is read
+// as its last declaration: jk-plugin-sdk 0.70.0 and 0.70.1 named jk-host at compile scope and
+// again at test scope (the tree's `fixtures = true` edge), and every plugin built on them lost
+// jk-host at run time (JK-SKECW). The tree's POM writer no longer writes the repeat; the build
+// that writes the SDK's POM is the pinned Java jk's, so the staging drops what no consumer reads.
+func dropTestScoped(pom []byte) []byte {
+	var out bytes.Buffer
+	rest := pom
+	for {
+		i := bytes.Index(rest, []byte("<dependency>"))
+		if i < 0 {
+			out.Write(rest)
+			return out.Bytes()
+		}
+		j := bytes.Index(rest[i:], []byte("</dependency>"))
+		if j < 0 {
+			out.Write(rest)
+			return out.Bytes()
+		}
+		end := i + j + len("</dependency>")
+		block := rest[i:end]
+		if !bytes.Contains(block, []byte("<scope>test</scope>")) {
+			out.Write(rest[:end])
+			rest = rest[end:]
+			continue
+		}
+		// The block's own line goes with it: back to the newline before, on to the one after.
+		head := bytes.TrimRight(rest[:i], " \t")
+		out.Write(head)
+		rest = rest[end:]
+		if w := out.Bytes(); len(rest) > 0 && rest[0] == '\n' && len(w) > 0 && w[len(w)-1] == '\n' {
+			rest = rest[1:]
+		}
+	}
+}
+
+type pomDependency struct {
+	GroupID    string `xml:"groupId"`
+	ArtifactID string `xml:"artifactId"`
+	Version    string `xml:"version"`
+	Type       string `xml:"type"`
+	Classifier string `xml:"classifier"`
+	Scope      string `xml:"scope"`
+}
+
+// checkSDKPOM refuses an SDK POM a consumer would read wrongly: one declaring a coordinate twice,
+// or one of an artifact that does not depend, at compile scope and at version, on the SDK artifact
+// before it in SDKArtifacts (jk-plugin-sdk's classes call jk-host's).
+func checkSDKPOM(artifact, version string, pom []byte) error {
+	var p struct {
+		Dependencies []pomDependency `xml:"dependencies>dependency"`
+	}
+	if err := xml.Unmarshal(pom, &p); err != nil {
+		return fmt.Errorf("the POM does not parse: %w", err)
+	}
+	seen := map[string]bool{}
+	for _, d := range p.Dependencies {
+		typ := d.Type
+		if typ == "" {
+			typ = "jar"
+		}
+		k := d.GroupID + ":" + d.ArtifactID + ":" + typ + ":" + d.Classifier
+		if seen[k] {
+			return fmt.Errorf("the POM declares %s twice: a consumer reads only the last", k)
+		}
+		seen[k] = true
+	}
+	i := slices.Index(SDKArtifacts, artifact)
+	if i <= 0 {
+		return nil
+	}
+	want := SDKArtifacts[i-1]
+	for _, d := range p.Dependencies {
+		if d.GroupID == SDKGroup && d.ArtifactID == want && d.Classifier == "" {
+			if d.Scope != "" && d.Scope != "compile" {
+				return fmt.Errorf("%s depends on %s at %s scope: a plugin built on it would not load %s's classes", artifact, want, d.Scope, want)
+			}
+			if d.Version != version {
+				return fmt.Errorf("%s depends on %s %s, not %s", artifact, want, d.Version, version)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("%s does not depend on %s:%s: a plugin built on it would not load its classes", artifact, SDKGroup, want)
 }
 
 func versionOK(v string) bool { return regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(v) }

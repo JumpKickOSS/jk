@@ -418,7 +418,8 @@ file jk runs (the payload is in `~/.jk`, as jk's store is).
 What a plugin author compiles against: `cc.jumpkick:jk-plugin-sdk` (the plugin SPI) and
 `cc.jumpkick:jk-host` (the codec and host primitives it depends on), the modules `shared/plugin-sdk`
 and `shared/host` of `packs/java/jvm`, Java release 17 (workers load on the user's JDK). A plugin's
-POM or `jk.toml` names both; nothing else of jk's.
+POM or `jk.toml` needs to name only jk-plugin-sdk, whose POM depends on jk-host; nothing else of
+jk's. (The 0.70.0 and 0.70.1 SDK POMs lost that edge, JK-SKECW: a plugin on them names jk-host too.)
 
 - **Version.** The release's: one version for the binary, the Java pack and the SDK. It is
   `packs/java/jvm/jk.toml`'s `version`; `TestOneVersion` (`packs/java/version_test.go`) holds it
@@ -435,7 +436,9 @@ POM or `jk.toml` names both; nothing else of jk's.
   release (a follow-up: it needs that key and the Portal token, which only the owner holds).
 - **What is published.** For each artifact: the jar, the sources jar and the POM (the tree's build
   writes all three; the POM carries the name, description, URL, licence, developer and SCM that
-  Central asks for), each with `.sha1`, `.md5` and `.sha256`, and `maven-metadata.xml` listing every
+  Central asks for; `jk-dist sdk` drops its test-scoped dependencies, which no consumer reads, and
+  refuses a POM that declares a coordinate twice or in which jk-plugin-sdk has no compile edge onto
+  jk-host at the release's version), each with `.sha1`, `.md5` and `.sha256`, and `maven-metadata.xml` listing every
   version the repository serves (the published one read first and merged; an unreadable one stops
   the release rather than shortening the list). No javadoc jar: jumpkick.build does not ask for one.
   `jk-repo-<v>.sha256` lists every file with its digest and is a release file (in `SHA256SUMS`, so

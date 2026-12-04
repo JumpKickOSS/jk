@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"archive/zip"
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,22 +12,42 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/release/dist"
 )
 
 // sdkVersion is the version TestJavaThirdPartyPlugin publishes the pack's own plugin SDK under in
 // its private Maven repository: the SDK a third-party plugin compiles against and forks with.
 const sdkVersion = "0.70.1"
 
-// seedPluginSDK lays the plugin SDK and jk-host jars the pack ships (packs/java/lib) into repo, a
-// directory in Maven's layout the test serves as JumpKick's repository (JK_OFFICIAL_REPO_URL: the
-// cc.jumpkick group resolves from that repository only), as cc.jumpkick:jk-plugin-sdk and
-// cc.jumpkick:jk-host at sdkVersion, each with a POM naming no dependency, so a plugin project
-// compiles against them and a consumer's lock pins them as the plugin's SDK floor, offline.
+// seedPluginSDK lays the plugin SDK into repo, a directory in Maven's layout the test serves as
+// JumpKick's repository (JK_OFFICIAL_REPO_URL: the cc.jumpkick group resolves from that repository
+// only), as cc.jumpkick:jk-plugin-sdk and cc.jumpkick:jk-host at sdkVersion, so a plugin project
+// compiles against them and a consumer's lock pins them as the plugin's SDK floor, offline. Where
+// the Java tree's build left the SDK's jars and POMs (packs/java/assemble.sh), they are staged as a
+// release stages them (jk-dist sdk), so the POM a plugin author's build reads is the one the release
+// would publish: jk-plugin-sdk 0.70.0 and 0.70.1 shipped a POM that lost jk-host, and a plugin
+// project naming only the SDK failed its tests (JK-SKECW). Otherwise the jars the pack ships
+// (packs/java/lib), jk-plugin-sdk's POM naming jk-host as the published one does.
 func seedPluginSDK(t *testing.T, repo string) {
 	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
+	}
+	shared := filepath.Join(root, "packs", "java", "jvm", "shared")
+	mods := map[string]string{"jk-host": filepath.Join(shared, "host"), "jk-plugin-sdk": filepath.Join(shared, "plugin-sdk")}
+	built := true
+	for a, mod := range mods {
+		_, plain := os.Stat(filepath.Join(mod, "target", a+"-"+sdkVersion+".pom"))
+		_, snapshot := os.Stat(filepath.Join(mod, "target", a+"-"+sdkVersion+"-SNAPSHOT.pom"))
+		built = built && (plain == nil || snapshot == nil)
+	}
+	if built {
+		if _, err := dist.StageSDK(context.Background(), dist.SDKOptions{Version: sdkVersion, Modules: mods, Out: repo, AllowSnapshot: true}); err != nil {
+			t.Fatalf("staging the SDK the Java tree built, as a release does: %v", err)
+		}
+		return
 	}
 	lib := filepath.Join(root, "packs", "java", "lib")
 	for _, a := range []string{"jk-plugin-sdk", "jk-host"} {
@@ -45,9 +66,13 @@ func seedPluginSDK(t *testing.T, repo string) {
 			t.Fatal(err)
 		}
 		copyFile(t, jar, filepath.Join(dir, a+"-"+sdkVersion+".jar"), 0o644)
+		deps := ""
+		if a == "jk-plugin-sdk" {
+			deps = `<dependencies><dependency><groupId>cc.jumpkick</groupId><artifactId>jk-host</artifactId><version>` + sdkVersion + `</version></dependency></dependencies>`
+		}
 		write(t, filepath.Join(dir, a+"-"+sdkVersion+".pom"), `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
-<groupId>cc.jumpkick</groupId><artifactId>`+a+`</artifactId><version>`+sdkVersion+`</version></project>
+<groupId>cc.jumpkick</groupId><artifactId>`+a+`</artifactId><version>`+sdkVersion+`</version>`+deps+`</project>
 `)
 	}
 }
@@ -73,6 +98,15 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 
 	if r := firstJavaBuild(t, e, plugin, "build"); r.code != 0 {
 		t.Fatalf("plugin build: %s", r)
+	}
+	// The plugin's own test ran in its author's build, on a JVM jk's test runner started through
+	// the SDK's worker host, which loaded the plugin (its service file is on the test class path):
+	// the mark is that JVM's. Cleared, so what follows is about the consumer's builds alone.
+	if !ran() {
+		t.Fatal("the plugin's own test JVM left no mark: did its test run?")
+	}
+	if err := os.Remove(mark); err != nil {
+		t.Fatal(err)
 	}
 	jar := filepath.Join(plugin, "target", "hello-plugin-0.1.0-SNAPSHOT.jar")
 	sha := sha256File(t, jar)
@@ -167,6 +201,7 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 	if r := e.jk(plugin, "build"); r.code != 0 {
 		t.Fatalf("plugin rebuild: %s", r)
 	}
+	_ = os.Remove(mark) // the plugin's own test JVM's, as after its first build
 	sha2 := sha256File(t, jar)
 	if sha2 == sha {
 		t.Fatal("the rebuilt jar has the old digest")

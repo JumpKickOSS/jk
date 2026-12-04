@@ -441,6 +441,8 @@ cp -r "$S/src/e2e/testdata/javaplugin" "$S/work/javaplugin"
 repo_url="file://$S/www/repo/"
 # JK_OFFICIAL_REPO_URL is read by the pack host from jkd's environment: a daemon started with it.
 jkb daemon stop >/dev/null 2>&1 || true
+# The plugin names only jk-plugin-sdk, as an author's does, and its build runs its test on a JVM
+# started through the SDK's worker host: it fails when the published POM loses jk-host (JK-SKECW).
 (cd "$S/work/javaplugin/hello-plugin" && JK_OFFICIAL_REPO_URL=$repo_url jkb build)
 jar="$S/work/javaplugin/hello-plugin/target/hello-plugin-0.1.0-SNAPSHOT.jar"
 [ -f "$jar" ] || fail "the plugin built no jar"
