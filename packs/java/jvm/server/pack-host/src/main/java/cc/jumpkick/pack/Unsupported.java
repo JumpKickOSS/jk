@@ -36,7 +36,7 @@ import org.tomlj.TomlTable;
  *       actions and reported as an error naming each table: the job fails, never green with the
  *       module unbuilt.
  *   <li>{@link Effect#BUILT_WITHOUT}: an extra artifact or check (a native image, jlink, an OCI
- *       image, a war, javadoc and sources jars, a Node step, lint, licence policy). The module's
+ *       image, a war, javadoc and sources jars, a Node step, lint). The module's
  *       classes and jar are right, so it is built, with a warning that names what is missing.
  * </ul>
  *
@@ -73,7 +73,8 @@ final class Unsupported {
         built(t, "dokka", "the dokka documentation is not built by the Java pack yet");
         built(t, "train", "the AOT training run is not done by the Java pack yet");
         built(t, "node", "the module's tests do not get Node.js on PATH (a front end is a member of the node pack's)");
-        built(t, "deny", "the [deny] licence and source policy is not checked by the Java pack yet");
+        // [deny] is not here: its licence and source policy is checked by `jk deny`, never by a
+        // build, a guard or a publish, as under jk; a build that warned of it said what is not so.
         // Android: refused for 0.70.0 by the owner's decision (Android), with what to do meanwhile.
         notBuilt(t, "android", Android.NOT_BUILT + " (its [android] table): " + Android.MEANWHILE);
         // Every battery jk ships a table for: generators and frameworks change what the module

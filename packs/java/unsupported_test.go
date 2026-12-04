@@ -82,6 +82,8 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "war", table: "[java.war]\nwebapp = \"src/main/webapp\"", built: true, plans: ":java:war"},
 		{name: "oci image", table: "[java.image]\nbase = \"eclipse-temurin:25-jre\"", built: true, says: "built without image"},
 		{name: "node", key: "node = 24", built: true, says: "built without node"},
+		// [deny] is checked by jk deny, never by a build (as under jk): no warning at all.
+		{name: "deny", table: "[java.deny.licenses]\nallow = [\"Apache-2.0\"]", built: true},
 		// A front end beside the JVM sources that no node member builds: an error, never a jar
 		// without it beside a green build.
 		{name: "node front end", key: "node = 24", file: "package.json", says: "not built: the front end"},

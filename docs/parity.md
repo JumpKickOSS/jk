@@ -282,10 +282,12 @@ Bugs found while checking:
 carry (`PH/Plugins.java` `CARRIED`: the generators above, Spring Boot and Micronaut) unbuilt with a warning
 (a third-party build plugin is run once trusted since branch `pluginspi`, and refused with the
 `jk trust plugin` command until then), and warns that an artifact it does not make (`image`, `war`, `dokka`,
-`train`, `node`, `deny`, `lint`, `minified`, `native` outside `jk native`) is missing (updated by
-branch `ship`: `jlink`, `javadoc` and `sources` are built now). Since branch `langs` a language the pack does
-not compile is an error, not a warning (no green run over code no compiler saw); Kotlin, Scala and
-Groovy are compiled.
+`train`, `node`, `lint`, `minified`, `native` outside `jk native`) is missing (updated by
+branch `ship`: `jlink`, `javadoc` and `sources` are built now). `[deny]` is not among them: `jk deny`
+checks it, and under jk no build, guard or publish did either (jk's `jk add` refused an edit whose
+relock broke it, `ManifestEdit.java:230`; the pack's `jk add` does not). Builds warned of `[deny]`
+until 0.70.2. Since branch `langs` a language the pack does not compile is an error, not a warning
+(no green run over code no compiler saw); Kotlin, Scala and Groovy are compiled.
 
 ### Packaging
 
