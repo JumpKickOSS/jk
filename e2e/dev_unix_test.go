@@ -168,11 +168,12 @@ func assertGone(t *testing.T, e *env, pids []int, since time.Time, log string) {
 				fmt.Fprintf(&b, "  pid %d alive %v after the end was asked: stat %q cmdline %q\n", p,
 					time.Since(since).Round(time.Second), strings.TrimSpace(string(stat)), strings.ReplaceAll(string(cmdline), "\x00", " "))
 			}
+			diag := jkdDiagnostics(e.home) // before the kill: the sockets and goroutines as they are
 			for _, p := range left {
 				_ = syscall.Kill(p, syscall.SIGKILL)
 			}
 			jkd, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
-			t.Fatalf("processes outlived the session: %v (gone: %v)\n%s%s\njkd log, last lines:\n%s", left, gone, b.String(), log, tail(string(jkd), 60))
+			t.Fatalf("processes outlived the session: %v (gone: %v)\n%s%s\njkd log, last lines:\n%s\n%s", left, gone, b.String(), log, tail(string(jkd), 60), diag)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -295,7 +296,8 @@ func TestDevStopsWithoutItsClient(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			port := freeTCPPort(t)
 			dir := devFixture(t, port)
-			s := startDev(t, e, dir, "PORT="+strconv.Itoa(port))
+			// devDiagEnv: jkd (spawned by the first) serves its goroutines, for assertGone's report.
+			s := startDev(t, e, dir, "PORT="+strconv.Itoa(port), devDiagEnv)
 			s.waitFor("dev-ready", func() bool { return s.count("dev-ready") == 1 })
 			pids := s.pids()
 			asked := time.Now()
