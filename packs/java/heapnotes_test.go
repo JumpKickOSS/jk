@@ -45,6 +45,10 @@ func heapRun(t *testing.T, b *builder, dir string, n, hold int) (int64, []protoc
 		for _, f := range r.Failed {
 			t.Logf("%s: %v", f, r.Nodes[f].Err)
 		}
+		// The test JVMs' own lines, whole: the step's message keeps only the last eight.
+		for _, o := range b.output() {
+			t.Logf("%s %s: %s", o.Step, o.Stream, o.Line)
+		}
 		t.Fatalf("run %d: %v; diagnostics %v", n, did, b.diagnostics())
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "heap-"+strconv.Itoa(n)+".txt"))
@@ -113,6 +117,17 @@ func TestJavaTestHeapIsLearned(t *testing.T) {
 
 	// 320 MiB on a 256 MiB heap: one climb to 512 MiB, and the run passes.
 	third, ds := heapRun(t, b, dir, 3, 320)
+	for _, d := range ds {
+		if d.Code == "java:test-heap" {
+			t.Logf("run 3: %s", d.Message)
+		}
+	}
+	// A climb read from the JVM's words (JK-PW64Q: HotSpot left no heap mark): its lines, whole.
+	if said(ds, "it left no heap mark") > 0 {
+		for _, o := range b.output() {
+			t.Logf("run 3 %s: %s", o.Stream, o.Line)
+		}
+	}
 	if n := said(ds, "ran out of heap at 256 MiB; running it again at 512 MiB"); n != 1 {
 		t.Fatalf("the run that needs more climbed %d times from 256 MiB, want once: %v", n, ds)
 	}

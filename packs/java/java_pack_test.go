@@ -433,6 +433,19 @@ func (b *builder) diagnostics() []protocol.Diagnostic {
 	return out
 }
 
+// output is what the last build's processes printed outside the protocol, in order.
+func (b *builder) output() []protocol.Output {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []protocol.Output
+	for _, e := range b.events {
+		if o, ok := e.(*protocol.Output); ok {
+			out = append(out, *o)
+		}
+	}
+	return out
+}
+
 func (b *builder) cases() []protocol.TestResult {
 	b.mu.Lock()
 	defer b.mu.Unlock()

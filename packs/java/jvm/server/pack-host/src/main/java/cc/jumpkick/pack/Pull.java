@@ -21,6 +21,8 @@ final class Pull {
     volatile boolean done;
     /** The JVM's hang watch, once it started. */
     volatile @Nullable TestWatch watch;
+    /** How the JVM's end reads as far as memory goes, from its lines. */
+    final TestJvmEnd end = new TestJvmEnd();
 
     Pull(int id, ConcurrentLinkedDeque<String> queue, WorkerCommands commands, int budget) {
         this.id = id;

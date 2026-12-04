@@ -428,6 +428,7 @@ final class CaseRun {
         if (pull != null) pull.commands.attach(pb);
         TestWatch watch = new TestWatch(TestWatch.budgetMs(J.num(spec, "idleTimeoutMs", 0), pull != null));
         if (pull != null) pull.watch = watch;
+        TestJvmEnd end = pull != null ? pull.end : (oneShot = new TestJvmEnd());
         Process proc = ChildEnv.start(pb);
         TestJvmGate.started(this);
         watch(proc);
@@ -437,9 +438,9 @@ final class CaseRun {
         // Pipe readers on platform threads: a virtual thread blocked in a pipe read pins its carrier.
         long pid = proc.pid();
         Future<?> errPump =
-                JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch, pid));
+                JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch, pid, end));
         Future<?> outPump =
-                JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch, pid));
+                JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch, pid, end));
         try {
             int exit = waitFor(proc, watch, javaHome, pull);
             await(outPump);
@@ -497,6 +498,34 @@ final class CaseRun {
     /** The heap the ladder last ran the suite's JVMs at; 0 when it did not climb. */
     private long climbedTo;
 
+    /** How the last test JVM of a suite in one JVM ended, as far as memory goes. */
+    private volatile TestJvmEnd oneShot = new TestJvmEnd();
+
+    /** A JVM the ladder climbs for left no heap mark: its own words said it ran out of heap. */
+    private final AtomicBoolean unmarked = new AtomicBoolean();
+
+    /**
+     * Whether the test JVM {@code who} that ended as {@code end} says, {@code marked} or not, it ran
+     * out of the heap, which a larger one cures; one that ran out of something a larger heap does
+     * not cure is said to have, as an error.
+     */
+    private boolean ranOutOfHeap(String who, TestJvmEnd end, boolean marked) {
+        TestJvmEnd.Kind kind = end.kind(marked);
+        if (kind == TestJvmEnd.Kind.HEAP) {
+            if (end.unmarked(marked)) unmarked.set(true);
+            return true;
+        }
+        if (kind != TestJvmEnd.Kind.NONE) {
+            String named = end.named();
+            diagnostic(
+                    "error",
+                    "java:test-memory",
+                    who + " ran out of " + kind.what
+                            + (kind == TestJvmEnd.Kind.OTHER && !named.isEmpty() ? ": " + named : ""));
+        }
+        return false;
+    }
+
     /** The classes a split run's JVMs held when they ran out of heap. */
     private final Set<String> ranOutClasses = new LinkedHashSet<>();
 
@@ -539,7 +568,8 @@ final class CaseRun {
             List<String> again;
             Set<String> kept = Set.of();
             if (!split) {
-                if (anyHung || !SuiteHeapRun.ranOut(marks(scratch, 0))) return exit;
+                if (anyHung || !ranOutOfHeap("the test JVM", oneShot, SuiteHeapRun.ranOut(marks(scratch, 0))))
+                    return exit;
                 again = List.of();
                 kept = finishedClean(tags);
             } else {
@@ -586,7 +616,8 @@ final class CaseRun {
                     "info",
                     "java:test-heap",
                     who + " ran out of heap at " + WorkerLeases.format(ranOut.getLast()) + "; running it again at "
-                            + WorkerLeases.format(next));
+                            + WorkerLeases.format(next)
+                            + (unmarked.getAndSet(false) ? " (it left no heap mark: read from its last words)" : ""));
             heapOverride = next;
             climbedTo = next;
             if (!split && kept.isEmpty()) spool().clear();
@@ -737,7 +768,11 @@ final class CaseRun {
         String held = p.held;
         TestWatch w = p.watch;
         boolean hung = w != null && w.hung;
-        if (e != 0 && !hung && held != null && !held.isEmpty() && SuiteHeapRun.ranOut(marks(scratch, p.id))) {
+        if (e != 0
+                && !hung
+                && held != null
+                && !held.isEmpty()
+                && ranOutOfHeap("the test JVM running " + held, p.end, SuiteHeapRun.ranOut(marks(scratch, p.id)))) {
             synchronized (ranOutClasses) {
                 ranOutClasses.add(held);
             }
@@ -913,7 +948,13 @@ final class CaseRun {
     }
 
     private void pump(
-            InputStream in, String stream, boolean protocol, @Nullable Pull pull, @Nullable TestWatch watch, long pid) {
+            InputStream in,
+            String stream,
+            boolean protocol,
+            @Nullable Pull pull,
+            @Nullable TestWatch watch,
+            long pid,
+            TestJvmEnd end) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -921,6 +962,7 @@ final class CaseRun {
                 if (protocol && line.startsWith(PREFIX)) {
                     event(line.substring(PREFIX.length()), pull, watch, pid);
                 } else {
+                    end.line(line);
                     synchronized (tail) {
                         tail.addLast(line);
                         if (tail.size() > 8) tail.removeFirst();
