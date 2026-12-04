@@ -117,7 +117,7 @@ func CutAnswer(nodes, edges []string, seeds, tokens int) string {
 	if cut == 0 {
 		shownEdges := keptLines - len(nodes)
 		full := (len(output) + 2) / CharsPerToken
-		return fmt.Sprintf("[i] All %d symbols; %d of %d connections shown (~%d tokens), those nearest the question first. Every connection takes ~%d: --budget %d (MCP token_budget), or narrow with --context or jk graph neighbors.\n\n%s\n... %d more connections cut",
+		return fmt.Sprintf("[i] All %d symbols; %d of %d connections shown (~%d tokens), those nearest the question first. Every connection takes ~%d: --budget %d (MCP token_budget), or ask about one symbol: jk code usages <Type.method> (MCP usages).\n\n%s\n... %d more connections cut",
 			len(nodes), shownEdges, len(edges), tokens, full, full, kept, len(edges)-shownEdges)
 	}
 	nodeBytes := 0

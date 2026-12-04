@@ -146,7 +146,7 @@ func (s *Set) machineTool() mcp.Tool {
 			return mcp.ErrorText(unavailable("machine") + "\n"), nil
 		}
 		if a := c.Action("list"); a != "list" {
-			return mcp.Result{}, mcp.InvalidParams("machine lists; installing into a distribution is `jk self setup-wsl`, not available in this jk")
+			return mcp.Result{}, mcp.InvalidParams("machine lists; installing into a WSL distribution is not available in this jk")
 		}
 		data, err := s.b.Ops.Machine(ctx)
 		return s.opsResult("machine", "machine", data, err)

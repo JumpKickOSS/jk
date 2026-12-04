@@ -43,6 +43,10 @@ func TestCutAnswer(t *testing.T) {
 	if !strings.HasPrefix(got, "[i] All 3 symbols; 1 of 2 connections shown (~23 tokens)") || !strings.HasSuffix(got, "... 1 more connections cut") {
 		t.Errorf("edges cut:\n%s", got)
 	}
+	// The hint names a real verb (the command table holds it: cmd/jk TestTextsNameRealVerbs).
+	if !strings.Contains(got, "or ask about one symbol: jk code usages <Type.method> (MCP usages).") {
+		t.Errorf("hint:\n%s", got)
+	}
 }
 
 func TestCutKeepsCharacters(t *testing.T) {

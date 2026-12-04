@@ -140,8 +140,7 @@ runtime classpath) over the compiled classes, after the compile. It is cached on
 classpath and the switches. From then on the enhanced classes are the member's classes for
 everything that runs or ships them: the jar (or Spring Boot's boot jar), the member's tests, the
 tests of the members that depend on it, `jk run`, the fat jar and the war. Compiles against the
-member, the code graph and the IDE model read the classes as javac wrote them. `jk compile` does not
-enhance.
+member, the code graph and the IDE model read the classes as javac wrote them.
 
 ## JavaFX
 

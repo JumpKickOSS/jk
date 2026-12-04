@@ -133,9 +133,9 @@ hand uses too. `JK_GO_CACHEPROG=1` (in jkd's environment) routes it through jk's
 with `GOCACHEPROG`. That cost helm's cold build 0.3–0.5 s and its test step 0.9–1.2 s. What it
 would buy is go's compile and test entries shared through a remote cache, and the cache program
 has no remote side yet: jk's remote tier (`JK_CACHE_REMOTE`) holds jk's step results either way.
-Without it, go's cache lives in `GOCACHE` rather than in jk's home, so `jk storage` and `jk nuke`
-do not count or remove it. This default is to be revisited when a remote cache for go's own
-entries exists.
+Without it, go's cache lives in `GOCACHE` rather than in jk's home, so `jk storage` and
+`jk cache nuke` do not count or remove it. This default is to be revisited when a remote cache for
+go's own entries exists.
 
 ## Around the build
 
