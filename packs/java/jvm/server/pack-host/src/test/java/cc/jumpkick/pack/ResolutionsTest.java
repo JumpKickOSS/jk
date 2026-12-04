@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.entry;
 import cc.jumpkick.lock.JdkPin;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
+import cc.jumpkick.resolver.ConditionalDependencies;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -66,6 +67,27 @@ class ResolutionsTest {
                         entry("com.google.guava:guava", "33.5.0-jre"));
         assertThat(new Resolutions(members).siblingModules(members.get("guava")))
                 .isEmpty();
+    }
+
+    /**
+     * jk lock follows the conditional dependencies of the plugins active in the member, as the Java
+     * jk's lock did: [java.quarkus] names Quarkus's extension descriptor, so quarkus-rest beside
+     * quarkus-kotlin brings quarkus-rest-kotlin (the pack's solve once had no rule, and the
+     * Kotlin Quarkus template failed to start); a member without the table names none.
+     */
+    @Test
+    void a_members_solve_follows_its_active_plugins_conditional_dependencies(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(ws("app"), ws("lib"));
+        read(members, dir, workspace, "app", "[java.quarkus]\nversion = \"3.40.1\"\n");
+        read(members, dir, workspace, "lib", "");
+
+        Members.Member app = members.get("app");
+        assertThat(Resolutions.conditionalRules(app.build(), app.dir()))
+                .containsExactly(new ConditionalDependencies.Rule(
+                        "META-INF/quarkus-extension.properties", "conditional-dependencies", "dependency-condition"));
+        Members.Member lib = members.get("lib");
+        assertThat(Resolutions.conditionalRules(lib.build(), lib.dir())).isEmpty();
     }
 
     /**

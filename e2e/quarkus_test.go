@@ -112,6 +112,66 @@ class HelloResourceTest {
 	}
 }
 
+// The smallest project that shows Quarkus's conditional dependencies (JK-HFEDQ): a Java module
+// naming quarkus-rest and quarkus-kotlin, no source. Each extension's runtime jar declares what
+// joins when another artifact is in the closure (quarkus-rest brings quarkus-rest-kotlin beside
+// quarkus-kotlin; quarkus-kotlin brings quarkus-vertx-kotlin beside quarkus-vertx), and jk lock
+// follows them, as Quarkus's resolver does: each joins the lock, an edge of the extension that
+// declares it, with what its POM brings. The pack's solve once had no rule, the lock lacked them,
+// and the Kotlin Quarkus template failed to start ("not shipped, missing from jk-lock.toml").
+func TestJavaQuarkusConditionalDependencies(t *testing.T) {
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skip("Quarkus's platform and extensions come from Maven Central: JK_E2E_NETWORK=1")
+	}
+	e := pluginEnv(t, "quarkus", nil)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), `name = "conditional"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.quarkus]
+version = "3.40.1.1"
+
+[java.dependencies]
+quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
+quarkus-kotlin = { group = "io.quarkus", name = "quarkus-kotlin" }
+`)
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
+	row := func(name string) string {
+		i := strings.Index(lock, `name     = "`+name+`:jar:"`)
+		if i < 0 {
+			return ""
+		}
+		end := strings.Index(lock[i+1:], "[[")
+		if end < 0 {
+			return lock[i:]
+		}
+		return lock[i : i+1+end]
+	}
+	for _, c := range []struct{ name, declarer, by string }{
+		{"io.quarkus:quarkus-rest-kotlin", "io.quarkus:quarkus-rest", `"io.quarkus:quarkus-rest when io.quarkus:quarkus-kotlin"`},
+		{"io.quarkus:quarkus-vertx-kotlin", "io.quarkus:quarkus-kotlin", `"io.quarkus:quarkus-kotlin when io.quarkus:quarkus-vertx"`},
+	} {
+		got := row(c.name)
+		if got == "" {
+			t.Errorf("jk-lock.toml holds no %s: its conditional dependency was not followed\n%s", c.name, lock)
+			continue
+		}
+		if !strings.Contains(got, c.by) {
+			t.Errorf("%s's row does not say it was added by %s:\n%s", c.name, c.by, got)
+		}
+		if !strings.Contains(row(c.declarer), `"`+c.name+`:jar:@`) {
+			t.Errorf("%s's row has no edge onto %s, so no classpath walk reaches it:\n%s", c.declarer, c.name, row(c.declarer))
+		}
+	}
+}
+
 // Quarkus behind a repository that needs a login: Maven Central reached only through a mirror (a
 // mirror-of table in the user's configuration) that answers 401 to a request without the fake
 // login the private home's credential store holds for it, and passes the others on to Central

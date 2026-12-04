@@ -27,11 +27,14 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.Variants;
 import cc.jumpkick.model.WorkspaceMerge;
+import cc.jumpkick.plugin.manifest.PluginContributions;
+import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.repo.HttpTransport;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.repo.RepoCredentialResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.RepoMirrors;
+import cc.jumpkick.resolver.ConditionalDependencies;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.ResolveObserver;
 import cc.jumpkick.runtime.LockClosures;
@@ -493,6 +496,20 @@ final class Resolutions {
     }
 
     /**
+     * The conditional dependencies the plugins active in the member declare (Quarkus's
+     * extensions: quarkus-rest beside quarkus-kotlin brings quarkus-rest-kotlin), as the solve
+     * follows them: without them a locked graph lacks what the extension's runtime needs, and the
+     * application fails as it starts.
+     */
+    static List<ConditionalDependencies.Rule> conditionalRules(JkBuild build, Path dir) {
+        List<ConditionalDependencies.Rule> out = new ArrayList<>();
+        for (PluginDescriptor.ConditionalDependencies c : PluginContributions.conditionalDependencies(build, dir)) {
+            out.add(new ConditionalDependencies.Rule(c.descriptor(), c.dependencies(), c.condition()));
+        }
+        return out;
+    }
+
+    /**
      * {@link #resolveMember(Members.Member, String, String, boolean, List)}; {@code adopting}: the
      * member is solved from {@code lockText} (its rows of the Java jk's lock) even while that lock
      * still sits on disk, since jk lock is writing jkd's over it.
@@ -529,7 +546,8 @@ final class Resolutions {
                     .withProjectDir(m.dir())
                     .withJdkLevel(m.release())
                     .withCarriedFloors(applied.carried())
-                    .withSiblingModules(siblingModules(m));
+                    .withSiblingModules(siblingModules(m))
+                    .withConditionalDependencies(conditionalRules(eff, m.dir()));
             boolean some = "update".equals(mode) && !update.isEmpty();
             if (lockText != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = LockfileReader.parse(lockText);
