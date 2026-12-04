@@ -69,11 +69,11 @@ on a JDK outside it Maven would read another build. Delete the line to lift it.
 
 | Verb | What |
 |---|---|
-| `jk build` (`-S` skips tests) | Compile, test and package the workspace or `-m` members; with `-S` the test sources are not compiled, so a change that breaks test code shows at the next `jk test` or plain `jk build` |
-| `jk test` | Build and run the tests ([tests.md](tests.md)) |
+| `jk build` (`-S` skips tests) | Compile, test and package the workspace or `-m` members (no lint); with `-S` the test sources are not compiled, so a change that breaks test code shows at the next `jk test` or plain `jk build` |
+| `jk test` | Build and run the tests ([tests.md](tests.md)); `-g` then runs the guard lanes, lint among them |
 | `jk run` | Build, then start `[java.application] main` on the member's JDK |
 | `jk format [--check]` | Format Java and Kotlin (ktfmt) with jk's formatter; `--style` picks a style |
-| `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes |
+| `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes, and the lint tools of `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt); `run-on = "build"` in that table lints in every build too ([migrating.md](migrating.md#lint-runs-under-jk-guard-not-jk-build)) |
 | `jk audit`, `jk deny` | The locked dependencies against advisories (OSV), and against the licence and source policy in `[java.deny]` |
 | `jk ide`, `jk vscode`, `jk sync`, `jk bsp` | IDE project files, a synced lock with every jar on disk, a Build Server Protocol server |
 | `jk export maven\|gradle\|bom` | Write the project in another build tool's format |
@@ -269,14 +269,13 @@ resident memory.
   when an Android SDK is configured do not count), and `jk android` stop before doing anything
   and say so: build Android modules with Gradle and the Android Gradle Plugin meanwhile. Android is
   planned after the first release.
-- Not carried by the plugin bridge (refused or warned): Helidon, lint,
+- Not carried by the plugin bridge (refused or warned): Helidon,
   schema-registry, third-party `[plugins]` and plugin commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
   no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.
 - No exact graph facts for Kotlin, Groovy or Scala.
-- Lint (PMD, SpotBugs), guard `src/guard` suites and the output lane, and a coverage rollup are not
-  done. `jk dev` is absent.
+- Guard `src/guard` suites and the output lane, and a coverage rollup are not done. `jk dev` is absent.
 - `format --check` offline fails with a raw worker error when the formatter's jars are not in the
   store.
 - No `jkx` / `jk tool`, `jk trust`, `jk auth`, `jshell`, `mvn`/`gradle` passthrough, git or path

@@ -109,6 +109,19 @@ direction, this file wins and `plan.md` is to be brought into line.
    format, which `jk new` moves through the pack's rewriter; `TestJavaNewEveryTemplate` holds every
    template in the tree to jkd's format, tests that ran, a build, the guard and an unchanged tree.
 
+10. **Lint runs under `jk guard`, not `jk build`** (JK-42FVY, the owner, 2026-12-03; branch
+   `lint-guard`). A verb does what its name says: build makes the artifact, test runs the tests,
+   guard judges the code. `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt) runs under `jk guard`
+   and `jk test -g`, cached as any step, its findings failing the guard; `jk build`, `jk test`, `jk
+   install` and `jk publish` (which run no guard lane) do not lint. `[java.lint] run-on = "build"`
+   puts the steps back in every verb that builds the jar, under the same keys. `jk import` says once
+   where the imported lint runs; `jk build` does not nag. The orchestrator's reading, flagged to the
+   owner: the rule holds for the table whatever wrote it; the choice is made in one place
+   (`PH/LintVerb.java`) so it can be narrowed to imported tables. Same reasoning as JK-15ZDQ
+   (`jk build -S` compiles no tests). The Apache Commons projects run these tools only from their
+   `<defaultGoal>`, so the scoreboard's build rows, measured with lint in jk's build, change at the
+   next run.
+
 ## Two products, one engine
 
 Decided by the owner, 2026-11-28. The names are working names; he may rename later.
@@ -503,7 +516,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Maven rows (1.43× quarkus to 4.57× gson), on mockito (2.12×), spock-example (1.77×) and hoplite (1.15×),
   and ties the go command on the five Go rows (0.97× cobra to 1.01× caddy). Losses: jkd's resident memory
   in every Go step and at rest (sentry-go's `test` peak 766 against 371 MiB), go-sqlite3's own graph pass
-  still compiling cgo after the last step, commons-io's CPU (imported lint in `build`), test JVM peaks above
+  still compiling cgo after the last step, commons-io's CPU (imported lint in `build`, which since branch `lint-guard` runs under `jk guard` only, decision 10), test JVM peaks above
   Maven's on four rows (branch `test-heap`, JK-47RXW/JK-EGXNS: none is the learned heap; commons-io's
   `body-edit-test` was its three lint tools at once beside the tests, now one at a time where the verb
   runs tests, 1,885 → 1,308-1,323 MiB at equal wall against Maven's 1,438; gson's `test` is the host
@@ -526,7 +539,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   (helm's build) over the go command (since branch `gorows`: cold runs within noise of it, helm's
   build peak 1.3 GiB against 1.25, a no-op build 0.01 s against up to 3.7, and a test replayed
   without go, from the third unchanged run, 0.01–0.12 against 0.06–0.75; `e2e/BENCH.md`); build peaks with imported lint over Maven's `package`
-  (commons-io 1,451 against 844 MiB, ticket 62; ticket 54); commons-io's test peak 737 against 599
+  (commons-io 1,451 against 844 MiB, ticket 62; ticket 54, decided: lint leaves `jk build`, decision 10); commons-io's test peak 737 against 599
   MiB; against the Java-only jk, `build -S` walls where its import had resolved first and
   assertj's test (54.3 against 48.3† s). Worse than `96a567b8`'s run: assertj's test wall 44.8 →
   54.3 s (13 members, not 10). History: Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,

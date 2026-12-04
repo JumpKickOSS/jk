@@ -310,6 +310,22 @@ bind's 0.4–0.7 s after a fresh home's resolve → under 1 ms). Locks byte-iden
 assertj and spring-petclinic. Open: assertj's fresh-home build (19.9–23.5 against 14.6–15.1 s), and
 a background resolve after `jk import` (written up, not built).
 
+**Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
+lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by
+hand) are planned where the verb runs the guard lanes and judges (`jk guard`, `jk test -g`; not
+`guard explain` or `freeze`), and no longer under `jk build`, `jk test`, `jk install` or `jk
+publish`. `[java.lint] run-on = "build"` restores the 0.70 behaviour; the key is left out of the
+steps' keys, so a table moved between the settings replays. One place decides (`PH/LintVerb.java`);
+any other plugin's check runs where the jar is built, as before. `jk import` says once that the
+lint runs under `jk guard` (`ImportedLint`); `jk guard`'s description names the lint checks. Under
+`jk test -g` the tools hold the `java:check-beside-tests` lock, one at a time beside the test JVMs.
+Tests: `LintVerbTest`, `ImportedLintTest`, `TestJavaSaysWhatItDoesNotBuild` (lint, lint guard,
+lint run-on build), e2e `TestJavaLint` (build plans none, guard runs and replays, a finding fails
+guard not build, run-on back in build from the guard's cache), `TestJavaLintBesideTests`
+(`jk test` none, `jk test -g` one at a time), `TestJavaImportKeepsLint`, `TestJavaImportLintAsMaven`,
+`TestJavaLintCancel` on `jk guard`. The scoreboard was not re-run: its build rows were measured with
+lint in jk's build.
+
 **The first build after `jk import`, branch `build-step` (2026-12-03, JK-T5W0C, JK-1EZZN).**
 Attributed per phase on the quiet box (`e2e/BENCH.md`, "Branch `build-step`"): the fresh-home
 `build -S` losses to the Java-only jk are the resolve its import does and the Go import leaves to

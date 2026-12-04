@@ -186,12 +186,16 @@ and hoplite jk's `test` 23.2 → 17.4 s (load 3.8 → 3.7); caddy's go `test-aga
   seconds after its last step: the member's own module's graph pass (cgo), which the deferral of
   nested modules leaves running, as it leaves cobra's.
 - **commons-io**: wall 1.63× faster, but CPU 2,668 against 2,288 s and peak 1.21 against 0.87
-  GiB. jk's build runs the imported Checkstyle, PMD and SpotBugs, which Maven's `package` does
-  not (scoreboard note 54): cold build 15.4 against 14.0 s, 74 against 43 s of CPU, peak 986
-  against 759 MiB. The suite starts programs, so its results are never cached: `test-again` runs
+  GiB. In this run jk's build ran the imported Checkstyle, PMD and SpotBugs, which Maven's
+  `package` does not (note 54): cold build 15.4 against 14.0 s, 74 against 43 s of CPU, peak 986
+  against 759 MiB. Since branch `lint-guard` (the owner's decision, JK-42FVY) lint runs under `jk
+  guard` and `jk test -g`, not `jk build` or `jk test`: the next run's build and test rows lose the
+  lint cost; these were measured with it. The suite starts programs, so its results are never cached: `test-again` runs
   it whole (by design).
 - **Builds that do more than the own tool's**: quarkus cold build 10.6 against 4.6 s (Quarkus's
-  augmentation, cold); commons-text's cold build is a win, but peaks 761 against 642 MiB.
+  augmentation, cold); commons-text's cold build is a win, but peaks 761 against 642 MiB, measured
+  with its imported lint in the build, which since branch `lint-guard` runs under `jk guard` only
+  (note 54): the next run compares like with like.
 - **Not comparable step by step: the `test` step of the Maven projects.** jk's `jk build -S`
   skips test compilation by design (owner decision, JK-15ZDQ), where Maven's `-DskipTests package`
   compiles the tests. jk's first `test` therefore carries the test compile that Maven paid in its
@@ -210,7 +214,8 @@ and hoplite jk's `test` 23.2 → 17.4 s (load 3.8 → 3.7); caddy's go `test-aga
   `body-edit-test` 1.70 against 1.06 (gson's `test` is in the note above). The test JVMs start from the learned heap. Read again on main
   `b49764b9` (branch `test-heap`, `e2e/BENCH.md`): none of the four is the learned heap (gson's and
   petclinic's JVMs start at its 256 MiB floor, commons-io and guava set their own); commons-io's was
-  its three lint tools at once beside the test JVMs (now one at a time where the verb runs tests),
+  its three lint tools at once beside the test JVMs (`jk test` runs no lint since branch
+  `lint-guard`; `jk test -g` runs them one at a time beside the tests),
   gson's is the host compiling the six members' tests (see the note above), petclinic's is no longer over on the workstation or on a 7-CPU, 20 GiB cgroup.
 - **At rest, jk keeps jkd and a pack host** (260–705 MiB in all, with assertj and hoplite holding two
   JVMs) where Maven leaves nothing. The Gradle daemons keep more: mockito 2.7 GiB, hoplite 1.9,
@@ -591,7 +596,8 @@ compressed with zstd: the renderer reads an events file only for a failing test 
   against 364, go-sqlite3 517/479, sentry-go 795†/603†, caddy 2,539†/2,503†, helm 4,179/4,003
   MiB); (build) commons-io 1,451 against 844, commons-lang 1,825 against 1,491, commons-text 1,101
   against 765, commons-collections 980 against 909 MiB (each with its lint, which Maven's
-  `package` does not run, ticket 54), quarkus 691 against 476 MiB (ticket 61), and the Go builds
+  `package` does not run, and which since branch `lint-guard` `jk build` does not run either,
+  note 54), quarkus 691 against 476 MiB (ticket 61), and the Go builds
   (helm 1,778 against 1,223, cobra 338/293, go-sqlite3 516/457, sentry-go 495/419, caddy 852/813
   MiB). The three largest, from the traces (what is alive at the sampled peak): **commons-io's
   build** (+607 MiB): the pack host 349 MiB, PMD 324, Checkstyle 277 and SpotBugs 276 MiB running
@@ -849,8 +855,9 @@ spotbugs:check javadoc:javadoc`). The import keeps a lint a module's own POM dec
 not. So a row's build wall and peak count lint on jk's side only: not like with like. Maven's own
 lint run on this checkout (`-DskipTests package checkstyle:check pmd:check spotbugs:check`, private
 repository, Temurin 17): commons-text pass (0 Checkstyle violations) in 78 s, commons-io pass in 31 s
-(warm repository), the reference green, so the failures were jk's. JK-179XN's question of which
-phase lint belongs in (build, `jk guard` or a verify) is left to the owner (ticket 54).
+(warm repository), the reference green, so the failures were jk's. Which verb lint belongs in was
+decided on 2026-12-03: `jk guard` (note 54), so the rows' build walls and peaks measured here,
+with lint on jk's side, compare unlike things until the next run.
 
 Fixes 43 to 46 (branch `import2`, worker S44, 2026-12-01, the Go jk on the workstation, single runs; `e2e/BENCH.md` "Branch `import2`"):
 
@@ -1218,13 +1225,16 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     fails compiling guava-gwt's `ForceGuavaCompilationEntryPoint.java:19` ("cannot find symbol
     class EntryPoint, package com.google.gwt.core.client": gwt-user is a test dependency). Near
     ticket 38 (Surefire's excludes).
-54. **Which phase an imported lint runs in** (JK-179XN, owner's call): the Apache Commons projects
-    run Checkstyle, PMD and SpotBugs from their `<defaultGoal>`, never at `package`; jk's `build`
-    runs an imported `[java.lint]` as a check, so its build does work the reference's `package`
-    does not (commons-collections' build peak 1.2 against 0.9 GiB, "lint included"). Either the
-    step moves to `jk guard` / a verify verb for an import whose plugin binds no phase, or the
-    scoreboard's reference build runs the project's lint goals too. The findings themselves now
-    match Maven's (fix 42).
+54. (decided 2026-12-03, JK-42FVY; branch `lint-guard`) **Which verb runs an imported lint**
+    (JK-179XN): the Apache Commons projects run Checkstyle, PMD and SpotBugs from their
+    `<defaultGoal>`, never at `package`; jk's `build` ran an imported `[java.lint]` as a check, so
+    its build did work the reference's `package` does not (commons-collections' build peak 1.2
+    against 0.9 GiB, "lint included"). The owner's decision: a verb does what its name says, so
+    `[java.lint]` (imported or written by hand) runs under `jk guard` and `jk test -g`, not `jk
+    build` or `jk test`; `run-on = "build"` in the table puts it back in every build, and `jk
+    import` says once where it runs. The rows in this file were measured with lint in jk's build
+    and test steps; they change at the next run, which this branch did not make. The findings
+    themselves match Maven's (fix 42).
 55. **Quarkus carried** (JK-B7BT6, branch `quarkus`): quarkus-getting-started (Quarkus 4.0.1, Java
     21) imports, builds and tests from a fresh home on the Go jk: build 28.4–29.3 s and 780–926 MiB
     peak (Maven's `package` 35.6 s, 685 MiB: a memory loss), test 2/0/0 in 3.9–4.0 s and 806–882
@@ -1288,7 +1298,7 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     and SpotBugs 276 MiB running together, each forked by its own `PluginMain -Xmx512m` (55–57
     MiB), beside the pack host (349); commons-lang's at 1,825 (Checkstyle 510, SpotBugs 370, javadoc
     365, host 410). Running the lint tools in the plugin JVM, or one at a time on a small box,
-    would cut the build peak; which phase lint belongs in is ticket 54.
+    would cut the build peak; which phase lint belongs in is ticket 54 (since decided: `jk guard`).
     **Fixed in part** (branch `stepcost`, `e2e/BENCH.md`): the plugin worker JVMs are gone (the
     lint plugin runs in the pack host), the tools collect serially, and the host settles its heap
     before they start; a lint step's processes are leased by what they held. Build peaks on

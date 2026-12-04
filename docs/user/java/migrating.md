@@ -61,6 +61,28 @@ The migrated workspace is this jk's. jk 0.60 and earlier refuse it (`java is the
 plain integer (java = 25)`), and this jk refuses the old one. A team moves together, or keeps the
 migration on a branch until everyone has JumpKick 0.70.
 
+## Lint runs under `jk guard`, not `jk build`
+
+A change in behaviour, for projects on JumpKick 0.70.x as much as for those coming from 0.60:
+Checkstyle, PMD, SpotBugs and detekt (the `[java.lint]` table, whether `jk import` wrote it or you
+did) run under `jk guard` and `jk test -g`. `jk build`, `jk test`, `jk install` and `jk publish` no
+longer run them, and a finding no longer fails a build: it fails `jk guard`. A verb does what its
+name says: build makes the artifact, test runs the tests, guard judges the code. Maven builds that
+run these tools from their `<defaultGoal>` or `verify` do not run them at `package` either.
+
+Nothing in your manifests needs to change, and `jk build` does not warn about it. Run `jk test -g`
+before you share a commit (the gate the `AGENTS.md` section jk writes already names). To lint in
+every build as before, write the one key:
+
+```toml
+[java.lint]
+checkstyle = "config/checkstyle.xml"
+run-on = "build"   # "guard" (the default when unset): jk guard and jk test -g only
+```
+
+The steps keep their cache keys either way: moving a table between the two settings re-runs
+nothing that already ran.
+
 ## What is not built yet
 
 `jk migrate` rewrites every member, but this release does not build all of them. A member it does

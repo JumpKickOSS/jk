@@ -122,6 +122,9 @@ compiled classes and their classpath, the manifests and the lock, `jk-guards.tom
 and every file under the root outside build output, VCS and IDE folders and `node_modules` (by
 content, with the names in their directories), so a second identical `jk test -g` runs no test JVM
 and no guard. A red judgement is never kept; `jk guard explain` and `jk guard freeze` always run.
+The lint tools of `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt) run under `jk test -g` and `jk
+guard`, not plain `jk test` or `jk build`, one cached step per tool: a second identical run replays
+their findings without starting a tool. Beside the test JVMs they run one at a time.
 
 ## Coverage and debugging
 

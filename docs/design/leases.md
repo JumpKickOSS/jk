@@ -915,8 +915,11 @@ rule does not ratchet them up. What holds each peak:
 **Changed: check steps one at a time beside tests.** An action's cost may name locks
 (`protocol.Cost.Locks`, the scheduler's named mutexes, not keyed). The Java pack's check steps take
 `java:check-beside-tests` where the verb also runs the member's tests (`PH/CheckBesideTests`):
-the tools run in turn while the suite runs, off the critical path; `jk build -S` still runs them
-together, where they are the critical path (section 13). Measured, three alternated pairs on commons-io (`e2e/BENCH.md`): `body-edit-test` 1,885-1,947 →
+the tools run in turn while the suite runs, off the critical path; `jk guard` runs them
+together, where they are the critical path (section 13). Since branch `lint-guard` (JK-42FVY) the
+lint steps run only where the verb judges the code (`jk guard`, `jk test -g`) unless the table
+writes `run-on = "build"`, so the lock applies under `jk test -g`, and under `jk test` and `jk build`
+only with that key; the commons-io pair below was measured when `jk test` linted. Measured, three alternated pairs on commons-io (`e2e/BENCH.md`): `body-edit-test` 1,885-1,947 →
 1,298-1,323 MiB (Maven 1,438) at 125.9-127.4 → 126.7-127.7 s (0.4 s on average, inside the base
 runs' spread), CPU and counts equal; petclinic (one check step) within its spread.
 
@@ -927,5 +930,5 @@ the comment in `PackHostMain.javacArgv`); not changed. The serial collector for 
 holds it); not changed.
 
 **Left.** gson's `test` is the host's compile of the tests (which verb compiles tests is a product
-decision: Maven's `package` does, `jk build -S` does not); which verb runs an imported lint is
-JK-42FVY's.
+decision: Maven's `package` does, `jk build -S` does not); lint runs under `jk guard` (JK-42FVY,
+decided 2026-12-03), so `body-edit-test` under `jk test` no longer runs it at all.
