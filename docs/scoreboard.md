@@ -192,22 +192,26 @@ and hoplite jk's `test` 23.2 → 17.4 s (load 3.8 → 3.7); caddy's go `test-aga
   it whole (by design).
 - **Builds that do more than the own tool's**: quarkus cold build 10.6 against 4.6 s (Quarkus's
   augmentation, cold); commons-text's cold build is a win, but peaks 761 against 642 MiB.
-- **Test steps that compile the tests**: `jk build -S` does not compile tests, and Maven's
-  `package` does. jk's first `test` therefore carries the test compile. guava `test` took 33.8
-  against 7.0 s (the compile of guava-testlib and guava-tests), gson 14.3 against 8.6 s. Over the
-  session jk still wins both (guava 3.25×, gson 4.57×).
+- **Not comparable step by step: the `test` step of the Maven projects.** jk's `jk build -S`
+  skips test compilation by design (owner decision, JK-15ZDQ), where Maven's `-DskipTests package`
+  compiles the tests. jk's first `test` therefore carries the test compile that Maven paid in its
+  build step, and the plain `test` row (marked ‡) is not a like-for-like comparison. The derived
+  row `cold-build + test` (the two steps' wall and CPU summed, the larger peak, from the same
+  recorded results) is: gson 22.6 against 40.0 s, CPU 96 against 133 s, peak 1,281 against 1,213
+  MiB (the plain `test` rows were 14.3 against 8.6 s and 1,281 against 536 MiB); guava 77.6 against
+  90.3 s, CPU 247 against 319 s, peak 1,253 against 1,625 MiB (`test` 33.8 against 7.0 s). In the
+  same row quarkus-getting-started is a loss, 15.4 against 10.6 s (its cold build, above).
 - **hoplite tests**: `test` 17.4 against 16.5 s, `test-again` 5.2 against 4.2 s (its tests start
   programs, so they are not cached), `body-edit-test` 14.3 against 10.7 s. Over the session jk
   wins (54.5 against 62.4 s, 1.15×), at 295 against 300 s of CPU and a lower peak (1.8 against
   3.6 GiB).
 - **Peak memory above the own tool's** in Maven test steps: spring-petclinic `body-edit-test` 1.55
-  against 1.05 GiB, commons-io 1.24 against 0.89, gson `test` 1.28 against 0.54, guava
-  `body-edit-test` 1.70 against 1.06. The test JVMs start from the learned heap. Read again on main
+  against 1.05 GiB, commons-io 1.24 against 0.89, guava
+  `body-edit-test` 1.70 against 1.06 (gson's `test` is in the note above). The test JVMs start from the learned heap. Read again on main
   `b49764b9` (branch `test-heap`, `e2e/BENCH.md`): none of the four is the learned heap (gson's and
   petclinic's JVMs start at its 256 MiB floor, commons-io and guava set their own); commons-io's was
   its three lint tools at once beside the test JVMs (now one at a time where the verb runs tests),
-  gson's is the host compiling the six members' tests (`jk build -S` compiles none, Maven's
-  `package` does), petclinic's is no longer over on the workstation or on a 7-CPU, 20 GiB cgroup.
+  gson's is the host compiling the six members' tests (see the note above), petclinic's is no longer over on the workstation or on a 7-CPU, 20 GiB cgroup.
 - **At rest, jk keeps jkd and a pack host** (260–705 MiB in all, with assertj and hoplite holding two
   JVMs) where Maven leaves nothing. The Gradle daemons keep more: mockito 2.7 GiB, hoplite 1.9,
   spock-example 0.5.
@@ -248,9 +252,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.10 / 0.4 / 260 (2.9) | 12.66 / 30.8 / 551 (1.3) | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-build | 12.48 / 71.2 / 1191 (2.9) | 27.00 / 76.1 / 1491 (1.6) | ran 6 (java:compile 1, java:jar 1, java:javadoc 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 627 files in 2 compiles, 0 with nothing to compile |
 | signature-edit-build | 13.38 / 74.2 / 1374 (3.7) | 26.65 / 75.1 / 1457 (2.0) | ran 6 (java:compile 1, java:jar 1, java:javadoc 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 627 files in 2 compiles, 0 with nothing to compile |
-| test | 92.48 / 197.6 / 2233 (4.2)† test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 | 168.13 / 175.8 / 2231 (2.3)† org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest.testCalendarTimezoneRespected(TimeZone)[115] -- Time elaps... 85475/9/17 | ran 2 (java:compile-test 1, java:test 1), cached 7 (0 restored), skipped 0, failed 1 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test ‡ | 92.48 / 197.6 / 2233 (4.2)† test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 | 168.13 / 175.8 / 2231 (2.3)† org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest.testCalendarTimezoneRespected(TimeZone)[115] -- Time elaps... 85475/9/17 | ran 2 (java:compile-test 1, java:test 1), cached 7 (0 restored), skipped 0, failed 1 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| cold-build + test | 110.04 / 284.1 / 2233† | 193.56 / 247.4 / 2231† | derived | derived |
 | test-again | 3.47 / 9.6 / 564 (2.1)† test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 | 165.85 / 170.4 / 2339 (0.5)† org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest.testCalendarTimezoneRespected(TimeZone)[115] -- Time elaps... 85475/9/17 | ran 1 (java:test 1), cached 8 (0 restored), skipped 0, failed 1 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-test | 87.85 / 240.7 / 2043 (2.0)† test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 | 174.36 / 198.7 / 2478 (0.4)† org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest.testCalendarTimezoneRespected(TimeZone)[115] -- Time elaps... 85475/9/17 | ran 7 (java:compile 1, java:jar 1, java:javadoc 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0, failed 1 | compiled 627 files in 2 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **commons-text** (Maven, one module); jk: jk d0af4764, start load 1.38, import 1.6 s, at rest: java 237 MiB ×1, jkd 42 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 0.62 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -260,9 +267,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.09 / 0.3 / 286 (2.2) | 7.78 / 23.2 / 433 (1.6) | ran 0, cached 6 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-build | 5.28 / 26.4 / 738 (2.2) | 11.73 / 36.6 / 649 (1.8) | ran 5 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 214 files in 2 compiles, 0 with nothing to compile |
 | signature-edit-build | 5.71 / 27.8 / 753 (2.5) | 11.58 / 36.8 / 856 (2.4) | ran 5 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 214 files in 2 compiles, 0 with nothing to compile |
-| test | 15.61 / 66.3 / 2245 (2.5) 1832/0/6 | 28.31 / 68.3 / 3087 (2.5) 1833/0/5 | ran 2 (java:compile-test 1, java:test 1), cached 6 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test ‡ | 15.61 / 66.3 / 2245 (2.5) 1832/0/6 | 28.31 / 68.3 / 3087 (2.5) 1833/0/5 | ran 2 (java:compile-test 1, java:test 1), cached 6 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| cold-build + test | 24.44 / 105.2 / 2245 | 39.43 / 102.6 / 3087 | derived | derived |
 | test-again | 11.26 / 71.4 / 2420 (3.1) 1832/0/6 | 28.44 / 68.9 / 3058 (2.4) 1833/0/5 | ran 1 (java:test 1), cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-test | 16.99 / 98.7 / 2316 (3.3) 1832/0/6 | 31.89 / 80.6 / 3344 (2.3) 1833/0/5 | ran 6 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 214 files in 2 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **commons-io** (Maven, one module); jk: jk d0af4764, start load 1.39, import 1.3 s, at rest: java 220 MiB ×1, jkd 47 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.48 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -272,9 +282,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.10 / 0.4 / 265 (3.8) | 8.35 / 23.7 / 518 (2.6) | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-build | 10.61 / 57.0 / 970 (3.8) | 13.97 / 43.0 / 733 (2.5) | ran 6 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-pmd 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 571 files in 2 compiles, 0 with nothing to compile |
 | signature-edit-build | 11.23 / 60.0 / 937 (5.1) | 14.04 / 43.5 / 771 (2.4) | ran 6 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-pmd 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 571 files in 2 compiles, 0 with nothing to compile |
-| test | 188.46 / 788.7 / 602 (5.3) 6274/0/26 | 300.85 / 703.7 / 682 (2.2) 6274/0/26 | ran 2 (java:compile-test 1, java:test 1), cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test ‡ | 188.46 / 788.7 / 602 (5.3) 6274/0/26 | 300.85 / 703.7 / 682 (2.2) 6274/0/26 | ran 2 (java:compile-test 1, java:test 1), cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| cold-build + test | 203.84 / 863.0 / 986 | 314.85 / 747.0 / 759 | derived | derived |
 | test-again | 177.05 / 801.1 / 600 (3.7) 6274/0/26 | 301.86 / 707.3 / 710 (2.5) 6274/0/26 | ran 1 (java:test 1), cached 8 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-test | 185.26 / 886.4 / 1238 (5.3) 6274/0/26 | 306.15 / 723.7 / 888 (2.7) 6274/0/26 | ran 7 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-pmd 1, java:plugin:lint-spotbugs 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 571 files in 2 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **commons-collections** (Maven, one module); jk: jk d0af4764, start load 1.35, import 1.2 s, at rest: java 261 MiB ×1, jkd 48 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.47 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -284,9 +297,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.11 / 0.4 / 269 (2.6) | 8.67 / 24.2 / 465 (1.7) | ran 0, cached 5 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-build | 5.14 / 14.5 / 704 (2.6) | 15.37 / 46.7 / 925 (1.8) | ran 4 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 677 files in 2 compiles, 0 with nothing to compile |
 | signature-edit-build | 5.69 / 15.5 / 625 (2.6) | 15.59 / 47.8 / 785 (2.2) | ran 4 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 677 files in 2 compiles, 0 with nothing to compile |
-| test | 56.89 / 146.9 / 1510 (2.6) 17949/0/82 | 122.89 / 150.4 / 1571 (2.5) 17949/0/75 | ran 2 (java:compile-test 1, java:test 1), cached 5 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test ‡ | 56.89 / 146.9 / 1510 (2.6) 17949/0/82 | 122.89 / 150.4 / 1571 (2.5) 17949/0/75 | ran 2 (java:compile-test 1, java:test 1), cached 5 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| cold-build + test | 68.26 / 181.8 / 1510 | 137.87 / 195.8 / 1571 | derived | derived |
 | test-again | 0.23 / 0.6 / 317 (2.4) 17949/0/82 | 122.23 / 149.9 / 1731 (1.2) 17949/0/75 | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-test | 42.36 / 185.8 / 1830 (2.4) 17949/0/82 | 126.05 / 166.8 / 2051 (1.1) 17949/0/75 | ran 5 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 677 files in 2 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **gson** (Maven, multi-module (5)); jk: jk d0af4764, start load 1.46, import 0.8 s, at rest: java 320 MiB ×1, jkd 47 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.43 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -296,9 +312,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.22 / 0.8 / 524 (2.6) | 19.25 / 70.1 / 1277 (2.2) | ran 2 (pom 2), cached 27 (0 restored), skipped 0 | compiled 53 files in 10 compiles, 2 with nothing to compile |
 | body-edit-build | 1.12 / 3.8 / 429 (2.6) | 32.46 / 107.5 / 1342 (3.5) | ran 4 (assemble 1, compile 1, jar 1, sources 1), cached 25 (0 restored), skipped 0 | compiled 259 files in 12 compiles, 0 with nothing to compile |
 | signature-edit-build | 3.73 / 13.7 / 543 (2.6) | 32.69 / 110.2 / 1407 (3.5) | ran 10 (assemble 1, compile 7, jar 1, sources 1), cached 19 (0 restored), skipped 0 | compiled 259 files in 12 compiles, 0 with nothing to compile |
-| test | 14.29 / 63.5 / 1281 (2.6)† test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 | 8.62 / 29.2 / 536 (3.3)† Error occurred during initialization of boot layer 4621/0/19 | ran 13 (compile-test 6, plugin:protoc-test 1, test 6), cached 29 (0 restored), skipped 0, failed 2 | compiled 6 files in 1 compiles, 11 with nothing to compile |
+| test ‡ | 14.29 / 63.5 / 1281 (2.6)† test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 | 8.62 / 29.2 / 536 (3.3)† Error occurred during initialization of boot layer 4621/0/19 | ran 13 (compile-test 6, plugin:protoc-test 1, test 6), cached 29 (0 restored), skipped 0, failed 2 | compiled 6 files in 1 compiles, 11 with nothing to compile |
+| cold-build + test | 22.56 / 96.4 / 1281† | 40.04 / 133.2 / 1213† | derived | derived |
 | test-again | 1.00 / 5.5 / 647 (3.1)† test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 | 8.56 / 28.9 / 526 (3.6)† Error occurred during initialization of boot layer 4621/0/19 | ran 2 (test 2), cached 40 (0 restored), skipped 0, failed 2 | compiled 6 files in 1 compiles, 11 with nothing to compile |
 | body-edit-test | 6.36 / 34.5 / 835 (3.1)† test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 | 26.91 / 79.4 / 837 (3.3)† COMPILATION ERROR : 4621/0/19 | ran 12 (assemble 1, compile 1, compile-test 1, jar 1, plugin:protoc-test 1, sources 1, test 6), cached 30 (0 restored), skipped 0, failed 2 | compiled 259 files in 12 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **jackson-core** (Maven, one module, Java 8 target); jk: jk d0af4764, start load 1.42, import 1.8 s, at rest: java 221 MiB ×1, jkd 41 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.41 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -308,9 +327,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.05 / 0.2 / 363 (2.1) | 6.62 / 22.1 / 561 (1.2) | ran 0, cached 5 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
 | body-edit-build | 0.44 / 1.8 / 364 (2.1) | 6.66 / 22.3 / 678 (1.4) | ran 3 (java:compile 1, java:jar 1, java:sources 1), cached 2 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
 | signature-edit-build | 0.66 / 2.3 / 323 (2.1) | 6.70 / 22.2 / 666 (1.8) | ran 3 (java:compile 1, java:jar 1, java:sources 1), cached 2 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
-| test | 18.19 / 65.0 / 1608 (2.1) 1472/0/2 | 29.17 / 61.5 / 2189 (1.9) 1472/0/2 | ran 2 (java:compile-test 1, java:test 1), cached 5 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| test ‡ | 18.19 / 65.0 / 1608 (2.1) 1472/0/2 | 29.17 / 61.5 / 2189 (1.9) 1472/0/2 | ran 2 (java:compile-test 1, java:test 1), cached 5 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| cold-build + test | 22.41 / 79.5 / 1608 | 35.63 / 83.0 / 2189 | derived | derived |
 | test-again | 0.06 / 0.2 / 275 (1.9) 1472/0/2 | 29.02 / 61.5 / 2174 (1.9) 1472/0/2 | ran 0, cached 7 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
 | body-edit-test | 13.17 / 86.2 / 1874 (1.9) 1472/0/2 | 29.39 / 62.9 / 2239 (1.8) 1472/0/2 | ran 4 (java:compile 1, java:jar 1, java:sources 1, java:test 1), cached 3 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **assertj** (Maven, multi-module, large); jk: jk d0af4764, start load 1.40, import 1.7 s, at rest: java 599 MiB ×2, jkd 87 MiB ×1; maven: Maven 3.9.11 on temurin-21.0.13.1+2, start load 1.42 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -320,9 +342,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.29 / 1.1 / 556 (3.7) | 22.70 / 68.4 / 1101 (2.5) | ran 0, cached 50 (0 restored), skipped 0 | compiled 4359 files in 9 compiles, 2 with nothing to compile |
 | body-edit-build | 0.78 / 3.0 / 406 (3.7) | 26.23 / 72.0 / 1078 (2.9) | ran 3 (compile 1, jar 1, sources 1), cached 47 (0 restored), skipped 0 | compiled 5152 files in 11 compiles, 0 with nothing to compile |
 | signature-edit-build | 0.86 / 3.3 / 468 (3.7) | 26.14 / 72.0 / 1041 (3.1) | ran 4 (compile 2, jar 1, sources 1), cached 46 (0 restored), skipped 0 | compiled 5152 files in 11 compiles, 0 with nothing to compile |
-| test | 53.25 / 240.6 / 2347 (3.7) 20504/0/45 | 57.14 / 166.2 / 3668 (3.0) 20498/0/46 | ran 22 (compile-test 10, compile-test-groovy 1, compile-test-kotlin 1, test 10), cached 50 (0 restored), skipped 0 | compiled 4221 files in 2 compiles, 10 with nothing to compile |
+| test ‡ | 53.25 / 240.6 / 2347 (3.7) 20504/0/45 | 57.14 / 166.2 / 3668 (3.0) 20498/0/46 | ran 22 (compile-test 10, compile-test-groovy 1, compile-test-kotlin 1, test 10), cached 50 (0 restored), skipped 0 | compiled 4221 files in 2 compiles, 10 with nothing to compile |
+| cold-build + test | 65.89 / 283.7 / 2347 | 82.95 / 236.9 / 3668 | derived | derived |
 | test-again | 21.62 / 56.4 / 1206 (2.9) 20504/0/45 | 57.76 / 169.0 / 3525 (3.0) 20498/0/46 | ran 1 (test 1), cached 71 (0 restored), skipped 0 | compiled 4221 files in 2 compiles, 10 with nothing to compile |
 | body-edit-test | 27.42 / 121.7 / 2245 (3.0) 20504/0/45 | 61.22 / 172.1 / 2550 (3.0) 20498/0/46 | ran 12 (compile 1, jar 1, sources 1, test 9), cached 60 (0 restored), skipped 0 | compiled 5152 files in 11 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **guava** (Maven, multi-module, large (without guava-gwt)); jk: jk d0af4764, start load 1.47 (tests bounded to com.google.common.base's *Test classes (Surefire -Dtest=com/google/common/base/*Test.java; jk test -S com.google.common.base, the package's own top-level classes)), import 1.4 s, at rest: java 310 MiB ×1, jkd 68 MiB ×1; maven: Maven 3.9.11 on temurin-21.0.13.1+2, start load 1.49 (tip d0af4764) (tests bounded to com.google.common.base's *Test classes (Surefire -Dtest=com/google/common/base/*Test.java; jk test -S com.google.common.base, the package's own top-level classes); Maven Central through Google's mirror (a private settings.xml))
 
@@ -332,9 +357,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.29 / 1.1 / 629 (3.0) | 58.79 / 210.4 / 1650 (4.0) | ran 0, cached 14 (0 restored), skipped 0 | compiled 1292 files in 4 compiles, 2 with nothing to compile |
 | body-edit-build | 7.87 / 37.8 / 1275 (3.0) | 85.17 / 306.3 / 1618 (4.2) | ran 5 (compile 1, jar 1, javadoc 2, sources 1), cached 9 (0 restored), skipped 0 | compiled 1899 files in 6 compiles, 0 with nothing to compile |
 | signature-edit-build | 15.25 / 62.4 / 958 (3.2) | 84.88 / 303.4 / 1708 (3.7) | ran 6 (compile 2, jar 1, javadoc 2, sources 1), cached 8 (0 restored), skipped 0 | compiled 1899 files in 6 compiles, 0 with nothing to compile |
-| test | 33.84 / 92.7 / 1006 (3.1) 627/0/0 | 6.99 / 18.9 / 876 (4.9) 627/0/0 | ran 3 (compile-test 2, test 1), cached 14 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 6 with nothing to compile |
+| test ‡ | 33.84 / 92.7 / 1006 (3.1) 627/0/0 | 6.99 / 18.9 / 876 (4.9) 627/0/0 | ran 3 (compile-test 2, test 1), cached 14 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 6 with nothing to compile |
+| cold-build + test | 77.59 / 246.5 / 1253 | 90.34 / 319.1 / 1625 | derived | derived |
 | test-again | 0.35 / 1.0 / 412 (3.0) 627/0/0 | 6.98 / 18.7 / 844 (4.7) 627/0/0 | ran 0, cached 17 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 6 with nothing to compile |
 | body-edit-test | 9.53 / 49.8 / 1696 (3.0) 627/0/0 | 34.01 / 121.6 / 1055 (4.6)† COMPILATION ERROR : | ran 6 (compile 1, jar 1, javadoc 2, sources 1, test 1), cached 11 (0 restored), skipped 0 | compiled 1206 files in 4 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **spring-petclinic** (Maven, Spring Boot application); jk: jk d0af4764, start load 1.47, import 1.9 s, at rest: java 237 MiB ×1, jkd 86 MiB ×1; maven: Maven 3.9.11 on temurin-25.0.5, start load 1.40 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -344,9 +372,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.13 / 0.5 / 288 (1.6) | 5.27 / 17.1 / 345 (1.8) | ran 1 (java:pom 1), cached 3 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-build | 0.66 / 2.3 / 496 (1.6) | 6.52 / 21.2 / 497 (1.8) | ran 3 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1), cached 1 (0 restored), skipped 0 | compiled 50 files in 2 compiles, 0 with nothing to compile |
 | signature-edit-build | 0.81 / 3.1 / 507 (1.6) | 6.51 / 21.2 / 408 (2.0) | ran 3 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1), cached 1 (0 restored), skipped 0 | compiled 50 files in 2 compiles, 0 with nothing to compile |
-| test | 10.26 / 32.5 / 792 (1.6) 77/0/3 | 16.67 / 50.8 / 942 (2.1) 77/0/0 | ran 2 (java:compile-test 1, java:test 1), cached 4 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test ‡ | 10.26 / 32.5 / 792 (1.6) 77/0/3 | 16.67 / 50.8 / 942 (2.1) 77/0/0 | ran 2 (java:compile-test 1, java:test 1), cached 4 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| cold-build + test | 14.37 / 46.9 / 792 | 23.20 / 72.4 / 942 | derived | derived |
 | test-again | 10.83 / 64.7 / 1108 (1.9) 77/0/3 | 16.62 / 50.0 / 891 (2.4) 77/0/0 | ran 1 (java:test 1), cached 5 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-test | 15.81 / 103.8 / 1551 (2.3) 77/0/3 | 18.31 / 57.7 / 1045 (2.7) 77/0/0 | ran 4 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 50 files in 2 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **quarkus-getting-started** (Maven, Quarkus application); jk: jk d0af4764, start load 1.45, import 1.2 s, at rest: java 232 MiB ×1, jkd 40 MiB ×1; maven: Maven 3.9.11 on temurin-21.0.13.1+2, start load 1.46 (tip d0af4764) (Maven Central through Google's mirror (a private settings.xml))
 
@@ -356,9 +387,12 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | build-again | 0.17 / 0.7 / 264 (1.7) | 4.19 / 14.9 / 386 (1.6) | ran 1 (java:pom 1), cached 3 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-build | 2.46 / 5.5 / 524 (1.7) | 4.70 / 16.3 / 407 (1.6) | ran 3 (java:compile 1, java:jar 1, java:plugin:quarkus-augment 1), cached 1 (0 restored), skipped 0 | compiled 4 files in 2 compiles, 0 with nothing to compile |
 | signature-edit-build | 2.44 / 5.4 / 529 (1.7) | 4.73 / 16.6 / 414 (1.6) | ran 3 (java:compile 1, java:jar 1, java:plugin:quarkus-augment 1), cached 1 (0 restored), skipped 0 | compiled 4 files in 2 compiles, 0 with nothing to compile |
-| test | 4.80 / 16.3 / 624 (1.7) 2/0/0 | 5.97 / 20.4 / 631 (1.7) 2/0/0 | ran 3 (java:compile-test 1, java:plugin:quarkus-test-model 1, java:test 1), cached 4 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test ‡ | 4.80 / 16.3 / 624 (1.7) 2/0/0 | 5.97 / 20.4 / 631 (1.7) 2/0/0 | ran 3 (java:compile-test 1, java:plugin:quarkus-test-model 1, java:test 1), cached 4 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| cold-build + test | 15.37 / 38.1 / 624 | 10.59 / 36.6 / 631 | derived | derived |
 | test-again | 0.13 / 0.5 / 303 (1.9) 2/0/0 | 5.98 / 20.3 / 685 (1.7) 2/0/0 | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
 | body-edit-test | 5.12 / 21.8 / 719 (1.9) 2/0/0 | 6.54 / 21.8 / 714 (1.8) 2/0/0 | ran 5 (java:compile 1, java:jar 1, java:plugin:quarkus-augment 1, java:plugin:quarkus-test-model 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 4 files in 2 compiles, 0 with nothing to compile |
+
+‡ the own tool compiled the tests in its build step; compare `cold-build + test`.
 
 **mockito** (Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests)); jk: jk d0af4764, start load 1.46, import 13.2 s, at rest: java 246 MiB ×1, jkd 52 MiB ×1; gradle: the Gradle wrapper on temurin-17.0.21, start load 1.46 (tip d0af4764) (Maven Central through Google's mirror (an init script); Gradle: daemon and build cache on; configuration cache off (the warm-up build failed with it)), at rest: java 2724 MiB ×3
 
@@ -369,6 +403,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 1.12 / 3.6 / 431 (4.6) | 6.78 / 18.9 / 2805 (2.6) | ran 3 (compile 1, jar 1, sources 1), cached 1 (0 restored), skipped 0 | 16 tasks: 5 executed, 11 up-to-date; ran :mockito-core:compileJava |
 | signature-edit-build | 2.40 / 7.4 / 512 (4.6) | 6.88 / 17.5 / 2885 (2.6) | ran 3 (compile 1, jar 1, sources 1), cached 1 (0 restored), skipped 0 | 16 tasks: 6 executed, 10 up-to-date; ran :mockito-core:compileJava |
 | test | 46.58 / 215.8 / 1279 (4.6) 2213/0/74 | 70.82 / 203.1 / 3501 (2.6) 2199/0/75 | ran 3 (compile-fixtures 1, compile-test 1, test 1), cached 4 (0 restored), skipped 0 | 18 tasks: 6 executed, 12 up-to-date; ran :mockito-core:compileTestFixturesJava :mockito-core:compileTestJava :mockito-core:test :mockito-core:test |
+| cold-build + test | 56.52 / 248.3 / 1279 | 111.35 / 332.8 / 3501 | derived | derived |
 | test-again | 0.21 / 0.8 / 405 (3.4) 2213/0/74 | 1.44 / 3.8 / 2800 (2.7) 2199/0/75 | ran 0, cached 7 (0 restored), skipped 0 | 18 tasks: 1 executed, 17 up-to-date |
 | body-edit-test | 27.75 / 175.1 / 1597 (3.4) 2213/0/74 | 58.36 / 162.5 / 3485 (2.7) 2199/0/75 | ran 4 (compile 1, jar 1, sources 1, test 1), cached 3 (0 restored), skipped 0 | 18 tasks: 4 executed, 14 up-to-date; ran :mockito-core:compileJava :mockito-core:test :mockito-core:test |
 
@@ -381,6 +416,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 1.15 / 5.0 / 906 (3.6) | 1.81 / 6.6 / 1624 (3.0) | ran 10 (compile 4, compile-kotlin 4, jar 1, sources 1), cached 10 (0 restored), skipped 0 | 24 tasks: 10 executed, 14 up-to-date; ran :hoplite-core:compileKotlin :hoplite-yaml:compileKotlin :hoplite-toml:compileKotlin :hoplite-json:compileKotlin |
 | signature-edit-build | 1.16 / 5.9 / 831 (3.6) | 1.53 / 5.6 / 1651 (3.0) | ran 10 (compile 4, compile-kotlin 4, jar 1, sources 1), cached 10 (0 restored), skipped 0 | 24 tasks: 10 executed, 14 up-to-date; ran :hoplite-core:compileKotlin :hoplite-json:compileKotlin :hoplite-yaml:compileKotlin :hoplite-toml:compileKotlin |
 | test | 17.43 / 114.4 / 1868 (3.7)† test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 | 16.50 / 107.7 / 2728 (3.0)† Execution failed for task ':hoplite-core:test'. 263/4/0 | ran 12 (compile-test 4, compile-test-kotlin 4, test 4), cached 20 (0 restored), skipped 0, failed 1 | 29 tasks: 17 executed, 12 up-to-date; ran :hoplite-toml:compileTestKotlin :hoplite-json:compileTestKotlin :hoplite-toml:test :hoplite-yaml:compileTestKotlin :hoplite-json:test :hoplite-toml:test :hoplite-core:compileTestKotlin :hoplite-json:test :hoplite-yaml:test :hoplite-core:test :hoplite-yaml:test |
+| cold-build + test | 32.34 / 167.7 / 1868† | 43.61 / 197.7 / 2728† | derived | derived |
 | test-again | 5.23 / 25.5 / 1385 (4.3)† test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 | 4.15 / 19.3 / 2432 (2.9)† Execution failed for task ':hoplite-core:test'. 263/4/0 | ran 1 (test 1), cached 31 (0 restored), skipped 0, failed 1 | 25 tasks: 5 executed, 20 up-to-date; ran :hoplite-core:test |
 | body-edit-test | 14.30 / 88.5 / 1639 (3.9)† test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 | 10.74 / 68.9 / 3661 (3.0)† Execution failed for task ':hoplite-core:test'. 263/4/0 | ran 9 (compile 1, compile-kotlin 1, compile-test-kotlin 1, jar 1, sources 1, test 4), cached 23 (0 restored), skipped 0, failed 1 | 25 tasks: 10 executed, 15 up-to-date; ran :hoplite-core:compileKotlin :hoplite-core:test :hoplite-yaml:test :hoplite-core:test :hoplite-toml:test :hoplite-json:test :hoplite-yaml:test |
 
@@ -393,6 +429,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 0.01 / 0.0 / 185 (1.2) | 0.47 / 1.2 / 545 (1.4) | ran 0, cached 4 (0 restored), skipped 0 **the edit compiled nothing** | 1 tasks: 1 up-to-date **the edit compiled nothing** |
 | signature-edit-build | 0.01 / 0.0 / 185 (1.2) | 0.47 / 1.0 / 541 (1.4) | ran 0, cached 4 (0 restored), skipped 0 **the edit compiled nothing** | 1 tasks: 1 up-to-date **the edit compiled nothing** |
 | test | 2.47 / 8.7 / 503 (1.2) 40/0/0 | 3.23 / 9.3 / 898 (1.4) 40/0/0 | ran 3 (java:compile-test 1, java:compile-test-groovy 1, java:test 1), cached 4 (0 restored), skipped 0 | 3 tasks: 3 executed; ran :compileTestGroovy :test |
+| cold-build + test | 5.43 / 11.9 / 503 | 7.54 / 20.0 / 898 | derived | derived |
 | test-again | 0.04 / 0.1 / 325 (1.2) 40/0/0 | 0.49 / 1.1 / 560 (1.7) 40/0/0 | ran 0, cached 7 (0 restored), skipped 0 | 3 tasks: 3 up-to-date |
 | body-edit-test | 1.42 / 4.8 / 516 (1.2) 40/0/0 | 2.80 / 7.9 / 906 (1.7) 40/0/0 | ran 3 (java:compile-test 1, java:compile-test-groovy 1, java:test 1), cached 4 (0 restored), skipped 0 | 3 tasks: 2 executed, 1 up-to-date; ran :compileTestGroovy :test |
 
@@ -405,6 +442,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 0.21 / 0.5 / 37 (1.7) | 0.20 / 0.5 / 2 (1.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | signature-edit-build | 0.21 / 0.5 / 37 (1.7) | 0.20 / 0.5 / 2 (1.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | test | 2.82 / 16.7 / 426 (1.7) 402/0/0 | 2.78 / 16.5 / 411 (1.4) 424/0/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 2 packages tested, 0 answered from go's cache |
+| cold-build + test | 6.70 / 34.6 / 426 | 6.46 / 33.8 / 411 | derived | derived |
 | test-again | 0.08 / 0.2 / 39 (1.6) 402/0/0 | 0.06 / 0.2 / 0 (1.4) 424/0/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 2 packages tested, 2 answered from go's cache |
 | body-edit-test | 0.92 / 2.8 / 209 (1.6) 402/0/0 | 0.90 / 2.7 / 155 (1.4) 424/0/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 2 packages tested, 0 answered from go's cache |
 
@@ -417,6 +455,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 25.63 / 27.1 / 521 (1.3) | 25.74 / 27.2 / 458 (1.0) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | signature-edit-build | 25.66 / 27.4 / 505 (1.2) | 25.58 / 27.0 / 457 (1.0) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | test | 29.38 / 46.1 / 508 (1.1) 77/0/1 | 29.55 / 46.1 / 460 (1.0) 80/0/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 1 packages tested, 0 answered from go's cache |
+| cold-build + test | 58.27 / 86.7 / 508 | 58.33 / 86.8 / 460 | derived | derived |
 | test-again | 0.08 / 0.2 / 39 (1.0) 77/0/1 | 0.07 / 0.2 / 2 (0.9) 80/0/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 1 packages tested, 1 answered from go's cache |
 | body-edit-test | 27.95 / 34.4 / 509 (1.0) 77/0/1 | 28.01 / 34.5 / 458 (0.9) 80/0/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 1 packages tested, 0 answered from go's cache |
 
@@ -429,6 +468,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 0.29 / 0.7 / 195 (1.1) | 0.29 / 0.7 / 144 (1.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | signature-edit-build | 0.30 / 0.7 / 190 (1.1) | 0.28 / 0.7 / 31 (1.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | test | 4.09 / 18.4 / 766 (1.1)† test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 | 3.98 / 17.9 / 371 (1.4)† {"Time":"2026-12-02T20:37:35.724843821Z","Action":"fail","Package":"github.com/getsentry/sentry-go","Elapsed":1.26900... 618/3/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 7 packages tested, 0 answered from go's cache |
+| cold-build + test | 11.54 / 57.3 / 766† | 11.24 / 56.3 / 455† | derived | derived |
 | test-again | 1.57 / 1.1 / 251 (1.0)† test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 | 1.54 / 1.0 / 194 (1.3)† {"Time":"2026-12-02T20:37:37.283995621Z","Action":"fail","Package":"github.com/getsentry/sentry-go","Elapsed":1.26} 618/3/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 7 packages tested, 6 answered from go's cache |
 | body-edit-test | 2.33 / 3.8 / 307 (1.0)† test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 | 2.31 / 3.8 / 251 (1.3)† {"Time":"2026-12-02T20:37:39.598594403Z","Action":"fail","Package":"github.com/getsentry/sentry-go","Elapsed":1.26100... 618/3/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 7 packages tested, 5 answered from go's cache |
 
@@ -441,6 +481,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 5.09 / 17.1 / 859 (0.6) | 4.86 / 16.8 / 906 (4.9) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | signature-edit-build | 5.03 / 17.1 / 942 (0.7) | 4.82 / 16.9 / 777 (4.6) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | test | 14.77 / 90.2 / 2857 (1.1)† test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 | 14.59 / 87.8 / 2648 (4.8)† {"Time":"2026-12-02T20:41:32.591435374Z","Action":"fail","Package":"github.com/caddyserver/caddy/v2/caddytest/integra... 642/60/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 22 packages tested, 0 answered from go's cache |
+| cold-build + test | 43.58 / 268.6 / 2857† | 42.09 / 260.0 / 2648† | derived | derived |
 | test-again | 6.74 / 7.1 / 1898 (3.9)† test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 | 6.63 / 5.4 / 1843 (6.5)† {"Time":"2026-12-02T20:41:39.258801374Z","Action":"fail","Package":"github.com/caddyserver/caddy/v2/caddytest/integra... 643/59/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 22 packages tested, 18 answered from go's cache |
 | body-edit-test | 12.51 / 68.2 / 3438 (3.5)† test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 | 13.53 / 66.1 / 3392 (6.0)† {"Time":"2026-12-02T20:41:52.791499118Z","Action":"fail","Package":"github.com/caddyserver/caddy/v2/caddytest/integra... 643/59/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 22 packages tested, 1 answered from go's cache |
 
@@ -453,6 +494,7 @@ tree only. Work left running after a step (go-sqlite3's `cc1` above) is not in a
 | body-edit-build | 4.72 / 6.8 / 1322 (1.1) | 4.46 / 6.7 / 1263 (5.5) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | signature-edit-build | 4.70 / 6.8 / 1321 (1.1) | 4.43 / 6.5 / 1266 (5.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
 | test | 43.40 / 192.4 / 4081 (1.6) 1364/0/13 | 42.22 / 185.6 / 4026 (4.8) 1508/0/13 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 39 packages tested, 0 answered from go's cache |
+| cold-build + test | 83.88 / 443.4 / 4081 | 81.66 / 432.4 / 4026 | derived | derived |
 | test-again | 1.25 / 3.5 / 649 (3.4) 1364/0/13 | 0.81 / 2.0 / 111 (3.4) 1508/0/13 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 39 packages tested, 39 answered from go's cache |
 | body-edit-test | 23.25 / 19.2 / 2530 (3.4) 1364/0/13 | 23.16 / 18.5 / 2410 (3.4) 1508/0/13 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 39 packages tested, 37 answered from go's cache |
 
