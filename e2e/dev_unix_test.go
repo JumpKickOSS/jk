@@ -134,28 +134,45 @@ func alive(pid int) bool {
 	return err == nil || err == syscall.EPERM
 }
 
-// assertGone waits a moment for every pid to be gone, and fails naming the ones that are not
-// (killing them, so nothing outlives the test).
-func assertGone(t *testing.T, pids []int, log string) {
+// assertGone waits for every pid to be gone, logging when each went (counted from since, the
+// moment the session was told to end), and fails naming the ones that are not, each with its
+// state, parent and command line, and the tail of the daemon's log (then kills them, so nothing
+// outlives the test).
+func assertGone(t *testing.T, e *env, pids []int, since time.Time, log string) {
 	t.Helper()
 	// The session's own bound is the application's grace and then the sidecars' (3 s and 15 s)
 	// before a kill; on a runner where a one-second link took twenty, five seconds was too few.
 	deadline := time.Now().Add(time.Minute)
+	gone := map[int]time.Duration{}
 	for {
 		var left []int
 		for _, p := range pids {
+			if _, ok := gone[p]; ok {
+				continue
+			}
 			if alive(p) && !zombie(p) {
 				left = append(left, p)
+			} else {
+				gone[p] = time.Since(since).Round(10 * time.Millisecond)
 			}
 		}
 		if len(left) == 0 {
+			t.Logf("every process gone: %v after the session was told to end", gone)
 			return
 		}
 		if time.Now().After(deadline) {
+			var b strings.Builder
+			for _, p := range left {
+				stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", p))
+				cmdline, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p))
+				fmt.Fprintf(&b, "  pid %d alive %v after the end was asked: stat %q cmdline %q\n", p,
+					time.Since(since).Round(time.Second), strings.TrimSpace(string(stat)), strings.ReplaceAll(string(cmdline), "\x00", " "))
+			}
 			for _, p := range left {
 				_ = syscall.Kill(p, syscall.SIGKILL)
 			}
-			t.Fatalf("processes outlived the session: %v\n%s", left, log)
+			jkd, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+			t.Fatalf("processes outlived the session: %v (gone: %v)\n%s%s\njkd log, last lines:\n%s", left, gone, b.String(), log, tail(string(jkd), 60))
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -252,6 +269,7 @@ func TestDev(t *testing.T) {
 	if len(pids) != 5 { // the sidecar, its child, three apps
 		t.Fatalf("pids %v:\n%s", pids, s.text())
 	}
+	asked := time.Now()
 	if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +281,7 @@ func TestDev(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("jk dev did not stop on Ctrl-C:\n%s", s.text())
 	}
-	assertGone(t, pids, s.text())
+	assertGone(t, e, pids, asked, s.text())
 	if strings.Contains(s.text(), "s3cret-value") {
 		t.Fatal("jk's own secret reached the stream")
 	}
@@ -280,6 +298,7 @@ func TestDevStopsWithoutItsClient(t *testing.T) {
 			s := startDev(t, e, dir, "PORT="+strconv.Itoa(port))
 			s.waitFor("dev-ready", func() bool { return s.count("dev-ready") == 1 })
 			pids := s.pids()
+			asked := time.Now()
 			if how == "client killed" {
 				_ = s.cmd.Process.Kill()
 			} else {
@@ -293,7 +312,8 @@ func TestDevStopsWithoutItsClient(t *testing.T) {
 			case <-time.After(30 * time.Second):
 				t.Fatalf("jk dev did not end:\n%s", s.text())
 			}
-			assertGone(t, pids, s.text())
+			t.Logf("jk dev ended %v after it was told to", time.Since(asked).Round(10*time.Millisecond))
+			assertGone(t, e, pids, asked, s.text())
 		})
 	}
 }

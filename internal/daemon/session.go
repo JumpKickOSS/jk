@@ -284,6 +284,7 @@ func (s *session) submit(ctx context.Context, conn *rpc.Conn, p protocol.SubmitP
 	stop := make(chan struct{})
 	var stopOnce sync.Once
 	unhook := context.AfterFunc(ctx, func() {
+		s.d.log.Info("submit request ended; cancelling its job", "job", j.ID, "verb", p.Verb, "cause", context.Cause(ctx))
 		j.Cancel(errClientCancelled)
 		time.AfterFunc(jobCancelGrace, func() { stopOnce.Do(func() { close(stop) }) })
 	})

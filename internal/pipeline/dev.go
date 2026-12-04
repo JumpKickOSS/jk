@@ -112,6 +112,8 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 		},
 	}
 	err = devloop.Run(ctx, cfg)
+	// Run returns once every process the session started is gone (devloop.Run).
+	p.log.Info("dev session ended; its processes are stopped", "job", job.ID, "err", err, "ctx", context.Cause(ctx))
 	var f *devloop.Failure
 	switch {
 	case errors.As(err, &f):
