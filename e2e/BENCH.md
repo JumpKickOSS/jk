@@ -7694,3 +7694,34 @@ after the formatter's line breaks (committed) a second build left nothing to do;
 bocaminipc-2, main then this branch (start loads 1.4 and 2.4): cold 57.5 / 57.9 s, no-op 0.127 /
 0.131 s, settled no-op 0.113 / 0.110 s, body edit 0.594 / 0.574 s, ABI edit 15.1 / 14.8 s, after
 idle 1.94 / 1.98 s (a 7-CPU box: not comparable with the workstation's 37.6 s above).
+
+## Branch `lint-guard`: lint runs under `jk guard`, not `jk build` or `jk test` (2026-12-03, worker w-lint; JK-42FVY)
+
+The owner's decision (roadmap decision 10): `[java.lint]` runs under `jk guard` and `jk test -g`;
+`run-on = "build"` puts it back in every verb that builds the jar, under the same step keys
+(`PH/LintVerb.java`). An indication, not a comparison: one session series run of commons-io's jk
+arm on this branch (the workstation, shared, start load 2.6; each step's load below), against the
+last recorded figures with lint in `build` and `test`. No base arm was run beside it.
+
+| step | before: wall / CPU / peak (source, load) | this branch: wall / CPU / peak (load) |
+|---|---|---|
+| cold-build | 26.0 s / 120 s / 966 MiB (series `final`, tip `15e85495`, 13.2) | 4.5 s / 28 s / 516 MiB (5.6) |
+| body-edit-build | 14.4 s / 80 s / 931 MiB (`final`, 15.1) | 0.5 s / 3 s / 530 MiB (5.9) |
+| body-edit-test | 126.7-127.7 s / 905-914 s / 1,298-1,323 MiB (branch `test-heap`'s new arm, three runs, 6.9-7.6) | 125.7 s / 847 s / 817 MiB (8.7) |
+
+The builds no longer run Checkstyle, PMD and SpotBugs (4 actions against 7); `body-edit-test`'s
+wall is unchanged (the tools ran beside the suite, off its critical path), its peak falls about
+490 MiB and its CPU about 60 s. Maven's `body-edit-test` the same day as `test-heap`'s: 232.0 s /
+1,438 MiB; Maven's cold `package` in `final`: 14.0 s. 6274/0/26 as before.
+
+**Verification** (each stage under the heavy lock): the pack assembled; the pinned jk's guard over
+`packs/java/jvm` clean (54 checks), a second leaves `git status` empty (the formatter's line break
+in `LintVerbTest`, committed); `KeyContract` unchanged; pack-host and toolchain unit tests (50, the
+classes touched) pass; `scripts/ci/checks.sh` rc 0; `go test ./e2e ./packs/java/...`: e2e ok (419
+s), packs/java failed only `TestJavaSaysWhatItDoesNotBuild/lint` offline (the lock pins
+Checkstyle whatever the verb; made network-only, then the package passed offline, and its three
+lint cases with `JK_PACK_JAVA_NETWORK=1`); the lint e2e tests with `JK_E2E_NETWORK=1` pass.
+`TestSelfHostJavaTree` (its tree has no lint) at load 3.8: cold 37.0 s, no-op 0.111 s, body edit
+0.407 s, ABI edit 10.3 s, after idle 1.35 s (the last recorded: 37.6, 0.107, 0.397, 10.4, 1.35);
+tree peak 2,630 MiB against 2,081 recorded (2,353 in a run at load 8.3 before it): not attributed,
+the plan of a tree without `[java.lint]` is unchanged by this branch, and not re-measured.
