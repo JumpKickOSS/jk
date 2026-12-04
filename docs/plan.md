@@ -2207,7 +2207,9 @@ member (zero-config, no `jk.toml` needed), `[node] version`, `.nvmrc`, `.node-ve
 Homebrew, PATH) or installed by jkd's toolchain service from the catalog the pack translates from
 nodejs.org's index (archives checked against each release's `SHASUMS256.txt`); `npm ci` keyed on
 `package.json`, the lock and `.npmrc`, kept by the digest of `node_modules/.package-lock.json`
-(store digest: a build's own writes under `node_modules` leave it current); the build script's
+(store digest: a build's own writes under `node_modules` leave it current; on a miss, a new jk
+home or a changed `package.json` or lock, `npm ci` runs over the `node_modules` there, whichever
+home installed it: JK-MHQCT, `TestNodeModulesAfterNewHome`); the build script's
 output (static files, or a server) cached and restored; the test script with Vitest's and `node
 --test`'s JUnit reports collected; `jk run` starts Next.js standalone (staged with its static files),
 SvelteKit adapter-node and (not run here) Nuxt servers. A Java member that depends on a Node member (or names it

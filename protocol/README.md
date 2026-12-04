@@ -265,7 +265,9 @@ be or lie under the same path, and an in-tree output may not lie under jkd's out
 gets a small link list beside them, the links made after the files on restore), `packed` (the tree
 as one archive blob, links and executable bits kept), or `digest` (only the digest: a hit needs
 the output on disk still to have it, else the action runs; jkd never clears such an output, so the
-tool that owns it, an installer or an incremental compiler, updates it in place; for a delegate
+tool that owns it, an installer or an incremental compiler, updates it in place, whatever earlier
+run, under this jk home or another, left it there (refused only when it is a link, or not a
+directory for a `dir` output, not a regular file for a `file` one); for a delegate
 tool that owns its incrementality, this is the mode between "store everything" and "always run").
 An action names its toolchain and, in `tools`, further toolchains (node beside a JDK, dotnet beside
 node), each keyed by its exact identity; each, the toolchain first, contributes its kind's

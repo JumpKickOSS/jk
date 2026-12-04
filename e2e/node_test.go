@@ -167,3 +167,99 @@ func TestNodeFrontEnd(t *testing.T) {
 		t.Errorf("a front end without a lock built green or said nothing: %s", r)
 	}
 }
+
+// nodeLinked is a workspace of one Node member (web) whose one dependency is a package in its own
+// tree (greet, "file:greet"), so npm ci needs no registry yet writes node_modules (a link to
+// greet and the install marker, node_modules/.package-lock.json).
+func nodeLinked(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "linked")
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"linked\"\nversion = \"1.0.0\"\n\n[workspace]\nmembers = [\"web\"]\n")
+	writeFile(t, filepath.Join(dir, "web/jk.toml"), "name = \"web\"\npack = \"node\"\n")
+	writeFile(t, filepath.Join(dir, "web/package.json"), `{
+  "name": "web",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": { "greet": "file:greet" },
+  "scripts": { "build": "node build.mjs" }
+}
+`)
+	writeFile(t, filepath.Join(dir, "web/package-lock.json"), `{
+  "name": "web",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": { "name": "web", "version": "1.0.0", "dependencies": { "greet": "file:greet" } },
+    "greet": { "version": "1.0.0" },
+    "node_modules/greet": { "resolved": "greet", "link": true }
+  }
+}
+`)
+	writeFile(t, filepath.Join(dir, "web/greet/package.json"), "{ \"name\": \"greet\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n")
+	writeFile(t, filepath.Join(dir, "web/greet/index.js"), "module.exports = () => \"hello\";\n")
+	writeFile(t, filepath.Join(dir, "web/build.mjs"), `import fs from "node:fs";
+import { createRequire } from "node:module";
+const greet = createRequire(import.meta.url)("greet");
+fs.mkdirSync("dist", { recursive: true });
+fs.writeFileSync("dist/index.html", "<p>" + greet() + "</p>\n");
+`)
+	return dir
+}
+
+// TestNodeModulesAfterNewHome (JK-MHQCT): a node_modules an install under another jk home left
+// (that home since deleted) does not stop the next home's build: the install is a miss there, npm
+// ci runs over it and the build passes. So does an install that misses under the same home
+// because package.json changed. Both once failed with "node_modules/.package-lock.json is a link
+// (or not a directory)": the marker, a regular file, was judged as if it had to be a directory.
+// Needs Node and npm on PATH (skips before any work without them); no registry, no network and
+// no Java pack.
+func TestNodeModulesAfterNewHome(t *testing.T) {
+	for _, tool := range []string{"node", "npm"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s on PATH: the node pack discovers Node there (it would download one otherwise)", tool)
+		}
+	}
+	first := newEnv(t)
+	dir := nodeLinked(t)
+	marker := filepath.Join(dir, "web", "node_modules", ".package-lock.json")
+	page := filepath.Join(dir, "web", "dist", "index.html")
+	if r := first.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	if fi, err := os.Lstat(marker); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("npm ci left no install marker (%v): the test proves nothing", err)
+	}
+
+	// The home replaced: its daemon stopped, the home deleted, a new one.
+	first.stopDaemon()
+	if err := os.RemoveAll(first.home); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(page); err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t)
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build under a new home over the old node_modules: %s", r)
+	}
+	if b, err := os.ReadFile(page); err != nil || !strings.Contains(string(b), "hello") {
+		t.Fatalf("the page was not built under the new home: %q %v", b, err)
+	}
+
+	// The same home, package.json changed: the install misses and runs over node_modules again.
+	writeFile(t, filepath.Join(dir, "web/package.json"), `{
+  "name": "web",
+  "version": "1.0.1",
+  "private": true,
+  "dependencies": { "greet": "file:greet" },
+  "scripts": { "build": "node build.mjs" }
+}
+`)
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build after package.json changed: %s", r)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "web", "node_modules", "greet")); err != nil {
+		t.Errorf("node_modules lost its dependency: %v", err)
+	}
+}

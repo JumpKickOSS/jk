@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/protocol"
 )
 
 // victimTree is a directory outside the workspace laid out like an output tree (a file where
@@ -119,6 +120,45 @@ func TestOutputsNeverThroughALink(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// An output its tool updates in place (store digest) is judged by its kind: a file output that
+// is a regular file passes (the install marker an earlier install left, under this home or one
+// since deleted: JK-MHQCT), one that is a link is refused, as is a directory output that is a
+// link or a file.
+func TestInPlaceOutputJudgedByKind(t *testing.T) {
+	ws := t.TempDir()
+	web := filepath.Join(ws, "web")
+	if err := os.MkdirAll(filepath.Join(web, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{cfg: Config{WorkspaceRoot: ws}}
+	pa := &PlannedAction{Dir: web, Root: ws}
+	pa.ID = "web:node:install"
+	file := protocol.OutputDecl{Name: "modules", Path: "node_modules/.package-lock.json", Kind: "file", Base: protocol.BaseMember, Store: protocol.StoreDigest}
+	marker := filepath.Join(web, "node_modules", ".package-lock.json")
+	if err := m.judgeOutput(pa, file); err != nil {
+		t.Fatalf("an absent marker: %v", err)
+	}
+	if err := os.WriteFile(marker, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.judgeOutput(pa, file); err != nil {
+		t.Fatalf("a marker an earlier install left is refused: %v", err)
+	}
+	dir := protocol.OutputDecl{Name: "d", Path: "node_modules/.package-lock.json", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreDigest}
+	if err := m.judgeOutput(pa, dir); err == nil {
+		t.Fatal("a directory output that is a file passed")
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "victim"), marker); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if err := m.judgeOutput(pa, file); err == nil || !strings.Contains(err.Error(), "is a link") {
+		t.Fatalf("a marker that is a link: %v", err)
+	}
 }
 
 // JudgeOutputPath anchors at the first root that holds the path: the workspace for its own

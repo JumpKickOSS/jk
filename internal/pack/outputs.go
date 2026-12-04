@@ -84,15 +84,25 @@ func recordPrefix(o protocol.OutputDecl) string {
 
 // judgeOutput refuses output o of pa when its path, walked from the workspace root as the kernel
 // walks it, passes a link (or a Windows junction, or anything but a directory) before it, and
-// when it is itself one and its tool updates it in place (store digest, never cleared). A
-// repository could otherwise commit its output directory, or a directory on the way to a
-// member's outputs, as a link, and a build would clear and write wherever it points. A link
-// into a directory the user named ([Config.OutputLinksInto]) is the user's choice and passes.
+// when it is itself a link and its tool updates it in place (store digest, never cleared): a
+// directory output must then be a directory, a file output a regular file (the install marker
+// node_modules/.package-lock.json an earlier install left, under this home or another, is one
+// and passes). A repository could otherwise commit its output directory, or a directory on the
+// way to a member's outputs, as a link, and a build would clear and write wherever it points. A
+// link into a directory the user named ([Config.OutputLinksInto]) is the user's choice and passes.
 func (m *Manager) judgeOutput(pa *PlannedAction, o protocol.OutputDecl) error {
 	if pa.outputBase(o.Base) == "" {
 		return fmt.Errorf("%s: output %s is relative to the workspace root, and jkd has none", pa.ID, o.Name)
 	}
-	return m.JudgePath(pa.ID+": output "+o.Name, pa.outputPath(o), o.Store == protocol.StoreDigest)
+	what, p := pa.ID+": output "+o.Name, pa.outputPath(o)
+	inPlace := o.Store == protocol.StoreDigest
+	if err := m.JudgePath(what, p, inPlace && o.Kind == "dir"); err != nil || !inPlace || o.Kind == "dir" {
+		return err
+	}
+	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s: %s is a link (or not a regular file); jk does not let a tool write an output through a link (remove %s; the next build makes it again)", what, p, p)
+	}
+	return nil
 }
 
 // JudgePath is [JudgeOutputPath] over the manager's workspace, output and state roots and the
