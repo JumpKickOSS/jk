@@ -89,7 +89,7 @@ func corpJar(t *testing.T) []byte {
 	src := filepath.Join(t.TempDir(), "Secret.java")
 	write(t, src, "package com.corp;\n\npublic final class Secret {\n    public static String word() { return \"corp\"; }\n}\n")
 	classes := t.TempDir()
-	if out, err := exec.Command(filepath.Join(jdkHome(), "bin", "javac"), "-d", classes, src).CombinedOutput(); err != nil {
+	if out, err := exec.Command(filepath.Join(jdkHome(), "bin", exe("javac")), "-d", classes, src).CombinedOutput(); err != nil {
 		t.Fatalf("javac: %v\n%s", err, out)
 	}
 	class, err := os.ReadFile(filepath.Join(classes, "com/corp/Secret.class"))
@@ -115,9 +115,7 @@ func corpJar(t *testing.T) []byte {
 // URL), and without any login the build fails naming the realm. The secret is in no output and
 // no jkd log line.
 func TestJavaLoginsAsJkReadsThem(t *testing.T) {
-	if testing.Short() || jdkHome() == "" {
-		t.Skip("starts JVMs; needs a JDK 25 or later")
-	}
+	javaPacks(t) // skips before corpJar's javac where there is no assembled pack or no JDK
 	repo := newCredsRepo(t)
 	settings := func(server, bind bool) string {
 		var b strings.Builder
@@ -203,6 +201,8 @@ func TestJavaLoginsAsJkReadsThem(t *testing.T) {
 // machine, a CI runner) it fails naming the package and leaves jk-lock.toml byte for byte, never
 // dropping the row (JK-NRF9X).
 func TestJavaLockKeepsAVanishedDependency(t *testing.T) {
+	// javaEnv first: it skips where there is no assembled pack or no JDK, which corpJar's javac needs.
+	a := javaEnv(t)
 	jar := corpJar(t)
 	pom := []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
@@ -243,7 +243,7 @@ func TestJavaLockKeepsAVanishedDependency(t *testing.T) {
 	write(t, filepath.Join(dir, "jk.toml"), text)
 	lockFile := filepath.Join(dir, "jk-lock.toml")
 
-	a := online(javaEnv(t))
+	online(a)
 	if r := a.jk(dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock with the repository serving secret-lib: %s", r)
 	}

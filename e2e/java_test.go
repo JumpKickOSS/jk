@@ -33,8 +33,9 @@ func javaEnv(t *testing.T) *env {
 	return javaEnvWith(t, func(dir string) javatest.Stores { return javatest.Seed(t, dir, nil) })
 }
 
-// javaEnvWith is javaEnv with the private stores seed makes under a directory it is given.
-func javaEnvWith(t *testing.T, seed func(dir string) javatest.Stores) *env {
+// javaPacks is the packs directory with an assembled Java pack and a JDK to run it, or a skip
+// naming what is missing. A test that runs a JDK tool or the pack before javaEnv calls this first.
+func javaPacks(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("starts JVMs")
@@ -59,6 +60,13 @@ func javaEnvWith(t *testing.T, seed func(dir string) javatest.Stores) *env {
 	if jdkHome() == "" {
 		t.Skip("no JDK 25 or later (JAVA_HOME or ~/.jdks)")
 	}
+	return packs
+}
+
+// javaEnvWith is javaEnv with the private stores seed makes under a directory it is given.
+func javaEnvWith(t *testing.T, seed func(dir string) javatest.Stores) *env {
+	t.Helper()
+	packs := javaPacks(t)
 	parallel(t, jvmSlots) // before newEnv: this test holds a JVM slot, not a general one
 	e := newEnv(t)
 	e.vars = append(e.vars, "JK_PACKS="+packs)
