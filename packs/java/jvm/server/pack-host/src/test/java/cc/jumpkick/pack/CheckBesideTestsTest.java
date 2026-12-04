@@ -11,7 +11,14 @@ class CheckBesideTestsTest {
 
     private static Map<String, Object> step(String stage) {
         return J.obj(
-                "id", "m:java:plugin:" + stage, "kind", Plugins.KIND_STEP, "stage", stage, "cost", J.obj("childBytes", 7L));
+                "id",
+                "m:java:plugin:" + stage,
+                "kind",
+                Plugins.KIND_STEP,
+                "stage",
+                stage,
+                "cost",
+                J.obj("childBytes", 7L));
     }
 
     /** In a verb that runs the tests, every check step holds the one lock; other steps are left alone. */
