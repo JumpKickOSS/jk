@@ -69,7 +69,7 @@ on a JDK outside it Maven would read another build. Delete the line to lift it.
 
 | Verb | What |
 |---|---|
-| `jk build` (`-S` skips tests) | Compile, test and package the workspace or `-m` members |
+| `jk build` (`-S` skips tests) | Compile, test and package the workspace or `-m` members; with `-S` the test sources are not compiled, so a change that breaks test code shows at the next `jk test` or plain `jk build` |
 | `jk test` | Build and run the tests ([tests.md](tests.md)) |
 | `jk run` | Build, then start `[java.application] main` on the member's JDK |
 | `jk format [--check]` | Format Java and Kotlin (ktfmt) with jk's formatter; `--style` picks a style |

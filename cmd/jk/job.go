@@ -42,7 +42,7 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 		cmd.Params = []args.Param{{Name: "ARGS", Help: "Arguments for the program", Arity: args.ZeroOrMore}}
 	}
 	if verb == "build" || verb == "install" || verb == "publish" {
-		cmd.Options = append(cmd.Options, args.Flag("Skip tests: compile and package only", "-S", "--skip-tests"))
+		cmd.Options = append(cmd.Options, args.Flag("Skip tests: compile and package only (test sources are not compiled)", "-S", "--skip-tests"))
 	}
 	if verb == "build" {
 		cmd.Options = append(cmd.Options, args.Flag("Also train the program's startup cache from a run of it", "-T", "--aot-cache"))

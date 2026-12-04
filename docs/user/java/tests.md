@@ -26,7 +26,8 @@ and a bare name (`FooTest`) is that simple name in any package. A source file is
 selector.
 
 Note that `-S` means *select* on `jk test` and *skip tests* on `jk build`, `install` and
-`publish`.
+`publish`. With `-S` on those verbs the test sources are not compiled, so a change that breaks
+test code shows at the next `jk test` or plain `jk build`.
 
 The selection reaches the harness in the plan request. An unknown class, suite or profile is a plan
 error. If a selection is set that the harness does not report applying, the job fails and says so
