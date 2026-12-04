@@ -180,30 +180,40 @@ func TestManyTestCases(t *testing.T) {
 	if limit := int64(8<<20 + 64<<10); held > limit {
 		t.Errorf("-O jsonl: jkd held %s of unsent cases at once, want at most %s", mib(held), mib(limit))
 	}
-	// The resident set: the 8 MiB held cost up to three times that (the collector lets the heap
-	// reach twice what is live; the event index; the batches being written): 22 MiB over the plain
-	// run here on four loaded CPUs, 24 to 35 MiB on CI's loaded runners. Holding every case
-	// unsent would be about 180 bytes a case, twice that resident: 70 MiB for these 200,000.
-	if limit := plain + 40<<20 + 16*int64(jn); bounds && growth > limit {
-		t.Errorf("-O jsonl: jkd grew %s for %d cases, %s without it; want at most %s", mib(growth), jn, mib(plain), mib(limit))
+	// The resident set, against what the run's cases weigh: the bytes the client received. Holding
+	// them unsent would keep that many bytes live and up to twice that resident (the collector lets
+	// the heap reach twice what is live); within the cap jkd keeps the 8 MiB held, a few MiB of
+	// index, and the collector's headroom over them. Measured on four loaded CPUs: 8 to 15 MiB
+	// over the plain run (22 to 24 before the stream stopped keeping a view of the log's array
+	// across its writes, JK-4DV84), against 66 MiB received for these 200,000 cases; CI's loaded
+	// 4-vCPU runners, whose collector runs late, read 44 before that change. The bound scales with
+	// the run, the headroom does not: a fixed allowance over the plain run (40 MiB, then) was what a
+	// runner at load 25 measured, not what jkd holds.
+	if limit := plain + int64(len(r.stdout)); bounds && growth > limit {
+		t.Errorf("-O jsonl: jkd grew %s for %d cases, %s without it; want at most %s (the plain run's growth and the %s of cases the client received)",
+			mib(growth), jn, mib(plain), mib(limit), mib(int64(len(r.stdout))))
 	}
 }
 
-// heapReturned waits for the home's jkd to return its free heap to the system, its idle pass
-// after a job (cmd/jkd returnFreed), up to half a minute.
+// heapReturned waits, up to half a minute, until the home's jkd has returned its free heap to the
+// system since its last job finished: its idle pass after a job (cmd/jkd returnFreed). The pass
+// may have run before this is called (a slow runner spends longer than the pass's ten seconds
+// reading the last run's files), so the log is read for one after the last "job finished" line,
+// not for one after the call.
 func heapReturned(t *testing.T, home string) {
 	t.Helper()
-	count := func() int {
+	returned := func() bool {
 		b, _ := os.ReadFile(transport.Paths(home).Log)
-		return strings.Count(string(b), "idle: heap returned to the system")
+		s := string(b)
+		job := strings.LastIndex(s, `"msg":"job finished"`)
+		return strings.LastIndex(s, `"msg":"idle: heap returned to the system"`) > job
 	}
-	was := count()
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if count() > was {
+		if returned() {
 			return
 		}
 	}
-	t.Logf("jkd did not return its heap within 30s (idle passes logged: %d)", was)
+	t.Logf("jkd did not return its heap within 30s of its last job")
 }
 
 // lastHeldPeak is the heldPeakBytes of the last "job finished" line in a home's jkd log: the most
