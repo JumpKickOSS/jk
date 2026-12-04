@@ -7568,3 +7568,13 @@ base `body-edit-test` 26.7 / 1,269, 27.6 / 1,356, 31.6 / 1,311; new 31.1 / 1,415
 23.6 / 1,183 (start loads 2.5-3.0). The same steps start at the same times in both (checkstyle
 0.18-0.55 s, beside the test JVMs); the peak is the test JVMs and the host, within the spread. Its
 walls swing 23-33 s with the container runtime's attempts, on both trees.
+
+**Verification** (the workstation, shared; each stage under the heavy lock): the pack assembled;
+the pinned jk's guard over `packs/java/jvm` clean (54 checks), two builds of it leave `git status`
+empty but for the formatter's line breaks in the new test, committed; `KeyContract` SUITE
+re-recorded `06f9ecde93af` from the guard's own message; `scripts/ci/checks.sh` rc 0; `go test
+./e2e ./packs/java/...` ok (e2e 368 s, packs/java 381 s); `TestSelfHostJavaTree` passed at load 7.9:
+cold 37.6 s, tree peak 2,081 MiB, no-op 0.107 s, body edit 0.397 s, ABI edit 10.4 s, after idle
+1.35 s (the last recorded: cold 37.1-37.2 s, no-op 0.106-0.112 s, body edit 0.434 s, ABI 10.3-10.4 s,
+after idle 1.36 s). `TestJavaLintBesideTests` fails on main's pack (the two tools' windows overlap)
+and passes on this branch's; `TestJavaLint` passes; `CheckBesideTestsTest` (pack-host) passes.
