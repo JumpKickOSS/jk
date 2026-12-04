@@ -298,6 +298,18 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**Resolve and plan costs, branch `resolve-costs` (2026-12-03, JK-6GA6J).** Measured on the quiet
+box (`e2e/BENCH.md`, "Branch `resolve-costs`"), three alternating pairs: spock-example's warm build
+0.75–0.85 → 0.32–0.34 s (the Java-only jk 0.58–0.60): its resolve asked the POM's snapshot
+repository, declared ahead of Central, for every jar Central's copy held and for checksums of files
+it has not got; now the POM holder's copy settles a warm artifact, checksums of a missing body are
+not asked, a mostly-missing repository's checksums follow the body, and a lost `fetch/get` is
+cancelled at jkd. Version lists are no longer asked of jk's shelf and Google's Maven for groups
+neither serves (assertj 64 + 64 → 0), and a job warms the pack's JDK catalog beside its plan (the
+bind's 0.4–0.7 s after a fresh home's resolve → under 1 ms). Locks byte-identical on spock-example,
+assertj and spring-petclinic. Open: assertj's fresh-home build (19.9–23.5 against 14.6–15.1 s), and
+a background resolve after `jk import` (written up, not built).
+
 **The first build after `jk import`, branch `build-step` (2026-12-03, JK-T5W0C, JK-1EZZN).**
 Attributed per phase on the quiet box (`e2e/BENCH.md`, "Branch `build-step`"): the fresh-home
 `build -S` losses to the Java-only jk are the resolve its import does and the Go import leaves to

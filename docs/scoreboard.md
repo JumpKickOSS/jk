@@ -614,7 +614,9 @@ compressed with zstd: the renderer reads an events file only for a failing test 
   longer restarts the import's pack host nor downloads the jars its resolve fetched again;
   spock-example's loss is its POM's snapshot repository, asked ahead of Central for every
   coordinate (the Java-only jk imports its Gradle build, Central first): warm, its build 0.7–1.1
-  against 0.5–0.6 s since that repository's not-found outlives the pack host (2.2–2.4 s before);
+  against 0.5–0.6 s since that repository's not-found outlives the pack host (2.2–2.4 s before),
+  and since branch `resolve-costs` 0.32–0.34 against 0.58–0.60 s (fresh home level: 2.1–3.0
+  against 2.1–4.7 s; assertj's fresh-home build 19.9–23.5 against 14.6–15.1 s);
   the four Apache Commons builds against the Java-only jk's first attempt, which stopped in its
   lint (`checkstyle failed (exit 1) before writing its report`): commons-lang
   23.5 against 20.4 s and 1,825 against 1,271 MiB, commons-text 23.1 against 20.9 s,

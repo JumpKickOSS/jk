@@ -270,9 +270,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   dependency graph's resolve, which the old import does and the Go import leaves to the first
   build; import and build together the Go jk wins all three by 2–4×, and from warm stores its
   build wins assertj (11.7–12.4 against 12.4–13.1 s) and spring-petclinic (3.0–3.4 against
-  5.6–6.0 s) at well under the old's peak, and loses spock-example by 0.1–0.6 s. The
+  5.6–6.0 s) at well under the old's peak, and since branch `resolve-costs` spock-example too
+  (0.32–0.34 against 0.58–0.60 s: the warm resolve asks the network nothing). The
   first build keeps the import's pack host, a jar the resolve fetched is not downloaded again, and
-  a repository's not-found outlives the pack host process.
+  a repository's not-found outlives the pack host process. Fresh home, `build -S` alone:
+  spock-example is level (2.1–3.0 against 2.1–4.7 s), assertj still loses (19.9–23.5 against
+  14.6–15.1 s: its resolve, then tool resolves one after another).
   **The JVM tree** (branch `jvmtree`, `e2e/BENCH.md` "The JVM tree"): the pack's planner, compiler and
   test driver are one JVM, `jk-java`, and a cold suite forks at most two test JVMs; measured against
   the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and

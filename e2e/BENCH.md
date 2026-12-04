@@ -7593,3 +7593,94 @@ assembles leave `git status` empty; the pinned jk's guard over `packs/java/jvm` 
 packs/java 384 s, load 3.7 → 12.9); `TestSelfHostJavaTree` passed at load 6.6: cold 37.5 s, no-op
 0.108 s, body edit 0.426 s, ABI edit 10.5 s, tree peak 2,096 MiB, level with the last recorded
 (37.2 s, 0.106 s, 10.4 s at load 3.6); one run, so a difference under a few percent is noise.
+
+## Branch `resolve-costs`: what the first build's resolve and plan still cost (2026-12-03, worker w-resolve, JK-6GA6J)
+
+The scoreboard's harness (`TestRealProjects`, `JK_E2E_SCOREBOARD_UNTIL=build`, one system per run,
+the Go jk and the Java-only jk 0.60.0 alternating, three rounds) on bocaminipc-2 (7 CPUs, 20 GiB;
+its neighbour box shares the host, so start loads are 1.7–2.8, each run started below 3). Main is
+`012bd2c9`, "after" is this branch's first three commits. Build wall s (`success` read first;
+every run green), the step's load in brackets; requests are the job's `network` section:
+
+| project | Go jk main | Java-only jk (same rounds) | Go jk after | Java-only jk (same rounds) | requests main / after |
+|---|---|---|---|---|---|
+| spock-example, warm | 0.85, 0.81, 0.75 (0.1–2.6) | 0.51, 0.56, 0.63 | **0.32, 0.33, 0.34** (2.1–2.7) | 0.58, 0.60, 0.58 | 47–61 / 1–3 |
+| spock-example, cold | 2.76, 2.95, 2.81 (0.9–2.6) | 3.23, 1.75, 1.75 | 2.07, 2.99, 2.41 (1.9–2.4) | 4.68, 2.47, 2.11 | 262–267 / 213–214 |
+| assertj, cold | 23.0, 27.3, 20.5 (0.9–2.4) | 14.4, 14.3, 14.9 | 19.9, 22.9, 23.5 (2.0–2.3) | 14.6, 15.1, 14.7 | 2,209–2,243 / 2,083–2,125 |
+
+The lock each build wrote (`jk-lock.toml`) is byte-identical before and after in all nine pairs
+(spock warm and cold, assertj), and spring-petclinic's cold lock main against after (below).
+
+**Where the time went** (`JK_PHASES`, which now marks each planning call and each `fetch/get`):
+
+- *Warm spock-example, 0.65–0.73 s of plan* was not the plan cache (a timed build is the first in
+  its daemon and its copy has no lock yet; nothing to hit) but `deps/resolve` (588–730 ms) asking
+  the network over full stores: 32–36 requests to Sonatype's snapshot repository, which the POM
+  declares ahead of Central. (a) Each jar: `RepoGroup.tryFetchFrom`'s local probe walked repository
+  order and asked every repository ahead of the first copy on disk, so the snapshot repository was
+  asked for every jar Central's copy held, though cold the POM's holder is asked first and settles
+  it (17 requests). (b) Each `.pom.sha1`/`.sha256` and `.jar.sha1`/`.sha256`: `DownloadLeg.stream`
+  starts the checksum reads beside the body; the body's not-found cancelled them before their own
+  404 arrived, so `JkdFetch` never kept their miss and every resolve asked them again (30), and
+  jkd finished each request nobody waited for (`Rpc.call` sent no `$/cancel`).
+- *Cold spock-example*: the same three requests per coordinate at the snapshot repository (79–82
+  of 262–267), six at a time (the host's permits), and after the resolve the bind asked
+  JetBrains' JDK feed (`toolchain/catalog`, 0.43–0.73 s) before planning actions.
+- *assertj*: `RepoGroup.availableVersions` read every catalog at once when a version was wanted,
+  the bound specialists' (jumpkick.build, Google's Maven) too, then skipped their answers: 64 + 64
+  version lists for groups neither serves; and the same JDK feed after the resolve (0.52 s).
+
+**Changed.** (1) The POM holder's copy on this machine settles the artifact, as its network
+answer does cold (`RepoGroup.tryFetchFrom`). (2) The specialists' catalogs are a second wave,
+started only when the eligible repositories left a wanted version unlisted
+(`availableVersions`): 64 + 64 → 0 version lists on assertj (3 + 3 POM requests remain, for
+`io.micrometer:docs:1.4.1`, which Central lacks). (3) A repository that has missed more bodies
+than it served has its checksums read after the body (`DownloadLeg`); a checksum beside a file
+whose miss is kept is not asked (`JkdFetch`); an interrupted call sends `$/cancel` (`Rpc`):
+Sonatype's requests 79–82 → 45 cold, 32–36 → 0–1 warm. (4) A job starts the pack's toolchain
+catalog beside its plan when the copy on disk is stale, and the bind waits for that ask
+(`binder.warmCatalogs`, `toolchain.Service.WarmPackCatalog`): bind 0.43–0.73 s → under 1 ms.
+Tests: `RepoGroupOrderTest` (an earlier repository that answers 400 ms late but has the file
+still wins, POM and jar; the warm jar is asked of no repository ahead of its holder; a specialist
+is asked only for a version the eligible catalogs lack), `DownloadLegSidecarsTest`,
+`JkdFetchTest.aChecksumBesideAFileTheRepositoryHasNotGotIsNotAsked`, `RpcCancelTest`,
+`TestWarmPackCatalogIsTheBindsAnswer`; `RepoGroupOrderTest`'s last two and `DownloadLegSidecarsTest` fail with their fix taken out.
+
+**Losses, stated.** assertj's fresh-home build alone still loses, 19.9–23.5 against 14.6–15.1 s:
+its resolve is 8.6 s of 2,083 requests (the Java-only jk resolved in its import, 28–70 s), and its
+last 3 s are tool resolves one after another (TestNG's engine, the Groovy and Kotlin compilers:
+`kotlin-compiler-embeddable`'s jar alone 1.2 s, then six Kotlin jars fetched one at a time).
+spock-example cold is level (2.07–2.99 against 2.11–4.68): its resolve still waits for the
+snapshot repository's 404 on each of 37 POMs and 6 version lists, which Maven's order requires
+when nothing is remembered (the misses are kept for the next resolve).
+
+**spring-petclinic, cold** (the lock check's project; Go jk only, main and after alternated):
+its lock is byte-identical in all 17 runs, and its requests fall 2,584–2,594 → 2,324 (129 + 135
+version lists to Google's Maven and jk's shelf → 1 + 3). Its resolve, though, is not settled: in
+the first eight pairs after was slower in every one (10.2–22.2 against 8.7–16.3 s, medians 13.6
+against 9.7), in the last six level (9.3–12.7 against 9.5–10.8). Three variants of this branch,
+each with one change taken out (the version-list waves, the holder's copy, the checksum commit;
+the catalog warm too, two runs), were no faster than the branch, and the average request's
+latency at Google's mirror swung 30–57 ms between runs, which moves the resolve more than any of
+them. Stated as unexplained, not as level.
+
+**Background resolve after `jk import` (item 5): not built.** A plan cache hit for the first build
+needs a lock: `deps/resolve` without one is "an answer that moved the lock" and is never kept, so a
+background resolve would either write `jk-lock.toml` the user did not ask for, or only warm the
+pack host's process memos and the stores (the warm row above: 0.3 s). The second is safe if it is
+a job of its own in jkd's list (visible, bounded by a time cap, read-only: `ResolveOnly`, no lock
+written), cancelled by the next job on the workspace or a manifest change, and never started by a
+non-interactive import (CI); JK-6NK8C is the precedent for work outliving its verb.
+
+**Gate.** `scripts/ci/checks.sh` on the workstation (shared): rc 1 once (`TestWatchBuild`: the
+first build's "Build successful" not yet printed when "watching:" was, start load 3.4; passes three
+times alone), then rc 0 (343 s, start load 4.3). On bocaminipc-2: `go test ./e2e ./packs/java/...`
+e2e ok (938 s), packs/java failed once in `TestJavaHungTestIsNamed` (no `java:test-hung` within its
+20 s idle timeout, load rising to 6.4 during the suites) and passed twice alone (23.3 s each);
+the pinned jk's guard over `packs/java/jvm` clean (54 checks, no `KeyContract` change asked), and
+after the formatter's line breaks (committed) a second build left nothing to do; JUnit:
+`RepoGroupOrderTest`, `DownloadLegSidecarsTest` and the `RepoGroup*` suites of `server/io`,
+`JkdFetchTest`, `RpcCancelTest` (`scripts/ci/java-pack-tests.sh`). `TestSelfHostJavaTree` on
+bocaminipc-2, main then this branch (start loads 1.4 and 2.4): cold 57.5 / 57.9 s, no-op 0.127 /
+0.131 s, settled no-op 0.113 / 0.110 s, body edit 0.594 / 0.574 s, ABI edit 15.1 / 14.8 s, after
+idle 1.94 / 1.98 s (a 7-CPU box: not comparable with the workstation's 37.6 s above).
