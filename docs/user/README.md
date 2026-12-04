@@ -2,7 +2,7 @@
 
 These pages describe what the code in this repository does today. Each page ends with
 **What is missing**: the gaps found in the code, `docs/plan.md` (Status) and `docs/parity.md`.
-Nothing here has been released yet (see [install.md](install.md)).
+The current release is 0.70.2; [install.md](install.md) says how to install it.
 
 ## Two products, one engine
 
@@ -58,7 +58,7 @@ JumpKick Java:
 
 ## What is missing
 
-- No release exists. Every page describes a build from source.
+- Pages describe the code on `main`, which can be ahead of the latest release (`CHANGELOG.md`).
 - Supported languages today: Go (harness in this repository) and Java, Kotlin, Groovy and Scala
   (the Java harness, whose JVM code is in `packs/java/jvm`). TypeScript, SQL, Python and the rest are planned (`docs/roadmap.md`).
 - Driving an unmodified Maven or Gradle build is not done; Java goes through JumpKick Java only.

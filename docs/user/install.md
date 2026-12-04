@@ -1,9 +1,9 @@
 # Install
 
-**Not released yet.** No release has been published and no release signing key exists. The
-installers and `jk self` are implemented and tested only against a local file server
-(`e2e/self_test.go`, `internal/release`, `docs/design/release.md`). Until a release exists, build
-from source (below).
+The current release is 0.70.2 (`CHANGELOG.md`), for Linux and macOS on amd64 and arm64 and for
+Windows on amd64 and arm64. 0.70.0 and 0.70.1 were withdrawn: their archives are no longer on the
+release site or on GitHub, and only their git tags remain. Install with the installers, Homebrew
+or Scoop, or build from source (below).
 
 ## The installers
 
@@ -32,16 +32,45 @@ the binaries in `$JK_HOME/bin`. They read:
 What they check before installing anything: the signature on `LATEST` and on `SHA256SUMS`
 (ed25519, verified with `openssl`), then the archive against `SHA256SUMS`. A failed check installs
 nothing. `install.sh` needs `curl` or `wget`, `openssl`, `tar`, and `sha256sum` or `shasum`. It
-supports Linux and macOS on amd64 and arm64. `install.ps1` needs `openssl.exe` (Git for Windows has
-one).
+supports Linux and macOS on amd64 and arm64. `install.ps1` runs under Windows PowerShell 5.1 and
+PowerShell 7, and needs `openssl.exe` (Git for Windows has one).
 
 Each version is unpacked to `$JK_HOME/versions/<v>`; `versions/current` and `versions/previous`
 record which is active. A running `jk` keeps its file: the old binary is renamed aside. If
 `$JK_HOME/bin` is not on `PATH`, the installer prints the line to add.
 
-A release builds its key into both installers and into `jk`; `JK_RELEASE_KEYS` adds others. Until
-0.70.0 is published, the installers in this repository have no key built in and need
-`JK_RELEASE_KEYS`.
+A release builds its key into both installers and into `jk`; `JK_RELEASE_KEYS` adds others.
+
+`install.sh --with-java` (or `JK_INSTALL_WITH=java`) also installs the Java pack's files, verified
+against the same `SHA256SUMS`. Without it, jk fetches them into `$JK_HOME/pack-payloads` the first
+time a Java project needs them; `jk pack install java` fetches them at any time (for a CI image, or
+a machine about to go offline).
+
+## Homebrew
+
+macOS and Linux, from the tap `JumpKickOSS/homebrew-tap`:
+
+```
+brew install jumpkickoss/tap/jk
+```
+
+The formula installs `jk`, `jkd` and `jk-gocacheprog` from the same archives as the installers,
+checked against the digests it pins. Homebrew owns those files: update with `brew upgrade jk`, not
+`jk self update`. jk keeps its state in `~/.jk` (`JK_HOME` moves it), and fetches the Java pack's
+files there as above.
+
+## Scoop
+
+Windows, from the bucket `JumpKickOSS/scoop-bucket`:
+
+```
+scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket
+scoop install jumpkick/jk
+```
+
+The manifest installs the Windows archive, checked against the digest it pins, and puts `jk`,
+`jkd` and `jk-gocacheprog` on `PATH` through Scoop's shims. Scoop owns those files: update with
+`scoop update jk`, not `jk self update`. State and the Java pack's files go to `~\.jk` as above.
 
 ## `jk self`
 
@@ -51,7 +80,8 @@ A release builds its key into both installers and into `jk`; `JK_RELEASE_KEYS` a
 | `jk self rollback` | Make the version before the last update current again |
 | `jk self status` | Which version is installed, and the one rollback returns to |
 
-`jk self` reads `JK_RELEASES_URL` and `JK_RELEASE_KEYS` like the installers.
+`jk self` reads `JK_RELEASES_URL` and `JK_RELEASE_KEYS` like the installers. It is for an install
+made by the installers; a Homebrew or Scoop install is updated by its package manager.
 
 ## `jk wrapper`
 
@@ -77,9 +107,11 @@ for bash, zsh, fish and pwsh.
 
 ## What is missing
 
-- 0.70.0, the first release, is prepared but not published (`CHANGELOG.md`;
-  `docs/design/release.md`, the runbook). The Java pack ships inside every archive (about 130 MB).
-- No Homebrew tap or Scoop bucket yet: the release carries `jk.rb` and `jk.json`.
-- The macOS binaries are not notarized; the user service is systemd only.
-- `install.ps1` runs under PowerShell 7 (tested on Linux); Windows PowerShell 5.1 has not run it.
+- Only the latest release can be installed; 0.70.0 and 0.70.1 cannot (withdrawn).
+- The formula and the manifest were tried, with the previous release's files, on macOS arm64
+  (`brew audit`, install, `brew test`) and Windows amd64 (`scoop install`) only; Linux, Intel Macs,
+  Windows arm64 and upgrades through either have not been tried. The formula has no `livecheck`
+  block.
+- The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
+  and Homebrew are not); the user service is systemd only.
 - `jk activate` does not write an rc-file block.
