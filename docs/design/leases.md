@@ -881,3 +881,51 @@ taught run (the largest 640 → 353 MiB), the tree 2,422 → 2,268 MiB, wall and
 over three pairs. A loss not attributed: jackson-core's first run 40–210 MiB over main's in three
 pairs. Not measured: the 24-core workstation's commons-io (the rule's two JVMs are a unit test
 there).
+
+## 17. Branch `test-heap`: what holds a test step's peak over the own tool's (JK-47RXW, JK-EGXNS)
+
+Status: built (2026-12-03, worker w-heap). The session series' test steps over Maven's (petclinic
+1.55 against 1.01 GiB, commons-io 1.27 against 0.88, gson 1.09 against 0.52, guava 1.67 against 1.15
+on the second quiet box) were read again on main `b49764b9` as process trees (the session series now
+traces each step, `JK_E2E_SCOREBOARD_TRACE=1`, and the pack host's heap and native memory were
+sampled with `jcmd` beside it; `e2e/BENCH.md`, "Branch `test-heap`").
+
+**No row is the learned heap.** commons-io's suite sets its own `-Xmx25M` and guava's its own
+`-Xmx1536M`: nothing is learned for either (section 16). gson's and petclinic's test JVMs start on
+the learned heap's floor, 256 MiB (130 % of 34-67 MiB and of 123 MiB), every run the same: the 130 %
+rule does not ratchet them up. What holds each peak:
+
+- **commons-io, `body-edit-test`: the imported lint beside the tests.** `jk test` is the build with
+  tests, so a body edit reruns Checkstyle, PMD and SpotBugs, and the three ran at once beside the
+  test JVMs: 1.1-1.3 GiB of tool JVMs (SpotBugs 604 MiB at most) over the host (416) and the test
+  JVMs (324), 1,878 MiB against Maven's 1,438, whose `test` runs no lint. The `test` and
+  `test-again` steps (no lint) peak 764-825 against Maven's 833-920.
+- **gson, `test`: the host compiling six test modules.** The session's `jk build -S` compiles no
+  tests and Maven's `package` does, so jk's first `test` compiles them, six at once in the host,
+  beside the first suites' JVMs: the host 854-950 MiB resident (heap 520 committed, 180-450 used;
+  metaspace and class space 142, code 88, GC 34, compiler arenas 20-60, about 100 not tracked), the
+  test JVMs 130-190 MiB each. 1,292-1,448 against Maven's 855 on the workstation, 961 against 533 on
+  a 7-CPU, 20 GiB cgroup (Maven's surefire fork takes a quarter of RAM as its heap ceiling, so its
+  peak follows the machine). `body-edit-test` (nothing to compile but the edit) is under Maven's.
+- **petclinic: not over any more.** 1,048-1,135 against 1,124 (`test`), 1,181-1,415 against 1,259
+  (`body-edit-test`) on the workstation, 1,038 against 1,114 on the 7-CPU cgroup: the quiet box's
+  1.55 GiB was its Checkstyle and test JVMs before the later branches. One Spring test JVM at
+  256 MiB of heap is 620-760 MiB resident (metaspace, code, threads), as large as Maven's fork.
+
+**Changed: check steps one at a time beside tests.** An action's cost may name locks
+(`protocol.Cost.Locks`, the scheduler's named mutexes, not keyed). The Java pack's check steps take
+`java:check-beside-tests` where the verb also runs the member's tests (`Plugins.CHECK_BESIDE_TESTS_LOCK`):
+the tools run in turn while the suite runs, off the critical path; `jk build -S` still runs them
+together, where they are the critical path (section 13). Measured, three alternated pairs on commons-io (`e2e/BENCH.md`): `body-edit-test` 1,885-1,947 →
+1,298-1,323 MiB (Maven 1,438) at 125.9-127.4 → 126.7-127.7 s (0.4 s on average, inside the base
+runs' spread), CPU and counts equal; petclinic (one check step) within its spread.
+
+**Tried and not kept.** The host at `-XX:GCTimeRatio=4`: gson's `test` peak 1,292-1,368 → 1,216-1,234
+MiB at equal walls (three pairs), but on jk's tree it cost 0.5-1.7 s of cold wall (branch `hostmem`,
+the comment in `PackHostMain.javacArgv`); not changed. The serial collector for test JVMs
+(`JAVA_TOOL_OPTIONS`, two runs): 10-30 MiB less per small JVM, gson's `test` peak unchanged (the host
+holds it); not changed.
+
+**Left.** gson's `test` is the host's compile of the tests (which verb compiles tests is a product
+decision: Maven's `package` does, `jk build -S` does not); which verb runs an imported lint is
+JK-42FVY's.

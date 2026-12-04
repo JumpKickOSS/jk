@@ -202,7 +202,12 @@ and hoplite jk's `test` 23.2 → 17.4 s (load 3.8 → 3.7); caddy's go `test-aga
   3.6 GiB).
 - **Peak memory above the own tool's** in Maven test steps: spring-petclinic `body-edit-test` 1.55
   against 1.05 GiB, commons-io 1.24 against 0.89, gson `test` 1.28 against 0.54, guava
-  `body-edit-test` 1.70 against 1.06. The test JVMs start from the learned heap.
+  `body-edit-test` 1.70 against 1.06. The test JVMs start from the learned heap. Read again on main
+  `b49764b9` (branch `test-heap`, `e2e/BENCH.md`): none of the four is the learned heap (gson's and
+  petclinic's JVMs start at its 256 MiB floor, commons-io and guava set their own); commons-io's was
+  its three lint tools at once beside the test JVMs (now one at a time where the verb runs tests),
+  gson's is the host compiling the six members' tests (`jk build -S` compiles none, Maven's
+  `package` does), petclinic's is no longer over on the workstation or on a 7-CPU, 20 GiB cgroup.
 - **At rest, jk keeps jkd and a pack host** (260–705 MiB in all, with assertj and hoplite holding two
   JVMs) where Maven leaves nothing. The Gradle daemons keep more: mockito 2.7 GiB, hoplite 1.9,
   spock-example 0.5.

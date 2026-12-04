@@ -7475,3 +7475,96 @@ while the user reads its report, would hide the first build's resolve in practic
 (5) mockito's import (136.8 against 121.8 s, its own Gradle with `--no-scan`) and its build peak
 (1,406 against 1,293 MiB; the board run on `60b6e0ed` recorded 1.4 → 0.4 GiB) were not
 re-measured here.
+
+## Branch `test-heap`: what holds a test step's peak over Maven's; check steps one at a time beside the tests (2026-12-03, worker w-heap; JK-47RXW, JK-EGXNS)
+
+The session series (`TestSessionSeries`, `docs/scoreboard.md`) on the workstation (24 threads, 30 GiB,
+shared with two other workers; Temurin 17/21/25, Maven 3.9.11), one project at a time under the
+heavy lock, each arm waiting for a one-minute load under 3 (`JK_E2E_SESSION_IDLE_LOAD=3`); the
+harness now writes every step's process tree (`JK_E2E_SCOREBOARD_TRACE=1`: pid, parent, resident
+set and command line every 250 ms) and takes variables for the jk arm (`JK_E2E_SESSION_JK_ENV`),
+and the pack host's heap and native memory were read with `jcmd GC.heap_info` and
+`VM.native_memory` (NMT through `JK_PACK_HOST_JVM_ARGS`) twice a second beside it. Peak is the
+tree's, as the series reads it; wall is the command's. `success` (exit and counts) was read first:
+commons-io green in both arms (6274 passed); gson red in both as before (jk its 2 JPMS cases,
+Maven's run stopping at test-jpms); petclinic green under Maven (77), 79/2 under jk (below).
+
+**Before, main `b49764b9`** (one round, both arms; test step wall s / tree peak MiB, the step's
+start load in brackets):
+
+| project | step | jk | Maven |
+|---|---|---|---|
+| commons-io | test | 125.4 / 825 (8.9) | 227.5 / 920 (4.3) |
+| | test-again | 123.7 / 764 (6.1) | 227.9 / 833 (3.0) |
+| | body-edit-test | 127.0 / **1,878** (7.8) | 232.0 / 1,438 (4.0) |
+| gson | test | 8.7 / **1,448** (4.0) | 6.4 / 855 (6.0) |
+| | test-again | 0.8 / 935 (4.4) | 6.4 / 832 (6.2) |
+| | body-edit-test | 3.4 / 1,067 (4.4) | 17.5 / 1,320 (6.1) |
+| spring-petclinic | test | 23.4 / 1,113 (2.6) | 11.3 / 1,124 (2.9) |
+| | test-again | 2.7 / 633 (2.4) | 11.3 / 1,134 (3.3) |
+| | body-edit-test | 22.9 / 1,181 (2.5) | 12.2 / 1,259 (3.8) |
+
+The same two rows on a 7-CPU, 20 GiB cgroup (`systemd-run --user --scope -p MemoryMax=20G taskset
+-c 0-6`, the quiet box's shape; jkd and the JVMs read the cgroup's memory): gson jk 8.7 / 961, 0.8 /
+628, 3.8 / 853 against Maven 5.8 / 533, 5.7 / 582, 16.6 / 1,107; petclinic jk 25.7 / 848, 2.3 / 565,
+22.6 / 1,038 against 11.0 / 887, 10.8 / 989, 11.7 / 1,114. Maven's surefire fork names no heap, so
+its ceiling is a quarter of RAM and its peak follows the machine (gson 533 there, 855 here).
+guava was not run (its suites set `-Xmx1536M`: no learned heap; branch `heapnotes` has it level).
+The Java-only jk 0.60.0 fails to compile commons-io's and gson's tests (branch `heapnotes`, board2);
+its petclinic test peak is 1.6 GiB on the scoreboard's table (`docs/scoreboard.md`).
+
+**Attribution** (the trace at each peak; `docs/design/leases.md` section 17):
+
+- *commons-io `body-edit-test`*: the edit reruns the imported lint, which `jk test` plans (the build
+  with tests), and its three tools ran at once beside the test JVMs: at 3 s SpotBugs 400 (604 at
+  most), PMD 391, Checkstyle 298, the host 416, two test JVMs 297 (the suite's own `-Xmx25M`, one
+  class per JVM), jkd 59. Without lint (`test`, `test-again`) the step is under Maven's. Maven's
+  peak is its own JVM (593-1,093 MiB, the end's JaCoCo report) and one 25 MiB fork (326).
+- *gson `test`*: the host compiles the six members' tests (the session's `jk build -S` compiles
+  none; Maven's `package` compiled them), beside the first suites' JVMs. The host at its peak:
+  1,019 MiB resident, heap 536 committed (180-450 used), metaspace and class space 142, code 88,
+  GC 34, compiler arenas 20-60, symbols 11, threads 11, about 100 not tracked by NMT. The test JVMs
+  130-190 MiB each at the learned 256 MiB heap (34-67 MiB used). Maven: its JVM 363 and one fork 492.
+- *petclinic*: not over Maven's on either shape. Its one Spring test JVM at 256 MiB of heap (123 MiB
+  at its fullest) is 620-760 MiB resident, as Maven's fork; the host 270-400. The wall is not
+  memory: jk's test JVM finds this box's container runtime and runs `PostgresIntegrationTests`
+  (2 failures, 12 s), which the harness's Maven run does not count.
+- *The learned heap*: gson's and petclinic's test JVMs start at the 256 MiB floor on every run (130 %
+  of 34-67 and of 123 MiB); commons-io and guava set their own. No row's excess is the 130 % rule,
+  and the remembered demand did not climb between the three test steps.
+
+**Tried, not kept.** The host at `-XX:GCTimeRatio=4` (`JK_PACK_HOST_JVM_ARGS`), gson, three
+alternated pairs (start loads 2.3-2.9): `test` 1,292 / 1,368 / 1,326 → 1,231 / 1,234 / 1,216 MiB,
+`body-edit-test` 1,131-1,223 → 1,147-1,176, cold build 702-833 → 664-702, walls equal (8.7-8.9 s);
+branch `hostmem` measured 0.5-1.7 s of cold wall on jk's tree for it, so it stays out. The serial
+collector for test JVMs (`JAVA_TOOL_OPTIONS=-XX:+UseSerialGC`, two runs against one): 10-30 MiB less
+per small JVM, gson's `test` peak unchanged (1,324-1,326).
+
+**Changed: check steps one at a time where the verb runs the tests.** `protocol.Cost.Locks` (the
+scheduler's named mutexes, not keyed); the Java pack's check steps take `java:check-beside-tests`
+in a verb that runs the member's tests. A/B, jk arm only, main `b49764b9` (base) against this branch
+(new), alternated (base first in pairs 1 and 3), each arm's start load in brackets; body-edit-test
+wall s / peak MiB, and the session's other test steps' peaks:
+
+commons-io, three pairs (6274/0/26 on every run):
+
+| pair | arm (start load) | body-edit-test | its load | test / test-again peaks | CPU of body-edit-test |
+|---|---|---|---|---|---|
+| 1 | base (2.3) | 127.4 s / 1,885 | 9.1 | 786 / 771 | 916 s |
+| 1 | new (2.9) | 127.7 s / **1,323** | 6.9 | 766 / 782 | 905 s |
+| 2 | new (2.9) | 126.8 s / **1,308** | 7.6 | 806 / 799 | 910 s |
+| 2 | base (2.9) | 126.7 s / 1,886 | 7.1 | 761 / 750 | 904 s |
+| 3 | base (2.8) | 125.9 s / 1,947 | 7.2 | 815 / 765 | 913 s |
+| 3 | new (2.9) | 126.7 s / **1,298** | 7.4 | 783 / 769 | 914 s |
+
+Maven's `body-edit-test` the same day: 232.0 s / 1,438. The peak falls 562-649 MiB, under Maven's;
+the wall is 0.1-0.8 s longer in the three pairs (0.4 s on average, 0.3 %, inside the spread of the
+base runs, 125.9-127.4 s): Checkstyle, PMD and SpotBugs now end about 11 s into a 127 s step instead
+of 7 s, and the host settles between them (265-321 MiB at each tool's start, 416 before). The
+other steps, which run no lint, are level (cold build 10.4-10.6 against 10.5-10.8 s).
+
+spring-petclinic (one check step, Checkstyle: nothing to serialise; the control), three pairs:
+base `body-edit-test` 26.7 / 1,269, 27.6 / 1,356, 31.6 / 1,311; new 31.1 / 1,415, 24.0 / 1,364,
+23.6 / 1,183 (start loads 2.5-3.0). The same steps start at the same times in both (checkstyle
+0.18-0.55 s, beside the test JVMs); the peak is the test JVMs and the host, within the spread. Its
+walls swing 23-33 s with the container runtime's attempts, on both trees.

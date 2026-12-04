@@ -3047,6 +3047,22 @@ host JDK's download note come from the same steps (`packDir`, `bootHost`) for `j
 build (`TestReleaseShipsJavaPack` now makes the first use `jk new`, and fails without the sink;
 `TestNotingDialWritesTheDaemonsNotes`).
 
+**What holds a test step's peak over Maven's; check steps one at a time beside the tests** (branch
+`test-heap`, worker w-heap, 2026-12-03; tickets JK-47RXW, JK-EGXNS; `docs/design/leases.md` section 17,
+`e2e/BENCH.md` "Branch `test-heap`"). The session series' test peaks over Maven's read again as
+process trees (the series now traces each step and takes variables for the jk arm): none is the
+learned heap (gson's and petclinic's JVMs start at its 256 MiB floor, commons-io and guava set their
+own). commons-io's `body-edit-test` (1,878 against 1,438 MiB) was its three imported lint tools at
+once beside the test JVMs; an action's cost may now name locks (`protocol.Cost.Locks`, the
+scheduler's named mutexes, not keyed), and the Java pack's check steps take one where the verb
+runs the member's tests, so the tools run in turn off the critical path: commons-io `body-edit-test` 1,885-1,947 → 1,298-1,323 MiB over three
+alternated pairs at 0.1-0.8 s more of a 127 s wall (inside the spread). gson's
+`test` is the host compiling six members' tests (1.0 GiB resident: heap 536 committed, metaspace
+142, code 88), which Maven's `package` compiled; petclinic is no longer over. Not kept: the host at
+`GCTimeRatio=4` (gson about 90 MiB lower at equal walls, but branch `hostmem`'s cold-wall cost on
+jk's tree), the serial collector for test JVMs (10-30 MiB a JVM, no peak moved). Tests:
+`TestJavaLintBesideTests`, `TestNodeCarriesCostLocks`.
+
 ## 9. Risks
 
 | Risk | Guard |

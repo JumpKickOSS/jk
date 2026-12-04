@@ -493,7 +493,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   and ties the go command on the five Go rows (0.97× cobra to 1.01× caddy). Losses: jkd's resident memory
   in every Go step and at rest (sentry-go's `test` peak 766 against 371 MiB), go-sqlite3's own graph pass
   still compiling cgo after the last step, commons-io's CPU (imported lint in `build`), test JVM peaks above
-  Maven's on four rows. Since the earlier run (`23314cbb`): commons-lang's failing suite run again 155.8 →
+  Maven's on four rows (branch `test-heap`, JK-47RXW/JK-EGXNS: none is the learned heap; commons-io's
+  `body-edit-test` was its three lint tools at once beside the tests, now one at a time where the verb
+  runs tests, 1,885 → 1,308-1,323 MiB at equal wall against Maven's 1,438; gson's `test` is the host
+  compiling six members' tests, which Maven's `package` had compiled; petclinic is no longer over). Since the earlier run (`23314cbb`): commons-lang's failing suite run again 155.8 →
   3.5 s (session 1.53× → 2.64×); nothing left compiling after sentry-go's last step (at rest 1,124 → 45
   MiB); guava selected by its bare package, the same 627 cases.
   **Main's clean run** (branch `board2`, worker S52, main `60b6e0ed`: all eighteen and every system
