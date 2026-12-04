@@ -153,6 +153,37 @@ class JkdFetchTest {
         assertThat(jkd.asked).hasSize(7);
     }
 
+    @Test
+    void aChecksumBesideAFileTheRepositoryHasNotGotIsNotAsked(@TempDir Path tmp) throws Exception {
+        // The checksum reads start beside the body's and are cancelled once the body is not found,
+        // so their own misses are seldom kept: the body's miss answers for them.
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        String base = "https://oss.sonatype.org/content/repositories/snapshots/g/a/1/a-1";
+        URI jar = URI.create(base + ".jar");
+        jkd.missing.add(jar.toString());
+        jkd.missing.add(base + ".pom.sha1");
+        JkdFetch fetch = new JkdFetch(jkd, "snapshots", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        RepoCredential anon = new RepoCredential.Anonymous();
+
+        // A checksum whose body's answer is not known yet is asked.
+        assertThat(fetch.fetch(URI.create(base + ".pom.sha1"), anon)).isEmpty();
+        assertThat(fetch.fetch(jar, anon)).isEmpty();
+        assertThat(jkd.asked).hasSize(2);
+        for (String sidecar : List.of(".sha1", ".sha256", ".sha512", ".md5", ".asc")) {
+            assertThat(fetch.fetch(URI.create(base + ".jar" + sidecar), anon)).isEmpty();
+        }
+        assertThat(jkd.asked).as("no checksum of the missing jar is asked").hasSize(2);
+        assertThat(JkdFetch.sidecarBody(URI.create(base + ".jar.sha256"))).contains(jar);
+        assertThat(JkdFetch.sidecarBody(jar)).isEmpty();
+
+        // A forced session asks past it.
+        Session s = SessionContext.current();
+        Session forced = s.withConfig(s.config().withForce(true));
+        SessionContext.where(forced, () -> fetch.fetch(URI.create(base + ".jar.sha1"), anon));
+        assertThat(jkd.asked).hasSize(3);
+    }
+
     private static CentralMirror noMirror(Path tmp) {
         return CentralMirror.isolated(tmp.resolve("mirror-off"), false);
     }

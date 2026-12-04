@@ -74,6 +74,17 @@ final class DownloadLeg {
      */
     private final Set<String> checksumNotes = ConcurrentHashMap.newKeySet();
 
+    /**
+     * Bodies this repository served, and those it said it has not got: while it has missed more
+     * than it served, the sidecars of its next body are read after the body arrives rather than
+     * beside it, so a repository asked ahead of the one that has a file (a POM's snapshot repository
+     * declared before Central: spock-example's) costs one request per file, not three, and its
+     * permits are not spent on checksums of files it has not got.
+     */
+    private final AtomicInteger bodiesServed = new AtomicInteger();
+
+    private final AtomicInteger bodiesMissed = new AtomicInteger();
+
     DownloadLeg(
             String name,
             URI baseUrl,
@@ -271,8 +282,11 @@ final class DownloadLeg {
      */
     private Streamed stream(Coordinate coord, String relativePath, URI uri, Path tmp, @Nullable Vouch vouch)
             throws IOException, InterruptedException {
-        // The sidecars travel beside the body, so the check costs no round trip of its own.
-        ChecksumSidecars sidecars = vouch != null ? vouch.start(transport, credentialFor(vouch.artifact())) : null;
+        // The sidecars travel beside the body, so the check costs no round trip of its own, unless
+        // this repository mostly answers that it has not got the file (bodiesMissed).
+        boolean beside = bodiesMissed.get() <= bodiesServed.get();
+        ChecksumSidecars sidecars =
+                vouch != null && beside ? vouch.start(transport, credentialFor(vouch.artifact())) : null;
         MessageDigest digest = Hashing.newSha256();
         long size;
         TransferBoard board = SessionContext.current().io().transfers();
@@ -280,9 +294,14 @@ final class DownloadLeg {
         TransferBoard.Transfer transfer =
                 artifactFile(coord, relativePath) ? board.openArtifact(label) : board.open(label);
         try {
-            RepoTransport.Body body = transport
-                    .fetchBody(uri, credentialFor(uri))
-                    .orElseThrow(() -> new MavenRepo.ArtifactNotFoundException("not found in " + name + ": " + uri));
+            Optional<RepoTransport.Body> answered = transport.fetchBody(uri, credentialFor(uri));
+            if (answered.isEmpty()) {
+                bodiesMissed.incrementAndGet();
+                throw new MavenRepo.ArtifactNotFoundException("not found in " + name + ": " + uri);
+            }
+            bodiesServed.incrementAndGet();
+            RepoTransport.Body body = answered.get();
+            if (vouch != null && sidecars == null) sidecars = vouch.start(transport, credentialFor(vouch.artifact()));
             transfer.started(body.length());
             try (InputStream in = body.in();
                     OutputStream out = new DigestOutputStream(Files.newOutputStream(tmp), digest)) {

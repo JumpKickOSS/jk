@@ -317,6 +317,11 @@ final class Rpc {
         Map<?, ?> r;
         try {
             r = answer.get();
+        } catch (InterruptedException interrupted) {
+            // The peer is told, so the work stops there too: a fetch/get whose leg lost to an earlier
+            // repository's answer is not left holding one of jkd's requests to that host.
+            notify("$/cancel", J.obj("id", id));
+            throw interrupted;
         } catch (ExecutionException e) {
             throw new Failure(REQUEST_FAILED, method + ": " + e.getCause());
         } finally {

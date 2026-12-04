@@ -19,6 +19,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -104,6 +105,22 @@ final class JkdFetch implements RepoTransport {
         if (path.endsWith("/maven-metadata.xml") || path.contains("-SNAPSHOT")) return null;
         if (RepositorySpec.loopback(uri.getHost())) return null;
         return metadata.resolve("misses").resolve(Hashing.sha256Hex(uri.toString()));
+    }
+
+    /** The checksum and signature suffixes a repository publishes beside a file. */
+    private static final List<String> SIDECARS =
+            List.of(".sha1", ".sha256", ".sha512", ".md5", ".asc");
+
+    /** The file {@code uri} is a checksum or signature of, when it is one. */
+    static Optional<URI> sidecarBody(URI uri) {
+        String s = uri.toString();
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null) return Optional.empty();
+        for (String suffix : SIDECARS) {
+            if (s.endsWith(suffix) && s.length() > suffix.length()) {
+                return Optional.of(URI.create(s.substring(0, s.length() - suffix.length())));
+            }
+        }
+        return Optional.empty();
     }
 
     /** A miss kept within {@code ttl}. */
@@ -220,9 +237,14 @@ final class JkdFetch implements RepoTransport {
         if (Resolutions.offlineByEnv() && !RepositorySpec.loopback(uri.getHost())) throw new OfflineException(uri);
         Path miss = missFile(uri);
         // A forced session asks past what was remembered, as RepoMisses lets it.
-        if (miss != null
-                && !SessionContext.current().config().forceOr(false)
-                && knownMiss(miss, MavenMetadataCache.DEFAULT_TTL)) return null;
+        if (miss != null && !SessionContext.current().config().forceOr(false)) {
+            if (knownMiss(miss, MavenMetadataCache.DEFAULT_TTL)) return null;
+            // A checksum beside a file this repository has not got is not there either: the body's
+            // miss answers for it. Its reads start beside the body's and are cancelled once the body
+            // is not found, so their own misses are seldom kept, and each resolve asked them again.
+            Path bodyMiss = sidecarBody(uri).map(this::missFile).orElse(null);
+            if (bodyMiss != null && knownMiss(bodyMiss, MavenMetadataCache.DEFAULT_TTL)) return null;
+        }
         Path got = route(uri);
         if (miss != null) keepMiss(miss, got == null);
         return got;
