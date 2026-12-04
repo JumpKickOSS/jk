@@ -11,12 +11,12 @@ import (
 // Within reports whether p is root or lies under it, once both are resolved through symbolic
 // links ([RealPath]): a link inside root that points out of it does not count as inside. On
 // Windows and macOS, whose usual file systems fold case, the comparison does too. On Windows a p
-// on a volume that is neither a drive letter nor root's own (a share \\host\share, a device
-// \\.\x, a \\?\ path) is outside without being opened: resolving it would connect to that host.
+// on a share, a device or a \\?\ path ([RemoteVolume]) other than root's own volume is outside
+// without being opened: resolving it would connect to that host.
 func Within(root, p string) bool {
 	root = RealPath(root)
-	if foreignVolume(root, p) {
-		return false
+	if !SameRemoteVolume(p, root) {
+		return false // not opened ([RemoteVolume])
 	}
 	p = RealPath(p)
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {

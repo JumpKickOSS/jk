@@ -55,12 +55,14 @@ func TestWithinWindowsVolumes(t *testing.T) {
 		}
 	}
 	// TEST-NET-1 (RFC 5737) routes nowhere: opening a path there waits for SMB's timeout.
-	for _, share := range []string{`\\192.0.2.1\share\ws`, `\\192.0.2.1`, `//192.0.2.1/share/ws`, `\\192.0.2.1\share\..\..\ws`} {
+	for _, share := range []string{`\\192.0.2.1\share\ws`, `\\192.0.2.1`, `//192.0.2.1/share/ws`, `\\192.0.2.1\share\..\..\ws`, `\\?\UNC\192.0.2.1\share\ws`, `\??\UNC\192.0.2.1\share\ws`} {
 		start := time.Now()
 		if Within(ws, share) {
 			t.Errorf("%s was taken as inside", share)
 		}
-		if d := time.Since(start); d > 2*time.Second {
+		d := time.Since(start)
+		t.Logf("%s: outside in %s", share, d)
+		if d > 2*time.Second {
 			t.Errorf("Within took %s over %s: it tried to open it", d, share)
 		}
 	}

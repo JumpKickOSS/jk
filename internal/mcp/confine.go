@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"slices"
 	"strings"
 
 	"jumpkick.build/jk/internal/osfile"
@@ -48,6 +49,30 @@ func (cf Confinement) Allows(workspaces []string, path string) bool {
 	return false
 }
 
+// RemoteRefusal is the refusal of path when it is on a share, a device or a \\?\ path
+// (osfile.RemoteVolume, Windows) that none of workspaces and Roots is on, nil otherwise or with
+// confinement off. Checked before anything opens path: opening \\host\share connects to host with
+// the user's credentials. Every confined door takes it: the HTTP routes' paths, a bound session's
+// arguments (through Allows, osfile.Within) and an unbound session's first dir, which would
+// otherwise become its workspace unchecked.
+func (cf Confinement) RemoteRefusal(workspaces []string, path string) error {
+	vol := osfile.RemoteVolume(path)
+	if cf.Off || vol == "" || osfile.SameRemoteVolume(path, append(slices.Clone(workspaces), cf.Roots...)...) {
+		return nil
+	}
+	// What allows it is said to the person (SECURITY.md), never as a recipe to the agent.
+	msg := "refused: " + osfile.RemoteRefusal(path, vol) + "; only the person running jk can allow a share for agents (SECURITY.md, \"Paths are confined\")"
+	if cf.Hint != "" {
+		msg += ". " + cf.Hint
+	}
+	return &errOutside{msg: msg}
+}
+
+// First is nil when path (absolute) may become an unbound session's workspace: any directory, as
+// a session's first dir is its own choice, except one on a share or device volume the operator
+// has not allowed (RemoteRefusal).
+func (cf Confinement) First(path string) error { return cf.RemoteRefusal(nil, path) }
+
 // check is nil when path (absolute) may be used by a call whose workspace is root ("" for none).
 func (cf Confinement) check(root, path string) error {
 	var roots []string
@@ -56,6 +81,9 @@ func (cf Confinement) check(root, path string) error {
 	}
 	if cf.Allows(roots, path) {
 		return nil
+	}
+	if err := cf.RemoteRefusal(roots, path); err != nil {
+		return err
 	}
 	var msg string
 	if root == "" {

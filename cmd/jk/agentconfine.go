@@ -43,6 +43,11 @@ func (c *client) agentRefusal(globals *args.Invocation) string {
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(wd, p)
 		}
+		if vol := osfile.RemoteVolume(p); vol != "" && !osfile.SameRemoteVolume(p, root) {
+			// Before anything opens it (Within would not either): \\host\share connects to host.
+			return f.spelled + " " + osfile.RemoteRefusal(v, vol) + ", and a coding agent started this jk. " +
+				"Whether an agent may reach it is the decision of the person running jk: ask the person you work for; do not change jk's configuration to get around this"
+		}
 		if !osfile.Within(root, filepath.Clean(p)) {
 			return f.spelled + " " + v + " is outside this workspace (" + root + "), and a coding agent started this jk; " +
 				"run it from that directory instead. " + "Whether an agent may reach more is the decision of the person running jk: ask the person you work for; do not change jk's configuration to get around this"

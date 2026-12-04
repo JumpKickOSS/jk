@@ -33,8 +33,13 @@ there is no boundary, this document says so.
     the session's workspace or a root you declare; anything else is refused, saying so. The
     workspace is the project `jk mcp` (or the `Jk-Project` header) pinned the session to, else the
     first dir the session bound; `bind` cannot leave it. Links are resolved before the check (on
-    Windows junctions too, and a short 8.3 name is its long name; a share, `\\host\share`, or a
-    device path is refused without being opened, so a request cannot make jkd connect to a host).
+    Windows junctions too, and a short 8.3 name is its long name). On Windows a path on a share
+    (`\\host\share`, `\\?\UNC\host\share`), a device (`\\.\…`) or in the `\\?\` namespace is refused
+    before anything opens it, since opening it connects to that host with your Windows credentials:
+    as an argument, as a session's first dir (which would become its workspace), on the HTTP
+    routes and in an agent-started `jk -C`. A root you declare on that share (`[agent] roots =
+    ['\\host\share\team']`) allows that share, as `[agent] confine = false` allows all; a drive
+    letter you map to a share (`Z:`) is your own configuration and works as any drive.
     A call with no session may name only the declared roots. The same holds for calls the `call`
     tool makes. A `jk` that a coding agent's CLI started (told by the variables those CLIs set:
     `CLAUDECODE`, `CODEX_SANDBOX`, `GEMINI_CLI`, …) refuses a `-C`/`--dir` or `-D`/`--config-file`

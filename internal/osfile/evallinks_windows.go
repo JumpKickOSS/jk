@@ -45,17 +45,3 @@ func evalLinks(p string) (string, error) {
 		buf = make([]uint16, n)
 	}
 }
-
-// foreignVolume reports whether p is on a volume that is not a drive letter and not root's
-// (resolved) own: a share (\\host\share), a device (\\.\COM1, \\.\pipe\x) or a \\?\ path. Within
-// refuses it before opening it, since opening \\host\share\x connects to host (and offers it the
-// user's credentials) and opening a device acts on it. A drive letter, or none (a rooted \x, on
-// the current drive), is resolved as usual; a different drive from root's is then outside by the
-// comparison.
-func foreignVolume(root, p string) bool {
-	vol := filepath.VolumeName(filepath.Clean(p))
-	if !strings.HasPrefix(vol, `\\`) && !strings.HasPrefix(vol, "//") {
-		return false
-	}
-	return !strings.EqualFold(vol, filepath.VolumeName(root))
-}

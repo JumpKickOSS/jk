@@ -492,13 +492,14 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 }
 
 // confine is nil when abs may be used by c: inside its session's workspace or a declared root.
-// An unbound session's first dir (isDir) is let through: it becomes the workspace.
+// An unbound session's first dir (isDir) is let through, unless it is on a share or device the
+// operator has not allowed (Confinement.First): it becomes the workspace.
 func (s *Server) confine(c *Call, abs string, isDir bool) error {
 	root := ""
 	if c.session != nil {
 		root = c.session.Root()
 		if root == "" && isDir {
-			return nil
+			return s.opt.Confine.First(abs) // it becomes the workspace: never a share unasked
 		}
 	}
 	return s.opt.Confine.check(root, abs)

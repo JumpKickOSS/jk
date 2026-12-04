@@ -136,8 +136,12 @@ func TestHTTPRoutesConfinedToServedWorkspaces(t *testing.T) {
 		for _, x := range escapes {
 			resp, body := rt.req(x.path)
 			t.Logf("%s %s: %d %.160s", rt.name, x.name, resp.StatusCode, body)
-			if resp.StatusCode != 403 || !strings.Contains(string(body), "outside the workspaces") {
-				t.Errorf("%s with %s (%s): %d %.300s, want 403 naming the workspaces", rt.name, x.name, x.path, resp.StatusCode, body)
+			want := "outside the workspaces"
+			if x.name == "share" {
+				want = "network share or a device" // refused before it is opened, saying why
+			}
+			if resp.StatusCode != 403 || !strings.Contains(string(body), want) {
+				t.Errorf("%s with %s (%s): %d %.300s, want 403 saying %q", rt.name, x.name, x.path, resp.StatusCode, body, want)
 			}
 		}
 		for _, x := range relative {

@@ -326,6 +326,9 @@ func (f *Front) confineHTTP(path string) error {
 	if cf.Allows(served, path) {
 		return nil
 	}
+	if err := cf.RemoteRefusal(served, path); err != nil {
+		return &httpapi.Error{Code: httpapi.CodeAuth, Message: err.Error()}
+	}
 	msg := "refused: " + path + " is outside the workspaces this jk serves (those built or opened with jk on this machine"
 	if len(a.Roots) > 0 {
 		msg += ", and " + strings.Join(a.Roots, ", ")
