@@ -349,6 +349,8 @@ final class MemberActions {
                                         versions.isEmpty() ? null : new ArrayList<Object>(versions))))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
+                "cost",
+                J.obj("weight", Weights.compileMain(m)),
                 "state",
                 true);
         if (scalaMain != null) Langs.scalaCompile(compileAction, m, false, scalaMain);
@@ -615,6 +617,8 @@ final class MemberActions {
                                         provided.testCompile().spec())))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
+                "cost",
+                J.obj("weight", Weights.compileTest(CaseLaunches.testSources(m))),
                 "state",
                 true);
         if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, true, scalaTest);

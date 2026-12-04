@@ -257,6 +257,8 @@ final class CaseLaunches {
                 // the peak it remembers for them by it.
                 "cost",
                 J.obj(
+                        "weight",
+                        Weights.test(jvms.sources()),
                         "threads",
                         jvms.plan().slots(),
                         "childBytes",
