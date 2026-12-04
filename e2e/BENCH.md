@@ -7390,7 +7390,7 @@ about 40 bytes a file. They are not measured separately on a large tree.
 
 The scoreboard's own harness (`TestRealProjects`, `JK_E2E_SCOREBOARD_UNTIL=build`, one system per
 run, the Go jk and the Java-only jk 0.60.0 alternating, three pairs per project) on the second quiet
-box (bocaminipc-2: 7 CPUs, about 20 GiB), each run started below a one-minute load of 3; loads below
+box (7 CPUs, about 20 GiB), each run started below a one-minute load of 3; loads below
 are the steps' own. **Cold**: a fresh home each, nothing seeded (both sides download everything;
 Central's 429 sent jk's version lists to Google's mirror on both). **Warm**
 (`JK_E2E_SCOREBOARD_WARM=1`, new): both sides first import and build in another copy, untimed, then
@@ -7597,7 +7597,7 @@ packs/java 384 s, load 3.7 → 12.9); `TestSelfHostJavaTree` passed at load 6.6:
 ## Branch `resolve-costs`: what the first build's resolve and plan still cost (2026-12-03, worker w-resolve, JK-6GA6J)
 
 The scoreboard's harness (`TestRealProjects`, `JK_E2E_SCOREBOARD_UNTIL=build`, one system per run,
-the Go jk and the Java-only jk 0.60.0 alternating, three rounds) on bocaminipc-2 (7 CPUs, 20 GiB;
+the Go jk and the Java-only jk 0.60.0 alternating, three rounds) on the second quiet box (7 CPUs, 20 GiB;
 its neighbour box shares the host, so start loads are 1.7–2.8, each run started below 3). Main is
 `012bd2c9`, "after" is this branch's first three commits. Build wall s (`success` read first;
 every run green), the step's load in brackets; requests are the job's `network` section:
@@ -7684,14 +7684,14 @@ non-interactive import (CI); JK-6NK8C is the precedent for work outliving its ve
 
 **Gate.** `scripts/ci/checks.sh` on the workstation (shared): rc 1 once (`TestWatchBuild`: the
 first build's "Build successful" not yet printed when "watching:" was, start load 3.4; passes three
-times alone), then rc 0 (343 s, start load 4.3). On bocaminipc-2: `go test ./e2e ./packs/java/...`
+times alone), then rc 0 (343 s, start load 4.3). On the second quiet box: `go test ./e2e ./packs/java/...`
 e2e ok (938 s), packs/java failed once in `TestJavaHungTestIsNamed` (no `java:test-hung` within its
 20 s idle timeout, load rising to 6.4 during the suites) and passed twice alone (23.3 s each);
 the pinned jk's guard over `packs/java/jvm` clean (54 checks, no `KeyContract` change asked), and
 after the formatter's line breaks (committed) a second build left nothing to do; JUnit:
 `RepoGroupOrderTest`, `DownloadLegSidecarsTest` and the `RepoGroup*` suites of `server/io`,
 `JkdFetchTest`, `RpcCancelTest` (`scripts/ci/java-pack-tests.sh`). `TestSelfHostJavaTree` on
-bocaminipc-2, main then this branch (start loads 1.4 and 2.4): cold 57.5 / 57.9 s, no-op 0.127 /
+the second quiet box, main then this branch (start loads 1.4 and 2.4): cold 57.5 / 57.9 s, no-op 0.127 /
 0.131 s, settled no-op 0.113 / 0.110 s, body edit 0.594 / 0.574 s, ABI edit 15.1 / 14.8 s, after
 idle 1.94 / 1.98 s (a 7-CPU box: not comparable with the workstation's 37.6 s above).
 
