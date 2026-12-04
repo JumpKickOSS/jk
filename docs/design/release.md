@@ -1,7 +1,7 @@
 # Releases of the Go jk: build, sign, publish, install, update
 
-Status (2026-12-03): 0.70.0 and 0.70.1 are released (`docs/plan.md` Status); 0.70.2 is being cut
-with the same runbook, steps 8–15. Steps 1–7 of the runbook
+Status (2026-12-04): 0.70.2 is released and is the only Go release served; 0.70.0 and 0.70.1 were
+released and then withdrawn (`docs/plan.md` Status). Each went through the same runbook, steps 8–15. Steps 1–7 of the runbook
 are done (the key, the GitHub environments and secrets, the public key in the installers and the
 binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
 against a local file server standing in for jumpkick.build, with a throwaway key, and updates the

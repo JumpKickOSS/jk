@@ -359,7 +359,13 @@ runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signin
 environment skipped by a condition on the event; untested on GitHub until the first dispatch
 (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).
 
-**0.70.2 is being cut** from the commit that moves the tree's version to 0.70.2 (branch
+**Released: 0.70.2 (2026-12-04).** Tag `v0.70.2` on `5a316283`; `verify-release` passed (run
+47397496406) and a clean home installed, created, built and tested a Java project on Linux, Windows
+and macOS arm64. The same day 0.70.0 and 0.70.1 were withdrawn on the owner's decision (on Windows
+they opened a network-share path an agent named, JK-TB3KA): their GitHub releases, their directories
+under jumpkick.build/releases and the plugin SDK's 0.70.0 and 0.70.1 are deleted, and the SDK's
+`maven-metadata.xml` no longer lists them; the git tags remain. jumpkick.build serves 0.70.2 as the
+only Go release. It was cut from the commit that moves the tree's version to 0.70.2 (branch
 `release-0-70-2`: `packs/java/jvm/jk.toml` and its lock, the pack host, the guard packs' pin, the
 plugin fixture, the third-party test's SDK, `packs/java/guards/released.txt`'s 0.70.2 lines,
 `CHANGELOG.md`'s `## 0.70.2`, which says what it carries for a 0.70.1 user). Since 0.70.1 the
