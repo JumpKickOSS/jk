@@ -219,6 +219,13 @@ func versionOK(v string) bool { return regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9
 
 // writeWithSums writes name in dir with its .sha1, .md5 and .sha256 sidecars (what Maven clients
 // read), recording each file's SHA-256 under its path from root.
+// WriteWithSums writes b as dir/name with the .sha1, .md5 and .sha256 files the repository serves
+// beside every file (a resolver refuses a file with none): the layout StageSDK publishes, for a
+// test that stages a repository of its own.
+func WriteWithSums(dir, name string, b []byte) error {
+	return writeWithSums(dir, name, b, map[string]string{}, dir)
+}
+
 func writeWithSums(dir, name string, b []byte, out map[string]string, root string) error {
 	s1 := sha1.Sum(b)
 	m5 := md5.Sum(b)

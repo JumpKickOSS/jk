@@ -28,7 +28,10 @@ const sdkVersion = "0.70.2"
 // release stages them (jk-dist sdk), so the POM a plugin author's build reads is the one the release
 // would publish: jk-plugin-sdk 0.70.0 and 0.70.1 shipped a POM that lost jk-host, and a plugin
 // project naming only the SDK failed its tests (JK-SKECW). Otherwise the jars the pack ships
-// (packs/java/lib), jk-plugin-sdk's POM naming jk-host as the published one does.
+// (packs/java/lib), jk-plugin-sdk's POM naming jk-host as the published one does, each file with
+// the .sha1, .md5 and .sha256 the repository serves beside it and the artifact's
+// maven-metadata.xml, as the release publishes them (jk refuses a file with no checksum: a CI job
+// that unpacks the assembled pack, with no Java tree build, staged none).
 func seedPluginSDK(t *testing.T, repo string) {
 	t.Helper()
 	seedPluginSDKAt(t, repo, sdkVersion)
@@ -55,7 +58,12 @@ func seedPluginSDKAt(t *testing.T, repo, version string) {
 		}
 		return
 	}
-	lib := filepath.Join(root, "packs", "java", "lib")
+	seedPluginSDKFromLib(t, repo, version, filepath.Join(root, "packs", "java", "lib"))
+}
+
+// seedPluginSDKFromLib is seedPluginSDKAt from the jars of the assembled pack's lib.
+func seedPluginSDKFromLib(t *testing.T, repo, version, lib string) {
+	t.Helper()
 	for _, a := range []string{"jk-plugin-sdk", "jk-host"} {
 		matches, _ := filepath.Glob(filepath.Join(lib, a+"-*.jar"))
 		var jar string
@@ -71,15 +79,67 @@ func seedPluginSDKAt(t *testing.T, repo, version string) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		copyFile(t, jar, filepath.Join(dir, a+"-"+version+".jar"), 0o644)
+		b, err := os.ReadFile(jar)
+		if err != nil {
+			t.Fatal(err)
+		}
 		deps := ""
 		if a == "jk-plugin-sdk" {
 			deps = `<dependencies><dependency><groupId>cc.jumpkick</groupId><artifactId>jk-host</artifactId><version>` + version + `</version></dependency></dependencies>`
 		}
-		write(t, filepath.Join(dir, a+"-"+version+".pom"), `<?xml version="1.0" encoding="UTF-8"?>
+		pom := `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
-<groupId>cc.jumpkick</groupId><artifactId>`+a+`</artifactId><version>`+version+`</version>`+deps+`</project>
-`)
+<groupId>cc.jumpkick</groupId><artifactId>` + a + `</artifactId><version>` + version + `</version>` + deps + `</project>
+`
+		meta, err := dist.MavenMetadata(a, version, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []struct {
+			dir, name string
+			b         []byte
+		}{{dir, a + "-" + version + ".jar", b}, {dir, a + "-" + version + ".pom", []byte(pom)}, {filepath.Dir(dir), "maven-metadata.xml", meta}} {
+			if err := dist.WriteWithSums(f.dir, f.name, f.b); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// The SDK staged from the pack's lib is laid out as the release publishes it: every jar, POM and
+// maven-metadata.xml with a .sha1, .md5 and .sha256 of its bytes beside it (without them jk refuses
+// the SDK: "the repository publishes no .sha256, .sha1 or .md5").
+func TestPluginSDKFromLibHasChecksums(t *testing.T) {
+	lib, repo := t.TempDir(), t.TempDir()
+	for _, n := range []string{"jk-plugin-sdk-9.9.9.jar", "jk-plugin-sdk-9.9.9-sources.jar", "jk-host-9.9.9.jar"} {
+		write(t, filepath.Join(lib, n), n)
+	}
+	seedPluginSDKFromLib(t, repo, "1.2.3", lib)
+	var files []string
+	err := filepath.WalkDir(repo, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !strings.HasSuffix(p, ".sha1") && !strings.HasSuffix(p, ".md5") && !strings.HasSuffix(p, ".sha256") {
+			files = append(files, p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 6 { // two artifacts: jar, POM, maven-metadata.xml
+		t.Fatalf("staged %v", files)
+	}
+	for _, f := range files {
+		if got, want := strings.TrimSpace(read(t, f+".sha256")), sha256File(t, f); got != want {
+			t.Errorf("%s.sha256 = %q, want %q", f, got, want)
+		}
+		for _, ext := range []string{".sha1", ".md5"} {
+			if _, err := os.Stat(f + ext); err != nil {
+				t.Errorf("%s: no %s", f, ext)
+			}
+		}
+	}
+	if !strings.Contains(read(t, filepath.Join(repo, "cc", "jumpkick", "jk-plugin-sdk", "1.2.3", "jk-plugin-sdk-1.2.3.pom")), "<artifactId>jk-host</artifactId>") {
+		t.Error("jk-plugin-sdk's POM does not name jk-host")
 	}
 }
 
