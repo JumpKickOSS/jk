@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,22 @@ func planLabel(t *testing.T, out string) string {
 		}
 	}
 	return ""
+}
+
+// planCacheLog is what jkd's log says of its plan cache (JK_PLAN_CACHE_DEBUG=1): why the answers
+// of the last few plans were not reused or not kept.
+func planCacheLog(e *env) string {
+	b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+	var lines []string
+	for l := range strings.Lines(string(b)) {
+		if strings.HasPrefix(l, "plan cache: ") || strings.Contains(l, "from the plan cache differs") {
+			lines = append(lines, "  "+strings.TrimRight(l, "\n"))
+		}
+	}
+	if len(lines) == 0 {
+		return "  (nothing)"
+	}
+	return strings.Join(lines[max(0, len(lines)-30):], "\n")
 }
 
 // waitHostGone waits for the Java pack host to idle out.
@@ -53,7 +70,14 @@ func waitHostGone(t *testing.T, e *env) {
 // new file is built.
 func TestJavaPlanCacheAfterIdleOut(t *testing.T) {
 	e := javaEnv(t)
-	e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=1500")
+	// JK_PLAN_CACHE_DEBUG: jkd's log says why each answer was not reused or not kept, for a failure.
+	e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=1500", "JK_PLAN_CACHE_DEBUG=1")
+	// The client's JAVA_HOME names a JDK only that variable finds, beside the one jk discovers (CI's
+	// runner: setup-java's JDK and /usr/lib/jvm's): a host started for the job runs on it, however
+	// the job starts it. (Linked files: not on Windows.)
+	if runtime.GOOS != "windows" {
+		clientJDK(t, e)
+	}
 	dir := fixture(t, "javatrio")
 	build := []string{"-O", "jsonl", "build", "-S"}
 	if r := firstJavaBuild(t, e, dir, build...); r.code != 0 {
@@ -75,7 +99,7 @@ func TestJavaPlanCacheAfterIdleOut(t *testing.T) {
 		host := javaHost(e.daemonStatus())
 		t.Logf("%s: %v, plan %q, host running %v", what, time.Since(start).Round(time.Millisecond), label, host != nil)
 		if cached != wantCached {
-			t.Fatalf("%s: plan %q, want from the cache: %v", what, label, wantCached)
+			t.Fatalf("%s: plan %q, want from the cache: %v; jkd's plan cache said:\n%s", what, label, wantCached, planCacheLog(e))
 		}
 		// A cached plan needs no host to plan: with nothing to run (every step cached) no JVM
 		// starts. A step that compiles may start it: the Java pack's host is its compiler too

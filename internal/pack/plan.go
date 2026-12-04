@@ -232,8 +232,15 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			if h.planCacheDecl(d) != nil {
 				idents[mem.Pack] = m.packIdentity(h, d)
 				m.memo.mu.Lock()
+				was := m.memo.idents[mem.Pack]
 				m.memo.idents[mem.Pack] = idents[mem.Pack]
 				m.memo.mu.Unlock()
+				if planCacheDebug && was != "" && was != idents[mem.Pack] {
+					h.mu.Lock()
+					runtime := h.runtime
+					h.mu.Unlock()
+					debugCache("pack %s: its identity changed (the descriptor, its files or its runtime, now %q): no answer kept under the old one is reused", mem.Pack, runtime)
+				}
 			}
 		}
 		plan.Members[mem.ID] = PlannedMember{Member: mem}

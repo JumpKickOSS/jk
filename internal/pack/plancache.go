@@ -84,12 +84,18 @@ func newPlanMemo() *planMemo {
 
 // get returns the stored answer under key when its stamps still hold; a stale entry is dropped.
 func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
+	b, ok, _ := pm.lookup(key, now)
+	return b, ok
+}
+
+// lookup is get, with why it missed: no entry under the key, or the input that moved.
+func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string) {
 	pm.mu.Lock()
 	e := pm.entries[key]
 	pm.mu.Unlock()
 	if e == nil {
 		pm.count(func(s *PlanCacheStats) { s.Misses++ })
-		return nil, false
+		return nil, false, "no entry for this request and identity"
 	}
 	var ok bool
 	var fresh *stampSet
@@ -100,8 +106,9 @@ func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
 		ok, fresh = stamps.check()
 	}
 	if stamps != nil && !ok {
+		why := "an input moved"
 		if planCacheDebug {
-			debugCache("%s: an input moved: %s", key[:min(len(key), 24)], stamps.moved())
+			why += ": " + stamps.moved()
 		}
 		pm.mu.Lock()
 		if pm.entries[key] == e {
@@ -109,7 +116,7 @@ func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
 		}
 		pm.mu.Unlock()
 		pm.count(func(s *PlanCacheStats) { s.Misses++ })
-		return nil, false
+		return nil, false, why
 	}
 	pm.mu.Lock()
 	e.used = now
@@ -118,7 +125,7 @@ func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
 	}
 	pm.stats.Hits++
 	pm.mu.Unlock()
-	return e.result, true
+	return e.result, true, ""
 }
 
 func (pm *planMemo) put(key string, result []byte, st *stampSet, now time.Time) {
@@ -381,7 +388,11 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	}
 	now := m.cfg.Clock.Now()
 	if lookup && !ps.bypass {
-		if b, ok := m.memo.get(key, now); ok && json.Unmarshal(b, result) == nil {
+		b, ok, why := m.memo.lookup(key, now)
+		if !ok && planCacheDebug {
+			debugCache("pack %s: %s not reused: %s", h.name, method, why)
+		}
+		if ok && json.Unmarshal(b, result) == nil {
 			ps.deferred[h.name] = append(ps.deferred[h.name], deferredCall{method: method, cached: b, live: func() ([]byte, error) {
 				if err := call(); err != nil {
 					return nil, err
@@ -402,7 +413,7 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	r := reads()
 	notKept := func(why string) (bool, error) {
 		if planCacheDebug {
-			debugCache("%s not kept: %s", method, why)
+			debugCache("pack %s: %s not kept: %s", h.name, method, why)
 		}
 		return false, nil
 	}
