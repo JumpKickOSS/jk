@@ -101,6 +101,44 @@ func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.Toolchai
 	}()
 }
 
+// warmCatalogs starts, beside the job's plan, the ask of every pack catalog a bind of the members
+// may read (a kind whose catalog is its pack's toolchain/catalog), when the copy on disk is
+// missing or stale: the bind waits for that ask instead of making its own after the resolve. It
+// is the job's work, ended with the job, and an ask that fails is the bind's to report.
+func (b *binder) warmCatalogs(ctx context.Context, mgr *pack.Manager, members []pack.Member) {
+	if b.offline {
+		return
+	}
+	p := b.p
+	packs := map[string]bool{}
+	for _, m := range members {
+		packs[m.Pack] = true
+	}
+	plat := p.tools.Platform()
+	for _, desc := range p.descs {
+		if !packs[desc.Pack] || !slices.Contains(desc.Methods, "toolchain/catalog") {
+			continue
+		}
+		for _, k := range desc.Toolchains {
+			d, ok := p.tools.Descriptor(k.Kind)
+			if !ok || !d.Catalog.FromPack {
+				continue
+			}
+			owner, kind := desc.Pack, k.Kind
+			index := func(ctx context.Context) (protocol.CatalogResult, error) {
+				h, err := mgr.Host(owner)
+				if err != nil {
+					return protocol.CatalogResult{}, err
+				}
+				var res protocol.CatalogResult
+				err = h.Call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: kind, Platform: plat}, &res)
+				return res, err
+			}
+			go func() { _ = p.tools.WarmPackCatalog(ctx, kind, index) }()
+		}
+	}
+}
+
 // fetchStaged marks the staged role requests whose member's plan holds actions of their stage,
 // so the next Bind downloads them; it reports whether there was any (the job plans again).
 func (b *binder) fetchStaged(plan *pack.Plan) bool {

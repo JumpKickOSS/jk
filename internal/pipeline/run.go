@@ -225,6 +225,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if ls.lock != nil {
 		bind.pins = ls.lock.Toolchains
 	}
+	bind.warmCatalogs(ctx, mgr, members)
 	var plan *pack.Plan
 	for round := 0; ; round++ {
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.

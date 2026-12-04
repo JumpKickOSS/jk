@@ -76,6 +76,9 @@ type Service struct {
 	mu    sync.Mutex
 	kinds map[string]Descriptor
 	disc  map[string]*discoveryCache // by kind
+	// packCatalogs serialises the asks of one kind's pack catalog (loadPackCatalog), so a job's
+	// early warm (WarmPackCatalog) and its bind ask the pack once between them.
+	packCatalogs map[string]*sync.Mutex
 }
 
 // New makes a Service over cfg.Root, creating it owner-only.
@@ -87,7 +90,7 @@ func New(cfg Config) (*Service, error) {
 		http: cfg.HTTP, platform: cfg.Platform, getenv: cfg.Getenv, homeDir: cfg.HomeDir,
 		now: cfg.Now, sleep: cfg.Sleep, retryPolicy: cfg.Retry.withDefaults(), decoders: cfg.Decoders,
 		maxUnpacked: cfg.MaxUnpackedBytes, probeTO: cfg.ProbeTimeout, progress: cfg.Progress, stall: cfg.StallTimeout,
-		kinds: map[string]Descriptor{}, disc: map[string]*discoveryCache{},
+		kinds: map[string]Descriptor{}, disc: map[string]*discoveryCache{}, packCatalogs: map[string]*sync.Mutex{},
 	}
 	if s.http == nil {
 		s.http = &http.Client{CheckRedirect: noPlainRedirect, Transport: defaultTransport()}

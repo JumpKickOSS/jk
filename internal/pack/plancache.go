@@ -22,6 +22,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -364,6 +365,15 @@ func (e *errStaleCache) Error() string {
 // be stored. It reports whether the answer came from the cache.
 func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, ident, method string, dirs []string,
 	params, result any, lookup bool, keep func() bool, call func() error, reads func() *protocol.PlanReads) (bool, error) {
+	if phases.On() {
+		inner, t0 := call, time.Now()
+		call = func() error {
+			t1 := time.Now()
+			err := inner()
+			phases.Mark("plan.call", t1, "method", method, "pack", h.name, "sinceLookupUs", t1.Sub(t0).Microseconds())
+			return err
+		}
+	}
 	decl := h.planCacheDecl(d)
 	key, ok := memoKey(method, ident, params)
 	if decl == nil || !ok {

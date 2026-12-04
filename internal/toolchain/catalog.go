@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
@@ -310,6 +311,18 @@ func (s *Service) loadCatalog(ctx context.Context, d Descriptor, offline bool) (
 // TTL (the answer's, else the descriptor's, else 12 hours) and kept on disk; a failed ask falls
 // back to the copy on disk however old; offline uses only that copy.
 func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline bool, index PackIndex) ([]Entry, error) {
+	s.mu.Lock()
+	mu := s.packCatalogs[d.Kind]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		if s.packCatalogs == nil {
+			s.packCatalogs = map[string]*sync.Mutex{}
+		}
+		s.packCatalogs[d.Kind] = mu
+	}
+	s.mu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
 	path := filepath.Join(s.store.stateDir(), "catalog-"+d.Kind+"-pack.json")
 	var cached catalogCache
 	haveCache := false
@@ -345,6 +358,19 @@ func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline boo
 		return nil, nil
 	}
 	return cached.Catalog.Entries, nil
+}
+
+// WarmPackCatalog asks kind's pack catalog now when the copy on disk is missing or stale, so the
+// job's bind, which waits for this ask rather than making its own, finds it on disk: a job starts
+// it beside its plan (a fresh home's first build asked JetBrains' JDK feed, about half a second,
+// after its resolve). Nothing for a kind whose catalog is not the pack's.
+func (s *Service) WarmPackCatalog(ctx context.Context, kind string, index PackIndex) error {
+	d, ok := s.Descriptor(kind)
+	if !ok || !d.Catalog.FromPack || index == nil {
+		return nil
+	}
+	_, err := s.loadPackCatalog(ctx, d, false, index)
+	return err
 }
 
 // packIndexURL marks a cached catalog as the pack's answer.

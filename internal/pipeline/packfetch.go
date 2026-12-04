@@ -16,6 +16,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -186,7 +187,13 @@ func (f *registryFetch) login(ctx context.Context, realm, rawURL string) (protoc
 	return protocol.RegistryLogin{Scheme: "bearer", Secret: l.Secret}, true
 }
 
-func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchParams) (protocol.FetchResult, error) {
+func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchParams) (res protocol.FetchResult, err error) {
+	if phases.On() {
+		t0 := time.Now()
+		defer func() {
+			phases.Mark("fetch.get", t0, "url", redact(p.URL), "notFound", res.NotFound, "err", err != nil, "ctxErr", ctx.Err() != nil)
+		}()
+	}
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return protocol.FetchResult{}, fmt.Errorf("fetch/get: %s is not an http(s) URL", redact(p.URL))
