@@ -499,37 +499,42 @@ func (j *Job) stream(s *stream, stop <-chan struct{}, failedCasesOnly bool) erro
 		j.mu.Unlock()
 	}()
 	for {
+		// One write's events are picked under the lock, by reference to their bytes, and the
+		// lock is not held while they are written. The stream keeps no slice of the log itself:
+		// a view of its array, held across a slow client's writes, would keep alive every event
+		// the job lets go meanwhile once the log is compacted into a new array (up to the
+		// maxJobOutputBytes held again, unaccounted).
 		j.mu.Lock()
-		batch := j.log.events[j.log.after(s.sent):]
+		evs := j.log.events[j.log.after(s.sent):]
+		raws = raws[:0]
+		n, size, last := 0, 0, s.sent
+		for ; n < len(evs) && n < followBatch && size < followBatchBytes; n++ {
+			ev := evs[n]
+			// nil: a transient event let go before this stream attached
+			if ev.raw != nil && !(failedCasesOnly && ev.passedCase) {
+				raws = append(raws, ev.raw)
+				size += len(ev.raw)
+			}
+			last = ev.seq
+		}
 		finished := j.finished
 		var changed chan struct{}
-		if len(batch) == 0 {
+		if n == 0 {
 			changed = j.changedLocked()
 		}
 		j.mu.Unlock()
-		// Written in batches: one write per batch, not per event.
-		for len(batch) > 0 {
-			raws = raws[:0]
-			n, size := 0, 0
-			for ; n < len(batch) && n < followBatch && size < followBatchBytes; n++ {
-				ev := batch[n]
-				// nil: a transient event let go before this stream attached
-				if ev.raw != nil && !(failedCasesOnly && ev.passedCase) {
-					raws = append(raws, ev.raw)
-					size += len(ev.raw)
-				}
-			}
-			if err := conn.NotifyBatch(protocol.MethodJobEvent, raws); err != nil {
+		if n > 0 {
+			// Written in batches: one write per batch, not per event.
+			err := conn.NotifyBatch(protocol.MethodJobEvent, raws)
+			clear(raws) // the bytes are the log's to let go
+			if err != nil {
 				return err
 			}
 			j.mu.Lock()
-			s.sent = batch[n-1].seq
+			s.sent = last
 			j.trimOutputLocked()
 			j.broadcastLocked()
 			j.mu.Unlock()
-			batch = batch[n:]
-		}
-		if changed == nil {
 			continue
 		}
 		if finished {
