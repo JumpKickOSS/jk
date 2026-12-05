@@ -307,7 +307,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 
 	// deps/resolve
-	binds := newBindMemo(req.Bind)
+	binds := newBindMemo(req.Bind, m.logf)
 	resolved := map[string]map[string]protocol.ResolvedPackage{}
 	frozen := map[string]bool{} // packs whose lock is the truth: their plans may be cached
 	for _, p := range packs {
@@ -329,9 +329,10 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		var r protocol.ResolveResult
 		onEvent := packEvents(req.OnEvent, p)
 		// Early runs: the pack keeps each member's early resolution and says so. Asked of a resolve
-		// that may download (lock mode, online), never frozen, offline, update or a lock alone; the
-		// flag is outside the plan cache's key (params), which is the request's identity.
-		early := req.Early != nil && !req.ResolveOnly && mode == protocol.ResolveLock && !params.Offline && earlyKinds(descs[p]) != nil
+		// that may download (lock mode, online), never frozen, offline, update or a lock alone, and
+		// only for a verb whose plan may hold an early kind; the flag is outside the plan cache's
+		// key (params), which is the request's identity.
+		early := req.Early != nil && !req.ResolveOnly && mode == protocol.ResolveLock && !params.Offline && earlyKinds(descs[p], req.Verb) != nil
 		if early {
 			c := &earlyCall{h: hosts[p], pack: p, desc: descs[p], members: map[string]PlannedMember{}, verb: req.Verb,
 				request: req.Request, env: planEnv(descs[p].PlanEnv, req.Env), platform: m.cfg.Platform, binds: binds}
@@ -350,6 +351,9 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			func() (err error) {
 				live := params
 				live.Early = early && req.Early.open()
+				if live.Early && phases.On() {
+					phases.Mark("early.ask", time.Now(), "pack", p, "verb", req.Verb)
+				}
 				r, err = hosts[p].Resolve(ctx, live, onEvent)
 				return err
 			},

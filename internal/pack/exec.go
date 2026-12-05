@@ -167,9 +167,17 @@ func (m *Manager) Executor(plan *Plan, opts RunOptions) *Executor {
 			}
 		}
 	}
+	// A pool the job's early runs ran on is the run's as if it had run there: its workers are
+	// trimmed when the run is done with the pool, as finished and Done trim the ones it ran on.
+	process := map[string]string{}
+	for pool, key := range opts.Early.handOver() {
+		if left[pool] > 0 {
+			process[pool] = key
+		}
+	}
 	return &Executor{m: m, plan: plan, opts: opts, results: map[string]map[string]OutputInfo{},
 		prepared: map[string]*prepared{}, restored: map[string]bool{}, workerID: map[string]string{}, reset: map[string]bool{},
-		left: left, process: map[string]string{}}
+		left: left, process: process}
 }
 
 // finished notes that pa will not run on its pool again in this run (it ran, or the cache had
@@ -398,9 +406,26 @@ func (x *Executor) ranEarly(ctx context.Context, pa *PlannedAction) *earlyAction
 		return nil
 	}
 	x.mu.Lock()
-	key := p.spec.Key.String()
+	stable := p.spec
 	x.mu.Unlock()
-	return x.opts.Early.take(pa.ID, key)
+	ea := x.opts.Early.take(pa.ID, stable.Key.String())
+	if ea == nil || ea.reads.Empty() {
+		return ea
+	}
+	// What the run read beyond its key, valued now as a cache lookup values a stored run's
+	// (readsWith): a file it read that moved since makes it a run of other content.
+	if !ea.readsKeyed {
+		x.m.logf("action %s: its early run is not taken over: what it read beyond its key was not keyed", pa.ID)
+		return nil
+	}
+	if now, why := x.readsWith(pa, stable, ea.reads, time.Time{}); why != "" || now.Key != ea.spec.Key {
+		if why == "" {
+			why = "what it read beyond its key moved since"
+		}
+		x.m.logf("action %s: its early run is not taken over: %s", pa.ID, why)
+		return nil
+	}
+	return ea
 }
 
 // takeOver ends pa as its early run ended: its outputs (already in place, and stored under its
@@ -508,7 +533,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		final, unkept = x.settleReads(pa, stable, p.reads, start)
 		x.mu.Lock()
 		if unkept == "" {
-			p.spec = final
+			p.spec, p.readsKeyed = final, true
+		} else {
+			p.unkept = unkept
 		}
 		x.mu.Unlock()
 	}
@@ -562,6 +589,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		if moved := p.inputsMoved(pa); moved != "" {
 			// The run may have read the new content: its outputs are not the old key's.
 			x.m.logf("action %s: not cached: %s", pa.ID, moved)
+			x.mu.Lock()
+			p.unkept = moved
+			x.mu.Unlock()
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 				Severity: protocol.SeverityWarning, Code: "core:input-changed",
 				Message: moved + " while " + pa.ID + " ran; its result is not cached, and the next build runs it again"}})
@@ -609,8 +639,12 @@ type prepared struct {
 	// uncacheable is why the run's result is not stored, as its worker said (ExecuteResult).
 	uncacheable string
 	// reads are what the run read beyond the key, as its worker said: the result is stored under
-	// the key they give (reads.go).
-	reads *protocol.ExecReads
+	// the key they give (reads.go); readsKeyed, that spec is that key.
+	reads      *protocol.ExecReads
+	readsKeyed bool
+	// unkept says why a run that ended was not stored: an input moved while it ran (its outputs
+	// may be of content its key does not hold).
+	unkept string
 	// settled are the test containers the worker may leave out (passed under this key before);
 	// leftOut those it did.
 	settled, leftOut []string

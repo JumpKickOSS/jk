@@ -233,7 +233,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// A member's compiles may run while the rest of the resolve downloads (pack.Early): on this
 	// job's scheduler, leases and context; the plan's own schedule takes them over.
 	var early *pack.Early
-	if verb != "lock" && !req.Offline && os.Getenv(EarlyEnv) != "0" {
+	if p.runsEarly(req) {
 		early = mgr.NewEarly(pack.WithJobEnv(ctx, env.vars), pack.EarlyOptions{
 			Options: pack.RunOptions{LookupEnv: env.lookup, Env: env.environ(), Force: req.Force, Packages: fetcher, OnProcess: procs.add},
 			Run: func(ctx context.Context, sj sched.Job) (*sched.Result, error) {

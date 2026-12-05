@@ -687,6 +687,13 @@
         "early": {
           "type": "boolean",
           "description": "Actions of this kind may run while the resolve that feeds them still runs, planned from a member's early resolution (deps/resolve early, plan/actions early) and keyed as the final plan keys them."
+        },
+        "verbs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The verbs whose plans may hold actions of this kind; omitted, any verb's. jkd asks for early resolutions only for a verb some early kind names."
         }
       },
       "required": [

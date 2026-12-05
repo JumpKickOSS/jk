@@ -696,8 +696,31 @@ func idleHosts() int {
 const PlanCacheEnv = "JK_PLAN_CACHE"
 
 // EarlyEnv set to 0 in jkd's environment runs nothing ahead of a resolve's end (pack.Early): for
-// measuring what the early runs save, and a way out if one misbehaves.
+// measuring what the early runs save, and a way out if one misbehaves; set to 1, early runs go
+// ahead however few CPUs a job has (earlyMinCPUs), to measure them there.
 const EarlyEnv = "JK_EARLY"
+
+// earlyMinCPUs is the fewest CPUs a job may use (jkd's slots, or the job's -j when fewer) that
+// runs anything early: below it a resolve is CPU-bound, and an early compile slows it by more than
+// it saves (e2e/BENCH.md, branch early-build).
+const earlyMinCPUs = 6
+
+// runsEarly says whether a job of req may run anything ahead of its resolve's end: online, not
+// switched off, with CPUs to spare beside the resolve. Which plans then ask, of which pack, is
+// pack.Manager's (a lock-mode resolve of a verb the pack's early kinds name).
+func (p *Pipeline) runsEarly(req protocol.BuildRequest) bool {
+	cpus := p.cfg.Slots
+	if req.Workers > 0 && req.Workers < cpus {
+		cpus = req.Workers
+	}
+	switch os.Getenv(EarlyEnv) {
+	case "0":
+		return false
+	case "1":
+		return !req.Offline
+	}
+	return !req.Offline && cpus >= earlyMinCPUs
+}
 
 func hostIdleOverride() time.Duration {
 	n, err := strconv.ParseInt(os.Getenv(HostIdleEnv), 10, 64)

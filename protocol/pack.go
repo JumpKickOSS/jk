@@ -391,6 +391,11 @@ type StepKindDecl struct {
 	// as the final plan keys them. jkd asks a pack for early resolutions only when it declares
 	// such a kind, and runs early only actions of such kinds.
 	Early bool `json:"early,omitempty"`
+	// Verbs are the verbs whose plans may hold actions of this kind; none: any verb's. jkd reads
+	// it to skip work no action of the plan would use: it asks for early resolutions only for a
+	// verb some early kind names (jk format and audit, say, compile nothing). A verb left out
+	// that does plan the kind loses that speed only.
+	Verbs []string `json:"verbs,omitempty"`
 }
 
 // GraphSupport says which graph tiers a pack extracts.

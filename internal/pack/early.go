@@ -2,8 +2,12 @@ package pack
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/action"
@@ -33,6 +37,7 @@ type Early struct {
 	mu      sync.Mutex
 	sealed  bool // Wait or Stop: nothing starts any more
 	dropped bool // Stop: nothing is taken over
+	handed  bool // a real executor took the early runs' worker processes (handOver)
 	members map[string]*earlyMember
 	actions map[string]*earlyAction
 	known   map[string]*PlannedAction // the started members' actions, which a sibling's may read
@@ -96,6 +101,13 @@ type earlyAction struct {
 	errorDiag              bool // it reported an error diagnostic
 	wall                   time.Duration
 	events                 []protocol.JobEvent
+	// unkept says why its result was not kept though it ran (an input moved while it ran): what it
+	// made may be of content its key does not hold, so it is never taken over.
+	unkept string
+	// reads are what its run read beyond its key (ExecuteResult.Reads); readsKeyed, that its kept
+	// key holds them. Take-over values them again, as a cache lookup does.
+	reads      *protocol.ExecReads
+	readsKeyed bool
 }
 
 func (a *earlyAction) finish() { a.once.Do(func() { close(a.done) }) }
@@ -118,11 +130,12 @@ type earlyCall struct {
 	binds    *bindMemo
 }
 
-// earlyKinds are the step kinds d lets run early; nil when none.
-func earlyKinds(d protocol.Descriptor) map[string]bool {
+// earlyKinds are the step kinds d lets run early in a plan of verb (StepKindDecl.Verbs); nil
+// when none.
+func earlyKinds(d protocol.Descriptor, verb string) map[string]bool {
 	var out map[string]bool
 	for _, k := range d.StepKinds {
-		if k.Early {
+		if k.Early && (len(k.Verbs) == 0 || slices.Contains(k.Verbs, verb)) {
 			if out == nil {
 				out = map[string]bool{}
 			}
@@ -158,14 +171,10 @@ func (e *Early) events(c *earlyCall, next func(protocol.PackEventParams)) func(p
 
 // arrived takes a member's early event: its member is planned early, once.
 func (e *Early) arrived(c *earlyCall, ev protocol.PackEventParams) {
+	defer e.survive(ev.Member, "its early event", nil) // on the resolve's event reader
 	pm, ok := c.members[ev.Member]
 	if !ok {
 		e.m.logf("early: pack %s named %q, not a member it resolves", c.pack, ev.Member)
-		return
-	}
-	e.mu.Lock()
-	if e.sealed || e.members[ev.Member] != nil {
-		e.mu.Unlock()
 		return
 	}
 	pkgs := map[string]protocol.ResolvedPackage{}
@@ -174,14 +183,20 @@ func (e *Early) arrived(c *earlyCall, ev protocol.PackEventParams) {
 		pkgs[p.Package] = p
 	}
 	em := &earlyMember{id: ev.Member, deps: pm.Read.DependsOn, call: c, pm: pm, pkgs: pkgs}
-	e.members[ev.Member] = em
-	e.wg.Add(1)
-	e.mu.Unlock()
+	if !e.admit(em) {
+		return
+	}
 	if phases.On() {
 		phases.Mark("early.event", time.Now(), "member", ev.Member, "packages", len(ev.Packages))
 	}
 	go func() {
 		defer e.wg.Done()
+		defer e.survive(em.id, "its early planning", func() {
+			e.mu.Lock()
+			em.state = earlyDropped
+			e.advance()
+			e.mu.Unlock()
+		})
 		acts, why := e.plan(em)
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -195,9 +210,29 @@ func (e *Early) arrived(c *earlyCall, ev protocol.PackEventParams) {
 	}()
 }
 
+// admit records em as arrived and counts its planning in e.wg: false when e is sealed or em's
+// member arrived before.
+func (e *Early) admit(em *earlyMember) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.sealed || e.members[em.id] != nil {
+		return false
+	}
+	e.members[em.id] = em
+	e.wg.Add(1)
+	return true
+}
+
 // plan binds em's toolchains and asks its pack for its early actions: those of early kinds, or a
 // reason there are none to run.
-func (e *Early) plan(em *earlyMember) ([]protocol.Action, string) {
+func (e *Early) plan(em *earlyMember) (_ []protocol.Action, why string) {
+	defer func() {
+		if r := recover(); r != nil {
+			e.m.logf("early: member %s: its early plan panicked: %v\n%s", em.id, r, debug.Stack())
+			why = fmt.Sprintf("its early plan panicked: %v", r)
+		}
+	}()
+	fault("plan", em.id)
 	c, t0 := em.call, time.Now()
 	var bound []protocol.BoundToolchain
 	if c.binds != nil && len(em.pm.Read.Toolchains) > 0 {
@@ -223,7 +258,7 @@ func (e *Early) plan(em *earlyMember) ([]protocol.Action, string) {
 			return nil, "its early plan said: " + d.Message
 		}
 	}
-	kinds := earlyKinds(c.desc)
+	kinds := earlyKinds(c.desc, c.verb)
 	var out []protocol.Action
 	for _, a := range r.Actions {
 		if a.Member == em.id && kinds[a.Kind] {
@@ -291,6 +326,22 @@ func (e *Early) missing(em *earlyMember) []string {
 
 // start validates em's early actions and runs them. Under e.mu.
 func (e *Early) start(em *earlyMember) {
+	var mine []*earlyAction
+	defer func() {
+		if r := recover(); r != nil {
+			// Nothing of it runs: its actions are forgotten, and a sibling that waits on one finds
+			// it ended without success.
+			e.m.logf("early: member %s: not run early: starting it panicked: %v\n%s", em.id, r, debug.Stack())
+			for _, ea := range mine {
+				if e.actions[ea.pa.ID] == ea {
+					delete(e.actions, ea.pa.ID)
+					delete(e.known, ea.pa.ID)
+				}
+				ea.finish()
+			}
+			em.state = earlyDropped
+		}
+	}()
 	c := em.call
 	v := validator{pack: c.pack, desc: c.desc, members: map[string]bool{em.id: true}, known: e.known, packages: em.pkgs}
 	fresh := v.check(em.actions)
@@ -313,7 +364,6 @@ func (e *Early) start(em *earlyMember) {
 		inTree[e.m.cfg.OutputRoot] = true
 	}
 	var nodes []*sched.Node
-	var mine []*earlyAction
 	upstream := map[string]*earlyAction{}
 	for _, id := range sortedKeys(own) {
 		pa := own[id]
@@ -334,6 +384,7 @@ func (e *Early) start(em *earlyMember) {
 		e.known[id] = pa
 		mine = append(mine, ea)
 	}
+	fault("start", em.id) // its actions are known: a sibling may wait on them
 	g, err := sched.NewGraph(nodes...)
 	if err != nil {
 		e.m.logf("early: member %s: not run early: %v", em.id, err)
@@ -352,6 +403,9 @@ func (e *Early) start(em *earlyMember) {
 				ea.finish()
 			}
 		}()
+		// An action that had not ended keeps ran false: the real schedule runs it.
+		defer e.survive(em.id, "its early run", nil)
+		fault("run", em.id)
 		// A sibling's early compile first: this member runs only on what it made.
 		for _, id := range sortedKeys(upstream) {
 			up := upstream[id]
@@ -414,13 +468,15 @@ func (e *Early) runOne(ctx context.Context, n *sched.Node, step *sched.Step) err
 		return err
 	}
 	e.x.mu.Lock()
-	spec := p.spec
+	spec, unkept, reads, keyed := p.spec, p.unkept, p.reads, p.readsKeyed
 	e.x.mu.Unlock()
 	e.mu.Lock()
 	ea.ran, ea.key, ea.spec, ea.err, ea.wall = true, key, spec, err, wall
+	ea.unkept, ea.reads, ea.readsKeyed = unkept, reads, keyed
 	ea.cancelled = ctx.Err() != nil
 	ea.outs = e.x.Outputs(pa.ID)
 	e.mu.Unlock()
+	fault("ran", pa.Member)
 	ea.finish()
 	return err
 }
@@ -477,9 +533,17 @@ func (e *Early) Stop() {
 	}
 	e.mu.Lock()
 	e.sealed, e.dropped = true, true
+	handed := e.handed
 	e.mu.Unlock()
 	e.stop()
 	e.wg.Wait()
+	if !handed {
+		// No schedule went on with the workers these ran on: they give back now what the runs
+		// grew, as a run's Done trims its pools.
+		for _, key := range e.processes() {
+			e.m.trimProcess(key, true)
+		}
+	}
 }
 
 // has reports whether an early run of action id ran to its end: only then is the action keyed to
@@ -510,13 +574,61 @@ func (e *Early) take(id, key string) *earlyAction {
 	if ea.err != nil && !ea.errorDiag {
 		return nil // it failed without saying why in the code (a worker lost): the real run tries again
 	}
+	if ea.unkept != "" {
+		return nil // it may have read content its key does not hold (A, then B while it ran, then A)
+	}
 	return ea
+}
+
+// survive, deferred on an early goroutine, turns a panic there into a log line and a member not
+// run early: an early run never takes jkd down. Under no lock of e's.
+func (e *Early) survive(member, where string, then func()) {
+	if r := recover(); r != nil {
+		e.m.logf("early: member %s: not run early: %s panicked: %v\n%s", member, where, r, debug.Stack())
+		if then != nil {
+			then()
+		}
+	}
+}
+
+// earlyFault, when set (tests), is called at each early stage of a member (plan, start, run, and
+// ran after each of its actions ends): a panic there is one of that stage.
+var earlyFault atomic.Pointer[func(stage, member string)]
+
+func fault(stage, member string) {
+	if f := earlyFault.Load(); f != nil {
+		(*f)(stage, member)
+	}
+}
+
+// processes are the worker processes the early runs ran on, by pool (Executor.process).
+func (e *Early) processes() map[string]string {
+	if e == nil {
+		return nil
+	}
+	e.x.mu.Lock()
+	defer e.x.mu.Unlock()
+	return maps.Clone(e.x.process)
+}
+
+// handOver are the processes for the job's real executor, which trims them from then on.
+func (e *Early) handOver() map[string]string {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	e.handed = true
+	e.mu.Unlock()
+	e.x.mu.Lock()
+	defer e.x.mu.Unlock()
+	return maps.Clone(e.x.process)
 }
 
 // bindMemo binds each member's toolchains once per plan, one bind at a time: an early plan and
 // the plan's own toolchain pass share one binding of a member, and never bind at once.
 type bindMemo struct {
 	b    ToolchainBinder
+	logf func(string, ...any)
 	call sync.Mutex // held around every Bind: a binder keeps state across members
 	mu   sync.Mutex
 	m    map[string]*bindOnce
@@ -526,14 +638,32 @@ type bindOnce struct {
 	done     chan struct{}
 	out      []protocol.BoundToolchain
 	err      error
-	retrying bool // its caller's context ended: no answer, the next caller binds
+	retrying bool // its caller's context ended, or the binder panicked: no answer, the next caller binds
 }
 
-func newBindMemo(b ToolchainBinder) *bindMemo {
+func newBindMemo(b ToolchainBinder, logf func(string, ...any)) *bindMemo {
 	if b == nil {
 		return nil
 	}
-	return &bindMemo{b: b, m: map[string]*bindOnce{}}
+	return &bindMemo{b: b, logf: logf, m: map[string]*bindOnce{}}
+}
+
+// callBind is b.Bind of member into o, one bind at a time. A binder that panics answers an error,
+// remembered by no one (the next caller binds again), and leaves the bind lock free and its
+// waiters answered: an early plan runs it on a goroutine of its own, where a panic would end jkd.
+func (bm *bindMemo) callBind(ctx context.Context, h *Host, member string, reqs []protocol.ToolchainRequest, o *bindOnce) (panicked bool) {
+	bm.call.Lock()
+	defer bm.call.Unlock()
+	defer func() {
+		if r := recover(); r != nil {
+			if bm.logf != nil {
+				bm.logf("toolchain: member %s: the binder panicked: %v\n%s", member, r, debug.Stack())
+			}
+			o.out, o.err, panicked = nil, fmt.Errorf("toolchain binder panicked: %v", r), true
+		}
+	}()
+	o.out, o.err = bm.b.Bind(ctx, h, member, reqs)
+	return false
 }
 
 // bind is b.Bind of member, at most once per member: a caller that finds it in flight waits.
@@ -545,10 +675,8 @@ func (bm *bindMemo) bind(ctx context.Context, h *Host, member string, reqs []pro
 			o = &bindOnce{done: make(chan struct{})}
 			bm.m[member] = o
 			bm.mu.Unlock()
-			bm.call.Lock()
-			o.out, o.err = bm.b.Bind(ctx, h, member, reqs)
-			bm.call.Unlock()
-			if o.err != nil && ctx.Err() != nil {
+			panicked := bm.callBind(ctx, h, member, reqs, o)
+			if o.err != nil && (ctx.Err() != nil || panicked) {
 				bm.mu.Lock()
 				delete(bm.m, member)
 				bm.mu.Unlock()

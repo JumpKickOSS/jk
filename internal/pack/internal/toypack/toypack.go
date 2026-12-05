@@ -29,6 +29,8 @@
 //	                   =reverse: last member first), then, with JK_TOY_EARLY_WAIT=1 (or a list
 //	                   of members), waits (10 s at most) until each member's compile is in
 //	                   JK_TOY_LOG before it answers
+//	JK_TOY_EARLY_GATE  a file such a resolve also waits for (10 s at most) before it answers
+//	JK_TOY_EARLY_VERBS the verbs the compile kind names (StepKindDecl.Verbs), comma-separated
 //	JK_TOY_EARLY_LEVEL the key material level an early plan gives its compiles (default the
 //	                   real plan's): another keys them otherwise
 //	JK_TOY_RESOLVE_ERROR a member whose resolve fails (an error diagnostic, after the wait)
@@ -216,13 +218,21 @@ func Descriptor(o Options) protocol.Descriptor {
 
 func stepKinds(p string) []protocol.StepKindDecl {
 	return []protocol.StepKindDecl{
-		{Kind: p + ":compile", Label: "compile", Stage: "compile", Early: os.Getenv("JK_TOY_EARLY") == "1"},
+		{Kind: p + ":compile", Label: "compile", Stage: "compile", Early: os.Getenv("JK_TOY_EARLY") == "1", Verbs: earlyVerbs()},
 		{Kind: p + ":package", Label: "package", Stage: "package"},
 		{Kind: p + ":test", Label: "test", Stage: "test"},
 		{Kind: p + ":lint", Label: "lint", Stage: "check"},
 		{Kind: p + ":count", Label: "count", Stage: "check"},
 		{Kind: p + ":env", Label: "env", Stage: "check"},
 	}
+}
+
+// earlyVerbs are the verbs the compile kind names (JK_TOY_EARLY_VERBS, comma-separated); nil: any.
+func earlyVerbs() []string {
+	if v := os.Getenv("JK_TOY_EARLY_VERBS"); v != "" {
+		return strings.Split(v, ",")
+	}
+	return nil
 }
 
 // resolveEarly sends a resolve's early events and waits, as JK_TOY_EARLY* say.
@@ -236,6 +246,13 @@ func resolveEarly(ctx context.Context, pr *packsdk.Progress, o Options, p protoc
 	}
 	for _, id := range ids {
 		pr.Early(ctx, id, nil)
+	}
+	if gate := os.Getenv("JK_TOY_EARLY_GATE"); gate != "" {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(gate); err == nil {
+				break
+			}
+		}
 	}
 	wait := os.Getenv("JK_TOY_EARLY_WAIT")
 	if wait == "" || o.Log == "" {

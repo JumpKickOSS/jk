@@ -139,7 +139,9 @@ if you cannot name your inputs: nothing is then reused. `JK_PLAN_CACHE=0` turns 
 If part of a member's resolution is decided long before the whole resolve ends (the Java pack's
 main graph, which is the member's compile classpath, is decided before its test graph is solved
 and downloaded), jkd can compile on it while the rest downloads. Mark the step kinds that may run
-then with `"early": true` in `stepKinds`. jkd then sends `deps/resolve` with `early: true` in lock
+then with `"early": true` in `stepKinds`, and name the verbs whose plans hold them in its `verbs`
+(omitted: every verb; jkd asks for nothing early for a verb no early kind names, so a format or
+audit run pays nothing for it). jkd then sends `deps/resolve` with `early: true` in lock
 mode, online: keep each member's early resolution as soon as it is decided, fetch and verify its
 packages first, and send `pack/event` `{type: "early", member, packages}` (`Progress.Early` in
 `packsdk`). jkd answers it with `plan/actions` `{early: true, members: [that member]}`: plan from

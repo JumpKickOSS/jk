@@ -3,6 +3,7 @@ package pack
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -360,4 +361,297 @@ func mapsEqual(a, b map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// logged is a manager log that a test reads back.
+type logged struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logged) opt() wsOpt {
+	return withConfig(func(c *Config) {
+		logf := c.Logf
+		c.Logf = func(f string, a ...any) {
+			l.mu.Lock()
+			l.lines = append(l.lines, fmt.Sprintf(f, a...))
+			l.mu.Unlock()
+			logf(f, a...)
+		}
+	})
+}
+
+func (l *logged) count(sub string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, s := range l.lines {
+		if strings.Contains(s, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+// setFault sets earlyFault for one test.
+func setFault(t *testing.T, f func(stage, member string)) {
+	earlyFault.Store(&f)
+	t.Cleanup(func() { earlyFault.Store(nil) })
+}
+
+// within runs f and fails the test when it has not returned after d: a waiter left hanging.
+func within(t *testing.T, d time.Duration, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(d):
+		t.Fatalf("still waiting after %v", d)
+	}
+}
+
+// panicBinder panics binding the members in panics (each the first n times, n < 0: always) and
+// binds every other.
+type panicBinder struct {
+	mu     sync.Mutex
+	panics map[string]int
+	calls  map[string]int
+}
+
+func (b *panicBinder) Bind(_ context.Context, _ *Host, member string, _ []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
+	b.mu.Lock()
+	b.calls[member]++
+	n, ok := b.panics[member]
+	if ok && n != 0 {
+		b.panics[member] = n - 1
+	}
+	b.mu.Unlock()
+	if ok && n != 0 {
+		panic("a binder bug binding " + member)
+	}
+	return []protocol.BoundToolchain{{Member: member, Toolchain: "toolchain:toy:v1", Home: "/toy"}}, nil
+}
+
+// A panic on an early goroutine (binding, planning, starting or running a member's early
+// actions) drops that member's early run and is logged; it never ends the process (the test
+// binary would die), never leaves the bind lock held or a waiter hanging (the job and a second
+// one end; app, which reads lib's compile, waits on it), and the real schedule compiles the
+// member and its dependent itself. The other member's early compile is
+// taken over as usual. The resolve answers only once the panic happened (its gate file).
+func TestAPanicOnAnEarlyGoroutineDropsThatMembersEarlyRun(t *testing.T) {
+	for _, stage := range []string{"bind", "plan", "start", "run"} {
+		t.Run(stage, func(t *testing.T) {
+			gate := filepath.Join(t.TempDir(), "gate")
+			var log logged
+			w := newWS(t, []string{"toy"}, log.opt(), withEnv("JK_TOY_RESOLVE=1", "JK_TOY_EARLY=1", "JK_TOY_EARLY_WAIT=other", "JK_TOY_EARLY_GATE="+gate))
+			lib := w.member("lib", "toy", `{"toolchain":"toy"}`, map[string]string{"src/a.txt": "pub fn a\n"})
+			app := w.member("app", "toy", `{"toolchain":"toy","deps":["lib"]}`, map[string]string{"src/m.txt": "pub fn m\n"})
+			other := w.member("other", "toy", `{"toolchain":"toy"}`, map[string]string{"src/o.txt": "pub fn o\n"})
+			b := &panicBinder{panics: map[string]int{}, calls: map[string]int{}}
+			var fired atomic.Int32
+			boom := func(member string) {
+				if member == "lib" && fired.Add(1) == 1 {
+					_ = os.WriteFile(gate, nil, 0o644)
+					panic("an early bug at " + stage)
+				}
+			}
+			if stage == "bind" {
+				b.panics["lib"] = 1
+				setFault(t, func(s, member string) {
+					if s == "plan" && member == "lib" {
+						_ = os.WriteFile(gate, nil, 0o644) // the bind after this panics
+						fired.Add(1)
+					}
+				})
+			} else {
+				setFault(t, func(s, member string) {
+					if s == stage {
+						boom(member)
+					}
+				})
+			}
+			var j *earlyJob
+			within(t, 30*time.Second, func() {
+				j = w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib, app, other}, Bind: b}, true)
+			})
+			if fired.Load() == 0 {
+				t.Fatal("the fault never fired")
+			}
+			if j.planErr != nil || !j.res.Success {
+				t.Fatalf("plan %v, run %v", j.planErr, statuses(j.res))
+			}
+			got := w.executed()
+			answered := slices.Index(got, "toy deps/resolve:answered")
+			if answered < 0 || !slices.Equal(got[answered+1:], []string{"toy lib:toy:compile", "toy app:toy:compile"}) || !slices.Equal(got[:answered], []string{"toy other:toy:compile"}) {
+				t.Fatalf("executions %q: lib and its dependent app compiled by the schedule, other early", got)
+			}
+			if j.early.has("lib:toy:compile") || !j.early.has("other:toy:compile") {
+				t.Fatalf("early runs: lib %v, other %v", j.early.has("lib:toy:compile"), j.early.has("other:toy:compile"))
+			}
+			if n := log.count("panicked"); n == 0 {
+				t.Fatal("the panic was not logged")
+			}
+			if stage == "bind" && b.calls["lib"] != 2 {
+				t.Fatalf("lib bound %d times: the panicked bind is not remembered, the plan's own binds again", b.calls["lib"])
+			}
+			// Nothing is left held: a second job plans, binds and runs.
+			within(t, 30*time.Second, func() {
+				j = w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib, app, other}, Bind: b}, true)
+			})
+			if j.planErr != nil || !j.res.Success {
+				t.Fatalf("the next job: plan %v, run %v", j.planErr, statuses(j.res))
+			}
+		})
+	}
+}
+
+// A binder that panics every time fails the plan with its error, as a job whose binder panicked
+// failed before early runs: the early plan's panic and the plan's own are both answered, and
+// neither waits for the other.
+func TestABinderThatAlwaysPanicsFailsThePlan(t *testing.T) {
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_RESOLVE=1", "JK_TOY_EARLY=1"))
+	lib := w.member("lib", "toy", `{"toolchain":"toy"}`, map[string]string{"src/a.txt": "pub fn a\n"})
+	b := &panicBinder{panics: map[string]int{"lib": -1}, calls: map[string]int{}}
+	var j *earlyJob
+	within(t, 30*time.Second, func() {
+		j = w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib}, Bind: b}, true)
+	})
+	if j.planErr == nil || !strings.Contains(j.planErr.Error(), "toolchain binder panicked") {
+		t.Fatalf("plan error %v", j.planErr)
+	}
+}
+
+// An early run that saw an input move while it ran stored nothing (core:input-changed), and is
+// never taken over, though the input is back to the content its key holds when the schedule keys
+// it (A, then B while it ran, then A): the schedule compiles A again, and the outputs are A's.
+func TestAnEarlyRunThatSawItsInputMoveIsNotTakenOver(t *testing.T) {
+	hold := filepath.Join(t.TempDir(), "hold")
+	w := newWS(t, []string{"toy"}, earlyEnv("JK_TOY_HOLD="+hold))
+	lib := w.member("lib", "toy", `{"op":"hold"}`, map[string]string{"src/a.txt": "pub fn a\n"})
+	src := filepath.Join(lib.Dir, "src", "a.txt")
+	go func() {
+		// Once the early compile has keyed A and started, the source is B while it reads it.
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if b, _ := os.ReadFile(w.log); strings.Contains(string(b), "lib:toy:compile") {
+				break
+			}
+		}
+		_ = os.WriteFile(src, []byte("pub fn b, edited while it compiled\n"), 0o644)
+		_ = os.WriteFile(hold, nil, 0o644)
+	}()
+	setFault(t, func(stage, member string) {
+		if stage == "ran" && member == "lib" {
+			_ = os.WriteFile(src, []byte("pub fn a\n"), 0o644) // back to A before the schedule
+		}
+	})
+	j := w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib}}, true)
+	if j.planErr != nil || !j.res.Success {
+		t.Fatalf("plan %v, run %v", j.planErr, statuses(j.res))
+	}
+	ea := j.early.actions["lib:toy:compile"]
+	if ea == nil || !ea.ran || ea.unkept == "" || ea.key != j.x.Key("lib:toy:compile") {
+		t.Fatalf("the early run: %+v; the schedule's key %q", ea, j.x.Key("lib:toy:compile"))
+	}
+	if got := w.executed(); !slices.Equal(got, []string{"toy lib:toy:compile", "toy deps/resolve:answered", "toy lib:toy:compile"}) {
+		t.Fatalf("executions %q", got)
+	}
+	if got := w.out("lib", "out/all.txt"); !strings.HasPrefix(got, "pub fn a\n") || strings.Contains(got, "edited") {
+		t.Fatalf("outputs %q", got)
+	}
+}
+
+// An early run whose worker read a file beyond its key is taken over only while that file holds
+// what the run read: one edited after the run (the stable key unchanged) makes the schedule
+// compile again, as a cache lookup misses on it.
+func TestAnEarlyRunWhoseReadsMovedIsNotTakenOver(t *testing.T) {
+	for _, edit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("edited=%v", edit), func(t *testing.T) {
+			extra := filepath.Join(t.TempDir(), "extra.txt")
+			if err := os.WriteFile(extra, []byte("one\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w := newWS(t, []string{"toy"}, earlyEnv("JK_TOY_READS=file:"+extra))
+			lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
+			setFault(t, func(stage, member string) {
+				if edit && stage == "ran" && member == "lib" {
+					_ = os.WriteFile(extra, []byte("two, after the early run\n"), 0o644)
+				}
+			})
+			j := w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib}}, true)
+			if j.planErr != nil || !j.res.Success {
+				t.Fatalf("plan %v, run %v", j.planErr, statuses(j.res))
+			}
+			ea := j.early.actions["lib:toy:compile"]
+			if ea == nil || ea.reads.Empty() || !ea.readsKeyed {
+				t.Fatalf("the early run's reads: %+v", ea)
+			}
+			want := []string{"toy lib:toy:compile", "toy deps/resolve:answered"}
+			if edit {
+				want = append(want, "toy lib:toy:compile")
+			}
+			if got := w.executed(); !slices.Equal(got, want) {
+				t.Fatalf("executions %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// The workers an early run kept warm are trimmed when the job is done with their pool, as if its
+// own schedule had run there: after a job whose every compile was taken over, and after a plan
+// that failed (Stop), not after the idle wait (an hour here).
+func TestEarlyRunsWorkersAreTrimmedWhenTheJobIsDone(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  []string
+	}{
+		{"taken over", nil},
+		{"plan failed", []string{"JK_TOY_RESOLVE_ERROR=lib"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log logged
+			w := newWS(t, []string{"toy"}, log.opt(), earlyEnv(tc.env...), withConfig(func(c *Config) { c.TrimAfter = time.Hour }))
+			lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
+			j := w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib}}, true)
+			if got := w.executed(); tc.env == nil && (j.planErr != nil || !j.res.Success || !slices.Equal(got, []string{"toy lib:toy:compile", "toy deps/resolve:answered"})) {
+				t.Fatalf("plan %v, run %v, executions %q", j.planErr, statuses(j.res), got)
+			}
+			if tc.env != nil && j.planErr == nil {
+				t.Fatal("the plan did not fail")
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for log.count("toyc trimmed") == 0 && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if n := log.count("toyc trimmed"); n != 1 {
+				t.Fatalf("the early runs' worker was trimmed %d times, want once at once", n)
+			}
+		})
+	}
+}
+
+// A verb whose plan holds no early kind (the kind names the verbs that plan it) asks for no early
+// resolution: the resolve is sent early=false and nothing is planned early; a verb it names asks.
+func TestNoEarlyResolutionsForAVerbNoEarlyKindNames(t *testing.T) {
+	for _, tc := range []struct {
+		verb  string
+		early bool
+	}{{"format", false}, {"audit", false}, {"build", true}} {
+		t.Run(tc.verb, func(t *testing.T) {
+			calls := filepath.Join(t.TempDir(), "calls")
+			w := newWS(t, []string{"toy"}, earlyEnv("JK_TOY_CALLS="+calls, "JK_TOY_EARLY_VERBS=build,test"))
+			lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
+			j := w.earlyJob(context.Background(), PlanRequest{Verb: tc.verb, Members: []Member{lib}}, true)
+			if j.planErr != nil {
+				t.Fatal(j.planErr)
+			}
+			got := strings.Join(hostCalls(t, calls), " ")
+			if asked := strings.Contains(got, "early=true"); asked != tc.early {
+				t.Fatalf("early resolutions asked %v: %s", asked, got)
+			}
+			if ran := len(j.early.actions) > 0; ran != tc.early {
+				t.Fatalf("early actions %v", sortedKeys(j.early.actions))
+			}
+		})
+	}
 }
