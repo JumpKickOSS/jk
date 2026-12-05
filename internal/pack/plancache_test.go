@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -227,6 +228,7 @@ func TestPlanCacheInvalidation(t *testing.T) {
 				".hooks/before.sh": "echo before\n", ".hooks/old/keep.sh": "echo\n"})
 			e := &env{w: w, lib: lib, read: read,
 				req: PlanRequest{Members: []Member{lib}, Env: map[string]string{"TOY_FLAVOUR": "sweet"}, Bind: fakeBind{"toolchain:toy:v1"}}}
+			clockPast(t, read)
 			first := w.planReq(e.req)
 			if first.Asked != 2 {
 				t.Fatalf("first plan asked the host %d times, want 2", first.Asked)
@@ -238,6 +240,7 @@ func TestPlanCacheInvalidation(t *testing.T) {
 			hostCalls(t, calls)
 			e.req.Members = []Member{lib}
 			c.change(t, e)
+			clockPast(t, read)
 			p := w.planReq(e.req)
 			if got := p.Asked > 0; got != c.replan {
 				t.Fatalf("after the change the host was asked %d times (calls %v); want a new plan: %v", p.Asked, hostCalls(t, calls), c.replan)
@@ -251,6 +254,27 @@ func TestPlanCacheInvalidation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// clockPast waits until the clock reads later than path's last change, as it does for a file
+// written any real time before a plan. With the racy window at 0 a reported read changed at or
+// after the plan's start is "written during the plan" and its answer is not kept, rightly: equal
+// clock readings cannot be ordered. On Windows time.Now and NTFS's file times both read the
+// system's cached time, which moves in steps of 0.5 to 15.6 ms, so a write followed at once by a
+// plan often reads the same instant as the plan's start (JK-P20K5: 80 of 150 runs of
+// a_reported_read on a Windows 11 host kept no plan without this wait).
+func clockPast(t *testing.T, path string) {
+	t.Helper()
+	st, _, err := fstamp.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !time.Now().After(st.Changed()); {
+		if time.Now().After(deadline) {
+			t.Fatalf("the clock did not pass %s's change time %v", path, st.Changed())
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
