@@ -86,9 +86,16 @@ and processor graphs, which never move main's versions), the orchestrator assemb
 graph's rows at once on the solve thread (each jar fetched and checksummed ahead of the test
 rows) and `EarlyResolutions.keep` turns them into the member's early resolution (the same `rows`
 as the final answer's) and sends `pack/event` `early` with its compile classpath. Not for a member
-with annotation processors (its processor path is solved with the test graph's versions and
-seeded by it), build variants, build plugins (their tools are pinned after the solve) or a jk
-workspace's own lock. The early resolutions are cleared when the resolve answers.
+that declares annotation processors (`[java.processor-dependencies]`: its processor path is solved
+with the test graph's versions and seeded by it), build variants, build plugins (their tools are
+pinned after the solve) or a jk workspace's own lock. **Processors discovered on the main
+classpath do run early**: a member that declares none compiles with `discoverProcessors`, so a
+jar on its compile classpath that registers `javax.annotation.processing.Processor` (Lombok as a
+provided dependency, AutoService on main) runs inside the early compile, while the resolve may
+still fail. Its output is keyed like any other, so the result is right or is compiled again; the
+cost is that dependency code runs before the resolve has said the build may go on. The early
+resolutions are cleared when the resolve answers. `java:compile` names the verbs that plan it
+(`Planner.COMPILE_VERBS`), so `jk format`, `audit`, `deny` and `uninstall` ask for nothing early.
 
 `plan/actions` with `early` plans under `Resolutions.early`: `get` answers the early resolutions
 alone (never an earlier resolve's answer), and `resolveMember` throws instead of solving. Of the
