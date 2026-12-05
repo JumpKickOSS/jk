@@ -94,7 +94,13 @@ class ZincJavaCompilerPluginTest {
                 """);
         ByteArrayOutputStream errors = new ByteArrayOutputStream();
         int rc = ToolProvider.getSystemJavaCompiler()
-                .run(null, errors, errors, "-d", root.toString(), src.resolve("InitCount.java").toString());
+                .run(
+                        null,
+                        errors,
+                        errors,
+                        "-d",
+                        root.toString(),
+                        src.resolve("InitCount.java").toString());
         assertThat(rc).as("the plugin compiles: %s", errors).isZero();
         Path services = Files.createDirectories(root.resolve("META-INF/services"));
         Files.writeString(services.resolve("com.sun.source.util.Plugin"), "probe.InitCount\n");
@@ -104,11 +110,15 @@ class ZincJavaCompilerPluginTest {
     /** Its own processor path: {@code -processorpath} in the options keeps javac's own loader. */
     @Test
     void a_processor_path_the_options_name_keeps_javacs_own_loader() {
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-Xlint:all"))).isTrue();
+        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-Xlint:all")))
+                .isTrue();
         assertThat(SharedProcessorPath.javacReadsPooledPath(null)).isTrue();
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-processorpath", "x.jar"))).isFalse();
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("--processor-module-path", "m"))).isFalse();
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-XDaccessInternalAPI"))).isFalse();
+        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-processorpath", "x.jar")))
+                .isFalse();
+        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("--processor-module-path", "m")))
+                .isFalse();
+        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-XDaccessInternalAPI")))
+                .isFalse();
     }
 
     /**

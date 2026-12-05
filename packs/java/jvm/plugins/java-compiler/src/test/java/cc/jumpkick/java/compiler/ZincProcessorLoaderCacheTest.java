@@ -181,7 +181,9 @@ class ZincProcessorLoaderCacheTest {
                 .as("the older idle loader is closed")
                 .isNull();
         ProcessorLoaders.ProcessorLoad next = load(procDir);
-        assertThat(next.loader()).as("the next compile gets the latest, still open").isSameAs(latestLoader);
+        assertThat(next.loader())
+                .as("the next compile gets the latest, still open")
+                .isSameAs(latestLoader);
         assertThat(latestLoader.getResource("META-INF/services/javax.annotation.processing.Processor"))
                 .isNotNull();
         next.release();
