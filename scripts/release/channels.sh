@@ -29,8 +29,9 @@ usage="usage: channels.sh VERSION DIR OUT"
 version="${1:?$usage}"
 src="${2:?$usage}"
 out="${3:?$usage}"
-case "$src" in /*) ;; *) src="$PWD/$src" ;; esac
-case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+# Absolute as given: /..., or a drive path under Git Bash (C:\... or C:/...).
+case "$src" in /* | [A-Za-z]:[\\/]*) ;; *) src="$PWD/$src" ;; esac
+case "$out" in /* | [A-Za-z]:[\\/]*) ;; *) out="$PWD/$out" ;; esac
 cd "$(dirname "$0")/../.."
 version="${version#v}"
 base="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
