@@ -179,6 +179,24 @@ final class ProcessorLoaders {
         return n;
     }
 
+    /**
+     * Closes the idle loaders of each pool but the one a compile returned last: what the end of a
+     * build gives back. Each loader holds its processors' and plugins' classes (Error Prone and
+     * NullAway among them, {@link SharedProcessorPath}) and their compiled code; the next edit
+     * compiles on the warm one, and a wide build after it loads the rest again. How many were
+     * closed.
+     */
+    static synchronized int retireIdleButLatest() {
+        int n = 0;
+        for (Pool pool : PROCESSOR_LOADERS.values()) {
+            while (pool.idle.size() > 1) {
+                pool.idle.pollLast().retire();
+                n++;
+            }
+        }
+        return n;
+    }
+
     /** Test seam: how many loaders sit idle across the pools. */
     static synchronized int idleCount() {
         int n = 0;

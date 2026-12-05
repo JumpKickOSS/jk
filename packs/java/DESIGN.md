@@ -27,9 +27,15 @@ core it sees, so a build normally runs every compile in one JVM, as jk's residen
 the compiles share the JIT-compiled javac and Error Prone, the file managers' jar indexes and
 `ct.sym` (`ReusedJavacFileManager`), and a pool of processor class loaders per processor path and
 digest (`ZincJavaCompiler.processorsFor`): each compile in flight holds a loader of its own
-(processors keep static state), and up to four stay idle for the next compiles, so Error Prone's
-classes load once per loader, not once per compile, though a wide build holds up to one loader per
-compile at once. Each execution runs on its own thread with javac's 8 MiB stack. Executions of one action
+(processors keep static state), and up to four stay idle for the next compiles. javac's own
+lookups on the processor path, its `-Xplugin` plugins (Error Prone, and through it NullAway), go
+through that loader too (`SharedProcessorPath`): javac otherwise builds a loader of its own in
+every task and closes it, and the JIT compiled those classes again in every compile (on jk's tree
+251,000 classes loaded and 240,000 unloaded in one host's life). So Error Prone's classes load once
+per loader, not once per compile, though a wide build holds up to one loader per compile at once.
+The JVM runs four JIT compiler threads (`-XX:CICompilerCount=4`, as jk's engine did; HotSpot's own
+12 on 24 cores spent more CPU compiling than the compiles they served). Each execution runs on its
+own thread with javac's 8 MiB stack. Executions of one action
 (keyed by its state directory, else its first output) run one at a time: a compile jkd cancelled
 cannot be stopped alone and runs on, and the next run of that action waits for it.
 

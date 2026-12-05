@@ -53,6 +53,13 @@ final class ProvenanceJavac implements JavaCompiler {
      */
     private final @Nullable URLClassLoader loader;
 
+    /**
+     * The pooled loader of the processor path javac reads, which javac's own processor-path lookups
+     * (its {@code -Xplugin} plugins) go through ({@link SharedProcessorPath}); null: javac builds its
+     * own for the task.
+     */
+    private final @Nullable URLClassLoader pathLoader;
+
     private final ApProvenance provenance;
     private final Charset encoding;
 
@@ -71,7 +78,18 @@ final class ProvenanceJavac implements JavaCompiler {
             Charset encoding,
             @Nullable ConstantDeps constants,
             @Nullable CollectingReporter keyed) {
+        this(loader, null, provenance, encoding, constants, keyed);
+    }
+
+    ProvenanceJavac(
+            @Nullable URLClassLoader loader,
+            @Nullable URLClassLoader pathLoader,
+            ApProvenance provenance,
+            Charset encoding,
+            @Nullable ConstantDeps constants,
+            @Nullable CollectingReporter keyed) {
         this.loader = loader;
+        this.pathLoader = pathLoader;
         this.provenance = provenance;
         this.encoding = encoding;
         this.constants = constants;
@@ -135,6 +153,7 @@ final class ProvenanceJavac implements JavaCompiler {
                             .iterator()
                             .next())
                     : fileOps.wrap(fm);
+            if (pathLoader != null) manager = new SharedProcessorPath(manager, pathLoader);
             JavacTask task = (JavacTask) javac.getTask(written, manager, diags, Arrays.asList(options), null, units);
             if (loader != null) task.setProcessors(ProcessorLoaders.freshProcessors(loader));
             if (constants != null) constants.listen(task);

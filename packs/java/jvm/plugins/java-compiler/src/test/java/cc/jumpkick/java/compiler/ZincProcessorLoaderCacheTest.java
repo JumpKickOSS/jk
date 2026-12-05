@@ -161,6 +161,32 @@ class ZincProcessorLoaderCacheTest {
         another.release();
     }
 
+    /**
+     * The end of a build keeps one idle loader per processor path, the one a compile returned last,
+     * for the next edit, and closes the others: each holds its processors' and plugins' classes.
+     */
+    @Test
+    void a_trim_keeps_the_latest_idle_loader_of_a_path_and_closes_the_others(@TempDir Path tmp) throws Exception {
+        Path procDir = writeGeneratingProcessor(tmp.resolve("proc"));
+        ProcessorLoaders.ProcessorLoad older = load(procDir);
+        ProcessorLoaders.ProcessorLoad latest = load(procDir);
+        older.release();
+        latest.release();
+        URLClassLoader olderLoader = Objects.requireNonNull(older.loader());
+        URLClassLoader latestLoader = Objects.requireNonNull(latest.loader());
+
+        ZincJavaCompiler.trimResident();
+
+        assertThat(olderLoader.getResource("META-INF/services/javax.annotation.processing.Processor"))
+                .as("the older idle loader is closed")
+                .isNull();
+        ProcessorLoaders.ProcessorLoad next = load(procDir);
+        assertThat(next.loader()).as("the next compile gets the latest, still open").isSameAs(latestLoader);
+        assertThat(latestLoader.getResource("META-INF/services/javax.annotation.processing.Processor"))
+                .isNotNull();
+        next.release();
+    }
+
     private static ProcessorLoaders.ProcessorLoad load(Path procDir) throws Exception {
         List<Path> path = List.of(procDir);
         return ProcessorLoaders.processorsFor(path, ZincWorkdir.processorDigest(path));

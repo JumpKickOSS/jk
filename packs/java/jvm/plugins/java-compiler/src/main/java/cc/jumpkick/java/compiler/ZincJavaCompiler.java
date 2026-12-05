@@ -135,10 +135,14 @@ public final class ZincJavaCompiler {
                 job, RESIDENT_PRODUCERS, scalaVersion, compilerClasspath, bridgeJar, libraryJar, compilerJar);
     }
 
-    /** What an idle resident process drops: the stamps and the decoded producer analyses. */
+    /**
+     * What an idle resident process drops: the stamps, the decoded producer analyses and the idle
+     * processor loaders past the latest of each path ({@link ProcessorLoaders#retireIdleButLatest}).
+     */
     public static void trimResident() {
         forgetStamps();
         RESIDENT_PRODUCERS.clear();
+        ProcessorLoaders.retireIdleButLatest();
     }
 
     /**
@@ -496,7 +500,7 @@ public final class ZincJavaCompiler {
             processors = ProcessorLoaders.processorsFor(processorPath, ZincWorkdir.processorDigest(processorPath));
             phases.mark("processors");
             ConstantDeps constants = new ConstantDeps();
-            javac = recordingJavac(converter, processors, provenance, constants, reporter);
+            javac = recordingJavac(converter, processors, provenance, constants, reporter, job.extraOptions());
             Compilers compilers = ScalaBridge.compilersFor(javac, mixed);
 
             VirtualFile[] sourceFiles = ZincSetup.virtual(sources, converter);
@@ -971,12 +975,18 @@ public final class ZincJavaCompiler {
             ProcessorLoaders.ProcessorLoad processors,
             ApProvenance provenance,
             ConstantDeps constants,
-            CollectingReporter reporter) {
+            CollectingReporter reporter,
+            @Nullable List<String> extra) {
         // A forked javac cannot be listened to, so its compiles record no inlined-constant edges
         // and its diagnostics carry no keys — the same limit Zinc's own forked mode has.
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler() != null
                 ? new ProvenanceJavac(
-                        processors.any() ? processors.loader() : null, provenance, SOURCE_ENCODING, constants, reporter)
+                        processors.any() ? processors.loader() : null,
+                        SharedProcessorPath.javacReadsPooledPath(extra) ? processors.loader() : null,
+                        provenance,
+                        SOURCE_ENCODING,
+                        constants,
+                        reporter)
                 : sbt.internal.inc.javac.JavaCompiler.fork(Option.empty());
         return new RecordingJavaCompiler(javac, converter);
     }
