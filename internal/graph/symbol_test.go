@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -186,5 +187,21 @@ func TestCheckSymbol(t *testing.T) {
 	}
 	if s := MustParseSymbol("npm npm @scope/my  pkg 1.0.0 src/`index.ts`/greet()."); s.Package != "@scope/my pkg" || s.Version != "1.0.0" {
 		t.Errorf("a package field with a literal space: %+v", s)
+	}
+}
+
+// Validating a fragment allocates nothing, though it names its symbols many times (a Put
+// validates on the linker's one goroutine, the first index's critical path).
+func TestValidateAllocatesNothing(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector drops pooled sets")
+	}
+	f := benchFragment(rand.New(rand.NewPCG(1, 2)), 7, 0)
+	if n := testing.AllocsPerRun(50, func() {
+		if err := f.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Errorf("Validate: %v allocations", n)
 	}
 }

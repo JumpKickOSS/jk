@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // A Fragment is what one extractor found in one file, or in one compilation
@@ -197,6 +198,9 @@ func (m Mention) rel() string {
 	return m.Kind.DefaultRel()
 }
 
+// checkedSyms is the sets Validate notes the symbols it checked in.
+var checkedSyms = sync.Pool{New: func() any { return map[string]struct{}{} }}
+
 // Validate reports the first structural error: a bad tier, a file index out of
 // range, a symbol that does not parse, a span that runs backwards, an anchor
 // kind that is not one.
@@ -223,13 +227,24 @@ func (f *Fragment) Validate() error {
 		}
 		return nil
 	}
+	// A fragment names most symbols many times: each is checked once. The set is pooled and
+	// cleared after (it holds the fragment's strings): checking allocates nothing.
+	checked := checkedSyms.Get().(map[string]struct{})
+	defer func() {
+		clear(checked)
+		checkedSyms.Put(checked)
+	}()
 	sym := func(s string, optional bool) error {
 		if s == "" && optional {
+			return nil
+		}
+		if _, ok := checked[s]; ok {
 			return nil
 		}
 		if err := checkSymbol(s); err != nil {
 			return fmt.Errorf("fragment %q: %w", f.Unit, err)
 		}
+		checked[s] = struct{}{}
 		return nil
 	}
 	for _, d := range f.Decls {
