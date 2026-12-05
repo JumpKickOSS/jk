@@ -166,11 +166,11 @@ final class Resolutions {
             // it are in: diagnostics, rows and progress come out as a one-at-a-time pass says them.
             // jk update stays one at a time: each member's solve starts by clearing the process's
             // POM memos (MavenMetadataCache.withForceRevalidate), which another's solve is reading.
-            List<MemberSolves.Job<Turn>> jobs = new ArrayList<>(ids.size());
+            List<MemberSolves.Job<MemberTurn>> jobs = new ArrayList<>(ids.size());
             for (String id : ids) {
                 Members.Member m = members.get(id);
                 if (m == null) {
-                    jobs.add(new MemberSolves.Job<>(0, () -> new Turn(id, null, null, null, null)));
+                    jobs.add(new MemberSolves.Job<>(0, () -> new MemberTurn(id, null, null, null, null)));
                     continue;
                 }
                 String prior = lockIn.get(id) instanceof String s ? s : null;
@@ -182,9 +182,20 @@ final class Resolutions {
                 String lockText = prior;
                 Lockfile adopting = view;
                 jobs.add(new MemberSolves.Job<>(
-                        charge(m), () -> solveTurn(id, m, lockText, adopting, mode, offline, J.strs(p, "update"), warm)));
+                        MemberTurn.charge(m),
+                        () -> MemberTurn.of(
+                                id,
+                                m,
+                                lockText,
+                                adopting,
+                                mode,
+                                () -> adopting != null
+                                        ? resolveMember(m, lockText, "lock", offline, List.of(), true, warm)
+                                        : resolveMember(
+                                                m, lockText, mode, offline, J.strs(p, "update"), false, warm))));
             }
-            MemberSolves solves = "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
+            MemberSolves solves =
+                    "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
             solves.runInOrder(jobs, (index, turn) -> {
                 Members.Member m = turn.member();
                 String id = turn.id();
@@ -209,7 +220,7 @@ final class Resolutions {
                 String original = lockIn.get(id) instanceof String t ? t : null;
                 if (!r.fromWorkspaceLock())
                     lockOut.put(id, MemberLockText.sameButWriter(original, r.lockText()) ? original : r.lockText());
-                listPackages(packages, id, m, r);
+                MemberTurn.list(packages, id, listed(m, r));
                 ev.emit("progress", J.obj("done", ++done[0], "total", ids.size()));
             });
         }
@@ -228,114 +239,6 @@ final class Resolutions {
                 diags,
                 "reads",
                 reads(ids));
-    }
-
-    /**
-     * One member's turn of a resolve: its member (null when it was not read), the Java jk's rows
-     * it adopts, and what its solve came to: its resolution, or the diagnostic that took its place.
-     */
-    private record Turn(
-            String id,
-            Members.@Nullable Member member,
-            @Nullable Lockfile view,
-            @Nullable Resolved resolved,
-            @Nullable Map<String, Object> diagnostic) {}
-
-    /** What a member's solve is charged against the host's heap: its declared dependencies, as {@link MemberSolves} charges a lock. */
-    private static long charge(Members.Member m) {
-        int declared = 0;
-        for (List<?> deps : m.build().dependencies().byScope().values()) declared += deps.size();
-        return MemberSolves.BYTES_PER_MODULE * Math.max(1, declared);
-    }
-
-    /** One member's solve within a resolve, a refusal or failure said as its diagnostic. */
-    private Turn solveTurn(
-            String id,
-            Members.Member m,
-            @Nullable String prior,
-            @Nullable Lockfile view,
-            String mode,
-            boolean offline,
-            List<String> update,
-            CompilerWarm warm) {
-        try {
-            boolean ownLock = view == null && m.javaWorkspace() && JavaWorkspace.lockFile(m.javaRoot()) != null;
-            if ("frozen".equals(mode) && prior == null && !ownLock) {
-                return new Turn(
-                        id,
-                        m,
-                        view,
-                        null,
-                        J.obj(
-                                "severity",
-                                "error",
-                                "code",
-                                "java:lock",
-                                "message",
-                                "the lock does not cover " + m.name() + " (frozen): resolve without --frozen to add it",
-                                "location",
-                                J.obj(
-                                        "file",
-                                        m.dir().resolve(ManifestNames.MANIFEST).toString())));
-            }
-            long started = PhaseTrace.start();
-            Resolved r = view != null
-                    ? resolveMember(m, prior, "lock", offline, List.of(), true, warm)
-                    : resolveMember(m, prior, mode, offline, update, false, warm);
-            PhaseTrace.mark("pack/resolve-member", started, "member", id, "mode", mode);
-            return new Turn(id, m, view, r, null);
-        } catch (Exception e) {
-            return new Turn(
-                    id,
-                    m,
-                    view,
-                    null,
-                    J.obj(
-                            "severity",
-                            "error",
-                            "code",
-                            "java:resolve",
-                            "message",
-                            "resolving " + m.name() + ": " + J.why(e),
-                            "location",
-                            J.obj(
-                                    "file",
-                                    m.dir().resolve(ManifestNames.MANIFEST).toString())));
-        }
-    }
-
-    /** Lists {@code r}'s packages under {@code packages}, each file once and each member once. */
-    private void listPackages(Map<String, Map<String, Object>> packages, String id, Members.Member m, Resolved r)
-            throws IOException {
-        for (List<Pkg> cp : listed(m, r)) {
-            for (Pkg k : cp) {
-                Map<String, Object> rp = packages.computeIfAbsent(k.id() + "@" + k.version(), x -> {
-                    Map<String, Object> o = J.obj("package", k.id(), "version", k.version(), "source", k.source());
-                    o.put("files", new ArrayList<Object>());
-                    o.put("members", new ArrayList<Object>());
-                    return o;
-                });
-                @SuppressWarnings("unchecked")
-                List<Object> files = (List<Object>) rp.get("files");
-                Map<String, Object> f = J.obj(
-                        "name",
-                        k.file(),
-                        "url",
-                        k.url(),
-                        "digest",
-                        k.digest(),
-                        "sizeBytes",
-                        k.size() > 0 ? k.size() : null,
-                        "realm",
-                        k.realm(),
-                        "mirrors",
-                        mirrors(k.url()));
-                if (!files.contains(f)) files.add(f);
-                @SuppressWarnings("unchecked")
-                List<Object> mem = (List<Object>) rp.get("members");
-                if (!mem.contains(id)) mem.add(id);
-            }
-        }
     }
 
     /**
@@ -713,18 +616,18 @@ final class Resolutions {
                     // One member's plugin fork at a time: members solve together, and each fork is a JVM.
                     closureForks.lock();
                     try {
-                    lock = LockClosures.pin(
-                            lock,
-                            // Adopting the Java jk's lock: the closure is resolved here again, since
-                            // that lock holds only the platform it was written on (a Mac's natives).
-                            adopting ? null : previous,
-                            m.dir(),
-                            Map.of(m.dir(), eff),
-                            (build, dir) -> repositories(build, cas),
-                            PluginShapes.asker(this::login),
-                            Path.of(System.getProperty("java.home")),
-                            offline || offlineByEnv(),
-                            LockPipeline.Progress.SILENT);
+                        lock = LockClosures.pin(
+                                lock,
+                                // Adopting the Java jk's lock: the closure is resolved here again, since
+                                // that lock holds only the platform it was written on (a Mac's natives).
+                                adopting ? null : previous,
+                                m.dir(),
+                                Map.of(m.dir(), eff),
+                                (build, dir) -> repositories(build, cas),
+                                PluginShapes.asker(this::login),
+                                Path.of(System.getProperty("java.home")),
+                                offline || offlineByEnv(),
+                                LockPipeline.Progress.SILENT);
                     } finally {
                         closureForks.unlock();
                     }

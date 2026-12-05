@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.http.PhaseTrace;
+import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.resolver.MemberSolves;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One member's turn of a resolve ({@link Resolutions#resolve}): its member (null when it was not
+ * read), the Java jk's rows it adopts, and what its solve came to: its resolution, or the
+ * diagnostic that took its place. Members solve together; their turns are taken in member order.
+ */
+record MemberTurn(
+        String id,
+        Members.@Nullable Member member,
+        @Nullable Lockfile view,
+        Resolutions.@Nullable Resolved resolved,
+        @Nullable Map<String, Object> diagnostic) {
+
+    /** A member's solve, as {@link Resolutions} runs it. */
+    interface Solve {
+        Resolutions.Resolved solve() throws Exception;
+    }
+
+    /**
+     * What a member's solve is charged against the host's heap: its declared dependencies, as
+     * {@link MemberSolves} charges a lock.
+     */
+    static long charge(Members.Member m) {
+        int declared = 0;
+        for (List<?> deps : m.build().dependencies().byScope().values()) declared += deps.size();
+        return MemberSolves.BYTES_PER_MODULE * Math.max(1, declared);
+    }
+
+    /**
+     * {@code m}'s turn: refused when a frozen resolve's lock does not cover it, else {@code solve}'s
+     * answer, a failure said as its diagnostic.
+     */
+    static MemberTurn of(
+            String id, Members.Member m, @Nullable String prior, @Nullable Lockfile view, String mode, Solve solve) {
+        try {
+            boolean ownLock = view == null && m.javaWorkspace() && JavaWorkspace.lockFile(m.javaRoot()) != null;
+            if ("frozen".equals(mode) && prior == null && !ownLock) {
+                return new MemberTurn(
+                        id,
+                        m,
+                        view,
+                        null,
+                        diagnostic(
+                                m,
+                                "java:lock",
+                                "the lock does not cover " + m.name()
+                                        + " (frozen): resolve without --frozen to add it"));
+            }
+            long started = PhaseTrace.start();
+            Resolutions.Resolved r = solve.solve();
+            PhaseTrace.mark("pack/resolve-member", started, "member", id, "mode", mode);
+            return new MemberTurn(id, m, view, r, null);
+        } catch (Exception e) {
+            return new MemberTurn(
+                    id, m, view, null, diagnostic(m, "java:resolve", "resolving " + m.name() + ": " + J.why(e)));
+        }
+    }
+
+    private static Map<String, Object> diagnostic(Members.Member m, String code, String message) {
+        return J.obj(
+                "severity",
+                "error",
+                "code",
+                code,
+                "message",
+                message,
+                "location",
+                J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString()));
+    }
+
+    /** Lists a member's classpaths' packages under {@code packages}, each file once and each member once. */
+    static void list(Map<String, Map<String, Object>> packages, String id, List<List<Resolutions.Pkg>> listed) {
+        for (List<Resolutions.Pkg> cp : listed) {
+            for (Resolutions.Pkg k : cp) {
+                Map<String, Object> rp = packages.computeIfAbsent(k.id() + "@" + k.version(), x -> {
+                    Map<String, Object> o = J.obj("package", k.id(), "version", k.version(), "source", k.source());
+                    o.put("files", new ArrayList<Object>());
+                    o.put("members", new ArrayList<Object>());
+                    return o;
+                });
+                @SuppressWarnings("unchecked")
+                List<Object> files = (List<Object>) rp.get("files");
+                Map<String, Object> f = J.obj(
+                        "name",
+                        k.file(),
+                        "url",
+                        k.url(),
+                        "digest",
+                        k.digest(),
+                        "sizeBytes",
+                        k.size() > 0 ? k.size() : null,
+                        "realm",
+                        k.realm(),
+                        "mirrors",
+                        Resolutions.mirrors(k.url()));
+                if (!files.contains(f)) files.add(f);
+                @SuppressWarnings("unchecked")
+                List<Object> mem = (List<Object>) rp.get("members");
+                if (!mem.contains(id)) mem.add(id);
+            }
+        }
+    }
+}
