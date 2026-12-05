@@ -310,8 +310,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   (decided at 0.33 s) would win an estimated 6.5–7 s. Branch `early-build` built it: a member's main
   compiles run while the resolve downloads and the schedule takes them over (assertj 23.63–28.12 →
   16.31–17.89 s on four alternated pairs over Google's Central mirror, hoplite 9.4–9.6 → 0.1–3.5 s
-  after the resolve, locks identical; members with processors, gson's Error Prone, never run
-  early).
+  after the resolve, locks identical; members with declared processors, gson's Error Prone, never
+  run early); its second round, three pairs against origin/main on 24 CPUs, 21.99–24.27 → 14.52–17.52
+  s, and a gain of 6.3–14.0 s on 1 to 8 CPUs, so no CPU hold-back.
   **The JVM tree** (branch `jvmtree`, `e2e/BENCH.md` "The JVM tree"): the pack's planner, compiler and
   test driver are one JVM, `jk-java`, and a cold suite forks at most two test JVMs; measured against
   the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and

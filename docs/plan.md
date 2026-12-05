@@ -374,16 +374,24 @@ main rows the moment its main graph is decided and says so (`pack/event` `early`
 member's compiles alone (`plan/actions` `early`, outside the plan cache, toolchains bound once per
 member per plan) and runs them, with the sibling chains, on the job's scheduler, leases and context
 while the resolve goes on; the schedule then takes each over under its own action key, reported as
-run in this job with its wall and diagnostics. Only compile actions, never a member with processors,
+run in this job with its wall and diagnostics. Only compile actions, never a member with declared
+processors (discovered ones on the main classpath do run early),
 variants or build plugins; a resolve failure stops them and fails as before; frozen, offline, update
 and adopting resolves never ask, so warm and no-op builds do what they did. assertj, four alternated
 cold pairs (Google's Central mirror alone: Central answered 429), locks identical: build 23.63–28.12
 → 16.31–17.89 s, the build ending 0.2–0.3 s after the resolve; hoplite (Kotlin) the time after the
 resolve 9.4–9.6 → 0.1–3.5 s; gson (Error Prone processor: never early) level; the `jk-java` JVM's
 peak median 875 → 937 MiB (max 1207) (`docs/design/early.md`, `e2e/BENCH.md` "Branch
-`early-build`"). On four shared CPUs no gain shown (two pairs, −0.7 and +4.4 s: the compile takes
-the CPU-bound resolve's cores). Open: a join before the schedule, not a per-key wait; members with
-processors; few cores.
+`early-build`"). Second round (the review's fixes): a panic on an early goroutine drops that
+member's early run, never jkd; a run that saw its inputs move, or whose reads moved, is not taken
+over; its workers are trimmed when the job ends; verbs that compile nothing (`format`, `audit`)
+ask for nothing (`StepKindDecl.verbs`); the join names what it waits for; `e2e.TestJavaEarlyCompiles`
+against the real Java pack. assertj against origin/main, three alternated pairs on 24 CPUs: 21.99–
+24.27 → 14.52–17.52 s, 13 of 13 early compiles taken over in each; on 1, 2, 4, 6 and 8 CPUs
+(`taskset`, quiet cores) early runs gained 6.3–14.0 s in every pair, so nothing holds them back by
+CPU count; the pack host's peak on few CPUs median 663 → 698 MiB, counted as a loss (JK-781AK).
+Open: a join, not a per-key wait (JK-WFPVA); members with declared processors (JK-8WFFK); a
+CPU-bound resolve unmeasured (JK-NAKRG).
 
 **Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
 lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by

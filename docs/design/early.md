@@ -45,12 +45,13 @@ answer (the lock, every package)  ───────►  plan goes on: toolch
 
 ## jkd (`internal/pack/early.go`, `internal/pipeline/run.go`)
 
-- **When.** A job online with CPUs to spare (`pipeline.runsEarly`: jkd's slots, or the job's `-j`
-  when fewer, at least `earlyMinCPUs`), unless jkd runs with `JK_EARLY=0`. Per pack
-  (`pack.Manager.plan`): a lock-mode resolve of a plan that goes on to actions (never `jk lock`),
-  and a descriptor with an early kind whose `verbs` name the plan's verb (`StepKindDecl.verbs`;
-  none: any), so `jk format` or `audit` asks for nothing. Frozen (every warm build), offline and
-  update resolves never ask, so a warm build does exactly what it did.
+- **When.** A job online (`pipeline.runsEarly`), unless jkd runs with `JK_EARLY=0`; however few
+  CPUs it has: assertj gained 6–14 s on 1, 2, 4, 6, 8 and 24 CPUs alike (`e2e/BENCH.md`), its
+  resolve waiting on the network, not the cores. Per pack (`pack.Manager.plan`): a lock-mode
+  resolve of a plan that goes on to actions (never `jk lock`), and a descriptor with an early kind
+  whose `verbs` name the plan's verb (`StepKindDecl.verbs`; none: any), so `jk format` or `audit`
+  asks for nothing. Frozen (every warm build), offline and update resolves never ask, so a warm
+  build does exactly what it did.
 - **Planning.** Each early event plans its member once, outside the plan cache. Its toolchains go
   through the plan's bind memo: one binding per member per plan, one `Bind` at a time, the plan's
   own toolchain pass waiting for an early bind in flight (`TestEarlyAndRealPlansBindAMemberOnce`).
@@ -104,7 +105,8 @@ answer (the lock, every package)  ───────►  plan goes on: toolch
 | A run's reads beyond its key are valued again at take-over | `TestAnEarlyRunWhoseReadsMovedIsNotTakenOver` |
 | The early runs' workers are trimmed when the job is done with them, or when the plan fails | `TestEarlyRunsWorkersAreTrimmedWhenTheJobIsDone` |
 | A verb no early kind names asks for nothing early | `TestNoEarlyResolutionsForAVerbNoEarlyKindNames` |
-| Offline, `JK_EARLY=0`, few CPUs or a small `-j`: nothing early | `pipeline.TestRunsEarlyOnlyOnlineWithCPUsToSpare` |
+| Offline or `JK_EARLY=0`: nothing early; one CPU still runs early | `pipeline.TestRunsEarlyOnlyOnlineAndNotSwitchedOff` |
+| The join says on screen what it waits for | `TestUnfinishedNamesWhatTheJoinWaitsFor` |
 | Against the real Java pack (hermetic, a loopback Central): lib's and app's compiles taken over with equal keys; a source edited between compiled again; `--offline`, `jk lock`, `format`, `audit` ask nothing; declared processors, variants and a build plugin not early, their plain sibling early; a resolve failing after an early compile reports what `JK_EARLY=0` reports | `e2e.TestJavaEarlyCompiles` |
 
 The lock is the resolve's answer, which the early path never touches; the Java pack's side is in
@@ -112,16 +114,21 @@ The lock is the resolve's answer, which the early path never touches; the Java p
 
 ## Not done
 
-- A per-key single flight in place of the join: the real schedule waits for every early run before
-  it starts anything. Measured on assertj the early compile ends seconds before the resolve; a
-  workspace whose early compile outlives its resolve delays the steps that do not need it.
+- A per-key single flight in place of the join (JK-WFPVA): the real schedule waits for every early
+  run before it starts anything (a note names what it waits for). Measured on assertj the early
+  compile ends seconds before the resolve; a workspace whose early compile outlives its resolve delays the steps that do not need it.
 - Early runs of other kinds (a jar, a test compile): only actions that read the main graph alone
   are byte-equal early.
-- Few cores: an early compile competes with the resolve for CPU. On four (shared) CPUs assertj's
-  resolve is CPU-bound and two pairs read −0.7 and +4.4 s (`e2e/BENCH.md`, "Branch `early-build`");
-  nothing yet holds early runs back when the cores are few.
+- Few cores: measured, no hold-back. The last round's four-CPU pairs (−0.7 and +4.4 s) were taken
+  at loads of 3–4 on shared cores; on quiet cores (loads 1–3) early runs gained at every count down
+  to one CPU (`e2e/BENCH.md`), so nothing holds them back. A machine whose resolve is CPU-bound
+  (a fast link, a slow CPU) is not measured (JK-NAKRG).
+- The pack host's peak on few CPUs (JK-781AK): median 663 → 698 MiB with early runs under
+  `taskset` (on higher in 6 of 10 pairs; the last round read 875 → 937), counted as a loss though
+  within the run-to-run spread; at 24 CPUs against origin/main it was lower (994 → 893 MiB).
 - Members that declare annotation processors (`[java.processor-dependencies]`: gson's Error Prone,
-  every member) never run early: their processor path is solved with the test graph's versions.
+  every member) never run early: their processor path is solved with the test graph's versions
+  (JK-8WFFK).
   **Processors discovered on the main classpath do run early**: a member that declares none
   compiles with processor discovery on, so a jar on its compile classpath that registers a
   processor (Lombok as a provided dependency, AutoService on main) runs inside the early compile,

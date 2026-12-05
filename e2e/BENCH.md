@@ -8526,3 +8526,63 @@ allow entry of G132 says why); `LockMainDecidedTest`, `ResolutionsTest`, `Planne
 `scripts/ci/checks.sh` rc 0 (no pwsh that starts: `install.ps1`, untouched, not parsed);
 `go test ./e2e ./packs/java/...` ok (402 s, 408 s); two `jk build`s of the tree (OK, then up to date) leave `git status` clean (a private build home whose path is 7 characters longer fails `UnixSocketPathsTest`'s 102-character socket budget: an environment limit, the home moved); `internal/pack` early tests also under `-race`
 and `-count=3`; `TestSelfHostJavaTree` passed in both arms.
+
+### `early-build`, second round: against origin/main, few CPUs, the review's fixes (2026-12-05, JK-R6WBR)
+
+**Harness.** As above (`TestRealProjects/assertj`, `JK_E2E_SCOREBOARD_UNTIL=build`, the Go jk alone,
+a fresh private home and empty stores each run, Google's Central mirror for **both** arms through
+`JK_E2E_SCOREBOARD_M2_SETTINGS`, `JK_PHASES` on), each arm's prebuilt e2e binary and its own
+assembled pack, the workstation (Ryzen 9 7900X, 12 cores / 24 CPUs), every run under the heavy lock,
+every run checked `ok`, exit 0. Loads are the 1-minute average at the build's start.
+
+**Against origin/main** (`2696ad4a`, no early runs at all; not the off switch), all 24 CPUs:
+
+| pair (order) | origin/main: build s / peak MiB / load | branch: build s / peak MiB / load / early compiles taken over |
+|---|---|---|
+| 1 (main, branch) | 24.00 / 790 / 8.75 | 14.86 / 897 / 4.83 / 13 of 13 |
+| 2 (branch, main) | 24.27 / 1,025 / 1.89 | 17.52 / 862 / 2.38 / 13 of 13 |
+| 3 (main, branch) | 21.99 / 994 / 0.97 | 14.52 / 893 / 1.12 / 13 of 13 |
+
+**Build 21.99–24.27 → 14.52–17.52 s (medians 24.00 → 14.86 s), faster in all three pairs.**
+
+**Few CPUs.** The branch alone, `JK_EARLY=0` against early runs on, under `taskset` on distinct
+physical cores of the second CCD (8–11, 6–11, 4–11, 10–11, 11), so jkd and every JVM see that many
+CPUs; loads 0.82–3.10:
+
+| CPUs | pair 1 (off → on) s | pair 2 (on ← off) s | gain s | peak MiB off → on | loads |
+|---|---|---|---|---|---|
+| 1 | 46.70 → 35.44 | 33.46 ← 45.49 | 11.3, 12.0 | 632, 626 → 568, 659 | 1.33–2.04 |
+| 2 | 30.05 → 22.24 | 17.89 ← 30.66 | 7.8, 12.8 | 632, 663 → 691, 716 | 2.29–3.10 |
+| 4 | 26.65 → 15.02 | 18.55 ← 24.97 | 11.6, 6.4 | 653, 772 → 646, 752 | 1.24–1.64 |
+| 6 | 24.28 → 16.24 | 19.41 ← 25.66 | 8.0, 6.3 | 962, 662 → 628, 704 | 1.02–1.50 |
+| 8 | 25.34 → 15.40 | 16.76 ← 30.81 | 9.9, 14.0 | 827, 751 → 933, 905 | 0.82–1.45 |
+
+Early runs gain at every count, one CPU included: assertj's resolve waits on the link, and the
+early compile uses the CPU it leaves idle. The first round's four-CPU pairs (−0.7 and +4.4 s) were
+taken at loads of 3–4 on shared cores; they did not reproduce. So **nothing holds early runs back
+by CPU count** (`pipeline.runsEarly`); a machine whose resolve is itself CPU-bound (a fast link and
+a slow CPU, the Windows mini PC) is not measured (JK-NAKRG).
+
+**Pack-host peak.** The tree's peak is the one `java` process (the pack host) in every run, so the
+peak column is the host's. At 24 CPUs against origin/main: 790–1,025 MiB (median 994) without early
+runs, 862–897 (median 893) with them. Under `taskset`: off median 663 MiB, on median 698, the on
+run higher in 6 of the 10 pairs; the first round read 875 → 937. The spread between runs of one
+arm is up to 300 MiB, so the rise is not resolved, but the few-CPU measurements point the same
+way: **counted as a loss of about 35–60 MiB of pack-host peak with early runs on few CPUs**
+(JK-781AK); not removed this round.
+
+**The review's fixes, each with a test that fails without it** (`internal/pack/early_test.go`
+unless named): a panic binding, planning, starting or running a member early drops that member's
+early run, logged, no process ended, no lock held, no waiter left
+(`TestAPanicOnAnEarlyGoroutineDropsThatMembersEarlyRun`, `TestABinderThatAlwaysPanicsFailsThePlan`);
+a run that saw its input move is never taken over (`TestAnEarlyRunThatSawItsInputMoveIsNotTakenOver`);
+reads beyond the key are valued again by `readsWith` at take-over
+(`TestAnEarlyRunWhoseReadsMovedIsNotTakenOver`; the Java pack's compiles report none, only test and
+guard runs do); the early runs' workers are trimmed when the job is done with them or the plan
+fails (`TestEarlyRunsWorkersAreTrimmedWhenTheJobIsDone`); a verb no early kind names asks nothing
+(`TestNoEarlyResolutionsForAVerbNoEarlyKindNames`); the join names what it waits for
+(`TestUnfinishedNamesWhatTheJoinWaitsFor`). Against the real Java pack, hermetic
+(`e2e.TestJavaEarlyCompiles`, 4.6 s): two members' compiles taken over with equal keys, an edit
+between compiled again, `--offline` / `jk lock` / `format` / `audit` ask nothing, declared
+processors, variants and jk's intellij plugin keep a member out, and a resolve failing after an
+early compile reports what `JK_EARLY=0` reports; under `JK_EARLY=0` its four early cases fail.
