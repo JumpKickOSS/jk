@@ -211,7 +211,7 @@ class MiniJsonTest {
     @Test
     void parse_takes_only_the_four_json_whitespace_characters() {
         // Character.isWhitespace also takes each of these; RFC 8259 takes none.
-        for (char ws : "\u000B\u000C\u001C\u001F  ".toCharArray()) {
+        for (char ws : "\u000B\u000C\u001C\u001F\u2003\u2028".toCharArray()) {
             String hex = String.format("U+%04X", (int) ws);
             assertThatThrownBy(() -> MiniJson.parse(ws + "1")).as(hex).hasMessage("unexpected character at offset 0");
             assertThatThrownBy(() -> MiniJson.parse("[1," + ws + "2]"))
