@@ -72,6 +72,10 @@ type PlanRequest struct {
 	// Env is the job's environment; each pack's plan/actions gets the part its descriptor's
 	// planEnv names.
 	Env map[string]string
+	// Early, when set, runs a pack's early actions while its resolve still runs: only for a
+	// lock-mode resolve online, of a plan that goes on to actions, by a pack that declares early
+	// step kinds. The caller seals it (Wait) before running the plan, or Stops it when Plan fails.
+	Early *Early
 }
 
 // Plan is the joined action graph of every member's pack.
@@ -303,6 +307,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 
 	// deps/resolve
+	binds := newBindMemo(req.Bind)
 	resolved := map[string]map[string]protocol.ResolvedPackage{}
 	frozen := map[string]bool{} // packs whose lock is the truth: their plans may be cached
 	for _, p := range packs {
@@ -322,6 +327,19 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
 		}
 		var r protocol.ResolveResult
+		onEvent := packEvents(req.OnEvent, p)
+		// Early runs: the pack keeps each member's early resolution and says so. Asked of a resolve
+		// that may download (lock mode, online), never frozen, offline, update or a lock alone; the
+		// flag is outside the plan cache's key (params), which is the request's identity.
+		early := req.Early != nil && !req.ResolveOnly && mode == protocol.ResolveLock && !params.Offline && earlyKinds(descs[p]) != nil
+		if early {
+			c := &earlyCall{h: hosts[p], pack: p, desc: descs[p], members: map[string]PlannedMember{}, verb: req.Verb,
+				request: req.Request, env: planEnv(descs[p].PlanEnv, req.Env), platform: m.cfg.Platform, binds: binds}
+			for _, id := range byPack[p] {
+				c.members[id] = plan.Members[id]
+			}
+			onEvent = req.Early.events(c, onEvent)
+		}
 		// A resolution may be reused when it moved nothing: frozen, or a lock-mode answer that kept
 		// the lock it was given (a pack whose lock lives in a file it declares answers no section).
 		moved := func() bool {
@@ -329,7 +347,12 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "deps/resolve", memberDirs(plan.Members, byPack[p]), params, &r,
 			mode != protocol.ResolveUpdate, func() bool { return mode != protocol.ResolveUpdate && !moved() },
-			func() (err error) { r, err = hosts[p].Resolve(ctx, params, packEvents(req.OnEvent, p)); return err },
+			func() (err error) {
+				live := params
+				live.Early = early && req.Early.open()
+				r, err = hosts[p].Resolve(ctx, live, onEvent)
+				return err
+			},
 			func() *protocol.PlanReads { return r.Reads })
 		if err != nil {
 			return nil, err
@@ -383,7 +406,8 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			if len(pm.Read.Toolchains) == 0 {
 				continue
 			}
-			b, err := req.Bind.Bind(ctx, hosts[mem.Pack], mem.ID, pm.Read.Toolchains)
+			// An early plan of the member may have bound it already, or be binding it: once.
+			b, err := binds.bind(ctx, hosts[mem.Pack], mem.ID, pm.Read.Toolchains)
 			if err != nil {
 				return nil, fmt.Errorf("plan: member %s: toolchain: %w", mem.ID, err)
 			}

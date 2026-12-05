@@ -386,6 +386,11 @@ type StepKindDecl struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label,omitempty"`
 	Stage string `json:"stage,omitempty"`
+	// Early says actions of this kind may run while the resolve that feeds them still runs:
+	// planned from a member's early resolution (ResolveParams.Early, PlanParams.Early) and keyed
+	// as the final plan keys them. jkd asks a pack for early resolutions only when it declares
+	// such a kind, and runs early only actions of such kinds.
+	Early bool `json:"early,omitempty"`
 }
 
 // GraphSupport says which graph tiers a pack extracts.
@@ -493,12 +498,22 @@ type RefactorCompanion struct {
 // PackEventParams: pack/event (pack → jkd), progress of the request that passed Token.
 type PackEventParams struct {
 	Token      string      `json:"token"`
-	Type       string      `json:"type"` // progress, label, output, diagnostic
+	Type       string      `json:"type"` // progress, label, output, diagnostic, early (PackEventEarly)
 	Done       *int64      `json:"done,omitempty"`
 	Total      int64       `json:"total,omitempty"`
 	Text       string      `json:"text,omitempty"`
 	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+	// Member and Packages are an early event's (PackEventEarly): the member whose early
+	// resolution is kept, and the packages it lists, fetched and verified.
+	Member   string            `json:"member,omitempty"`
+	Packages []ResolvedPackage `json:"packages,omitempty"`
 }
+
+// PackEventEarly is the pack/event type a deps/resolve asked for early resolutions
+// (ResolveParams.Early) sends when one member's early resolution is kept: the packages the
+// member's early actions read are decided, fetched and verified, while the rest of the resolve
+// goes on. It is advisory: the resolve's answer stays the truth, and jkd may ignore it.
+const PackEventEarly = "early"
 
 // PackShutdownParams: pack/shutdown.
 type PackShutdownParams struct{}
@@ -777,6 +792,12 @@ type ResolveParams struct {
 	// that does not resolves as without a lock.
 	Lock    json.RawMessage `json:"lock,omitempty"`
 	Offline bool            `json:"offline"`
+	// Early asks the pack to keep, per member, the resolution of what the member's early actions
+	// read (StepKindDecl.Early) as soon as it is decided, fetch and verify those packages first,
+	// and say so with a PackEventEarly event. jkd asks only in lock mode, online, never when
+	// adopting another lock; a pack may send none. Not part of the request's identity: the
+	// answer is the same with or without it.
+	Early bool `json:"early,omitempty"`
 }
 
 // ResolveResult is the resolved packages and the pack's lock section.
@@ -943,6 +964,11 @@ type PlanParams struct {
 	// here depends on another pack's member that depends on one here). An action over the whole
 	// workspace planned now sees only part of it.
 	Later []string `json:"later,omitempty"`
+	// Early plans the members from their early resolutions (PackEventEarly) while the resolve
+	// that sent them still runs. The pack answers only the actions that may run early, keyed as
+	// the final plan will key them, or none; it never resolves for it, and refuses a member it
+	// keeps no early resolution for. jkd shows none of its diagnostics.
+	Early bool `json:"early,omitempty"`
 }
 
 // PlanInput is a member to plan.

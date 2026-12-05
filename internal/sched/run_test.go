@@ -509,6 +509,34 @@ func TestARunnerThatFindsItsOutputsCurrentEndsAsACacheHit(t *testing.T) {
 	}
 }
 
+// A step that takes over a run made ahead of the schedule ends as that run ended, with its wall as
+// the step's elapsed time; a failed one fails the job as a run of its own would.
+func TestAStepThatRanAheadReportsTheRunsOwnWall(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		g := mustGraph(t, node("compile"))
+		runner := RunnerFunc(func(_ context.Context, _ *Node, s *Step) error {
+			s.RanFor(7 * time.Second)
+			if fail {
+				return errors.New("compile errors")
+			}
+			return nil
+		})
+		rec := newRecorder(t)
+		r, _ := New(Config{Slots: 1}).Run(context.Background(), Job{ID: "j", Graph: g, Runner: runner, Sink: rec})
+		want, kind := Succeeded, Finished
+		if fail {
+			want, kind = FailedStatus, Failed
+		}
+		n := r.Nodes["compile"]
+		if n.Status != want || n.Elapsed != 7*time.Second {
+			t.Fatalf("fail=%v: %v %v", fail, n.Status, n.Elapsed)
+		}
+		if ev := rec.of(kind); len(ev) != 1 || ev[0].Elapsed != 7*time.Second {
+			t.Fatalf("fail=%v: events %+v", fail, ev)
+		}
+	}
+}
+
 func TestAPanickingRunnerFailsItsNode(t *testing.T) {
 	g := mustGraph(t, node("p"))
 	runner := RunnerFunc(func(context.Context, *Node, *Step) error { panic("boom") })

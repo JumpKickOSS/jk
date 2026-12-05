@@ -75,6 +75,12 @@ func (p *Progress) Diagnostic(ctx context.Context, d protocol.Diagnostic) {
 	p.send(ctx, protocol.PackEventParams{Type: "diagnostic", Diagnostic: &d})
 }
 
+// Early says, on a deps/resolve that asked for them (ResolveParams.Early), that member's early
+// resolution is kept: pkgs, fetched and verified, are what its early actions read.
+func (p *Progress) Early(ctx context.Context, member string, pkgs []protocol.ResolvedPackage) {
+	p.send(ctx, protocol.PackEventParams{Type: protocol.PackEventEarly, Member: member, Packages: pkgs})
+}
+
 // Host is a pack host's handlers. Describe, ReadMember and Plan are required; a nil optional
 // handler is not served (jkd is answered method-not-found) and left out of the descriptor's
 // methods. Handlers may run concurrently.

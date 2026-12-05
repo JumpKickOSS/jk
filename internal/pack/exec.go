@@ -84,6 +84,10 @@ type RunOptions struct {
 	// a test action whose failures are all in such containers succeeds with a warning
 	// (core:test-quarantined-failed), and its result is not stored, so the next run runs it again.
 	Quarantined func(member, container string) bool
+	// Early holds the actions the job ran ahead of its resolve's end (Manager.NewEarly), sealed:
+	// an action the plan keys as its early run was keyed is not looked up but taken over, as run
+	// in this job.
+	Early *Early
 }
 
 // TestRerun is an outermost test container that passed on a re-run under an unchanged key.
@@ -132,6 +136,9 @@ type Executor struct {
 	// is resolved with it (WithJobEnv), so a home the client's environment names is found.
 	envOnce sync.Once
 	envMap  map[string]string
+	// keepWorkers: the run trims no worker process when its pools are done (an early run, whose
+	// workers the job's real schedule goes on with).
+	keepWorkers bool
 }
 
 // withJobEnv carries the job's environment on ctx (WithJobEnv) unless ctx has one already; a run
@@ -169,7 +176,7 @@ func (m *Manager) Executor(plan *Plan, opts RunOptions) *Executor {
 // it). The pool's last one trims the idle workers of the process it ran on, unless another pool
 // sharing that process still has work in this run.
 func (x *Executor) finished(pa *PlannedAction) {
-	if pa.Run.Worker == nil {
+	if pa.Run.Worker == nil || x.keepWorkers {
 		return
 	}
 	pool := pa.Pack + "/" + pa.Run.Worker.Pool
@@ -204,6 +211,9 @@ func (m *Manager) Run(ctx context.Context, s *sched.Scheduler, id string, plan *
 // says the run ended (protocol.TrimParams.RunEnded): a process that also serves another job gives
 // nothing back while that job runs anything in it.
 func (x *Executor) Done() {
+	if x.keepWorkers {
+		return
+	}
 	x.mu.Lock()
 	var keys []string
 	for pool, key := range x.process {
@@ -285,6 +295,9 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	c := x.m.cfg.Cache
 	if c == nil || !cacheable(pa) || x.opts.Force || (x.opts.RerunTests && pa.Tests != nil) {
 		return false, nil
+	}
+	if x.ranEarly(ctx, pa) != nil {
+		return false, nil // Run takes the early run over, as run in this job
 	}
 	t0 := time.Now()
 	var tPrep, tLook, tReads, tRestore, tReports time.Time
@@ -374,10 +387,52 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	return true, nil
 }
 
+// ranEarly is the job's early run of pa that this run takes over (Early.take): one keyed as this
+// plan keys pa. Nil without one.
+func (x *Executor) ranEarly(ctx context.Context, pa *PlannedAction) *earlyAction {
+	if !x.opts.Early.has(pa.ID) {
+		return nil
+	}
+	p, err := x.prepare(ctx, pa)
+	if err != nil {
+		return nil
+	}
+	x.mu.Lock()
+	key := p.spec.Key.String()
+	x.mu.Unlock()
+	return x.opts.Early.take(pa.ID, key)
+}
+
+// takeOver ends pa as its early run ended: its outputs (already in place, and stored under its
+// key when it succeeded), what it said, its wall and its error.
+func (x *Executor) takeOver(pa *PlannedAction, ea *earlyAction, step *sched.Step) error {
+	if phases.On() {
+		phases.Mark("action.early", time.Now(), "action", pa.ID, "member", pa.Member, "kind", pa.Kind, "wallMs", ea.wall.Milliseconds(), "ok", ea.err == nil)
+	}
+	if ea.err == nil {
+		x.setResults(pa.ID, ea.outs)
+		x.mu.Lock()
+		if p := x.prepared[pa.ID]; p != nil {
+			p.spec = ea.spec
+		}
+		x.mu.Unlock()
+	}
+	for _, ev := range ea.events {
+		x.opts.Sink.Event(ev)
+	}
+	if step != nil {
+		step.RanFor(ea.wall)
+	}
+	return ea.err
+}
+
 // Run implements sched.Runner: execute on a worker or as a process, collect and store outputs.
 func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) error {
 	pa := n.Data.(*PlannedAction)
 	defer x.finished(pa)
+	if ea := x.ranEarly(ctx, pa); ea != nil {
+		return x.takeOver(pa, ea, step)
+	}
 	if phases.On() {
 		defer phases.Mark("action.run", time.Now(), "action", pa.ID, "member", pa.Member, "kind", pa.Kind)
 	}

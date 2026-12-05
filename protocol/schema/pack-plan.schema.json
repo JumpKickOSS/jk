@@ -55,6 +55,10 @@
             "type": "string"
           },
           "description": "This pack's members a later plan/actions call of the same plan plans (they interleave with another pack's members); an action over the whole workspace planned now sees only part of it."
+        },
+        "early": {
+          "type": "boolean",
+          "description": "Plan the members from their early resolutions while the resolve that sent them still runs: answer only the actions that may run early, keyed as the final plan keys them, or none; never resolve for it; refuse a member without an early resolution. jkd shows none of the answer's diagnostics."
         }
       },
       "required": [

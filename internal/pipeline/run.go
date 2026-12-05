@@ -226,12 +226,35 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		bind.pins = ls.lock.Toolchains
 	}
 	bind.warmCatalogs(ctx, mgr, members)
+	procs := newProcGroup()
+	job.SetControl(procs.control)
+	defer job.SetControl(nil)
+	fetcher := &packageFetcher{p: p, offline: req.Offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr)}
+	// A member's compiles may run while the rest of the resolve downloads (pack.Early): on this
+	// job's scheduler, leases and context; the plan's own schedule takes them over.
+	var early *pack.Early
+	if verb != "lock" && !req.Offline && os.Getenv(EarlyEnv) != "0" {
+		early = mgr.NewEarly(pack.WithJobEnv(ctx, env.vars), pack.EarlyOptions{
+			Options: pack.RunOptions{LookupEnv: env.lookup, Env: env.environ(), Force: req.Force, Packages: fetcher, OnProcess: procs.add},
+			Run: func(ctx context.Context, sj sched.Job) (*sched.Result, error) {
+				sj.ID, sj.MaxParallel = "job-"+strconv.FormatInt(job.ID, 10)+"-early", req.Workers
+				run := sj.Runner
+				sj.Runner = sched.RunnerFunc(func(ctx context.Context, n *sched.Node, step *sched.Step) error {
+					if err := job.WaitRunnable(ctx); err != nil {
+						return err
+					}
+					return run.Run(ctx, n, step)
+				})
+				return p.sched.Run(ctx, sj)
+			}})
+		defer early.Stop() // a plan that failed, or a job that ended before its schedule
+	}
 	var plan *pack.Plan
 	for round := 0; ; round++ {
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
 		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
 			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
-			NoCache: verb == "lock" && req.Force})
+			NoCache: verb == "lock" && req.Force, Early: early})
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.
@@ -255,6 +278,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 	}
 	if err != nil {
+		// Nothing an early run made is the build's: they stop before the failure is said.
+		early.Stop()
 		if ctx.Err() != nil {
 			return protocol.JobOutcome{Status: protocol.JobCancelled}, nil
 		}
@@ -340,14 +365,12 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	emit(&protocol.Phase{Phase: "plan", Status: "finished", Label: label})
 	r.start(plan)
 
-	procs := newProcGroup()
-	job.SetControl(procs.control)
-	defer job.SetControl(nil)
-	fetcher := &packageFetcher{p: p, offline: req.Offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr)}
+	// The early runs end before the schedule starts: it finds their results under its own keys.
+	early.Wait()
 	p.prefetchPackages(ctx, plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
-		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests,
+		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early,
 		// A submitter that streams only failed cases needs no replayed passing case: the
 		// containers carry the counts, the restored report each case.
 		ReplayCounts: job.Request.FailedCasesOnly})

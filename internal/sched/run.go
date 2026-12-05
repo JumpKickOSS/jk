@@ -131,6 +131,12 @@ func (s *Step) Progress(done, total int64) {
 // Cached says the node found its outputs current and did no real work: it ends as a cache hit.
 func (s *Step) Cached() { s.j.post(msg{kind: msgCached, node: s.node}) }
 
+// RanFor says the node's work was done before its step started, for d: a run ahead of the job's
+// schedule (one the job started while it was still planning) whose result the step takes over.
+// The step ends with d as its elapsed time, so what reports and prices it sees the work's own
+// wall, not the moment it took to take it over.
+func (s *Step) RanFor(d time.Duration) { s.j.post(msg{kind: msgRanFor, node: s.node, ran: d}) }
+
 // Hold says the node waits on something of its own (a memory lease, another process's lock); a
 // zero Hold says the wait ended.
 func (s *Step) Hold(h Hold) { s.j.post(msg{kind: msgHold, node: s.node, hold: h, fromRun: true}) }
@@ -144,6 +150,7 @@ const (
 	msgHold
 	msgProgress
 	msgCached
+	msgRanFor
 )
 
 type msg struct {
@@ -154,6 +161,7 @@ type msg struct {
 	hold        Hold
 	fromRun     bool
 	done, total int64
+	ran         time.Duration
 }
 
 type phase int
@@ -175,6 +183,7 @@ type nodeState struct {
 	req          *request
 	cancel       context.CancelFunc
 	cached       bool
+	ranFor       time.Duration // the work's own wall, when it ran ahead of the step (Step.RanFor)
 	hold         Hold
 	stopped      bool // its run was cancelled by the job stopping
 	checkStarted bool
@@ -455,6 +464,10 @@ func (j *jobRun) handle(m msg) (released *request) {
 		if st.phase == running {
 			st.cached = true
 		}
+	case msgRanFor:
+		if st.phase == running {
+			st.ranFor = m.ran
+		}
 	case msgDone:
 		if st.phase != running {
 			return nil // abandoned after the drain
@@ -463,6 +476,9 @@ func (j *jobRun) handle(m msg) (released *request) {
 		released = st.req
 		st.cancel()
 		st.result.Elapsed = j.clock.Now().Sub(st.started)
+		if st.ranFor > 0 {
+			st.result.Elapsed = st.ranFor
+		}
 		switch {
 		case m.err == nil && st.cached:
 			j.emit(Event{Kind: CacheHit, Node: n, Elapsed: st.result.Elapsed})

@@ -213,6 +213,8 @@ var exampleParams = map[string][]any{
 		&PackEventParams{Token: "r1", Type: "progress", Done: ptr(int64(3)), Total: 10},
 		&PackEventParams{Token: "r1", Type: "label", Text: "solving 120 packages"},
 		&PackEventParams{Token: "r1", Type: "diagnostic", Diagnostic: &exDiag},
+		&PackEventParams{Token: "r1", Type: PackEventEarly, Member: "app", Packages: []ResolvedPackage{{Package: "maven:org.slf4j:slf4j-api", Version: "2.0.9",
+			Files: []PackageFile{{Name: "slf4j-api-2.0.9.jar", URL: "file:///store/ab/cd", Digest: "sha256:0123456789abcdef0123456789abcdef"}}, Members: []string{"app"}}}},
 	},
 	"pack/shutdown": {&PackShutdownParams{}},
 

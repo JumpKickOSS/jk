@@ -695,6 +695,10 @@ func idleHosts() int {
 // PlanCacheEnv set to 0 turns the plan cache off: every planning answer comes from the pack host.
 const PlanCacheEnv = "JK_PLAN_CACHE"
 
+// EarlyEnv set to 0 in jkd's environment runs nothing ahead of a resolve's end (pack.Early): for
+// measuring what the early runs save, and a way out if one misbehaves.
+const EarlyEnv = "JK_EARLY"
+
 func hostIdleOverride() time.Duration {
 	n, err := strconv.ParseInt(os.Getenv(HostIdleEnv), 10, 64)
 	if err != nil || n <= 0 {

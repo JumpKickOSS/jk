@@ -134,6 +134,21 @@ the cached one makes jkd plan again without the cache. Declaring `planCache` als
 `test/collect` answers from the report bytes alone (jkd reuses it for the same bytes). Leave it out
 if you cannot name your inputs: nothing is then reused. `JK_PLAN_CACHE=0` turns the cache off.
 
+### Early resolutions (optional)
+
+If part of a member's resolution is decided long before the whole resolve ends (the Java pack's
+main graph, which is the member's compile classpath, is decided before its test graph is solved
+and downloaded), jkd can compile on it while the rest downloads. Mark the step kinds that may run
+then with `"early": true` in `stepKinds`. jkd then sends `deps/resolve` with `early: true` in lock
+mode, online: keep each member's early resolution as soon as it is decided, fetch and verify its
+packages first, and send `pack/event` `{type: "early", member, packages}` (`Progress.Early` in
+`packsdk`). jkd answers it with `plan/actions` `{early: true, members: [that member]}`: plan from
+the early resolutions alone (never resolve; refuse a member you keep none for) and answer only the
+actions that may run early, keyed exactly as your plan after the resolve will key them. An action
+keyed otherwise is only wasted work: jkd takes an early run over only under the same key. Your
+diagnostics there are not shown, and an error in them keeps the member out. Clear the early
+resolutions when the resolve answers. `docs/design/early.md` has the whole flow.
+
 ### Test selection
 
 `request.tests` carries `jk test`'s selection (`suites`, `allSuites`, `includeTags`,

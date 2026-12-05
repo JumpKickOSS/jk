@@ -24,6 +24,14 @@
 //	JK_TOY_RETIRE      1: the worker's reports ask to be retired once idle
 //	JK_TOY_CRASH_PLAN  a marker path: the first plan/actions that finds it absent creates it and
 //	                   crashes the host
+//	JK_TOY_EARLY       1: compiles may run early (StepKindDecl.Early); a deps/resolve asked for
+//	                   early resolutions sends one early event per member (JK_TOY_EARLY_ORDER
+//	                   =reverse: last member first), then, with JK_TOY_EARLY_WAIT=1 (or a list
+//	                   of members), waits (10 s at most) until each member's compile is in
+//	                   JK_TOY_LOG before it answers
+//	JK_TOY_EARLY_LEVEL the key material level an early plan gives its compiles (default the
+//	                   real plan's): another keys them otherwise
+//	JK_TOY_RESOLVE_ERROR a member whose resolve fails (an error diagnostic, after the wait)
 package toypack
 
 import (
@@ -198,18 +206,55 @@ func Descriptor(o Options) protocol.Descriptor {
 		Pack:     p, Version: "1.0.0", Depth: protocol.DepthIntercept,
 		Manifest:   protocol.ManifestUse{},
 		Resolution: resolution(),
-		StepKinds: []protocol.StepKindDecl{
-			{Kind: p + ":compile", Label: "compile", Stage: "compile"},
-			{Kind: p + ":package", Label: "package", Stage: "package"},
-			{Kind: p + ":test", Label: "test", Stage: "test"},
-			{Kind: p + ":lint", Label: "lint", Stage: "check"},
-			{Kind: p + ":count", Label: "count", Stage: "check"},
-			{Kind: p + ":env", Label: "env", Stage: "check"},
-		},
-		Methods:   []string{"test/collect"},
-		PlanCache: planCacheDecl(),
-		PlanEnv:   planEnvDecl(),
-		Workers:   toyWorkers(o, p),
+		Methods:    []string{"test/collect"},
+		PlanCache:  planCacheDecl(),
+		StepKinds:  stepKinds(p),
+		PlanEnv:    planEnvDecl(),
+		Workers:    toyWorkers(o, p),
+	}
+}
+
+func stepKinds(p string) []protocol.StepKindDecl {
+	return []protocol.StepKindDecl{
+		{Kind: p + ":compile", Label: "compile", Stage: "compile", Early: os.Getenv("JK_TOY_EARLY") == "1"},
+		{Kind: p + ":package", Label: "package", Stage: "package"},
+		{Kind: p + ":test", Label: "test", Stage: "test"},
+		{Kind: p + ":lint", Label: "lint", Stage: "check"},
+		{Kind: p + ":count", Label: "count", Stage: "check"},
+		{Kind: p + ":env", Label: "env", Stage: "check"},
+	}
+}
+
+// resolveEarly sends a resolve's early events and waits, as JK_TOY_EARLY* say.
+func resolveEarly(ctx context.Context, pr *packsdk.Progress, o Options, p protocol.ResolveParams) {
+	if !p.Early || os.Getenv("JK_TOY_EARLY") != "1" {
+		return
+	}
+	ids := slices.Clone(p.Members)
+	if os.Getenv("JK_TOY_EARLY_ORDER") == "reverse" {
+		slices.Reverse(ids)
+	}
+	for _, id := range ids {
+		pr.Early(ctx, id, nil)
+	}
+	wait := os.Getenv("JK_TOY_EARLY_WAIT")
+	if wait == "" || o.Log == "" {
+		return
+	}
+	if wait != "1" {
+		ids = strings.Split(wait, ",")
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(o.Log)
+		all := true
+		for _, id := range ids {
+			if !strings.Contains(string(b), " "+id+":"+o.Pack+":compile\n") {
+				all = false
+			}
+		}
+		if all {
+			return
+		}
 	}
 }
 
@@ -294,7 +339,11 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 					os.Exit(7)
 				}
 			}
-			logCall("plan/actions")
+			if p.Early {
+				logCall("plan/actions:early")
+			} else {
+				logCall("plan/actions")
+			}
 			pr.Label(ctx, fmt.Sprintf("planning %d members", len(p.Members)))
 			mu.Lock()
 			defer mu.Unlock()
@@ -319,6 +368,15 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			}
 			for _, pm := range p.Members {
 				acts := plan(o.Pack, o.Exe, pm.Member, members[pm.Member], p.Upstream)
+				if p.Early {
+					// Only the compile runs early, keyed as the real plan keys it unless
+					// JK_TOY_EARLY_LEVEL says otherwise; a warning no one is shown.
+					acts = acts[:1]
+					if lv := os.Getenv("JK_TOY_EARLY_LEVEL"); lv != "" {
+						acts[0].Key.Material = []protocol.KeyItem{{Name: "level", Value: &lv}}
+					}
+					out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "early view of " + pm.Member})
+				}
 				for i := range acts {
 					if acts[i].Kind == o.Pack+":compile" {
 						acts[i].Label = strings.TrimSpace(strings.Join(append([]string{"compile", label}, envs...), " "))
@@ -346,9 +404,18 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			}
 			return out, nil
 		},
-		Resolve: func(_ context.Context, _ *packsdk.Progress, p protocol.ResolveParams) (protocol.ResolveResult, error) {
-			logCall(fmt.Sprintf("deps/resolve:%s:offline=%v", p.Mode, p.Offline))
-			return protocol.ResolveResult{}, nil
+		Resolve: func(ctx context.Context, pr *packsdk.Progress, p protocol.ResolveParams) (protocol.ResolveResult, error) {
+			logCall(fmt.Sprintf("deps/resolve:%s:offline=%v:early=%v", p.Mode, p.Offline, p.Early))
+			resolveEarly(ctx, pr, o, p)
+			if p.Early {
+				logExec(o, "deps/resolve:answered") // where the answer falls among the executions
+			}
+			var r protocol.ResolveResult
+			if bad := os.Getenv("JK_TOY_RESOLVE_ERROR"); bad != "" {
+				r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "toy:resolve",
+					Message: "resolving " + bad + ": no version of toy-lib matches"})
+			}
+			return r, nil
 		},
 		Collect: func(ctx context.Context, p protocol.CollectParams) (protocol.CollectResult, error) {
 			logCall("test/collect")

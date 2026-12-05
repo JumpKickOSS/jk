@@ -683,6 +683,10 @@
         },
         "stage": {
           "type": "string"
+        },
+        "early": {
+          "type": "boolean",
+          "description": "Actions of this kind may run while the resolve that feeds them still runs, planned from a member's early resolution (deps/resolve early, plan/actions early) and keyed as the final plan keys them."
         }
       },
       "required": [
@@ -832,7 +836,8 @@
             "progress",
             "label",
             "output",
-            "diagnostic"
+            "diagnostic",
+            "early"
           ]
         },
         "done": {
@@ -848,6 +853,17 @@
         },
         "diagnostic": {
           "$ref": "common.schema.json#/$defs/Diagnostic"
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member",
+          "description": "early: the member whose early resolution the pack keeps."
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "$ref": "pack-resolve.schema.json#/$defs/ResolvedPackage"
+          },
+          "description": "early: the packages of the member's early resolution, fetched and verified."
         }
       },
       "required": [
@@ -897,6 +913,20 @@
           "then": {
             "required": [
               "diagnostic"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "early"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "member"
             ]
           }
         }
