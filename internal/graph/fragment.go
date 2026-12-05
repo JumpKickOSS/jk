@@ -223,15 +223,13 @@ func (f *Fragment) Validate() error {
 		}
 		return nil
 	}
-	parsed := map[string]bool{}
 	sym := func(s string, optional bool) error {
-		if s == "" && optional || parsed[s] {
+		if s == "" && optional {
 			return nil
 		}
-		if _, err := ParseSymbol(s); err != nil {
+		if err := checkSymbol(s); err != nil {
 			return fmt.Errorf("fragment %q: %w", f.Unit, err)
 		}
-		parsed[s] = true
 		return nil
 	}
 	for _, d := range f.Decls {
@@ -534,7 +532,7 @@ func (f *Fragment) UnmarshalJSON(b []byte) error {
 	}
 	var bad error
 	for _, s := range w.Symbols {
-		if _, err := ParseSymbol(s); err != nil {
+		if err := checkSymbol(s); err != nil {
 			return fmt.Errorf("fragment %q: %w", w.Unit, err)
 		}
 	}

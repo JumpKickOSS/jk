@@ -232,7 +232,18 @@ func MustParseSymbol(text string) Symbol {
 }
 
 // ParseSymbol reads the SCIP text form written by [Symbol.String].
-func ParseSymbol(text string) (Symbol, error) {
+func ParseSymbol(text string) (Symbol, error) { return parseSymbol(text, true) }
+
+// checkSymbol is [ParseSymbol]'s error alone. It allocates nothing for a valid symbol: checking
+// every symbol of every fragment put was 0.58 of the 5.8 GB a first index of jk's Java tree
+// allocated, which the collector paid for at the index's low GOGC.
+func checkSymbol(text string) error {
+	_, err := parseSymbol(text, false)
+	return err
+}
+
+// parseSymbol is ParseSymbol; without keep it leaves the descriptors out of the result.
+func parseSymbol(text string, keep bool) (Symbol, error) {
 	if rest, ok := strings.CutPrefix(text, "local "); ok {
 		if !isSimple(rest) {
 			return Symbol{}, fmt.Errorf("symbol %q: local id is not a simple identifier", text)
@@ -252,14 +263,18 @@ func ParseSymbol(text string) (Symbol, error) {
 	if !validScheme(sym.Scheme) {
 		return Symbol{}, fmt.Errorf("symbol %q: scheme %q must match [a-z][a-z0-9+._-]*", text, sym.Scheme)
 	}
+	n := 0
 	for p.i < len(p.s) {
 		d, err := p.descriptor()
 		if err != nil {
 			return Symbol{}, fmt.Errorf("symbol %q: %w", text, err)
 		}
-		sym.Descriptors = append(sym.Descriptors, d)
+		if keep {
+			sym.Descriptors = append(sym.Descriptors, d)
+		}
+		n++
 	}
-	if len(sym.Descriptors) == 0 {
+	if n == 0 {
 		return Symbol{}, fmt.Errorf("symbol %q: no descriptor", text)
 	}
 	return sym, nil
@@ -271,8 +286,22 @@ type symParser struct {
 }
 
 // packageField reads up to the next single space; "  " is a literal space and
-// "." alone is empty.
+// "." alone is empty. A field without a literal space is a substring of the symbol.
 func (p *symParser) packageField() (string, error) {
+	for j := p.i; j < len(p.s); j++ {
+		if p.s[j] != ' ' {
+			continue
+		}
+		if j+1 < len(p.s) && p.s[j+1] == ' ' {
+			break // a literal space: built below
+		}
+		f := p.s[p.i:j]
+		p.i = j + 1
+		if f == "." {
+			f = ""
+		}
+		return f, nil
+	}
 	var b strings.Builder
 	for p.i < len(p.s) {
 		c := p.s[p.i]
@@ -366,6 +395,12 @@ func (p *symParser) expect(c byte) error {
 
 func (p *symParser) name() (string, error) {
 	if p.i < len(p.s) && p.s[p.i] == '`' {
+		// Without a doubled backtick the name is a substring of the symbol.
+		if j := strings.IndexByte(p.s[p.i+1:], '`'); j > 0 && (p.i+j+2 >= len(p.s) || p.s[p.i+j+2] != '`') {
+			n := p.s[p.i+1 : p.i+1+j]
+			p.i += j + 2
+			return n, nil
+		}
 		var b strings.Builder
 		p.i++
 		for p.i < len(p.s) {

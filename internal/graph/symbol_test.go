@@ -167,3 +167,24 @@ func TestTypeOf(t *testing.T) {
 		t.Error("file id has a space")
 	}
 }
+
+// Checking a symbol (every fragment put is checked) allocates nothing, and agrees with ParseSymbol.
+func TestCheckSymbol(t *testing.T) {
+	for _, text := range []string{"java maven cc.jumpkick:jk-core 0.1 cc/jumpkick/core/Store#putBytes(`(Ljava/lang/String;[B)V`).",
+		"go gomod std . fmt/Println().", "local 12", "ts npm p 1 m/f().[T](x)"} {
+		if n := testing.AllocsPerRun(100, func() { _ = checkSymbol(text) }); n != 0 {
+			t.Errorf("checking %q: %v allocations", text, n)
+		}
+	}
+	for _, text := range []string{"jvm maven com.acme:shop 1.0 com/acme/Shop#total(+1).", "npm npm @scope/my  pkg 1.0.0 src/`index.ts`/greet().",
+		"x . . . `a``b`#", "rust cargo c 1 a/b:m!", "", "java maven p 1 ", "java maven p 1  ", "java maven p 1 a", "Java maven p 1 a#",
+		"java maven p 1 `unterminated#", "java maven p 1 a(b)", "local a b", "java maven  p  1 a#", "j  m p 1 a#", "x . . . ``#", "x . . . `a`", "x . . . `a`#", "x . . . `a``#"} {
+		_, err := ParseSymbol(text)
+		if got := checkSymbol(text); (got == nil) != (err == nil) {
+			t.Errorf("checkSymbol(%q) = %v, ParseSymbol's error %v", text, got, err)
+		}
+	}
+	if s := MustParseSymbol("npm npm @scope/my  pkg 1.0.0 src/`index.ts`/greet()."); s.Package != "@scope/my pkg" || s.Version != "1.0.0" {
+		t.Errorf("a package field with a literal space: %+v", s)
+	}
+}
