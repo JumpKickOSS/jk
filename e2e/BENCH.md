@@ -8586,3 +8586,12 @@ fails (`TestEarlyRunsWorkersAreTrimmedWhenTheJobIsDone`); a verb no early kind n
 between compiled again, `--offline` / `jk lock` / `format` / `audit` ask nothing, declared
 processors, variants and jk's intellij plugin keep a member out, and a resolve failing after an
 early compile reports what `JK_EARLY=0` reports; under `JK_EARLY=0` its four early cases fail.
+
+The gate on this round's tip: `scripts/ci/checks.sh` passes; `go test -count=1 -timeout 40m ./e2e
+./packs/java/...` passes (e2e 387 s, packs/java 406 s, load 10–14); `jk guard` over `packs/java/jvm`
+clean (it laid `Planner.COMPILE_VERBS` out one verb a line, committed), and two builds (1 min 45 s,
+then up to date) leave `git status` empty, from a build home at a short path (`UnixSocketPathsTest`'s
+102-character budget fails under a longer one, and a symlinked one fails the provenance tests that
+compare real paths: environment, not code). `TestSelfHostJavaTree` at load 9.8: cold 35.9 s (tree
+peak 2,259 MiB), no-op 0.117 s, settled 0.100 s, body edit 0.437 s, ABI edit 10.89 s, after idle
+1.40 s, against the last recorded 36.3–37.3, 0.103–0.116, 0.40–0.56, 10.3–11.3, 1.33–1.61 s: level.
