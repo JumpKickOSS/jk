@@ -8128,3 +8128,92 @@ keys; the real plan's check of the same key waits for that run and hits, reporte
 job. A resolve failure cancels the early runs and fails as today; frozen, offline, adopting and
 update resolves never run early; plan-cache keys and action keys do not change (an early action
 whose key differs from the final plan's is a miss, never a wrong hit).
+
+## Branch `format-check`: the first `jk format --check` and its findings against the Java-only jk (2026-12-05, JK-Z6882)
+
+The workstation (24 cores, 30 GiB), other workers running beside it; every timed run under the
+heavy lock, the 1-minute load beside each. `TestRuntimeHostsOldJk` / `TestRuntimeHostsJkd` with
+`JK_RTB_UNTIL=format JK_RTB_SKIP_TESTS=1` (cold build, no-op, body edit, ABI edit, then `format
+--check` twice) on `packs/java/jvm` (6,592 formattable files), `JK_PHASES` on, main `e4f622f6`.
+The old jk's arm failed at setup on main (the tree since the cutover has no native-image switch and
+no `clients/intellij` to edit out); it now logs an edit with nothing to change.
+
+**Findings: the same.** On every run both systems report the same files, by kind:
+
+| kind | Java-only jk | jkd | which is right |
+|---|---|---|---|
+| a file the formatter would change (`Hashing.java`: the bench's own ABI-edit method) | `! unformatted: <file>` | error `java:format`, "not formatted (jk format rewrites it)" | both |
+| a file the formatter fails on (`MiniJsonTest.java`, a raw U+2028 in a string literal: javac takes it, google-java-format's lexer does not) | `error <file>: …unclosed string literal` | error `java:format`, the same message | both (the tree's file, JK-RBJN7) |
+| summary | `1 error` (it counts only failures once one fails) | `checked 6592 files: 1 not formatted, 6590 clean, 1 failed`, 2 errors | jkd's count |
+
+Both exit 1. A run that copied this branch's two unformatted Java edits listed them too, on both
+sides. Wave D's "39 diagnostics against 1 error" was the pre-cutover tree's 37 unformatted fixture
+files plus the error under the old jk's summary, which hides drift once a file fails.
+
+**Where jkd's first run went** (step events and `JK_PHASES`): one 14.0 s worker step, of which
+100 serial requests to Maven Central took 6.6 s (94 `.sha1` reads, one jar). The bench seeded the
+formatters' jars into the Maven repository only, which jk treats as copies it never verified: each is
+adopted after reading the checksum Central publishes, one at a time. The next run, 2 minutes later,
+sent the same 100 requests in 0.9 s and took 8.6 s. The old jk's arm had the tools in its own store
+from earlier use.
+
+| main, bench as it was | Java-only jk | jkd |
+|---|---|---|
+| first `format --check` | 9.7 s, 110 CPU-s, 3,538 MiB (load 5.7) | 14.2 s (load 4.9), 8.6 s (load 6.1); 93–95 CPU-s, 2,190 MiB |
+| again | 0.2 s | 0.4, 0.3 s |
+
+**The bench, made fair.** jkd's arm now stores the tools as the old jk's store holds them: one
+`format --check` over the `langmixed` fixture (Java and Kotlin, the tree's styles: the same jars)
+in the same home, then the daemon stopped, so the measured sequence still starts cold
+(`JK_RTB_FORMAT_TOOLS=m2` keeps the old seeding). Three alternated pairs, main's pack:
+
+| pair (load) | Java-only jk: first; CPU; peak | jkd main: first; CPU; peak | again, old / jkd |
+|---|---|---|---|
+| 1 (4.8 / 7.0) | 9.4 s; 112 s; 4,566 MiB | 8.3 s; 94 s; 2,239 MiB | 0.22 / 0.3 s |
+| 2 (6.1 / 5.6) | 8.9 s; 112 s; 3,666 MiB | 8.2 s; 94 s; 2,246 MiB | 0.21 / 0.3 s |
+| 3 (7.5 / 5.7) | 9.0 s; 108 s; 4,004 MiB | 8.7 s; 102 s; 1,890 MiB | 0.25 / 0.3 s |
+
+jkd's first run wins by 0.3–1.1 s, about 10 CPU-s and half the peak (one pack host where the old jk
+runs a formatter JVM beside its engine and compiler). Its second run loses 0.05–0.1 s: it hashes
+every file to find it settled, where the old engine stats them against an mtime/size index
+(JK-GMNBG).
+
+**Still fetching at run time: fixed.** jkd's measured first run still read 34 `.sha1` files: every
+tool jar the warm-up had just confirmed. `MavenRepo` keeps the checksum that confirmed a copy in that
+copy's memo, but an unvouched copy (from the Maven repository) got its memo only after the checksum
+was offered to it, so it was dropped and the next process asked Central again (only the process
+after that was free). The memo is now written first (`MavenRepo.confirmedOnce`;
+`MavenRepoM2LookupTest.a_confirmed_m2_copy_keeps_its_checksum_for_the_next_process`, which fails
+without it: 1 of 19). Every resolve that adopts a jar from `~/.m2` (tools, compilers, a lock solve)
+gains it in its second process on the same store: after a host's idle-out or a daemon restart. Alternated
+pairs, jkd only (main's pack against this branch's):
+
+| pair (load) | main: first; requests in the step | branch: first; requests in the step |
+|---|---|---|
+| 1 (2.9 / 4.4) | 8.4 s (step 8.13 s); 34 (0.36 s) | 7.6 s (step 7.37 s); 0 |
+| 2 (5.6 / 7.8) | 8.2 s (7.97 s); 34 (0.33 s) | 7.8 s (7.60 s); 0 |
+| 3 (9.1 / 9.6) | 8.6 s (8.36 s); 34 (0.34 s) | 7.4 s (7.18 s); 0 |
+
+0.4–1.2 s less in every pair; the requests themselves were 0.33–0.36 s, and confirming a jar also
+hashes it, so the rest is not attributed and may be partly noise. Again: 0.3–0.4 s on both.
+
+**The two systems on this branch** (the gate's batch, the Java edits formatted, two alternated
+pairs; jkd's measured runs sent no request):
+
+| pair (load) | Java-only jk: first; CPU; peak; again | jkd `format-check`: first; CPU; peak; again |
+|---|---|---|
+| 1 (5.8 / 6.9) | 8.7 s; 110 s; 4,560 MiB; 0.22 s | 7.6 s; 94 s; 2,264 MiB; 0.3 s |
+| 2 (5.7 / 6.4) | 8.7 s; 112 s; 4,348 MiB; 0.22 s | 7.6 s; 92 s; 2,124 MiB; 0.3 s |
+
+**The first `format --check` wins by 1.1 s**, 18 CPU-s and about 2.2 GiB of peak, with the same
+findings; the second still loses about 0.1 s (JK-GMNBG). Not covered: a home whose tools are in
+neither store (both systems download them on a first run; jkd's confirmations of `~/.m2` copies are
+serial, JK-RTDDQ), and Windows and macOS.
+
+The gate on this branch: `scripts/ci/checks.sh` passes; `go test -timeout 40m ./e2e ./packs/java/...`
+passes (e2e 407 s, packs/java 412 s, load 4–26); `jk guard` over `packs/java/jvm` clean, and two
+builds leave the tree as it was. `TestSelfHostJavaTree`, two runs under the lock: cold 36.9 / 37.3
+s, tree peak 2,111 / 2,055 MiB, jkd 82 / 72 MiB; no-op 0.112 / 0.116 s; body edit 0.56 / 0.45 s; ABI
+edit 11.3 / 10.5 s; after the host's idle-out 0.09 / 0.11 s and 1.33 / 1.61 s (load 9.0 and 9–14,
+against the last recorded 37.0, 0.111, 0.39–0.41, 10.3, 1.35 s at 3.8–5.5: level within this
+machine's spread; a self-host build's jars are lock-pinned, which the fix does not touch).

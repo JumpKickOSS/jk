@@ -298,6 +298,19 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**`jk format --check` against the Java-only jk, branch `format-check` (2026-12-05, JK-Z6882).** The
+findings are the same file by file on jk's tree (a file the formatter would change; a formatter
+failure on a raw U+2028 in a test's literal, JK-RBJN7); the old jk's summary counts only the
+failure. The first run's loss was the bench's: it seeded jkd's formatter jars into the Maven
+repository only, so jkd confirmed each against Central, serially (100 requests, 0.9–6.6 s). Seeded
+as the old jk's store holds them, jkd's first run wins (main 8.2–8.7 s against 8.9–9.4, half the peak).
+It still read every tool jar's `.sha1`: `MavenRepo` dropped the checksum that confirmed a copy from
+the Maven repository (the memo was written after it), so the next process asked again; fixed,
+`MavenRepoM2LookupTest`, 34 requests to none, 0.4–1.2 s off in three alternated pairs; against the
+Java-only jk 7.6 s to 8.7 s in two (`e2e/BENCH.md`,
+"Branch `format-check`"). Open: the second run (0.05–0.1 s, it hashes every file: JK-GMNBG), and the
+first confirmation of `~/.m2` copies being serial (JK-RTDDQ).
+
 **Resolve and plan costs, branch `resolve-costs` (2026-12-03, JK-6GA6J).** Measured on the quiet
 box (`e2e/BENCH.md`, "Branch `resolve-costs`"), three alternating pairs: spock-example's warm build
 0.75–0.85 → 0.32–0.34 s (the Java-only jk 0.58–0.60): its resolve asked the POM's snapshot

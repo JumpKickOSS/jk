@@ -633,6 +633,28 @@ func traceMark(what string) {
 	fmt.Fprintf(f, "# %d %s\n", time.Now().UnixMilli(), what)
 }
 
+// rtFormatTools puts the formatters' jars in jkd's own store, confirmed, as the Java-only jk's
+// store holds its own from earlier runs: one format --check over a small Java and Kotlin fixture
+// (the tree's styles, so the same jars), then the daemon and its hosts stopped, so the measured
+// sequence still starts cold. Seeded only into the Maven repository, a jar is a copy jk never
+// verified, and the first format of the tree read one checksum per file from Central (94 serial
+// reads, 6.7 of its 14.2 s on 2026-12-05). JK_RTB_FORMAT_TOOLS=m2 keeps that state.
+func rtFormatTools(t *testing.T, e *env, out *rtOut) {
+	t.Helper()
+	if os.Getenv("JK_RTB_FORMAT_TOOLS") == "m2" {
+		out.logf(t, "formatter jars: seeded into the Maven repository only (JK_RTB_FORMAT_TOOLS=m2)")
+		return
+	}
+	dir := fixture(t, "langmixed")
+	t0 := time.Now()
+	if r := e.jk(dir, "format", "--check"); r.code != 0 && r.code != 1 {
+		t.Fatalf("format --check over the fixture, to store the formatters' jars: %s", r)
+	}
+	stopAndWait(t, e)
+	out.logf(t, "formatter jars: stored and confirmed by a format --check over a fixture (%v), daemon stopped",
+		time.Since(t0).Round(100*time.Millisecond))
+}
+
 func TestRuntimeHostsJkd(t *testing.T) {
 	if os.Getenv("JK_E2E_RTBENCH") != "jkd" {
 		t.Skip("prototype measurement: set JK_E2E_RTBENCH=jkd")
@@ -662,6 +684,7 @@ func TestRuntimeHostsJkd(t *testing.T) {
 	}
 	rtGitInit(t, tree, e.vars)
 	out := newRTOut(t, "jkd")
+	rtFormatTools(t, e, out)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {
 		if pid == root {
@@ -791,7 +814,8 @@ func TestRuntimeHostsOldJk(t *testing.T) {
 	tree := filepath.Join(base, "jk")
 	copySource(t, src, tree)
 	// The same work as jkd's: no GraalVM native image of the CLI (jkd builds none; it took
-	// minutes and 4 GiB) and no IntelliJ plugin (jkd plans no actions for it).
+	// minutes and 4 GiB) and no IntelliJ plugin (jkd plans no actions for it). The tree since the
+	// cutover (packs/java/jvm) asks for neither: an edit with nothing to change is logged, not fatal.
 	for _, ed := range []struct{ file, from, to string }{
 		{"clients/cli/jk.toml", "enabled = \"always\"", "enabled = true"},
 		{"jk.toml", "  \"clients/intellij\",\n", ""},
@@ -799,7 +823,8 @@ func TestRuntimeHostsOldJk(t *testing.T) {
 		p := filepath.Join(tree, ed.file)
 		b, err := os.ReadFile(p)
 		if err != nil || !strings.Contains(string(b), ed.from) {
-			t.Fatalf("%s holds no %q (%v)", ed.file, ed.from, err)
+			t.Logf("%s holds no %q (%v): nothing to change", ed.file, ed.from, err)
+			continue
 		}
 		write(t, p, strings.Replace(string(b), ed.from, ed.to, 1))
 	}
