@@ -287,10 +287,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   once per pooled processor loader instead of once per compile and runs the host on 4 compiler
   threads: exact 38.6–38.7 s with the first answer level at 8.6–8.9 s, the self-host cold build
   35.6–36.6 → 31.1–31.6 s at 38 % less CPU, the ABI edit 10.5 → 8.2–8.5 s; beside the index still
-  1.5–2.4 s slower on the first answer, so it stays after it; a question's own members within 10 s not met), jkd's memory with a graph (its own peak 268–275 MiB at the first
-  question and 308–344 while the tests turn exact against 200, was 380–410 there before mapped pages were held
-  to a budget, branch `graph-mem`; 593–601 before the parse helper was accepted on JVM trees; what is left is the
-  linker's live set, JK-0ZJM5), and the Scala and Groovy cold
+  1.5–2.4 s slower on the first answer, so it stays after it; a question's own members within 10 s not met), jkd's memory with a graph (its own peak 231–266 MiB at the first
+  question, over 200 for under a second, and 271–305 while the tests turn exact against 200; anon at the index's
+  end 226–243 → 164–171 on branch `linker-live`; 380–410 in the tests-exact phase before mapped pages were held
+  to a budget, branch `graph-mem`; 593–601 before the parse helper was accepted on JVM trees; left: JK-QDA3Y,
+  JK-4ZCXW, JK-E9CMA, JK-B5FPE), and the Scala and Groovy cold
   builds with Scala's resident memory. Graph creation is faster at every step but test sources
   measured from the build's end (the Java-only jk compiles them inside its 86 s build).
   **The first build after `jk import`** (branch `build-step`, `e2e/BENCH.md`): the fresh-home

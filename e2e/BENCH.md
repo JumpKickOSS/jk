@@ -8801,3 +8801,86 @@ Left: the linker's live set at the first index's end (JK-0ZJM5); base rebuilds o
 path while reports arrive (JK-DX2AP); a base warmed twice (JK-E9CMA); a byte budget across
 workspaces (this ticket's third item, not started); macOS and Windows (the trimmer does not run
 there; the passes' own drops remain).
+
+## Branch `linker-live`: what kept jkd's heap high at a first index's end (2026-12-05, JK-0ZJM5)
+
+**Harness.** As `graph-mem`'s: jk's Java tree, `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_GRAPH=1`
+and `TestJavaTestsExactCost` with `JK_E2E_TESTSEXACT_ALONE=1`, main (`e3983f4d`) and the branch each
+in its own worktree with the same assembled pack (no Java touched), run back to back under the
+heavy lock on the workstation (Ryzen 9 7900X, 24 CPUs, 30 GiB), nine alternated pairs (the middle
+pair of each three branch first), every run checked `PASS`. jkd's own process (the parse helper, a
+child `jkd`, apart) at 5 Hz from `/proc/<pid>/status`; the first question's window is 12 s before
+jkd's `graph: indexed` to 8 s after; the tests-exact figures are the whole run. For the cause, heap
+profiles at each new high (`JKD_HEAP_PEAKS`) and a temporary build logging anon, the live heap, the
+heap goal, free and released heap, GC cycles, GC and assist CPU and bytes allocated at each step of
+the refresh, the base build, the write, the freeze, the warm-up and each memory return (not kept;
+switched between main's and the branch's behaviour by an environment variable for an A/B on one
+binary). No other arm: the Java-only jk has no graph service.
+
+**Main reproduces the loss** (loads 0.7–8.9 at the runs' starts): jkd's own peak 263–289 MiB around the first question,
+anon 226–243 and over 200 MiB for 4.4–5.4 s; while the tests turn exact 306–350 MiB, anon 227–247,
+over 200 MiB for 25.6–28.0 s. The first answer 8.56–8.66 s (8.91 and 9.49 once each, a slow link and
+a slow report read).
+
+**Where the bytes were.**
+- *After the freeze* (anon 237–241 MiB for ~2 s, the highest): a freeze writes the linker's tables
+  and maps them, so its heap tables are garbage (live 115 → 56 MB), but nothing collected until the
+  debounced free 2 s later. The index's and the write's GOGC 25 had ended, so the goal stood at
+  2 × 115 = 232 MB, and what ran next (the answer, the background test compile the index held back)
+  grew the heap to it; the timer's `FreeOSMemory` then took anon 241 → 108.
+- *Through the reports and the link* (anon 171–195 for ~5 s): a live set of 105–124 MB at GOGC 25.
+  The linker's string table 44 MB (465,694 strings; of the 31 MB of string bytes 17.8 are 226,330
+  local symbols, `local <n> <path>`, 8.2 Java symbols: JK-QDA3Y), its indices 11–15 MB, and 13.6 MB of
+  cached fragments' string tables nothing used: `Fragment.UnmarshalBinary` decodes all of a
+  fragment's strings into one string, and the linker's entry per file kept its digest, kind and
+  order, views of it, so each whole table lived as long as the linker.
+- *The allocation rate*: the index allocates 5.6 GB, 2.9 GB of it in the reports' 1.3 s, at GOGC 25:
+  150–180 collections there (JK-4ZCXW). Checking symbols was 0.58 GB of it: `Fragment.Validate` and
+  `UnmarshalJSON` parsed every symbol into a `Symbol` they dropped (13 allocations a Java symbol).
+
+**The changes.** (1) A freeze collects at once, on another goroutine (`TestFreezeCollectsAtOnce`).
+(2) A linker with a loader copies the strings it keeps from a fragment (`TestLinkerKeepsNoFragmentTable`).
+(3) Checking a symbol allocates nothing, a package field or escaped name without a literal space or
+backtick is a substring for `ParseSymbol` too, and `Validate` checks each symbol of a fragment once
+in a pooled set it clears (`TestCheckSymbol`, `TestValidateAllocatesNothing`; over the tree's 6,655
+syntactic fragments, 3.0 M symbol fields: 118 → 74 ms, 89 MB → 0).
+
+(2) alone cost speed: 13–22 MB less live at GOGC 25 is a smaller heap goal, and the same 5.6 GB ran
+through 266–270 collections instead of 225–227 (GC CPU 3.9–4.0 → 4.4–4.7 s, assists 0.18–0.23 →
+0.30–0.33 s, the A/B on one binary): the first answer 0.22–0.31 s slower in pairs 1–3. (3) took
+that back; its first form (pairs 4–6, `cebac831`) checked every repeat of a symbol without the set
+(235 ms on the linker's goroutine) and left the fragment stream 0.07–0.12 s slower.
+
+| pair (tip) | loads main / branch | first answer | `TestSelfHostJavaTree` jkd peak, 5 Hz: RSS (anon, file) | max anon | over 200 MiB | index: reports / link | `TestJavaTestsExactCost` jkd peak | max anon | over 200 MiB | first question, exact after |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (fd8b1f9a) | 4.69, 1.00 | 8.61 / 8.85 s | 264 (237, 26) / 267 (162, 104) | 237 / **162** | 4.4 / 0.4 s | 1.27/3.85 / 1.44/3.92 s | 312 (197, 114) / 292 (178, 113) | 247 / **186** | 26.6 / 10.6 s | 8.5/8.7 s, 40/38 s |
+| 2 | 1.10, 3.95 | 8.59 / 8.81 s | 284 (183, 101) / 228 (146, 81) | 237 / **168** | 5.0 / 0.4 s | 1.28/3.83 / 1.33/3.94 s | 318 (206, 111) / 278 (168, 109) | 227 / **190** | 25.6 / 11.4 s | 8.6/8.6 s, 39/39 s |
+| 3 | 4.55, 0.72 | 8.56 / 8.87 s | 263 (171, 91) / 224 (143, 80) | 226 / **167** | 4.4 / 0.4 s | 1.29/3.83 / 1.32/4.07 s | 306 (195, 111) / 271 (166, 105) | 235 / **187** | 25.6 / 14.2 s | 8.6/8.7 s, 39/39 s |
+| 4 (cebac831) | 1.64, 0.84 | 9.49 / 8.66 s | 289 (181, 107) / 271 (163, 107) | 243 / **163** | 5.2 / 0.6 s | 1.72/3.93 / 1.27/3.86 s | 313 (201, 111) / 296 (207, 88) | 237 / **207** | 27.8 / 11.6 s | 8.6/8.7 s, 39/38 s |
+| 5 | 0.90, 4.22 | 8.62 / 8.66 s | 265 (238, 27) / 264 (162, 101) | 238 / **162** | 4.8 / 0.4 s | 1.28/3.89 / 1.25/3.84 s | 320 (204, 115) / 289 (178, 110) | 245 / **200** | 26.0 / 16.8 s | 8.6/8.6 s, 38/39 s |
+| 6 | 4.46, 0.87 | 8.60 / 8.73 s | 283 (179, 103) / 262 (160, 101) | 234 / **160** | 5.2 / 0.6 s | 1.30/3.84 / 1.27/3.84 s | 322 (223, 99) / 298 (175, 123) | 241 / **190** | 27.6 / 19.0 s | 8.6/8.7 s, 40/39 s |
+| 7 (930749f7) | 8.85, 1.06 | 8.66 / 8.48 s | 277 (190, 87) / 231 (162, 69) | 237 / **164** | 5.0 / 0.2 s | 1.27/3.91 / 1.17/3.81 s | 322 (234, 87) / 271 (167, 104) | 237 / **195** | 26.4 / 14.4 s | 8.6/8.4 s, 41/39 s |
+| 8 | 1.27, 4.84 | 8.91 / 8.50 s | 288 (182, 106) / 233 (148, 85) | 235 / **170** | 5.4 / 0.6 s | 1.33/4.10 / 1.17/3.85 s | 307 (186, 121) / 300 (189, 111) | 239 / **190** | 28.0 / 13.0 s | 8.6/8.4 s, 39/38 s |
+| 9 | 4.83, 0.66 | 8.64 / 8.77 s | 286 (183, 102) / 266 (163, 103) | 234 / **171** | 4.6 / 0.6 s | 1.30/3.86 / 1.15/4.19 s | 350 (236, 113) / 305 (189, 115) | 236 / **189** | 25.6 / 12.6 s | 8.6/8.4 s, 39/39 s |
+
+(Peaks: RSS (anon, file) MiB; index: jkd's `applyReports` / `link` walls. Pairs 1–3 are changes 1–2,
+pairs 4–6 add 3 without the pooled set, pairs 7–9 are the branch's tip.)
+
+**On the tip (pairs 7–9)**: the first question's window, max anon 234–237 → **164–171 MiB** and over
+200 MiB 4.6–5.4 → **0.2–0.6 s** in all three; jkd's peak 277–288 → 231–266, the rest single samples
+of 69–103 MiB of file pages while the new base is warmed (twice: JK-E9CMA). While the tests turn
+exact, max anon 236–239 → **189–195**, over 200 MiB 25.6–28.0 → 12.6–14.4 s, peak 307–350 → 271–305.
+Level: the first answer 8.64/8.66/8.91 against 8.48/8.50/8.77 s (two pairs faster, one 0.13 s
+slower with the branch's slowest link of six, 4.19 s: within the noise), the reports' application
+1.27–1.33 → 1.15–1.17 s in all three, the tests-exact first question 8.6 → 8.4 s and exact after
+39–41 / 38–39 s. Over all nine pairs: the 3,153-line refresh 5.28–5.49 / 5.27–5.58 s (medians 5.38 /
+5.41), the edits' refreshes 0.27–0.35 s both, the body edit 1.28–1.60 / 1.28–1.33 s, the ABI edit
+10.96–15.29 / 10.71–11.89 s. The parse helper (its own process, no change runs in it) peaked at
+466–487 / 479–515 MiB in pairs 1–3, inside `graph-mem`'s 474–528.
+
+**The target is not met**: jkd's own RSS is still over 200 MiB for 0.2–0.6 s at the index's end
+(anon at most 171, plus the warm-up's file pages) and for 12.6–14.4 s while the tests turn exact (anon
+up to 189–195 plus file pages: report refreshes at the default GOGC, the owner's call in JK-B5FPE;
+synchronous base rebuilds, JK-DX2AP). Left: local symbols in the string table (JK-QDA3Y), the
+reports' allocation rate (JK-4ZCXW), the double warm-up (JK-E9CMA). Not tried: a soft memory limit
+(rejected on `graph-mem`), GOGC (JK-B5FPE).
