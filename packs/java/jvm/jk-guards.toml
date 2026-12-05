@@ -2772,6 +2772,10 @@ reason = "the read list a suite's stamp is taken with in place of the kept one, 
 in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Rpc.java"
 reason = "the pack host's request token, so a fetch/get its solve sends from a pool thread names that request"
 
+[[guards.carried-value-owners.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/EarlyResolutions.java"
+reason = "the early resolutions one early plan reads (PlanParams.early), so a member planned on a pool thread is refused a solve as on its own"
+
 # G133. A ScopedValue that work reads after a pool hop must be carried, or the hop reads it unbound.
 # Every one is registered with ContextPropagator.carry in its own file, or is an allow entry saying
 # why it never needs to leave the thread that bound it: one operation's binding, or a test seam.

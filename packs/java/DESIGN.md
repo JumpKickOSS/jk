@@ -77,6 +77,32 @@ artifact it does not make (the OCI image, a war, dokka, AOT training, a Node ste
 minified jar, a native image outside every build) builds the member and warns. Workers run on the pack's own JDK (`toolchainRequest`
 25); a member at a lower level is compiled with `--release`.
 
+## Early resolutions (JK-R6WBR)
+
+`java:compile` is an early step kind (`docs/design/early.md`). On a `deps/resolve` with `early`
+(lock mode, online, adopting no Java-jk lock), each member's solve is given
+`LockOrchestrator.withMainDecided`: when `ScopeSolves` has decided the main graph (before the test
+and processor graphs, which never move main's versions), the orchestrator assembles the main
+graph's rows at once on the solve thread (each jar fetched and checksummed ahead of the test
+rows) and `EarlyResolutions.keep` turns them into the member's early resolution (the same `rows`
+as the final answer's) and sends `pack/event` `early` with its compile classpath. Not for a member
+with annotation processors (its processor path is solved with the test graph's versions and
+seeded by it), build variants, build plugins (their tools are pinned after the solve) or a jk
+workspace's own lock. The early resolutions are cleared when the resolve answers.
+
+`plan/actions` with `early` plans under `Resolutions.early`: `get` answers the early resolutions
+alone (never an earlier resolve's answer), and `resolveMember` throws instead of solving. Of the
+plan it answers only each member's `java:compile` and, ahead of it, `java:compile-kotlin`; a member
+with Groovy or Scala sources keeps its compiles for the real plan (not shown byte-equal yet), and
+`java:pom` (its BOM-managed test versions come from the test graph), the test compiles, jars and
+tests never run early. Only error diagnostics are answered: `CompilerPins.check` against a lock
+without its compiler rows warns there, and nobody is shown that.
+
+Measured by the spike (branch `early-spike`): every member of assertj and hoplite planned alone
+from its main-graph resolution answers its `java:compile` and `java:compile-kotlin` byte-equal to
+the full plan's (inputs, key material and run spec as JSON); a sibling's compile is named by action
+id, so assertj-guava's equals too.
+
 ## Actions of one member (traditional or simple layout)
 
 | id | kind | inputs (role) | outputs | key material | run |

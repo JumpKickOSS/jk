@@ -2,6 +2,7 @@
 package cc.jumpkick.resolver;
 
 import cc.jumpkick.cache.LockTimings;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
@@ -392,6 +393,26 @@ public final class LockOrchestrator {
         return this;
     }
 
+    /** Told a solve's main rows ahead of its lock ({@link #withMainDecided}). */
+    public interface MainRows {
+        void accept(Lockfile mainRows);
+    }
+
+    private @Nullable MainRows mainDecided;
+
+    /**
+     * Hands {@code then} the main graph's rows, assembled (each jar fetched and its checksum
+     * taken, ahead of the test and processor graphs' rows) as soon as the main graph is decided,
+     * on the solving thread, while the rest of the lock goes on. Only a lock of one manifest (no
+     * members) says it, once per lock; its rows are what the finished lock holds for main, since
+     * the later graphs never move main's versions. What {@code then} throws is logged, not the
+     * lock's failure.
+     */
+    public LockOrchestrator withMainDecided(@Nullable MainRows then) {
+        this.mainDecided = then;
+        return this;
+    }
+
     /** Lock with the project's default feature selection. */
     public Lockfile lock(JkBuild project, String jkVersion) throws IOException, InterruptedException {
         return lock(project, jkVersion, List.of(), true, ResolveObserver.NOOP);
@@ -612,7 +633,8 @@ public final class LockOrchestrator {
                             ResolveObserver.NOOP,
                             pomBuilder,
                             own,
-                            ga -> pinsAsFloors || carried.contains(ga));
+                            ga -> pinsAsFloors || carried.contains(ga),
+                            null);
                     steps.begin(ResolveProfile::memberAssemble);
                     silent.materializePhase(0);
                     Lockfile assembled = assemble(solve, manifest, jkVersion, silent, pomBuilder);
@@ -835,7 +857,10 @@ public final class LockOrchestrator {
                 observer,
                 pomBuilder,
                 constraints,
-                unionFloorPins());
+                unionFloorPins(),
+                members.isEmpty() && mainDecided != null
+                        ? main -> mainRows(main, project, jkVersion, pomBuilder)
+                        : null);
         for (String line : repos.checksumNotes()) observer.onNote(line);
         for (String line : repos.mirrorNotes()) observer.onNote(line);
         // A launcher and a Jupiter engine on different Platform lines run nothing and report success.
@@ -916,7 +941,8 @@ public final class LockOrchestrator {
             ResolveObserver observer,
             EffectivePomBuilder pomBuilder,
             PlatformConstraints constraints,
-            Predicate<String> floorPin)
+            Predicate<String> floorPin,
+            @Nullable MainSolve mainDecided)
             throws IOException, InterruptedException {
         LockRoots.Declared declared = LockRoots.partition(project, featuresRequested, withDefaults);
         Map<String, String> bomConstraints = constraints.versions();
@@ -965,6 +991,16 @@ public final class LockOrchestrator {
                         conditionalRules, sharedSource != null ? sharedSource::reposFor : pkg -> repos, bomConstraints);
         ScopeSolves scopeSolves = new ScopeSolves(
                 resolverOverride, sharedSource, pomBuilder, kmp, floorPin, conditionals, testRoots(project));
+        if (mainDecided != null) {
+            // The main graph alone, as a solve whose test and processor graphs hold nothing.
+            Resolution none = new Resolution(Map.of());
+            scopeSolves.onMainDecided(main -> mainDecided.accept(new Solve(
+                    constraints,
+                    roots,
+                    new ScopeSolves.Solved(main, none, none, roots.test(), List.of()),
+                    sharedSource,
+                    kmp)));
+        }
         ScopeSolves.Solved solved;
         try {
             solved = scopeSolves.solve(roots, prefs, progress);
@@ -1042,6 +1078,26 @@ public final class LockOrchestrator {
 
     private static String coordinateOf(JkBuild manifest) {
         return manifest.project().group() + ":" + manifest.project().name();
+    }
+
+    /** A solve's main graph, told once it is decided ({@link #withMainDecided}). */
+    private interface MainSolve {
+        void accept(Solve main) throws IOException, InterruptedException;
+    }
+
+    /** {@code main}'s rows, assembled quietly and handed to {@link #mainDecided}. */
+    private void mainRows(Solve main, JkBuild project, String jkVersion, EffectivePomBuilder pomBuilder)
+            throws InterruptedException {
+        MainRows then = mainDecided;
+        if (then == null) return;
+        try {
+            LockProgress quiet = new LockProgress(ResolveObserver.NOOP, (a, b, c, d, e) -> {});
+            quiet.materializePhase(main.solved().main().modules().size());
+            then.accept(assemble(main, project, jkVersion, quiet, pomBuilder));
+        } catch (IOException | RuntimeException e) {
+            // The lock goes on: it assembles these rows again, and says what went wrong then.
+            Log.debug("the main rows were not handed on ahead of the lock", e);
+        }
     }
 
     private Lockfile assemble(

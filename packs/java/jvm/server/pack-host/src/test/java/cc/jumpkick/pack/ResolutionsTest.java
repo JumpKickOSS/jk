@@ -126,6 +126,40 @@ class ResolutionsTest {
     }
 
     /**
+     * A plan made from the early resolutions (PlanParams.early) reads those alone: an earlier
+     * resolve's answer is not there, and a member without an early resolution is refused at once,
+     * never solved. A frozen resolve, asked for early resolutions, keeps and says none.
+     */
+    @Test
+    void an_early_plan_reads_only_early_resolutions_and_never_solves(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(ws("a"));
+        read(members, dir, workspace, "a", "");
+        String text = "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n";
+        Resolutions resolutions = new Resolutions(members);
+        List<String> said = new ArrayList<>();
+        resolutions.resolve(
+                J.obj(
+                        "mode",
+                        "frozen",
+                        "early",
+                        true,
+                        "members",
+                        List.of("a"),
+                        "lock",
+                        J.obj("members", Map.of("a", text))),
+                (type, fields) -> said.add(type));
+        assertThat(said).containsExactly("label", "progress");
+        assertThat(resolutions.get("a")).isNotNull();
+        assertThat(resolutions.early(() -> resolutions.get("a"))).isNull();
+        assertThatThrownBy(
+                        () -> resolutions.early(() -> resolutions.resolveMember(members.get("a"), null, "lock", false)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("no early resolution of a");
+        assertThat(Resolutions.planningEarly()).isFalse();
+    }
+
+    /**
      * jk lock follows the conditional dependencies of the plugins active in the member, as the Java
      * jk's lock did: [java.quarkus] names Quarkus's extension descriptor, so quarkus-rest beside
      * quarkus-kotlin brings quarkus-rest-kotlin (the pack's solve once had no rule, and the

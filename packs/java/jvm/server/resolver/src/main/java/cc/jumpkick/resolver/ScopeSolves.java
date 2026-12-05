@@ -117,6 +117,23 @@ final class ScopeSolves {
     /** One sentence per test-scope exact pin that gave way to main's version. */
     private final List<String> overrides = new ArrayList<>();
 
+    /** Told the main graph once it is decided ({@link #onMainDecided}). */
+    interface MainDecided {
+        void accept(Resolution main) throws IOException, InterruptedException;
+    }
+
+    private @Nullable MainDecided mainDecided;
+
+    /**
+     * Tells {@code then} the main graph as soon as it is decided, before the test and processor
+     * graphs are solved: they read it and never move it (each later graph takes main's versions
+     * as its own, {@link #solve}).
+     */
+    ScopeSolves onMainDecided(@Nullable MainDecided then) {
+        this.mainDecided = then;
+        return this;
+    }
+
     /**
      * @param resolverOverride a test's stand-in solver, or {@code null} for PubGrub over {@code sharedSource}
      * @param sharedSource the package source shared by all three graphs; {@code null} only with an override
@@ -179,6 +196,7 @@ final class ScopeSolves {
                 noteDeadDuals(resolution, Objects.requireNonNull(main));
             }
             progress.noteGraph(resolution);
+            if (graph == LockRoots.GraphGroup.MAIN && mainDecided != null) mainDecided.accept(resolution);
             // Locked pins and earlier graphs win over this graph's decisions: putIfAbsent, in ORDER.
             for (var e : resolution.modules().entrySet()) {
                 prefs.putIfAbsent(e.getKey(), e.getValue().version());

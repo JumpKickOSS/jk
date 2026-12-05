@@ -59,6 +59,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
@@ -133,7 +134,21 @@ final class Resolutions {
 
     @Nullable
     Resolved get(String member) {
+        Map<String, Resolved> view = EarlyResolutions.view();
+        if (view != null) return view.get(member);
         return byMember.get(member);
+    }
+
+    /** Each member's early resolution while a resolve that asked for them runs. */
+    private final EarlyResolutions early = new EarlyResolutions();
+
+    /** {@code then} with {@link #get} answering the early resolutions alone. */
+    <T> T early(Callable<T> then) throws Exception {
+        return early.plan(then);
+    }
+
+    static boolean planningEarly() {
+        return EarlyResolutions.planning();
     }
 
     Map<String, Object> resolve(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
@@ -154,6 +169,35 @@ final class Resolutions {
         List<Object> changes = new ArrayList<>();
         Map<String, String> fates = new TreeMap<>();
         ev.emit("label", J.obj("text", "resolving " + ids.size() + (ids.size() == 1 ? " member" : " members")));
+        // Early resolutions, when jkd asks: only a lock-mode resolve online that adopts nothing
+        // (the others download nothing a compile could start ahead of, or move versions as they go).
+        early.clear();
+        EarlyResolutions.Keep keep = J.bool(p, "early") && "lock".equals(mode) && !offline && adopted == null
+                ? (m, eff, rows) -> early.keep(m, eff, () -> rows(JkStores.storeCas(), rows, eff, m), ev)
+                : null;
+        try {
+            return resolveAll(
+                    p, ev, mode, offline, lockIn, adopted, ids, lockOut, packages, diags, changes, fates, keep);
+        } finally {
+            early.clear(); // an early plan from here on refuses: the answer is the truth
+        }
+    }
+
+    private Map<String, Object> resolveAll(
+            Map<String, Object> p,
+            PackHostMain.Events ev,
+            String mode,
+            boolean offline,
+            Map<String, Object> lockIn,
+            @Nullable Lockfile adopted,
+            List<String> ids,
+            Map<String, Object> lockOut,
+            Map<String, Map<String, Object>> packages,
+            List<Object> diags,
+            List<Object> changes,
+            Map<String, String> fates,
+            EarlyResolutions.@Nullable Keep keep)
+            throws Exception {
         long[] done = {0};
         // The compilers whose versions are known before a solve start now (CompilerWarm), not at
         // their members' turns: never for a frozen, offline or adopting resolve, which pin nothing new.
@@ -190,9 +234,9 @@ final class Resolutions {
                                 adopting,
                                 mode,
                                 () -> adopting != null
-                                        ? resolveMember(m, lockText, "lock", offline, List.of(), true, warm)
+                                        ? resolveMember(m, lockText, "lock", offline, List.of(), true, warm, null)
                                         : resolveMember(
-                                                m, lockText, mode, offline, J.strs(p, "update"), false, warm))));
+                                                m, lockText, mode, offline, J.strs(p, "update"), false, warm, keep))));
             }
             MemberSolves solves =
                     "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
@@ -512,7 +556,11 @@ final class Resolutions {
     Resolved resolveMember(
             Members.Member m, @Nullable String lockText, String mode, boolean offline, List<String> update)
             throws Exception {
-        return resolveMember(m, lockText, mode, offline, update, false, CompilerWarm.OFF);
+        if (planningEarly()) {
+            // An early plan uses the early resolutions or refuses: never a second solve of a member.
+            throw new IllegalStateException("no early resolution of " + m.name());
+        }
+        return resolveMember(m, lockText, mode, offline, update, false, CompilerWarm.OFF, null);
     }
 
     /**
@@ -528,7 +576,8 @@ final class Resolutions {
             boolean offline,
             List<String> update,
             boolean adopting,
-            CompilerWarm warm)
+            CompilerWarm warm,
+            EarlyResolutions.@Nullable Keep keep)
             throws Exception {
         // Offline for this call alone (Rpc.scoped binds a request's own setting): installing it
         // on the process's session would leave every later request of this host offline.
@@ -536,7 +585,7 @@ final class Resolutions {
             Session s = SessionContext.current();
             return SessionContext.where(
                     s.withConfig(s.config().withOffline(true)),
-                    () -> resolveMember(m, lockText, mode, true, update, adopting, warm));
+                    () -> resolveMember(m, lockText, mode, true, update, adopting, warm, null));
         }
         Cas cas = JkStores.storeCas();
         if (!adopting && m.javaWorkspace()) {
@@ -558,6 +607,10 @@ final class Resolutions {
             started = PhaseTrace.start();
             LockOrchestrator lo = MemberSolve.orchestrator(
                     repos, m, applied, siblingModules(m), MemberSolve.settings(members, m, eff), tools);
+            if (keep != null && !"update".equals(mode)) {
+                JkBuild solved = eff;
+                lo.withMainDecided(rows -> keep.kept(m, solved, rows));
+            }
             boolean some = "update".equals(mode) && !update.isEmpty();
             if (lockText != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = LockfileReader.parse(lockText);

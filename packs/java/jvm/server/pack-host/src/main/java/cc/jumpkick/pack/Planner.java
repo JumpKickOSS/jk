@@ -168,6 +168,44 @@ final class Planner {
     }
 
     Map<String, Object> plan(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
+        if (!J.bool(p, "early")) return planAll(p, ev);
+        // PlanParams.early: planned from the members' early resolutions alone (a member without one
+        // is refused: Resolutions never solves for it), answering only what may run early.
+        return resolutions.early(() -> early(p, planAll(p, (type, fields) -> {})));
+    }
+
+    /**
+     * The actions of {@code planned} that may run while the resolve runs: each member's main
+     * compiles (javac, and the Kotlin compile ahead of it), which read nothing but its main graph's
+     * rows and its siblings' main compiles, keyed as the plan after the resolve keys them. A member
+     * with Groovy or Scala sources keeps its compiles for the real plan (not shown equal yet).
+     * Only error diagnostics are kept: the rest is an early view's (a lock-pin check against a
+     * lock not finished), and jkd plans nothing early of a member whose answer holds an error.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> early(Map<String, Object> p, Map<String, Object> planned) {
+        Set<String> keep = new TreeSet<>();
+        for (Map<String, Object> in : J.maps(p, "members")) {
+            Members.Member m = members.require(
+                    J.str(in, "member", "."),
+                    Path.of(J.str(in, "dir", ".")).toAbsolutePath().normalize());
+            Langs.Mix mix = Langs.mix(m, false);
+            if (mix.groovy() || mix.scala()) continue;
+            keep.add(prefix(m) + KIND_COMPILE);
+            if (mix.kotlin()) keep.add(prefix(m) + KIND_COMPILE + "-kotlin");
+        }
+        List<Object> actions = new ArrayList<>();
+        for (Object o : (List<Object>) planned.getOrDefault("actions", List.of())) {
+            if (o instanceof Map<?, ?> a && keep.contains(String.valueOf(a.get("id")))) actions.add(o);
+        }
+        List<Object> errors = new ArrayList<>();
+        for (Object o : (List<Object>) planned.getOrDefault("diagnostics", List.of())) {
+            if (o instanceof Map<?, ?> d && "error".equals(d.get("severity"))) errors.add(o);
+        }
+        return J.obj("actions", actions, "diagnostics", errors);
+    }
+
+    private Map<String, Object> planAll(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         Map<String, String> bound = new TreeMap<>();
         Map<String, String> homes = new TreeMap<>();
         TestJdk.Runs testJdks = new TestJdk.Runs();
