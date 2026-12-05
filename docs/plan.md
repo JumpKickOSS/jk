@@ -330,9 +330,9 @@ class), answers taken in member order so diagnostics, lock sections, packages an
 before; `jk update` stays one at a time. assertj, five alternated pairs: resolve median 11.98 →
 11.27 s, build 19.86 → 19.14 s, a small gain inside main's spread; gson about 1 s less in two pairs;
 commons-lang (one member) level; every lock byte-identical (`e2e/BENCH.md`, "Branch
-`member-solves`"). Open: the bytes (start a member's compile when its classpath is in; the
-background resolve after `jk import`), and fetching a package's next candidates' POM chains ahead,
-which a faster link would need.
+`member-solves`"). Open: the bytes (start a member's compile when its classpath is in, JK-R6WBR;
+the background resolve after `jk import`), and fetching a package's next candidates' POM chains
+ahead, which a faster link would need (JK-EQM0P).
 
 **Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
 lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by

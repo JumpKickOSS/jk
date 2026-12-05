@@ -8069,8 +8069,8 @@ same lock from one slot and four) unchanged.
 and the Java-only jk fetched them in `jk import`, not in its build (14.3–15.1 s on the quiet box;
 not re-run here). Ways the product could hide them, filed as tickets: start a member's compile when
 its own classpath is in, not after the whole resolve (assertj-core needs none of the Kotlin
-compiler's 60 MB); the background resolve after `jk import` written up under `resolve-costs`. On a
+compiler's 60 MB); the background resolve after `jk import` written up under `resolve-costs` (JK-R6WBR). On a
 faster link the solver's walk over a package's candidates (each candidate's parent and BOM chain
 fetched only when the solver reaches it: jaxb-core's eight above) becomes the critical path:
-filed too. Not measured: spring-petclinic (one member), mockito (its import runs its own Gradle,
+filed too (JK-EQM0P). Not measured: spring-petclinic (one member), mockito (its import runs its own Gradle,
 137 s, and its scoreboard build is mockito-core alone).
