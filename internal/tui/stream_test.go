@@ -453,12 +453,18 @@ func TestLiveHoldAndPeek(t *testing.T) {
 		t.Errorf("work row:\n%s", shown)
 	}
 	keys.Feed([]byte{0x0f}) // Ctrl-O
-	deadline := time.Now().Add(2 * time.Second)
-	for !strings.Contains(screen(t, 20, 80, out.String()).String(), "tool says hello") && time.Now().Before(deadline) {
+	// The key reader paints the window in more than one write: wait for the whole of it (the
+	// line and the rule under it), not the first part. A loaded machine showed the line alone
+	// (CI run 47529940645, inside TestRepository).
+	opened := func(s string) bool {
+		return strings.Contains(s, "tool says hello") && strings.Contains(s, "↑ output ↑")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !opened(screen(t, 20, 80, out.String()).String()) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	shown = screen(t, 20, 80, out.String()).String()
-	if !strings.Contains(shown, "tool says hello") || !strings.Contains(shown, "↑ output ↑") {
+	if !opened(shown) {
 		t.Fatalf("Ctrl-O did not open the window:\n%s", shown)
 	}
 	send(&protocol.Output{Member: "core", Step: "compile", Line: "and again"})
