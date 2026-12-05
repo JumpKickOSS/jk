@@ -207,3 +207,39 @@ func TestEditBeforeReportReadIsChanged(t *testing.T) {
 		})
 	}
 }
+
+// A first index asked through WithUncompiled names, once it has read the reports and before it
+// publishes a graph, the built members with code files no report covers (m's test source), not
+// a member no build reported (n: the view's Unplanned; twoMemberSource); no later refresh calls it.
+func TestFirstIndexNamesUncompiledEarly(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", srcB)
+	writeFile(t, root, "m/src/test/ATest.java", "package p;\nclass ATest { void t() { new A().run(); } }\n")
+	writeFile(t, root, "n/src/N.java", "package q;\nclass N {}\n")
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+	s := newService(t, t.TempDir(), &twoMemberSource{reportSource{root: root, report: report, listed: true}}, nil)
+	var calls [][]string
+	published := false
+	ctx := WithUncompiled(context.Background(), func(r string, members []string) {
+		if r != root {
+			t.Errorf("root %q", r)
+		}
+		published = s.ws[root].graph != nil
+		calls = append(calls, members)
+	})
+	v, err := s.Answer(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || !slices.Equal(calls[0], []string{"m"}) || published {
+		t.Fatalf("calls %v (published before it: %v)", calls, published)
+	}
+	if !slices.Equal(v.Uncompiled["m"], []string{"m/src/test/ATest.java"}) || len(v.Unplanned["n"]) != 1 {
+		t.Errorf("view: uncompiled %v unplanned %v", v.Uncompiled, v.Unplanned)
+	}
+	if _, err := s.Answer(ctx, root); err != nil || len(calls) != 1 {
+		t.Errorf("a later refresh called it: %v %v", calls, err)
+	}
+}

@@ -38,7 +38,17 @@ type graphs struct {
 // view is the workspace's graph after a refresh, for a question: it waits for a pending exact
 // pass only within the service's answer budget, and says which tier answered (graphsvc.Answer).
 func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (graphsvc.View, error) {
-	v, err := g.svc.Answer(graphsvc.WithEnv(ctx, env), dir)
+	actx := graphsvc.WithEnv(ctx, env)
+	if g.tests != nil {
+		// A first index (jk's Java tree: 8 s) names the members it expects uncompiled once it has
+		// read the reports; their build is submitted once the index answered (release), so
+		// nothing of it runs beside the index.
+		actx = graphsvc.WithUncompiled(actx, g.tests.early)
+	}
+	v, err := g.svc.Answer(actx, dir)
+	// Once the view is made (the early compile adopted, with every member it names) and the
+	// question answered from it, or the index failed: an early compile waiting for it may start.
+	defer g.tests.releaseAfter(ctx, v.Root)
 	if err != nil {
 		return v, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}

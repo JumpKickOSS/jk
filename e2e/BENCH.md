@@ -8267,3 +8267,166 @@ old jk does too. **The remaining 10–16 s is the check build the old jk never r
 tree uncompilable) and the 5 s refresh: not fixed here. The refresh is the graph service's (JK-7AGYB,
 not touched: another branch was changing it); the comparison is filed as JK-0JB87. The 35 s target
 is not met. Memory: jkd's tree peak 3.0–3.4 GiB against 6.1–6.9 GiB.
+
+## Branch `test-exact`: the background test compile starts during the first index (2026-12-05, JK-5DT3Z)
+
+The ticket's loss (2026-11-29): after `jk build -S` the test sources become exact about 55 s after
+the first graph question on jk's tree, while the Java-only jk's first answer (36.9 s) is exact with
+them. Measured again first on `main` (e4f622f6), the workstation (24 CPUs, 30 GiB), other workers'
+non-heavy jobs beside it (1-minute load 6–10), every run under the heavy and self-host locks.
+
+**Before, on `main`** (`TestJavaTestsExactCost`, `JK_E2E_TESTSEXACT_ALONE=1`, three runs, load
+6.2–7.3): cold `build -S` passed in each (tree peak 1,993–2,305 MiB); first question 8.5 / 8.7 /
+8.7 s; the answer exact and complete 48 / 49 / 49 s after it (the old 9 s refresh gap after the
+compile is gone: exact ~1 s after the last build). **The Java-only jk** (`TestGraphCreation`,
+`JK_E2E_GRAPHCREATE_ONLY=old`, its harness's tree edit fixed: `clients/cli` holds no
+`enabled = "always"` and `clients/intellij` left the workspace, so nothing to undo; one run, load
+5.9–6.6): cold `build -S` 86.3 s, which compiles the tests; first question 35.9 s, its answer
+covering them (431 uses in tests); tree peak 6,605 MiB. So the loss stands as the ticket frames it
+(48 s against 36 s, from the build's end), and is the other way round from a cold start: jkd's
+build and exact graph 36–39 + 48 s against the old jk's 86 + 36 s. The old jk pays inside its
+build what jkd pays after the question.
+
+**Where the 48 s goes** (jkd's log and `JK_PHASES`, run 1; seconds from the question):
+
+| | wall |
+|---|---|
+| first index (the answer): reports 1.3, link 3.9 | 0 → 8.3 |
+| idle wait, then the build of the question's 16 members (plan 0.6) | 9.5 → 41.5 |
+| idle wait, then the build of the rest (48 members, 4.4 s) | 42.5 → 47 |
+| the graph reads the last reports | → 48 |
+
+The 16-member build compiles their prerequisites' tests too (`-m` selects the dependency
+closure): 62.7 s of javac actions (`server/engine`'s tests alone 19.4 s: 207k lines, 1.6× its
+main sources' cost per line) over the two actions the background compile runs at once, so its
+wall is its work over two (31.4 s); ordering wins nothing (the scheduler already runs the longest
+chain first, both actions stay busy to the end). The rest is 6.9 s of actions. **The question's
+members first cannot make its answer exact sooner**: its coverage counts every file of the
+language without exact facts that could hold a use (`graph/query.scopedCoverage`), so the answer
+stayed "mixed" until the last of the other 32 members' 18 files compiled (logged at each change,
+`TestJavaTestsExactCost` now prints them). That is sound (a Java or Kotlin file can call a method
+without spelling its name: try-with-resources' `close`, for-each's `iterator`, Kotlin's property and
+operator calls). So the lever was the start: the compile waited out the 8.3 s first index and a
+1 s idle wait before it, and split its work in two builds with a second wait between them.
+
+**The change** (`internal/graphsvc`, `internal/front/testcompile.go`): a question's first index
+calls back (`graphsvc.WithUncompiled`) once it has read the fact reports, before it parses or
+links, with the built members whose code files no report covers and that are under a source root
+(`earlyUncompiled`), and the background compile starts then, beside the index, in one build. The
+view the index makes adopts it (its files, and members only the view knows, such as members no
+build planned, built after it) or, naming no file, cancels it. The first answer's note is the
+same "jkd started compiling …" line. Tests: `TestFirstIndexNamesUncompiledEarly`,
+`TestTestsCompileDuringTheFirstIndex`, `TestTestsCompileEarlyDropped` (both fail without the
+callback wired).
+
+**Alternated pairs** (base = `main` e4f622f6 in a second worktree with the same harness and the
+same assembled pack; new = this branch; 1-minute load 6.6–10.3; "exact" from jkd's log: the first
+index's start to the refresh holding the last build's reports, since the bench's loop stopped at
+the end of the compile's note, a moment before that, in four runs; the loop now waits for exact):
+
+| pair | everything exact: base / new | first answer: base / new | first index (link): base / new | tree peak (4 Hz): base / new |
+|---|---|---|---|---|
+| 3 | 50.2 / 39.5 s | 8.7 / 10.9 s | 8.42 (3.90) / 10.55 (5.13) s | 2,491 / 2,630 MiB |
+| 4 | 49.0 / 39.9 s | 8.7 / 11.2 s | 8.35 (3.86) / 10.88 (5.26) s | 2,346 / 2,349 MiB |
+| 5 | 48.6 / 39.7 s | 8.7 / 11.0 s | 8.39 (3.89) / 10.61 (5.17) s | 2,654 / 2,470 MiB |
+| 6 | 48.3 / 39.7 s | 8.8 / 10.9 s | 8.51 (3.93) / 10.61 (5.19) s | 2,526 / 2,350 MiB |
+
+Pairs 1–2 are not in it: their new arm was the branch's first version, which read the start from
+the reports the plans declare, and under `-S` the Java pack plans no test compile, so declares no
+report for it: it never started early (pair 1: exact 48.4 s, first answer 8.9 s, level with base;
+pair 2 did not build). Base in them: 48.6 and 47.6 s, first answer 8.7 and 8.8 s.
+
+- **Everything exact: 48.3–50.2 → 39.5–39.9 s after the question**, 8.6–10.3 s sooner in every
+  pair; met: the ticket's 45 s.
+- **A loss: the first answer 8.7–8.8 → 10.9–11.2 s** (+2.2 s, every pair). The compile takes CPU
+  from the index beside it: the link 3.9 → 5.2 s, applying the reports 1.3 → 1.7 s. Not separated:
+  how much is jkd's own share of the build (its plan, 1.1 s, and input hashing) against the pack
+  host's javac and GC: JK-NCKGF.
+- **Tree peak level**: 2,346–2,906 MiB base against 2,349–2,630 new; the peak is javac's in the
+  host mid-compile (27 s into it), not where index and compile overlap (0.9–1.6 GiB then). Not met
+  in either: the tree at or under a cold build's peak (1,875–2,481 MiB in these runs).
+- **Not met: the question's members exact within 10 s.** Its answer is exact with the last file
+  (above), and the largest member's test compile alone is 19 s: JK-HZ4AQ (whether an answer may
+  grade narrower). The question-first build, still used after a later refresh, compiles its
+  members' prerequisites' tests through `-m`'s closure: JK-D7NNS.
+
+### The first answer's 2.2 s: the pack host's JIT beside the index (2026-12-05, JK-NCKGF)
+
+Traced on the same workstation (Ryzen 9 7900X: 12 cores, 24 logical CPUs, 30 GiB; other workers'
+non-heavy jobs beside it), every run under the heavy and self-host locks, `TestJavaTestsExactCost`
+with `JK_E2E_TESTSEXACT_ALONE=1`, `JKD_CPU_PROFILE`, `JK_PHASES` and a 10 Hz per-thread CPU sampler
+(`/proc/<pid>/task/*/stat`) over every process of the run. Base is `origin/main` (805f85da) with
+this branch's bench harness; every arm ran the same assembled pack and tree. "Exact" is from jkd's
+log: the first index's start to the end of the refresh that read the reports written after the last
+build finished.
+
+**The cause: CPU sharing on 12 cores, two thirds of it the pack host's JIT compiler threads.** In the
+branch's first index (10.30 s; main's 8.29 in the pair) the pack host's JVM used 52.5 CPU-s, 5.1
+cores: **32.8 its C1/C2 compiler threads**, 14.7 the two javac actions, 4.7 GC; in main's index it
+used 0.3. The index's own CPU (jkd 20.9, was 15.5 CPU-s; its parse helper 24.1, was 22.8) rose for
+the same work while its wall rose 1.24×, and every phase slowed alike (stream 3.1 → 3.6 s, reports
+1.29 → 1.71, link 3.81 → 4.99): its threads ran on cores shared (SMT, caches) with the JVM's. Ruled
+out with numbers:
+- **one JVM shared by index and compile**: the index is Go only (jkd, and its parse helper
+  process); it makes no pack-host call (the JVM did 0.3 CPU-s in main's index).
+- **jkd's planning on the index's path**: the early build's jkd-side frames (pack, pipeline) took
+  about 0.5 CPU-s of the index's 10 s profile, on other goroutines; the index waits on no lock of
+  the build's. Planning alone beside the index (below, "held") cost it 0.06–0.31 s.
+- **reports or files read twice**: the first index read 48 reports, 3,332 lines, once in both arms;
+  report decoding 5.5 against 4.7 CPU-s and CAS writes (open + rename) 1.24 against 1.18 in
+  comparable profile windows, i.e. the same work.
+- **disk**: as above, the index's syscalls are the same; the tree and stores are in page cache.
+- **control**: five busy-loop processes beside main's index (no JVM) took it 8.4 → 9.6 s, the first
+  answer to 9.9 s; one javac action beside the index instead of two, 9.5 s and 9.8 s (the JIT does
+  not shrink with the actions).
+
+The JIT is not the early compile's alone: in the whole test compile the JVM averaged 5.0 cores
+(178 CPU-s in 35.7 s: 89.8 JIT, 61.6 javac, 13 GC), and in the cold `build -S` 145.8 of its
+248 CPU-s were C1/C2 threads (the pack's worker JVMs set no `CICompilerCount`).
+
+**The alternatives measured** (first answer, the first index, exact; seconds):
+
+| arm | runs | first answer | first index | exact |
+|---|---|---|---|---|
+| main | 16 | 8.4–8.8 | 8.22–8.56 | 46.5–48.9 |
+| early, 2 actions beside the index (the branch before) | 2 (+4 pairs above) | 10.7–10.8 (10.9–11.2) | 10.30–10.38 | 39.5–41.6 |
+| early, 1 action beside it | 1 | 9.8 | 9.54 | (62.2: one action throughout) |
+| planned beside the index, actions held until it answered | 7 | 8.7–8.9 | 8.35–8.59 | 44.3–47.2 |
+| submitted when the view returned | 6 | 8.7–8.8 | 8.33–8.45 | 44.2–47.1 |
+| **submitted when the question's request ended (kept)** | 4 | 8.6–9.0 | 8.32–8.77 | 44.9–46.5 |
+
+Held (job suspended at once, resumed when the view returned) took the JVM to 0.6 cores during the
+index, but the plan beside it still cost the index 0.15 s on average (8.50 against main's 8.35); submitted
+when the view returned, the plan overlapped the answer's query (0.35–0.40 s after the index in every
+run, main 0.14–0.36). The compile's wall from its start is the same held (35.7 s) as beside the index
+(36.5 s), so the 3–7 s of exact time the compile beside the index gained over the kept arm is what it
+overlapped with the index, at 1.2–2.2 s of first answer. **A compile on a separate host was not measured**: a fresh
+JVM would pay its whole JIT warm-up (the cold build's 4 cores of C1/C2) beside the index.
+
+**The change kept** (`internal/front/testcompile.go`, `graph.go`): the first index still asks for
+the compile once it has read the reports (one build, every member the view names, no idle wait),
+but its build is submitted only when the question's request ends (`releaseAfter`: the rpc runtime
+cancels the request's context once the handler has its result; at most 2 s), for that workspace
+only. Tests: `TestTestsCompileEarlyWaitsForTheAnswer`, `TestTestsCompileEarlyReleasedByTheView`
+(each fails without the change), `TestTestsCompileDuringTheFirstIndex` (one build of the members the
+view names).
+
+**Alternated pairs, main against the kept change** (load 5.3–13.3; every run's cold build and
+question passed):
+
+| pair | first answer: main / new | first index: main / new | exact: main / new | tree peak: main / new |
+|---|---|---|---|---|
+| g1 | 8.7 / 8.7 s | 8.43 / 8.39 s | 48.2 / 44.9 s | 2,280 / 2,315 MiB |
+| g2 | 8.7 / 9.0 s | 8.56 / 8.77 s | 48.1 / 45.9 s | 2,519 / 2,532 MiB |
+| g3 | 8.6 / 8.6 s | 8.31 / 8.32 s | 47.8 / 46.5 s | 2,385 / 2,965 MiB |
+| g4 | 8.5 / 8.6 s | 8.34 / 8.34 s | 47.2 / 45.1 s | 3,024 / 2,734 MiB |
+
+- **The first answer is level with main** (8.6–8.7 against 8.5–8.7 in three pairs; in g2 the index
+  itself was 0.21 s slower with nothing of the build beside it, a noisy run); the time from the
+  index's end to the answer, 0.23–0.31 s, is main's (0.14–0.29).
+- **Everything exact 44.9–46.5 s, was 47.2–48.2: 1.3–3.3 s sooner, not the 8–10 s** the compile
+  beside the index gave. The ticket's 45 s is met in two pairs of four.
+- Tree peak: 2,315–2,965 against 2,280–3,024 MiB, level (javac's mid-compile peak in both).
+- Not met: test sources exact "about 40 s" with the first answer kept. That needs the compile beside
+  the index at less CPU: the pack host's JIT (half of every compile's CPU in a warm host) is the
+  lever, a ticket of its own.

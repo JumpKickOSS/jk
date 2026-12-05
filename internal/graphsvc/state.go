@@ -558,6 +558,9 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	slices.Sort(deleted)
 	// Exact facts from build reports: the files they cover are not parsed for code (reports.go).
 	pending, exactFor := st.scanReports(w)
+	if early := uncompiledHook(ctx); early != nil && first {
+		early(st.root, st.earlyUncompiled(all, exactFor))
+	}
 	st.lostExact()
 	reportPacks := map[string]bool{}
 	for _, r := range st.reports {

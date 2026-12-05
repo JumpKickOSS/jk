@@ -3,6 +3,7 @@ package graphsvc
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -571,6 +572,58 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 		slices.Sort(ps)
 	}
 	return built, stale, never
+}
+
+// WithUncompiled has a first index on ctx (a refresh of a workspace with no graph yet) call
+// early, as soon as it has read the workspace's fact reports and before it parses or links
+// anything, with the members whose code files it expects View.Uncompiled to name (earlyUncompiled):
+// on a large tree the index takes seconds (jk's Java tree: 8 s), and a compile of those members
+// can run beside it. early runs with the workspace's lock held: it must not call the Service.
+// Other refreshes do not call it.
+func WithUncompiled(ctx context.Context, early func(root string, members []string)) context.Context {
+	if early == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, uncompiledCtxKey{}, early)
+}
+
+type uncompiledCtxKey struct{}
+
+func uncompiledHook(ctx context.Context) func(string, []string) {
+	f, _ := ctx.Value(uncompiledCtxKey{}).(func(string, []string))
+	return f
+}
+
+// earlyUncompiled are the members (sorted) of the walked code files no report covers (covered:
+// scanReports' exactFor) in members whose reports were read: what View.Uncompiled will name, as
+// far as a first index tells before its files are read, less those no build compiles by their
+// roots. A file a compile left out (leftOut) still counts: that needs the file's record. Caller
+// holds st.mu.
+func (st *wsState) earlyUncompiled(all map[string]entry, covered map[string]string) []string {
+	if st.reg == nil {
+		return nil
+	}
+	read := map[string]bool{} // members with a report on disk: built
+	for _, r := range st.reports {
+		if r.Stamp != 0 || len(r.Lines) > 0 {
+			read[r.Dir] = true
+		}
+	}
+	for p := range covered {
+		read[memberOf(st.ws.Members, p)] = true
+	}
+	out := map[string]bool{}
+	for p := range all {
+		if _, ok := covered[p]; ok {
+			continue
+		}
+		d := memberOf(st.ws.Members, p)
+		if !read[d] || out[d] || !slices.ContainsFunc(st.reg.For(p), skipForExact) || st.noBuild(p) {
+			continue
+		}
+		out[d] = true
+	}
+	return slices.Sorted(maps.Keys(out))
 }
 
 // unplanned is, by member, the code files of members no plan of this workspace declared a report

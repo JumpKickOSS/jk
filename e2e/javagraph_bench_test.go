@@ -339,21 +339,38 @@ func TestJavaTestsExactCost(t *testing.T) {
 		b := e.jk(tree, "-O", "jsonl", "build", "-S")
 		t.Logf("build -S beside the background compile: %.1f s, exit %d (load %s)", b.wall.Seconds(), b.code, strings.Fields(loadAvg())[0])
 	}
-	// The question's own answer turns exact once the members it touches are compiled (they go
-	// first); everything once the background compile ends.
+	// The answer turns exact with the last test source: its coverage counts every file of its
+	// language without exact facts that could hold a use (graph/query.scopedCoverage), so the
+	// members it touches, compiled first, bind its sites sooner but cannot make it exact sooner.
 	own := time.Duration(0)
 	if sum["tier"] == "exact" {
 		own = time.Since(start)
 	}
+	said, quiet := "", time.Time{}
+wait:
 	for time.Since(start) < 15*time.Minute {
 		time.Sleep(2 * time.Second)
 		sum, r = ask()
+		if now := fmt.Sprintf("%v %v: %v", sum["tier"], sum["complete"], sum["note"]); now != said {
+			said = now // each change of what the answer says, for where its wait goes
+			t.Logf("at %.1f s: tier %s", time.Since(start).Seconds(), firstLines(now, 3))
+		}
 		if own == 0 && sum["tier"] == "exact" {
 			own = time.Since(start)
 			t.Logf("the question's answer exact after %.1f s (load %s): %s", own.Seconds(), strings.Fields(loadAvg())[0], firstLines(r.stdout, 1))
 		}
-		if !strings.Contains(fmt.Sprint(sum["note"]), "compiling the tests") {
+		// Exact, or no compile running for 10 s: the graph reads the last build's reports a moment
+		// after its note stops saying it compiles, so that alone ended the wait while still mixed.
+		if sum["tier"] == "exact" {
 			break
+		}
+		switch {
+		case strings.Contains(fmt.Sprint(sum["note"]), "compiling the tests"):
+			quiet = time.Time{}
+		case quiet.IsZero():
+			quiet = time.Now()
+		case time.Since(quiet) > 10*time.Second:
+			break wait
 		}
 	}
 	peak, cpu, _, classes := s.done()
@@ -373,6 +390,11 @@ func TestJavaTestsExactCost(t *testing.T) {
 		}
 	}
 	stopAndWait(t, e)
+	if out := os.Getenv("JK_E2E_TESTSEXACT_LOG"); out != "" { // jkd's whole log, for its steps' timings
+		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+			_ = os.WriteFile(out, b, 0o644)
+		}
+	}
 }
 
 // TestJavaRenameOnTree renames a method used across jk's tree through jkd's MCP rename tool and

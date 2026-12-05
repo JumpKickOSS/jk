@@ -23,7 +23,17 @@ import (
 // once jkd is idle. Its passing build refreshes the graph as every passing build does, so the
 // next question is exact. The answer that started it says so. The members whose files the
 // question that started it touches (they spell a name it is about) are compiled first, in a
-// build of their own, so its answer is exact in seconds; then the rest.
+// build of their own, so the sites it lists bind sooner; then the rest.
+//
+// A question whose refresh is a first index (jk's Java tree: 8 s) starts it from inside that
+// index, once the index has read the fact reports (graphsvc.WithUncompiled: built members with
+// code files no report covers), and its build is submitted, without the idle wait, once the
+// question has been answered (releaseAfter), so nothing of it runs beside the index or the
+// answer. On jk's tree two javac actions beside the index kept the pack host's JVM at 5 cores,
+// two thirds of them its JIT compiler threads, and the index on 12 cores took 10.3 s, was 8.3;
+// its plan alone beside it cost the index 0.15 s (e2e/BENCH.md, "Branch test-exact"). The view
+// the index makes first names the files (ensureFor adopts the run) or, naming none, cancels it
+// (drop).
 type testCompiles struct {
 	jobs      tools.Jobs
 	journal   tools.Journal // nil: outcomes name the job only
@@ -51,6 +61,13 @@ type testRun struct {
 	started time.Time // when it was asked for
 	ended   time.Time // when it settled (passed, failed or gave up); zero while it runs
 	outcome string
+	// early: started before a view named its files (early); the next view adopts it. dropped:
+	// that view found nothing to compile and cancelled it.
+	early, dropped bool
+	// released: an early run's go-ahead, closed by release once the index that started it
+	// has answered; nil for other runs.
+	released chan struct{}
+	held     bool // released is still open
 }
 
 const (
@@ -145,7 +162,11 @@ func (t *testCompiles) ensure(root string, uncompiled map[string][]string, touch
 // members no build planned yet (unplanned, graphsvc.View.Unplanned): one background build of all
 // their members, which compiles the unplanned members' main sources too.
 func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][]string, touched func() []string) string {
-	if t == nil || len(uncompiled)+len(unplanned) == 0 || len(t.testKinds()) == 0 {
+	if t == nil || len(t.testKinds()) == 0 {
+		return ""
+	}
+	if len(uncompiled)+len(unplanned) == 0 {
+		t.drop(root)
 		return ""
 	}
 	members := make([]string, 0, len(uncompiled)+len(unplanned))
@@ -174,6 +195,22 @@ func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r := t.runs[root]
+	if r != nil && r.early {
+		if r.ended.IsZero() {
+			// The compile this question started before its refresh ended: these are its files,
+			// and members it did not know of yet are built after it (run).
+			r.early = false
+			r.key, r.set, r.files, r.what = key, set, files, what
+			for _, d := range members {
+				if !slices.Contains(r.members, d) {
+					r.members = append(r.members, d)
+				}
+			}
+			slices.Sort(r.members)
+			return startedLine(what, files) // the answer that started it says so, as below
+		}
+		r = nil // it settled before a view named its files: a run of their own judges them
+	}
 	if r != nil && r.passed && subset(set, r.set) {
 		// A build of these members passed and left them without facts: no build compiles them
 		// (sources of a tool other than the compiler, or files the compiler gives no facts).
@@ -205,8 +242,93 @@ func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][
 	}
 	t.runs[root] = r
 	go t.run(root, r)
+	return startedLine(what, files)
+}
+
+// startedLine is what the answer that started a background compile says of it.
+func startedLine(what string, files int) string {
 	return fmt.Sprintf("jkd started compiling %s in the background (no tests run; it yields to any build) to make %d file%s exact; ask again in a minute.",
 		what, files, plural(files))
+}
+
+// early asks for the background compile of members for root before a question's first index
+// ends, when none was asked for root yet: members are the index's graphsvc.WithUncompiled
+// estimate. Its build is submitted once the index has answered (release); the view the index
+// makes adopts it first (ensureFor) or drops it. It runs under the graph service's workspace
+// lock and only starts a goroutine.
+func (t *testCompiles) early(root string, members []string) {
+	if t == nil || len(members) == 0 || len(t.testKinds()) == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.runs[root] != nil {
+		return
+	}
+	r := &testRun{members: slices.Clone(members), what: fmt.Sprintf("the tests of %d member%s", len(members), plural(len(members))),
+		started: time.Now(), early: true, released: make(chan struct{}), held: true}
+	t.runs[root] = r
+	t.log.Info("graph: background test compile started during the first index", "root", root, "members", len(members))
+	go t.run(root, r)
+}
+
+// releaseAfter releases root's early compile (all of them for root "", an index that failed)
+// once ctx, the question's request, ends: the question has been answered then, and the build's
+// plan does not run beside the answer's query (on jk's tree it overlapped the answer's last
+// 0.3 s). A ctx that never ends, or outlives its answer, releases it at releaseCap.
+func (t *testCompiles) releaseAfter(ctx context.Context, root string) {
+	if t == nil {
+		return
+	}
+	if ctx.Done() == nil {
+		t.release(root)
+		return
+	}
+	stop := context.AfterFunc(ctx, func() { t.release(root) })
+	time.AfterFunc(releaseCap, func() { stop(); t.release(root) })
+}
+
+// releaseCap bounds the wait for a question's request to end (releaseAfter).
+const releaseCap = 2 * time.Second
+
+// release lets root's early compile (every one for root "") submit its build: the question that
+// started it has been answered. Idempotent.
+func (t *testCompiles) release(root string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for at, r := range t.runs {
+		if !r.held || (root != "" && at != root) {
+			continue
+		}
+		r.held = false
+		close(r.released)
+		t.log.Info("graph: background test compile released: the first index answered", "root", at)
+	}
+}
+
+// drop cancels root's early compile when the view its question made found nothing to compile
+// (the estimate counted files the view knows no build compiles). The run stays, ended
+// and dropped, so later questions start no other early one; a view that names files starts a run
+// of their own (ensureFor).
+func (t *testCompiles) drop(root string) {
+	t.mu.Lock()
+	r := t.runs[root]
+	if r == nil || !r.early || !r.ended.IsZero() {
+		t.mu.Unlock()
+		return
+	}
+	r.dropped, r.ended, r.outcome = true, time.Now(), "dropped: nothing to compile"
+	job := r.job
+	t.mu.Unlock()
+	if job != 0 { // else run cancels the job it submits, or submits none
+		if _, err := t.jobs.Cancel(context.Background(), job); err != nil {
+			t.log.Warn("graph: cancelling the background test compile", "job", job, "err", err)
+		}
+	}
+	t.log.Info("graph: background test compile dropped: the first index found no file to compile", "root", root)
 }
 
 // failedOver is the line an answer adds when the last background compile of root ended without
@@ -219,7 +341,7 @@ func (t *testCompiles) failedOver(root string, unwritten map[string][]string) st
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r := t.runs[root]
-	if r == nil || r.ended.IsZero() || r.passed {
+	if r == nil || r.ended.IsZero() || r.passed || r.dropped {
 		return ""
 	}
 	var hit []string
@@ -246,16 +368,35 @@ func (t *testCompiles) run(root string, r *testRun) {
 		t.log.Info("graph: background test compile", "root", root, "members", len(r.members), "outcome", outcome, "yields", r.yields, "wall", time.Since(r.started))
 	}
 	deadline := time.Now().Add(testCompileWait)
+	idleFor := t.idleFor
+	if r.released != nil {
+		select { // the index that started it answers first: nothing of the build runs beside it
+		case <-r.released:
+			idleFor = 0 // jkd ran the index, no job: the build starts at once unless one is live
+		case <-time.After(time.Until(deadline)):
+			end("its index never answered")
+			return
+		}
+	}
 	first := r.first // the question's members, then every one
 	for {
-		if !t.waitIdle(0, deadline) {
+		ok := t.waitIdle(0, deadline, idleFor)
+		idleFor = t.idleFor
+		if !ok {
 			end("jkd was never idle long enough")
 			return
 		}
-		members, goal := r.members, "compile the tests for exact graph facts"
+		t.mu.Lock()
+		if r.dropped {
+			t.mu.Unlock()
+			end("dropped: nothing to compile")
+			return
+		}
+		members, goal := slices.Clone(r.members), "compile the tests for exact graph facts"
 		if len(first) > 0 {
 			members, goal = first, "compile the tests a graph question touches, for exact facts"
 		}
+		t.mu.Unlock()
 		id, err := t.jobs.Submit(ctx, tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal})
 		if err != nil {
 			end("not started: " + err.Error())
@@ -263,7 +404,13 @@ func (t *testCompiles) run(root string, r *testRun) {
 		}
 		t.mu.Lock()
 		r.job = id
+		dropped := r.dropped
 		t.mu.Unlock()
+		if dropped { // drop saw no job to cancel
+			if _, err := t.jobs.Cancel(ctx, id); err != nil {
+				t.log.Warn("graph: cancelling the background test compile", "job", id, "err", err)
+			}
+		}
 		yielded := t.watch(ctx, id)
 		if !yielded && len(first) > 0 {
 			outcome, _ := t.settled(id)
@@ -274,8 +421,15 @@ func (t *testCompiles) run(root string, r *testRun) {
 		if !yielded {
 			outcome, passed := t.settled(id)
 			t.mu.Lock()
-			r.passed = passed
+			// A view adopted the early compile with members it was not started with: build them.
+			grown := passed && !r.dropped && slices.ContainsFunc(r.members, func(d string) bool { return !slices.Contains(members, d) })
+			if !grown {
+				r.passed = passed
+			}
 			t.mu.Unlock()
+			if grown {
+				continue
+			}
 			end(outcome)
 			return
 		}
@@ -312,16 +466,18 @@ func (t *testCompiles) watch(ctx context.Context, id int64) bool {
 }
 
 // waitIdle waits until no job but except has been live for idleFor; false at the deadline.
-func (t *testCompiles) waitIdle(except int64, deadline time.Time) bool {
+func (t *testCompiles) waitIdle(except int64, deadline time.Time, idleFor time.Duration) bool {
 	quiet := time.Time{}
 	for time.Now().Before(deadline) {
 		busy := slices.ContainsFunc(t.jobs.Live(), func(j tools.JobRow) bool { return j.Job != except })
 		switch {
 		case busy:
 			quiet = time.Time{}
+		case idleFor <= 0:
+			return true
 		case quiet.IsZero():
 			quiet = time.Now()
-		case time.Since(quiet) >= t.idleFor:
+		case time.Since(quiet) >= idleFor:
 			return true
 		}
 		time.Sleep(t.poll)

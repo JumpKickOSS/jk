@@ -279,10 +279,14 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   the tree uncompilable, branch `wide-rename`; main had refused it since 2026-11-29 over a guard
   source; up to its edits jkd is level, the rest is its check build and a 5 s graph refresh,
   JK-7AGYB, JK-0JB87; it wins at 15.6 s once the graph's facts are fresh), the test suite's peak (6.2–6.4
-  GiB against the 6.0 target), test sources exact (46 s after the first question; a question's own
-  members 33 s on jk's tree, target 10), jkd's memory with a graph (peak 251–275 MiB against 200,
+  GiB against the 6.0 target), test sources exact (44.9–46.5 s after the first question on jk's
+  tree, was 47–48, the target 45 in two runs of four; branch `test-exact` asks for the background
+  test compile during the first index and submits it once that answer is out, which stays at
+  `main`'s 8.6–8.7 s: compiled beside the index it was exact at 39.5–41.6 s but cost the first answer
+  2.2 s, the pack host's JIT taking the cores, JK-PG2VW; a question's own members within 10 s not met), jkd's memory with a graph (peak 251–275 MiB against 200,
   was 593–601: the parse helper had been refused on JVM trees; branch `graphlean`), and the Scala and Groovy cold
-  builds with Scala's resident memory. Graph creation is faster at every step but test sources.
+  builds with Scala's resident memory. Graph creation is faster at every step but test sources
+  measured from the build's end (the Java-only jk compiles them inside its 86 s build).
   **The first build after `jk import`** (branch `build-step`, `e2e/BENCH.md`): the fresh-home
   `build -S` losses to the Java-only jk (assertj, spring-petclinic, spock-example) are the
   dependency graph's resolve, which the old import does and the Go import leaves to the first

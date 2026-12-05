@@ -1883,8 +1883,10 @@ Not done:
 - Mentions from syntactic files carry source-order disambiguators, which never pick an exact
   overload: they link ambiguous to every overload. Under `build -S` the first graph question now
   starts a background compile of the tests that no build compiled (tests not run; it yields to
-  any job; `internal/front/testcompile.go`): about 35 s later on jk's tree they are exact. 297
-  files stay syntactic there: compiled by no build (guard sources, templates, JavaScript).
+  any job; `internal/front/testcompile.go`), asked for by its first index once the fact reports are
+  read and submitted once the question is answered (branch `test-exact`): on jk's tree they are
+  exact 44.9–46.5 s after the question, was 47.2–48.2, the first answer level. Files no
+  build compiles (guard sources, templates, JavaScript) stay syntactic and are named.
 - Kotlin, Groovy and generated sources outside the workspace. Class-file facts (`JvmFacts`)
   are not used: javac's trees give the same calls, supertypes and annotations with spans.
 - **Refactoring** (branch `refactor`, `internal/refactor`, `docs/design/refactoring.md`): the MCP
@@ -3253,6 +3255,29 @@ array limit, which a larger heap does not cure (Metaspace had climbed four times
 climbed. Tests: `TestJvmEndTest`, `TestJavaTestHeapClimbsWithoutItsMark` (no mark by construction:
 outputs under a `;` directory), `TestJavaTestMemoryAHeapDoesNotCure`; `TestJavaTestHeapIsLearned`
 60 of 60 on 2 and 4 loaded CPUs (main 20 of 20; the CI death did not recur). Not proven: which allocation left the CI JVM unreported.
+
+**Test sources exact during the first index** (branch `test-exact`, 2026-12-05; ticket JK-5DT3Z;
+`e2e/BENCH.md` "Branch `test-exact`"). On `main` jk's test sources were exact 48–49 s after the first
+graph question (the Java-only jk's first answer, 35.9 s after its 86 s cold build, covers them): the
+background compile waited out the 8.3 s first index, then built the question's members with their
+prerequisites' tests (62.7 s of javac over two actions) before the rest, though the answer's coverage
+counts every syntactic file of its language, so it turned exact only with the last one. A question's
+first index now names, once it has read the fact reports, the built members with code files no
+report covers (`graphsvc.WithUncompiled`), and the compile starts then, in one build; the view adopts
+it or cancels it. Beside the index, exact 39.5–41.6 s but **the first answer 8.7–8.8 → 10.7–11.2 s**
+(JK-NCKGF). Traced: the pack host's JVM ran at 5 cores beside the index, 32.8 of its 52.5 CPU-s
+C1/C2 compiler threads, and the index's threads, sharing 12 cores, did the same work 1.24× slower
+(no shared JVM, lock, second read or disk; five busy loops alone cost main's index 1.2 s, one javac
+action 1.2 s, the plan alone 0.15 s). So the build is now submitted when the question's request ends
+(`testCompiles.releaseAfter`), in one build, without the idle wait. Alternated pairs (load 5.3–13.3):
+the first answer 8.5–8.7 → 8.6–9.0 s (level; the one 9.0 a slow index with nothing beside it);
+everything exact 47.2–48.2 → 44.9–46.5 s; tree peak level. **Not met**: exact about 40 s with the
+first answer kept (that needs a compile beside the index at less CPU: the pack host's JIT is half of
+every compile's CPU); the ticket's 45 s in two pairs of four; the question's members within 10 s
+(JK-HZ4AQ); the tree at a cold build's peak. The question-first build's prerequisites' tests:
+JK-D7NNS. Tests: `TestFirstIndexNamesUncompiledEarly`, `TestTestsCompileDuringTheFirstIndex`,
+`TestTestsCompileEarlyDropped`, `TestTestsCompileEarlyWaitsForTheAnswer`,
+`TestTestsCompileEarlyReleasedByTheView`.
 
 ## 9. Risks
 
