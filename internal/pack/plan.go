@@ -9,7 +9,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
 )
@@ -652,4 +654,39 @@ func planEnv(patterns []string, env map[string]string) map[string]string {
 		return nil
 	}
 	return out
+}
+
+// TracePackages writes, when JK_PHASES is on, one "plan.inputs" line per action: its member, kind,
+// deps and the base names of its package files (what a trace pairs with fetch.get lines to say
+// when an action's own inputs were in).
+func (p *Plan) TracePackages() {
+	if !phases.On() || p == nil {
+		return
+	}
+	now := time.Now()
+	for _, id := range sortedKeys(p.Actions) {
+		pa := p.Actions[id]
+		var files []string
+		deps := slices.Clone(pa.Deps)
+		for _, in := range pa.Inputs {
+			if in.Action != "" && !slices.Contains(deps, in.Action) {
+				deps = append(deps, in.Action)
+			}
+			if in.Package == "" {
+				continue
+			}
+			key := in.Package
+			if in.Version != "" {
+				key += "@" + in.Version
+			}
+			for _, f := range pa.packages[key].Files {
+				u := f.URL
+				if i := strings.LastIndexByte(u, '/'); i >= 0 {
+					u = u[i+1:]
+				}
+				files = append(files, u)
+			}
+		}
+		phases.Mark("plan.inputs", now, "action", id, "member", pa.Member, "kind", pa.Kind, "deps", strings.Join(deps, ","), "files", strings.Join(files, ","))
+	}
 }

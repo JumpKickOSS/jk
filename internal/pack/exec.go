@@ -378,6 +378,9 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) error {
 	pa := n.Data.(*PlannedAction)
 	defer x.finished(pa)
+	if phases.On() {
+		defer phases.Mark("action.run", time.Now(), "action", pa.ID, "member", pa.Member, "kind", pa.Kind)
+	}
 	p, err := x.prepare(ctx, pa)
 	if err != nil {
 		return err
