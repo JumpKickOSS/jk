@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // A mapped snapshot is unmapped once no graph over it is reachable: what a caller took from it
@@ -87,5 +89,59 @@ func TestPacedChecksum(t *testing.T) {
 		if got, want := p.checksum(data[:n]), crc32.Checksum(b[:n], castagnoli); got != want {
 			t.Errorf("%d bytes: paced %08x, plain %08x", n, got, want)
 		}
+	}
+}
+
+// The mapped file written from a graph stands in for it with what was computed from its contents:
+// a scan already run over the built graph (query.Warm) is not run again over the file's pages.
+// Two first calls for one key compute it once.
+func TestStandInSharesMemo(t *testing.T) {
+	l := NewLinker("k")
+	if err := l.Put(&Fragment{Unit: "a.x", Tier: Syntactic, Extractor: "x", Version: "1", Files: []File{{Path: "a.x", Digest: "sha256:1", Kind: "code"}},
+		Decls: []Decl{{Symbol: "lang . . . p/Alpha#", Kind: KindType, Name: "Alpha", Span: SpanOn(1, 1, 6)}}}); err != nil {
+		t.Fatal(err)
+	}
+	built := l.Graph()
+	var computes atomic.Int32
+	start, release := make(chan struct{}), make(chan struct{})
+	compute := func() any {
+		computes.Add(1)
+		close(start)
+		<-release
+		return "v"
+	}
+	got := make(chan any, 2)
+	go func() { got <- built.Memo("k", compute) }()
+	<-start
+	go func() { got <- built.Memo("k", func() any { computes.Add(1); return "w" }) }()
+	time.Sleep(10 * time.Millisecond) // the second call waits for the first
+	close(release)
+	if a, b := <-got, <-got; a != "v" || b != "v" {
+		t.Fatalf("concurrent first calls: %v, %v", a, b)
+	}
+
+	p := filepath.Join(t.TempDir(), "snap.bin")
+	if err := WriteSnapshotFile(p, built); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := MapSnapshotFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stand := snap.StandIn(built)
+	if v := stand.Memo("k", func() any { computes.Add(1); return "x" }); v != "v" || computes.Load() != 1 {
+		t.Fatalf("the stand-in computed again: %v, %d computes", v, computes.Load())
+	}
+	if v := snap.Memo("k", func() any { computes.Add(1); return "y" }); v != "y" {
+		t.Fatalf("the snapshot alone (no stand-in) has its own memo: got %v", v)
+	}
+
+	// A compute that panics leaves the key to the next call.
+	func() {
+		defer func() { _ = recover() }()
+		built.Memo("p", func() any { panic("boom") })
+	}()
+	if v := built.Memo("p", func() any { return "again" }); v != "again" {
+		t.Fatalf("after a panic: %v", v)
 	}
 }

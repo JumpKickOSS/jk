@@ -289,7 +289,8 @@ type wsState struct {
 	baseSum    uint32       // the checksum of snapshot, which a delta over it names
 	delta      string       // the delta over snapshot persisted with it, if any
 	merges     int          // overlays merged into a new snapshot on disk (tests)
-	inFlight   atomic.Int32 // persisting goroutines running (tests)
+	inFlight   atomic.Int32 // persisting and warming goroutines running (tests)
+	warms      atomic.Int32 // query.Warm passes that computed (tests)
 }
 
 func newState(s *Service, root string) *wsState {
@@ -1289,14 +1290,21 @@ func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 }
 
 // warmLater computes the current graph's query indices on another goroutine (query.Warm), so
-// the first question on it does not pay for them. Caller holds st.mu.
+// the first question on it does not pay for them: once per contents, so not again when the
+// mapped file written from a warmed graph stands in for it. Caller holds st.mu.
 func (st *wsState) warmLater() {
 	if g := st.graph; g != nil {
-		st.svc.goBackground(func() {
+		st.inFlight.Add(1)
+		if !st.svc.goBackground(func() {
+			defer st.inFlight.Add(-1)
 			graph.Nudge()
-			query.Warm(g)
+			if query.Warm(g) {
+				st.warms.Add(1)
+			}
 			g.DropResident()
-		})
+		}) {
+			st.inFlight.Add(-1)
+		}
 	}
 }
 

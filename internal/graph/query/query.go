@@ -361,8 +361,14 @@ func CodeCoverage(g *graph.Graph, t graph.Tally, what string) (graph.Coverage, s
 }
 
 // Warm computes what the first usages question on g would otherwise compute (every code file's
-// schemes, ~20 ms on a 50k-node graph), so a service can do it as soon as it has a new graph.
-func Warm(g *graph.Graph) { codeFilesOf(g) }
+// schemes, ~20 ms on a 50k-node graph), so a service can do it as soon as it has a new graph, and
+// reports whether it computed it: false when it was already computed for g's contents (a mapped
+// file standing in for a warmed graph shares its memo, graph.Graph.StandIn).
+func Warm(g *graph.Graph) bool {
+	computed := false
+	g.Memo(codeFilesKey, func() any { computed = true; return scanCodeFiles(g) })
+	return computed
+}
 
 // codeFile is a code file node with its schemes, the packages of its declarations (own) and of
 // the symbols it refers to (uses; packageOf).
@@ -374,26 +380,32 @@ type codeFile struct {
 	own, uses []string
 }
 
-// codeFilesOf is every code file of g with its schemes, in id order, computed once per graph (it
-// reads every file's edges: ~20 ms on a 50k-node graph). A mapped graph's pages are let go every
-// 512 files as it goes, so the scan does not hold the whole file resident at once.
+// codeFilesOf is every code file of g with its schemes, in id order, computed once per graph's
+// contents (it reads every file's edges: ~20 ms on a 50k-node graph). A mapped graph's pages are
+// let go every 512 files as it goes, so the scan does not hold the whole file resident at once.
 func codeFilesOf(g *graph.Graph) []codeFile {
-	return g.Memo("query.codeFiles", func() any {
-		var out []codeFile
-		n := 0
-		g.IDPrefix("file:", func(nd graph.Node) bool {
-			if nd.Kind == FileKindCode {
-				cf := codeFile{path: nd.File, tier: nd.Tier, partial: nd.Partial}
-				cf.schemes, cf.own, cf.uses = fileSchemes(g, nd.File)
-				out = append(out, cf)
-			}
-			if n++; n%512 == 0 {
-				g.DropResident()
-			}
-			return true
-		})
-		return out
-	}).([]codeFile)
+	return g.Memo(codeFilesKey, func() any { return scanCodeFiles(g) }).([]codeFile)
+}
+
+const codeFilesKey = "query.codeFiles"
+
+// scanCodeFiles is codeFilesOf computed. Its strings are copies: the memo outlives g when a
+// mapped file stands in for it.
+func scanCodeFiles(g *graph.Graph) []codeFile {
+	var out []codeFile
+	n := 0
+	g.IDPrefix("file:", func(nd graph.Node) bool {
+		if nd.Kind == FileKindCode {
+			cf := codeFile{path: strings.Clone(nd.File), tier: nd.Tier, partial: nd.Partial}
+			cf.schemes, cf.own, cf.uses = fileSchemes(g, nd.File)
+			out = append(out, cf)
+		}
+		if n++; n%512 == 0 {
+			g.DropResident()
+		}
+		return true
+	})
+	return out
 }
 
 // fileSchemes are the symbol schemes of the declarations in the file at p, else of the symbols it

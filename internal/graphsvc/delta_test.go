@@ -259,3 +259,49 @@ type multiSource struct{}
 func (multiSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
 	return (&fakeSource{root: dir}).Workspace(ctx, dir)
 }
+
+// Each graph's contents is warmed once (query.Warm): the first index's graph in memory, not again
+// when its snapshot is written and mapped in its place (the second pass read the whole file:
+// 100–129 MiB of pages at once on jk's Java tree); an edit's delta once; a wide change merged
+// into a new base once, not again on the merged file.
+func TestOneWarmPerContents(t *testing.T) {
+	oldMin := mergeMin
+	mergeMin = 64
+	t.Cleanup(func() { mergeMin = oldMin })
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, deltaTree(600))
+	s := newService(t, state, &fakeSource{root: root}, nil)
+	st := func() *wsState { return wsOf(s, root) }
+	settle := func() { t.Helper(); waitWritten(t, s, root) } // the write, its adoption and their warm-ups
+	mustGraph(t, s, root)
+	settle()
+	if tb := readTable(t, s, root); tb.Snapshot == "" || tb.Delta != "" {
+		t.Fatalf("first index: table %q / %q", tb.Snapshot, tb.Delta)
+	}
+	if n := st().warms.Load(); n != 1 {
+		t.Errorf("the first index and its snapshot: %d warm-ups, want 1", n)
+	}
+
+	writeFile(t, root, "p3/f0003.go", "package p3\n\nfunc F3() {\n\tH()\n}\n\nfunc H() {}\n")
+	mustGraph(t, s, root)
+	settle()
+	if n := st().warms.Load(); n != 2 {
+		t.Errorf("after a one-file edit (a delta): %d warm-ups, want 2", n)
+	}
+
+	for i := 0; i < 600; i += 3 {
+		writeFile(t, root, fmt.Sprintf("p%d/f%04d.go", i%7, i), fmt.Sprintf("package p%d\n\nfunc F%d() {\n\tK()\n}\n", i%7, i))
+	}
+	mustGraph(t, s, root)
+	settle()
+	st().pmu.Lock()
+	merges := st().merges
+	st().pmu.Unlock()
+	if merges != 1 {
+		t.Fatalf("a wide change: %d merges, want 1", merges)
+	}
+	if n := st().warms.Load(); n != 3 {
+		t.Errorf("after a wide change merged into a new base: %d warm-ups, want 3", n)
+	}
+	waitPersisted(t, s)
+}

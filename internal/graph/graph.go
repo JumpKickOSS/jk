@@ -175,36 +175,63 @@ func (g *Graph) WithNoBuild(files map[string]bool) *Graph {
 // NoBuild reports whether p (workspace-relative, slash-separated) is a code file no build compiles.
 func (g *Graph) NoBuild(p string) bool { return g.noBuild[p] }
 
-// graphMemo holds values derived from one immutable graph ([Graph.Memo]).
+// graphMemo holds values derived from one graph's contents ([Graph.Memo]), shared by every graph
+// with the same contents: the copies WithUnread and WithNoBuild make, and a mapped file standing
+// in for the graph it was written from ([Graph.StandIn]).
 type graphMemo struct {
 	mu sync.Mutex
-	m  map[string]any
+	m  map[string]*memoEntry
 }
 
-func newMemo() *graphMemo { return &graphMemo{m: map[string]any{}} }
+// memoEntry is one key's value; done is closed once it is computed.
+type memoEntry struct {
+	done chan struct{}
+	v    any
+	ok   bool // computed (false after a compute that panicked: the next call computes again)
+}
 
-// Memo is the value computed for key on this graph, computing it once: an index a query
-// builds over the whole graph (every file's schemes, say) is paid once per graph, not per
-// question. compute runs with no lock held; two first calls may both run it.
+func newMemo() *graphMemo { return &graphMemo{m: map[string]*memoEntry{}} }
+
+// Memo is the value computed for key on this graph's contents, computing it once: an index a
+// query builds over the whole graph (every file's schemes, say) is paid once per contents, not per
+// question, nor again on the mapped file that stands in for the graph once it is written. A call
+// while another computes the same key waits for its value; compute runs with no lock held. The
+// value outlives this graph (a stand-in keeps it): it must hold none of the graph's strings or
+// arrays, only copies.
 func (g *Graph) Memo(key string, compute func() any) any {
 	if g.memo == nil {
 		return compute()
 	}
-	g.memo.mu.Lock()
-	v, ok := g.memo.m[key]
-	g.memo.mu.Unlock()
-	if ok {
-		return v
+	for {
+		g.memo.mu.Lock()
+		e, ok := g.memo.m[key]
+		if !ok {
+			e = &memoEntry{done: make(chan struct{})}
+			g.memo.m[key] = e
+			g.memo.mu.Unlock()
+			return g.memo.compute(key, e, compute)
+		}
+		g.memo.mu.Unlock()
+		<-e.done
+		if e.ok {
+			return e.v
+		}
 	}
-	v = compute()
-	g.memo.mu.Lock()
-	if w, ok := g.memo.m[key]; ok {
-		v = w
-	} else {
-		g.memo.m[key] = v
-	}
-	g.memo.mu.Unlock()
-	return v
+}
+
+// compute fills e, the entry for key this call made; a panic leaves the key to the next call.
+func (m *graphMemo) compute(key string, e *memoEntry, compute func() any) any {
+	defer func() {
+		if !e.ok {
+			m.mu.Lock()
+			delete(m.m, key)
+			m.mu.Unlock()
+		}
+		close(e.done)
+	}()
+	e.v = compute()
+	e.ok = true
+	return e.v
 }
 
 func (g *Graph) str(i uint32) string {

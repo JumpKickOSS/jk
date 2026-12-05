@@ -173,14 +173,18 @@ func MapSnapshotFile(path string) (*Graph, error) {
 }
 
 // StandIn is snap standing in for built, a graph with the same contents (snap was written from
-// built and read back): built's unread files on snap's arrays. A graph with changed files laid
-// over it is returned as is.
+// built and read back): built's unread files and what was computed from its contents (Memo) on
+// snap's arrays, so a scan already run over built (query.Warm) is not run again over the file's
+// pages.
 func (snap *Graph) StandIn(built *Graph) *Graph {
 	if built == nil {
 		return snap
 	}
 	c := *snap
 	c.unread, c.lk, c.epoch = built.unread, built.lk, built.epoch
+	if built.memo != nil {
+		c.memo = built.memo
+	}
 	return &c
 }
 
