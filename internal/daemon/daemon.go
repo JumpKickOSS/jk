@@ -125,6 +125,7 @@ type Daemon struct {
 	maintCancel context.CancelFunc // the running pass's, nil when none runs
 	maintMust   bool               // the running pass does not yield to a job
 	maintYields int                // passes in a row a job cancelled
+	maintDue    bool               // the countdown ended while a pass still ran: arm again when it ends
 	maintWG     sync.WaitGroup
 
 	active atomic.Int64 // requests in flight, all sessions
@@ -390,6 +391,7 @@ func (d *Daemon) jobArrivedLocked() {
 		d.maintTimer.Stop()
 		d.maintTimer = nil
 	}
+	d.maintDue = false
 	if d.maintCancel != nil && !d.maintMust {
 		d.maintCancel()
 	}
@@ -413,6 +415,15 @@ func (d *Daemon) armMaintainLocked() {
 			return
 		}
 		d.maintTimer = nil
+		if d.maintCancel != nil {
+			// The pass a job cancelled has not returned yet (its yield took longer than the job and
+			// the quiet after it). One pass at a time: a second would run beside it, and the first,
+			// ending, cleared the second's cancel, so the second no longer yielded to a job
+			// (CI run 47573996695, checks windows-latest: the test waited on that pass for good).
+			d.maintDue = true
+			d.mu.Unlock()
+			return
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		mustFinish := d.maintYields >= maintainYields
 		d.maintCancel, d.maintMust = cancel, mustFinish
@@ -429,6 +440,10 @@ func (d *Daemon) armMaintainLocked() {
 				d.maintYields = 0
 			}
 			d.maintCancel, d.maintMust = nil, false
+			if d.maintDue {
+				d.maintDue = false
+				d.armMaintainLocked()
+			}
 			d.mu.Unlock()
 		}()
 	})

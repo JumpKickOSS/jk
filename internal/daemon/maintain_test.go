@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,4 +64,57 @@ func TestHousekeepingRunsWhenIdleAndYieldsToJobs(t *testing.T) {
 	}
 	// And the cycle starts over at the next boundary.
 	wait("after the job settled")
+}
+
+// A pass that is slow to yield (it returns well after its job settled and the quiet after it
+// passed) is still the only pass: the next starts after it has returned, and yields to a job in
+// its turn. Before, the countdown started a second pass beside the first, and the first, ending,
+// cleared the second's cancel: a job no longer made the second yield.
+func TestHousekeepingPassSlowToYieldIsTheOnlyPass(t *testing.T) {
+	var running, most atomic.Int32
+	started := make(chan struct{}, 16)
+	ended := make(chan bool, 16)
+	var slow atomic.Bool
+	slow.Store(true)
+	h := startDaemon(t, func(c *Config) {
+		c.MaintainAfter = 10 * time.Millisecond
+		c.Maintain = func(ctx context.Context) {
+			if n := running.Add(1); n > most.Load() {
+				most.Store(n)
+			}
+			started <- struct{}{}
+			<-ctx.Done()
+			if slow.CompareAndSwap(true, false) {
+				time.Sleep(300 * time.Millisecond) // the job settles and the quiet passes meanwhile
+			}
+			running.Add(-1)
+			ended <- true
+		}
+	})
+	c := h.dial()
+	next := func(what string) {
+		t.Helper()
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no housekeeping pass %s", what)
+		}
+	}
+	yields := func(what string) {
+		t.Helper()
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the pass %s did not yield to the job", what)
+		}
+	}
+	next("after the daemon went idle")
+	call[protocol.JobOutcome](t, c, "job/submit", selftest("m", SelftestArgs{Steps: 1}, false))
+	yields("that is slow")
+	next("after the slow pass returned")
+	call[protocol.JobOutcome](t, c, "job/submit", selftest("m", SelftestArgs{Steps: 1}, false))
+	yields("after the slow one")
+	if n := most.Load(); n != 1 {
+		t.Fatalf("%d housekeeping passes ran at once", n)
+	}
 }
