@@ -43,9 +43,10 @@ import (
 //
 // Memory: the linker holds every string once ([strtab]) and its facts as
 // records of string ids. It does not keep fragments when it has a [Loader]
-// (see [Linker.SetLoader]): it reads a fragment back only when a file covered
-// by several fragments must be merged again and the fragment is not the one in
-// hand.
+// (see [Linker.SetLoader]), nor any string of one (a decoded binary fragment's
+// strings share one allocation): it reads a fragment back only when a file
+// covered by several fragments must be merged again and the fragment is not
+// the one in hand.
 //
 // Overlay: [Linker.Graph] keeps the last graph it built from every file (the
 // base) and returns it with the files changed since laid over it, which costs

@@ -137,7 +137,10 @@
 // Such a refresh runs the collector at GOGC 50 meanwhile and drains the tree-sitter runtime's
 // arena pools after it ([syntactic.ReleaseMemory]). After such a refresh, after every exact pass
 // and after every persist, freed memory goes back to the operating system (debug.FreeOSMemory,
-// two seconds after the last such event). An exact pass runs at GOGC 25.
+// two seconds after the last such event). A freeze of the linker (its tables written to the state
+// directory and mapped) gives back the heap tables it lets go at once: the heap goal the last
+// collection set from them would otherwise let what runs next grow the heap to twice them. An
+// exact pass runs at GOGC 25.
 //
 // No whole graph is built in the heap. The linker builds a base from nothing (a first index) on
 // disk ([graph.Linker.BuildOnDisk]): the files in path order cut into batches, each batch's
