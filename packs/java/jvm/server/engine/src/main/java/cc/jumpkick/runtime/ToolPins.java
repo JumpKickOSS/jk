@@ -109,7 +109,9 @@ public final class ToolPins {
         }
         // Every tool's closure at once, each its own solve from its POMs, taken in the order asked.
         List<Supplier<ToolEntry>> closureWork = new ArrayList<>(closureAsks.size());
-        for (ClosureAsk ask : closureAsks) closureWork.add(() -> closureRow(ask.tool(), previous, ask.repos(), progress));
+        for (ClosureAsk ask : closureAsks) {
+            closureWork.add(() -> closureRow(ask.tool(), previous, ask.repos(), progress));
+        }
         Set<ToolEntry> closures = new LinkedHashSet<>();
         Map<Coordinate, RepoGroup> closureJars = new LinkedHashMap<>();
         List<Supplier<ToolEntry>> closureRows = each(closureWork);

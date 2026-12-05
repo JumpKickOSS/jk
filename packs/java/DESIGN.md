@@ -254,23 +254,22 @@ tool, a guard pack) is completed by the same pinners a lock-mode resolve runs (`
 digest it holds kept.
 Members a request does not resolve keep their rows.
 
-**Order of work** (JK-XJXJ6): the host solves each member's graph in the order asked, one after
-another, and runs what follows a solve (the pinners above, then the member's classpaths listed) as
-a stage beside the next members' solves (`MemberStages`, at most four at once, platform threads;
-`LockClosures`' plugin forks still one member at a time). The answer is taken in member order, each
-member as soon as it and those before it are done, so lock sections, packages, diagnostics and
-progress events read as they did one member at a time. A Kotlin or Scala compiler's version is
-known before its member's graph is solved (the lock's tool versions), so a `lock` or `update`
-resolve (not offline, not adopting the Java jk's lock) starts those closures as the request starts:
-one thread walks the members in order and resolves each, one at a time (`CompilerWarm`), and the
-member's `CompilerPins` takes the answer, or resolves a closure the walker has not reached itself;
-each closure is resolved once, by the same call. Groovy's compiler follows the solved graph (its
-`org.apache.groovy:groovy` row) and is resolved at its member's turn. Within a stage, a member's compilers
-(`CompilerPins`) and its step tools' closures, digests and URL files (`ToolPins`) are solved and
-fetched at once, each closure's jars as one set (`ArtifactFanOut`), and taken in the order asked:
-the rows are the same, and a failure is the one the first failing item in order met. The limits
-per host are unchanged: the pack's `HostRateLimiter` (6 at once per host, 20 for Google's Central
-mirror) and, behind it, jkd's (32, and 2 for a host that answered 429).
+**Order of work** (JK-XJXJ6): the host resolves the members in the order asked, one after another
+(each member's graph solved, then its tools pinned, then its classpaths listed). A Kotlin or Scala
+compiler's version is known before its member's graph is solved (the lock's tool versions), so a
+`lock` or `update` resolve (not offline, not adopting the Java jk's lock) starts those closures as
+the request starts: one thread walks the members in order and resolves each, one at a time
+(`CompilerWarm`), and the member's `CompilerPins` takes the answer, or resolves a closure the
+walker has not reached itself; each closure is resolved once, by the same call, so its rows are
+what the member's own resolve gives. Groovy's compiler follows the solved graph (its
+`org.apache.groovy:groovy` row) and is resolved at its member's turn. Within a member, its
+compilers (`CompilerPins`) and its step tools' closures, digests and URL files (`ToolPins`) are
+solved and fetched at once, each closure's jars as one set (`ArtifactFanOut`), and taken in the
+order asked: the rows are the same, and a failure is the one the first failing item in order met.
+The limits per host are unchanged: the pack's `HostRateLimiter` (6 at once per host, 20 for
+Google's Central mirror) and, behind it, jkd's (32, and 2 for a host that answered 429). Running
+each member's tool pinning beside the next members' solves was measured too (assertj, two
+alternated pairs) and won nothing beyond this, so it was left out.
 
 **Guard pack pins**: beside `members`, the section holds `guards`, one row per rule pack a guard
 root's `jk-guards.toml` extends (`[guards] extends`), written as `[[pack.java.guards]]` tables:
