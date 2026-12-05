@@ -297,7 +297,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   graphs are solved at once, answers taken in member order: resolve median 11.98 → 11.27 s, build
   19.86 → 19.14 s (five alternated pairs, locks identical; small, inside main's own spread). What is
   left is bytes: a cold assertj build fetches 172 MB (the Kotlin compiler 60 MB), about 10.8 s on
-  the workstation's link; the Java-only jk fetched them in its import.
+  the workstation's link; the Java-only jk fetched them in its import. Branch `early-compile`
+  (JK-R6WBR) measured what the first compile waits for: assertj-core's own answer is the resolve's
+  last, so starting a member when its answer is in wins about 0.15 s; compiling on its main graph
+  (decided at 0.33 s) would win an estimated 6.5–7 s and needs a protocol and execution change, not
+  built (design in the ticket).
   **The JVM tree** (branch `jvmtree`, `e2e/BENCH.md` "The JVM tree"): the pack's planner, compiler and
   test driver are one JVM, `jk-java`, and a cold suite forks at most two test JVMs; measured against
   the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and

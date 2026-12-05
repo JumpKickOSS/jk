@@ -8074,3 +8074,57 @@ faster link the solver's walk over a package's candidates (each candidate's pare
 fetched only when the solver reaches it: jaxb-core's eight above) becomes the critical path:
 filed too (JK-EQM0P). Not measured: spring-petclinic (one member), mockito (its import runs its own Gradle,
 137 s, and its scoreboard build is mockito-core alone).
+
+## Branch `early-compile`: what a cold assertj build's first compile waits for (2026-12-04, JK-R6WBR)
+
+The harness and machine of `member-solves` above (`TestRealProjects/assertj`,
+`JK_E2E_SCOREBOARD_UNTIL=build`, the Go jk alone, a fresh private home each run, `JK_PHASES` on,
+the workstation inside the heavy lock). Main `f9c86e01` plus two opt-in trace lines this branch
+keeps: jkd's `plan.inputs` (each planned action's member, kind, upstream actions and the base names
+of its package files) and `action.run` (each action's run, check excluded). For one run, a
+measurement-only patch (not committed) also marked each scope graph a member's solve finishes
+(`ScopeSolves`: main, test, processor) and its materialize phase.
+
+| run (start load) | build | `deps/resolve` ends | assertj-core: main graph solved | its answer (test graph) | its compile starts, wall | peak |
+|---|---|---|---|---|---|---|
+| 1 (0.5) | 18.09 | 10.52 | — | 10.51 | 10.66, 7.10 | 810 |
+| 2 (1.7) | 19.21 | 10.79 | — | 10.78 | 10.91, 7.93 | 824 |
+| 3 (1.9) | 18.88 | 11.28 | 0.33 | 11.23 | 11.42, 7.10 | 793 |
+| 4 (2.2) | 22.06 | 14.73 | 0.34 | 14.68 | 14.86, 6.84 | 824 |
+
+Seconds from the build job's start; peak MiB. All four locks byte-identical.
+
+**What the build compiles.** `build -S` plans 50 actions; three take package files: assertj-core's
+compile (7 jars, 9.9 MB), assertj-guava's (12.1 MB, after assertj-core's compile) and the Kotlin
+member's main compile (1.9 MB). None needs the Kotlin compiler (its member has no main Kotlin), and
+the other 47 are POMs, jars and empty compiles. The critical chain is assertj-core's compile
+(6.8–7.9 s), which starts 0.13–0.15 s after the resolve answers: the rest of the build.
+
+**When its own inputs are in.** assertj-core's member answer is the resolve's last, every run: its
+solve's test graph (hibernate-core 12 MB, Spring, the jaxb candidate walk) shares the link with the
+Kotlin compiler's 60 MB and the Spring Boot member's 50 MB, and ends with them. Taken a member at a
+time (the ticket's first option: hand jkd a member's packages when its answer is taken), the
+simulation from the trace (each action started when its own files, its member's answer and its
+upstream actions were in, durations as measured) gives 17.93 against 18.08 s and 19.08 against
+19.20 s: **about 0.15 s on the table**. Ordering downloads by need wins nothing alone either: the
+build still waits for the whole answer.
+
+At the scope graph it is different. assertj-core's main graph, exactly its compile classpath (7
+modules: byte-buddy, hamcrest and the JUnit API jars), is decided at 0.33–0.34 s, and `ScopeSolves`
+never re-decides it (later graphs are seeded with it, `putIfAbsent`). Six of the seven jars are in by
+2.1–2.4 s; hamcrest-3.0 (126 KB) comes in the member's last download wave at 9.7–10.5 s. A compile
+started on the main graph at about 1.5–2.5 s (its jars first) would end at about 9–10.5 s, under the
+resolve; the build would then be the resolve plus about 0.7 s (assertj-guava's compile, jars):
+**about 6.5–7 s on the table** (18–22 → 11–15.5 s), not measured, an estimate from these traces.
+
+**Not built: the change it takes is larger than the brief allows** (a protocol and plan-shape change
+of over a thousand lines), so the design went to the ticket (JK-R6WBR) and nothing of it is here. In
+short: the pack host announces a member's compile inputs (a `pack/event` under the resolve's
+token) once its main graph is decided and those jars are digested first (only when the member
+declares no processors, whose graph follows the test graph); jkd plans that member's compile
+actions early (`plan/actions` for one member, never through the plan cache) and runs them on the
+job's scheduler and context with their events withheld, filling the action cache under the same
+keys; the real plan's check of the same key waits for that run and hits, reported as run in this
+job. A resolve failure cancels the early runs and fails as today; frozen, offline, adopting and
+update resolves never run early; plan-cache keys and action keys do not change (an early action
+whose key differs from the final plan's is a miss, never a wrong hit).

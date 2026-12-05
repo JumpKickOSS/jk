@@ -330,9 +330,19 @@ class), answers taken in member order so diagnostics, lock sections, packages an
 before; `jk update` stays one at a time. assertj, five alternated pairs: resolve median 11.98 →
 11.27 s, build 19.86 → 19.14 s, a small gain inside main's spread; gson about 1 s less in two pairs;
 commons-lang (one member) level; every lock byte-identical (`e2e/BENCH.md`, "Branch
-`member-solves`"). Open: the bytes (start a member's compile when its classpath is in, JK-R6WBR;
-the background resolve after `jk import`), and fetching a package's next candidates' POM chains
-ahead, which a faster link would need (JK-EQM0P).
+`member-solves`"). Open: the bytes (the background resolve after `jk import`), and fetching a
+package's next candidates' POM chains ahead, which a faster link would need (JK-EQM0P).
+
+**What the first compile waits for, branch `early-compile` (2026-12-04, JK-R6WBR): measured, not
+built.** On assertj's cold build the critical chain is assertj-core's compile (6.8–7.9 s), and its
+member answer is the resolve's last in every run (its test graph shares the link with the Kotlin
+compiler and the Spring Boot member), so starting a member's steps when its answer is taken wins
+about 0.15 s. Its main graph, its whole compile classpath, is decided at 0.33 s and never
+re-decided: compiling on it would be worth an estimated 6.5–7 s (18–22 → 11–15.5 s), and needs a
+pack event, an early `plan/actions` for one member and early runs in jkd that fill the action cache
+(over a thousand lines; the design is in the ticket). jkd's `JK_PHASES` trace now names each
+action's package files (`plan.inputs`) and its run (`action.run`) (`e2e/BENCH.md`, "Branch
+`early-compile`").
 
 **Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
 lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by
