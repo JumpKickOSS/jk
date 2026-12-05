@@ -11,14 +11,27 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
+import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.resolver.PubGrubResolver;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -143,6 +156,122 @@ class CompilerPinsTest {
                 .singleElement()
                 .asString()
                 .contains("does not pin the Groovy compiler " + v + " by digest");
+    }
+
+    /**
+     * A compiler's closure jars are fetched at once, not one after another, and pinned as before:
+     * the closure row names every jar, then a row per jar in resolution order. The repository here
+     * answers no jar until all three are asked for together; one at a time, the first would wait
+     * out the barrier and the closure would go unpinned.
+     */
+    @Test
+    void a_compilers_closure_jars_are_fetched_at_once(@TempDir Path dir) throws Exception {
+        String v = GroovyResolver.floored(GroovyResolver.DEFAULT_VERSION);
+        Path repo = dir.resolve("repo");
+        artifact(repo, "org.apache.groovy", "groovy", v, """
+                <dependencies>
+                  <dependency><groupId>dev.example</groupId><artifactId>a</artifactId><version>1.0</version></dependency>
+                  <dependency><groupId>dev.example</groupId><artifactId>b</artifactId><version>1.0</version></dependency>
+                </dependencies>""");
+        artifact(repo, "dev.example", "a", "1.0", "");
+        artifact(repo, "dev.example", "b", "1.0", "");
+        CyclicBarrier together = new CyclicBarrier(3);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.createContext("/", ex -> {
+            Path file = repo.resolve(ex.getRequestURI().getPath().substring(1));
+            try {
+                if (file.toString().endsWith(".jar")) together.await(10, TimeUnit.SECONDS);
+                if (!Files.isRegularFile(file)) {
+                    ex.sendResponseHeaders(404, -1);
+                } else {
+                    byte[] body = Files.readAllBytes(file);
+                    ex.sendResponseHeaders(200, body.length);
+                    ex.getResponseBody().write(body);
+                }
+            } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
+                ex.sendResponseHeaders(500, -1);
+            } finally {
+                ex.close();
+            }
+        });
+        server.start();
+        System.setProperty("jk.m2.local", dir.resolve("m2").toString());
+        try {
+            Members.Member m = groovyMember(dir);
+            RepoGroup.clearProcessFetchCache();
+            RepoGroup repos = RepoGroup.of(new MavenRepo(
+                    "central",
+                    URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/"),
+                    new Http(),
+                    new Cas(dir.resolve("cas")),
+                    RepoCredential.ANONYMOUS,
+                    false));
+
+            Lockfile pinned = CompilerPins.pinCompilers(lock(""), null, m, repos);
+
+            assertThat(pinned.tools()).hasSize(4);
+            assertThat(pinned.tools().getFirst().closure())
+                    .containsExactly("dev.example:a:1.0", "dev.example:b:1.0", "org.apache.groovy:groovy:" + v);
+            // A row per jar in the solve's own order, as one fetch after another gave them.
+            List<String> solved = new ArrayList<>();
+            new PubGrubResolver(repos)
+                    .resolve(List.of(new Dependency("org.apache.groovy:groovy", VersionSelector.parse("=" + v))))
+                    .modules()
+                    .values()
+                    .forEach(mod -> solved.add(mod.coordinate().module() + ":" + mod.coordinate().version()));
+            assertThat(pinned.tools().subList(1, 4))
+                    .extracting(row -> row.coordinate() + ":" + row.version())
+                    .containsExactlyElementsOf(solved);
+            for (ToolEntry row : pinned.tools().subList(1, 4)) {
+                String jar = row.coordinate().replace('.', '/').replace(':', '/') + "/" + row.version();
+                String name = row.coordinate().substring(row.coordinate().indexOf(':') + 1) + "-" + row.version() + ".jar";
+                assertThat(row.sha256Hex(null))
+                        .isEqualTo(Hashing.sha256Hex(Files.readAllBytes(repo.resolve(jar).resolve(name))));
+            }
+        } finally {
+            System.clearProperty("jk.m2.local");
+            server.stop(0);
+        }
+    }
+
+    /** {@code g:a:v} in {@code repo}: its jar (its own bytes), its POM with {@code deps}, their SHA-1s, its version list. */
+    private static void artifact(Path repo, String g, String a, String v, String deps) throws Exception {
+        Path d = Files.createDirectories(repo.resolve(g.replace('.', '/') + "/" + a + "/" + v));
+        Files.writeString(d.resolve(a + "-" + v + ".jar"), g + ":" + a + ":" + v);
+        Files.writeString(
+                d.resolve(a + "-" + v + ".pom"),
+                "<project><modelVersion>4.0.0</modelVersion><groupId>" + g + "</groupId><artifactId>" + a
+                        + "</artifactId><version>" + v + "</version>" + deps + "</project>");
+        for (String file : List.of(a + "-" + v + ".jar", a + "-" + v + ".pom")) {
+            Files.writeString(
+                    d.resolve(file + ".sha1"), Hashing.hashHex("SHA-1", Files.readAllBytes(d.resolve(file))));
+        }
+        Files.writeString(
+                d.getParent().resolve("maven-metadata.xml"),
+                "<metadata><groupId>" + g + "</groupId><artifactId>" + a + "</artifactId><versioning><versions><version>"
+                        + v + "</version></versions></versioning></metadata>");
+    }
+
+    /** A member that compiles Groovy, at jk's default Groovy. */
+    private static Members.Member groovyMember(Path dir) throws Exception {
+        Path m0 = Files.createDirectories(dir.resolve("g"));
+        Files.createDirectories(m0.resolve("src/main/groovy"));
+        Files.writeString(m0.resolve("src/main/groovy/A.groovy"), "class A {}\n");
+        Files.writeString(
+                m0.resolve("jk.toml"),
+                "name = \"g\"\nversion = \"1.0.0\"\n[java]\ngroup = \"dev.example\"\nversion = 25\n");
+        Members members = new Members(() -> "s");
+        members.read(J.obj(
+                "member",
+                "g",
+                "dir",
+                m0.toString(),
+                "version",
+                "1.0.0",
+                "workspace",
+                List.of(J.obj("member", "g", "name", "g", "packs", List.of("java")))));
+        return members.get("g");
     }
 
     private static void publish(Path repo, byte[] jar) throws Exception {

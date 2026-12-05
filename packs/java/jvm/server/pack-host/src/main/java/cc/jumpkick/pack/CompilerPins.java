@@ -10,9 +10,12 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
+import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.ScalaCompile;
 import cc.jumpkick.runtime.base.CompileToolchain;
 import cc.jumpkick.runtime.base.GroovyToolResolver;
@@ -25,6 +28,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -44,7 +48,14 @@ final class CompilerPins {
     /** {@link #pin} then {@link #pinCompilers}: every jar {@code m}'s compiles load beside the JDK. */
     static Lockfile pinAll(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
             throws IOException, InterruptedException {
-        return pinCompilers(pin(lock, previous, m, repos), previous, m, repos);
+        return pinAll(lock, previous, m, repos, CompilerWarm.OFF);
+    }
+
+    /** {@link #pinAll(Lockfile, Lockfile, Members.Member, RepoGroup)}, taking closures {@code warm} started. */
+    static Lockfile pinAll(
+            Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos, CompilerWarm warm)
+            throws IOException, InterruptedException {
+        return pinCompilers(pin(lock, previous, m, repos), previous, m, repos, warm);
     }
 
     /** The digest (hex) {@code lock}'s {@code [[plugin]]} row pins for {@code c}, or null when none does. */
@@ -67,14 +78,29 @@ final class CompilerPins {
         if (!Langs.mix(m, false).kotlin() && !Langs.mix(m, true).kotlin()) return lock;
         String v = CompileToolchain.kotlinVersionFor(lock, m.build());
         String version = KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
-        List<Lockfile.PluginEntry> rows = new ArrayList<>(lock.plugins());
-        boolean added = false;
+        // Each plugin the lock does not pin: the previous lock's row, else its jar fetched. The jars
+        // come down at once and are answered in order, so the rows, and the plugin a missing jar
+        // names, are what one fetch after another gave.
+        List<Coordinate> uses = new ArrayList<>();
+        List<Lockfile.@Nullable PluginEntry> keptRows = new ArrayList<>();
+        List<Coordinate> toFetch = new ArrayList<>();
         for (Langs.KotlinPluginUse use : Langs.kotlinPluginUses(m, lock, version)) {
             Coordinate c = use.coordinate();
             if (pinned(lock, c) != null) continue;
-            Lockfile.PluginEntry row = previous == null ? null : row(previous, c);
+            Lockfile.PluginEntry kept = previous == null ? null : row(previous, c);
+            uses.add(c);
+            keptRows.add(kept);
+            if (kept == null) toFetch.add(c);
+        }
+        if (uses.isEmpty()) return lock;
+        List<Optional<RepoGroup.RepoFetched>> hits = ArtifactFanOut.artifacts(repos, toFetch);
+        List<Lockfile.PluginEntry> rows = new ArrayList<>(lock.plugins());
+        int next = 0;
+        for (int i = 0; i < uses.size(); i++) {
+            Coordinate c = uses.get(i);
+            Lockfile.PluginEntry row = keptRows.get(i);
             if (row == null) {
-                var hit = repos.tryFetchArtifact(c)
+                var hit = hits.get(next++)
                         .orElseThrow(() -> new IOException("the Kotlin compiler plugin " + c.toGav()
                                 + " is in no repository the member declares"));
                 row = Lockfile.PluginEntry.fetched(
@@ -84,9 +110,8 @@ final class CompilerPins {
                         hit.repo().name() + "+" + hit.repo().baseUrl());
             }
             rows.add(row);
-            added = true;
         }
-        return added ? lock.withPlugins(rows) : lock;
+        return lock.withPlugins(rows);
     }
 
     /** A compiler a member's compile loads: its closure's roots (the first names it) and its name. */
@@ -142,31 +167,79 @@ final class CompilerPins {
      */
     static Lockfile pinCompilers(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
             throws IOException, InterruptedException {
-        List<ToolEntry> rows = new ArrayList<>(lock.tools());
+        return pinCompilers(lock, previous, m, repos, CompilerWarm.OFF);
+    }
+
+    /** {@link #pinCompilers(Lockfile, Lockfile, Members.Member, RepoGroup)}, taking closures {@code warm} started. */
+    static Lockfile pinCompilers(
+            Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos, CompilerWarm warm)
+            throws IOException, InterruptedException {
+        List<Compiler> compilers = compilers(m, lock);
+        List<ToolEntry> pinnedBefore = lock.tools();
+        // Every compiler's closure at once (a Kotlin and a Groovy compile in one member are two
+        // solves and two sets of jars), merged in the compilers' order as one after another did.
+        List<ArtifactFanOut.Fetch<Optional<List<ToolEntry>>>> closures = new ArrayList<>(compilers.size());
+        for (Compiler c : compilers) {
+            closures.add(() -> {
+                if (ToolEntry.closureIn(pinnedBefore, c.root().toString(), c.withSpecs(), null) != null)
+                    return Optional.empty();
+                return Optional.ofNullable(warm.closure(m.id(), c, () -> closure(c, previous, repos)));
+            });
+        }
+        // On platform threads: a closure is a PubGrub solve as well as its downloads.
+        List<Optional<List<ToolEntry>>> answers = new ArrayList<>(closures.size());
+        if (closures.size() == 1) answers.add(closures.getFirst().fetch());
+        else if (closures.size() > 1) answers = ArtifactFanOut.concurrently(JkThreads.platform(), closures);
+        List<ToolEntry> rows = new ArrayList<>(pinnedBefore);
         boolean added = false;
-        for (Compiler c : compilers(m, lock)) {
+        for (int i = 0; i < compilers.size(); i++) {
+            Compiler c = compilers.get(i);
             if (ToolEntry.closureIn(rows, c.root().toString(), c.withSpecs(), null) != null) continue;
-            ToolEntry kept = previous == null
-                    ? null
-                    : ToolEntry.closureIn(previous.tools(), c.root().toString(), c.withSpecs(), null);
-            List<ToolEntry> closure = kept != null ? rowsOf(kept, previous) : null;
-            if (closure == null) {
-                try {
-                    closure = resolve(c, repos);
-                } catch (IOException | RuntimeException unresolved) {
-                    // Offline, or a repository without the compiler: the lock goes without its rows,
-                    // and the compile says so (check) rather than the resolve failing.
-                    Log.info("pack-host: the " + c.name() + " compiler "
-                            + c.root().toGav() + " is not pinned: " + unresolved.getMessage());
-                    continue;
-                }
-            }
-            for (ToolEntry row : closure) {
+            if (answers.get(i).isEmpty()) continue;
+            for (ToolEntry row : answers.get(i).get()) {
                 if (!rows.contains(row)) rows.add(row);
             }
             added = true;
         }
         return added ? lock.withTools(rows) : lock;
+    }
+
+    /**
+     * The compilers of {@code m} whose versions its tool versions give before its graph is solved
+     * (Kotlin's and Scala's, as {@link #compilers} names them over a lock stamped with {@code
+     * tools}): those a resolve may start ahead ({@link CompilerWarm}). Groovy's follows the solved
+     * graph, so it is not among them.
+     */
+    static List<Compiler> beforeSolve(Members.Member m, LanguageRuntimeInject.ToolVersions tools) {
+        Lockfile stamped = MemberSolve.stamped(Lockfile.empty(PackHostMain.VERSION), tools);
+        List<Compiler> out = new ArrayList<>();
+        for (Compiler c : compilers(m, stamped)) {
+            if (c.name().equals("Kotlin") && tools.kotlin() != null) out.add(c);
+            if (c.name().equals("Scala") && tools.scala() != null) out.add(c);
+        }
+        return out;
+    }
+
+    /**
+     * {@code c}'s closure rows: the {@code previous} lock's when it holds them all, else resolved
+     * through {@code repos}; none when that fails.
+     */
+    static @Nullable List<ToolEntry> closure(Compiler c, @Nullable Lockfile previous, RepoGroup repos)
+            throws InterruptedException {
+        ToolEntry kept = previous == null
+                ? null
+                : ToolEntry.closureIn(previous.tools(), c.root().toString(), c.withSpecs(), null);
+        List<ToolEntry> rows = kept != null ? rowsOf(kept, previous) : null;
+        if (rows != null) return rows;
+        try {
+            return resolve(c, repos);
+        } catch (IOException | RuntimeException unresolved) {
+            // Offline, or a repository without the compiler: the lock goes without its rows,
+            // and the compile says so (check) rather than the resolve failing.
+            Log.info("pack-host: the " + c.name() + " compiler "
+                    + c.root().toGav() + " is not pinned: " + unresolved.getMessage());
+            return null;
+        }
     }
 
     /** {@code closure}'s row and the row pinning each of its jars in {@code lock}; null when one is missing. */
@@ -187,15 +260,19 @@ final class CompilerPins {
         List<Dependency> roots = new ArrayList<>();
         for (Coordinate r : c.roots()) roots.add(new Dependency(r.module(), VersionSelector.parse("=" + r.version())));
         Resolution resolution = new PubGrubResolver(repos).resolve(roots);
+        List<Coordinate> modules = new ArrayList<>();
+        for (Resolution.ResolvedModule mod : resolution.modules().values()) modules.add(mod.coordinate());
+        // The closure's jars at once, answered in resolution order (Kotlin's is a dozen jars, one
+        // of them the compiler at about 60 MB): one after another they took the sum of their waits.
+        List<Optional<RepoGroup.RepoFetched>> hits = ArtifactFanOut.artifacts(repos, modules);
         List<Coordinate> jars = new ArrayList<>();
         List<ToolEntry> pins = new ArrayList<>();
-        for (Resolution.ResolvedModule mod : resolution.modules().values()) {
-            Coordinate coord = mod.coordinate();
-            var hit = repos.tryFetchArtifact(coord);
+        for (int i = 0; i < modules.size(); i++) {
+            Coordinate coord = modules.get(i);
             // A POM-only module (a BOM, a parent) carries no jar, as the compile's own closure omits it.
-            if (hit.isEmpty()) continue;
+            if (hits.get(i).isEmpty()) continue;
             jars.add(coord);
-            pins.add(ToolEntry.single(coord, hit.get().fetched().sha256()));
+            pins.add(ToolEntry.single(coord, hits.get(i).get().fetched().sha256()));
         }
         if (jars.isEmpty())
             throw new IOException("the " + c.name() + " compiler " + c.root().toGav() + " resolved to no jars");

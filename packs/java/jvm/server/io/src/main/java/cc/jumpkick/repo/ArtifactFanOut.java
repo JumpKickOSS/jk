@@ -14,6 +14,7 @@ import java.util.concurrent.CompletionService;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -90,7 +91,17 @@ public final class ArtifactFanOut {
      * parts are not files (a tool each), whose own fetches declare theirs.
      */
     public static <T> List<T> concurrently(List<Fetch<T>> fetches) throws IOException, InterruptedException {
-        CompletionService<T> completions = new ExecutorCompletionService<>(JkThreads.io());
+        return concurrently(JkThreads.io(), fetches);
+    }
+
+    /**
+     * {@link #concurrently(List)} on {@code pool}: {@link JkThreads#platform()} for parts that
+     * compute or load classes as well as wait (a tool's closure solved from its POMs), which the
+     * virtual threads of {@link JkThreads#io()} must not carry. The caller bounds the set.
+     */
+    public static <T> List<T> concurrently(ExecutorService pool, List<Fetch<T>> fetches)
+            throws IOException, InterruptedException {
+        CompletionService<T> completions = new ExecutorCompletionService<>(pool);
         CountDownLatch stopped = new CountDownLatch(fetches.size());
         // Each task's start is claimed once: by its own body, or on its behalf by a cancel that
         // reached it before it ran (a cancelled task that never started never runs its finally).
