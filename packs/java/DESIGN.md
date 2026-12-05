@@ -254,8 +254,19 @@ tool, a guard pack) is completed by the same pinners a lock-mode resolve runs (`
 digest it holds kept.
 Members a request does not resolve keep their rows.
 
-**Order of work** (JK-XJXJ6): the host resolves the members in the order asked, one after another
-(each member's graph solved, then its tools pinned, then its classpaths listed). A Kotlin or Scala
+**Order of work** (JK-XJXJ6, JK-NTYMY): a member's solve reads the other members' manifests (their
+coordinates, their pins as carried floors), never their solved locks, so the host solves up to four
+members at once (`MemberSolves`, as the Java jk's workspace lock solved its members: platform
+threads no more than the slots, heap admission by declared dependencies, started in the order
+asked), each member's graph solved and then its tools pinned. Each answer is taken on the request
+thread in the order asked as soon as it and every one before it are in, and only then are its
+classpaths listed, its lock section written and its progress said, so diagnostics, sections,
+packages and progress come out as a one-at-a-time pass says them. `jk update` solves one member at a
+time: each of its solves first clears the process's POM memos (`withForceRevalidate`), which
+another member's solve would be reading. A member's plugin fork for its lock closures
+(`LockClosures`, Quarkus) runs one at a time. On assertj the gain is small (resolve median 11.98 →
+11.27 s): a cold resolve there fetches 172 MB, and the link, not the order of work, is its floor
+(`e2e/BENCH.md`, "Branch `member-solves`"). A Kotlin or Scala
 compiler's version is known before its member's graph is solved (the lock's tool versions), so a
 `lock` or `update` resolve (not offline, not adopting the Java jk's lock) starts those closures as
 the request starts: one thread walks the members in order and resolves each, one at a time
@@ -268,8 +279,9 @@ solved and fetched at once, each closure's jars as one set (`ArtifactFanOut`), a
 order asked: the rows are the same, and a failure is the one the first failing item in order met.
 The limits per host are unchanged: the pack's `HostRateLimiter` (6 at once per host, 20 for
 Google's Central mirror) and, behind it, jkd's (32, and 2 for a host that answered 429). Running
-each member's tool pinning beside the next members' solves was measured too (assertj, two
-alternated pairs) and won nothing beyond this, so it was left out.
+each member's tool pinning alone beside the next members' solves was measured in branch
+`tool-resolve` (assertj, two alternated pairs) and won nothing beyond this; since branch
+`member-solves` whole members, their tool pinning included, run beside each other.
 
 **Guard pack pins**: beside `members`, the section holds `guards`, one row per rule pack a guard
 root's `jk-guards.toml` extends (`[guards] extends`), written as `[[pack.java.guards]]` tables:

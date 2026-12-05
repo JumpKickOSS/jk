@@ -293,7 +293,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   14.6–15.1 s on the quiet box). Since branch `tool-resolve` its Kotlin compiler's closure starts
   with the resolve, not at its member's turn, and a closure's jars come down at once: on the
   workstation its resolve went 12.6–14.5 → 11.3–11.9 s and its build 20.4–22.2 → 18.8–20.3 s (six
-  alternated pairs, locks identical); what is left is the members' graphs solved one after another.
+  alternated pairs, locks identical). Since branch `member-solves` (JK-NTYMY) up to four members'
+  graphs are solved at once, answers taken in member order: resolve median 11.98 → 11.27 s, build
+  19.86 → 19.14 s (five alternated pairs, locks identical; small, inside main's own spread). What is
+  left is bytes: a cold assertj build fetches 172 MB (the Kotlin compiler 60 MB), about 10.8 s on
+  the workstation's link; the Java-only jk fetched them in its import.
   **The JVM tree** (branch `jvmtree`, `e2e/BENCH.md` "The JVM tree"): the pack's planner, compiler and
   test driver are one JVM, `jk-java`, and a cold suite forks at most two test JVMs; measured against
   the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and

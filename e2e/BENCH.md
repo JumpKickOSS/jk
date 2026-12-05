@@ -7986,3 +7986,91 @@ met before an earlier module's closure failure. The background resolve after `jk
 visible, time-capped, read-only (`ResolveOnly`, no lock written, so it warms the pack host's memos
 and the stores, not the plan cache), cancelled by the next job or a manifest change, never started
 by a non-interactive import. mockito's import and build peak were not re-measured.
+
+## Branch `member-solves`: where a cold resolve's member solves go; members solved together (2026-12-04, JK-NTYMY)
+
+The harness and machine of `tool-resolve` above: `TestRealProjects/<project>`,
+`JK_E2E_SCOREBOARD_UNTIL=build`, the Go jk alone, a fresh private home and empty stores each run,
+`JK_PHASES` on, on the workstation (24 CPUs, shared with other workers), each run started below a
+one-minute load of 4 inside the heavy lock. Both arms are main `591c9baa` plus the trace below
+(`40279e09`); the after arm adds the change. Resolve is jkd's `deps/resolve` call from the trace.
+
+**The trace.** `JK_PHASES` now also gets the pack host's lines (`PhaseTrace`, off unless the variable
+is set): `pack/resolve-member` and, inside it, `pack/resolve-tools`, `pack/resolve-solve` and
+`pack/resolve-compilers` for each member; `http` for a request the pack host sends itself and
+`http/host-wait` for one that waited for its host's permit (`HostRateLimiter`). jkd's `fetch.get`
+line (every repository request the pack hands jkd) now says the body's `bytes`.
+
+**Where main's seconds go (assertj, three cold runs, one with JFR).** One run without 429s, members
+in order: assertj-bom 1.83 s, assertj-parent 1.11, assertj-core 4.68, assertj-guava 0.37, the JUnit 4
+integration test 0.13, the Spring Boot one 2.96, the TestNG one 0.27, the Groovy one 1.09 (its
+Groovy compiler half of it), the other five 0.06 or less: 12.5 s, the whole `deps/resolve` (12.54 s).
+- **Requests.** 2,204 in the resolve: 787 POMs, 1,062 `.sha1`, 77 `maven-metadata.xml`, 133 Gradle
+  `.module` files, 142 jars, all to Google's Central mirror (the JFR run sent 37 to Central, 5 answered
+  429). Asked more than once: 10 URLs (30 in the 429 run). The process's POM and metadata memos
+  already serve each one once per resolve to every member: fetching them "once and sharing" is
+  what happens now.
+- **At once.** The Spring Boot member's 1,337 requests went in 2.96 s at 17.6 in flight on average
+  against the mirror's 20 permits (1,237 waits for one). assertj-core averaged 10, with a stretch of
+  about 2.3 s at 3–4 in flight: the solver trying jaxb-core 4.0.2, 4.0.3, … 4.0.9 in turn, each
+  candidate's POM a chain of five fetches (jaxb-parent, jaxb-bom-ext, jaxb-bom, the ee4j project) at
+  about 50 ms each (JFR: the solving thread parked in `EffectivePomBuilder.parentOf` under
+  `PubGrubSolver.decide`), then about 2.3 s of jars fetched to record their digests.
+- **CPU.** Under 1 s of JFR execution samples, all threads, over the 17 s resolve of the JFR run:
+  the solver computes little; the resolve waits on the network.
+- **Bytes.** 172 MB per cold resolve, 166 MB of it jars (kotlin-compiler-embeddable 60.4 MB,
+  hibernate-core 12.0, byte-buddy 9.0 and 8.5, groovy 8.1 and 7.6). This machine's link to the
+  mirror: one download 15.7 MB/s, four at once 16.6 MB/s together. The resolve ran at 13.5 MB/s
+  over its span: on this link it cannot be shorter than about 10.8 s, however its work is ordered.
+
+**What changed.** A member's solve reads the other members' manifests (their coordinates, their
+pins as carried floors), never their solved locks, so the host now solves up to four members at
+once, as the Java-only jk's workspace lock solved its members (`MemberSolves`, the same class:
+platform threads no more than the slots, heap admission by declared dependencies, started in
+member order). Each member's answer is taken on the request thread in member order as soon as it
+and every one before it are in, so diagnostics, lock sections, the package list and progress come
+out as the one-at-a-time loop said them. `jk update` stays one at a time (each member's solve clears
+the process's POM memos first, `MavenMetadataCache.withForceRevalidate`); a member's plugin fork for
+its lock closures (Quarkus) runs one at a time. Per-host limits unchanged.
+
+| pair (ABBA) | main build | after build | main resolve | after resolve | main peak | after peak | start loads |
+|---|---|---|---|---|---|---|---|
+| 1 | 20.50 | 18.99 | 12.74 | 11.26 | 809 | 833 | 0.8 / 1.5 |
+| 2 | 20.87 | 19.18 | 13.16 | 11.39 | 825 | 857 | 1.3 / 1.4 |
+| 3 | 19.86 | 19.23 | 11.98 | 11.60 | 875 | 845 | 1.6 / 2.2 |
+| 4 | 19.07 | 19.14 | 11.55 | 11.27 | 793 | 837 | 2.2 / 2.6 |
+| 5 | 18.65 | 18.33 | 11.04 | 10.60 | 932 | 826 | 2.0 / 2.9 |
+
+Seconds and MiB, assertj. Resolve faster in all five pairs (0.28–1.77 s; medians 11.98 → 11.27 s),
+build faster in four (medians 19.86 → 19.14 s; pair 4 0.07 s slower). A gain, but a small one: main's
+own spread (11.0–13.2 s) is wider than it, and an unpaired after run at load 3.9 read 12.72 s. The
+reason is the bytes: after the change the mirror's 20 permits are full for nearly the whole resolve
+and the link carries 15.3 MB/s against main's 13.5 (pair 1), so the resolve sits on the 10.8 s floor above.
+Peaks inside the spread both arms show; no memory change claimed. All 13 assertj locks (both
+arms, every run) byte-identical.
+
+Two more projects, alternated pairs, locks byte-identical within each (4 of 4):
+
+| project | main build | after build | main resolve | after resolve |
+|---|---|---|---|---|
+| commons-lang (one member: nothing to overlap; 132 MB at 14.8 MB/s) | 16.73, 14.88 | 14.31, 14.94 | 10.87, 8.88 | 8.35, 8.93 |
+| gson (five members) | 13.30, 11.99 | 12.28, 10.72 | 8.44, 7.16 | 7.43, 5.87 |
+
+commons-lang: no regression (and no change to expect). gson: about 1 s less in both pairs.
+
+**Tests.** `MemberSolvesTest`: each answer is taken in order as soon as it and those before it are
+in (the first while a later solve still waits on it), and a taker that throws cancels the solves
+still running. `ResolutionsTest.a_resolves_diagnostics_sections_and_progress_follow_member_order`:
+a missing member, members the frozen lock does not cover and solved members say their
+diagnostics, sections and progress in member order. `LockOrchestratorParallelMembersTest` (the
+same lock from one slot and four) unchanged.
+
+**What is left, and why.** The bytes, not the order of work: a cold assertj build fetches 172 MB,
+and the Java-only jk fetched them in `jk import`, not in its build (14.3–15.1 s on the quiet box;
+not re-run here). Ways the product could hide them, filed as tickets: start a member's compile when
+its own classpath is in, not after the whole resolve (assertj-core needs none of the Kotlin
+compiler's 60 MB); the background resolve after `jk import` written up under `resolve-costs`. On a
+faster link the solver's walk over a package's candidates (each candidate's parent and BOM chain
+fetched only when the solver reaches it: jaxb-core's eight above) becomes the critical path:
+filed too. Not measured: spring-petclinic (one member), mockito (its import runs its own Gradle,
+137 s, and its scoreboard build is mockito-core alone).

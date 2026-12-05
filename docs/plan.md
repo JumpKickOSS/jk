@@ -318,9 +318,21 @@ versions, known before any graph is solved), a closure's jars and a member's com
 at once, and `ToolPins`' closures and digests too. assertj from a fresh home on the workstation,
 six alternated pairs: resolve 12.6–14.5 → 11.3–11.9 s, build 20.4–22.2 → 18.8–20.3 s, locks
 byte-identical (`e2e/BENCH.md`, "Branch `tool-resolve`"). Running each member's tool pinning beside
-the next members' solves was measured and won nothing; left out. Open: the members' graphs are
-solved one after another (the gap that is left), `ToolPins`' gain is unmeasured, and the background
-resolve after `jk import`.
+the next members' solves was measured and won nothing; left out. Open: `ToolPins`' gain is unmeasured, and the background resolve after `jk import`.
+
+**Member solves together, branch `member-solves` (2026-12-04, JK-NTYMY).** Measured first (phase
+trace with the pack host's lines, JFR, bytes per fetch): assertj's cold resolve asks 2,204 requests
+(787 POMs, each asked once per resolve already: the process's memos serve every member), spends
+under 1 s of CPU, and fetches 172 MB, 166 MB of it jars, on a link that carries about 16 MB/s: its
+floor there is about 10.8 s. Members' graphs, which read each other's manifests and never each
+other's locks, are now solved up to four at once (`MemberSolves`, the Java jk's workspace-lock
+class), answers taken in member order so diagnostics, lock sections, packages and progress are as
+before; `jk update` stays one at a time. assertj, five alternated pairs: resolve median 11.98 →
+11.27 s, build 19.86 → 19.14 s, a small gain inside main's spread; gson about 1 s less in two pairs;
+commons-lang (one member) level; every lock byte-identical (`e2e/BENCH.md`, "Branch
+`member-solves`"). Open: the bytes (start a member's compile when its classpath is in; the
+background resolve after `jk import`), and fetching a package's next candidates' POM chains ahead,
+which a faster link would need.
 
 **Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
 lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by
