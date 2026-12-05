@@ -90,6 +90,52 @@ class MemberSolvesTest {
                 .hasMessage("first member");
     }
 
+    /**
+     * The pack host's resolve takes each member's answer as soon as it and every one before it are
+     * in: the first is taken while a later one is still solving, never after it.
+     */
+    @Test
+    void each_result_is_taken_in_order_as_soon_as_it_and_those_before_it_are_in() throws Exception {
+        CountDownLatch firstTaken = new CountDownLatch(1);
+        List<String> taken = new ArrayList<>();
+        List<MemberSolves.Job<String>> jobs = List.of(
+                new MemberSolves.Job<>(MIB, () -> "first"),
+                // Finishes only once the first answer was taken.
+                new MemberSolves.Job<>(MIB, () -> {
+                    assertThat(firstTaken.await(10, TimeUnit.SECONDS)).isTrue();
+                    return "second";
+                }),
+                new MemberSolves.Job<>(MIB, () -> "third"));
+        new MemberSolves(3, 64 * MIB).runInOrder(jobs, (index, result) -> {
+            taken.add(index + ":" + result);
+            firstTaken.countDown();
+        });
+        assertThat(taken).containsExactly("0:first", "1:second", "2:third");
+    }
+
+    @Test
+    void a_taker_that_throws_cancels_the_solves_still_running() {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch cancelled = new CountDownLatch(1);
+        List<MemberSolves.Job<String>> jobs = List.of(new MemberSolves.Job<>(MIB, () -> "first"), new MemberSolves.Job<>(MIB, () -> {
+            started.countDown();
+            try {
+                Thread.sleep(10_000);
+            } catch (InterruptedException e) {
+                cancelled.countDown();
+                throw e;
+            }
+            return "second";
+        }));
+        assertThatThrownBy(() -> new MemberSolves(2, 64 * MIB).runInOrder(jobs, (index, result) -> {
+                    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                    throw new IOException("taking " + result);
+                }))
+                .isInstanceOf(IOException.class)
+                .hasMessage("taking first");
+        assertThat(cancelled.getCount()).as("the second solve was interrupted").isZero();
+    }
+
     @Test
     void one_slot_runs_the_solves_one_at_a_time_in_order() throws Exception {
         List<Integer> started = new ArrayList<>();

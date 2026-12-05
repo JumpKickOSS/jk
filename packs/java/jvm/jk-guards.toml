@@ -1646,7 +1646,7 @@ in     = "cc.jumpkick.run.BuildPlan#startInterpolationTimer"
 reason = "the progress interpolation timer eases step bars forward and reads no request"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.resolver.MemberSolves#runAll"
+in     = "cc.jumpkick.resolver.MemberSolves#runInOrder"
 reason = "the member-solve pool's factory; every task is wrapped by ContextPropagator on the submitting thread"
 
 [[guards.request-thread-carries-session.allow]]

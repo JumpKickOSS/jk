@@ -21,17 +21,20 @@ import java.util.concurrent.ThreadFactory;
  * and one starts only while the charges in flight fit the heap the lock could spare when the pass
  * began. Solves start in the order given and their results come back in that order, so the lock
  * they assemble is the one a one-at-a-time pass writes. A failure is the first in that order.
+ *
+ * <p>Also the pack host's resolve of a workspace's members, each its own solve ({@link
+ * #runInOrder}): each answer is taken as soon as it and every one before it are in.
  */
-final class MemberSolves {
+public final class MemberSolves {
 
     /** The most member solves in flight at once. */
-    static final int MAX_AT_ONCE = 4;
+    public static final int MAX_AT_ONCE = 4;
 
     /**
      * Heap charged per module of a member's graph while its solve runs: what the engine's admission
      * charges a lock per declared dependency.
      */
-    static final long BYTES_PER_MODULE = 64L << 10;
+    public static final long BYTES_PER_MODULE = 64L << 10;
 
     /** Heap left untouched when sizing the budget, as the engine's admission keeps it. */
     static final long RESERVE_BYTES = 32L << 20;
@@ -40,14 +43,14 @@ final class MemberSolves {
      * One member's solve: what it is charged, what is said as it starts (run under the admission
      * lock, so starts are said in the order given), and the solve.
      */
-    record Job<T>(long bytes, Runnable onStart, Task<T> task) {
-        Job(long bytes, Task<T> task) {
+    public record Job<T>(long bytes, Runnable onStart, Task<T> task) {
+        public Job(long bytes, Task<T> task) {
             this(bytes, () -> {}, task);
         }
     }
 
     /** A solve that reads the repositories and may be interrupted. */
-    interface Task<T> {
+    public interface Task<T> {
         T call() throws IOException, InterruptedException;
     }
 
@@ -63,13 +66,13 @@ final class MemberSolves {
      * @param budget the bytes the solves in flight may be charged together; a solve that alone
      *     exceeds it still runs, by itself
      */
-    MemberSolves(int slots, long budget) {
+    public MemberSolves(int slots, long budget) {
         this.slots = Math.max(1, slots);
         this.budget = Math.max(0, budget);
     }
 
     /** Sized from this JVM: half the heap free of what is in use and the reserve, on up to {@link #MAX_AT_ONCE} cores. */
-    static MemberSolves forRuntime() {
+    public static MemberSolves forRuntime() {
         Runtime rt = Runtime.getRuntime();
         long used = rt.totalMemory() - rt.freeMemory();
         long spare = rt.maxMemory() - used - RESERVE_BYTES;
@@ -78,6 +81,23 @@ final class MemberSolves {
 
     /** Every job's result, in order; the first job in order to fail throws, and the rest are cancelled. */
     <T> List<T> runAll(List<Job<T>> jobs) throws IOException, InterruptedException {
+        List<T> out = new ArrayList<>(jobs.size());
+        runInOrder(jobs, (index, result) -> out.add(result));
+        return out;
+    }
+
+    /** What {@link #runInOrder} hands each result to, on the calling thread. */
+    public interface Taker<T> {
+        void take(int index, T result) throws IOException, InterruptedException;
+    }
+
+    /**
+     * Runs every job as {@link #runAll} does and hands each result to {@code taker} on the calling
+     * thread, in order, as soon as it and every one before it are done. The first job in order to
+     * fail, or the first {@code taker} call to throw, throws here, and the jobs still running are
+     * cancelled.
+     */
+    public <T> void runInOrder(List<Job<T>> jobs, Taker<T> taker) throws IOException, InterruptedException {
         List<Future<T>> futures = new ArrayList<>(jobs.size());
         ThreadFactory threads =
                 Thread.ofPlatform().daemon().name("jk-member-solve-", 0).factory();
@@ -90,22 +110,20 @@ final class MemberSolves {
                 Callable<T> body = ContextPropagator.wrapCallable(() -> run(index, job));
                 futures.add(pool.submit(body));
             }
-            List<T> out = new ArrayList<>(jobs.size());
+            boolean taken = false;
             try {
-                for (Future<T> f : futures) out.add(f.get());
+                for (int i = 0; i < futures.size(); i++) taker.take(i, futures.get(i).get());
+                taken = true;
             } catch (ExecutionException e) {
-                for (Future<T> f : futures) f.cancel(true);
                 Throwable cause = e.getCause();
                 if (cause instanceof IOException io) throw io;
                 if (cause instanceof InterruptedException ie) throw ie;
                 if (cause instanceof RuntimeException re) throw re;
                 if (cause instanceof Error err) throw err;
                 throw new IOException(cause);
-            } catch (InterruptedException e) {
-                for (Future<T> f : futures) f.cancel(true);
-                throw e;
+            } finally {
+                if (!taken) for (Future<T> f : futures) f.cancel(true);
             }
-            return out;
         }
     }
 

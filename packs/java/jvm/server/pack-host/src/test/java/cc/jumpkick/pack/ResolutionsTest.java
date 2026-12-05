@@ -31,6 +31,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,6 +91,38 @@ class ResolutionsTest {
                         entry("com.google.guava:guava", "33.5.0-jre"));
         assertThat(new Resolutions(members).siblingModules(members.get("guava")))
                 .isEmpty();
+    }
+
+    /**
+     * Members solve together, and what the resolve says comes out in member order as a
+     * one-at-a-time pass says it: each member's diagnostic at its place, the lock's sections in
+     * member order, one progress event per solved member, counted in order.
+     */
+    @Test
+    void a_resolves_diagnostics_sections_and_progress_follow_member_order(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<String> names = List.of("a", "b", "c", "d", "e", "f");
+        List<Object> workspace = new ArrayList<>();
+        for (String n : names) workspace.add(ws(n));
+        for (String n : names) read(members, dir, workspace, n, "");
+        String text = "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n";
+        Map<String, Object> sections = new LinkedHashMap<>();
+        for (String n : List.of("f", "e", "c", "a")) sections.put(n, text);
+        List<String> ids = List.of("f", "missing", "a", "b", "e", "c", "d");
+        List<String> said = new ArrayList<>();
+        Map<String, Object> answer = new Resolutions(members)
+                .resolve(
+                        J.obj("mode", "frozen", "members", ids, "lock", J.obj("members", sections)),
+                        (type, fields) -> said.add(type + " " + fields.getOrDefault("done", fields.get("text"))));
+        assertThat(J.maps(answer, "diagnostics"))
+                .extracting(d -> String.valueOf(d.get("message")))
+                .containsExactly(
+                        "member missing was not read",
+                        "the lock does not cover b (frozen): resolve without --frozen to add it",
+                        "the lock does not cover d (frozen): resolve without --frozen to add it");
+        assertThat(said)
+                .containsExactly("label resolving 7 members", "progress 1", "progress 2", "progress 3", "progress 4");
+        assertThat(J.map(J.map(answer, "lock"), "members").keySet()).containsExactly("f", "e", "c", "a");
     }
 
     /**
