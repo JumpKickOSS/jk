@@ -1098,12 +1098,7 @@ public final class MavenRepo {
             if (local.get().sha256().equalsIgnoreCase(verified.get(relativePath))) return local;
             if (moving && local()) return sourceHolds(relativePath, local.get());
             if (!unvouched && !moving && !local() && keptConfirms(coord, relativePath, local.get(), leg)) return local;
-            Optional<Fetched> answer =
-                    confirmed(coord, relativePath, local.get(), leg, abort, unvouched || moving, unvouched);
-            if (unvouched && answer.isPresent() && answer.get().sha256().equalsIgnoreCase(verified.get(relativePath))) {
-                repoStore.verify(relativePath, answer.get().sha256());
-            }
-            return answer;
+            return confirmed(coord, relativePath, local.get(), leg, abort, unvouched || moving, unvouched);
         }
     }
 
@@ -1183,7 +1178,7 @@ public final class MavenRepo {
         RepoCredential used = credential;
         try {
             try {
-                return confirmedOnce(coord, relativePath, local, leg, requirePublished);
+                return confirmedOnce(coord, relativePath, local, leg, requirePublished, unvouched);
             } catch (MissingChecksumException refused) {
                 throw refused;
             } catch (IOException e) {
@@ -1191,7 +1186,7 @@ public final class MavenRepo {
                 // can put the repository out of the job.
                 if (!refreshedAfter(e, used)) throw e;
                 try {
-                    return confirmedOnce(coord, relativePath, local, leg, requirePublished);
+                    return confirmedOnce(coord, relativePath, local, leg, requirePublished, unvouched);
                 } catch (MissingChecksumException refused) {
                     throw refused;
                 } catch (IOException again) {
@@ -1209,9 +1204,14 @@ public final class MavenRepo {
         }
     }
 
-    /** One check of {@code local} against the checksum this repository publishes; empty when it differs. */
+    /**
+     * One check of {@code local} against the checksum this repository publishes; empty when it
+     * differs. An {@code unvouched} copy that matches gets its memo here, before the checksum is
+     * kept in it ({@link #keep} writes only into a memo that describes the file), so the next
+     * process finds the checksum there ({@link #keptConfirms}) and does not ask the repository.
+     */
     private Optional<Fetched> confirmedOnce(
-            Coordinate coord, String relativePath, Fetched local, Leg leg, boolean requirePublished)
+            Coordinate coord, String relativePath, Fetched local, Leg leg, boolean requirePublished, boolean unvouched)
             throws IOException, InterruptedException {
         Optional<DownloadLeg.Confirmed> confirmed = download.confirmStored(
                 coord,
@@ -1223,6 +1223,7 @@ public final class MavenRepo {
                 requirePublished);
         if (confirmed.isPresent()) {
             verified.put(relativePath, local.sha256());
+            if (unvouched) repoStore.verify(relativePath, local.sha256());
             keep(relativePath, local.sha256(), confirmed.get().kept());
             return Optional.of(local);
         }

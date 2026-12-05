@@ -154,6 +154,32 @@ class MavenRepoM2LookupTest {
     }
 
     /**
+     * The checksum that confirmed a local repository's copy is kept in the memo it gets, so the next
+     * process (a pack host after an idle-out, the next jk format) takes the copy without asking the
+     * repository again: the memo exists before the checksum is kept in it. Without it every tool jar
+     * a resolve adopted from the local repository costs each new process a sidecar read (34 serial
+     * reads on jk's tree's first format, e2e/BENCH.md "Branch format-check").
+     */
+    @Test
+    void a_confirmed_m2_copy_keeps_its_checksum_for_the_next_process(@TempDir Path tmp) throws Exception {
+        Path m2 = tmp.resolve("m2");
+        seedM2(m2, REAL);
+        serve("/" + REL + ".sha1", 200, sha1Of(REAL).getBytes(StandardCharsets.UTF_8));
+        Path store = tmp.resolve("store");
+        new MavenRepo("test", base, new Http(), new Cas(store)).fetchArtifact(coord());
+        assertThat(hits).containsExactly("/" + REL + ".sha1");
+        hits.clear();
+
+        MavenRepo.Fetched again = new MavenRepo("test", base, new Http(), new Cas(store)).fetchArtifact(coord());
+
+        assertThat(again.cachePath()).isEqualTo(m2.resolve(REL));
+        assertThat(again.sha256()).isEqualTo(Hashing.sha256Hex(REAL));
+        assertThat(hits)
+                .as("the kept checksum answers; the repository is not asked")
+                .isEmpty();
+    }
+
+    /**
      * A confirmed file in the local repository is the answer where it is: nothing is copied into the
      * store, the memo that vouches for it lives there, and no CAS blob is involved.
      */
