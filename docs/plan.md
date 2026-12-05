@@ -895,7 +895,7 @@ die with jkd). A killed client's session sometimes ran on (CI, twice, JK-AMXFZ):
 and stopped the `AfterFunc` meant to cancel its job before the cancel came. The Conn now cancels
 first (`TestHandlerSeesItsContextEndedWhenDoneCloses`), a submit cancels any job still running
 when it returns, and a closed connection cancels every job it submitted and did not detach, for
-every verb (`TestSubmitWhoseConnectionClosesFirstCancelsItsJob`, `TestSessionEndCancelsItsJobs`). hotel-reservations' session starts PostgreSQL and holds the program for it; the
+every verb (`TestSubmitWhoseConnectionClosesFirstCancelsItsJob`, `TestSessionEndCancelsItsJobs`). TestDev's one CI failure after the fix (run 47546075834, JK-CM5XW) was the test's own: it picked the app's port by binding port 0 and closing, and a jkd's dashboard listener was handed that port before the app bound it; the app exited on `address already in use` and the dashboard answered the readiness probe. The e2e port picker now takes ports below the ephemeral range (`e2e/port_test.go`). hotel-reservations' session starts PostgreSQL and holds the program for it; the
 program then fails because the Java pack leaves `service`'s runtime dependency `postgresql` out
 of `rest`'s Boot jar (it passes the smoke with that one dependency declared in `rest`).
 

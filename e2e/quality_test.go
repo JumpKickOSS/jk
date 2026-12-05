@@ -3,7 +3,6 @@ package e2e
 import (
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -409,13 +408,7 @@ func TestJavaDebugTestJVM(t *testing.T) {
 	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build -S: %s", r)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	addr := "127.0.0.1:" + strconv.Itoa(port)
+	addr := "127.0.0.1:" + strconv.Itoa(freeTCPPort(t))
 	e.timeout = 5 * time.Minute // the jk run itself; the test's own deadline below is shorter
 	done := make(chan result, 1)
 	go func() { done <- e.jk(dir, "test", "-U", addr) }()

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -189,16 +188,6 @@ func zombie(pid int) bool {
 	return len(f) > 2 && f[2] == "Z"
 }
 
-func freeTCPPort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
 func get(url string) string {
 	c := &http.Client{Timeout: 2 * time.Second}
 	r, err := c.Get(url)
@@ -242,14 +231,14 @@ func TestDev(t *testing.T) {
 		t.Fatalf("the app started (event %d) before the run-before sidecar was ready (event %d):\n%s", a, r, s.text())
 	}
 	if got := get(url); got != "hello v1 from-the-shell []\n" {
-		t.Fatalf("GET %s = %q", url, got)
+		t.Fatalf("GET %s = %q:\n%s", url, got, s.text())
 	}
 	main := filepath.Join(dir, "main.go")
 	src := readFile(t, main)
 	write(t, main, strings.Replace(src, "hello v1", "hello v2", 1))
 	s.waitFor("the restart", func() bool { return s.count("dev-ready") == 2 })
 	if got := get(url); got != "hello v2 from-the-shell []\n" {
-		t.Fatalf("after the edit GET %s = %q", url, got)
+		t.Fatalf("after the edit GET %s = %q:\n%s", url, got, s.text())
 	}
 	if s.count("app-exited") != 1 || s.count("app-started") != 2 || s.count("sidecar-started") != 1 {
 		t.Fatalf("a restart restarts the app alone:\n%s", s.text())
@@ -257,14 +246,14 @@ func TestDev(t *testing.T) {
 	write(t, main, strings.Replace(src, "const greeting = \"hello v1\"", "const greeting = \"hello v1\" +", 1))
 	s.waitFor("the failed build", func() bool { return strings.Contains(s.text(), "the app keeps running") })
 	if got := get(url); got != "hello v2 from-the-shell []\n" {
-		t.Fatalf("after a broken edit GET %s = %q (the running app should stay up)", url, got)
+		t.Fatalf("after a broken edit GET %s = %q (the running app should stay up):\n%s", url, got, s.text())
 	}
 	// The edit undone: every step is a cache hit, and the outputs laid down are not the running
 	// app's, so it restarts.
 	write(t, main, src)
 	s.waitFor("the restart after the undo", func() bool { return s.count("dev-ready") == 3 })
 	if got := get(url); got != "hello v1 from-the-shell []\n" {
-		t.Fatalf("after the undo GET %s = %q", url, got)
+		t.Fatalf("after the undo GET %s = %q:\n%s", url, got, s.text())
 	}
 	pids := s.pids()
 	if len(pids) != 5 { // the sidecar, its child, three apps
