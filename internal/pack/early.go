@@ -508,6 +508,25 @@ func (e *Early) record(ev protocol.JobEvent) {
 	}
 }
 
+// Unfinished are the early actions started and not yet ended, sorted: what Wait would wait for
+// (a caller says so before it waits). Nil-safe.
+func (e *Early) Unfinished() []string {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []string
+	for _, id := range sortedKeys(e.actions) {
+		select {
+		case <-e.actions[id].done:
+		default:
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // Wait seals e and waits for every early plan and run it started: the real schedule then finds
 // their results. Nil-safe.
 func (e *Early) Wait() {

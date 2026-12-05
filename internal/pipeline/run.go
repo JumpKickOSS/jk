@@ -366,6 +366,14 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	r.start(plan)
 
 	// The early runs end before the schedule starts: it finds their results under its own keys.
+	// The wait is said, not silent: nothing else is on screen until it ends.
+	if left := early.Unfinished(); len(left) > 0 {
+		more := ""
+		if len(left) > 3 {
+			left, more = left[:3], fmt.Sprintf(" and %d more", len(left)-3)
+		}
+		emit(&protocol.Note{Text: "finishing what started while the dependencies downloaded: " + strings.Join(left, ", ") + more})
+	}
 	early.Wait()
 	p.prefetchPackages(ctx, plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,

@@ -655,3 +655,30 @@ func TestNoEarlyResolutionsForAVerbNoEarlyKindNames(t *testing.T) {
 		})
 	}
 }
+
+// Unfinished names the early runs the join will wait for (the pipeline says so on screen before
+// it waits): a compile still running when the plan ends, and nothing once Wait returns.
+func TestUnfinishedNamesWhatTheJoinWaitsFor(t *testing.T) {
+	hold := filepath.Join(t.TempDir(), "hold")
+	w := newWS(t, []string{"toy"}, earlyEnv("JK_TOY_HOLD="+hold))
+	lib := w.member("lib", "toy", `{"op":"hold"}`, map[string]string{"src/a.txt": "pub fn a\n"})
+	ctx := context.Background()
+	early := w.m.NewEarly(ctx, EarlyOptions{Run: func(ctx context.Context, sj sched.Job) (*sched.Result, error) {
+		sj.ID = "early"
+		return w.s.Run(ctx, sj)
+	}})
+	defer early.Stop()
+	if _, err := w.m.Plan(ctx, PlanRequest{Verb: "build", ResolveMode: protocol.ResolveLock, Members: []Member{lib}, Early: early}); err != nil {
+		t.Fatal(err)
+	}
+	if got := early.Unfinished(); !slices.Equal(got, []string{"lib:toy:compile"}) {
+		t.Fatalf("unfinished after the plan: %q", got)
+	}
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	early.Wait()
+	if got := early.Unfinished(); len(got) != 0 {
+		t.Fatalf("unfinished after Wait: %q", got)
+	}
+}
