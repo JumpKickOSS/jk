@@ -419,17 +419,17 @@ func TestPeerCloseMidCall(t *testing.T) {
 }
 
 // TestHandlerSeesItsContextEndedWhenDoneCloses: a handler that wakes on the Conn's Done finds its
-// own context already cancelled, and every context.AfterFunc on it run. The close is held between
-// its two signals until the handler has woken on the first, so the order, not the scheduler,
-// decides (JK-AMXFZ: Done first let jkd's submit return and stop the AfterFunc that cancels its
-// job before the cancel came).
+// own context already cancelled. The close is held between its two signals until the handler has
+// woken on the first, so the order, not the scheduler, decides (JK-AMXFZ: Done first let jkd's
+// submit return with its context still live). Nothing is claimed about a context.AfterFunc on that
+// context: a cancel closes the context's Done before it starts its AfterFuncs, so a handler that
+// returns and stops one can still win, and a caller that needs the effect does it itself on the
+// way out (jkd's submit does).
 func TestHandlerSeesItsContextEndedWhenDoneCloses(t *testing.T) {
-	started, looked, afterFuncRan := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	started, looked := make(chan struct{}), make(chan struct{})
 	var seen error
 	m := NewMux()
 	m.RegisterFunc("follow", func(ctx context.Context, req *Request) (any, error) {
-		stop := context.AfterFunc(ctx, func() { close(afterFuncRan) })
-		defer stop()
 		close(started)
 		select {
 		case <-req.Conn().Done():
@@ -440,13 +440,17 @@ func TestHandlerSeesItsContextEndedWhenDoneCloses(t *testing.T) {
 		return nil, ctx.Err()
 	})
 	client, server := pair(t, nil, m)
-	testHookClosing = func() {
+	// An atomic pointer: a Conn closing on another goroutine (this test's client side, as the
+	// test ends) reads the hook while the cleanup clears it (CI run 47555318977: the race detector
+	// failed the test on the plain variable).
+	hook := func() {
 		select {
 		case <-looked:
 		case <-time.After(5 * time.Second): // only if the first signal woke nothing
 		}
 	}
-	t.Cleanup(func() { testHookClosing = nil })
+	testHookClosing.Store(&hook)
+	t.Cleanup(func() { testHookClosing.Store(nil) })
 	go func() { _ = client.Call(context.Background(), "follow", nil, nil) }()
 	<-started
 	server.Close()
@@ -457,11 +461,6 @@ func TestHandlerSeesItsContextEndedWhenDoneCloses(t *testing.T) {
 	}
 	if seen == nil {
 		t.Fatal("the handler saw Done with its context still live")
-	}
-	select {
-	case <-afterFuncRan:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the AfterFunc on the handler's context never ran: the handler's return stopped it")
 	}
 }
 
