@@ -408,4 +408,11 @@ func TestBuiltMembersLeavesOutFilesNoBuildCompiles(t *testing.T) {
 			t.Errorf("built(%s) = %v, want %v", p, got, want)
 		}
 	}
+	// The graph service lists a file outside every source root of its member (jk's own
+	// server/guard/src/guard/java) as no build compiles it, not as uncompiled: a wide rename on
+	// jk's tree refused over such a file that only spells the name.
+	v = graphsvc.View{Graph: g.WithNoBuild(map[string]bool{"p/src/guard/Rules.x": true}), Members: v.Members}
+	if built := builtMembers(v); built("p/src/guard/Rules.x") || !built("p/UseTest.x") {
+		t.Errorf("a file no build compiles: built %v; a built member's file: built %v", built("p/src/guard/Rules.x"), built("p/UseTest.x"))
+	}
 }

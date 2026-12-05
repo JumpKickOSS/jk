@@ -109,6 +109,8 @@ func TestJavaRenameOldJk(t *testing.T) {
 	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", base).Run() })
 	tree := filepath.Join(base, "jk")
 	copySource(t, src, tree)
+	// As TestRuntimeHostsOldJk: no native image, no IntelliJ plugin; the tree since the cutover
+	// (packs/java/jvm) asks for neither, and an edit with nothing to change is logged.
 	for _, ed := range []struct{ file, from, to string }{
 		{"clients/cli/jk.toml", "enabled = \"always\"", "enabled = true"},
 		{"jk.toml", "  \"clients/intellij\",\n", ""},
@@ -116,7 +118,8 @@ func TestJavaRenameOldJk(t *testing.T) {
 		p := filepath.Join(tree, ed.file)
 		b, err := os.ReadFile(p)
 		if err != nil || !strings.Contains(string(b), ed.from) {
-			t.Fatalf("%s holds no %q (%v)", ed.file, ed.from, err)
+			t.Logf("%s holds no %q (%v): nothing to change", ed.file, ed.from, err)
+			continue
 		}
 		write(t, p, strings.Replace(string(b), ed.from, ed.to, 1))
 	}

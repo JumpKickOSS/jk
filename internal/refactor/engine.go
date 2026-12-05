@@ -352,10 +352,12 @@ func (e *Engine) exactViewOf(ctx context.Context, r tools.RefactorRequest, membe
 }
 
 // builtMembers is a test for whether a file without exact facts is one a build compiles: its
-// member has exact facts (some file of it does) and the file is not one no build ever compiled
-// (graphsvc.View.Uncompiled: after the build the engine ran first, sources of another tool, such
-// as guard sources, or templates). Such a file changed since its build or did not compile, and a
-// plan cannot see into it; a file no build compiles is matched by name, as a candidate.
+// member has exact facts (some file of it does) and the file is neither one no build compiles
+// (graph.Graph.NoBuild: outside every source root its pack names for the member, such as guard
+// sources or templates; the view lists those in no other set) nor one no build compiled yet
+// (graphsvc.View.Uncompiled: tests after a build without them). Such a file changed since its
+// build or did not compile, and a plan cannot see into it; the others are matched by name, as
+// candidates.
 func builtMembers(v graphsvc.View) func(p string) bool {
 	built := map[string]bool{}
 	v.Graph.Nodes(func(n graph.Node) bool {
@@ -372,7 +374,7 @@ func builtMembers(v graphsvc.View) func(p string) bool {
 	}
 	return func(p string) bool {
 		d := memberDir(v.Members, p)
-		return d != "" && built[d] && !never[p]
+		return d != "" && built[d] && !never[p] && !v.Graph.NoBuild(p)
 	}
 }
 

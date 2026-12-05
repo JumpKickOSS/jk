@@ -8217,3 +8217,53 @@ s, tree peak 2,111 / 2,055 MiB, jkd 82 / 72 MiB; no-op 0.112 / 0.116 s; body edi
 edit 11.3 / 10.5 s; after the host's idle-out 0.09 / 0.11 s and 1.33 / 1.61 s (load 9.0 and 9–14,
 against the last recorded 37.0, 0.111, 0.39–0.41, 10.3, 1.35 s at 3.8–5.5: level within this
 machine's spread; a self-host build's jars are lock-pinned, which the fix does not touch).
+
+## Branch `wide-rename`: the wide rename on main was a refusal; fixed, and where its time goes (2026-12-05, JK-9A06T)
+
+Workstation (24 CPUs, 30 GiB, other workers running beside; every run under the heavy lock), the
+1-minute load beside each. `TestJavaRenameOldJk` (`JK_E2E_RENAMEBENCH=old`) and
+`TestJavaRenameOnTree` (`JK_E2E_RENAMEBENCH=1`) on jk's tree (`packs/java/jvm`): cold `build -S`,
+then the MCP `rename` of `Hashing.sha256Hex(Path)` → `sha256HexOf` with `check=false`, then the
+private `Hashing.fileHex(MessageDigest, Path)` → `digestFileHex`, then `build -S`. Alternated:
+old, main, branch twice; then branch, old.
+
+**Main refused the wide rename** ("1 file that may use Hashing.sha256Hex(Path) has no exact facts
+for its content (server/guard/src/guard/java/.../HouseRules.java)") after 33.6–35.5 s, in all three
+runs, and the bench still passed: it logged `error true` and timed the refusal. Since 277ba5b8
+(2026-11-29) the graph service lists a file outside every source root of its member (a guard
+source) as no build compiles it and no longer as uncompiled, and the refactorings' `builtMembers`
+looked only at the uncompiled list, so such a file that spells the name counted as a compiled file
+that lost its facts. It now also asks `Graph.NoBuild`: the file is matched by name, as a candidate
+(`HouseRules` calls the `String` overload, so here it is not even that). Shared by rename, delete,
+move and pull-up; `TestBuiltMembersLeavesOutFilesNoBuildCompiles` fails without it. The bench now
+fails on a refused rename. `TestJavaRenameOldJk` failed at its setup on the cut tree (no native
+image or IntelliJ plugin to switch off); it logs that now, as `TestRuntimeHostsOldJk` does.
+
+| run (load) | Java-only jk | jkd main | jkd `wide-rename` |
+|---|---|---|---|
+| 1 (7.1 / 8.2 / 11.1) | 38.5 s, 265 CPU-s, 6,085 MiB; `build -S` after fails | refused after 33.8 s | 51.2 s, 415 CPU-s, 3,046 MiB, proven; `build -S` after passes |
+| 2 (5.9 / 8.3 / 10.2) | 38.0 s, 301 CPU-s, 6,887 MiB; fails | refused after 33.6 s | 48.2 s, 385 CPU-s, 3,250 MiB, proven; passes |
+| 3 (6.6 / — / 14.3) | 33.6 s, 251 CPU-s, 6,164 MiB; fails | — | 49.6 s, 421 CPU-s, 3,416 MiB, proven; passes |
+| private `fileHex` | 20.9–21.5 s, 4.3–5.0 GiB, 2 files (it also edits `jk-guards.toml`) | 1.3–2.1 s | 1.3–1.5 s, 1 file, proven |
+
+The edits: 161 files, 355 lines on jkd (1 declaration, 364 uses, now including `EngineTestSupport`'s
+fixture); 162 files, 359 lines on the old jk, whose tree then fails to compile.
+
+**Where jkd's 48–51 s go** (jkd's log and `JK_PHASES`, four runs including one under JFR):
+
+| step | wall |
+|---|---|
+| build-first: the tests of the 16 members whose test sources spell the names | 26.8–31.0 s |
+| the graph's refresh after it (40 reports, 3,090 lines: apply 1.2 s, link 3.5 s; no file changed) | 5.0–5.2 s |
+| plan and edits | 0.1–0.2 s |
+| check build of the 21-member scope (incremental) and its refresh, the proof | 14.0–15.1 s + 0.8 s |
+
+Up to its edits jkd takes 32–36 s, at or under the old jk's 34–38 s (which also compiles the
+tests to bind them, and stops there). The build-first's critical path is planning (2.0 s), five
+fixture compiles in dependency order (host, core, client-io, io, engine: 7.5 s), then
+`server/engine:compile-test`, 1,236 files, 20.4–21.3 s alone. JFR of that thread: attribution 41 %,
+Error Prone 19 %, Lombok 14 %, the facts listener 8 %, the rest under 7 %: javac's own work, which the
+old jk does too. **The remaining 10–16 s is the check build the old jk never runs** (it leaves the
+tree uncompilable) and the 5 s refresh: not fixed here. The refresh is the graph service's (JK-7AGYB,
+not touched: another branch was changing it); the comparison is filed as JK-0JB87. The 35 s target
+is not met. Memory: jkd's tree peak 3.0–3.4 GiB against 6.1–6.9 GiB.

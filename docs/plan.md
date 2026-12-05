@@ -298,6 +298,17 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**The wide rename, branch `wide-rename` (2026-12-05, JK-9A06T).** On main it was refused on jk's
+tree ("HouseRules.java has no exact facts"): since the graph service lists a file outside every
+source root of its member (a guard source) as no build compiles it, the refactorings'
+`builtMembers` took such a file for a compiled one that lost its facts. It now asks
+`Graph.NoBuild` too (`TestBuiltMembersLeavesOutFilesNoBuildCompiles`); `TestJavaRenameOnTree` fails
+on a refusal. Three alternated pairs: 48.2–51.2 s proven against the Java-only jk's 33.6–38.5 s,
+which leaves the tree uncompilable. Up to its edits jkd takes 32–36 s (the build-first of 16
+members' tests, its critical path `server/engine`'s 1,236 test files in javac, 20–21 s; then a 5 s
+graph refresh, JK-7AGYB); the rest is the check build that proves it, 14–15 s (JK-0JB87). The 35 s
+target is not met (`e2e/BENCH.md`, "Branch `wide-rename`").
+
 **`jk format --check` against the Java-only jk, branch `format-check` (2026-12-05, JK-Z6882).** The
 findings are the same file by file on jk's tree (a file the formatter would change; a formatter
 failure on a raw U+2028 in a test's literal, JK-RBJN7); the old jk's summary counts only the

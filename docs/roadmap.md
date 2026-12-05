@@ -275,8 +275,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   edit, test suite, guard, install, idle restarts, every graph row but one, Kotlin, and the first
   `format --check` with the same findings (branch `format-check`: the bench had left jkd's tools
   unverified in the Maven repository). It loses `format --check` again (0.05–0.1 s), the ABI edit in one run of two (0.7 s), idle CPU
-  (4 s), the wide rename on a just-built tree (13.5 s; 47.0 s against main's 48.6 s on branch
-  `graphlean`; it wins at 15.6 s once the graph's facts are fresh), the test suite's peak (6.2–6.4
+  (4 s), the wide rename on a just-built tree (10–16 s: 48–51 s proven against 34–38 s that leave
+  the tree uncompilable, branch `wide-rename`; main had refused it since 2026-11-29 over a guard
+  source; up to its edits jkd is level, the rest is its check build and a 5 s graph refresh,
+  JK-7AGYB, JK-0JB87; it wins at 15.6 s once the graph's facts are fresh), the test suite's peak (6.2–6.4
   GiB against the 6.0 target), test sources exact (46 s after the first question; a question's own
   members 33 s on jk's tree, target 10), jkd's memory with a graph (peak 251–275 MiB against 200,
   was 593–601: the parse helper had been refused on JVM trees; branch `graphlean`), and the Scala and Groovy cold

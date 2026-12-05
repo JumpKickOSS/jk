@@ -433,6 +433,9 @@ func TestJavaRenameOnTree(t *testing.T) {
 		peak, cpu, _, classes := s.done()
 		t.Logf("| jkd: rename %s → %s | %.1f s | %.0f CPU-s | %d MiB | %s | load %s | error %v | %s |", step.address, step.to, wall.Seconds(), cpu.Seconds(), peak>>20, classes, load, isErr, gitShortstat(t, tree, e.vars))
 		t.Logf("answer: %s", firstLines(out, 8))
+		if isErr { // a refusal's wall is no rename's (main logged one as a timing from 2026-11-29 to 12-05)
+			t.Errorf("rename %s refused: %s", step.address, firstLines(out, 3))
+		}
 		for i, l := range strings.Split(strings.TrimSpace(out), "\n") {
 			if i >= 8 && (strings.Contains(l, "Checked by") || strings.HasPrefix(l, "Not done")) {
 				t.Logf("answer: %s", l)
