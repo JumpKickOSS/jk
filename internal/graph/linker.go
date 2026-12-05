@@ -344,7 +344,11 @@ func (l *Linker) Put(f *Fragment) error {
 	if err := f.Validate(); err != nil {
 		return err
 	}
-	return l.replace(unitKey{f.Unit, f.Tier}, f)
+	unit := f.Unit
+	if l.load != nil {
+		unit = strings.Clone(unit) // kept: see keptEntry
+	}
+	return l.replace(unitKey{unit, f.Tier}, f)
 }
 
 // Remove drops the fragment of unit and tier, if any. When a file it covered
@@ -399,9 +403,7 @@ func (l *Linker) replace(k unitKey, f *Fragment) error {
 		}
 		if f != nil {
 			if i := fileIndex(f, touched[p]); i >= 0 {
-				file := f.Files[i]
-				es = append(es, unitEntry{key: k, digest: file.Digest, kind: file.Kind, partial: file.Partial,
-					order: file.Order, gaps: encodeGaps(file.Gaps)})
+				es = append(es, l.keptEntry(k, f.Files[i]))
 			}
 		}
 		sortEntries(es)
@@ -460,6 +462,20 @@ func (l *Linker) replace(k unitKey, f *Fragment) error {
 		l.recompute(p, touched[p], frags)
 	}
 	return loadErr
+}
+
+// keptEntry is file's entry of unit k. With a loader the linker keeps none of a fragment's
+// strings: a decoded binary fragment's strings are views of one string of all of them
+// (Fragment.UnmarshalBinary), and an entry holding one kept that whole table alive for the
+// linker's life (13.6 MB of the 3,509 cached fragments of a first index of jk's Java tree).
+// Not through the strtab: a frozen one's strings are views of a mapping a later freeze lets go.
+func (l *Linker) keptEntry(k unitKey, file File) unitEntry {
+	e := unitEntry{key: k, digest: file.Digest, kind: file.Kind, partial: file.Partial, order: file.Order,
+		gaps: encodeGaps(file.Gaps)}
+	if l.load != nil {
+		e.digest, e.kind, e.order = strings.Clone(e.digest), strings.Clone(e.kind), strings.Clone(e.order)
+	}
+	return e
 }
 
 func sortEntries(es []unitEntry) {
