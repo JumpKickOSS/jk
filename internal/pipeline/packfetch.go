@@ -191,7 +191,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 	if phases.On() {
 		t0 := time.Now()
 		defer func() {
-			phases.Mark("fetch.get", t0, "url", redact(p.URL), "notFound", res.NotFound, "err", err != nil, "ctxErr", ctx.Err() != nil)
+			phases.Mark("fetch.get", t0, "url", redact(p.URL), "bytes", res.SizeBytes, "notFound", res.NotFound, "err", err != nil, "ctxErr", ctx.Err() != nil)
 		}()
 	}
 	u, err := url.Parse(p.URL)
