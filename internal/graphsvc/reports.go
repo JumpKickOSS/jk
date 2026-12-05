@@ -140,10 +140,18 @@ func (st *wsState) scanReports(w Workspace) (pending []pendingReport, exactFor m
 				pr.apply[i], any = true, true
 			}
 		}
+		var gone []string
 		for p := range rec.Lines {
 			if !covered[p] {
 				st.dropReportFacts(rec, p)
+				gone = append(gone, p)
 			}
+		}
+		if len(gone) > 0 {
+			// A source left the member's compile, or the report is caught half rewritten (a
+			// refresh while its action runs): what decides a fact that went missing (JK-KYAHT).
+			slices.Sort(gone)
+			st.svc.log.Info("graph: a fact report no longer covers files", "report", rec.Path, "files", len(gone), "first", gone[0], "lines", len(lines))
 		}
 		if !any {
 			rec.Stamp = stamp // the same facts (an action that ran again and wrote the same)
@@ -370,8 +378,13 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 				// Changed since the compile read it (an edit landing just after the build): the
 				// syntactic facts stand, and the report still covers the file, so it counts as
 				// changed since its build, not as a source no build compiles. The line is read
-				// again while the file does not hold its facts (holdsReport).
+				// again while the file does not hold its facts (holdsReport). The file is marked
+				// reported: a build reports it, and the claim must outlive this report, which the
+				// next compile rewrites (the Java pack writes javac's facts whole and appends the
+				// Kotlin and Groovy facts after them: a refresh between the two reads a report
+				// without the file, and the file is still changed since its build, JK-KYAHT).
 				next[l.path] = l.sum
+				f.Reported = true
 				return
 			}
 			lines++

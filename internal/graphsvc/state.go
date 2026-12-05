@@ -40,9 +40,11 @@ type fileRec struct {
 	// Partial: a syntactic parse stopped early (a deadline under load, say): its fragment is not
 	// in the key index, and a later refresh parses the file again (partialRetry).
 	Partial bool `json:"partial,omitempty"`
-	// Reported: a build report gave this file exact facts once. Kept when an edit drops them, so
-	// a source only a compile reads (compiledonly.go) counts as changed since its build, which the
-	// fresh-facts step compiles, rather than as never compiled.
+	// Reported: a build report gave this file exact facts once, or covered it for content it no
+	// longer holds (an edit before the report was read). Kept when an edit drops the facts or a
+	// report rewritten in steps leaves the file out for a moment, so a source only a compile
+	// reads (compiledonly.go) counts as changed since its build, which the fresh-facts step
+	// compiles, rather than as never compiled or left out by the compile.
 	Reported bool `json:"reported,omitempty"`
 }
 
