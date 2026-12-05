@@ -89,8 +89,22 @@ final class Planner {
      * lock (a resolution only). jkd asks for early resolutions only for these (stepKinds' verbs).
      */
     static final List<String> COMPILE_VERBS = List.of(
-            "build", "test", "run", "compile", "check", "vet", "lint", "package", "dist", "native", "docs",
-            "assemble", "image", "guard", "install", "publish");
+            "build",
+            "test",
+            "run",
+            "compile",
+            "check",
+            "vet",
+            "lint",
+            "package",
+            "dist",
+            "native",
+            "docs",
+            "assemble",
+            "image",
+            "guard",
+            "install",
+            "publish");
 
     /** What a verb plans for each member; {@code program} marks a member's main for {@code jk run}. */
     record Want(boolean jar, boolean tests, boolean runTests, boolean program) {
