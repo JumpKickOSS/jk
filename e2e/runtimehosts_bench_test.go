@@ -67,12 +67,69 @@ type rtSampler struct {
 	// after its last sample is missed, so short-lived ones go mostly unattributed).
 	selfFirst, selfLast map[int]int64
 	classOf             map[int]string
+	// CPU ticks of the JVMs' own threads by kind (rtThreadKind), first and last per thread, so
+	// what the JIT compiler and the collector cost shows beside the work they serve. A thread
+	// that exits between samples loses what it spent after its last one.
+	threadFirst, threadLast map[[2]int]int64
+	threadKind              map[[2]int]string
+}
+
+// rtThreadKind names a JVM thread's kind by its name (HotSpot's, truncated to 15 bytes):
+// "JIT" for the C1/C2 compiler threads, "GC" for the collector's and the VM thread (which runs
+// its pauses), "" for any other.
+func rtThreadKind(comm string) string {
+	switch {
+	case strings.HasPrefix(comm, "C1 CompilerThre"), strings.HasPrefix(comm, "C2 CompilerThre"):
+		return "JIT"
+	case strings.HasPrefix(comm, "GC Thread"), strings.HasPrefix(comm, "G1 "), strings.HasPrefix(comm, "VM Thread"):
+		return "GC"
+	}
+	return ""
+}
+
+// rtJVMThreads adds the CPU ticks of pid's JIT and GC threads (rtThreadKind) to into, when pid
+// is a JVM.
+func rtJVMThreads(pid int, into map[[2]int]int64, kind map[[2]int]string) {
+	if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid)); strings.TrimSpace(string(b)) != "java" {
+		return
+	}
+	ents, err := os.ReadDir(fmt.Sprintf("/proc/%d/task", pid))
+	if err != nil {
+		return
+	}
+	for _, d := range ents {
+		tid, err := strconv.Atoi(d.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%d/stat", pid, tid))
+		if err != nil {
+			continue
+		}
+		open, close := strings.IndexByte(string(b), '('), strings.LastIndexByte(string(b), ')')
+		if open < 0 || close < open {
+			continue
+		}
+		k := rtThreadKind(string(b[open+1 : close]))
+		if k == "" {
+			continue
+		}
+		f := strings.Fields(string(b[close+1:]))
+		if len(f) < 13 {
+			continue
+		}
+		u, _ := strconv.ParseInt(f[11], 10, 64)
+		st, _ := strconv.ParseInt(f[12], 10, 64)
+		into[[2]int{pid, tid}] = u + st
+		kind[[2]int{pid, tid}] = k
+	}
 }
 
 func newRTSampler(root func() int, classify func(pid, root int, argv []string) string) *rtSampler {
 	s := &rtSampler{root: root, classify: classify, stop: make(chan struct{}), stopped: make(chan struct{}),
 		sum: map[string]int64{}, largest: map[string]int64{}, count: map[string]int{},
-		selfFirst: map[int]int64{}, selfLast: map[int]int64{}, classOf: map[int]string{}}
+		selfFirst: map[int]int64{}, selfLast: map[int]int64{}, classOf: map[int]string{},
+		threadFirst: map[[2]int]int64{}, threadLast: map[[2]int]int64{}, threadKind: map[[2]int]string{}}
 	go func() {
 		defer close(s.stopped)
 		tick := time.NewTicker(250 * time.Millisecond)
@@ -174,6 +231,18 @@ func (s *rtSampler) sample() {
 			}
 		}
 		s.selfLast[p.pid] = p.self
+		now := map[[2]int]int64{}
+		rtJVMThreads(p.pid, now, s.threadKind)
+		for k, v := range now {
+			if _, ok := s.threadFirst[k]; !ok {
+				if first {
+					s.threadFirst[k] = v
+				} else {
+					s.threadFirst[k] = 0 // born since the first sample
+				}
+			}
+			s.threadLast[k] = v
+		}
 	}
 	s.cpuLast = max(s.cpuLast, ticks)
 	sum := map[string]int64{}
@@ -238,8 +307,13 @@ func (s *rtSampler) done() (peak int64, cpu time.Duration, procs int, classes st
 		}
 		cpuParts = append(cpuParts, fmt.Sprintf("%s %.0f s", k, float64(byClass[k])/100))
 	}
+	byKind := map[string]int64{}
+	for k, last := range s.threadLast {
+		byKind[s.threadKind[k]] += last - s.threadFirst[k]
+	}
 	return s.tree, time.Duration(s.cpuLast-s.cpuFirst) * 10 * time.Millisecond, len(s.atPeak),
-		strings.Join(parts, "; ") + " || CPU by class: " + strings.Join(cpuParts, "; ")
+		strings.Join(parts, "; ") + " || CPU by class: " + strings.Join(cpuParts, "; ") +
+			fmt.Sprintf(" || JVM threads: JIT %.1f s, GC+VM %.1f s", float64(byKind["JIT"])/100, float64(byKind["GC"])/100)
 }
 
 // childCPU is the CPU time of this process's reaped children so far (the jk clients).
@@ -424,6 +498,9 @@ func rtSequence(t *testing.T, out *rtOut, tree string, root func() int, classify
 	if !measure("cold build", build) {
 		t.Fatal("cold build failed")
 	}
+	if os.Getenv("JK_RTB_REST") == "1" {
+		rtRest(t, out, root, classify)
+	}
 	if os.Getenv("JK_RTB_UNTIL") == "cold" {
 		unlock()
 		return time.Now()
@@ -501,6 +578,35 @@ func rtSequence(t *testing.T, out *rtOut, tree string, root func() int, classify
 		t.Fatal("body edit after idle failed")
 	}
 	return last
+}
+
+// rtRest (JK_RTB_REST=1) logs, 2, 35 and 65 s after the cold build, the tree's resident memory by
+// class and each JVM's metaspace (jcmd VM.metaspace): what a host holds at rest after a build,
+// before and after its compiler settles (25 s after its trim).
+func rtRest(t *testing.T, out *rtOut, root func() int, classify func(pid, root int, argv []string) string) {
+	t.Helper()
+	start := time.Now()
+	for _, at := range []time.Duration{2 * time.Second, 35 * time.Second, 65 * time.Second} {
+		time.Sleep(time.Until(start.Add(at)))
+		procs, _ := rtTree(root(), classify)
+		var tree int64
+		var parts []string
+		for _, p := range procs {
+			tree += p.rss
+			part := fmt.Sprintf("%s %d MiB", p.class, p.rss>>20)
+			if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", p.pid)); strings.TrimSpace(string(b)) == "java" {
+				m, _ := exec.Command(filepath.Join(jdkHome(), "bin", "jcmd"), strconv.Itoa(p.pid), "VM.metaspace", "basic").CombinedOutput()
+				for _, l := range strings.Split(string(m), "\n") {
+					if rest, ok := strings.CutPrefix(strings.TrimSpace(l), "Metaspace "); ok {
+						part += " (metaspace " + rest + ")"
+						break
+					}
+				}
+			}
+			parts = append(parts, part)
+		}
+		out.logf(t, "at rest +%v after the cold build: tree %d MiB: %s", at, tree>>20, strings.Join(parts, "; "))
+	}
 }
 
 // rtJFR starts a JFR recording (profile settings) in every JVM of the tree when JK_RTB_JFR names

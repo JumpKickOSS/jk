@@ -8595,3 +8595,140 @@ then up to date) leave `git status` empty, from a build home at a short path (`U
 compare real paths: environment, not code). `TestSelfHostJavaTree` at load 9.8: cold 35.9 s (tree
 peak 2,259 MiB), no-op 0.117 s, settled 0.100 s, body edit 0.437 s, ABI edit 10.89 s, after idle
 1.40 s, against the last recorded 36.3–37.3, 0.103–0.116, 0.40–0.56, 10.3–11.3, 1.33–1.61 s: level.
+
+## Branch `jit-cpu`: the pack host's JIT compiled Error Prone again in every compile (2026-12-05, JK-PG2VW)
+
+The ticket's finding (2026-11-29, branch `test-exact`): the pack host's C1/C2 compiler threads are
+about half of every compile's CPU, even in a warm host, and the worker JVMs set no
+`CICompilerCount`. Measured first on `main` (c9f59711), the workstation (Ryzen 9 7900X: 12 cores, 24
+logical CPUs, 30 GiB, Temurin 25.0.4.1), other workers' non-heavy jobs beside it (1-minute load
+3.8–13.5), every run under the heavy lock; the runtime-host sampler now also sums the CPU of each
+JVM's threads by name (`C1/C2 CompilerThre` as JIT, `GC Thread`/`G1 *`/`VM Thread` as GC+VM).
+
+**Before, on `main`** (`TestRuntimeHostsJkd`, `JK_RTB_UNTIL=tests`; `TestJavaTestsExactCost`,
+`JK_E2E_TESTSEXACT_ALONE=1`): cold build 35.9 s, 246 CPU-s of which **147.4 JIT**; warm ABI edit
+10.4 s, 54 CPU-s, **28.0 JIT**; the background test compile after the first question 184 host
+CPU-s, **92.4 JIT**, exact 48.6 s after it, first answer 8.7 s. The loss stands as the ticket says.
+
+**Where it went** (a JFR recording of the host over the same sequence, `jdk.Compilation` at 0 ms
+and `jdk.ClassLoadingStatistics`): 181,099 compilations of 29,726 methods; in the warm ABI edit
+25,212 of its 27,384 compilations were of methods compiled before (NullAway's `AccessPath.equals`
+400 times, Guava's collections ~270 times each), and the host **loaded 251,000 classes and unloaded
+240,000** in one life. The methods were the processor path's (Error Prone, NullAway, their Guava and
+checker dataflow, Lombok), loaded by `URLClassLoader`s. The pack already pools processor loaders
+(`ProcessorLoaders`, one per compile in flight, four idle per path), but javac builds its own
+loader for the processor path in every task (JDK 25 `JavacProcessingEnvironment.initProcessorLoader`,
+whether or not the processors were installed with `setProcessors`), loads its `-Xplugin` plugins
+through it, Error Prone among them and NullAway through Error Prone, and closes it when the task
+ends: those classes were new in every compile, and the JIT compiled them again each time. HotSpot
+starts 12 compiler threads on 24 CPUs (4 on 8 to 12).
+
+**The change** (`plugins/java-compiler`, the compile layer every in-process javac goes through, the
+pack host's and the Java-only engine's workers alike):
+- `SharedProcessorPath`: the file manager javac is handed answers `getClassLoader(ANNOTATION_PROCESSOR_PATH)`
+  with a view of the pooled loader (a loader that defines nothing, so javac's close at the end of
+  the task does not close the pooled one), when javac's `-processorpath` is the pooled path (not
+  when the module's options name their own processor path, a processor module path, or
+  `-XDaccessInternalAPI`). Each task still makes its own plugin instance.
+  `ZincJavaCompilerPluginTest.a_plugin_class_outlives_its_compile_on_the_same_processor_path` (a
+  plugin compiled in the test, counting its inits in a static field: `[1, 1]` without the change,
+  `[1, 2]` with it).
+- The build-end trim (`ZincJavaCompiler.trimResident`, nothing in flight) closes each path's idle
+  loaders but the latest (`ProcessorLoaders.retireIdleButLatest`): they now hold Error Prone too;
+  the 25 s settle still closes the last. `ZincProcessorLoaderCacheTest.a_trim_keeps_the_latest_idle_loader_of_a_path_and_closes_the_others`
+  (fails without it).
+- `-XX:CICompilerCount=4` on the host (`pack.json`, `PackHostMain.javacArgv`), as jk's engine ran;
+  pinned in `PackWorkerMainTest` and `TestJavaHostGivesHeapBack` (`jcmd VM.flags`).
+
+**The JIT settings measured** on top of the loader change (`JK_PACK_HOST_JVM_ARGS`, the same
+assembled pack, two rounds alternated, load 4.5–8.0; cold / ABI edit wall, their CPU-s and JIT
+CPU-s; exact after the first question):
+
+| arm | cold build | ABI edit | exact |
+|---|---|---|---|
+| HotSpot's 12 threads | 32.2 / 32.8 s; 199 / 203 (JIT 115 / 119) | 8.5 / 7.9 s; 54 / 42 (JIT 31 / 21) | 39.0 / 40.4 s |
+| `CICompilerCount=6` | 31.1 / 30.6 s; 161 / 160 (JIT 81 / 82) | 8.4 / 8.2 s; 45 / 44 (JIT 23 / 23) | 38.4 / 38.2 s |
+| **`CICompilerCount=4`** | 31.6 / 31.5 s; 150 / 150 (JIT 72 / 69) | 7.4 / 7.7 s; 33 / 31 (JIT 14 / 9) | 37.1 / 38.5 s |
+
+Not measured: tiered settings (`TieredStopAtLevel`, thresholds), and a CDS/AOT cache of the host's
+classes (it would cover the host's own classes, not the processor path's, which are loaded per
+loader; the cold host's warm-up is a first build's, once per host life).
+
+**Alternated pairs, `main` against the branch** (base = `main`'s pack, final = this branch's, the
+same harness and tree; load 5.2–13.3; every cold build, edit and question passed; the whole test
+suite fails the same 14 members in both arms on `main` today, JK-AZ9ZS, so its row times a failing
+suite):
+
+| pair | cold build | warm no-op | body edit | ABI edit | test suite (failing) |
+|---|---|---|---|---|---|
+| r1 | 36.6 → 31.6 s; 245 → 153 CPU-s | 0.1 / 0.1 s | 0.4 → 0.2 s | 10.5 → 8.2 s; 50 → 33 | 39.8 → 36.3 s; 553 → 467 |
+| r2 | 36.1 → 31.1 s; 245 → 148 | 0.1 / 0.1 s | 0.4 → 0.3 s | 10.5 → 8.3 s; 48 → 34 | 40.2 → 35.4 s; 556 → 448 |
+| r3 | 35.6 → 31.1 s; 240 → 146 | 0.1 / 0.1 s | 0.4 → 0.2 s | 10.5 → 8.5 s; 49 → 34 | 38.7 → 37.4 s; 548 → 446 |
+
+JIT CPU-s in those rows: cold 143–147 → 69–70, ABI edit 23–25 → 12–13, test suite 277–288 →
+206–219. Tree peaks (4 Hz): cold 2,047 / 2,117 / 2,050 → 1,954 / 2,109 / 1,941 MiB; ABI edit 1,434 /
+1,431 / 1,585 → 1,390 / 1,353 / 1,554; test suite 4,208 / 4,103 / 4,233 → 3,928 / 4,137 / 3,748.
+
+| pair | first answer | everything exact | host CPU-s (JIT) in the test compile | tree peak |
+|---|---|---|---|---|
+| r1 | 8.7 → 8.9 s | 46.6 → 38.6 s | 197 (100) → 106 (33) | 2,523 → 2,236 MiB |
+| r2 | 8.7 → 8.7 s | 49.0 → 38.6 s | 192 (99) → 110 (39) | 3,164 → 2,560 MiB |
+| r3 | 8.6 → 8.6 s | 45.9 → 38.7 s | 183 (92) → 109 (39) | 2,807 → 2,282 MiB |
+
+- **Cold build 35.6–36.6 → 31.1–31.6 s** and 38 % less CPU; ABI edit 10.5 → 8.2–8.5 s; body edit
+  0.4 → 0.2–0.3 s; no-op level. Outside the noise in every pair.
+- **Test sources exact 45.9–49.0 → 38.6–38.7 s after the first question**, with the first answer
+  level (8.6–8.9 against 8.6–8.7; the 8.9 a slower index, nothing beside it): JK-5DT3Z's 45 s met in
+  every pair, and its "about 40 s" reached without overlapping the index.
+- Memory: every peak above level or lower. The warm no-op's tree sample, taken the second the cold
+  build ends, was higher in two pairs (1,298 / 1,505 / 1,662 → 1,716 / 1,513 / 1,884 MiB). Probed at
+  rest instead (`JK_RTB_REST=1`: the tree's RSS and the host's `jcmd VM.metaspace` 2 s, 35 s and
+  65 s after the cold build; three pairs alternated, load 1–3), the host held less at every point:
+  616 / 619 / 624 → 543 / 503 / 585 MiB at +2 s, 420 / 404 / 417 → 374 / 394 / 403 at +35 s, 417 /
+  402 / 414 → 364 / 378 / 395 at +65 s. Metaspace committed is higher until the 25 s settle closes
+  the last idle loader (77–83 → 126–148 MB at +2 s) and level after it (66–67 → 66–68 MB). Which
+  of the two samples is the truth for the no-op row is not settled; the probe's is the closer look.
+
+**The background test compile beside the first index, re-measured** (JK-5DT3Z's arm that was not
+kept: a scratch build of `main` whose early compile is submitted during the index, not committed;
+`TestJavaTestsExactCost`, base and final packs alternated, load 4.6–8.4):
+
+| pair | first answer | exact |
+|---|---|---|
+| r1 | 11.1 → 10.4 s | 38.6 → 32.9 s |
+| r2 | 11.1 → 10.5 s | 40.8 → 31.2 s |
+
+(and with the loader change and 4 threads, three earlier pairs: 10.9 / 12.0 / 10.9 → 10.9 / 11.0 /
+10.5 s, exact 31.2–33.1 s.) **Not free**: beside the index the first answer is still 10.4–11.0 s
+against the kept arm's 8.6–8.9, 1.5–2.4 s slower; what is left is the two javac actions and their
+GC on the cores the index uses (the ticket's control: one javac action beside the index cost it
+1.2 s). The kept design stays: compiled after the answer, exact at 38.6–38.7 s.
+
+**On 6 CPUs** (`taskset -c 0-5` over the whole test, where HotSpot starts 3 compiler threads and
+the change sets 4; two pairs alternated, load 0.9–5.2):
+
+| pair | cold build | warm no-op | body edit | ABI edit |
+|---|---|---|---|---|
+| t1 | 34.9 → 32.7 s; 146 → 135 CPU-s (JIT 63.5 → 65.2) | 0.1 / 0.1 s | 0.4 → 0.2 s | 9.6 → 8.3 s; 31 → 28 |
+| t2 | 34.5 → 31.8 s; 142 → 132 (JIT 63.4 → 65.4) | 0.1 / 0.1 s | 0.4 → 0.2 s | 9.9 → 7.8 s; 33 → 24 |
+
+Faster in every row, but the JIT's CPU is level there: three threads could not keep up before
+(much of the plugins' code ran interpreted or at C1), and the fourth spends what the loader change
+saves. Tree peaks: cold 1,215 / 1,328 → 1,335 / 1,303 MiB (t1 +120 MiB, t2 −25), ABI edit 1,067 /
+1,109 → 1,296 / 1,274: **higher in both pairs**, by 165–230 MiB. On a small machine the host keeps
+the latest loader's Error Prone and its compiled code between edits; whether that is the loader or
+the heap's timing is not separated (one sample per row).
+
+**Two scoreboard projects** (warm stores, `jk build` and `jk test`, base and final alternated, two
+pairs, load 4–6):
+
+| project | build | build peak | test | test peak |
+|---|---|---|---|---|
+| commons-text | 2.3 / 2.4 → 2.1 / 2.1 s | 427 / 426 → 380 / 374 MiB | 13.3 / 12.2 → 12.6 / 12.7 s (1,832 pass) | 3,304 / 2,840 → 2,808 / 3,274 MiB |
+| assertj | 8.1 / 8.2 → 7.8 / 7.9 s | 940 / 800 → 768 / 739 MiB | 34.8 / 35.2 → 34.3 / 35.4 s (20,504 pass) | 3,709 / 3,041 → 3,984 / 3,117 MiB |
+
+Builds faster and smaller; tests within the noise, commons-text's test peak mixed. assertj's test peak is higher in both pairs
+(+275 and +76 MiB), within its spread between runs but counted here as a possible loss. The
+Java-only jk was not re-measured: its workers go through the same compile layer and get the loader
+change, not the thread count.
+

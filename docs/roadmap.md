@@ -283,7 +283,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   tree, was 47–48, the target 45 in two runs of four; branch `test-exact` asks for the background
   test compile during the first index and submits it once that answer is out, which stays at
   `main`'s 8.6–8.7 s: compiled beside the index it was exact at 39.5–41.6 s but cost the first answer
-  2.2 s, the pack host's JIT taking the cores, JK-PG2VW; a question's own members within 10 s not met), jkd's memory with a graph (peak 251–275 MiB against 200,
+  2.2 s, the pack host's JIT taking the cores, JK-PG2VW; branch `jit-cpu` loads the javac plugins
+  once per pooled processor loader instead of once per compile and runs the host on 4 compiler
+  threads: exact 38.6–38.7 s with the first answer level at 8.6–8.9 s, the self-host cold build
+  35.6–36.6 → 31.1–31.6 s at 38 % less CPU, the ABI edit 10.5 → 8.2–8.5 s; beside the index still
+  1.5–2.4 s slower on the first answer, so it stays after it; a question's own members within 10 s not met), jkd's memory with a graph (peak 251–275 MiB against 200,
   was 593–601: the parse helper had been refused on JVM trees; branch `graphlean`), and the Scala and Groovy cold
   builds with Scala's resident memory. Graph creation is faster at every step but test sources
   measured from the build's end (the Java-only jk compiles them inside its 86 s build).

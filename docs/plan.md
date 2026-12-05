@@ -3304,6 +3304,19 @@ JK-D7NNS. Tests: `TestFirstIndexNamesUncompiledEarly`, `TestTestsCompileDuringTh
 `TestTestsCompileEarlyDropped`, `TestTestsCompileEarlyWaitsForTheAnswer`,
 `TestTestsCompileEarlyReleasedByTheView`.
 
+**The pack host's JIT** (JK-PG2VW, branch `jit-cpu`, `e2e/BENCH.md`): javac built its own
+processor-path loader in every task and loaded Error Prone and NullAway through it, so the host
+loaded 251,000 classes and unloaded 240,000 over a self-host sequence and its C1/C2 threads were
+147 of a cold build's 246 CPU-s. javac now loads through the pooled loader (`SharedProcessorPath`),
+the build-end trim keeps one idle loader per path, and the host runs `-XX:CICompilerCount=4`.
+Alternated pairs (load 5–13): cold 35.6–36.6 → 31.1–31.6 s (JIT 143–147 → 69–70 CPU-s), ABI edit
+10.5 → 8.2–8.5 s, body 0.4 → 0.2–0.3 s, exact 45.9–49.0 → 38.6–38.7 s after the first question with
+its answer level; host RSS at rest lower. Beside the index the first answer is still 10.4–11.0 s
+(not free; it stays after the answer). Losses: on 6 CPUs the ABI edit's tree peak +165–230 MiB;
+assertj's test peak +76/+275 MiB (within its spread). Not measured: tiered and AOT settings. Tests:
+`a_plugin_class_outlives_its_compile_on_the_same_processor_path`,
+`a_trim_keeps_the_latest_idle_loader_of_a_path_and_closes_the_others`, `TestJavaHostGivesHeapBack`.
+
 ## 9. Risks
 
 | Risk | Guard |
