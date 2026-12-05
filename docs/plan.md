@@ -370,8 +370,10 @@ only Go release. It was cut from the commit that moves the tree's version to 0.7
 plugin fixture, the third-party test's SDK, `packs/java/guards/released.txt`'s 0.70.2 lines,
 `CHANGELOG.md`'s `## 0.70.2`, which says what it carries for a 0.70.1 user). Since 0.70.1 the
 `verify-release` workflow is enabled and has passed for 0.70.0 and 0.70.1 (`verify.sh` follows the
-site's redirect, `e3bf51b4`), and the Homebrew tap and Scoop bucket repositories exist (they serve
-KanArtist; jk is not in them yet, `docs/design/release.md`).
+site's redirect, `e3bf51b4`). jk's own Homebrew tap and Scoop bucket (`JumpKickOSS/homebrew-tap`,
+`JumpKickOSS/scoop-bucket`) hold 0.70.2's formula and manifest, committed by hand; from the next
+release `scripts/release/channels.sh` writes them from the release's files, checked against the
+signed `SHA256SUMS`, and the operator commits and pushes them (`docs/design/release.md`, step 14).
 
 **Released: 0.70.0 (2026-12-02).** Tag `v0.70.0` on `126e9054`, CI green on that commit (all
 thirteen jobs). The first release build stopped in its checks (the e2e package under `-race` outran

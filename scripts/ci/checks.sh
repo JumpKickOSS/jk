@@ -2,8 +2,8 @@
 # The checks every push and pull request runs on Linux, and the daily run also on macOS and
 # Windows (CI's checks and platforms jobs):
 # format, vet (on Linux also for the other two platforms), race tests in short mode, the
-# third-party notices up to date, and the installers' syntax. Run it from the repository root;
-# it runs the same on a workstation.
+# third-party notices up to date, the release scripts' fixture tests, and the installers' syntax.
+# Run it from the repository root; it runs the same on a workstation.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -53,6 +53,10 @@ while IFS= read -r f; do
   fi
 done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/static/vendor' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
 [ "$missing" = 0 ]
+
+step "release scripts"
+# channels.sh (the tap's formula and the bucket's manifest from a release) on a fixture release.
+scripts/release/channels-test.sh
 
 step installers
 sh -n install.sh
