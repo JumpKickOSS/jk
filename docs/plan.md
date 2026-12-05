@@ -1718,7 +1718,9 @@ a freeze, stopped the linker keeping cached fragments' string tables and checked
 allocating) and 271–305 MiB while the tests turn exact (target 200; 306–350 before `linker-live`, 380–410
 before branch `graph-mem` held mapped pages to 24 MiB, 593–601 before the parse helper was accepted on JVM
 trees, `e2e/BENCH.md`; left: local symbols in the linker's string table, JK-QDA3Y, the reports' allocation
-rate, JK-4ZCXW, a base warmed twice, JK-E9CMA, report refreshes' GOGC, JK-B5FPE);
+rate, JK-4ZCXW, report refreshes' GOGC, JK-B5FPE, the union merge's segment pages, JK-FRQKY, and the one
+warm-up scan of a new base, JK-SB5S6; since branch `warm-once` a new base is scanned once, not three
+times at the index's end, and the idle window's rebuild peaks at 194–208 MiB against 217–261);
 an edit landing just after a build, before the graph read that build's report, counted as never
 compiled and the fresh-facts step skipped it (fixed on `graphlean`, `TestEditBeforeReportReadIsChanged`); `jk format --check` offline fails with a raw worker error when
 the formatter is not in the store; Scala's first resolve needs the network once (a version listing);

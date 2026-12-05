@@ -8884,3 +8884,80 @@ up to 189–195 plus file pages: report refreshes at the default GOGC, the owner
 synchronous base rebuilds, JK-DX2AP). Left: local symbols in the string table (JK-QDA3Y), the
 reports' allocation rate (JK-4ZCXW), the double warm-up (JK-E9CMA). Not tried: a soft memory limit
 (rejected on `graph-mem`), GOGC (JK-B5FPE).
+
+## Branch `warm-once`: a new base was warmed twice, and scanned a third time by the first question (2026-12-05, JK-E9CMA)
+
+**Harness.** As `linker-live`'s: jk's Java tree, `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_GRAPH=1`,
+main (`ff1dedda`) and the branch each in its own worktree with the same assembled pack (no Java
+touched), back to back under the heavy lock on the workstation (Ryzen 9 7900X, 24 CPUs, 30 GiB),
+every run checked `PASS`, loads 0.6–1.8 at the runs' starts. jkd's own process (the parse helper
+apart) at 5 Hz from `/proc/<pid>/status`; the first question's window is 12 s before `graph: indexed`
+to 8 s after, the rebuild window the same around the idle window's 3,154-line refresh. For the cause,
+a temporary build (not kept) logging each warm-up, scan, write, mapping, `AdoptBase` and freeze, and
+an in-process 1 ms `/proc/self/statm` sampler labelled with the phases running (the on-disk build's
+segments and union merge, the warm-up scan, the snapshot's write and mapping, the freeze, the
+answer). No other arm: the Java-only jk has no graph service.
+
+**Main reproduces the loss** (runs main1–5): around the first question jkd peaks at 225–286 MiB (anon
+146–165 at the peak, max anon 162–172), over 200 MiB for 0.4–0.8 s; at the idle window's base rebuild
+217–261 MiB with 91–128 MiB of file pages. The first answer 8.38–8.56 s.
+
+**Why a base was warmed more than once**, from the 1 ms probe:
+- At the first index's end the graph `refresh` installs is already the mapped base the linker built
+  on disk (`compactOnDisk`), and `warmLater` scans it (`query.Warm`: every code file's edges and the
+  strings they name, 6,792 files, 160–200 ms).
+- The first question (`code usages`) asks for the same index 0.13 s later, while that scan runs:
+  `Graph.Memo` let two first callers both compute, so it scanned the file a second time beside it
+  (117–139 MiB of file pages while both ran).
+- `adoptSnapshot` then maps the snapshot just written and makes it stand in for the graph
+  (`mapped.StandIn(g)`), whose memo started empty: a third scan, 75–96 MiB of file pages for 0.2 s.
+  The idle window's rebuild did the first and the third (two scans).
+
+Each scan holds 75–96 MiB of mapped pages for its whole run (it lets them go every 512 files; 512
+files' edges and their targets' strings are 50–70 MiB of the base). The largest spike is not a warm-up
+but the union merge of the base's segments, before `graph: indexed`: 98–105 MiB at the index's end,
+119–123 at the rebuild (JK-FRQKY).
+
+**The change**: a mapped file standing in for a graph shares its memo (`Graph.StandIn`, same
+contents), `Memo` computes a key once and a second caller waits for it, and the memoised code-file
+index copies its paths so it pins none of the built graph's strings. Now each graph's contents is
+scanned once; the stand-in's warm-up is a 40–90 µs memo hit and the first question waits for the
+running scan. Tests: `TestOneWarmPerContents` (graphsvc: a first index, a one-file delta and a merged
+wide change warm 1/2/3 times; main 2/3/5), `TestStandInSharesMemo`.
+
+| 1 ms probe (main / branch; loads 0.4–0.9) | index end: scans, ms over 80 MiB of file pages | rebuild: scans, ms over 80 MiB |
+|---|---|---|
+| probe2 / probeb1 | 3, 570 / **1, 240** | 2, 510 / **1, 340** |
+| probe3 / probeb3 | 3, 550 / **1, 260** | 2, 570 / **1, 320** |
+
+| pair (ABBA) | loads main / branch | first answer | first question jkd peak, 5 Hz: RSS (anon, file) | max anon | over 200 MiB | rebuild window peak (file) | 3,154-line refresh wall / link | body / ABI edit |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.89 / 0.68 | 8.56 / 8.26 s | 225 (146, 79) / 235 (151, 85) | 165 / 166 | 0.4 / 0.6 s | 255 (121) / **208 (87)** | 5.58/3.79 / 5.34/3.70 s | 1.30/11.82 / 1.40/10.91 s |
+| 2 | 0.77 / 1.08 | 8.39 / 8.56 s | 267 (165, 102) / 224 (148, 76) | 165 / 168 | 0.4 / 0.4 s | 217 (91) / **194 (67)** | 5.25/3.64 / 5.25/3.62 s | 1.32/10.65 / 1.36/11.10 s |
+| 3 | 0.80 / 1.08 | 8.38 / 8.37 s | 286 (148, 138) / 271 (163, 108) | 166 / 164 | 0.8 / 0.2 s | 261 (128) / **197 (69)** | 5.27/3.62 / 5.18/3.59 s | 1.49/10.75 / 1.29/10.93 s |
+
+(Pairs: main3/branch1, main4/branch2, main5/branch3, run in the order main3, branch1, branch2, main4,
+main5, branch3. Two more main runs, main1–2, at loads 0.7–0.9: first question 232–238, rebuild 255–258
+with 121–124 of file pages.)
+
+**The rebuild window, where only the scans changed, is lower in all three pairs** (217–261 → 194–208
+MiB, file pages 91–128 → 67–87; 255–258 in the other two main runs). **The first question's 5 Hz peak is
+within the sampler's noise** (225–286 / 224–271): at 5 Hz one sample lands in a 0.1–0.2 s spike or not,
+and the union merge's spike, unchanged, sets it as often as a scan did; the 1 ms probe is the evidence
+there (550–570 → 240–260 ms over 80 MiB). Level: the first answer (8.38–8.56 / 8.26–8.56 s), max anon
+(162–172 / 164–168), the index's report apply and link (1.13–1.17/3.80–3.93 / 1.14–1.33/3.81–3.92 s),
+the 3,154-line refresh (5.25–5.58 / 5.18–5.34 s), the edits' refreshes (0.27–0.34 s both), the body
+and ABI edits.
+
+**Tried, not kept**: a shared pacer in `internal/graph/resident.go` (`TrimResident` every 16 files of
+the scan, every 1,024 items and every buffer written of the union merge and the delta merge). A unit
+test held a lone scan within the budget (11.2 MiB at once with drops every 512 files, under 1 MiB
+paced), but in jkd it did not bound either pass. Other readers fault the same mappings at the same
+moments, so the scan's level stayed at 44–78 MiB. The union's spike stayed at 103–120: the stretch
+that spikes calls neither tick nor write. And the scan took twice as long (168 → 346–404 ms), which
+the first answer now waits on. Ticketed instead: the union merge's pages (JK-FRQKY), and writing the
+code-file index with the base so no warm-up scans the mapping (JK-SB5S6).
+
+**The target is not met**: jkd is still over 200 MiB at the first index's end for 0.2–0.6 s, anon
+148–165 plus the union merge's 98–105 MiB of file pages and one scan's 75–96. Left: JK-FRQKY, JK-SB5S6,
+and the rest of JK-GAK9C (JK-QDA3Y, JK-4ZCXW, JK-B5FPE, JK-DX2AP).
