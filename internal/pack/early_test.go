@@ -226,9 +226,11 @@ func TestAFailingEarlyCompileFailsTheBuildOnce(t *testing.T) {
 }
 
 // Cancelling the job stops its early runs: the plan returns with the job's context, and the early
-// compile, which never ends by itself, is cancelled.
+// compile, which never ends by itself, is cancelled. The resolve waits on a gate nothing opens:
+// it answers when it sees the compile in the log, which is also what the cancel waits for, and
+// on Windows the answer won that race and the plan ended without an error (CI run 47524307663).
 func TestCancellingTheJobStopsItsEarlyRuns(t *testing.T) {
-	w := newWS(t, []string{"toy"}, earlyEnv())
+	w := newWS(t, []string{"toy"}, earlyEnv("JK_TOY_EARLY_GATE="+filepath.Join(t.TempDir(), "never")))
 	lib := w.member("lib", "toy", `{"op":"sleep"}`, map[string]string{"src/a.txt": "pub fn a\n"})
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
