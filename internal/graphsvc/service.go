@@ -490,6 +490,7 @@ type Service struct {
 	freeMu    sync.Mutex
 	freeTimer *time.Timer // the debounced FreeOSMemory
 	closed2   bool        // under freeMu: no more timers
+	collect   func()      // under freeMu: what freeMemory runs (nil: debug.FreeOSMemory; tests record it)
 }
 
 // New is a Service over src.
@@ -716,7 +717,7 @@ func (s *Service) dropIdleLinkers(now time.Time, idle time.Duration) {
 // linker's overlay) goes back too.
 func (s *Service) freeMemory(force bool) {
 	if force {
-		debug.FreeOSMemory()
+		s.collectNow()
 		return
 	}
 	s.freeMu.Lock()
@@ -725,10 +726,21 @@ func (s *Service) freeMemory(force bool) {
 		return
 	}
 	if s.freeTimer == nil {
-		s.freeTimer = time.AfterFunc(freeDelay, debug.FreeOSMemory)
+		s.freeTimer = time.AfterFunc(freeDelay, s.collectNow)
 		return
 	}
 	s.freeTimer.Reset(freeDelay)
+}
+
+// collectNow collects and returns freed heap to the operating system.
+func (s *Service) collectNow() {
+	s.freeMu.Lock()
+	f := s.collect
+	s.freeMu.Unlock()
+	if f == nil {
+		f = debug.FreeOSMemory
+	}
+	f()
 }
 
 // freeDelay is how long after a big pass its memory goes back to the operating system.

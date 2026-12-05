@@ -403,3 +403,26 @@ func TestLowMemory(t *testing.T) {
 	}
 	lowMemory(0)()
 }
+
+// A freeze lets the linker's heap tables go: a collection follows at once, not freeDelay after
+// the last write (the heap goal the tables set let jkd's anon reach 241 MiB meanwhile on jk's
+// Java tree).
+func TestFreezeCollectsAtOnce(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, fixture)
+	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, &fakeSource{root: root})
+	defer s.Close()
+	var collected atomic.Int32
+	s.freeMu.Lock()
+	s.collect = func() { collected.Add(1) }
+	s.freeMu.Unlock()
+	mustGraph(t, s, root)
+	waitFrozen(t, wsOf(s, root))
+	frozen := time.Now()
+	for collected.Load() == 0 && time.Since(frozen) < freeDelay/2 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if collected.Load() == 0 {
+		t.Fatalf("no collection within %v of the freeze", freeDelay/2)
+	}
+}

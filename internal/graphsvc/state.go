@@ -1111,7 +1111,12 @@ func (st *wsState) freeze(gen uint64) {
 		}
 	}
 	st.svc.log.Debug("graph: linker frozen", "root", st.root, "files", l.Files(), "wall", time.Since(start))
-	st.svc.freeMemory(false)
+	// The heap tables the linker read until now (its strings and indices, ~60 MB of a first
+	// index of jk's Java tree) are garbage, but the heap goal is still the one the last
+	// collection set from them, and once the index's and the write's low GOGC end (lowGC) it is
+	// twice that: what runs next (the answer, the build the index held back) grew jkd's anon to
+	// 237-241 MiB before the debounced free came 2 s later. Collect now, off st.mu.
+	st.svc.goBackground(func() { st.svc.freeMemory(true) })
 }
 
 // thaw is the last frozen linker, brought to the fragments of the graph in memory: the units
