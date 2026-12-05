@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.jar.JarFile;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -142,35 +141,15 @@ final class PluginProvided {
         return out;
     }
 
-    private static final Map<String, Boolean> PLUGS = new ConcurrentHashMap<>();
-
     /**
      * Whether a jar of {@code lane} registers an implementation of a JUnit Platform launcher
-     * interface ({@code META-INF/services/org.junit.platform.launcher.*}: IntelliJ's test framework's
-     * session listener). The launcher then loads with the tests' class path, where that
-     * implementation can see the interface, not below it beside jk's runner. Memoized per jar.
+     * interface ({@link LauncherServices}: IntelliJ's test framework's session listener). The
+     * launcher then loads with the tests' class path, where that implementation can see the
+     * interface, not below it beside jk's runner.
      */
     static boolean plugsIntoLauncher(Lane lane) {
-        for (String jar : lane.paths()) {
-            if (PLUGS.computeIfAbsent(jar, PluginProvided::registersLauncherService)) return true;
-        }
-        return false;
+        return LauncherServices.registeredOn(lane.paths());
     }
-
-    private static boolean registersLauncherService(String jar) {
-        if (!jar.endsWith(".jar")) return false;
-        try (JarFile j = new JarFile(jar)) {
-            var entries = j.entries();
-            while (entries.hasMoreElements()) {
-                if (entries.nextElement().getName().startsWith(LAUNCHER_SERVICES)) return true;
-            }
-        } catch (IOException e) {
-            return false; // not a jar the test JVM can read either
-        }
-        return false;
-    }
-
-    private static final String LAUNCHER_SERVICES = "META-INF/services/org.junit.platform.launcher.";
 
     private static final class Builder {
         private final List<Object> inputs = new ArrayList<>();

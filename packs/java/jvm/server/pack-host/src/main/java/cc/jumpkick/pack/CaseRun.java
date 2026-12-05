@@ -133,7 +133,11 @@ final class CaseRun {
         // it and the platform jars jk adds load below the tests' class path (TestBoot), which holds
         // what the build declared and the one boot class.
         runnerPath.add(codeSource(TestRunner.class));
-        for (Path p : x.inputs(RUNNER_CLASSPATH)) runnerPath.add(p.toString());
+        // Unless the tests plug into the launcher (a TestExecutionListener their resources
+        // register): its loader must see the interfaces, so the launcher joins their class path.
+        List<Path> platform = x.inputs(RUNNER_CLASSPATH);
+        boolean plugged = !platform.isEmpty() && LauncherServices.registeredOn(cp);
+        for (Path p : platform) (plugged ? cp : runnerPath).add(p.toString());
         Map<String, Object> env = J.map(spec, "env");
         String javaHomeSpec = J.str(spec, "javaHome");
         Path javaHome = javaHomeSpec == null || javaHomeSpec.isBlank()

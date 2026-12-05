@@ -201,3 +201,135 @@ public class Big%[1]dTest extends TestCase {
 		t.Errorf("%d cases passed, want %d; diagnostics: %s", passed, want, strings.Join(why, " | "))
 	}
 }
+
+// TestJavaTestsListenerSeesTheLauncher proves a suite that plugs into the JUnit Platform launcher
+// from its own test sources runs: the tests register a TestExecutionListener
+// (META-INF/services/org.junit.platform.launcher.TestExecutionListener, as jk's own Java tree's
+// members do) and compile against the launcher jk adds without declaring it. The launcher then
+// loads with the tests' class path, where the listener can see the interface it implements, as
+// the Java-only jk and Surefire put it; below it, beside jk's runner, the test JVM failed with
+// NoClassDefFoundError: org/junit/platform/launcher/TestExecutionListener and no case ran.
+func TestJavaTestsListenerSeesTheLauncher(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/com/example/PlanListener.java"), `package com.example;
+
+import org.junit.platform.launcher.TestExecutionListener;
+import org.junit.platform.launcher.TestPlan;
+
+public class PlanListener implements TestExecutionListener {
+    static volatile boolean started;
+
+    @Override
+    public void testPlanExecutionStarted(TestPlan plan) {
+        started = true;
+    }
+}
+`)
+	write(t, filepath.Join(dir, "src/test/resources/META-INF/services/org.junit.platform.launcher.TestExecutionListener"),
+		"com.example.PlanListener\n")
+	write(t, filepath.Join(dir, "src/test/java/com/example/ListenerTest.java"), `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+class ListenerTest {
+    @Test
+    void theLauncherCalledTheListener() {
+        assertTrue(PlanListener.started, "the launcher never called the tests' TestExecutionListener");
+    }
+}
+`)
+	b := newBuilder(t, d, home, dir)
+	did, _ := b.build()
+	expect(t, "build", did, map[string]string{"test": "ran"})
+	passed := 0
+	for _, c := range b.cases() {
+		if c.Outcome == "passed" {
+			passed++
+			continue
+		}
+		t.Errorf("case %v: %s %s\n%s", c.Test, c.Outcome, c.Message, c.Stack)
+	}
+	if want := 3; passed != want { // the fixture's GreeterTest's two and ListenerTest's one
+		var why []string
+		for _, dg := range b.diagnostics() {
+			why = append(why, dg.Message)
+		}
+		t.Errorf("%d cases passed, want %d: %v; diagnostics: %s", passed, want, b.cases(), strings.Join(why, " | "))
+	}
+}
+
+// TestJavaRunnerClassesOnTheTestsPathStayJks proves jk's runner runs as jk's when the tests' class
+// path holds classes of the same names (jk's own pack host depends on jk's test runner, so its
+// tests' class path holds a copy of the runner and the plugin SDK it starts from): the runner's
+// loader looks in its own path first. Asked of the tests' class path first, the copy ran: in jk's
+// tree it linked against a launcher only the runner's loader holds and the test JVM failed with
+// NoClassDefFoundError: org/junit/platform/launcher/TestExecutionListener; here the project's
+// PluginMain stands in for it and exits.
+func TestJavaRunnerClassesOnTheTestsPathStayJks(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/cc/jumpkick/plugin/process/PluginMain.java"), `package cc.jumpkick.plugin.process;
+
+public final class PluginMain {
+    public static void main(String[] args) {
+        System.err.println("the project's PluginMain ran instead of jk's runner");
+        System.exit(70);
+    }
+}
+`)
+	b := newBuilder(t, d, home, dir)
+	did, _ := b.build()
+	expect(t, "build", did, map[string]string{"test": "ran"})
+	passed := 0
+	for _, c := range b.cases() {
+		if c.Outcome == "passed" {
+			passed++
+			continue
+		}
+		t.Errorf("case %v: %s %s\n%s", c.Test, c.Outcome, c.Message, c.Stack)
+	}
+	if want := 2; passed != want { // the fixture's GreeterTest's two
+		var why []string
+		for _, dg := range b.diagnostics() {
+			why = append(why, dg.Message)
+		}
+		t.Errorf("%d cases passed, want %d: %v; diagnostics: %s", passed, want, b.cases(), strings.Join(why, " | "))
+	}
+}
+
+// TestJavaRunnerServicesOnTheTestsPathStayJks proves jk's runner finds itself alone when the
+// tests' class path registers providers of the runner's own service (jk's pack host depends on
+// jk's plugins, whose jars register cc.jumpkick.plugin.Plugin): a service jk's runner jar
+// registers is looked up on the runner's path alone. Through the tests' class path, the runner's
+// plugin lookup met the tests' providers and the test JVM failed with ServiceConfigurationError:
+// cc.jumpkick.plugin.Plugin: ... not a subtype.
+func TestJavaRunnerServicesOnTheTestsPathStayJks(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/com/example/NotJksPlugin.java"), `package com.example;
+
+public final class NotJksPlugin {}
+`)
+	write(t, filepath.Join(dir, "src/test/resources/META-INF/services/cc.jumpkick.plugin.Plugin"), "com.example.NotJksPlugin\n")
+	b := newBuilder(t, d, home, dir)
+	did, _ := b.build()
+	expect(t, "build", did, map[string]string{"test": "ran"})
+	passed := 0
+	for _, c := range b.cases() {
+		if c.Outcome == "passed" {
+			passed++
+			continue
+		}
+		t.Errorf("case %v: %s %s\n%s", c.Test, c.Outcome, c.Message, c.Stack)
+	}
+	if want := 2; passed != want { // the fixture's GreeterTest's two
+		var why []string
+		for _, dg := range b.diagnostics() {
+			why = append(why, dg.Message)
+		}
+		t.Errorf("%d cases passed, want %d: %v; diagnostics: %s", passed, want, b.cases(), strings.Join(why, " | "))
+	}
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testrunner.boot;
 
+import java.io.IOException;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -9,18 +10,22 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * A test JVM's main class, the one class of jk's its class path holds, as Surefire's booter is the
- * one of Maven's: the class path is the tests' own (their classes, the module's test dependencies,
- * its siblings), and jk's test runner, with the JUnit Platform launcher and engines jk adds and
- * what only they bring ({@value #PATH}), loads in a loader below it. A test sees what the build
- * declared: a TestNG suite that asserts {@code org.opentest4j} is absent finds it absent, though
- * the TestNG engine needs it; nothing of the runner's is on its class path. The runner's loader is
- * the context loader of the thread that starts it; the tests run on a thread whose context loader
- * is the application's ({@code TestThread}).
+ * A test JVM's main class, with its runner loader the only classes of jk's its class path holds, as
+ * Surefire's booter is the one of Maven's: the class path is the tests' own (their classes, the
+ * module's test dependencies, its siblings), and jk's test runner, with the JUnit Platform launcher
+ * and engines jk adds and what only they bring ({@value #PATH}), loads in a loader below it. A test
+ * sees what the build declared: a TestNG suite that asserts {@code org.opentest4j} is absent finds
+ * it absent, though the TestNG engine needs it; nothing of the runner's is on its class path. The
+ * runner's loader is the context loader of the thread that starts it; the tests run on a thread
+ * whose context loader is the application's ({@code TestThread}). The runner's loader looks in its
+ * own path first: a member whose tests' class path holds jk's runner classes itself (jk's own pack
+ * host depends on the runner) must not run that copy, which would link against a launcher only the
+ * runner's loader holds; what the runner path lacks comes from the tests' class path and the JDK.
  */
 public final class TestBoot {
 
@@ -41,12 +46,61 @@ public final class TestBoot {
         }
         System.clearProperty(PATH);
         System.clearProperty(MAIN);
-        ClassLoader runner = new URLClassLoader("jk-test-runner", urls(path), ClassLoader.getSystemClassLoader());
+        ClassLoader runner = new RunnerLoader(urls(path), ClassLoader.getSystemClassLoader());
         Thread.currentThread().setContextClassLoader(runner);
         MethodHandle entry = MethodHandles.publicLookup()
                 .findStatic(
                         Class.forName(main, true, runner), "main", MethodType.methodType(void.class, String[].class));
         entry.invokeExact(args);
+    }
+
+    /**
+     * A loader that defines what its own path holds before asking its parent: the runner's classes
+     * are jk's even where the tests' class path holds a copy. Its path holds jk's runner and only
+     * the platform jars nothing of the tests' reaches, so no class the tests share is defined twice.
+     * A service jk's runner jar (the path's first entry) registers is looked up on its path alone:
+     * the runner's plugin lookup never meets the providers a member that depends on jk's plugins
+     * registers on the tests' class path. Every other lookup (the engines, the tests' classes)
+     * reaches the tests' class path as before. The test JVM reads this class from the boot
+     * directory beside {@link TestBoot}.
+     */
+    public static final class RunnerLoader extends URLClassLoader {
+        static {
+            registerAsParallelCapable();
+        }
+
+        private static final String SERVICES = "META-INF/services/";
+
+        /** jk's runner jar alone, asked whether it registers a service. */
+        private final URLClassLoader runnerJar;
+
+        RunnerLoader(URL[] urls, ClassLoader parent) {
+            super("jk-test-runner", urls, parent);
+            runnerJar = URLClassLoader.newInstance(urls.length == 0 ? urls : new URL[] {urls[0]}, null);
+        }
+
+        @Override
+        public Enumeration<URL> getResources(String name) throws IOException {
+            if (name.startsWith(SERVICES) && runnerJar.findResource(name) != null) return findResources(name);
+            return super.getResources(name);
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> c = findLoadedClass(name);
+                if (c == null && !name.startsWith("java.")) {
+                    try {
+                        c = findClass(name);
+                    } catch (ClassNotFoundException notOnTheRunnersPath) {
+                        // the tests' or the JDK's, through the parent
+                    }
+                }
+                if (c == null) return super.loadClass(name, resolve);
+                if (resolve) resolveClass(c);
+                return c;
+            }
+        }
     }
 
     /** The URLs of a class path's entries, in order. */
