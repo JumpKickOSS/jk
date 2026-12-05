@@ -563,6 +563,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was
   syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
+- **A job ends with its client: fixed** (branch `dev-stop2`, JK-AMXFZ). A killed `jk dev` client
+  left its session (app, sidecars) running twice in CI: jkd's connection closed `Done` before it
+  cancelled the request's context, and the submit's return disarmed the job's cancel. Fixed in
+  `internal/rpc` (cancel first) and `internal/daemon` (a submit or a closed connection cancels
+  what it leaves running), for every verb; reproduced deterministically by the new tests.
 - **Real projects: all eighteen build, test and guard** (`docs/scoreboard.md`, ticket JK-C6CFR).
   **The session series** (ticket JK-1MQH5, `docs/scoreboard.md` "Session series", main `28694998` plus
   the harness (`d0af4764`), every row on one tip; the second quiet box, one round, 2026-12-02): a seven-step

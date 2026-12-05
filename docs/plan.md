@@ -890,7 +890,12 @@ Java-only jk's `-O jsonl` ones, so its `example-dev-smoke.sh` runs unchanged: jk
 Not done: a Node member's own dev server as an inferred sidecar (the front end is served from the
 program's build), a root as a stack of programs, DevTools or class reload, the terminal keys, an
 MCP way to start a session; a sidecar's grandchild outlives a SIGKILL of jkd (its direct children
-die with jkd). hotel-reservations' session starts PostgreSQL and holds the program for it; the
+die with jkd). A killed client's session sometimes ran on (CI, twice, JK-AMXFZ): `rpc.Conn` closed
+`Done` before cancelling its handlers' contexts, so a submit whose stream woke on `Done` returned
+and stopped the `AfterFunc` meant to cancel its job before the cancel came. The Conn now cancels
+first (`TestHandlerSeesItsContextEndedWhenDoneCloses`), a submit cancels any job still running
+when it returns, and a closed connection cancels every job it submitted and did not detach, for
+every verb (`TestSubmitWhoseConnectionClosesFirstCancelsItsJob`, `TestSessionEndCancelsItsJobs`). hotel-reservations' session starts PostgreSQL and holds the program for it; the
 program then fails because the Java pack leaves `service`'s runtime dependency `postgresql` out
 of `rest`'s Boot jar (it passes the smoke with that one dependency declared in `rest`).
 
