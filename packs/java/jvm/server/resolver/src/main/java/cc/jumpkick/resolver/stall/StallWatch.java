@@ -95,20 +95,26 @@ public final class StallWatch {
         return DEFAULT_WINDOW_MS * HostLoad.factor(loadAverage, processors);
     }
 
-    /** Watch {@code solver} until {@link #stop}; nothing is started for a zero window. */
+    /**
+     * Watch {@code solver} until {@link #stop}; nothing is started for a zero window. The window
+     * opens here, on the caller's thread: the counter and the clock are read before the watcher is
+     * started, so time that passes before the watcher first runs counts as standing still.
+     */
     public void start(Thread solver) {
         if (windowNanos == 0L) return;
         synchronized (lock) {
             this.solver = solver;
             this.stopped = false;
-            this.watcher = SessionContext.startVirtual("jk-resolve-stall-watch", this::watch);
+            long opened = progress.getAsLong();
+            long openedAt = clock.nanos();
+            this.watcher = SessionContext.startVirtual("jk-resolve-stall-watch", () -> watch(opened, openedAt));
         }
     }
 
-    private void watch() {
+    private void watch(long opened, long openedAt) {
         long tickMs = Math.max(1L, Math.min(MAX_TICK_MS, TimeUnit.NANOSECONDS.toMillis(windowNanos) / 4));
-        long last = progress.getAsLong();
-        long lastAdvance = clock.nanos();
+        long last = opened;
+        long lastAdvance = openedAt;
         while (true) {
             try {
                 Thread.sleep(tickMs);
