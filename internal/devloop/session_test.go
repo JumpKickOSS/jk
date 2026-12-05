@@ -448,7 +448,9 @@ func TestAppProbe(t *testing.T) {
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	spec := Spec{App: Probe{Pattern: regexp.MustCompile(`Started \w+`), Timeout: 50 * time.Millisecond}}
+	// 500 ms, not 50: on CI's Windows runner the probe ran out before the test's line, said some
+	// 10 ms after the start, was read (run 47573996695: "not ready after 50ms", then the line).
+	spec := Spec{App: Probe{Pattern: regexp.MustCompile(`Started \w+`), Timeout: 500 * time.Millisecond}}
 	done := run(h, ctx, h.config(spec))
 	<-h.built
 	h.builds <- BuildResult{Program: program()}
@@ -462,7 +464,7 @@ func TestAppProbe(t *testing.T) {
 	h.changes <- []string{"src/A.java"}
 	<-h.built
 	h.builds <- BuildResult{Program: program()}
-	h.waitFor("the probe's failure", func() bool { return h.noted("the app was not ready after 50ms") })
+	h.waitFor("the probe's failure", func() bool { return h.noted("the app was not ready after 500ms") })
 	if h.count(protocol.EvDevReady) != 1 {
 		t.Fatal("dev-ready without the probe")
 	}
