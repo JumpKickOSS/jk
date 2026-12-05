@@ -569,6 +569,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   cancelled the request's context, and the submit's return disarmed the job's cancel. Fixed in
   `internal/rpc` (cancel first) and `internal/daemon` (a submit or a closed connection cancels
   what it leaves running), for every verb; reproduced deterministically by the new tests.
+- **`jk dev` ready means the app serves: fixed** (branch `dev-ready`, JK-PJGHB). With the app's
+  port held by another program, the session said `dev-ready` 0 ms after `app-started` on that
+  program's answer, then the app exited on "address already in use" (CI's TestDev, JK-CM5XW).
+  The session now names the holder before the start (pid and command: `/proc`, `lsof`, Windows'
+  TCP table), never counts its answers, never calls an exited app ready, and quotes the exit's
+  last lines; dev-ready on the fixture is unchanged (52.5 ms against 52.4 ms). Linux run; macOS
+  and Windows built and vetted, not run.
 - **Real projects: all eighteen build, test and guard** (`docs/scoreboard.md`, ticket JK-C6CFR).
   **The session series** (ticket JK-1MQH5, `docs/scoreboard.md` "Session series", main `28694998` plus
   the harness (`d0af4764`), every row on one tip; the second quiet box, one round, 2026-12-02): a seven-step

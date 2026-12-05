@@ -163,7 +163,11 @@ func (s *session) await(r *running, p Probe, alive time.Duration, what string) s
 	exited := func() string {
 		return fmt.Sprintf("%s exited (%d) before it was ready (%s); its last lines:\n%s", what, r.p.ExitCode(), p, r.tail())
 	}
+	h := r.held // the app's port, taken before it started: its answers are not the app's
 	late := func() string {
+		if h != nil {
+			return fmt.Sprintf("%s was not ready after %s (%s): port %d is still taken by %s; its last lines:\n%s", what, timeout, p, h.port, h, r.tail())
+		}
 		return fmt.Sprintf("%s was not ready after %s (%s); its last lines:\n%s", what, timeout, p, r.tail())
 	}
 	switch {
@@ -189,7 +193,10 @@ func (s *session) await(r *running, p Probe, alive time.Duration, what string) s
 		// second), then every probeEvery.
 		start := time.Now()
 		for {
-			if answers(s.ctx, p.URL) {
+			if h != nil && !h.still() {
+				h = nil
+			}
+			if h == nil && answers(s.ctx, p.URL) && !exitedNow(r) {
 				return ""
 			}
 			every := probeEvery
@@ -227,6 +234,7 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 	gen := s.appGen
 	s.mu.Unlock()
 	if old != nil {
+		s.remember(old)
 		old.p.Stop(s.c.AppGrace)
 		if old.release != nil {
 			old.release()
@@ -239,6 +247,17 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 	mod := module(program)
 	probe := s.c.Spec.App
 	r := newRunning(probe.Pattern != nil, probe)
+	// A port that answers before the app runs is another program's: said, and its answers never
+	// make the app ready. The port is the app's ready URL's, else the one its last run logged.
+	port := localPort(probe.URL)
+	if probe.URL == "" {
+		s.mu.Lock()
+		port = s.lastPort
+		s.mu.Unlock()
+	}
+	if r.held = takenBy(port, s.c.lookup); r.held != nil {
+		s.note(r.held.takenNote())
+	}
 	spec := ProcSpec{
 		Argv: append(slices.Clone(program.Argv), s.c.Args...), Dir: s.c.Dir, Label: "the app",
 		Env: env(s.c.Env, s.c.AppDotEnv, s.exportsFor(s.c.AppName)),
@@ -270,7 +289,7 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 		go func() {
 			if why := s.await(r, probe, 0, "the app"); why == "" {
 				s.send(msgAppReady{gen, probe.URL})
-			} else if why != "cancelled" {
+			} else if why != "cancelled" && !exitedNow(r) { // an exit is the loop's to report
 				s.send(msgAppFailed{gen, why})
 			}
 		}()
@@ -310,6 +329,7 @@ func (s *session) awaitLogged(gen int, r *running) {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	deadline := time.Now().Add(DefaultReadyTimeout)
+	h := r.held
 	for {
 		select {
 		case <-r.p.Done():
@@ -321,18 +341,35 @@ func (s *session) awaitLogged(gen int, r *running) {
 		r.mu.Lock()
 		port, last := r.port, r.last
 		r.mu.Unlock()
+		if h != nil && port > 0 && (h.port != port || !h.still()) { // another port it names is its own
+			h = nil
+		}
 		switch {
-		case port > 0 && PortAnswers(port):
+		case port > 0 && h == nil && PortAnswers(port) && !exitedNow(r):
 			s.send(msgAppReady{gen, fmt.Sprintf("http://localhost:%d", port)})
 			return
 		case port == 0 && StartedWithoutPort(r.started, last, time.Now(), s.c.quiet):
 			s.send(msgAppReady{gen, ""})
 			return
 		case time.Now().After(deadline):
-			s.send(msgAppFailed{gen, fmt.Sprintf("the app named port %d but nothing answered there within %s", port, DefaultReadyTimeout)})
+			why := fmt.Sprintf("the app named port %d but nothing answered there within %s", port, DefaultReadyTimeout)
+			if h != nil {
+				why = fmt.Sprintf("the app named port %d, which %s still holds, and jk dev cannot tell the app's answers there within %s", port, h, DefaultReadyTimeout)
+			}
+			s.send(msgAppFailed{gen, why})
 			s.send(msgAppReady{gen, ""})
 			return
 		}
+	}
+}
+
+// exitedNow reports whether r's process has exited (and its output is read).
+func exitedNow(r *running) bool {
+	select {
+	case <-r.p.Done():
+		return true
+	default:
+		return false
 	}
 }
 

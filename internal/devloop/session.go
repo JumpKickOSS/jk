@@ -116,8 +116,9 @@ type Config struct {
 
 	AppGrace, SidecarGrace time.Duration
 	// Clock hooks for tests.
-	after func(time.Duration) <-chan time.Time
-	quiet time.Duration // QuietReady
+	after  func(time.Duration) <-chan time.Time
+	quiet  time.Duration                                   // QuietReady
+	lookup func(port int, owners bool) ([]listener, error) // listeners
 }
 
 // ErrStopping is the cause a session ends with when jkd stops.
@@ -140,6 +141,7 @@ type session struct {
 	cars     []*car
 	app      *running
 	appGen   int
+	lastPort int // the port the app's latest run logged: the next run is checked for a holder there
 
 	exports map[string]string // JK_DEV_<NAME>_URL of every process with a ready URL
 }
@@ -166,6 +168,7 @@ type running struct {
 	port  int       // the last port its output named (LoggedPort)
 	hit   bool
 	ready bool
+	held  *held // the app's port was another program's when it started
 }
 
 func (r *running) line(l string) {
@@ -229,6 +232,9 @@ func Run(ctx context.Context, c Config) error {
 	}
 	if c.quiet <= 0 {
 		c.quiet = QuietReady
+	}
+	if c.lookup == nil {
+		c.lookup = listeners
 	}
 	if c.AppName == "" {
 		c.AppName = "app"
@@ -353,8 +359,12 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 		case msgCarFailed:
 			return &Failure{Msg: m.err.Error()}
 		case msgAppReady:
-			if m.gen == s.gen() {
+			// An app that has exited is never ready, whatever answered its probe.
+			if a := s.current(); m.gen == s.gen() && a != nil && !exitedNow(a) {
 				appReady, appURL = true, m.url
+				a.mu.Lock()
+				a.ready = true
+				a.mu.Unlock()
 			}
 		case msgAppFailed:
 			if m.gen == s.gen() {
@@ -363,13 +373,17 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 		case msgAppExited:
 			if m.gen == s.gen() {
 				s.c.Emit(&protocol.AppExited{Module: module(program), Pid: m.pid, Exit: m.code})
-				s.note(fmt.Sprintf("the app exited (%d); jk dev restarts it after the next successful build", m.code))
 				s.mu.Lock()
-				if s.app != nil && s.app.release != nil {
-					s.app.release()
+				a := s.app
+				if a != nil && a.release != nil {
+					a.release()
 				}
 				s.app = nil
 				s.mu.Unlock()
+				s.note(exitNote(a, m.code))
+				if a != nil {
+					s.remember(a)
+				}
 				appReady = false
 			}
 		case msgWatchError:
@@ -403,6 +417,38 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 				s.note("ready")
 			}
 		}
+	}
+}
+
+// exitNote says the app exited on its own. One that never became ready is a failed start: its last
+// lines say why (an address already in use), and a port another program held is named.
+func exitNote(a *running, code int) string {
+	const after = "jk dev restarts it after the next successful build"
+	if a == nil {
+		return fmt.Sprintf("the app exited (%d); %s", code, after)
+	}
+	a.mu.Lock()
+	ready := a.ready
+	a.mu.Unlock()
+	if ready {
+		return fmt.Sprintf("the app exited (%d); %s", code, after)
+	}
+	why := ""
+	if a.held != nil {
+		why = fmt.Sprintf("; port %d was taken by %s when it started", a.held.port, a.held)
+	}
+	return fmt.Sprintf("the app exited (%d) before it was ready%s; its last lines:\n%s\n%s", code, why, a.tail(), after)
+}
+
+// remember keeps the port a's run logged, for the next run's check.
+func (s *session) remember(a *running) {
+	a.mu.Lock()
+	port := a.port
+	a.mu.Unlock()
+	if port > 0 {
+		s.mu.Lock()
+		s.lastPort = port
+		s.mu.Unlock()
 	}
 }
 

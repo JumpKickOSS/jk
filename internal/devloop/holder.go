@@ -1,0 +1,162 @@
+package devloop
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// listener is one socket listening on a TCP port on this machine, as the OS lists it. id tells
+// sockets apart across two looks (a socket inode, a pid with its address); pid is 0 and cmd ""
+// when the OS does not say.
+type listener struct {
+	id   string
+	addr string
+	pid  int
+	cmd  string
+}
+
+// held is a port something other than this run of the app listened on before the app started: its
+// answers are not the app's. It stays held while every listener on the port is one of those; once
+// one of them goes, or a new one appears (the app's own, beside the other's on another address),
+// the port's answers may be the app's again.
+type held struct {
+	port   int
+	before []listener
+	// lookup is the OS's listener table (listeners); err when it cannot be read, and then the
+	// port is held for as long as it answers.
+	lookup func(port int, owners bool) ([]listener, error)
+	// The last answer of still and when it was given: a probe asks every 50 ms at first, and a
+	// look at the table can be a process (lsof).
+	at   time.Time
+	last bool
+}
+
+// holderSettle is how long the check before a start waits for a listener to go: the previous run
+// of the app, just stopped, may close its socket a moment after its process is reaped.
+const holderSettle = 250 * time.Millisecond
+
+// takenBy reports who listens on port before the app starts: nil when nobody does (the common
+// case costs one look at the OS's table, or one refused connection where there is none to read).
+func takenBy(port int, lookup func(int, bool) ([]listener, error)) *held {
+	if port <= 0 {
+		return nil
+	}
+	deadline := time.Now().Add(holderSettle)
+	for {
+		ls, err := lookup(port, false)
+		if err != nil {
+			if !PortAnswers(port) {
+				return nil
+			}
+			return &held{port: port, lookup: lookup}
+		}
+		if len(ls) == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			if named, err := lookup(port, true); err == nil && len(named) > 0 {
+				ls = named
+			}
+			return &held{port: port, before: ls, lookup: lookup}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// still reports whether the port is still held by the listeners found before the start, looking
+// at most every probeEvery. Only the goroutine that awaits the app's readiness calls it.
+func (h *held) still() bool {
+	if h == nil {
+		return false
+	}
+	if !h.at.IsZero() && time.Since(h.at) < probeEvery {
+		return h.last
+	}
+	h.last, h.at = h.look(), time.Now()
+	return h.last
+}
+
+func (h *held) look() bool {
+	now, err := h.lookup(h.port, false)
+	if err != nil || h.before == nil {
+		return PortAnswers(h.port)
+	}
+	if len(now) == 0 {
+		return false
+	}
+	for _, l := range now {
+		if !slices.ContainsFunc(h.before, func(b listener) bool { return b.id == l.id }) {
+			return false
+		}
+	}
+	return true
+}
+
+// String names the holders: "pid 4242 (node server.js) on 127.0.0.1", or "another program" where
+// the OS does not say.
+func (h *held) String() string {
+	var who []string
+	for _, l := range h.before {
+		if l.pid <= 0 {
+			continue
+		}
+		s := "pid " + strconv.Itoa(l.pid)
+		if l.cmd != "" {
+			s += " (" + l.cmd + ")"
+		}
+		if l.addr != "" {
+			s += " on " + l.addr
+		}
+		if !slices.Contains(who, s) {
+			who = append(who, s)
+		}
+	}
+	if len(who) == 0 {
+		return "another program"
+	}
+	return strings.Join(who, ", ")
+}
+
+// takenNote is what the session says when the app's port is taken before it starts.
+func (h *held) takenNote() string {
+	return fmt.Sprintf("port %d is already taken by %s: the app may fail to bind it, and jk dev does not count that program's answers as the app's", h.port, h)
+}
+
+// localPort is the port of a ready URL on this machine (localhost, a loopback address, or the
+// unspecified one), else 0: a probe of another host's port says nothing a local check can test.
+func localPort(rawURL string) int {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return 0
+	}
+	host := u.Hostname()
+	if !strings.EqualFold(host, "localhost") {
+		ip := net.ParseIP(host)
+		if ip == nil || !(ip.IsLoopback() || ip.IsUnspecified()) {
+			return 0
+		}
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n <= 0 || n > 65535 {
+		return 0
+	}
+	return n
+}
+
+// shortCmd trims a command line for a note.
+func shortCmd(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 100 {
+		s = s[:97] + "..."
+	}
+	return s
+}

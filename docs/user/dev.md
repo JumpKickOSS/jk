@@ -87,6 +87,18 @@ session's address when no sidecar is the front door; a program that prints no po
 after 3 s of quiet following its last line, or after 15 s if it has printed nothing (a first line
 can be late on a loaded machine). A probe that fails is said; the session goes on (the next save may fix it).
 
+Ready means this session's program is serving, not that something answers on its port. Before
+each start, the port of the `ready` URL (a `localhost`, loopback or `0.0.0.0` one), or with no
+`[dev]` probe the port the program's previous run printed, is checked; when another program
+already listens there the session says so, with its pid and command where the OS tells (Linux's
+`/proc`, macOS's `lsof`, Windows' TCP table): `port 8080 is already taken by pid 4242 (node
+server.js) on 127.0.0.1`. That program's answers never make the session ready: only once it lets
+go of the port, or the program starts listening beside it (another address on the same port),
+does the probe count. A program that has exited is never ready, and one that exits before it was
+ready is reported with its last lines (`listen tcp 127.0.0.1:8080: bind: address already in
+use`). The program speaks no protocol for any of this; a free port costs one refused connection
+(the OS's table on Windows) before the start.
+
 ## Environment
 
 The program and every sidecar get the environment of the shell `jk dev` was started from, less
