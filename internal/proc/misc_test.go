@@ -289,10 +289,16 @@ func TestPoolRunReapsOnTheLinger(t *testing.T) {
 	s := &starter{}
 	l, _ := p.Take(ctx, "a", -1, s.start)
 	l.Done(true)
-	deadline := time.Now().Add(5 * time.Second)
+	// Advance whenever Run has a timer armed, without waiting for one: Run arms a timer only while
+	// a worker idles, and a wake that races the timer makes it arm a second, so one advance is not
+	// always enough. Waiting for a timer each turn (BlockUntil) hung the test for its whole
+	// 25 minutes (CI run 47546075834): Run reaped between the turn's look at Idle and its wait, and
+	// with nothing idle no timer comes.
+	deadline := time.Now().Add(10 * time.Second)
 	for p.Idle() == 1 {
-		clock.BlockUntil(1)
-		clock.Advance(time.Minute)
+		if clock.Timers() > 0 {
+			clock.Advance(time.Minute)
+		}
 		if time.Now().After(deadline) {
 			t.Fatal("never reaped")
 		}
