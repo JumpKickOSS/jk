@@ -1701,8 +1701,10 @@ they need the network now and say so). Gaps closed, each with a test that failed
   `TestJavaPullUp`).
 Not closed, found here: a body edit to a file dropped other files' exact uses of its methods from graph
 answers until the next build (881 sites → 43 on jk's tree; closed on branch `fresh`, below); test sources turn exact about 87 s after a `build -S` (46 s after the first question on branch
-`graphlean`, the question's members first); jkd peaks at 251–275 MiB with a graph (target 200;
-593–601 before the parse helper was accepted on JVM trees, branch `graphlean`, `e2e/BENCH.md`);
+`graphlean`, the question's members first); jkd peaks at 268–275 MiB at the first question and
+308–344 MiB while the tests turn exact (target 200; 380–410 there before branch `graph-mem` held mapped
+pages to 24 MiB, 593–601 before the parse helper was accepted on JVM trees, `e2e/BENCH.md`; the rest is
+the linker's live set, JK-0ZJM5);
 an edit landing just after a build, before the graph read that build's report, counted as never
 compiled and the fresh-facts step skipped it (fixed on `graphlean`, `TestEditBeforeReportReadIsChanged`); `jk format --check` offline fails with a raw worker error when
 the formatter is not in the store; Scala's first resolve needs the network once (a version listing);
@@ -2187,7 +2189,8 @@ byte for byte the heap build: `TestDiskBuildMatchesHeap`), so no whole graph is 
 a refresh of 256 files or more has a helper process parse them into the fragment cache
 (`graphsvc.Config.ParseCommand`, `jkd graph-parse`, `TestParseHelper`); at most two graphs loaded
 (`MaxLoaded`, LRU), idle unload after 2 minutes, mapped pages released 15 s after the last
-question (`QuietDrop`); a rename's scoped build starts while the graph indexes
+question (`QuietDrop`), and while the graph is worked on at most 24 MiB of them resident (`graph.MappedBudget`,
+Linux, branch `graph-mem`); a rename's scoped build starts while the graph indexes
 (`refactor.exactViewOverlapped`, `graphsvc.Service.Files`). Every query equals the heap-linked
 graph's on this repository and jk's Java tree through edits, a restart and a rebuild
 (`TestAnswersEqualOnTree`). On jk's tree: the first question 9.6 s at a jkd peak of 273 MiB (626

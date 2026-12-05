@@ -8732,3 +8732,72 @@ Builds faster and smaller; tests within the noise, commons-text's test peak mixe
 Java-only jk was not re-measured: its workers go through the same compile layer and get the loader
 change, not the thread count.
 
+
+## Branch `graph-mem`: what holds jkd's bytes with a graph, and mapped pages held to a budget (2026-12-05, JK-GAK9C)
+
+**Harness.** jk's Java tree (`packs/java/jvm`), `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_GRAPH=1`
+(the cold build, the first graph question, the 130 s idle window in which the background test
+compile and its 3,000-line refresh run, the edits) and `TestJavaTestsExactCost` with
+`JK_E2E_TESTSEXACT_ALONE=1` (the first question, then one every 2 s until the answer is exact: the
+background test compile's reports arriving), each arm its own worktree and assembled pack, run
+back to back under the heavy lock on the workstation (Ryzen 9 7900X, 24 CPUs, 30 GiB), every run
+checked `PASS`. Beside the tests' own 4 Hz tree sampler, jkd's process alone (the parse helper, a
+child `jkd`, apart) at 5 Hz from `/proc/<pid>/status` (RSS / anon / file pages) and at 2 Hz from
+`/proc/<pid>/smaps` by mapping; heap profiles at each new high (`JKD_HEAP_PEAKS`); for the cause, a
+temporary build logging anon and each graph file's resident pages at every step of a refresh,
+write, warm-up and freeze (not kept). The Java-only jk has no graph service: no other arm.
+
+**Main reproduces the loss** (`addfdaf0`, loads 1–11): jkd's own peak 275–291 MiB around the first
+question and 380–410 MiB while the tests turn exact (the ticket's 251–275 were the test sampler's
+first-question figure; that sampler gives 240–284 here). By mapping, at the tests-exact peaks:
+anon 190–234 MiB, the mapped snapshot 66–128, the frozen linker 35–47, the delta 6–17, the binary
+24. The parse helper (its own process) 474–528 MiB.
+
+**Where the bytes were.**
+- *Mapped pages no pass let go*: a refresh that applied 70–1,500 report lines faulted in 33–47 MiB
+  of the frozen linker (its string lookups while facts are put) and its link 72–115 MiB of the
+  snapshot (the overlay looks up the base's edges of every file changed since the base: thousands
+  of test files), and they stayed until the 15 s quiet drop; every question was 2 s apart.
+- *Heap headroom*: report refreshes run at the default GOGC: applying one report of 384 lines grew
+  anon 60–70 MiB (heap objects +25–40 MiB over a ~80 MiB live set: the reports' JSON decoding,
+  `Linker.Put`). In 20 s of that phase jkd allocated 5.3 GB: 1.4 GB in three synchronous base
+  rebuilds (`compactOnDisk`, the 4.2–4.8 s refreshes), 1.1 GB decoding report lines, 0.45 GB
+  building overlays.
+- *The first index's end*: ~120 MiB live (the linker's string table 44 MB, its id index 11,
+  fragments decoded in flight 14–30: 96 at once on 24 CPUs) and up to ~200 MiB of heap objects
+  while the base is built on disk and the linker frozen: anon 178–239 MiB for 1–2 s, 410 once.
+
+**The change**: a trimmer in `internal/graph` holds the file-backed resident set within 24 MiB
+(`graph.MappedBudget`) of what it is with every graph mapping let go; graphsvc nudges it (a
+question, a refresh, a write, a warm-up), it checks every 10 ms for 2 s after, backs off to 1 s,
+stops when nothing is mapped; Linux only (`/proc/self/statm`). A sequential read faults 200 MiB of
+cached pages in about 1 ms, so the trimmer bounds what lingers, not a burst: single samples of
+100–129 MiB of snapshot pages remain (a new base's warm-up, run twice: JK-E9CMA).
+
+| pair | `TestSelfHostJavaTree` jkd peak, 5 Hz: RSS (anon, file) | first answer | `TestJavaTestsExactCost` jkd peak, 5 Hz | refreshes' wall (8 unless said) | exact after |
+|---|---|---|---|---|---|
+| 1 main / branch (loads 7.3, 4.7) | 275 (185, 90) / 268 (190, 78) | 8.72 / 8.60 s | 389 (234, 154) / **308** (199, 108) | 19.9 / 19.9 (9) s | 50 / 49 s |
+| 2 (3.9, 7.2) | 288 (194, 94) / 275 (155, 119) | 8.61 / 8.56 s | 383 (194, 189) / **335** (223, 112) | 19.5 / 19.4 s | 46 / 47 s |
+| 3 (5.8, 4.6) | 282 (161, 120) / 268 (242, 26) | 8.58 / 8.63 s | 410 (221, 189) / **344** (223, 121) | 17.5 (10) / 19.2 s | 49 / 46 s |
+
+**The tests-exact phase −45 to −81 MiB in all three pairs** (mapped pages at the peak 154–189 →
+108–121); the first question's and idle window's peak −7 to −14 MiB (anon-bound, within the
+spread of a single pair). Level: the first answer, the time to exact, each refresh's report apply
+and link (overlay links 0.60–1.18 against 0.67–1.31 s, base rebuilds 3.62–5.02 against
+3.88–4.45 s), the edits (body 1.32–1.43 / 1.34–1.38 s, ABI 12.7–13.3 / 12.7–13.2 s, jkd 158–200 /
+135–161 MiB). **The target is not met**: jkd stays over 200 MiB at the first index's end (anon
+178–242) and through the tests-exact phase (anon 199–223 plus bursts).
+
+**Tried, not kept.**
+- Report refreshes at the exact pass's GOGC (25), with the trimmer, three pairs, then each half
+  alone, two runs each: GOGC alone cut that phase's anon peak 209–217 → 160–165 MiB but the apply
+  took 25–40 % longer (442 lines 0.21 → 0.26–0.30 s) and the refreshes 20.5–20.6 s against
+  18.8–19.9; the trimmer alone left them at 19.4–20.5 (the base's spread). A slower refresh row
+  for memory is the owner's call: JK-B5FPE.
+- A 150 MiB soft memory limit over the index and report work (`IndexMemoryLimit`): first answer
+  8.8 → 14.0–14.6 s, peak still 248 MiB (the live set is above it).
+
+Left: the linker's live set at the first index's end (JK-0ZJM5); base rebuilds on the answer's
+path while reports arrive (JK-DX2AP); a base warmed twice (JK-E9CMA); a byte budget across
+workspaces (this ticket's third item, not started); macOS and Windows (the trimmer does not run
+there; the passes' own drops remain).
