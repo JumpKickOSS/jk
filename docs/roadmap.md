@@ -290,7 +290,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   first build keeps the import's pack host, a jar the resolve fetched is not downloaded again, and
   a repository's not-found outlives the pack host process. Fresh home, `build -S` alone:
   spock-example is level (2.1–3.0 against 2.1–4.7 s), assertj still loses (19.9–23.5 against
-  14.6–15.1 s: its resolve, then tool resolves one after another).
+  14.6–15.1 s on the quiet box). Since branch `tool-resolve` its Kotlin compiler's closure starts
+  with the resolve, not at its member's turn, and a closure's jars come down at once: on the
+  workstation its resolve went 12.6–14.5 → 11.3–11.9 s and its build 20.4–22.2 → 18.8–20.3 s (six
+  alternated pairs, locks identical); what is left is the members' graphs solved one after another.
   **The JVM tree** (branch `jvmtree`, `e2e/BENCH.md` "The JVM tree"): the pack's planner, compiler and
   test driver are one JVM, `jk-java`, and a cold suite forks at most two test JVMs; measured against
   the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and

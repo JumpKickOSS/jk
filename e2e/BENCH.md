@@ -7914,3 +7914,75 @@ run). Test step wall s / tree peak MiB (load): main 34.2 / 2,638 (5.8), 35.0 / 2
 31.7 / 2,689 (3.6), 32.8 / 2,478 (3.1), 32.5 / 2,820 (3.2). **34.2 → 32.5 s median** (−0.5 to −3.9 s,
 every pair), peaks level (2,551 → 2,478 median, ranges overlapping); build 9.0 → 9.2 s, 877 → 780
 MiB. The 52 → 47 s of the quiet box was not re-measured (the box was not used).
+
+## Branch `tool-resolve`: compiler closures no longer wait for their member's turn (2026-12-04, worker w-toolres, JK-XJXJ6)
+
+The scoreboard's harness (`TestRealProjects/assertj`, `JK_E2E_SCOREBOARD_UNTIL=build`, Go jk only,
+fresh private home and empty stores each run, `JK_PHASES` on) on the workstation (24 CPUs, shared
+with other workers; each run started below a one-minute load of 4, inside the heavy lock, its load
+beside it). Main is `cfb20786`. Build wall s (`success` read on every run), `deps/resolve` s from the
+phase trace, build peak MiB. Every lock (`jk-lock.toml`) of the 27 cold runs this branch made, main's
+and every variant's, is byte-identical to main's first.
+
+**Where the wall went (main, before any change).** Two cold builds: 25.6 s (Central answered 429
+six times) and 21.6 s; `deps/resolve` 17.6 and 13.6 s of it. The ticket's reading holds and is
+sharper. jstack samples of the pack host (one a second) show one thread: about 8 s in
+`LockOrchestrator.lock` (the members' graphs, one member after another in `Resolutions.resolve`),
+then 4.4 s or more in `CompilerPins.resolve`, which fetched each compiler jar in turn
+(`tryFetchArtifact` in a loop). The trace's last 6.5 s (base 1) were tool work in sequence: the
+TestNG engine's closure (0.5 s), Groovy 4.0.24 (0.5 s), Groovy 5.0.4 (0.55 s), the Kotlin stdlib
+(0.3 s), then Kotlin's build-tools closure, its jars one at a time, of which
+`kotlin-compiler-embeddable` alone (about 60 MB) took 3.5–4.3 s. That jar could only start when the
+Kotlin member's turn came, at about 10–11 s.
+
+**First try: no gain.** Each closure's jars at once (`CompilerPins.resolve` through
+`ArtifactFanOut`), a member's compilers at once, `ToolPins`' closures and digests at once, and
+each member's tool pinning run beside the next members' solves (four at once, answers taken in
+member order). Four alternated pairs (ABBA), main against this: build 22.6 / 24.5, 20.7 / 20.4,
+20.7 / 21.8, 20.7 / 21.2 s; resolve 14.8 / 16.6, 13.1 / 12.6, 12.7 / 13.8, 12.9 / 13.4 s: level,
+inside the noise. The trace said why: the Kotlin jars now came down together, but the critical
+path is the one large compiler jar, which concurrency does not shorten, and it still started at
+its member's turn.
+
+**What changed.** A Kotlin or Scala compiler's version is known before its member's graph is
+solved (the lock's tool versions, which the solve is stamped with), so a `lock` or `update` resolve
+(not frozen, offline or adopting) starts those closures as the request starts: one walker thread,
+one closure at a time, each resolved once by whoever asks first, the member's `CompilerPins`
+taking the walker's answer (`CompilerWarm`). Kept from the first try: a closure's jars at once and
+a member's compilers at once (`CompilerPins`), and `ToolPins`' closures, digests and URL files at
+once, all taken in the order asked. Dropped: running members' tool pinning beside the next
+solves, which an ablation (two ABBA pairs, the early start with and without it: 19.1, 19.5 against
+20.3, 18.7 s) showed added nothing. Groovy's compiler stays at its member's turn: its version is
+the solved graph's `org.apache.groovy:groovy` (floored to 5.0.4 here), not known before.
+
+| pairs (ABBA) | main build | after build | main resolve | after resolve | main peak | after peak |
+|---|---|---|---|---|---|---|
+| with the early start, plus the members' stages (4) | 21.0, 21.4, 20.8, 21.7 | 19.5, 19.3, 19.1, 20.3 | 13.3, 13.6, 13.5, 14.0 | 11.7, 11.4, 11.4, 11.7 | 856, 792, 1003, 841 | 828, 776, 834, 829 |
+| final, the early start without the stages (2) | 22.2, 20.4 | 18.8, 19.6 | 14.5, 12.6 | 11.3, 11.9 | 799, 765 | 746, 918 |
+
+Start loads 1.2–3.9. After was faster in all six pairs: build 0.8–3.4 s less (medians 21.2 against
+19.4 s), resolve 0.7–3.3 s less. Peaks are inside the spread both sides show (735–1003 MiB on
+main and after alike), so no memory change is claimed. In the after trace
+`kotlin-compiler-embeddable` comes down at 2.7–6.9 s, under the members' solves; the resolve's
+last second is now the Groovy member's graph and its compiler (Groovy 5.0.4, 0.5 s).
+
+**The gap that is left** is not tool closures: the members' graphs are solved one after another
+(about 2.5 to 11 s of the resolve), and the Java-only jk resolved its graph in its import, not its
+build. The Java-only jk was not run here (14.3–15.1 s on the quiet box, JK-6GA6J), so the gap on
+this machine is not measured. Ticket filed for the serial member solves.
+
+**Tests.** `CompilerPinsTest.a_compilers_closure_jars_are_fetched_at_once`: a repository over
+local HTTP answers no jar until all three of the closure's are asked for together; it fails on
+main's loop (the closure goes unpinned) and passes after; the rows are checked against the solve's
+own order and each jar's digest. `CompilerWarmTest`: the member takes the walker's closure and
+does not resolve it again; another member's or compiler's closure is its own; a closure the
+stopped walker left is resolved by its member; `OFF` resolves every ask.
+
+**Not done.** `ToolPins`' concurrency has no project in these runs that pins several step-tool
+closures (assertj pins none), so its gain is unmeasured; its rows and first-failure order are
+kept, with one difference: a floating tool version that fails to resolve in a later module is now
+met before an earlier module's closure failure. The background resolve after `jk import`
+(JK-XJXJ6's item 4) is out of scope, as written in `resolve-costs` above: a jkd job of its own,
+visible, time-capped, read-only (`ResolveOnly`, no lock written, so it warms the pack host's memos
+and the stores, not the plan cache), cancelled by the next job or a manifest change, never started
+by a non-interactive import. mockito's import and build peak were not re-measured.

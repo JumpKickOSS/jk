@@ -310,6 +310,18 @@ bind's 0.4–0.7 s after a fresh home's resolve → under 1 ms). Locks byte-iden
 assertj and spring-petclinic. Open: assertj's fresh-home build (19.9–23.5 against 14.6–15.1 s), and
 a background resolve after `jk import` (written up, not built).
 
+**Tool closures in the resolve, branch `tool-resolve` (2026-12-04, JK-XJXJ6).** A cold resolve
+fetched each compiler jar in turn and started a member's compiler closure only at its turn, so
+Kotlin's 60 MB compiler jar was assertj's resolve's last 3.5–4.3 s. Now Kotlin's and Scala's
+compiler closures start as the resolve starts (`CompilerWarm`: their versions are the lock's tool
+versions, known before any graph is solved), a closure's jars and a member's compilers are fetched
+at once, and `ToolPins`' closures and digests too. assertj from a fresh home on the workstation,
+six alternated pairs: resolve 12.6–14.5 → 11.3–11.9 s, build 20.4–22.2 → 18.8–20.3 s, locks
+byte-identical (`e2e/BENCH.md`, "Branch `tool-resolve`"). Running each member's tool pinning beside
+the next members' solves was measured and won nothing; left out. Open: the members' graphs are
+solved one after another (the gap that is left), `ToolPins`' gain is unmeasured, and the background
+resolve after `jk import`.
+
 **Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
 lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by
 hand) are planned where the verb runs the guard lanes and judges (`jk guard`, `jk test -g`; not
