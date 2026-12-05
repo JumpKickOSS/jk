@@ -416,6 +416,11 @@ public final class PackHostMain {
                     "-XX:+UseCompactObjectHeaders",
                     "-XX:ParallelGCThreads=8",
                     "-XX:ConcGCThreads=2",
+                    // Four JIT compiler threads, as jk's engine ran (HotSpot starts 12 on 16 to 31
+                    // cores, 4 on 8 to 12): on jk's tree on 24 cores the C1/C2 threads took 71 of a
+                    // cold build's 150 CPU-s, not 115 of 199, at the same wall or better, and a warm
+                    // ABI edit 9-14 CPU-s of JIT, not 21-31 (e2e/BENCH.md, "Branch jit-cpu").
+                    "-XX:CICompilerCount=4",
                     "-XX:G1PeriodicGCInterval=30000",
                     "-XX:-G1PeriodicGCInvokesConcurrent",
                     "-XX:MinHeapFreeRatio=10",

@@ -126,6 +126,7 @@
       "-XX:+UseCompactObjectHeaders",
       "-XX:ParallelGCThreads=8",
       "-XX:ConcGCThreads=2",
+      "-XX:CICompilerCount=4",
       "-XX:G1PeriodicGCInterval=30000",
       "-XX:-G1PeriodicGCInvokesConcurrent",
       "-XX:MinHeapFreeRatio=10",

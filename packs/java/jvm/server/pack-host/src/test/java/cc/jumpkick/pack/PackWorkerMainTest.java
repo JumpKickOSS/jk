@@ -173,7 +173,10 @@ class PackWorkerMainTest {
                         "-XX:InitialHeapSize=64m",
                         "-XX:MinHeapSize=16m",
                         "-XX:MarkStackSize=512K",
-                        "-XX:SoftRefLRUPolicyMSPerMB=1")
+                        "-XX:SoftRefLRUPolicyMSPerMB=1",
+                        // Four JIT compiler threads: HotSpot's own count on 24 cores, 12, spent more
+                        // CPU compiling than the compiles it served.
+                        "-XX:CICompilerCount=4")
                 .doesNotContain("-Xms64m");
         assertThat(argv).noneMatch(a -> a.toString().startsWith("-XX:GCTimeRatio"));
     }
