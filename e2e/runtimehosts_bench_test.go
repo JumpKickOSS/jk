@@ -21,6 +21,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -811,13 +812,20 @@ func TestRuntimeHostsJkd(t *testing.T) {
 			out.logf(t, "%s: exit %d; %s; %d error diagnostics", name, r.code, lastLabel(r.stdout), strings.Count(r.stdout, `"severity":"error"`))
 		}
 		if name == "whole test suite" {
-			ok = r.code == 0 || r.code == 4 // failures are counted, not fatal
+			ok = r.code == 0 || r.code == 4 // failed cases are counted (the copy's known ones), not fatal
 			var total, failed int
 			for _, m := range workspaceMembers(t, tree) {
 				c := countCases(t, r.stdout, m)
 				total, failed = total+c.total, failed+c.failed
 			}
 			out.logf(t, "tests: %d cases, %d failed (exit %d)", total, failed, r.code)
+			// A test JVM that ended before its suite did is a failure of the run, never a timing
+			// (JK-AZ9ZS: 14 members' JVMs could not load the launcher, the suite ended in 40 s
+			// and the bench timed that).
+			if died := testStepErrors(r.stdout); len(died) > 0 {
+				ok = false
+				t.Errorf("whole test suite: %d test steps ended in an error: %s", len(died), strings.Join(died, "; "))
+			}
 		}
 		return ok, r.wall, r.stdout + r.stderr
 	}
@@ -1253,4 +1261,31 @@ func TestRuntimeHostsGC(t *testing.T) {
 	}
 	out.logf(t, "| %s | settled +60 s | %s MiB |", cell, strings.Join(parts, ", "))
 	stopAndWait(t, e)
+}
+
+// testStepErrors are the error diagnostics of the test steps in a jsonl run's output, one line
+// each (member: message): a test JVM that exited before its suite finished, not a failed case.
+func testStepErrors(stdout string) []string {
+	var out []string
+	for _, l := range strings.Split(stdout, "\n") {
+		if !strings.Contains(l, `"severity":"error"`) {
+			continue
+		}
+		var ev struct {
+			Member     string `json:"member"`
+			Step       string `json:"step"`
+			Diagnostic struct {
+				Severity, Message string
+			} `json:"diagnostic"`
+		}
+		if json.Unmarshal([]byte(l), &ev) != nil || ev.Diagnostic.Severity != "error" || !strings.HasSuffix(ev.Step, ":test") {
+			continue
+		}
+		msg, _, _ := strings.Cut(ev.Diagnostic.Message, "\n")
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		out = append(out, ev.Member+": "+msg)
+	}
+	return out
 }
