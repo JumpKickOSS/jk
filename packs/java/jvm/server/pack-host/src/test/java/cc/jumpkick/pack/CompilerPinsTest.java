@@ -219,15 +219,18 @@ class CompilerPinsTest {
                     .resolve(List.of(new Dependency("org.apache.groovy:groovy", VersionSelector.parse("=" + v))))
                     .modules()
                     .values()
-                    .forEach(mod -> solved.add(mod.coordinate().module() + ":" + mod.coordinate().version()));
+                    .forEach(mod -> solved.add(
+                            mod.coordinate().module() + ":" + mod.coordinate().version()));
             assertThat(pinned.tools().subList(1, 4))
                     .extracting(row -> row.coordinate() + ":" + row.version())
                     .containsExactlyElementsOf(solved);
             for (ToolEntry row : pinned.tools().subList(1, 4)) {
                 String jar = row.coordinate().replace('.', '/').replace(':', '/') + "/" + row.version();
-                String name = row.coordinate().substring(row.coordinate().indexOf(':') + 1) + "-" + row.version() + ".jar";
+                String name =
+                        row.coordinate().substring(row.coordinate().indexOf(':') + 1) + "-" + row.version() + ".jar";
                 assertThat(row.sha256Hex(null))
-                        .isEqualTo(Hashing.sha256Hex(Files.readAllBytes(repo.resolve(jar).resolve(name))));
+                        .isEqualTo(Hashing.sha256Hex(
+                                Files.readAllBytes(repo.resolve(jar).resolve(name))));
             }
         } finally {
             System.clearProperty("jk.m2.local");
@@ -244,13 +247,13 @@ class CompilerPinsTest {
                 "<project><modelVersion>4.0.0</modelVersion><groupId>" + g + "</groupId><artifactId>" + a
                         + "</artifactId><version>" + v + "</version>" + deps + "</project>");
         for (String file : List.of(a + "-" + v + ".jar", a + "-" + v + ".pom")) {
-            Files.writeString(
-                    d.resolve(file + ".sha1"), Hashing.hashHex("SHA-1", Files.readAllBytes(d.resolve(file))));
+            Files.writeString(d.resolve(file + ".sha1"), Hashing.hashHex("SHA-1", Files.readAllBytes(d.resolve(file))));
         }
         Files.writeString(
                 d.getParent().resolve("maven-metadata.xml"),
-                "<metadata><groupId>" + g + "</groupId><artifactId>" + a + "</artifactId><versioning><versions><version>"
-                        + v + "</version></versions></versioning></metadata>");
+                "<metadata><groupId>" + g + "</groupId><artifactId>" + a
+                        + "</artifactId><versioning><versions><version>" + v
+                        + "</version></versions></versioning></metadata>");
     }
 
     /** A member that compiles Groovy, at jk's default Groovy. */

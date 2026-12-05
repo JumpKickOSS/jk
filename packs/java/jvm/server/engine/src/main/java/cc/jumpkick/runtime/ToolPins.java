@@ -118,7 +118,9 @@ public final class ToolPins {
         for (int i = 0; i < closureAsks.size(); i++) {
             ToolEntry row = closureRows.get(i).get();
             closures.add(row);
-            for (String jar : row.closure()) closureJars.putIfAbsent(Coordinate.parse(jar), closureAsks.get(i).repos());
+            for (String jar : row.closure())
+                closureJars.putIfAbsent(
+                        Coordinate.parse(jar), closureAsks.get(i).repos());
         }
         if (wanted.isEmpty() && urls.isEmpty() && closures.isEmpty()) return lock.withTools(List.of());
         progress.label("lock tools");
@@ -184,7 +186,8 @@ public final class ToolPins {
         for (int i = 0; i < jars.size(); i++) {
             Coordinate coord = jars.get(i).getKey();
             if (rows.stream().anyMatch(row -> row.pins(coord))) continue;
-            rows.add(ToolEntry.single(coord, Objects.requireNonNull(jarDigests.get(i).get())));
+            rows.add(ToolEntry.single(
+                    coord, Objects.requireNonNull(jarDigests.get(i).get())));
         }
         return lock.withTools(rows);
     }

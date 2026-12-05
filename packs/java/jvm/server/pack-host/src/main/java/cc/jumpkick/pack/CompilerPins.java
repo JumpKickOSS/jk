@@ -236,8 +236,8 @@ final class CompilerPins {
         } catch (IOException | RuntimeException unresolved) {
             // Offline, or a repository without the compiler: the lock goes without its rows,
             // and the compile says so (check) rather than the resolve failing.
-            Log.info("pack-host: the " + c.name() + " compiler "
-                    + c.root().toGav() + " is not pinned: " + unresolved.getMessage());
+            Log.info("pack-host: the " + c.name() + " compiler " + c.root().toGav() + " is not pinned: "
+                    + unresolved.getMessage());
             return null;
         }
     }

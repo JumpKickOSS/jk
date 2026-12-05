@@ -199,7 +199,9 @@ final class Resolutions {
                             "message",
                             "resolving " + m.name() + ": " + J.why(e),
                             "location",
-                            J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
+                            J.obj(
+                                    "file",
+                                    m.dir().resolve(ManifestNames.MANIFEST).toString())));
                     continue;
                 }
                 byMember.put(id, r);

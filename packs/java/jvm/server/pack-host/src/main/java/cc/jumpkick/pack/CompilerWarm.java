@@ -38,7 +38,8 @@ final class CompilerWarm implements AutoCloseable {
     /** One closure, as {@link CompilerPins} resolves it: null when it is not pinned. */
     @FunctionalInterface
     interface Closure {
-        @Nullable List<ToolEntry> resolve() throws InterruptedException;
+        @Nullable
+        List<ToolEntry> resolve() throws InterruptedException;
     }
 
     /** The walk over a request's members, given the warm to start closures on. */
@@ -52,6 +53,7 @@ final class CompilerWarm implements AutoCloseable {
     private final CountDownLatch stopped = new CountDownLatch(1);
     /** The walker's start, claimed by its body or by a close that reached it first. */
     private final AtomicBoolean claimed = new AtomicBoolean();
+
     private @Nullable Future<?> walker;
 
     private CompilerWarm() {}
@@ -77,7 +79,8 @@ final class CompilerWarm implements AutoCloseable {
      * Member {@code member}'s closure of {@code compiler}: the answer another asker already
      * started, waited for, else {@code resolve}'s, which a later asker then waits for.
      */
-    @Nullable List<ToolEntry> closure(String member, CompilerPins.Compiler compiler, Closure resolve)
+    @Nullable
+    List<ToolEntry> closure(String member, CompilerPins.Compiler compiler, Closure resolve)
             throws InterruptedException {
         if (this == OFF) return resolve.resolve();
         String key = member + "\0" + compiler.root() + "\0" + compiler.withSpecs();

@@ -21,8 +21,8 @@ class CompilerWarmTest {
     private static final CompilerPins.Compiler KOTLIN = new CompilerPins.Compiler(
             "Kotlin", List.of(Coordinate.of("org.jetbrains.kotlin", "kotlin-build-tools-impl", "2.4.10")));
 
-    private static final List<ToolEntry> ROWS =
-            List.of(ToolEntry.single(Coordinate.of("org.jetbrains.kotlin", "kotlin-build-tools-impl", "2.4.10"), "0".repeat(64)));
+    private static final List<ToolEntry> ROWS = List.of(ToolEntry.single(
+            Coordinate.of("org.jetbrains.kotlin", "kotlin-build-tools-impl", "2.4.10"), "0".repeat(64)));
 
     @Test
     void the_member_takes_the_walkers_closure_and_does_not_resolve_it_again() throws Exception {
