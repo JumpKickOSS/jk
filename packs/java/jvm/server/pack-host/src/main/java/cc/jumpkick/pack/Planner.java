@@ -83,6 +83,15 @@ final class Planner {
         this.graph = new SiblingGraph(members);
     }
 
+    /**
+     * The verbs whose plans hold the members' main compiles: every verb {@link Want#of} plans, not
+     * format, audit, deny or uninstall (planned from sources or the lock alone, {@link #planAll}) nor
+     * lock (a resolution only). jkd asks for early resolutions only for these (stepKinds' verbs).
+     */
+    static final List<String> COMPILE_VERBS = List.of(
+            "build", "test", "run", "compile", "check", "vet", "lint", "package", "dist", "native", "docs",
+            "assemble", "image", "guard", "install", "publish");
+
     /** What a verb plans for each member; {@code program} marks a member's main for {@code jk run}. */
     record Want(boolean jar, boolean tests, boolean runTests, boolean program) {
         static Want of(String verb, Map<String, Object> request) {

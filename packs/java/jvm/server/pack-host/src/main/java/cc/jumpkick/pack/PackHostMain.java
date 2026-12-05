@@ -712,8 +712,19 @@ public final class PackHostMain {
                     J.obj("kind", Plugins.KIND_STEP, "label", "plugin step", "stage", "generate"),
                     J.obj("kind", SourceTemplates.KIND, "label", "source templates", "stage", "generate"),
                     J.obj("kind", BuildLogic.KIND, "label", "build logic", "stage", "generate"),
-                    // A member's main compiles may run while the resolve runs (Planner.early).
-                    J.obj("kind", Planner.KIND_COMPILE, "label", "compile", "stage", "compile", "early", true),
+                    // A member's main compiles may run while the resolve runs (Planner.early), for
+                    // the verbs that plan them.
+                    J.obj(
+                            "kind",
+                            Planner.KIND_COMPILE,
+                            "label",
+                            "compile",
+                            "stage",
+                            "compile",
+                            "early",
+                            true,
+                            "verbs",
+                            Planner.COMPILE_VERBS),
                     J.obj("kind", Planner.KIND_TEST, "label", "test", "stage", "test"),
                     J.obj("kind", Planner.KIND_JAR, "label", "jar", "stage", "package"),
                     J.obj("kind", Planner.KIND_FORMAT, "label", "format", "stage", "check"),
