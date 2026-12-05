@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$PWD"
-work="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-channels-test.XXXXXX")"
+work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/var/tmp}}/jk-channels-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 fail() { echo "channels-test.sh: FAIL: $*" >&2; exit 1; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }

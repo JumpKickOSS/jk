@@ -46,7 +46,7 @@ from="$src"
 [ -f "$from/SHA256SUMS.sig" ] || die "$src has no SHA256SUMS.sig of $version"
 from="$(cd "$from" && pwd)"
 
-work="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-channels.XXXXXX")"
+work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/var/tmp}}/jk-channels.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 distcmd="$work/jk-dist$(go env GOEXE)"
 go build -o "$distcmd" ./internal/release/cmd/jk-dist
