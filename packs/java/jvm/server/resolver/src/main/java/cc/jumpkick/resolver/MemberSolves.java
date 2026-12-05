@@ -112,7 +112,8 @@ public final class MemberSolves {
             }
             boolean taken = false;
             try {
-                for (int i = 0; i < futures.size(); i++) taker.take(i, futures.get(i).get());
+                for (int i = 0; i < futures.size(); i++)
+                    taker.take(i, futures.get(i).get());
                 taken = true;
             } catch (ExecutionException e) {
                 Throwable cause = e.getCause();

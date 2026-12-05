@@ -117,16 +117,17 @@ class MemberSolvesTest {
     void a_taker_that_throws_cancels_the_solves_still_running() {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch cancelled = new CountDownLatch(1);
-        List<MemberSolves.Job<String>> jobs = List.of(new MemberSolves.Job<>(MIB, () -> "first"), new MemberSolves.Job<>(MIB, () -> {
-            started.countDown();
-            try {
-                Thread.sleep(10_000);
-            } catch (InterruptedException e) {
-                cancelled.countDown();
-                throw e;
-            }
-            return "second";
-        }));
+        List<MemberSolves.Job<String>> jobs =
+                List.of(new MemberSolves.Job<>(MIB, () -> "first"), new MemberSolves.Job<>(MIB, () -> {
+                    started.countDown();
+                    try {
+                        Thread.sleep(10_000);
+                    } catch (InterruptedException e) {
+                        cancelled.countDown();
+                        throw e;
+                    }
+                    return "second";
+                }));
         assertThatThrownBy(() -> new MemberSolves(2, 64 * MIB).runInOrder(jobs, (index, result) -> {
                     assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
                     throw new IOException("taking " + result);
