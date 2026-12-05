@@ -287,6 +287,10 @@ func (c *Conn) Wait() {
 	c.handlers.Wait()
 }
 
+// testHookClosing, when set by a test, runs in closeWith between its two signals: the handlers'
+// contexts cancelled and Done closed.
+var testHookClosing func()
+
 func (c *Conn) closeWith(cause error) {
 	c.mu.Lock()
 	if c.closed {
@@ -300,8 +304,15 @@ func (c *Conn) closeWith(cause error) {
 	c.err = cause
 	c.pending = map[string]chan *wireMsg{}
 	c.mu.Unlock()
-	close(c.done)
+	// Handlers' contexts end before Done closes: a handler that sees Done has its context
+	// cancelled already, and every context.AfterFunc on it started. The other order let a
+	// handler that waited on Done return and stop its AfterFunc before the cancel reached it,
+	// on a loaded machine, so whatever that AfterFunc was to end (a job) never ended (JK-AMXFZ).
 	c.baseCancel()
+	if testHookClosing != nil {
+		testHookClosing()
+	}
+	close(c.done)
 	for _, cl := range c.closer {
 		_ = cl.Close()
 	}

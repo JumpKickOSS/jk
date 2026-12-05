@@ -68,8 +68,15 @@ func (d *Daemon) openSession(c net.Conn) {
 		owned := s.owned
 		s.owned = nil
 		s.mu.Unlock()
+		// The connection is gone and every request on it has returned: a job it submitted (and
+		// did not detach) that still runs has nobody left to report to, whatever path its submit
+		// took out, and ends here. Every verb's jobs end with their client this way.
 		for _, j := range owned {
 			j.dropOwner()
+			if _, done := j.Outcome(); !done {
+				d.log.Info("connection closed with its job running; cancelling the job", "job", j.ID, "verb", j.Verb, "conn", conn.Err())
+				j.Cancel(errClientCancelled)
+			}
 		}
 		d.mu.Lock()
 		delete(d.sessions, s)
@@ -288,7 +295,17 @@ func (s *session) submit(ctx context.Context, conn *rpc.Conn, p protocol.SubmitP
 		j.Cancel(errClientCancelled)
 		time.AfterFunc(jobCancelGrace, func() { stopOnce.Do(func() { close(stop) }) })
 	})
-	defer unhook()
+	defer func() {
+		// A submit that returns leaves nobody following the job it started: whatever ended it (the
+		// connection seen closed before the request's context, a failed write), a job not yet
+		// settled is cancelled here, not only by the AfterFunc that unhook stops (JK-AMXFZ).
+		if unhook() {
+			if _, done := j.Outcome(); !done {
+				s.d.log.Info("submit stream ended before its job; cancelling the job", "job", j.ID, "verb", p.Verb, "conn", conn.Err())
+				j.Cancel(errClientCancelled)
+			}
+		}
+	}()
 	if err := j.stream(st, stop, p.FailedCasesOnly); err != nil {
 		if errors.Is(err, errStopped) {
 			return nil, ctx.Err()

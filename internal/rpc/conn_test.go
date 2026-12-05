@@ -418,6 +418,53 @@ func TestPeerCloseMidCall(t *testing.T) {
 	}
 }
 
+// TestHandlerSeesItsContextEndedWhenDoneCloses: a handler that wakes on the Conn's Done finds its
+// own context already cancelled, and every context.AfterFunc on it run. The close is held between
+// its two signals until the handler has woken on the first, so the order, not the scheduler,
+// decides (JK-AMXFZ: Done first let jkd's submit return and stop the AfterFunc that cancels its
+// job before the cancel came).
+func TestHandlerSeesItsContextEndedWhenDoneCloses(t *testing.T) {
+	started, looked, afterFuncRan := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var seen error
+	m := NewMux()
+	m.RegisterFunc("follow", func(ctx context.Context, req *Request) (any, error) {
+		stop := context.AfterFunc(ctx, func() { close(afterFuncRan) })
+		defer stop()
+		close(started)
+		select {
+		case <-req.Conn().Done():
+		case <-ctx.Done():
+		}
+		seen = ctx.Err()
+		close(looked)
+		return nil, ctx.Err()
+	})
+	client, server := pair(t, nil, m)
+	testHookClosing = func() {
+		select {
+		case <-looked:
+		case <-time.After(5 * time.Second): // only if the first signal woke nothing
+		}
+	}
+	t.Cleanup(func() { testHookClosing = nil })
+	go func() { _ = client.Call(context.Background(), "follow", nil, nil) }()
+	<-started
+	server.Close()
+	select {
+	case <-looked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler never woke")
+	}
+	if seen == nil {
+		t.Fatal("the handler saw Done with its context still live")
+	}
+	select {
+	case <-afterFuncRan:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the AfterFunc on the handler's context never ran: the handler's return stopped it")
+	}
+}
+
 func TestShutdownIsOrderly(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{})
