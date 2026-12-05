@@ -1075,7 +1075,26 @@ public final class Http {
         checkAddress(uri);
         if (RepositorySpec.isCentralHost(uri.getHost()))
             SessionContext.current().io().centralRequest();
-        return client.send(request, handler);
+        if (!PhaseTrace.on()) return client.send(request, handler);
+        long start = PhaseTrace.start();
+        int status = -1;
+        try {
+            HttpResponse<T> response = client.send(request, handler);
+            status = response.statusCode();
+            return response;
+        } finally {
+            PhaseTrace.mark(
+                    "http",
+                    start,
+                    "method",
+                    request.method(),
+                    "status",
+                    status,
+                    "thread",
+                    Thread.currentThread().getName(),
+                    "url",
+                    SafeUri.forMessage(uri));
+        }
     }
 
     /**

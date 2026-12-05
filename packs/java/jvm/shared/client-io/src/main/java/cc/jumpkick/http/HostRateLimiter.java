@@ -58,7 +58,13 @@ public final class HostRateLimiter {
     public <T, E extends Exception> T run(String host, ThrowingSupplier<T, E> work) throws E, InterruptedException {
         // Host names are case-insensitive: two spellings of one host share its permits.
         Semaphore sem = semaphores.computeIfAbsent(host.toLowerCase(Locale.ROOT), h -> new Semaphore(permitsFor(h)));
-        sem.acquire();
+        if (PhaseTrace.on() && !sem.tryAcquire()) {
+            long start = PhaseTrace.start();
+            sem.acquire();
+            PhaseTrace.mark("http/host-wait", start, "host", host);
+        } else if (!PhaseTrace.on()) {
+            sem.acquire();
+        }
         try {
             return work.get();
         } finally {

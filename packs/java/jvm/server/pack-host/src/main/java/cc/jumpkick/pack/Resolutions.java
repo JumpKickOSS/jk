@@ -17,6 +17,7 @@ import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.CentralMirror;
+import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
@@ -187,9 +188,11 @@ final class Resolutions {
                                         m.dir().resolve(ManifestNames.MANIFEST).toString())));
                         continue;
                     }
+                    long started = PhaseTrace.start();
                     r = view != null
                             ? resolveMember(m, prior, "lock", offline, List.of(), true, warm)
                             : resolveMember(m, prior, mode, offline, J.strs(p, "update"), false, warm);
+                    PhaseTrace.mark("pack/resolve-member", started, "member", id, "mode", mode);
                 } catch (Exception e) {
                     diags.add(J.obj(
                             "severity",
@@ -574,7 +577,10 @@ final class Resolutions {
             RepoGroup repos = repositories(eff, cas);
             // The lock a lock-mode solve keeps (its compiler and metadata pins included); none on update.
             Lockfile pins = lockText == null || "update".equals(mode) ? null : LockfileReader.parse(lockText);
+            long started = PhaseTrace.start();
             LanguageRuntimeInject.ToolVersions tools = MemberSolve.tools(eff, pins, repos);
+            PhaseTrace.mark("pack/resolve-tools", started, "member", m.id());
+            started = PhaseTrace.start();
             LockOrchestrator lo = MemberSolve.orchestrator(
                     repos, m, applied, siblingModules(m), MemberSolve.settings(members, m, eff), tools);
             boolean some = "update".equals(mode) && !update.isEmpty();
@@ -609,6 +615,7 @@ final class Resolutions {
                 // Every variant value's dependencies at once: one lock serves each selection.
                 lock = lo.lock(Variants.unionDependencies(eff), PackHostMain.VERSION);
             }
+            PhaseTrace.mark("pack/resolve-solve", started, "member", m.id());
             lock = MemberSolve.stamped(lock, tools);
             // The member's declared plugins: a [[plugin]] row per pinned jar and the SDK floor it
             // forks with, as jk lock pins them (data only: nothing of a plugin runs to lock it).
@@ -646,7 +653,9 @@ final class Resolutions {
                 }
             }
             // What the member's compilers load, by digest (after the plugin tools, which replace the rows).
+            started = PhaseTrace.start();
             lock = CompilerPins.pinAll(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos, warm);
+            PhaseTrace.mark("pack/resolve-compilers", started, "member", m.id());
             // The [native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.
             // A pin that cannot be resolved now (offline) is left out: the native image's plan says so.
