@@ -2,11 +2,11 @@
 package cc.jumpkick.http;
 
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.time.Clock;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,27 +23,30 @@ public final class PhaseTrace {
 
     private static final @Nullable String PATH = blankToNull(ProcessEnv.get("JK_PHASES"));
     private static final long PID = ProcessHandle.current().pid();
-    private static final Object LOCK = new Object();
-    private static @Nullable OutputStream out;
-    private static boolean bad;
+    /** The wall clock once, in microseconds, and the monotonic clock then: later times are read off the latter. */
+    private static final long BASE_MICROS = Clock.SYSTEM.millis() * 1_000L;
+
+    private static final long BASE_NANOS = Clock.SYSTEM.nanos();
+    /** The file, opened once; null when off or when it could not be opened. */
+    private static final @Nullable OutputStream OUT = open();
 
     private PhaseTrace() {}
 
     /** Whether phases are traced. */
     public static boolean on() {
-        return PATH != null;
+        return OUT != null;
     }
 
     /** Now, in Unix microseconds: a phase's start, handed back to {@link #mark}. 0 when off. */
     public static long start() {
-        if (PATH == null) return 0;
-        Instant now = Instant.now();
-        return now.getEpochSecond() * 1_000_000L + now.getNano() / 1_000;
+        if (OUT == null) return 0;
+        return BASE_MICROS + (Clock.SYSTEM.nanos() - BASE_NANOS) / 1_000;
     }
 
     /** One phase that started at {@code start} (from {@link #start}) and ends now; {@code kv} are key, value pairs. */
     public static void mark(String name, long start, Object... kv) {
-        if (PATH == null) return;
+        OutputStream out = OUT;
+        if (out == null) return;
         long end = start();
         StringBuilder b = new StringBuilder(96)
                 .append("pack ")
@@ -59,21 +62,21 @@ public final class PhaseTrace {
         }
         b.append('\n');
         byte[] line = b.toString().getBytes(StandardCharsets.UTF_8);
-        synchronized (LOCK) {
-            if (out == null && !bad) {
-                try {
-                    out = new FileOutputStream(PATH, true);
-                } catch (IOException e) {
-                    bad = true;
-                }
+        synchronized (out) {
+            try {
+                out.write(line);
+            } catch (IOException e) {
+                // A trace that cannot be written is no trace; the work it watches goes on.
             }
-            if (out != null) {
-                try {
-                    out.write(line);
-                } catch (IOException e) {
-                    bad = true;
-                }
-            }
+        }
+    }
+
+    private static @Nullable OutputStream open() {
+        if (PATH == null) return null;
+        try {
+            return new FileOutputStream(PATH, true);
+        } catch (IOException e) {
+            return null;
         }
     }
 
