@@ -249,7 +249,7 @@ func resolveEarly(ctx context.Context, pr *packsdk.Progress, o Options, p protoc
 	}
 	if gate := os.Getenv("JK_TOY_EARLY_GATE"); gate != "" {
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-			if _, err := os.Stat(gate); err == nil {
+			if _, err := os.Stat(gate); err == nil || ctx.Err() != nil {
 				break
 			}
 		}
@@ -261,7 +261,7 @@ func resolveEarly(ctx context.Context, pr *packsdk.Progress, o Options, p protoc
 	if wait != "1" {
 		ids = strings.Split(wait, ",")
 	}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && ctx.Err() == nil; time.Sleep(10 * time.Millisecond) {
 		b, _ := os.ReadFile(o.Log)
 		all := true
 		for _, id := range ids {
