@@ -274,7 +274,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Scoreboard: partly.** On a quiet machine, two runs each, jkd wins the cold build, no-op, body
   edit, test suite, guard, install, idle restarts, every graph row but one, Kotlin, and the first
   `format --check` with the same findings (branch `format-check`: the bench had left jkd's tools
-  unverified in the Maven repository). It loses `format --check` again (0.05–0.1 s), the ABI edit in one run of two (0.7 s), idle CPU
+  unverified in the Maven repository). A test-suite row timed from 2026-11-30 (6aa30745) until branch `junit-launcher` timed a suite whose test JVMs died on 14 members (JK-AZ9ZS); it runs whole again (17,837 cases, one run 139.4 s at load 5, with the rewritten copy's 58 known failures) and is not re-measured against the Java-only jk; the bench now fails a run whose test JVMs die. It loses `format --check` again (0.05–0.1 s), the ABI edit in one run of two (0.7 s), idle CPU
   (4 s), the wide rename on a just-built tree (10–16 s: 48–51 s proven against 34–38 s that leave
   the tree uncompilable, branch `wide-rename`; main had refused it since 2026-11-29 over a guard
   source; up to its edits jkd is level, the rest is its check build and a 5 s graph refresh,

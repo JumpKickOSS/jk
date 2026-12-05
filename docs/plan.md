@@ -1207,7 +1207,13 @@ test class; see `docs/scoreboard.md`.
 is what the build declared plus one boot class (`TestBoot`, as Surefire's booter), which starts
 jk's runner in a loader below the tests' with the rows only the launcher and engines `jk lock`
 added reach (`ClasspathResolver.testRunnerOnlyRows`, the test action's `runner-classpath`
-inputs): assertj's TestNG suite that asserts opentest4j is absent passes. Every launcher execute
+inputs): assertj's TestNG suite that asserts opentest4j is absent passes. Tests that plug into
+the launcher themselves (a `META-INF/services/org.junit.platform.launcher.*` on their class path,
+found when the test JVM starts: `PH/LauncherServices`) get those rows on their class path, as the
+Java-only jk and Surefire give it; the runner's loader (`TestBoot.RunnerLoader`) defines the
+classes its path holds and finds the services jk's runner jar registers on its path alone, so a
+member that depends on jk's runner and plugins (the pack host) runs jk's runner (branch
+`junit-launcher`, JK-AZ9ZS: 14 of jk's own members' test JVMs died on main). Every launcher execute
 runs on one thread `main` whose stack below the JUnit Platform is the JDK's (a `LambdaMetafactory`
 class bound to `Launcher.execute`, hidden from stack traces), with the application's loader as
 the context loader while a plan executes: AssertJ's 49 soft-assertion stack tests pass. The
