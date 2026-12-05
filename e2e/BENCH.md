@@ -8430,3 +8430,99 @@ question passed):
 - Not met: test sources exact "about 40 s" with the first answer kept. That needs the compile beside
   the index at less CPU: the pack host's JIT (half of every compile's CPU in a warm host) is the
   lever, a ticket of its own.
+
+## Branch `early-build`: a member's main compiles run while the resolve downloads (2026-12-05, JK-R6WBR)
+
+The design of `early-compile` above, built (`docs/design/early.md`): the Java pack fetches and
+checksums a member's main rows when its main graph is decided and sends `pack/event` `early`; jkd
+plans that member's compile actions alone and runs them on the job's scheduler while the resolve goes
+on, and the schedule takes each over under its own action key. Both arms are this branch's binary
+and pack; the before arm is `JK_EARLY=0` (jkd asks for nothing early: main's path).
+
+**Harness.** `TestRealProjects/<project>`, `JK_E2E_SCOREBOARD_UNTIL=build`, the Go jk alone, a fresh
+private home and empty stores each run, `JK_PHASES` on, the workstation (24 CPUs, shared), each run
+inside the heavy lock started below a one-minute load of 4 (except where the table says), pairs
+alternated (off-on, on-off, ...) three minutes apart. **Central answered 429** on the first cold run
+(6 refusals; its 34 requests are the ones the pack sends Central besides Google's mirror) and again
+on the first run after a 30-minute pause (4 refusals, the before arm), so every measured run below
+sent Central nothing: `JK_E2E_SCOREBOARD_M2_SETTINGS` gave the Go jk a `settings.xml` whose mirror of
+`central` is Google's copy (`maven-central.storage-download.googleapis.com`), the same in both arms,
+0 rate-limited requests in every run. Those resolves are slower than the mixed ones above (assertj's
+16–20 s against 11–15 s: about 3,050 requests against 2,070), so compare these walls with each other,
+not with the sections above.
+
+**assertj**, seconds from the build job's start (assertj-core's compile is the build's longest action):
+
+| pair (order) | off: build / resolve ends / core compile starts+runs | on: build / resolve ends / core compile starts+runs | peak MiB off → on | start loads |
+|---|---|---|---|---|
+| 1 (off, on) | 25.96 / 16.14 / 16.27+7.19 | 17.89 / 17.72 / 1.43+7.35 | 831 → 774 | 0.29, 2.23 |
+| 2 (on, off) | 23.63 / 15.88 / 16.01+7.23 | 16.31 / 16.05 / 1.86+7.52 | 953 → 1,207 | 0.34, 0.43 |
+| 3 (off, on) | 27.00 / 19.21 / 19.38+7.28 | 16.68 / 16.41 / 1.36+7.40 | 919 → 852 | 0.15, 0.11 |
+| 4 (on, off) | 28.12 / 20.51 / 20.64+7.15 | 16.47 / 16.21 / 1.26+7.52 | 816 → 1,022 | 0.13, 0.20 |
+
+**Build 23.63–28.12 → 16.31–17.89 s (medians 26.48 → 16.58 s), faster in all four pairs**; with
+early runs the build ends 0.17–0.27 s after the resolve answers (off: 7.6–9.8 s after). assertj-core's
+compile starts at 1.26–1.86 s, its jars fetched and verified first, runs 7.35–7.52 s (off 7.15–7.28 s:
+it shares the link and cores with the resolve) and is taken over with the 12 other members' early
+compiles (13 of 13 in every run, reported `succeeded` with their own walls, none `cached`). All eight
+locks byte-identical (sha256 `0a26a62e0587…`, the smoke run's and the mirror check's too).
+
+**Memory: a loss.** The tree's peak is the one `jk-java` JVM (the pack host, which also compiles) in
+every run; with early runs the compile's heap overlaps the resolve's: peak median 875 → 937 MiB, two
+pairs higher (+254, +206), two lower (−57, −67), the highest 1,207 MiB against 953. The early runs
+hold the job's memory leases as any compile does; the JVM's own heap growth is what rose.
+
+**hoplite** (Kotlin; `jkBuild` `-m hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml`): its
+`hoplite-core` Kotlin compile and javac run early, eight actions taken over.
+
+| pair (order) | off: build / resolve ends | on: build / resolve ends / hoplite-core Kotlin compile starts+runs | peak MiB off → on | start loads |
+|---|---|---|---|---|
+| 1 (off, on) | 33.04 / 23.61 | 16.83 / 13.36 / 7.23+8.45 | 1,245 → 1,192 | 2.15, 2.17 |
+| 2 (on, off) | 32.12 / 22.51 | 18.11 / 18.04 / 5.69+8.30 | 1,201 → 1,190 | 1.40, 3.54 |
+
+Build 32.1–33.0 → 16.8–18.1 s, but part of that is the resolve, which the early path does not change
+and which ran 4.5–10 s faster in the two early runs (the mirror's speed; the early arm sends the same
+requests). What early runs own is the tail after the resolve: **9.4–9.6 s off, 0.07–3.5 s on** (pair 1's
+Kotlin compile, which waits for the Kotlin compiler's 60 MB, ended 3.5 s after the resolve). Locks
+identical (`07ba11d57bfa…`); peak level.
+
+**gson** (five members; every one declares Error Prone as a processor, so none runs early: the cost
+of the path when it finds nothing to do):
+
+| pair (order) | off: build / resolve ends / after it | on: build / resolve ends / after it | peak MiB off → on | start loads |
+|---|---|---|---|---|
+| 1 (off, on) | 20.14 / 15.22 / 4.92 | 16.56 / 11.73 / 4.83 | 763 → 784 | 3.72, 5.44 |
+| 2 (on, off) | 19.89 / 15.02 / 4.87 | 26.35 / 21.17 / 5.18 | 661 → 770 | 1.22, 3.31 |
+
+The builds differ by their resolves (the mirror); the time after the resolve is level (4.87–4.92
+against 4.83–5.18 s). Locks identical (`a76c0efcc2e1…`).
+
+**Four CPUs: no gain shown, possibly a loss.** assertj under `taskset -c 0-3` (the JVMs see 4
+processors; those cores are shared with the other workers' processes, so these runs are noisier than
+the rest), the same harness:
+
+| pair (order) | off: build / resolve ends | on: build / resolve ends / core compile starts+runs | peak MiB off → on | start loads |
+|---|---|---|---|---|
+| 1 (off, on) | 49.68 / 41.52 | 49.02 / 48.82 / 12.85+7.88 | 723 → 631 | 3.31, 3.13 |
+| 2 (on, off) | 28.19 / 19.94 | 32.56 / 32.37 / 3.63+7.34 | 709 → 687 | 3.83, 3.48 |
+
+On four CPUs the resolve itself is CPU-bound (19.9–48.8 s against 16–20.5 s on 24), and an early
+compile takes its cores: with early runs the build still ends 0.2 s after the resolve, but the
+resolve ends later, and the pairs read −0.7 s and +4.4 s. The spread of the resolve alone (19.9 to
+41.5 s off) is wider than either difference, so two pairs settle nothing; a quiet four-core machine
+is the measurement to make (filed). Locks identical.
+
+**Warm and no-op: unchanged.** Every warm build resolves frozen, so jkd asks for nothing early (its
+only cost there is one `Early` value per job and a map lookup per action, `has`). The self-host tree
+is a jk workspace read from its own lock (frozen too), `TestSelfHostJavaTree`, one run each arm
+(off at load 3.5, on at 3.7): cold 37.05 → 36.28 s (tree peak 1,929 → 2,103 MiB, inside the 1,946–2,265
+of the seven pairs above), warm no-op 0.108 → 0.103 s, settled no-op 0.089 → 0.090 s, body edit 0.461
+→ 0.407 s, ABI edit 10.38 → 10.57 s, after idle 1.35 → 1.39 s (no-op 0.092 both): level, and no worse
+than the last recorded.
+
+**Verification** (the workstation, each stage under the heavy lock): the pack assembled; the pinned
+jk's guard over `packs/java/jvm` clean (54 checks; `EarlyResolutions` carries its scoped value, an
+allow entry of G132 says why); `LockMainDecidedTest`, `ResolutionsTest`, `PlannerTest` pass;
+`scripts/ci/checks.sh` rc 0 (no pwsh that starts: `install.ps1`, untouched, not parsed);
+`go test ./e2e ./packs/java/...` ok (402 s, 408 s); two `jk build`s of the tree (OK, then up to date) leave `git status` clean (a private build home whose path is 7 characters longer fails `UnixSocketPathsTest`'s 102-character socket budget: an environment limit, the home moved); `internal/pack` early tests also under `-race`
+and `-count=3`; `TestSelfHostJavaTree` passed in both arms.

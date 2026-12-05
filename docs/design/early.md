@@ -93,3 +93,8 @@ The lock is the resolve's answer, which the early path never touches; the Java p
   workspace whose early compile outlives its resolve delays the steps that do not need it.
 - Early runs of other kinds (a jar, a test compile): only actions that read the main graph alone
   are byte-equal early.
+- Few cores: an early compile competes with the resolve for CPU. On four (shared) CPUs assertj's
+  resolve is CPU-bound and two pairs read −0.7 and +4.4 s (`e2e/BENCH.md`, "Branch `early-build`");
+  nothing yet holds early runs back when the cores are few.
+- Members with annotation processors (gson's Error Prone, every member) never run early: their
+  processor path is solved with the test graph's versions.

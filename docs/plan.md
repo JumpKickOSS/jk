@@ -368,6 +368,23 @@ pack event, an early `plan/actions` for one member and early runs in jkd that fi
 action's package files (`plan.inputs`) and its run (`action.run`) (`e2e/BENCH.md`, "Branch
 `early-compile`").
 
+**Early runs, branch `early-build` (2026-12-05, JK-R6WBR): built.** On a resolve that downloads
+(lock mode, online, not adopting, not `jk lock`), the Java pack fetches and checksums a member's
+main rows the moment its main graph is decided and says so (`pack/event` `early`); jkd plans that
+member's compiles alone (`plan/actions` `early`, outside the plan cache, toolchains bound once per
+member per plan) and runs them, with the sibling chains, on the job's scheduler, leases and context
+while the resolve goes on; the schedule then takes each over under its own action key, reported as
+run in this job with its wall and diagnostics. Only compile actions, never a member with processors,
+variants or build plugins; a resolve failure stops them and fails as before; frozen, offline, update
+and adopting resolves never ask, so warm and no-op builds do what they did. assertj, four alternated
+cold pairs (Google's Central mirror alone: Central answered 429), locks identical: build 23.63–28.12
+→ 16.31–17.89 s, the build ending 0.2–0.3 s after the resolve; hoplite (Kotlin) the time after the
+resolve 9.4–9.6 → 0.1–3.5 s; gson (Error Prone processor: never early) level; the `jk-java` JVM's
+peak median 875 → 937 MiB (max 1207) (`docs/design/early.md`, `e2e/BENCH.md` "Branch
+`early-build`"). On four shared CPUs no gain shown (two pairs, −0.7 and +4.4 s: the compile takes
+the CPU-bound resolve's cores). Open: a join before the schedule, not a per-key wait; members with
+processors; few cores.
+
 **Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
 lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by
 hand) are planned where the verb runs the guard lanes and judges (`jk guard`, `jk test -g`; not
