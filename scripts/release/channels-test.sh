@@ -31,7 +31,8 @@ for a in $archives; do
   case "$a" in
     *.tar.gz)
       mkdir -p "$work/tree/bin" && printf 'fixture %s\n' "$a" >"$work/tree/bin/jk"
-      (cd "$work/tree" && tar -czf "$rel/$a" bin)
+      # Through stdout: GNU tar reads "D:..." after -f (the Windows runner's temp) as a remote host.
+      (cd "$work/tree" && tar -czf - bin) >"$rel/$a"
       ;;
     *.zip)
       # shellcheck disable=SC2059 # the format is the comment's length, two bytes little-endian
