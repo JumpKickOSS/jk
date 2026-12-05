@@ -753,6 +753,7 @@ func (s *Service) Graph(ctx context.Context, dir string) (View, error) {
 // in View.Note, that asking again returns the exact answer once the pass lands. Graph is
 // immediate, so asking again is cheap: the refresh is a walk and a stat per file.
 func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
+	graph.Nudge() // a question reads the mapped graph after this returns
 	st, err := s.refresh(ctx, dir, nil)
 	if err != nil {
 		return View{}, err

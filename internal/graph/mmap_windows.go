@@ -43,7 +43,7 @@ func mapFile(path string) (data []byte, release func(), err error) {
 	// addr is memory the kernel mapped, never Go's heap: converting through a pointer to it keeps
 	// vet's uintptr check satisfied without changing what is pointed at.
 	data = unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&addr))), int(size))
-	return data, func() { _ = windows.UnmapViewOfFile(addr) }, nil
+	return data, track(data, func() { _ = windows.UnmapViewOfFile(addr) }), nil
 }
 
 // dropResident takes data's mapped pages out of this process's working set (they stay in the

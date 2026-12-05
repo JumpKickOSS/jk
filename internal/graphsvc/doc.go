@@ -155,7 +155,12 @@
 // (milliseconds). A loaded graph not asked about for Config.QuietDrop (default 15 s) lets the
 // pages of its mapped snapshot, delta and frozen linker leave the resident set (madvise: they
 // stay in the page cache; a question faults back in what it reads), so the resident set is what
-// jkd holds.
+// jkd holds. While the graph is worked on, mapped pages are held to a budget as well
+// ([graph.MappedBudget], 24 MiB over the process's other file pages, Linux): a refresh, a write, a
+// warm-up and a question nudge a trimmer ([graph.Nudge]) that lets every mapping's pages go once
+// they pass it, so the scattered reads no pass of its own paces (an overlay's look at the base's
+// edges of thousands of changed files, a frozen linker's lookups while facts are put) do not
+// hold most of a snapshot resident through a refresh.
 //
 // [Service.Background] is for work nobody asked for (the stale-anchor record after a passing
 // build): it refreshes only a workspace whose linker is in memory or that has at most

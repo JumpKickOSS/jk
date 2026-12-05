@@ -28,7 +28,7 @@ func mapFile(path string) (data []byte, release func(), err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return data, func() { _ = unix.Munmap(data) }, nil
+	return data, track(data, func() { _ = unix.Munmap(data) }), nil
 }
 
 // dropResident tells the kernel the mapped pages of data are not needed now: they leave this

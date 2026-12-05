@@ -506,6 +506,7 @@ type result struct {
 // refresh brings the graph up to date with the files on disk. Caller holds st.mu.
 func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	start := time.Now()
+	graph.Nudge()
 	st.ws = w
 	st.noteRoots(w)
 	st.noBuildFiles, st.leftDirs = nil, nil
@@ -1287,6 +1288,7 @@ func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 func (st *wsState) warmLater() {
 	if g := st.graph; g != nil {
 		st.svc.goBackground(func() {
+			graph.Nudge()
 			query.Warm(g)
 			g.DropResident()
 		})
@@ -1346,6 +1348,7 @@ func (st *wsState) persistLater() {
 		// Off the answer's path, so the collector may run more often: a merge's garbage would
 		// otherwise double jkd's heap while a build runs beside it.
 		defer lowGC(exactGOGC)()
+		graph.Nudge()
 		snap, delta, ok := st.write(gen, g, data)
 		if !ok {
 			return
