@@ -540,7 +540,13 @@ without being read.
 2. **O**: the rehearsal, `flock /var/tmp/jkd-heavy.lock env JK_PACK_BUILD_HOME=/var/tmp/<dir>
    scripts/release/rehearse.sh /var/tmp/release-rehearsal <jk-java checkout>` (prints
    `REHEARSAL PASSED`; removes nothing outside its scratch), and the release workflow's build job
-   rehearsed on the commit ("Rehearsing the release workflow").
+   rehearsed on the commit ("Rehearsing the release workflow"). When the tree already says the
+   release's version (the version commit), the candidate is the tree's and the rehearsal takes the
+   pack's built files from the checkout: assemble the pack there first (`JK_PACK_BUILD_HOME=…
+   packs/java/assemble.sh`), which also rewrites `packs/java/jvm/jk-lock.toml`'s
+   `manifests-sha256` for the new version; that line belongs in the version commit. Only a tree
+   still at the previous release's version gets the next patch set in the rehearsal's clone; a
+   minor or major version is set in the tree (or `JK_REHEARSE_VERSION`).
 3. **O**, on the signing host, the key, unseen, into a private directory (mode 700):
    ```
    umask 077; mkdir -p "$KEYDIR"
@@ -663,7 +669,10 @@ without being read.
       answers 200 (after the redirect), and `maven-metadata.xml` lists $V beside the older versions.
     - Evidence from anywhere: `scripts/release/verify.sh $V` with cosign and gh.
     - Then (0.70.0: push the prepared jk-examples branch, below, "jk-examples"), remove the clean homes,
-      record the release in `docs/plan.md` Status.
+      record the release in `docs/plan.md` Status, and move the user docs that name the current
+      release to it (`README.md`, `docs/user/README.md`, `docs/user/install.md`; for 0.70.2,
+      `fad23d84`): they say what is true, so they change once the release is live, not in the
+      version commit.
 
 ### Rehearsing the release workflow
 
@@ -800,6 +809,19 @@ changes. Published 0.70.1 → 0.70.2 from the branch, one run under the heavy-ru
 |---|---|---|
 | published 0.70.1, `main` before the branch (`ffb8197b`) | fails as above: `jk lock` drops the `cc.jumpkick.guards:library:0.70.1` row (sha256 `9f57ed62…`, `pack:java`), `jk guard` refuses | about 175 s (load 3–6) |
 | published 0.70.1, the branch as it is (no patch) | `REHEARSAL PASSED`; `jk-guards.toml` and `jk-lock.toml` byte for byte through update, build, test, guard, `jk lock` and guard in homes A and B, and the rollback | 181 s |
+
+### The rehearsal against the real 0.70.2 (2026-12-06, the 0.71.0 cut)
+
+Branch `rel-0710`, its version commit (`e1693a72`: the tree says 0.71.0, so the candidate is the
+tree's and the pack is the one assembled in the worktree beforehand, `JK_PACK_BUILD_HOME` under
+`/var/tmp`, 92 s), previous `v0.70.2` from the published site, one run under the shared heavy-run
+lock, loads 0.3–9.9: `REHEARSAL PASSED` in 312 s. The published 0.70.2 files verified against
+`v0.70.2`'s built-in key (no cosign here); jk 0.70.2's project built, tested and guarded; `build.sh`
+reproducible (six platforms twice, the pack archive 240 files); the refusals as in the table
+above; `jk self update` 0.70.2 → 0.71.0 fetched the pack's 0.71.0 files, and in homes A and B
+build, test, guard, `jk lock` and guard left `jk-guards.toml` and `jk-lock.toml` byte for byte;
+rollback to 0.70.2 built the project again. 0.71.0's starter guard packs have 0.70.2's digests, so
+nothing beyond `released.txt`'s lines was needed.
 
 ## Pre-tag checklist
 

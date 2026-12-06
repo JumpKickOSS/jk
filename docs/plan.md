@@ -448,7 +448,9 @@ fixture, the third-party test's SDK, `packs/java/guards/released.txt`'s 0.71.0 l
 packs' digests are 0.70.2's), `SECURITY.md`'s supported versions (0.71.x), `CHANGELOG.md`'s
 `## 0.71.0`, which says what it carries for a 0.70.2 user). The user docs that name the current
 release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after it is live, as for
-0.70.2 (`fad23d84`).
+0.70.2 (`fad23d84`). The rehearsal on that commit, published 0.70.2 → 0.71.0: `REHEARSAL PASSED`,
+the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
+(`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
 **Released: 0.70.2 (2026-12-04).** Tag `v0.70.2` on `5a316283`; `verify-release` passed (run
 47397496406) and a clean home installed, created, built and tested a Java project on Linux, Windows
