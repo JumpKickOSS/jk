@@ -1743,15 +1743,20 @@ they need the network now and say so). Gaps closed, each with a test that failed
   `TestJavaPullUp`).
 Not closed, found here: a body edit to a file dropped other files' exact uses of its methods from graph
 answers until the next build (881 sites → 43 on jk's tree; closed on branch `fresh`, below); test sources turn exact about 87 s after a `build -S` (46 s after the first question on branch
-`graphlean`, the question's members first); jkd peaks at 196–240 MiB at the first question (over 200
-for 0–0.4 s, anon 162–176, the rest the new base's warm-up scan's file pages; 224–271 before branch
+`graphlean`, the question's members first); jkd peaks at 192–210 MiB at the first question at 5 Hz
+on branch `warm-index` over `0f3a517b` (250–256 at 1 ms for 20 ms, the answer's own read of the
+mapped base, JK-8M03Y; anon 160–165; 232 against 244 on the tip, where the segments built four at a
+time leave anon at 205–218), 196–240 before it, when every new graph's warm-up scanned the mapped base's
+edges (139–140 MiB of file pages for 0.17 s at the index's end, and a scan of 0.2 s after every
+edit; now the code-file index reads file summaries written with the snapshot, 1–4 ms); 224–271 before branch
 `seg-merge` merged a base's segments within the mapped-pages budget; 263–289 with anon 226–243 before branch `linker-live` collected at once after
 a freeze, stopped the linker keeping cached fragments' string tables and checked symbols without
 allocating) and 271–305 MiB while the tests turn exact (target 200; 306–350 before `linker-live`, 380–410
 before branch `graph-mem` held mapped pages to 24 MiB, 593–601 before the parse helper was accepted on JVM
 trees, `e2e/BENCH.md`; left: local symbols in the linker's string table, JK-QDA3Y, the reports' allocation
-rate, JK-4ZCXW, report refreshes' GOGC, JK-B5FPE, and the one warm-up scan of a new base, 106–139 MiB
-of file pages for 0.2 s, JK-SB5S6; since branch `warm-once` a new base is scanned once, not three
+rate, JK-4ZCXW, report refreshes' GOGC, JK-B5FPE, and the first usages answer's read, JK-8M03Y;
+since branch `warm-index` no warm-up scans the mapped base (JK-SB5S6: the rebuild's 1 ms file pages
+100–119 → 68–70 MiB); since branch `warm-once` a new base is scanned once, not three
 times at the index's end, and the idle window's rebuild peaks at 194–208 MiB against 217–261; since
 branch `seg-merge` the merge of a base's segments reads them in order and holds 50–62 MiB of file
 pages at most, within the 24 MiB budget of its base, against 103–128, and the rebuild window peaks at

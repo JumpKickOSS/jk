@@ -9421,3 +9421,74 @@ No wall moved the wrong way past the noise; the cold build and the ABI edit are 
 0.6 s faster, which this run does not attribute (the host no longer reads the Java jk's lock or
 computes the jar's vendored classes, but two runs prove nothing). The ABI edit's peak is higher on
 both runs (+150 to +400 MiB against the medians), within the 1,245–1,747 range those runs spanned.
+
+## Branch `warm-index`: every new graph's warm-up scanned the mapped base's edges (2026-12-06, JK-SB5S6)
+
+**Harness.** As `seg-merge`'s: jk's Java tree, `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_GRAPH=1`,
+each arm's prebuilt `jk`/`jkd` through `JK_E2E_BIN` with the same assembled pack and the same tree
+(no Java touched), one run at a time under the heavy lock on the workstation (Ryzen 9 7900X, 24
+CPUs, 30 GiB; other workers' light jobs beside it, loads in the table), every run checked `PASS`.
+jkd's own process at 5 Hz from `/proc/<pid>/status`, windows as `warm-once`'s; and in both arms the
+same temporary in-process 1 ms `/proc/self/statm` sampler (not kept) labelled with the code-file
+scan, the segments' build, the union merge, the warm-up, `adoptSnapshot` and the answer, with each
+scan's wall. No other arm: the Java-only jk has no graph service. Main is `0f3a517b` (runs main1–5)
+and, for one more pair after the rebase, `2c15c9b5` (main6, with a base's segments built four at a
+time since branch `tests-exact`; the pack assembled again from the rebased tree).
+
+**Main reproduces the loss** (main1–5): at the first index's end the one warm-up scan (`query.Warm`,
+`codeFilesOf`: every code file's edges and the ids they name) holds 139–140 MiB of file pages and
+the process 283–291 MiB, over 80 MiB of file pages for 170–180 ms, its wall 170–175 ms; at the idle
+window's rebuild 100–119 MiB for 230–240 ms (scan 222–234 ms). And not only after a new base: every
+graph the service warms has a memo of its own, so each edit's refresh (an overlay over the mapped
+base, then its delta mapped) scanned the whole base again, seven scans of 204–368 ms over the body
+and ABI edits, holding up to 99–123 MiB.
+
+**The change.** A graph's file summaries (`graph.FileSummaries`: per file node, the schemes and
+packages ([`PackageOf`]) of the symbols it declares and refers to) are derived when a graph is built
+in the heap (each segment of a base built on disk, each overlay, a compaction) and written with the
+snapshot (layout 5: a small name table and per file node its entries); the union of a base's
+segments and the delta merge carry them over (a file's edges are all in one segment, a changed
+file's in the overlay). `query`'s code-file index reads them: the file nodes and some words a file,
+in order. `summarize` costs 1.5–4.7 ms a segment of 131k edges (about 35 ms per base, in the
+segments' build); the scan it replaces now takes 1–4 ms. Tests: `TestCodeFilesReadNoEdgesOfAMappedBase`
+(a mapped base of 3,000 files, 450k edges: the index held 29.3 MiB of its pages on main, 3.2 now,
+limit 8), `TestFileSummariesFollowEdges` and every `sameGraph` comparison (heap, disk, overlay,
+delta, merged, spilled: the summaries are what the edges name).
+
+| pair (run in the order b1, main3, diag1, main4, diag2, b2, b3, main5) | loads main / branch | first answer | index end, 1 ms: max file (process), ms over 80 MiB file, scan wall | first question 5 Hz: RSS (anon, file) | rebuild, 1 ms: max file, ms over 80, scan | rebuild window 5 Hz | 3,154-line refresh wall / link | edits: scans, max file | body / ABI edit |
+|---|---|---|---|---|---|---|---|---|---|
+| main3 / b1 | 3.1 / 8.1 | 8.37 / 8.29 s | 139 (288), 170, 171 ms / **106 (256), 20, 1 ms** | 201 (150, 50) / 198 (161, 36) | 119, 230, 224 ms / **70, 0, 1 ms** | 180 / 178 | 5.21/3.53 / 5.23/3.56 s | 230–258 ms, 101 / **2–4 ms, 82** | 1.33/11.18 / 1.30/11.01 s |
+| main4 / b2 | 15.5 / 3.4 | 8.44 / 9.06 s | 139 (290), 180, 170 ms / **106 (251), 20, 1 ms** | 244 (162, 81) / 192 (165, 26) | 110, 230, 231 ms / **70, 0, 2 ms** | 179 / 176 | 5.62/3.56 / 5.26/3.57 s | 237–368 ms, 104 / **2–4 ms, 74** | 1.45/11.79 / 1.33/10.48 s |
+| main5 / b3 | 4.5 / 4.7 | 8.28 / 8.33 s | 140 (291), 170, 170 ms / **106 (254), 20, 1 ms** | 243 (157, 85) / 210 (159, 50) | 114, 230, 224 ms / **70, 0, 2 ms** | 209 / 177 | 5.17/3.54 / 5.31/3.64 s | 226–252 ms, 107 / **2–4 ms, 71** | 1.33/11.07 / 1.36/11.02 s |
+
+(main1–2 at loads 15.5–16.0 at their starts: 139–140 MiB, 170–180 ms over 80, first question
+243–244 MiB at 5 Hz. Two diagnostic branch runs with finer labels, at loads 1.0 and 3.8: first
+answer 8.29 / 8.48 s, 106 MiB, first question 201 / 204 MiB.)
+
+**No scan holds the mapped base any more**, at the index's end, the rebuild or an edit: the index's
+end holds at most 106 MiB of file pages for 20 ms against 139–140 for 170–180 ms, the rebuild 68–70
+against 100–119 for 230–240 ms, the edits 68–82 against 99–123. jkd's own maximum at 1 ms around the
+first question is 250–256 MiB against 283–291. The first question's 5 Hz peak is 192–210 against
+201–244 (at 5 Hz one sample lands in a 20 ms spike or not). Level: the first answer (8.28–8.44 /
+8.29–8.33 s; b2's 9.06 s with a 4.47 s link against 3.76–3.86 in the other four branch runs, a
+disturbed run), max anon (163–173 / 160–165), the 3,154-line refresh (5.17–5.62 / 5.23–5.31 s), the
+edits' refreshes (0.28–0.47 / 0.26–0.34 s), the body and ABI edits.
+
+**On the rebased tip** (one pair, b4 then main6, loads 9.2 / 3.5): first answer 6.80 / 7.08 s; the
+index's end 106 MiB of file pages (253 process), 20 ms over 80, scan 2 ms / 139 (286), 170 ms, 171
+ms; the rebuild 70 MiB, 0 ms / 97, 240 ms (two scans of 205–236 ms); the edits' scans 2–4 ms / 187–204
+ms (max file 103 / 116). The first question's 5 Hz peak is 232 / 244 MiB, now set by anon (205 / 218
+MiB at the peak): the tip's segments built four at a time hold more heap at the index's end, in
+both arms. The edits' refreshes take 1.47–1.56 s in both arms on the tip (0.26–0.47 before the
+rebase), and on the branch each shows an unlabelled 10–20 ms burst of 94–103 MiB of file pages
+(not attributed; on main the scans cover those moments).
+
+**What is left at the index's end is the first question's own read**, not a warm-up: with
+`query.Usages` labelled, the 106 MiB bucket is the answer to `code usages Hashing` reading its
+targets' incoming edges and their sites scattered over the mapped base (about 80 MiB of pages in
+20 ms), let go by the trimmer 10–20 ms later. Under it, jkd sits at 168–196 MiB (anon 145–170).
+
+**The target is still missed** (JK-GAK9C, 200 MiB at every instant): by 50–56 MiB for 20 ms at the
+first question (the answer's read above, JK-8M03Y), on the tip also by the index's anon (205–218
+MiB at the first question with segments built four at a time), and in the tests-exact phase, which
+this harness does not run (271–305 MiB, JK-QDA3Y, JK-4ZCXW, JK-B5FPE).
