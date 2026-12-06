@@ -223,6 +223,32 @@ func TestJavaGroovyAndScalaMixed(t *testing.T) {
 			if o := outcomeOf(t, r.stdout); r.code != 0 || o["noop"] == nil {
 				t.Errorf("second build: exit %d, outcome %v (%v)", r.code, o, stepStatuses(t, r.stdout))
 			}
+			if c.fixture == "langscalamix" {
+				// A new engine and pack host that resolve the Scala compiler afresh (its copy gone from
+				// the store) key the compiles as the first did: the closure is one list whether
+				// resolved or read back. Resolved, it came in resolution order and read back in name
+				// order, and the tool's digest keys every Scala compile, so they compiled again; the
+				// early plan, resolving it in one host beside the real plan, made the second build
+				// after jk test compile again now and then (JK-QN589).
+				e.stopDaemon()
+				var store string
+				for _, kv := range e.vars {
+					if v, ok := strings.CutPrefix(kv, "JK_STORE_DIR="); ok {
+						store = v
+					}
+				}
+				tools := filepath.Join(store, "tools", "scala")
+				if _, err := os.Stat(tools); store == "" || err != nil {
+					t.Fatalf("no Scala compiler in the test's store (JK_STORE_DIR=%q): %v", store, err)
+				}
+				if err := os.RemoveAll(tools); err != nil {
+					t.Fatal(err)
+				}
+				r = e.jk(dir, "-O", "jsonl", "build")
+				if o := outcomeOf(t, r.stdout); r.code != 0 || o["noop"] == nil {
+					t.Errorf("build with the Scala compiler resolved afresh: exit %d, outcome %v (%v)", r.code, o, stepStatuses(t, r.stdout))
+				}
+			}
 			src := filepath.Join(dir, c.file)
 			b, _ := os.ReadFile(src)
 			text := string(b)
