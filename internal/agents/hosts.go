@@ -230,7 +230,7 @@ func kiroWire(o *object) error {
 }
 
 // putHook adds a PreToolUse command hook running hook for matcher (Claude Code's and Codex's
-// hooks format), or brings an older jk hook entry's command up to date.
+// hooks format), or sets the command of the hook entry jk wrote to hook.
 func putHook(o *object, matcher, hook string) error {
 	hooks, err := o.child("hooks")
 	if err != nil {
@@ -308,7 +308,7 @@ func dropHooks(o *object) error {
 const copilotTools = "bash|powershell|grep|rg"
 
 // copilotWire adds jk's preToolUse hook to a Copilot CLI hooks file ({"version":1,"hooks":{…}};
-// one command for each shell), or brings an older jk entry up to date.
+// one command for each shell), or sets the commands of the entry jk wrote.
 func copilotWire(o *object, hook string) error {
 	if _, ok := o.vals["version"]; !ok {
 		o.setFirst("version", jsonInt(1))

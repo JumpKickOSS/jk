@@ -82,9 +82,6 @@ var AllowedVerbs = []string{
 // tool runs code by coordinate, agents rewrites these rules).
 var AskVerbs = []string{"publish", "release", "install", "uninstall", "image", "self", "repo", "auth", "decide", "trust", "daemon", "tool", "agents"}
 
-// legacyAllow is the rule older jk wrote: every jk verb unasked.
-const legacyAllow = "Bash(jk *)"
-
 // bashRules is each verb's two Claude Code rules: the bare verb and the verb with arguments.
 func bashRules(verbs []string) []any {
 	out := make([]any, 0, 2*len(verbs))
@@ -94,9 +91,9 @@ func bashRules(verbs []string) []any {
 	return out
 }
 
-// claudeRule reports whether v is a permission rule jk writes (or once wrote).
+// claudeRule reports whether v is a permission rule jk writes.
 func claudeRule(v any) bool {
-	return v == "mcp__jk" || v == legacyAllow || slices.Contains(bashRules(AllowedVerbs), v) || slices.Contains(bashRules(AskVerbs), v)
+	return v == "mcp__jk" || slices.Contains(bashRules(AllowedVerbs), v) || slices.Contains(bashRules(AskVerbs), v)
 }
 
 // Options is one setup.
@@ -319,8 +316,8 @@ func putServer(o *object, table string, server *object) error {
 
 // claudeWire allows jk's MCP tools and its read, build and test verbs, makes the outward and
 // authority verbs ask ([AskVerbs]; Claude Code's ask rules win over allow rules), enables the
-// project's jk server, and adds jk's pre-tool hook (or brings an older jk hook entry's command up
-// to date). The every-verb rule older jk wrote is taken out.
+// project's jk server, and adds jk's pre-tool hook (or sets the command of the hook entry jk wrote
+// to this one). Rules of the user's own are left as they are.
 func claudeWire(o *object, hook string) error {
 	perms, err := o.child("permissions")
 	if err != nil {
@@ -330,7 +327,6 @@ func claudeWire(o *object, hook string) error {
 	if err != nil {
 		return fmt.Errorf("permissions.%w", err)
 	}
-	allow = slices.DeleteFunc(allow, func(v any) bool { return v == legacyAllow })
 	for _, a := range append([]any{"mcp__jk"}, bashRules(AllowedVerbs)...) {
 		if !slices.Contains(allow, a) {
 			allow = append(allow, a)

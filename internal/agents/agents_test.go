@@ -402,8 +402,8 @@ func TestClaudePermissionsAreNarrow(t *testing.T) {
 		t.Fatal(err)
 	}
 	allow, ask := doc.Permissions.Allow, doc.Permissions.Ask
-	if slices.Contains(allow, "Bash(jk *)") {
-		t.Errorf("the every-verb rule stayed: %v", allow)
+	if !slices.Contains(allow, "Bash(jk *)") {
+		t.Errorf("the user's own every-verb rule was taken out: %v", allow)
 	}
 	for _, want := range []string{"Bash(npm test)", "mcp__jk", "Bash(jk build)", "Bash(jk test *)", "Bash(jk code *)", "Bash(jk results *)"} {
 		if !slices.Contains(allow, want) {
@@ -423,7 +423,7 @@ func TestClaudePermissionsAreNarrow(t *testing.T) {
 	if _, err := Remove(root, Caps{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, root, claudeSettings); got != "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(npm test)\"\n    ],\n    \"ask\": [\n      \"Bash(rm *)\"\n    ]\n  }\n}\n" {
+	if got := read(t, root, claudeSettings); got != "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(jk *)\",\n      \"Bash(npm test)\"\n    ],\n    \"ask\": [\n      \"Bash(rm *)\"\n    ]\n  }\n}\n" {
 		t.Errorf("after remove:\n%s", got)
 	}
 }
