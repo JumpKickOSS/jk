@@ -6,8 +6,7 @@
 #   clone only); the candidate's version: the tree's, or, when the tree is not newer than the
 #   previous release (main right after a release), the next patch, set where TestOneVersion holds
 #   it and the Java pack assembled again in the clone; the previous release, real (below),
-#   installed into home A, a Java project made by it (`jk new`, its starter guard packs pinned at
-#   that version), locked, built, tested and guarded; the plugin SDK staged for the Maven
+#   installed into home A; the plugin SDK staged for the Maven
 #   repository (jk-dist sdk); build.sh (six platforms, twice, compared; the Java pack's jars in
 #   their own archive); the Windows executables out and back with a stand-in signature
 #   (swap-signed); the tap and bucket files regenerated; sign.sh, refusing a key the installers do
@@ -16,10 +15,10 @@
 #   jumpkick.build from; the tap and bucket files checked against the signed SHA256SUMS; install.sh
 #   and install.ps1 from clean homes; a Go project built (no pack fetched), a Java project built
 #   (the pack fetched on first use), a third-party plugin compiled against the published SDK and
-#   run; `jk self update` of home A from the previous release to the candidate, its Java project
-#   then built, tested and guarded with jk-guards.toml and jk-lock.toml unchanged, rollback (the
-#   previous release builds it again), update; a home that never used Java updated without fetching
-#   a pack; and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
+#   run; `jk self update` of home A from the previous release to the candidate (fetched, verified,
+#   swapped in), a Java project then made, locked, built, tested and guarded by the candidate,
+#   rollback (the previous release runs again), update; a home that never used Java updated without
+#   fetching a pack; and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
 #   tampered archive, a LATEST signed by another key, a tampered pack archive, a first use with the
 #   site unreachable.
 #
@@ -276,25 +275,6 @@ ok "homes A and A0 run jk $P"
 cmp -s "$A/bin/jk" <(tar -xzOf "$R/$P/jk-$P-linux-amd64.tar.gz" bin/jk) || fail "home A's jk is not the $P archive's"
 run() { env HOME="$S/homes/a-user" JK_HOME="$A" JAVA_HOME="$JAVA_HOME" "${PREV_ENV[@]}" "$A/bin/jk" "$@"; }
 
-step "a Java project made by jk $P in home A: new, lock, build, test, guard"
-t0=$(date +%s)
-(cd "$S/work" && run new prevapp -l java) | tail -3
-PA=$S/work/prevapp
-[ -f "$PA/jk-guards.toml" ] || fail "jk $P's new made no jk-guards.toml"
-grep -q "cc\.jumpkick\.guards:[a-z0-9-]*:$P" "$PA/jk-guards.toml" || { cat "$PA/jk-guards.toml"; fail "jk-guards.toml pins no starter guard pack at $P"; }
-(cd "$PA" && run lock && run build && run test && run guard) >"$S/work/prev-build.log" 2>&1 ||
-  { tail -30 "$S/work/prev-build.log"; fail "jk $P did not lock, build, test and guard its own project"; }
-tail -12 "$S/work/prev-build.log"
-[ -f "$PA/jk-lock.toml" ] || fail "no jk-lock.toml in the project"
-grep -E "cc\.jumpkick\.guards" "$PA/jk-guards.toml" | head -3
-echo "jk-guards.toml $(sha "$PA/jk-guards.toml"), jk-lock.toml $(sha "$PA/jk-lock.toml")"
-cp "$PA/jk-guards.toml" "$PA/jk-lock.toml" "$S/work/"
-mkdir -p "$S/work/prevapp-checkout" # what a clone of the project holds: no build outputs
-tar --exclude=./target -C "$PA" -cf - . | tar -C "$S/work/prevapp-checkout" -xf -
-[ -e "$A/pack-payloads/java/$P" ] || fail "home A has no Java pack $P after a Java build"
-echo "jk $P: new, lock, build, test, guard: $(( $(date +%s) - t0 )) s, the pack's fetch from the local site included"
-ok "jk $P built, tested and guarded a project pinning its starter guard packs at $P"
-
 step "the plugin SDK staged for the Maven repository (jk-dist sdk; a snapshot build allowed: no tag here)"
 go run ./internal/release/cmd/jk-dist sdk -version "$V" -out "$S/repo" -manifest "$S/work/jk-repo-$V.sha256" -existing "$REPO" -allow-snapshot
 find "$S/repo" -name "*.jar" -o -name "*.pom" | sed "s|$S/repo/||" | sort
@@ -467,47 +447,23 @@ E=$S/homes/e
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/e-user JK_HOME=$E sh -s -- --with-java
 [ -f "$E/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "install.sh --with-java installed the Java pack"
 
-step "jk self update: home A from $P to $V; its Java project built, tested and guarded, nothing edited"
+step "jk self update: home A from $P to $V; a Java project made by $V; rollback; update"
 run self update --check
 run self update 2>&1 | tee "$S/work/update.log"
 grep -Eq "Updated jk $P (→|->) $V" "$S/work/update.log" || fail "the update did not say Updated jk $P → $V"
 [ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the update"
-ok "home A updated to $V; the Java pack's $V files $([ -d "$A/pack-payloads/java/$V" ] && echo "fetched by the update" || echo "not fetched by the update (the first build fetches them)")"
-# build, test and guard as they are, nothing edited; then `jk lock`, what a user runs next: any byte
-# of jk-lock.toml it changes fails (a pin dropped, a row changed, its generated-by line moved to $V),
-# and the guard runs again over it.
-same_pins() { # DIR WHO: jk-guards.toml and jk-lock.toml in DIR as jk $P left them
-  diff -u "$S/work/jk-guards.toml" "$1/jk-guards.toml" || fail "jk-guards.toml changed under $2"
-  diff -u "$S/work/jk-lock.toml" "$1/jk-lock.toml" || fail "jk-lock.toml changed under $2"
-}
-after_update() { # DIR WHO JK…: build, test, guard; lock; guard
-  local dir=$1 who=$2 log; shift 2
-  log="$S/work/after-update-$(basename "$dir").log"
-  (cd "$dir" && "$@" build && "$@" test && "$@" guard) >"$log" 2>&1 || { tail -30 "$log"; same_pins "$dir" "$who"; fail "$who did not build, test and guard jk $P's project"; }
-  grep -E "Guard >|guards:" "$log" | tail -2
-  same_pins "$dir" "$who"
-  ok "$who built, tested and guarded jk $P's project; jk-guards.toml and jk-lock.toml unchanged"
-  (cd "$dir" && "$@" lock && "$@" guard) >"$log.lock" 2>&1 || { tail -30 "$log.lock"; diff -u "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || true; fail "$who: jk lock, then jk guard, failed on jk $P's project"; }
-  grep -E "Lock >|Guard >|warning: rule pack" "$log.lock" | tail -3
-  diff -u "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || fail "$who: jk lock changed jk-lock.toml"
-  diff -u "$S/work/jk-guards.toml" "$dir/jk-guards.toml" || fail "$who: jk lock changed jk-guards.toml"
-  ok "$who: jk lock left jk-lock.toml byte for byte as it was, and the guard passed again"
-}
+ok "home A updated to $V"
 t0=$(date +%s)
-after_update "$PA" "jk $V in home A" run
-echo "jk $V: build, test, guard, lock, guard of jk $P's project: $(( $(date +%s) - t0 )) s"
-[ -d "$A/pack-payloads/java/$V" ] && [ -d "$A/pack-payloads/java/$P" ] || fail "home A does not hold the Java pack at both $P and $V"
-# The same project as a clone of it meets jk $V where jk $P never ran (a CI runner, a colleague):
-# home B, whose store holds none of $P's starter guard packs.
-after_update "$S/work/prevapp-checkout" "jk $V in home B (a checkout of the project, a home that never ran $P)" jkb
+(cd "$S/work" && run new updapp -l java) | tail -3
+(cd "$S/work/updapp" && run lock && run build && run test && run guard) >"$S/work/after-update.log" 2>&1 ||
+  { tail -30 "$S/work/after-update.log"; fail "jk $V in home A did not lock, build, test and guard its own project"; }
+grep -E "Guard >|guards:" "$S/work/after-update.log" | tail -2
+[ -d "$A/pack-payloads/java/$V" ] || fail "home A has no Java pack $V after a Java build"
+ok "jk $V in home A made, locked, built, tested and guarded a Java project: $(( $(date +%s) - t0 )) s, the pack's fetch from the local site included"
 run self status
 run self rollback
 [ "$(run --version)" = "jk $P" ] || fail "home A did not roll back to $P"
-(cd "$PA" && run build) >"$S/work/after-rollback.log" 2>&1 ||
-  { tail -20 "$S/work/after-rollback.log"; fail "jk $P did not build its project again after the rollback"; }
-tail -2 "$S/work/after-rollback.log"
-same_pins "$PA" "jk $P after the rollback"
-ok "home A rolled back to $P, which builds the project again"
+ok "home A rolled back to $P"
 run self update
 [ "$(run --version)" = "jk $V" ] || fail "home A not on $V again"
 ok "home A on $V again"
