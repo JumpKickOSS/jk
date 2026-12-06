@@ -234,6 +234,8 @@ func TestContention(t *testing.T) {
 		}
 		stopAndWait(t, e)
 		keepRemembered(out, journal, "teach-"+a.name)
+		out.keep("teach-"+a.name+"-jkd.log", readOr(transport.Paths(e.home).Log))
+		_ = os.Remove(transport.Paths(e.home).Log)
 		taught[i] = filepath.Join(filepath.Dir(e.home), fmt.Sprintf("journal-taught-%d", i))
 		if err := os.CopyFS(taught[i], os.DirFS(journal)); err != nil {
 			t.Fatal(err)
