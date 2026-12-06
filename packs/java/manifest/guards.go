@@ -10,7 +10,7 @@ import (
 
 // PackVersion is the Java pack's version, the jk release it ships in (PackHostMain.VERSION): the
 // version its starter guard packs are pinned at.
-const PackVersion = "0.70.2"
+const PackVersion = "0.71.0"
 
 // StarterPacks are the rule packs the Java pack ships (packs/java/guards/<name>), which the
 // templates extend as cc.jumpkick.guards:<name>:<PackVersion>.

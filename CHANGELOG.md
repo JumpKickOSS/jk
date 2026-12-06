@@ -4,6 +4,90 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## 0.71.0
+
+**Upgrading from 0.70.2.** `jk self update`; with Homebrew or Scoop, `brew upgrade jk` or `scoop
+update jk` once the tap and the bucket have 0.71.0: a release does not push them itself, they follow
+by hand after the release is verified, so they can be a little behind `jk self update`. The update
+fetches the Java pack's 0.71.0 files if the home used the pack, keeping 0.70.2's for `jk self
+rollback`. Projects pinned at an earlier release's starter guard packs keep their pins: `jk guard`
+and `jk lock` pass with `jk-guards.toml` and `jk-lock.toml` untouched (this release's starter
+packs are 0.70.2's, byte for byte). Two things to know:
+- **A Java build that resolves compiles while it downloads** (below, "Changed"). It is on by
+  default; a jkd started with `JK_EARLY=0` in its environment does what 0.70.2 did. A build over an
+  unchanged lock (every warm and no-op build) is unchanged.
+- **Lint stays where 0.70.2 put it.** `[java.lint]`, whether written by hand or by `jk import`,
+  runs under `jk guard` and `jk test -g`; `jk build`, `jk test`, `jk install` and `jk publish` do
+  not lint unless the table says `run-on = "build"`. Nothing about it changed in this release.
+
+**Fixed.**
+- **A job could outlive the jk that started it.** When the client's connection closed, the job's
+  cancel could be lost on a loaded machine, and the job ran on with no one watching: a `jk dev`
+  session whose client was killed kept its application and sidecars running (0.70.2's known issue).
+  A closed connection now cancels every job it submitted and did not detach.
+- **`jk dev` said ready when another program held the port.** With the application's port already
+  taken, the session reported ready on the other program's answer, and the application then exited
+  on "address already in use". Before each start the port is checked; a holder is named with its
+  pid and command (`port 8080 is already taken by pid 4242 (node server.js) on 127.0.0.1`) and its
+  answers never make the session ready; an application that exits before it is ready is reported
+  with its last lines (`docs/user/dev.md`).
+- **Tests that plug into the JUnit launcher died.** A test class path that registers a launcher
+  service (a `TestExecutionListener` in `META-INF/services` of the test resources, a fixture or a
+  sibling jar) failed with `NoClassDefFoundError: org/junit/platform/launcher/TestExecutionListener`:
+  the launcher jk adds loaded below the tests. Such tests now load the launcher with them, as
+  Surefire and the Java-only jk do.
+- **A test JVM's death by memory was misread.** A JVM that ran out of heap without leaving jk's
+  mark failed the step instead of being given more heap; a JVM that ran out of Metaspace was given
+  more heap up to four times, which cannot help. Each death is now read from HotSpot's report and
+  the JVM's own last lines as well: heap is retried with more, and Metaspace, direct buffer memory,
+  native threads and an oversized array are named, with what to raise, and not retried.
+- **A Node install over an existing `node_modules` was refused** ("a link (or not a directory)")
+  whenever the install had to run again: a new jk home, or a changed `package.json` or lock. It now
+  runs over it.
+- **`jk code rename` was refused** ("has no exact facts") when a Java file outside every source root
+  of its member, such as a guard's source, spelled the name. Such a file is matched by name now.
+  A rename right after an edit to a Kotlin file of a mixed Java and Kotlin member could also start
+  from facts older than the edit; it now waits for that file's compile.
+- **The daemon's housekeeping could run twice at once**, and the second pass then no longer stepped
+  aside when a build started. One pass runs at a time.
+
+**Changed.**
+- **Early compiles.** On a Java build that resolves online (no `jk-lock.toml` yet, or a `jk.toml`
+  the lock no longer matches), a member's main sources compile as soon as its compile class path is
+  decided, while the rest of the resolve is still downloading, and the build takes those results
+  over under their own keys. A member with declared annotation processors, variants or a build
+  plugin waits for the resolve as before; `jk lock`, `--offline`, `jk format` and `jk audit` start
+  nothing early. assertj's first build in a fresh home, three alternated pairs: 21.99–24.27 →
+  14.52–17.52 s, locks identical. The cost is memory: the Java pack's JVM peaked higher on few CPUs
+  (median 663 → 698 MiB) (`e2e/BENCH.md`, "Branch `early-build`").
+- **Cold resolves are faster.** Kotlin's and Scala's compilers are fetched as the resolve starts
+  instead of at their member's turn, and up to four members' graphs are solved at once (answers,
+  diagnostics and lock sections in member order as before). assertj from a fresh home, its
+  resolve: 12.6–14.5 → 11.3–11.9 s from the first, a median 11.98 → 11.27 s from the second; locks
+  byte-identical (`e2e/BENCH.md`, "Branch `tool-resolve`", "Branch `member-solves`").
+- **The Java pack's compiles use less CPU.** javac's plugins (Error Prone, NullAway) load through
+  the pooled processor loader instead of a new one per compile, and the pack's JVM runs four JIT
+  compiler threads. On jk's own Java tree a cold build 35.6–36.6 → 31.1–31.6 s with 38 % less CPU,
+  an ABI edit 10.5 → 8.2–8.5 s. The cost: on 6 CPUs that edit's peak memory rose (median 1,134 →
+  1,247 MiB), released when the daemon settles (`e2e/BENCH.md`, "Branch `jit-cpu`", "Branch
+  `jit-peaks`").
+- **At most two idle Java pack JVMs across workspaces.** A daemon that built many workspaces in turn
+  kept one JVM per workspace until each idled out (ten minutes). It now keeps two idle ones of a
+  pack, shutting down the least recently used past that (`JK_PACK_IDLE_HOSTS` in jkd's environment
+  sets the number; 0 for no bound). Eight small workspaces built in turn: 8 JVMs (1,532 MiB) → 2–3
+  (at most 490 MiB). A workspace whose JVM was shut down starts one again (a no-op build 554 ms
+  against 19 ms). `jk daemon status` lists every running pack JVM with its workspace and resident
+  memory, and says what holds leased memory past the budget.
+- **jkd holds less memory with a code graph.** The graph's mapped files are held to a budget while
+  it is worked on, a merge of its segments reads them in order, a new graph is scanned once instead
+  of three times, and the linker keeps fewer strings and tables (`e2e/BENCH.md`, branches
+  `graph-mem`, `linker-live`, `warm-once`, `seg-merge`). The background compile of test sources
+  after a first index starts when the first question ends, without waiting for idle time.
+- **Smaller things.** A jar confirmed from the Maven local repository keeps its checksum, so the next
+  process does not read its `.sha1` again (the first `jk format --check` after a restart 0.4–1.2 s
+  faster on jk's tree); `-O jsonl` with many test cases holds less (jkd's peak 86–92 → 73–74 MiB at
+  200,000 cases).
+
 ## 0.70.2
 
 **Upgrading from 0.70.1.** `jk self update`. Projects made or migrated by 0.70.0 or 0.70.1 keep

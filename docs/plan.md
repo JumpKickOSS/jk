@@ -442,6 +442,14 @@ runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signin
 environment skipped by a condition on the event; untested on GitHub until the first dispatch
 (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).
 
+**0.71.0 is being cut** from the commit that moves the tree's version to 0.71.0 (branch
+`rel-0710`: `packs/java/jvm/jk.toml` and its lock, the pack host, the guard packs' pin, the plugin
+fixture, the third-party test's SDK, `packs/java/guards/released.txt`'s 0.71.0 lines (the starter
+packs' digests are 0.70.2's), `SECURITY.md`'s supported versions (0.71.x), `CHANGELOG.md`'s
+`## 0.71.0`, which says what it carries for a 0.70.2 user). The user docs that name the current
+release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after it is live, as for
+0.70.2 (`fad23d84`).
+
 **Released: 0.70.2 (2026-12-04).** Tag `v0.70.2` on `5a316283`; `verify-release` passed (run
 47397496406) and a clean home installed, created, built and tested a Java project on Linux, Windows
 and macOS arm64. The same day 0.70.0 and 0.70.1 were withdrawn on the owner's decision (on Windows

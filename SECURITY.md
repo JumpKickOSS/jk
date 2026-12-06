@@ -7,7 +7,7 @@ Report it privately: open a GitHub security advisory at
 or discussion. Include the version (`jk --version -v`), the platform, and how to reproduce it. We
 aim to acknowledge a report within three working days and to say then when a fix can be expected.
 
-Supported versions: 0.70.x; the latest release only, until 1.0.
+Supported versions: 0.71.x; the latest release only, until 1.0.
 
 ## What jk is, and the assumption of this document
 
