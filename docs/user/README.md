@@ -54,7 +54,6 @@ JumpKick Java:
 - [java/tests.md](java/tests.md): test selection, suites, flaky tests
 - [java/packaging.md](java/packaging.md): install, publish, assemble, native, image, release
 - [java/plugins.md](java/plugins.md): build plugins: declaring, trusting (`jk trust plugin`), writing one
-- [java/migrating.md](java/migrating.md): a project of the Java jk (0.60 and earlier): `jk migrate`, what is one-way, your `~/.jk`
 
 ## What is missing
 

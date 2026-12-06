@@ -84,10 +84,6 @@ func javaEnvWith(t *testing.T, seed func(dir string) javatest.Stores) *env {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
 		e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=1")
 	}
-	// jk's own Java tree must stay buildable by the pinned Java jk, so the tests that build it
-	// here copy it, rewrite its manifests and keep its old jk-lock.toml, which a job then reads as
-	// it is instead of stopping on it (jk migrate converts a user's; TestMigrate unsets this).
-	e.vars = append(e.vars, "JK_LEGACY_LOCK=read")
 	return e
 }
 

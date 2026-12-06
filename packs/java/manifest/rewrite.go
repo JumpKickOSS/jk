@@ -73,17 +73,8 @@ type outSection struct {
 }
 
 func (d *document) rewrite() []byte {
-	emptied := map[*section]bool{}
 	for _, sec := range d.sections {
 		sec.stmts = explode(sec.path, sec.stmts)
-		if sec.array {
-			continue
-		}
-		n := len(sec.stmts)
-		sec.stmts = slices.DeleteFunc(sec.stmts, func(st *stmt) bool {
-			return Dropped(append(slices.Clone(sec.path), names(st.keys)...)) != ""
-		})
-		emptied[sec] = n > 0 && len(sec.stmts) == 0
 	}
 	type move struct {
 		from int
@@ -93,7 +84,7 @@ func (d *document) rewrite() []byte {
 	outs := make([]*outSection, len(d.sections))
 	var moves []move
 	for i, sec := range d.sections {
-		o := &outSection{src: sec, path: sec.path, drop: emptied[sec]}
+		o := &outSection{src: sec, path: sec.path}
 		outs[i] = o
 		if sec.array || (len(sec.path) > 0 && uniform(sec.path)) {
 			o.path = d.mapTable(sec.path)
@@ -296,9 +287,6 @@ func transformWith(doc map[string]any, m func([]string) []string) map[string]any
 			for k, c := range m {
 				walk(append(slices.Clone(path), k), c)
 			}
-			return
-		}
-		if Dropped(path) != "" {
 			return
 		}
 		set(out, m(path), v)

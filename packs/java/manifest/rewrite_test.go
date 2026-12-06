@@ -136,11 +136,6 @@ scm = { url = "https://g" }
 		{"a renamed key never loses its last space", "java = 25\n", "[java]\nversion = 25\n"},
 		{"line endings kept", "name = \"a\"\r\njava = 25\r\n[javac]\r\nargs = []\r\n",
 			"name = \"a\"\r\n\r\n[java]\r\nversion = 25\r\n\r\n[java.javac]\r\nargs = []\r\n"},
-		{"[env] strict is dropped, the rest of [env] kept",
-			"name = \"a\"\n\n[env]\nstrict = true\nscope = [\"SPRING_*\"]\n",
-			"name = \"a\"\n\n[env]\nscope = [\"SPRING_*\"]\n"},
-		{"an [env] holding only strict goes", "name = \"a\"\n\n[env]\nstrict = true\n", "name = \"a\"\n\n"},
-		{"a dotted env.strict is dropped", "name = \"a\"\nenv.strict = false\n", "name = \"a\"\n"},
 		{"empty", "", ""},
 	}
 	for _, c := range cases {
@@ -282,16 +277,5 @@ func TestWorkspaceFilesAndCheck(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "app/jk.toml")); !strings.Contains(string(b), "[javac]") {
 		t.Fatal("a refused workspace was partly written")
-	}
-}
-
-// What a rewrite leaves out is said, with the reason.
-func TestNotes(t *testing.T) {
-	got := Notes([]byte("name = \"a\"\n[env]\nstrict = true\nscope = [\"X\"]\n"))
-	if len(got) != 1 || !strings.HasPrefix(got[0], "[env] strict: dropped: tests get the caller's environment") {
-		t.Errorf("notes %q", got)
-	}
-	if got := Notes([]byte("name = \"a\"\n[env]\nscope = [\"X\"]\n")); len(got) != 0 {
-		t.Errorf("notes of a file that drops nothing: %q", got)
 	}
 }

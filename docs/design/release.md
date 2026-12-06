@@ -76,8 +76,8 @@ dashboard's vendored assets add 21.7 MB to `jkd`.
 **What the Java pack's jars need.** They are platform-independent (no native file in `lib/`,
 `plugins/` or `guards/`) and are built once, by the pack host's Java build (`packs/java/assemble.sh`
 from `server/pack-host`), then packed once. Only `bin/jk-manifest-rewrite` is per platform; it is
-built by the release with the Go binaries and stays in the platform archives, where `jk migrate`
-runs it before any pack host exists. A pack built anywhere but a clean checkout of the tag names
+built by the release with the Go binaries and stays in the platform archives, where the pack host
+runs it over the manifests `jk new` and `jk import` write. A pack built anywhere but a clean checkout of the tag names
 jk's own jars `<artifact>-<v>-SNAPSHOT.jar` and reports that version inside; `build.sh` refuses
 such a pack (`JK_RELEASE_SNAPSHOT_PACK=1` lets a rehearsal through, loudly).
 
@@ -861,10 +861,9 @@ On the commit to be tagged, before step 8:
       machine name, account or path: `git grep -nE '<the fleet's host names>'` finds nothing.
 - [ ] **`SECURITY.md`** describes this release: supported versions (0.70.x), the release key and what it
       signs (the archives, the pack archive, the SDK's file list), how to report.
-- [ ] **The release notes** (`CHANGELOG.md`, `## <version>`, no longer "unreleased") say what an
-      upgrade does (0.70.0: the first build is cold, every action key changed once, and the
-      migration from the Java jk is one way; later releases: what changes for an installed
-      0.70.x), what is refused, the known gaps, and quote only committed figures.
+- [ ] **The release notes** (`CHANGELOG.md`, `## <version>`, no longer "unreleased") say in one
+      line what an existing home or project must delete or regenerate (`delete ~/.jk`, `run jk
+      lock`), what is refused, the known gaps, and quote only committed figures.
 - [ ] **jk-examples' branch** is ready (below) and waits for the release.
 - [ ] **The tap and the bucket** are not touched before the tag: their two commits (`Formula/jk.rb`,
       and `jk.json` at the bucket's root) are made by the
@@ -872,11 +871,11 @@ On the commit to be tagged, before step 8:
 
 ## jk-examples
 
-A branch in a clone of JumpKickOSS/jk-examples moves its pins from 0.53.0 to 0.70.0 (the plugin
-SDK, the starter guard packs) and relocks every workspace in the Go lock format with `jk migrate`.
-It is pushed after step 15, when it can be true: the SDK 0.70.0 is served by jumpkick.build/repo
-(its scenarios resolve `cc.jumpkick:jk-plugin-sdk:0.70.0` from there) and the release is out
-(`jk 0.70.0` installs, its pack carrying the guard packs at 0.70.0). Where it waits is in the
+A branch in a clone of JumpKickOSS/jk-examples moves its pins to the release (the plugin SDK, the
+starter guard packs) and relocks every workspace with the release's `jk lock`. It is pushed after
+step 15, when it can be true: the release's SDK is served by jumpkick.build/repo (its scenarios
+resolve `cc.jumpkick:jk-plugin-sdk:<v>` from there) and the release is out (`jk <v>` installs, its
+pack carrying the guard packs at `<v>`). Where it waits is in the
 release's tracking ticket.
 
 Not done:

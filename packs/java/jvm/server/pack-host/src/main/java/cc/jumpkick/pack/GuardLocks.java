@@ -36,13 +36,7 @@ final class GuardLocks {
      * cannot be pinned is an error naming it, where it was looked for and what to do, and its prior
      * row stays ({@link GuardPins#pin}): the lock is not written over a pin that could not be read.
      */
-    List<Object> rows(
-            Map<String, Object> lockIn,
-            List<String> ids,
-            String mode,
-            boolean offline,
-            boolean adopting,
-            List<Object> diags)
+    List<Object> rows(Map<String, Object> lockIn, List<String> ids, String mode, boolean offline, List<Object> diags)
             throws Exception {
         Map<String, List<GuardPins.Pin>> byRel = new TreeMap<>();
         for (Map<String, Object> row : J.maps(lockIn, "guards")) {
@@ -55,8 +49,8 @@ final class GuardLocks {
         for (String id : ids) {
             Members.Member m = members.get(id);
             if (m == null) continue;
-            // A jk workspace's own lock keeps its pins, unless jk lock is replacing that lock now.
-            if (!adopting && GuardPins.ownLock(m)) continue;
+            // A jk workspace's own lock keeps its pins.
+            if (GuardPins.ownLock(m)) continue;
             Path root = GuardPins.guardRoot(m);
             String rel = Quality.relative(GuardPins.workspaceRoot(m), root);
             roots.put(rel, root);

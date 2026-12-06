@@ -73,15 +73,49 @@ on a JDK outside it Maven would read another build. Delete the line to lift it.
 | `jk test` | Build and run the tests ([tests.md](tests.md)); `-g` then runs the guard lanes, lint among them |
 | `jk run` | Build, then start `[java.application] main` on the member's JDK |
 | `jk format [--check]` | Format Java and Kotlin (ktfmt) with jk's formatter; `--style` picks a style |
-| `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes, and the lint tools of `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt); `run-on = "build"` in that table lints in every build too ([migrating.md](migrating.md#lint-runs-under-jk-guard-not-jk-build)) |
+| `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes, and the lint tools of `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt); `run-on = "build"` in that table lints in every build too ([below](#lint-runs-under-jk-guard-not-jk-build)) |
 | `jk audit`, `jk deny` | The locked dependencies against advisories (OSV), and against the licence and source policy in `[java.deny]` |
 | `jk ide`, `jk vscode`, `jk sync`, `jk bsp` | IDE project files, a synced lock with every jar on disk, a Build Server Protocol server |
 | `jk export maven\|gradle\|bom` | Write the project in another build tool's format |
 
 Dependencies: [dependencies.md](dependencies.md). Packaging: [packaging.md](packaging.md). Build plugins and
 `jk trust plugin`: [plugins.md](plugins.md). The
-manifest: [manifest.md](manifest.md). A project written for the Java jk (0.60 and earlier):
-[migrating.md](migrating.md), `jk migrate`.
+manifest: [manifest.md](manifest.md).
+
+## Lint runs under `jk guard`, not `jk build`
+
+Checkstyle, PMD, SpotBugs and detekt (the `[java.lint]` table, whether `jk import` wrote it or you
+did) run under `jk guard` and `jk test -g`. `jk build`, `jk test`, `jk install` and `jk publish` do
+not run them, and a finding does not fail a build: it fails `jk guard`. A verb does what its
+name says: build makes the artifact, test runs the tests, guard judges the code. Maven builds that
+run these tools from their `<defaultGoal>` or `verify` do not run them at `package` either.
+
+Run `jk test -g` before you share a commit (the gate the `AGENTS.md` section jk writes already
+names). To lint in every build, write the one key:
+
+```toml
+[java.lint]
+checkstyle = "config/checkstyle.xml"
+run-on = "build"   # "guard" (the default when unset): jk guard and jk test -g only
+```
+
+The steps keep their cache keys either way: moving a table between the two settings re-runs
+nothing that already ran.
+
+## What is not built yet
+
+A member this release does not build is named by every verb that reaches it, with the reason.
+
+| What | This release | Meanwhile |
+|---|---|---|
+| Android members (`[android]`) | refused: "not built: Android is not built by this release of JumpKick" | build them with Gradle and the Android Gradle Plugin; leave them out of `[workspace] members` (or `exclude` them) to build the rest |
+| `jk dev` and `[dev.sidecars]` | absent: `jk run` starts no sidecar | start the database yourself (`docker compose up`) |
+| Third-party build plugins pinned by coordinate | built once trusted: `jk trust plugin <jar or group:artifact>` | — |
+| `[native]`, `[image]` | built by `jk native` and `jk image` only, not by `jk build` | — |
+| `[dokka]`, `[train]`, `[lint]` without the lint plugin | built without them, with a warning naming each | — |
+| `[deny]` | checked by `jk deny`, not by `jk build`, `jk guard` or `jk publish` `jk add` does not refuse a dependency whose new lock breaks it | run `jk deny` after `jk add` and in CI |
+
+`docs/parity.md` has the whole list.
 
 ## Toolchains
 
@@ -103,8 +137,8 @@ manages installs; `jk jdk …` is the same with the kind filled in.
 
 ## Quarkus
 
-A member with a `[java.quarkus]` table is a Quarkus application (jk 0.60.0's flat `[quarkus]`
-table is the same table; `jk migrate` and `jk import` of a Quarkus POM write it):
+A member with a `[java.quarkus]` table is a Quarkus application (`jk import` of a
+Quarkus POM writes it):
 
 ```toml
 [java.quarkus]
@@ -123,8 +157,7 @@ own native-image arguments; refused), dev mode.
 
 ## Hibernate
 
-`[java.hibernate]` runs Hibernate's build-time bytecode enhancement (jk 0.60.0's flat `[hibernate]`
-table is the same table; `jk migrate` writes it):
+`[java.hibernate]` runs Hibernate's build-time bytecode enhancement:
 
 ```toml
 [java.hibernate]
@@ -167,8 +200,7 @@ JavaFX application, which would start it without the module path.
 
 ## Grails
 
-`[java.grails]` builds a Grails 8 application (Apache Grails on Spring Boot 4; jk 0.60.0's flat
-`[grails]` table is the same table; `jk migrate` writes it):
+`[java.grails]` builds a Grails 8 application (Apache Grails on Spring Boot 4):
 
 ```toml
 [java]

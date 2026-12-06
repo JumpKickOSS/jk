@@ -790,17 +790,13 @@ type ResolveParams struct {
 	Mode    string   `json:"mode"` // ResolveFrozen, ResolveLock, ResolveUpdate
 	Members []string `json:"members,omitempty"`
 	Update  []string `json:"update,omitempty"`
-	// Lock is the pack's own section of the lock, handed back unread. One exception: when the
-	// workspace's lock file was written by jk 0.60 or earlier, in that jk's own format, jk lock
-	// hands each pack without a section {"adopt": "<the file's text>"} in lock mode. A pack that
-	// knows the format keeps every version and digest it pins and answers its own section; one
-	// that does not resolves as without a lock.
+	// Lock is the pack's own section of the lock, handed back unread.
 	Lock    json.RawMessage `json:"lock,omitempty"`
 	Offline bool            `json:"offline"`
 	// Early asks the pack to keep, per member, the resolution of what the member's early actions
 	// read (StepKindDecl.Early) as soon as it is decided, fetch and verify those packages first,
-	// and say so with a PackEventEarly event. jkd asks only in lock mode, online, never when
-	// adopting another lock; a pack may send none. Not part of the request's identity: the
+	// and say so with a PackEventEarly event. jkd asks only in lock mode, online; a pack may send
+	// none. Not part of the request's identity: the
 	// answer is the same with or without it.
 	Early bool `json:"early,omitempty"`
 }

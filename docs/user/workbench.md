@@ -143,9 +143,7 @@ go's own entries exists.
 terminal attached. `jk dev` runs it with its `[dev.sidecars]` inside jkd and rebuilds and restarts
 it on every change ([dev.md](dev.md)). `jk history`, `results`, `details`, `slowest`, `stats` and `flaky` read the
 journal. `jk clean`, `cache`, `storage`, `jobs`, `cancel`, `selective`, `tasks`, `toolchain` and
-`wrapper` handle the rest. `jk migrate [--dry-run] [--allow-dirty] [path]` rewrites a workspace
-written for jk 0.60 and earlier (its `jk.toml` files, `jk-guards.toml` and `jk-lock.toml`) through
-each harness's rewriter and `jk lock` ([java/migrating.md](java/migrating.md)). Run `jk <verb> --help` for flags.
+`wrapper` handle the rest. Run `jk <verb> --help` for flags.
 
 ## What is missing
 

@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.http.PhaseTrace;
-import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.resolver.MemberSolves;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,13 +11,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One member's turn of a resolve ({@link Resolutions#resolve}): its member (null when it was not
- * read), the Java jk's rows it adopts, and what its solve came to: its resolution, or the
+ * read), and what its solve came to: its resolution, or the
  * diagnostic that took its place. Members solve together; their turns are taken in member order.
  */
 record MemberTurn(
         String id,
         Members.@Nullable Member member,
-        @Nullable Lockfile view,
         Resolutions.@Nullable Resolved resolved,
         @Nullable Map<String, Object> diagnostic) {
 
@@ -41,15 +39,13 @@ record MemberTurn(
      * {@code m}'s turn: refused when a frozen resolve's lock does not cover it, else {@code solve}'s
      * answer, a failure said as its diagnostic.
      */
-    static MemberTurn of(
-            String id, Members.Member m, @Nullable String prior, @Nullable Lockfile view, String mode, Solve solve) {
+    static MemberTurn of(String id, Members.Member m, @Nullable String prior, String mode, Solve solve) {
         try {
-            boolean ownLock = view == null && m.javaWorkspace() && JavaWorkspace.lockFile(m.javaRoot()) != null;
+            boolean ownLock = m.javaWorkspace() && JavaWorkspace.lockFile(m.javaRoot()) != null;
             if ("frozen".equals(mode) && prior == null && !ownLock) {
                 return new MemberTurn(
                         id,
                         m,
-                        view,
                         null,
                         diagnostic(
                                 m,
@@ -60,10 +56,10 @@ record MemberTurn(
             long started = PhaseTrace.start();
             Resolutions.Resolved r = solve.solve();
             PhaseTrace.mark("pack/resolve-member", started, "member", id, "mode", mode);
-            return new MemberTurn(id, m, view, r, null);
+            return new MemberTurn(id, m, r, null);
         } catch (Exception e) {
             return new MemberTurn(
-                    id, m, view, null, diagnostic(m, "java:resolve", "resolving " + m.name() + ": " + J.why(e)));
+                    id, m, null, diagnostic(m, "java:resolve", "resolving " + m.name() + ": " + J.why(e)));
         }
     }
 

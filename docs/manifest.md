@@ -98,8 +98,7 @@ sets none, and folds the root's catalog, BOMs and managed pins into its solve; f
 the root's profiles (`[profiles.<n>]` with `[profiles.<n>.java]`; same-named ones merge), its
 `[test.suites.<n>]` (a member adds settings, never claims), its `[publish]` with `[java.publish]`
 (for a member that writes none; `skip` excepted), its `[java.image]` registry facts and its `[env]
-scope` (for a member that names none). The Java jk's `[env] strict` has no place here (tests get
-the caller's environment); the rewriter drops it with a note.
+scope` (for a member that names none).
 
 ## The Java table
 
@@ -119,7 +118,6 @@ with its shape: a key stays a key (`group = "g"` → `[java] group = "g"`), a ta
 | `[workspace.dependencies]` | `[workspace.java.dependencies]` |
 | `[profiles.<name>] javac = […]` | `[profiles.<name>] java.javac = […]` (that is, `[profiles.<name>.java] javac`) |
 | `[test]`, `[publish]`, `[format]` | split, below |
-| `[env] strict` | dropped, with a note: tests get the caller's environment, so there is no allow-list to keep them to |
 
 ## The splits
 
@@ -162,8 +160,8 @@ Each is a place the rule needed a decision; the owner may move any of them.
   `[dev]` (`jk dev` sidecars and readiness) and `[audit]` (advisories to ignore) are core lanes: their
   keys are language-neutral. jk's Java descriptor listed them as its own. `[dev]` keeps the Java-only
   jk's shape whole (`ready`, `ready-pattern`, `ready-timeout`, `[dev.sidecars.<name>]` with
-  `command`, `cwd`, `env`, the three probe keys, `front-door`, `run-before`, `restart`), so `jk
-  migrate` leaves it as written; `jk dev` reads it (`internal/devloop`, `docs/user/dev.md`) and
+  `command`, `cwd`, `env`, the three probe keys, `front-door`, `run-before`, `restart`); `jk dev`
+  reads it (`internal/devloop`, `docs/user/dev.md`) and
   refuses any other key by name. No other verb reads it, and it is never part of a key.
 - `[image]` is Java's whole (base JRE image, main class, JVM AOT cache, `JAVA_OPTS`), though its
   registry, tag, ports and platforms are neutral: a candidate to split when a second pack builds
@@ -179,40 +177,10 @@ Each is a place the rule needed a decision; the owner may move any of them.
 - A profile's pack settings are written in place as dotted keys (`java.javac = […]`) by the
   rewriter; `[profiles.<name>.java]` as a table is the same thing.
 
-## The format before 0.70, and jk migrate
-
-A manifest of jk 0.60 and earlier is recognised by its shape, never half-read
-(`internal/workspace/legacy.go`): when a manifest fails to parse, writes no pack's table and holds a
-top-level key of an installed pack's table (`group`, `[dependencies]`), a pack id written as a
-scalar or as `{ workspace = true }` (`java = 25`), `[workspace] modules` or a pack key under
-`[workspace]` or a profile, or a language's key in a split core table (`[test] jvm-args`), the one
-error is that this jk.toml is in the format of jk 0.60 and earlier, naming what gave it away and
-`jk migrate`. A file that already writes a pack's table keeps the parse error's own did-you-mean (a
-slip, not a migration). A current manifest pays nothing: the shape is looked at only after a parse
-failed. A `jk-lock.toml` whose top level says `generated-by = "jk …"` is that jk's lock
-(`workspace.LegacyLockError`): every job stops on it before any work, naming `jk migrate`, except
-`jk lock`, which converts it. `JK_LEGACY_LOCK=read`, in jkd's own environment (the daemon's, not
-a job's), lets a job read it as before; it exists for jk's tree, whose copies jk's tests rewrite
-while the tree itself stays buildable by the pinned Java jk. A user has no use for it: an old lock
-beside migrated manifests is a half-done migration (the old jk refuses those manifests, so no tree
-serves both jks), and `jk lock` or `jk migrate` finishes it.
-
-`jk migrate` (`cmd/jk/migrate.go`) runs each installed pack's rewriter (`pack.json` `"migrate"`:
-the Java pack's is `bin/jk-manifest-rewrite`, this section's tool, so the rules have one
-implementation) over the workspace, then `jk lock`, which hands the old lock's text to each
-resolving pack (`{"adopt": "<text>"}` in place of its section, lock mode; `protocol.ResolveParams`)
-with the old file set aside while the packs read the workspace. The Java pack takes each member's
-rows of it as the prior of its solve, so every version and digest stays, and reports what was kept,
-moved, added and left out. Members a pack refuses are named and the others' pins written. Write by
-default, `--dry-run` (the same report, the lock's included, from the migration of a scratch copy
-under the jk home, removed after), `--allow-dirty` (a dirty git tree is refused):
-`docs/user/java/migrating.md`.
-
 ## The rewriter
 
 `packs/java/cmd/jk-manifest-rewrite` (library `packs/java/manifest`) rewrites flat manifests: it
-carries the Java vocabulary, so it lives with the Java pack, never in the core. `jk migrate` runs
-it; by hand:
+carries the Java vocabulary, so it lives with the Java pack, never in the core. By hand:
 
 ```
 go run ./packs/java/cmd/jk-manifest-rewrite [--check] [path ...]

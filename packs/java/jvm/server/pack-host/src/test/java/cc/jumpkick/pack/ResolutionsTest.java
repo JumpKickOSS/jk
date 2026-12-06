@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.entry;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.lock.JdkPin;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.PlatformPolicy;
@@ -29,7 +28,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -180,57 +178,6 @@ class ResolutionsTest {
         assertThat(MemberSolve.conditionalRules(lib.build(), lib.dir())).isEmpty();
     }
 
-    /**
-     * A version a migration moves is said with its reason: the platform that manages the new one,
-     * else every package the new lock records as depending on it, else the manifest.
-     */
-    @Test
-    void a_moved_row_is_said_with_why_the_new_lock_holds_its_version() {
-        Lockfile now = LockfileReader.parse("""
-                version = 1
-                generated-by = "jk 0.70.0"
-                resolution-algorithm = "pubgrub-v1"
-                jk-min = "0.52.0"
-
-                [[artifact]]
-                name     = "org.demo:core:jar:"
-                version  = "4.0.9"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-                pinned-by = "org.demo:bom:1.0"
-                scopes   = ["main"]
-                deps = ["org.demo:runtime:jar:@4.1.2"]
-
-                [[artifact]]
-                name     = "org.demo:other:jar:"
-                version  = "2.0"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-                scopes   = ["main"]
-                deps = ["org.demo:runtime:jar:@4.1.2"]
-
-                [[artifact]]
-                name     = "org.demo:runtime:jar:"
-                version  = "4.1.2"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-                scopes   = ["main"]
-
-                [[artifact]]
-                name     = "org.demo:root:jar:"
-                version  = "1.0"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-                scopes   = ["main"]
-                """);
-        Map<String, Lockfile.Artifact> rows = new HashMap<>();
-        for (Lockfile.Artifact a : now.artifacts()) rows.put(a.moduleArtifact(), a);
-        assertThat(LockMoves.reason(now, rows.get("core"))).isEqualTo("managed at this version by org.demo:bom:1.0");
-        assertThat(LockMoves.reason(now, rows.get("runtime")))
-                .isEqualTo("what org.demo:core 4.0.9, org.demo:other 2.0 depend on; nothing kept the old version");
-        assertThat(LockMoves.reason(now, rows.get("root"))).isEqualTo("the manifest asks for this version");
-    }
-
     private static Map<String, Object> ws(String name) {
         return J.obj("member", name, "name", name, "packs", List.of("java"));
     }
@@ -245,23 +192,6 @@ class ResolutionsTest {
         Map<String, Object> r = members.read(
                 J.obj("member", name, "dir", d.toString(), "version", "33.5.0-jre", "workspace", workspace));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
-    }
-
-    /**
-     * The Java jk's [jdk] is not carried; the note says why and how to pin it here: the suggestion
-     * as a preference, a requirement with --exact.
-     */
-    @Test
-    void the_old_locks_jdk_is_named_with_the_command_that_pins_it() {
-        assertThat(OldLockJdk.note(null)).isNull();
-        assertThat(OldLockJdk.note(new JdkPin("", "", "", ""))).isNull();
-        assertThat(OldLockJdk.note(JdkPin.suggested("temurin", "25.0.4.1")))
-                .contains("suggested the JDK temurin-25.0.4.1; this lock does not carry it")
-                .contains("any JDK of that line")
-                .endsWith("`jk toolchain pin jdk temurin-25.0.4.1`");
-        assertThat(OldLockJdk.note(new JdkPin("", "", "zulu", "21.0.5")))
-                .isEqualTo("the Java jk's lock required the JDK zulu-21.0.5; this lock does not carry it:"
-                        + " to require it again, `jk toolchain pin jdk zulu-21.0.5 --exact`");
     }
 
     /**

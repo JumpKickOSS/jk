@@ -187,9 +187,8 @@ func (a *agentsService) refresh(dir string) {
 	if err != nil || !strings.Contains(string(b), agents.Begin) {
 		return
 	}
-	// A workspace that does not load (one written for jk 0.60 and earlier, which the build just
-	// refused) is not written into: jk migrate refuses a dirty tree, and the section would be
-	// written for packs the workspace does not name yet.
+	// A workspace that does not load (the build just refused it) is not written into: the section
+	// would be written for packs the workspace does not name.
 	card, err := (&mcpBackends{f: a.f}).Card(context.Background(), root)
 	if err != nil {
 		return

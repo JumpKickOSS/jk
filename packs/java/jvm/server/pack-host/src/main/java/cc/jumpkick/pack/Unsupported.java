@@ -148,7 +148,7 @@ final class Unsupported {
             if (Files.isRegularFile(m.dir().resolve(rel).resolve("package.json"))) {
                 String where = rel.equals(".") ? "the module's package.json" : rel + "/package.json";
                 return "not built: the front end (" + where + ") is the node pack's: give it a member of its own"
-                        + " (pack = \"node\" and [node] version in its jk.toml; `jk migrate` does it)"
+                        + " (pack = \"node\" and [node] version in its jk.toml)"
                         + " and depend on it, and its static files ride in the jar under static/";
             }
         }

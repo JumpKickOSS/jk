@@ -9,5 +9,5 @@ go-commands = ["./cmd/jk-manifest-rewrite"]
 # pack's payload: their own archive, jk-pack-java-<version>.tar.gz, fetched and verified the first
 # time a Java project starts the pack's host (or by `jk pack install java`). Every platform's
 # archive keeps the rest (the stub: what jkd and the client read before a host runs, and the
-# per-platform rewriter jk migrate runs), with payload.json pinning the payload's digest.
+# per-platform rewriter the host runs over what jk new and jk import write), with payload.json pinning the payload's digest.
 payload = ["lib/*.jar", "plugins/**", "guards/**"]

@@ -753,8 +753,7 @@ final class Members {
                                 + "\": the front end there is built by the node pack as a member of"
                                 + " its own, and " + rel
                                 + " is none: list it in the workspace root's [workspace] members"
-                                + " (with \".\" for this module) and give it a jk.toml with [node] version"
-                                + " (`jk migrate` does both)",
+                                + " (with \".\" for this module) and give it a jk.toml with [node] version",
                 "manifestKey", "java.node.dir"));
     }
 

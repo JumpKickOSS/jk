@@ -1,5 +1,0 @@
-name = "droid"
-
-[android]
-namespace   = "com.example.mig.droid"
-compile-sdk = 35

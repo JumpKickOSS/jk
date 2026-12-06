@@ -640,3 +640,12 @@ func TestFindingExamples(t *testing.T) {
 		checkExample(t, v, fmt.Sprintf("finding %d", i), def("common.schema.json", "Finding"), f, func() any { return new(Finding) })
 	}
 }
+
+// A refusal's code is <namespace>:unsupported; any other kind, or none, is not one.
+func TestIsRefusal(t *testing.T) {
+	for code, want := range map[string]bool{"java:unsupported": true, "core:unsupported": true, "unsupported": false, "java:resolve": false, "": false} {
+		if IsRefusal(code) != want {
+			t.Errorf("IsRefusal(%q) = %v", code, !want)
+		}
+	}
+}

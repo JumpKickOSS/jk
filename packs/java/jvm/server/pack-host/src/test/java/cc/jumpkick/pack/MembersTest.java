@@ -151,7 +151,7 @@ class MembersTest {
     }
 
     /**
-     * A workspace the Java jk wrote, migrated: its catalog names libraries by jk's short names
+     * A workspace's catalog names libraries by jk's short names
      * ({@code junit-jupiter = "6.1.3"}, {@code { version = … }}), whose module the catalog of
      * libraries gives; a short name no catalog knows stays a refusal.
      */

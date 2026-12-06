@@ -99,19 +99,7 @@ func ReadLock(file string) (*Lock, error) {
 
 // ParseLock parses a lock. An unknown key is refused with its position: the lock is written by
 // jk alone, and a key this version does not know is a lock from another version.
-//
-// A lock written by jk 0.60 or earlier, in that jk's own format, is a *LegacyLockError.
 func ParseLock(file string, data []byte) (*Lock, error) {
-	l, err := parseLock(file, data)
-	if err != nil {
-		if le := legacyLock(file, data); le != nil {
-			return nil, le
-		}
-	}
-	return l, err
-}
-
-func parseLock(file string, data []byte) (*Lock, error) {
 	doc, err := parseDocument(file, data)
 	if err != nil {
 		return nil, err

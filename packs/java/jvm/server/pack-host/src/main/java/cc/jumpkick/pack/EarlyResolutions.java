@@ -65,8 +65,7 @@ final class EarlyResolutions {
      * {@code m}'s early resolution, kept and said (pack/event early) when the member's main compiles
      * read nothing but its main rows: no annotation processors (their path is solved with the test
      * graph's versions), no build variants, no build plugins (their tools are pinned after the
-     * solve). A member adopting a workspace's lock is never asked. Its jars were fetched and
-     * verified when the rows were assembled.
+     * solve). Its jars were fetched and verified when the rows were assembled.
      */
     void keep(Members.Member m, JkBuild eff, Rows rows, PackHostMain.Events ev) {
         long started = PhaseTrace.start();

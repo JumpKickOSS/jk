@@ -1,7 +1,0 @@
-name = "app"
-
-[dependencies]
-lib.workspace = true
-
-[application]
-main = "mig.app.Main"

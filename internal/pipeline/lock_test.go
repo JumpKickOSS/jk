@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +10,6 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
-	"jumpkick.build/jk/protocol"
 )
 
 // A jk-lock.toml jkd cannot read (another tool's format, or another jk version's) is never
@@ -146,164 +144,5 @@ func TestLockStatePartialPlanIsNotFrozen(t *testing.T) {
 				t.Errorf("recorded inputs %q, want %q", got, c.want)
 			}
 		})
-	}
-}
-
-// A lock jk 0.60 or earlier wrote stops every job but jk lock before any work, unless
-// JK_LEGACY_LOCK=read; jk lock hands its text to each pack without a section, in lock mode, and
-// writes the answer over it. Another tool's lock is not taken for one.
-func TestLegacyLockStopsAndIsAdopted(t *testing.T) {
-	const old = "version = 1\ngenerated-by = \"jk 0.53.0\"\n\n[[artifact]]\nname = \"a:b:jar:\"\nversion = \"1\"\n"
-	dir := t.TempDir()
-	file := filepath.Join(dir, workspace.LockName)
-	if err := os.WriteFile(file, []byte(old), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ls := &lockState{file: file, inputs: map[string]string{"java": "sha256:" + strings.Repeat("a", 64)}}
-	ls.readFile()
-	if ls.legacy == nil || ls.legacy.GeneratedBy != "jk 0.53.0" {
-		t.Fatalf("not recognised: %v", ls.foreign)
-	}
-	none := func(string) string { return "" }
-	for _, verb := range []string{"build", "test", "run", "guard"} {
-		err := ls.legacyLockStop(verb, none)
-		if err == nil || !strings.Contains(err.Error(), "jk migrate") || !strings.Contains(err.Error(), "jk 0.53.0") {
-			t.Errorf("%s: %v", verb, err)
-		}
-	}
-	if err := ls.legacyLockStop("lock", none); err != nil {
-		t.Errorf("jk lock stopped: %v", err)
-	}
-	if err := ls.legacyLockStop("build", func(k string) string { return map[string]string{LegacyLockEnv: "read"}[k] }); err != nil {
-		t.Errorf("JK_LEGACY_LOCK=read stopped: %v", err)
-	}
-	locks := map[string]json.RawMessage{"node": json.RawMessage(`{"x":1}`)}
-	modes := map[string]string{"java": protocol.ResolveLock, "node": protocol.ResolveFrozen, "rust": protocol.ResolveUpdate}
-	ls.adoptLegacy(locks, modes)
-	var sec struct{ Adopt string }
-	if err := json.Unmarshal(locks["java"], &sec); err != nil || sec.Adopt != old || modes["java"] != protocol.ResolveLock {
-		t.Errorf("java not handed the old lock: %s %s", locks["java"], modes["java"])
-	}
-	if string(locks["node"]) != `{"x":1}` || modes["node"] != protocol.ResolveFrozen {
-		t.Errorf("a pack with its own section was handed the old lock")
-	}
-	if _, ok := locks["rust"]; ok {
-		t.Errorf("an update was handed the old lock")
-	}
-	// Set aside while the packs read the workspace; put back when no lock was written.
-	restore, err := ls.setAside()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(file); err == nil {
-		t.Fatal("the old lock is still in the packs' sight")
-	}
-	// jkd stopped mid-way: the set-aside file is still the workspace's lock.
-	again := &lockState{file: file}
-	again.readFile()
-	if again.legacy == nil || again.legacy.File != file || again.legacyLockStop("build", none) == nil {
-		t.Fatalf("a conversion left half-way was not taken for the old lock: %v", again.foreign)
-	}
-	restore()
-	if b, err := os.ReadFile(file); err != nil || string(b) != old {
-		t.Fatalf("the old lock was not put back: %v", err)
-	}
-	restore, _ = ls.setAside()
-	ls.replace = true
-	plan := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{".":"x"}}`)}}
-	if wrote, err := ls.write(plan); !wrote || err != nil {
-		t.Fatalf("jk lock did not write over it: %v %v", wrote, err)
-	}
-	restore()
-	if l, err := workspace.ReadLock(file); err != nil || len(l.Packs["java"]) == 0 {
-		t.Fatalf("not this jk's lock after jk lock: %v", err)
-	}
-	if _, err := os.Stat(file + legacyAside); err == nil {
-		t.Error("the set-aside old lock was left after the new one was written")
-	}
-	// No pack answers a section (every member is one whose own lock file pins its packages): the
-	// old lock is still replaced, by an empty one.
-	if err := os.WriteFile(file, []byte(old), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	none2 := &lockState{file: file, replace: true}
-	none2.readFile()
-	if wrote, err := none2.write(&pack.Plan{}); !wrote || err != nil {
-		t.Fatalf("an old lock no pack keeps was not replaced: %v %v", wrote, err)
-	}
-	if l, err := workspace.ReadLock(file); err != nil || l == nil {
-		t.Fatalf("not this jk's lock: %v", err)
-	}
-	other := &lockState{foreign: errors.New("x")}
-	if other.legacyLockStop("build", none) != nil {
-		t.Error("another tool's lock stopped a build")
-	}
-}
-
-// A failed conversion keeps the old lock unless some member resolved: every error names a member's
-// manifest and some member's is named by none (an Android member beside two that resolve); an
-// error that names no manifest, a problem, or every member failing keeps it.
-func TestSomeMemberResolved(t *testing.T) {
-	root := t.TempDir()
-	members := []pack.Member{{ID: "lib", Dir: filepath.Join(root, "lib")}, {ID: "droid", Dir: filepath.Join(root, "droid")}}
-	at := func(id string) *protocol.Location {
-		return &protocol.Location{File: filepath.Join(root, id, workspace.ManifestName)}
-	}
-	diag := func(sev protocol.Severity, loc *protocol.Location) pack.PackDiagnostic {
-		return pack.PackDiagnostic{Pack: "java", Diagnostic: protocol.Diagnostic{Severity: sev, Message: "x", Location: loc}}
-	}
-	cases := []struct {
-		name string
-		pe   pack.PlanError
-		want bool
-	}{
-		{"one refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, at("droid")), diag(protocol.SeverityWarning, nil)}}, true},
-		{"all refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, at("droid")), diag(protocol.SeverityError, at("lib"))}}, false},
-		{"an error naming no manifest", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, at("droid")), diag(protocol.SeverityError, nil)}}, false},
-		{"a problem", pack.PlanError{Problems: []string{"member lib depends on x"}}, false},
-	}
-	for _, c := range cases {
-		if got := someMemberResolved(&c.pe, members); got != c.want {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
-// A failed conversion replaces the old lock when every member is refused (JK-YSST3: an Android
-// project, whose old lock stopped every verb with "run jk migrate" in place of the refusal): every
-// error is a refusal (kind unsupported) naming a member's manifest, and every member's is named. A
-// failure that is not a refusal (offline, a conflict), an unnamed error, a problem, or a member
-// not refused keeps it.
-func TestEveryMemberRefused(t *testing.T) {
-	root := t.TempDir()
-	members := []pack.Member{{ID: "lib", Dir: filepath.Join(root, "lib")}, {ID: "droid", Dir: filepath.Join(root, "droid")}}
-	at := func(id string) *protocol.Location {
-		return &protocol.Location{File: filepath.Join(root, id, workspace.ManifestName)}
-	}
-	diag := func(sev protocol.Severity, code string, loc *protocol.Location) pack.PackDiagnostic {
-		return pack.PackDiagnostic{Pack: "java", Diagnostic: protocol.Diagnostic{Severity: sev, Code: code, Message: "x", Location: loc}}
-	}
-	const refusal, resolve = "java:unsupported", "java:resolve"
-	cases := []struct {
-		name string
-		pe   pack.PlanError
-		want bool
-	}{
-		{"all refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, at("lib")), diag(protocol.SeverityWarning, resolve, nil)}}, true},
-		{"one refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid"))}}, false},
-		{"all failed to resolve", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, resolve, at("droid")), diag(protocol.SeverityError, resolve, at("lib"))}}, false},
-		{"refused and a failure", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, at("lib")), diag(protocol.SeverityError, resolve, at("lib"))}}, false},
-		{"a refusal naming no manifest", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, nil)}}, false},
-		{"a problem", pack.PlanError{Problems: []string{"x"}, Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, at("lib"))}}, false},
-	}
-	for _, c := range cases {
-		if got := everyMemberRefused(&c.pe, members); got != c.want {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
-	}
-	for code, want := range map[string]bool{"java:unsupported": true, "core:unsupported": true, "unsupported": false, "java:resolve": false, "": false} {
-		if protocol.IsRefusal(code) != want {
-			t.Errorf("IsRefusal(%q) = %v", code, !want)
-		}
 	}
 }

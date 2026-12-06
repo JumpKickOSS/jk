@@ -21,10 +21,9 @@ import (
 )
 
 // What a Java, Kotlin or Groovy user meets on day one (docs/parity-audit.md): every scenario of a
-// jk-examples checkout (JK_E2E_EXAMPLES=<its directory>, read only: each is copied first), in
-// the Java jk's flat manifest format, migrated by jk migrate (manifests rewritten, the old lock
-// translated with its pins kept), then built, tested and run through jkd, and each `jk` command of its scenario.toml's check list
-// run too. One row per scenario is logged (and written to JK_E2E_DAYONE_OUT/<id>/ with every
+// jk-examples checkout (JK_E2E_EXAMPLES=<its directory>, read only: each is copied first), locked,
+// built, tested and run through jkd, and each `jk` command of its scenario.toml's check list run
+// too. One row per scenario is logged (and written to JK_E2E_DAYONE_OUT/<id>/ with every
 // command's output). The stores are copies of this machine's (as JK_E2E_TEMPLATES_SEED=all);
 // JK_E2E_NETWORK=1 lets jkd fetch what they lack. JK_E2E_EXAMPLES_ONLY=<dir,…> narrows it. Each
 // scenario runs in a subtest of its own, from a clean private home; one whose scenario.toml says
@@ -75,7 +74,7 @@ func TestJavaDayOneExamples(t *testing.T) {
 			table = append(table, dayOneScenario(t, src, rel, top, out, desc.Programs))
 		})
 	}
-	t.Logf("each jk-examples scenario, migrated, relocked, built, tested, run and checked:\n| scenario | needs | migrate | lock | build | test | run | other checks |\n|---|---|---|---|---|---|---|---|\n%s", strings.Join(table, "\n"))
+	t.Logf("each jk-examples scenario, locked, built, tested, run and checked:\n| scenario | needs | lock | build | test | run | other checks |\n|---|---|---|---|---|---|---|\n%s", strings.Join(table, "\n"))
 	if len(table) == 0 {
 		t.Fatal("no scenario found under " + src)
 	}
@@ -114,7 +113,6 @@ func dayOneScenario(t *testing.T, src, rel, top, out string, programs []string) 
 	cells := []string{rel, strings.Join(sc.Needs, ",")}
 	e := dayOneEnv(t)
 	checks := sc.Check
-	setup := false
 	// An upstream checkout the scenario's setup.sh makes (its first check): made when jkd may
 	// fetch, so its projects are found below; else the row says so.
 	if len(checks) > 0 && checks[0] == "./setup.sh" && fileExists(filepath.Join(dir, "setup.sh")) && os.Getenv("JK_E2E_NETWORK") == "1" {
@@ -128,10 +126,9 @@ func dayOneScenario(t *testing.T, src, rel, top, out string, programs []string) 
 			if sc.Refused != "" {
 				verdict = dayOneRefused(sc.Refused, said)
 			}
-			return "| " + strings.Join(append(cells, fmt.Sprintf("setup.sh: exit %d: %s", r.code, firstLine(lastOutputLine(r.stdout+r.stderr))), "", "", "", "", verdict), " | ") + " |"
+			return "| " + strings.Join(append(cells, fmt.Sprintf("setup.sh: exit %d: %s", r.code, firstLine(lastOutputLine(r.stdout+r.stderr))), "", "", "", verdict), " | ") + " |"
 		}
 		checks = checks[1:]
-		setup = true
 	}
 	projects := dayOneProjects(dir, checks)
 	if len(projects) == 0 {
@@ -139,44 +136,26 @@ func dayOneScenario(t *testing.T, src, rel, top, out string, programs []string) 
 		if _, err := os.Stat(filepath.Join(dir, "setup.sh")); err == nil {
 			why = "an upstream checkout its setup.sh makes (not run: JK_E2E_NETWORK=1 runs it)"
 		}
-		return "| " + strings.Join(append(cells, why, "", "", "", "", ""), " | ") + " |"
+		return "| " + strings.Join(append(cells, why, "", "", "", ""), " | ") + " |"
 	}
-	var steps [5][]string
+	var steps [4][]string
 	for _, p := range projects {
 		pdir, plog := filepath.Join(dir, p), log
 		prefix := ""
 		if p != "." {
 			prefix, plog.id = p+": ", id+"/"+p
 		}
-		// The migration a user of the Java jk runs: every manifest rewritten, the old lock
-		// translated with its pins kept (the copy is no git tree, so nothing is refused for it).
-		// A checkout setup.sh made is a git tree its own overlay changed: the user's way past
-		// jk migrate's refusal of uncommitted changes is --allow-dirty, as its message says.
-		margs := []string{"migrate"}
-		if setup {
-			margs = append(margs, "--allow-dirty")
-		}
-		mr := e.jk(pdir, margs...)
-		plog.write("migrate", mr.String())
-		switch {
-		case mr.code == 0:
-			steps[0] = append(steps[0], prefix+fmt.Sprintf("ok (%d files)", strings.Count(mr.stdout, "  rewrote ")))
-		case strings.Contains(mr.stdout, "migrated with notes"):
-			steps[0] = append(steps[0], prefix+fmt.Sprintf("with notes (%d files): %s", strings.Count(mr.stdout, "  rewrote "), firstLine(lastOutputLine(mr.stdout+mr.stderr))))
-		default:
-			steps[0] = append(steps[0], prefix+fmt.Sprintf("exit %d: %s", mr.code, firstLine(lastOutputLine(mr.stdout+mr.stderr))))
-		}
-		// jk lock after the migration: up to date, or the members a migration left unlocked.
-		steps[1] = append(steps[1], prefix+dayOneStep(t, e, pdir, &plog, "lock", "lock"))
-		steps[2] = append(steps[2], prefix+dayOneStep(t, e, pdir, &plog, "build", "build"))
-		steps[3] = append(steps[3], prefix+dayOneStep(t, e, pdir, &plog, "test", "test"))
+		// jk lock: up to date, or the members it locks now.
+		steps[0] = append(steps[0], prefix+dayOneStep(t, e, pdir, &plog, "lock", "lock"))
+		steps[1] = append(steps[1], prefix+dayOneStep(t, e, pdir, &plog, "build", "build"))
+		steps[2] = append(steps[2], prefix+dayOneStep(t, e, pdir, &plog, "test", "test"))
 		run := dayOneRun(t, e, pdir, &plog)
 		// A jk dev scenario's app needs what [dev.sidecars] starts (a database): jk run starts
 		// none under either jk (the Java jk's ExecPlans resolves sidecars for dev alone).
 		if sc.Dev && strings.HasPrefix(run, "exit") && fileHas(filepath.Join(dir, "jk.toml"), "[dev.sidecars]") {
 			run += " (a jk dev scenario: jk run starts no [dev.sidecars], under the Java jk too)"
 		}
-		steps[4] = append(steps[4], prefix+run)
+		steps[3] = append(steps[3], prefix+run)
 	}
 	for _, st := range steps {
 		cells = append(cells, strings.Join(st, "; "))

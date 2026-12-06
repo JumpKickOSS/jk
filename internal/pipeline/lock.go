@@ -2,10 +2,8 @@ package pipeline
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -37,10 +35,6 @@ type lockState struct {
 	// replace is a job that asked for the lock itself (jk lock, jk update): it writes a new lock
 	// over a foreign one, as the foreign one's error tells the user to do.
 	replace bool
-	// legacy is the foreign lock when jk 0.60 or earlier wrote it, in that jk's own format: a
-	// build stops on it (legacyLockStop), and jk lock hands its text to each resolving pack to
-	// keep its pins (adoptLegacy).
-	legacy *workspace.LegacyLockError
 	// packMembers is each pack's members in the workspace: a section a plan of only some of them
 	// answered is not recorded as produced from the inputs as they are (write).
 	packMembers map[string][]string
@@ -89,22 +83,12 @@ func relock(modes map[string]string) {
 	}
 }
 
-// readFile reads the lock file into ls: this jk's lock, or the foreign file's error (and the old
-// lock, when jk 0.60 or earlier wrote it).
+// readFile reads the lock file into ls: this jk's lock, or the foreign file's error.
 func (ls *lockState) readFile() {
 	if l, err := readLockCached(ls.file); err == nil {
 		ls.lock = l
 	} else {
 		ls.foreign = err
-		errors.As(err, &ls.legacy)
-	}
-	if ls.lock == nil && ls.legacy == nil {
-		// A conversion that never finished (jkd stopped mid-way) left the old lock set aside and
-		// none in its place: it is still the workspace's lock.
-		if le := workspace.LegacyLock(ls.file + legacyAside); le != nil {
-			le.File = ls.file
-			ls.foreign, ls.legacy = le, le
-		}
 	}
 }
 
@@ -112,11 +96,6 @@ func (ls *lockState) readFile() {
 // or was produced from other inputs. A lock nobody changed is not rewritten.
 func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 	if len(plan.Locks) == 0 {
-		if ls.legacy != nil && ls.replace {
-			// Converting an old lock no pack of the workspace keeps anything of (a front end's,
-			// whose packages its own lock file pins): it is replaced by this jk's, empty.
-			return true, workspace.WriteLock(ls.file, &workspace.Lock{})
-		}
 		return false, nil
 	}
 	if ls.foreign != nil && !ls.replace {
@@ -228,62 +207,4 @@ func cloneLock(l *workspace.Lock) *workspace.Lock {
 	c.Packs = maps.Clone(l.Packs)
 	c.Toolchains = slices.Clone(l.Toolchains)
 	return &c
-}
-
-// LegacyLockEnv, set to "read", lets a job go on over a lock of jk 0.60 or earlier as before: the
-// packs read it as they can (the Java pack reads a workspace's as the source of its classpaths),
-// nothing is written, and every job says so. It is for a tree that must stay buildable by the old
-// jk, built here from a copy whose manifests were rewritten (jk's own tree in its tests).
-const LegacyLockEnv = "JK_LEGACY_LOCK"
-
-// legacyLockStop is why a job of verb stops before any work on the workspace's lock, or nil: a
-// lock of jk 0.60 or earlier is not this jk's, and reading past it would re-resolve from scratch
-// every build (a project) or never cover a new dependency (a workspace). jk lock converts it.
-func (ls *lockState) legacyLockStop(verb string, getenv func(string) string) error {
-	if ls.legacy == nil || verb == "lock" || getenv(LegacyLockEnv) == "read" {
-		return nil
-	}
-	return ls.legacy
-}
-
-// legacyAside is the suffix of the old lock's name while jk lock converts it.
-const legacyAside = ".old"
-
-// setAside moves the old lock out of the packs' sight for the conversion, and returns what puts it
-// back: unless the new lock was written, the old file returns to its name; once it was, the set
-// aside copy is removed (version control keeps the old one).
-func (ls *lockState) setAside() (func(), error) {
-	aside := ls.file + legacyAside
-	if _, err := os.Stat(ls.file); err == nil {
-		if err := os.Rename(ls.file, aside); err != nil {
-			return nil, fmt.Errorf("%s: setting the old lock aside for its conversion: %w", workspace.LockName, err)
-		}
-	}
-	lockReads.Delete(ls.file)
-	return func() {
-		lockReads.Delete(ls.file)
-		if l, err := workspace.ReadLock(ls.file); err == nil && l != nil {
-			_ = os.Remove(aside)
-			return
-		}
-		_ = os.Rename(aside, ls.file)
-	}, nil
-}
-
-// adoptLegacy hands each resolving pack without a section of its own the old lock's text, as
-// {"adopt": "<text>"} in lock mode: a pack that knows the format keeps every version and digest
-// it pins as the lock's, solves only what the old lock lacks, and answers its own section, which
-// the job writes over the old file. A pack that does not know it resolves as without a lock.
-func (ls *lockState) adoptLegacy(locks map[string]json.RawMessage, modes map[string]string) {
-	if ls.legacy == nil {
-		return
-	}
-	sec, _ := json.Marshal(map[string]string{"adopt": string(ls.legacy.Data)})
-	for pk, mode := range modes {
-		if len(locks[pk]) > 0 || mode == protocol.ResolveUpdate {
-			continue
-		}
-		locks[pk] = sec
-		modes[pk] = protocol.ResolveLock
-	}
 }

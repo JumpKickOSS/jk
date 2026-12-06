@@ -65,12 +65,19 @@ an error that names where it goes. Examples: `[test] suites`, `env`, `quarantine
 `jk-lock.toml` sits at the workspace root, one per workspace. Commit it
 ([dependencies.md](dependencies.md)).
 
-## Moving from the old flat format
+## What a member takes from the workspace root
 
-The old Java jk (0.60 and earlier) wrote Java keys at the top level, and its own lock. This jk
-reads neither: a verb that meets one stops and names `jk migrate`, which rewrites the workspace's
-manifests (keeping comments and layout), its guard pins and its lock (keeping every pinned version):
-[migrating.md](migrating.md).
+A member takes from the root what it does not write itself: `version`, `[java]
+group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versions, the catalog
+(`[workspace.java.dependencies]`), the BOMs and managed pins, and these workspace facts:
+
+| Root table | What a member gets |
+|---|---|
+| `[profiles.<name>]` (with `[profiles.<name>.java]`) | every profile the root declares; one the member declares too is merged (`env` and `jvm-args` add, a name both set takes the root's value; the root's `javac` wins) |
+| `[test.suites.<name>]` | every suite the root declares; a member may add `env`, `jvm-args`, `system-properties` or a `timeout` to one, not change which tests it claims |
+| `[publish]` with `[java.publish]` | the root's whole table when the member writes none, except `skip` |
+| `[java.image]` | the registry facts (registry, base, user, env, labels, tag, platforms), never the image's name, entry point or ports |
+| `[env] scope` | the root's when the member names none (`require`, `optional` and `vars` stay the root's) |
 
 ## What is missing
 

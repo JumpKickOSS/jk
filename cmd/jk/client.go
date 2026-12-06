@@ -153,7 +153,7 @@ func (c *client) app() *args.App {
 		{Heading: "Build commands:", Names: []string{"build", "test", "run", "format", "install", "publish", "native", "docs", "assemble", "image", "release", "verify", "watch"}},
 		{Heading: "Report commands:", Names: []string{"history", "results", "details", "flaky", "slowest", "stats"}},
 		{Heading: "Code commands:", Names: []string{"code"}},
-		{Heading: "Workspace commands:", Names: []string{"cache", "cancel", "clean", "explain", "jobs", "migrate", "selective", "storage", "tasks", "toolchain", "wrapper", "ide", "vscode", "sync", "bsp"}},
+		{Heading: "Workspace commands:", Names: []string{"cache", "cancel", "clean", "explain", "jobs", "selective", "storage", "tasks", "toolchain", "wrapper", "ide", "vscode", "sync", "bsp"}},
 		{Heading: "System commands:", Names: []string{"status", "daemon", "ping", "config", "env", "doctor", "completion", "mcp", "web", "decide", "self", "version"}},
 	}
 	a.ShortGroups = []args.Group{

@@ -208,20 +208,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if verb == "lock" {
 		relock(modes)
 	}
-	if err := ls.legacyLockStop(verb, os.Getenv); err != nil {
-		return configFailure(emit, err), nil
-	}
-	if verb == "lock" && ls.legacy != nil {
-		// The old file is set aside while the packs read the workspace, so they read it as the
-		// migrated workspace it becomes (a pack that read the old lock as its own would read the
-		// members its old way), and put back unless the new lock is written.
-		restore, err := ls.setAside()
-		if err != nil {
-			return configFailure(emit, err), nil
-		}
-		defer restore()
-		ls.adoptLegacy(locks, modes)
-	}
 	if ls.lock != nil {
 		bind.pins = ls.lock.Toolchains
 	}
@@ -285,30 +271,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 		var pe *pack.PlanError
 		if errors.As(err, &pe) {
-			// Judged before the diagnostics are emitted, which makes their files relative.
-			converting := verb == "lock" && ls.legacy != nil
-			partial := converting && len(pe.Locks) > 0 && someMemberResolved(pe, members)
-			allRefused := converting && !partial && everyMemberRefused(pe, members)
 			for _, d := range pe.Diagnostics {
 				r.diagnostic("", "", d.Diagnostic)
-			}
-			switch {
-			case partial:
-				// Converting an old lock where some members are refused (a member this jk does not
-				// build): the members that resolved keep their pins in the new lock, recorded as
-				// not fresh, so the next resolve takes them as preferences; the refused are named
-				// above and the job still fails.
-				if wrote, err := ls.write(&pack.Plan{Locks: pe.Locks}); err == nil && wrote {
-					emit(&protocol.Note{Text: "wrote " + workspace.LockName + " for the members that resolved; the members refused above are not in it"})
-				}
-			case allRefused:
-				// Converting an old lock where every member is refused: the new lock pins nothing of
-				// theirs, as for the refused members of a partial conversion. Kept, the old lock
-				// would stop every other verb with "run jk migrate" in place of the refusal, and
-				// jk migrate would send the user to jk lock, which refuses again.
-				if wrote, err := ls.write(&pack.Plan{Locks: pe.Locks}); err == nil && wrote {
-					emit(&protocol.Note{Text: "wrote " + workspace.LockName + " in place of " + ls.legacy.GeneratedBy + "'s: every member is refused above, so it pins nothing of theirs (version control keeps the old one)"})
-				}
 			}
 			for _, prob := range pe.Problems {
 				r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: prob, Code: "core:plan"})
@@ -337,11 +301,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
 	} else if wrote {
 		wroteLock = true
-		if ls.legacy != nil && len(plan.Locks) == 0 {
-			emit(&protocol.Note{Text: "wrote " + workspace.LockName + ": no pack of this workspace keeps anything of the old one (" + ls.legacy.GeneratedBy + "'s), which it replaces"})
-		} else {
-			emit(&protocol.Note{Text: "wrote " + workspace.LockName})
-		}
+		emit(&protocol.Note{Text: "wrote " + workspace.LockName})
 	}
 	e.noteReports(plan)
 	e.noteDependsOn(plan)
@@ -596,58 +556,6 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
 		return ""
 	}
 	return strings.Join(lines, "; ") + ": nothing was run, since every test would run instead of the ones asked for"
-}
-
-// someMemberResolved reports whether a failed resolve-only plan still answered for some member:
-// every error names the manifest of the member it is about, and some planned member's manifest is
-// named by none. Only then may the sections it answered replace an old lock: a failure of the whole
-// resolve (offline, a solver conflict at the root) keeps the old lock, pins and all.
-func someMemberResolved(pe *pack.PlanError, members []pack.Member) bool {
-	if len(pe.Problems) > 0 {
-		return false
-	}
-	failed := map[string]bool{}
-	for _, d := range pe.Diagnostics {
-		if d.Severity != protocol.SeverityError {
-			continue
-		}
-		if d.Location == nil || d.Location.File == "" {
-			return false
-		}
-		failed[filepath.Clean(d.Location.File)] = true
-	}
-	for _, m := range members {
-		if !failed[filepath.Join(m.Dir, workspace.ManifestName)] {
-			return true
-		}
-	}
-	return false
-}
-
-// everyMemberRefused reports whether a failed resolve-only plan refused every planned member and
-// failed for nothing else: every error is a refusal (protocol.IsRefusal) naming the manifest of a
-// member, and every member's manifest is named. A failure to resolve (offline, a conflict) is no
-// refusal: the old lock is kept for it.
-func everyMemberRefused(pe *pack.PlanError, members []pack.Member) bool {
-	if len(pe.Problems) > 0 || len(members) == 0 {
-		return false
-	}
-	refused := map[string]bool{}
-	for _, d := range pe.Diagnostics {
-		if d.Severity != protocol.SeverityError {
-			continue
-		}
-		if !protocol.IsRefusal(d.Code) || d.Location == nil || d.Location.File == "" {
-			return false
-		}
-		refused[filepath.Clean(d.Location.File)] = true
-	}
-	for _, m := range members {
-		if !refused[filepath.Join(m.Dir, workspace.ManifestName)] {
-			return false
-		}
-	}
-	return true
 }
 
 // releaseVerdict is what verb builds of workspace w: the release its root manifest declares or a
