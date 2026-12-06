@@ -212,7 +212,7 @@ final class Projects {
             if (!Files.isRegularFile(toml)) continue;
             try {
                 String text = Files.readString(toml, StandardCharsets.UTF_8);
-                return Map.of(toml, ManifestTranslation.toFlat(text, JavaWorkspace.lockFile(d) != null));
+                return Map.of(toml, ManifestTranslation.toFlat(text, false));
             } catch (IOException | RuntimeException e) {
                 return Map.of();
             }

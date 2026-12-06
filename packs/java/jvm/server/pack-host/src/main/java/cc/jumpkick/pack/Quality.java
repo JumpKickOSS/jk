@@ -2,18 +2,15 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -178,11 +175,10 @@ final class Quality {
     record Planned(Members.Member m, List<Object> actions) {}
 
     /**
-     * {@code jk guard}: one action per guard root (a jk workspace's root, else jkd's workspace root)
-     * that holds a {@code jk-guards.toml}, after every member's compile, run by {@link GuardRun}. Its
+     * {@code jk guard}: one action for jkd's workspace root when it holds a {@code jk-guards.toml}, after every member's compile, run by {@link GuardRun}. Its
      * inputs are each member's classes and the classpath its compile read, by member; its spec holds
      * every manifest under the root as jk's flat text, and the lock as jk's {@code jk-lock.toml}
-     * ({@link #lockView}) where the file on disk is jkd's. A front-end member under the root (the node
+     * ({@link #lockView}). A front-end member under the root (the node
      * pack's) is a module of the guard's model, as under jk's engine: its manifest and its edges, no
      * classes. {@code later} is this pack's members jkd plans in a later call (PlanParams.later): the
      * guard sees no part of them, and says so. Keyed on that spec (its digest), the inputs and the
@@ -204,11 +200,7 @@ final class Quality {
             Resolutions resolutions)
             throws Exception {
         Map<Path, List<Planned>> byRoot = new LinkedHashMap<>();
-        for (Planned p : planned) {
-            Path root = p.m().javaWorkspace() ? p.m().javaRoot() : workspaceRoot;
-            byRoot.computeIfAbsent(root.toAbsolutePath().normalize(), k -> new ArrayList<>())
-                    .add(p);
-        }
+        if (!planned.isEmpty()) byRoot.put(workspaceRoot.toAbsolutePath().normalize(), new ArrayList<>(planned));
         List<Object> out = new ArrayList<>();
         for (Map.Entry<Path, List<Planned>> e : byRoot.entrySet()) {
             Path root = e.getKey();
@@ -227,8 +219,7 @@ final class Quality {
                 Path dir = m.dir().toAbsolutePath().normalize();
                 if (!dir.startsWith(root)) continue;
                 Path toml = dir.resolve(ManifestNames.MANIFEST);
-                if (Files.isRegularFile(toml))
-                    manifests.put(toml.toString(), Manifests.flatText(toml, m.javaWorkspace()));
+                if (Files.isRegularFile(toml)) manifests.put(toml.toString(), Manifests.flatText(toml));
             }
             List<Path> frontEndsHere = new ArrayList<>();
             for (Path dir : frontEnds) {
@@ -355,12 +346,9 @@ final class Quality {
      * The facts of jkd's lock for the guard root {@code root}, as the jk-format {@code jk-lock.toml}
      * the guard's rules read ({@code LockfileReader} through the overlay, {@link GuardRun}): the
      * rows of the members under the root ({@link #memberRows}), and a {@code [[plugin]]} row per
-     * rule pack the Java section pins for it. A jk workspace whose members read its own jk-format
-     * lock ({@link GuardPins#ownLock}), which jkd never writes, is that lock as it is ({@code null}),
-     * or, where its rules file extends a starter pack this pack ships, that lock with the shipped
-     * pack's pin in place of the one it records ({@link #ownLockView}).
+     * rule pack the Java section pins for it.
      */
-    static @Nullable String lockView(
+    static String lockView(
             Path root,
             String rel,
             Members.Member owner,
@@ -368,7 +356,6 @@ final class Quality {
             Resolutions resolutions,
             List<Object> diags)
             throws Exception {
-        if (GuardPins.ownLock(owner)) return ownLockView(root, diags);
         Lockfile base = null;
         Map<String, Lockfile> byMember = new TreeMap<>();
         Map<String, Lockfile.PluginEntry> plugins = new TreeMap<>();
@@ -393,46 +380,6 @@ final class Quality {
                 : new Lockfile(Lockfile.CURRENT_VERSION, "jkd", Lockfile.RESOLUTION_ALGORITHM, List.of());
         return LockfileWriter.render(
                 view.withArtifacts(memberRows(byMember)).withPlugins(new ArrayList<>(plugins.values())));
-    }
-
-    /**
-     * A jk workspace's own lock for its guard, with a {@code [[plugin]]} row for each starter pack its
-     * rules file extends at this pack's version, the pack's own bytes ({@link GuardPins#shippedFor}):
-     * the Java jk's lock pins its own release's packs, which no repository serves once removed, and
-     * jkd never writes that file. {@code null} (the file as it is) when the root extends no shipped
-     * pack.
-     */
-    static @Nullable String ownLockView(Path root, List<Object> diags) throws IOException {
-        Map<String, Lockfile.PluginEntry> shipped = new TreeMap<>();
-        List<String> declaredPacks;
-        try {
-            declaredPacks = GuardPacks.declared(root);
-        } catch (IOException | RuntimeException unreadable) {
-            return null; // the guard's loader reports the rules file
-        }
-        for (String declared : declaredPacks) {
-            GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
-            GuardPins.Shipped s = c == null ? null : GuardPins.shippedFor(c);
-            if (c == null || s == null) continue;
-            shipped.put(
-                    c.gav(),
-                    new GuardPins.Pin(".", c.ga(), c.version(), s.sha256(), GuardPins.SHIPPED_SOURCE).plugin());
-        }
-        Path file = JavaWorkspace.lockFile(root);
-        if (shipped.isEmpty() || file == null) return null;
-        Lockfile disk = LockfileReader.read(file);
-        List<Lockfile.PluginEntry> plugins = new ArrayList<>();
-        for (Lockfile.PluginEntry e : disk.plugins()) {
-            if (!shipped.containsKey(e.coordinate() + ":" + e.version())) plugins.add(e);
-        }
-        plugins.addAll(shipped.values());
-        diags.add(J.obj(
-                "severity", "info",
-                "code", "java:guards",
-                "message",
-                        "the guard reads " + file + " (the jk workspace's own lock) with the pin of "
-                                + String.join(", ", shipped.keySet()) + " from the Java pack, which ships it"));
-        return LockfileWriter.render(disk.withPlugins(plugins));
     }
 
     /**

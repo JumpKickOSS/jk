@@ -13,7 +13,6 @@ import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
-import cc.jumpkick.runtime.TestStampInputs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,8 +62,7 @@ final class Members {
             List<String> assetSiblings,
             List<String> testOutputSiblings,
             List<String> fixtureSiblings,
-            @Nullable String rootGroup,
-            @Nullable Path javaRoot) {
+            @Nullable String rootGroup) {
         Project project() {
             return build.project();
         }
@@ -94,8 +92,7 @@ final class Members {
                     assetSiblings,
                     testOutputSiblings,
                     fixtureSiblings,
-                    rootGroup,
-                    javaRoot);
+                    rootGroup);
         }
 
         int release() {
@@ -106,16 +103,6 @@ final class Members {
         String group() {
             String g = project().group();
             return g == null ? "" : g;
-        }
-
-        /**
-         * True when the member belongs to a jk (Java) workspace: a root with a jk-format lock
-         * ({@link JavaWorkspace}). Then {@link #build} is jk's own effective model of the
-         * member (root inheritance, workspace dependencies, managed pins), and its siblings,
-         * classpaths and lock are read the way jk's engine reads them.
-         */
-        boolean javaWorkspace() {
-            return javaRoot != null;
         }
     }
 
@@ -376,7 +363,6 @@ final class Members {
         }
         Map<String, Object> pack = J.map(J.map(p, "tables"), ManifestTranslation.PACK);
         Map<String, Object> rootPack = J.map(J.map(p, "rootTables"), ManifestTranslation.PACK);
-        Path javaRoot = JavaWorkspace.rootOf(dir);
         JkBuild build;
         JkBuild local;
         try {
@@ -386,18 +372,12 @@ final class Members {
             for (int pass = 0; ; pass++) {
                 // A short name the catalog here lacks fetches the library registry, then reads again.
                 JkBuild[] read = LibraryRegistry.reading(J.bool(p, "offline"), () -> {
-                    String flat = Manifests.flatText(toml, javaRoot != null);
+                    String flat = Manifests.flatText(toml);
                     // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
-                    String text = id.equals(".") && JavaWorkspace.listsItself(dir)
+                    String text = id.equals(".") && Manifests.listsItself(dir)
                             ? ManifestTranslation.withoutMemberList(flat)
                             : flat;
                     JkBuild l = JkBuildParser.parseLocal(text, toml);
-                    if (javaRoot != null) {
-                        // jk's own model: inheritance from the root, workspace dependencies and managed
-                        // pins, as jk's engine reads the member. Sibling edges still come from the
-                        // member's own text (local), where a sibling is still a workspace reference.
-                        return new JkBuild[] {l, JkBuildParser.parse(toml)};
-                    }
                     String prefix = inheritedFromRoot(l, p, pack, rootPack);
                     JkBuild b = prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml);
                     // The root's profiles, suites, [publish], image registry and env scope.
@@ -427,7 +407,7 @@ final class Members {
                                     J.obj("file", toml.toString()))));
         }
         noteFrontEnds(p);
-        Edges edges = edges(id, p, local, javaRoot != null);
+        Edges edges = edges(id, p, local);
         List<Object> diags = edges.diags();
         Set<String> mainSiblings = edges.mainSiblings();
         Set<String> testSiblings = edges.testSiblings();
@@ -436,9 +416,6 @@ final class Members {
         frontEndDir(id, p, dir, pack, assetSiblings, diags);
         // A front end is no package to resolve: its files ride in the classes (assetSiblings).
         if (!edges.frontEndNames().isEmpty()) build = withoutWorkspaceDeps(build, edges.frontEndNames());
-        Set<String> workerSiblings = javaRoot == null
-                ? new LinkedHashSet<>()
-                : workerSiblings(id, p, dir, build, mainSiblings, testSiblings);
         String name = J.str(p, "name");
         if (blank(name))
             name = blank(build.project().name())
@@ -459,12 +436,10 @@ final class Members {
                 List.copyOf(assetSiblings),
                 List.copyOf(edges.testOutputSiblings()),
                 List.copyOf(edges.fixtureSiblings()),
-                rootGroup,
-                javaRoot);
+                rootGroup);
         byId.put(id, m);
         List<Object> dependsOn = new ArrayList<>(mainSiblings);
         dependsOn.addAll(testSiblings);
-        dependsOn.addAll(workerSiblings);
         for (String a : assetSiblings) if (!dependsOn.contains(a)) dependsOn.add(a);
         String release = Integer.toString(m.release());
         return J.obj(
@@ -595,7 +570,7 @@ final class Members {
      * workspace reference): the Java members it reaches over main
      * and test edges, and a diagnostic for each edge the pack does not follow.
      */
-    private static Edges edges(String id, Map<String, Object> p, JkBuild local, boolean jkWorkspace) {
+    private static Edges edges(String id, Map<String, Object> p, JkBuild local) {
         Map<String, String> siblingByName = new LinkedHashMap<>();
         Map<String, String> frontEndByName = new LinkedHashMap<>();
         for (Map<String, Object> w : J.maps(p, "workspace")) {
@@ -644,10 +619,7 @@ final class Members {
                         frontEndNames.add(d.library());
                         continue;
                     }
-                    // In a jk workspace a key no member answers to is a [workspace.dependencies]
-                    // catalog entry, which jk's model (build) already turned into a coordinate.
-                    if (jkWorkspace) continue;
-                    // In jkd's workspace the root's [workspace.java.dependencies] is that catalog
+                    // The root's [workspace.java.dependencies] is that catalog
                     // (what jk import writes for a parent POM's pins): its coordinate.
                     if (catalogEntry(p, ref, Path.of(J.str(p, "dir", "."))) != null) continue;
                     diags.add(J.obj(
@@ -764,38 +736,6 @@ final class Members {
             return null;
         }
         return new String[] {module, version == null || version.isBlank() ? null : version};
-    }
-
-    /**
-     * The first-party worker jars a jk member's tests fork (jk's [build] test-plugin-jars):
-     * siblings this member's tests need built, though nothing compiles against them.
-     */
-    private static Set<String> workerSiblings(
-            String id,
-            Map<String, Object> p,
-            Path dir,
-            JkBuild build,
-            Set<String> mainSiblings,
-            Set<String> testSiblings) {
-        Set<String> workerSiblings = new LinkedHashSet<>();
-        Map<String, String> workers;
-        try {
-            workers = TestStampInputs.testStampWorkerJars(dir, build);
-        } catch (IOException unreadable) {
-            workers = Map.of(); // the suite then names no worker jar, as before
-        }
-        for (String jar : workers.values()) {
-            Path j = Path.of(jar).toAbsolutePath().normalize();
-            for (Map<String, Object> w : J.maps(p, "workspace")) {
-                String wid = J.str(w, "member", "");
-                String wdir = J.str(w, "dir");
-                if (wid.equals(id) || wdir == null || !J.strs(w, "packs").contains("java")) continue;
-                if (j.startsWith(Path.of(wdir).toAbsolutePath().normalize())) workerSiblings.add(wid);
-            }
-        }
-        workerSiblings.removeAll(mainSiblings);
-        workerSiblings.removeAll(testSiblings);
-        return workerSiblings;
     }
 
     private static boolean blank(@Nullable String s) {

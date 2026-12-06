@@ -48,7 +48,7 @@ cannot be stopped alone and runs on, and the next run of that action waits for i
 | Need | Existing code |
 |---|---|
 | Manifest format | jkd's format (`[java]`, `[java.test]`, `[workspace.java]`, …; `docs/manifest.md`) read as jk's flat text: `ManifestTranslation.toFlat`, and `Manifests`, which binds jk's `ManifestOverlay` around every request with the flat text of each manifest of the workspace, so `JkBuildParser`, `TomlScan` and all above them read the translation, never the file (the overlay is jk's own seam, extended to `TomlScan` for this) |
-| Manifest model | `JkBuildParser.parseLocal(flat text, file)` → `JkBuild` / `Project`: the member's own `jk.toml`, with the core fields jkd sends and the root's inherited `[java] group` and `version` written in front (a member of a jk workspace, whose root holds a jk-format lock, is read through jk's own model instead: see "Members of a jk workspace") |
+| Manifest model | `JkBuildParser.parseLocal(flat text, file)` → `JkBuild` / `Project`: the member's own `jk.toml`, with the core fields jkd sends and the root's inherited `[java] group` and `version` written in front |
 | Source layout | `SourceLayout.isSimpleLayout` (`shared/core`) |
 | Workspace siblings | `WorkspaceMerge.applyToModule` over the members jkd read: a member's effective manifest with its siblings' non-optional dependencies folded in and sibling edges dropped |
 | Resolution + lock | `LockOrchestrator.lock` / `lockConservative` over `RepoGroup`/`MavenRepo` (`server/resolver`, `server/io`); `LockfileWriter.render` / `LockfileReader.parse`; offline via `SessionContext.installConfig(JkConfig…withOffline)` |
@@ -61,26 +61,23 @@ cannot be stopped alone and runs on, and the next run of that action waits for i
 | JDK catalog | `JdkCatalogClient` (the JetBrains feed, its cache and mirror settings), translated by `JdkCatalogs` into jkd's catalog entries (`toolchain/catalog`) |
 | JSON | `MiniJson` (`shared/host`); no Jackson |
 
-## Members of a jk workspace
+## What a member's actions reuse
 
-A member whose workspace root holds a `jk-lock.toml` in jk's own format (jk's tree) is read the way
-jk's engine reads it, not through the core fields jkd sends; the translation writes that root's
-`[workspace] members` as jk's `modules`, so jk's own locator finds it:
+Every member is read one way: its own `jk.toml` translated to jk's flat text, with the root's
+inherited keys jkd sends; its classpath rows from this pack's section of jkd's lock; its siblings
+from the edges member/read found. A `jk-lock.toml` the Java-only jk wrote is no input: a workspace
+gets a lock of jkd's (`jk lock`).
 
 | Need | Existing code |
 |---|---|
-| The member's model | `JkBuildParser.parse(jk.toml)` over the overlay: root inheritance, `[workspace.java.dependencies]`, `[java.managed-dependencies]`, `[java.nullness]`; sibling edges for `dependsOn` still come from the member's own text (`parseLocal`) |
-| Built-in plugin tables (`[java.intellij]`) | `PluginTableRegistry.putBuiltIn` from the checkout's `plugins/<id>/jk-plugin.toml` (only jk's own tree has them; the host ships no plugin jars) |
-| Classpath rows | the tree's own `jk-lock.toml`, never written: `MemberRows.view`, then `ClasspathResolver.moduleRows` per scope (compile, test compile, test runtime less `exclude-dependencies`, processor, test processor, runtime); nothing is solved, no section goes to jkd's lock |
-| Sibling outputs | `WorkspaceClasspath.resolve` per scope set; each path it answers (a sibling's classes, test-fixtures, test-classes or jar under jk's `BuildLayout`) is mapped to that sibling's action output |
 | javac argv | `JavacDefaults.effectiveArgs` (debug, lint), one `-Xplugin:<name> <options>` per `[java.javac.plugins]` entry, then `[java.javac] args`; `[java.javac.test]` for the test compile. The `javac` worker starts with `JdkCompilerAccess.JVM_FLAGS` (ErrorProne and NullAway reach into `jdk.compiler`) |
 | Resources | the layout root, `[java.resources] dirs`, `filtered` roots expanded by `ResourceFilter` with `ResourceFilter.values`, and a `jk-plugin.toml` at the module root copied to the root of the classes |
-| Fat jar | `AssemblyPackager` with `PackagingKeys.assemblyAttributes`, `relocate` and `assemblySbom` |
+| Fat jar | `AssemblyPackager` with `PackagingKeys.assemblyAttributes` and `relocate` |
 | Lib dir | the thin jar and the runtime jars, `ClassPathJar.write` |
 | Test JVM | `TestEnv.forModule(...).environment()` (sandboxed homes under the jk home, `[test] env`), `[java.test] jvm-args` and system properties; the default suite excludes every tag a `[test.suites.*]` claims |
 
-What the host derives from the lock and the manifests (rows per member, sibling closures) is kept
-while the lock and every member's `jk.toml` keep their size and mtime, so a no-op plan is cheap.
+What the host derives from the manifests (each member's reading) is kept while every member's
+`jk.toml` and the root's lock keep their size and mtime, so a no-op plan is cheap.
 `Unsupported` names what the pack does not build: a language beside Java, a generator, a framework
 battery or a build plugin leaves the member unbuilt (`java:unsupported`, no actions); an extra
 artifact it does not make (the OCI image, a war, dokka, AOT training, a Node step, `[deny]`, the
@@ -98,7 +95,7 @@ rows) and `EarlyResolutions.keep` turns them into the member's early resolution 
 as the final answer's) and sends `pack/event` `early` with its compile classpath. Not for a member
 that declares annotation processors (`[java.processor-dependencies]`: its processor path is solved
 with the test graph's versions and seeded by it), build variants, build plugins (their tools are
-pinned after the solve) or a jk workspace's own lock. **Processors discovered on the main
+pinned after the solve). **Processors discovered on the main
 classpath do run early**: a member that declares none compiles with `discoverProcessors`, so a
 jar on its compile classpath that registers `javax.annotation.processing.Processor` (Lombok as a
 provided dependency, AutoService on main) runs inside the early compile, while the resolve may
@@ -132,17 +129,16 @@ id, so assertj-guava's equals too.
 | `<m>:java:compile` | `java:compile` | main sources glob (`source`); main resources glob (`resource`); each sibling it reaches over main edges, `<s>:java:compile/classes` **by interface** (`classpath`); compile-scope packages in classpath order (`classpath`); `[java.processor-dependencies]` rows (`processorpath`) | `classes` dir, interface `reported` (the ABI token); `diagnostics` (report, format `jk-diagnostics`) | `release`, javac `args`, `code` (digest of the pack's own jars) | worker `javac`, spec `{op: compile, release, args, resourceRoot, discoverProcessors}`, **state** |
 | `<m>:java:compile-kotlin`, `-groovy` (and `compile-test-kotlin`, `-groovy`) | `java:compile` | the roots' `.kt` or `.groovy` files (`source`), their `.java` files (`java-source`, read for declarations), the javac compile's classpath; a test compile's main classes (`friend`, Kotlin's `internal`) | `kotlin-classes` (or `groovy-classes`) dir; `diagnostics` report | the compiler closure's digest, JVM target, module name, the JDK (Kotlin), args, compiler plugins' digest, Java roots | worker `langs`, spec `{op: kotlinc or groovyc, closure, library, jvmTarget, javaHome, moduleName, args, plugins, javaRoots}`, **state** (Kotlin's incremental caches and classes); the javac compile reads its classes (`lang-classes`): on its classpath and copied into its own. A member with `.scala` sources has its `java:compile` run on `langs` as a joint Zinc compile (`spec.scala`), the `.scala` files among its sources, no graph report |
 | `<m>:java:compile-test` | `java:compile` | test sources (`source`); test resources (`resource`); `<m>:java:compile/classes` and siblings reached over main or test edges, by interface (`classpath`); test-compile packages (`classpath`); processor rows (`processorpath`) | `test-classes` dir; `diagnostics` report | same | worker `javac`, **state** |
-| `<m>:java:test` | `java:test` | `<m>:java:compile-test/test-classes` (`test-classes`), `<m>:java:compile/classes` and the siblings' classes **by content** (`classpath`), test-runtime packages incl. the injected launcher (`classpath`); the worker jars jk's launcher names, each with the POM beside it (`worker-jar`, `worker-pom`); one `env` input per name `[env]`/`[test] env` forwards, and `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS` | `test-results` dir, a report (format `jk:jsonl`, which jkd reads itself) | `code`, excluded tags, JVM args, jk's fork (`ForkSpec.token`), the `[env]` policy, the environment jk fixes (`env`, sandbox directories as stand-ins), `network`, the report's format (`report`); readable: `envNames`; the JDK **exactly** (`toolchainExact`: the member's bound JDK, which the test JVM runs on); what a run read beyond these (variables, files, listings) through the reads it reports (above) | worker `junit`; `jobEnv`; `cost`: a run slot per test JVM and their memory; `tests.results: native`; not cached when the suite listed the environment, started a program or reached another host |
-| `<m>:java:jar` | `java:jar` | `<m>:java:compile/classes` (`classes`); in a jk workspace, the sibling classes jk vendors into a worker module's jar (`contributes`, `PackagedClasses.workerCodecClassDirs` over the members the host read; the POM and these are planned once per workspace state) | `<name>-<version>.jar`; in a jk workspace the POM jk writes beside it, `<name>-<version>.pom` (`InstallPlans.renderedPomBytes`) | `code`, main, the POM by digest | worker `javac`, spec `{op: jar, pom}`: jk's `PackagedClasses.packagedClasses` tree |
+| `<m>:java:test` | `java:test` | `<m>:java:compile-test/test-classes` (`test-classes`), `<m>:java:compile/classes` and the siblings' classes **by content** (`classpath`), test-runtime packages incl. the injected launcher (`classpath`); one `env` input per name `[env]`/`[test] env` forwards, and `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS` | `test-results` dir, a report (format `jk:jsonl`, which jkd reads itself) | `code`, excluded tags, JVM args, jk's fork (`ForkSpec.token`), the `[env]` policy, the environment jk fixes (`env`, sandbox directories as stand-ins), `network`, the report's format (`report`); readable: `envNames`; the JDK **exactly** (`toolchainExact`: the member's bound JDK, which the test JVM runs on); what a run read beyond these (variables, files, listings) through the reads it reports (above) | worker `junit`; `jobEnv`; `cost`: a run slot per test JVM and their memory; `tests.results: native`; not cached when the suite listed the environment, started a program or reached another host |
+| `<m>:java:jar` | `java:jar` | `<m>:java:compile/classes` (`classes`) | `<name>-<version>.jar` | `code`, main, attributes | worker `javac`, spec `{op: jar}`: jk's `PackagedClasses.packagedClasses` tree |
 
 | `<m>:java:compile-fixtures` | `java:compile` | `[java.test] fixtures` sources; main classes and the test compile classpath by interface; processor rows | `test-fixtures` dir, interface reported | as compile (main `[java.javac]`) | worker `javac`, **state** |
-| `<m>:java:assemble` | `java:jar` | main classes; runtime packages, then siblings' jars | `<name>-<version>-all.jar` | `code`, main, attributes, relocate, SBOM digest | worker `javac`, spec `{op: assemble}` |
+| `<m>:java:assemble` | `java:jar` | main classes; runtime packages, then siblings' jars | `<name>-<version>-all.jar` | `code`, main, attributes, relocate | worker `javac`, spec `{op: assemble}` |
 | `<m>:java:lib-dir` | `java:jar` | the thin jar; runtime packages, then siblings' jars | `<name>.jar` and the lib dir | `code`, main, dir | worker `javac`, spec `{op: lib-dir}` |
 | `<m>:java:launch` (verb `run`, a member with a main class) | `java:jar` | the thin jar; runtime packages, then siblings' jars | `launch/<name>.jar` and `launch/lib` | `code`, main | worker `javac`, spec `{op: lib-dir}`; **program** `${toolchain}/bin/java <[java.application] jvm-args> -jar ${output:jar}` (`jk run`) |
 
 The fat jar and the lib dir are planned for every member with `[java.application] assembly` or
-`lib-dir`, not only in a jk workspace; the fat jar's bill of materials is read off a jk-format lock,
-so a member outside a jk workspace gets none, and the lib dir copies every runtime jar under its
+`lib-dir`; the fat jar carries no bill of materials, and the lib dir copies every runtime jar under its
 file name, less what `lib-exclude` names (`lib-versions = false` is not applied yet).
 
 What a member ships beside its jar (`Shipping` plans, `ShipOps` runs on the `javac` worker, each with
@@ -150,7 +146,7 @@ jk's own builder; kind `java:package` unless said):
 
 | id | when | inputs | outputs | key material | run |
 |---|---|---|---|---|---|
-| `<m>:java:pom` | every jar of a member outside a jk workspace (in one, the jar's own `pom`) | — | `<name>-<version>.pom` | `code`, the POM by digest | `{op: write}`: `InstallPlans.renderedPomBytes(JkBuild, Lockfile, siblings)` at plan time: the lock's pins, the runtime closure as managed versions, BOMs as imports (`PublishablePom`), each main sibling a dependency at its version; no `<parent>` (jk writes none) |
+| `<m>:java:pom` | every jar | — | `<name>-<version>.pom` | `code`, the POM by digest | `{op: write}`: `InstallPlans.renderedPomBytes(JkBuild, Lockfile, siblings)` at plan time: the lock's pins, the runtime closure as managed versions, BOMs as imports (`PublishablePom`), each main sibling a dependency at its version; no `<parent>` (jk writes none) |
 | `<m>:java:sources` | a library (`PackagingKeys.libraryArtifacts`: main sources, no `[java.application]`) under `package`, `install` or `publish`; every build with `sources = "always"` (jk's `build` wrote it for every library: on jk's tree that cost about 450 MiB of peak) | the main source roots (`PlannerTails.sourceJarRoots`) | `<name>-<version>-sources.jar` | `code`, the roots | `SourcesJar.write` |
 | `<m>:java:javadoc` | a library with `javadoc = true`/`"strict"`, or under `jk publish` when the manifest left it to the verb | main sources, the classes, the compile classpath | `-javadoc.jar` | `code`, `JavadocTool.options`; the JDK **exactly** | `JavadocTool.run` on the member's JDK, `JavadocJar` |
 | `<m>:java:lib-dir-archive` | `[java.application] lib-dir` | the lib-dir action's jar and `lib/` | `<name>-<version>.zip` | `code`, dir | `DistArchive` at jk's fixed time |
@@ -171,7 +167,7 @@ What jk's build plugins, build-logic scripts and variants add (`Plugins`, `Build
 |---|---|---|---|---|---|
 | `<m>:java:plugin:<step>` (stage `generate`) | a carried plugin's source-generating step (protobuf, antlr, openapi, …) | the step's declared inputs (module files by content, siblings' trees, chained steps, the classpaths) | the step's output directories, which the compile reads as `generated-sources`/`generated-resources`; its diagnostics report | `code`, the plugin's jars, its spec (config and project facts), its tools (the lock's `[[tool]]` rows by digest) | worker `javac`, `{op: plugin-step}`: jk's plugin worker forked on jk's spec (`PluginFork`), `cost.childBytes` |
 | `<m>:java:plugin:lint-<tool>` (stage `check`) | `[java.lint]` (jk's lint plugin): one step per tool it turns on (Checkstyle, PMD, SpotBugs, detekt) and per `[java.lint.<run>]` | as above, and the compile's `classes` by content (SpotBugs analyses them; the input orders every check after the compile) | the tool's report directory; the findings as the step's `diagnostics` report (`jk-diagnostics`: file, line, column, rule id), which jkd reads after the run and on a cache hit, so a warning below `fail-on` is said again | as above | as above; a finding at `fail-on` fails the step. A check (`Plugins.check`: reads the classes, contributes nothing) is placed by `LintVerb`: the lint plugin's where the verb runs the guard lanes and judges (`jk guard`, `jk test -g`; not `guard explain` or `freeze`), and in every verb that builds the jar only under `[java.lint] run-on = "build"` (a key left out of the step's spec, so moving it keeps the cache); any other plugin's where the verb builds the jar (`build`, `test`, `package`, `guard`, …); never for `compile` or `run`. Where the verb also runs the member's tests (`jk test -g`, or `jk test` and `jk build` under `run-on = "build"`) every check step holds the lock `java:check-beside-tests` (`cost.locks`): its tools run one at a time beside the test JVMs instead of all at once (`CheckBesideTests`, `TestJavaLintBesideTests`) |
-| `<m>:java:logic:<stem>` (kind `java:build-logic`) | a module's `.jk/scripts/<stem>.groovy\|.kts` (or `[build] logic`) with a module stem (`before-compile`, `after-resources`, `after-compile`, `before-package`) | the script; the module's source and resource roots (`ModuleLayoutPlugins.fingerprintRoots`), its `jk.toml` and lock, by content (a script declares no inputs, so it is keyed on what it could read, as under jk) | `out`, the script's `outDir`: a `before-compile` script's is generated sources, the others' are laid below the classes | `code`, the script's kind, the Groovy release | worker `javac`, `{op: logic-script}`: jk's `BuildLogicGroovyHost` (a JVM per script, the Groovy jars fetched at plan time, `cost.childBytes`) or `BuildLogicKtsHost` (jk's shared Kotlin script host); a `jk: always` script is `cacheable: false`. A workspace root's `after-build` and `guard` stems are `RootLogic`'s (one action of the root's first member, after every member's). Which scripts exist, and their `jk: always` pragma, are read while planning: `pack.json`'s `planCache` names each member's and the root's `.jk/scripts` as `dirs`, and plan and resolve answers report a `[build] logic` directory or a jk workspace root's as `reads.dirs` (`BuildLogic.readDirs`), so a script added, removed or edited replans (JK-BXJW1) |
+| `<m>:java:logic:<stem>` (kind `java:build-logic`) | a module's `.jk/scripts/<stem>.groovy\|.kts` (or `[build] logic`) with a module stem (`before-compile`, `after-resources`, `after-compile`, `before-package`) | the script; the module's source and resource roots (`ModuleLayoutPlugins.fingerprintRoots`), its `jk.toml` and lock, by content (a script declares no inputs, so it is keyed on what it could read, as under jk) | `out`, the script's `outDir`: a `before-compile` script's is generated sources, the others' are laid below the classes | `code`, the script's kind, the Groovy release | worker `javac`, `{op: logic-script}`: jk's `BuildLogicGroovyHost` (a JVM per script, the Groovy jars fetched at plan time, `cost.childBytes`) or `BuildLogicKtsHost` (jk's shared Kotlin script host); a `jk: always` script is `cacheable: false`. A workspace root's `after-build` and `guard` stems are `RootLogic`'s (one action of the root's first member, after every member's). Which scripts exist, and their `jk: always` pragma, are read while planning: `pack.json`'s `planCache` names each member's and the root's `.jk/scripts` as `dirs`, and plan and resolve answers report a `[build] logic` directory or the workspace root's as `reads.dirs` (`BuildLogic.readDirs`), so a script added, removed or edited replans (JK-BXJW1) |
 
 **Build variants** (`[java.variants]`, `jk build --variant <dim>=<value>`, `request.variants`): the
 plan folds the selection into the member's model with jk's `VariantApply` (each selected value's
@@ -230,11 +226,9 @@ readable digest of those names, so a variable set since reruns it. The test JVM'
 the keyed variables as the caller has them, then what jk fixes (`TestEnv`: sandboxed homes, temp root,
 locale, zone, terminal, literal `[env] vars` and `[test] env`), then `JAVA_HOME` naming the JDK it
 runs on. It also gets jk's sandbox flags (`SandboxJvmFlags`: native access, JUnit extension
-autodetection, the short `@TempDir` factory where the suite has it, the shared test caches), the
-worker jars jk's launcher names (`-Djk.<worker>.plugin.jar`, `TestStampInputs.testStampWorkerJars`:
-each a sibling's jar with jk's sidecar POM beside it, which the suite's own worker launches read
-their classpath from, an input of the test action, the sibling an edge in member/read), and stdin at
-end-of-input. The record of what a suite read lives where jk's engine keeps it; the planner, which
+autodetection, the short `@TempDir` factory where the suite has it, the shared test caches), and stdin at
+end-of-input (no `-Djk.<worker>.plugin.jar`: a suite that launches first-party workers is reported
+as built without them, `build.test-plugin-jars`). The record of what a suite read lives where jk's engine keeps it; the planner, which
 reads the manifests, names its file and workspace for the worker, which reads none. **Test JVMs** (`TestJvms`, `CaseRun`), as jk's launcher forks them: jk's `ForkSpec` for the default
 suite (`-ea`, `-Djk.worker.aot=off`, `JK_NONINTERACTIVE`, and on a tiered project the fast tier's
 walls: remote hosts refused, no engine spawned), the suite's `jvm-args`, the sandbox flags. A suite
@@ -333,7 +327,7 @@ each member's tool pinning alone beside the next members' solves was measured in
 
 **Guard pack pins**: beside `members`, the section holds `guards`, one row per rule pack a guard
 root's `jk-guards.toml` extends (`[guards] extends`), written as `[[pack.java.guards]]` tables:
-`root` (the guard root relative to jkd's workspace root: `.`, or a jk workspace's root), `pack`
+`root` (the guard root relative to jkd's workspace root, `.`), `pack`
 (`group:artifact`), `version`, `sha256` (the jar's) and `source` (`pack:java` for a starter pack this
 pack ships, else `<repository>+<url>` as jk's `[[plugin]]` rows say it). `lock` and `update` pin
 each root of the members they resolve again (`GuardPins`); `frozen` keeps the rows. The starter
@@ -347,10 +341,7 @@ asking a repository (as it keeps a member's pins); `update` fetches again. A pac
 pinned is an error on the resolve naming the pack, where it was looked for (the starter packs, the
 first-party shelf, each repository, user information left out) and what to do, and its row is kept:
 the resolve fails and the lock is not written, so a pin gone from its repository is never dropped
-(which left the guard saying "run jk lock" for ever). A jk workspace whose members read its own
-jk-format lock (jk's tree, a workspace the Java jk locked) gets no rows: jkd never writes that file,
-and the guard reads it as it is, with the pin of each starter pack the rules extend at the pack's
-version put in for the Java jk's release it records (`Quality.ownLockView`, an info diagnostic).
+(which left the guard saying "run jk lock" for ever).
 
 **Guard**: `jk guard` hands jk's guard engine the lock's facts in jk's `jk-lock.toml` format, never
 the file: the rows of every member under the root and a `[[plugin]]` row per pinned pack
@@ -369,14 +360,14 @@ xz archives decode in jkd). That download path is covered by unit tests with fix
 **Multi-module**: a dependency `<name>.workspace = true` whose key names a Java member of the
 workspace (jkd lists the members in `member/read`) is a sibling edge (`dependsOn`); jkd adds the
 sibling to the plan and builds in dependency order. A `workspace = true` key that names no member is
-refused (shared `[workspace.java.dependencies]` entries are not supported yet outside a jk workspace).
+refused (shared `[workspace.java.dependencies]` entries are not supported yet).
 
 ## Deferred
 
 The OCI image (`[java.image]`: jk's image-builder runs on Jib and pulls its base image), `jk native`
 and `jk image` as verbs, the native image's reachability metadata and heap retries, Sigstore signing, SBOM and provenance files, `jk install --destination jk`; the
 `[java.intellij]` battery and jk's other batteries; `[java.test-processor-dependencies]` and
-`inherit = false` outside a jk workspace; `[workspace.java.dependencies]` outside a jk workspace;
+`inherit = false`; `[workspace.java.dependencies]`; first-party worker jars handed to a module's tests;
 git, path and file dependencies; jk's other test suites by name; sibling test-jar and fixtures edges; credentials for a realm (jkd
 keeps no secrets yet: a realm's download goes anonymously); diagnostic end positions;
 `jk-lock.toml` written in jk's own format (jkd's lock carries the pack section as a string).

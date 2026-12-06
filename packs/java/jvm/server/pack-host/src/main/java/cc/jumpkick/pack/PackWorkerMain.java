@@ -49,7 +49,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -753,13 +752,6 @@ public final class PackWorkerMain {
         if (Versions.multiRelease(in)) attrs.put(Versions.MULTI_RELEASE, "true");
         if (!attrs.isEmpty()) req = req.withAttributes(attrs);
         new JarPackager().packageJar(req);
-        // jk's sidecar POM beside the jar (PackageSteps.writeSidecarPom), rendered by the planner.
-        Path pom = x.optionalOutput("pom");
-        String pomText = J.str(spec, "pom");
-        if (pom != null && pomText != null) {
-            Files.createDirectories(pom.getParent());
-            Files.writeString(pom, pomText, StandardCharsets.UTF_8);
-        }
         x.event("label", J.obj("text", "packaged " + out.getFileName()));
         return new Outcome("succeeded", 0, List.of(), 0);
     }
@@ -772,9 +764,6 @@ public final class PackWorkerMain {
         J.map(spec, "attributes").forEach((k, v) -> attrs.put(k, String.valueOf(v)));
         Map<String, String> relocate = new LinkedHashMap<>();
         J.map(spec, "relocate").forEach((k, v) -> relocate.put(k, String.valueOf(v)));
-        Map<String, byte[]> entries = new LinkedHashMap<>();
-        J.map(spec, "entries")
-                .forEach((k, v) -> entries.put(k, Base64.getDecoder().decode(String.valueOf(v))));
         String main = J.str(spec, "mainClass");
         Files.createDirectories(out.getParent());
         new AssemblyPackager()
@@ -784,7 +773,7 @@ public final class PackWorkerMain {
                         out,
                         main == null || main.isBlank() ? null : main,
                         attrs,
-                        entries,
+                        Map.of(),
                         relocate,
                         0L));
         x.event("label", J.obj("text", "packaged " + out.getFileName()));

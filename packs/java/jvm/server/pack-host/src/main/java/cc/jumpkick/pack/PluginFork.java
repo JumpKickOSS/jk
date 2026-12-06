@@ -634,14 +634,6 @@ final class PluginFork {
             }
             outs.add(J.obj("name", name));
         }
-        String pom = J.str(spec, "pom");
-        if (pom != null) {
-            // The POM jk's packaging writes beside a jk workspace member's jar (as the plain jar op).
-            Path pomFile = x.output("pom");
-            Files.createDirectories(pomFile.getParent());
-            Files.writeString(pomFile, pom, StandardCharsets.UTF_8);
-            outs.add(J.obj("name", "pom"));
-        }
         return new PackWorkerMain.Outcome("succeeded", 0, outs, 0);
     }
 

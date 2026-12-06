@@ -349,14 +349,6 @@ final class CaseRun {
             }
             w.write(quote("-Duser.dir=" + x.cwd().normalize()) + "\n");
             for (String flag : readFlags) w.write(quote(flag) + "\n");
-            // The worker jars jk's launcher names (-Djk.<worker>.plugin.jar): a sibling's built
-            // jar (an input of that name), else the path the plan found.
-            Map<String, Path> named = x.named("worker-jar");
-            for (Map.Entry<String, Object> wj : J.map(spec, "workerJars").entrySet()) {
-                Path jar = named.get(wj.getKey());
-                if (jar == null && wj.getValue() instanceof String p && !p.isEmpty()) jar = Path.of(p);
-                if (jar != null) w.write(quote("-D" + wj.getKey() + "=" + jar) + "\n");
-            }
             for (String a : StepJvmArgs.after(spec, x, cp)) w.write(quote(a) + "\n");
             // jk test -T and -U (Coverage): jk's JaCoCo agent, and the debugger's JDWP agent, on
             // every JVM that runs tests, never the discovery one, as jk's launcher has them.

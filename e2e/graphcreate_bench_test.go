@@ -13,7 +13,6 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestGraphCreation measures how fast each system makes its code graph on jk's tree, the
@@ -189,9 +188,8 @@ func graphCreateJkd(t *testing.T, src string) []string {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	var c *mcpClient
 	s := graphSys{name: "jkd", tree: tree,
 		build: func(args ...string) error {

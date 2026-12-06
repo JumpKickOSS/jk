@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.host.Hashing;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.runtime.PackagingKeys;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,39 +21,18 @@ import org.jspecify.annotations.Nullable;
  */
 final class PackageActions {
 
-    /** Where jk's fat jar carries its bill of materials. */
-    static final String SBOM_ENTRY = "META-INF/sbom/application.cdx.json";
-
     private PackageActions() {}
 
-    /**
-     * The member's jar, added to {@code out}. Beside a jk workspace member's jar, the POM jk's
-     * packaging writes there (PackageSteps.writeSidecarPom): a sibling that launches this jar as a
-     * worker reads its runtime classpath from it (PomRuntimeClasspath). And what jk lays into the
-     * jar over the member's classes (PackagingKeys.packagedContributions): a worker module vendors
-     * the classes of the workspace siblings it runs on (plugin-sdk, host), which its POM leaves out.
-     */
+    /** The member's jar, added to {@code out}. */
     static void jar(MemberActions a, Plugins.@Nullable Packaging packaging, List<Object> out) throws IOException {
         Members.Member m = a.m;
-        SiblingGraph.JarExtras extras = m.javaWorkspace() ? a.seams.graph().jarExtras(m) : null;
-        String pom = extras == null ? null : extras.pom();
         List<Object> jarIns = new ArrayList<>();
         jarIns.add(J.obj("role", "classes", "action", a.classes, "output", "classes"));
-        if (extras != null) {
-            for (Path c : extras.contributes()) {
-                Planner.SiblingOutput o = a.seams.outputs().get(SiblingGraph.norm(c));
-                if (o != null && o.classes())
-                    jarIns.add(J.obj("role", "contributes", "action", o.action(), "output", o.output()));
-            }
-        }
         List<Object> jarOuts = new ArrayList<>();
         String ext = packaging == null ? "jar" : packaging.extension();
         jarOuts.add(J.obj("name", "jar", "path", m.name() + "-" + m.version() + "." + ext, "kind", "file"));
-        if (pom != null)
-            jarOuts.add(J.obj("name", "pom", "path", m.name() + "-" + m.version() + ".pom", "kind", "file"));
-        String pomDigest = pom == null ? "" : Hashing.sha256Hex(pom);
         if (packaging != null) {
-            out.add(pluginJar(a, packaging, pom, pomDigest, jarIns, jarOuts));
+            out.add(pluginJar(a, packaging, jarIns, jarOuts));
             return;
         }
         // A plugin's jar names the worker host every plugin runs under as its entry point, as jk's
@@ -85,37 +60,25 @@ final class PackageActions {
                 "toolchain",
                 a.toolchain,
                 "key",
-                jarKey(a, main, pomDigest, attrs),
+                jarKey(a, main, attrs),
                 "run",
-                worker(jarSpec(a, main, pom, attrs))));
+                worker(jarSpec(a, main, attrs))));
     }
 
-    /** The worker's jar op: the main class, the POM, the attributes, and {@code [jar] exclude} when set. */
-    private static Map<String, Object> jarSpec(
-            MemberActions a, String main, @Nullable String pom, Map<String, Object> attrs) {
-        Map<String, Object> spec =
-                J.obj("op", "jar", "mainClass", main.isEmpty() ? null : main, "pom", pom, "attributes", attrs);
+    /** The worker's jar op: the main class, the attributes, and {@code [jar] exclude} when set. */
+    private static Map<String, Object> jarSpec(MemberActions a, String main, Map<String, Object> attrs) {
+        Map<String, Object> spec = J.obj("op", "jar", "mainClass", main.isEmpty() ? null : main, "attributes", attrs);
         List<String> exclude = a.b.build().jarExclude();
         if (!exclude.isEmpty()) spec.put("exclude", new ArrayList<Object>(exclude));
         return spec;
     }
 
-    /** The plain jar's key: the main class, the POM, the attributes and {@code [jar] exclude} when set. */
-    private static Map<String, Object> jarKey(
-            MemberActions a, String main, String pomDigest, Map<String, Object> attrs) {
+    /** The plain jar's key: the main class, the attributes and {@code [jar] exclude} when set. */
+    private static Map<String, Object> jarKey(MemberActions a, String main, Map<String, Object> attrs) {
         List<String> exclude = a.b.build().jarExclude();
-        if (exclude.isEmpty())
-            return Planner.key(a.code, "main", main, "pom", pomDigest, "attributes", MiniJson.write(attrs));
+        if (exclude.isEmpty()) return Planner.key(a.code, "main", main, "attributes", MiniJson.write(attrs));
         return Planner.key(
-                a.code,
-                "main",
-                main,
-                "pom",
-                pomDigest,
-                "attributes",
-                MiniJson.write(attrs),
-                "exclude",
-                String.join("\n", exclude));
+                a.code, "main", main, "attributes", MiniJson.write(attrs), "exclude", String.join("\n", exclude));
     }
 
     /**
@@ -123,12 +86,7 @@ final class PackageActions {
      * the plain jar, over the classes and the runtime entries.
      */
     private static Map<String, Object> pluginJar(
-            MemberActions a,
-            Plugins.Packaging packaging,
-            @Nullable String pom,
-            String pomDigest,
-            List<Object> jarIns,
-            List<Object> jarOuts) {
+            MemberActions a, Plugins.Packaging packaging, List<Object> jarIns, List<Object> jarOuts) {
         jarIns.addAll(packaging.inputs());
         jarOuts.addAll(packaging.outputs());
         Map<String, Object> jarAction = J.obj(
@@ -149,11 +107,11 @@ final class PackageActions {
                 "toolchain",
                 a.toolchain,
                 "key",
-                Planner.key(a.code, "packager", packaging.key(), "pom", pomDigest),
+                Planner.key(a.code, "packager", packaging.key()),
                 "cost",
                 J.obj("childBytes", Plugins.STEP_CHILD_BYTES),
                 "run",
-                packaging.withPom(pom).run());
+                packaging.run());
         if (a.want.program()
                 && packaging.program()
                 && (packaging.scansMain() || !Planner.mainClass(a.m).isEmpty())) {
@@ -176,7 +134,7 @@ final class PackageActions {
             out.add(launch(a));
         }
         if (a.want.jar() && app != null && (app.assembly() || app.libDir() != null)) {
-            List<Object> deps = a.seams.graph().runtimeDeps(a.m, a.r, a.seams.outputs());
+            List<Object> deps = a.seams.graph().runtimeDeps(a.m, a.r);
             if (app.assembly()) out.add(assemble(a, deps));
             if (app.libDir() != null) out.add(libDir(a, app.libDir(), deps));
         }
@@ -190,7 +148,7 @@ final class PackageActions {
         Members.Member m = a.m;
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "jar", "action", a.prefix + "java:jar", "output", "jar"));
-        ins.addAll(a.seams.graph().runtimeDeps(m, a.r, a.seams.outputs()));
+        ins.addAll(a.seams.graph().runtimeDeps(m, a.r));
         // The JVM modules a carried plugin asks for (JvmModules: JavaFX's): laid into modules/
         // beside lib/, the module path of the program's arguments.
         List<JvmModules.Use> modules = JvmModules.of(a.b, m.dir());
@@ -241,22 +199,13 @@ final class PackageActions {
                 J.obj("name", ".", "output", "jar", "argv", argv));
     }
 
-    /** The fat jar: the main classes and every runtime jar, with jk's attributes, relocations and bill of materials. */
+    /** The fat jar: the main classes and every runtime jar, with jk's attributes and relocations. */
     private static Map<String, Object> assemble(MemberActions a, List<Object> deps) throws IOException {
         Members.Member m = a.m;
         JkBuild b = a.b;
         String main = Planner.mainClass(m);
         Map<String, String> attrs = new TreeMap<>(PackagingKeys.assemblyAttributes(m.dir(), b));
         Map<String, String> relocate = PackagingKeys.relocate(b);
-        // jk's CycloneDX bill of materials of the bundled jars, read off the lock.
-        Path lockFile = m.javaRoot() == null ? null : JavaWorkspace.lockFile(m.javaRoot());
-        byte[] sbom = lockFile == null ? null : PackagingKeys.assemblySbom(b, m.dir(), lockFile);
-        Map<String, Object> extra = new LinkedHashMap<>();
-        if (sbom != null) {
-            attrs.put("Sbom-Format", "CycloneDX");
-            attrs.put("Sbom-Location", SBOM_ENTRY);
-            extra.put(SBOM_ENTRY, Base64.getEncoder().encodeToString(sbom));
-        }
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "classes", "action", a.classes, "output", "classes"));
         ins.addAll(deps);
@@ -285,9 +234,7 @@ final class PackageActions {
                         "attributes",
                         MiniJson.write(new LinkedHashMap<String, Object>(attrs)),
                         "relocate",
-                        MiniJson.write(new LinkedHashMap<String, Object>(relocate)),
-                        "entries",
-                        sbom == null ? "" : Hashing.sha256Hex(new String(sbom, StandardCharsets.UTF_8))),
+                        MiniJson.write(new LinkedHashMap<String, Object>(relocate))),
                 "run",
                 worker(J.obj(
                         "op",
@@ -297,9 +244,7 @@ final class PackageActions {
                         "attributes",
                         new LinkedHashMap<String, Object>(attrs),
                         "relocate",
-                        new LinkedHashMap<String, Object>(relocate),
-                        "entries",
-                        extra)));
+                        new LinkedHashMap<String, Object>(relocate))));
     }
 
     /** {@code [java.application] lib-dir}: the thin jar and the runtime jars laid out beside it. */

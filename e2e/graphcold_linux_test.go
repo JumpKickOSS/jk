@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestBenchGraphCold measures graph questions through the real jk and jkd on jk's Java tree with
@@ -28,9 +26,7 @@ func TestBenchGraphCold(t *testing.T) {
 	e := newEnv(t)
 	dir := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, dir)
-	if _, err := manifest.RewriteWorkspace(dir, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, dir)
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)

@@ -63,7 +63,6 @@ final class MemberSolve {
      */
     static Settings settings(Members members, Members.Member m, JkBuild eff) {
         Settings own = settings(eff, m.dir());
-        if (m.javaWorkspace()) return own;
         Map<String, Object> rootResolve = J.map(members.packTable(m.id(), true), "resolve");
         if (rootResolve.isEmpty()) return own;
         Map<String, Object> mine = J.map(members.packTable(m.id(), false), "resolve");
@@ -83,7 +82,6 @@ final class MemberSolve {
      * member's (by id), one per id ({@link WorkspaceMerge#joinRepositories}).
      */
     static JkBuild repositories(Members members, Members.Member m, JkBuild eff) {
-        if (m.javaWorkspace()) return eff;
         Map<String, Object> rootRepos = J.map(members.packTable(m.id(), true), "repositories");
         List<JkBuild> modules = new ArrayList<>(List.of(eff));
         new TreeMap<>(members.all()).forEach((id, o) -> {

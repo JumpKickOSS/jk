@@ -332,6 +332,6 @@ class CompilerPinsTest {
 
     private static Resolutions.Resolved resolved(Lockfile lock) {
         return new Resolutions.Resolved(
-                lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false, false);
+                lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
     }
 }

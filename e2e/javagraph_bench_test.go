@@ -15,7 +15,6 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestJavaFactsCost measures what the exact graph facts the compile emits (report jk:graph) cost
@@ -60,9 +59,8 @@ func factsCostRun(t *testing.T, src, mode string) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {
 		if pid == root {
@@ -285,9 +283,8 @@ func TestJavaTestsExactCost(t *testing.T) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {
 		if pid == root {
@@ -415,9 +412,8 @@ func TestJavaRenameOnTree(t *testing.T) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	rtGitInit(t, tree, e.vars) // the edits each rename makes, counted by git
 	coldStart := time.Now()
 	if r := e.jk(tree, "-O", "jsonl", "build", "-S"); r.code != 0 {

@@ -106,8 +106,7 @@ final class Resolutions {
             List<Pkg> processors,
             List<Pkg> testProcessors,
             List<Pkg> runtime,
-            boolean declaredProcessors,
-            boolean fromWorkspaceLock) {}
+            boolean declaredProcessors) {}
 
     /** Set to {@code 1} to resolve from the local store only (tests; machines without network). */
     static final String OFFLINE_ENV = "JK_PACK_JAVA_OFFLINE";
@@ -228,13 +227,10 @@ final class Resolutions {
                     return;
                 }
                 byMember.put(id, r);
-                // A member read from its jk workspace's own jk-lock.toml keeps no section in jkd's lock:
-                // that file is the truth, and it is jk's, which jkd never writes.
                 // A lock nothing changed but the writer's version keeps its text: jk lock after jk self
                 // update is no diff in the user's repository.
                 String original = lockIn.get(id) instanceof String t ? t : null;
-                if (!r.fromWorkspaceLock())
-                    lockOut.put(id, MemberLockText.sameButWriter(original, r.lockText()) ? original : r.lockText());
+                lockOut.put(id, MemberLockText.sameButWriter(original, r.lockText()) ? original : r.lockText());
                 MemberTurn.list(packages, id, listed(m, r));
                 ev.emit("progress", J.obj("done", ++done[0], "total", ids.size()));
             });
@@ -265,7 +261,7 @@ final class Resolutions {
         Cas cas = JkStores.storeCas();
         for (String id : ids) {
             Members.Member m = members.get(id);
-            if (m == null || m.javaWorkspace()) continue;
+            if (m == null) continue;
             try {
                 Lockfile previous = lockIn.get(id) instanceof String t ? LockfileReader.parse(t) : null;
                 JkBuild eff = MemberSolve.repositories(members, m, applied(m).manifest());
@@ -330,9 +326,8 @@ final class Resolutions {
      * kotlinx-coroutines pin).
      */
     WorkspaceMerge.Applied applied(Members.Member m) {
-        // A jk workspace's members are read by jk's model with its root (and solved from its own
-        // lock); jkd's take the root's BOMs and managed pins here.
-        String folded = m.javaWorkspace() ? "" : members.rootFoldedToml(m.id());
+        // The root's BOMs and managed pins.
+        String folded = members.rootFoldedToml(m.id());
         if (!WorkspaceMerge.hasWorkspaceDeps(m.build()) && folded.isEmpty())
             return new WorkspaceMerge.Applied(m.build(), Set.of());
         List<JkBuild> siblings = new ArrayList<>();
@@ -392,10 +387,6 @@ final class Resolutions {
                     () -> resolveMember(m, lockText, mode, true, update, warm, null));
         }
         Cas cas = JkStores.storeCas();
-        if (m.javaWorkspace()) {
-            Path lockFile = JavaWorkspace.lockFile(m.javaRoot());
-            if (lockFile != null) return fromWorkspaceLock(cas, m, lockFile);
-        }
         WorkspaceMerge.Applied applied = applied(m);
         JkBuild eff = MemberSolve.repositories(members, m, applied.manifest());
         Lockfile lock;
@@ -514,7 +505,7 @@ final class Resolutions {
      */
     private List<List<Pkg>> listed(Members.Member m, Resolved r) throws IOException {
         List<Resolved> all = new ArrayList<>(List.of(r));
-        if (!r.fromWorkspaceLock() && !m.build().variants().isEmpty())
+        if (!m.build().variants().isEmpty())
             all.add(rows(JkStores.storeCas(), r.lock(), Variants.unionDependencies(effective(m)), m));
         List<List<Pkg>> out = new ArrayList<>();
         out.add(hostPackages(JkStores.storeCas(), BuildLogic.hostJars(m)));
@@ -572,10 +563,9 @@ final class Resolutions {
     /**
      * {@code base}'s lock with the classpaths of {@code m} as the request's variants fold it
      * ({@link VariantPick}): the lock solved every value's dependencies, and the selected value's
-     * are its rows. A member read from a jk workspace's own lock keeps that lock's rows.
+     * are its rows.
      */
     Resolved selected(Members.Member m, Resolved base) throws IOException {
-        if (base.fromWorkspaceLock()) return base;
         return rows(JkStores.storeCas(), base.lock(), effective(m), m);
     }
 
@@ -628,8 +618,7 @@ final class Resolutions {
                 : List.of();
         List<Pkg> runtime =
                 pkgs(cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
-        return new Resolved(
-                lock, LockfileWriter.render(lock), main, test, run, runner, proc, proc, runtime, declared, false);
+        return new Resolved(lock, LockfileWriter.render(lock), main, test, run, runner, proc, proc, runtime, declared);
     }
 
     /**
@@ -749,43 +738,6 @@ final class Resolutions {
                 (id, own) -> through == null || !(own instanceof HttpTransport)
                         ? own
                         : new JkdFetch(through, id, own, cas.root().resolve("metadata")));
-    }
-
-    /**
-     * A member of a jk workspace, from the workspace's own jk-lock.toml as jk's engine reads it:
-     * the member's view of the lock ({@code MemberRows.view}), then each classpath's rows over
-     * jk's own model of the member ({@code ClasspathResolver.moduleRows}). Nothing is solved and
-     * nothing is written; a member the lock does not cover gets the rows the lock has for it.
-     */
-    private Resolved fromWorkspaceLock(Cas cas, Members.Member m, Path lockFile) throws IOException {
-        String fp = JavaWorkspace.fingerprint(lockFile, members.all().values());
-        Cached c = fromLock.get(m.id());
-        if (c != null && c.fingerprint().equals(fp)) return c.resolved();
-        Resolved r = fromWorkspaceLockUncached(cas, m, lockFile);
-        fromLock.put(m.id(), new Cached(fp, r));
-        return r;
-    }
-
-    private record Cached(String fingerprint, Resolved resolved) {}
-
-    /** Workspace-lock resolutions by member, kept while the lock and every manifest are as they were. */
-    private final Map<String, Cached> fromLock = new ConcurrentHashMap<>();
-
-    private Resolved fromWorkspaceLockUncached(Cas cas, Members.Member m, Path lockFile) throws IOException {
-        Lockfile lock = JavaWorkspace.memberView(lockFile, m.dir());
-        JkBuild b = m.build();
-        List<Pkg> main = pkgs(cas, b, ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_MAIN, b, m.dir()));
-        List<Pkg> test = pkgs(cas, b, ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_TEST, b, m.dir()));
-        List<Lockfile.Artifact> runRows = ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, b, m.dir());
-        runRows.removeIf(row -> b.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
-        List<Pkg> run = pkgs(cas, b, runRows);
-        List<Pkg> runner = pkgs(cas, b, runnerRows(lock, b, m.dir(), runRows));
-        boolean declared = !b.dependencies().of(Scope.PROCESSOR).isEmpty();
-        List<Pkg> proc = pkgs(cas, b, ClasspathResolver.moduleRows(lock, Set.of(Scope.PROCESSOR), b, m.dir()));
-        List<Pkg> testProc =
-                pkgs(cas, b, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, b, m.dir()));
-        List<Pkg> runtime = pkgs(cas, b, ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, b, m.dir()));
-        return new Resolved(lock, "", main, test, run, runner, proc, testProc, runtime, declared, true);
     }
 
     /** The rows of {@code runRows} only the test platform jk adds reaches, in classpath order. */

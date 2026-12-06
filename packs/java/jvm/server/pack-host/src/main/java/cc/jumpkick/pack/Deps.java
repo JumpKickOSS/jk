@@ -253,8 +253,7 @@ final class Deps {
 
     /** The table a member's manifest keeps {@code scope}'s dependencies in. */
     static String table(Members.Member m, Scope scope) {
-        // A jk workspace member's manifest is jk's own flat format; jkd's puts them under [java].
-        return m.javaWorkspace() ? scope.tomlSection() : ManifestTranslation.PACK + "." + scope.tomlSection();
+        return ManifestTranslation.PACK + "." + scope.tomlSection();
     }
 
     /** A neutral or jk scope word as jk's scope ("main" when none). */
@@ -361,7 +360,7 @@ final class Deps {
             declared.add("removed " + n.name() + " from [" + done + "]");
         }
         // The result must still read as the member's model, as jk's editor checks its own writes.
-        JkBuildParser.parseLocal(m.javaWorkspace() ? content : ManifestTranslation.toFlat(content, false), toml);
+        JkBuildParser.parseLocal(ManifestTranslation.toFlat(content, false), toml);
         return J.obj("edits", J.list(J.obj("file", toml.toString(), "text", content)), "declared", declared);
     }
 }

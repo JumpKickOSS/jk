@@ -16,7 +16,6 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // parityQ is one graph question both systems answer through their MCP tools.
@@ -134,9 +133,8 @@ func parityJkd(t *testing.T, src string) ([]parityAnswer, string) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	if r := e.jk(tree, "build", "-S"); r.code != 0 {
 		t.Fatalf("jkd cold build: %s", tail(r.stdout+r.stderr, 30))
 	}
@@ -312,9 +310,8 @@ func parityJkdRounds(t *testing.T, src string) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	t.Logf("load before: %s", loadAvg())
 	if r := e.jk(tree, "build", "-S"); r.code != 0 {
 		t.Fatalf("jkd cold build: %s", tail(r.stdout+r.stderr, 30))

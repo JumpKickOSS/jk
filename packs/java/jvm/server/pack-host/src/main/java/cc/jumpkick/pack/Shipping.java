@@ -92,7 +92,6 @@ final class Shipping {
             String code,
             String compile,
             String jar,
-            boolean jarHasPom,
             List<Object> runtimeDeps,
             String mainClass,
             List<String> siblingCoordinates,
@@ -113,7 +112,7 @@ final class Shipping {
         // Named as the planner names the jar: the version the request ships (Member.version).
         String stem = m.name() + "-" + m.version();
         List<Object> out = new ArrayList<>();
-        String pomAction = c.jarHasPom() ? c.jar() : pom(c, prefix, stem, out);
+        String pomAction = pom(c, prefix, stem, out);
 
         // The library pair (PackagingKeys.libraryArtifacts): a module with main sources and no
         // [application]; `sources = "always"` forces it. javadoc when the manifest opts in, or

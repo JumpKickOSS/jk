@@ -94,12 +94,10 @@ final class RootLogic {
     }
 
     /**
-     * The root a member's root stems live at: its jk workspace's root, else jkd's workspace root
-     * (the member's directory without its id's segments, as {@link Planner#workspaceRoot}).
+     * The root a member's root stems live at: jkd's workspace root (the member's directory without
+     * its id's segments, as {@link Planner#workspaceRoot}).
      */
     static Path root(Members.Member m, Path workspaceRoot) {
-        if (m.javaWorkspace() && m.javaRoot() != null)
-            return m.javaRoot().toAbsolutePath().normalize();
         if (workspaceRoot != null) return workspaceRoot.toAbsolutePath().normalize();
         Path dir = m.dir().toAbsolutePath().normalize();
         if (m.id().equals(".") || m.id().isEmpty()) return dir;

@@ -153,7 +153,7 @@ final class TestPick {
     TestSelection forMember(Members.Member m) {
         TestSelection sel = selection.forModule(m.dir(), workspaceRoot(m));
         if (sel.guard() && sel.suites().isEmpty()) {
-            Path root = m.javaRoot() == null ? workspaceRoot(m) : m.javaRoot();
+            Path root = workspaceRoot(m);
             sel = new TestSelection(
                     TestSelection.guardSuites(root),
                     false,

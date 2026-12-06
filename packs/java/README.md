@@ -108,7 +108,7 @@ one, or a suite split by class over several as jk's launcher splits it, each on 
 jk's first heap (a quarter of jkd's budget, at most 2 GiB) unless the suite sets one; the test action declares them as `cost.childBytes`, which jkd leases
 for the execution apart from the driver). `JK_PACK_JAVA_ONE_TOOLS=1` drives the suites in the
 `javac` worker's process instead (`WorkerLaunch.process`; measured, not the default). `jk format
-[--check]` plans one `java:format` action per jk workspace, run by jk's formatter on the `javac`
+[--check]` plans one `java:format` action per workspace, run by jk's formatter on the `javac`
 worker (Java files; the formatter's jars resolve through jk's `ToolResolver`, network unless the
 store holds them). `JK_WORKER_MEMORY=junit=6g` (in jkd's environment) is the pool budget that would cap what
 the test JVMs hold together; jkd's sizing is unit-tested, the cap was not tried on the tree.

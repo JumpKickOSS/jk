@@ -156,8 +156,7 @@ final class TestInputs {
      */
     static Plan of(Members.Member m, TestSelection selection) throws IOException {
         JkBuild b = m.build();
-        Path root = m.javaRoot() == null ? m.dir() : m.javaRoot();
-        BuildLayout layout = BuildLayout.of(root, m.dir(), b);
+        BuildLayout layout = BuildLayout.of(m.dir(), m.dir(), b);
         Map<String, String> extras = TestEnv.forModule(b, m.dir(), layout).extras();
 
         Set<String> literal = new TreeSet<>();

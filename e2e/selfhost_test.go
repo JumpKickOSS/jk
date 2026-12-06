@@ -26,8 +26,9 @@ import (
 
 // TestSelfHostJavaTree builds the Java pack's own Java tree (packs/java/jvm, or the tree
 // JK_E2E_SELFHOST names) through the real jk, jkd and the Java pack: a copy of the tree with every
-// manifest put through packs/java/manifest's rewriter, every package its jk-lock.toml names copied
-// into private stores, `jk build -S` green over every
+// manifest put through packs/java/manifest's rewriter and locked by this jk (`jk lock`, offline
+// from private stores holding a copy of every package the source's jk-lock.toml names; that file is
+// the Java-only jk's and only says what to copy), `jk build -S` green over every
 // member the pack supports (the IntelliJ plugin is reported, not built), then a no-op, then a
 // body edit in shared/host that recompiles that member alone.
 //
@@ -65,12 +66,10 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	// The tree is written in the Java implementation's flat format; jkd reads its own, so the copy
-	// goes through the rewriter first: every manifest the workspace lists, end to end.
-	rewritten, err := manifest.RewriteWorkspace(tree, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The tree is written in the Java-only jk's form; this jk builds its own, so the copy goes
+	// through the rewriter first (every manifest the workspace lists, end to end) and gets a lock
+	// of this jk's.
+	rewritten := jkdForm(t, tree)
 	var root struct {
 		Workspace struct {
 			Modules []string `toml:"modules"`
@@ -85,6 +84,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 	if again, err := manifest.RewriteWorkspace(tree, false); err != nil || len(again) != 0 {
 		t.Fatalf("a second rewrite would change %v (%v)", again, err)
 	}
+	lockTree(t, e, tree)
 
 	// JK_E2E_HOSTMEM_OUT=<dir>: the cold build's resident series of the tree goes there, and the
 	// host runs with JK_E2E_HOSTMEM_JVM_ARGS (a GC log, say); with JK_E2E_HOSTMEM_SNAP=1 also with
@@ -668,9 +668,8 @@ func TestSelfHostJavaTests(t *testing.T) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	members := strings.Split(which, ",")
 	if which == "all" || which == "whole" {
 		members = workspaceMembers(t, tree)

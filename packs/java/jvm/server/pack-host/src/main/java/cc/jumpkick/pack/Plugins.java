@@ -938,19 +938,7 @@ final class Plugins {
             boolean program,
             boolean scansMain,
             String extension,
-            List<String> runArgs) {
-        /** With the POM jk writes beside a jk workspace member's jar, which the packager op writes too. */
-        @SuppressWarnings("unchecked")
-        Packaging withPom(@Nullable String pom) {
-            if (pom == null) return this;
-            Map<String, Object> worker = new LinkedHashMap<>((Map<String, Object>) run.get("worker"));
-            Map<String, Object> spec = new LinkedHashMap<>((Map<String, Object>) worker.get("spec"));
-            spec.put("pom", pom);
-            worker.put("spec", spec);
-            return new Packaging(
-                    plugin, J.obj("worker", worker), inputs, outputs, key, program, scansMain, extension, runArgs);
-        }
-    }
+            List<String> runArgs) {}
 
     /** The input role of a runtime entry the packager lays into the artifact. */
     static final String ROLE_ENTRY = "entry";

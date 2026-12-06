@@ -120,11 +120,6 @@ final class GuardRun {
         if (schema != null && !schema.isBlank()) return printed(x, GuardExplain.schema(schema));
         if (J.bool(ask, "explain")) return printed(x, GuardExplain.explain(root, cfg, blankToNull(J.str(ask, "rule"))));
 
-        // jk's own tree declares built-in plugins' tables ([intellij]): registered as the host does,
-        // and every manifest parsed again, so no parse another op on this worker made before the
-        // registration (one that refused the table) answers for the rules.
-        JavaWorkspace.registerFirstPartyPlugins(root);
-        JkBuildParser.dropMemos();
         // The starter packs this pack ships, where the loader finds a pinned one by its digest.
         GuardPins.stage(JkDirs.store());
         LoadResult load = GuardRules.load(root, cfg, JkDirs.store());

@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceClasspath;
-import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JkBuild;
@@ -11,7 +10,6 @@ import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.orchestrator.TestClassMatch;
 import cc.jumpkick.runtime.CoverageTools;
 import cc.jumpkick.runtime.PlannerTails;
-import cc.jumpkick.runtime.TestStampInputs;
 import cc.jumpkick.test.ForkSpec;
 import cc.jumpkick.test.SuiteEnvReads;
 import java.io.IOException;
@@ -69,8 +67,8 @@ final class CaseLaunches {
         // where a sibling is the module its jar is: they read the siblings' jars. Other tests read
         // the classes trees, ready before a jar is written.
         boolean modular = TestModules.declared(m.dir().resolve(a.l.testRoot()));
-        for (Planner.SiblingOutput s : a.withCompiledTests(
-                a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, modular, a.seams.outputs()))) {
+        for (Planner.SiblingOutput s :
+                a.withCompiledTests(a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, modular))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         // What the project's tests see is its own test classpath; the launcher and engines jk adds,
@@ -86,11 +84,10 @@ final class CaseLaunches {
         // the jars its plugins provide them (the IntelliJ distribution, PluginProvided).
         common.addAll(a.testJvmInputs);
         common.addAll(a.provided.testRuntime().inputs());
-        Map<String, Object> workerJars = workerJars(a, common);
         List<String> testIds = new ArrayList<>();
         CoverageTools.@Nullable Jacoco jacoco = null;
         for (TestPick.Launch launch : launches) {
-            Map<String, Object> action = testAction(a, launch, new ArrayList<>(common), workerJars);
+            Map<String, Object> action = testAction(a, launch, new ArrayList<>(common));
             out.add(action);
             if (pick.coverage || pick.debug != null) {
                 if (pick.coverage && jacoco == null) jacoco = Coverage.jacoco(a.seams.resolutions(), m);
@@ -108,43 +105,6 @@ final class CaseLaunches {
                     a.jdk.home(),
                     a.code));
         }
-    }
-
-    /**
-     * The worker jars jk's launcher names to the suite (-Djk.<worker>.plugin.jar): a sibling's jar
-     * as an input of {@code ins}, else (a worker no member builds) the jar jk's store holds, by
-     * digest. Returns each worker's jar path for the spec ({@code ""} for one an input brings).
-     */
-    private static Map<String, Object> workerJars(MemberActions a, List<Object> ins) throws IOException {
-        Map<String, Object> workerJars = new LinkedHashMap<>();
-        if (!a.m.javaWorkspace()) return workerJars;
-        for (Map.Entry<String, String> w :
-                TestStampInputs.testStampWorkerJars(a.m.dir(), a.b).entrySet()) {
-            Planner.SiblingOutput o = a.seams.outputs().get(SiblingGraph.norm(Path.of(w.getValue())));
-            if (o != null) {
-                ins.add(J.obj("role", "worker-jar", "name", w.getKey(), "action", o.action(), "output", o.output()));
-                // and the POM beside it, which the suite's worker launch reads
-                if (o.action().endsWith(":" + Planner.KIND_JAR) && o.output().equals("jar"))
-                    ins.add(J.obj("role", "worker-pom", "name", w.getKey(), "action", o.action(), "output", "pom"));
-                workerJars.put(w.getKey(), "");
-            } else {
-                a.seams
-                        .picked()
-                        .readFiles
-                        .add(SiblingGraph.norm(Path.of(w.getValue())).toString());
-            }
-            if (o == null && Files.isRegularFile(Path.of(w.getValue()))) {
-                ins.add(J.obj(
-                        "role",
-                        "worker-jar",
-                        "name",
-                        w.getKey(),
-                        "digest",
-                        "sha256:" + Hashing.sha256Hex(Path.of(w.getValue()))));
-                workerJars.put(w.getKey(), w.getValue());
-            }
-        }
-        return workerJars;
     }
 
     /** How one launch's test JVMs start: the fork, the JVM flags, the split, the environment jk fixes. */
@@ -212,8 +172,7 @@ final class CaseLaunches {
     }
 
     /** One launch's test action over {@code ins} (the inputs every launch shares, copied). */
-    private static Map<String, Object> testAction(
-            MemberActions a, TestPick.Launch launch, List<Object> ins, Map<String, Object> workerJars)
+    private static Map<String, Object> testAction(MemberActions a, TestPick.Launch launch, List<Object> ins)
             throws IOException {
         Members.Member m = a.m;
         TestPick pick = a.seams.picked().pick();
@@ -283,11 +242,7 @@ final class CaseLaunches {
                 "run",
                 J.obj(
                         "worker",
-                        J.obj(
-                                "pool",
-                                PackWorkerMain.POOL_JUNIT,
-                                "spec",
-                                testSpec(a, launch, pick, reads, jvms, workerJars))),
+                        J.obj("pool", PackWorkerMain.POOL_JUNIT, "spec", testSpec(a, launch, pick, reads, jvms))),
                 // The live report first: on a cache hit its cases replay before the rest, as they ran.
                 "reports",
                 J.list(
@@ -335,12 +290,7 @@ final class CaseLaunches {
     }
 
     private static Map<String, Object> testSpec(
-            MemberActions a,
-            TestPick.Launch launch,
-            TestPick pick,
-            TestInputs.Plan reads,
-            Jvms jvms,
-            Map<String, Object> workerJars) {
+            MemberActions a, TestPick.Launch launch, TestPick pick, TestInputs.Plan reads, Jvms jvms) {
         Members.Member m = a.m;
         SuiteEnvReads.Policy policy = jvms.policy();
         return J.obj(
@@ -393,7 +343,7 @@ final class CaseLaunches {
                 "javaHome",
                 a.testJdk.home(),
                 "workspace",
-                (m.javaRoot() == null ? m.dir() : m.javaRoot()).toString(),
+                m.dir().toString(),
                 "reads",
                 reads.readsToken(),
                 "readsFile",
@@ -401,9 +351,7 @@ final class CaseLaunches {
                 "readsWorkspace",
                 reads.readsWorkspace().toString(),
                 "networkAllowed",
-                reads.networkAllowed(),
-                "workerJars",
-                workerJars.isEmpty() ? null : workerJars);
+                reads.networkAllowed());
     }
 
     /**

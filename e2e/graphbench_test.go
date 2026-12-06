@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // The earlier repository's graph-retrieval bench (bench/graph-retrieval), on both systems: its
@@ -69,9 +68,8 @@ func TestGraphRetrievalBench(t *testing.T) {
 				return s
 			})
 			arms := []benchArm{oldArm(t), {name: "jkd", jk: e.jk, mcp: e.mcp, convert: func(t *testing.T, dir string) {
-				if _, err := manifest.RewriteWorkspace(dir, true); err != nil {
-					t.Fatal(err)
-				}
+				jkdForm(t, dir)
+				lockTree(t, e, dir)
 			}}}
 			var summary []string
 			for _, arm := range arms {

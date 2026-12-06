@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestBenchGraphMemory measures jkd's memory around graph questions through the real jk and jkd
@@ -31,9 +29,7 @@ func TestBenchGraphMemory(t *testing.T) {
 	} else {
 		dir = filepath.Join(t.TempDir(), "jk")
 		copySource(t, which, dir)
-		if _, err := manifest.RewriteWorkspace(dir, true); err != nil {
-			t.Fatal(err)
-		}
+		jkdForm(t, dir)
 		q, edit = "Hashing", "shared/host/src/test/java/cc/jumpkick/config/EnvValuesTest.java"
 		// Its manifests have [java] tables: the Java pack must be loaded (offline; its exact tier
 		// may say it cannot resolve the tree's dependencies, which the syntactic figures ignore).

@@ -11,7 +11,6 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestLeasesBench measures a Java tree's cold build and whole test run on the Go jk, for the
@@ -34,9 +33,8 @@ func TestLeasesBench(t *testing.T) {
 	e.timeout = 2 * time.Hour
 	tree := filepath.Join(t.TempDir(), "tree")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	out := newRTOut(t, "leases")
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {

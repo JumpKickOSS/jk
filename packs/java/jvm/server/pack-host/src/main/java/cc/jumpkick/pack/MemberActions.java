@@ -50,7 +50,6 @@ final class MemberActions {
             Resolutions resolutions,
             SiblingGraph graph,
             String code,
-            Map<Path, Planner.SiblingOutput> outputs,
             Planner.Picked picked,
             List<Object> diags,
             List<Map<String, Object>> upstream,
@@ -152,8 +151,8 @@ final class MemberActions {
         // Tests that declare a module compile, as they run, against the siblings' jars: a module
         // whose descriptor is a multi-release entry is one only inside its jar (TestModules).
         boolean modular = TestModules.declared(m.dir().resolve(l.testRoot()));
-        List<Planner.SiblingOutput> testSiblings = withCompiledTests(
-                seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, modular, modular, seams.outputs()));
+        List<Planner.SiblingOutput> testSiblings =
+                withCompiledTests(seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, modular, modular));
         if (fixtures) out.add(compileFixtures(args.main(), release, testSiblings));
         if (!testsHere) return out;
         compileTests(args.test(), testRelease, suiteRoots, fixtures, testSiblings, out);
@@ -268,14 +267,13 @@ final class MemberActions {
         Resources mainRes = Resources.main(m, l);
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
-        for (Planner.SiblingOutput s :
-                seams.graph().siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false, seams.outputs())) {
+        for (Planner.SiblingOutput s : seams.graph().siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false)) {
             Planner.classpath(ins, s.action(), s.output(), s.classes());
             siblingClasspath.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         Planner.addPackages(ins, r.compileMain(), "classpath");
         Planner.addPackages(ins, r.processors(), "processorpath");
-        for (Planner.SiblingOutput s : seams.graph().siblings(m, Set.of(Scope.PROCESSOR), false, seams.outputs())) {
+        for (Planner.SiblingOutput s : seams.graph().siblings(m, Set.of(Scope.PROCESSOR), false)) {
             ins.add(J.obj("role", "processorpath", "action", s.action(), "output", s.output()));
         }
         frontEnds(ins);

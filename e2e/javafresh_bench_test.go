@@ -13,7 +13,6 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestJavaFreshOnTree measures fresh facts on ask on jk's tree (JK-CK2D4): after build -S and the
@@ -36,9 +35,8 @@ func TestJavaFreshOnTree(t *testing.T) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	rtGitInit(t, tree, e.vars)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {

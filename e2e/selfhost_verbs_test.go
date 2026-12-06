@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestSelfHostVerbs runs the verbs a person would try on jk's Java tree through jkd, after one
@@ -34,9 +33,8 @@ func TestSelfHostVerbs(t *testing.T) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	if r := e.jk(tree, "build", "-S"); r.code != 0 {
 		t.Fatalf("build -S: %s", r)
 	}

@@ -41,8 +41,7 @@ record MemberTurn(
      */
     static MemberTurn of(String id, Members.Member m, @Nullable String prior, String mode, Solve solve) {
         try {
-            boolean ownLock = m.javaWorkspace() && JavaWorkspace.lockFile(m.javaRoot()) != null;
-            if ("frozen".equals(mode) && prior == null && !ownLock) {
+            if ("frozen".equals(mode) && prior == null) {
                 return new MemberTurn(
                         id,
                         m,

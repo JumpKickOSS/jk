@@ -17,7 +17,6 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // The agent bench's tier 0 without a model, on both systems.
@@ -96,9 +95,8 @@ type benchArm struct {
 func jkdArm(t *testing.T) benchArm {
 	e := javaEnv(t)
 	return benchArm{name: "jkd", jk: e.jk, mcp: e.mcp, convert: func(t *testing.T, dir string) {
-		if _, err := manifest.RewriteWorkspace(dir, true); err != nil {
-			t.Fatal(err)
-		}
+		jkdForm(t, dir)
+		lockTree(t, e, dir)
 	}}
 }
 

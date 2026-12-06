@@ -9,7 +9,6 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.JavacConfig;
@@ -17,14 +16,12 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
 import cc.jumpkick.orchestrator.SuiteChoice;
 import cc.jumpkick.orchestrator.TestClassMatch;
-import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.runtime.SelfHostEngine;
 import cc.jumpkick.test.ForkSpec;
 import cc.jumpkick.test.JUnitClassFilter;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -256,13 +253,11 @@ final class Planner {
                     "the Java pack does not do " + String.join(" or ", picked.pick().unsupported)
                             + " for a test run yet"));
         }
-        Map<Path, SiblingOutput> outputs = graph.outputs();
         MemberActions.Seams seams = new MemberActions.Seams(
                 members,
                 resolutions,
                 graph,
                 codeDigest(),
-                outputs,
                 picked,
                 diags,
                 J.maps(p, "upstream"),
@@ -434,8 +429,7 @@ final class Planner {
         guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).
         if (wantHere.jar())
-            actions.addAll(shipping(
-                    m, r, runs, planned, J.str(p, "verb", "build"), J.map(p, "request"), seams.outputs(), diags));
+            actions.addAll(shipping(m, r, runs, planned, J.str(p, "verb", "build"), J.map(p, "request"), diags));
     }
 
     /**
@@ -610,20 +604,13 @@ final class Planner {
             List<Object> planned,
             String verb,
             Map<String, Object> request,
-            Map<Path, SiblingOutput> outputs,
             List<Object> diags)
             throws IOException {
         String jar = prefix(m) + "java:jar";
-        boolean jarHasPom = false;
         String toolchain = jdk.toolchain();
         for (Object o : planned) {
-            if (!(o instanceof Map<?, ?> a) || !jar.equals(a.get("id"))) continue;
-            if (a.get("toolchain") instanceof String t) toolchain = t;
-            if (a.get("outputs") instanceof List<?> outs) {
-                for (Object d : outs) {
-                    if (d instanceof Map<?, ?> decl && "pom".equals(decl.get("name"))) jarHasPom = true;
-                }
-            }
+            if (o instanceof Map<?, ?> a && jar.equals(a.get("id")) && a.get("toolchain") instanceof String t)
+                toolchain = t;
         }
         // jk install and jk publish come after the member's tests, as jk's tails come after its
         // build: a failing suite installs and publishes nothing.
@@ -648,16 +635,15 @@ final class Planner {
                 codeDigest(),
                 ClassesTransform.classesAction(m),
                 jar,
-                jarHasPom,
                 Shipping.readsRuntime(m.build(), verb)
                                 || Bundles.readsRuntime(m.build(), verb)
                                 || AotCaches.asked(request)
-                        ? graph.runtimeDeps(m, r, outputs)
+                        ? graph.runtimeDeps(m, r)
                         : List.of(),
                 mainClass(m),
                 siblings,
                 gates,
-                siblingClasspath(m, outputs));
+                siblingClasspath(m));
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
         // The minified jar, the war and the OCI image (Bundles).
         try {
@@ -717,9 +703,9 @@ final class Planner {
     }
 
     /** The siblings' outputs {@code m}'s main compile reads, as classpath inputs. */
-    private List<Object> siblingClasspath(Members.Member m, Map<Path, SiblingOutput> outputs) throws IOException {
+    private List<Object> siblingClasspath(Members.Member m) {
         List<Object> out = new ArrayList<>();
-        for (SiblingOutput s : graph.siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false, outputs)) {
+        for (SiblingOutput s : graph.siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false)) {
             out.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         return out;
@@ -766,16 +752,6 @@ final class Planner {
         } catch (IOException | RuntimeException e) {
             return 0;
         }
-    }
-
-    /**
-     * The POM jk's engine writes beside a member's jar ({@code InstallPlans.renderedPomBytes}: the
-     * model, the sibling coordinates, the lock's pins and runtime closure).
-     */
-    static String sidecarPom(Members.Member m, JkBuild shipped) {
-        Path root = m.javaRoot() == null ? m.dir() : m.javaRoot();
-        BuildLayout layout = BuildLayout.of(root, m.dir(), shipped);
-        return new String(InstallPlans.renderedPomBytes(shipped, layout), StandardCharsets.UTF_8);
     }
 
     /**

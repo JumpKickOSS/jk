@@ -31,8 +31,7 @@ final class GuardLocks {
     /**
      * The section's {@code guards} rows ({@link GuardPins}): the prior section's, with each guard
      * root of the members resolved here pinned again unless {@code frozen} (the lock is the truth
-     * then, and a pack it lacks is the guard's refusal, "run jk lock"). A jk workspace whose own
-     * jk-format lock the members read ({@link GuardPins#ownLock}) keeps its pins there. A pack that
+     * then, and a pack it lacks is the guard's refusal, "run jk lock"). A pack that
      * cannot be pinned is an error naming it, where it was looked for and what to do, and its prior
      * row stays ({@link GuardPins#pin}): the lock is not written over a pin that could not be read.
      */
@@ -49,10 +48,8 @@ final class GuardLocks {
         for (String id : ids) {
             Members.Member m = members.get(id);
             if (m == null) continue;
-            // A jk workspace's own lock keeps its pins.
-            if (GuardPins.ownLock(m)) continue;
-            Path root = GuardPins.guardRoot(m);
-            String rel = Quality.relative(GuardPins.workspaceRoot(m), root);
+            Path root = GuardPins.workspaceRoot(m);
+            String rel = Quality.relative(root, root);
             roots.put(rel, root);
             Members.Member prev = owners.get(rel);
             if (prev == null || m.dir().toAbsolutePath().normalize().equals(root)) owners.put(rel, m);

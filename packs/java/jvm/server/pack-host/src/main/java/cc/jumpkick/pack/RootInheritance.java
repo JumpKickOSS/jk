@@ -53,7 +53,7 @@ final class RootInheritance {
         for (int i = 0, n = Path.of(id).getNameCount(); i < n && root.getParent() != null; i++) root = root.getParent();
         Path toml = root.resolve(ManifestNames.MANIFEST);
         if (!Files.isRegularFile(toml)) return null;
-        String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml, false));
+        String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml));
         // jk's model reads a module, which has a name; only the tables above are taken from it.
         return text.isBlank() ? null : JkBuildParser.parseLocal("name = \"workspace-root\"\n" + text, toml);
     }

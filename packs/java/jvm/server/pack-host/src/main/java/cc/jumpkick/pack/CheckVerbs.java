@@ -32,7 +32,7 @@ final class CheckVerbs {
             String id = J.str(in, "member", ".");
             Path dir = Path.of(J.str(in, "dir", ".")).toAbsolutePath().normalize();
             Members.Member m = members.require(id, dir);
-            Path root = m.javaWorkspace() ? m.javaRoot() : m.dir();
+            Path root = m.dir();
             Members.Member at = roots.get(root);
             // The action belongs to the member at the root when there is one.
             if (at == null || (!at.dir().equals(root) && m.dir().equals(root))) roots.put(root, m);

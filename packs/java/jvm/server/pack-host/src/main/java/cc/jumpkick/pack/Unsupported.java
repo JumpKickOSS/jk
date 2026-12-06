@@ -73,6 +73,10 @@ final class Unsupported {
         built(t, "dokka", "the dokka documentation is not built by the Java pack yet");
         built(t, "train", "the AOT training run is not done by the Java pack yet");
         built(t, "node", "the module's tests do not get Node.js on PATH (a front end is a member of the node pack's)");
+        built(
+                t,
+                "build.test-plugin-jars",
+                "the module's tests are not handed first-party worker jars (-Djk.<worker>.plugin.jar)");
         // [deny] is not here: its licence and source policy is checked by `jk deny`, never by a
         // build, a guard or a publish, as under jk; a build that warned of it said what is not so.
         // Android: refused for 0.70.0 by the owner's decision (Android), with what to do meanwhile.
@@ -157,8 +161,7 @@ final class Unsupported {
 
     /** What {@code m} asks for that this pack does not do, in manifest order then by sources. */
     static List<Finding> findings(Members.Member m) {
-        List<Finding> out =
-                new ArrayList<>(manifestFindings(m.dir().resolve(ManifestNames.MANIFEST), m.javaWorkspace()));
+        List<Finding> out = new ArrayList<>(manifestFindings(m.dir().resolve(ManifestNames.MANIFEST)));
         // A table whose plugin the bridge runs (Plugins) is built, not a finding.
         out.removeIf(f ->
                 PluginTableRegistry.builtInId(f.table()).map(Plugins::carries).orElse(false));
@@ -210,10 +213,10 @@ final class Unsupported {
     private static final Map<Path, Read> READS = new ConcurrentHashMap<>();
 
     /** The findings {@code toml}'s own keys give, as its flat text is now (memoized on that text). */
-    private static List<Finding> manifestFindings(Path toml, boolean javaWorkspace) {
+    private static List<Finding> manifestFindings(Path toml) {
         String text;
         try {
-            text = Manifests.flatText(toml, javaWorkspace);
+            text = Manifests.flatText(toml);
         } catch (IOException | RuntimeException e) {
             return List.of(); // unreadable here: the model's own read reports it
         }
@@ -225,6 +228,10 @@ final class Unsupported {
             for (String key : doc.keySet()) {
                 Finding f = KEYS.get(key);
                 if (f != null && on(doc.get(key))) out.add(f);
+            }
+            // A key below a table ([build] test-plugin-jars), by its dotted path.
+            for (Map.Entry<String, Finding> k : KEYS.entrySet()) {
+                if (k.getKey().contains(".") && on(doc.get(List.of(k.getKey().split("\\."))))) out.add(k.getValue());
             }
         } catch (RuntimeException e) {
             // unparsable here: the model's own read reports it

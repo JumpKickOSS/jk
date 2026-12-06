@@ -38,7 +38,6 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // jvmTreeMembers are the members the self case tests: three mid-sized suites that pass on both.
@@ -318,9 +317,8 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 		}
 	}
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	if cs == "self" {
 		rtGitInit(t, tree, e.vars)
 	}

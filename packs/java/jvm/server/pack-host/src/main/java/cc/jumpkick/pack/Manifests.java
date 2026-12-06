@@ -19,6 +19,9 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
+import org.tomlj.Toml;
+import org.tomlj.TomlArray;
+import org.tomlj.TomlParseResult;
 
 /**
  * Every jk.toml of the workspaces this host has been asked about, read through {@link
@@ -27,18 +30,12 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The files are learned from member/read (the member's directory, the workspace root its id
  * implies, and every member jkd lists); each translation is kept while its file keeps its size and
- * modification time. A workspace whose root holds a jk-format {@code jk-lock.toml} is read as jk's
- * own ({@link JavaWorkspace}): its {@code [workspace] members} are written as {@code modules}, so
- * jk's locator finds the root.
+ * modification time.
  */
 final class Manifests {
 
     /** A file's translation at a stamp; {@code flat} is null when the file did not translate. */
-    private record Entry(
-            long size,
-            long mtime,
-            boolean modules,
-            @Nullable String flat) {}
+    private record Entry(long size, long mtime, @Nullable String flat) {}
 
     /** Numbers each call's request: jk's model keeps request facts only for a job (an id above 0). */
     private static final AtomicLong CALLS = new AtomicLong();
@@ -129,18 +126,15 @@ final class Manifests {
     /** The flat text of every known manifest that exists and translates. */
     Map<Path, String> texts() {
         Map<Path, String> out = new LinkedHashMap<>();
-        Map<Path, Boolean> modules = new LinkedHashMap<>();
-        for (Map.Entry<Path, Path> f : files.entrySet()) {
-            boolean jk = modules.computeIfAbsent(
-                    f.getValue(), r -> JavaWorkspace.lockFile(r) != null && !JavaWorkspace.listsItself(r));
-            String flat = flat(f.getKey(), jk);
-            if (flat != null) out.put(f.getKey(), flat);
+        for (Path f : files.keySet()) {
+            String flat = flat(f);
+            if (flat != null) out.put(f, flat);
         }
         return out;
     }
 
     /** The flat text of {@code file}, or null when it is absent, unreadable or does not translate. */
-    private @Nullable String flat(Path file, boolean modules) {
+    private @Nullable String flat(Path file) {
         BasicFileAttributes a;
         try {
             a = Files.readAttributes(file, BasicFileAttributes.class);
@@ -151,14 +145,14 @@ final class Manifests {
         long size = a.size();
         long mtime = a.lastModifiedTime().toMillis();
         Entry e = cache.get(file);
-        if (e != null && e.size() == size && e.mtime() == mtime && e.modules() == modules) return e.flat();
+        if (e != null && e.size() == size && e.mtime() == mtime) return e.flat();
         String flat;
         try {
-            flat = ManifestTranslation.toFlat(Files.readString(file, StandardCharsets.UTF_8), modules);
+            flat = ManifestTranslation.toFlat(Files.readString(file, StandardCharsets.UTF_8), false);
         } catch (IOException | RuntimeException ex) {
             flat = null; // member/read translates it again and reports why
         }
-        cache.put(file, new Entry(size, mtime, modules, flat));
+        cache.put(file, new Entry(size, mtime, flat));
         return flat;
     }
 
@@ -166,9 +160,28 @@ final class Manifests {
      * The flat text of {@code toml} as the request reads it: the bound overlay's, else translated
      * from the file now (an error in the translation is thrown).
      */
-    static String flatText(Path toml, boolean modules) throws IOException {
+    static String flatText(Path toml) throws IOException {
         String overlaid = ManifestOverlay.text(toml);
         if (overlaid != null) return overlaid;
-        return ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), modules);
+        return ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), false);
+    }
+
+    /**
+     * Whether the workspace root lists itself ({@code "."} in {@code [workspace] members}): a JVM
+     * module with a front-end member beside it, which jk's model would read as a nested workspace.
+     * Its member {@code "."} is parsed as the module it is.
+     */
+    static boolean listsItself(Path root) {
+        try {
+            TomlParseResult doc = Toml.parse(Files.readString(root.resolve(ManifestNames.MANIFEST)));
+            TomlArray members = doc.getArray("workspace.members");
+            if (members == null) return false;
+            for (int i = 0; i < members.size(); i++) {
+                if (members.get(i) instanceof String s && (s.equals(".") || s.equals("./"))) return true;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 }

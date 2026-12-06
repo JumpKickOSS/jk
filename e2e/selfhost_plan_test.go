@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestSelfHostPlanCapture prepares jk's tree for profiling the Java host's planning apart from
@@ -72,9 +71,8 @@ func TestSelfHostPlanCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	copySource(t, src, tree)
-	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
-		t.Fatal(err)
-	}
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
 	r := e.jk(tree, "-O", "jsonl", "build", "-S")
 	if r.code != 0 {
 		t.Fatalf("cold build: %s", r)

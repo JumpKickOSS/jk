@@ -83,22 +83,6 @@ final class GuardPins {
         return root;
     }
 
-    /** The root whose rules file guards {@code m}, as {@link Quality#guard} groups members: a jk workspace's, else jkd's. */
-    static Path guardRoot(Members.Member m) {
-        Path java = m.javaWorkspace() ? m.javaRoot() : null;
-        return java != null ? java.toAbsolutePath().normalize() : workspaceRoot(m);
-    }
-
-    /**
-     * True when {@code m}'s rows come from its jk workspace's own jk-format lock (jk's tree), which
-     * holds that workspace's pins and is read as it is; a lone project with the Java jk's lock still
-     * on disk is not one (its next lock is jkd's, written over that file).
-     */
-    static boolean ownLock(Members.Member m) {
-        Path java = m.javaRoot();
-        return java != null && JavaWorkspace.lockFile(java) != null;
-    }
-
     /** A starter pack made a jar. */
     record Shipped(String artifact, byte[] jar, String sha256) {}
 

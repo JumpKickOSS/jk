@@ -21,7 +21,6 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // holdEnv makes this test binary a memory holder (contendHold) instead of a test run.
@@ -160,9 +159,8 @@ func TestContention(t *testing.T) {
 	if needJK {
 		trees["jk"] = filepath.Join(t.TempDir(), "jk")
 		copySource(t, jkSrc, trees["jk"])
-		if _, err := manifest.RewriteWorkspace(trees["jk"], true); err != nil {
-			t.Fatal(err)
-		}
+		jkdForm(t, trees["jk"])
+		lockTree(t, e, trees["jk"])
 	}
 	if needAJ {
 		work := os.Getenv("JK_E2E_CONTEND_WORK")
