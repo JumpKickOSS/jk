@@ -70,7 +70,7 @@ type ContainPlan struct {
 	Mode     ContainMode
 	Reason   string
 	MaxBytes int64
-	// MoveSelf and EnableMemory: this process must move into an "engine" child group and enable
+	// MoveSelf and EnableMemory: this process must move into a "daemon" child group and enable
 	// the memory controller below its own group before workers can have one.
 	MoveSelf, EnableMemory bool
 	Own, Workers           string
@@ -214,7 +214,7 @@ type pidValue struct {
 func NoContainment() *Containment { return &Containment{mode: ContainNone, max: -1} }
 
 // InstallContainment decides the mode for this process on the running host and, when its cgroup
-// can be delegated, arranges "engine" and "workers" groups under it. A failure leaves the score
+// can be delegated, arranges "daemon" and "workers" groups under it. A failure leaves the score
 // alone. Off Linux it is NoContainment.
 func InstallContainment(log func(string)) *Containment {
 	return installContainment("/", runtime.GOOS == "linux", os.Getpid(), ProcessAlive, log)
@@ -244,7 +244,7 @@ func installContainment(root string, linux bool, selfPID int, alive func(int) bo
 		c.oomKills = max(0, counterAt(c.oomCounter, "oom_kill"))
 		return c
 	}
-	if err := os.MkdirAll(filepath.Join(plan.Own, "engine"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(plan.Own, "daemon"), 0o755); err != nil {
 		return fail(false, "cannot create a child cgroup")
 	}
 	if err := os.MkdirAll(plan.Workers, 0o755); err != nil {
@@ -252,7 +252,7 @@ func installContainment(root string, linux bool, selfPID int, alive func(int) bo
 	}
 	moved := false
 	if plan.MoveSelf {
-		if err := writeText(filepath.Join(plan.Own, "engine", "cgroup.procs"), strconv.Itoa(selfPID)); err != nil {
+		if err := writeText(filepath.Join(plan.Own, "daemon", "cgroup.procs"), strconv.Itoa(selfPID)); err != nil {
 			return fail(false, "could not move this process into its cgroup")
 		}
 		moved = true

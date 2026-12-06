@@ -258,7 +258,7 @@ test('finished live cards reconcile by (dir, buildNumber) despite clock skew', a
   const cards = [];
   foldEvent(cards, { ...start(1, '/w', { buildNumber: 6 }), at: 100_000 });
   foldEvent(cards, { ...finish(1, { success: true, millis: 400 }), at: 100_400 });
-  // The journal record carries ENGINE time — 10s of clock skew vs the browser receipt stamps.
+  // The journal record carries the daemon's time — 10s of clock skew vs the browser receipt stamps.
   seedFromHistory(cards, [
     { id: 'r6', dir: '/w', buildNumber: 6, kind: 'build', finishedAt: 110_400, startedAt: 110_000,
       success: true, millis: 400, modules: [], tasks: [], diagnostics: [] },
@@ -340,7 +340,7 @@ test('history seeding reads the journal vocabulary: tasks / stage / task / testC
 });
 
 test('one name per journal field: the retired spellings are not read back', () => {
-  // The engine writes tasks/stage/task/testClass/stack and nothing else, so the fold keeps exactly
+  // The daemon writes tasks/stage/task/testClass/stack and nothing else, so the fold keeps exactly
   // one reader per journal field. A record spelled the other way yields nothing rather than being
   // tolerated — re-adding a fallback in fold.js turns this red.
   const cards = [];
@@ -589,7 +589,7 @@ test('mid-build history enrich carries startedAt, residual, and prior phases', (
   );
 });
 
-test('seedFromHistory prefers engine startedAt over late SSE receipt time', () => {
+test('seedFromHistory prefers daemon startedAt over late SSE receipt time', () => {
   const cards = [];
   const t0 = 1_000;
   // Tab joined late: request-start arrived without startedAt → browser clock.
@@ -611,7 +611,7 @@ test('seedFromHistory prefers engine startedAt over late SSE receipt time', () =
   assert.equal(cards[0].progressPercent, 40);
 });
 
-test('request-start rehydrate carries engine startedAt', () => {
+test('request-start rehydrate carries daemon startedAt', () => {
   const cards = [];
   foldEvent(cards, {
     type: 'request-start',
@@ -619,7 +619,7 @@ test('request-start rehydrate carries engine startedAt', () => {
     at: 99_000,
   });
   assert.equal(cards[0].startedAt, 9_000);
-  // Second rehydrate must not clobber the earlier engine start with a later receipt.
+  // Second rehydrate must not clobber the earlier daemon start with a later receipt.
   foldEvent(cards, {
     type: 'request-start',
     data: { jid: 3, kind: 'build', dir: '/w', buildNumber: 1, startedAt: 9_000 },
@@ -730,20 +730,20 @@ test('run-snapshot carries finished/didWork/historyId and the SPA stops guessing
   assert.equal(byDir['/w/cli'].state, 'running');
 });
 
-test('serverNow re-anchors engine startedAt to the client epoch under skew', () => {
+test('serverNow re-anchors daemon startedAt to the client epoch under skew', () => {
   const cards = [];
-  // Engine clock runs 30s AHEAD of the browser: engine says the run started 10s ago.
+  // Daemon clock runs 30s AHEAD of the browser: daemon says the run started 10s ago.
   const clientReceipt = 100_000;
-  const engineNow = 130_000;
-  const engineStart = engineNow - 10_000;
+  const daemonNow = 130_000;
+  const daemonStart = daemonNow - 10_000;
   foldEvent(cards, {
     type: 'run-snapshot',
     data: {
       jid: 21,
       kind: 'build',
       dir: '/w',
-      startedAt: engineStart,
-      serverNow: engineNow,
+      startedAt: daemonStart,
+      serverNow: daemonNow,
       progress: 40,
       remainingMs: 20_000,
       tasks: [{ name: 'compile-java', stage: 'compile', status: 'RUN', millis: 0 }],
@@ -751,16 +751,16 @@ test('serverNow re-anchors engine startedAt to the client epoch under skew', () 
     at: clientReceipt,
   });
   const card = cards[0];
-  // Engine-epoch identity is preserved for history reconciliation…
-  assert.equal(card.startedAt, engineStart);
+  // Daemon-epoch identity is preserved for history reconciliation…
+  assert.equal(card.startedAt, daemonStart);
   // …but elapsed math gets a client-epoch anchor: 10s before receipt, skew cancelled.
   assert.equal(card.startedAtClient, clientReceipt - 10_000);
   assert.equal(startAnchor(card), clientReceipt - 10_000);
 
-  // A later live request-start (serverNow ≈ engine now) must not move the anchor forward.
+  // A later live request-start (serverNow ≈ daemon now) must not move the anchor forward.
   foldEvent(cards, {
     type: 'request-start',
-    data: { jid: 21, kind: 'build', dir: '/w', startedAt: engineStart, serverNow: engineNow + 5_000 },
+    data: { jid: 21, kind: 'build', dir: '/w', startedAt: daemonStart, serverNow: daemonNow + 5_000 },
     at: clientReceipt + 5_000,
   });
   assert.equal(card.startedAtClient, clientReceipt - 10_000);
@@ -868,7 +868,7 @@ test('reconnect run-snapshot preserves live diagnostics, failed state, and check
   assert.equal(byDir['/w/app'].state, 'failed');
   // didWork=false keeps its checked rendering.
   assert.equal(byDir['/w/lib'].state, 'checked');
-  // Snapshot-only modules still appear with the engine's chains.
+  // Snapshot-only modules still appear with the daemon's chains.
   assert.equal(byDir['/w/cli'].state, 'running');
   assert.equal(byDir['/w/cli'].steps[0].name, 'compile-java');
 });
@@ -933,7 +933,7 @@ test('seedFromHistory reconciles running SSE card with durable in-flight row', (
 });
 
 test('a running history stub binds only the card of its own request', () => {
-  // Two runs of one project share its directory and, across an engine restart, its build number.
+  // Two runs of one project share its directory and, across a daemon restart, its build number.
   const cards = [];
   foldEvent(cards, start(9, '/w/a', { buildNumber: 27 }));
   seedFromHistory(cards, [
@@ -1011,7 +1011,7 @@ test('eta is captured and cleared on finish', () => {
 test('etaTotalMillis anchors remaining work at the emission time, not request-start', async () => {
   const cards = [];
   foldEvent(cards, { ...start(1, '/w'), at: 1000 });
-  // 10s into the run (slow lock/prepare), the engine projects 30s of REMAINING work.
+  // 10s into the run (slow lock/prepare), the daemon projects 30s of REMAINING work.
   foldEvent(cards, { ...{ type: 'eta', data: { jid: 1, millis: 30_000 } }, at: 11_000 });
   // Run-wide total = elapsed-at-emission (10s) + remaining (30s), not 30s.
   assert.equal(etaTotalMillis(cards[0]), 40_000);
@@ -1080,7 +1080,7 @@ test('request-finish folds the run\'s byte counters onto the card', () => {
 test('a run that moved no bytes gets no io block', () => {
   const cards = [];
   foldEvent(cards, start(1, '/w'));
-  foldEvent(cards, finish(1, { success: true, millis: 12 })); // engine omits the fields entirely
+  foldEvent(cards, finish(1, { success: true, millis: 12 })); // daemon omits the fields entirely
   assert.equal(cards[0].io, null);
   assert.deepEqual(ioLines(cards[0]), []);
 });

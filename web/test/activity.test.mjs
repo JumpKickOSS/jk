@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Activity page: one history, newest first, paged behind the engine's cursor; its filters ride
+// The Activity page: one history, newest first, paged behind the daemon's cursor; its filters ride
 // the route so Back undoes them; each row links to its decision, its project or itself; opening the
 // page clears the bell's unseen count.
 import { test, beforeEach } from 'node:test';

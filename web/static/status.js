@@ -3,7 +3,7 @@
 // fallback that takes over when the SSE stream drops, and the system meters daemon/status drives.
 // Spread into the root component's `methods`.
 
-import { get, hardRefreshForEpoch, noteEngineEpoch, noteEngineIdentity } from './api.js';
+import { get, hardRefreshForEpoch, noteDaemonEpoch, noteDaemonIdentity } from './api.js';
 import { statusView } from './protocol.js';
 import { outcomeOf } from './outcome.js';
 
@@ -25,9 +25,9 @@ export const statusMethods = {
     this._offlineStatusTimer = setTimeout(async () => {
       this._offlineStatusTimer = null;
       if (document.hidden || this.connection === 'live' || this.connection === 'unauthorized') return;
-      // A non-200 answer (503 during an engine respawn, exhausted SSE budget, 421) kills
+      // A non-200 answer (503 during a daemon respawn, exhausted SSE budget, 421) kills
       // EventSource for good — it only auto-reconnects after network errors. The offline poll
-      // doubles as the reconnect probe so the stream comes back once the engine is healthy
+      // doubles as the reconnect probe so the stream comes back once the daemon is healthy
       //.
       if (this._eventSource && this._eventSource.readyState === EventSource.CLOSED) {
         this.connectEvents();
@@ -43,11 +43,11 @@ export const statusMethods = {
     if (this.authModal || this.connection === 'unauthorized') return;
     if (!frame || typeof frame !== 'object') return;
     const data = statusView(frame); // a `status` frame is daemon/status's result
-    if (noteEngineIdentity(data) === 'other') {
-      this.markOtherEngine(data.identity);
+    if (noteDaemonIdentity(data) === 'other') {
+      this.markOtherDaemon(data.identity);
       return;
     }
-    if (noteEngineEpoch(data) === 'mismatch') {
+    if (noteDaemonEpoch(data) === 'mismatch') {
       hardRefreshForEpoch();
       return;
     }
@@ -80,11 +80,11 @@ export const statusMethods = {
     return this.fetchOnce('status', async () => {
       try {
         const s = await get('/api/status', { bootstrap: true });
-        if (noteEngineIdentity(s) === 'other') {
-          this.markOtherEngine(s.identity);
+        if (noteDaemonIdentity(s) === 'other') {
+          this.markOtherDaemon(s.identity);
           return;
         }
-        if (noteEngineEpoch(s) === 'mismatch') {
+        if (noteDaemonEpoch(s) === 'mismatch') {
           hardRefreshForEpoch();
           return;
         }

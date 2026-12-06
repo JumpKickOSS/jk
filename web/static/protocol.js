@@ -397,8 +397,8 @@ export function statusView(result, epoch) {
   const mem = r.memory || {};
   const jobs = Array.isArray(r.jobs) ? r.jobs : [];
   const view = { ...r };
-  if (epoch) view.engineEpoch = epoch;
-  else if (r.version && r.startedAt) view.engineEpoch = r.version + '@' + r.startedAt;
+  if (epoch) view.daemonEpoch = epoch;
+  else if (r.version && r.startedAt) view.daemonEpoch = r.version + '@' + r.startedAt;
   if (typeof host.cores === 'number') view.availableProcessors = host.cores;
   if (typeof host.totalMemoryBytes === 'number') view.totalMemoryBytes = host.totalMemoryBytes;
   if (typeof host.availableMemoryBytes === 'number') view.availableMemoryBytes = host.availableMemoryBytes;

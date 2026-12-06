@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The bell's number counts what you haven't seen: notices newer than the machine's one seen marker,
-// folded from the engine's `notice` frame so every tab agrees; opening the bell or a dialog moves the
+// folded from the daemon's `notice` frame so every tab agrees; opening the bell or a dialog moves the
 // marker; a decision seen but unanswered keeps the bell amber without a number.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,7 +54,7 @@ test('the count is what is newer than the marker', () => {
   assert.equal(newestAt([]), 0);
 });
 
-test('a frame adds a notice once and takes the engine marker and count', () => {
+test('a frame adds a notice once and takes the daemon marker and count', () => {
   let s = noticeData();
   s = foldNotice(s, { change: 'added', notice: notice(1), seenUpTo: 0, unseen: 1 });
   s = foldNotice(s, { change: 'added', notice: notice(1), seenUpTo: 0, unseen: 1 });
@@ -84,7 +84,7 @@ test('"Just now" lists recent notices, newest first, leaving out decisions still
   assert.equal(justNow(many, []).length, JUST_NOW);
 });
 
-test('loading reads the engine, and an engine without notices is an empty bell', async () => {
+test('loading reads the daemon, and a daemon without notices is an empty bell', async () => {
   answer = () => ({ status: 200, body: { seenUpTo: 1, unseen: 1, notices: [notice(2), notice(1)] } });
   assert.deepEqual(await fetchNotices((p) => ({ seenUpTo: 1, unseen: 1, notices: [notice(2)], p })), { notices: [notice(2)], seenUpTo: 1, unseen: 1 });
   const gone = Object.assign(new Error('nope'), { status: 404 });
@@ -101,7 +101,7 @@ test('a tab opened on a decision dialog marks it seen once the notices load', as
   assert.equal(vm.unseen, 0);
 });
 
-test('marking seen clears the count at once and tells the engine the newest notice', async () => {
+test('marking seen clears the count at once and tells the daemon the newest notice', async () => {
   answer = () => ({ status: 200, body: { seenUpTo: 7, unseen: 0 } });
   const vm = root({ notices: [notice(7), notice(6)], seenUpTo: 5, unseen: 2 });
   const pending = vm.markSeen();

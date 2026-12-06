@@ -435,7 +435,7 @@ func TestEpochGate(t *testing.T) {
 	}
 	resp = req(t, ts, "GET", "/api/config", "", map[string]string{EpochHeader: "old@1"})
 	body := readAll(t, resp)
-	if resp.StatusCode != 409 || !strings.Contains(body, "engine-epoch-mismatch") || !strings.Contains(body, s.Epoch()) {
+	if resp.StatusCode != 409 || !strings.Contains(body, "daemon-epoch-mismatch") || !strings.Contains(body, s.Epoch()) {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 	resp = req(t, ts, "GET", "/api/config", "", map[string]string{EpochHeader: s.Epoch()})

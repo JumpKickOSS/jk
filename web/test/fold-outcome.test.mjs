@@ -136,7 +136,7 @@ test('task-finish SUCCESS with 0ms paints as skipped', () => {
   assert.equal(cards[0].modules[0].steps[0].state, 'skipped');
 });
 
-test('task-finish stores engine millis on the step row', () => {
+test('task-finish stores daemon millis on the step row', () => {
   const cards = [];
   foldEvent(cards, start(1, '/proj'));
   foldEvent(cards, {

@@ -122,7 +122,7 @@ test('each choice button records its own outcome: no declines, yes accepts', () 
   assert.equal(yes.declines, false);
   assert.equal(no.declines, true);
   assert.deepEqual(choiceBody(yes), { action: 'accept', answers: { answer: 'yes' } });
-  assert.deepEqual(choiceBody(no), { action: 'accept', answers: { answer: 'no' } }, 'the engine settles answer=no as declined');
+  assert.deepEqual(choiceBody(no), { action: 'accept', answers: { answer: 'no' } }, 'the daemon settles answer=no as declined');
 });
 
 test('a list of choices is a column of buttons; a form with real inputs keeps fields, a submit and a decline', () => {

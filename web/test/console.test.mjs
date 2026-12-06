@@ -205,7 +205,7 @@ test('session, episode and action frames fold into the rail and the selected pag
 
   let detail = { session: claude(), episodes: [ep()], actions: [] };
   detail = foldIntoDetail(detail, 'episode', { change: 'started', episode: next });
-  assert.deepEqual(detail.episodes.map((e) => e.number), [2, 1], 'newest first, as the engine serves them');
+  assert.deepEqual(detail.episodes.map((e) => e.number), [2, 1], 'newest first, as the daemon serves them');
   assert.equal(detail.session.episode, 'mcp-3f9a.2');
   assert.equal(currentEpisode(detail).id, 'mcp-3f9a.2');
   const action = { seq: 4, at: NOW, kind: 'usages', summary: 'usages PricingRules.weekendUplift', headline: 'Usages of PricingRules.weekendUplift: 3 in main sources, 0 in tests.', outcome: 'ok', millis: 40, episode: 'mcp-3f9a.2' };
@@ -227,7 +227,7 @@ test("an episode keeps the receipt the page read until a read brings a new one, 
   assert.equal(detail.episodes[0].saved, newer);
 
   assert.equal(episodeHeader(ep({ saved }), { now: NOW }).saved, saved);
-  assert.equal(episodeHeader(ep(), { now: NOW }).saved, null, 'an engine that serves no receipt shows none');
+  assert.equal(episodeHeader(ep(), { now: NOW }).saved, null, 'a daemon that serves no receipt shows none');
   const page = { session: claude({ episode: 'mcp-3f9a.2' }), episodes: [ep({ id: 'mcp-3f9a.2', number: 2 }), ep({ saved })] };
   assert.equal(earlierEpisodes(page)[0].saved, saved);
 });
@@ -319,7 +319,7 @@ test('a finished run not yet written as an action still shows, once', () => {
   assert.equal(written.length, 1, 'the action and its card are one line');
 });
 
-test('a session page keeps only the newest episodes the engine serves, and counts past the ones it dropped', () => {
+test('a session page keeps only the newest episodes the daemon serves, and counts past the ones it dropped', () => {
   const kept = Array.from({ length: EPISODES_KEPT }, (_, i) => ep({ id: `mcp-3f9a.${2107 - i}`, number: 2107 - i }));
   let detail = { session: claude({ episode: 'mcp-3f9a.2107' }), episodes: kept, actions: [] };
   detail = foldIntoDetail(detail, 'episode', { change: 'started', episode: ep({ id: 'mcp-3f9a.2108', number: 2108 }) });
@@ -424,7 +424,7 @@ test("the project's Sessions tab lists each session's episodes on that project",
   assert.equal(rows[1].host, 'shell');
 });
 
-test("opening a project's Sessions tab is one read, filtered by the engine", async () => {
+test("opening a project's Sessions tab is one read, filtered by the daemon", async () => {
   const asked = [];
   const realFetch = globalThis.fetch;
   const sessions = Array.from({ length: 30 }, (_, i) => claude({ id: 'mcp-' + i, episodes: [ep({ id: 'mcp-' + i + '.1' })] }));
@@ -517,7 +517,7 @@ test('routes: the console is the landing page and selects a session; the project
   assert.equal(buildProjectHash({ projectId: 'p1', run: 4 }), '#project/p1/run/4');
 });
 
-test('an action or decision frame names when the engine published it; nothing else does', () => {
+test('an action or decision frame names when the daemon published it; nothing else does', () => {
   const action = { session: 'mcp-3f9a', action: { seq: 7, at: NOW, millis: 40, kind: 'find' } };
   assert.deepEqual(frameStamp('action', action), { kind: 'action', id: 'mcp-3f9a#7', publishedAt: NOW + 40 });
   assert.equal(frameStamp('action', { session: 'mcp-3f9a', action: { seq: 1 } }), null, 'no start time, no stamp');

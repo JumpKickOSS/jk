@@ -282,8 +282,8 @@ test('daemon/status becomes the Admin view\'s fields, the epoch from the header 
     http: { url: 'http://127.0.0.1:8910/' },
   };
   const v = statusView(r, '0.1.0@1700');
-  assert.equal(v.engineEpoch, '0.1.0@1700');
-  assert.equal(statusView(r).engineEpoch, '0.1.0@1700', 'derived when the header is absent');
+  assert.equal(v.daemonEpoch, '0.1.0@1700');
+  assert.equal(statusView(r).daemonEpoch, '0.1.0@1700', 'derived when the header is absent');
   assert.equal(v.availableProcessors, 8);
   assert.equal(v.systemCpuLoad, 0.5);
   assert.equal(v.systemLoadAverage, 1.5);
@@ -306,7 +306,7 @@ test('the page calls only the routes jkd serves', () => {
   ]) {
     assert.ok(served(p), p);
   }
-  for (const p of ['/api/log', '/api/cache', '/api/metrics', '/api/stats', '/api/project/file', '/api/forms/new-project', '/api/engines', '/api/history/a/b/c']) {
+  for (const p of ['/api/log', '/api/cache', '/api/metrics', '/api/stats', '/api/project/file', '/api/forms/new-project', '/api/daemons', '/api/history/a/b/c']) {
     assert.ok(!served(p), p);
   }
 });

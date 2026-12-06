@@ -203,7 +203,7 @@ func TestInstallArrangesGroupsAndAWorkerJoinsItsOwnCappedGroup(t *testing.T) {
 	if r.Mode != ContainCgroup || !r.PerWorker || r.MaxBytes != 32*GiB-32*GiB/10 {
 		t.Fatalf("report %+v", r)
 	}
-	if got := f.read(t, "sys/fs/cgroup/user.slice/jkd.scope/engine/cgroup.procs"); got != strconv.Itoa(selfInFixture) {
+	if got := f.read(t, "sys/fs/cgroup/user.slice/jkd.scope/daemon/cgroup.procs"); got != strconv.Itoa(selfInFixture) {
 		t.Errorf("this process moved to %q", got)
 	}
 	if got := f.read(t, "sys/fs/cgroup/user.slice/jkd.scope/cgroup.subtree_control"); got != "+memory" {

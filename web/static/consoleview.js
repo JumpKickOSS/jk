@@ -48,7 +48,7 @@ export function consoleData(route) {
     // the episode pane is loading; after, an empty page means no episode, not a load in flight.
     sessionDetailFor: null,
     decisions: [], // open decisions, oldest first
-    decisionsAvailable: false, // false while the engine has no decision queue (404)
+    decisionsAvailable: false, // false while the daemon has no decision queue (404)
     runEpisodePage: null, // the session page holding the run page's episode
     projectSessions: null, // the Sessions tab: { projectId, sessions }
     consolePaintedMs: null, // first meaningful paint of the console, ms since navigation start
@@ -190,7 +190,7 @@ export const consoleMethods = {
     if (id === this.selectedSessionId) this.sessionDetailFor = id;
     this.markConsolePainted();
   },
-  /** Open decisions; an engine with no queue (404) leaves the banner absent. */
+  /** Open decisions; a daemon with no queue (404) leaves the banner absent. */
   async loadDecisions() {
     if (this.authModal) return;
     try {

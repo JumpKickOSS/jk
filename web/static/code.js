@@ -11,7 +11,7 @@ import { ROW_HEIGHT, defaultFilePath, dropSubtree, entryToward, plainRows, treeR
 export const CodeView = {
   props: {
     projectId: { type: String, default: null },
-    /** The checkout to list and edit; the engine requires it when the id has several live ones. */
+    /** The checkout to list and edit; the daemon requires it when the id has several live ones. */
     dir: { type: String, default: null },
     path: { type: String, default: null },
     line: { type: Number, default: 0 },
@@ -68,7 +68,7 @@ export const CodeView = {
       return !!(this.filter || '').trim();
     },
     /**
-     * Tree rows while browsing; the engine's matches as a flat list of full paths while filtering —
+     * Tree rows while browsing; the daemon's matches as a flat list of full paths while filtering —
      * same as GitHub, where the tree is for browsing and the file finder answers with paths.
      */
     treeRows() {
@@ -371,7 +371,7 @@ export const CodeView = {
       this.loadDir(dirPath);
     },
     /**
-     * One page of a folder from the engine, into `dirs[path]`; `more` appends the next page. A
+     * One page of a folder from the daemon, into `dirs[path]`; `more` appends the next page. A
      * project switch aborts every listing in flight through the shared controller.
      */
     async loadDir(path, { more = false } = {}) {
@@ -465,7 +465,7 @@ export const CodeView = {
       });
       this._treeResize.observe(host);
     },
-    /** The filter asks the engine, debounced; an answer to an older query is dropped. */
+    /** The filter asks the daemon, debounced; an answer to an older query is dropped. */
     scheduleFind() {
       if (this._findTimer) clearTimeout(this._findTimer);
       const q = (this.filter || '').trim();
@@ -772,7 +772,7 @@ export const CodeView = {
         };
         if (this.dir) body.dir = this.dir;
         if (this._etag) body.etag = this._etag;
-        // Echo the charset the file was decoded under so the engine re-encodes to the
+        // Echo the charset the file was decoded under so the daemon re-encodes to the
         // original bytes instead of silently transcoding a Latin-1 file to UTF-8.
         if (this.file && this.file.encoding && this.file.encoding !== 'utf-8') {
           body.encoding = this.file.encoding;

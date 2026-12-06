@@ -14,7 +14,7 @@ function hasFailedStep(card) {
 }
 
 /**
- * A finished card's outcome badge: the engine's explicit success when it sent one (HTTP-triggered
+ * A finished card's outcome badge: the daemon's explicit success when it sent one (HTTP-triggered
  * builds do), else derived from module rows (socket requests encode their outcome in wire
  * messages, not events): any failed module → failed; all finished and some succeeded → success.
  *
@@ -155,9 +155,9 @@ function moduleOrderRank(m) {
 }
 
 /**
- * Engine StepStatus → chain-node state. {@code millis === 0} SUCCESS is painted skipped: pure
+ * Daemon StepStatus → chain-node state. {@code millis === 0} SUCCESS is painted skipped: pure
  * no-ops (stamp unchanged, empty generate, ensure-jdk already present) often still land as
- * SUCCESS when older engines omit {@code ctx.cached()}; 0ms wall matches the skip mental model.
+ * SUCCESS with no cached flag; 0ms wall matches the skip mental model.
  */
 export function stepState(status, millis) {
   switch (status) {

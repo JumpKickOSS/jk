@@ -12,12 +12,12 @@ import {
   post,
   del,
   events,
-  forgetShownEngine,
+  forgetShownDaemon,
   identityHere,
-  noteEngineEpoch,
-  noteEngineIdentity,
+  noteDaemonEpoch,
+  noteDaemonIdentity,
   settleEpochReload,
-  shownEngine,
+  shownDaemon,
 } from './api.js';
 import { cardMethods } from './cards.js';
 import { BuildBars } from './chart.js';
@@ -79,7 +79,7 @@ export function historySince(records) {
 
 /**
  * {@code held} with {@code fresh} merged in: a fresh record replaces the held one of the same id,
- * newest first by finish (else start) time, capped where the engine caps the full list.
+ * newest first by finish (else start) time, capped where the daemon caps the full list.
  */
 export function mergeHistory(held, fresh) {
   const byId = new Map();
@@ -89,7 +89,7 @@ export function mergeHistory(held, fresh) {
   return [...byId.values()].sort((a, b) => when(b) - when(a)).slice(0, HISTORY_CAP);
 }
 
-/** The engine's cap on the full history list. */
+/** The daemon's cap on the full history list. */
 const HISTORY_CAP = 200;
 
 export const appOptions = {
@@ -112,7 +112,7 @@ export const appOptions = {
     projectTab: routeFromHash().tab, // the project page's tab: 'runs' | 'sessions'
     // The checkout the route names (#project/<id>?dir=…) — picked on the page, or carried by an
     // MCP / CLI link. Null while the id implies its one checkout; projectDir() folds in the
-    // engine's answer.
+    // daemon's answer.
     selectedProjectDir: routeFromHash().dir || null,
     projectMeta: null, // live /api/project payload (coord + description + dir + checkouts) for the open project
     connection: 'connecting', // 'connecting' | 'live' | 'offline' | 'unauthorized'
@@ -128,7 +128,7 @@ export const appOptions = {
     help: false, // the header Help/About modal
     // Blocking gate when a required token is missing/invalid — no partial dashboard (docs/webclient.md).
     authModal: false,
-    otherEngine: null,
+    otherDaemon: null,
     authCopied: false, // brief "Copied" feedback on the Access Denied console copy button
     _authCopiedTimer: null,
     wizard: emptyWizard(), // the #new page's form, answers and preview
@@ -169,7 +169,7 @@ export const appOptions = {
     this.watchInstall(window);
     // Back/forward and any hash change re-derive the route (openProject sets the hash, which lands here).
     window.addEventListener('hashchange', (e) => this.applyRoute(e));
-    // Whether someone uses this tab: input, focus and idleness, reported to the engine (notify.js).
+    // Whether someone uses this tab: input, focus and idleness, reported to the daemon (notify.js).
     this.watchPresence(window, document);
     // The bell's menu folds on a click outside it or on Esc.
     document.addEventListener('pointerdown', (e) => this.foldBell(e));
@@ -177,9 +177,9 @@ export const appOptions = {
     // A page that leaves closes its stream; one the back/forward cache restores reopens it.
     window.addEventListener('pagehide', () => this.suspendEvents());
     window.addEventListener('pageshow', (event) => this.resumeEvents(event));
-    // pause offline REST polling while the tab is hidden; keep SSE open (orphan engine).
+    // pause offline REST polling while the tab is hidden; keep SSE open (orphan daemon).
     document.addEventListener('visibilitychange', () => {
-      this.reportPresence(); // a hidden tab is not in use, so the engine notifies outside the page
+      this.reportPresence(); // a hidden tab is not in use, so the daemon notifies outside the page
       this.runClock(document.hidden);
       if (document.hidden) this.clearOfflineStatusFallback();
       else if (this.connection !== 'live' && this.connection !== 'unauthorized') {
@@ -231,7 +231,7 @@ export const appOptions = {
     ...sessionMethods,
     /**
      * Open the blocking auth dialog and freeze live updates. When {@code clear} is true, drop a
-     * stored token that the engine just rejected.
+     * stored token that the daemon just rejected.
      */
     markUnauthorized({ clear = false } = {}) {
       if (clear) clearToken();
@@ -259,25 +259,25 @@ export const appOptions = {
       this.wizard = emptyWizard();
     },
     /**
-     * Another engine answers on this address than the one this tab showed: freeze the page as the
-     * auth gate does, keep the token, and name both engines.
+     * Another daemon answers on this address than the one this tab showed: freeze the page as the
+     * auth gate does, keep the token, and name both daemons.
      */
-    markOtherEngine(now) {
-      const was = shownEngine();
+    markOtherDaemon(now) {
+      const was = shownDaemon();
       this.markUnauthorized({ clear: false });
       this.authModal = false;
-      this.otherEngine = {
-        was: (was && was.label) || 'another engine',
-        now: (now && now.label) || 'another engine',
+      this.otherDaemon = {
+        was: (was && was.label) || 'another daemon',
+        now: (now && now.label) || 'another daemon',
       };
     },
-    /** Whether a refused token is another engine answering here; marks the page when it is. */
-    async otherEngineAnswers() {
-      const was = shownEngine();
+    /** Whether a refused token is another daemon answering here; marks the page when it is. */
+    async otherDaemonAnswers() {
+      const was = shownDaemon();
       if (!was) return false;
       const now = await identityHere();
       if (!now || now.id === was.id) return false;
-      this.markOtherEngine(now);
+      this.markOtherDaemon(now);
       return true;
     },
     /**
@@ -292,18 +292,18 @@ export const appOptions = {
       this.now = Date.now();
       this._clockTimer = setInterval(() => (this.now = Date.now()), 1_000);
     },
-    /** Show whichever engine answers here now: forget the one this tab showed and load again. */
-    showThisEngine() {
-      forgetShownEngine();
+    /** Show whichever daemon answers here now: forget the one this tab showed and load again. */
+    showThisDaemon() {
+      forgetShownDaemon();
       location.reload();
     },
     /** True when {@code e} is a 401 — marks unauthorized and returns true so callers can stop. */
     handleHttpError(e) {
       if (e && e.status === 401) {
         // Fail closed: any 401 (missing or rejected token) opens the blocking auth dialog, unless
-        // another engine now answers here, which gets its own notice and keeps the token.
+        // another daemon now answers here, which gets its own notice and keeps the token.
         const clear = !!token();
-        this.otherEngineAnswers().then((other) => {
+        this.otherDaemonAnswers().then((other) => {
           if (!other) this.markUnauthorized({ clear });
         });
         return true;
@@ -322,22 +322,22 @@ export const appOptions = {
       }
       try {
         const status = await get('/api/status', { bootstrap: true });
-        // Latch the engine epoch from the bootstrap payload BEFORE any gated call.
-        // Without this the next probe carries no X-Jk-Engine-Epoch, the server 409s, and every
-        // fresh tab pays a full reload. A stale epoch from an older engine in sessionStorage is
+        // Latch the daemon epoch from the bootstrap payload BEFORE any gated call.
+        // Without this the next probe carries no X-Jk-Daemon-Epoch, the server 409s, and every
+        // fresh tab pays a full reload. A stale epoch from an older daemon in sessionStorage is
         // simply replaced: this page has read nothing yet, so there is nothing to reload.
-        noteEngineEpoch(status, { fresh: true });
-        if (noteEngineIdentity(status) === 'other') {
-          this.markOtherEngine(status.identity);
+        noteDaemonEpoch(status, { fresh: true });
+        if (noteDaemonIdentity(status) === 'other') {
+          this.markOtherDaemon(status.identity);
           return false;
         }
       } catch (e) {
         if (e.status === 401) {
-          if (await this.otherEngineAnswers()) return false;
+          if (await this.otherDaemonAnswers()) return false;
           this.markUnauthorized({ clear: true });
           return false;
         }
-        // engine down / network — not an auth failure (token is present; reconnect later)
+        // daemon down / network — not an auth failure (token is present; reconnect later)
         settleEpochReload();
         return true;
       }
@@ -357,8 +357,8 @@ export const appOptions = {
     /**
      * `pagehide`: a page leaving — reloaded, navigated away, or kept in the back/forward cache —
      * lets go of its stream. A cached page's open stream holds one of the browser's six
-     * connections to the engine for as long as the page is kept, and a few back/forward moves
-     * stall the next load behind them; a reloaded page's stream lingers on the engine until its
+     * connections to the daemon for as long as the page is kept, and a few back/forward moves
+     * stall the next load behind them; a reloaded page's stream lingers on the daemon until its
      * next write fails.
      */
     suspendEvents() {
@@ -382,7 +382,7 @@ export const appOptions = {
       this._eventSource = events(
         (event) => {
           if (this.authModal || this.connection === 'unauthorized') return;
-          // The stream's presence ping and the notifications the engine routes through this tab.
+          // The stream's presence ping and the notifications the daemon routes through this tab.
           if (this.notifyEvent(event)) return;
           // The bell's notices and the machine's seen marker.
           if (this.noticeEvent(event)) return;
@@ -425,7 +425,7 @@ export const appOptions = {
             // Always re-seed history on (re)connect: mid-flight enrichment + finished rows.
             // run-snapshot SSE covers the same instant for running jobs; history remains the
             // durable path and fills any race where the stream opened before the first GET.
-            if (wasOffline) this.refresh(); // full chrome resync after an engine restart
+            if (wasOffline) this.refresh(); // full chrome resync after a daemon restart
             this.loadHistory();
             this.loadProjectHistory();
             if (wasOffline && this.view === 'console') this.loadConsole();
@@ -459,7 +459,7 @@ export const appOptions = {
       }
     },
     // The Projects tab groups the same journal payload the feed seeds from — one GET serves
-    // both (each /api/history hit re-enriches up to 200 rows engine-side).
+    // both (each /api/history hit re-enriches up to 200 rows daemon-side).
     async loadProjectHistory() {
       return this.loadHistory();
     },
@@ -511,7 +511,7 @@ export const appOptions = {
       this.consoleSession = r.session || null;
       // Collapse the expensive graph panel when leaving project view or switching projects.
       // Project identity cannot change between two clicks on the same #project/<id> route, and
-      // every /api/project hit re-runs identity resolution engine-side (git probe + project-home
+      // every /api/project hit re-runs identity resolution daemon-side (git probe + project-home
       // scan) — so reload metadata only on an actual project switch or when it was never loaded.
       // This also stops the header flicker from nulling projectMeta per file click.
       // A load already running for this id counts as loaded: projectMeta is null for the whole
@@ -577,7 +577,7 @@ export const appOptions = {
     },
     /**
      * The raw meta fetch — separated so the headless suite can control response timing. With a
-     * checkout named, the engine answers that tree's card; without one it implies the single
+     * checkout named, the daemon answers that tree's card; without one it implies the single
      * live checkout or answers only the `checkouts` list.
      */
     async fetchProjectMeta(projectId, dir) {
@@ -702,7 +702,7 @@ export const appOptions = {
         }
       });
     },
-    // Delete a finished run from history (engine + disk), drop it locally, and follow the newest.
+    // Delete a finished run from history (daemon + disk), drop it locally, and follow the newest.
     async deleteRun(card) {
       if (!card.historyId) return;
       try {
@@ -740,7 +740,7 @@ export const appOptions = {
       return {
         connecting: 'Connecting…',
         live: 'Live',
-        offline: 'Engine stopped; run any jk command to restart it',
+        offline: 'Daemon stopped; run any jk command to restart it',
         unauthorized: 'Access denied; run `jk web` and follow the instructions',
       }[this.connection];
     },

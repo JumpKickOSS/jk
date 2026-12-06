@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The console's Needs-you banner: the decisions that block an agent, oldest first, from
-// `GET /api/decisions` and the SSE `decision` frame. An engine without the queue answers 404, and
+// `GET /api/decisions` and the SSE `decision` frame. A daemon without the queue answers 404, and
 // the banner is then simply absent. Answering lives on the decision's own page (`#decision/<id>`);
 // the banner links there and names the command a terminal answers it with.
 
@@ -35,7 +35,7 @@ export function foldDecision(list, frame) {
 }
 
 /**
- * Load the open decisions with `get` (api.js's), tolerating an engine that has no queue: a 404
+ * Load the open decisions with `get` (api.js's), tolerating a daemon that has no queue: a 404
  * is `{ available: false, decisions: [] }`. Any other error rethrows for the caller's 401 gate.
  */
 export async function fetchDecisions(get) {

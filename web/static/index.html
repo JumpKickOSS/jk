@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#0a0d11">
   <link rel="apple-touch-icon" href="icon-192.png">
   <!-- Every library, font and stylesheet ships in vendor/ (vendor/README.md), so the dashboard
-       makes no request beyond the engine that serves it. -->
+       makes no request beyond the daemon that serves it. -->
   <link rel="stylesheet" href="vendor/jetbrains-mono-5.3.0/jetbrains-mono.css">
   <link rel="stylesheet" href="style.css">
   <!-- Iconography is inline SVG via <jk-icon> (icons.js). Brand: jumpkick-logo.webp in the header;
@@ -97,7 +97,7 @@
           </div>
         </div>
         <button class="icon-btn" @click="help = true" aria-label="Help" data-tip="About &amp; help"><jk-icon name="help"></jk-icon></button>
-        <button class="icon-btn" @click="setView('status')" aria-label="Settings" data-tip="Engine settings &amp; vitals"><jk-icon name="settings"></jk-icon></button>
+        <button class="icon-btn" @click="setView('status')" aria-label="Settings" data-tip="Daemon settings &amp; vitals"><jk-icon name="settings"></jk-icon></button>
       </div>
     </header>
 
@@ -198,7 +198,7 @@
         <!-- The selected session's current episode: header, attempts arc, action timeline. -->
         <section class="panel episode" aria-label="Current episode">
           <p v-if="!consoleEpisode && consolePane === 'loading'" class="empty small">Loading…</p>
-          <p v-else-if="!consoleEpisode && consolePane === 'failed'" class="empty small">This session's timeline could not be loaded. It loads again when the engine answers.</p>
+          <p v-else-if="!consoleEpisode && consolePane === 'failed'" class="empty small">This session's timeline could not be loaded. It loads again when the daemon answers.</p>
           <p v-else-if="!consoleEpisode && consolePane === 'no-episode'" class="empty small">No episode yet. This session's next command or tool call starts one, and it shows here as it happens.</p>
           <p v-else-if="!consoleEpisode" class="empty small">When a session acts, its current episode shows here: the goal, each action it took, and every build as one line.</p>
           <template v-if="consoleEpisode">
@@ -280,7 +280,7 @@
           </template>
         </section>
 
-        <!-- Right rail: what the session changed, how jk served it, and the engine's vitals. -->
+        <!-- Right rail: what the session changed, how jk served it, and the daemon's vitals. -->
         <aside class="rail-right">
           <section v-if="sessionChanges" class="panel">
             <div class="rail-head"><span class="lbl">this session changed</span></div>
@@ -301,9 +301,9 @@
               <dt data-tip="Tasks the cache or an up-to-date check skipped, across this session's runs">tasks cached</dt><dd>{{ sessionService.cachedPct == null ? '—' : sessionService.cachedPct + '%' }}</dd>
             </dl>
           </section>
-          <!-- Engine vitals: the host's CPU and RAM, the builds running (detail on Admin). -->
-          <section class="panel engine-card">
-            <div class="rail-head"><span class="lbl">engine</span><span class="spacer"></span><a href="#status" class="small" @click.prevent="setView('status')">Admin</a></div>
+          <!-- Daemon vitals: the host's CPU and RAM, the builds running (detail on Admin). -->
+          <section class="panel daemon-card">
+            <div class="rail-head"><span class="lbl">daemon</span><span class="spacer"></span><a href="#status" class="small" @click.prevent="setView('status')">Admin</a></div>
             <dl class="kv">
               <dt>CPU</dt><dd :class="sysMeterLevel(cpuPercent())" :data-tip="cpuSysTip() || undefined">{{ sysMeterPct(cpuPercent()) }}</dd>
               <dt>RAM</dt><dd :class="sysMeterLevel(ramPercent())" :data-tip="ramSysTip() || undefined">{{ sysMeterPct(ramPercent()) }}</dd>
@@ -575,7 +575,7 @@
     </main>
 
 
-    <!-- New project: the engine's form as a stepper (jk's step, the template's, review) with a live
+    <!-- New project: the daemon's form as a stepper (jk's step, the template's, review) with a live
          preview beside it. Every field is rendered by kind from the form; nothing is per template. -->
     <main v-if="view === 'new'" class="wizard-page">
       <div class="feed-head">
@@ -703,9 +703,9 @@
       <div class="feed-head">
         <h2>System administration</h2>
       </div>
-      <p v-if="!status" class="empty">No status yet; the engine has not answered.</p>
+      <p v-if="!status" class="empty">No status yet; the daemon has not answered.</p>
       <template v-if="status">
-        <!-- Host vitals, live over SSE: the console's Engine card shows the same two. -->
+        <!-- Host vitals, live over SSE: the console's Daemon card shows the same two. -->
         <div class="panels">
           <div class="panel">
             <div class="panel-head"><span class="lbl">host cpu</span><span class="spacer"></span>
@@ -789,7 +789,7 @@
     </main>
 
     <!-- Global status bar: shown on every view. Left = builds running; right = connection. The
-         daemon memory is on Admin; CPU and RAM on the console's Engine card and Admin. -->
+         daemon memory is on Admin; CPU and RAM on the console's Daemon card and Admin. -->
     <footer class="statusbar">
       <div class="sb-left">
         <span class="sb-item"><jk-icon name="activity"></jk-icon>Builds Running&nbsp;<b>{{ buildsRunning() }}</b></span>
@@ -841,14 +841,14 @@
         <div class="modal-head">
           <img class="about-logo" src="jk-logo.svg" alt="" width="40" height="40">
           <div>
-            <div class="about-title">JumpKick Build Engine</div>
+            <div class="about-title">JumpKick daemon (jkd)</div>
             <div class="about-sub">{{ versionPill() }}</div>
           </div>
           <span class="spacer"></span>
           <button class="icon-btn" @click="help = false" aria-label="Close" data-tip="Close"><jk-icon name="x"></jk-icon></button>
         </div>
         <dl class="about-dl modal-scroll">
-          <dt>Engine URL</dt><dd class="mono">{{ status ? status.httpUrl : '—' }}</dd>
+          <dt>Daemon URL</dt><dd class="mono">{{ status ? status.httpUrl : '—' }}</dd>
           <dt>PID</dt><dd class="mono">{{ status ? status.pid : '—' }}</dd>
           <dt>Cores</dt><dd class="mono">{{ status ? status.cores : '—' }}</dd>
           <dt>Load</dt><dd class="mono">{{ loadPercent() }}</dd>
@@ -868,19 +868,19 @@
       </div>
     </div>
 
-    <!-- Another engine answers on this address than the one this tab showed: fail closed, name both. -->
-    <div v-if="otherEngine" class="modal-bg auth-modal-bg" role="presentation">
+    <!-- Another daemon answers on this address than the one this tab showed: fail closed, name both. -->
+    <div v-if="otherDaemon" class="modal-bg auth-modal-bg" role="presentation">
       <div class="modal about auth-modal" role="alertdialog" aria-modal="true" aria-labelledby="other-title" aria-describedby="other-desc">
         <div class="modal-head">
           <jk-icon name="alert" class="auth-icon"></jk-icon>
           <div>
-            <h2 id="other-title" class="about-title auth-denied">Another engine answers here</h2>
+            <h2 id="other-title" class="about-title auth-denied">Another daemon answers here</h2>
           </div>
         </div>
         <div id="other-desc" class="auth-body modal-scroll">
-          <p>This tab showed <b>{{ otherEngine.was }}</b>. This address now answers <b>{{ otherEngine.now }}</b>.</p>
+          <p>This tab showed <b>{{ otherDaemon.was }}</b>. This address now answers <b>{{ otherDaemon.now }}</b>.</p>
           <p>Run <code>jk web</code> on the machine you meant, and open the URL it prints.</p>
-          <button type="button" class="action-cyan" @click="showThisEngine()">Show {{ otherEngine.now }}</button>
+          <button type="button" class="action-cyan" @click="showThisDaemon()">Show {{ otherDaemon.now }}</button>
         </div>
       </div>
     </div>

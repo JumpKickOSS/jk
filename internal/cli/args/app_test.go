@@ -79,11 +79,11 @@ func fixtureApp(rec *recorder) (*App, *bytes.Buffer, *bytes.Buffer) {
 		Value("<name>", "Suite", "--suite"),
 	)
 	build.OutputFormats = jsonl
-	status := leaf("status", "Show the build engine's status")
+	status := leaf("status", "Show the daemon's status")
 	status.OutputFormats = jsonl
-	engine := &Command{Name: "engine", Help: "Manage the resident build engine", Subcommands: []*Command{
-		leaf("start", "Start the build engine (no-op if already running)"),
-		leaf("stop", "Stop the engine (drain jobs; --now skips drain)"),
+	daemon := &Command{Name: "daemon", Help: "Manage the resident daemon", Subcommands: []*Command{
+		leaf("start", "Start the daemon (no-op if already running)"),
+		leaf("stop", "Stop the daemon (drain jobs; --now skips drain)"),
 		status,
 		leaf("rotate-token", "Invalidate and regenerate the HTTP dashboard token"),
 	}}
@@ -112,7 +112,7 @@ func fixtureApp(rec *recorder) (*App, *bytes.Buffer, *bytes.Buffer) {
 		Tagline: "JumpKick - the build system",
 		Version: "9.9.9",
 		Commands: []*Command{
-			build, leaf("test", "Compile and run tests"), engine, cache, add, run, mvn, gradle, skill, jdk,
+			build, leaf("test", "Compile and run tests"), daemon, cache, add, run, mvn, gradle, skill, jdk,
 			leaf("why", "Explain why"), leaf("explain", "Forecast rebuilds"), leaf("export", "Export"),
 			leaf("env", "Print the environment"), leaf("compile", "Compile"), leaf("install", "Install"),
 			{Name: "secret", Help: "Hidden", Hidden: true, Run: rec.handler(0)},
@@ -187,7 +187,7 @@ func TestRewrites(t *testing.T) {
 	}
 	list := []struct{ in, want []string }{
 		{[]string{"--list"}, []string{"--help"}},
-		{[]string{"engine", "--list"}, []string{"engine", "--help"}},
+		{[]string{"daemon", "--list"}, []string{"daemon", "--help"}},
 		{[]string{"run", "x", "--", "--list"}, []string{"run", "x", "--", "--list"}},
 		{[]string{"skill", "--list"}, []string{"skill", "--list"}},
 		{[]string{"mvn", "--list"}, []string{"mvn", "--list"}},
@@ -282,12 +282,12 @@ func TestDispatchErrors(t *testing.T) {
 			"error: unrecognized command 'biuld'\n\n  tip: a similar command exists: 'build'\n\nUsage: jk <COMMAND> [OPTIONS]\n\n" + helpHint},
 		{"unknown command, nothing close", []string{"nosuchverb"},
 			"error: unrecognized command 'nosuchverb'\n\nUsage: jk <COMMAND> [OPTIONS]\n\n" + helpHint},
-		{"unknown subcommand with tip", []string{"engine", "stauts"},
-			"error: unrecognized subcommand 'stauts'\n\n  tip: a similar subcommand exists: 'status'\n\nUsage: jk engine <COMMAND> [OPTIONS]\n\n" + helpHint},
+		{"unknown subcommand with tip", []string{"daemon", "stauts"},
+			"error: unrecognized subcommand 'stauts'\n\n  tip: a similar subcommand exists: 'status'\n\nUsage: jk daemon <COMMAND> [OPTIONS]\n\n" + helpHint},
 		{"ambiguous command lists aliases too", []string{"e"},
-			"error: 'e' is ambiguous: engine, env, exec, explain, export\n\n" + helpHint},
-		{"ambiguous subcommand", []string{"engine", "st"},
-			"error: subcommand 'st' is ambiguous: start, status, stop\n\nUsage: jk engine <COMMAND> [OPTIONS]\n\n" + helpHint},
+			"error: 'e' is ambiguous: env, exec, explain, export\n\n" + helpHint},
+		{"ambiguous subcommand", []string{"daemon", "st"},
+			"error: subcommand 'st' is ambiguous: start, status, stop\n\nUsage: jk daemon <COMMAND> [OPTIONS]\n\n" + helpHint},
 		{"ambiguous option", []string{"build", "--s"},
 			"error: option --s is ambiguous: --scripts-only, --serial-tests, --skip-node, --skip-tests, --suite\n\nUsage: jk build [OPTIONS]\n\n" + helpHint},
 		{"refused foreign flag", []string{"build", "-Xmx2g"},
@@ -298,12 +298,12 @@ func TestDispatchErrors(t *testing.T) {
 			"error: option --skip-tests takes no value; write --skip-tests or --skip-tests=true|false\n\nUsage: jk build [OPTIONS]\n\n" + helpHint},
 		{"numeric global", []string{"-j", "abc", "cache", "dir"},
 			"error: option -j/--jobs takes a whole number (0 = all cores), not 'abc'\n\nUsage: jk cache dir [OPTIONS]\n\n" + helpHint},
-		{"refused output format", []string{"engine", "status", "-O", "xml"},
-			"error: jk engine status has no -O xml output; it prints text or jsonl\n\nUsage: jk engine status [OPTIONS]\n\n" + helpHint},
+		{"refused output format", []string{"daemon", "status", "-O", "xml"},
+			"error: jk daemon status has no -O xml output; it prints text or jsonl\n\nUsage: jk daemon status [OPTIONS]\n\n" + helpHint},
 		{"text-only command refuses json", []string{"cache", "dir", "-O", "JSON"},
 			"error: jk cache dir has no -O json output; it prints text only\n\nUsage: jk cache dir [OPTIONS]\n\n" + helpHint},
-		{"json is not a second machine format", []string{"engine", "status", "-O", "json"},
-			"error: jk engine status has no -O json output; it prints text or jsonl\n\n  tip: its machine output is JSON lines: '-O jsonl'\n\nUsage: jk engine status [OPTIONS]\n\n" + helpHint},
+		{"json is not a second machine format", []string{"daemon", "status", "-O", "json"},
+			"error: jk daemon status has no -O json output; it prints text or jsonl\n\n  tip: its machine output is JSON lines: '-O jsonl'\n\nUsage: jk daemon status [OPTIONS]\n\n" + helpHint},
 		{"missing value", []string{"build", "--profile"},
 			"error: option --profile requires a value\n\nUsage: jk build [OPTIONS]\n\n" + helpHint},
 		{"missing value short", []string{"build", "-w"},
@@ -349,7 +349,7 @@ func TestDispatchRuns(t *testing.T) {
 			func(in *Invocation) bool { return in.IsSet("quiet") }},
 		{"command alias", []string{"exec", "x"}, "jk run",
 			func(in *Invocation) bool { return reflect.DeepEqual(in.Positionals(), []string{"x"}) }},
-		{"prefix subcommand", []string{"eng", "stat", "-O", "jsonl"}, "jk engine status",
+		{"prefix subcommand", []string{"dae", "stat", "-O", "jsonl"}, "jk daemon status",
 			func(in *Invocation) bool { return value(in, "output") == "jsonl" }},
 		{"default subcommand", []string{"jdks"}, "jk jdk list", func(*Invocation) bool { return true }},
 		{"double dash before the command", []string{"-q", "--", "build"}, "jk build",
@@ -399,8 +399,8 @@ func TestSettleAndVersion(t *testing.T) {
 		t.Fatalf("verb --version: %d %q", code, out)
 	}
 	out.Reset()
-	app.VersionLines = func() []string { return []string{"engine: none"} }
-	if app.Run(context.Background(), []string{"--version", "-v"}); out.String() != "jk 9.9.9\nengine: none\n" {
+	app.VersionLines = func() []string { return []string{"daemon: none"} }
+	if app.Run(context.Background(), []string{"--version", "-v"}); out.String() != "jk 9.9.9\ndaemon: none\n" {
 		t.Fatalf("bare --version -v: %q", out)
 	}
 	app.Settle = func(_ context.Context, inv *Invocation) (int, bool) { return 7, inv.IsSet("quiet") }
@@ -426,15 +426,15 @@ func TestSettleAndVersion(t *testing.T) {
 	}
 }
 
-// engineHelp is jk -u engine, as jk prints it.
-const engineHelp = `Manage the resident build engine
+// daemonHelp is jk -u daemon, as jk prints it.
+const daemonHelp = `Manage the resident daemon
 
-Usage: jk engine <COMMAND> [OPTIONS]
+Usage: jk daemon <COMMAND> [OPTIONS]
 
 Commands:
-  start         Start the build engine (no-op if already running)
-  stop          Stop the engine (drain jobs; --now skips drain)
-  status        Show the build engine's status
+  start         Start the daemon (no-op if already running)
+  stop          Stop the daemon (drain jobs; --now skips drain)
+  status        Show the daemon's status
   rotate-token  Invalidate and regenerate the HTTP dashboard token
 
 Global options:
@@ -469,14 +469,14 @@ func TestGroupHelp(t *testing.T) {
 		args []string
 		code int
 	}{
-		{[]string{"engine"}, ExitUsage},
-		{[]string{"engine", "--help"}, 0},
-		{[]string{"engine", "--hel"}, 0},
-		{[]string{"--help", "engine"}, 0},
-		{[]string{"engine", "--list"}, 0},
+		{[]string{"daemon"}, ExitUsage},
+		{[]string{"daemon", "--help"}, 0},
+		{[]string{"daemon", "--hel"}, 0},
+		{[]string{"--help", "daemon"}, 0},
+		{[]string{"daemon", "--list"}, 0},
 	} {
 		app, out, _ := fixtureApp(&recorder{})
-		if code := app.Run(context.Background(), tc.args); code != tc.code || out.String() != engineHelp {
+		if code := app.Run(context.Background(), tc.args); code != tc.code || out.String() != daemonHelp {
 			t.Fatalf("%q: exit %d\n%s", tc.args, code, out)
 		}
 	}
@@ -571,9 +571,9 @@ func TestOptionRowsWrap(t *testing.T) {
 
 func TestTopLevelScreens(t *testing.T) {
 	app, out, _ := fixtureApp(&recorder{})
-	app.Commands = app.Commands[:3] // build, test, engine
+	app.Commands = app.Commands[:3] // build, test, daemon
 	app.Globals = []Opt{Flag("Suppress informational output", "-q", "--quiet"), Flag("Show this help message and exit", "-h", "--help")}
-	app.Groups = []Group{{"Build commands:", []string{"build", "test"}}, {"Empty:", []string{"nope"}}, {"Engine:", []string{"secret"}}}
+	app.Groups = []Group{{"Build commands:", []string{"build", "test"}}, {"Empty:", []string{"nope"}}, {"Daemon:", []string{"secret"}}}
 	app.ShortGroups = []Group{{"Build commands:", []string{"build"}}, {"Getting started:", []string{"test"}}}
 
 	app.Run(context.Background(), nil)
@@ -604,7 +604,7 @@ Build commands:
   test     Compile and run tests
 
 Other commands:
-  engine    Manage the resident build engine
+  daemon    Manage the resident daemon
 
 Global options:
   -q, --quiet   Suppress informational output
@@ -615,9 +615,9 @@ Global options:
 	}
 	// One blank line between groups, as between every other section.
 	out.Reset()
-	app.Groups = append(app.Groups, Group{"Engine commands:", []string{"engine"}})
+	app.Groups = append(app.Groups, Group{"Daemon commands:", []string{"daemon"}})
 	app.Run(context.Background(), []string{"--help"})
-	if !strings.Contains(out.String(), "  test     Compile and run tests\n\nEngine commands:\n  engine    Manage") {
+	if !strings.Contains(out.String(), "  test     Compile and run tests\n\nDaemon commands:\n  daemon    Manage") {
 		t.Fatalf("groups:\n%s", out)
 	}
 }
@@ -658,7 +658,7 @@ func TestValidateAndCollision(t *testing.T) {
 func TestCompletion(t *testing.T) {
 	app, _, _ := fixtureApp(&recorder{})
 	names := app.TopLevelNames()
-	for _, want := range []string{"build", "engine", "run", "exec", "jdks"} {
+	for _, want := range []string{"build", "daemon", "run", "exec", "jdks"} {
 		if !contains(names, want) {
 			t.Errorf("top-level names miss %q: %q", want, names)
 		}
@@ -674,14 +674,14 @@ func TestCompletion(t *testing.T) {
 			t.Error("hidden global in completion")
 		}
 	}
-	var engine CompletionCommand
+	var daemon CompletionCommand
 	for _, cc := range c.Commands {
-		if cc.Name == "engine" {
-			engine = cc
+		if cc.Name == "daemon" {
+			daemon = cc
 		}
 	}
-	if len(engine.Subcommands) != 4 || engine.Subcommands[2].Name != "status" {
-		t.Fatalf("engine: %+v", engine)
+	if len(daemon.Subcommands) != 4 || daemon.Subcommands[2].Name != "status" {
+		t.Fatalf("daemon: %+v", daemon)
 	}
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The bell's number: what you haven't seen. The engine keeps the machine's recent notices and one
+// The bell's number: what you haven't seen. The daemon keeps the machine's recent notices and one
 // "seen up to" marker (GET /api/notices, the SSE `notice` frame), so every tab, the installed app and
 // a notification's click agree, and clearing the count in one tab clears it in all of them.
 //
@@ -28,7 +28,7 @@ export function unseenOf(notices, seenUpTo) {
 /**
  * Folds one SSE `notice` frame (`{ change: 'added' | 'seen', notice?, seenUpTo, unseen }`) into
  * `{ notices, seenUpTo, unseen }`, returning the new state: an added notice goes first (once), and
- * the marker and count are the engine's.
+ * the marker and count are the daemon's.
  */
 export function foldNotice(state, frame) {
   if (!frame || typeof frame.seenUpTo !== 'number') return state;
@@ -65,7 +65,7 @@ export function bellLook(unseen, waiting) {
 }
 
 /**
- * Loads the notices with `get`, tolerating an engine without them (404): an empty bell.
+ * Loads the notices with `get`, tolerating a daemon without them (404): an empty bell.
  */
 export async function fetchNotices(getter) {
   try {
@@ -127,7 +127,7 @@ export const noticeMethods = {
   },
   /**
    * Everything up to the newest notice is seen: the count clears here at once and, through the
-   * engine's `notice` frame, in every other tab.
+   * daemon's `notice` frame, in every other tab.
    */
   async markSeen() {
     const upTo = newestAt(this.notices);
@@ -141,7 +141,7 @@ export const noticeMethods = {
       const after = await post('/api/notices/seen', { upTo });
       if (after && typeof after.unseen === 'number') this.unseen = after.unseen;
     } catch {
-      // The engine went away; its next frame or load puts the count right.
+      // The daemon went away; its next frame or load puts the count right.
     }
   },
 };

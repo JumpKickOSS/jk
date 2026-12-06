@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Decisions: questions an operation puts to a person before it proceeds (a destructive clean, an
-// uninstall). The engine holds them in one queue (GET /api/decisions, the SSE `decision` event).
+// uninstall). The daemon holds them in one queue (GET /api/decisions, the SSE `decision` event).
 // The header bell lists the open ones; a bell entry, a Needs-you row and the link a desktop
 // notification opens are all `#decision/<id>`, which opens <decision-dialog> over whatever page is
 // showing. Any surface may answer, the first answer wins, and the SSE frame of a settled decision
@@ -39,7 +39,7 @@ const SURFACE = Object.freeze({
 
 /** The answer that only moves a host's question to the dashboard; the dashboard never offers it. */
 const SHOW = 'show';
-/** The confirmation's field and its declining choice, as the engine's DecisionForms names them. */
+/** The confirmation's field and its declining choice, as the daemon's DecisionForms names them. */
 const ANSWER = 'answer';
 const NO = 'no';
 
@@ -57,7 +57,7 @@ function formFields(decision) {
 /**
  * The choices a decision is answered with, when its form is one choice and nothing else: one
  * `{id, label, declines}` per option, in the form's order (the order the agent's host shows them),
- * `show` left out. Null for a form with real inputs. `declines` mirrors the engine: the
+ * `show` left out. Null for a form with real inputs. `declines` mirrors the daemon: the
  * confirmation's `no` settles declined, every other choice accepted.
  */
 export function decisionChoices(decision) {
@@ -185,7 +185,7 @@ export function batchBody(choice, values, view) {
   return { action: 'accept', answers };
 }
 
-/** The POST /api/decisions/<id> body that answers with `choice`: the engine settles it by the choice. */
+/** The POST /api/decisions/<id> body that answers with `choice`: the daemon settles it by the choice. */
 export function choiceBody(choice) {
   return { action: 'accept', answers: { [choice.key]: choice.id } };
 }
@@ -335,7 +335,7 @@ export const DecisionDialog = {
       try {
         this.show(await get('/api/decisions/' + encodeURIComponent(this.id)));
       } catch (e) {
-        this.error = e && e.status === 404 ? 'No such decision: it expired or the engine restarted.' : String((e && e.error) || e);
+        this.error = e && e.status === 404 ? 'No such decision: it expired or the daemon restarted.' : String((e && e.error) || e);
       }
     },
     /** Shows `d`; a settled one says how and closes itself shortly after. */

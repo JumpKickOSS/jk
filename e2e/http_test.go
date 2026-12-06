@@ -120,7 +120,7 @@ func TestHTTPSurface(t *testing.T) {
 	if resp.StatusCode != 200 || json.Unmarshal(body, &hs) != nil || hs.PID != st.PID || hs.HTTP == nil || hs.HTTP.URL == "" {
 		t.Fatalf("status: %d %s", resp.StatusCode, body)
 	}
-	if resp.Header.Get("X-Jk-Engine-Epoch") == "" {
+	if resp.Header.Get("X-Jk-Daemon-Epoch") == "" {
 		t.Errorf("no epoch header")
 	}
 

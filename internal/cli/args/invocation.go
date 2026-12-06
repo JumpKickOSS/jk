@@ -11,7 +11,7 @@ type Invocation struct {
 	// beforeEnd is how many positionals came before "--"; -1 when there was none.
 	beforeEnd int
 
-	// Command is the command that was parsed, and Qualified its full name ("jk engine stop").
+	// Command is the command that was parsed, and Qualified its full name ("jk daemon stop").
 	// Set by the dispatcher; nil and empty for a bare parse.
 	Command   *Command
 	Qualified string

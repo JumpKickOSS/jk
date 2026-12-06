@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The file-tree model behind the files pane. The engine answers one directory at a time
+// The file-tree model behind the files pane. The daemon answers one directory at a time
 // (GET /api/project/dir), so the pane holds a map of the directories it has loaded, keyed by path
 // ('' is the checkout root), and these pure functions turn that map and the open folders into the
 // rows a virtual list draws. Nothing here touches the DOM.
@@ -12,7 +12,7 @@ export const OVERSCAN = 12;
 
 /**
  * The open tree as flat rows, depth-first. A loaded directory contributes its entries in the
- * engine's order (folders first, folded package chains as one row); an open folder still loading
+ * daemon's order (folders first, folded package chains as one row); an open folder still loading
  * shows a `loading` row, a failed one an `error` row, and a directory with more pages ends in a
  * `more` row. Every row has a unique `key`.
  *

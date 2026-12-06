@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The console's Needs-you banner (needs.js): open decisions oldest first, folded from the SSE
-// `decision` frame, and absent on an engine with no decision queue.
+// `decision` frame, and absent on a daemon with no decision queue.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -30,7 +30,7 @@ test('the decision frame opens and resolves a row', () => {
   assert.equal(foldDecision(list, {}), list, 'a frame naming no decision changes nothing');
 });
 
-test('an engine with no decision queue leaves the banner absent', async () => {
+test('a daemon with no decision queue leaves the banner absent', async () => {
   const missing = await fetchDecisions(() => Promise.reject({ status: 404 }));
   assert.deepEqual(missing, { available: false, decisions: [] });
   const there = await fetchDecisions(() => Promise.resolve({ decisions: [d('a', 1)] }));

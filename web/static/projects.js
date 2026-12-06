@@ -12,7 +12,7 @@ import { moduleFocus } from './strip.js';
 /**
  * A persisted record's outcome. There is exactly one outcome rule, {@link outcomeOf}, and it reads
  * a folded card — so a raw journal record is folded first rather than decoded a second time here.
- * A second ladder over the raw record is how the tab came to read a `steps` array the engine has
+ * A second ladder over the raw record is how the tab came to read a `steps` array the daemon has
  * never written (it writes `tasks`), silently ignoring every FAIL task on the page.
  */
 function recordOutcome(rec) {
@@ -31,7 +31,7 @@ function recordOutcome(rec) {
 const OUTCOMES = new WeakMap();
 
 /**
- * The cache's estimated wall-clock benefit for a run, from the engine-computed `benefit` snapshot —
+ * The cache's estimated wall-clock benefit for a run, from the daemon-computed `benefit` snapshot —
  * a two-level critical-path estimate, not a count of skipped steps, which weighted a skipped 5ms
  * no-op the same as a skipped 90s compile. `present` is false when the record carries no benefit.
  */
@@ -53,7 +53,7 @@ export const projectMethods = {
   projectCheckouts() {
     return (this.projectMeta && this.projectMeta.checkouts) || [];
   },
-  /** The checkout the page works in: the one the route names, else the one the engine implied. */
+  /** The checkout the page works in: the one the route names, else the one the daemon implied. */
   projectDir() {
     return this.selectedProjectDir || (this.projectMeta && this.projectMeta.dir) || null;
   },

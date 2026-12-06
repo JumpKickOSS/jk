@@ -210,18 +210,18 @@ func startStream(w http.ResponseWriter) {
 	w.(http.Flusher).Flush()
 }
 
-// engine is the fake daemon most relay cases share: initialize opens ab12 and then cd34; a
+// fakeJkd is the fake daemon most relay cases share: initialize opens ab12 and then cd34; a
 // forgotten session is a 404; a notification is a 202; "slow" streams two progress notes for the
 // call's token and then the response; "boom" is a 500; anything else answers {} for its id with a
 // line break inside the body.
-type engine struct {
+type fakeJkd struct {
 	mu        sync.Mutex
 	forgotten map[string]bool
 	opened    int
 	renewed   string // serverInfo.version of a renewed session
 }
 
-func (e *engine) handle(w http.ResponseWriter, r *http.Request, body string) {
+func (e *fakeJkd) handle(w http.ResponseWriter, r *http.Request, body string) {
 	m := parseMessage(body)
 	e.mu.Lock()
 	gone := e.forgotten[r.Header.Get(sessionHeader)]
@@ -425,7 +425,7 @@ func TestRelay(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := &engine{forgotten: map[string]bool{tt.forgotten: tt.forgotten != ""}, renewed: tt.renewed}
+			e := &fakeJkd{forgotten: map[string]bool{tt.forgotten: tt.forgotten != ""}, renewed: tt.renewed}
 			d := newDaemon(t, e.handle)
 			out := serve(t, Config{Project: tt.project, Discover: d.discover}, tt.lines...)
 			tt.check(t, out, d)
@@ -730,10 +730,10 @@ func TestUnreachable(t *testing.T) {
 			lines: []string{initialized, ping},
 			asked: 3,
 			check: func(t *testing.T, out []string, _ *daemon, stderr string) {
-				if len(out) != 1 || !strings.HasPrefix(out[0], `{"jsonrpc":"2.0","id":3,"error":`) || !strings.Contains(out[0], "jk engine unreachable: ") {
+				if len(out) != 1 || !strings.HasPrefix(out[0], `{"jsonrpc":"2.0","id":3,"error":`) || !strings.Contains(out[0], "jkd unreachable: ") {
 					t.Errorf("out = %q", out)
 				}
-				if !strings.Contains(stderr, "jk mcp: jk engine unreachable") {
+				if !strings.Contains(stderr, "jk mcp: jkd unreachable") {
 					t.Errorf("stderr = %q", stderr)
 				}
 			},
@@ -743,7 +743,7 @@ func TestUnreachable(t *testing.T) {
 			discover: func(d *daemon, _ string, asked *atomic.Int32) func(context.Context) (Endpoint, error) {
 				return func(context.Context) (Endpoint, error) {
 					if asked.Add(1) == 1 {
-						return Endpoint{}, errors.New("the jk engine did not answer a status request")
+						return Endpoint{}, errors.New("jkd did not answer a status request")
 					}
 					return d.endpoint(), nil
 				}
@@ -756,7 +756,7 @@ func TestUnreachable(t *testing.T) {
 					t.Fatalf("out = %q", out)
 				}
 				joined := strings.Join(out, "\n")
-				if !strings.Contains(joined, `"id":3,"error":{"code":-32603,"message":"jk engine unreachable: the jk engine did not answer a status request"}`) ||
+				if !strings.Contains(joined, `"id":3,"error":{"code":-32603,"message":"jkd unreachable: jkd did not answer a status request"}`) ||
 					!strings.Contains(joined, `"id":4,"result"`) {
 					t.Errorf("out = %q", out)
 				}
@@ -781,7 +781,7 @@ func TestUnreachable(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := &engine{}
+			e := &fakeJkd{}
 			d := newDaemon(t, e.handle)
 			var asked atomic.Int32
 			stderr := &lockedBuffer{}
@@ -829,7 +829,7 @@ func TestRunEnds(t *testing.T) {
 	})
 
 	t.Run("a failed stdout write ends the bridge", func(t *testing.T) {
-		d := newDaemon(t, (&engine{}).handle)
+		d := newDaemon(t, (&fakeJkd{}).handle)
 		r, w := io.Pipe()
 		defer w.Close()
 		done := make(chan error, 1)

@@ -56,7 +56,7 @@ export function themeDefinition(background) {
 }
 
 /**
- * Monaco language ids for the langs the engine names (WorkspaceFileAccess.langOf). Monaco ships no
+ * Monaco language ids for the langs the daemon names (WorkspaceFileAccess.langOf). Monaco ships no
  * Groovy, TOML, or Java properties grammar, so those fall back to the closest one it has: Java
  * (C-like), and ini (`[section]`, `key = value`, `#` comments). `text`, `csv`, `tsv`, `binary` and
  * anything unknown tokenize as plain text rather than handing Monaco an unregistered id.
@@ -106,7 +106,7 @@ export function hoverMessage(msg) {
   return { value: '```text\n' + t.replace(/```/g, "'''") + '\n```' };
 }
 
-/** The engine's lang → a language id Monaco actually has registered. */
+/** The daemon's lang → a language id Monaco actually has registered. */
 export function monacoLang(lang) {
   return MONACO_LANG[String(lang || '')] || 'plaintext';
 }

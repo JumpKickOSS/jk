@@ -8,7 +8,7 @@ export const WORKER_URL = '/sw.js';
 
 /**
  * Registers the worker over the whole dashboard and hands each message it posts to `onMessage`.
- * `updateViaCache: 'none'` makes every load ask the engine for the worker, so an upgraded engine's
+ * `updateViaCache: 'none'` makes every load ask the daemon for the worker, so an upgraded daemon's
  * worker installs on the next load. Null where there are no service workers (an insecure origin, an
  * old browser) or registration failed: notifications then come from the page.
  */

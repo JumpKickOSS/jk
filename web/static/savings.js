@@ -7,7 +7,7 @@ import { count, fmtDuration } from './format.js';
 
 /**
  * The time saved, marked as the estimate it is, and how much of it rests on measured times: the
- * cache hits the engine had a measured time for, as a share of all it counted.
+ * cache hits the daemon had a measured time for, as a share of all it counted.
  */
 export function savedTime(row) {
   const hits = row.estimatedSkips || 0;
@@ -82,7 +82,7 @@ export function savingsTiles(row) {
 
 /**
  * An episode's receipt (its `saved` row from /api/sessions/<id>): the panel's tiles for the
- * figures it counted, in the same order, then the tokens its agent counted when the engine read
+ * figures it counted, in the same order, then the tokens its agent counted when the daemon read
  * them; empty when it saved nothing yet.
  */
 export function receiptTiles(row) {

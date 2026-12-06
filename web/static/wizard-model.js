@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The new-project wizard's view model: the engine's form (GET /api/forms/new-project) read the way
-// the engine reads it. Conditions, defaults, fit and settling follow cc.jumpkick.form.Form; the
+// The new-project wizard's view model: the daemon's form (GET /api/forms/new-project) read the way
+// the daemon reads it. Conditions, defaults, fit and settling follow cc.jumpkick.form.Form; the
 // equivalent command follows FormCommand; links into the wizard are the shape NewProjectWizard
 // writes. Pure functions of (form, answers), so the page, `node --test` and the conformance test all
 // drive the same code. Nothing here is per template: every field comes from the form.
@@ -164,7 +164,7 @@ export function optionLabel(o) {
 }
 
 /**
- * The field's default: the literal, or `derived[from]` for an engine-derived one (`git-email`,
+ * The field's default: the literal, or `derived[from]` for a daemon-derived one (`git-email`,
  * `parent-dir`). A derived value that does not fit counts as none.
  */
 export function defaultOf(field, derived = {}) {

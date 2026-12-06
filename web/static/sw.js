@@ -3,8 +3,8 @@
 // notifications, which may then carry the decision's choices as buttons. A click brings a dashboard
 // window forward, or opens one at #decision/<id>, and hands the page the decision (notify.js).
 //
-// It has no fetch handler: every request goes to the engine as if no worker were installed, so it
-// caches nothing and can never serve a previous engine's dashboard. No push either. A classic
+// It has no fetch handler: every request goes to the daemon as if no worker were installed, so it
+// caches nothing and can never serve a previous daemon's dashboard. No push either. A classic
 // script, not a module, so every browser that has service workers can run it.
 'use strict';
 

@@ -17,7 +17,7 @@ import (
 
 // EpochHeader carries the epoch a page latched. A request naming another epoch is a 409, so a tab
 // left open across a daemon restart reloads instead of mixing two daemons' answers.
-const EpochHeader = "X-Jk-Engine-Epoch"
+const EpochHeader = "X-Jk-Daemon-Epoch"
 
 // routes registers the REST surface. ROUTES.md is the table with each route's Java predecessor.
 // A route that takes a directory or a file from the request names where, through confined
@@ -59,7 +59,7 @@ func (s *Server) routes() {
 func (s *Server) epochGate(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if e := strings.TrimSpace(r.Header.Get(EpochHeader)); e != "" && e != s.epoch {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "engine-epoch-mismatch", "engineEpoch": s.epoch})
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "daemon-epoch-mismatch", "daemonEpoch": s.epoch})
 			return
 		}
 		next(w, r)

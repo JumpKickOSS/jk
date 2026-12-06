@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The new-project wizard page (#new) and the directory browser its path fields open. The
-// page renders the engine's form (GET /api/forms/new-project) through wizard-model.js: jk's step,
+// page renders the daemon's form (GET /api/forms/new-project) through wizard-model.js: jk's step,
 // then the chosen template's, then review, with a debounced preview of the tree and jk.toml beside
 // it. Nothing here knows a template; every field, option and condition comes from the form. Spread
 // into the root component.

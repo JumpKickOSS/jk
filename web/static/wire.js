@@ -2,7 +2,7 @@
 // The view's own event vocabulary: the names fold.js, the console and the chrome switch on. jkd's
 // wire names live in protocol.js, which translates job events into these (api.js runs it on every
 // frame), so the fold layer and its suites stayed as they were when the dashboard moved from the
-// Java engine to jkd. The dashboard-only frames (`status`, `cache`, `decision`, `presence`,
+// Java daemon to jkd. The dashboard-only frames (`status`, `cache`, `decision`, `presence`,
 // `notify`, `notice`, the session log) are the same name on the wire and here.
 
 /** Build activity, as the cards fold it (protocol.js produces these from jkd's job events). */

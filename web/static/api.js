@@ -6,28 +6,14 @@
 import { DASHBOARD, JOB, createAdapter, isJobEvent, statusView } from './protocol.js';
 import { EVENT, SSE } from './wire.js';
 
-/**
- * The front-door prefix this page is served under, {@code /engines/<id>} when the machine's front
- * door proxies another engine's dashboard, '' on an engine's own pages. Every API path, the event
- * stream and the per-engine session keys carry it; the token does not, since the browser holds only
- * the front door's.
- */
-export const BASE =
-  typeof location === 'undefined' ? '' : (location.pathname.match(/^\/engines\/[0-9a-f]{12}(?=\/)/) || [''])[0];
-
-/** {@code path} as this page reaches it: under {@link BASE} for an absolute path. */
-export function at(path) {
-  return path.startsWith('/') ? BASE + path : path;
-}
-
 const TOKEN_KEY = 'jk-http-token';
-const EPOCH_KEY = 'jk-engine-epoch' + BASE;
-const EPOCH_HEADER = 'X-Jk-Engine-Epoch';
-const RELOAD_FLAG = 'jk-epoch-reload' + BASE;
+const EPOCH_KEY = 'jk-daemon-epoch';
+const EPOCH_HEADER = 'X-Jk-Daemon-Epoch';
+const RELOAD_FLAG = 'jk-epoch-reload';
 
 /**
  * Most rows a list the dashboard keeps open for hours holds — sessions, notices, a session's
- * actions, the activity log — newest kept. Past it the oldest are left on the engine.
+ * actions, the activity log — newest kept. Past it the oldest are left on the daemon.
  */
 export const LIST_CAP = 500;
 
@@ -38,7 +24,7 @@ export function capList(rows) {
 
 /**
  * On load, adopt a token from the URL fragment — `#t=…` as `jk web` opens it (and prints it at a
- * terminal), or `?t=…` in a route's fragment query as the engine's own alerts carry it
+ * terminal), or `?t=…` in a route's fragment query as the daemon's own alerts carry it
  * (`#decision/<id>?t=…`) — stash it in sessionStorage <em>and</em> localStorage, and scrub it from
  * the address bar, keeping the route. Fragments never leave the browser. localStorage lets a new
  * tab on the same origin load history without re-opening the tokenized URL (sessionStorage alone
@@ -102,7 +88,7 @@ export function applyToken(value) {
 }
 
 /**
- * Drop the token the engine just rejected so this tab stops sending it. The copy shared across tabs
+ * Drop the token the daemon just rejected so this tab stops sending it. The copy shared across tabs
  * goes only when it is that same token: after a rotation another tab may already have stored the
  * new one there, and a stale tab's 401 must not delete it.
  */
@@ -130,39 +116,39 @@ export function loopback() {
   return ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(location.hostname);
 }
 
-const ENGINE_KEY = 'jk-engine-id' + BASE;
+const DAEMON_KEY = 'jk-daemon-id';
 
-/** The engine this tab has been showing, {@code {id, label}}, or null before its first status. */
-export function shownEngine() {
+/** The daemon this tab has been showing, {@code {id, label}}, or null before its first status. */
+export function shownDaemon() {
   try {
-    return JSON.parse(sessionStorage.getItem(ENGINE_KEY) || 'null');
+    return JSON.parse(sessionStorage.getItem(DAEMON_KEY) || 'null');
   } catch {
     return null;
   }
 }
 
 /**
- * Latch the engine a status payload names. Returns {@code 'other'} when this tab was showing a
- * different engine: another engine answers on this address, and the tab must not render its builds.
+ * Latch the daemon a status payload names. Returns {@code 'other'} when this tab was showing a
+ * different daemon: another daemon answers on this address, and the tab must not render its builds.
  */
-export function noteEngineIdentity(status) {
+export function noteDaemonIdentity(status) {
   const id = status && status.identity;
   if (!id || !id.id) return 'none';
-  const prev = shownEngine();
+  const prev = shownDaemon();
   if (prev && prev.id !== id.id) return 'other';
-  sessionStorage.setItem(ENGINE_KEY, JSON.stringify({ id: id.id, label: id.label || '' }));
+  sessionStorage.setItem(DAEMON_KEY, JSON.stringify({ id: id.id, label: id.label || '' }));
   return 'ok';
 }
 
-/** Forget the engine this tab showed, so the next status latches whichever answers. */
-export function forgetShownEngine() {
-  sessionStorage.removeItem(ENGINE_KEY);
+/** Forget the daemon this tab showed, so the next status latches whichever answers. */
+export function forgetShownDaemon() {
+  sessionStorage.removeItem(DAEMON_KEY);
 }
 
-/** Which engine answers on this address, read without a token; null when none answers. */
+/** Which daemon answers on this address, read without a token; null when none answers. */
 export async function identityHere() {
   try {
-    const r = await fetch(at('/api/identity'), { cache: 'no-store' });
+    const r = await fetch('/api/identity', { cache: 'no-store' });
     return r.ok ? await r.json() : null;
   } catch {
     return null;
@@ -170,27 +156,27 @@ export async function identityHere() {
 }
 
 /** Latched process generation for fail-closed API calls. */
-export function engineEpoch() {
+export function daemonEpoch() {
   return sessionStorage.getItem(EPOCH_KEY) || null;
 }
 
 /**
- * Latch {@code engineEpoch} from a status payload. Returns {@code 'mismatch'} when the generation
+ * Latch {@code daemonEpoch} from a status payload. Returns {@code 'mismatch'} when the generation
  * changed (caller should hard-reload), {@code 'ok'} when unchanged or first latch, {@code 'none'}
  * when the payload has no epoch. With {@code fresh} — the page's own bootstrap, before it has read
  * anything — a changed generation is latched and answered {@code 'ok'}: the page holds nothing
- * from the older engine, so a reload could only repeat this load. Reloading there once left a
+ * from the older daemon, so a reload could only repeat this load. Reloading there once left a
  * page dead: the loop guard swallowed the reload and the boot gave up without connecting.
  */
-export function noteEngineEpoch(statusOrEpoch, { fresh = false } = {}) {
+export function noteDaemonEpoch(statusOrEpoch, { fresh = false } = {}) {
   const next =
     statusOrEpoch == null
       ? null
       : typeof statusOrEpoch === 'string'
         ? statusOrEpoch
-        : statusOrEpoch.engineEpoch;
+        : statusOrEpoch.daemonEpoch;
   if (next == null || next === '') return 'none';
-  const prev = engineEpoch();
+  const prev = daemonEpoch();
   if (prev == null) {
     sessionStorage.setItem(EPOCH_KEY, next);
     clearReloadLatch();
@@ -206,7 +192,7 @@ export function noteEngineEpoch(statusOrEpoch, { fresh = false } = {}) {
     }
     return 'mismatch';
   }
-  // Epoch-consistent hydrate: the tab and engine agree, so any pending reload latch is stale.
+  // Epoch-consistent hydrate: the tab and daemon agree, so any pending reload latch is stale.
   // Clearing it here keeps the flag purely as an in-flight-reload latch — a genuine restart after
   // this point must hard-refresh on first detection, not be swallowed.
   clearReloadLatch();
@@ -218,7 +204,7 @@ function clearReloadLatch() {
 }
 
 /**
- * A page that booted with no engine answering holds nothing from any engine: the reload that
+ * A page that booted with no daemon answering holds nothing from any daemon: the reload that
  * brought it here is over, so the next generation change it sees reloads it rather than being
  * taken for a loop.
  */
@@ -263,7 +249,7 @@ function hasDirtyBuffer() {
 }
 
 /**
- * Full shell reload when the engine generation under this tab has changed. Loop-safe. With a
+ * Full shell reload when the daemon generation under this tab has changed. Loop-safe. With a
  * dirty editor buffer, asks once before discarding; a declined reload is deferred (background
  * polls stop nagging) until the buffer is clean ({@link releaseDeferredEpochReload}) or the user
  * reloads by hand.
@@ -273,7 +259,7 @@ export function hardRefreshForEpoch() {
     if (epochReloadDeferred) return;
     const ok =
       typeof window !== 'undefined' && typeof window.confirm === 'function'
-        ? window.confirm('The engine restarted and the page must reload. Discard unsaved changes?')
+        ? window.confirm('The daemon restarted and the page must reload. Discard unsaved changes?')
         : true;
     if (!ok) {
       epochReloadDeferred = true;
@@ -283,7 +269,7 @@ export function hardRefreshForEpoch() {
   epochReloadDeferred = false;
   if (sessionStorage.getItem(RELOAD_FLAG) === '1') {
     // A reload for this mismatch is already in flight (or the last one failed to resolve it);
-    // don't loop. The latch is cleared by the next epoch-consistent hydrate (noteEngineEpoch).
+    // don't loop. The latch is cleared by the next epoch-consistent hydrate (noteDaemonEpoch).
     sessionStorage.removeItem(RELOAD_FLAG);
     return;
   }
@@ -293,7 +279,7 @@ export function hardRefreshForEpoch() {
 
 /**
  * The /api routes jkd serves (internal/httpapi/ROUTES.md). Calls to any other path, the Java
- * engine's routes this dashboard still has screens for (sessions, activity, notices, the project
+ * daemon's routes this dashboard still has screens for (sessions, activity, notices, the project
  * files pane, the dependency graph, metrics, savings, the new-project wizard, ...), fail at once as
  * {status: 501} without a request, so each screen takes the error path it already had and the
  * browser's console stays quiet. A route jkd gains is one line here.
@@ -335,7 +321,7 @@ function headers(includeEpoch) {
   const t = token();
   if (t) h.Authorization = 'Bearer ' + t;
   if (includeEpoch !== false) {
-    const ep = engineEpoch();
+    const ep = daemonEpoch();
     if (ep) h[EPOCH_HEADER] = ep;
   }
   return h;
@@ -344,7 +330,7 @@ function headers(includeEpoch) {
 function throwHttp(resp, json) {
   const err = { status: resp.status };
   if (json && json.error) err.error = json.error;
-  if (json && json.engineEpoch) err.engineEpoch = json.engineEpoch;
+  if (json && json.daemonEpoch) err.daemonEpoch = json.daemonEpoch;
   // The whole reply as well: a stale-form 409 carries the new form, a 422 its per-field problems.
   if (json && typeof json === 'object') err.body = json;
   throw err;
@@ -358,8 +344,8 @@ async function handleEpochConflict(resp) {
   } catch {
     // not JSON
   }
-  if (json.error === 'engine-epoch-mismatch' || json.engineEpoch) {
-    if (json.engineEpoch) sessionStorage.setItem(EPOCH_KEY, json.engineEpoch);
+  if (json.error === 'daemon-epoch-mismatch' || json.daemonEpoch) {
+    if (json.daemonEpoch) sessionStorage.setItem(EPOCH_KEY, json.daemonEpoch);
     hardRefreshForEpoch();
     return true;
   }
@@ -368,15 +354,15 @@ async function handleEpochConflict(resp) {
 
 /**
  * GET an /api path as parsed JSON. Throws {status, error?} on any non-2xx so callers can branch on
- * 401 or show the server's message (the engine puts a human-readable `error` in 4xx bodies).
+ * 401 or show the server's message (the daemon puts a human-readable `error` in 4xx bodies).
  * Optional {@code opts.signal} (AbortSignal) cancels the fetch when a lazy panel is closed. {@code opts.bootstrap} skips the epoch header (only for GET /api/status discovery).
  */
 export async function get(path, opts = {}) {
   if (!served(path)) return notServed(path);
   const status = path === '/api/status' || path.startsWith('/api/status?');
   const bootstrap = !!opts.bootstrap || status;
-  const resp = await fetch(at(path), { headers: headers(!bootstrap), signal: opts.signal });
-  if (await handleEpochConflict(resp)) throw { status: 409, error: 'engine-epoch-mismatch' };
+  const resp = await fetch(path, { headers: headers(!bootstrap), signal: opts.signal });
+  if (await handleEpochConflict(resp)) throw { status: 409, error: 'daemon-epoch-mismatch' };
   if (!resp.ok) {
     const json = await resp.json().catch(() => ({}));
     throwHttp(resp, json);
@@ -389,12 +375,12 @@ export async function get(path, opts = {}) {
 /** POST a flat object to an /api path; returns parsed JSON, throws {status, error} on non-2xx. */
 export async function post(path, body) {
   if (!served(path)) return notServed(path);
-  const resp = await fetch(at(path), {
+  const resp = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers(true) },
     body: JSON.stringify(body),
   });
-  if (await handleEpochConflict(resp)) throw { status: 409, error: 'engine-epoch-mismatch' };
+  if (await handleEpochConflict(resp)) throw { status: 409, error: 'daemon-epoch-mismatch' };
   const json = await resp.json().catch(() => ({}));
   if (!resp.ok) throwHttp(resp, json);
   return json;
@@ -403,12 +389,12 @@ export async function post(path, body) {
 /** PUT a flat object to an /api path; returns parsed JSON, throws {status, error} on non-2xx. */
 export async function put(path, body) {
   if (!served(path)) return notServed(path);
-  const resp = await fetch(at(path), {
+  const resp = await fetch(path, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...headers(true) },
     body: JSON.stringify(body),
   });
-  if (await handleEpochConflict(resp)) throw { status: 409, error: 'engine-epoch-mismatch' };
+  if (await handleEpochConflict(resp)) throw { status: 409, error: 'daemon-epoch-mismatch' };
   const json = await resp.json().catch(() => ({}));
   if (!resp.ok) throwHttp(resp, json);
   return json;
@@ -420,8 +406,8 @@ export async function put(path, body) {
  */
 export async function getBlob(path, opts = {}) {
   if (!served(path)) return notServed(path);
-  const resp = await fetch(at(path), { headers: headers(true), signal: opts.signal });
-  if (await handleEpochConflict(resp)) throw { status: 409, error: 'engine-epoch-mismatch' };
+  const resp = await fetch(path, { headers: headers(true), signal: opts.signal });
+  if (await handleEpochConflict(resp)) throw { status: 409, error: 'daemon-epoch-mismatch' };
   if (!resp.ok) {
     const json = await resp.json().catch(() => ({}));
     throwHttp(resp, json);
@@ -432,8 +418,8 @@ export async function getBlob(path, opts = {}) {
 /** GET an /api path as plain text (the log tail). Throws {status} on any non-2xx. */
 export async function getText(path) {
   if (!served(path)) return notServed(path);
-  const resp = await fetch(at(path), { headers: headers(true) });
-  if (await handleEpochConflict(resp)) throw { status: 409, error: 'engine-epoch-mismatch' };
+  const resp = await fetch(path, { headers: headers(true) });
+  if (await handleEpochConflict(resp)) throw { status: 409, error: 'daemon-epoch-mismatch' };
   if (!resp.ok) throw { status: resp.status };
   return resp.text();
 }
@@ -441,8 +427,8 @@ export async function getText(path) {
 /** DELETE an /api path (a mutation — always token-bearing). Throws {status} on non-2xx. */
 export async function del(path) {
   if (!served(path)) return notServed(path);
-  const resp = await fetch(at(path), { method: 'DELETE', headers: headers(true) });
-  if (await handleEpochConflict(resp)) throw { status: 409, error: 'engine-epoch-mismatch' };
+  const resp = await fetch(path, { method: 'DELETE', headers: headers(true) });
+  if (await handleEpochConflict(resp)) throw { status: 409, error: 'daemon-epoch-mismatch' };
   if (!resp.ok) throw { status: resp.status };
   return resp.json().catch(() => ({}));
 }
@@ -472,14 +458,14 @@ const COALESCE_TYPES = new Set([
 ]);
 
 /**
- * Frames handed over as they arrive, never queued: the engine's presence ping, which the tab
+ * Frames handed over as they arrive, never queued: the daemon's presence ping, which the tab
  * answers with its state, and a browser notification to show. Both matter most in a hidden tab,
  * where the drain's timers run late.
  */
 const IMMEDIATE_TYPES = new Set([SSE.presence, SSE.notify]);
 
 /**
- * True for an error-typed event that is really an engine frame (`event: error` with a payload),
+ * True for an error-typed event that is really a daemon frame (`event: error` with a payload),
  * false for EventSource's own data-less error when the connection drops. Exported for the
  * headless suite.
  */
@@ -490,25 +476,25 @@ export function isServerFrame(e) {
 /**
  * The id of the last frame any stream of this tab received. EventSource sends it as
  * `Last-Event-ID` when it reconnects on its own; a stream this tab re-creates (after a non-200
- * closed the last one) names it in the query, so the engine replays what the tab missed instead of
+ * closed the last one) names it in the query, so the daemon replays what the tab missed instead of
  * a snapshot that has no failure details.
  */
 let lastEventId = '';
 
-/** The stream's URL: the token, and the last frame seen so the engine can replay from there. */
+/** The stream's URL: the token, and the last frame seen so the daemon can replay from there. */
 export function eventsUrl(accessToken, afterId) {
   const params = [];
   if (accessToken) params.push('access_token=' + encodeURIComponent(accessToken));
   if (afterId) params.push('lastEventId=' + encodeURIComponent(afterId));
-  return at('/api/events') + (params.length ? '?' + params.join('&') : '');
+  return '/api/events' + (params.length ? '?' + params.join('&') : '');
 }
 
 /**
- * Open the SSE stream. `onEvent({type, data})` per engine event; `onState('live'|'offline')` as the
+ * Open the SSE stream. `onEvent({type, data})` per daemon event; `onState('live'|'offline')` as the
  * connection comes and goes. EventSource reconnects on its own after NETWORK errors only — any
- * non-200 response (503 while the engine respawns or the SSE budget is exhausted, 421 bad Host)
+ * non-200 response (503 while the daemon respawns or the SSE budget is exhausted, 421 bad Host)
  * closes it permanently, so the caller's offline poll re-creates the source when it finds
- * readyState CLOSED. An HTTP-enabled engine never idles out (docs/http.md), so
+ * readyState CLOSED. An HTTP-enabled daemon never idles out (docs/http.md), so
  * 'offline' only ever means an explicit stop, an upgrade respawn, or a crash. EventSource cannot
  * send headers, so non-loopback origins carry the token as a query parameter.
  *
@@ -520,7 +506,7 @@ export function events(onEvent, onState) {
   // when present (required on loopback too now that /api/* is fully gated).
   const source = new EventSource(eventsUrl(token(), lastEventId));
   source.onopen = () => onState('live');
-  // The engine publishes a failed build's diagnostics as a named `error` frame, and EventSource
+  // The daemon publishes a failed build's diagnostics as a named `error` frame, and EventSource
   // hands named frames to onerror too: that one carries data and is an event (the listener below
   // queues it), not a dropped connection. Only a data-less error is the stream going away.
   source.onerror = (e) => {

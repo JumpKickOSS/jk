@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * jk engine dashboard. Surface/state tokens adopted from the jk.dc design exploration, which in
+ * jk daemon dashboard. Surface/state tokens adopted from the jk.dc design exploration, which in
  * turn derives from docs/tui-style.md (Jk Dark) — dashboard and terminal read as one product:
  * color means state, never decoration. Dark-only, deliberately (the TUI is Jk Dark; so is this).
  * Mono type is JetBrainsMono Nerd Font Mono when installed locally (the TUI wants it anyway),
@@ -185,7 +185,7 @@ header {
   filter: drop-shadow(0 0 14px rgba(var(--cn-rgb), 0.35));
 }
 
-/* brand: JumpKick + version pill, over a "Build Engine" subtitle */
+/* brand: JumpKick + version pill, over a "jkd" subtitle */
 .brand { display: flex; flex-direction: column; gap: 3px; line-height: 1.1; }
 .brand-top { display: flex; align-items: center; gap: 8px; }
 .brand-name {
@@ -208,8 +208,8 @@ header {
   text-transform: uppercase;
   color: var(--dim);
 }
-/* The engine switcher keeps the subtitle's look: one line, no box until hovered. */
-select.engine-switch {
+/* The daemon switcher keeps the subtitle's look: one line, no box until hovered. */
+select.daemon-switch {
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--r-pill);
@@ -217,9 +217,9 @@ select.engine-switch {
   margin-left: -3px;
   cursor: pointer;
 }
-select.engine-switch:hover,
-select.engine-switch:focus-visible { border-color: rgba(var(--cn-rgb), 0.45); color: var(--tx); }
-select.engine-switch option { text-transform: none; color: var(--tx); background: var(--bg); }
+select.daemon-switch:hover,
+select.daemon-switch:focus-visible { border-color: rgba(var(--cn-rgb), 0.45); color: var(--tx); }
+select.daemon-switch option { text-transform: none; color: var(--tx); background: var(--bg); }
 
 /* faint vertical divider between header groups */
 .hdiv { width: 1px; align-self: stretch; margin: 15px 2px; background: rgba(var(--cn-rgb), 0.14); flex: none; }
@@ -608,7 +608,7 @@ main { max-width: 66rem; margin: 0 auto; padding: 18px 20px 3rem; }
 
 /* Running-card progress bar: same indigo→magenta gradient as the CLI progress bars
  * (Theme PROGRESS_GRADIENT: PRIMARY #3F51B5 → BRIGHT_MAGENTA #E040FB). The width transition
- * glides smoothly as the engine's weight numerator/denominator advance (app.js progress()).
+ * glides smoothly as the daemon's weight numerator/denominator advance (app.js progress()).
  * Bold white % lives inside the fill and updates with the same progress() binding. */
 .cardbar {
   height: 18px;
@@ -842,7 +842,7 @@ main { max-width: 66rem; margin: 0 auto; padding: 18px 20px 3rem; }
 }
 .step-edge.skipped { background: rgba(var(--ok-rgb), 0.45); }
 
-/* console tail (in-flight output + engine log) */
+/* console tail (in-flight output + daemon log) */
 
 /* the run's downloads (CLI parity: the Download block of the work tree) */
 
@@ -1152,13 +1152,13 @@ table.stats.history td.ok { color: var(--ok); }
 .panel dt { color: var(--mu); }
 .panel dd { margin: 0; overflow-wrap: anywhere; }
 
-/* A panel that spans the whole .panels grid (the build-stats step table, the engine log). */
+/* A panel that spans the whole .panels grid (the build-stats step table, the daemon log). */
 .panel.wide { grid-column: 1 / -1; }
 
 /* The Cache panel's utilization meter sits above its breakdown list. */
 .panel .meter + dl { margin-top: 11px; }
 
-/* Configuration table: scroll like the engine log when the effective config is long.
+/* Configuration table: scroll like the daemon log when the effective config is long.
  * Header row sticks to the top of the scroll pane so Key / Default / Override stay in view. */
 .config-scroll {
   max-height: 260px;
@@ -2552,7 +2552,7 @@ table.stats.history tr.pinned td { background: rgba(var(--cn-rgb), 0.12); }
 main.console-page { max-width: min(92rem, 100%); }
 /* The wide console column starts under the logo sprite until the viewport clears it. */
 @media (max-width: 1720px) { main.console-page { padding-top: 40px; } }
-.engine-card a { color: var(--cn); text-decoration: none; }
+.daemon-card a { color: var(--cn); text-decoration: none; }
 .console-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr) 17.5rem; gap: 14px; align-items: start; }
 @media (max-width: 1100px) { .console-grid { grid-template-columns: 1fr; } }
 .rail-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; }

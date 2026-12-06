@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Telling the person once: the tab reports its visibility, focus, last input and permission over
-// its stream, a notification the engine routes here shows only from a tab that is not in use and may
+// its stream, a notification the daemon routes here shows only from a tab that is not in use and may
 // notify, a tab in use wiggles the bell and previews it instead, a settled decision's notification
 // closes by its tag, and the bell asks for permission on a click only.
 import { test, beforeEach } from 'node:test';
@@ -140,7 +140,7 @@ test('the tab reports whether it is visible, focused and used, and what the brow
 
 test('active is visible, focused and used within two minutes; nothing less', () => {
   const state = (over) => ({ visible: true, focused: true, lastInputAgoMs: 0, permission: 'default', ...over });
-  assert.equal(IDLE_MS, 120_000, "the engine's IDLE_AFTER");
+  assert.equal(IDLE_MS, 120_000, "the daemon's IDLE_AFTER");
   assert.equal(isActive(state()), true);
   assert.equal(isActive(state({ lastInputAgoMs: IDLE_MS })), true, 'exactly at the limit');
   assert.equal(isActive(state({ lastInputAgoMs: IDLE_MS + 1 })), false, 'idle past it');
@@ -450,7 +450,7 @@ test('the bell asks on a click only, says why in one line, and steps aside once 
   });
 });
 
-/** A confirmation, answered by one choice: the shape the engine's forms give it. */
+/** A confirmation, answered by one choice: the shape the daemon's forms give it. */
 const confirmation = (over = {}) =>
   decision({
     form: { steps: [{ fields: [{ key: 'answer', kind: 'choice', options: [{ id: 'yes', label: 'Clean' }, { id: 'no', label: 'Keep' }, 'show'] }] }] },

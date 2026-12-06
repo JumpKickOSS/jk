@@ -437,7 +437,7 @@ test('loadErrorMessage says why a file cannot be shown', () => {
 
 test('saveErrorMessage covers network and concurrency', () => {
   assert.match(saveErrorMessage({ status: 409, error: 'file changed on disk' }), /changed on disk/i);
-  assert.match(saveErrorMessage({ name: 'TypeError' }), /engine/i);
+  assert.match(saveErrorMessage({ name: 'TypeError' }), /daemon/i);
   assert.match(saveErrorMessage({ status: 401 }), /authorized/i);
   assert.match(saveErrorMessage({ status: 413 }), /large/i);
 });
@@ -662,7 +662,7 @@ const CONFIG = {
   total: 700,
 };
 
-test('treeRows walks only the open folders, in the order the engine listed them', () => {
+test('treeRows walks only the open folders, in the order the daemon listed them', () => {
   const collapsed = treeRows({ '': ROOT }, {});
   assert.deepEqual(collapsed.map((r) => [r.kind, r.name, r.depth]), [
     ['dir', 'clients/web', 0],

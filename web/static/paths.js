@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Workspace paths as the files pane sees them: which files the Preview button may open, whether a
-// language the engine named can be edited, and how a markdown-relative href or a build diagnostic's file resolves
+// language the daemon named can be edited, and how a markdown-relative href or a build diagnostic's file resolves
 // to a path under the project checkout. Pure string work — no DOM, no network.
 
 /** Extensions the Preview button may open. */
@@ -174,17 +174,17 @@ export function saveErrorMessage(e) {
   if (e.status === 409 && e.error === 'file changed on disk') {
     return 'File changed on disk; reload it to edit the latest version';
   }
-  if (e.status === 409 && (e.error === 'engine-epoch-mismatch' || e.engineEpoch)) {
-    return 'Engine restarted; reload the page';
+  if (e.status === 409 && (e.error === 'daemon-epoch-mismatch' || e.daemonEpoch)) {
+    return 'Daemon restarted; reload the page';
   }
   if (e.status === 401) return 'Not authorized; run jk web for a fresh token';
   if (e.status === 413) return 'File too large to save (1 MiB limit)';
   if (e.status === 415) return 'This file type cannot be saved from the editor';
   if (e.status === 404) return 'File no longer exists on disk';
-  if (e.status === 500) return (e.error && String(e.error)) || 'Engine failed to write the file';
+  if (e.status === 500) return (e.error && String(e.error)) || 'Daemon failed to write the file';
   // fetch network failure (TypeError) or missing status
   if (e.status == null || e.name === 'TypeError') {
-    return 'Cannot reach the engine';
+    return 'Cannot reach the daemon';
   }
   if (e.error) return String(e.error);
   return 'Save failed (HTTP ' + e.status + ')';

@@ -35,7 +35,7 @@ globalThis.window = {
 
 const {
   hardRefreshForEpoch,
-  noteEngineEpoch,
+  noteDaemonEpoch,
   settleEpochReload,
   registerDirtyGuard,
   unregisterDirtyGuard,
@@ -125,22 +125,22 @@ test('reload latch still breaks reload loops', () => {
   assert.equal(store.has('jk-epoch-reload'), false, 'latch consumed');
 });
 
-// The engine restarted twice: the first restart's reload landed while no engine answered, and the
+// The daemon restarted twice: the first restart's reload landed while no daemon answered, and the
 // page booted against the second. Its bootstrap saw a changed epoch, the latch swallowed the
 // reload, and the boot gave up: a dashboard that never connected until reloaded by hand.
 test("a page's own bootstrap latches a changed epoch and carries on, never reloading", () => {
-  store.set('jk-engine-epoch', 'engine-2');
+  store.set('jk-daemon-epoch', 'daemon-2');
   store.set('jk-epoch-reload', '1');
-  assert.equal(noteEngineEpoch({ engineEpoch: 'engine-3' }, { fresh: true }), 'ok');
-  assert.equal(store.get('jk-engine-epoch'), 'engine-3');
+  assert.equal(noteDaemonEpoch({ daemonEpoch: 'daemon-3' }, { fresh: true }), 'ok');
+  assert.equal(store.get('jk-daemon-epoch'), 'daemon-3');
   assert.equal(store.has('jk-epoch-reload'), false, 'the reload that brought the page here is over');
   assert.equal(reloads, 0);
 
-  assert.equal(noteEngineEpoch({ engineEpoch: 'engine-4' }), 'mismatch', 'a page that has read from engine 3 must reload');
+  assert.equal(noteDaemonEpoch({ daemonEpoch: 'daemon-4' }), 'mismatch', 'a page that has read from daemon 3 must reload');
 });
 
-test('a page that booted with no engine answering reloads on the next engine, not swallowing it', () => {
-  store.set('jk-engine-epoch', 'engine-2');
+test('a page that booted with no daemon answering reloads on the next daemon, not swallowing it', () => {
+  store.set('jk-daemon-epoch', 'daemon-2');
   store.set('jk-epoch-reload', '1');
   settleEpochReload();
   hardRefreshForEpoch();
@@ -332,7 +332,7 @@ test('a long backlog drains in order, a newer progress frame replacing the one s
   }
 });
 
-test('isServerFrame tells an engine frame from a dropped connection', () => {
+test('isServerFrame tells a daemon frame from a dropped connection', () => {
   assert.equal(isServerFrame({ type: 'error', data: '{}' }), true);
   assert.equal(isServerFrame({ type: 'error' }), false);
   assert.equal(isServerFrame(undefined), false);
@@ -381,20 +381,3 @@ test('a re-created event stream names the last frame it saw, beside the token', 
   assert.equal(eventsUrl('', '41'), '/api/events?lastEventId=41');
 });
 
-test('a page the front door serves under /engines/<id>/ reaches that engine through the prefix', async () => {
-  const saved = globalThis.location.pathname;
-  globalThis.location.pathname = '/engines/caf4beecf11d/';
-  try {
-    // A fresh instance: BASE is read from the page's path when the module loads.
-    const url = pathToFileURL(path.join(APP_DIR, 'api.js')).href + '?prefixed';
-    const { at, eventsUrl, BASE } = await import(url);
-    assert.equal(BASE, '/engines/caf4beecf11d');
-    assert.equal(at('/api/status'), '/engines/caf4beecf11d/api/status');
-    assert.equal(at('style.css'), 'style.css', 'a relative link resolves under the prefix by itself');
-    assert.equal(eventsUrl('t', ''), '/engines/caf4beecf11d/api/events?access_token=t');
-  } finally {
-    globalThis.location.pathname = saved;
-  }
-  const { BASE } = await import(pathToFileURL(path.join(APP_DIR, 'api.js')));
-  assert.equal(BASE, '', "an engine's own pages have no prefix");
-});

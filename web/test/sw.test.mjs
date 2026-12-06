@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The service worker: installability and notification clicks only. It never stands between the
-// page and the engine (no fetch handler, no cache) and takes no push; a click brings a dashboard
+// page and the daemon (no fetch handler, no cache) and takes no push; a click brings a dashboard
 // window forward with the decision, or opens one on the dialog.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -88,7 +88,7 @@ test('rapid file clicks during a slow meta fetch fire exactly one request', asyn
   let attempts = 0;
   w.fetchProjectMeta = () => {
     attempts++;
-    return Promise.reject(new Error('engine hiccup'));
+    return Promise.reject(new Error('daemon hiccup'));
   };
   w.applyRoute();
   await flush();
@@ -202,7 +202,7 @@ test('fmtDateTime is yyyy-MM-dd hh:mm:ss in the local zone', () => {
 /**
  * A real journal record, verbatim from a jk self-host run:
  *   ~/.jk/state/builds/projects/a66f86e5.../runs/1/record.json
- * Every top-level field is byte-for-byte what the engine wrote; only the `modules` array is
+ * Every top-level field is byte-for-byte what the daemon wrote; only the `modules` array is
  * truncated to its first entry (62 KB otherwise), and nothing under test reads past it.
  * `GET /api/history` streams these bodies to the SPA verbatim, so this IS the wire shape.
  */
@@ -468,7 +468,7 @@ test('a page that leaves closes its stream, and a back/forward restore reopens i
   v.connectEvents = () => opens++;
 
   v.suspendEvents(); // pagehide: reload, navigation, or into the back/forward cache
-  assert.equal(stream.closes, 1, 'the leaving page holds no connection to the engine');
+  assert.equal(stream.closes, 1, 'the leaving page holds no connection to the daemon');
   assert.equal(v._eventSource, null);
   assert.equal(v.connection, 'offline', 'a restore resyncs what the cached page missed');
 

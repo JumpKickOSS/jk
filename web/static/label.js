@@ -7,7 +7,7 @@ import { phaseChainOf } from './outcome.js';
 
 /**
  * Live detail after the running phase node (CLI tree-row parity). Strips a leading
- * {@code module :: } prefix when the engine embeds the coordinate in test labels, and
+ * {@code module :: } prefix when the daemon embeds the coordinate in test labels, and
  * shortens any package FQCNs so the UI never paints wire-shaped type names.
  */
 export function detailForDisplay(module, message) {

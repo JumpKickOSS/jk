@@ -42,7 +42,7 @@ const form = {
 };
 const derived = { 'git-email': 'org.example', 'parent-dir': '/home/u/src' };
 
-test('conditions parse and evaluate as the engine reads them', () => {
+test('conditions parse and evaluate as the daemon reads them', () => {
   const t = (src, values) => m.testCondition(m.parseCondition(src), values);
   assert.equal(t("database != 'none'", { database: 'postgres' }), true);
   assert.equal(t("database != 'none'", { database: 'none' }), false);

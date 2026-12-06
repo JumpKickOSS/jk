@@ -60,10 +60,10 @@ export const cardMethods = {
     const haveR0 = typeof card.r0Ms === 'number' && card.r0Ms > 0 && card.r0At != null;
     const haveResidual = typeof card.residualRemainingMs === 'number' && card.residualRemainingMs >= 0;
     // Forced clock also paints from residual alone (no R0 seed) — same fallback ladder as the
-    // engine/CLI ProgressBarMode.select; with neither signal, weighted below.
+    // daemon/CLI ProgressBarMode.select; with neither signal, weighted below.
     const useClock = (mode === 'clock' && (haveR0 || haveResidual)) || (mode === 'auto' && haveR0);
     if (useClock) {
-      // Prefer engine admission time so a mid-build join does not restart the bar at 0%.
+      // Prefer daemon admission time so a mid-build join does not restart the bar at 0%.
       // Fall back to r0At (first seed receipt) for tabs that watched from the first tick.
       const base =
         card.startedAtClient != null
@@ -86,7 +86,7 @@ export const cardMethods = {
       raw = Math.min(0.99, Math.max(0, raw));
       return Math.min(99, Math.round(raw * 100));
     }
-    // Weighted fallback (or forced weighted): engine progressPercent / num/den
+    // Weighted fallback (or forced weighted): daemon progressPercent / num/den
     if (typeof card.progressPercent === 'number') {
       return Math.min(99, Math.round(card.progressPercent));
     }
@@ -109,7 +109,7 @@ export const cardMethods = {
     return haveR0 || haveResidual;
   },
   elapsedSeconds(card) {
-    // Client-epoch anchor first: engine-epoch startedAt vs this.now shifts elapsed
+    // Client-epoch anchor first: daemon-epoch startedAt vs this.now shifts elapsed
     // by the clock skew on a remote dashboard.
     const start = card.startedAtClient ?? card.startedAt;
     if (start == null) return 0;
@@ -200,7 +200,7 @@ export const cardMethods = {
     }
     return jid + num + o.charAt(0).toUpperCase() + o.slice(1);
   },
-  /** A card the engine still holds: queued for memory or running. */
+  /** A card the daemon still holds: queued for memory or running. */
   isLive(card) {
     const o = this.outcome(card);
     return o === 'running' || o === 'queued';
@@ -217,7 +217,7 @@ export const cardMethods = {
   downloadPct(row) {
     return row.total > 0 ? Math.min(100, Math.round((100 * row.read) / row.total)) : null;
   },
-  /** Bodies in flight past the rows the engine sent (its row cap). */
+  /** Bodies in flight past the rows the daemon sent (its row cap). */
   downloadsMore(dl) {
     return Math.max(0, dl.inflight - dl.rows.length);
   },

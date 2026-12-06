@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Activity page: what happened on this machine, newest first. The engine merges the change
+// The Activity page: what happened on this machine, newest first. The daemon merges the change
 // journal, the decision history (who asked, which surface answered, how it reached the person) and
 // the bell's notices into GET /api/activity, one page at a time behind a cursor, so a long history
 // never slows the dashboard. Opening the page moves the bell's seen marker: history seen is news seen.
@@ -31,7 +31,7 @@ const SURFACE_LABELS = {
   dashboard: 'Dashboard',
   agent: "Agent's host",
   import: 'Import',
-  engine: 'JumpKick',
+  daemon: 'JumpKick',
 };
 
 const CHANNEL_LABELS = {
@@ -131,7 +131,7 @@ export function projectHref(entry, rows) {
 export function activityRow(entry, rows) {
   const meta = [entry.who];
   // A notice JumpKick raised by itself says so once, not again as its surface.
-  if (entry.surface && entry.surface !== 'engine') meta.push((entry.decision ? 'answered in ' : 'from ') + surfaceLabel(entry.surface));
+  if (entry.surface && entry.surface !== 'daemon') meta.push((entry.decision ? 'answered in ' : 'from ') + surfaceLabel(entry.surface));
   if (entry.channel) meta.push(channelLabel(entry.channel));
   return {
     id: entry.id,
@@ -197,7 +197,7 @@ export const activityMethods = {
       this.activityNext = this.activity.length >= LIST_CAP ? null : (page && page.next) || null;
       if (page && page.facets) this.activityFacets = page.facets;
     } catch (e) {
-      if (e && e.status === 404) this.activityError = 'This engine keeps no activity yet. Update JumpKick to see it.';
+      if (e && e.status === 404) this.activityError = 'This daemon keeps no activity.';
       else if (this.handleHttpError) this.handleHttpError(e);
     } finally {
       this.activityLoading = false;

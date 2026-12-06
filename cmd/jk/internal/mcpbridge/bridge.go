@@ -386,7 +386,7 @@ func describe(ctx context.Context, err error) string {
 	if errors.As(err, &u) {
 		err = u.Err
 	}
-	return "jk engine unreachable: " + err.Error()
+	return "jkd unreachable: " + err.Error()
 }
 
 // neverDelivered is a failure to connect at all: the daemon moved (a restart on a new port) or is
@@ -420,11 +420,11 @@ func (b *bridge) send(ctx context.Context, msg string, fresh bool) (string, erro
 		}
 	}
 	if a.status/100 != 2 {
-		return errorReply(msg, fmt.Sprintf("jk engine answered HTTP %d: %s", a.status, strings.TrimSpace(a.body))), nil
+		return errorReply(msg, fmt.Sprintf("jkd answered HTTP %d: %s", a.status, strings.TrimSpace(a.body))), nil
 	}
 	if a.body == "" {
 		// A request always gets an answer; a notification's empty 202 stays empty.
-		return errorReply(msg, "jk engine closed the call before answering"), nil
+		return errorReply(msg, "jkd closed the call before answering"), nil
 	}
 	return a.body, nil
 }
@@ -541,7 +541,7 @@ func (b *bridge) renew(ctx context.Context, gone, msg string) (bool, error) {
 	b.mu.Lock()
 	after := b.version
 	b.mu.Unlock()
-	b.logf("the engine no longer knew the session; renewed it")
+	b.logf("jkd no longer knew the session; renewed it")
 	if before != "" && after != "" && before != after {
 		// jk updated itself: the new daemon may serve other tools, so the client reads them again.
 		b.out.write(toolsChanged)

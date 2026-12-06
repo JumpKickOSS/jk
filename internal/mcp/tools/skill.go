@@ -186,8 +186,8 @@ var skillPages embed.FS
 // coreTopics is the neutral topics in reading order; topicAliases the names an agent may ask
 // them by.
 var (
-	coreTopics   = []string{"code", "dependencies", "tests", "workspaces", "lockfile", "engine"}
-	topicAliases = map[string]string{"daemon": "engine", "deps": "dependencies", "lock": "lockfile", "workspace": "workspaces", "test": "tests"}
+	coreTopics   = []string{"code", "dependencies", "tests", "workspaces", "lockfile", "daemon"}
+	topicAliases = map[string]string{"deps": "dependencies", "lock": "lockfile", "workspace": "workspaces", "test": "tests"}
 )
 
 func page(name string) string {

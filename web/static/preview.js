@@ -94,7 +94,7 @@ export const previewMethods = {
    * Remote http(s): leave the absolute URL on the tag. Do <b>not</b> set {@code crossorigin}
    *  (that forces a CORS fetch and breaks github.com/user-attachments / many badge CDNs).
    *  {@code referrerpolicy=no-referrer} helps hosts that soft-block hotlinks by Referer.
-   *  We intentionally skip the engine image proxy for remotes — GH user-attachments often 404
+   *  We intentionally skip the daemon image proxy for remotes — GH user-attachments often 404
    *  server-side, and a failed proxy + {@code crossorigin} fallback was the CORS error loop.
    * Relative: auth-fetch workspace raw bytes → blob: URL.
    * Works on the parsed preview in place; a superseded render keeps none of its blob: URLs.

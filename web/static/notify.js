@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// Telling the person about a decision once. The engine picks one channel per decision from what
+// Telling the person about a decision once. The daemon picks one channel per decision from what
 // each dashboard tab reports over its event stream: in the page when a tab is active, a browser
-// notification from a tab that may show one, the engine's native notification otherwise.
+// notification from a tab that may show one, the daemon's native notification otherwise.
 //
 // Active means visible, focused, and used (a mouse or key input) within the last two minutes, the
-// engine's IDLE_AFTER; the page keeps its own last-input time, so no browser permission is asked.
+// daemon's IDLE_AFTER; the page keeps its own last-input time, so no browser permission is asked.
 // A dashboard showing on a second monitor while the person types in their editor is visible but not
 // active, and the operating system's notification still reaches them.
 //
 // The stream opens with a `presence` frame naming it and repeats it as a ping; the tab answers each
 // with `POST /api/events/<stream>` and its state, and answers again whenever its visibility, focus
-// or permission changes and when it turns idle or active. The engine sends the chosen tab a
+// or permission changes and when it turns idle or active. The daemon sends the chosen tab a
 // `notify` frame; every tab closes a settled decision's notification by its tag.
 //
 // In the page, a notification wiggles the bell once (a highlight under reduced motion) and shows a
@@ -35,13 +35,13 @@ import { choiceBody, decisionChoices, decisionHash, frameDecision } from './deci
 import { isOpen } from './needs.js';
 import { SSE } from './wire.js';
 
-/** The notification's title, as the engine's native notification reads. */
+/** The notification's title, as the daemon's native notification reads. */
 export const NOTIFY_TITLE = 'JumpKick needs you';
 
 /** How long the bell's wiggle (or its reduced-motion highlight) lasts. */
 export const PULSE_MS = 1600;
 
-/** How long a tab stays active after the person's last input; the engine's IDLE_AFTER. */
+/** How long a tab stays active after the person's last input; the daemon's IDLE_AFTER. */
 export const IDLE_MS = 120_000;
 
 /** How long the preview card under the bell stays, unless hovered. */
@@ -109,8 +109,8 @@ export function isActive(state) {
 }
 
 /**
- * What this tab does with a decision the engine asked it to notify: `in-app` when it is active
- * after all (the page shows it), `browser` when it may notify, else `none`. The engine chose from
+ * What this tab does with a decision the daemon asked it to notify: `in-app` when it is active
+ * after all (the page shows it), `browser` when it may notify, else `none`. The daemon chose from
  * the last report; this keeps a tab that changed since from notifying wrongly.
  */
 export function pageChannel(state) {
@@ -390,7 +390,7 @@ export const notifyMethods = {
   },
   /**
    * Follows the person's use of this tab: input marks it used, focus and blur report, and the tab
-   * reports again when it turns idle, so the engine never thinks an abandoned tab is in use.
+   * reports again when it turns idle, so the daemon never thinks an abandoned tab is in use.
    */
   watchPresence(win, doc) {
     const input = (e) => this.noteInput(e && e.type === 'keydown');
@@ -415,11 +415,11 @@ export const notifyMethods = {
       else this.presenceChanged();
     }, wait);
   },
-  /** Focus, visibility or idleness changed: report when it changes what the engine should do. */
+  /** Focus, visibility or idleness changed: report when it changes what the daemon should do. */
   presenceChanged() {
     this.reportPresence();
   },
-  /** Tells the engine how this tab stands; quiet when the stream has gone (the next one reports). */
+  /** Tells the daemon how this tab stands; quiet when the stream has gone (the next one reports). */
   async reportPresence() {
     const stream = this._stream;
     if (!stream) return;
@@ -429,7 +429,7 @@ export const notifyMethods = {
     try {
       await post('/api/events/' + encodeURIComponent(stream), state);
     } catch {
-      // The stream ended or the engine went away; its reconnect names a new stream.
+      // The stream ended or the daemon went away; its reconnect names a new stream.
     }
   },
   /** The bell's ask, on a click only: the browser's prompt, then the answer reported. */

@@ -32,16 +32,16 @@ export function isBuildLikeKind(kind) {
 
 /**
  * Fold one SSE event into the newest-first card list, mutating and returning it.
- * An event is `{type, data, at}` where `data` is the parsed flat JSON payload the engine
+ * An event is `{type, data, at}` where `data` is the parsed flat JSON payload the daemon
  * publishes and `at` is the client-clock receipt time (fold stays clock-free and pure):
  * request-start/finish carry jid/kind/dir (+ coord on start when the project's jk.toml
  * parses; + success/cancelled/millis on finish); module/step/output/plan events carry
  * jid/dir plus their specifics.
  */
 /**
- * Latch the card's client-epoch start anchor. `startedAt` is engine wall clock; comparing it
+ * Latch the card's client-epoch start anchor. `startedAt` is daemon wall clock; comparing it
  * with the browser clock on a skewed remote dashboard shifts elapsed/bar/deadline by the skew
- *. When a frame carries the engine's own `serverNow`, elapsed = serverNow - startedAt
+ *. When a frame carries the daemon's own `serverNow`, elapsed = serverNow - startedAt
  * is skew-free and receipt time converts it to the client epoch. Earliest wins, like startedAt.
  */
 function noteStartAnchor(card, d, at) {
@@ -53,7 +53,7 @@ function noteStartAnchor(card, d, at) {
   }
 }
 
-/** Client-epoch start for elapsed math — engine-epoch startedAt is only a last resort. */
+/** Client-epoch start for elapsed math — daemon-epoch startedAt is only a last resort. */
 export function startAnchor(card) {
   return card.startedAtClient ?? card.startedAt ?? null;
 }
@@ -62,7 +62,7 @@ export function foldEvent(cards, event) {
   const d = event.data || {};
   switch (event.type) {
     case SSE.requestQueued: {
-      // Admitted to the engine's memory queue, not yet to its heap: a card with no clock running.
+      // Admitted to the daemon's memory queue, not yet to its heap: a card with no clock running.
       // request-start for the same jid turns it live; request-finish (cancelled) resolves it.
       if (!isBuildLikeKind(d.kind || 'build')) break;
       if (cards.find((c) => c.id === d.jid)) break;
@@ -72,8 +72,8 @@ export function foldEvent(cards, event) {
     }
     case SSE.requestStart: {
       if (!isBuildLikeKind(d.kind || 'build')) break;
-      // Engine startedAt (admission) beats client receipt time — late join / rehydrate must match TUI.
-      const engineStart =
+      // Daemon startedAt (admission) beats client receipt time — late join / rehydrate must match TUI.
+      const daemonStart =
         typeof d.startedAt === 'number' && d.startedAt > 0 ? d.startedAt : null;
       // Already attached (SSE connect rehydrate replayed, or this tab started the job).
       const attached = cards.find((c) => c.id === d.jid);
@@ -81,10 +81,10 @@ export function foldEvent(cards, event) {
         if (attached.state === 'queued') {
           attached.state = 'running';
           attached.ahead = null;
-          attached.startedAt = engineStart ?? event.at ?? null;
+          attached.startedAt = daemonStart ?? event.at ?? null;
         }
-        if (engineStart != null && (attached.startedAt == null || engineStart < attached.startedAt)) {
-          attached.startedAt = engineStart;
+        if (daemonStart != null && (attached.startedAt == null || daemonStart < attached.startedAt)) {
+          attached.startedAt = daemonStart;
         }
         noteStartAnchor(attached, d, event.at);
         if (attached.startedAtClient == null && event.at != null) attached.startedAtClient = event.at;
@@ -111,8 +111,8 @@ export function foldEvent(cards, event) {
         existing.id = d.jid; // prefer live jid for subsequent SSE
         if (d.coord) existing.coord = d.coord;
         if (d.projectId) existing.projectId = d.projectId;
-        if (engineStart != null && (existing.startedAt == null || engineStart < existing.startedAt)) {
-          existing.startedAt = engineStart;
+        if (daemonStart != null && (existing.startedAt == null || daemonStart < existing.startedAt)) {
+          existing.startedAt = daemonStart;
         }
         noteStartAnchor(existing, d, event.at);
         if (typeof d.progress === 'number') {
@@ -134,23 +134,23 @@ export function foldEvent(cards, event) {
         trigger: d.trigger || null,
         session: d.session || null,
         state: 'running',
-        startedAt: engineStart ?? event.at ?? null,
+        startedAt: daemonStart ?? event.at ?? null,
         // Client-epoch anchor: skew-corrected when serverNow rides the frame, else a
         // live request-start's receipt time is the admission instant to within transit latency.
         startedAtClient:
-          engineStart != null && typeof d.serverNow === 'number' && d.serverNow >= engineStart
-            ? (event.at ?? Date.now()) - (d.serverNow - engineStart)
+          daemonStart != null && typeof d.serverNow === 'number' && d.serverNow >= daemonStart
+            ? (event.at ?? Date.now()) - (d.serverNow - daemonStart)
             : event.at ?? null,
         finishedAt: null,
         millis: null,
         cancelled: false,
-        success: null, // tri-state: null = engine didn't say (socket requests) — derive from modules
+        success: null, // tri-state: null = daemon didn't say (socket requests) — derive from modules
         // Every build is a list of module rows (a single-project build has one, keyed by the empty
         // SINGLE_PLAN_DIR); each row carries its OWN step chain, so the card shows a chain per
         // module rather than one merged strip.
         modules: [],
         // Fine-grained per-module plan ticks (detail only). Request-level bar uses
-        // progressPercent from engine workspace-progress — dumb client, no re-sum.
+        // progressPercent from daemon workspace-progress — dumb client, no re-sum.
         mods: {},
         planWeight: 0,
         progressPercent: typeof d.progress === 'number' ? d.progress : null,
@@ -224,7 +224,7 @@ export function foldEvent(cards, event) {
         card.progressDen = d.denominator || 0;
         if (typeof d.progress === 'number') {
           card.progressPercent = d.progress;
-          // Floor the painted bar at the engine's weighted % so a late-join clock seed cannot
+          // Floor the painted bar at the daemon's weighted % so a late-join clock seed cannot
           // flash 0% when the build is already mid-flight (then clock/adaptive climb from there).
           const floor = Math.min(99, Math.round(d.progress));
           if (typeof card.peakPct !== 'number' || floor > card.peakPct) card.peakPct = floor;
@@ -237,7 +237,7 @@ export function foldEvent(cards, event) {
         const rem = typeof d.remainingMs === 'number' && d.remainingMs >= 0 ? d.remainingMs : null;
         if (rem != null) {
           card.residualRemainingMs = rem;
-          // On hold the engine's countdown stands still: anchor it where the hold began, so the
+          // On hold the daemon's countdown stands still: anchor it where the hold began, so the
           // resume shift (hold-end) brings it back exactly where it stood.
           card.residualAt = card.holdSince != null ? card.holdSince : (event.at ?? Date.now());
           // The estimate's likely range rides the residual as gaps below and above it, so it
@@ -252,7 +252,7 @@ export function foldEvent(cards, event) {
             // remainingMs 0 = effectively done — leave unseeded rather than count down R0.
             if (rem > 0) {
               card.r0Ms = rem;
-              // Anchor R0 to engine start when known so clock progress = elapsed/(elapsed+remaining)
+              // Anchor R0 to daemon start when known so clock progress = elapsed/(elapsed+remaining)
               // matches the TUI after a mid-build join (not "since this tab connected").
               card.r0At = startAnchor(card) ?? event.at ?? Date.now();
             }
@@ -284,7 +284,7 @@ export function foldEvent(cards, event) {
       break;
     }
     case EVENT.suspended: {
-      // The engine was not running (the machine slept, the engine was stopped): like a hold that
+      // The daemon was not running (the machine slept, the daemon was stopped): like a hold that
       // already ended, the time comes off the countdown's anchors, so it resumes where it stood.
       const card = resolveCard(cards, d);
       const away = typeof d.suspendedMs === 'number' ? Math.max(0, d.suspendedMs) : 0;
@@ -407,7 +407,7 @@ export function foldEvent(cards, event) {
 }
 
 /**
- * Atomically apply an engine mid-flight snapshot: identity, progress/ETA anchors, and phase
+ * Atomically apply a daemon mid-flight snapshot: identity, progress/ETA anchors, and phase
  * chains. Idempotent with history seed and subsequent live events.
  */
 function applyRunSnapshot(cards, d, at) {
@@ -435,7 +435,7 @@ function applyRunSnapshot(cards, d, at) {
   });
   const card = resolveCard(cards, d);
   if (!card) return;
-  // The engine sends the journal id — apply it so dedupe/delete reconciliation works even for
+  // The daemon sends the journal id — apply it so dedupe/delete reconciliation works even for
   // runs without a buildNumber (e.g. lock jobs), instead of waiting for a history GET.
   if (typeof d.historyId === 'string' && d.historyId && !card.historyId) card.historyId = d.historyId;
   if (typeof d.startedAt === 'number' && d.startedAt > 0) {
@@ -450,7 +450,7 @@ function applyRunSnapshot(cards, d, at) {
   if (typeof d.numerator === 'number') card.progressNum = d.numerator;
   if (typeof d.denominator === 'number' && d.denominator > 0) card.progressDen = d.denominator;
   applyLiveEtaFields(card, d);
-  // Take the snapshot's phase chains when present — they are the engine's current truth for
+  // Take the snapshot's phase chains when present — they are the daemon's current truth for
   // chains and progress (history stub is empty; live card may still be empty if this is the
   // first frame) — but MERGE into existing rows: the snapshot never carries diagnostics or
   // didWork, which are published exactly once as live events, so a reconnect replace would
@@ -508,7 +508,7 @@ function mergeSnapshotModules(existing, snapshot) {
 }
 
 /**
- * Aggregate numerator for the request bar. Prefers engine workspace-progress units;
+ * Aggregate numerator for the request bar. Prefers daemon workspace-progress units;
  * falls back to summing module ticks only when no aggregate event has arrived yet.
  */
 /**
@@ -536,7 +536,7 @@ export function weightNumerator(card) {
 }
 
 /**
- * Aggregate denominator for the request bar. Prefers engine workspace-progress; else plan weight
+ * Aggregate denominator for the request bar. Prefers daemon workspace-progress; else plan weight
  * or sum of module dens (legacy fallback).
  */
 export function weightDenominator(card) {
@@ -548,13 +548,13 @@ export function weightDenominator(card) {
 
 /**
  * Seed the feed with persisted history records (the `/api/history` array of full `record.json`
- * objects) so a reload or an engine restart doesn't lose past builds. Idempotent and safe to call
+ * objects) so a reload or a daemon restart doesn't lose past builds. Idempotent and safe to call
  * repeatedly (on load and after every reconnect): a run already present as a live SSE card is not
  * duplicated — instead the live card is tagged with its `historyId` so it becomes deletable. Live
- * cards key on the numeric engine request id (which resets per engine start); history entries key on
+ * cards key on the numeric daemon request id (which resets per daemon start); history entries key on
  * the durable string id, so the two never collide. A finished record is reconciled by (dir,
  * buildNumber) — structurally, since `finishedAt` on a live card is browser receipt time while the
- * record carries engine time, and clock skew on a remote dashboard would otherwise duplicate every
+ * record carries daemon time, and clock skew on a remote dashboard would otherwise duplicate every
  * finished build; the ±2s time window remains only as a fallback for cards without a buildNumber.
  * A running stub is matched by its request id alone.
  */
@@ -565,7 +565,7 @@ export function seedFromHistory(cards, records) {
     const live = cards.find(
       (c) =>
         c.historyId === rec.id ||
-        // A running stub is the engine's in-flight request: it matches the card of that request
+        // A running stub is the daemon's in-flight request: it matches the card of that request
         // and nothing else, since two runs of one project can share a directory and a number.
         (rec.running && typeof stubId === 'number' && stubId > 0 && c.id === stubId) ||
         (!rec.running &&
@@ -604,10 +604,10 @@ export function seedFromHistory(cards, records) {
         const finals = historyModules(rec);
         if (finals.length > 0) live.modules = mergeSnapshotModules(live.modules, finals);
       }
-      // Enriched history carries the engine jid (stored records keep requestId) — rebind a stub.
+      // Enriched history carries the daemon jid (stored records keep requestId) — rebind a stub.
       const liveId = rec.jid ?? rec.requestId;
       if (rec.running && typeof liveId === 'number' && liveId > 0) live.id = liveId;
-      // Prefer engine admission time over browser receipt of a late request-start.
+      // Prefer daemon admission time over browser receipt of a late request-start.
       if (typeof rec.startedAt === 'number' && rec.startedAt > 0) {
         if (live.startedAt == null || rec.startedAt < live.startedAt) live.startedAt = rec.startedAt;
       }
@@ -638,7 +638,7 @@ export function seedFromHistory(cards, records) {
 /** One persisted record → a card matching {@link foldEvent}'s shape (finished or still running). */
 export function historyCard(rec) {
   const running = !!rec.running;
-  // Prefer the live engine jid (enriched by GET /api/history) so SSE events rebind without
+  // Prefer the live daemon jid (enriched by GET /api/history) so SSE events rebind without
   // waiting for a second request-start after a hard refresh mid-build.
   const liveId = rec.jid ?? rec.requestId;
   const id = running && typeof liveId === 'number' && liveId > 0 ? liveId : 'h:' + rec.id;
@@ -663,7 +663,7 @@ export function historyCard(rec) {
     startedAtClient: null,
     finishedAt: running ? null : rec.finishedAt ?? null,
     millis: running || rec.millis == null ? null : workMillis(rec),
-    suspendedMs: rec.suspendedMillis || 0, // the machine slept or the engine was stopped while it ran
+    suspendedMs: rec.suspendedMillis || 0, // the machine slept or the daemon was stopped while it ran
     cancelled: !!rec.cancelled,
     success: running ? null : typeof rec.success === 'boolean' ? rec.success : null,
     modules: historyModules(rec),
@@ -683,7 +683,7 @@ export function historyCard(rec) {
 }
 
 /**
- * Apply engine residual / R0 fields from an enriched history row (or equivalent) so countdown and
+ * Apply daemon residual / R0 fields from an enriched history row (or equivalent) so countdown and
  * clock progress match a tab that watched from request-start. {@code remainingMs} is current as of
  * this response — stamp residualAt to now so deadline = elapsed + remaining.
  */
@@ -715,9 +715,9 @@ function applyLiveEtaFields(card, rec) {
 }
 
 /**
- * Byte counters off a `request-finish` event. The engine keeps the SSE payload flat (one scalar per
+ * Byte counters off a `request-finish` event. The daemon keeps the SSE payload flat (one scalar per
  * key, like the wire protocol), so the four counters arrive as `*Bytes` fields; `record.json` nests
- * them under `io` instead (see {@link normalizeIo}). Null when the run moved nothing — the engine
+ * them under `io` instead (see {@link normalizeIo}). Null when the run moved nothing — the daemon
  * omits the fields rather than sending zeros.
  */
 function ioOf(d) {
@@ -817,7 +817,7 @@ function historyModules(rec) {
       const steps = toSteps(m.tasks);
       let state;
       if (typeof m.finished === 'boolean') {
-        // Engine's explicit lifecycle bit: success=false alone was ambiguous between
+        // Daemon's explicit lifecycle bit: success=false alone was ambiguous between
         // "still running" and "failed", and a module-level failure with no FAIL task was
         // misclassified as running by the status-guessing below.
         state = !m.finished
@@ -864,7 +864,7 @@ function historyModules(rec) {
         // Preserve journal order as a tie-break (later modules slightly higher lastActivity).
         lastActivity: activity + i,
       };
-      // Carry the engine's cache-check bit so checked rendering survives merges.
+      // Carry the daemon's cache-check bit so checked rendering survives merges.
       if (typeof m.didWork === 'boolean') row.didWork = m.didWork;
       return row;
     });
@@ -918,7 +918,7 @@ function boundDiagnostics(list) {
 
 
 /**
- * Find the card for an SSE payload. Live cards key on the numeric engine {@code jid}.
+ * Find the card for an SSE payload. Live cards key on the numeric daemon {@code jid}.
  * After a hard refresh mid-build the journal seeds a stub with id {@code h:<historyId>} — rebind
  * that stub to the live jid on the first matching event so progress/ETA/finish attach.
  */
@@ -1021,7 +1021,7 @@ function stepRow(card, dir, step, phase, at) {
 }
 
 /**
- * Step wall-clock from a finish payload: the engine's {@code millis} when it sent one, else the
+ * Step wall-clock from a finish payload: the daemon's {@code millis} when it sent one, else the
  * client's receipt delta from {@code task-start}.
  */
 function stepMillisOf(d, row, at) {
@@ -1042,7 +1042,7 @@ export function stepTimingLabel(step) {
   return t ? step.name + ' (' + t + ')' : step.name;
 }
 
-/** A card for a job waiting in the engine's memory queue; {@code ahead} is its place in line. */
+/** A card for a job waiting in the daemon's memory queue; {@code ahead} is its place in line. */
 function queuedCard(d, at) {
   return {
     id: d.jid,
@@ -1091,7 +1091,7 @@ export function downloadsOf(d) {
   return { settled, planned, files: d.files || 0, bytes, inflight, rows };
 }
 
-/** A run record's working time: its wall less the time its engine was suspended. */
+/** A run record's working time: its wall less the time its daemon was suspended. */
 function workMillis(rec) {
   return Math.max(0, (rec.millis || 0) - (rec.suspendedMillis || 0));
 }

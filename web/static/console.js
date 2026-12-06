@@ -145,7 +145,7 @@ export function foldEpisodeIntoRail(sessions, frame) {
  * replaced or appended in number order, an action appended once by `seq`, the session row
  * replaced. A frame for another session leaves the page as it was. Returns a new object.
  */
-/** Episodes a session page holds, newest first: as many as the engine keeps and serves. */
+/** Episodes a session page holds, newest first: as many as the daemon keeps and serves. */
 export const EPISODES_KEPT = 50;
 
 export function foldIntoDetail(detail, type, frame) {
@@ -174,7 +174,7 @@ export function foldIntoDetail(detail, type, frame) {
 }
 
 /**
- * When the engine published a console frame, and what the frame names, for the event-latency
+ * When the daemon published a console frame, and what the frame names, for the event-latency
  * mark: an `action` frame goes out as its call ends (`at + millis`), a `decision` frame as the
  * decision opens (`createdAt`). `{ kind, id, publishedAt }`, or null for any other frame and for a
  * decision frame that settles one.
@@ -385,10 +385,10 @@ export function changedFiles(records) {
 /**
  * The selected episode's header: title and its source, outcome, number of how many, the attempts
  * arc, wall (to now while working), time in jk (the actions' and runs' walls), files changed, and
- * what it saved (its receipt, null from an engine that serves none). An open episode is working
+ * what it saved (its receipt, null from a daemon that serves none). An open episode is working
  * only while its session is live or one of its runs is in flight, the rule the rail's
  * {@link railState} keeps; otherwise it reads idle and its wall stops at its last fact, so a page
- * that missed the engine settling it never counts up forever.
+ * that missed the daemon settling it never counts up forever.
  */
 export function episodeHeader(episode, { timeline = [], records = [], episodes = [], session = null, now = Date.now() } = {}) {
   if (!episode) return null;
@@ -603,11 +603,11 @@ export function projectSessionRows(sessions, projectId) {
   return rows;
 }
 
-/** Most actions the session page holds: past it the oldest are left on the engine. */
+/** Most actions the session page holds: past it the oldest are left on the daemon. */
 export const SESSION_ACTIONS_MAX = LIST_CAP;
 
 /**
- * One session's detail with every action, oldest first: the engine answers a page at a time and
+ * One session's detail with every action, oldest first: the daemon answers a page at a time and
  * names the older page's cursor in `next`, so a session past one page was cut to its newest actions
  * and its counts and timeline undercounted. Pages are fetched until none is older or the cap is met.
  */

@@ -11,7 +11,7 @@ import { isImagePath } from './paths.js';
 import { buildProjectHash } from './route.js';
 import { plainRows } from './tree.js';
 
-/** What the dialog says for a read the engine refused: `{ status, error }` from api.js. */
+/** What the dialog says for a read the daemon refused: `{ status, error }` from api.js. */
 export function viewerMessage(err) {
   const status = err && err.status;
   if (status === 404) return 'This file is not there any more: it was moved or deleted after this edit.';
@@ -24,7 +24,7 @@ export function viewerMessage(err) {
 export const FileViewer = {
   props: {
     projectId: { type: String, required: true },
-    /** The checkout the path is relative to; the engine needs it when the id has several. */
+    /** The checkout the path is relative to; the daemon needs it when the id has several. */
     dir: { type: String, default: null },
     path: { type: String, required: true },
     /** `gone` when the edit deleted the file: there is nothing to read. */

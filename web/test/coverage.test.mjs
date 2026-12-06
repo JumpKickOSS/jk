@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Coverage block on a run: the record's `coverage[]` rows become the same figures the results
 // file prints (percent, counts, signed points against the previous coverage run) and a link that
-// opens the HTML report the engine serves.
+// opens the HTML report the daemon serves.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

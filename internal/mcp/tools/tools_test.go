@@ -918,7 +918,7 @@ func TestSkill(t *testing.T) {
 	if res := c.Tool("skill", map[string]any{"topic": "history"}); !strings.HasPrefix(res.Text, "`history` is an MCP tool, not a topic: skill(tool=\"history\", args={…}) runs it.") {
 		t.Errorf("tool topic: %.120q", res.Text)
 	}
-	if res := c.Tool("skill", map[string]any{"topic": "cooking"}); res.Text != "No skill topic `cooking`. Topics: code, dependencies, tests, workspaces, lockfile, engine; no topic gives the core.\n" || res.IsError {
+	if res := c.Tool("skill", map[string]any{"topic": "cooking"}); res.Text != "No skill topic `cooking`. Topics: code, dependencies, tests, workspaces, lockfile, daemon; no topic gives the core.\n" || res.IsError {
 		t.Errorf("unknown topic: %+v", res)
 	}
 	if res := c.Tool("skill", map[string]any{"topic": "daemon"}); !strings.HasPrefix(res.Text, "# Daemon") {
@@ -944,7 +944,7 @@ func TestSkillPagesBudgetsAndPacks(t *testing.T) {
 	if strings.Contains(sk.Core(), "\r") {
 		t.Errorf("SKILL.md holds a CR")
 	}
-	if !slices.Equal(sk.Topics(), []string{"code", "dependencies", "tests", "workspaces", "lockfile", "engine", "layout"}) {
+	if !slices.Equal(sk.Topics(), []string{"code", "dependencies", "tests", "workspaces", "lockfile", "daemon", "layout"}) {
 		t.Errorf("topics %v", sk.Topics())
 	}
 	for _, name := range sk.Topics() {
