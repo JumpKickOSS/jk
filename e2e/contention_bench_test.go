@@ -4,11 +4,13 @@ package e2e
 
 import (
 	"bufio"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +27,17 @@ import (
 // holdEnv makes this test binary a memory holder (contendHold) instead of a test run.
 const holdEnv = "JK_E2E_HOLD_BYTES"
 
+// burnEnv makes this test binary burn that many threads of CPU (contendBurn) instead.
+const burnEnv = "JK_E2E_BURN_THREADS"
+
 func init() {
+	if v := os.Getenv(burnEnv); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			os.Exit(2)
+		}
+		contendBurn(n)
+	}
 	if v := os.Getenv(holdEnv); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n <= 0 {
@@ -35,7 +47,7 @@ func init() {
 	}
 }
 
-// contendHold takes n bytes of anonymous memory, touches every page, says "held" on stdout and
+// contendHold takes n bytes of anonymous memory, writes every byte, says "held" on stdout and
 // keeps them until it is killed (or its parent dies: Pdeathsig).
 func contendHold(n int64) {
 	b, err := syscall.Mmap(-1, 0, int(n), syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
@@ -43,13 +55,33 @@ func contendHold(n int64) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(3)
 	}
-	for i := 0; i < len(b); i += 4096 {
-		b[i] = byte(i)
+	// Incompressible: a zram swap device would otherwise keep the pages for nothing.
+	x := uint64(0x9E3779B97F4A7C15)
+	for i := 0; i+8 <= len(b); i += 8 {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		binary.LittleEndian.PutUint64(b[i:], x)
 	}
 	fmt.Println("held")
 	for {
 		time.Sleep(time.Hour)
 	}
+}
+
+// contendBurn keeps n threads busy until it is killed.
+func contendBurn(n int) {
+	runtime.GOMAXPROCS(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			x := uint64(i)
+			for {
+				x = x*6364136223846793005 + 1
+			}
+		}()
+	}
+	fmt.Println("held")
+	select {}
 }
 
 // TestContention is the contention rig (JK-WP3BG): real jobs run while a holder process keeps a
@@ -74,6 +106,18 @@ func TestContention(t *testing.T) {
 	}
 	scenarios := strings.Split(scen, ",")
 	holds := parseList(t, envOr("JK_E2E_CONTEND_HOLDS", "0"))
+	// JK_E2E_CONTEND_BURN: outside CPU load instead, threads kept busy ("12,24"); each value runs
+	// as a hold would, written "<n>cpu" (a negative hold inside).
+	if b := os.Getenv("JK_E2E_CONTEND_BURN"); b != "" {
+		holds = nil
+		for _, f := range strings.Split(b, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			holds = append(holds, -int64(n))
+		}
+	}
 	holdAt, _ := strconv.Atoi(envOr("JK_E2E_CONTEND_HOLD_AT", "0"))
 	pairs, _ := strconv.Atoi(envOr("JK_E2E_CONTEND_PAIRS", "3"))
 	type arm struct{ name, env string }
@@ -247,12 +291,15 @@ func contendRun(t *testing.T, e *env, out *rtOut, scenario string, names []strin
 	var holder *exec.Cmd
 	holderDone := make(chan struct{})
 	startHolder := func() {
-		if hold <= 0 {
+		if hold == 0 {
 			return
 		}
 		self, _ := os.Executable()
 		holder = exec.Command(self)
 		holder.Env = []string{holdEnv + "=" + strconv.FormatInt(hold, 10)}
+		if hold < 0 {
+			holder.Env = []string{burnEnv + "=" + strconv.FormatInt(-hold, 10)}
+		}
 		holder.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 		stdout, _ := holder.StdoutPipe()
 		if err := holder.Start(); err != nil {
@@ -289,7 +336,7 @@ func contendRun(t *testing.T, e *env, out *rtOut, scenario string, names []strin
 	t0 := time.Now()
 	var late *time.Timer
 	lateStarted := make(chan struct{})
-	if holdAt > 0 && hold > 0 {
+	if holdAt > 0 && hold != 0 {
 		late = time.AfterFunc(time.Duration(holdAt)*time.Second, func() { startHolder(); close(lateStarted) })
 	}
 	res := make([]result, len(names))
@@ -339,7 +386,7 @@ func contendRun(t *testing.T, e *env, out *rtOut, scenario string, names []strin
 		passed, failed, _, _ := jkCasesFile(events)
 		text := readOr(events)
 		rec.Retries += strings.Count(text, `"core:memory-retry"`)
-		rec.Holds += strings.Count(text, `waiting for memory`) + strings.Count(text, `"hold":"memory"`)
+		rec.Holds += strings.Count(text, `"for":"memory:`)
 		rec.GaveUp += strings.Count(text, "gave up")
 		rec.Jobs = append(rec.Jobs, jobRec{n, r.code, r.wall.Seconds(), passed, failed})
 		ok := r.code == 0 || (r.code == 4 && n == "assertj" && failed < 100)
@@ -386,7 +433,10 @@ func parseList(t *testing.T, s string) []int64 {
 }
 
 func sizeTag(n int64) string {
-	if n <= 0 {
+	if n < 0 {
+		return fmt.Sprintf("%dcpu", -n)
+	}
+	if n == 0 {
 		return "quiet"
 	}
 	return fmt.Sprintf("%gg", float64(n)/(1<<30))
