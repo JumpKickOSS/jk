@@ -81,8 +81,8 @@ type WorkerHelloParams struct {
 
 // WorkerHelloResult answers worker/hello.
 type WorkerHelloResult struct {
-	// Contract is the contract version the worker speaks; omitted, pack/1.
-	Contract    string `json:"contract,omitempty"`
+	// Contract is the contract version the worker speaks (ContractVersion).
+	Contract    string `json:"contract"`
 	PID         int    `json:"pid"`
 	Runtime     string `json:"runtime,omitempty"`
 	Concurrency int    `json:"concurrency"`
@@ -159,17 +159,11 @@ type MaterialOutput struct {
 
 // ExecuteResult answers worker/execute.
 type ExecuteResult struct {
-	Exec     string `json:"exec"`
-	Status   string `json:"status"` // succeeded, failed, cancelled
-	ExitCode *int   `json:"exitCode,omitempty"`
-	// Deprecated: DurationMs, PeakRSSBytes and Errors are read by nothing (jkd times the step
-	// itself, a worker's memory comes in worker/report, errors are its diagnostics); jkd ignores
-	// them and they leave the contract at pack/2. Workers should stop sending them.
-	DurationMs   int64            `json:"durationMs,omitempty"`
-	PeakRSSBytes int64            `json:"peakRssBytes,omitempty"`
-	Outputs      []ProducedOutput `json:"outputs,omitempty"`
-	Errors       int              `json:"errors,omitempty"`
-	Retire       bool             `json:"retire,omitempty"`
+	Exec     string           `json:"exec"`
+	Status   string           `json:"status"` // succeeded, failed, cancelled
+	ExitCode *int             `json:"exitCode,omitempty"`
+	Outputs  []ProducedOutput `json:"outputs,omitempty"`
+	Retire   bool             `json:"retire,omitempty"`
 	// Uncacheable says why the result must not be stored: the execution was found to read what
 	// the action's key does not hold. jkd stores nothing for it; the result still counts.
 	Uncacheable string `json:"uncacheable,omitempty"`

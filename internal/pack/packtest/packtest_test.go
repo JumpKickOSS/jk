@@ -112,7 +112,7 @@ func badHost(desc protocol.Descriptor, actions []protocol.Action, answerUnknown 
 }
 
 func TestFlawedPacksAreReported(t *testing.T) {
-	good := protocol.Descriptor{Pack: "bad", Version: "1", Depth: "intercept", Resolution: "none",
+	good := protocol.Descriptor{Contract: protocol.ContractVersion, Pack: "bad", Version: "1", Depth: "intercept", Resolution: "none",
 		StepKinds: []protocol.StepKindDecl{{Kind: "bad:run"}}}
 	okAction := protocol.Action{ID: "m:run", Member: "m", Kind: "bad:run", Key: protocol.KeyMaterial{Version: "1"},
 		Outputs: []protocol.OutputDecl{{Name: "o", Path: "o", Kind: "file"}},

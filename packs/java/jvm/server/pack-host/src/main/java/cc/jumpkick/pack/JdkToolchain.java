@@ -44,7 +44,6 @@ final class JdkToolchain {
         return J.obj(
                 "kind", KIND,
                 "label", "JDK",
-                "softPin", true,
                 "level", J.obj("components", 1, "compat", "floor"),
                 "identity", "{vendor}-{version}",
                 "channels", J.list("lts"),

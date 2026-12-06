@@ -61,7 +61,8 @@ func TestPackDirs(t *testing.T) {
 func staticDescriptor(t *testing.T, kindHome string) protocol.Descriptor {
 	t.Helper()
 	return protocol.Descriptor{
-		Pack: "acme", Version: "1.0.0", Depth: protocol.DepthOwn, Resolution: "own",
+		Contract: protocol.ContractVersion,
+		Pack:     "acme", Version: "1.0.0", Depth: protocol.DepthOwn, Resolution: "own",
 		Manifest: protocol.ManifestUse{Toolchain: "acmert", Keys: []string{"deps"}},
 		Toolchains: []protocol.ToolchainKindDecl{{
 			Kind: "acmert", Level: protocol.ToolchainLevel{Components: 1}, Identity: "{version}",

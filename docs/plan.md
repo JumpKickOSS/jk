@@ -2264,8 +2264,8 @@ s). macOS and Windows not run.
 
 **The pack and worker contracts** (review K1–K9, branch `contracts`; `protocol/README.md`,
 `docs/writing-a-pack.md`). Done, each with a test that failed before:
-- *Version.* `pack/1` in both handshakes with a stated rule (a major only adds optional fields,
-  methods and event types); jkd refuses another major and takes none as `pack/1`.
+- *Version.* `pack/2` in both handshakes, required; jkd refuses another version or none. Before
+  1.0 jkd and its packs change together, so nothing reads an earlier version (`protocol/README.md`).
 - *Where inputs and outputs live (K1).* Path and glob inputs relative to the workspace root
   (`base: workspace`, keyed `//<path>`), glob `exclude`; outputs in the source tree (`base:
   member|workspace`) for packs at intercept, delegate or observe depth, owned by jkd (cleared before
@@ -2380,7 +2380,7 @@ TypeScript 7.1 API in bulk (nest, 1,841 files: 8.0–8.2 s, 2.4 GiB peak; the 6.
 package manager's scripts as keyed actions; plain JavaScript compiler-inferred plus runtime answers.
 Nothing of it is built.
 
-**Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/1`) but not
+**Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/2`) but not
 frozen.
 
 **Kotlin, Scala and Groovy (branch `langs`, worker C2, 2026-11-28; `e2e/BENCH.md` "Branch
@@ -2466,9 +2466,7 @@ cold build, +241 with one action: jkd holds the graph beside it).
    Groovy syntactic tier for the edited, unbuilt file; inline calls; the frameworks the bridge still refuses (Quarkus'
    augmentation, Helidon's binding on JDK 27, JavaFX's module path for tests and `jk run`); the
    `langs` worker's collector and heap measured on a larger member.
-7. The Java host onto `pack/1` (`server/pack-host`): answer `"contract": "pack/1"` in its
-   descriptor and `worker/hello`; stop sending `packageSystems`, `softPin`, member/read's
-   `packages` and `worker/execute`'s `durationMs`, `peakRssBytes` and `errors`; the junit worker
+7. The Java host (`server/pack-host`): the junit worker
    applies `worker/execute`'s `activate` (PATH, `JAVA_HOME`) to the test JVM before `env`; count
    in-flight executions atomically (review K2). Test results are `jk:jsonl` since branch
    `commonslang` (`test/collect` reads compile diagnostics only).

@@ -200,7 +200,7 @@ func TestHostArgsEnv(t *testing.T) {
 }
 
 func TestValidateDescriptor(t *testing.T) {
-	good := protocol.Descriptor{Pack: "go", Depth: "intercept", Resolution: "lock-adapter",
+	good := protocol.Descriptor{Contract: protocol.ContractVersion, Pack: "go", Depth: "intercept", Resolution: "lock-adapter",
 		StepKinds: []protocol.StepKindDecl{{Kind: "go:build"}},
 		Workers:   []protocol.WorkerLaunch{{Pool: "p", Argv: []string{"x"}, Reuse: "warm", Concurrency: 1, Memory: protocol.MemorySpec{DefaultBytes: 1}}}}
 	if err := validateDescriptor("go", good); err != nil {
@@ -219,7 +219,7 @@ func TestValidateDescriptor(t *testing.T) {
 
 // A describe file beside pack.json is the host's pack/describe answer, read before any host runs.
 func TestReadDescriptorDescribeFile(t *testing.T) {
-	good := `{"pack":"java","version":"1","depth":"own","resolution":"own","manifest":{"toolchain":"jdk"}}`
+	good := `{"contract":"pack/2","pack":"java","version":"1","depth":"own","resolution":"own","manifest":{"toolchain":"jdk"}}`
 	cases := []struct{ name, pack, describe, want string }{
 		{"good", `{"pack":"java","describe":"describe.json","host":{"argv":["${toolchain}/bin/java"],"toolchain":"jdk","toolchainRequest":"25","memory":{"defaultBytes":1}}}`, good, ""},
 		{"missing file", `{"pack":"java","describe":"nope.json","host":{"argv":["x"],"memory":{"defaultBytes":1}}}`, good, "nope.json"},

@@ -208,7 +208,7 @@ func TestContract(t *testing.T) {
 	jkd, w, done := connect(t, p)
 	host := protocol.Platform{OS: runtimeOS(), Arch: runtimeArch()}
 
-	desc := call[protocol.Descriptor](t, jkd, "pack/describe", protocol.DescribeParams{JkdVersion: "9.9.9", WorkspaceRoot: ws, MemoryBudgetBytes: 1 << 30, Platform: host})
+	desc := call[protocol.Descriptor](t, jkd, "pack/describe", protocol.DescribeParams{Contract: protocol.ContractVersion, JkdVersion: "9.9.9", WorkspaceRoot: ws, MemoryBudgetBytes: 1 << 30, Platform: host})
 	if desc.Pack != "go" || desc.Depth != protocol.DepthIntercept || desc.Toolchains[0].Kind != "go" || !slices.Contains(desc.Methods, "graph/extract") {
 		t.Errorf("descriptor %+v", desc)
 	}

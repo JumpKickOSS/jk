@@ -1,7 +1,7 @@
 // Package packsdk writes a jk language pack in Go: a pack host (the pack contract) and workers
 // (the worker contract), speaking protocol/README.md over stdio or any pipe. It does the framing
 // (newline-delimited JSON-RPC 2.0), $/cancel (a handler's context ends), the contract version
-// (protocol.ContractVersion in both handshakes, a peer of another major refused), the
+// (protocol.ContractVersion in both handshakes, a peer of another version refused), the
 // omit-don't-null rule (the protocol types already omit), the optional-methods list and the
 // worker's in-flight count and memory reports. A pack fills in typed handlers:
 //
@@ -104,21 +104,15 @@ type Host struct {
 	Shutdown func(context.Context) error
 }
 
-// CheckContract refuses a peer contract version of another major than protocol.ContractVersion
-// ("" is taken as pack/1).
+// CheckContract refuses a peer contract version other than protocol.ContractVersion, or none.
 func CheckContract(v string) error {
-	if v == "" || v == protocol.ContractVersion {
+	switch v {
+	case protocol.ContractVersion:
 		return nil
+	case "":
+		return fmt.Errorf("jkd names no contract version; this pack speaks %s", protocol.ContractVersion)
 	}
-	var n, m int
-	if _, err := fmt.Sscanf(v, "pack/%d", &n); err != nil {
-		return fmt.Errorf("contract %q is not pack/<major>", v)
-	}
-	fmt.Sscanf(protocol.ContractVersion, "pack/%d", &m)
-	if n != m {
-		return fmt.Errorf("jkd speaks contract %s; this pack speaks %s", v, protocol.ContractVersion)
-	}
-	return nil
+	return fmt.Errorf("jkd speaks contract %s; this pack speaks %s", v, protocol.ContractVersion)
 }
 
 // handler is h's request router; done is closed once pack/shutdown has been answered.

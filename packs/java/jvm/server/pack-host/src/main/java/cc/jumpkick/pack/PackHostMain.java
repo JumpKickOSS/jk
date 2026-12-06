@@ -39,6 +39,9 @@ public final class PackHostMain {
      */
     static final String VERSION = "0.71.0";
 
+    /** The pack and worker contract this host and its workers speak (protocol.ContractVersion in jkd). */
+    static final String CONTRACT = "pack/2";
+
     /**
      * Java's rules for jkd's refactorings (descriptor graph.refactor): an identifier that is no
      * keyword or literal; a field brings its accessors (and a record component its accessor); a
@@ -516,6 +519,8 @@ public final class PackHostMain {
         static Map<String, Object> descriptor() {
             List<Object> workers = workerPools(oneHost(), oneToolsProcess());
             return J.obj(
+                    "contract",
+                    CONTRACT,
                     "pack",
                     "java",
                     "version",
@@ -536,8 +541,6 @@ public final class PackHostMain {
                             J.obj("pattern", GuardsPresence.RULES_FILE, "role", "lock")),
                     "toolchains",
                     J.list(JdkToolchain.decl()),
-                    "packageSystems",
-                    J.list("maven"),
                     "resolution",
                     "own",
                     // The job's whole environment reaches planning: a test JVM's [test] env

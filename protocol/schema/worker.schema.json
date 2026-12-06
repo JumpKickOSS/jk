@@ -105,7 +105,7 @@
         "contract": {
           "type": "string",
           "pattern": "^pack/[1-9][0-9]*$",
-          "description": "The contract version jkd speaks (pack/1)."
+          "description": "The contract version jkd speaks (pack/2)."
         },
         "jkdVersion": {
           "type": "string",
@@ -145,7 +145,7 @@
         "contract": {
           "type": "string",
           "pattern": "^pack/[1-9][0-9]*$",
-          "description": "The contract version the worker speaks; omitted, pack/1. jkd refuses another major."
+          "description": "The contract version the worker speaks: jkd's, or jkd refuses the worker."
         },
         "pid": {
           "type": "integer",
@@ -162,6 +162,7 @@
         }
       },
       "required": [
+        "contract",
         "pid",
         "concurrency"
       ],
@@ -364,27 +365,11 @@
         "exitCode": {
           "type": "integer"
         },
-        "durationMs": {
-          "$ref": "common.schema.json#/$defs/Millis",
-          "description": "Deprecated: read by nothing (jkd times the step itself; memory comes in worker/report; errors are the diagnostics). Leaves the contract at pack/2.",
-          "deprecated": true
-        },
-        "peakRssBytes": {
-          "$ref": "common.schema.json#/$defs/Bytes",
-          "description": "Deprecated: read by nothing (jkd times the step itself; memory comes in worker/report; errors are the diagnostics). Leaves the contract at pack/2.",
-          "deprecated": true
-        },
         "outputs": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/ProducedOutput"
           }
-        },
-        "errors": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Deprecated: read by nothing (jkd times the step itself; memory comes in worker/report; errors are the diagnostics). Leaves the contract at pack/2.",
-          "deprecated": true
         },
         "retire": {
           "type": "boolean",

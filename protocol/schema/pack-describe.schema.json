@@ -27,7 +27,7 @@
         "contract": {
           "type": "string",
           "pattern": "^pack/[1-9][0-9]*$",
-          "description": "The contract version jkd speaks (pack/1)."
+          "description": "The contract version jkd speaks (pack/2)."
         },
         "jkdVersion": {
           "type": "string",
@@ -89,7 +89,7 @@
         "contract": {
           "type": "string",
           "pattern": "^pack/[1-9][0-9]*$",
-          "description": "The contract version the host speaks; omitted, pack/1."
+          "description": "The contract version the host speaks: jkd's, or jkd refuses the host."
         },
         "pack": {
           "$ref": "common.schema.json#/$defs/PackName"
@@ -122,15 +122,6 @@
           "items": {
             "$ref": "#/$defs/ToolchainKindDecl"
           }
-        },
-        "packageSystems": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]*$"
-          },
-          "description": "Deprecated (read by nothing; leaves the contract at pack/2).",
-          "deprecated": true
         },
         "resolution": {
           "type": "string",
@@ -198,6 +189,7 @@
         }
       },
       "required": [
+        "contract",
         "pack",
         "version",
         "depth",
@@ -263,11 +255,6 @@
         "download": {
           "type": "boolean",
           "description": "toolchain/select can name a download for this kind."
-        },
-        "softPin": {
-          "type": "boolean",
-          "description": "Deprecated (read by nothing: a lock pin's exact says whether it binds; leaves the contract at pack/2).",
-          "deprecated": true
         },
         "level": {
           "$ref": "#/$defs/ToolchainLevel"

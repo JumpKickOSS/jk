@@ -37,6 +37,7 @@
 package toypack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -204,7 +205,7 @@ func Descriptor(o Options) protocol.Descriptor {
 	o = o.fill()
 	p := o.Pack
 	return protocol.Descriptor{
-		Contract: os.Getenv("JK_TOY_CONTRACT"), // a version to refuse, in tests
+		Contract: cmp.Or(os.Getenv("JK_TOY_CONTRACT"), protocol.ContractVersion), // another, to refuse in tests
 		Pack:     p, Version: "1.0.0", Depth: protocol.DepthIntercept,
 		Manifest:   protocol.ManifestUse{},
 		Resolution: resolution(),

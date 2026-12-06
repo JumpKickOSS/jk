@@ -426,13 +426,6 @@ func (p *Pack) readMember(member, dir string, cfg Config) (protocol.MemberReadRe
 		}
 		st.mod = mf
 		res.Name = mf.Module
-		for _, r := range mf.Require {
-			role := "direct"
-			if r.Indirect {
-				role = "indirect"
-			}
-			res.Packages = append(res.Packages, protocol.PackageRequest{Package: "go:" + r.Path, Selector: r.Version, Roles: []string{role}})
-		}
 		for _, r := range mf.Replace {
 			if r.IsLocal() {
 				if m := p.memberOf(member, r.New); m != "" && m != member && !slices.Contains(res.DependsOn, m) {

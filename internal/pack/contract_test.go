@@ -79,22 +79,23 @@ func TestToolchainActivation(t *testing.T) {
 	}
 }
 
-// Review K7: a host answering another contract major is refused at describe, naming both; one
-// answering none is taken as pack/1.
+// Review K7: a host answering another contract version, or none, is refused at describe, naming
+// both.
 func TestContractVersionIsChecked(t *testing.T) {
 	for _, c := range []struct{ v, err string }{
-		{"", ""}, {"pack/1", ""}, {"pack/1.3", ""}, {"pack/2", "speaks contract pack/2; this jkd speaks pack/1"}, {"v1", "not pack/<major>"},
+		{protocol.ContractVersion, ""}, {"", "names no contract version; this jkd speaks " + protocol.ContractVersion},
+		{"pack/1", "speaks contract pack/1; this jkd speaks " + protocol.ContractVersion}, {"pack/2.1", "speaks contract pack/2.1"}, {"v1", "speaks contract v1"},
 	} {
 		err := CheckContract(c.v)
 		if (c.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.err)) {
 			t.Errorf("CheckContract(%q) = %v, want %q", c.v, err, c.err)
 		}
 	}
-	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_CONTRACT=pack/2"))
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_CONTRACT=pack/1"))
 	m := w.member("m", "toy", `{}`, map[string]string{"src/a.txt": "a\n"})
 	_, err := w.m.Plan(context.Background(), PlanRequest{Verb: "build", Members: []Member{m}})
-	if err == nil || !strings.Contains(err.Error(), "pack/2") {
-		t.Fatalf("a pack/2 host: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "pack/1") {
+		t.Fatalf("a pack/1 host: %v", err)
 	}
 }
 

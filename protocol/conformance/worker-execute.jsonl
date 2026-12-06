@@ -1,16 +1,16 @@
 {"contract":"worker","scenario":"worker-execute","note":"A warm javac worker: hello with a byte budget, two executions in flight at once, one cancelled with $/cancel, a memory report, trim, shutdown."}
 {"from":"jkd","msg":{"jsonrpc":"2.0","id":1,"method":"worker/hello","params":{"jkdVersion":"9.9.9","pool":"javac","memoryBudgetBytes":805306368,"concurrency":4,"offline":true}}}
-{"from":"worker","msg":{"jsonrpc":"2.0","id":1,"result":{"pid":777,"runtime":"temurin-25.0.4","concurrency":4}},"vary":["/result/pid"]}
+{"from":"worker","msg":{"jsonrpc":"2.0","id":1,"result":{"contract":"pack/2","pid":777,"runtime":"temurin-25.0.4","concurrency":4}},"vary":["/result/pid"]}
 {"from":"jkd","msg":{"jsonrpc":"2.0","id":2,"method":"worker/execute","params":{"exec":"e2","action":"lib:java:compile","kind":"java:compile","member":"lib","spec":{"release":25},"inputs":[{"role":"source","path":"/contract/ws/lib/src/main/java/lib/Util.java","digest":"sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"},{"role":"classpath","path":"/store/cas/5a/9c0b2a.jar"}],"outputs":[{"name":"classes","path":"/contract/ws/target/lib/classes","kind":"dir"},{"name":"abi","path":"/contract/ws/target/lib/abi.digest","kind":"file"}],"cwd":"/contract/ws/lib","offline":true}}}
 {"from":"jkd","msg":{"jsonrpc":"2.0","id":3,"method":"worker/execute","params":{"exec":"e3","action":"app:java:compile","kind":"java:compile","member":"app","spec":{"release":25},"inputs":[{"role":"source","path":"/contract/ws/app/src/main/java/app/Main.java"}],"outputs":[{"name":"classes","path":"/contract/ws/target/app/classes","kind":"dir"}],"offline":true}}}
 {"from":"worker","msg":{"jsonrpc":"2.0","method":"worker/event","params":{"exec":"e2","type":"label","text":"compiling 1 file"}}}
 {"from":"worker","msg":{"jsonrpc":"2.0","method":"worker/event","params":{"exec":"e3","type":"progress","done":0,"total":1}}}
 {"from":"worker","msg":{"jsonrpc":"2.0","method":"worker/event","params":{"exec":"e2","type":"diagnostic","diagnostic":{"severity":"warning","message":"[deprecation] Thread.stop() has been deprecated","key":"compiler.warn.has.been.deprecated","location":{"file":"/contract/ws/lib/src/main/java/lib/Util.java","line":12,"col":9}}}}}
 {"from":"jkd","msg":{"jsonrpc":"2.0","method":"$/cancel","params":{"id":3}},"note":"the job was cancelled"}
-{"from":"worker","msg":{"jsonrpc":"2.0","id":3,"result":{"exec":"e3","status":"cancelled","durationMs":40}},"vary":["/result/durationMs"]}
+{"from":"worker","msg":{"jsonrpc":"2.0","id":3,"result":{"exec":"e3","status":"cancelled"}}}
 {"from":"worker","msg":{"jsonrpc":"2.0","method":"worker/report","params":{"rssBytes":524288000,"heapUsedBytes":209715200,"heapCommittedBytes":402653184,"heapLimitBytes":805306368,"gcFraction":0.01,"inflight":1}},"vary":["/params"]}
 {"from":"worker","msg":{"jsonrpc":"2.0","method":"worker/event","params":{"exec":"e2","type":"output","stream":"stderr","line":"Note: Util.java uses or overrides a deprecated API."}}}
-{"from":"worker","msg":{"jsonrpc":"2.0","id":2,"result":{"exec":"e2","status":"succeeded","exitCode":0,"durationMs":512,"peakRssBytes":524288000,"outputs":[{"name":"classes","sizeBytes":2048},{"name":"abi","digest":"sha256:ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"}]}},"vary":["/result/durationMs","/result/peakRssBytes","/result/outputs"]}
+{"from":"worker","msg":{"jsonrpc":"2.0","id":2,"result":{"exec":"e2","status":"succeeded","exitCode":0,"outputs":[{"name":"classes","sizeBytes":2048},{"name":"abi","digest":"sha256:ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"}]}},"vary":["/result/outputs"]}
 {"from":"jkd","msg":{"jsonrpc":"2.0","id":4,"method":"worker/trim"}}
 {"from":"worker","msg":{"jsonrpc":"2.0","id":4,"result":{"rssBytes":314572800,"heapUsedBytes":52428800,"inflight":0}},"vary":["/result"]}
 {"from":"jkd","msg":{"jsonrpc":"2.0","id":5,"method":"worker/shutdown"}}

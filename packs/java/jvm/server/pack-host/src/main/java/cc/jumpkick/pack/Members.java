@@ -428,7 +428,6 @@ final class Members {
         }
         noteFrontEnds(p);
         Edges edges = edges(id, p, local, javaRoot != null);
-        List<Object> packages = edges.packages();
         List<Object> diags = edges.diags();
         Set<String> mainSiblings = edges.mainSiblings();
         Set<String> testSiblings = edges.testSiblings();
@@ -478,7 +477,6 @@ final class Members {
                         J.list(
                                 J.obj("kind", JdkToolchain.KIND, "request", release, "level", release),
                                 TestJdk.request(m)),
-                "packages", packages,
                 "sourceRoots", sourceRoots(m),
                 "sourceFilters", sourceFilters(m),
                 "section",
@@ -582,9 +580,8 @@ final class Members {
         return prefix.toString();
     }
 
-    /** A member's edges as its own manifest states them: packages by role, siblings, and refusals. */
+    /** A member's edges as its own manifest states them: siblings and refusals. */
     private record Edges(
-            List<Object> packages,
             List<Object> diags,
             Set<String> mainSiblings,
             Set<String> testSiblings,
@@ -595,7 +592,7 @@ final class Members {
 
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
-     * workspace reference): Maven packages with their roles, the Java members it reaches over main
+     * workspace reference): the Java members it reaches over main
      * and test edges, and a diagnostic for each edge the pack does not follow.
      */
     private static Edges edges(String id, Map<String, Object> p, JkBuild local, boolean jkWorkspace) {
@@ -611,7 +608,6 @@ final class Members {
         }
         Set<String> assetSiblings = new LinkedHashSet<>();
         Set<String> frontEndNames = new LinkedHashSet<>();
-        List<Object> packages = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
         Set<String> mainSiblings = new LinkedHashSet<>();
         Set<String> testSiblings = new LinkedHashSet<>();
@@ -653,17 +649,7 @@ final class Members {
                     if (jkWorkspace) continue;
                     // In jkd's workspace the root's [workspace.java.dependencies] is that catalog
                     // (what jk import writes for a parent POM's pins): its coordinate.
-                    String[] pinned = catalogEntry(p, ref, Path.of(J.str(p, "dir", ".")));
-                    if (pinned != null) {
-                        packages.add(J.obj(
-                                "package",
-                                "maven:" + pinned[0],
-                                "selector",
-                                pinned[1],
-                                "roles",
-                                J.list(e.getKey().tomlSection())));
-                        continue;
-                    }
+                    if (catalogEntry(p, ref, Path.of(J.str(p, "dir", "."))) != null) continue;
                     diags.add(J.obj(
                             "severity", "error",
                             "message",
@@ -681,27 +667,11 @@ final class Members {
                                     d.library()
                                             + ": only Maven coordinates and workspace members are supported by this pack yet",
                             "manifestKey", e.getKey().tomlSection() + "." + d.library()));
-                    continue;
                 }
-                String selector = d.version() == null ? null : d.version().raw();
-                packages.add(J.obj(
-                        "package",
-                        "maven:" + d.module(),
-                        "selector",
-                        selector,
-                        "roles",
-                        J.list(e.getKey().tomlSection())));
             }
         }
         return new Edges(
-                packages,
-                diags,
-                mainSiblings,
-                testSiblings,
-                assetSiblings,
-                frontEndNames,
-                testOutputSiblings,
-                fixtureSiblings);
+                diags, mainSiblings, testSiblings, assetSiblings, frontEndNames, testOutputSiblings, fixtureSiblings);
     }
 
     /** {@code b} without the workspace dependencies named {@code names}. */

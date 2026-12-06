@@ -239,14 +239,6 @@
             "$ref": "#/$defs/ToolchainRequest"
           }
         },
-        "packages": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PackageRequest"
-          },
-          "description": "Deprecated (read by nothing: deps/resolve answers what a member uses; leaves the contract at pack/2).",
-          "deprecated": true
-        },
         "section": {
           "type": "object",
           "description": "The pack's section of ProjectInfo for this member, matching its projectSchema."
@@ -346,29 +338,6 @@
       },
       "required": [
         "kind"
-      ],
-      "additionalProperties": false
-    },
-    "PackageRequest": {
-      "type": "object",
-      "properties": {
-        "package": {
-          "$ref": "common.schema.json#/$defs/PackageRef"
-        },
-        "selector": {
-          "type": "string",
-          "description": "The version selector as written."
-        },
-        "roles": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Where it is used, in the pack's vocabulary (compile, runtime, test, dev)."
-        }
-      },
-      "required": [
-        "package"
       ],
       "additionalProperties": false
     },

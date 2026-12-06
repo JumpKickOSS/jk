@@ -185,6 +185,8 @@ public final class PackWorkerMain {
             budgetBytes = env == null ? 0 : Long.parseLong(env.trim());
         }
         return J.obj(
+                "contract",
+                PackHostMain.CONTRACT,
                 "pid",
                 ProcessHandle.current().pid(),
                 "runtime",
@@ -260,8 +262,6 @@ public final class PackWorkerMain {
                 o.exitCode(),
                 "outputs",
                 o.outputs(),
-                "errors",
-                o.errors() > 0 ? o.errors() : null,
                 "uncacheable",
                 o.uncacheable(),
                 "reads",

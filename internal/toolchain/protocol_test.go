@@ -55,7 +55,7 @@ func TestFromProtocol(t *testing.T) {
 		wantErr string
 	}{
 		{"minimal", protocol.ToolchainKindDecl{Kind: "rt"}, ""},
-		{"full", protocol.ToolchainKindDecl{Kind: "rt", Label: "RT", Download: true, SoftPin: true,
+		{"full", protocol.ToolchainKindDecl{Kind: "rt", Label: "RT", Download: true,
 			Level: protocol.ToolchainLevel{Components: 2, Compat: CompatSame}, Identity: "{vendor}-{version}-{os}-{arch}",
 			Channels: []string{"lts"}, Vendors: protocol.ToolchainVendors{Aliases: map[string]string{"ACME Corp": "acme"}, Preferred: []string{"acme"}},
 			Discover: protocol.ToolchainDiscovery{Env: []string{"RT_HOME"}, Dirs: []string{"~/rt/*"}, OnPath: []protocol.PathProbe{{Name: "rt", Up: 1}}, HomeSubdirs: []string{"Contents/Home"}},

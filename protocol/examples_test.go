@@ -54,7 +54,7 @@ var (
 	exInstall = Install{Home: "/opt/jdks/temurin-25.0.4", Toolchain: "toolchain:jdk:temurin-25.0.4", Version: "25.0.4", Vendor: "temurin", Platform: &exPlatform, Features: []string{"jmods"}}
 	// exToolchainKind is a kind described completely as data, every field set.
 	exToolchainKind = ToolchainKindDecl{
-		Kind: "jdk", Label: "JDK", Download: true, SoftPin: true,
+		Kind: "jdk", Label: "JDK", Download: true,
 		Level:    ToolchainLevel{Components: 1, Compat: "floor"},
 		Identity: "{vendor}-{version}", Channels: []string{"lts"},
 		Vendors: ToolchainVendors{Aliases: map[string]string{"Eclipse Adoptium": "temurin"}, Preferred: []string{"temurin", "zulu"}},
@@ -307,10 +307,10 @@ var exampleResults = map[string][]any{
 
 	"pack/describe": {&Descriptor{
 		Pack: "java", Version: "1.0.0", Depth: DepthOwn,
-		Manifest:       ManifestUse{Toolchain: "jdk", Keys: []string{"group", "dependencies", "test-dependencies"}},
-		NativeFiles:    []NativeFile{{Pattern: "pom.xml", Role: "import"}, {Pattern: "build.gradle*", Role: "import"}, {Pattern: "settings.gradle*", Role: "workspace"}},
-		Toolchains:     []ToolchainKindDecl{exToolchainKind},
-		PackageSystems: []string{"maven"}, Resolution: "own", PlanEnv: []string{"MAVEN_*", "JAVA_TOOL_OPTIONS"},
+		Manifest:    ManifestUse{Toolchain: "jdk", Keys: []string{"group", "dependencies", "test-dependencies"}},
+		NativeFiles: []NativeFile{{Pattern: "pom.xml", Role: "import"}, {Pattern: "build.gradle*", Role: "import"}, {Pattern: "settings.gradle*", Role: "workspace"}},
+		Toolchains:  []ToolchainKindDecl{exToolchainKind},
+		Resolution:  "own", PlanEnv: []string{"MAVEN_*", "JAVA_TOOL_OPTIONS"},
 		PlanCache:   &PlanCacheDecl{Files: []PlanPath{{Path: "jk.toml"}, {Path: "jk-lock.toml", Base: PlanBaseWorkspace}}, Trees: []PlanPath{{Path: "src/test"}}, Dirs: []PlanPath{{Path: ".jk/scripts"}}},
 		RequestKeys: []RequestKeyDecl{{Key: "fast", Kind: RequestKeyValue}, {Key: "reportDir", Kind: RequestKeyPath}},
 		StepKinds:   []StepKindDecl{{Kind: "java:compile", Label: "compile", Stage: "compile"}},
@@ -340,7 +340,6 @@ var exampleResults = map[string][]any{
 		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", SizeBytes: 200 << 20, Archive: "tar.gz", StripComponents: 1}}}},
 	"member/read": {&MemberReadResult{Name: "app", Version: "1.0.0", DependsOn: []string{"lib/core"},
 		Toolchains: []ToolchainRequest{{Kind: "jdk", Request: "25", Level: "25"}},
-		Packages:   []PackageRequest{{Package: "maven:org.slf4j:slf4j-api", Selector: "^2", Roles: []string{"compile"}}},
 		Section:    raw(`{"mainClass":"app.Main"}`), SourceRoots: []string{"src/main/java", "src/test/java"},
 		SourceFilters: []SourceFilter{{Root: "src/main/java", Ext: []string{".java"}, Exclude: []string{"**/Generated*"}}},
 		Diagnostics:   []Diagnostic{exDiag},
@@ -408,9 +407,9 @@ var exampleResults = map[string][]any{
 	"pack/shutdown": {&PackShutdownResult{}},
 
 	"worker/hello": {&WorkerHelloResult{Contract: ContractVersion, PID: 777, Runtime: "temurin-25.0.4", Concurrency: 4}},
-	"worker/execute": {&ExecuteResult{Exec: "e1", Status: "succeeded", ExitCode: ptr(0), DurationMs: 1234, PeakRSSBytes: 600 << 20,
+	"worker/execute": {&ExecuteResult{Exec: "e1", Status: "succeeded", ExitCode: ptr(0),
 		Outputs: []ProducedOutput{{Name: "classes", Digest: "sha256:0123456789abcdef0123456789abcdef", SizeBytes: 1000}, {Name: "abi", Absent: true}, {Name: "headers", Digest: "sha256:0123456789abcdef0123456789abcdef", InterfaceDigest: "sha256:fedcba9876543210fedcba9876543210"}},
-		Errors:  0, Retire: true, LeftOut: []string{"app.OrdersTest"},
+		Retire:  true, LeftOut: []string{"app.OrdersTest"},
 		Reads: &ExecReads{Env: []string{"APP_MODE"}, Files: []string{"/work/app/src/test/data/a.txt"}, Dirs: []ReadDir{{Path: "/work/app/src/test/data", Except: []string{"target"}}}, Material: []string{"envNames"}}}},
 	"worker/trim": {&WorkerReport{RSSBytes: 200 << 20, Inflight: 0}},
 	"worker/logins": {&WorkerLoginsResult{Logins: []RegistryLogin{

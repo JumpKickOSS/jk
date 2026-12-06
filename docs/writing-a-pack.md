@@ -84,8 +84,8 @@ func main() {
 In another language, speak newline-delimited JSON-RPC 2.0 on stdio (one object per line, no
 batches; logs to stderr), follow the omit-don't-null rule, and generate types from
 `protocol/schema` (the schemas are closed, so a writer cannot drift). Answer `pack/describe`
-with `"contract": "pack/1"`: jkd refuses another major and takes a missing one as `pack/1`. Within
-a major only optional fields, methods and event types are added; ignore what you do not know.
+with `"contract": "pack/2"`: jkd refuses another version, or none. An added optional field,
+method or event type keeps the version; ignore what you do not know.
 
 ### Depth
 

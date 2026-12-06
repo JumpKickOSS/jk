@@ -10,14 +10,12 @@ directory is the definition.
 | pack | `jkd` ↔ pack host | the host's stdio | 12 and `$/cancel` |
 | worker | `jkd` ↔ worker | the worker's stdio | 6 and `$/cancel` |
 
-The pack and worker contracts carry a version, `pack/1` (`protocol.ContractVersion`), in both
+The pack and worker contracts carry a version, `pack/2` (`protocol.ContractVersion`), in both
 handshakes (`DescribeParams.contract`, `Descriptor.contract`, `WorkerHelloParams.contract`,
-`WorkerHelloResult.contract`). **Compatibility rule:** within a major version a change only adds
-optional fields, optional methods and event types, which tolerant readers ignore; removing,
-renaming, retyping or giving new meaning to a field, or making one required, takes the next major.
-jkd refuses a host or worker that answers another major (naming both); one that answers none is
-taken as `pack/1` (hosts written before the field). Fields marked `deprecated` in the schemas are
-read by nothing, accepted until `pack/2`, and should no longer be sent. A pack written in Go uses
+`WorkerHelloResult.contract`), and jkd refuses a host or worker that answers another version, or
+none, naming both. Before 1.0 jkd and the packs it ships change together: a change that is more
+than an added optional field, method or event type moves the version, and nothing reads the
+version before it. A pack written in Go uses
 `packsdk` (framing, `$/cancel`, the version, the methods list, worker reports); every pack is
 checked by `internal/pack/packtest`; `docs/writing-a-pack.md` walks through one.
 
@@ -321,8 +319,8 @@ integer `…Bytes`, instants Unix milliseconds.
 
 **Closed schemas, tolerant readers.** Every object schema is closed (`additionalProperties` /
 `unevaluatedProperties: false`) so writers cannot drift; readers ignore unknown fields and unknown
-event types (Go: `DecodeJobEvent` returns `*UnknownEvent`), so additions do not break an older
-reader. jk and jkd ship together and stay same-version; the pack and worker contracts freeze at 1.0.
+event types (Go: `DecodeJobEvent` returns `*UnknownEvent`), so a reader is not broken by a field
+it does not use. jk and jkd ship together and stay same-version; the pack and worker contracts freeze at 1.0.
 
 **Kept from the Java wire because it was already neutral and good:** the job model's states and the
 queued-for-memory reasons, holds and clock gaps, the per-step `predictedMs` and `rung`, the

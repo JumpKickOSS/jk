@@ -5,13 +5,10 @@ import "encoding/json"
 // ---- descriptor and lifecycle ----
 
 // ContractVersion is the version of the pack and worker contracts this package defines,
-// "pack/<major>".
-// jkd sends it in pack/describe and worker/hello; a host or worker answers the one it speaks.
-// Within a major version a change only adds optional fields, methods and event types, which
-// tolerant readers ignore; anything else (a field removed, renamed, made required or given a new
-// meaning) takes the next major. jkd refuses a peer that answers another major, and takes a peer
-// that answers none as pack/1 (hosts written before the field existed).
-const ContractVersion = "pack/1"
+// "pack/<n>". jkd sends it in pack/describe and worker/hello; a host or worker answers the one it
+// speaks, and jkd refuses one that answers another, or none. Before 1.0 jkd and the packs it ships
+// change together: a change that is not an added optional field, method or event type moves n.
+const ContractVersion = "pack/2"
 
 // DescribeParams: pack/describe (jkd → pack), first on the pipe.
 type DescribeParams struct {
@@ -59,18 +56,15 @@ const (
 
 // Descriptor says what a pack reads, recognises, provides and can be asked.
 type Descriptor struct {
-	// Contract is the contract version the host speaks (ContractVersion); omitted, pack/1.
-	Contract    string              `json:"contract,omitempty"`
+	// Contract is the contract version the host speaks (ContractVersion).
+	Contract    string              `json:"contract"`
 	Pack        string              `json:"pack"`
 	Version     string              `json:"version"`
 	Depth       string              `json:"depth"`
 	Manifest    ManifestUse         `json:"manifest"`
 	NativeFiles []NativeFile        `json:"nativeFiles,omitempty"`
 	Toolchains  []ToolchainKindDecl `json:"toolchains,omitempty"`
-	// Deprecated: PackageSystems is read by nothing; jkd ignores it and the field leaves the
-	// contract at pack/2. Hosts should stop sending it.
-	PackageSystems []string `json:"packageSystems,omitempty"`
-	Resolution     string   `json:"resolution"` // own, lock-adapter, none
+	Resolution  string              `json:"resolution"` // own, lock-adapter, none
 	// PlanEnv names the variables of the job's environment plan/actions receives
 	// (PlanParams.Env): exact names, NAME* for a prefix, "*" for all. A pack whose planning runs
 	// a tool that reads the environment (the go command's go list) declares what it reads, so the
@@ -216,9 +210,6 @@ type ToolchainKindDecl struct {
 	Kind     string `json:"kind"`
 	Label    string `json:"label,omitempty"`
 	Download bool   `json:"download,omitempty"`
-	// Deprecated: SoftPin is read by nothing (a lock pin's Exact says whether it binds); jkd
-	// ignores it and the field leaves the contract at pack/2. Hosts should stop sending it.
-	SoftPin bool `json:"softPin,omitempty"`
 	// Level says how a soft request for a version line is met by other lines.
 	Level ToolchainLevel `json:"level,omitzero"`
 	// Identity is the template of an install's identity: {vendor}, {version}, {os}, {arch}.
@@ -709,10 +700,7 @@ type MemberReadResult struct {
 	Version    string             `json:"version,omitempty"`
 	DependsOn  []string           `json:"dependsOn,omitempty"`
 	Toolchains []ToolchainRequest `json:"toolchains,omitempty"`
-	// Deprecated: Packages is read by nothing (deps/resolve answers what a member uses); jkd
-	// ignores it and the field leaves the contract at pack/2. Hosts should stop sending it.
-	Packages []PackageRequest `json:"packages,omitempty"`
-	Section  json.RawMessage  `json:"section,omitempty"`
+	Section    json.RawMessage    `json:"section,omitempty"`
 	// SourceRoots are the directories whose files the member's builds compile, relative to the
 	// member's directory and slash-separated (one may climb out of it: "../shared/src"). A code
 	// file of the member under none of them is one no build compiles (a resource that happens to
@@ -760,13 +748,6 @@ type ToolchainRequest struct {
 	// actions of that stage, planning the job again with it bound: a job that runs none (a build
 	// that skips the tests) never fetches it. Empty: bound as any role, a download included.
 	Stage string `json:"stage,omitempty"`
-}
-
-// PackageRequest is a declared external package (deprecated with MemberReadResult.Packages).
-type PackageRequest struct {
-	Package  string   `json:"package"`
-	Selector string   `json:"selector,omitempty"`
-	Roles    []string `json:"roles,omitempty"`
 }
 
 // Resolution modes of deps/resolve.

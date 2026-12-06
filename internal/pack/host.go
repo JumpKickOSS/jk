@@ -553,9 +553,6 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 	}, &c.desc)
 	if err == nil {
 		err = validateDescriptor(h.name, c.desc)
-		if err == nil && c.desc.Contract == "" {
-			m.logf("pack %s: its describe names no contract version; taken as %s", h.name, protocol.ContractVersion)
-		}
 	} else if errors.Is(err, rpc.ErrClosed) && ctx.Err() == nil {
 		err = &HostError{Pack: h.name, Method: "pack/describe", How: c.gone()}
 	}
@@ -682,34 +679,16 @@ func (r hostResident) Yield() {
 	h.stopConn(context.Background(), c)
 }
 
-// CheckContract says whether a peer answering contract version v can be spoken to: the same
-// major version as protocol.ContractVersion ("pack/1"), or none (a peer older than the field,
-// taken as pack/1). Within a major, changes only add optional fields, methods and event types.
+// CheckContract says whether a peer answering contract version v can be spoken to: only one
+// answering protocol.ContractVersion. jkd and the packs it ships change together before 1.0.
 func CheckContract(v string) error {
-	if v == "" || v == protocol.ContractVersion {
+	switch v {
+	case protocol.ContractVersion:
 		return nil
+	case "":
+		return fmt.Errorf("names no contract version; this jkd speaks %s", protocol.ContractVersion)
 	}
-	if major(v) == "" {
-		return fmt.Errorf("contract %q is not pack/<major>", v)
-	}
-	if major(v) != major(protocol.ContractVersion) {
-		return fmt.Errorf("speaks contract %s; this jkd speaks %s", v, protocol.ContractVersion)
-	}
-	return nil
-}
-
-func major(v string) string {
-	rest, ok := strings.CutPrefix(v, "pack/")
-	if !ok || rest == "" {
-		return ""
-	}
-	n, _, _ := strings.Cut(rest, ".")
-	for _, c := range n {
-		if c < '0' || c > '9' {
-			return ""
-		}
-	}
-	return n
+	return fmt.Errorf("speaks contract %s; this jkd speaks %s", v, protocol.ContractVersion)
 }
 
 // validateDescriptor checks what jkd relies on in a pack/describe answer.
