@@ -179,8 +179,11 @@ Each is a place the rule needed a decision; the owner may move any of them.
 
 ## The rewriter
 
-`packs/java/cmd/jk-manifest-rewrite` (library `packs/java/manifest`) rewrites flat manifests: it
-carries the Java vocabulary, so it lives with the Java pack, never in the core. By hand:
+`packs/java/cmd/jk-manifest-rewrite` (library `packs/java/manifest`) rewrites the flat manifests
+the Java pack's own code writes (`jk new`'s templates, `jk import`) into this format; the pack host
+runs it after each, and tests run it over copies of jk's own trees. It carries the Java vocabulary,
+so it lives with the Java pack, never in the core. It is not an upgrade path for a project an
+earlier jk made. To run it:
 
 ```
 go run ./packs/java/cmd/jk-manifest-rewrite [--check] [path ...]

@@ -72,7 +72,7 @@ func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string
 // relock turns every frozen mode into lock mode: the job asked for the lock itself (jk lock), so no
 // pack takes the lock as the truth because its manifests did not move. The recorded inputs cover
 // the manifests only; a lock missing a row a build demands (a compiler plugin's pin, a tool's, a
-// guard pack's: deleted by hand, or written by a jk that did not pin it yet) is completed in lock
+// guard pack's, deleted by hand) is completed in lock
 // mode, every version and digest it holds kept, and is up to date only when the pack's answer is
 // the section it was given. A build still reads it frozen and names jk lock, which now fixes it.
 func relock(modes map[string]string) {

@@ -1,8 +1,9 @@
 // Package manifest rewrites jk.toml files written in the Java implementation's flat format, where
 // every JVM setting sits at the top level (group, java = 25, [dependencies], [javac], [test]
 // jvm-args), into jkd's format, where the top level holds only what every language has and the JVM
-// pack's settings sit under its table, [java]. It is one-shot migration tooling: it carries the
-// Java vocabulary, so it lives with the Java pack and never in the core.
+// pack's settings sit under its table, [java]. The pack host runs it over every jk.toml the Java
+// code's templates and import write, and tests run it over copies of jk's own trees. It carries
+// the Java vocabulary, so it lives with the Java pack and never in the core.
 //
 // The rewrite edits lines, not a re-encoded tree: comments, blank lines, key order, quoting and
 // value formatting stay as written; a statement that moves takes the comment lines above it. Every

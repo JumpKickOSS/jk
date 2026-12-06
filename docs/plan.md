@@ -432,20 +432,17 @@ snapshot repository is still waited out per coordinate on a cold resolve, and mo
 **Release rehearsal, branch `rehearse-real` (2026-12-03, JK-KP94F).** `scripts/release/rehearse.sh`
 updates the real previous release (by default its published files, verified by `verify.sh` against
 the key its tag's `install.sh` builds in; or built from the tag) to the candidate through
-`jk self update` from the local site, and holds a Java project that release made (starter guard
-pack pinned at its version) to build, test, guard and `jk lock` with `jk-guards.toml` and
-`jk-lock.toml` unchanged, in the updated home and in a fresh one; on `main` after a release the
+`jk self update` from the local site; since branch `compat-purge` it has the candidate make a Java
+project and new, lock, build, test and guard it, then rolls back and updates again (it no longer
+holds a project the previous release made to anything); on `main` after a release the
 candidate is the next patch, set in the clone. Against the published 0.70.1 it found the next
 release's bug: 0.70.2's `jk lock` dropped a 0.70.1 project's guard pin and `jk guard` then refused
-it. **Branch `guard-pins` (JK-NRF9X, JK-E20K9)** fixed it three ways: an earlier release's starter
-packs are answered from `packs/java/guards/released.txt` (per release and pack, the digest of its
-files; a version bump fails `TestStarterPacksRecorded` in the checks until its lines are added, and
-every release tag is held to its packs; a release whose rules differ is refused by name, never
-answered with this jk's); `jk lock` keeps a guard pin whose jar the store holds without asking a
+it. **Branch `guard-pins` (JK-NRF9X, JK-E20K9)** fixed it three ways, of which two stand: `jk lock` keeps a guard pin whose jar the store holds without asking a
 repository, and one it cannot find again stays in the lock while the resolve fails naming it and
 where it looked (ordinary dependencies already behaved so: e2e `TestJavaLockKeepsAVanishedDependency`);
-and a lock that differs only in `generated-by` is left alone. The rehearsal now demands
-`jk-lock.toml` byte for byte through update, `jk lock` and rollback (`docs/design/release.md`). `release.yml`'s build job
+and a lock that differs only in `generated-by` is left alone. The third, answering an earlier
+release's starter packs from `packs/java/guards/released.txt`, went with branch `compat-purge`
+(below): a starter pack is shipped at this jk's version only. `release.yml`'s build job
 runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signing, publish and
 environment skipped by a condition on the event; untested on GitHub until the first dispatch
 (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).
@@ -539,8 +536,7 @@ nothing moved, and `jk lock -F` skips the plan cache (`e2e/BENCH.md`, branch `lo
 Branch `impfix`: `jk import` takes a build root's
 `settings.gradle*` again (the Java pack's descriptor gives it the role `import`); converting an old
 lock whose every member is refused (an Android project) replaces it, so every verb gives the
-refusal instead of sending the user between `jk migrate` and `jk lock` (`protocol.IsRefusal`: an
-error of kind `unsupported`); `jk gradle` and `jk mvn` follow the caller's `HOME` (`tool/resolve`'s
+refusal (`protocol.IsRefusal`: an error of kind `unsupported`); `jk gradle` and `jk mvn` follow the caller's `HOME` (`tool/resolve`'s
 `envDefault`: `GRADLE_USER_HOME`, Maven's `user.home`), as do source dependencies' Gradle and Maven
 builds.
 
@@ -579,7 +575,7 @@ member's layout moved, so `-S`/`--case` find guava-tests' classes and a test mov
 after checking the root declares the profile (no pack applies a profile yet); `--update-lock`
 resolves in update mode, and `jk update <names>` moves only those (branch `java-reach`); `-r` and
 `-F` redo every action, a stateful one from a reset state, so a Java compile is full as under the
-Java jk's `--rebuild` (it used to find its Zinc analysis up to date and compile nothing; branch
+Java jk's rebuild (it used to find its Zinc analysis up to date and compile nothing; branch
 `integ`, `TestForceRedoesStatefulActions`, `TestJavaForceCompilesEverything`); `-M` is accepted and ignored (jkd writes no timeline); `jkx` (`jk tool run`) runs a tool by
 coordinate (branch `zero`, below). Not done: the IntelliJ and VS Code clients (plan §10.3) are not
 served by jkd; the Java engine does not
@@ -913,8 +909,7 @@ jkd's stop (`Job.Stopping`) all end it the same way: the program first, then the
 reverse start order, each with its process tree (3 s and 15 s of grace). It reads the `[dev]` lane
 of the workspace root and of the member it runs in, in the Java-only jk's shape (`[dev] ready`,
 `ready-pattern`, `ready-timeout`; `[dev.sidecars.<name>]` `command`, `cwd`, `env`, the probe keys,
-`front-door`, `run-before`, `restart`), refusing any other key by name; `jk migrate` leaves the
-lane as written. Sidecars start with the first build; the program is what the run build names
+`front-door`, `run-before`, `restart`), refusing any other key by name. Sidecars start with the first build; the program is what the run build names
 (`protocol.RunCommand`), started once the `run-before` sidecars are ready, with the caller's
 environment less jk's own secrets, the `.env` files beneath and `JK_DEV_<NAME>_URL`; with no
 `[dev]` probe its front door is the port it logs on a line that says it serves (the heuristic
@@ -2994,35 +2989,6 @@ every build but release and publish (two scenarios; done on branch `snapnames`, 
 reran on a repeat `jk test -g` (JK-A61NN; replays on main by 2026-12-03, and the guard lane since
 branch `test-replay`, below).
 
-**Migration from the Java jk: `jk migrate` (branch `migrate`, worker S80, JK-M3M58, 2026-12-01).**
-Before: an old `jk.toml` failed at its first top-level key with a did-you-mean (never naming the
-rewriter); an old `jk-lock.toml` was "not a lock jkd reads": a lone project re-resolved from
-scratch on every build with the old pins unused, a workspace read its members' classpaths from it
-(the Java pack's jk-workspace mode) so a dependency added later was never covered, and `jk lock`
-replaced it with a fresh resolve, pins lost (and, for a workspace, with no member rows at all).
-Now: a manifest or lock of jk 0.60 and earlier is recognised by its shape
-(`internal/workspace/legacy.go`) and every job stops on it before any work with one message
-naming `jk migrate` (`jk lock` excepted: it converts; `JK_LEGACY_LOCK=read` keeps the old reading
-for jk's own tree in the self-host tests). `jk migrate [--dry-run] [--allow-dirty] [path]`
-(`cmd/jk/migrate.go`) runs each pack's rewriter (`pack.json` `"migrate"`, the Java pack's
-`bin/jk-manifest-rewrite`: one implementation) and then `jk lock`, which sets the old file aside
-while the packs read the workspace and hands its text to each pack without a section
-(`{"adopt": …}`, lock mode). The Java pack solves each member with its rows of the old lock as the
-prior, re-resolves plugin closures on this machine, and reports per member what was kept, moved,
-added, left out and not carried (plugin pins), and the members it refuses as a build would; the
-others' pins are written, the run exits 1 "with notes". Write by default like the other mutating
-verbs, a dirty git tree refused. Found and fixed on the way: a jkd-format workspace's members were
-not solved under the root's `[java.platform-dependencies]`/`[java.managed-dependencies]`
-(`Members.rootFoldedToml`; spring-boot-petshop's service had passed only through the jk-workspace
-mode), a catalog's short names (`jspecify = "1.0.1"`) were refused, the pack host kept a root as a
-jk workspace after its lock was converted, a refused build rewrote `AGENTS.md`, and jkd's prune
-would have deleted the Java jk's action records under `~/.jk/cache/actions` (set aside once to
-`cache/actions.jk-0.60`). Corpus: `e2e/BENCH.md` "Branch `migrate`". Tests: `TestLegacyManifest`,
-`TestLegacyLock`, `TestLegacyLockStopsAndIsAdopted`, `TestSomeMemberResolved`,
-`TestSetAsideOldActions`, `TestMigrate*` (dry run, write, idempotence, dirty tree, a group with a
-refused workspace), `TestJavaMigrate` (jk 0.60.0's lock, an Android member, then `jk test`),
-`MembersTest`. Guide: `docs/user/java/migrating.md`.
-
 **Maven Central's rate limit** (branch `mirrors`, worker S69, 2026-12-01; ticket JK-X8A1F;
 `docs/user/java/dependencies.md` "Mirrors and Maven Central's rate limit", `e2e/BENCH.md` "Branch
 `mirrors`").
@@ -3423,35 +3389,37 @@ a local site (`docs/design/release.md`, the runbook and the pre-tag checklist). 
 bucket repositories, the SDK on Central, everything the runbook lists under "What only the real
 release proves".
 
-**`jk migrate` follow-ups: root inheritance, the lock in a dry run, the old home** (branch
-`migrate-rest`, worker w-migrate, 2026-12-03; ticket JK-5JBTY; `docs/user/java/migrating.md`).
-- *A member takes the root's workspace facts.* Besides version, group, the language versions, the
-  catalog, BOMs and managed pins, a member of a workspace in jkd's format now takes, by the Java
-  jk's rules (`WorkspaceLoader`), the root's profiles (so `jk test -p ci`, which jkd checks against
-  the root, reaches a member that declares none: it was refused there as "no profile named"),
-  `[test.suites.<n>]`, `[publish]` with `[java.publish]` (`skip` excepted), the `[java.image]`
-  registry facts and `[env] scope` (`RootInheritance`, read from the root's `jk.toml` through the
-  manifest overlay). The Java jk's `[env] strict` went with the allow-list: jkd refuses it, and the
-  rewriter drops it with a note that `jk migrate` prints (`manifest.Dropped`, `Notes`). Tests:
-  `MembersTest` (one per key), `TestJavaMembersTakeTheRootsProfilesAndSuites`, `TestRewrite`,
-  `TestNotes`.
-- *`jk migrate --dry-run` previews the lock.* The migration runs on a scratch copy under the jk
-  home (the tree `jk verify` copies), and its `jk lock` report (rows kept, moved with their
-  reasons, added, left out; members refused) is printed as the workspace's, "wrote" read as "would
-  write"; the copy is removed and the exit is the real run's (`previewLock`; `TestJavaMigrate`).
-- *The old lock's `[jdk]`* is not carried, deliberately (its `suggested-version` was the JDK that jk
-  locked with, and a key here names the Java level only); the note now names the command that pins
-  it, and a `required-version` (dropped silently before) is named with `--exact`
-  (`OldLockJdk`, `ResolutionsTest`).
-- *`jk storage` knows the old jk's leftovers.* `lib/jk-engine`, `cache/sha256` and
-  `cache/actions.jk-0.60` are listed with their sizes, an old engine still running from the home is
-  named (a process whose command line names `<home>/lib/jk-engine`, through `ps`; not on Windows),
-  and `jk storage --remove-old` stops it (SIGTERM, a kill after ten seconds) and removes them; at a
-  terminal `jk storage` asks (`internal/oldhome`; `TestStorageReportsAndRemovesTheOldJksLeftovers`,
-  `TestStorageStopsAnOldEngineStillRunning`, `TestEnginesAreThisHomesOnly`).
-- *`JK_LEGACY_LOCK=read` stays jk's own.* It is read from jkd's environment, and no user tree needs
-  it: the old jk refuses migrated manifests, so an old lock beside them is a half-done migration
-  that `jk lock` finishes (`docs/manifest.md`).
+**A member takes the root's workspace facts** (branch `migrate-rest`, worker w-migrate,
+2026-12-03; ticket JK-5JBTY). Besides version, group, the language versions, the catalog, BOMs and
+managed pins, a member of a workspace in jkd's format takes, by the Java jk's rules
+(`WorkspaceLoader`), the root's profiles (so `jk test -p ci`, which jkd checks against the root,
+reaches a member that declares none), `[test.suites.<n>]`, `[publish]` with `[java.publish]`
+(`skip` excepted), the `[java.image]` registry facts and `[env] scope` (`RootInheritance`, read from
+the root's `jk.toml` through the manifest overlay). jkd refuses the Java jk's `[env] strict`.
+Tests: `MembersTest` (one per key), `TestJavaMembersTakeTheRootsProfilesAndSuites`, `TestRewrite`.
+
+**No backwards compatibility before 1.0** (branch `compat-purge`, JK-8X21J, 2026-12-06;
+`AGENTS.md`). Removed: `jk migrate` and the recognition of jk 0.60's manifests and locks
+(`internal/workspace/legacy.go`, `JK_LEGACY_LOCK`, the lock's set-aside and adopt path in jkd and
+the Java pack, `pack.json` `"migrate"`, `docs/user/java/migrating.md`); `internal/oldhome`, `jk
+storage --remove-old` and the first start's move of the Java jk's action records; the starter
+guard packs of earlier releases (`packs/java/guards/released.txt`, the rewriter's guard pins,
+`TestStarterPacksRecorded`): a starter pack pinned at another version is refused, naming the pin
+to write and `jk lock`; the rehearsal's check that an older release's project keeps working (it
+now proves install, update and rollback, and a project the new release makes); the earlier
+client's command words (`jk engine`, `jk inspect`, `--rebuild`, `jk jdk del`, hidden option
+aliases); the agents setup's removal of an older jk's every-verb rule; the pack contract's
+fallbacks (`pack/2`, required both ways; `packageSystems`, `softPin`, member/read's `packages`,
+`worker/execute`'s `durationMs`, `peakRssBytes` and `errors` gone); plugin trust by group prefix;
+the singular `resourceRoot` of a resources action. An earlier jk's `jk-lock.toml` is a foreign lock
+(a build warns, `jk lock` replaces it). Left: the Java pack's jk-workspace mode, which reads the
+Java jk's own `jk-lock.toml` at a workspace root and which the self-host test and the benches over
+jk's tree lean on (JK-HHV06); the Java-only jk's own compatibility code in `packs/java/jvm`
+(JK-YCQX2); the word "engine" (JK-EYWCX). For the next release's notes: delete `~/.jk` (an earlier
+jk's leftovers are no longer listed or removed), run `jk lock` where a lock was written by jk 0.60
+or earlier, pin starter guard packs at the new version in `jk-guards.toml` and run `jk lock`,
+rewrite a jk 0.60 `jk.toml` by hand or import the project again (`jk import`), and install the
+Java pack the release ships (a pack built before speaks `pack/1` and is refused).
 
 ---
 

@@ -223,8 +223,8 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
    and skipped; the build exits 0 having built nothing of them. Node row, **L**. **Done on branch
    `nodefront`**: the node pack (`packs/node`) builds them and the Java pack carries their static
    files; npm only (pnpm, yarn, bun fail loudly).
-2. **`jk migrate`** (every migrating user): a verb (or `jk build`'s error) that names and runs the
-   pack's manifest rewrite, then relocks. **S**.
+2. **`jk migrate`** (every migrating user): built on branch `migrate`, removed on branch
+   `compat-purge` (2026-12-06): before 1.0 jk has no upgrade path between its versions.
 3. **Android** battery (2), **L**. 4. **Lint** (PMD, SpotBugs, Checkstyle; 2), **M**; meanwhile
    the refusal's advice ("add the plugin under [plugins]") is wrong for jkd.
 5. **Build variants** (`[variants]`, `--variant`; 2): a warning and exit 0 today, **M**.
