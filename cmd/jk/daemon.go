@@ -287,9 +287,6 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 		if s.Memory.OverBudget != "" {
 			mem += " (" + s.Memory.OverBudget + ")"
 		}
-		if s.Memory.BudgetCut != "" {
-			mem += "; " + s.Memory.BudgetCut
-		}
 	}
 	row("Memory", mem)
 	if s.Host.Cores > 0 {

@@ -47,16 +47,7 @@ const (
 
 // psiLevel reads a pressure stall file: "some avg10" of 10% or more is a warning, "full avg10" of
 // 10% or more is critical.
-func psiLevel(text string) PressureLevel { return psiLevelAt(text, psiSomeWarn, psiFullCritical) }
-
-// PSIAt reads the live pressure as LivePressure does, with its own thresholds: some avg10 at or
-// past SomeWarn is a warning, full avg10 at or past FullCritical critical (macOS as LivePressure).
-type PSIAt struct{ SomeWarn, FullCritical float64 }
-
-// Level implements PressureSource.
-func (p PSIAt) Level() PressureLevel { return readPressureAt(p.SomeWarn, p.FullCritical) }
-
-func psiLevelAt(text string, someWarn, fullCritical float64) PressureLevel {
+func psiLevel(text string) PressureLevel {
 	var some, full float64
 	for _, line := range strings.Split(text, "\n") {
 		f := strings.Fields(line)
@@ -79,9 +70,9 @@ func psiLevelAt(text string, someWarn, fullCritical float64) PressureLevel {
 		}
 	}
 	switch {
-	case full >= fullCritical:
+	case full >= psiFullCritical:
 		return PressureCritical
-	case some >= someWarn:
+	case some >= psiSomeWarn:
 		return PressureWarn
 	default:
 		return PressureNormal

@@ -5,10 +5,7 @@ import (
 	"runtime"
 )
 
-func readPressure() PressureLevel { return readPressureAt(psiSomeWarn, psiFullCritical) }
-
-// readPressureAt is readPressure with other thresholds for a warning and critical pressure.
-func readPressureAt(someWarn, fullCritical float64) PressureLevel {
+func readPressure() PressureLevel {
 	switch runtime.GOOS {
 	case "linux":
 		var files []string
@@ -18,7 +15,7 @@ func readPressureAt(someWarn, fullCritical float64) PressureLevel {
 		files = append(files, "/proc/pressure/memory")
 		for _, p := range files {
 			if text, ok := readText(p); ok {
-				return psiLevelAt(text, someWarn, fullCritical)
+				return psiLevel(text)
 			}
 		}
 	case "darwin":

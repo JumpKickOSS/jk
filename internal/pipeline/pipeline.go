@@ -226,27 +226,10 @@ func New(cfg Config) (*Pipeline, error) {
 	if simulated {
 		overbook = nil // a smaller machine than this one has none of its free memory to lend
 	}
-	// JK_LEASE_PRESSURE (off by default): new leases are granted from a budget cut under memory
-	// pressure and given back a step at a time (JK-1TG12, docs/design/leases.md).
-	cut := proc.ParsePressureBudget(os.Getenv(proc.PressureBudgetEnv))
-	if cut != nil {
-		cut.Source, cut.Log = p.pressure, func(s string) { log.Info(s) }
-		if cut.SomeWarn > 0 || cut.FullCritical > 0 {
-			some, full := cut.SomeWarn, cut.FullCritical
-			if some <= 0 {
-				some = 100
-			}
-			if full <= 0 {
-				full = 100
-			}
-			cut.Source = &proc.CachedPressure{Source: proc.PSIAt{SomeWarn: some, FullCritical: full}}
-		}
-		log.Info("lease budget follows memory pressure: " + cut.String())
-	}
 	p.leases = proc.NewLeases(proc.LeaseConfig{
 		Capacity: func() int64 { return budget }, Slots: func() int { return slots },
 		Host: host, Log: func(s string) { log.Info(s) },
-		Overbook: overbook, RSS: proc.LiveRSS{}, Pressure: cut,
+		Overbook: overbook, RSS: proc.LiveRSS{},
 	})
 	sctx, stop := context.WithCancel(context.Background())
 	p.stopSampler = stop
