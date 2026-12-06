@@ -286,7 +286,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   2.2 s, the pack host's JIT taking the cores, JK-PG2VW; branch `jit-cpu` loads the javac plugins
   once per pooled processor loader instead of once per compile and runs the host on 4 compiler
   threads: exact 38.6–38.7 s with the first answer level at 8.6–8.9 s, the self-host cold build
-  35.6–36.6 → 31.1–31.6 s at 38 % less CPU, the ABI edit 10.5 → 8.2–8.5 s; beside the index still
+  35.6–36.6 → 31.1–31.6 s at 38 % less CPU, the ABI edit 10.5 → 8.2–8.5 s (on 6 CPUs its peak is
+  +113 MiB at the median while the build-end trim keeps one loader per processor path, gone at the
+  25 s settle; tiered and AOT settings measured, none kept, JK-DC12K); beside the index still
   1.5–2.4 s slower on the first answer, so it stays after it; a question's own members within 10 s not met), jkd's memory with a graph (its own peak 231–266 MiB at the first
   question, over 200 for under a second, and 271–305 while the tests turn exact against 200; anon at the index's
   end 226–243 → 164–171 on branch `linker-live`; 380–410 in the tests-exact phase before mapped pages were held

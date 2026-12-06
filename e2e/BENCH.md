@@ -8961,3 +8961,102 @@ code-file index with the base so no warm-up scans the mapping (JK-SB5S6).
 **The target is not met**: jkd is still over 200 MiB at the first index's end for 0.2–0.6 s, anon
 148–165 plus the union merge's 98–105 MiB of file pages and one scan's 75–96. Left: JK-FRQKY, JK-SB5S6,
 and the rest of JK-GAK9C (JK-QDA3Y, JK-4ZCXW, JK-B5FPE, JK-DX2AP).
+
+
+## Branch `jit-peaks`: the three possible memory losses of `jit-cpu` settled; tiered and AOT settings for the pack host (2026-12-05, JK-DC12K)
+
+`jit-cpu` (above) left three samples higher on too few pairs: the 6-CPU ABI edit's tree peak
+(+165–230 MiB), assertj's test peak (+76/+275 MiB), and the warm no-op's tree sample right after the
+cold build. Measured again on `main` (de7afd87), the workstation (Ryzen 9 7900X, 24 logical CPUs,
+30 GiB, Temurin 25.0.4.1), each run under the heavy lock with other workers' light jobs beside it
+(1-minute loads in each table). **Before** is `main` with `jit-cpu`'s two pack commits (483283f7,
+78014a2a) reverted: per-task plugin loading, no `CICompilerCount`. **After** is `main`'s pack. Both
+packs are assembled from the same tree and run under the same harness and Go binaries
+(`JK_E2E_PACKS`). The third arm is the installed Java-only jk (`TestRuntimeHostsOldJk`; the
+scoreboard's pinned 0.60.0 for assertj). Arms ran in alternating order (before, after, old, then
+reversed). Every run passed; every cold build, edit and suite exited 0.
+
+**jk's tree, 24 CPUs** (`TestRuntimeHostsJkd`/`OldJk`, `JK_RTB_UNTIL=abi`, load 2.4–6.0):
+
+| pair | cold build (CPU-s, JIT) | cold peak | warm no-op sample | ABI edit | ABI peak |
+|---|---|---|---|---|---|
+| r1 | 36.1 → 30.4 s (240 → 145, 143 → 69) | 2,087 → 1,881 MiB | 1,410 → 1,217 | 10.6 → 8.6 s | 1,243 → 1,276 |
+| r2 | 37.2 → 30.5 s (262 → 150, 157 → 70) | 2,115 → 2,042 | 1,290 → 1,213 | 10.1 → 8.1 s | 1,393 → 1,659 |
+| r3 | 37.2 → 30.6 s (254 → 146, 154 → 69) | 2,311 → 2,235 | 2,302 → 1,965 | 10.4 → 8.7 s | 1,558 → 1,417 |
+| r4 | 36.5 → 30.9 s (247 → 151, 146 → 70) | 1,713 → 1,894 | 1,352 → 1,319 | 10.6 → 8.3 s | 1,466 → 1,446 |
+| r5 | 35.8 → 31.4 s (235 → 150, 136 → 70) | 1,947 → 1,930 | 1,321 → 1,350 | 10.3 → 8.5 s | 1,379 → 1,379 |
+| Java-only jk | 77.0–103.5 s (260–301) | 2,677–3,509 | 1,983–3,466 | 8.8–9.6 s | 2,652–3,375 |
+
+**The warm no-op's sample is noise**: lower in four pairs, +29 in one (medians 1,352 → 1,319 MiB),
+1,213–2,302 in both arms. It is the host as the cold build leaves it, before its trim and the 25 s
+settle. The ABI peak at 24 CPUs is also mixed (higher in 2, lower in 2, level in 1).
+
+**jk's tree, 6 CPUs** (`taskset -c 0-5` over the whole test, load 2.3–6.1; and three more pairs
+with Native Memory Tracking on the host, load 4.6–7.4):
+
+| pair | cold build | cold peak | warm no-op sample | ABI edit | ABI peak |
+|---|---|---|---|---|---|
+| r1 | 34.0 → 32.4 s | 1,220 → 1,264 MiB | 1,010 → 1,059 | 9.7 → 8.2 s | 1,120 → 1,237 |
+| r2 | 34.2 → 31.8 s | 1,238 → 1,226 | 1,074 → 903 | 9.6 → 7.6 s | 1,148 → 1,270 |
+| r3 | 34.9 → 34.6 s | 1,175 → 1,291 | 1,081 → 903 | 9.8 → 7.4 s | 1,078 → 1,222 |
+| r4 | 34.7 → 31.8 s | 1,195 → 1,272 | 1,029 → 1,126 | 9.8 → 8.0 s | 1,095 → 1,258 |
+| r5 | 34.1 → 32.1 s | 1,256 → 1,285 | 989 → 1,108 | 9.7 → 8.4 s | 1,237 → 1,112 |
+| NMT 1–3 | 34.1–35.4 → 31.8–33.0 s | | | 9.9–10.1 → 7.8–8.0 s | 1,119 / 1,206 / 1,205 → 1,262 / 1,305 / 1,155 |
+| Java-only jk | 82.7–123.0 s | 2,428–2,748 | 1,569–2,615 | 9.0–9.5 s | 2,104–2,607 |
+
+**The 6-CPU ABI peak is a real loss, smaller than first read**: higher in 6 of 8 pairs, medians
+1,134 → 1,247 MiB (+113), with the edit 1.3–2.4 s faster in every pair. The warm no-op sample is
+noise here too. The cold peak is higher in 4 of 5 pairs (+29 to +116, one −12).
+
+**Where it goes.** The host's NMT at the ABI edit's peak, before → after: committed heap
+566 / 719 / 729 → 811 / 806 / 676 MiB, metaspace 103 / 61 / 103 → 126 / 122 / 122, code cache
+88 / 82 / 97 → 114 / 94 / 105. A full GC 1.5 s after the cold build (`GC.class_histogram`, two
+pairs, 6 CPUs, load 1–2) leaves a live heap of 50 / 66 → 67 / 62 MB, but metaspace holds
+10,337 → 15,397 classes (56 → 87 MB used). The difference is three `URLClassLoader`s of
+1,803–1,857 classes each, one per processor path of the tree. These are the pooled loaders that
+`retireIdleButLatest` keeps at a build's end (Error Prone, NullAway and their Guava and dataflow,
+`SharedProcessorPath`); the before arm keeps none (its pooled loaders hold 7 classes, javac loads the
+plugins per task). They are what makes the next edit start with compiled plugin code. They are bounded
+(one per path, `PROCESSOR_LOADER_CAP` paths) and go at the 25 s settle: at +35 s and +65 s after
+the cold build the host's metaspace is 52 MB used in both arms. Host RSS there is
+330 / 378 → 380 / 371 MiB (6 CPUs), and 437–466 MiB at 24 CPUs (tier table below). So the
+loss is the held loaders' ~31 MB of class metadata and ~10–25 MB of their compiled code, plus G1's
+sizing during the edit (committed heap −53 to +245 MiB at the peak; the live set is level), for an
+edit that follows the last within 25 s. Not changed: dropping the loaders gives back the edit's
+1.3–2.4 s, and every JVM peak stays below the Java-only jk's (JK-2C3G1).
+
+**assertj** (`TestRealProjects/assertj`, `JK_E2E_SCOREBOARD_WARM=1`, `AFTER_TEST=0`, Google's
+Central mirror through `JK_E2E_SCOREBOARD_M2_SETTINGS`, 24 CPUs, load 3.1–7.1 at the steps;
+20,504 passed, 45 skipped, 0 failed in every jkd run):
+
+| pair | build | build peak | test | test peak |
+|---|---|---|---|---|
+| r1 | 8.2 → 8.0 s | 923 → 711 MiB | 35.9 → 35.3 s | 3,399 → 2,830 MiB |
+| r2 | 8.3 → 8.0 s | 1,023 → 995 | 35.2 → 35.1 s | 3,021 → 3,254 |
+| r3 | 8.2 → 8.0 s | 861 → 746 | 35.4 → 34.7 s | 3,649 → 2,959 |
+| r4 | 8.1 → 8.1 s | 838 → 738 | 34.9 → 36.1 s | 3,259 → 2,853 |
+| Java-only jk 0.60.0 | 9.0 / 9.0 s | 1,463 / 1,804 | 29.9 / 29.9 s (17,655 / 17,644 passed, 67 / 78 failed) | 3,797 / 3,049 |
+
+**assertj's test peak is noise**: lower in three pairs, +233 in one; 3,021–3,649 → 2,830–3,254
+MiB. Builds are smaller in all four pairs. The Java-only jk's test row is not like for like: it
+fails 67–78 cases and runs about 2,850 fewer.
+
+**Tiered compilation and an AOT cache for the host** (`JK_PACK_HOST_JVM_ARGS` over `main`'s pack,
+24 CPUs, `JK_RTB_REST=1`, four rounds of four arms in alternating order, load 0.9–2.3; "rest" is the
+tree 65 s after the cold build):
+
+| arm | cold build (CPU-s, JIT) | ABI edit | ABI peak | rest |
+|---|---|---|---|---|
+| `main` (tiered, 4 threads) | 30.1–31.0 s (144–155, 68–73) | 8.5–8.9 s | 1,187–1,626 MiB | 437 / 450 / 457 / 466 MiB |
+| `-XX:TieredStopAtLevel=1` (C1 only) | 41.5–42.5 s (102–104, 9–11) | 11.3–11.8 s | 738–953 | 332–355 |
+| `-XX:-TieredCompilation` (C2 only) | 35.8–36.5 s (146–149, 58–60) | 9.8–10.9 s | 1,152–1,258 | 359–376 |
+| `-XX:AOTCache` (149 MB, one `-XX:AOTCacheOutput` run of the same sequence) | 28.4–29.0 s (127–139, 55–59) | 8.6–8.7 s | 1,273–1,331 | 455 / 471 / 478 / 487 |
+
+C1 only and C2 only lose 5–12 s of cold build and 1–3 s of edit for 80–120 MiB at rest: not
+kept. The AOT cache (it maps; `-Xlog:aot` shows its regions used) wins 1.2–2.6 s of cold build and
+7–28 CPU-s, with the edit level. It costs +5 to +34 MiB at rest in every round, it needs a training run
+(that run's cold build was 33.3 s), and the cache is tied to one JDK build and the jars' mtimes.
+The pack has no lifecycle for that. Not kept here; ticketed: JK-NASZV.
+
+Not measured: the self-host test suite and the first question's exact phase (both rows `jit-cpu`
+measured on more pairs); 6 CPUs for the tier and AOT arms; macOS and Windows.

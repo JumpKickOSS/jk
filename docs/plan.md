@@ -3336,8 +3336,14 @@ the build-end trim keeps one idle loader per path, and the host runs `-XX:CIComp
 Alternated pairs (load 5–13): cold 35.6–36.6 → 31.1–31.6 s (JIT 143–147 → 69–70 CPU-s), ABI edit
 10.5 → 8.2–8.5 s, body 0.4 → 0.2–0.3 s, exact 45.9–49.0 → 38.6–38.7 s after the first question with
 its answer level; host RSS at rest lower. Beside the index the first answer is still 10.4–11.0 s
-(not free; it stays after the answer). Losses: on 6 CPUs the ABI edit's tree peak +165–230 MiB;
-assertj's test peak +76/+275 MiB (within its spread). Not measured: tiered and AOT settings. Tests:
+(not free; it stays after the answer). Settled on branch `jit-peaks` (JK-DC12K, more alternated
+pairs): the warm no-op's sample and assertj's test peak are noise (assertj 3,021–3,649 → 2,830–3,254
+MiB, lower in 3 of 4). The 6-CPU ABI edit's peak is a real loss: medians 1,134 → 1,247 MiB, higher
+in 6 of 8 pairs, with the edit 1.3–2.4 s faster. It comes from the three pooled loaders the build-end
+trim keeps (one per processor path, ~5,000 classes, ~31 MB of metaspace and their compiled code) plus
+G1's sizing. They go at the 25 s settle, and every peak stays below the Java-only jk's. Tiered
+settings (C1 only, C2 only) lose wall time; an AOT cache wins 1.2–2.6 s cold but holds 5–34 MiB
+more at rest and has no lifecycle (JK-NASZV). Neither is kept. Tests:
 `a_plugin_class_outlives_its_compile_on_the_same_processor_path`,
 `a_trim_keeps_the_latest_idle_loader_of_a_path_and_closes_the_others`, `TestJavaHostGivesHeapBack`.
 

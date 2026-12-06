@@ -33,6 +33,10 @@ through that loader too (`SharedProcessorPath`): javac otherwise builds a loader
 every task and closes it, and the JIT compiled those classes again in every compile (on jk's tree
 251,000 classes loaded and 240,000 unloaded in one host's life). So Error Prone's classes load once
 per loader, not once per compile, though a wide build holds up to one loader per compile at once.
+A build's end closes each path's idle loaders but the latest, and the 25 s settle closes that one:
+between edits less than 25 s apart the host holds one loader per path with its plugins' classes and
+compiled code (on jk's tree three, ~5,000 classes, ~31 MB of metaspace; the 6-CPU ABI edit's peak
++113 MiB at the median for an edit 1.3–2.4 s faster, `e2e/BENCH.md` "Branch `jit-peaks`").
 The JVM runs four JIT compiler threads (`-XX:CICompilerCount=4`, as jk's engine did; HotSpot's own
 12 on 24 cores spent more CPU compiling than the compiles they served). Each execution runs on its
 own thread with javac's 8 MiB stack. Executions of one action
