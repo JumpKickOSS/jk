@@ -11,8 +11,9 @@ update jk` once the tap and the bucket have 0.71.0: a release does not push them
 by hand after the release is verified, so they can be a little behind `jk self update`. The update
 fetches the Java pack's 0.71.0 files if the home used the pack, keeping 0.70.2's for `jk self
 rollback`. Projects pinned at an earlier release's starter guard packs keep their pins: `jk guard`
-and `jk lock` pass with `jk-guards.toml` and `jk-lock.toml` untouched (this release's starter
-packs are 0.70.2's, byte for byte). Two things to know:
+and `jk lock` pass with `jk-guards.toml` untouched, and `jk-lock.toml` too unless it holds rows
+keyed by the jk version (a Quarkus project's two tool rows are written again by each release's
+`jk lock`); this release's starter packs are 0.70.2's, byte for byte. Two things to know:
 - **A Java build that resolves compiles while it downloads** (below, "Changed"). It is on by
   default; a jkd started with `JK_EARLY=0` in its environment does what 0.70.2 did. A build over an
   unchanged lock (every warm and no-op build) is unchanged.
