@@ -40,11 +40,11 @@ final class JavafxMavenPlugin {
         if (!modules.isEmpty() && !modules.equals(DEFAULT_MODULES)) values.put("modules", modules);
         for (Xpp3Dom config : PluginFacts.configurations(plugin.get())) {
             if (config.getChild("options") != null) {
-                report.warning(PLUGIN + " <options> not imported; put test JVM flags in [test] jvm-args");
+                report.warning(PLUGIN + " <options> not imported; put test JVM flags in [java.test] jvm-args");
             }
         }
         report.warning(
-                PLUGIN + " became [javafx]. For java -jar, use a main class that doesn't extend" + " Application");
+                PLUGIN + " became [java.javafx]. For java -jar, use a main class that doesn't extend" + " Application");
         return new PluginConfig("javafx", values);
     }
 
@@ -99,7 +99,7 @@ final class JavafxMavenPlugin {
                 }
             }
         }
-        report.warning(PLUGIN + " jlink became [jlink] without a startup cache; aot-cache = true trains one by"
+        report.warning(PLUGIN + " jlink became [java.jlink] without a startup cache; aot-cache = true trains one by"
                 + " starting the application, which needs a display on the build host");
         return new Jlink(List.of(), stripDebug, Jlink.AotCache.OFF, jvmArgs, List.of(), 0, false, Map.of());
     }

@@ -159,7 +159,7 @@ final class PluginRules {
             if (raw.isEmpty() && spec.versionTo() == null) continue;
             PluginDescriptor target = e.getValue().target();
             if (target == null) {
-                report.warning(spec.id() + ": no installed plugin owns [" + spec.table() + "]");
+                report.warning(spec.id() + ": no installed plugin owns [java." + spec.table() + "]");
                 continue;
             }
             if (!spec.credentials().isEmpty()) credential(spec, props, raw, target, report, credentials);
@@ -167,7 +167,7 @@ final class PluginRules {
             raw.forEach((key, value) -> {
                 PluginDescriptor.SchemaKey schema = target.schema().get(key);
                 if (schema == null) {
-                    report.warning(spec.id() + ": [" + target.table() + "] has no key " + key);
+                    report.warning(spec.id() + ": [java." + target.table() + "] has no key " + key);
                     return;
                 }
                 Object typed = typed(value, schema.type());
@@ -194,7 +194,7 @@ final class PluginRules {
             Consumer<Credential> credentials) {
         Object url = raw.get("url");
         if (url == null || !target.schema().containsKey("repository")) {
-            report.warning(spec.id() + ": [" + target.table() + "] takes no credential; set it by hand");
+            report.warning(spec.id() + ": [java." + target.table() + "] takes no credential; set it by hand");
             return;
         }
         String id = spec.id().substring(spec.id().lastIndexOf('.') + 1);

@@ -32,7 +32,7 @@ final class AvroPlugin {
     static final String ARTIFACT = "avro-maven-plugin";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [avro] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.avro] output; no extra-src needed";
 
     private static final String DEFAULT_OUTPUT = "target/generated-sources/avro";
     private static final String DEFAULT_SRC = "src/main/avro";
@@ -87,10 +87,10 @@ final class AvroPlugin {
         String version = PluginFacts.usable(plugin.getVersion());
         if (version != null) values.put("version", version);
         if (!uncovered.isEmpty()) {
-            report.warning(ARTIFACT + " " + String.join(", ", uncovered) + " have no [avro] key; every file under "
+            report.warning(ARTIFACT + " " + String.join(", ", uncovered) + " have no [java.avro] key; every file under "
                     + src + " is generated");
         }
-        report.warning(ARTIFACT + " became [avro]; generates from " + src + ". Keep org.apache.avro:avro at "
+        report.warning(ARTIFACT + " became [java.avro]; generates from " + src + ". Keep org.apache.avro:avro at "
                 + PluginFacts.versionOrDefault(version, "avro", "version"));
         return new Mapped(new PluginConfig("avro", values), Map.of(output, ADD_SOURCE_ROW));
     }

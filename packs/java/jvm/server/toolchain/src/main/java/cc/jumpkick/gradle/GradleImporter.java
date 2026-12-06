@@ -322,8 +322,8 @@ public final class GradleImporter {
                 String expr = m.group(5);
                 value = resolveGradleExpr(expr, group, artifact, version);
                 if (value == null) {
-                    report.warning(
-                            "manifest attribute " + key + " = " + expr + " dropped; add it to [manifest] if needed");
+                    report.warning("manifest attribute " + key + " = " + expr
+                            + " dropped; add it to [java.manifest] if needed");
                     continue;
                 }
             }

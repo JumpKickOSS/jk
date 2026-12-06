@@ -36,7 +36,7 @@ final class WirePlugin {
     static final String COMPILER_MAIN = "com.squareup.wire.WireCompiler";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [generate.wire] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.generate.wire] output; no extra-src needed";
 
     private static final String DEFAULT_SRC = "src/main/proto";
     private static final String DEFAULT_OUTPUT = "target/generated-sources/wire";
@@ -96,7 +96,7 @@ final class WirePlugin {
                 if (version != null) return version;
             }
         }
-        report.warning(ARTIFACT + ": no wire-runtime version; [generate.wire] tool is " + COMPILER
+        report.warning(ARTIFACT + ": no wire-runtime version; [java.generate.wire] tool is " + COMPILER
                 + ":latest. Pin it to your runtime's release");
         return "latest";
     }
@@ -117,13 +117,13 @@ final class WirePlugin {
             List<String> coordinates = unpackedArtifacts(model, config);
             if (coordinates.isEmpty()) {
                 report.warning(DEPENDENCY_PLUGIN + " execution " + execution.getId() + " unpacks into " + src
-                        + " but names no dependency; [generate.wire] reads that directory");
+                        + " but names no dependency; [java.generate.wire] reads that directory");
                 return null;
             }
             if (coordinates.size() > 1) {
                 report.warning(DEPENDENCY_PLUGIN + " execution " + execution.getId() + " unpacks "
-                        + coordinates.size() + " jars into " + src + "; [generate.wire] unpack takes "
-                        + coordinates.getFirst() + ". Add a [generate.<name>] per extra jar");
+                        + coordinates.size() + " jars into " + src + "; [java.generate.wire] unpack takes "
+                        + coordinates.getFirst() + ". Add a [java.generate.<name>] per extra jar");
             }
             return coordinates.getFirst();
         }

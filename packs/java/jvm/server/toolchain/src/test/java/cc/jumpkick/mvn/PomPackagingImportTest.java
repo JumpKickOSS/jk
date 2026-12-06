@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
@@ -15,14 +15,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Where the packaging plugins land: Shade and {@code jar-with-dependencies} in {@code [application]
- * assembly}, Boot in {@code [spring-boot]}, Quarkus in {@code [quarkus]}, native-image in {@code
- * [native]}, Jib and the Docker plugins in {@code [image]}, and a war in a Tier-3 row.
+ * Where the packaging plugins land: Shade and {@code jar-with-dependencies} in {@code [java.application]
+ * assembly}, Boot in {@code [java.spring-boot]}, Quarkus in {@code [java.quarkus]}, native-image in {@code
+ * [java.native]}, Jib and the Docker plugins in {@code [java.image]}, and a war in a Tier-3 row.
  */
 class PomPackagingImportTest {
 
     /**
-     * guava-gwt: the jar plugin's {@code <excludes>} are {@code [jar] exclude}, so the jar leaves out
+     * guava-gwt: the jar plugin's {@code <excludes>} are {@code [java.jar] exclude}, so the jar leaves out
      * what Maven's leaves out (its ForceGuavaCompilation sources, copied in as resources).
      */
     @Test
@@ -61,8 +61,9 @@ class PomPackagingImportTest {
                 .as("the main jar's excludes; the test-jar execution's are another jar's")
                 .containsExactly("**/ForceGuavaCompilation*", "com/acme/internal/");
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("\n[jar]\nexclude = [\"**/ForceGuavaCompilation*\", \"com/acme/internal/\"]\n");
-        assertThat(JkBuildParser.parse(rendered).build().jarExclude())
+        assertThat(rendered)
+                .contains("\n[java.jar]\nexclude = [\"**/ForceGuavaCompilation*\", \"com/acme/internal/\"]\n");
+        assertThat(ManifestTranslation.parse(rendered).build().jarExclude())
                 .isEqualTo(build.build().jarExclude());
     }
 
@@ -94,12 +95,12 @@ class PomPackagingImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[application]\nmain       = \"com.ex.cli.Main\"\nassembly = true\n"
+                .contains("[java.application]\nmain       = \"com.ex.cli.Main\"\nassembly = true\n"
                         + "relocate = { \"com.google.common\" = \"com.ex.shaded.guava\","
                         + " \"com.fasterxml.jackson\" = \"com.ex.shaded.jackson\" }\n");
-        assertThat(JkBuildParser.parse(rendered).applicationOpt().get().assembly())
+        assertThat(ManifestTranslation.parse(rendered).applicationOpt().get().assembly())
                 .isTrue();
-        assertThat(JkBuildParser.parse(rendered).applicationOpt().get().relocate())
+        assertThat(ManifestTranslation.parse(rendered).applicationOpt().get().relocate())
                 .containsEntry("com.google.common", "com.ex.shaded.guava");
     }
 
@@ -217,7 +218,7 @@ class PomPackagingImportTest {
         assertThat(result.jkBuild().applicationOpt()).isEmpty();
         assertThat(result.jkBuild().assembly()).isFalse();
         assertThat(TestImporters.messages(result))
-                .contains("maven-shade-plugin <relocation> com.google: use [application] to relocate");
+                .contains("maven-shade-plugin <relocation> com.google: use [java.application] to relocate");
         assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("relocate", "assembly");
     }
 
@@ -238,8 +239,10 @@ class PomPackagingImportTest {
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[spring-boot]\nversion = \"3.5.5\"\n").doesNotContain("platform =");
-        assertThat(JkBuildParser.parse(rendered)
+        assertThat(rendered)
+                .contains("[java.spring-boot]\nversion = \"3.5.5\"\n")
+                .doesNotContain("platform =");
+        assertThat(ManifestTranslation.parse(rendered)
                         .pluginConfig("spring-boot")
                         .orElseThrow()
                         .string("version"))
@@ -257,8 +260,8 @@ class PomPackagingImportTest {
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[quarkus]\nversion = \"3.39.2\"\n");
-        assertThat(JkBuildParser.parse(rendered)
+        assertThat(rendered).contains("[java.quarkus]\nversion = \"3.39.2\"\n");
+        assertThat(ManifestTranslation.parse(rendered)
                         .pluginConfig("quarkus")
                         .orElseThrow()
                         .string("version"))
@@ -281,8 +284,8 @@ class PomPackagingImportTest {
                 """);
         assertThat(result.jkBuild().pluginConfig("quarkus")).isEmpty();
         assertThat(TestImporters.messages(result))
-                .anyMatch(m ->
-                        m.equals("quarkus-maven-plugin: no platform version found; add [quarkus] version by hand"));
+                .anyMatch(m -> m.equals(
+                        "quarkus-maven-plugin: no platform version found; add [java.quarkus] version by hand"));
     }
 
     /** Quarkus 1.x published its BOM under {@code io.quarkus} and predates the bootstrap API the plugin drives. */
@@ -319,7 +322,7 @@ class PomPackagingImportTest {
     /**
      * A library that lists the Boot plugin bare — no {@code repackage} execution, no {@code
      * <mainClass>} — runs nothing under Maven (the starter parent is what binds the goal), so no
-     * {@code [spring-boot]} table asks jk's Boot packager for a main it does not have.
+     * {@code [java.spring-boot]} table asks jk's Boot packager for a main it does not have.
      */
     @Test
     void a_bare_boot_plugin_on_a_module_with_no_main_and_no_repackage_writes_no_table(@TempDir Path tempDir)
@@ -367,7 +370,7 @@ class PomPackagingImportTest {
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("binds no `repackage` execution"));
         assertThat(JkBuildRenderer.render(result.jkBuild()))
                 .as("the POM imports no Boot BOM, so the table imports none either")
-                .contains("[spring-boot]\nversion = \"3.5.5\"\nplatform = false\n");
+                .contains("[java.spring-boot]\nversion = \"3.5.5\"\nplatform = false\n");
     }
 
     /** {@code <skip>true</skip>} is Maven's way of saying this module is not the Boot jar. */
@@ -411,8 +414,8 @@ class PomPackagingImportTest {
                 """);
         assertThat(result.jkBuild().pluginConfig("spring-boot")).isEmpty();
         assertThat(TestImporters.messages(result))
-                .anyMatch(m ->
-                        m.equals("spring-boot-maven-plugin: no Boot version found; add [spring-boot] version by hand"));
+                .anyMatch(m -> m.equals(
+                        "spring-boot-maven-plugin: no Boot version found; add [java.spring-boot] version by hand"));
     }
 
     @Test
@@ -424,7 +427,7 @@ class PomPackagingImportTest {
         JkBuild.NativeConfig nativeConfig = build.nativeConfigOpt().orElseThrow();
         assertThat(build.applicationOpt().orElseThrow().main()).isEqualTo("com.ex.fastcli.Main");
         assertThat(nativeConfig.mainClass())
-                .as("[application] main already names the entry point")
+                .as("[java.application] main already names the entry point")
                 .isNull();
         assertThat(nativeConfig.name()).isEqualTo("fastcli");
         assertThat(nativeConfig.args()).containsExactly("--no-fallback", "-H:+ReportExceptionStackTraces");
@@ -435,18 +438,18 @@ class PomPackagingImportTest {
         assertThat(image.name()).isEqualTo("ex/fastcli");
         assertThat(image.tag()).isEqualTo("1.0.0");
         assertThat(messages)
-                .anyMatch(m -> m.startsWith("jib-maven-plugin <from>/<to> became [image]; build with jk image"))
+                .anyMatch(m -> m.startsWith("jib-maven-plugin <from>/<to> became [java.image]; build with jk image"))
                 .noneMatch(m -> m.contains("paste"))
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
                 .contains(
-                        "[native]\nname       = \"fastcli\"\nargs       = [\"--no-fallback\", \"-H:+ReportExceptionStackTraces\"]\n")
+                        "[java.native]\nname       = \"fastcli\"\nargs       = [\"--no-fallback\", \"-H:+ReportExceptionStackTraces\"]\n")
                 .contains(
-                        "\n[image]\nbase = \"eclipse-temurin:21-jre\"\nname = \"ex/fastcli\"\nregistry = \"ghcr.io\"\n"
+                        "\n[java.image]\nbase = \"eclipse-temurin:21-jre\"\nname = \"ex/fastcli\"\nregistry = \"ghcr.io\"\n"
                                 + "tag = \"1.0.0\"\n");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.image()).isEqualTo(image);
         assertThat(reparsed.nativeConfigOpt().orElseThrow().args()).isEqualTo(nativeConfig.args());
     }
@@ -470,7 +473,7 @@ class PomPackagingImportTest {
         assertThat(result.report().hasErrors()).isFalse();
         assertThat(result.jkBuild().build().war()).isEqualTo(new BuildBlock.War(null, BuildBlock.War.DEFAULT_WEBAPP));
         assertThat(JkBuildRenderer.render(result.jkBuild()))
-                .contains("\n[war]\n")
+                .contains("\n[java.war]\n")
                 .doesNotContain("webapp =");
     }
 
@@ -500,11 +503,11 @@ class PomPackagingImportTest {
         BuildBlock.War war = result.jkBuild().build().war();
         assertThat(war).isEqualTo(new BuildBlock.War("ROOT", "web"));
         assertThat(TestImporters.messages(result))
-                .anyMatch(m ->
-                        m.equals("maven-war-plugin <filteringDeploymentDescriptors>: not carried into [war]; skipped"));
+                .anyMatch(m -> m.equals(
+                        "maven-war-plugin <filteringDeploymentDescriptors>: not carried into [java.war]; skipped"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("\n[war]\nname = \"ROOT\"\nwebapp = \"web\"\n");
-        assertThat(JkBuildParser.parse(rendered).build().war()).isEqualTo(war);
+        assertThat(rendered).contains("\n[java.war]\nname = \"ROOT\"\nwebapp = \"web\"\n");
+        assertThat(ManifestTranslation.parse(rendered).build().war()).isEqualTo(war);
     }
 
     @Test

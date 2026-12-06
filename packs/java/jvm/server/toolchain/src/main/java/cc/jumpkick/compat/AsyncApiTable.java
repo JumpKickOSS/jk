@@ -47,7 +47,8 @@ public final class AsyncApiTable {
             packages.addAll(spec.modelPackages());
             code |= spec.generatesCode();
         }
-        if (code) report.warning(plugin + ": consumer and producer code not generated; [asyncapi] makes the models");
+        if (code)
+            report.warning(plugin + ": consumer and producer code not generated; [java.asyncapi] makes the models");
         if (paths.isEmpty()) return null;
         List<String> src = new ArrayList<>(paths);
         Map<String, Object> table = new LinkedHashMap<>();

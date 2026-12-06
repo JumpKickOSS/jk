@@ -89,12 +89,12 @@ final class ReplacerPlugin {
         if (config.getChild("token") != null) rule(config, regex, replace);
         for (String form : List.of("tokenValueMap", "file", "xpath", "tokenFile", "valueFile")) {
             if (config.getChild(form) != null) {
-                report.warning(ARTIFACT + " execution " + id + " <" + form + "> has no [protobuf] replace form;"
+                report.warning(ARTIFACT + " execution " + id + " <" + form + "> has no [java.protobuf] replace form;"
                         + " not imported");
             }
         }
         if (config.getChild("excludes") != null) {
-            report.warning(ARTIFACT + " execution " + id + " <excludes> ignored; [protobuf] replace rewrites every"
+            report.warning(ARTIFACT + " execution " + id + " <excludes> ignored; [java.protobuf] replace rewrites every"
                     + " generated file");
         }
     }

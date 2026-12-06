@@ -5,7 +5,7 @@ import static cc.jumpkick.mvn.TestImporters.messages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -270,12 +270,12 @@ class PomLintImportTest {
                 .noneMatch(m -> m.contains("default ruleset"))
                 .noneMatch(m -> m.contains("<excludeFromFailureFile>"))
                 .noneMatch(m -> m.contains("has one threshold"))
-                .noneMatch(m -> m.contains("add group:artifact:version to [lint] spotbugs-plugins"))
-                .anyMatch(m -> m.startsWith("lint plugins: became [lint]") && m.contains("fail-on"))
+                .noneMatch(m -> m.contains("add group:artifact:version to [java.lint] spotbugs-plugins"))
+                .anyMatch(m -> m.startsWith("lint plugins: became [java.lint]") && m.contains("fail-on"))
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[lint]").contains("spotbugs = true");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("lint")).isPresent();
+        assertThat(rendered).contains("[java.lint]").contains("spotbugs = true");
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("lint")).isPresent();
     }
 
     /**
@@ -334,9 +334,9 @@ class PomLintImportTest {
                 .doesNotContainKey("checkstyle-properties");
         assertThat(messages(result)).noneMatch(m -> m.contains("copy it into the module"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[lint.no-http-checkstyle-validation]");
+        assertThat(rendered).contains("[java.lint.no-http-checkstyle-validation]");
         PluginConfig reparsed =
-                JkBuildParser.parse(rendered).pluginConfig("lint").orElseThrow();
+                ManifestTranslation.parse(rendered).pluginConfig("lint").orElseThrow();
         assertThat(reparsed.entries()).containsOnlyKeys("no-http-checkstyle-validation");
         assertThat(reparsed.stringMap("checkstyle-properties")).containsEntry("checkstyle.build.directory", "target");
     }
@@ -666,7 +666,7 @@ class PomLintImportTest {
                 .as("Medium is the step's own floor")
                 .doesNotContainKey("spotbugs-threshold");
         assertThat(messages(result))
-                .noneMatch(m -> m.contains("add group:artifact:version to [lint] spotbugs-plugins"));
+                .noneMatch(m -> m.contains("add group:artifact:version to [java.lint] spotbugs-plugins"));
     }
 
     private static PluginConfig pmdOnly(Path dir, String configuration) throws Exception {
@@ -794,7 +794,7 @@ class PomLintImportTest {
                 .singleElement()
                 .satisfies(m -> assertThat(m)
                         .startsWith(
-                                "spotbugs-maven-plugin: no <execution>, so no [lint] spotbugs for inheriting modules")
+                                "spotbugs-maven-plugin: no <execution>, so no [java.lint] spotbugs for inheriting modules")
                         .endsWith("; declared by root pom.xml, inherited by 2 modules"));
     }
 
@@ -820,7 +820,7 @@ class PomLintImportTest {
         assertThat(result.modules().values()).allSatisfy(module -> assertThat(
                         module.pluginConfig("lint").orElseThrow().stringList("pmd"))
                 .containsExactly("rulesets/java/maven-pmd-plugin-default.xml"));
-        assertThat(result.report().issues()).noneMatch(i -> i.message().contains("no <execution>, so no [lint]"));
+        assertThat(result.report().issues()).noneMatch(i -> i.message().contains("no <execution>, so no [java.lint]"));
     }
 
     /** A ruleset spelled through a property nothing defines (a directory plugin's, set at run time) is a row, not silence. */

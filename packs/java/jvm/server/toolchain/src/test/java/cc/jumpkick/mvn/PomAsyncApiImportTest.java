@@ -9,7 +9,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The AsyncAPI code generators of a POM as [asyncapi]: their documents and model package, rows for the rest. */
+/** The AsyncAPI code generators of a POM as [java.asyncapi]: their documents and model package, rows for the rest. */
 class PomAsyncApiImportTest {
 
     @Test
@@ -61,7 +61,7 @@ class PomAsyncApiImportTest {
                         Map.entry("src", "src/main/resources/api/event-api.yml"),
                         Map.entry("package", "com.acme.orders.model"));
         assertThat(messages(result))
-                .contains("scs-multiapi-maven-plugin: consumer and producer code not generated; [asyncapi] makes"
+                .contains("scs-multiapi-maven-plugin: consumer and producer code not generated; [java.asyncapi] makes"
                         + " the models")
                 .noneMatch(m -> m.contains("scs-multiapi-maven-plugin not imported"));
     }

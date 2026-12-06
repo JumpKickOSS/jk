@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.gradle.GradleImporter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
@@ -16,7 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Where Dokka lands: the Maven plugin's version and the Gradle plugin's inline version are the
- * {@code [dokka]} pin; a Maven plugin bound only to its {@code dokka} goal keeps the HTML format.
+ * {@code [java.dokka]} pin; a Maven plugin bound only to its {@code dokka} goal keeps the HTML format.
  */
 class PomDokkaImportTest {
 
@@ -55,9 +55,9 @@ class PomDokkaImportTest {
         assertThat(messages).noneMatch(m -> m.startsWith("`<plugin>"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("\n[dokka]\nversion = \"2.1.0\"\n");
+        assertThat(rendered).contains("\n[java.dokka]\nversion = \"2.1.0\"\n");
         assertThat(rendered).doesNotContain("format = ");
-        assertThat(JkBuildParser.parse(rendered).build().dokka()).isEqualTo(dokka);
+        assertThat(ManifestTranslation.parse(rendered).build().dokka()).isEqualTo(dokka);
     }
 
     @Test
@@ -73,7 +73,7 @@ class PomDokkaImportTest {
         BuildBlock.Dokka dokka = result.jkBuild().build().dokka();
         assertThat(dokka.format()).isEqualTo(BuildBlock.Dokka.Format.HTML);
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("\n[dokka]\nformat = \"html\"\n");
+        assertThat(rendered).contains("\n[java.dokka]\nformat = \"html\"\n");
         assertThat(rendered).doesNotContain("version = \"2.2.0\"");
     }
 
@@ -81,7 +81,7 @@ class PomDokkaImportTest {
     void a_pom_without_the_plugin_renders_no_table(@TempDir Path tempDir) throws Exception {
         PomImporter.Result result = TestImporters.importXml(tempDir, HEAD + TAIL);
         assertThat(result.jkBuild().build().dokka()).isEqualTo(BuildBlock.Dokka.DEFAULT);
-        assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("[dokka]");
+        assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("[java.dokka]");
     }
 
     @Test
@@ -94,6 +94,6 @@ class PomDokkaImportTest {
                 """, "demo");
         assertThat(result.jkBuild().build().dokka().version()).isEqualTo(VersionSelector.parse("2.1.0"));
         assertThat(result.report().issues()).noneMatch(i -> i.message().contains("org.jetbrains.dokka"));
-        assertThat(JkBuildRenderer.render(result.jkBuild())).contains("\n[dokka]\nversion = \"2.1.0\"\n");
+        assertThat(JkBuildRenderer.render(result.jkBuild())).contains("\n[java.dokka]\nversion = \"2.1.0\"\n");
     }
 }

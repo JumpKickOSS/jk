@@ -5,7 +5,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -308,8 +308,8 @@ class PomImportJdkTest {
         assertThat(build.project().jdk()).isEqualTo("24");
         assertThat(build.build().testJdk()).isEqualTo("17");
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[test]\njdk = 17\n");
-        assertThat(JkBuildParser.parse(rendered).build().testJdk()).isEqualTo("17");
+        assertThat(rendered).contains("[java.test]\njdk = 17\n");
+        assertThat(ManifestTranslation.parse(rendered).build().testJdk()).isEqualTo("17");
     }
 
     /** Without a toolchain, a jdkToolchain no newer than the tests' own line says nothing new and is not written. */

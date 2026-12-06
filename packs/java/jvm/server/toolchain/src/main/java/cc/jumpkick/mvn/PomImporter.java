@@ -427,7 +427,7 @@ public final class PomImporter {
         PluginFacts.CompilerArgs args = withoutModuleLints(model, PluginFacts.compilerArgs(model), report);
         if (args.split()) {
             build = build.withJavac(new JavacConfig(Map.of(), args.main(), new JavacConfig(Map.of(), args.test())));
-            report.warning("<compilerArgs> split into [javac] args and [javac.test] args");
+            report.warning("<compilerArgs> split into [java.javac] args and [java.javac.test] args");
         } else if (!args.main().isEmpty()) {
             build = build.withJavac(new JavacConfig(Map.of(), args.main()));
         }
@@ -866,7 +866,7 @@ public final class PomImporter {
                     + ", below JumpKick's minimum " + PluginFacts.JAVA_FLOOR + ": compiled with "
                     + (PluginFacts.compilesAgainstJdk(model)
                             ? "-source/-target " + release + " against the build JDK's API, as Maven does"
-                                    + " ([javac] source-target)"
+                                    + " ([java.javac] source-target)"
                             : "--release " + release));
             return release;
         }
@@ -885,7 +885,7 @@ public final class PomImporter {
         // Below the floor javaLevel's row already says how the level compiles.
         if (build.project().java() >= PluginFacts.JAVA_FLOOR)
             report.warning(
-                    "<source>/<target> without <release>: [javac] source-target = true, compiled with -source/-target"
+                    "<source>/<target> without <release>: [java.javac] source-target = true, compiled with -source/-target"
                             + " against the build JDK's API as Maven does (--release would hide the JDK's newer and internal APIs)");
         return build.withBuild(build.build().withJavac(build.build().javac().withSourceTarget(true)));
     }

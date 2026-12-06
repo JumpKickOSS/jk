@@ -121,12 +121,13 @@ class PomProfileBoundPluginImportTest {
                 .toList();
 
         assertThat(app.nativeConfigOpt())
-                .as("no `[native]`, so Spring AOT stays off")
+                .as("no `[java.native]`, so Spring AOT stays off")
                 .isEmpty();
         assertThat(app.pluginConfig("spring-boot")).as("the Boot table stays").isPresent();
         assertThat(rows)
-                .contains("examples/app: native-maven-plugin is configured only in inactive profile native; no [native]"
-                        + " table. Re-import with -P native or add the table by hand");
+                .contains(
+                        "examples/app: native-maven-plugin is configured only in inactive profile native; no [java.native]"
+                                + " table. Re-import with -P native or add the table by hand");
         assertThat(result.report().issues().stream()
                         .filter(i -> i.message().contains("native-maven-plugin is configured only in inactive profile"))
                         .map(ImportReport.Issue::severity))

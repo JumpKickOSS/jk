@@ -48,10 +48,10 @@ final class ProtobufPlugin {
     static final String ARTIFACT = "protobuf-maven-plugin";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [protobuf] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.protobuf] output; no extra-src needed";
 
     private static final String NO_PROTOS_ROW =
-            "the [protobuf] output, but the module has no .proto files; no extra-src";
+            "the [java.protobuf] output, but the module has no .proto files; no extra-src";
 
     /** Maven's proto root when the POM names none; the {@code [protobuf]} preset's own default is {@code proto}. */
     private static final String DEFAULT_SRC = "src/main/proto";
@@ -159,7 +159,7 @@ final class ProtobufPlugin {
         }
         String managed = PluginFacts.managedVersion(model, PROTOBUF_GROUP, PROTOBUF_JAVA);
         if (managed != null) return managed;
-        report.error(ARTIFACT + ": no protocArtifact or protobuf-java version; set [protobuf] version to the"
+        report.error(ARTIFACT + ": no protocArtifact or protobuf-java version; set [java.protobuf] version to the"
                 + " protoc release");
         return null;
     }
@@ -180,7 +180,7 @@ final class ProtobufPlugin {
         String artifact = value(configs, "pluginArtifact");
         String coordinate = artifact == null ? null : gav(artifact);
         if (pluginId == null || coordinate == null) {
-            String table = "[protobuf." + (pluginId == null ? "<id>" : pluginId) + "]";
+            String table = "[java.protobuf." + (pluginId == null ? "<id>" : pluginId) + "]";
             report.error(ARTIFACT + " " + CUSTOM_GOAL + ": protoc plugin "
                     + (pluginId == null ? "has no <pluginId>" : pluginId + " has no resolvable <pluginArtifact>")
                     + "; add " + table + " plugin = \"group:artifact:version\"");
@@ -213,7 +213,7 @@ final class ProtobufPlugin {
                 String version = PluginFacts.child(binary, "version");
                 if (group == null || artifact == null || version == null) {
                     report.error(ARTIFACT + " <binaryMavenPlugin> " + (artifact == null ? "" : artifact + " ")
-                            + "has no full coordinate; add [protobuf.<id>] plugin = \"group:artifact:version\"");
+                            + "has no full coordinate; add [java.protobuf.<id>] plugin = \"group:artifact:version\"");
                     continue;
                 }
                 String id = artifact.startsWith("protoc-gen-") ? artifact.substring("protoc-gen-".length()) : artifact;
@@ -272,7 +272,7 @@ final class ProtobufPlugin {
             }
         }
         if (others.isEmpty()) return;
-        report.warning(ARTIFACT + " goals " + String.join(", ", others) + " not imported; [protobuf] covers"
+        report.warning(ARTIFACT + " goals " + String.join(", ", others) + " not imported; [java.protobuf] covers"
                 + " compile and test-compile only");
     }
 
@@ -308,7 +308,7 @@ final class ProtobufPlugin {
             }
         }
         if (names.isEmpty()) return;
-        report.warning(ARTIFACT + " " + String.join(", ", names) + " have no [protobuf] key; not imported");
+        report.warning(ARTIFACT + " " + String.join(", ", names) + " have no [java.protobuf] key; not imported");
     }
 
     /**

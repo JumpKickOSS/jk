@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -78,7 +78,7 @@ class PomManagedImportTest {
         List<String> messages = TestImporters.messages(result);
         assertThat(messages)
                 .anySatisfy(m -> assertThat(m)
-                        .isEqualTo("dependencyManagement in this POM: 1 unused pin moved to [managed-dependencies]"
+                        .isEqualTo("dependencyManagement in this POM: 1 unused pin moved to [java.managed-dependencies]"
                                 + " (commons-io:commons-io)"))
                 .anySatisfy(m -> assertThat(m)
                         .isEqualTo("dependencyManagement in this POM: exclusions on 1 versionless entry apply only"
@@ -86,8 +86,8 @@ class PomManagedImportTest {
                 .noneMatch(m -> m.contains("declared dependencies only"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[managed-dependencies]\ncommons-io = ");
-        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MANAGED))
+        assertThat(rendered).contains("[java.managed-dependencies]\ncommons-io = ");
+        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MANAGED))
                 .as("the shadow manifest is this rendering, so it reads back")
                 .extracting(Dependency::module)
                 .containsExactly("commons-io:commons-io");
@@ -145,15 +145,15 @@ class PomManagedImportTest {
         assertThat(TestImporters.messages(result))
                 .anySatisfy(m -> assertThat(m)
                         .isEqualTo("dependencyManagement in this POM: exclusions on 2 modules moved to"
-                                + " [managed-dependencies] (org.apache.hadoop:hadoop-common, junit:junit)"))
+                                + " [java.managed-dependencies] (org.apache.hadoop:hadoop-common, junit:junit)"))
                 .noneMatch(m -> m.contains("unused pin"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
                 .contains(
-                        "[managed-dependencies]\nhadoop-common = { group = \"org.apache.hadoop\", version = \"3.4.1\","
+                        "[java.managed-dependencies]\nhadoop-common = { group = \"org.apache.hadoop\", version = \"3.4.1\","
                                 + " exclude = [\"*:*\"] }");
-        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MANAGED))
+        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MANAGED))
                 .extracting(Dependency::module, Dependency::exclusions)
                 .containsExactly(
                         tuple("org.apache.hadoop:hadoop-common", List.of("*:*")),
@@ -217,20 +217,20 @@ class PomManagedImportTest {
                 .as("a leaf's own table stays on the leaf")
                 .extracting(Dependency::module)
                 .containsExactly("org.yaml:snakeyaml");
-        assertThat(JkBuildRenderer.render(result.root())).contains("[managed-dependencies]");
+        assertThat(JkBuildRenderer.render(result.root())).contains("[java.managed-dependencies]");
         List<String> rows = result.report().issues().stream()
                 .map(ImportReport.Issue::message)
-                .filter(m -> m.contains("[managed-dependencies]"))
+                .filter(m -> m.contains("[java.managed-dependencies]"))
                 .toList();
         assertThat(rows)
                 .as("the parent's pins are one row at the root; a leaf's own table is the leaf's row")
                 .satisfiesExactlyInAnyOrder(
                         m -> assertThat(m)
                                 .isEqualTo("parent dependencyManagement: 1 unused pin moved to the root's"
-                                        + " [managed-dependencies] (commons-io:commons-io)"),
+                                        + " [java.managed-dependencies] (commons-io:commons-io)"),
                         m -> assertThat(m)
                                 .isEqualTo("parent dependencyManagement: exclusions on 1 module moved to the root's"
-                                        + " [managed-dependencies] (org.apache.hadoop:hadoop-common)"),
+                                        + " [java.managed-dependencies] (org.apache.hadoop:hadoop-common)"),
                         m -> assertThat(m).startsWith("app: dependencyManagement in this POM: 1 unused pin"));
     }
 
@@ -288,8 +288,8 @@ class PomManagedImportTest {
             assertThat(requireNonNull(ws.version()).raw()).isEqualTo("2.16.1");
         });
         String rendered = JkBuildRenderer.render(result.root());
-        assertThat(rendered).contains("[workspace.dependencies]\ncommons-io = \"commons-io:commons-io:2.16.1\"\n");
-        assertThat(JkBuildParser.parse(rendered).workspace())
+        assertThat(rendered).contains("[workspace.java.dependencies]\ncommons-io = \"commons-io:commons-io:2.16.1\"\n");
+        assertThat(ManifestTranslation.parse(rendered).workspace())
                 .extracting(w -> requireNonNull(w).dependencies().keySet())
                 .asInstanceOf(InstanceOfAssertFactories.collection(String.class))
                 .containsExactly("commons-io");

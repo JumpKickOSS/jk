@@ -100,7 +100,7 @@ final class GeneratorPlugins {
     private static final String GRAPHQL_JAVA_CODEGEN = "graphql-codegen-maven-plugin";
 
     /** What an {@code add-source} root inside the OpenAPI output is, for the build-helper row. */
-    private static final String OPENAPI_ADD_SOURCE_ROW = "the [openapi] output; no extra-src needed";
+    private static final String OPENAPI_ADD_SOURCE_ROW = "the [java.openapi] output; no extra-src needed";
 
     /** The {@code <configuration>} children the preset's keys cover; anything else is a row. */
     private static final Set<String> COVERED = Set.of(
@@ -196,7 +196,7 @@ final class GeneratorPlugins {
     /** The GraphQL code generators: a row each naming where the step lands. */
     private static void reportGraphQl(Model model, ImportReport.Builder report) {
         if (PluginFacts.plugin(model, DGS_CODEGEN).isPresent()) {
-            report.warning(DGS_CODEGEN + ": not imported; write a [generate.<name>] entry"
+            report.warning(DGS_CODEGEN + ": not imported; write a [java.generate.<name>] entry"
                     + " (docs/user/generate.md, GraphQL)");
         }
         if (PluginFacts.plugin(model, GRAPHQL_JAVA_CODEGEN).isPresent()) {
@@ -225,7 +225,7 @@ final class GeneratorPlugins {
         }
         if (!others.isEmpty()) {
             report.warning(OPENAPI + " executions " + String.join(", ", others)
-                    + ": not imported; [openapi] is one run, add a [generate.<name>] entry each");
+                    + ": not imported; [java.openapi] is one run, add a [java.generate.<name>] entry each");
         }
         return configs;
     }
@@ -241,7 +241,7 @@ final class GeneratorPlugins {
         if (inputSpec == null || generator == null) {
             report.error(OPENAPI + ": no resolvable <"
                     + (inputSpec == null ? "inputSpec" : "generatorName")
-                    + ">; no [openapi] written");
+                    + ">; no [java.openapi] written");
             return null;
         }
         Map<String, Object> values = new LinkedHashMap<>();
@@ -252,7 +252,7 @@ final class GeneratorPlugins {
         if (version != null) {
             values.put("version", version);
         } else {
-            report.warning(OPENAPI + ": no version; [openapi] version = latest, pinned by jk lock");
+            report.warning(OPENAPI + ": no version; [java.openapi] version = latest, pinned by jk lock");
         }
         Map<String, String> options = options(configs);
         if (!options.isEmpty()) values.put("options", options);
@@ -268,8 +268,9 @@ final class GeneratorPlugins {
         if (!types.isEmpty()) values.put("type-mappings", types);
         reportUncovered(configs, report);
         if ("spring".equals(generator)) {
-            report.warning("[openapi] spring generator: JumpKick's defaults drop springdoc, swagger and JsonNullable;"
-                    + " set them in options if needed");
+            report.warning(
+                    "[java.openapi] spring generator: JumpKick's defaults drop springdoc, swagger and JsonNullable;"
+                            + " set them in options if needed");
         }
         return new PluginConfig("openapi", values);
     }
@@ -393,7 +394,7 @@ final class GeneratorPlugins {
         }
         if (names.isEmpty()) return;
         report.warning(OPENAPI + " " + String.join(", ", names)
-                + ": not imported; use a [generate.<name>] entry for other arguments");
+                + ": not imported; use a [java.generate.<name>] entry for other arguments");
     }
 
     /** The last usable value of {@code name} across {@code configs}, so an execution's wins over the plugin's. */

@@ -114,7 +114,7 @@ final class SourceTemplatePlugins {
         }
         if (!unknown.isEmpty()) {
             report.warning("source templates: " + String.join(", ", unknown)
-                    + " undefined; set them in [resources.properties]");
+                    + " undefined; set them in [java.resources.properties]");
         }
         return new Mapped(List.copyOf(templates), properties, read);
     }
@@ -129,7 +129,7 @@ final class SourceTemplatePlugins {
                 if ("filter-test-sources".equals(goal)) {
                     report.warning(
                             TEMPLATING + " execution " + id
-                                    + " filter-test-sources not imported: [resources] source-templates feed the main compile only");
+                                    + " filter-test-sources not imported: [java.resources] source-templates feed the main compile only");
                     continue;
                 }
                 if (!"filter-sources".equals(goal)) continue;

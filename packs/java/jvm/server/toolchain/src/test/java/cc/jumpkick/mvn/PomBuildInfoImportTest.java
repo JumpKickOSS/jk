@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
@@ -14,7 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Where git build info lands: both git-commit-id plugin ids and Boot's {@code build-info} goal are
- * the {@code [build-info]} table; a properties file under the output directory keeps its name; the
+ * the {@code [java.build-info]} table; a properties file under the output directory keeps its name; the
  * constructs jk does not reproduce are rows.
  */
 class PomBuildInfoImportTest {
@@ -59,8 +59,8 @@ class PomBuildInfoImportTest {
         assertThat(messages).noneMatch(m -> m.contains("git-commit-id"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("\n[build-info]\nfile = \"apollo-git.properties\"\n");
-        assertThat(JkBuildParser.parse(rendered).build().buildInfo())
+        assertThat(rendered).contains("\n[java.build-info]\nfile = \"apollo-git.properties\"\n");
+        assertThat(ManifestTranslation.parse(rendered).build().buildInfo())
                 .isEqualTo(new BuildBlock.BuildInfo("apollo-git.properties", false));
     }
 
@@ -80,9 +80,9 @@ class PomBuildInfoImportTest {
         assertThat(build.build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("git-commit-id"));
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("\n[build-info]\n");
+        assertThat(rendered).contains("\n[java.build-info]\n");
         assertThat(rendered).doesNotContain("file = ");
-        assertThat(JkBuildParser.parse(rendered).build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
+        assertThat(ManifestTranslation.parse(rendered).build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
     }
 
     @Test
@@ -113,7 +113,7 @@ class PomBuildInfoImportTest {
                 </plugin>
                 """ + TAIL);
         assertThat(result.jkBuild().build().buildInfo()).isNull();
-        assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("[build-info]");
+        assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("[java.build-info]");
     }
 
     @Test

@@ -27,7 +27,7 @@ final class JsonSchemaPlugin {
     static final String ARTIFACT = "jsonschema2pojo-maven-plugin";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [json-schema] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.json-schema] output; no extra-src needed";
 
     private static final String MAVEN_SRC = "src/main/resources/schema";
     private static final String PRESET_SRC = "src/main/resources/json";
@@ -99,7 +99,7 @@ final class JsonSchemaPlugin {
         if (!src.equals(PRESET_SRC)) values.put("src", src);
         String version = PluginFacts.usable(plugin.getVersion());
         if (version != null) values.put("version", version);
-        report.warning(ARTIFACT + " became [json-schema]; generates from " + src);
+        report.warning(ARTIFACT + " became [java.json-schema]; generates from " + src);
         return new Mapped(new PluginConfig("json-schema", values), Map.of(output, ADD_SOURCE_ROW));
     }
 }

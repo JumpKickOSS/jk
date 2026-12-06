@@ -40,7 +40,7 @@ final class ModuleServicesPlugin {
             String mode = PluginFacts.usable(PluginFacts.child(config, "mode"));
             if (mode != null && !FAIL.equals(mode)) {
                 report.warning(ARTIFACT + " <mode> " + mode
-                        + ": imported as fail; [build] module-services fails on a services file that disagrees");
+                        + ": imported as fail; [java.build] module-services fails on a services file that disagrees");
             }
         }
         return true;

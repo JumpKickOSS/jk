@@ -71,7 +71,8 @@ public final class NullnessImport {
                 .toList();
         if (testKept.isEmpty()) byScope.remove(Scope.TEST_PROCESSOR);
         else byScope.put(Scope.TEST_PROCESSOR, testKept);
-        report.warning("NullAway via Error Prone became [nullness]; jk now supplies the tools, versions and flags");
+        report.warning(
+                "NullAway via Error Prone became [java.nullness]; jk now supplies the tools, versions and flags");
         return build.withDependencyScopes(byScope)
                 .withBuild(build.build().withJavac(rest).withNullness(nullness));
     }

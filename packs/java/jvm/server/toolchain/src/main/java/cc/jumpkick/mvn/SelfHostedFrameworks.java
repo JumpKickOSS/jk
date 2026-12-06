@@ -96,7 +96,7 @@ final class SelfHostedFrameworks {
         }
         if (paths.size() > NAMED_PATHS)
             out.append(", +").append(paths.size() - NAMED_PATHS).append(" more");
-        return out.append("): no [")
+        return out.append("): no [java.")
                 .append(framework.table())
                 .append("], since ")
                 .append(framework.impliedBom())

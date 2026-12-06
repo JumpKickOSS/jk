@@ -94,7 +94,7 @@ public final class NodeImportMapping {
         }
         String version = props.getProperty(QUINOA + "package-manager-install.node-version");
         String buildDir = props.getProperty(QUINOA + "build-dir");
-        report.warning("Quinoa UI in " + uiDir + " became a [node] build, served from META-INF/resources");
+        report.warning("Quinoa UI in " + uiDir + " became a [java.node] build, served from META-INF/resources");
         return new Mapped(
                 spec(version, ui), sideBySide(uiDir, "META-INF/resources", buildDir == null ? null : buildDir.trim()));
     }

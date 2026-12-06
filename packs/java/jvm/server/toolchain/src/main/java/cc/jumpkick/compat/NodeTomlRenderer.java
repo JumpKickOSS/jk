@@ -13,27 +13,33 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The node toolchain, the {@code [node]} table and {@code [env]} as {@link JkBuildRenderer} writes
- * them. {@code node = "…"} is a top-level key only when there is no {@code [node]} table, which
- * then carries the version itself.
+ * The node toolchain, the node table and {@code [env]} as {@link JkBuildRenderer} writes them. In a
+ * JVM module the node build is the JVM pack's: {@code [java] node = "…"} when there are no other
+ * settings, else {@code [java.node]}, which then carries the version itself. A front end's is the
+ * node pack's {@code [node]}, with the toolchain as its {@code version}.
  */
 final class NodeTomlRenderer {
 
     private NodeTomlRenderer() {}
 
-    /** {@code node = "…"} among the project keys, when the module has no {@code [node]} table. */
+    /** {@code node = "…"} among the {@code [java]} keys, when the module has no node settings. */
     static void renderNodeKey(StringBuilder sb, JkBuild build) {
         ToolchainSpec spec = build.project().nodeSpec();
         if (spec.isEmpty() || hasTable(build)) return;
         sb.append("node     = ").append(quote(spec(spec))).append('\n');
     }
 
-    /** {@code [node]} with the version, when the module has settings, and {@code [[node.steps]]}. */
-    static void renderNode(StringBuilder sb, JkBuild build) {
-        if (!hasTable(build)) return;
-        NodeTable t = build.node();
-        sb.append("\n[node]\n");
+    /**
+     * The node table {@code table} ({@code java.node}, or a front end's {@code node}) with the
+     * version, and its {@code steps}: when the module has settings, or for a front end when it names
+     * a node version.
+     */
+    static void renderNode(StringBuilder sb, JkBuild build, String table) {
         ToolchainSpec spec = build.project().nodeSpec();
+        boolean frontEnd = !table.contains(".");
+        if (!hasTable(build) && !(frontEnd && !spec.isEmpty())) return;
+        NodeTable t = build.node();
+        sb.append("\n[").append(table).append("]\n");
         if (!spec.isEmpty()) sb.append("version = ").append(quote(spec(spec))).append('\n');
         string(sb, "package-manager", t.packageManager());
         string(sb, "framework", t.framework());
@@ -69,7 +75,7 @@ final class NodeTomlRenderer {
             sb.append("exports = { ").append(String.join(", ", parts)).append(" }\n");
         }
         for (NodeTable.Step step : t.steps()) {
-            sb.append("\n[[node.steps]]\n");
+            sb.append("\n[[").append(table).append(".steps]]\n");
             sb.append("name = ").append(quote(step.name())).append('\n');
             sb.append(step.command().kind().key())
                     .append(" = ")

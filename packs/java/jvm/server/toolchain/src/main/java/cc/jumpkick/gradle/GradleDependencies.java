@@ -75,7 +75,7 @@ final class GradleDependencies {
         GradleScriptText.extractBlock(script, "dependencies").ifPresent(body -> deps.parseBlock(body, false));
         if (!deps.testCompileOnly.isEmpty()) {
             report.warning("testCompileOnly " + String.join(", ", deps.testCompileOnly)
-                    + ": written to [test-dependencies], so also on the test runtime classpath");
+                    + ": written to [java.test-dependencies], so also on the test runtime classpath");
         }
         return deps.byScope;
     }
@@ -281,7 +281,7 @@ final class GradleDependencies {
     }
 
     private void reportNotUnderstood(String line) {
-        report.error(line + ": not understood; add it to [dependencies] in jk.toml");
+        report.error(line + ": not understood; add it to [java.dependencies] in jk.toml");
     }
 
     void addDependency(Scope scope, String rawCoord) {
@@ -313,7 +313,7 @@ final class GradleDependencies {
         }
         if (versionToken.indexOf('$') >= 0) {
             report.warning(module + ": version from undefined propert" + plural(interpolated.unresolved())
-                    + "; pin it in jk.toml or a [platform-dependencies] BOM");
+                    + "; pin it in jk.toml or a [java.platform-dependencies] BOM");
             byScope.computeIfAbsent(scope, s -> new ArrayList<>()).add(Dependency.platformManaged(shortName, module));
             return;
         }

@@ -166,7 +166,7 @@ final class GradleModuleSettings {
         }
         if (!unmapped.isEmpty()) {
             report.warning("test include " + String.join(", ", unmapped)
-                    + ": not imported; JumpKick runs every test class. Filter with [test] include-classes");
+                    + ": not imported; JumpKick runs every test class. Filter with [java.test] include-classes");
         }
         if (every || !unmapped.isEmpty()) include.clear();
         List<String> exclude = new ArrayList<>(build.build().testExcludeClasses());
@@ -178,7 +178,7 @@ final class GradleModuleSettings {
         }
         if (!unmappedExcludes.isEmpty()) {
             report.warning("test exclude " + String.join(", ", unmappedExcludes)
-                    + ": not imported; add the classes to [test] exclude-classes");
+                    + ": not imported; add the classes to [java.test] exclude-classes");
         }
         BuildBlock block = build.build()
                 .withTestScan(new BuildBlock.TestScan(include, false, test.readsJar()))
@@ -253,7 +253,7 @@ final class GradleModuleSettings {
                 .flatMap(List::stream)
                 .anyMatch(d -> "org.jspecify:jspecify".equals(d.module()));
         if (!jspecify || !marksNullMarked(p, dir)) return;
-        local.warning("@NullMarked code but no null checker; add [nullness] include = [] to check it");
+        local.warning("@NullMarked code but no null checker; add [java.nullness] include = [] to check it");
     }
 
     /** Whether a {@code package-info.java} under the project's main Java roots says {@code @NullMarked}. */

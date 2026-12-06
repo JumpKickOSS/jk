@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -107,8 +107,9 @@ class PomInheritanceImportTest {
                         "versions for com.fasterxml.jackson.core:jackson-databind managed by parent"
                                 + " org.demo:demo-build:1.0",
                         "dependencies org.slf4j:slf4j-api inherited from parent org.demo:demo-starter-parent:1.0")
-                .anyMatch(m -> m.startsWith(
-                        "<dependencyManagement> from parent org.demo:demo-starter-parent:1.0 written as [platform]"))
+                .anyMatch(
+                        m -> m.startsWith(
+                                "<dependencyManagement> from parent org.demo:demo-starter-parent:1.0 written as [java.platform-dependencies]"))
                 .noneMatch(m -> m.contains("mvn help:effective-pom"))
                 .noneMatch(m -> m.contains("pin was dropped"));
         assertThat(messages)
@@ -362,11 +363,11 @@ class PomInheritanceImportTest {
                         "org.apache.commons:commons-lang3=3.17.0",
                         "org.slf4j:slf4j-api=2.0.16");
         assertThat(build.dependencies().of(Scope.MANAGED))
-                .as("an inline pin a declared dependency uses is not a [managed-dependencies] row")
+                .as("an inline pin a declared dependency uses is not a [java.managed-dependencies] row")
                 .isEmpty();
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("guava = \"managed\"\n").contains("commons-lang3 = \"3.17.0\"\n");
-        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MAIN))
+        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MAIN))
                 .filteredOn(d -> d.module().equals("com.google.guava:guava"))
                 .singleElement()
                 .satisfies(d -> assertThat(d.isPlatformManaged()).isTrue());
@@ -485,7 +486,7 @@ class PomInheritanceImportTest {
                 .containsExactly("org.jspecify:jspecify=1.0.0");
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
-                .noneMatch(m -> m.contains("written as [platform]"));
+                .noneMatch(m -> m.contains("written as [java.platform-dependencies]"));
     }
 
     /** A parent no repository has is a Tier-3 row; the POM's own declarations still import. */
@@ -596,7 +597,7 @@ class PomInheritanceImportTest {
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .contains("app: versions for com.google.guava:guava managed by workspace parent com.ex:parent:1.0.0")
-                .contains("parent dependencyManagement: 1 unused pin moved to the root's [managed-dependencies]"
+                .contains("parent dependencyManagement: 1 unused pin moved to the root's [java.managed-dependencies]"
                         + " (org.slf4j:slf4j-api)");
         assertThat(result.root().dependencies().of(Scope.MANAGED))
                 .as("the sibling parent's pin governs every member's transitives from the root")

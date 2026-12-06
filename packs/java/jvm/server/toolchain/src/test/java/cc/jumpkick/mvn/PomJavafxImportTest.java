@@ -5,7 +5,7 @@ import static cc.jumpkick.mvn.TestImporters.messages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Jlink;
 import java.nio.file.Path;
 import java.util.List;
@@ -41,8 +41,8 @@ class PomJavafxImportTest {
         assertThat(result.jkBuild().mainClass()).isEqualTo("org.openjfx.App");
         assertThat(messages(result)).noneMatch(m -> m.startsWith("javafx-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[javafx]");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("javafx")).isPresent();
+        assertThat(rendered).contains("[java.javafx]");
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("javafx")).isPresent();
     }
 
     @Test
@@ -63,8 +63,8 @@ class PomJavafxImportTest {
         assertThat(result.jkBuild().pluginConfig("javafx").orElseThrow().values())
                 .isEqualTo(Map.of("modules", List.of("javafx.controls", "javafx.web")));
         assertThat(messages(result))
-                .anyMatch(m ->
-                        m.equals("javafx-maven-plugin <options> not imported; put test JVM flags in [test] jvm-args"));
+                .anyMatch(m -> m.equals(
+                        "javafx-maven-plugin <options> not imported; put test JVM flags in [java.test] jvm-args"));
     }
 
     @Test
@@ -92,11 +92,11 @@ class PomJavafxImportTest {
         assertThat(jlink.testStart()).isFalse();
         assertThat(messages(result))
                 .anyMatch(m -> m.startsWith("javafx-maven-plugin <launcher> not imported"))
-                .anyMatch(m -> m.startsWith("javafx-maven-plugin jlink became [jlink]"));
+                .anyMatch(m -> m.startsWith("javafx-maven-plugin jlink became [java.jlink]"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered)
-                .contains("[jlink]\naot-cache = false\njvm-args = [\"-Dprism.order=sw\"]\ntest-start = false\n");
-        assertThat(JkBuildParser.parse(rendered).build().jlink()).isEqualTo(jlink);
+                .contains("[java.jlink]\naot-cache = false\njvm-args = [\"-Dprism.order=sw\"]\ntest-start = false\n");
+        assertThat(ManifestTranslation.parse(rendered).build().jlink()).isEqualTo(jlink);
     }
 
     @Test

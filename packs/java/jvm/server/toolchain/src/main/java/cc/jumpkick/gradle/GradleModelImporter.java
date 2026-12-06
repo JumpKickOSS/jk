@@ -589,12 +589,13 @@ final class GradleModelImporter {
         for (String bom : boms) {
             if (bom.indexOf('$') >= 0) {
                 local.warning("BOM " + bom + ": version reads an undefined property; declare it in"
-                        + " [platform-dependencies]");
+                        + " [java.platform-dependencies]");
                 continue;
             }
             String[] parts = bom.split(":");
             if (parts.length != 3) {
-                local.warning("BOM " + bom + " is not group:artifact:version; declare it in [platform-dependencies]");
+                local.warning(
+                        "BOM " + bom + " is not group:artifact:version; declare it in [java.platform-dependencies]");
                 continue;
             }
             if (bom.equals(p.springBootBom()) && applied.contains("org.springframework.boot")) {
@@ -651,7 +652,7 @@ final class GradleModelImporter {
                             c.dependencies().stream()
                                     .map(GradleModel.Dependency::module)
                                     .toList())
-                    + " went to [test-dependencies], so also on the test runtime");
+                    + " went to [java.test-dependencies], so also on the test runtime");
         }
     }
 
@@ -849,7 +850,7 @@ final class GradleModelImporter {
             switch (id) {
                 case "groovy", "scala" ->
                     local.warning(id + ": set project." + id + " to the build's compiler version");
-                case "checkstyle", "pmd" -> local.warning(id + ": configure [lint] by hand");
+                case "checkstyle", "pmd" -> local.warning(id + ": configure [java.lint] by hand");
                 default -> local.warning("Gradle plugin " + id + ": not imported");
             }
         }

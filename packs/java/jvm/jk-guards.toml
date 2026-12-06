@@ -1939,6 +1939,10 @@ in     = "server/toolchain/src/main/java/cc/jumpkick/compat/ProjectImport.java"
 reason = "names the module jk.toml files the import writes"
 
 [[guards.manifest-reader-owner.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/compat/FrontEndManifests.java"
+reason = "names the jk.toml the import writes for a front end it splits off, and refuses to write over one"
+
+[[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/config/ConfigSources.java"
 reason = "walks up to the nearest written jk.toml as a config layer"
 

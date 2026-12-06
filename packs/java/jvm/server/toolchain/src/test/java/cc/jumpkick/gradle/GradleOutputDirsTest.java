@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
@@ -59,12 +59,13 @@ class GradleOutputDirsTest {
                 .map(ImportReport.Issue::message)
                 .toList();
         assertThat(rows)
-                .anyMatch(m -> m.contains("task copyMockMethodDispatcher (Copy) carried as [resources] from-classes"))
+                .anyMatch(m ->
+                        m.contains("task copyMockMethodDispatcher (Copy) carried as [java.resources] from-classes"))
                 .noneMatch(m -> m.contains("copyMockMethodDispatcher (Copy) not translated"))
                 .anyMatch(m -> m.contains("test's output build/generated/resources/ext-config/test is filled by task"
                         + " createTestResources (DefaultTask), whose code jk does not run"));
 
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(core));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(core));
         assertThat(reparsed.build().resources().fromClasses())
                 .isEqualTo(core.build().resources().fromClasses());
     }

@@ -68,7 +68,7 @@ class GradleImporterShadowTest {
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .contains(
-                        "Shadow relocate org.apache.lucene: use [application] to relocate",
-                        "Shadow relocate org.apache.commons.io: use [application] to relocate");
+                        "Shadow relocate org.apache.lucene: use [java.application] to relocate",
+                        "Shadow relocate org.apache.commons.io: use [java.application] to relocate");
     }
 }

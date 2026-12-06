@@ -24,7 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Helidon's quickstarts (helidon-examples, branch {@code helidon-27.x}, commit {@code f8adff1d})
- * import to the {@code [helidon]} form the jk-helidon plugin's own fixtures are written in: the
+ * import to the {@code [java.helidon]} form the jk-helidon plugin's own fixtures are written in: the
  * parent is the table's version, not a platform row, Helidon's processors and its {@code copy-libs}
  * layout are the table's, and {@code create-application} is a binding option. Helidon's published
  * parent chain is served from a loopback repository ({@code helidon-dependencies} without its
@@ -66,7 +66,7 @@ class PomHelidonImportTest {
 
         assertThat(helidon(build)).isEqualTo(Map.of("version", VERSION));
         assertQuickstartShape(result, MAIN);
-        assertThat(JkBuildRenderer.render(build)).contains("[helidon]\nversion = \"" + VERSION + "\"\n");
+        assertThat(JkBuildRenderer.render(build)).contains("[java.helidon]\nversion = \"" + VERSION + "\"\n");
     }
 
     @Test
@@ -85,7 +85,7 @@ class PomHelidonImportTest {
                 .as("helidon-codegen-apt and helidon-service-codegen are the table's")
                 .isEmpty();
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains(HelidonPlugins.SERVICE_PLUGIN));
-        assertThat(JkBuildRenderer.render(build)).doesNotContain("[processor-dependencies]");
+        assertThat(JkBuildRenderer.render(build)).doesNotContain("[java.processor-dependencies]");
     }
 
     @Test
@@ -100,7 +100,7 @@ class PomHelidonImportTest {
         assertThat(jlink.testStart()).isTrue();
         assertThat(jlink.startTimeoutSeconds()).isEqualTo(Jlink.DEFAULT_START_TIMEOUT);
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains(HelidonPlugins.MAVEN_PLUGIN));
-        assertThat(JkBuildRenderer.render(result.jkBuild())).contains("[jlink]\nstrip-debug = false\n");
+        assertThat(JkBuildRenderer.render(result.jkBuild())).contains("[java.jlink]\nstrip-debug = false\n");
     }
 
     @Test
@@ -210,8 +210,8 @@ class PomHelidonImportTest {
                 .extracting(Dependency::module, Dependency::isPlatformManaged)
                 .containsExactly(tuple("io.helidon.webserver:helidon-webserver", true));
         assertThat(TestImporters.messages(result))
-                .anyMatch(
-                        m -> m.startsWith(HelidonPlugins.SERVICE_PLUGIN + " <packageName>: not carried into [helidon]"))
+                .anyMatch(m ->
+                        m.startsWith(HelidonPlugins.SERVICE_PLUGIN + " <packageName>: not carried into [java.helidon]"))
                 .noneMatch(m -> m.contains(HelidonPlugins.SERVICE_PLUGIN + " not imported"));
     }
 
@@ -259,7 +259,7 @@ class PomHelidonImportTest {
                 .extracting(Dependency::module)
                 .containsExactly("io.helidon.applications:helidon-se");
         assertThat(TestImporters.messages(result))
-                .anyMatch(m -> m.startsWith("Helidon 4.2.0: the [helidon] table is for Helidon 27 and later"))
+                .anyMatch(m -> m.startsWith("Helidon 4.2.0: the [java.helidon] table is for Helidon 27 and later"))
                 .contains(HelidonPlugins.SERVICE_PLUGIN + " not imported");
     }
 
@@ -273,7 +273,7 @@ class PomHelidonImportTest {
         JkBuild build = result.jkBuild();
         assertThat(build.project().java()).isEqualTo(27);
         assertThat(build.dependencies().of(Scope.PLATFORM))
-                .as("the [helidon] table contributes helidon-dependencies")
+                .as("the [java.helidon] table contributes helidon-dependencies")
                 .isEmpty();
         assertThat(build.dependencies().of(Scope.MAIN))
                 .extracting(Dependency::module)
@@ -296,12 +296,12 @@ class PomHelidonImportTest {
                 .doesNotContainKey("helidon.config.profile");
         assertThat(TestImporters.messages(result))
                 .noneMatch(m -> m.contains("maven-dependency-plugin"))
-                .noneMatch(m -> m.contains("written as [platform]"))
+                .noneMatch(m -> m.contains("written as [java.platform-dependencies]"))
                 .noneMatch(m -> m.contains("not imported"));
         assertThat(result.report().hasErrors()).isFalse();
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .doesNotContain("[platform-dependencies]")
+                .doesNotContain("[java.platform-dependencies]")
                 .doesNotContain("lib-dir")
                 .doesNotContain("helidon.config.profile");
     }

@@ -51,7 +51,7 @@ final class HibernateEnhancePlugin {
             }
             if (declared != null && declared != s.byDefault()) values.put(s.key(), declared);
         }
-        report.warning(plugin.get().getArtifactId() + " became [hibernate] enhance = true");
+        report.warning(plugin.get().getArtifactId() + " became [java.hibernate] enhance = true");
         return new PluginConfig("hibernate", values);
     }
 

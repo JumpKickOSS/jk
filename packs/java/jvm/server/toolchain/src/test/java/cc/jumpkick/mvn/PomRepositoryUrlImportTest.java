@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.RepositorySpec;
 import java.nio.file.Path;
 import org.assertj.core.groups.Tuple;
@@ -126,7 +126,7 @@ class PomRepositoryUrlImportTest {
         assertThat(rendered)
                 .contains("nm-repo = { url = \"http://repo.numericalmethod.com/maven/\", blocked = true }")
                 .contains("local = { url = \"http://localhost:8081/maven/\", optional = true }");
-        assertThat(JkBuildParser.parse(rendered).repositories())
+        assertThat(ManifestTranslation.parse(rendered).repositories())
                 .extracting(RepositorySpec::name, RepositorySpec::blocked, RepositorySpec::optional)
                 .containsExactly(Tuple.tuple("nm-repo", true, false), Tuple.tuple("local", false, true));
     }

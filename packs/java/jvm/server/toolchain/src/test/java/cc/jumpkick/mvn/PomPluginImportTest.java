@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JavadocMode;
@@ -40,7 +40,7 @@ class PomPluginImportTest {
                         "org.mapstruct:mapstruct-processor=1.6.3",
                         "org.projectlombok:lombok-mapstruct-binding=0.2.0");
         assertThat(build.build().javac().args())
-                .as("-A options ride [javac] args; the level pair is java = 17's to state")
+                .as("-A options ride [java.javac] args; the level pair is java = 17's to state")
                 .containsExactly(
                         "-Amapstruct.defaultComponentModel=default",
                         "-Amapstruct.unmappedTargetPolicy=ERROR",
@@ -53,10 +53,10 @@ class PomPluginImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[processor-dependencies]")
-                .contains("[javac]")
+                .contains("[java.processor-dependencies]")
+                .contains("[java.javac]")
                 .doesNotContain("jdk ");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.dependencies().of(Scope.PROCESSOR)).hasSize(3);
         assertThat(reparsed.build().javac().args())
                 .isEqualTo(build.build().javac().args());
@@ -83,10 +83,11 @@ class PomPluginImportTest {
                         "org.mapstruct:mapstruct-processor=1.6.3",
                         "com.google.guava:guava=33.4.8-jre");
         assertThat(messages(result))
-                .anyMatch(m -> m.equals("AutoValue, Lombok, MapStruct are also written to [processor-dependencies];"
-                        + " they run as annotation processors"));
+                .anyMatch(
+                        m -> m.equals("AutoValue, Lombok, MapStruct are also written to [java.processor-dependencies];"
+                                + " they run as annotation processors"));
 
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(build));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(build));
         assertThat(reparsed.dependencies().of(Scope.PROCESSOR)).hasSize(3);
     }
 
@@ -108,7 +109,7 @@ class PomPluginImportTest {
         assertThat(build.project().java()).isEqualTo(21);
 
         assertThat(build.build().resources())
-                .as("<resources> map to [resources] only for directories that exist; this fixture has none")
+                .as("<resources> map to [java.resources] only for directories that exist; this fixture has none")
                 .isEqualTo(BuildBlock.Resources.EMPTY);
         assertThat(messages).noneMatch(m -> m.contains("javadoc"));
         assertThat(messages)
@@ -121,9 +122,9 @@ class PomPluginImportTest {
         assertThat(rendered)
                 .contains("sources  = \"always\"")
                 .contains("javadoc  = \"strict\"")
-                .contains("[build]\nextra-src = [\"src/main/generated\"]")
-                .contains("[test]\nextra-src = [\"src/it/java\"]");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+                .contains("[java.build]\nextra-src = [\"src/main/generated\"]")
+                .contains("[java.test]\nextra-src = [\"src/it/java\"]");
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.build().extraSrc()).containsExactly("src/main/generated");
         assertThat(reparsed.build().testExtraSrc()).containsExactly("src/it/java");
         assertThat(reparsed.project().sourcesMode()).isEqualTo(SourcesMode.ALWAYS);
@@ -398,21 +399,21 @@ class PomPluginImportTest {
                 .containsExactly("org.mapstruct:mapstruct-processor=1.6.3");
         List<String> messages = messages(result);
         assertThat(messages)
-                .anySatisfy(
-                        m -> assertThat(m).isEqualTo("<compilerArgs> split into [javac] args and [javac.test] args"))
+                .anySatisfy(m -> assertThat(m)
+                        .isEqualTo("<compilerArgs> split into [java.javac] args and [java.javac.test] args"))
                 .anySatisfy(m -> assertThat(m)
                         .contains("<annotationProcessorPaths> on testCompile")
                         .contains("org.mapstruct:mapstruct-processor")
-                        .contains("[test-processor-dependencies]"))
+                        .contains("[java.test-processor-dependencies]"))
                 .noneSatisfy(m -> assertThat(m).contains("both compiles run them"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[javac]\nargs = [\"-parameters\", \"-XDcompilePolicy=simple\","
+                .contains("[java.javac]\nargs = [\"-parameters\", \"-XDcompilePolicy=simple\","
                         + " \"-Xplugin:ErrorProne -Xep:MissingOverride:ERROR\"]")
-                .contains("[javac.test]\nargs = [\"-parameters\", \"-Xlint:none\"]")
-                .contains("[test-processor-dependencies]\nmapstruct-processor = ");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+                .contains("[java.javac.test]\nargs = [\"-parameters\", \"-Xlint:none\"]")
+                .contains("[java.test-processor-dependencies]\nmapstruct-processor = ");
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(versions(reparsed.dependencies().of(Scope.TEST_PROCESSOR)))
                 .containsExactly("org.mapstruct:mapstruct-processor=1.6.3");
         assertThat(reparsed.build().javac().args())
@@ -448,8 +449,12 @@ class PomPluginImportTest {
                 .as("the default-compile execution is the compile goal's")
                 .isEmpty();
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[javac.test]\nplugins = {}\n");
-        assertThat(JkBuildParser.parse(rendered).build().javac().forTests().args())
+        assertThat(rendered).contains("[java.javac.test]\nplugins = {}\n");
+        assertThat(ManifestTranslation.parse(rendered)
+                        .build()
+                        .javac()
+                        .forTests()
+                        .args())
                 .isEmpty();
     }
 
@@ -586,17 +591,20 @@ class PomPluginImportTest {
         assertThat(versions(build.dependencies().of(Scope.PROCESSOR)))
                 .as("the table brings Error Prone and NullAway")
                 .containsExactly("org.mapstruct:mapstruct-processor=1.6.3");
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("NullAway via Error Prone became [nullness]; jk now supplies the tools, versions and flags"));
+        assertThat(messages(result))
+                .anySatisfy(
+                        m -> assertThat(m)
+                                .contains(
+                                        "NullAway via Error Prone became [java.nullness]; jk now supplies the tools, versions and flags"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[javac]\nargs = [\"-parameters\"]\n")
-                .contains("[nullness]\nexclude = [\"com.ex.gen\"]\nexplicit = true\n"
+                .contains("[java.javac]\nargs = [\"-parameters\"]\n")
+                .contains("[java.nullness]\nexclude = [\"com.ex.gen\"]\nexplicit = true\n"
                         + "options = [\"-XepOpt:NullAway:KnownInitializers=com.ex.App.init\"]\ntests = true\n")
                 .doesNotContain("nullaway")
                 .doesNotContain("ErrorProne");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.build().nullness()).isEqualTo(build.build().nullness());
         assertThat(reparsed.javac().plugins().get("ErrorProne"))
                 .contains(

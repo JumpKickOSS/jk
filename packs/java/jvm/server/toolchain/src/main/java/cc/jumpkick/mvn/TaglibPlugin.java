@@ -30,7 +30,7 @@ final class TaglibPlugin {
     static final String TEST_GOAL = "resolve-test-dependencies";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [taglib] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.taglib] output; no extra-src needed";
 
     private static final String DEFAULT_OUTPUT = "target/generated-sources/taglib-interface";
     private static final String MAIN_RESOURCES = "src/main/resources";
@@ -81,11 +81,11 @@ final class TaglibPlugin {
             List<String> resourceDirs = LocalizerPlugin.resourceDirs(model, baseDir);
             if (!resourceDirs.equals(List.of(MAIN_RESOURCES))) values.put("resources", resourceDirs);
             report.warning(
-                    ARTIFACT + " " + GOAL + " became [taglib]; generates from " + String.join(", ", resourceDirs));
+                    ARTIFACT + " " + GOAL + " became [java.taglib]; generates from " + String.join(", ", resourceDirs));
             taglib = new PluginConfig("taglib", values);
         }
         if (testPlugins) {
-            report.warning(ARTIFACT + " " + TEST_GOAL + " became [jenkins-test]");
+            report.warning(ARTIFACT + " " + TEST_GOAL + " became [java.jenkins-test]");
         }
         for (String goal : otherGoals) {
             report.warning(ARTIFACT + " goal " + goal + " not imported; only " + GOAL + " and " + TEST_GOAL + " map");

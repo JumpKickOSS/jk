@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,9 +16,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Where {@code protobuf-maven-plugin} lands: the {@code [protobuf]} table on a module that owns
+ * Where {@code protobuf-maven-plugin} lands: the {@code [java.protobuf]} table on a module that owns
  * protos, with protoc's version and the source root, the plugin's output dropped from the root
- * POM's build-helper roots, and {@code compile-custom}'s protoc plugin as a {@code [protobuf.<id>]}
+ * POM's build-helper roots, and {@code compile-custom}'s protoc plugin as a {@code [java.protobuf.<id>]}
  * entry.
  */
 class PomProtobufImportTest {
@@ -128,10 +128,10 @@ class PomProtobufImportTest {
                 .isEmpty();
         assertThat(result.report().hasErrors()).as(messages(result).toString()).isFalse();
         assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [protobuf]"
+                .contains("build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [java.protobuf]"
                         + " output; no extra-src needed"));
         assertThat(protobuf.entries())
-                .as("compile-custom's grpc-java plugin is the [protobuf.grpc-java] entry")
+                .as("compile-custom's grpc-java plugin is the [java.protobuf.grpc-java] entry")
                 .containsOnlyKeys("grpc-java");
         assertThat(protobuf.entries().get("grpc-java"))
                 .containsEntry("plugin", "io.grpc:protoc-gen-grpc-java:1.81.0")
@@ -141,12 +141,12 @@ class PomProtobufImportTest {
 
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered)
-                .contains("[protobuf]")
+                .contains("[java.protobuf]")
                 .contains("version = \"3.25.5\"")
                 .contains("src = \"src/main/proto\"")
-                .contains("\n[protobuf.grpc-java]\nplugin = \"io.grpc:protoc-gen-grpc-java:1.81.0\"\n");
+                .contains("\n[java.protobuf.grpc-java]\nplugin = \"io.grpc:protoc-gen-grpc-java:1.81.0\"\n");
         PluginConfig reparsed =
-                JkBuildParser.parse(rendered).pluginConfig("protobuf").orElseThrow();
+                ManifestTranslation.parse(rendered).pluginConfig("protobuf").orElseThrow();
         assertThat(reparsed.string("version")).isEqualTo("3.25.5");
         assertThat(reparsed.entries().get("grpc-java")).containsEntry("plugin", "io.grpc:protoc-gen-grpc-java:1.81.0");
     }
@@ -165,7 +165,7 @@ class PomProtobufImportTest {
         assertThat(protobuf.string("src")).isEqualTo("src/main/resources/proto");
         assertThat(messages(result)).anySatisfy(m -> assertThat(m)
                 .contains("<useArgumentFile>, <checkStaleness>")
-                .contains("have no [protobuf] key"));
+                .contains("have no [java.protobuf] key"));
     }
 
     /** {@code <pluginParameter>} is the plugin's parameter string: its comma-separated items are the entry's {@code options}. */
@@ -186,14 +186,14 @@ class PomProtobufImportTest {
         assertThat(result.report().hasErrors()).as(messages(result).toString()).isFalse();
         assertThat(messages(result)).noneMatch(m -> m.contains("<pluginParameter>"));
         assertThat(JkBuildRenderer.render(result.jkBuild()))
-                .contains("[protobuf.grpc-java]\nplugin = \"io.grpc:protoc-gen-grpc-java:1.81.0\"\n"
+                .contains("[java.protobuf.grpc-java]\nplugin = \"io.grpc:protoc-gen-grpc-java:1.81.0\"\n"
                         + "options = [\"@generated=omit\", \"jakarta_omit\"]\n");
     }
 
     /**
      * hadoop-yarn-csi's shape: ascopes' plugin names protoc by {@code <protocVersion>} and runs
      * grpc-java as a {@code <binaryMavenPlugin>} under its {@code generate} goal — the {@code
-     * [protobuf.grpc-java]} entry, so the service stubs are generated beside the messages.
+     * [java.protobuf.grpc-java]} entry, so the service stubs are generated beside the messages.
      */
     @Test
     void an_ascopes_binary_maven_plugin_is_a_protoc_plugin_entry(@TempDir Path tempDir) throws Exception {
@@ -241,7 +241,7 @@ class PomProtobufImportTest {
         assertThat(result.report().hasErrors()).as(messages(result).toString()).isFalse();
         assertThat(messages(result))
                 .noneMatch(m -> m.startsWith("protobuf-maven-plugin goals"))
-                .noneMatch(m -> m.contains("have no [protobuf] key"));
+                .noneMatch(m -> m.contains("have no [java.protobuf] key"));
     }
 
     /** tutorials' shape: ascopes' {@code <sourceDirectories>} are the table's {@code src}. */
@@ -293,7 +293,7 @@ class PomProtobufImportTest {
                     assertThat(issue.severity()).isEqualTo(ImportReport.Severity.ERROR);
                     assertThat(issue.message())
                             .contains("compile-custom: protoc plugin grpc-java has no resolvable <pluginArtifact>")
-                            .contains("[protobuf.grpc-java]");
+                            .contains("[java.protobuf.grpc-java]");
                 });
     }
 
@@ -307,7 +307,7 @@ class PomProtobufImportTest {
         assertThat(result.jkBuild().build().extraSrc()).isEmpty();
         assertThat(result.report().hasErrors()).as(messages(result).toString()).isFalse();
         assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [protobuf]"
+                .contains("build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [java.protobuf]"
                         + " output, but the module has no .proto files; no extra-src"));
         assertThat(messages(result)).noneMatch(m -> m.contains("protoc plugin"));
     }
@@ -375,7 +375,7 @@ class PomProtobufImportTest {
         assertThat(messages(result)).noneMatch(m -> m.contains("<excludes>"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("exclude = [\"ProtobufRpcEngine.proto\"]");
-        assertThat(JkBuildParser.parse(rendered)
+        assertThat(ManifestTranslation.parse(rendered)
                         .pluginConfig("protobuf")
                         .orElseThrow()
                         .stringList("exclude"))
@@ -385,7 +385,7 @@ class PomProtobufImportTest {
     /**
      * Hadoop's shape: the root manages a {@code replacer} whose executions are skipped, and a module
      * turns the one over {@code target/generated-sources} back on, so protoc's output is rewritten to
-     * the shaded protobuf package before it compiles. That execution is {@code [protobuf] replace};
+     * the shaded protobuf package before it compiles. That execution is {@code [java.protobuf] replace};
      * the one over the module's own sources is a row, and the plugin is not the generic row.
      */
     @Test
@@ -444,7 +444,7 @@ class PomProtobufImportTest {
         assertThat(protobuf.stringMap("replace"))
                 .containsExactly(Map.entry("([^\\.])com.google.protobuf", "$1org.apache.hadoop.thirdparty.protobuf"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(JkBuildParser.parse(rendered)
+        assertThat(ManifestTranslation.parse(rendered)
                         .pluginConfig("protobuf")
                         .orElseThrow()
                         .stringMap("replace"))
@@ -575,7 +575,7 @@ class PomProtobufImportTest {
         assertThat(messages(result)).noneMatch(m -> m.contains("test-compile"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         PluginConfig parsed =
-                JkBuildParser.parse(rendered).pluginConfig("protobuf").orElseThrow();
+                ManifestTranslation.parse(rendered).pluginConfig("protobuf").orElseThrow();
         assertThat(parsed.values().get("src")).as(rendered).isEqualTo(List.of());
         assertThat(parsed.stringList("test-src")).as(rendered).containsExactly("src/test/proto");
     }

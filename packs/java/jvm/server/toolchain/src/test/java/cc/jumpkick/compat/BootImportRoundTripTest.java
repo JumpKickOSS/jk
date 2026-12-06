@@ -8,7 +8,7 @@ import cc.jumpkick.model.BuildBlock;
 import org.junit.jupiter.api.Test;
 
 /**
- * The P4 import acceptance: a Boot Gradle build maps to [spring-boot] purely via the plugin's
+ * The P4 import acceptance: a Boot Gradle build maps to [java.spring-boot] purely via the plugin's
  * [[import.gradle-plugin]] manifest rules, and the renderer emits the table from its schema —
  * no Boot-specific code anywhere on the path.
  */
@@ -35,7 +35,7 @@ class BootImportRoundTripTest {
         assertThat(config.string("version")).isEqualTo("4.0.2");
 
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[spring-boot]");
+        assertThat(rendered).contains("[java.spring-boot]");
         assertThat(rendered).contains("version = \"4.0.2\"");
         // schema defaults are omitted — the minimal round trip the old renderer produced
         assertThat(rendered).doesNotContain("include-tools");
@@ -54,7 +54,7 @@ class BootImportRoundTripTest {
                 """, "demo");
         assertThat(gitProperties.jkBuild().build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
         assertThat(gitProperties.report().issues()).noneMatch(i -> i.message().contains("gradle-git-properties"));
-        assertThat(JkBuildRenderer.render(gitProperties.jkBuild())).contains("\n[build-info]\n");
+        assertThat(JkBuildRenderer.render(gitProperties.jkBuild())).contains("\n[java.build-info]\n");
 
         var bootInfo = GradleImporter.importFromString("""
                 plugins {

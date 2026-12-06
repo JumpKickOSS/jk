@@ -5,7 +5,7 @@ import static cc.jumpkick.mvn.TestImporters.messages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Path;
 import java.util.Map;
@@ -43,8 +43,9 @@ class PomHibernateEnhanceImportTest {
                 .isEqualTo(Map.of("enhance", true, "dirty-tracking", false, "association-management", true));
         assertThat(messages(result)).noneMatch(m -> m.contains("hibernate-enhance-maven-plugin` is not"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[hibernate]").contains("enhance = true");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("hibernate")).isPresent();
+        assertThat(rendered).contains("[java.hibernate]").contains("enhance = true");
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("hibernate"))
+                .isPresent();
     }
 
     @Test

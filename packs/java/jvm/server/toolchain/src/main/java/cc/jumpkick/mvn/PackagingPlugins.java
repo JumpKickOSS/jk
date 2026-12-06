@@ -69,11 +69,11 @@ final class PackagingPlugins {
         PluginConfig quarkus = PluginFacts.plugin(model, QUARKUS)
                 .map(plugin -> mapQuarkus(plugin, model, report))
                 .orElse(null);
-        JkBuild.NativeConfig nativeConfig = active(em, NATIVE, "no [native] table", report)
+        JkBuild.NativeConfig nativeConfig = active(em, NATIVE, "no [java.native] table", report)
                 .map(plugin -> mapNative(plugin, mainClass))
                 .orElse(null);
-        ImageTable image = active(em, "jib-maven-plugin", "no [image] table", report)
-                .or(() -> active(em, "docker-maven-plugin", "no [image] table", report))
+        ImageTable image = active(em, "jib-maven-plugin", "no [java.image] table", report)
+                .or(() -> active(em, "docker-maven-plugin", "no [java.image] table", report))
                 .map(plugin -> mapImage(plugin, report))
                 .orElse(ImageTable.EMPTY);
         // Packaging decides: a parent's <build><plugins> declaration of the war plugin is inherited
@@ -120,7 +120,7 @@ final class PackagingPlugins {
             if (source != null) webapp = moduleRelative(source, model.getProjectDirectory());
             for (String option : UNMAPPED_WAR_OPTIONS) {
                 if (PluginFacts.child(config, option) != null) {
-                    report.warning("maven-war-plugin <" + option + ">: not carried into [war]; skipped");
+                    report.warning("maven-war-plugin <" + option + ">: not carried into [java.war]; skipped");
                 }
             }
         }
@@ -205,7 +205,8 @@ final class PackagingPlugins {
         if (!application) {
             report.warning("maven-shade-plugin: library jars ship thin");
             for (RelocationRules.Relocation rule : rules) {
-                report.warning("maven-shade-plugin <relocation> " + rule.pattern() + ": use [application] to relocate");
+                report.warning(
+                        "maven-shade-plugin <relocation> " + rule.pattern() + ": use [java.application] to relocate");
             }
             return false;
         }
@@ -266,7 +267,7 @@ final class PackagingPlugins {
         }
         if (minimize) {
             report.warning("maven-shade-plugin <minimizeJar>: fat jar left unminimized; opt in with"
-                    + " [application] minified = true (R8)");
+                    + " [java.application] minified = true (R8)");
         }
         return true;
     }
@@ -320,7 +321,7 @@ final class PackagingPlugins {
     private static boolean repackages(Plugin boot, @Nullable String mainClass, ImportReport.Builder report) {
         for (Xpp3Dom config : PluginFacts.configurations(boot)) {
             if (EnvValues.parseBool(PluginFacts.child(config, "skip")).orElse(false)) {
-                report.warning("spring-boot-maven-plugin is skipped (<skip>true</skip>); no [spring-boot] table");
+                report.warning("spring-boot-maven-plugin is skipped (<skip>true</skip>); no [java.spring-boot] table");
                 return false;
             }
         }
@@ -328,7 +329,7 @@ final class PackagingPlugins {
         for (PluginExecution execution : boot.getExecutions()) {
             if (execution.getGoals().contains("repackage")) return true;
         }
-        report.warning("spring-boot-maven-plugin has no repackage execution or <mainClass>; no [spring-boot]"
+        report.warning("spring-boot-maven-plugin has no repackage execution or <mainClass>; no [java.spring-boot]"
                 + " table, plain jar");
         return false;
     }
@@ -354,7 +355,7 @@ final class PackagingPlugins {
                         + ": skipped; the Boot jar nests every runtime dependency");
             }
             if (config.getChild("image") != null) {
-                report.warning("spring-boot-maven-plugin <image>: skipped; use jk image and [image]");
+                report.warning("spring-boot-maven-plugin <image>: skipped; use jk image and [java.image]");
             }
         }
         @Nullable String managed = PluginFacts.managedVersion(model, "org.springframework.boot", "spring-boot");
@@ -362,7 +363,7 @@ final class PackagingPlugins {
         if (version == null) version = managed;
         if (version == null) version = PluginFacts.usable(model.getProperties().getProperty("spring-boot.version"));
         if (version == null) {
-            report.warning("spring-boot-maven-plugin: no Boot version found; add [spring-boot] version by hand");
+            report.warning("spring-boot-maven-plugin: no Boot version found; add [java.spring-boot] version by hand");
             return null;
         }
         Map<String, Object> values = new LinkedHashMap<>();
@@ -389,12 +390,12 @@ final class PackagingPlugins {
         }
         if (version == null) version = PluginFacts.usable(model.getProperties().getProperty("quarkus.version"));
         if (version == null) {
-            report.warning("quarkus-maven-plugin: no platform version found; add [quarkus] version by hand");
+            report.warning("quarkus-maven-plugin: no platform version found; add [java.quarkus] version by hand");
             return null;
         }
         if (majorOf(version) < 2) {
             report.warning("quarkus-maven-plugin at Quarkus " + version
-                    + ": JumpKick needs 2.0+; no [quarkus] table. Upgrade, then add [quarkus] version");
+                    + ": JumpKick needs 2.0+; no [java.quarkus] table. Upgrade, then add [java.quarkus] version");
             return null;
         }
         return new PluginConfig("quarkus", Map.of("version", version));
@@ -465,7 +466,7 @@ final class PackagingPlugins {
             }
         }
         ImageReference reference = target == null ? new ImageReference(null, null, null) : ImageReference.parse(target);
-        report.warning(plugin.getArtifactId() + " <from>/<to> became [image]; build with jk image"
+        report.warning(plugin.getArtifactId() + " <from>/<to> became [java.image]; build with jk image"
                 + (base == null && target == null ? ". Neither image is named; fill in base and name" : "")
                 + ". Ports, env, labels: docs/user/images.md");
         return new ImageTable(

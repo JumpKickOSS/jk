@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
@@ -136,7 +136,7 @@ class PomImporterTest {
                   <version>1.0.0</version>
                 </project>
                 """);
-        assertThat(JkBuildRenderer.render(single.jkBuild())).doesNotContain("[resolve]");
+        assertThat(JkBuildRenderer.render(single.jkBuild())).doesNotContain("[java.resolve]");
 
         Files.writeString(root.resolve("pom.xml"), """
                 <project>
@@ -161,9 +161,9 @@ class PomImporterTest {
                 </project>
                 """);
         PomImporter.WorkspaceImportResult ws = TestImporters.offline(root).importWorkspace(root.resolve("pom.xml"));
-        assertThat(JkBuildRenderer.render(ws.root())).doesNotContain("[resolve]");
+        assertThat(JkBuildRenderer.render(ws.root())).doesNotContain("[java.resolve]");
         assertThat(JkBuildRenderer.render(requireNonNull(ws.modules().get("lib"))))
-                .doesNotContain("[resolve]");
+                .doesNotContain("[java.resolve]");
     }
 
     @Test
@@ -415,7 +415,7 @@ class PomImporterTest {
                 .as("every handle the feature names is a declared optional row")
                 .allMatch(handle -> test.stream().anyMatch(d -> d.optional() && handle.equals(d.library())));
 
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(it));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(it));
         assertThat(reparsed.dependencies().of(Scope.TEST))
                 .filteredOn(Dependency::isWorkspace)
                 .extracting(Dependency::library, Dependency::workspaceName, Dependency::isTestsKind)

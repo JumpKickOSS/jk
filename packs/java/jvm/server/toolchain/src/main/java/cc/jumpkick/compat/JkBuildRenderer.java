@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
-import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.Feature;
 import cc.jumpkick.model.GitRefSpec;
 import cc.jumpkick.model.GitSource;
@@ -18,25 +18,19 @@ import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.NullnessConfig;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PluginConfig;
-import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.PomRepositoriesPolicy;
-import cc.jumpkick.model.Profile;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.ReleaseSources;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.SourcesMode;
-import cc.jumpkick.model.SuiteSettings;
-import cc.jumpkick.model.TestCache;
-import cc.jumpkick.model.TestFailureMode;
-import cc.jumpkick.model.TestJdkSpec;
 import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.run.TaskNames;
 import cc.jumpkick.util.MinimalToml;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,14 +40,32 @@ import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Renders a {@link JkBuild} as name-as-key {@code jk.toml}: the project block, plugin tables,
- * application / native / image / manifest, the workspace, {@code [build]} / {@code [test]} source roots,
- * {@code [javac]}, profiles, features, repositories and the dependency tables. Dep keys within a
- * scope are alphabetized; a table whose every value is its default is not written.
+ * Renders a {@link JkBuild} as a {@code jk.toml} in jk's format: the identity every language has at
+ * the top level ({@code name}, {@code version}, {@code description}), the JVM settings under the
+ * pack's table {@code [java]} and its sub-tables (plugin tables, application / native / image /
+ * manifest, {@code [java.build]}, {@code [java.javac]}, features, repositories, the dependency
+ * tables), and the split tables in their two halves ({@code [test]} and {@code [java.test]},
+ * {@code [publish]} and {@code [java.publish]}, {@code [format]} and {@code [java.format]}, a
+ * profile's {@code [profiles.<name>.java]}); the workspace lists its {@code members} and keeps its
+ * catalog in {@code [workspace.java.dependencies]}. A front end (a module the node pack builds:
+ * {@link #renderFrontEnd}) says {@code pack = "node"} and keeps its node settings in {@code [node]}.
+ * Dep keys within a scope are alphabetized; a table whose every value is its default is not
+ * written.
  */
 public final class JkBuildRenderer {
 
     private JkBuildRenderer() {}
+
+    /** The pack's table: every JVM setting of a manifest sits under it. */
+    static final String PACK = ManifestTranslation.PACK;
+
+    /** The node pack's id and table, for a module it builds. */
+    static final String NODE_PACK = "node";
+
+    /** The header of the pack's sub-table {@code name}, after a blank line: {@code [java.<name>]}. */
+    static String header(String name) {
+        return "\n[" + PACK + "." + name + "]\n";
+    }
 
     /** {@link #render(JkBuild, LibraryCatalog)} against the bundled catalog. */
     public static String render(JkBuild jkBuild) {
@@ -66,11 +78,26 @@ public final class JkBuildRenderer {
      * other {@code handle = "group:artifact"}.
      */
     public static String render(JkBuild jkBuild, LibraryCatalog catalog) {
+        return render(jkBuild, catalog, false);
+    }
+
+    /**
+     * As {@link #render(JkBuild, LibraryCatalog)} for a front end: a module whose node build is all
+     * it has (a {@code package.json} and no JVM sources), which the node pack builds. It says {@code
+     * pack = "node"}, and its node toolchain and settings are the node pack's {@code [node]} table,
+     * not the JVM pack's {@code [java] node} / {@code [java.node]}.
+     */
+    public static String renderFrontEnd(JkBuild jkBuild, LibraryCatalog catalog) {
+        return render(jkBuild, catalog, true);
+    }
+
+    private static String render(JkBuild jkBuild, LibraryCatalog catalog, boolean frontEnd) {
         Objects.requireNonNull(jkBuild, "jkBuild");
         Objects.requireNonNull(catalog, "catalog");
         StringBuilder sb = new StringBuilder();
-        renderProject(sb, jkBuild.project());
-        NodeTomlRenderer.renderNodeKey(sb, jkBuild);
+        renderProject(sb, jkBuild.project(), frontEnd);
+        if (!frontEnd) NodeTomlRenderer.renderNodeKey(sb, jkBuild);
+        renderInstall(sb, jkBuild.project());
         renderPluginTables(sb, jkBuild);
         renderApplication(sb, jkBuild.applicationOpt().orElse(null));
         renderNative(sb, jkBuild.nativeConfigOpt().orElse(null));
@@ -83,17 +110,17 @@ public final class JkBuildRenderer {
         renderJlink(sb, jkBuild.build().jlink());
         renderResources(sb, jkBuild.build().resources());
         TestScanToml.renderJar(sb, jkBuild.build().jarExclude());
-        NodeTomlRenderer.renderNode(sb, jkBuild);
+        NodeTomlRenderer.renderNode(sb, jkBuild, frontEnd ? NODE_PACK : PACK + ".node");
         NodeTomlRenderer.renderEnv(sb, jkBuild.build().env());
         renderDokka(sb, jkBuild.build().dokka());
         renderResolve(sb, jkBuild.build());
         renderJavac(sb, jkBuild.build().javac());
         renderNullness(sb, jkBuild.build().nullness());
-        renderFormat(sb, jkBuild.format());
+        SplitTables.format(sb, jkBuild.format());
         renderMultiRelease(sb, jkBuild.build().multiRelease());
-        renderProfiles(sb, jkBuild);
+        SplitTables.profiles(sb, jkBuild);
         renderFeatures(sb, jkBuild);
-        renderPublish(sb, jkBuild.publish());
+        SplitTables.publish(sb, jkBuild.publish());
         renderRepositories(sb, jkBuild.repositories());
         renderDependencies(sb, jkBuild, catalog);
         return sb.toString();
@@ -111,130 +138,20 @@ public final class JkBuildRenderer {
                 .toList();
         BuildBlock.SourceGlobs globs = build.sourceGlobs();
         boolean filtered = !globs.include().isEmpty() || !globs.exclude().isEmpty();
-        if (!build.extraSrc().isEmpty() || build.moduleServices() || filtered) sb.append("\n[build]\n");
+        if (!build.extraSrc().isEmpty() || build.moduleServices() || filtered) sb.append(header("build"));
         if (!extra.isEmpty()) sb.append("extra-src = ").append(list(extra)).append('\n');
         if (!build.generatedSrc().isEmpty())
             sb.append("generated-src = ").append(list(build.generatedSrc())).append('\n');
         TestScanToml.renderSources(sb, globs.include(), globs.exclude());
         if (build.moduleServices()) sb.append("module-services = true\n");
-        renderTest(sb, build);
-        build.testSuites().forEach((suite, spec) -> {
-            sb.append("\n[test.suites.").append(suite).append("]\n");
-            if (!spec.classes().isEmpty())
-                sb.append("classes = ").append(list(spec.classes())).append('\n');
-            if (!spec.tags().isEmpty())
-                sb.append("tags = ").append(list(spec.tags())).append('\n');
-            if (!spec.excludeClasses().isEmpty()) {
-                sb.append("exclude-classes = ")
-                        .append(list(spec.excludeClasses()))
-                        .append('\n');
-            }
-            if (!spec.excludeTags().isEmpty()) {
-                sb.append("exclude-tags = ").append(list(spec.excludeTags())).append('\n');
-            }
-            SuiteSettings run = spec.settings();
-            if (!run.env().isEmpty())
-                sb.append("env = ").append(inlineTable(run.env())).append('\n');
-            if (!run.jvmArgs().isEmpty())
-                sb.append("jvm-args = ").append(list(run.jvmArgs())).append('\n');
-            if (!run.systemProperties().isEmpty()) {
-                sb.append("system-properties = ")
-                        .append(inlineTable(run.systemProperties()))
-                        .append('\n');
-            }
-            if (run.timeoutMs() != null)
-                sb.append("timeout = \"").append(run.timeoutMs()).append("ms\"\n");
-            if (spec.explicit()) sb.append("explicit = true\n");
-        });
-    }
-
-    private static void renderTest(StringBuilder sb, BuildBlock build) {
-        if (build.testExtraSrc().isEmpty()
-                && build.fixtures() == null
-                && build.testExcludeClasses().isEmpty()
-                && build.testScan().isDefault()
-                && build.testExcludeSrc().isEmpty()
-                && build.sourceGlobs().testInclude().isEmpty()
-                && build.testExcludeDependencies().isEmpty()
-                && build.testFailures() == TestFailureMode.FAIL
-                && build.testFastMethodBudgetMs() == 0
-                && build.testIdleTimeoutMs() == 0
-                && build.testCache() == TestCache.CLASS
-                && build.testJvm().isEmpty()
-                && build.testEnv().isEmpty()
-                && build.testJdk().isEmpty()) {
-            return;
-        }
-        sb.append("\n[test]\n");
-        if (!build.testJdk().isEmpty())
-            sb.append("jdk = ").append(TestJdkSpec.tomlOf(build.testJdk())).append('\n');
-        if (build.fixtures() != null)
-            sb.append("fixtures = ")
-                    .append(
-                            build.fixtures().equals(BuildBlock.DEFAULT_FIXTURES)
-                                    ? "true"
-                                    : quote(Objects.requireNonNull(build.fixtures())))
-                    .append('\n');
-        if (!build.testExtraSrc().isEmpty())
-            sb.append("extra-src = ").append(list(build.testExtraSrc())).append('\n');
-        TestScanToml.renderSources(sb, build.sourceGlobs().testInclude(), build.testExcludeSrc());
-        if (!build.testExcludeClasses().isEmpty())
-            sb.append("exclude-classes = ")
-                    .append(list(build.testExcludeClasses()))
-                    .append('\n');
-        TestScanToml.render(sb, build.testScan());
-        if (!build.testExcludeDependencies().isEmpty())
-            sb.append("exclude-dependencies = ")
-                    .append(list(build.testExcludeDependencies()))
-                    .append('\n');
-        if (build.testFailures() != TestFailureMode.FAIL)
-            sb.append("failures = ")
-                    .append(quote(build.testFailures().wireName()))
-                    .append('\n');
-        long budget = build.testFastMethodBudgetMs();
-        if (budget > 0)
-            sb.append("fast-method-budget = ")
-                    .append(quote(budget % 1000 == 0 ? budget / 1000 + "s" : budget + "ms"))
-                    .append('\n');
-        if (build.testCache() != TestCache.CLASS)
-            sb.append("cache = ").append(quote(build.testCache().wireName())).append("\n");
-        long idle = build.testIdleTimeoutMs();
-        if (idle > 0)
-            sb.append("idle-timeout = ")
-                    .append(quote(idle % 1000 == 0 ? idle / 1000 + "s" : idle + "ms"))
-                    .append('\n');
-        if (build.testJvm().classesPerJvm() > 0)
-            sb.append("classes-per-jvm = ")
-                    .append(build.testJvm().classesPerJvm())
-                    .append('\n');
-        if (!build.testJvm().jvmArgs().isEmpty())
-            sb.append("jvm-args = ").append(list(build.testJvm().jvmArgs())).append('\n');
-        if (!build.testJvm().systemProperties().isEmpty()) {
-            sb.append("system-properties = ")
-                    .append(inlineTable(build.testJvm().systemProperties()))
-                    .append('\n');
-        }
-        if (!build.testEnv().isEmpty())
-            sb.append("env = ").append(envArray(build.testEnv())).append('\n');
-    }
-
-    /** {@code [test] env}: a bare name forwards, a one-entry table sets. */
-    private static String envArray(List<EnvDecl> decls) {
-        List<String> items = new ArrayList<>();
-        for (EnvDecl d : decls) {
-            items.add(
-                    switch (d) {
-                        case EnvDecl.Forward f -> quote(f.name());
-                        case EnvDecl.Set set -> inlineTable(Map.of(set.name(), set.value()));
-                    });
-        }
-        return "[" + String.join(", ", items) + "]";
+        SplitTables.test(sb, build);
+        SplitTables.suites(sb, build);
     }
 
     /** {@code [build-info]} — the table itself is the declaration; only keys off their defaults are written. */
     private static void renderBuildInfo(StringBuilder sb, BuildBlock.@Nullable BuildInfo info) {
         if (info == null) return;
-        sb.append("\n[build-info]\n");
+        sb.append(header(TaskNames.BUILD_INFO));
         if (!info.file().equals(BuildBlock.BuildInfo.DEFAULT_FILE)) {
             sb.append("file = ").append(quote(info.file())).append('\n');
         }
@@ -245,7 +162,7 @@ public final class JkBuildRenderer {
     /** {@code [resources]}, each list only when non-empty and the delimiters only off their default, then {@code [resources.properties]}. */
     private static void renderResources(StringBuilder sb, BuildBlock.Resources resources) {
         if (resources.isEmpty()) return;
-        sb.append("\n[resources]\n");
+        sb.append(header("resources"));
         renderDirList(sb, "dirs", resources.dirs());
         renderDirList(sb, "filtered", resources.filtered());
         renderDirList(sb, "test-dirs", resources.testDirs());
@@ -255,7 +172,7 @@ public final class JkBuildRenderer {
         SourceTemplatesToml.render(sb, resources.sourceTemplates());
         SourceTemplatesToml.renderFromClasses(sb, resources.fromClasses());
         if (!resources.properties().isEmpty()) {
-            sb.append("\n[resources.properties]\n");
+            sb.append(header("resources.properties"));
             resources
                     .properties()
                     .forEach((k, v) ->
@@ -269,7 +186,7 @@ public final class JkBuildRenderer {
 
     private static void renderWar(StringBuilder sb, BuildBlock.@Nullable War war) {
         if (war == null) return;
-        sb.append("\n[war]\n");
+        sb.append(header("war"));
         if (war.name() != null) sb.append("name = ").append(quote(war.name())).append('\n');
         if (!war.webapp().equals(BuildBlock.War.DEFAULT_WEBAPP)) {
             sb.append("webapp = ").append(quote(war.webapp())).append('\n');
@@ -279,7 +196,7 @@ public final class JkBuildRenderer {
     /** {@code [jlink]}, its keys only when off their defaults. */
     private static void renderJlink(StringBuilder sb, @Nullable Jlink jlink) {
         if (jlink == null) return;
-        sb.append("\n[jlink]\n");
+        sb.append(header("jlink"));
         if (!jlink.modules().isEmpty())
             sb.append("modules = ").append(list(jlink.modules())).append('\n');
         if (!jlink.stripDebug()) sb.append("strip-debug = false\n");
@@ -297,7 +214,7 @@ public final class JkBuildRenderer {
         }
         if (!jlink.testStart()) sb.append("test-start = false\n");
         if (!jlink.trainingEnv().isEmpty()) {
-            sb.append("\n[jlink.training-env]\n");
+            sb.append(header("jlink.training-env"));
             new TreeMap<>(jlink.trainingEnv())
                     .forEach((k, v) ->
                             sb.append(safeKey(k)).append(" = ").append(quote(v)).append('\n'));
@@ -307,7 +224,7 @@ public final class JkBuildRenderer {
     /** {@code [dokka]} — only when a key is off its default. */
     private static void renderDokka(StringBuilder sb, BuildBlock.Dokka dokka) {
         if (dokka.isDefault()) return;
-        sb.append("\n[dokka]\n");
+        sb.append(header("dokka"));
         if (!dokka.version().equals(BuildBlock.Dokka.DEFAULT.version())) {
             sb.append("version = ").append(quote(dokka.version().raw())).append('\n');
         }
@@ -319,7 +236,7 @@ public final class JkBuildRenderer {
     /** {@code [multi-release]} — one key per release; a single source root is written as a string, an entry with includes as a table. */
     private static void renderMultiRelease(StringBuilder sb, List<ReleaseSources> releases) {
         if (releases.isEmpty()) return;
-        sb.append("\n[multi-release]\n");
+        sb.append(header("multi-release"));
         for (ReleaseSources r : releases) {
             String src = r.src().size() == 1 ? quote(r.src().get(0)) : list(r.src());
             String value = r.include().isEmpty() ? src : "{ src = " + src + ", include = " + list(r.include()) + " }";
@@ -328,7 +245,7 @@ public final class JkBuildRenderer {
     }
 
     /** {@code { key = "value", "dotted.key" = "value" }} in map order. */
-    private static String inlineTable(Map<String, String> values) {
+    static String inlineTable(Map<String, String> values) {
         StringBuilder sb = new StringBuilder("{ ");
         boolean first = true;
         for (Map.Entry<String, String> e : values.entrySet()) {
@@ -345,7 +262,7 @@ public final class JkBuildRenderer {
         boolean unmapped = build.unmappedPolicy() != UnmappedPolicy.MEDIATE;
         boolean pomRepositories = build.pomRepositories() != PomRepositoriesPolicy.USE;
         if (!platform && !unmapped && !pomRepositories) return;
-        sb.append("\n[resolve]\n");
+        sb.append(header("resolve"));
         if (platform)
             sb.append("platform = \"").append(build.platformPolicy().wireName()).append("\"\n");
         if (unmapped)
@@ -364,27 +281,27 @@ public final class JkBuildRenderer {
         JavacConfig test = javac.test();
         if (javac.isEmpty() && test == null) return;
         if (!javac.isEmpty()) {
-            sb.append("\n[javac]\n");
+            sb.append(header("javac"));
             if (javac.sourceTarget()) sb.append("source-target = true\n");
             if (!javac.args().isEmpty())
                 sb.append("args = ").append(list(javac.args())).append('\n');
         }
         if (test != null) {
-            sb.append("\n[javac.test]\n");
+            sb.append(header("javac.test"));
             if (test.release() != null)
                 sb.append("release = ").append(test.release()).append('\n');
             if (!test.args().isEmpty())
                 sb.append("args = ").append(list(test.args())).append('\n');
             if (test.isEmpty() && test.release() == null) sb.append("plugins = {}\n");
-            renderJavacPlugins(sb, "[javac.test.plugins.", test.plugins());
+            renderJavacPlugins(sb, "[" + PACK + ".javac.test.plugins.", test.plugins());
         }
-        renderJavacPlugins(sb, "[javac.plugins.", javac.plugins());
+        renderJavacPlugins(sb, "[" + PACK + ".javac.plugins.", javac.plugins());
     }
 
     /** {@code [nullness]}, each key only when it is not the default. */
     private static void renderNullness(StringBuilder sb, @Nullable NullnessConfig nullness) {
         if (nullness == null) return;
-        sb.append("\n[nullness]\n");
+        sb.append(header("nullness"));
         List<String> include = nullness.include();
         if (include != null) sb.append("include = ").append(list(include)).append('\n');
         if (!nullness.exclude().isEmpty())
@@ -397,18 +314,6 @@ public final class JkBuildRenderer {
         if (nullness.tests()) sb.append("tests = true\n");
     }
 
-    /** {@code [format]}, each key only when it is set. */
-    private static void renderFormat(StringBuilder sb, JkBuild.FormatConfig format) {
-        if (format.equals(JkBuild.FormatConfig.EMPTY)) return;
-        sb.append("\n[format]\n");
-        if (format.style() != null)
-            sb.append("style = \"").append(format.style()).append("\"\n");
-        if (format.java() != null) sb.append("java = \"").append(format.java()).append("\"\n");
-        if (format.kotlin() != null)
-            sb.append("kotlin = \"").append(format.kotlin()).append("\"\n");
-        if (format.enforce()) sb.append("enforce = true\n");
-    }
-
     private static void renderJavacPlugins(StringBuilder sb, String prefix, Map<String, List<String>> plugins) {
         plugins.forEach((name, options) -> {
             sb.append('\n').append(prefix).append(safeKey(name)).append("]\n");
@@ -417,29 +322,17 @@ public final class JkBuildRenderer {
         });
     }
 
-    /** One {@code [profiles.<name>]} per profile: {@code inherits}, {@code javac}, {@code jvm-args}. */
-    private static void renderProfiles(StringBuilder sb, JkBuild jkBuild) {
-        for (Profile p : jkBuild.profiles().byName().values()) {
-            sb.append("\n[profiles.").append(safeKey(p.name())).append("]\n");
-            if (p.inherits() != null)
-                sb.append("inherits = ").append(quote(p.inherits())).append('\n');
-            if (!p.javacArgs().isEmpty())
-                sb.append("javac = ").append(list(p.javacArgs())).append('\n');
-            if (!p.jvmArgs().isEmpty())
-                sb.append("jvm-args = ").append(list(p.jvmArgs())).append('\n');
-        }
-    }
-
     /** {@code [features] default} when there is a default list, then one {@code [features.<name>]} per feature. */
     private static void renderFeatures(StringBuilder sb, JkBuild jkBuild) {
         var features = jkBuild.features();
         if (!features.defaults().isEmpty()) {
-            sb.append("\n[features]\ndefault = ")
+            sb.append(header("features"))
+                    .append("default = ")
                     .append(list(features.defaults()))
                     .append('\n');
         }
         for (Feature f : features.byName().values()) {
-            sb.append("\n[features.").append(safeKey(f.name())).append("]\n");
+            sb.append(header("features." + safeKey(f.name())));
             if (!f.deps().isEmpty()) sb.append("deps = ").append(list(f.deps())).append('\n');
             if (!f.features().isEmpty())
                 sb.append("features = ").append(list(f.features())).append('\n');
@@ -459,7 +352,7 @@ public final class JkBuildRenderer {
     /** {@code [manifest]} table — custom jar-manifest attributes, in insertion order. */
     private static void renderManifest(StringBuilder sb, Map<String, String> manifest) {
         if (manifest == null || manifest.isEmpty()) return;
-        sb.append("\n[manifest]\n");
+        sb.append(header("manifest"));
         for (Map.Entry<String, String> e : manifest.entrySet()) {
             sb.append(quote(e.getKey()))
                     .append(" = ")
@@ -468,14 +361,21 @@ public final class JkBuildRenderer {
         }
     }
 
-    private static void renderProject(StringBuilder sb, Project p) {
-        sb.append("group    = ").append(quote(p.group())).append('\n');
+    /**
+     * The identity every language has ({@code name}, {@code version}, {@code description}; {@code
+     * pack = "node"} for a front end), then the pack's table {@code [java]}: the group, the JDK, the
+     * sources and javadoc modes, the Kotlin / Scala versions and the Java level as {@code version}.
+     */
+    private static void renderProject(StringBuilder sb, Project p, boolean frontEnd) {
         sb.append("name     = ").append(quote(p.name())).append('\n');
         sb.append("version  = ").append(quote(p.version())).append('\n');
         if (p.description() != null) {
             // Longer key than the rest of the block; emit unpadded.
             sb.append("description = ").append(quote(p.description())).append('\n');
         }
+        if (frontEnd) sb.append("pack     = ").append(quote(NODE_PACK)).append('\n');
+        sb.append("\n[").append(PACK).append("]\n");
+        sb.append("group    = ").append(quote(p.group())).append('\n');
         String jdkTable = JdkTable.render(p.jdkSpec());
         if (jdkTable == null && p.jdk() != null) jdkTable = JdkTable.fromRetired(p.jdk());
         if (jdkTable != null) {
@@ -499,15 +399,20 @@ public final class JkBuildRenderer {
                     .append('\n');
         }
         // Beside `kotlin` the level is javac's for a mixed module's Java sources.
-        if (p.java() > 0) sb.append("java     = ").append(p.java()).append('\n');
+        if (p.java() > 0) sb.append("version  = ").append(p.java()).append('\n');
         if (p.isScala()) {
             sb.append("scala    = ")
                     .append(quote(versionLiteral(Objects.requireNonNull(p.scala()))))
                     .append('\n');
         }
-        if (!p.m2integration()) sb.append("\n[m2]\nintegration = false\n");
+    }
+
+    /** {@code [java.m2]} and {@code [java.install]}, when off their defaults. */
+    private static void renderInstall(StringBuilder sb, Project p) {
+        if (!p.m2integration()) sb.append(header("m2")).append("integration = false\n");
         if (p.installDestination() != null) {
-            sb.append("\n[install]\ndestination = ")
+            sb.append(header("install"))
+                    .append("destination = ")
                     .append(quote(p.installDestination().spelling()))
                     .append('\n');
         }
@@ -530,7 +435,7 @@ public final class JkBuildRenderer {
             Map<String, Map<String, Object>> entries = config.entries();
             // A table of entries alone has no bare header: one [<table>.<name>] sub-table per entry.
             if (!own.isEmpty() || entries.isEmpty()) {
-                sb.append("\n[").append(table).append("]\n");
+                sb.append(header(table));
                 // No manifest installed here: every value as the model carries it, so the table is
                 // never dropped from the file it belongs in.
                 renderPluginKeys(sb, manifest == null ? Map.of() : manifest.schema(), own);
@@ -539,11 +444,7 @@ public final class JkBuildRenderer {
                     ? Map.of()
                     : manifest.subSchemas().getOrDefault(manifest.entrySchema(), Map.of());
             for (Map.Entry<String, Map<String, Object>> entry : entries.entrySet()) {
-                sb.append("\n[")
-                        .append(table)
-                        .append('.')
-                        .append(safeKey(entry.getKey()))
-                        .append("]\n");
+                sb.append(header(table + "." + safeKey(entry.getKey())));
                 renderPluginKeys(sb, entrySchema, entry.getValue());
             }
         }
@@ -606,7 +507,7 @@ public final class JkBuildRenderer {
     /** {@code [application]} table — its presence alone marks the project as an application. */
     private static void renderApplication(StringBuilder sb, JkBuild.@Nullable Application app) {
         if (app == null) return;
-        sb.append("\n[application]\n");
+        sb.append(header("application"));
         if (app.main() != null)
             sb.append("main       = ").append(quote(app.main())).append('\n');
         if (app.assembly()) sb.append("assembly = true\n");
@@ -633,7 +534,7 @@ public final class JkBuildRenderer {
     /** {@code [native]} table — {@code enabled} defaults true when the table is present. */
     private static void renderNative(StringBuilder sb, JkBuild.@Nullable NativeConfig nc) {
         if (nc == null) return;
-        sb.append("\n[native]\n");
+        sb.append(header("native"));
         // Omit enabled when SUPPORTED (table presence == enabled true). Emit false / "always".
         if (nc.enabled() == JkBuild.NativeMode.ALWAYS) {
             sb.append("enabled    = \"always\"\n");
@@ -671,7 +572,7 @@ public final class JkBuildRenderer {
     /** {@code [image]} — only the keys that are set, in the table's documented order; no table when none is. */
     private static void renderImage(StringBuilder sb, ImageTable image) {
         if (image.isEmpty()) return;
-        sb.append("\n[image]\n");
+        sb.append(header("image"));
         string(sb, "base", image.base());
         string(sb, "name", image.name());
         string(sb, "user", image.user());
@@ -716,7 +617,7 @@ public final class JkBuildRenderer {
         if (!jkBuild.isWorkspaceRoot()) return;
         sb.append('\n');
         sb.append("[workspace]\n");
-        sb.append("modules = [");
+        sb.append("members = [");
         List<String> modules = Objects.requireNonNull(jkBuild.workspace()).modules();
         for (int i = 0; i < modules.size(); i++) {
             if (i > 0) sb.append(", ");
@@ -726,8 +627,7 @@ public final class JkBuildRenderer {
         Map<String, Workspace.WorkspaceDependency> shared =
                 Objects.requireNonNull(jkBuild.workspace()).dependencies();
         if (shared.isEmpty()) return;
-        sb.append('\n');
-        sb.append("[workspace.dependencies]\n");
+        sb.append("\n[workspace.").append(PACK).append(".dependencies]\n");
         for (Map.Entry<String, Workspace.WorkspaceDependency> e : new TreeMap<>(shared).entrySet()) {
             Workspace.WorkspaceDependency entry = e.getValue();
             VersionSelector version =
@@ -739,58 +639,9 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [publish]}: the POM metadata and the release target, never a secret. */
-    private static void renderPublish(StringBuilder sb, @Nullable PomMetadata publish) {
-        if (publish == null || publish.isEmpty()) return;
-        sb.append("\n[publish]\n");
-        if (publish.name() != null)
-            sb.append("name = ").append(quote(publish.name())).append('\n');
-        if (publish.url() != null)
-            sb.append("url = ").append(quote(publish.url())).append('\n');
-        if (!publish.licenses().isEmpty()) {
-            List<String> licenses = new ArrayList<>();
-            for (PomMetadata.License l : publish.licenses()) {
-                Map<String, String> t = new LinkedHashMap<>();
-                t.put("name", l.name());
-                if (l.url() != null) t.put("url", l.url());
-                licenses.add(inlineTable(t));
-            }
-            sb.append("licenses = [").append(String.join(", ", licenses)).append("]\n");
-        }
-        if (!publish.developers().isEmpty()) {
-            List<String> developers = new ArrayList<>();
-            for (PomMetadata.Developer d : publish.developers()) {
-                Map<String, String> t = new LinkedHashMap<>();
-                t.put("id", d.id());
-                if (d.name() != null) t.put("name", d.name());
-                if (d.email() != null) t.put("email", d.email());
-                developers.add(inlineTable(t));
-            }
-            sb.append("developers = [").append(String.join(", ", developers)).append("]\n");
-        }
-        PomMetadata.Scm scm = publish.scm();
-        if (scm != null) {
-            Map<String, String> t = new LinkedHashMap<>();
-            if (scm.url() != null) t.put("url", scm.url());
-            if (scm.connection() != null) t.put("connection", scm.connection());
-            if (scm.developerConnection() != null) t.put("developer-connection", scm.developerConnection());
-            if (!t.isEmpty()) sb.append("scm = ").append(inlineTable(t)).append('\n');
-        }
-        if (publish.repository() != null)
-            sb.append("repository = ").append(quote(publish.repository())).append('\n');
-        if (!publish.sign()) sb.append("sign = false\n");
-        if (!publish.sbom()) sb.append("sbom = false\n");
-        if (!publish.provenance()) sb.append("provenance = false\n");
-        if (publish.hold()) sb.append("hold = true\n");
-        if (publish.keyFile() != null)
-            sb.append("key-file = ").append(quote(publish.keyFile())).append('\n');
-        if (publish.skip()) sb.append("skip = true\n");
-    }
-
     private static void renderRepositories(StringBuilder sb, List<RepositorySpec> repos) {
         if (repos.isEmpty()) return;
-        sb.append('\n');
-        sb.append("[repositories]\n");
+        sb.append(header("repositories"));
         for (RepositorySpec r : repos) {
             sb.append(safeKey(r.name())).append(" = ");
             if (r.releases()
@@ -837,8 +688,7 @@ public final class JkBuildRenderer {
             boolean ownTestPath =
                     scope == Scope.TEST_PROCESSOR && !jkBuild.dependencies().testProcessorsInherit();
             if (deps.isEmpty() && !ownTestPath) continue;
-            sb.append('\n');
-            sb.append('[').append(scope.tomlSection()).append("]\n");
+            sb.append(header(scope.tomlSection()));
             if (ownTestPath) sb.append("inherit = false\n");
             for (Dependency d : ordered(scope, deps)) {
                 sb.append(renderEntry(d, catalog)).append('\n');
@@ -986,7 +836,7 @@ public final class JkBuildRenderer {
         return name;
     }
 
-    private static String quote(String s) {
+    static String quote(String s) {
         return MinimalToml.quote(s);
     }
 }

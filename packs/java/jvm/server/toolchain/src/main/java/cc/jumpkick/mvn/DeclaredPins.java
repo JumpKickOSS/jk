@@ -417,7 +417,7 @@ public final class DeclaredPins {
             String where = catalogs.isEmpty()
                     ? "no repository lists it (" + String.join(", ", asked) + ")"
                     : "no repository lists that version (" + String.join("; ", catalogs) + ")";
-            return pin + ": " + where + ". Pin a listed version or add its repository to [repositories]";
+            return pin + ": " + where + ". Pin a listed version or add its repository to [java.repositories]";
         }
     }
 }

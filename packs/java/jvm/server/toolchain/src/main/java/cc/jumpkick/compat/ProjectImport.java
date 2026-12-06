@@ -191,12 +191,18 @@ public final class ProjectImport {
             List<Path> wrote = new ArrayList<>();
             ImportReport report = c.report();
             FrontendFiles frontend = c.frontend();
+            Path rootDir = out.toAbsolutePath().getParent();
+            FrontEndManifests.Split split = rootDir == null
+                    ? null
+                    : FrontEndManifests.split(c.root(), rootDir, frontend.moves(), manifests.keySet());
             if (dryRun) {
                 wrote.addAll(manifests.keySet());
+                if (split != null) wrote.add(split.manifest());
                 wrote.addAll(frontend.rewrites().keySet());
                 return Staged.of(new Written(c, wrote, report));
             }
             progress.grow(manifests.size()
+                    + (split == null ? 0 : 1)
                     + frontend.moves().size()
                     + frontend.rewrites().size());
             // Every file is written beside its place first, so a failure before the last one is
@@ -207,7 +213,16 @@ public final class ProjectImport {
                 // Spell handles by the catalog the parse of this file reads, downloaded and project
                 // layers included, so a shortened entry names the same coordinate.
                 LibraryCatalog catalog = LibraryCatalog.forProject(dir != null ? dir : effectiveBaseDir);
-                texts.put(e.getKey(), JkBuildRenderer.render(e.getValue(), catalog));
+                boolean frontEnd = dir != null && FrontEndManifests.isFrontEnd(e.getValue(), dir, frontend.moves());
+                texts.put(
+                        e.getKey(),
+                        frontEnd
+                                ? JkBuildRenderer.renderFrontEnd(e.getValue(), catalog)
+                                : JkBuildRenderer.render(e.getValue(), catalog));
+            }
+            if (split != null) {
+                texts.put(out, texts.get(out) + split.rootMembers());
+                texts.put(split.manifest(), split.text());
             }
             texts.putAll(frontend.rewrites());
             StagedFiles staged = new StagedFiles();

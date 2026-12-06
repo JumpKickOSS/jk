@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Path;
 import java.util.List;
@@ -58,7 +58,7 @@ class PomLintSourcesImportTest {
                 .doesNotContainKey("sources")
                 .doesNotContainKey("pmd-sources");
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(JkBuildParser.parse(rendered)
+        assertThat(ManifestTranslation.parse(rendered)
                         .pluginConfig("lint")
                         .orElseThrow()
                         .values())

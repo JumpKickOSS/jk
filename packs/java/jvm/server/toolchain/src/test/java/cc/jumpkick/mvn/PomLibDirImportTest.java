@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
 import java.nio.file.Path;
@@ -88,7 +88,8 @@ class PomLibDirImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("lib-dir  = true\n").contains("lib-exclude = [\"okio\"]\n");
-        LibDir reparsed = Objects.requireNonNull(JkBuildParser.parse(rendered).libDir());
+        LibDir reparsed =
+                Objects.requireNonNull(ManifestTranslation.parse(rendered).libDir());
         assertThat(reparsed).isEqualTo(libDir);
     }
 

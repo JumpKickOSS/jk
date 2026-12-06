@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ReleaseSources;
 import java.nio.file.Files;
@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A compiler execution with {@code <multiReleaseOutput>} is a {@code [multi-release]} entry: its
+ * A compiler execution with {@code <multiReleaseOutput>} is a {@code [java.multi-release]} entry: its
  * {@code <compileSourceRoots>} at its {@code <release>}, from a profile the host JDK activates as
  * much as from the build itself. The jar's own {@code Multi-Release} attribute is then implied.
  */
@@ -85,7 +85,7 @@ class PomMultiReleaseImportTest {
 
         assertThat(build.build().multiRelease()).containsExactly(new ReleaseSources(11, List.of("src/main/java11")));
         assertThat(build.manifest())
-                .as("[multi-release] sets the attribute itself")
+                .as("[java.multi-release] sets the attribute itself")
                 .doesNotContainKey("Multi-Release")
                 .containsEntry("Automatic-Module-Name", "com.ex.lib");
         assertThat(TestImporters.messages(result))
@@ -94,8 +94,8 @@ class PomMultiReleaseImportTest {
                 .noneMatch(m -> m.contains(": multi-release Java "));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("\n[multi-release]\n11 = \"src/main/java11\"\n");
-        assertThat(JkBuildParser.parse(rendered).build().multiRelease())
+        assertThat(rendered).contains("\n[java.multi-release]\n11 = \"src/main/java11\"\n");
+        assertThat(ManifestTranslation.parse(rendered).build().multiRelease())
                 .isEqualTo(build.build().multiRelease());
     }
 
@@ -129,10 +129,10 @@ class PomMultiReleaseImportTest {
         List<String> messages = TestImporters.messages(result);
         assertThat(messages)
                 .anyMatch(m -> m.equals("maven-compiler-plugin execution same-root: Java 21 sources share the main"
-                        + " root; move them to their own [multi-release] directory"));
+                        + " root; move them to their own [java.multi-release] directory"));
         assertThat(messages)
                 .anyMatch(m -> m.equals("maven-compiler-plugin execution no-release: multi-release with no"
-                        + " <release>; add a [multi-release] entry"));
+                        + " <release>; add a [java.multi-release] entry"));
     }
 
     /** guava: the main root's module-info.java alone, at Java 9, beside a Java 8 main compile. */
@@ -180,7 +180,7 @@ class PomMultiReleaseImportTest {
                 .doesNotContain("-sourcepath", "--add-reads=com.google.common=ALL-UNNAMED");
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n9 = { src = \"src\", include = [\"module-info.java\"] }\n");
-        assertThat(JkBuildParser.parse(rendered).build().multiRelease())
+        assertThat(ManifestTranslation.parse(rendered).build().multiRelease())
                 .isEqualTo(build.build().multiRelease());
     }
 }

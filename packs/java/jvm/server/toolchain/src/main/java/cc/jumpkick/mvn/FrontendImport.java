@@ -398,7 +398,7 @@ final class FrontendImport {
     }
 
     private static void reportUnreadOutput(FrontendPlugin.Frontend f, ImportReport.Builder report) {
-        report.warning("bundler output in " + f.workingDirectory() + " unreadable; set [node] out by hand");
+        report.warning("bundler output in " + f.workingDirectory() + " unreadable; set [java.node] out by hand");
     }
 
     private static Path freeDir(Path wanted, Iterable<String> members, Path rootDir) {

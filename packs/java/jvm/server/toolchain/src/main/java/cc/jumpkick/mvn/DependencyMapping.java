@@ -61,7 +61,7 @@ final class DependencyMapping {
         warnMetaversion(dep, report);
         Scope scope = scope(dep.scope());
         if (isPom(dep)) {
-            report.warning(dep.module() + ": <type>pom</type> moved to [platform-dependencies];"
+            report.warning(dep.module() + ": <type>pom</type> moved to [java.platform-dependencies];"
                     + " declare the libraries the code uses");
             scope = Scope.PLATFORM;
         }
@@ -73,7 +73,7 @@ final class DependencyMapping {
         if (d.isTestsKind() && scope != Scope.TEST && scope != Scope.TEST_DEV) {
             report.warning(dep.module() + ": test-jar in scope "
                     + (dep.scope() == null || dep.scope().isBlank() ? "compile" : dep.scope())
-                    + " moved to [test-dependencies]");
+                    + " moved to [java.test-dependencies]");
             scope = Scope.TEST;
         }
         return Optional.of(new Mapped(scope, d));

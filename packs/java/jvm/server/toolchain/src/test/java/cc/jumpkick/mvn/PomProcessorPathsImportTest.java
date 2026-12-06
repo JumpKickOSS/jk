@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -72,8 +72,8 @@ class PomProcessorPathsImportTest {
                 .contains("inherit = false"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[test-processor-dependencies]\ninherit = false\nproc-a = ");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        assertThat(rendered).contains("[java.test-processor-dependencies]\ninherit = false\nproc-a = ");
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.dependencies().testProcessorsInherit()).isFalse();
         assertThat(modules(reparsed.dependencies().of(Scope.TEST_PROCESSOR)))
                 .containsExactly("com.ex:proc-a", "com.ex:proc-b");
@@ -98,8 +98,8 @@ class PomProcessorPathsImportTest {
         assertThat(messages(result)).anySatisfy(m -> assertThat(m).contains("testCompile runs no declared processor"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[test-processor-dependencies]\ninherit = false\n");
-        assertThat(JkBuildParser.parse(rendered).dependencies().testProcessorsInherit())
+        assertThat(rendered).contains("[java.test-processor-dependencies]\ninherit = false\n");
+        assertThat(ManifestTranslation.parse(rendered).dependencies().testProcessorsInherit())
                 .isFalse();
     }
 
@@ -134,7 +134,7 @@ class PomProcessorPathsImportTest {
         assertThat(modules(build.dependencies().of(Scope.PROCESSOR))).containsExactly("com.ex:proc-a");
         assertThat(build.dependencies().of(Scope.TEST_PROCESSOR)).isEmpty();
         assertThat(build.dependencies().testProcessorsInherit()).isTrue();
-        assertThat(JkBuildRenderer.render(build)).doesNotContain("[test-processor-dependencies]");
+        assertThat(JkBuildRenderer.render(build)).doesNotContain("[java.test-processor-dependencies]");
     }
 
     private static String path(String artifact) {

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -142,9 +142,11 @@ class PomSchemaGeneratorImportTest {
                         Map.entry("date-time-type", "java.time.OffsetDateTime"),
                         Map.entry("version", "1.3.3"));
         assertThat(messages(result))
-                .contains("jsonschema2pojo-maven-plugin became [json-schema]; generates from src/main/resources/schema")
-                .contains("build-helper-maven-plugin adds target/generated-sources/jsonschema2pojo, the [json-schema]"
-                        + " output; no extra-src needed")
+                .contains(
+                        "jsonschema2pojo-maven-plugin became [java.json-schema]; generates from src/main/resources/schema")
+                .contains(
+                        "build-helper-maven-plugin adds target/generated-sources/jsonschema2pojo, the [java.json-schema]"
+                                + " output; no extra-src needed")
                 .noneMatch(m -> m.contains("jsonschema2pojo-maven-plugin not imported"));
     }
 
@@ -210,15 +212,15 @@ class PomSchemaGeneratorImportTest {
                 .isEmpty();
         assertThat(result.report().issues()).noneMatch(i -> i.severity() == ImportReport.Severity.ERROR);
         assertThat(messages(result))
-                .anyMatch(m -> m.contains("became [avro]") && m.contains("org.apache.avro:avro"))
+                .anyMatch(m -> m.contains("became [java.avro]") && m.contains("org.apache.avro:avro"))
                 .noneMatch(m -> m.startsWith("avro-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered)
-                .contains("[avro]")
+                .contains("[java.avro]")
                 .contains("setters = false")
-                .as("the release `[avro] version` defaults to renders as nothing")
+                .as("the release `[java.avro] version` defaults to renders as nothing")
                 .doesNotContain("version = \"1.12.2\"");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("avro")).isPresent();
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("avro")).isPresent();
     }
 
     /** The Maven plugin's own default string type is CharSequence, which the preset does not share. */
@@ -251,7 +253,7 @@ class PomSchemaGeneratorImportTest {
                 .containsEntry("version", "1.11.4")
                 .doesNotContainKey("src");
         assertThat(messages(result))
-                .anyMatch(m -> m.contains("<testSourceDirectory>") && m.contains("have no [avro] key"));
+                .anyMatch(m -> m.contains("<testSourceDirectory>") && m.contains("have no [java.avro] key"));
     }
 
     /** The Baeldung jaxb module's shape: MojoHaus xjc over one schema directory with a package and bindings. */
@@ -301,12 +303,12 @@ class PomSchemaGeneratorImportTest {
                 .containsEntry("bindings", List.of("src/main/resources/global.xjb"))
                 .containsEntry("arguments", List.of("-npa", "-mark-generated"));
         assertThat(messages(result))
-                .anyMatch(m -> m.contains("became [jaxb]"))
+                .anyMatch(m -> m.contains("became [java.jaxb]"))
                 .anyMatch(m -> m.contains("goal schemagen not imported"))
                 .noneMatch(m -> m.startsWith("jaxb2-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[jaxb]").contains("package = \"com.baeldung.jaxb.gen\"");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("jaxb")).isPresent();
+        assertThat(rendered).contains("[java.jaxb]").contains("package = \"com.baeldung.jaxb.gen\"");
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("jaxb")).isPresent();
     }
 
     /** The jvnet plugin's keys have other names and other defaults; they land in the same table. */
@@ -363,7 +365,7 @@ class PomSchemaGeneratorImportTest {
                 .doesNotContainKey("bindings");
         assertThat(result.jkBuild().build().extraSrc()).isEmpty();
         assertThat(messages(result))
-                .anyMatch(m -> m.contains("<plugins>") && m.contains("have no [jaxb] key"))
+                .anyMatch(m -> m.contains("<plugins>") && m.contains("have no [java.jaxb] key"))
                 .noneMatch(m -> m.startsWith("maven-jaxb2-plugin not imported"));
     }
 
@@ -437,8 +439,8 @@ class PomSchemaGeneratorImportTest {
                 .anyMatch(m -> m.contains("<jdbc><password> not imported"))
                 .noneMatch(m -> m.startsWith("jooq-codegen-maven not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[jooq]").contains("jdbc-url = \"jdbc:h2:~/jooq\"");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("jooq")).isPresent();
+        assertThat(rendered).contains("[java.jooq]").contains("jdbc-url = \"jdbc:h2:~/jooq\"");
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("jooq")).isPresent();
     }
 
     /** The password is a secret: an {@code ${env.NAME}} one is written as env:NAME, a written-out one is a row. */
@@ -543,6 +545,6 @@ class PomSchemaGeneratorImportTest {
                 .containsEntry("version", "3.21.8")
                 .doesNotContainKey("jdbc-url");
         assertThat(result.jkBuild().build().extraSrc()).isEmpty();
-        assertThat(messages(result)).anyMatch(m -> m.contains("became [jooq]") && m.contains("the sql DDL"));
+        assertThat(messages(result)).anyMatch(m -> m.contains("became [java.jooq]") && m.contains("the sql DDL"));
     }
 }

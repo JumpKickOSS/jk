@@ -118,10 +118,10 @@ public final class PomDependencies {
         if (paths.testOwn()) {
             report.warning("<annotationProcessorPaths>: testCompile runs "
                     + (named.isEmpty() ? "no declared processor" : named)
-                    + ", not compile's path; written to [test-processor-dependencies] with inherit = false");
+                    + ", not compile's path; written to [java.test-processor-dependencies] with inherit = false");
         } else if (!named.isEmpty()) {
             report.warning("<annotationProcessorPaths> on testCompile: " + named
-                    + " written to [test-processor-dependencies]");
+                    + " written to [java.test-processor-dependencies]");
         }
     }
 
@@ -148,7 +148,7 @@ public final class PomDependencies {
                 ? "no version"
                 : "version " + version + " (" + String.join(", ", properties) + " undefined)";
         report.error("BOM import " + bom.module() + " has " + named
-                + "; no [platform-dependencies] row. Pin the version in the POM and re-import");
+                + "; no [java.platform-dependencies] row. Pin the version in the POM and re-import");
     }
 
     /**
@@ -180,7 +180,8 @@ public final class PomDependencies {
             String module = parent.groupId() + ":" + parent.artifactId();
             byScope.computeIfAbsent(Scope.PLATFORM, s -> new ArrayList<>())
                     .add(Dependency.of(parent.artifactId(), module, VersionSelector.parse(parent.version())));
-            report.warning("<dependencyManagement> from " + parent.label() + " written as [platform] " + parent.gav());
+            report.warning("<dependencyManagement> from " + parent.label() + " written as [java.platform-dependencies] "
+                    + parent.gav());
         }
         ManagedRows rows = new ManagedRows();
         Set<String> seen = new HashSet<>();

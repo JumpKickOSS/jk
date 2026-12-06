@@ -3,7 +3,7 @@ package cc.jumpkick.compat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -57,7 +57,7 @@ class MavenImportRoundTripTest {
                 """);
 
         String rendered = JkBuildRenderer.render(imported);
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
 
         // Both packages of the GA make it to the lock input — this is what the
         // resolver roots on, so losing one here silently drops a test classpath entry.
@@ -73,7 +73,7 @@ class MavenImportRoundTripTest {
         // kind=tests: the entry carries `classifier = "tests"` under [dependencies], where
         // JkBuildParser hard-rejects `kind = "tests"`.
         JkBuild imported = importPom(pom("compile", "tests", null));
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(imported));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(imported));
         assertThat(reparsed.dependencies().of(Scope.MAIN)).singleElement().satisfies(d -> {
             assertThat(d.packageKey()).isEqualTo("com.acme:helpers:jar:tests");
             assertThat(d.classifier()).isEqualTo("tests");
@@ -84,12 +84,12 @@ class MavenImportRoundTripTest {
     @Test
     void non_test_scope_test_jar_moves_to_test_dependencies() {
         var result = importer.importFromBytes(pom("compile", null, "test-jar").getBytes(StandardCharsets.UTF_8));
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(result.jkBuild()));
         assertThat(reparsed.dependencies().of(Scope.MAIN)).isEmpty();
         assertThat(reparsed.dependencies().of(Scope.TEST))
                 .extracting(Dependency::packageKey)
                 .containsExactly("com.acme:helpers:jar:tests");
-        assertThat(result.report().issues()).anyMatch(i -> i.message().contains("moved to [test-dependencies]"));
+        assertThat(result.report().issues()).anyMatch(i -> i.message().contains("moved to [java.test-dependencies]"));
     }
 
     @Test
@@ -106,7 +106,7 @@ class MavenImportRoundTripTest {
                     String xml = pom(scope, classifier, type);
                     String rendered = JkBuildRenderer.render(importPom(xml));
                     try {
-                        JkBuildParser.parse(rendered);
+                        ManifestTranslation.parse(rendered);
                     } catch (RuntimeException e) {
                         throw new AssertionError(
                                 "import emitted jk.toml that jk rejects for scope="
@@ -123,8 +123,8 @@ class MavenImportRoundTripTest {
     void a_release_17_pom_writes_the_level_and_no_jdk_pin() {
         JkBuild imported = importPom(levelPom("<maven.compiler.release>17</maven.compiler.release>"));
         String rendered = JkBuildRenderer.render(imported);
-        assertThat(rendered).contains("java     = 17").doesNotContain("jdk").doesNotContain("source-target");
-        assertThat(JkBuildParser.parse(rendered).project().jdk()).isNull();
+        assertThat(rendered).contains("version  = 17").doesNotContain("jdk").doesNotContain("source-target");
+        assertThat(ManifestTranslation.parse(rendered).project().jdk()).isNull();
     }
 
     @Test
@@ -135,16 +135,17 @@ class MavenImportRoundTripTest {
                         "<maven.compiler.source>1.8</maven.compiler.source><maven.compiler.target>1.8</maven.compiler.target>")
                 .getBytes(StandardCharsets.UTF_8));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("java     = 8\n").doesNotContain("jdk");
-        assertThat(JkBuildParser.parse(rendered).project().java()).isEqualTo(8);
+        assertThat(rendered).contains("version  = 8\n").doesNotContain("jdk");
+        assertThat(ManifestTranslation.parse(rendered).project().java()).isEqualTo(8);
         assertThat(result.report().issues())
                 .extracting(i -> i.message())
                 .contains("maven.compiler.target 8 kept as java = 8, below JumpKick's minimum 17: compiled with"
-                        + " -source/-target 8 against the build JDK's API, as Maven does ([javac] source-target)");
+                        + " -source/-target 8 against the build JDK's API, as Maven does ([java.javac] source-target)");
         // Maven's <source>/<target> compile against the build JDK, not --release (guava's Java 8 code
         // calls JDK 9 APIs and sun.misc.Unsafe behind runtime checks).
         assertThat(rendered).contains("source-target = true");
-        assertThat(JkBuildParser.parse(rendered).build().javac().sourceTarget()).isTrue();
+        assertThat(ManifestTranslation.parse(rendered).build().javac().sourceTarget())
+                .isTrue();
     }
 
     @Test
@@ -152,7 +153,7 @@ class MavenImportRoundTripTest {
         var result = importer.importFromBytes(levelPom(
                         "<maven.compiler.source>1.6</maven.compiler.source><maven.compiler.target>1.6</maven.compiler.target>")
                 .getBytes(StandardCharsets.UTF_8));
-        assertThat(JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()))
+        assertThat(ManifestTranslation.parse(JkBuildRenderer.render(result.jkBuild()))
                         .project()
                         .java())
                 .isEqualTo(8);

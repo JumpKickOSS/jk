@@ -43,7 +43,7 @@ final class ShadowRelocations {
             boolean shadow, List<RelocationRules.Relocation> relocations, ImportReport.Builder report) {
         if (shadow) report.warning("Shadow shadowJar: library jars ship thin");
         for (RelocationRules.Relocation relocation : relocations) {
-            report.warning("Shadow relocate " + relocation.pattern() + ": use [application] to relocate");
+            report.warning("Shadow relocate " + relocation.pattern() + ": use [java.application] to relocate");
         }
     }
 

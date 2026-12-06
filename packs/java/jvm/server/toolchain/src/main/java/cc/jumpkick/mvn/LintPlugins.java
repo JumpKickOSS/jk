@@ -147,7 +147,7 @@ final class LintPlugins {
         if (sources.isEmpty()) return null;
         sources(sources, values);
         failOn(failOn, values);
-        report.warning("lint plugins: became [lint]; fail-on sets which severity fails a tool's step");
+        report.warning("lint plugins: became [java.lint]; fail-on sets which severity fails a tool's step");
         return new PluginConfig("lint", values);
     }
 
@@ -163,7 +163,7 @@ final class LintPlugins {
         boolean own = InheritedRows.declaresPlugin(em.raw(), artifactId, em.activeProfiles());
         if (own || !plugin.getExecutions().isEmpty()) return plugin;
         String key = artifactId.equals(CHECKSTYLE) ? "checkstyle" : artifactId.equals(PMD) ? "pmd" : "spotbugs";
-        String message = artifactId + ": no <execution>, so no [lint] " + key
+        String message = artifactId + ": no <execution>, so no [java.lint] " + key
                 + " for inheriting modules; add it to a module to lint every build";
         if (inherited == null) {
             report.warning(message);
@@ -441,7 +441,7 @@ final class LintPlugins {
             report.warning(CHECKSTYLE + " "
                     + (config == null ? "default rule set" : config)
                     + (property ? " (undefined property)" : " (inside the plugin)")
-                    + ": copy it into the module and set [lint] checkstyle; no checks until then");
+                    + ": copy it into the module and set [java.lint] checkstyle; no checks until then");
             return named;
         }
         if (url) return config;
@@ -478,7 +478,7 @@ final class LintPlugins {
             return;
         }
         report.warning(CHECKSTYLE + " " + what + " " + location
-                + ": undefined property; copy the file into the module and set [lint] " + key);
+                + ": undefined property; copy the file into the module and set [java.lint] " + key);
     }
 
     /**
@@ -599,7 +599,7 @@ final class LintPlugins {
                         if (ruleset.getValue() != null && !ruleset.getValue().isBlank()) {
                             report.warning(
                                     PMD + " ruleset " + ruleset.getValue().trim()
-                                            + ": undefined property; quickstart.xml stands in. Point [lint] pmd at yours");
+                                            + ": undefined property; quickstart.xml stands in. Point [java.lint] pmd at yours");
                             rulesets.add("rulesets/java/quickstart.xml");
                         }
                         continue;
@@ -722,7 +722,7 @@ final class LintPlugins {
             String path = launcherPath(file, baseDir, reactorRoot);
             if (path.contains("${")) {
                 report.warning(SPOTBUGS + " exclude filter " + file
-                        + ": undefined property; add it to [lint] spotbugs-exclude");
+                        + ": undefined property; add it to [java.lint] spotbugs-exclude");
             } else if (!excludes.contains(path)) {
                 excludes.add(path);
             }
@@ -778,7 +778,7 @@ final class LintPlugins {
                 if (group == null || artifact == null || version == null) {
                     report.warning(SPOTBUGS + " plugin " + (group == null ? "?" : group) + ":"
                             + (artifact == null ? "?" : artifact)
-                            + ": no version; add group:artifact:version to [lint] spotbugs-plugins");
+                            + ": no version; add group:artifact:version to [java.lint] spotbugs-plugins");
                     continue;
                 }
                 String gav = group + ":" + artifact + ":" + version;

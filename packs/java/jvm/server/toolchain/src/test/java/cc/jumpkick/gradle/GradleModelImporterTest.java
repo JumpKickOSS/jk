@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
@@ -353,11 +353,11 @@ class GradleModelImporterTest {
         GradleBuildImport.Result result = GradleModelImporter.importModel(model, root, RefreshVersions.NONE);
 
         assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .isEqualTo("api: @NullMarked code but no null checker; add [nullness] include = [] to check it"));
+                .isEqualTo("api: @NullMarked code but no null checker; add [java.nullness] include = [] to check it"));
         assertThat(messages(GradleModelImporter.importModel(THREE_MODULES, root, RefreshVersions.NONE)
                         .report()))
                 .as("no JSpecify, no row")
-                .noneSatisfy(m -> assertThat(m).contains("[nullness]"));
+                .noneSatisfy(m -> assertThat(m).contains("[java.nullness]"));
     }
 
     /** Without the errorprone plugin the arguments are only [javac] args, and the tool jars stay out. */
@@ -418,7 +418,7 @@ class GradleModelImporterTest {
     /**
      * mockito-core: the test task's include patterns are [test] include-classes, a test
      * classpath holding the project's own jar in place of its classes is on-jar, and the jar task's
-     * excludes are [jar] exclude, so the tests see what Gradle's tests see.
+     * excludes are [java.jar] exclude, so the tests see what Gradle's tests see.
      */
     @Test
     void the_test_tasks_includes_its_jar_classpath_and_the_jar_excludes_are_imported() {
@@ -439,8 +439,8 @@ class GradleModelImporterTest {
         assertThat(rendered)
                 .contains("include-classes = [\"*Test\"]\non-jar = true\n")
                 .contains(
-                        "\n[jar]\nexclude = [\"org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class\"]\n");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+                        "\n[java.jar]\nexclude = [\"org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class\"]\n");
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.build().testScan()).isEqualTo(api.build().testScan());
         assertThat(reparsed.build().jarExclude()).isEqualTo(api.build().jarExclude());
         JkBuild plain = module(
@@ -450,7 +450,7 @@ class GradleModelImporterTest {
     }
 
     /**
-     * A source set's Java include and exclude patterns are [build] / [test] include-src and
+     * A source set's Java include and exclude patterns are [java.build] / [test] include-src and
      * exclude-src: the sources Gradle's compile leaves out are the ones jk's leaves out.
      */
     @Test
@@ -468,7 +468,7 @@ class GradleModelImporterTest {
                 .isEqualTo(new BuildBlock.SourceGlobs(
                         List.of(), List.of("**/Force*", "com/acme/internal/"), List.of("**/*Test.java")));
         assertThat(api.build().testExcludeSrc()).containsExactly("**/Slow*");
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(api));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(api));
         assertThat(reparsed.build().sourceGlobs()).isEqualTo(api.build().sourceGlobs());
         assertThat(reparsed.build().testExcludeSrc()).isEqualTo(api.build().testExcludeSrc());
         JkBuild plain = module(
@@ -575,7 +575,7 @@ class GradleModelImporterTest {
         assertThat(result.root().dependencies().of(Scope.MAIN))
                 .extracting(Dependency::library, Dependency::module)
                 .containsExactly(tuple("util", "com.acme:util"), tuple("util-2", "org.other:util"));
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(result.root()));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(result.root()));
         assertThat(reparsed.dependencies().of(Scope.MAIN))
                 .extracting(Dependency::module)
                 .containsExactlyInAnyOrder("com.acme:util", "org.other:util");
@@ -603,7 +603,7 @@ class GradleModelImporterTest {
         assertThat(root.applicationOpt()).isEmpty();
         assertThat(root.relocate()).isEmpty();
         assertThat(messages(result.report()))
-                .contains("Shadow relocate org.apache.lucene: use [application] to relocate");
+                .contains("Shadow relocate org.apache.lucene: use [java.application] to relocate");
     }
 
     @Test

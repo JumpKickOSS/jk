@@ -49,7 +49,7 @@ class GradleImporterJavafxTest {
                 }
                 javafx {
                     version = '27'
-                    modules = [ 'javafx.controls', 'javafx.fxml' ]
+                    members = [ 'javafx.controls', 'javafx.fxml' ]
                 }
                 """, "app");
 

@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.TestFailureMode;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -44,7 +44,7 @@ class PomTestFailuresImportTest {
         assertThat(result.jkBuild().build().testFailures()).isEqualTo(TestFailureMode.REPORT);
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("\n[test]\nfailures = \"report\"\n");
-        assertThat(JkBuildParser.parse(rendered).build().testFailures()).isEqualTo(TestFailureMode.REPORT);
+        assertThat(ManifestTranslation.parse(rendered).build().testFailures()).isEqualTo(TestFailureMode.REPORT);
     }
 
     @Test

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
 import java.io.IOException;
@@ -65,18 +65,18 @@ class PomGeneratorImportTest {
                 .anySatisfy(m -> assertThat(m).contains("<skipValidateSpec>").contains("not imported"));
         assertThat(rows).anySatisfy(m -> assertThat(m)
                 .contains("target/generated-sources/openapi/src/main/java")
-                .contains("the [openapi] output; no extra-src needed"));
+                .contains("the [java.openapi] output; no extra-src needed"));
         assertThat(rows).noneMatch(m -> m.startsWith("openapi-generator-maven-plugin not imported"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[openapi]")
+                .contains("[java.openapi]")
                 .contains("spec = \"api/apollo-openapi.yaml\"")
                 .contains("api-package = \"com.ctrip.framework.apollo.openapi.api\"")
                 .doesNotContain("model-package")
                 .contains("options = { interfaceOnly = \"true\", useTags = \"true\", dateLibrary = \"java8\" }");
         PluginConfig reparsed =
-                JkBuildParser.parse(rendered).pluginConfig("openapi").orElseThrow();
+                ManifestTranslation.parse(rendered).pluginConfig("openapi").orElseThrow();
         assertThat(reparsed.stringMap("options")).isEqualTo(openapi.stringMap("options"));
         assertThat(reparsed.string("package")).isEqualTo("com.ctrip.framework.apollo.openapi");
         assertThat(reparsed.string("invoker-package")).isEqualTo("com.ctrip.framework.apollo.openapi.invoker");
@@ -139,7 +139,7 @@ class PomGeneratorImportTest {
                         || m.contains("<modelNameSuffix>")
                         || m.contains("<importMappings>")
                         || m.contains("<typeMappings>"));
-        PluginConfig reparsed = JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()))
+        PluginConfig reparsed = ManifestTranslation.parse(JkBuildRenderer.render(result.jkBuild()))
                 .pluginConfig("openapi")
                 .orElseThrow();
         assertThat(reparsed.stringMap("import-mappings")).isEqualTo(openapi.stringMap("import-mappings"));
@@ -168,7 +168,7 @@ class PomGeneratorImportTest {
      * zipkin-server's shape: maven-dependency-plugin unpacks the {@code .proto} files out of
      * {@code io.zipkin.proto3:zipkin-proto3}, wire-maven-plugin generates Java from them at
      * generate-test-sources, and build-helper adds the output as a test root. Both plugins land
-     * as one {@code [generate.wire]} recipe over {@code com.squareup.wire:wire-compiler} at the
+     * as one {@code [java.generate.wire]} recipe over {@code com.squareup.wire:wire-compiler} at the
      * module's wire-runtime version, the unpacked jar its proto source and the output a
      * test-sources contribution, so no {@code [test] extra-src} root is written.
      */
@@ -272,18 +272,18 @@ class PomGeneratorImportTest {
         List<String> rows = messages(result);
         assertThat(rows).anySatisfy(m -> assertThat(m)
                 .contains("build-helper-maven-plugin adds target/generated-test-sources/wire")
-                .contains("[generate.wire]"));
+                .contains("[java.generate.wire]"));
         assertThat(rows)
                 .noneMatch(m -> m.startsWith("wire-maven-plugin not imported"))
                 .noneMatch(m -> m.startsWith("maven-dependency-plugin not imported"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[generate.wire]")
+                .contains("[java.generate.wire]")
                 .contains("tool = \"com.squareup.wire:wire-compiler:5.5.1\"")
                 .contains("unpack = \"io.zipkin.proto3:zipkin-proto3:1.0.0\"")
                 .contains("contributes = \"test-sources\"");
-        Map<String, Object> reparsed = JkBuildParser.parse(rendered)
+        Map<String, Object> reparsed = ManifestTranslation.parse(rendered)
                 .pluginConfig("generator")
                 .orElseThrow()
                 .entries()
@@ -321,7 +321,7 @@ class PomGeneratorImportTest {
         List<String> rows = messages(result);
         assertThat(rows).anySatisfy(m -> assertThat(m)
                 .startsWith("graphqlcodegen-maven-plugin: not imported")
-                .contains("[generate.<name>] entry")
+                .contains("[java.generate.<name>] entry")
                 .contains("docs/user/generate.md"));
         assertThat(rows).anySatisfy(m -> assertThat(m)
                 .startsWith("graphql-codegen-maven-plugin: not imported")
@@ -440,12 +440,13 @@ class PomGeneratorImportTest {
         assertThat(result.report().issues()).noneMatch(i -> i.severity() == ImportReport.Severity.ERROR);
         assertThat(messages(result))
                 .anyMatch(m -> m.equals("build-helper-maven-plugin adds target/generated-sources/localizer, the"
-                        + " [localizer] output; no extra-src needed"))
-                .anyMatch(m -> m.startsWith("localizer-maven-plugin became [localizer]"))
+                        + " [java.localizer] output; no extra-src needed"))
+                .anyMatch(m -> m.startsWith("localizer-maven-plugin became [java.localizer]"))
                 .noneMatch(m -> m.startsWith("localizer-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[localizer]").contains("access-modifier-annotations = true");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("localizer")).isPresent();
+        assertThat(rendered).contains("[java.localizer]").contains("access-modifier-annotations = true");
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("localizer"))
+                .isPresent();
     }
 
     /** A mask, resource directories and encoding the POM sets travel into the table. */
@@ -544,15 +545,15 @@ class PomGeneratorImportTest {
         assertThat(result.report().issues()).noneMatch(i -> i.severity() == ImportReport.Severity.ERROR);
         assertThat(messages(result))
                 .anyMatch(m -> m.equals("build-helper-maven-plugin adds target/generated-sources/antlr4, the"
-                        + " [antlr] output; no extra-src needed"))
-                .anyMatch(m -> m.contains("became [antlr]") && m.contains("org.antlr:antlr4-runtime"))
+                        + " [java.antlr] output; no extra-src needed"))
+                .anyMatch(m -> m.contains("became [java.antlr]") && m.contains("org.antlr:antlr4-runtime"))
                 .noneMatch(m -> m.startsWith("antlr4-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered)
-                .contains("[antlr]")
+                .contains("[java.antlr]")
                 .as("every default, the release included, renders as nothing")
                 .doesNotContain("version = \"4.13.2\"");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("antlr")).isPresent();
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("antlr")).isPresent();
     }
 
     /** Every configured option travels into the table; the ones the preset has no key for are a row. */
@@ -601,7 +602,7 @@ class PomGeneratorImportTest {
                 .containsEntry("arguments", List.of("-Werror", "-Xexact-output-dir"))
                 .containsEntry("options", Map.of("superClass", "com.acme.Base"))
                 .containsEntry("version", "4.12.0");
-        assertThat(messages(result)).anyMatch(m -> m.contains("<includes> have no [antlr] key"));
+        assertThat(messages(result)).anyMatch(m -> m.contains("<includes> have no [java.antlr] key"));
     }
 
     /** jenkins core's shape: the hpi plugin's taglib goal beside another goal, build-helper adding the output. */
@@ -655,11 +656,12 @@ class PomGeneratorImportTest {
         assertThat(taglib.values()).containsEntry("resources", List.of("src/main/resources", "src/filter/resources"));
         assertThat(messages(result))
                 .anyMatch(m -> m.equals("build-helper-maven-plugin adds target/generated-sources/taglib-interface,"
-                        + " the [taglib] output; no extra-src needed"))
-                .anyMatch(m -> m.startsWith("maven-hpi-plugin generate-taglib-interface became [taglib]"))
+                        + " the [java.taglib] output; no extra-src needed"))
+                .anyMatch(m -> m.startsWith("maven-hpi-plugin generate-taglib-interface became [java.taglib]"))
                 .anyMatch(m -> m.startsWith("maven-hpi-plugin goal record-core-location not imported"))
                 .noneMatch(m -> m.startsWith("maven-hpi-plugin not imported"));
-        assertThat(JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild())).pluginConfig("taglib"))
+        assertThat(ManifestTranslation.parse(JkBuildRenderer.render(result.jkBuild()))
+                        .pluginConfig("taglib"))
                 .isPresent();
     }
 
@@ -726,11 +728,12 @@ class PomGeneratorImportTest {
         assertThat(result.jkBuild().pluginConfig("jenkins-test")).isPresent();
         assertThat(result.jkBuild().pluginConfig("taglib")).isEmpty();
         assertThat(messages(result))
-                .anyMatch(m -> m.equals("maven-hpi-plugin resolve-test-dependencies became [jenkins-test]"))
+                .anyMatch(m -> m.equals("maven-hpi-plugin resolve-test-dependencies became [java.jenkins-test]"))
                 .anyMatch(m -> m.startsWith("maven-hpi-plugin goal test-runtime not imported"))
                 .noneMatch(m -> m.startsWith("maven-hpi-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("[jenkins-test]");
-        assertThat(JkBuildParser.parse(rendered).pluginConfig("jenkins-test")).isPresent();
+        assertThat(rendered).contains("[java.jenkins-test]");
+        assertThat(ManifestTranslation.parse(rendered).pluginConfig("jenkins-test"))
+                .isPresent();
     }
 }

@@ -198,7 +198,7 @@ class GradleSchemaImportTest {
         assertThat(messages(result.report()))
                 .contains(
                         "scs-multiapi: spec from shared-events not imported; copy it into the tree",
-                        "scs-multiapi: consumer and producer code not generated; [asyncapi] makes the models")
+                        "scs-multiapi: consumer and producer code not generated; [java.asyncapi] makes the models")
                 .noneMatch(m -> m.contains("scs-multiapi-gradle-plugin"));
     }
 

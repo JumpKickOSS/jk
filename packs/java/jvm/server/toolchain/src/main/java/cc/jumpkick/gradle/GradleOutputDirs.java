@@ -45,7 +45,7 @@ final class GradleOutputDirs {
                             : "it is the " + s.name() + " classpath's, where jk carries no generated resource";
                     if (why == null) {
                         carried.add(c.task());
-                        local.warning("task " + c.task() + " (Copy) carried as [resources] from-classes: "
+                        local.warning("task " + c.task() + " (Copy) carried as [java.resources] from-classes: "
                                 + String.join(
                                         ", ",
                                         copies.subList(before, copies.size()).stream()

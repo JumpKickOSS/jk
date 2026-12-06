@@ -86,7 +86,7 @@ class GradleImporterConfigurationsTest {
         assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
                 .contains("testCompileOnly")
                 .contains("org.apiguardian:apiguardian-api")
-                .contains("[test-dependencies]"));
+                .contains("[java.test-dependencies]"));
     }
 
     /** junit-jupiter-extensions: every dependency carries a {@code because} closure. */

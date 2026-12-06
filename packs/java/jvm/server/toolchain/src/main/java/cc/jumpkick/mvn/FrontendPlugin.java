@@ -65,12 +65,12 @@ final class FrontendPlugin {
     private static final Map<String, String> MIRRORS = Map.of(
             "nodeDownloadRoot", "[mirrors] node",
             "downloadRoot", "[mirrors] node",
-            "npmDownloadRoot", "[node] registry",
-            "yarnDownloadRoot", "[node] registry",
-            "pnpmDownloadRoot", "[node] registry",
-            "bunDownloadRoot", "[node] registry",
-            "corepackDownloadRoot", "[node] registry",
-            "npmRegistryURL", "[node] registry");
+            "npmDownloadRoot", "[java.node] registry",
+            "yarnDownloadRoot", "[java.node] registry",
+            "pnpmDownloadRoot", "[java.node] registry",
+            "bunDownloadRoot", "[java.node] registry",
+            "corepackDownloadRoot", "[java.node] registry",
+            "npmRegistryURL", "[java.node] registry");
     private static final List<String> SKIP_PROPERTIES = List.of(
             "skip.npm",
             "skip.yarn",
@@ -187,7 +187,7 @@ final class FrontendPlugin {
         String packageManager = packageManager(dir);
         boolean yarnOne = yarnOne(dir, packageManager);
         if (yarnOne) {
-            report.error(where + ": Yarn 1 is unsupported, so [node] skip = true. In " + workingDirectory
+            report.error(where + ": Yarn 1 is unsupported, so [java.node] skip = true. In " + workingDirectory
                     + " run yarn set version stable && yarn install, then import again");
         }
         boolean skip = yarnOne;

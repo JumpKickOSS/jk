@@ -33,7 +33,7 @@ final class JaxbPlugin {
     static final String JVNET_RENAMED = "jaxb-maven-plugin";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [jaxb] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.jaxb] output; no extra-src needed";
 
     private static final String DEFAULT_SRC = "src/main/xsd";
 
@@ -68,7 +68,7 @@ final class JaxbPlugin {
             if (!sources.isEmpty()) {
                 src = SourceTreePlugins.moduleRelative(sources.getFirst(), baseDir);
                 if (sources.size() > 1) {
-                    report.warning(MOJOHAUS + " names " + sources.size() + " <sources>; [jaxb] takes one, " + src
+                    report.warning(MOJOHAUS + " names " + sources.size() + " <sources>; [java.jaxb] takes one, " + src
                             + ". Move the others under it");
                 }
             }
@@ -91,9 +91,9 @@ final class JaxbPlugin {
         for (PluginExecution execution : plugin.getExecutions()) {
             for (String goal : execution.getGoals()) {
                 if (goal.startsWith("schemagen")) {
-                    report.warning(MOJOHAUS + " goal " + goal + " not imported; [jaxb] covers xjc only");
+                    report.warning(MOJOHAUS + " goal " + goal + " not imported; [java.jaxb] covers xjc only");
                 } else if (goal.equals("testXjc")) {
-                    report.warning(MOJOHAUS + " goal testXjc not imported; [jaxb] generates for main only");
+                    report.warning(MOJOHAUS + " goal testXjc not imported; [java.jaxb] generates for main only");
                 }
             }
         }
@@ -121,7 +121,7 @@ final class JaxbPlugin {
                 values.put("extension", true);
             arguments.addAll(children(config, "args"));
             if (config.getChild("plugins") != null) {
-                report.warning(artifact + " <plugins> (xjc plugins) have no [jaxb] key; not imported");
+                report.warning(artifact + " <plugins> (xjc plugins) have no [java.jaxb] key; not imported");
             }
         }
         return finish(artifact, values, src, bindings, arguments, output, report);
@@ -140,7 +140,7 @@ final class JaxbPlugin {
         table.putAll(values);
         if (!bindings.isEmpty()) table.put("bindings", bindings);
         if (!arguments.isEmpty()) table.put("arguments", arguments);
-        report.warning(artifact + " became [jaxb]; xjc generates from " + src);
+        report.warning(artifact + " became [java.jaxb]; xjc generates from " + src);
         return new Mapped(new PluginConfig("jaxb", table), Map.of(output, ADD_SOURCE_ROW));
     }
 

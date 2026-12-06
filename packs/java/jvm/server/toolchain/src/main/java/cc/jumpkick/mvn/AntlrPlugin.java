@@ -31,7 +31,7 @@ final class AntlrPlugin {
     static final String ARTIFACT = "antlr4-maven-plugin";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [antlr] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.antlr] output; no extra-src needed";
 
     private static final String DEFAULT_OUTPUT = "target/generated-sources/antlr4";
     private static final String DEFAULT_SRC = "src/main/antlr4";
@@ -91,10 +91,10 @@ final class AntlrPlugin {
         String version = PluginFacts.usable(plugin.getVersion());
         if (version != null) values.put("version", version);
         if (!uncovered.isEmpty()) {
-            report.warning(ARTIFACT + " " + String.join(", ", uncovered) + " have no [antlr] key; every .g4 under "
+            report.warning(ARTIFACT + " " + String.join(", ", uncovered) + " have no [java.antlr] key; every .g4 under "
                     + src + " is generated");
         }
-        report.warning(ARTIFACT + " became [antlr]; generates from " + src + ". Keep org.antlr:antlr4-runtime at "
+        report.warning(ARTIFACT + " became [java.antlr]; generates from " + src + ". Keep org.antlr:antlr4-runtime at "
                 + PluginFacts.versionOrDefault(version, "antlr", "version"));
         return new Mapped(new PluginConfig("antlr", values), Map.of(output, ADD_SOURCE_ROW));
     }

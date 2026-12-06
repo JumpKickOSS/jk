@@ -45,7 +45,7 @@ final class MultiReleasePlugins {
             String label = "maven-compiler-plugin execution " + execution.getId();
             Integer release = release(config);
             if (release == null) {
-                report.warning(label + ": multi-release with no <release>; add a [multi-release] entry");
+                report.warning(label + ": multi-release with no <release>; add a [java.multi-release] entry");
                 continue;
             }
             if (release < ReleaseSources.FLOOR) {
@@ -56,7 +56,7 @@ final class MultiReleasePlugins {
             List<String> roots = roots(config.getChild("compileSourceRoots"), baseDir);
             if (roots.isEmpty()) {
                 report.warning(label + ": Java " + release
-                        + " sources share the main root; move them to their own [multi-release] directory");
+                        + " sources share the main root; move them to their own [java.multi-release] directory");
                 continue;
             }
             // <includes> narrow the roots to some of their sources (guava's module-info.java alone,

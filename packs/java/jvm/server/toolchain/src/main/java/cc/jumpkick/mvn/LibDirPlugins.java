@@ -69,7 +69,8 @@ final class LibDirPlugins {
         PluginExecution execution = copies.getFirst();
         for (PluginExecution extra : copies.subList(1, copies.size())) {
             report.warning("`" + DEPENDENCY_PLUGIN + "` execution `" + extra.getId() + "` copies dependencies a second"
-                    + " time; `[application] lib-dir` is execution `" + execution.getId() + "`'s directory alone.");
+                    + " time; `[java.application] lib-dir` is execution `" + execution.getId()
+                    + "`'s directory alone.");
         }
         Xpp3Dom config = configuration(plugin, execution);
         Path baseDir = model.getProjectDirectory() == null
@@ -78,7 +79,7 @@ final class LibDirPlugins {
         String dir = libDir(model, config, baseDir);
         if (dir == null) {
             report.warning("`" + DEPENDENCY_PLUGIN + "` execution `" + execution.getId() + "` copies dependencies"
-                    + " outside the build directory; `[application] lib-dir` lays them out under target/ only, so"
+                    + " outside the build directory; `[java.application] lib-dir` lays them out under target/ only, so"
                     + " it is not written.");
             return new Mapped(null, consumed);
         }
@@ -91,14 +92,14 @@ final class LibDirPlugins {
         String scope = PluginFacts.child(config, "includeScope");
         if (scope != null && !scope.equals("runtime")) {
             report.warning("`" + DEPENDENCY_PLUGIN + "` copies `<includeScope>" + scope + "</includeScope>`"
-                    + " dependencies; `[application] lib-dir` holds the runtime classpath, which is what the jar's"
+                    + " dependencies; `[java.application] lib-dir` holds the runtime classpath, which is what the jar's"
                     + " Class-Path names.");
         }
         if (config != null) {
             for (Xpp3Dom option : config.getChildren()) {
                 if (COVERED.contains(option.getName())) continue;
                 report.warning("`" + DEPENDENCY_PLUGIN + "` `<" + option.getName() + ">` is not carried into"
-                        + " `[application] lib-dir`, which copies the runtime classpath under coordinate names.");
+                        + " `[java.application] lib-dir`, which copies the runtime classpath under coordinate names.");
             }
         }
         checkClassPathPrefix(model, dir, report);

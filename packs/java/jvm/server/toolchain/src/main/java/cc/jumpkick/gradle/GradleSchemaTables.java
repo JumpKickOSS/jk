@@ -52,7 +52,7 @@ final class GradleSchemaTables {
         if (xjc.defaultPackage() != null) table.put("package", xjc.defaultPackage());
         if (!xjc.bindingFiles().isEmpty()) table.put("bindings", xjc.bindingFiles());
         if (!xjc.options().isEmpty()) table.put("arguments", xjc.options());
-        local.warning(GradleModelImporter.XJC_PLUGIN + " became [jaxb] over the schemas in " + src
+        local.warning(GradleModelImporter.XJC_PLUGIN + " became [java.jaxb] over the schemas in " + src
                 + "; kept jakarta.xml.bind-api and jaxb-runtime");
         return new PluginConfig("jaxb", table);
     }

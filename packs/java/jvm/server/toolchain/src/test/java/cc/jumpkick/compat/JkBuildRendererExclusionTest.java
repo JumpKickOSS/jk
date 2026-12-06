@@ -3,7 +3,7 @@ package cc.jumpkick.compat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
@@ -45,7 +45,8 @@ class JkBuildRendererExclusionTest {
                 .contains("managed = { group = \"org.demo\", exclude = [\"org.demo:noise\"] }")
                 .contains("shared = { workspace = true, exclude = [\"org.demo:noise\"] }");
 
-        List<Dependency> reparsed = JkBuildParser.parse(out).dependencies().of(Scope.MAIN);
+        List<Dependency> reparsed =
+                ManifestTranslation.parse(out).dependencies().of(Scope.MAIN);
         assertThat(reparsed)
                 .extracting(Dependency::exclusions)
                 .containsExactly(

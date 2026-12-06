@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.TestJdkSpec;
 import java.nio.file.Files;
@@ -94,8 +94,8 @@ class FoldedJdkRangeTest {
         JkBuild build = result.jkBuild();
         assertThat(build.build().testJdk()).isEqualTo("17..21");
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[test]\njdk = { version = \"17\", through = \"21\", required = true }\n");
-        assertThat(JkBuildParser.parse(rendered).build().testJdk()).isEqualTo("17..21");
+        assertThat(rendered).contains("[java.test]\njdk = { version = \"17\", through = \"21\", required = true }\n");
+        assertThat(ManifestTranslation.parse(rendered).build().testJdk()).isEqualTo("17..21");
         assertThat(TestImporters.messages(result)).anySatisfy(m -> assertThat(m)
                 .startsWith("tests held to JDK 17 to 21")
                 .contains("profile java-11-21 (jdk [11,21])", "as on JDK 17", "To lift it, delete that line"));
@@ -150,7 +150,7 @@ class FoldedJdkRangeTest {
                 .importWorkspace(root.resolve("pom.xml"));
 
         assertThat(result.root().build().testJdk()).isEqualTo("21");
-        assertThat(JkBuildRenderer.render(result.root())).contains("[test]\njdk = 21\n");
+        assertThat(JkBuildRenderer.render(result.root())).contains("[java.test]\njdk = 21\n");
     }
 
     /** A parent's folded profile holds each module that inherits it, and is named with the parent. */
@@ -233,25 +233,28 @@ class FoldedJdkRangeTest {
     /** {@code [test] jdk} reads a line softly, and a line or a range as a requirement; a bare range is refused. */
     @Test
     void the_manifest_takes_a_tests_jdk_requirement() {
-        assertThat(JkBuildParser.parse("name = \"a\"\njava = 17\n[test]\njdk = 21\n")
+        assertThat(ManifestTranslation.parse(
+                                "name = \"a\"\n[java]\ngroup = \"g\"\nversion = 17\n[java.test]\njdk = 21\n")
                         .build()
                         .testJdk())
                 .isEqualTo("21");
-        assertThat(JkBuildParser.parse("name = \"a\"\njava = 17\n[test]\njdk = { version = \"21\", required = true }\n")
+        assertThat(ManifestTranslation.parse(
+                                "name = \"a\"\n[java]\ngroup = \"g\"\nversion = 17\n[java.test]\njdk = { version = \"21\", required = true }\n")
                         .build()
                         .testJdk())
                 .isEqualTo("21..21");
-        assertThat(JkBuildParser.parse(
-                                "name = \"a\"\njava = 17\n[test]\njdk = { version = \"17\", through = \"21\", required = true }\n")
+        assertThat(ManifestTranslation.parse(
+                                "name = \"a\"\n[java]\ngroup = \"g\"\nversion = 17\n[java.test]\njdk = { version = \"17\", through = \"21\", required = true }\n")
                         .build()
                         .testJdk())
                 .isEqualTo("17..21");
-        assertThatThrownBy(() -> JkBuildParser.parse(
-                        "name = \"a\"\njava = 17\n[test]\njdk = { version = \"17\", through = \"21\" }\n"))
+        assertThatThrownBy(
+                        () -> ManifestTranslation.parse(
+                                "name = \"a\"\n[java]\ngroup = \"g\"\nversion = 17\n[java.test]\njdk = { version = \"17\", through = \"21\" }\n"))
                 .hasMessageContaining("add required = true");
         assertThatThrownBy(
-                        () -> JkBuildParser.parse(
-                                "name = \"a\"\njava = 17\n[test]\njdk = { version = \"21\", through = \"17\", required = true }\n"))
+                        () -> ManifestTranslation.parse(
+                                "name = \"a\"\n[java]\ngroup = \"g\"\nversion = 17\n[java.test]\njdk = { version = \"21\", through = \"17\", required = true }\n"))
                 .hasMessageContaining("below its version");
         TestJdkSpec range = TestJdkSpec.parse("17..21").orElseThrow();
         assertThat(range.request()).isEqualTo(">=17 <22");

@@ -65,7 +65,7 @@ final class FormatPlugins {
         }
         if (java == null && javaSteps) {
             report.warning(
-                    SPOTLESS + ": Java formatter not supported; choose [format] java and set" + " enforce = true");
+                    SPOTLESS + ": Java formatter not supported; choose [java.format] java and set" + " enforce = true");
             return Optional.empty();
         }
         if (java == null && kotlin == null) return Optional.empty();

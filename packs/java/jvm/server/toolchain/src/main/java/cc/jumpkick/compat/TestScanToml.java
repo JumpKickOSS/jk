@@ -5,8 +5,9 @@ import cc.jumpkick.model.BuildBlock;
 import java.util.List;
 
 /**
- * The {@code [test]} keys of a build's declared test selection, the {@code include-src} / {@code
- * exclude-src} source globs of {@code [build]} and {@code [test]}, and the {@code [jar]} table, as TOML.
+ * The {@code [java.test]} keys of a build's declared test selection, the {@code include-src} /
+ * {@code exclude-src} source globs of {@code [java.build]} and {@code [java.test]}, and the {@code
+ * [java.jar]} table, as TOML.
  */
 final class TestScanToml {
 
@@ -30,10 +31,11 @@ final class TestScanToml {
             sb.append("exclude-src = ").append(JkBuildRenderer.list(exclude)).append('\n');
     }
 
-    /** {@code [jar] exclude}, when the build excludes anything from its jar. */
+    /** {@code [java.jar] exclude}, when the build excludes anything from its jar. */
     static void renderJar(StringBuilder sb, List<String> exclude) {
         if (!exclude.isEmpty())
-            sb.append("\n[jar]\nexclude = ")
+            sb.append(JkBuildRenderer.header("jar"))
+                    .append("exclude = ")
                     .append(JkBuildRenderer.list(exclude))
                     .append('\n');
     }

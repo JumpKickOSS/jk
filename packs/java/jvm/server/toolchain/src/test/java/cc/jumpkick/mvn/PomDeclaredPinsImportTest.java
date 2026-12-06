@@ -83,7 +83,7 @@ class PomDeclaredPinsImportTest {
         assertThat(errors.get(0))
                 .startsWith("net.java.dev.swing-layout:swing-layout 1.0.2: no repository lists that version")
                 .contains("fixture lists 1.0.1, 1.0")
-                .endsWith("Pin a listed version or add its repository to [repositories]");
+                .endsWith("Pin a listed version or add its repository to [java.repositories]");
         assertThat(checked.issues()).noneMatch(i -> i.message().contains("junit:junit"));
         assertThat(checked.issues().size()).isEqualTo(result.report().issues().size() + 1);
     }

@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Feature;
@@ -80,7 +81,7 @@ class JkBuildRendererKeyRoundTripPropertyTest {
                         Map.of(variable, "value"))))
                 .build();
 
-        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(model));
+        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(model));
 
         assertThat(reparsed.dependencies().of(Scope.MAIN)).singleElement().satisfies(d -> {
             assertThat(d.library()).isEqualTo(handle);

@@ -29,7 +29,7 @@ final class AsyncApiPlugins {
     static final String ZENWAVE = "zenwave-sdk-maven-plugin";
 
     /** What an {@code add-source} root inside scs-multiapi's output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [asyncapi] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.asyncapi] output; no extra-src needed";
 
     private static final String SCS_OUTPUT = "target/generated-sources/apigenerator";
 

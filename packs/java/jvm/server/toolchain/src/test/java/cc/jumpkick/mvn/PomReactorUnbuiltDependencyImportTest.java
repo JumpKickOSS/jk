@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -67,7 +67,7 @@ class PomReactorUnbuiltDependencyImportTest {
                             .startsWith(
                                     "docs: <type>pom</type> on org.demo:js-parent names js/pom.xml, the aggregator of"
                                             + " account-ui, admin-ui")
-                            .contains("no [platform] row");
+                            .contains("no [java.platform-dependencies] row");
                 });
     }
 
@@ -240,7 +240,7 @@ class PomReactorUnbuiltDependencyImportTest {
                 .as("the dropped reactor module is no handle any more; the external one still is")
                 .containsExactly("slf4j-api");
         String rendered = JkBuildRenderer.render(docs);
-        assertThat(JkBuildParser.parse(rendered).features().byName()).containsKey("legacy-server");
+        assertThat(ManifestTranslation.parse(rendered).features().byName()).containsKey("legacy-server");
     }
 
     /** A root listing `js` (an aggregator of two members) and `docs`, plus `legacy` under an inactive profile. */

@@ -8,7 +8,7 @@ import cc.jumpkick.compat.ImportProgress;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.compat.ProjectImport;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.gradle.GradleBuildImport;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.EnvDecl;
@@ -90,7 +90,8 @@ class PomFrontendImportTest {
         assertThat(build.build().testFailures()).isEqualTo(TestFailureMode.REPORT);
         assertThat(build.build().env().vars()).containsExactly(new EnvDecl.Set("API_URL", "/api"));
         assertThat(messages(result.report()))
-                .anyMatch(m -> m.contains("[node] registry = \"https://nexus.corp/npm/\"") && m.contains("config.toml"))
+                .anyMatch(m ->
+                        m.contains("[java.node] registry = \"https://nexus.corp/npm/\"") && m.contains("config.toml"))
                 .anyMatch(m -> m.contains("<serverId>nexus</serverId>"))
                 .anyMatch(m -> m.contains("npmInheritsProxyConfigFromMaven"))
                 .anyMatch(m -> m.contains("goal karma (") && m.contains("not imported"))
@@ -99,7 +100,7 @@ class PomFrontendImportTest {
                 .containsEntry(front.resolve("vite.config.js"), "export default { build: { outDir: \"dist\" } };\n");
 
         String rendered = JkBuildRenderer.render(build);
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.node()).isEqualTo(node);
         assertThat(reparsed.project().nodeSpec()).isEqualTo(build.project().nodeSpec());
         assertThat(reparsed.build().env()).isEqualTo(build.build().env());
@@ -240,7 +241,7 @@ class PomFrontendImportTest {
                 .doesNotExist();
         assertThat(root.resolve("target/eslint-warnings.xml")).exists();
         assertThat(Files.readString(root.resolve("web/webpack.config.js"))).contains("\"dist\"");
-        JkBuild web = JkBuildParser.parse(root.resolve("web/jk.toml"));
+        JkBuild web = ManifestTranslation.parse(Files.readString(root.resolve("web/jk.toml")));
         assertThat(web.node().webappRoot()).isEqualTo("jsbundles");
         assertThat(Files.readString(root.resolve("war/jk.toml"))).contains("web");
     }
@@ -405,7 +406,8 @@ class PomFrontendImportTest {
                 .isEqualTo("../webapp/app");
         assertThat(node.webappRoot()).isEqualTo("app");
         assertThat(inPlace.files()).isEqualTo(FrontendFiles.NONE);
-        assertThat(JkBuildParser.parse(JkBuildRenderer.render(build)).node()).isEqualTo(node);
+        assertThat(ManifestTranslation.parse(JkBuildRenderer.render(build)).node())
+                .isEqualTo(node);
     }
 
     @Test
@@ -436,7 +438,8 @@ class PomFrontendImportTest {
                 .noneMatch(in -> in.startsWith("war") || in.startsWith("target") || in.startsWith("core"));
         assertThat(inPlace.files()).as("nothing moves, nothing is rewritten").isEqualTo(FrontendFiles.NONE);
         assertThat(messages(result.report())).anyMatch(m -> m.contains("war builds the front end in place at"));
-        assertThat(JkBuildParser.parse(JkBuildRenderer.render(war)).node()).isEqualTo(node);
+        assertThat(ManifestTranslation.parse(JkBuildRenderer.render(war)).node())
+                .isEqualTo(node);
     }
 
     private PomImporter importing(Path tmp) throws IOException {

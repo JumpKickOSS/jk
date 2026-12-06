@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,7 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Where Helidon's {@code helidon-services-plugin} lands: a module that runs its {@code services}
- * goal over a {@code module-info.java} gets {@code [build] module-services = true} and no "not
+ * goal over a {@code module-info.java} gets {@code [java.build] module-services = true} and no "not
  * imported" row; a module without a descriptor, or one that only manages the plugin, gets nothing.
  */
 class PomModuleServicesImportTest {
@@ -59,8 +59,8 @@ class PomModuleServicesImportTest {
         assertThat(result.jkBuild().build().moduleServices()).isTrue();
         assertThat(messages).noneMatch(m -> m.contains("helidon-services-plugin"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("\n[build]\nmodule-services = true\n");
-        assertThat(JkBuildParser.parse(rendered).build().moduleServices()).isTrue();
+        assertThat(rendered).contains("\n[java.build]\nmodule-services = true\n");
+        assertThat(ManifestTranslation.parse(rendered).build().moduleServices()).isTrue();
     }
 
     @Test

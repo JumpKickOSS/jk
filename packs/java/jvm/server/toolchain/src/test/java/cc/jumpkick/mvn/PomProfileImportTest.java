@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
@@ -129,7 +129,7 @@ class PomProfileImportTest {
                 .extracting(d -> d.module() + "=" + d.version().raw(), Dependency::optional)
                 .containsExactly(tuple("org.testcontainers:testcontainers=1.20.4", true));
         assertThat(messages)
-                .anyMatch(m -> m.startsWith("profile docker: 2 dependencies → [features.docker]")
+                .anyMatch(m -> m.startsWith("profile docker: 2 dependencies → [java.features.docker]")
                         && m.endsWith("enable with --features docker"));
 
         // jdk21-preview: compiler level + compilerArgs → javac, argLine → jvm-args.
@@ -143,7 +143,7 @@ class PomProfileImportTest {
         // internal: repositories merge into the top-level list.
         assertThat(build.repositories()).extracting(RepositorySpec::name).containsExactly("internal");
         assertThat(messages)
-                .anyMatch(m -> m.startsWith("profile internal: repositories internal merged into [repositories]"));
+                .anyMatch(m -> m.startsWith("profile internal: repositories internal merged into [java.repositories]"));
 
         // release: plugins stay a checklist.
         assertThat(messages).anyMatch(m -> m.startsWith("profile release: plugins maven-gpg-plugin: port by hand"));
@@ -151,18 +151,18 @@ class PomProfileImportTest {
         // jdk8-native: per-platform deps are a variants proposal, and nothing is written for them.
         assertThat(messages)
                 .anyMatch(m -> m.startsWith("profile jdk8-native (activation jdk=[1.8,9)): platform dependencies"
-                        + " io.netty:netty-transport-native-epoll:linux-x86_64 dropped; declare a [variants]"));
+                        + " io.netty:netty-transport-native-epoll:linux-x86_64 dropped; declare a [java.variants]"));
         assertThat(build.dependencies().of(Scope.MAIN))
                 .noneMatch(d -> d.module().startsWith("io.netty"));
         assertThat(build.features().byName()).doesNotContainKey("jdk8-native");
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[features.docker]\ndeps = [\"docker-java\", \"testcontainers\"]")
+                .contains("[java.features.docker]\ndeps = [\"docker-java\", \"testcontainers\"]")
                 .contains(
-                        "[profiles.jdk21-preview]\njavac = [\"--release\", \"21\", \"--enable-preview\"]\njvm-args = [\"--enable-preview\"]")
+                        "[profiles.jdk21-preview.java]\njavac = [\"--release\", \"21\", \"--enable-preview\"]\njvm-args = [\"--enable-preview\"]")
                 .contains("optional = true");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(requireNonNull(reparsed.features().byName().get("docker")).deps())
                 .containsExactly("docker-java", "testcontainers");
         assertThat(requireNonNull(reparsed.profiles().byName().get("jdk21-preview"))
@@ -227,9 +227,9 @@ class PomProfileImportTest {
         List<String> messages = TestImporters.messages(result);
         assertThat(messages).anyMatch(m -> m.startsWith("com.acme:tool: system scope refused"));
         assertThat(messages).anyMatch(m -> m.startsWith("com.acme:bundle: <type>zip</type> not supported"));
-        assertThat(messages).anyMatch(m -> m.startsWith("profile extra: 2 dependencies → [features.extra]"));
+        assertThat(messages).anyMatch(m -> m.startsWith("profile extra: 2 dependencies → [java.features.extra]"));
         String rendered = JkBuildRenderer.render(build);
-        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MAIN))
+        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MAIN))
                 .singleElement()
                 .extracting(Dependency::exclusions)
                 .isEqualTo(List.of("commons-logging:commons-logging"));

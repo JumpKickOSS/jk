@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
@@ -79,8 +79,8 @@ class PomKotlinMixedImportTest {
                 .extracting(VersionSelector::raw)
                 .isEqualTo("2.4.20");
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("kotlin   = \"2.4.20\"\n").contains("java     = 17\n");
-        JkBuild reparsed = JkBuildParser.parse(rendered);
+        assertThat(rendered).contains("kotlin   = \"2.4.20\"\n").contains("version  = 17\n");
+        JkBuild reparsed = ManifestTranslation.parse(rendered);
         assertThat(reparsed.project().java()).isEqualTo(17);
         assertThat(reparsed.project().isKotlin()).isTrue();
         assertThat(TestImporters.messages(result))

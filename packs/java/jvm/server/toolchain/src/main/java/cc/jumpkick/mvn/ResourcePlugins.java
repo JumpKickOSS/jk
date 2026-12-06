@@ -72,7 +72,7 @@ final class ResourcePlugins {
         }
         if (!unknown.isEmpty()) {
             report.warning("filtered resources: " + String.join(", ", unknown)
-                    + " undefined; set them in [resources.properties]");
+                    + " undefined; set them in [java.resources.properties]");
         }
         return new BuildBlock.Resources(dirs, filtered, testDirs, testFiltered, properties, delimiters);
     }
@@ -153,7 +153,7 @@ final class ResourcePlugins {
         }
         if (!unsupported.isEmpty()) {
             report.warning(element + " " + String.join(", ", unsupported)
-                    + ": not imported; [resources] copies whole roots to the classpath root");
+                    + ": not imported; [java.resources] copies whole roots to the classpath root");
         }
     }
 

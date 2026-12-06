@@ -167,7 +167,7 @@ final class ProfileMapping {
             return true;
         }
         if (isPlatformConditional(profile, deps)) {
-            row(profile, "platform dependencies " + modules(deps) + " dropped; declare a [variants] dimension");
+            row(profile, "platform dependencies " + modules(deps) + " dropped; declare a [java.variants] dimension");
             return true;
         }
         String id = label(profile);
@@ -185,13 +185,13 @@ final class ProfileMapping {
             handles.add(d.library());
         }
         if (handles.isEmpty()) {
-            row(profile, "every dependency refused; no [features." + id + "] written");
+            row(profile, "every dependency refused; no [java.features." + id + "] written");
             return true;
         }
         features.put(id, new Feature(id, handles, List.of()));
         row(
                 profile,
-                count(handles.size(), "dependency", "dependencies") + " → [features." + id + "] ("
+                count(handles.size(), "dependency", "dependencies") + " → [java.features." + id + "] ("
                         + String.join(", ", handles) + "); enable with --features " + id);
         return true;
     }
@@ -318,7 +318,7 @@ final class ProfileMapping {
             repositories.add(repo);
             ids.add(repo.getId() == null ? repo.getUrl() : repo.getId());
         }
-        row(profile, "repositories " + String.join(", ", ids) + " merged into [repositories], always on");
+        row(profile, "repositories " + String.join(", ", ids) + " merged into [java.repositories], always on");
         return true;
     }
 

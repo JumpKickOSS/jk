@@ -250,7 +250,7 @@ final class TestPlugins {
         }
         if (!unmapped.isEmpty()) {
             report.warning(SUREFIRE + " <excludes> " + String.join(", ", unmapped)
-                    + ": not imported; add the classes to [test] exclude-classes");
+                    + ": not imported; add the classes to [java.test] exclude-classes");
         }
         List<String> includeClasses = new ArrayList<>();
         boolean everyClass = false;
@@ -263,7 +263,7 @@ final class TestPlugins {
         }
         if (!unmappedIncludes.isEmpty()) {
             report.warning(SUREFIRE + " <includes> " + String.join(", ", unmappedIncludes)
-                    + ": not imported; JumpKick runs every test class. Filter with [test] include-classes");
+                    + ": not imported; JumpKick runs every test class. Filter with [java.test] include-classes");
         }
         if (everyClass || !unmappedIncludes.isEmpty()) includeClasses.clear();
         return new Selection(
@@ -430,7 +430,7 @@ final class TestPlugins {
         String file = PluginFacts.child(config, "excludesFile");
         if (file != null) {
             report.warning(SUREFIRE + " <excludesFile> " + file
-                    + ": not imported; list its classes in [test] exclude-classes");
+                    + ": not imported; list its classes in [java.test] exclude-classes");
         }
     }
 
@@ -460,7 +460,7 @@ final class TestPlugins {
         }
         if (!unmapped.isEmpty()) {
             report.warning(SUREFIRE + " <classpathDependencyExcludes> " + String.join(", ", unmapped)
-                    + ": not imported; add group:artifact entries to [test] exclude-dependencies");
+                    + ": not imported; add group:artifact entries to [java.test] exclude-dependencies");
         }
         return out;
     }
@@ -521,7 +521,7 @@ final class TestPlugins {
                     jvmArgs.addAll(args);
                 } else if (!jvmArgs.equals(args)) {
                     report.warning(label + " <argLine> " + String.join(" ", args)
-                            + ": not imported; merge it into [test] jvm-args by hand");
+                            + ": not imported; merge it into [java.test] jvm-args by hand");
                 }
             }
             if (!props.isEmpty()) {
@@ -529,7 +529,7 @@ final class TestPlugins {
                     properties.putAll(props);
                 } else if (!properties.equals(props)) {
                     report.warning(label + " system properties " + render(props)
-                            + ": not imported; merge them into [test] system-properties by hand");
+                            + ": not imported; merge them into [java.test] system-properties by hand");
                 }
             }
         }
@@ -600,7 +600,7 @@ final class TestPlugins {
         String value = raw == null ? "" : raw.trim();
         if (value.contains("${") || value.contains("@{")) {
             report.warning(label + " system property " + name + "=" + value
-                    + ": Maven placeholder; set it in [test] system-properties");
+                    + ": Maven placeholder; set it in [java.test] system-properties");
             return;
         }
         out.put(name, portablePath("system property", name, value, moduleDir, label, report));

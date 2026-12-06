@@ -10,29 +10,31 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The [lint] table an import leaves out when this pack does not build it. */
+/** The [java.lint] table an import leaves out when this pack does not build it. */
 class ImportedLintTest {
 
-    /** commons-text's import: [lint] between [java]'s keys and [manifest], an array over lines. */
+    /** commons-text's import: [java.lint] between [java]'s keys and [java.manifest], an array over lines. */
     private static final String IMPORTED = """
             name     = "commons-text"
             version  = "1.15.0"
+
+            [java]
             sources  = "always"
 
-            [lint]
+            [java.lint]
             checkstyle-version = "12.1.2"
             exclude = [
               "**/generated/**.java",
             ]
             spotbugs = true
 
-            [lint.pmd]
+            [java.lint.pmd]
             ruleset = "x.xml"
 
-            [manifest]
+            [java.manifest]
             "Automatic-Module-Name" = "org.apache.commons.text"
 
-            [dependencies]
+            [java.dependencies]
             commons-lang3 = "3.20.0"
             """;
 
@@ -41,12 +43,14 @@ class ImportedLintTest {
         assertThat(ImportedLint.without(IMPORTED)).isEqualTo("""
                 name     = "commons-text"
                 version  = "1.15.0"
+
+                [java]
                 sources  = "always"
 
-                [manifest]
+                [java.manifest]
                 "Automatic-Module-Name" = "org.apache.commons.text"
 
-                [dependencies]
+                [java.dependencies]
                 commons-lang3 = "3.20.0"
                 """);
     }
@@ -78,7 +82,7 @@ class ImportedLintTest {
 
     @Test
     void a_manifest_without_lint_is_unchanged() {
-        String toml = "name = \"a\"\n\n[lint-config]\nx = 1\n\n[[repositories]]\nurl = \"https://e\"\n";
+        String toml = "name = \"a\"\n\n[java.lint-config]\nx = 1\n\n[[java.repositories]]\nurl = \"https://e\"\n";
         assertThat(ImportedLint.without(toml)).isEqualTo(toml);
     }
 
@@ -91,12 +95,12 @@ class ImportedLintTest {
                 List.of("maven-enforcer-plugin not imported", ImportedLint.IMPORTER_ROW + "; fail-on sets it"),
                 (path, text) -> true);
         assertThat(Files.readString(m, StandardCharsets.UTF_8))
-                .doesNotContain("[lint")
-                .contains("[manifest]");
+                .doesNotContain("[java.lint")
+                .contains("[java.manifest]");
         assertThat(issues)
                 .containsExactly(
                         "maven-enforcer-plugin not imported",
-                        "lint plugins (Checkstyle, SpotBugs, PMD): [lint] not written; jk's lint plugin is not laid down"
+                        "lint plugins (Checkstyle, SpotBugs, PMD): [java.lint] not written; jk's lint plugin is not laid down"
                                 + " beside the Java pack, and a build would refuse the table. Their configuration stays in"
                                 + " the build file");
     }

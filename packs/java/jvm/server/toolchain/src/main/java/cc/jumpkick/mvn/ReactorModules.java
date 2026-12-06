@@ -65,7 +65,7 @@ final class ReactorModules {
         String row(String module, boolean platform, List<String> written) {
             String subject = (platform ? "<type>pom</type> on " : "") + module + " names " + path + "/pom.xml, " + why;
             if (!platform) return subject + "; dependency not written (unpublished)";
-            String row = subject + "; no [platform] row (unpublished)";
+            String row = subject + "; no [java.platform-dependencies] row (unpublished)";
             if (classpath.isEmpty()) return row;
             if (written.isEmpty()) return row + "; its dependencies " + modules(classpath) + " are already declared";
             return row + "; its dependencies " + String.join(", ", written) + " are declared here instead";

@@ -37,9 +37,9 @@ final class ManagedRows {
 
     void flush(ImportReport.Builder report) {
         pinned.forEach((owner, modules) -> report.warning("dependencyManagement in " + owner + ": "
-                + count(modules, "unused pin") + " moved to [managed-dependencies] (" + sample(modules) + ")"));
+                + count(modules, "unused pin") + " moved to [java.managed-dependencies] (" + sample(modules) + ")"));
         excluding.forEach((owner, modules) -> report.warning("dependencyManagement in " + owner + ": exclusions on "
-                + count(modules, "module") + " moved to [managed-dependencies] (" + sample(modules) + ")"));
+                + count(modules, "module") + " moved to [java.managed-dependencies] (" + sample(modules) + ")"));
         versionless.forEach((owner, modules) -> report.warning("dependencyManagement in " + owner + ": exclusions on "
                 + count(modules, "versionless entry") + " apply only where declared (" + sample(modules) + ")"));
         unresolved.forEach((owner, modules) -> report.warning("dependencyManagement in " + owner + ": "
@@ -53,11 +53,11 @@ final class ManagedRows {
         for (Dependency d : hoisted) (d.exclusions().isEmpty() ? pinned : excluding).add(d.module());
         if (!pinned.isEmpty()) {
             report.warning("parent dependencyManagement: " + count(pinned, "unused pin")
-                    + " moved to the root's [managed-dependencies] (" + sample(pinned) + ")");
+                    + " moved to the root's [java.managed-dependencies] (" + sample(pinned) + ")");
         }
         if (!excluding.isEmpty()) {
             report.warning("parent dependencyManagement: exclusions on " + count(excluding, "module")
-                    + " moved to the root's [managed-dependencies] (" + sample(excluding) + ")");
+                    + " moved to the root's [java.managed-dependencies] (" + sample(excluding) + ")");
         }
     }
 

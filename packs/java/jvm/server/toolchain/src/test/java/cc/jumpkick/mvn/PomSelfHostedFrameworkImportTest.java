@@ -16,7 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A framework plugin on a module of the framework's own reactor: {@code quarkus-maven-plugin} at
  * the reactor's version in a reactor that builds {@code quarkus-bom} implies a platform BOM no
- * repository publishes, so no {@code [quarkus]} table is written and one row says why. A release
+ * repository publishes, so no {@code [java.quarkus]} table is written and one row says why. A release
  * version keeps its table, and so does a reactor that does not build the BOM.
  */
 class PomSelfHostedFrameworkImportTest {
@@ -36,7 +36,7 @@ class PomSelfHostedFrameworkImportTest {
         assertThat(app.pluginConfig("quarkus"))
                 .as("the reactor's own version names no published platform BOM")
                 .isEmpty();
-        assertThat(JkBuildRenderer.render(app)).doesNotContain("[quarkus]");
+        assertThat(JkBuildRenderer.render(app)).doesNotContain("[java.quarkus]");
         assertThat(requireNonNull(result.modules().get("released"))
                         .pluginConfig("quarkus")
                         .orElseThrow()
@@ -46,7 +46,7 @@ class PomSelfHostedFrameworkImportTest {
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .anySatisfy(m -> assertThat(m)
-                        .startsWith("quarkus-maven-plugin 999-SNAPSHOT on 1 module (app): no [quarkus]")
+                        .startsWith("quarkus-maven-plugin 999-SNAPSHOT on 1 module (app): no [java.quarkus]")
                         .contains("io.quarkus.platform:quarkus-bom:999-SNAPSHOT is unpublished")
                         .contains("jk mvn package"));
     }

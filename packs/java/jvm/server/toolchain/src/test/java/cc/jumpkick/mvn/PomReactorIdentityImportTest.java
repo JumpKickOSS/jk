@@ -140,7 +140,7 @@ class PomReactorIdentityImportTest {
         assertThat(requireNonNull(result.root().workspace()).modules()).containsExactly("core", "tools", "docker");
         JkBuild core = requireNonNull(result.modules().get("core"));
         assertThat(core.dependencies().of(Scope.PLATFORM))
-                .as("no [platform] row for a reactor BOM")
+                .as("no [java.platform-dependencies] row for a reactor BOM")
                 .isEmpty();
         assertThat(core.dependencies().of(Scope.MAIN))
                 .singleElement()

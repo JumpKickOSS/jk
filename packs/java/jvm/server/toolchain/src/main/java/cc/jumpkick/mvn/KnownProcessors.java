@@ -53,6 +53,6 @@ final class KnownProcessors {
         }
         report.warning(String.join(", ", names)
                 + (names.size() == 1 ? " is" : " are")
-                + " also written to [processor-dependencies]; they run as annotation processors");
+                + " also written to [java.processor-dependencies]; they run as annotation processors");
     }
 }

@@ -174,10 +174,10 @@ final class HelidonPlugins {
         }
         if (version == null) return null;
         if (PackagingPlugins.majorOf(version) < MIN_MAJOR) {
-            report.warning("Helidon " + version + ": the [helidon] table is for Helidon " + MIN_MAJOR
+            report.warning("Helidon " + version + ": the [java.helidon] table is for Helidon " + MIN_MAJOR
                     + " and later, so this module is imported without it, its Helidon parent or BOM as a"
-                    + " [platform-dependencies] row and Helidon's Maven plugins as rows. Upgrade, then add"
-                    + " [helidon] version");
+                    + " [java.platform-dependencies] row and Helidon's Maven plugins as rows. Upgrade, then add"
+                    + " [java.helidon] version");
             return null;
         }
         Map<String, Object> values = new LinkedHashMap<>();
@@ -260,7 +260,7 @@ final class HelidonPlugins {
         if (!validate) values.put("validate", false);
         if (failOnWarning) values.put("fail-on-warning", true);
         if (!unmapped.isEmpty()) {
-            report.warning(SERVICE_PLUGIN + " <" + String.join(">, <", unmapped) + ">: not carried into [helidon],"
+            report.warning(SERVICE_PLUGIN + " <" + String.join(">, <", unmapped) + ">: not carried into [java.helidon],"
                     + " which generates the binding under Helidon's default names and options");
         }
     }
@@ -283,7 +283,8 @@ final class HelidonPlugins {
                 .allMatch(e -> List.of(JLINK_GOAL).containsAll(e.getGoals()))) consumed.add(MAVEN_PLUGIN);
         Xpp3Dom config = configuration(plugin.get(), executions.getFirst());
         if (flag(config, "skipJavaImage", false)) {
-            report.warning(MAVEN_PLUGIN + " jlink-image is skipped (<skipJavaImage>true</skipJavaImage>); no [jlink]");
+            report.warning(
+                    MAVEN_PLUGIN + " jlink-image is skipped (<skipJavaImage>true</skipJavaImage>); no [java.jlink]");
             return null;
         }
         List<String> modules = values(config, "additionalModules");
@@ -303,7 +304,7 @@ final class HelidonPlugins {
                 timeout = Integer.parseInt(seconds);
             } catch (NumberFormatException e) {
                 report.warning(MAVEN_PLUGIN + " <maxAppStartSeconds>" + seconds + "</maxAppStartSeconds> is not a"
-                        + " number; [jlink] start-timeout keeps its default");
+                        + " number; [java.jlink] start-timeout keeps its default");
             }
         }
         boolean testStart = true;
@@ -311,15 +312,16 @@ final class HelidonPlugins {
             if (cache == Jlink.AotCache.OFF) {
                 testStart = false;
             } else {
-                report.warning(MAVEN_PLUGIN + " <testImage>false</testImage>: [jlink] trains its startup cache by"
+                report.warning(MAVEN_PLUGIN + " <testImage>false</testImage>: [java.jlink] trains its startup cache by"
                         + " starting the image, so the build still starts it once; aot-cache = \"off\" with"
                         + " test-start = false skips both");
             }
         }
         for (String named : List.of("additionalJlinkArgs", "defaultDebugOptions", "finalName")) {
             if (config != null && config.getChild(named) != null) {
-                report.warning(MAVEN_PLUGIN + " <" + named + "> not imported: [jlink] writes target/<name>-jri/ with"
-                        + " jdeps' modules, and bin/start --debug uses JumpKick's debug options");
+                report.warning(
+                        MAVEN_PLUGIN + " <" + named + "> not imported: [java.jlink] writes target/<name>-jri/ with"
+                                + " jdeps' modules, and bin/start --debug uses JumpKick's debug options");
             }
         }
         return new Jlink(

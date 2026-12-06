@@ -30,7 +30,7 @@ final class JooqPlugin {
     static final String ARTIFACT = "jooq-codegen-maven";
 
     /** What an {@code add-source} root inside the output is, for the build-helper row. */
-    static final String ADD_SOURCE_ROW = "the [jooq] output; no extra-src needed";
+    static final String ADD_SOURCE_ROW = "the [java.jooq] output; no extra-src needed";
 
     private static final String DEFAULT_OUTPUT = "target/generated-sources/jooq";
     private static final String DDL_DATABASE = "org.jooq.meta.extensions.ddl.DDLDatabase";
@@ -67,7 +67,7 @@ final class JooqPlugin {
         if (output.startsWith("src/")) {
             report.warning(ARTIFACT + " generates into source root " + output + "; delete the checked-in copies");
         }
-        report.warning(ARTIFACT + " became [jooq]; generates from " + (live ? "the live database" : "the sql DDL")
+        report.warning(ARTIFACT + " became [java.jooq]; generates from " + (live ? "the live database" : "the sql DDL")
                 + ". Keep org.jooq:jooq at " + PluginFacts.versionOrDefault(version, "jooq", "version"));
         return new Mapped(new PluginConfig("jooq", values), Map.of(output, ADD_SOURCE_ROW));
     }
@@ -130,14 +130,14 @@ final class JooqPlugin {
     private static boolean jdbc(Xpp3Dom jdbc, Map<String, Object> values, ImportReport.Builder report) {
         String url = PluginFacts.child(jdbc, "url");
         if (url == null) {
-            report.warning(ARTIFACT + " <jdbc><url> unresolved; [jooq] uses the sql DDL unless jdbc-url is set");
+            report.warning(ARTIFACT + " <jdbc><url> unresolved; [java.jooq] uses the sql DDL unless jdbc-url is set");
             return false;
         }
         values.put("jdbc-url", url);
         String user = PluginFacts.child(jdbc, "user");
         if (user != null) values.put("jdbc-user", user);
         password(PluginFacts.text(jdbc.getChild("password")), values, report);
-        report.warning(ARTIFACT + " reads a live database; set [jooq] driver = \"group:artifact:version\" and"
+        report.warning(ARTIFACT + " reads a live database; set [java.jooq] driver = \"group:artifact:version\" and"
                 + " list the schema migrations in sql");
         return true;
     }
@@ -153,7 +153,7 @@ final class JooqPlugin {
             values.put("jdbc-password", "env:" + env.group(1));
         } else {
             report.warning(ARTIFACT + " <jdbc><password> not imported; put it in .env as DB_PASSWORD and set"
-                    + " [jooq] jdbc-password = \"env:DB_PASSWORD\"");
+                    + " [java.jooq] jdbc-password = \"env:DB_PASSWORD\"");
         }
     }
 }

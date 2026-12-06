@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.JkBuild;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -50,7 +50,7 @@ class PomLevelImportTest {
         assertThat(build.project().java()).isEqualTo(8);
         assertThat(build.build().javac().testRelease(8)).isEqualTo(11);
         String rendered = JkBuildRenderer.render(build);
-        assertThat(JkBuildParser.parse(rendered).build().javac().testRelease(8))
+        assertThat(ManifestTranslation.parse(rendered).build().javac().testRelease(8))
                 .as("round-trips through jk.toml:\n%s", rendered)
                 .isEqualTo(11);
     }

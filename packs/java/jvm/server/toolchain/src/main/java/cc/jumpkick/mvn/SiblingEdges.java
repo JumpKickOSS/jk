@@ -89,7 +89,7 @@ final class SiblingEdges {
                             moduleKey,
                             ImportReport.Severity.WARNING,
                             "reactor BOM " + bomPath + " (" + d.module()
-                                    + "): versions applied to dependencies; no [platform] row (it is unpublished)");
+                                    + "): versions applied to dependencies; no [java.platform-dependencies] row (it is unpublished)");
                     continue;
                 }
                 String siblingName = siblingByGa.get(d.module());
@@ -121,7 +121,7 @@ final class SiblingEdges {
                             moduleKey,
                             ImportReport.Severity.WARNING,
                             "sibling BOM " + d.module()
-                                    + ": versions applied to dependencies; no [platform] row (it is unpublished)");
+                                    + ": versions applied to dependencies; no [java.platform-dependencies] row (it is unpublished)");
                     continue;
                 }
                 // The edge keeps the handle the Maven dependency was written under — the

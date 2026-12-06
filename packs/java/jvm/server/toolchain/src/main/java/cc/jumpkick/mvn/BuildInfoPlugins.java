@@ -55,7 +55,7 @@ final class BuildInfoPlugins {
         String version = PluginFacts.usable(dokka.get().getVersion());
         if (version == null) {
             report.warning(DOKKA + ": no version; using Dokka " + BuildBlock.Dokka.DEFAULT_VERSION
-                    + ", set [dokka] version to change it");
+                    + ", set [java.dokka] version to change it");
             return Optional.of(new BuildBlock.Dokka(BuildBlock.Dokka.DEFAULT.version(), format));
         }
         return Optional.of(new BuildBlock.Dokka(VersionSelector.parse(version), format));
@@ -86,7 +86,7 @@ final class BuildInfoPlugins {
         for (Xpp3Dom config : PluginFacts.configurations(plugin)) {
             String format = PluginFacts.usable(PluginFacts.child(config, "format"));
             if (format != null && !"properties".equalsIgnoreCase(format)) {
-                report.warning(id + " <format> " + format + ": not imported; [build-info] writes git.properties");
+                report.warning(id + " <format> " + format + ": not imported; [java.build-info] writes git.properties");
             }
             String dateFormat = PluginFacts.usable(PluginFacts.child(config, "dateFormat"));
             if (dateFormat != null && !DEFAULT_DATE_FORMAT.equals(dateFormat)) {

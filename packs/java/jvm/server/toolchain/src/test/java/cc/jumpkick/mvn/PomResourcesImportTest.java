@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.BuildBlock;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code <resources>} as {@code [resources]}, on the shape Jenkins' parent gives every module. */
+/** {@code <resources>} as {@code [java.resources]}, on the shape Jenkins' parent gives every module. */
 class PomResourcesImportTest {
 
     private static final String PARENT = """
@@ -89,11 +89,11 @@ class PomResourcesImportTest {
                 .containsEntry("remoting.minimum.supported.version", "3176.v207ec082a_8c0")
                 .doesNotContainKey("project.version");
         assertThat(TestImporters.messages(result))
-                .anyMatch(m -> m.contains("changelog.url, env.HOME") && m.contains("[resources.properties]"));
+                .anyMatch(m -> m.contains("changelog.url, env.HOME") && m.contains("[java.resources.properties]"));
 
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("\n[resources]\nfiltered = [\"src/filter/resources\"]\n");
-        assertThat(JkBuildParser.parse(rendered).build().resources()).isEqualTo(r);
+        assertThat(rendered).contains("\n[java.resources]\nfiltered = [\"src/filter/resources\"]\n");
+        assertThat(ManifestTranslation.parse(rendered).build().resources()).isEqualTo(r);
     }
 
     /**
@@ -140,7 +140,7 @@ class PomResourcesImportTest {
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("PORT") || m.contains("delimiter"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("delimiters = [\"@\"]");
-        assertThat(JkBuildParser.parse(rendered).build().resources()).isEqualTo(r);
+        assertThat(ManifestTranslation.parse(rendered).build().resources()).isEqualTo(r);
     }
 
     /** A delimiter of Maven's own spelling beside the defaults imports as written; {@code @*@} is {@code @}. */
@@ -188,7 +188,7 @@ class PomResourcesImportTest {
         PomImporter.Result result = TestImporters.offline(root).importFrom(cli.resolve("pom.xml"));
 
         assertThat(result.jkBuild().build().resources()).isEqualTo(BuildBlock.Resources.EMPTY);
-        assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("[resources]");
+        assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("[java.resources]");
     }
 
     @Test
@@ -263,8 +263,8 @@ class PomResourcesImportTest {
 
         assertThat(r).isEqualTo(BuildBlock.Resources.EMPTY);
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).doesNotContain("[resources]");
-        assertThat(JkBuildParser.parse(rendered).build().resources()).isEqualTo(r);
+        assertThat(rendered).doesNotContain("[java.resources]");
+        assertThat(ManifestTranslation.parse(rendered).build().resources()).isEqualTo(r);
         assertThat(TestImporters.messages(result))
                 .anyMatch(m -> m.contains("the module directory (${basedir})"))
                 .noneMatch(m -> m.contains("<targetPath> on src/main/resources/META-INF"));

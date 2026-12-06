@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -103,7 +103,8 @@ class PomExclusionImportTest {
                 .contains("apicurio-registry-schema-util-json = { group = \"io.apicurio\", version = \"2.6.13.Final\","
                         + " exclude = [\"io.apicurio:apicurio-common-app-components-logging\","
                         + " \"com.github.everit-org.json-schema:*\"] }");
-        Dependency reparsed = only(JkBuildParser.parse(toml).dependencies().of(Scope.MAIN), "noisy");
+        Dependency reparsed =
+                only(ManifestTranslation.parse(toml).dependencies().of(Scope.MAIN), "noisy");
         assertThat(reparsed.exclusions()).containsExactly("*:slf4j-simple", "org.demo:chatter");
     }
 
