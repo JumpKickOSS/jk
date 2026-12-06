@@ -12,7 +12,7 @@ import (
 const hexA = "9da3d922464f60cb041c644c7226b6a8d26a16e84507e67bdaf2138300fcb7c1"
 
 // The plugin trust list: a jar pinned by path is trusted by its bytes, a changed jar is not, a
-// name or a group is not written, and the file is the Java engine's format.
+// name or a group is not written, and the file is the format the Java pack's host reads.
 func TestPluginsTrustByDigest(t *testing.T) {
 	dir := privateDir(t)
 	p, err := LoadPlugins(dir)
@@ -56,15 +56,19 @@ func TestPluginsTrustByDigest(t *testing.T) {
 	}
 }
 
-// A hand-written "sha256:" entry is no group prefix: it trusts no jar.
-func TestPluginsBareShaPrefixTrustsNothing(t *testing.T) {
+// A hand-written entry that is not a jar's digest (a group, a coordinate, a bare "sha256:") trusts
+// no jar.
+func TestPluginsOnlyDigestsTrust(t *testing.T) {
 	dir := privateDir(t)
-	if err := os.WriteFile(filepath.Join(dir, PluginsFileName), []byte("plugins = [\"sha256:\", \"\"]\n"), 0o600); err != nil {
+	list := "plugins = [\"sha256:\", \"\", \"com.example:\", \"com.example:hello\"]\n"
+	if err := os.WriteFile(filepath.Join(dir, PluginsFileName), []byte(list), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := LoadPlugins(dir)
-	if p.Trusted("sha256:" + hexA) {
-		t.Error(`"sha256:" trusted a jar`)
+	for _, key := range []string{"sha256:" + hexA, "com.example:hello", "com.example:"} {
+		if p.Trusted(key) {
+			t.Errorf("%s trusted", key)
+		}
 	}
 }
 

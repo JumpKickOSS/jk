@@ -12,23 +12,20 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 )
 
-// PluginsFileName is the plugin trust list's file under the state directory, in the Java engine's
-// format (shared/toolchain-jdk TrustedPlugins): `plugins = [ "…", … ]`. Either jk reads the other's
-// list, and the Java pack's host reads this file before it runs any third-party build plugin.
+// PluginsFileName is the plugin trust list's file under the state directory: `plugins = [ "…", … ]`.
+// The Java pack's host reads it (shared/toolchain-jdk TrustedPlugins) before it runs any
+// third-party build plugin.
 const PluginsFileName = "trusted-plugins.toml"
 
-// Plugins is a loaded plugin trust list. An entry is a jar pinned by path, by its bytes
-// (sha256:<64 hex>). The format also holds a Maven pin's group:artifact and a group prefix
-// ("com.example:"), which the Java-only jk wrote; the Java pack refuses coordinate pins, so such an
-// entry trusts nothing, and `jk trust plugin` no longer writes one (SECURITY.md: by bytes, never a
-// name or a group).
+// Plugins is a loaded plugin trust list. An entry is a jar's bytes (sha256:<64 hex>), never a name
+// or a group (SECURITY.md); any other entry trusts nothing.
 type Plugins struct {
 	file    string
 	entries []string
 }
 
-// LoadPlugins reads the plugin trust list in stateDir (empty when there is none), with the Java
-// engine's reader: the quoted strings of the `plugins = [` array, # comments skipped.
+// LoadPlugins reads the plugin trust list in stateDir (empty when there is none), as the Java
+// pack's host reads it: the quoted strings of the `plugins = [` array, # comments skipped.
 func LoadPlugins(stateDir string) (*Plugins, error) {
 	p := &Plugins{file: filepath.Join(stateDir, PluginsFileName)}
 	b, err := readPrivate(p.file)
@@ -92,24 +89,14 @@ func IsPluginKey(key string) bool {
 	return strings.HasPrefix(k, "sha256:") || strings.HasPrefix(k, "path:") || (strings.Contains(k, ":") && !strings.Contains(k, "://"))
 }
 
-// Trusted reports whether key (sha256:<hex> or group:artifact) is trusted: an entry equal to it,
-// or a group: prefix of it, compared without case as the Java engine compares.
+// Trusted reports whether the jar digest key (sha256:<hex>) is trusted: an entry equal to it,
+// compared without case.
 func (p *Plugins) Trusted(key string) bool {
-	c := strings.ToLower(strings.TrimSpace(key))
-	for _, e := range p.entries {
-		e = strings.ToLower(strings.TrimSpace(e))
-		if e == "" {
-			continue
-		}
-		if strings.HasSuffix(e, ":") && !strings.HasPrefix(e, "sha256:") {
-			if strings.HasPrefix(c, e) {
-				return true
-			}
-		} else if c == e {
-			return true
-		}
+	k, err := PluginKey(key)
+	if err != nil {
+		return false
 	}
-	return false
+	return slices.ContainsFunc(p.entries, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), k) })
 }
 
 // Add stores key (checked by PluginKey); false when it was there already.
