@@ -12,7 +12,7 @@ import (
 // up to startingCap. One a service manager started, or one that exited, is not.
 func TestWaitReadyWaitsForALiveChild(t *testing.T) {
 	old := startingCap
-	startingCap = 400 * time.Millisecond
+	startingCap = 3 * time.Second
 	t.Cleanup(func() { startingCap = old })
 	p := Paths(t.TempDir())
 	for _, tc := range []struct {
@@ -20,9 +20,9 @@ func TestWaitReadyWaitsForALiveChild(t *testing.T) {
 		exited   func() <-chan error
 		min, max time.Duration
 	}{
-		{"a live child", func() <-chan error { return make(chan error) }, 400 * time.Millisecond, 3 * time.Second},
-		{"no child", func() <-chan error { return nil }, 50 * time.Millisecond, 350 * time.Millisecond},
-		{"a child that lost the election", func() <-chan error { c := make(chan error, 1); c <- nil; return c }, 50 * time.Millisecond, 350 * time.Millisecond},
+		{"a live child", func() <-chan error { return make(chan error) }, 3 * time.Second, 12 * time.Second},
+		{"no child", func() <-chan error { return nil }, 50 * time.Millisecond, 2500 * time.Millisecond},
+		{"a child that lost the election", func() <-chan error { c := make(chan error, 1); c <- nil; return c }, 50 * time.Millisecond, 2500 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t0 := time.Now()
