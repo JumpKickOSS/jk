@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The Java engine's TrustedSourcesTest cases.
+// Prefix matching: what each prefix trusts and what it must not.
 func TestTrusted(t *testing.T) {
 	cases := []struct {
 		prefix string
@@ -80,13 +80,13 @@ func TestStore(t *testing.T) {
 	if got, _ := Load(state); !slices.Equal(got.List(), []string{"https://github.com/"}) {
 		t.Errorf("after remove %v", got.List())
 	}
-	// The Java engine's file, IPv6 brackets inside quotes included.
+	// A hand-written file, IPv6 brackets inside quotes included.
 	if err := os.WriteFile(filepath.Join(state, FileName), []byte("# hand written\nsources = [\"https://[::1]:8443/tools/\", \"https://acme.dev/\"]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	j, _ := Load(state)
 	if !slices.Equal(j.List(), []string{"https://[::1]:8443/tools/", "https://acme.dev/"}) || !j.Trusted("https://acme.dev/x.jar") || !j.Trusted("https://[::1]:8443/tools/a.jar") {
-		t.Errorf("java file: %v", j.List())
+		t.Errorf("hand-written file: %v", j.List())
 	}
 }
 

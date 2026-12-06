@@ -254,9 +254,8 @@ pack's version; `deps/resolve` pins each pack a guard root extends in the Java s
 (`[[pack.java.guards]]`); the guard engine is handed the lock's facts as jk's `jk-lock.toml` (each
 member's rows, partitioned where members differ, and a `[[plugin]]` row per pin) over the lock's
 path; `jk-guards.toml` is a lock input; the guard root's `jk.toml` is read as a workspace's, so the
-model rules walk a jkd workspace (they had failed on `[workspace] members` once past the lock); a
-jk workspace that keeps the Java jk's lock (jkd never writes it) is read with the shipped packs'
-pins put in; `jk-manifest-rewrite` moves a migrated project's starter pins (`0.50.2`, `0.20.0`) to
+model rules walk a jkd workspace (they had failed on `[workspace] members` once past the lock);
+`jk-manifest-rewrite` moves a migrated project's starter pins (`0.50.2`, `0.20.0`) to
 the pack's version.
 
 Templates (`TestJavaNewEveryTemplate`, `JK_E2E_TEMPLATES_SEED=all`, offline, now failing on a

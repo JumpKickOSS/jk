@@ -4,7 +4,6 @@ package cc.jumpkick.giter8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.templates.OfficialTemplatesFreshen;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -66,21 +65,6 @@ class ShippedTemplatesTest {
         });
         // A template the clone lacks (an older catalogue) is still served from jk's copy.
         assertThat(Giter8TemplateIndex.resolve("library", null, List.of(catalogue)))
-                .hasValueSatisfying(s -> assertThat(s.source()).isEqualTo(TemplateSpec.SOURCE_SHIPPED));
-    }
-
-    @Test
-    void an_earlier_releases_clone_of_the_retired_catalogue_does_not_shadow_the_shipped_one(@TempDir Path store)
-            throws IOException {
-        Path app = Files.createDirectories(store.resolve(OfficialTemplatesFreshen.retiredCloneKey() + "/java/app.g8"));
-        Files.writeString(app.resolve(".jk-template.toml"), """
-                language = "java"
-                name = "app"
-                description = "A stale clone's app"
-                """);
-        Files.writeString(app.resolve("default.properties"), "name=app\n");
-
-        assertThat(Giter8TemplateIndex.resolve("app", null, List.of(store)))
                 .hasValueSatisfying(s -> assertThat(s.source()).isEqualTo(TemplateSpec.SOURCE_SHIPPED));
     }
 

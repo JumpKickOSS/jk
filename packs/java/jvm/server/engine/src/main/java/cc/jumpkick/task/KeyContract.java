@@ -40,7 +40,7 @@ public enum KeyContract {
      * whose outcome the stamp keys by value ({@link #BY_VALUE}). The {@code suite-code-keyed} guard
      * keeps the types that select and judge a suite inside the one or the other.
      */
-    SUITE("d7b1812c16ea", List.of(Sources.SERVER, Sources.SHARED), KeyContract::suiteSource),
+    SUITE("75beb7bb7a5e", List.of(Sources.SERVER, Sources.SHARED), KeyContract::suiteSource),
 
     /**
      * The code that writes an artifact or a verdict the engine produces itself: the jar, assembly
@@ -50,7 +50,7 @@ public enum KeyContract {
      * but a native image's keys by it.
      */
     ARTIFACT(
-            "c6a53b641cdf",
+            "1c922d3dd95a",
             List.of(
                     Sources.ENGINE + "compile/*Packager.java",
                     Sources.ENGINE + "compile/DistArchive.java",

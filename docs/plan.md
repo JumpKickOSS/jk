@@ -656,12 +656,9 @@ jkd no longer reads; on a rewritten copy `TestSelfHostJavaTree` now gives 57–5
 2.3–2.8 s body edit (two runs), against 54 s, 1.8 s and 2.6 s before; on branch `java-tests` 50–51 s cold, about 10 s slower than `main`
 the same hour, not explained, with no-op and edits level). The one member left is `clients/intellij`: its `[java.intellij]`
 battery is reported as not supported yet and planned no actions. The jkd-built pack host runs and
-describes itself byte-for-byte as the one the Java jk builds. A member of a jk workspace (a root
-holding a `jk-lock.toml` in jk's format) is read through jk's own engine code: `JkBuildParser.parse`
-(root inheritance, `[workspace.java.dependencies]`, `[java.managed-dependencies]`), siblings through
-`WorkspaceClasspath`, classpaths from the tree's own `jk-lock.toml` (`MemberRows.view`,
-`ClasspathResolver.moduleRows`), read and never written, so nothing is resolved; jk's
-first-party plugin descriptors are registered from the checkout. Tests (`jk test`) run jk's
+describes itself byte-for-byte as the one the Java jk builds. Every member, jk's own tree's
+included, is read one way: its `jk.toml` in jkd's format, classpaths from the pack's section of
+jkd's lock (the test copies are locked by this jk's `jk lock`, branch `compat-purge2`). Tests (`jk test`) run jk's
 default suite (every tag a `[test.suites.*]` claims left out) in jk's test environment (sandboxed
 homes under the jk home, `[test] env`, `[java.test] jvm-args`, system properties) with jk's
 launcher's sandbox flags (`SandboxJvmFlags`: JUnit extension autodetection, the short `@TempDir`
@@ -679,9 +676,7 @@ sockets too long for the JDK, both from the harness's private `user.home`; 17 ru
 because jk reads the rewritten root's `[workspace] members` as no workspace; 3 parse the rewritten
 root manifest; 4 expect jk's `target/test-classes` layout (`server/engine` 36, `shared/core` 10,
 `clients/cli` 9, `shared/plugin-sdk` 4, `server/guard` 1; the 15 outside the engine and cli also
-fail on `main`). `clients/intellij` is not built. Beside a jk workspace member's jar the pack writes
-jk's sidecar POM (`InstallPlans.renderedPomBytes`), and a worker module's jar carries the sibling
-classes jk vendors into it (`PackagedClasses.workerCodecClassDirs`). On a third run 41 suites replay
+fail on `main`). `clients/intellij` is not built. On a third run 41 suites replay
 and 15 run (those that start programs, list the environment or reach the network). A test result is keyed on what the tests were found to read (`packs/java/DESIGN.md`):
 the caller's variables by name (value digest or unset), files outside the classpath by content
 with their directories' listings (jk's JFR recording, `SuiteReads`), the JDK exactly. What a run
@@ -764,9 +759,8 @@ edge (`ManifestTranslation`; `Manifests` binds jk's `ManifestOverlay` around eve
 jk's `TomlScan` now honours the overlay too, the one change outside `server/pack-host`). Since
 the overlay turns off jk's parse memo, the host answers member/read from memory while every
 manifest and the lock keep their stamps. What remains of the accommodations: the Java tree itself
-stays flat (the installed Java jk must build it), so jkd builds only a rewritten copy; a workspace
-is read as jk's own by the presence of a jk-format `jk-lock.toml` at its root; jkd never overwrites a
-`jk-lock.toml` it cannot parse (jk's), so a jk workspace keeps no jkd lock section; outputs go to
+stays flat (the installed Java jk must build it), so jkd builds only a rewritten copy, locked by
+this jk's `jk lock` (the Java jk's `jk-lock.toml` is removed from the copy); outputs go to
 `<root>/target/<member>/` beside the Java jk's own `target/` (and share `target/jk-results.md` with
 it); a message from jk's model locates its problem in the translated text, not the file. Not done: the CLI's
 native image in a build (`[java.native] enabled = "always"`: only `jk native` links one, branch
@@ -863,8 +857,8 @@ before a guard run (`internal/pipeline/formatfirst.go`).
 `server/pack-host`): `jk install`, `jk publish` (`-R`, `--allow-snapshot`, `--dry-run`:
 `BuildRequest.publish`; both run the tests first unless `-S`, as jk's did) and `jk native` are
 plannable verbs. The Java pack plans, and runs on its
-`javac` worker with jk's own classes (`Shipping`, `ShipOps`; `packs/java/DESIGN.md`): the POM of a
-member outside a jk workspace (`InstallPlans.renderedPomBytes` over the lock in hand), a library's
+`javac` worker with jk's own classes (`Shipping`, `ShipOps`; `packs/java/DESIGN.md`): the POM of
+every member (`InstallPlans.renderedPomBytes` over the lock in hand), a library's
 `-sources` jar in every build, as jk's (moved to package, install and publish on this branch for a
 measured 450–536 MiB of self-host peak; back in every build since wave A was integrated, where it
 costs 27 MiB at the median of three A/B runs) and its javadoc jar when asked (`javadoc = true`, or under publish),
@@ -1134,8 +1128,7 @@ the six starter guard packs (`packs/java/guards`) and the templates extend them 
 version; `deps/resolve` pins every pack a guard root's `jk-guards.toml` extends in the Java
 section (`[[pack.java.guards]]`: root, pack, version, sha256, source), `jk-guards.toml` being a lock
 input; `jk guard` hands jk's engine the lock's facts in jk's format over the lock's path (members'
-rows partitioned where they differ, a `[[plugin]]` row per pin); a jk workspace that keeps the
-Java jk's lock is read with the shipped pins put in; the guard root's `jk.toml` is read as a
+rows partitioned where they differ, a `[[plugin]]` row per pin); the guard root's `jk.toml` is read as a
 workspace's; the manifest rewriter moves a migrated project's starter pins to the pack's version.
 `TestJavaNewEveryTemplate` fails on a guard failure: 13 of 13 pass; the 10 jk-examples scenarios
 that failed on guard pass it (`docs/parity-audit.md` section 6). Not done: jkd's `jk update` does
@@ -3205,8 +3198,7 @@ the engine jar's seven and the plugins' nine; the other ten (`java/cli`, `java/c
 `git` clone of `JumpKickOSS/jk-templates`' head, made on the first `jk new` of one (unversioned
 against the release, and once there it shadowed the shipped copies), and nothing built any of
 them. Now the ten are in the engine jar beside the seven (from `jk-java/templates/`, identical to
-the catalogue's head), `[templates] official` defaults to none and a clone an earlier release left
-in the store is passed over (`OfficialTemplatesFreshen.retiredCloneKey`, `ShippedTemplatesTest`).
+the catalogue's head) and `[templates] official` defaults to none.
 `TestJavaNewEveryTemplate` (`e2e/templates_test.go`, in the default e2e suite) takes every
 `.jk-template.toml` under `packs/` (no list), fails on one `jk template list` does not offer or
 one listed with no source here, and for each: `jk new`, the manifest in jkd's format (the pack's
@@ -3435,10 +3427,14 @@ aliases); the agents setup's removal of an older jk's every-verb rule; the pack 
 fallbacks (`pack/2`, required both ways; `packageSystems`, `softPin`, member/read's `packages`,
 `worker/execute`'s `durationMs`, `peakRssBytes` and `errors` gone); plugin trust by group prefix;
 the singular `resourceRoot` of a resources action. An earlier jk's `jk-lock.toml` is a foreign lock
-(a build warns, `jk lock` replaces it). Left: the Java pack's jk-workspace mode, which reads the
-Java jk's own `jk-lock.toml` at a workspace root and which the self-host test and the benches over
-jk's tree lean on (JK-HHV06); the Java-only jk's own compatibility code in `packs/java/jvm`
-(JK-YCQX2); the word "engine" (JK-EYWCX). For the next release's notes: delete `~/.jk` (an earlier
+(a build warns, `jk lock` replaces it). Branch `compat-purge2` took the rest: the Java pack's
+jk-workspace mode (a root holding the Java jk's `jk-lock.toml` read as jk's own, with its sidecar
+POMs, worker jars and fat-jar SBOM), so the self-host test and the benches over jk's tree lock their
+copy with this jk's `jk lock` (JK-HHV06); the Java-only jk's compatibility code in `packs/java/jvm`
+the pack can reach (retired engine layouts and verbs, the store layout marker, plugin trust by name
+or group, the retired templates clone; JK-YCQX2); and the word "engine" for jkd (`X-Jk-Daemon-Epoch`,
+the dashboard, the MCP relay, the skill topic; JK-EYWCX). Left: the manifest rewriter, which `jk new`
+and `jk import` still go through (the Java code writes the flat format). For the next release's notes: delete `~/.jk` (an earlier
 jk's leftovers are no longer listed or removed), run `jk lock` where a lock was written by jk 0.60
 or earlier, pin starter guard packs at the new version in `jk-guards.toml` and run `jk lock`,
 rewrite a jk 0.60 `jk.toml` by hand or import the project again (`jk import`), and install the

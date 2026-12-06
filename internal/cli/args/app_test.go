@@ -121,8 +121,7 @@ func fixtureApp(rec *recorder) (*App, *bytes.Buffer, *bytes.Buffer) {
 		VerbAliases: map[string][]string{
 			"package": {"build"}, "check": {"compile"}, "plan": {"explain"}, "why-rebuilt": {"explain"},
 		},
-		Retired: []Retired{{Name: "snapshot", Since: "0.51.1", Instead: "jk install"}},
-		Parser:  Parser{Refuse: refuseJVM},
+		Parser: Parser{Refuse: refuseJVM},
 	}
 	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
 	app.Out, app.Err = out, errb
@@ -312,10 +311,6 @@ func TestDispatchErrors(t *testing.T) {
 			"error: option --jvm-arg requires a value; write --jvm-arg=-Xmx2g\n\nUsage: jk build [OPTIONS]\n\n" + helpHint},
 		{"missing argument", []string{"add"},
 			"error: missing required argument dep|path\n\nUsage: jk add <dep|path> [OPTIONS]\n\n" + helpHint},
-		{"retired verb", []string{"snapshot", "-S"},
-			"error: jk snapshot was retired in JumpKick 0.51.1; run jk install\n"},
-		{"retired verb prefix", []string{"snap"},
-			"error: jk snapshot was retired in JumpKick 0.51.1; run jk install\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

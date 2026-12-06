@@ -9,13 +9,6 @@ import (
 	"strings"
 )
 
-// Retired is a verb the tool no longer has, refused with the command to type instead.
-type Retired struct {
-	Name    string // the verb as it was typed
-	Since   string // the first release that refuses it
-	Instead string // the command that does its work now
-}
-
 // App is a registered command tree and everything dispatch needs around it.
 type App struct {
 	// Name is the program ("jk"); Product the product in messages ("JumpKick").
@@ -33,7 +26,6 @@ type App struct {
 	// VerbAliases rewrite the command word (exactly, after any leading globals) into one or more
 	// words. They never join prefix matching and never appear in help or completion.
 	VerbAliases map[string][]string
-	Retired     []Retired
 	// Groups order "--help"; ShortGroups are the curated bare-invocation screen.
 	Groups      []Group
 	ShortGroups []Group
@@ -245,17 +237,6 @@ func (a *App) RewriteAlias(args []string) []string {
 	return append(out, args[at+1:]...)
 }
 
-// retired is the retired verb token names: the verb itself, or a prefix of it when no live
-// command claims token.
-func (a *App) retired(token string, live bool) (Retired, bool) {
-	for _, r := range a.Retired {
-		if r.Name == token || (!live && token != "" && strings.HasPrefix(r.Name, token)) {
-			return r, true
-		}
-	}
-	return Retired{}, false
-}
-
 // Run is the whole front door for one argv (already rewritten for the program name): the
 // "--list" rewrite, Prepare, the verb-alias rewrite, dispatch, and the no-command screens
 // (version, full help, short help).
@@ -294,11 +275,6 @@ func (a *App) TryDispatch(ctx context.Context, args []string) (code int, ok bool
 	}
 	name := args[at]
 	r := a.ResolveCommand(name)
-	if ret, isRetired := a.retired(name, r.Kind != None); isRetired {
-		a.errLine(a.errPaint().Paint(RoleErrorLabel, "error:") + " " + a.Name + " " + ret.Name +
-			" was retired in " + a.Product + " " + ret.Since + "; run " + ret.Instead)
-		return ExitUsage, true
-	}
 	if r.Kind == Ambiguous {
 		p := a.errPaint()
 		a.errLine(p.Paint(RoleErrorLabel, "error:") + " '" + p.Paint(RoleHighlight, name) + "' is ambiguous: " + strings.Join(r.Candidates, ", "))

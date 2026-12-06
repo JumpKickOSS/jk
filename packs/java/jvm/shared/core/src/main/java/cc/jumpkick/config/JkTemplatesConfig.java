@@ -24,21 +24,13 @@ import org.tomlj.TomlTable;
  * corp = { url = "https://git.example/corp/jk-templates.git", rev = "main" }
  * }</pre>
  *
- * <p>The templates JumpKick offers ship inside the Java pack, versioned with the release; the
- * separate catalogue the Java-only jk cloned at {@code jk new} time ({@link #RETIRED_OFFICIAL}) is
- * no longer a default, so with no {@code official} set nothing is cloned. Lenient: missing/malformed config never fails a command — falls back to no
+ * <p>The templates JumpKick offers ship inside the Java pack, versioned with the release; with no
+ * {@code official} set nothing is cloned. Lenient: missing/malformed config never fails a command — falls back to no
  * official catalogue and an empty third-party list. There is no env layer here, which is why {@link
  * MachineConfig#layer} is called with one argument: the precedence is the same rule with one fewer
  * layer, not a different rule.
  */
 public record JkTemplatesConfig(String officialUrl, List<Source> sources) {
-
-    /**
-     * The catalogue the Java-only jk cloned by default. Its templates now ship in the Java pack, so it
-     * is no longer a default: a clone of it an earlier release left in the store is not listed
-     * unless {@code [templates] official} names it again (it would shadow the shipped copies).
-     */
-    public static final String RETIRED_OFFICIAL = "https://github.com/JumpKickOSS/jk-templates";
 
     /** The {@code [templates]} table and its key. */
     public static final UserConfigTable TEMPLATES = UserConfigTable.of("templates");

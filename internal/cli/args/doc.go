@@ -2,9 +2,8 @@
 // recursive-descent argv parser with unique-prefix abbreviation, help rendering, and dispatch to
 // a handler.
 //
-// The model knows no verbs of its own. Callers register commands, global options, verb aliases
-// and retired verbs on an App; the parser and dispatcher apply the same grammar to whatever is
-// registered.
+// The model knows no verbs of its own. Callers register commands, global options and verb
+// aliases on an App; the parser and dispatcher apply the same grammar to whatever is registered.
 //
 // # Grammar
 //

@@ -1,6 +1,6 @@
 // Package trust is the allowlist of URL prefixes that may supply code jk runs (jk tool run and
-// install of a URL; jk trust add|list|remove), kept in <home>/state/trusted-sources.toml in the Java
-// engine's format (shared/toolchain-jdk TrustedSources) so either jk reads the other's list.
+// install of a URL; jk trust add|list|remove), kept in <home>/state/trusted-sources.toml: a
+// `sources = [...]` array of quoted prefixes.
 //
 // A prefix is a URL with a scheme and a host, or a file: URL naming a local path (the one scheme
 // whose authority is empty); an empty path means /. Both sides are compared canonical: scheme and
@@ -39,8 +39,8 @@ type Sources struct {
 
 var quoted = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
 
-// Load reads the allowlist in stateDir (empty when there is none). The reader is the Java
-// engine's: the quoted strings of the `sources = [` array, one or more per line, # comments.
+// Load reads the allowlist in stateDir (empty when there is none): the quoted strings of the
+// `sources = [` array, one or more per line, # comments.
 func Load(stateDir string) (*Sources, error) {
 	s := &Sources{file: filepath.Join(stateDir, FileName)}
 	b, err := readPrivate(s.file)

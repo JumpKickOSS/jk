@@ -106,7 +106,7 @@ direction, this file wins and `plan.md` is to be brought into line.
    unversioned against the release, and once cloned shadowing the shipped copies) came from
    `jk-java/templates/` (identical to the catalogue's head). That clone is retired: `[templates]
    official` now defaults to none (a catalogue a user configures, and `[templates.sources]`, still
-   work), and a clone an earlier release left in the store is not listed. One checkout stays
+   work). One checkout stays
    canonical, so no side repository. The templates' own manifests stay in the Java-only jk's flat
    format, which `jk new` moves through the pack's rewriter; `TestJavaNewEveryTemplate` holds every
    template in the tree to jkd's format, tests that ran, a build, the guard and an unchanged tree.

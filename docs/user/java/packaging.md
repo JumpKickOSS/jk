@@ -7,7 +7,7 @@ The Java harness plans these with the old jk's own packaging code, run on its `j
 
 | Output | When | Test |
 |---|---|---|
-| The jar (and, outside a jk workspace, its POM) | Every build | `TestJavaShip` |
+| The jar and its POM | Every build | `TestJavaShip` |
 | The `-sources` jar | A library, in every build | `TestJavaShip` |
 | The javadoc jar | `[java] javadoc = true`, or under `jk publish` | `TestJavaShip` |
 | The fat jar (`-all.jar`) | `[java.application] assembly` | `TestJavaAppOutputs` |

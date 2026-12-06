@@ -94,21 +94,7 @@ public final class OfficialTemplatesFreshen {
     /** A full git commit id, SHA-1 or SHA-256. */
     private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
-    /**
-     * Bring the official catalog's clone to {@code commit}, the revision the update manifest names.
-     * Git checks every object it fetches against its id, so the commit id is the checksum. Does
-     * nothing when {@code [templates] official} names another catalog, or once the store was wiped in
-     * this process.
-     *
-     * @throws IOException when {@code commit} is not a full commit id or git cannot fetch it
-     */
-    public static void freshenOfficialAt(String commit, Consumer<String> log, GitProxy proxy) throws IOException {
-        if (!JkTemplatesConfig.RETIRED_OFFICIAL.equals(
-                JkTemplatesConfig.resolve().officialUrl())) return;
-        freshenAt(JkTemplatesConfig.RETIRED_OFFICIAL, commit, JkDirs.templates(), log, proxy);
-    }
-
-    /** As {@link #freshenOfficialAt} for the catalog {@code ref}, cloned under {@code cacheRoot}. */
+    /** The catalog {@code ref} brought to {@code commit}, cloned under {@code cacheRoot}. */
     static void freshenAt(String ref, String commit, Path cacheRoot, Consumer<String> log, GitProxy proxy)
             throws IOException {
         if (!COMMIT.matcher(commit).matches()) throw new IOException("not a full commit id: " + commit);
@@ -159,15 +145,6 @@ public final class OfficialTemplatesFreshen {
             refs.add(source.gitRef());
         }
         return refs;
-    }
-
-    /**
-     * The store directory a clone of {@link JkTemplatesConfig#RETIRED_OFFICIAL} lands in, which the
-     * template index passes over unless the configuration names that catalogue again: an earlier
-     * release's clone would otherwise shadow the templates the pack ships.
-     */
-    public static String retiredCloneKey() {
-        return parse(JkTemplatesConfig.RETIRED_OFFICIAL).cacheKey();
     }
 
     /**

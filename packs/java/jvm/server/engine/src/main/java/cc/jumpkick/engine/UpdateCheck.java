@@ -11,14 +11,12 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.http.ProxyEnvironment;
 import cc.jumpkick.jdk.JdkCatalogClient;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.prices.PriceTable;
 import cc.jumpkick.prices.PriceTables;
 import cc.jumpkick.repo.ReleaseVerifier;
-import cc.jumpkick.templates.OfficialTemplatesFreshen;
 import cc.jumpkick.updates.UpdateManifest;
 import cc.jumpkick.updates.UpdateState;
 import cc.jumpkick.util.StoreWriteGate;
@@ -124,8 +122,7 @@ public final class UpdateCheck {
 
     /**
      * The kinds this JumpKick applies: the model price table, the savings rates, the library
-     * registry, the JDK catalog and the official template catalog's revision. Each writes where its
-     * reader already looks.
+     * registry and the JDK catalog. Each writes where its reader already looks.
      */
     static Map<String, Applier> appliers(Consumer<String> log) {
         return Map.of(
@@ -136,10 +133,7 @@ public final class UpdateCheck {
                 "libraries",
                 (entry, file) -> applyLibraries(file.bytes(), JkDirs.libraryRegistry()),
                 "jdks",
-                (entry, file) -> applyJdks(file.bytes(), JdkCatalogClient.defaultCachePath()),
-                "templates",
-                (entry, file) -> OfficialTemplatesFreshen.freshenOfficialAt(
-                        entry.version(), log, ProxyEnvironment.ambient()::gitHttpProxy));
+                (entry, file) -> applyJdks(file.bytes(), JdkCatalogClient.defaultCachePath()));
     }
 
     /**

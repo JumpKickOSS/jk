@@ -2,13 +2,11 @@
 package cc.jumpkick.giter8;
 
 import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.config.JkTemplatesConfig;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.scaffold.NewProjectStep;
-import cc.jumpkick.templates.OfficialTemplatesFreshen;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -207,11 +205,9 @@ public final class Giter8TemplateIndex {
         if (!Files.isDirectory(root)) return;
         if (scanCatalogLayout(root, byId, source)) return;
         try {
-            String retired = retiredClone();
             for (Path child : PathUtil.childDirectories(root)) {
                 String fileName = child.getFileName().toString();
                 if (fileName.startsWith(".")) continue;
-                if (fileName.equals(retired)) continue;
                 // Every child gets scanned (depth-capped): the templates cache holds one clone
                 // per configured source, and non-GitHub source URLs produce cache keys a
                 // name-allowlist would skip — [templates.sources] catalogs must be visible.
@@ -220,18 +216,6 @@ public final class Giter8TemplateIndex {
         } catch (IOException ignored) {
             // best-effort
         }
-    }
-
-    /**
-     * The store directory of the catalogue the Java-only jk cloned by default, which an earlier
-     * release may have left there: passed over, since its templates now ship with the pack and a
-     * stale copy would win over them, unless {@code [templates] official} names it again. Null when
-     * it is configured.
-     */
-    private static @Nullable String retiredClone() {
-        if (JkTemplatesConfig.RETIRED_OFFICIAL.equals(
-                JkTemplatesConfig.resolve().officialUrl())) return null;
-        return OfficialTemplatesFreshen.retiredCloneKey();
     }
 
     private static void scanNested(Path dir, Map<String, TemplateSpec> byId, String source, int depth) {
