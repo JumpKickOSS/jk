@@ -9392,3 +9392,32 @@ noise (medians of three of one binary differed by 14.8%). Not gone: the remember
 job's, and the shared host serving two builds at once under 9 GiB held still died once at its
 remembered 1.8 GiB; the kernel's OOM kill at 3.7 GiB then read as a memory death and doubled it to
 7.3 GiB (JK-NMPPS). A first quiet session was lost to Maven Central's HTTP 429 during teaching.
+
+## compat-purge2: jk's tree locked by this jk (2026-12-06)
+
+The self-host copy no longer keeps the Java-only jk's `jk-lock.toml` and is no longer read in the
+Java pack's jk-workspace mode: `TestSelfHostJavaTree` removes that lock and runs this jk's `jk lock`
+on the copy in its private home (`e2e/jktree_test.go`) before the timed steps, so every member now
+reads its rows from jkd's lock and every jar gets its `java:pom` action (197 actions planned). The
+`jk lock` is timed apart and is not in the cold figure.
+
+Method: the workstation (Ryzen 9 7900X, 24 threads, 30 GiB), two runs back to back under the heavy
+lock at head `fb8a91a4`, `JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test ./e2e -count=1 -run
+'TestSelfHostJavaTree$'`; load beside each step 3.5–5.3 (other workers queued, none running).
+
+| step | run 1 | run 2 | last recorded (medians of 5, above) |
+|---|---|---|---|
+| `jk lock` of the copy (s) | 13.04 | 10.92 | — (the copy carried the Java jk's lock) |
+| cold build (s) | 29.92 | 29.94 | 31.41–31.64 |
+| cold tree peak (MiB) | 2,003 | 1,946 | 1,904–1,978 |
+| warm no-op (s) | 0.125 | 0.123 | — |
+| settled no-op (s) | 0.105 | 0.104 | 0.108–0.114 |
+| body edit (s) | 0.241 | 0.216 | 0.214–0.232 |
+| ABI edit, 48 compiles (s) | 7.49 | 7.58 | 8.05–8.36 |
+| ABI edit peak (MiB) | 1,596 | 1,765 | 1,361–1,443 |
+| body edit after the host idled out (s) | 1.31 | 1.45 | — |
+
+No wall moved the wrong way past the noise; the cold build and the ABI edit are about 1.5 s and
+0.6 s faster, which this run does not attribute (the host no longer reads the Java jk's lock or
+computes the jar's vendored classes, but two runs prove nothing). The ABI edit's peak is higher on
+both runs (+150 to +400 MiB against the medians), within the 1,245–1,747 range those runs spanned.

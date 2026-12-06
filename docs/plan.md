@@ -3434,7 +3434,7 @@ copy with this jk's `jk lock` (JK-HHV06); the Java-only jk's compatibility code 
 the pack can reach (retired engine layouts and verbs, the store layout marker, plugin trust by name
 or group, the retired templates clone; JK-YCQX2); and the word "engine" for jkd (`X-Jk-Daemon-Epoch`,
 the dashboard, the MCP relay, the skill topic; JK-EYWCX). Left: the manifest rewriter, which `jk new`
-and `jk import` still go through (the Java code writes the flat format). For the next release's notes: delete `~/.jk` (an earlier
+and `jk import` still go through (the Java code writes the flat format; JK-KX7BZ). For the next release's notes: delete `~/.jk` (an earlier
 jk's leftovers are no longer listed or removed), run `jk lock` where a lock was written by jk 0.60
 or earlier, pin starter guard packs at the new version in `jk-guards.toml` and run `jk lock`,
 rewrite a jk 0.60 `jk.toml` by hand or import the project again (`jk import`), and install the
