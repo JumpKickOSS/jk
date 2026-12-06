@@ -38,6 +38,12 @@ public final class ScalaToolResolver {
     /**
      * Resolve and fetch compiler + bridge for {@code scalaVersion}, returning local jar paths
      * for the java-compiler worker {@code -cp}.
+     *
+     * <p>The jars come in one order whichever way they are found: a fresh resolve answers them as
+     * the completion marker's read ({@link #readValidatedClosure}) lists them. The tool's digest
+     * keys every Scala compile and hashes this list in order, so a closure resolved in one call and
+     * read from the marker in the next (a second planner in the same pack host, a later pack host)
+     * kept the compile's key from matching its own stored result.
      */
     public static List<Path> resolveClasspath(RepoGroup repos, Cas cas, String declaredVersion)
             throws IOException, InterruptedException {
@@ -63,16 +69,47 @@ public final class ScalaToolResolver {
         // build re-resolves cleanly instead of trusting a half-written lib dir.
         Files.deleteIfExists(cacheFile);
         int expected = resolution.modules().size();
-        List<Path> jars = new ArrayList<>();
-        List<String> shas = new ArrayList<>();
         List<Coordinate> coords = new ArrayList<>();
         for (Resolution.ResolvedModule mod : resolution.modules().values()) coords.add(mod.coordinate());
-        // The closure's jars at once, in resolution order; the copies below stay in that order.
+        // The closure's jars at once, in resolution order.
         List<Optional<RepoGroup.RepoFetched>> hits = ArtifactFanOut.artifacts(repos, coords);
+        List<ClosureJar> fetched = new ArrayList<>();
         for (int i = 0; i < coords.size(); i++) {
-            Coordinate coord = coords.get(i);
             var hit = hits.get(i);
-            if (hit.isEmpty()) continue;
+            if (hit.isPresent()) {
+                fetched.add(new ClosureJar(
+                        coords.get(i),
+                        hit.get().fetched().cachePath(),
+                        hit.get().fetched().sha256()));
+            }
+        }
+        if (fetched.size() != expected) {
+            // A module in the resolved closure failed to fetch — refuse to bless a partial closure
+            // (scalac would later die with NoClassDefFoundError). No marker is written, so the next
+            // build retries from scratch.
+            throw new IOException("Scala compiler " + scalaVersion + ": fetched " + fetched.size() + " of " + expected
+                    + " jars; check that a repository has " + ScalaResolver.COMPILER_MODULE + ":" + scalaVersion
+                    + " and its dependencies");
+        }
+        List<Path> jars = install(libDir, cacheFile, fetched);
+        ToolClosure.stamp(cas, "scala", scalaVersion);
+        return jars;
+    }
+
+    /** One jar of a resolved closure: its coordinate, the file fetched and that file's SHA-256. */
+    record ClosureJar(Coordinate coordinate, Path file, String sha256) {}
+
+    /**
+     * Copy {@code fetched} into {@code libDir} under their names, drop any other jar there, write the
+     * completion marker last, and answer the named copies in the order {@link #readValidatedClosure}
+     * reads them back.
+     */
+    static List<Path> install(Path libDir, Path cacheFile, List<ClosureJar> fetched) throws IOException {
+        Files.createDirectories(libDir);
+        List<Path> jars = new ArrayList<>();
+        List<String> shas = new ArrayList<>();
+        for (ClosureJar jar : fetched) {
+            Coordinate coord = jar.coordinate();
             Path named = libDir.resolve(coord.artifact() + "-" + coord.version() + ".jar");
             // Copy through a unique temp + atomic move so a torn/partial copy is never observed by a
             // concurrent build, and --force re-copies unconditionally.
@@ -80,27 +117,20 @@ public final class ScalaToolResolver {
             // Failure path only — moveInto consumed tmp on success.
             boolean moved = false;
             try {
-                Files.copy(hit.get().fetched().cachePath(), tmp, StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(jar.file(), tmp, StandardCopyOption.REPLACE_EXISTING);
                 AtomicWrites.moveInto(tmp, named);
                 moved = true;
             } finally {
                 if (!moved) Files.deleteIfExists(tmp);
             }
             jars.add(named);
-            shas.add(hit.get().fetched().sha256());
-        }
-        if (jars.size() != expected) {
-            // A module in the resolved closure failed to fetch — refuse to bless a partial closure
-            // (scalac would later die with NoClassDefFoundError). No marker is written, so the next
-            // build retries from scratch.
-            throw new IOException("Scala compiler " + scalaVersion + ": fetched " + jars.size() + " of " + expected
-                    + " jars; check that a repository has " + ScalaResolver.COMPILER_MODULE + ":" + scalaVersion
-                    + " and its dependencies");
+            shas.add(jar.sha256());
         }
         pruneOrphanJars(libDir, jars);
         // Write the completion marker LAST — its presence + jar-count match is the read-path gate.
         writeCachedClosure(cacheFile, shas);
-        ToolClosure.stamp(cas, "scala", scalaVersion);
+        // The read path's order (listLibJars), not resolution order: the same closure is one list.
+        jars.sort(null);
         return jars;
     }
 

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime.base;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.VersionSelector;
@@ -12,6 +14,7 @@ import cc.jumpkick.runtime.LockPipeline;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,6 +31,38 @@ class ScalaToolResolverTest {
 
         List<Path> jars = ScalaToolResolver.readValidatedClosure(libDir, cacheFile);
         assertThat(jars).hasSize(2);
+    }
+
+    /**
+     * A fresh resolve answers the closure as the next call's read of the marker does: the tool's
+     * digest hashes the list in order and keys every Scala compile, so a fresh list in resolution
+     * order and a read list in name order gave one closure two keys (a second build after
+     * {@code jk test} compiled again: the early plan and the real plan resolved it in one pack host).
+     */
+    @Test
+    void a_fresh_closure_is_listed_as_its_marker_reads_back(@TempDir Path dir) throws IOException {
+        Path fetched = Files.createDirectories(dir.resolve("fetched"));
+        List<ScalaToolResolver.ClosureJar> closure = new ArrayList<>();
+        // Resolution order: the roots first, their dependencies after; not the names' order.
+        for (String gav : List.of(
+                "org.scala-lang:scala3-compiler_3:3.10.0",
+                "org.scala-lang:scala3-sbt-bridge:3.10.0",
+                "org.scala-lang:scala-library:3.10.0",
+                "org.ow2.asm:asm:9.10.1",
+                "io.get-coursier:interface:1.0.29-M4")) {
+            String[] p = gav.split(":");
+            Path jar = Files.writeString(fetched.resolve(p[1] + ".jar"), gav);
+            closure.add(new ScalaToolResolver.ClosureJar(Coordinate.of(p[0], p[1], p[2]), jar, "sha-" + p[1]));
+        }
+        Path libDir = dir.resolve("lib");
+        Path cacheFile = dir.resolve("closure.shas");
+
+        List<Path> fresh = ScalaToolResolver.install(libDir, cacheFile, closure);
+
+        assertThat(fresh)
+                .hasSize(5)
+                .containsExactlyElementsOf(requireNonNull(ScalaToolResolver.readValidatedClosure(libDir, cacheFile)));
+        assertThat(fresh.getFirst().getFileName()).hasToString("asm-9.10.1.jar");
     }
 
     @Test
