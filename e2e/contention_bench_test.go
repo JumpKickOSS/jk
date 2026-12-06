@@ -85,8 +85,9 @@ func contendBurn(n int) {
 }
 
 // TestContention is the contention rig (JK-WP3BG): real jobs run while a holder process keeps a
-// set amount of memory, in alternated arms that differ only in jkd's environment (the lease budget
-// under pressure, JK-1TG12: JK_LEASE_PRESSURE). Run the whole test binary inside one
+// set amount of memory (or busy threads take CPU), in alternated arms that differ only in jkd's
+// environment (a JK_* switch under test; the lease budget cut under pressure, JK-1TG12, was
+// measured on it and dropped: docs/design/leases.md section 20). Run the whole test binary inside one
 // memory-limited scope, so the squeeze is the scope's and nothing else on the machine is touched:
 //
 //	systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 ./e2e.test -test.run 'TestContention$' ...
@@ -95,8 +96,8 @@ func contendBurn(n int) {
 // "assertj" (assertj's tests, cold; cloned under JK_E2E_CONTEND_WORK, fetched once with
 // JK_E2E_NETWORK=1), "two" (both at once, one daemon). JK_E2E_CONTEND_HOLDS lists the outside loads
 // in bytes ("0,6g": quiet and 6 GiB), JK_E2E_CONTEND_HOLD_AT the seconds into the job the holder
-// starts (0: before it), JK_E2E_CONTEND_ARMS the arms as jkd environments ("off=JK_LEASE_PRESSURE=0;
-// on=JK_LEASE_PRESSURE=1"), JK_E2E_CONTEND_PAIRS the rounds (3). Every run starts from the same
+// starts (0: before it), JK_E2E_CONTEND_ARMS the arms as jkd environments ("off=JK_X=0;on=JK_X=1";
+// one arm, "main", with nothing added, by default), JK_E2E_CONTEND_PAIRS the rounds (3). Every run starts from the same
 // state: jkd stopped, no action records or outputs, the journal as the teaching runs left it. The
 // figures go to JK_E2E_RTBENCH_OUT (runs.jsonl, summary.txt, each run's output and jkd log).
 func TestContention(t *testing.T) {
@@ -123,7 +124,7 @@ func TestContention(t *testing.T) {
 	type arm struct{ name, env string }
 	var arms []arm
 	// Arms are separated by ";" (a switch's value may hold commas), or by "," when there is no ";".
-	armList, sep := envOr("JK_E2E_CONTEND_ARMS", "off=JK_LEASE_PRESSURE=0;on=JK_LEASE_PRESSURE=1"), ";"
+	armList, sep := envOr("JK_E2E_CONTEND_ARMS", "main="), ";"
 	if !strings.Contains(armList, ";") {
 		sep = ","
 	}
@@ -235,7 +236,10 @@ func TestContention(t *testing.T) {
 				for i := range arms {
 					a := arms[(i+pair-1)%len(arms)] // the first arm alternates from pair to pair
 					reset()
-					e.vars = append(slices.Clone(base), a.env)
+					e.vars = slices.Clone(base)
+					if a.env != "" {
+						e.vars = append(e.vars, a.env)
+					}
 					rec := contendRun(t, e, out, s, jobs(s), trees, cmds, hold, holdAt, a.name, pair, cg)
 					b, _ := json.Marshal(rec)
 					fmt.Fprintln(runs, string(b))
