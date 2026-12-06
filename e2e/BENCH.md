@@ -9339,3 +9339,18 @@ The refresh on the rename's path is 1.6–1.8 s shorter in every pair, but **the
 (0.6–2.5 s) is within its runs' spread (38.6–42.3 s): not shown**. Its first index runs beside the
 build-first (24 s), off the path. Against the Java-only jk's 37.4 s the rest is the build-first of
 the tests in scope and the check build the old jk does not run (JK-9A06T).
+
+**The test compile beside the first index, re-measured with this change** (the user's question since
+`jit-cpu`; a scratch build of this branch whose early compile is submitted during the index, not
+committed; three alternated pairs against this branch, load 4.9–7.0, every run passed):
+
+| pair | first answer: beside / kept | everything exact: beside / kept | tree peak: beside / kept |
+|---|---|---|---|
+| 1 | 8.2 / 6.9 s | 28.4 / 34.2 s | 2,680 / 2,367 MiB |
+| 2 | 8.1 / 6.8 s | 28.5 / 34.6 s | 2,216 / 2,147 MiB |
+| 3 | 8.0 / 6.9 s | 28.1 / 34.2 s | 2,826 / 2,253 MiB |
+
+Still a trade: beside the index the first answer is 1.2–1.3 s slower (its link 2.3 → 2.8 s, the
+javac actions beside it) for everything exact about 6 s sooner, and the tree's peak was higher in two
+pairs of three (the host 2,547 / 2,562 MiB). Its first answer is `main`'s (8.2–8.4 s), so either arm
+beats `main` on both rows; which one to keep is the owner's call (JK-0XHQG). The kept arm stays.

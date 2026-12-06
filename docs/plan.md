@@ -3368,7 +3368,8 @@ segments one after another. `segment` changes nothing of the linker but its fact
 written and loaded one at a time (loading reads every page). Four alternated pairs (load 3.9–6.4):
 the first answer 8.2–8.4 → 6.7–6.8 s (link 3.7–3.9 → 2.3 s), everything exact 37.5–37.8 →
 33.6–34.7 s, jkd's peak level. The wide rename: its refresh 4.6–4.7 → 2.9–3.0 s, its wall 39.2–42.3
-→ 38.6–41.0 s, within noise. Not met: the tree's peak at a cold `build -S`'s (the host's javac on the
+→ 38.6–41.0 s, within noise. Compiled beside the index the tests were exact at 28.1–28.5 s, but the
+first answer 8.0–8.2 s against the kept arm's 6.8–6.9 (owner's call, JK-0XHQG). Not met: the tree's peak at a cold `build -S`'s (the host's javac on the
 tests and jkd's graph, JK-SFS3G); a question's members within 10 s (JK-HZ4AQ). Tests:
 `TestDiskBuildSegmentsAtOnce`, `TestDiskBuildMatchesHeap` (1–3 workers, `-race`).
 
