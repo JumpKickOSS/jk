@@ -478,6 +478,7 @@ func (l *Linker) segment(rd *factReader, b *Graph, changed []uint32, c *ovCache,
 // emptyGraph is the graph of nothing, which a first base's segments lie over.
 var emptyGraph = func() *Graph {
 	g := &Graph{offs: []uint32{0, 0}, outOff: []uint32{0}, inOff: []uint32{0}, fileOff: []uint32{0}, memo: newMemo()}
+	g.emptySummaries()
 	return g
 }()
 

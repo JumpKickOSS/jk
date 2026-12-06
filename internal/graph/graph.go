@@ -118,8 +118,15 @@ type Graph struct {
 	fileIdx []uint32
 	byName  []uint32 // node indices by folded name, then id
 	stale   []uint32 // pairs of string indices: unit, path
-	backing []byte   // a snapshot's bytes, kept alive
-	sum     uint32   // the checksum of the snapshot it was read from (hasSum), which a delta names
+	// File summaries (filesum.go): sumEnt[sumOff[k]:sumOff[k+1]] are file node sumNode[k]'s
+	// entries, kind<<sumShift | name; name i is sumBlob[sumOffs[i]:sumOffs[i+1]].
+	sumNode []uint32
+	sumOff  []uint32
+	sumEnt  []uint32
+	sumOffs []uint32
+	sumBlob []byte
+	backing []byte // a snapshot's bytes, kept alive
+	sum     uint32 // the checksum of the snapshot it was read from (hasSum), which a delta names
 	hasSum  bool
 	file    string   // the file a linker built it in (Linker.BuildOnDisk)
 	mapped  *mapping // set when backing is a mapped file: strings leave the graph as copies
@@ -464,34 +471,6 @@ func (g *Graph) Members(id string) []Node {
 }
 
 // FileEdges is every edge found in the file at p, by span.
-// FileTargets calls yield with the target node id and relation of every edge found in the file
-// at p, by site, until it returns false. It allocates nothing: the strings are valid only during
-// the call (a caller keeps a copy).
-func (g *Graph) FileTargets(p string, yield func(to, rel string) bool) {
-	if g.ov != nil {
-		if es, ok := g.ovFile(p); ok {
-			s := g.ov.seg
-			for _, e := range es {
-				r := &s.edges[e]
-				if !yield(s.str(s.nodes[r.To].ID), s.str(r.Rel)) {
-					return
-				}
-			}
-			return
-		}
-	}
-	i, ok := g.index(FileID(p))
-	if !ok {
-		return
-	}
-	for _, e := range g.fileIdx[g.fileOff[i]:g.fileOff[i+1]] {
-		r := &g.edges[e]
-		if !yield(g.str(g.nodes[r.To].ID), g.str(r.Rel)) {
-			return
-		}
-	}
-}
-
 func (g *Graph) FileEdges(p string) []Edge {
 	if g.ov != nil {
 		if es, ok := g.ovFileEdges(p); ok {

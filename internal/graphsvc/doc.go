@@ -165,6 +165,11 @@
 // they pass it, so the scattered reads no pass of its own paces (an overlay's look at the base's
 // edges of thousands of changed files, a frozen linker's lookups while facts are put) do not
 // hold most of a snapshot resident through a refresh.
+// Every new graph is warmed ([query.Warm]: every code file's schemes and packages, which an
+// answer's coverage reads) from the file summaries the graph was built and written with
+// ([graph.Graph.FileSummaries]): some words a file, not every file's edges and the ids they name
+// scattered over the mapped base (75-140 MiB of its pages for 0.2 s on jk's Java tree, after
+// every base and every edit, until the summaries were written with it).
 //
 // [Service.Background] is for work nobody asked for (the stale-anchor record after a passing
 // build): it refreshes only a workspace whose linker is in memory or that has at most

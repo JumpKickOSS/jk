@@ -31,11 +31,13 @@ import (
 //	fileIdx:   len:u32 [len]u32
 //	byName:    [n]u32
 //	stale:     len:u32 [len]u32
+//	sumNames:  count:u32 offs:[count+1]u32 blobLen:u32 blob pad4
+//	sums:      k:u32 nodes:[k]u32 offs:[k+1]u32 len:u32 [len]u32   (filesum.go)
 //	crc32c:u32 of every byte before it
 
 const (
 	snapshotMagic  = "JKGS"
-	snapshotLayout = 4
+	snapshotLayout = 5
 	nodeWords      = int(unsafe.Sizeof(nodeRec{}) / 4)
 	edgeWords      = int(unsafe.Sizeof(edgeRec{}) / 4)
 )
@@ -76,6 +78,7 @@ func WriteSnapshot(w io.Writer, g *Graph) error {
 	sw.words(g.byName)
 	sw.u32(uint32(len(g.stale)))
 	sw.words(g.stale)
+	writeSums(&sw, g.sumOffs, g.sumBlob, g.sumNode, g.sumOff, g.sumEnt)
 	if sw.err != nil {
 		return sw.err
 	}
@@ -253,6 +256,7 @@ func readSnapshot(data []byte, mapped bool) (*Graph, error) {
 	g.fileIdx = r.words(int(r.u32()))
 	g.byName = r.words(n)
 	g.stale = r.words(int(r.u32()))
+	r.readSums(g)
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -394,7 +398,7 @@ func (g *Graph) check(nstr, blen int, pg *pacer) error {
 			return errors.New("stale list")
 		}
 	}
-	return nil
+	return g.checkSums()
 }
 
 func alignedCopy(data []byte) []byte {

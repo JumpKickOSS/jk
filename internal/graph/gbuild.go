@@ -351,6 +351,7 @@ func (b *gbuild) finish() *Graph {
 	g.edges = slices.Clip(slices.CompactFunc(b.edges, func(a, b edgeRec) bool { return ekey(&a) == ekey(&b) }))
 	b.nodes, b.edges, b.ext, b.extIx = nil, nil, nil, nil
 	g.index2()
+	g.summarize()
 	return g
 }
 

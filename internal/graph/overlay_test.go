@@ -378,6 +378,7 @@ func sameGraph(t *testing.T, what string, got, want *Graph) {
 	if !slices.Equal(got.Stale(), want.Stale()) {
 		t.Fatalf("%s: stale %v, want %v", what, got.Stale(), want.Stale())
 	}
+	sameSummaries(t, what, got, want)
 	var ids []string
 	names := map[string]bool{}
 	var files []string

@@ -378,6 +378,16 @@ func (g *Graph) ovReach(id string, dir Direction, maxHops int, keep func(string)
 // ovNodesFrom yields the merged nodes from base index i and live position j on, while
 // ok(id) holds.
 func (g *Graph) ovNodesFrom(i, j int, ok func(string) bool, yield func(Node) bool) {
+	g.ovIndicesFrom(i, j, ok, func(inSeg bool, k uint32) bool {
+		if inSeg {
+			return yield(g.ov.seg.node(k))
+		}
+		return yield(g.node(k))
+	})
+}
+
+// ovIndicesFrom is ovNodesFrom yielding each node's index: in the segment (inSeg) or the base.
+func (g *Graph) ovIndicesFrom(i, j int, ok func(string) bool, yield func(inSeg bool, k uint32) bool) {
 	o, s := g.ov, g.ov.seg
 	for {
 		for i < len(g.nodes) && g.shadowedAt(uint32(i)) {
@@ -385,18 +395,18 @@ func (g *Graph) ovNodesFrom(i, j int, ok func(string) bool, yield func(Node) boo
 		}
 		baseOK := i < len(g.nodes) && ok(g.str(g.nodes[i].ID))
 		ovOK := j < len(o.live) && ok(s.str(s.nodes[o.live[j]].ID))
-		var n Node
+		var more bool
 		switch {
 		case baseOK && (!ovOK || g.str(g.nodes[i].ID) < s.str(s.nodes[o.live[j]].ID)):
-			n = g.node(uint32(i))
+			more = yield(false, uint32(i))
 			i++
 		case ovOK:
-			n = s.node(o.live[j])
+			more = yield(true, o.live[j])
 			j++
 		default:
 			return
 		}
-		if !yield(n) {
+		if !more {
 			return
 		}
 	}

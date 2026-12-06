@@ -334,23 +334,8 @@ func scopedCoverage(g *graph.Graph, targets []graph.Node, schemes ...string) (gr
 	return c, gp
 }
 
-// packageOf is a symbol id's package ("<scheme> <manager> <name>"); "" for a local symbol and
-// for one whose package is not named ("." in place of the name: an unresolved import).
-func packageOf(id string) string {
-	sc, rest, ok := strings.Cut(id, " ")
-	if !ok || sc == "local" {
-		return ""
-	}
-	mgr, rest, ok := strings.Cut(rest, " ")
-	if !ok {
-		return ""
-	}
-	name, _, ok := strings.Cut(rest, " ")
-	if !ok || name == "." || name == "" {
-		return ""
-	}
-	return sc + " " + mgr + " " + name
-}
+// packageOf is a symbol id's package (graph.PackageOf).
+func packageOf(id string) string { return graph.PackageOf(id) }
 
 // CodeCoverage is the coverage of every code file in g, the files the walk skipped included, and
 // the sentence that says whether an answer over edges graded t is complete ("Complete: …" or "Not
@@ -361,7 +346,8 @@ func CodeCoverage(g *graph.Graph, t graph.Tally, what string) (graph.Coverage, s
 }
 
 // Warm computes what the first usages question on g would otherwise compute (every code file's
-// schemes, ~20 ms on a 50k-node graph), so a service can do it as soon as it has a new graph, and
+// schemes, from the file summaries g was built with), so a service can do it as soon as it has a
+// new graph, and
 // reports whether it computed it: false when it was already computed for g's contents (a mapped
 // file standing in for a warmed graph shares its memo, graph.Graph.StandIn).
 func Warm(g *graph.Graph) bool {
@@ -381,8 +367,8 @@ type codeFile struct {
 }
 
 // codeFilesOf is every code file of g with its schemes, in id order, computed once per graph's
-// contents (it reads every file's edges: ~20 ms on a 50k-node graph). A mapped graph's pages are
-// let go every 512 files as it goes, so the scan does not hold the whole file resident at once.
+// contents from the file summaries the graph was built with (graph.Graph.FileSummaries: some
+// words a file, not the files' edges).
 func codeFilesOf(g *graph.Graph) []codeFile {
 	return g.Memo(codeFilesKey, func() any { return scanCodeFiles(g) }).([]codeFile)
 }
@@ -390,62 +376,40 @@ func codeFilesOf(g *graph.Graph) []codeFile {
 const codeFilesKey = "query.codeFiles"
 
 // scanCodeFiles is codeFilesOf computed. Its strings are copies: the memo outlives g when a
-// mapped file stands in for it.
+// mapped file stands in for it. A file's schemes are those of the symbols it declares, else of
+// those it refers to (none when it names no symbol at all).
 func scanCodeFiles(g *graph.Graph) []codeFile {
 	var out []codeFile
-	n := 0
-	g.IDPrefix("file:", func(nd graph.Node) bool {
-		if nd.Kind == FileKindCode {
-			cf := codeFile{path: strings.Clone(nd.File), tier: nd.Tier, partial: nd.Partial}
-			cf.schemes, cf.own, cf.uses = fileSchemes(g, nd.File)
-			out = append(out, cf)
+	names := map[string]string{} // one copy of each scheme and package
+	clone := func(list []string) []string {
+		if len(list) == 0 {
+			return nil
 		}
-		if n++; n%512 == 0 {
-			g.DropResident()
+		c := make([]string, len(list))
+		for i, s := range list {
+			k, ok := names[s]
+			if !ok {
+				k = strings.Clone(s)
+				names[k] = k
+			}
+			c[i] = k
 		}
+		return c
+	}
+	g.FileSummaries(func(f graph.FileSummary) bool {
+		if f.Kind != FileKindCode {
+			return true
+		}
+		cf := codeFile{path: strings.Clone(f.Path), tier: f.Tier, partial: f.Partial}
+		cf.schemes = clone(f.Names[graph.DeclScheme])
+		if len(cf.schemes) == 0 {
+			cf.schemes = clone(f.Names[graph.RefScheme])
+		}
+		cf.own, cf.uses = clone(f.Names[graph.OwnPackage]), clone(f.Names[graph.UsedPackage])
+		out = append(out, cf)
 		return true
 	})
 	return out
-}
-
-// fileSchemes are the symbol schemes of the declarations in the file at p, else of the symbols it
-// references (none when it names no symbol at all); and the packages of its declarations and of
-// the symbols it references (packageOf).
-func fileSchemes(g *graph.Graph, p string) (schemes, own, uses []string) {
-	var out, refs []string
-	add := func(list []string, sc string) []string {
-		if slices.Contains(list, sc) {
-			return list
-		}
-		return append(list, strings.Clone(sc)) // sc is the graph's, valid only in the call
-	}
-	g.FileTargets(p, func(to, rel string) bool {
-		if graph.TypeOf(to) != graph.SymbolNode {
-			return true
-		}
-		sc, _, ok := strings.Cut(to, " ")
-		pkg := packageOf(to)
-		switch {
-		case !ok:
-		case rel != graph.RelContains:
-			if sc != "local" {
-				refs = add(refs, sc)
-			}
-			if pkg != "" {
-				uses = add(uses, pkg)
-			}
-		default:
-			out = add(out, sc)
-			if pkg != "" {
-				own = add(own, pkg)
-			}
-		}
-		return true
-	})
-	if len(out) == 0 {
-		return refs, own, uses
-	}
-	return out, own, uses
 }
 
 // schemesOf are the symbol schemes of nodes (none for anchors and files).

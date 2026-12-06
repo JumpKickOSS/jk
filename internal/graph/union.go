@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"container/heap"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"slices"
@@ -490,6 +491,21 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 		sw.u32(sid(st.Unit))
 		sw.u32(sid(st.Path))
 	}
+	// File summaries: a file's edges are all in the segment of its own facts, so each file node's
+	// summary is that segment's, as it is.
+	var sums sumSection
+	for s, g := range segs {
+		for k, i := range g.sumNode {
+			sums.add(u.nodeMap[s][i], g, g.sumEnt[g.sumOff[k]:g.sumOff[k+1]])
+		}
+	}
+	sums.sort()
+	for k := 1; k < len(sums.nodes); k++ {
+		if sums.nodes[k] == sums.nodes[k-1] {
+			return fmt.Errorf("graph: two segments summarise file node %d", sums.nodes[k])
+		}
+	}
+	sums.write(&sw)
 	if sw.err != nil {
 		return sw.err
 	}

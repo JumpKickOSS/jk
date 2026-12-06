@@ -573,6 +573,25 @@ func (m *merge) write(w io.Writer) error {
 		sw.u32(m.strID(s.Unit))
 		sw.u32(m.strID(s.Path))
 	}
+	// File summaries: a changed file's from the overlay, any other's from the base (as fileIdx).
+	// The merged nodes are in id order: the file nodes are one run of them.
+	idAt := func(k int) string {
+		if s := m.nodes[k]; s&ovBit != 0 {
+			return m.seg.str(m.seg.nodes[m.ov.live[s&^ovBit]].ID)
+		} else {
+			return g.str(g.nodes[s].ID)
+		}
+	}
+	var sums sumSection
+	for k := sort.Search(n, func(k int) bool { return idAt(k) >= "file:" }); k < n; k++ {
+		p, ok := PathOfFileID(idAt(k))
+		if !ok {
+			break
+		}
+		src, ents := g.fileEntries(p)
+		sums.add(uint32(k), src, ents)
+	}
+	sums.write(&sw)
 	if sw.err != nil {
 		return sw.err
 	}
