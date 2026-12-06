@@ -427,12 +427,12 @@ func (a *App) dispatch(ctx context.Context, c *Command, qualified string, args s
 func (a *App) withGlobals(c *Command) spec {
 	own := map[string]bool{}
 	for i := range c.Options {
-		for _, n := range c.Options[i].AllNames() {
+		for _, n := range c.Options[i].Names {
 			own[n] = true
 		}
 	}
 	for i := range a.Globals {
-		for _, n := range a.Globals[i].AllNames() {
+		for _, n := range a.Globals[i].Names {
 			if own[n] {
 				panic(fmt.Sprintf("command '%s' declares option %s, which collides with the global option %s — rename the command's option", c.Name, n, n))
 			}
@@ -447,14 +447,14 @@ func (a *App) withGlobals(c *Command) spec {
 func (a *App) Validate() error {
 	globals := map[string]bool{}
 	for i := range a.Globals {
-		for _, n := range a.Globals[i].AllNames() {
+		for _, n := range a.Globals[i].Names {
 			globals[n] = true
 		}
 	}
 	var walk func(c *Command, q string) error
 	walk = func(c *Command, q string) error {
 		for i := range c.Options {
-			for _, n := range c.Options[i].AllNames() {
+			for _, n := range c.Options[i].Names {
 				if globals[n] {
 					return fmt.Errorf("`%s` declares %s, which the global options also declare", q, n)
 				}

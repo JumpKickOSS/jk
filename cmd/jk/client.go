@@ -95,7 +95,7 @@ type client struct {
 func globalOpts() []args.Opt {
 	return []args.Opt{
 		args.Flag("Redo every action, bypassing the action cache", "-F", "--force"),
-		args.Flag("Redo every action (as -F: fetched packages are verified by digest, never fetched again)", "-r", "--redo").Alias("--rebuild"),
+		args.Flag("Redo every action (as -F: fetched packages are verified by digest, never fetched again)", "-r", "--redo"),
 		args.Value("<FORMAT>", "Output format: text (default) or jsonl", "-O", "--output"),
 		args.Flag("Terse run report; no progress", "-a", "--agent"),
 		args.Flag("Suppress informational output", "-q", "--quiet"),
@@ -142,9 +142,7 @@ func (c *client) app() *args.App {
 		Out:     c.stdout,
 		Err:     c.stderr,
 		VerbAliases: map[string][]string{
-			"engine":  {"daemon"}, // the earlier client's name for it
-			"package": {"build"},
-			"inspect": {"tasks", "inspect"}, // the earlier client's spelling
+			"package": {"build"}, // Maven's word for it
 		},
 	}
 	a.VersionLines = c.versionLines

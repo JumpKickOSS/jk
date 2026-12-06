@@ -36,7 +36,7 @@ func (c *client) projectCommands() []*args.Command {
 			args.Value("<LAYOUT>", "The source tree's shape, the template's word (traditional, simple)", "-L", "--layout"),
 			args.Flag("The app template (the default); --no-executable is -t library", "-e", "--executable").Negate(),
 			args.Flag("The build-plugin template: -t plugin", "-P", "--plugin"),
-			args.Flag("A project of its own, even inside a workspace", "-N", "--no-module").Alias("--no-member"),
+			args.Flag("A project of its own, even inside a workspace", "-N", "--no-member"),
 			args.Flag("Show what would be written; write nothing", "--dry-run"),
 		}
 	}
@@ -186,7 +186,7 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 	layout, _ := inv.Value("layout")
 	req := protocol.NewProjectParams{
 		Dir: cwd, Target: target, Name: name, Template: templateOf(inv), Lang: lang, Layout: layout,
-		Params: params, NoMember: inv.IsSet("no-module"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"),
+		Params: params, NoMember: inv.IsSet("no-member"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"),
 	}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {

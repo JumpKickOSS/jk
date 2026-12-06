@@ -334,7 +334,7 @@ func TestStatus(t *testing.T) {
 	}
 	h = newHarness(t, nil)
 	h.d.running = true
-	if code := h.run("engine"); code != 0 { // the earlier client's name, and status is the group's default
+	if code := h.run("daemon"); code != 0 { // status is the group's default
 		t.Errorf("exit %d", code)
 	}
 	for _, want := range []string{
@@ -376,7 +376,7 @@ func TestDaemonLifecycle(t *testing.T) {
 		t.Errorf("start again %d %q", code, h.out.String())
 	}
 	h.out.b.Reset()
-	if code := h.run("engine", "stop", "-n"); code != 0 || !strings.Contains(h.out.String(), "jk: x Daemon > Daemon stopped. Ran for 1m 0s.") {
+	if code := h.run("daemon", "stop", "-n"); code != 0 || !strings.Contains(h.out.String(), "jk: x Daemon > Daemon stopped. Ran for 1m 0s.") {
 		t.Errorf("stop %d %q", code, h.out.String())
 	}
 	if len(h.d.shutdowns) != 1 || h.d.shutdowns[0].Mode != "now" {

@@ -323,13 +323,7 @@ func (c *client) kindVerb(ctx context.Context, argv []string, name string, rest 
 	sub, tail := "list", rest
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		sub, tail = rest[0], rest[1:]
-		if s, ok := toolchainAlias[sub]; ok {
-			sub = s
-		}
 	}
 	out := append(slices.Clone(argv[:at]), "toolchain", sub, name)
 	return c.app().Run(ctx, append(out, tail...)), true
 }
-
-// toolchainAlias are the earlier client's other words for the subcommands.
-var toolchainAlias = map[string]string{"add": "install", "remove": "uninstall", "rm": "uninstall", "del": "uninstall", "ls": "list"}

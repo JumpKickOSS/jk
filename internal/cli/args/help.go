@@ -26,7 +26,7 @@ type Group struct {
 
 // RenderHelp is the help screen of one command: description, usage line, then the Parameters,
 // Options, Commands and Global options sections that have rows. Hidden options, parameters and
-// subcommands are left out, and so are option aliases.
+// subcommands are left out.
 func RenderHelp(c *Command, qualified string, globals []Opt, p Painter) string {
 	var b strings.Builder
 	desc := descLines(c.Help)

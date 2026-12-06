@@ -22,7 +22,7 @@ func (s spec) byName() map[string]*Opt {
 	m := make(map[string]*Opt)
 	for i := range s.opts {
 		o := &s.opts[i]
-		for _, n := range o.AllNames() {
+		for _, n := range o.Names {
 			m[n] = o
 		}
 	}

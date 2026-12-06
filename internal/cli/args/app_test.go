@@ -25,7 +25,7 @@ func fixtureGlobals() []Opt {
 	}
 	return []Opt{
 		Flag("Redo work and re-fetch deps (bypass caches)", "-F", "--force"),
-		Flag("Redo work without re-fetching deps", "-r", "--redo").Alias("--rebuild"),
+		Flag("Redo work without re-fetching deps", "-r", "--redo"),
 		Value("<FORMAT>", "Output format: text (default) or jsonl", "-O", "--output"),
 		Flag("Terse run report; no progress", "-a", "--agent"),
 		Flag("Suppress informational output", "-q", "--quiet"),
@@ -41,7 +41,7 @@ func fixtureGlobals() []Opt {
 		Flag("Skip jk.toml discovery; use defaults", "-H", "--no-config"),
 		Value("<DIR>", "Change to this directory before running", "-C", "--dir"),
 		Value("<N>", "Module/worker concurrency (0=max, 1=serial)", "-j", "--jobs").Validate(jobs),
-		Value("<PCT>", "Worker-JVM max heap as % of RAM", "-K", "--ram-percent").Alias("--max-ram-percent").Validate(ram),
+		Value("<PCT>", "Worker-JVM max heap as % of RAM", "-K", "--ram-percent").Validate(ram),
 		Value("<spec>", "JDK for this run; overrides project pins", "-J", "--jdk"),
 		Value("<spec>", "GraalVM for jk native / GRAALVM_HOME", "-G", "--graal"),
 		Value("<ARG>", "Extra worker-JVM flag (repeatable)", "-Q", "--jvm-arg").Repeat(),
@@ -533,10 +533,6 @@ Global options:
 	}
 	if h := RenderHelp(demo, "jk demo", nil, Plain); strings.Contains(h, "--secret") || strings.Contains(h, "Global options:") {
 		t.Fatalf("hidden: %s", h)
-	}
-	redo := &Command{Name: "build", Help: "Build", Options: []Opt{Flag("Redo work", "-r", "--redo").Alias("--rebuild")}}
-	if h := RenderHelp(redo, "jk build", nil, Plain); !strings.Contains(h, "-r, --redo") || strings.Contains(h, "--rebuild") {
-		t.Fatalf("alias in help: %s", h)
 	}
 	req := &Command{Name: "add", Help: "Add a dep", Params: []Param{{Name: "coord", Arity: One}}}
 	if h := RenderHelp(req, "jk add", nil, Plain); !strings.Contains(h, "Usage: jk add <coord> [OPTIONS]") {

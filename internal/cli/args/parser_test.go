@@ -78,7 +78,7 @@ func TestParseOptions(t *testing.T) {
 	profile := cmd([]Opt{Value("<name>", "profile", "--profile")})
 	workers := cmd([]Opt{Value("<N>", "workers", "-w", "--workers")})
 	exec := cmd([]Opt{Flag("executable", "--executable").Negate()})
-	redo := cmd([]Opt{Flag("Redo work", "-r", "--redo").Alias("--rebuild")})
+	redo := cmd([]Opt{Flag("Redo work", "-r", "--redo")})
 	flat := cmd([]Opt{Flag("flatten", "--flatten"), Flag("stack", "--stack")})
 	flatExact := cmd([]Opt{Flag("flat", "--flat"), Flag("flatten", "--flatten")})
 	scopes := cmd([]Opt{Value("<scopes>", "scopes", "--scopes")})
@@ -107,10 +107,9 @@ func TestParseOptions(t *testing.T) {
 		{"bundled shorts q", qv, []string{"-qv"}, flag("quiet", true)},
 		{"bundled shorts v", qv, []string{"-qv"}, flag("verbose", true)},
 		{"absent flag", qv, nil, flag("quiet", false)},
-		{"alias primary", redo, []string{"--redo"}, flag("redo", true)},
-		{"alias short", redo, []string{"-r"}, flag("redo", true)},
-		{"alias name", redo, []string{"--rebuild"}, flag("redo", true)},
-		{"alias prefix", redo, []string{"--reb"}, flag("redo", true)},
+		{"long name", redo, []string{"--redo"}, flag("redo", true)},
+		{"short name", redo, []string{"-r"}, flag("redo", true)},
+		{"long prefix", redo, []string{"--red"}, flag("redo", true)},
 		{"short value separate", workers, []string{"-w", "4"}, val("workers", "4")},
 		{"short value attached", workers, []string{"-w4"}, val("workers", "4")},
 		{"long value equals", workers, []string{"--workers=8"}, val("workers", "8")},

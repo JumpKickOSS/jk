@@ -46,8 +46,6 @@ type Opt struct {
 	// Names are the primary names shown in help, e.g. "-q", "--quiet". The longest "--" name is
 	// canonical.
 	Names []string
-	// Aliases are accepted by the parser but never shown.
-	Aliases []string
 	// Label is the value's label in help, e.g. "<FILE>"; empty for a flag.
 	Label string
 	// Help is the description (first line shown in option rows).
@@ -98,20 +96,8 @@ func (o Opt) SplitOn(delim string) Opt { o.Repeatable = true; o.Split = delim; r
 // WithFallback makes the value optional.
 func (o Opt) WithFallback(v string) Opt { o.HasFallback = true; o.Fallback = v; return o }
 
-// Alias adds hidden names.
-func (o Opt) Alias(names ...string) Opt {
-	o.Aliases = append(append([]string(nil), o.Aliases...), names...)
-	return o
-}
-
 // Validate sets the value check.
 func (o Opt) Validate(check func(string) string) Opt { o.Check = check; return o }
-
-// AllNames is the primary names then the aliases.
-func (o *Opt) AllNames() []string {
-	out := make([]string, 0, len(o.Names)+len(o.Aliases))
-	return append(append(out, o.Names...), o.Aliases...)
-}
 
 // Canonical is the key the option's values are stored under: the longest primary "--" name (else
 // the last name) without its dashes.

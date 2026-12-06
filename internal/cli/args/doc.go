@@ -11,7 +11,7 @@
 //   - A token that does not start with "-", or is exactly "-", is positional.
 //   - "--" ends option parsing; everything after it is positional.
 //   - "--name" and "--name=value" name a long option. The name may be any unique prefix of an
-//     option's names (primary or alias); an exact name always wins over a prefix, and names that
+//     option's names; an exact name always wins over a prefix, and names that
 //     bind the same option never make a prefix ambiguous.
 //   - "--no-name" turns off a negatable flag "--name" (exact or unique prefix of it).
 //   - A flag given an inline value reads it as a boolean (true/false, yes/no, on/off, 1/0).
