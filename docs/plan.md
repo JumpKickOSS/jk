@@ -799,7 +799,10 @@ Java declaration misses (a plugin descriptor under the root's `plugins/` or a `j
 member: a changed member/read is caught only when another miss replays to the host; extra sources
 outside a member are covered because they arrive as digest inputs; `$JK_STORE_DIR` set away from
 the home); a daemon-scoped host (`host.scope`); pressure shedding is unit-tested with a fake
-source, never seen under real pressure.
+source. Under real outside load (branch `aimd`'s contention rig, `docs/design/leases.md` section
+20) it never fired: in a memory-limited scope the kernel OOM-killed test JVMs at a PSI `some avg10`
+of 0 without swap, and with zram swap the squeeze that slowed two jobs by 15–31% read 1–8%, under
+the 10% warning. A lease budget cut under pressure (JK-1TG12) was measured there and dropped.
 
 **The manifest format** (`docs/manifest.md`). Done: one `jk.toml` whose top level holds only
 what every language has (identity, `pack`, `[workspace] members`, `[uses]`, `[env]`, `[config]`,

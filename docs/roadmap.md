@@ -446,6 +446,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Branch `oom-shape` (section 19, JK-PW64Q): a test JVM that ran out of heap without leaving the
   heap mark (CI: starved, HotSpot never ran `OnOutOfMemoryError`) climbs on its own death words;
   Metaspace, direct memory, threads and the array limit are named and never climbed.
+- **Capacity under outside memory load: measured, the AIMD budget cut dropped** (branch `aimd`,
+  JK-6SH00, JK-WP3BG, JK-1TG12, `docs/design/leases.md` section 20). A contention rig
+  (`TestContention`: real jobs beside a holder process, all inside one memory-limited scope)
+  records main's baseline: with 9 GiB held beside two jobs in a 10–12 GiB scope, walls rise 15–31%
+  and the pack host, sized to free memory at launch (1.0 GiB, quiet 4.0), dies of heap and is
+  rerun. A lease budget cut on PSI warn/critical never fired (PSI under 10% throughout, 0 at OOM
+  kills without swap); cut at 1%/5% it gave −7% medians, under the 15% bar, with twice the memory
+  holds. Left: launching a host at its remembered size under a squeeze, and the pressure file jkd
+  reads in cgroup mode (tickets).
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets

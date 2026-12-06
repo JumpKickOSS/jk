@@ -1051,3 +1051,130 @@ loops on the same CPUs, other workers' load besides): main, 2 CPUs and 3 loops, 
 (load 6.5–6.9). Every one of the 60 climbed once, 256 to 512 MiB, on its mark; none died unmarked,
 so the CI's death did not recur here and the words were not needed (the test now logs run 3's
 climb, and the JVM's whole output when the climb was read from words).
+
+## 20. Branch `aimd`: a lease budget cut under memory pressure, measured and dropped (JK-6SH00, JK-WP3BG, JK-1TG12)
+
+The question (the owner's): does cutting the lease budget multiplicatively under outside memory
+pressure and recovering it additively (an AIMD loop) make builds better under contention, at no
+cost on a quiet machine? The bar (JK-6SH00): contended median wall at least 15% lower or the
+scenario's failures gone, no scenario worse; quiet within 2%, peak within noise, no new waits or
+retries. **It does not clear it: dropped.** The rig and the measurements stay; the loop was built,
+measured and reverted (commits `b8f30744`, `4fd9d84a`, reverted in `e15f7c86`).
+
+**What jkd did before (main, unchanged).** The ledger's budget is fixed when jkd starts: RAM, or
+the tightest enclosing cgroup `memory.max`, less max(2 GiB, 10%) (`pipeline.New`,
+`proc.WorkersBudget`). Memory other processes hold is never charged against it. Pressure is PSI
+(`proc.LivePressure`: this process's cgroup `memory.pressure`, else `/proc/pressure/memory`),
+read at most every 5 s. `some avg10 >= 10%` is a warning, `full avg10 >= 10%` critical. Under a
+warning idle workers and hosts idle a minute are shed; under critical pressure every idle one is,
+and a new job waits at `MachineGate` (also while available memory is under 5%, at least 512 MiB)
+for up to 2 minutes. Overbooking stops unless pressure is normal. A running job keeps being granted
+leases up to the full budget. **And a worker or host is sized at launch to the machine's free
+memory** (`pack/sizing.go:offerFor`: available less max(2 GiB, 10%)): that is a multiplicative cut
+already, at launch, and it is what fails under contention (below).
+
+**The rig** (`e2e/contention_bench_test.go`, `TestContention`). The whole test binary runs in one
+scope, `systemd-run --user --scope -p MemoryMax=… -p MemorySwapMax=… -p OOMPolicy=continue`, so
+jkd's budget, its available memory and its PSI are the scope's and nothing else on the machine is
+squeezed (`OOMPolicy=continue`: by default systemd stops the whole scope at its first OOM kill).
+jkd shares the scope with the test binary, so its containment is
+`score-only (other processes share this cgroup)` and it reads the scope's `memory.pressure`.
+A holder (the test binary re-run as `JK_E2E_HOLD_BYTES`) keeps N GiB of incompressible anonymous
+memory from before the job to its end. Jobs: jk's Java tree cold `build -S`, assertj 3.27.6's
+`test --continue` cold (20,504 cases), and both at once in one daemon. Each run starts from the same
+state: jkd stopped, no action records or outputs, the journal as two teaching runs left it.
+Recorded: success, wall, the jkd tree's peak, the scope's peak (`memory.peak`, reset per run),
+OOM kills (`memory.events`), `core:memory-retry` warnings, memory holds (`step-waiting` for
+memory), give-ups, PSI stall seconds and the highest `avg10`, cuts. Alternated arms, the first arm
+rotating from pair to pair. The workstation: 24 cores, 30 GiB, zram swap 8 GiB, other workers
+beside (load 4–18 during the runs), every run under `/var/tmp/jkd-heavy.lock`.
+
+**The loop that was measured** (`JK_LEASE_PRESSURE`, off by default). The bytes new leases are
+granted from were multiplied by 0.75 on a warning and 0.5 on critical pressure, at most once per
+10 s window, never under 25% nor the largest held lease. 5% came back every 5 s of normal
+pressure. Ceilings, refusals and resizes kept the configured budget. A lease queued before a cut
+was held to the cut room when it headed the line, so no wait outlived what was held; no
+overbooking past a cut. The wait line and `jk daemon status` named the cut. Unit tests with a fake
+pressure source and clock covered each of these; they went with the revert. A second setting,
+`some=1,full=5`, cut at PSI avg10 of 1% and 5% instead of jkd's levels: the only tuning that
+changed anything, since the factors matter only once a cut fires.
+
+**Main's baseline** (the "off" arm; the same binary, switch off). A 6 GiB outside load in a 12 GiB
+scope cost nothing (both jobs 51.6 vs 50.1 s quiet, PSI 0). The quiet peaks of the jkd tree: jk's
+tree 1.8–2.2 GiB, assertj 2.8–3.5, both 4.0–4.6. What hurts main at 9 GiB beside the jobs:
+- **The pack host launched small.** Quiet, `jk-java` starts at a remembered 4.0 GiB ceiling; with
+  9 GiB held it starts at 1.0 GiB (sized to free memory), dies of `Java heap space` on the first
+  large compile or test drive, and the steps it ran are rerun at 2.0 GiB
+  (`core:memory-retry`; the raised ceiling is remembered). At 8 GiB the same at 1.8 GiB. This
+  accounts for every memory retry in the matrices, and for the slow outliers (78.1, 67.0, 86.6 s
+  against 45–56 s).
+- **OOM kills at no measurable pressure.** With no swap the kernel killed test JVMs
+  (`oom_score_adj` 800) while PSI `some avg10` read 0. With 3 GiB of zram swap the squeeze peaked
+  at `some avg10` 1–8% (once 14%) with 0.4–0.7 s of stall per run: under jkd's 10% warning.
+- Walls, both jobs: 44.1 → 50.7 s median at 9 GiB without swap (+15%), 46.1 → 60.4 with swap (+31%),
+  45.5 → 56.2 in the tuning set (+24%). assertj alone and jk's tree alone: 0–15% slower.
+
+**Run-to-run noise** (needed to read 2% or 15%). With the switch at jkd's levels, no cut fired in
+any run, so its "on" arm ran main's code: those pairs measure noise. Medians of three differed by
+up to 14.8% (both jobs quiet, 44.1 / 50.6 s) and single runs by up to 40% (a retry or not). The
+2% quiet bar cannot be resolved on this shared machine with three or five pairs; the contended
+failures come in one run of three to five.
+
+**The table** (median of the pairs, range, n; "retries" is warnings in runs; holds, kills and cuts
+summed over the runs; avg10 is the highest PSI `some avg10` seen, %):
+
+| set | job | outside load | off | on | Δ median | retries off / on | OOM kills | memory holds | max avg10 | cuts |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A: 12 GiB, no swap, jkd's levels | jk tree | quiet | 30.7 (30.5–32.7, 3) | 30.8 (30.6–31.6, 3) | +0.2% | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 |
+| | | 9 GiB | 33.3 (32.3–34.2, 3) | 32.2 (32.1–32.3, 3) | −3.3% | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 |
+| | assertj | quiet | 40.7 (38.1–41.9, 3) | 41.1 (38.0–43.0, 3) | +1.2% | 0 / 0 | 0 / 0 | 2 / 2 | 0 / 1 | 0 |
+| | | 8 GiB | 42.1 (37.7–42.5, 3) | 38.5 (37.8–42.2, 3) | −8.7% | 0 / 0 | 0 / 0 | 2 / 1 | 0 / 0 | 0 |
+| | | 9 GiB | 38.6 (38.3–39.0, 3) | 39.8 (37.5–40.0, 3) | +3.2% | 0 / 0 | 1 / 0 | 0 / 0 | 0 / 0 | 0 |
+| | both | quiet | 44.1 (43.2–50.3, 3) | 50.6 (44.2–51.2, 3) | +14.8% | 0 / 0 | 0 / 0 | 1 / 2 | 0 / 0 | 0 |
+| | | 8 GiB | 48.7 (45.3–67.0, 3) | 47.9 (44.8–67.2, 3) | −1.7% | 2 in 1 / 2 in 1 | 1 / 1 | 7 / 7 | 0 / 0 | 0 |
+| | | 9 GiB | 50.7 (46.6–78.1, 3) | 47.9 (47.7–48.5, 3) | −5.5% | 4 in 1 / 0 | 2 / 0 | 4 / 0 | 0 / 0 | 0 |
+| B: 10 GiB, 3 GiB zram swap, jkd's levels | jk tree | quiet | 31.7 (31.3–32.3, 3) | 30.8 (30.8–31.1, 3) | −2.7% | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 |
+| | | 9 GiB | 36.5 (36.0–37.2, 3) | 33.9 (33.5–35.3, 3) | −7.1% | 0 / 0 | 0 / 0 | 0 / 0 | 8 / 3 | 0 |
+| | assertj | quiet | 41.0 (38.2–41.5, 3) | 42.2 (37.6–43.1, 3) | +2.9% | 0 / 0 | 0 / 0 | 6 / 6 | 0 / 1 | 0 |
+| | | 8 GiB | 43.6 (39.4–44.0, 3) | 39.6 (38.7–41.9, 3) | −9.2% | 0 / 0 | 0 / 0 | 6 / 3 | 5 / 2 | 0 |
+| | | 9 GiB | 41.9 (41.5–42.0, 3) | 41.8 (41.5–48.5, 3) | −0.3% | 0 / 2 in 1 | 0 / 3 | 0 / 0 | 3 / 4 | 0 |
+| | both | quiet | 46.1 (44.4–49.3, 3) | 46.9 (43.7–50.2, 2) | +1.8% | 0 / 0 | 0 / 0 | 2 / 3 | 1 / 0 | 0 |
+| | | 8 GiB | 48.5 (46.2–50.8, 2) | 50.4 (49.2–51.5, 2) | +3.8% | 0 / 0 | 0 / 0 | 3 / 3 | 3 / 3 | 0 |
+| | | 9 GiB | 60.4 (59.7–61.1, 2) | 58.4 (58.3–58.5, 2) | −3.3% | 9 in 2 / 7 in 2 | 5 / 4 | 0 / 0 | 3 / 3 | 0 |
+| C: as B, cut at some 1% / full 5% | assertj | quiet | 41.5 (36.9–41.9, 5) | 40.1 (37.4–41.8, 5) | −3.3% | 0 / 0 | 0 / 0 | 9 / 11 | 0 / 0 | 0 |
+| | | 9 GiB | 44.0 (39.7–45.2, 5) | 40.8 (39.6–44.3, 5) | −7.2% | 0 / 0 | 1 / 0 | 15 / 16 | 14 / 3 | 14 |
+| | both | quiet | 45.5 (42.7–50.2, 5) | 49.5 (43.9–49.9, 5) | +8.7% | 0 / 0 | 0 / 0 | 3 / 6 | 0 / 1 | 0 |
+| | | 9 GiB | 56.2 (49.3–86.6, 5) | 51.9 (49.4–62.0, 5) | −7.6% | 3 in 1 / 0 | 0 / 0 | 10 / 22 | 3 / 6 | 15 |
+
+(A's jk tree and assertj at 8 GiB, B's jk tree at 8 GiB: within 2% both ways, left out. Set B lost
+its third pair of both jobs at 8 and 9 GiB, and one quiet run, to the harness's time limit; the
+interrupted run is excluded. Every other run succeeded: assertj 20,504 cases passed, jk's tree
+built.)
+
+**Verdict, by the bar.**
+- *At jkd's own levels the loop never acts:* 0 cuts in 51 runs. With no swap the kernel kills
+  before PSI moves; with zram swap the squeeze that slows a build by 15–30% and costs retries
+  reads 1–8% `some avg10`. Every off/on difference in sets A and B is noise.
+- *Cutting at 1% / 5%* fires 2–4 times in each loaded run and never in a quiet one. Medians
+  −7.2% (assertj) and −7.6% (both jobs): half the 15% asked, inside the noise measured above.
+  The retries went from one run in five (3 retries) to none in five, which chance alone gives a
+  third of the time at that rate. Memory holds doubled (10 → 22 for both jobs): the cut makes
+  steps wait, a new wait the bar does not allow. The cuts come 12, 22 and 32 s into a 50 s job
+  (a 10 s average read every 5 s), after most of a cold build's memory is taken.
+- *Quiet:* no cut fires, so there is no mechanism for a cost; but 2% cannot be shown here.
+
+**Why it cannot do much here.** What fails under outside load is a JVM sized too small at
+launch, not too many leases at once: the cut lowers what is granted, and a host sized to free
+memory still starts at 1.0 GiB. Leases that wait do not free the outside load's memory either.
+
+**What would help instead (tickets to file).**
+- *A host or worker is not launched below its remembered peak because free memory is short now*
+  (`offerFor`): launch at the learned size and let it wait for room (the gate), or leave the
+  ceiling and lower only the reservation; and an out-of-memory death of a host launched under its
+  remembered size retries at that size, not twice the cut one. Measure on this rig: both jobs at
+  9 GiB, retries and outliers.
+- *In cgroup mode jkd reads the wrong pressure file* (read from the code, not run):
+  `PlanContainment` moves jkd into `<own>/engine`, `ownCgroup` then names that group, and
+  `readPressure` reads `<own>/engine/memory.pressure`: jkd's own stalls, not its workers'
+  (`<own>/workers`) nor anything beside it. Shedding, the gate and overbooking go blind there;
+  read `<own>/memory.pressure` (the group jkd governs).

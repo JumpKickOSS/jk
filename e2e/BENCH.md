@@ -9210,3 +9210,44 @@ build has been about 5 s shorter on both arms since then.
 **Call: keep both.** The two rules make assertj's `jk test` 2.4 s faster warm (−7 %) and 1.9 s
 faster cold, in every pair. Every other row, the self-host cold wall and peak included, is level.
 Branch `sched-off` and the arms' worktrees were removed.
+
+## Branch `aimd`: builds beside outside memory load, and a lease budget cut under pressure (2026-12-06, JK-6SH00, JK-WP3BG, JK-1TG12)
+
+**The rig**, `TestContention` (`e2e/contention_bench_test.go`): real jobs (jk's Java tree cold
+`build -S`; assertj 3.27.6 `test --continue` cold, 20,504 cases; both at once in one daemon) while a
+holder keeps N GiB of incompressible memory, the whole test binary inside one memory-limited scope
+so the squeeze is the scope's and the machine's other work is never touched; every run from the
+same taught journal; alternated arms that differ only in a `JK_*` switch. One command:
+
+    systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue \
+      env JK_E2E_CONTEND=jk,assertj,two JK_E2E_CONTEND_HOLDS=0,8g,9g JK_E2E_CONTEND_PAIRS=3 \
+          'JK_E2E_CONTEND_ARMS=off=JK_X=0;on=JK_X=1' JK_E2E_CONTEND_WORK=<clone dir> JK_E2E_NETWORK=1 \
+          JK_E2E_RTBENCH_OUT=<dir> ./e2e.test -test.run 'TestContention$' -test.v
+
+(`OOMPolicy=continue`, or systemd stops the scope, test and all, at the first OOM kill.) Figures
+per run go to `runs.jsonl` and `summary.txt`: success, wall, jkd tree and scope peaks, OOM kills,
+memory retries, memory holds, give-ups, PSI stall time and highest `avg10`.
+
+**Main's baseline** (24 cores, 30 GiB, other workers beside, load 4–18; medians of 3):
+
+| scope | job | quiet | 8 GiB held | 9 GiB held | what hurt |
+|---|---|---|---|---|---|
+| 12 GiB, no swap | jk's tree | 30.7 s | 31.5 | 33.3 | nothing |
+| | assertj | 40.7 | 42.1 | 38.6 | 1 OOM kill in 3 runs, no failure |
+| | both | 44.1 | 48.7 (one run 67.0) | 50.7 (one run 78.1) | 1 run in 3: pack host rerun (2 and 4 memory retries) |
+| 10 GiB, 3 GiB zram | jk's tree | 31.7 | 32.6 | 36.5 | nothing |
+| | assertj | 41.0 | 43.6 | 41.9 | nothing |
+| | both | 46.1 | 48.5 | 60.4 (+31%) | every run: 4–5 memory retries, OOM kills |
+
+A 6 GiB load in the 12 GiB scope cost nothing. The failure under load is the pack host: quiet,
+`jk-java` starts at its remembered 4.0 GiB; with 9 GiB held, `offerFor` sizes it to free memory,
+1.0 GiB, and it dies of `Java heap space` on the first large compile and is rerun at 2.0 GiB.
+PSI hardly sees it: `some avg10` 0 at an OOM kill without swap, 1–8% (once 14%) with swap, against
+jkd's 10% warning. Noise: medians of three of the same code differed by up to 14.8%.
+
+**The loop** (JK-1TG12, `JK_LEASE_PRESSURE`: new grants from a budget cut ×0.75 on a warning, ×0.5
+on critical, once per 10 s, floor 25% and the largest held lease, +5% per 5 s normal) **was
+measured and dropped**: at jkd's levels it never cut (0 cuts in 51 runs); cutting at PSI 1% / 5%
+fired 2–4 times per loaded run and moved both jobs at 9 GiB 56.2 → 51.9 s and assertj 44.0 → 40.8 s
+(−7.6%, −7.2%; 5 pairs; the bar is 15%), retries one run in five → none in five (chance a third of
+the time), memory holds 10 → 22. Full table and reasons: `docs/design/leases.md` section 20.
