@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildEditor;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.Lockfile;

@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.JkBuild;
@@ -53,7 +54,7 @@ final class RootInheritance {
         for (int i = 0, n = Path.of(id).getNameCount(); i < n && root.getParent() != null; i++) root = root.getParent();
         Path toml = root.resolve(ManifestNames.MANIFEST);
         if (!Files.isRegularFile(toml)) return null;
-        String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml));
+        String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml), TABLES);
         // jk's model reads a module, which has a name; only the tables above are taken from it.
         return text.isBlank() ? null : JkBuildParser.parseLocal("name = \"workspace-root\"\n" + text, toml);
     }

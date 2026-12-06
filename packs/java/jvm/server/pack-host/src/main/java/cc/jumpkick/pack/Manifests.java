@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.ManifestOverlay;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.Request;
 import cc.jumpkick.host.ManifestNames;
 import java.io.IOException;

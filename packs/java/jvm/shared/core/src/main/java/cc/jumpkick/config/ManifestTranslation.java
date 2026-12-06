@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.pack;
+package cc.jumpkick.config;
 
-import cc.jumpkick.config.JkBuildParseException;
+import cc.jumpkick.model.JkBuild;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -11,42 +11,43 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.tomlj.Toml;
 import org.tomlj.TomlArray;
 import org.tomlj.TomlParseResult;
 import org.tomlj.TomlTable;
 
 /**
- * jkd's jk.toml format read as the flat text jk's own model knows: the pack's edge, so the engine
- * code this host reuses ({@code JkBuildParser}, {@code TomlScan} and everything above them) never
- * learns the new format.
+ * The jk.toml format read as the flat text jk's own model knows: the Java pack's one reader, so the
+ * engine code it reuses ({@link JkBuildParser}, {@link TomlScan} and everything above them) never
+ * learns the format. What writes a jk.toml (the import's renderer, the templates, {@code jk add})
+ * writes the format itself; nothing translates into it.
  *
- * <p>jkd's format keeps at the top level only what every language has and puts the JVM settings
- * under the pack's table, {@code [java]}. The translation is the inverse of jkd's rewriter
- * ({@code packs/java/manifest} in the jkd repository): {@code [java] version} becomes {@code java};
+ * <p>The format keeps at the top level only what every language has and puts the JVM settings
+ * under the pack's table, {@code [java]}. The reading: {@code [java] version} becomes {@code java};
  * every other {@code java.<key>} becomes {@code <key>}, so {@code [java.test]} and {@code
- * [java.publish]} merge back into {@code [test]} and {@code [publish]}; {@code [workspace.java]}
- * and {@code [profiles.<name>.java]} lose their {@code java} segment; and, for a workspace jk's
- * engine reads as its own (one with a jk-format lock), {@code [workspace] members} becomes {@code
- * modules}. A key written in both halves of a split table is an error.
+ * [java.publish]} merge into {@code [test]} and {@code [publish]}; {@code [workspace.java]} and
+ * {@code [profiles.<name>.java]} lose their {@code java} segment; and, for a workspace jk's engine
+ * reads as its own (one with a jk-format lock), {@code [workspace] members} becomes {@code modules}.
+ * A key written in both halves of a split table is an error.
  *
  * <p>The text is re-encoded: comments go, the order of keys within each table stays (dependency
- * order is classpath order), and positions in a message from jk's model refer to the translated
- * text, not the file.
+ * order is classpath order), and positions in a message from jk's model refer to the read text,
+ * not the file.
  */
-final class ManifestTranslation {
+public final class ManifestTranslation {
 
     private ManifestTranslation() {}
 
     /** The pack's table, and so the segment the translation removes. */
-    static final String PACK = "java";
+    public static final String PACK = "java";
 
     /**
      * {@code text} (jkd's format) as jk's flat format. {@code modules}: write {@code [workspace]
      * members} as {@code modules}, so jk's own workspace locator finds the root. Text that is not
      * valid TOML comes back unchanged, for jk's parser to report at its own position.
      */
-    static String toFlat(String text, boolean modules) {
+    public static String toFlat(String text, boolean modules) {
         TomlParseResult doc = Toml.parse(text);
         if (doc.hasErrors()) return text;
         Map<String, Object> out = new LinkedHashMap<>();
@@ -61,7 +62,7 @@ final class ManifestTranslation {
      * {@code exclude}): the text a root that lists itself is parsed with as the module it is, which
      * jk's model refuses beside those keys. Everything else of the root keeps its [workspace].
      */
-    static String withoutMemberList(String flat) {
+    public static String withoutMemberList(String flat) {
         StringBuilder b = new StringBuilder();
         boolean inWorkspace = false;
         for (String line : flat.split("\n", -1)) {
@@ -78,22 +79,26 @@ final class ManifestTranslation {
     }
 
     /**
-     * The tables of {@code text} (a root's manifest, in jkd's format or already flat) that its
-     * members inherit, as jk's flat text: the profiles, the test suites (with the rest of {@code
-     * [test]}, which nothing takes from a root), {@code [publish]}, {@code [image]} and {@code
-     * [env]} ({@link RootInheritance}). Everything else of the root (its own dependencies, its member
-     * list, another pack's tables) is left out, so the text parses as a module whatever the root
-     * holds. "" when it holds none of them or is not valid TOML.
+     * The tables of {@code text} (a root's manifest) named in {@code tables}, as jk's flat text: what
+     * a member inherits from its root (the pack host's {@code RootInheritance} names them). Everything
+     * else of the root (its own dependencies, its member list, another pack's tables) is left out, so
+     * the text parses as a module whatever the root holds. "" when it holds none of them or is not
+     * valid TOML.
      */
-    static String inheritedTables(String text) {
+    public static String inheritedTables(String text, Set<String> tables) {
         TomlParseResult doc = Toml.parse(text);
         if (doc.hasErrors()) return "";
         Map<String, Object> out = new LinkedHashMap<>();
         walk(doc, new ArrayList<>(), out, false);
-        out.keySet().retainAll(RootInheritance.TABLES);
+        out.keySet().retainAll(tables);
         StringBuilder b = new StringBuilder();
         emit(b, List.of(), out);
         return b.toString();
+    }
+
+    /** {@code text}, a jk.toml (a workspace root's members read as jk's {@code modules}), as jk's model. */
+    public static JkBuild parse(String text) {
+        return JkBuildParser.parse(toFlat(text, true));
     }
 
     private static void walk(TomlTable table, List<String> path, Map<String, Object> out, boolean modules) {

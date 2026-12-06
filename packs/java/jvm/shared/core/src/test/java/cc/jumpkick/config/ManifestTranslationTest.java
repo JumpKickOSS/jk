@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.pack;
+package cc.jumpkick.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.config.JkBuildParseException;
-import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestOverlay;
-import cc.jumpkick.config.TomlScan;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Files;
 import java.nio.file.Path;
