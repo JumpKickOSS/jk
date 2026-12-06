@@ -128,12 +128,12 @@ func TestARaisedCeilingIsAFloorOnTheWholeWorker(t *testing.T) {
 	launch := protocol.WorkerLaunch{Concurrency: 24, Reuse: "warm",
 		Memory: protocol.MemorySpec{DefaultBytes: 1 << 30, PerSlotBytes: 192 * mib}}
 	host := proc.HostMemory{Total: 64 << 30, Available: 60 << 30}
-	o, _ := offerFor(launch, 1<<30, 24, 0, 0, 0, host)
+	o, _ := offerFor(launch, 1<<30, 24, 0, 0, 0, 0, host)
 	if o.Slots != 24 || o.Size != (1<<30)+23*192*mib {
 		t.Fatalf("declared offer: %+v", o)
 	}
 	launch.Memory.MinBytes = 2 * o.Size
-	r, _ := offerFor(launch, 1<<30, 24, 0, 0, 0, host)
+	r, _ := offerFor(launch, 1<<30, 24, 0, 0, 0, 0, host)
 	if r.Slots != 24 || r.Size != 2*o.Size {
 		t.Fatalf("raised offer: %d slots at %s, want 24 at %s", r.Slots, proc.FormatBytes(r.Size), proc.FormatBytes(2*o.Size))
 	}

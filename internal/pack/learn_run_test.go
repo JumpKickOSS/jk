@@ -220,7 +220,7 @@ func TestAPlanningHostIsAdmittedBesideABuildOnASmallMachine(t *testing.T) {
 		Capacity: func() int64 { return budget }, Slots: func() int { return 8 }, WaitAtMost: 200 * time.Millisecond,
 	})
 	spec := protocol.MemorySpec{DefaultBytes: 1 << 30, MinBytes: 512 << 20, PerSlotBytes: 192 << 20}
-	declared := hostMemory(spec, 8, budget, host())
+	declared := hostMemory(spec, 8, budget, 0, host())
 	if declared <= 1<<30 {
 		t.Fatalf("the host is declared at %d MiB, want its slots' room above 1 GiB", declared>>20)
 	}

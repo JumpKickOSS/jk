@@ -3,6 +3,7 @@ package pack
 import (
 	"testing"
 
+	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
@@ -76,7 +77,7 @@ func TestOfferFor(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			o, ok := offerFor(tt.launch, tt.base, tt.cpus, tt.budget, tt.running, tt.capacity, tt.host)
+			o, ok := offerFor(tt.launch, tt.base, tt.cpus, tt.budget, tt.running, tt.capacity, 0, tt.host)
 			if o.Slots != tt.wantSlots || o.Size != tt.wantSize || ok != tt.wantOK {
 				t.Errorf("offer %d slots at %s, room %v; want %d at %s, %v",
 					o.Slots, proc.FormatBytes(o.Size), ok, tt.wantSlots, proc.FormatBytes(tt.wantSize), tt.wantOK)
@@ -89,19 +90,19 @@ func TestOfferFor(t *testing.T) {
 // keeps its declared size.
 func TestHostMemory(t *testing.T) {
 	plain := protocol.MemorySpec{DefaultBytes: 192 * proc.MiB}
-	if got := hostMemory(plain, 24, 0, proc.HostMemory{}); got != 192*proc.MiB {
+	if got := hostMemory(plain, 24, 0, 0, proc.HostMemory{}); got != 192*proc.MiB {
 		t.Errorf("a host without perSlotBytes: %d", got)
 	}
-	if got := hostMemory(protocol.MemorySpec{}, 24, 0, proc.HostMemory{}); got != DefaultHostMemory {
+	if got := hostMemory(protocol.MemorySpec{}, 24, 0, 0, proc.HostMemory{}); got != DefaultHostMemory {
 		t.Errorf("a host with no memory: %d", got)
 	}
 	serving := protocol.MemorySpec{DefaultBytes: proc.GiB, MinBytes: 512 * proc.MiB, PerSlotBytes: 192 * proc.MiB}
-	if got, want := hostMemory(serving, 24, 0, proc.HostMemory{}), proc.GiB+23*192*proc.MiB; got != want {
+	if got, want := hostMemory(serving, 24, 0, 0, proc.HostMemory{}), proc.GiB+23*192*proc.MiB; got != want {
 		t.Errorf("a host serving pools on 24 cores: %d, want %d", got, want)
 	}
 	// Short of memory: fewer slots, never under the default.
 	short := proc.HostMemory{Total: 16 * proc.GiB, Available: 3 * proc.GiB}
-	if got := hostMemory(serving, 24, 0, short); got != proc.GiB {
+	if got := hostMemory(serving, 24, 0, 0, short); got != proc.GiB {
 		t.Errorf("a host short of memory: %d, want the default %d", got, proc.GiB)
 	}
 }
@@ -117,5 +118,72 @@ func TestNodeCarriesCostLocks(t *testing.T) {
 	}
 	if n.Needs.Memory != 15 || n.Needs.Slots != 2 {
 		t.Fatalf("needs %+v", n.Needs)
+	}
+}
+
+// JK-91EC0: on the contention rig (a 10 GiB scope, 9 GiB held by another process) the Java pack's
+// host, offered 4 GiB with the memory free, was launched at 1 GiB, the free memory, died of heap on
+// its first large compile and ran again at 2 GiB. A host is launched at what it is remembered to
+// need however little is free (never above what it is offered with the memory free); with nothing
+// remembered, and on a quiet machine, its size is as before.
+func TestASqueezedHostLaunchesAtItsRememberedNeed(t *testing.T) {
+	const G, M = proc.GiB, proc.MiB
+	const key = "java/jk-java"
+	spec := protocol.MemorySpec{DefaultBytes: G, MinBytes: 512 * M, PerSlotBytes: 192 * M}
+	free := int64(9 * G)
+	leases := proc.NewLeases(proc.LeaseConfig{Capacity: func() int64 { return 8 * G }, Slots: func() int { return 24 }})
+	book := &fakeBook{}
+	m := New(Config{Memory: book, MemoryBudget: 8 * G, Leases: leases,
+		HostMemory: func() proc.HostMemory { return proc.HostMemory{Total: 10 * G, Available: free} }})
+	quiet := m.hostDeclared(key, spec)
+	if quiet != 4*G {
+		t.Fatalf("quiet: %s, want half the ledger's 8 GiB", proc.FormatBytes(quiet))
+	}
+	free = G
+	if got := m.hostDeclared(key, spec); got != G {
+		t.Errorf("squeezed, nothing remembered: %s, want the default 1 GiB as before", proc.FormatBytes(got))
+	}
+	book.Remember(key, journal.MemorySample{Peak: 2 * G, Ceiling: quiet})
+	need := 2*G + 2*G*15/100
+	if got := m.hostDeclared(key, spec); got != need {
+		t.Errorf("squeezed, a 2 GiB peak remembered: %s, want %s", proc.FormatBytes(got), proc.FormatBytes(need))
+	}
+	free = 9 * G
+	if got := m.hostDeclared(key, spec); got != quiet {
+		t.Errorf("quiet, a 2 GiB peak remembered: %s, want %s as before", proc.FormatBytes(got), proc.FormatBytes(quiet))
+	}
+	book.Remember(key, journal.MemorySample{Peak: 6 * G, Ceiling: 8 * G})
+	free = G
+	if got := m.hostDeclared(key, spec); got != quiet {
+		t.Errorf("squeezed, a 6 GiB peak remembered: %s, want no more than the quiet %s", proc.FormatBytes(got), proc.FormatBytes(quiet))
+	}
+}
+
+// A worker's remembered need lifts only the bound free memory puts on it: its pool's budget and
+// the ledger's capacity still hold it, and its slots are those the need pays for.
+func TestOfferForRememberedNeed(t *testing.T) {
+	const G, M = proc.GiB, proc.MiB
+	wide := protocol.WorkerLaunch{Concurrency: 8, Reuse: "warm",
+		Memory: protocol.MemorySpec{DefaultBytes: G, PerSlotBytes: 256 * M, MinBytes: 512 * M}}
+	squeezed := proc.HostMemory{Total: 16 * G, Available: 2 * G}
+	for _, c := range []struct {
+		name             string
+		budget, capacity int64
+		need             int64
+		wantSlots        int
+		wantSize         int64
+	}{
+		{"nothing remembered: free memory sizes it", 0, 0, 0, 1, G},
+		{"a need under the default changes nothing", 0, 0, 768 * M, 1, G},
+		{"the need, with the slots it pays for", 0, 0, 2 * G, 5, 2 * G},
+		{"between two slots' sizes", 0, 0, 2*G + 100*M, 5, 2*G + 100*M},
+		{"never past every slot it asks for", 0, 0, 16 * G, 8, G + 7*256*M},
+		{"never past the pool's budget", 2 * G, 0, 3 * G, 5, 2 * G},
+		{"never past half the ledger", 0, 3 * G, 3 * G, 3, G + 512*M},
+	} {
+		o, _ := offerFor(wide, G, 24, c.budget, 0, c.capacity, c.need, squeezed)
+		if o.Slots != c.wantSlots || o.Size != c.wantSize {
+			t.Errorf("%s: %d slots at %s, want %d at %s", c.name, o.Slots, proc.FormatBytes(o.Size), c.wantSlots, proc.FormatBytes(c.wantSize))
+		}
 	}
 }

@@ -105,6 +105,13 @@ func (m *Manager) hostLease(key string, declared int64, spec protocol.MemorySpec
 	return &workerMemory{key: key, base: mem, ceiling: mem, raised: raisedNow, oom: spec.OutOfMemory, limit: limit}, reserved
 }
 
+// hostDeclared is the size a host of key launches at under spec (hostMemory): sized to the machine
+// now, never under what the host is remembered to need because others hold its free memory.
+func (m *Manager) hostDeclared(key string, spec protocol.MemorySpec) int64 {
+	return hostMemory(spec, m.cfg.Leases.SlotCap(), m.cfg.Leases.CapacityBytes(),
+		rememberedNeed(m.recall(key), spec.MinBytes), m.cfg.HostMemory())
+}
+
 // remember records what the host process held at most, before its lease goes back.
 func (h *Host) remember(c *hostConn) {
 	if c.grant == nil || c.mem == nil {
@@ -478,7 +485,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 			return nil, err
 		}
 		d := h.disk
-		declared := hostMemory(d.Host.Memory, m.cfg.Leases.SlotCap(), m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
+		declared := m.hostDeclared(h.memoryKey(), d.Host.Memory)
 		// Leases that learn (learn.go), as for a worker: the ceiling is the declared size, or what
 		// a retry raised it to after the host died of memory serving a pool (the whole host, its
 		// slots' memory not added again); the reservation is what the host last held.

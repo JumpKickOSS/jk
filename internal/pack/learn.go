@@ -125,6 +125,13 @@ func firstReservation(spec protocol.MemorySpec, ceiling int64, raised bool) int6
 	return min(ceiling, max(spec.DefaultBytes, spec.MinBytes))
 }
 
+// rememberedNeed is what a process whose samples these are is remembered to need: its largest
+// remembered peak with memoryMargin, at least floor (reservation with no ceiling); 0 with no peak
+// remembered. Free memory short at launch never sizes it under this (offerFor).
+func rememberedNeed(samples []journal.MemorySample, floor int64) int64 {
+	return reservation(0, 0, floor, samples, 0)
+}
+
 // raisedCeiling is the ceiling a retry raised that the newest sample remembers, 0 for none.
 func raisedCeiling(samples []journal.MemorySample) int64 {
 	if len(samples) > 0 && samples[0].Raised {

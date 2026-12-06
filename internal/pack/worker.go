@@ -448,10 +448,11 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 		launch.Memory.MinBytes = max(launch.Memory.MinBytes, base)
 	}
 	size = base
+	need := rememberedNeed(samples, launch.Memory.MinBytes)
 	var offered proc.Offer
 	offer := func(running int64) (proc.Offer, bool) {
 		var ok bool
-		offered, ok = offerFor(launch, declared, m.cfg.Leases.SlotCap(), budget, running, m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
+		offered, ok = offerFor(launch, declared, m.cfg.Leases.SlotCap(), budget, running, m.cfg.Leases.CapacityBytes(), need, m.cfg.HostMemory())
 		return offered, ok
 	}
 	return pool.TakeShared(ctx, identity, size, offer, func(ctx context.Context) (*worker, error) {

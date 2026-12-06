@@ -72,7 +72,13 @@ func hostReserve(total int64) int64 { return max(2*proc.GiB, total/10) }
 // hostReserve, and half the lease ledger's capacity (0 for unknown: the host and other pools'
 // workers fit beside it), allow, never fewer than one. The size never goes below base or MinBytes.
 // false when the budget has no room for even a one-slot worker beside the running ones.
-func offerFor(launch protocol.WorkerLaunch, base int64, cpus int, budget, running, capacity int64, host proc.HostMemory) (proc.Offer, bool) {
+//
+// need is what the process is remembered to need (rememberedNeed; 0 for nothing remembered). Free
+// memory short now (memory others hold) never sizes it under need, nor under what it would be
+// offered with the memory free if that is less: a ceiling is a cap, not memory taken, and a
+// process launched under what its work needs dies of it and is run again larger, having held as
+// much in the end (JK-91EC0). The pool's budget and the ledger's capacity still bound it.
+func offerFor(launch protocol.WorkerLaunch, base int64, cpus int, budget, running, capacity, need int64, host proc.HostMemory) (proc.Offer, bool) {
 	slots := max(1, launch.Concurrency)
 	if launch.Reuse == "single" {
 		slots = 1
@@ -90,29 +96,38 @@ func offerFor(launch protocol.WorkerLaunch, base int64, cpus int, budget, runnin
 	if budget > 0 {
 		room = budget - max(0, running)
 	}
-	if host.Available > 0 {
-		free := host.Available - hostReserve(host.Total)
-		if room < 0 || free < room {
-			room = max(0, free)
-		}
-	}
 	if capacity > 0 && (room < 0 || capacity/2 < room) {
 		room = capacity / 2
 	}
-	if room >= 0 {
-		for slots > 1 && size(slots) > room {
-			slots--
+	fit := func(room int64) int {
+		n := slots
+		if room >= 0 {
+			for n > 1 && size(n) > room {
+				n--
+			}
+		}
+		return n
+	}
+	// What it is offered with the host's memory free, and the least the host's free memory now
+	// may size it at: what it is remembered to need, never more than that offer.
+	floor := min(max(0, need), size(fit(room)))
+	if host.Available > 0 {
+		free := max(0, host.Available-hostReserve(host.Total), floor)
+		if room < 0 || free < room {
+			room = free
 		}
 	}
+	slots = fit(room)
 	ok := budget <= 0 || size(1) <= budget-max(0, running)
-	return proc.Offer{Slots: slots, Size: size(slots)}, ok
+	return proc.Offer{Slots: slots, Size: max(size(slots), floor)}, ok
 }
 
 // hostMemory is a host process's memory (its lease and ${memoryBytes}): its spec's default, or
 // DefaultHostMemory. A host whose spec has perSlotBytes serves pools on its own slots (servedBy
 // host) and is sized as a worker of them would be: a slot per core, each past the first adding
-// perSlotBytes, within maxBytes, the host's free memory and the ledger's capacity (offerFor).
-func hostMemory(spec protocol.MemorySpec, cpus int, capacity int64, host proc.HostMemory) int64 {
+// perSlotBytes, within maxBytes, the host's free memory and the ledger's capacity, never under
+// need, what the host is remembered to need, because free memory is short (offerFor).
+func hostMemory(spec protocol.MemorySpec, cpus int, capacity, need int64, host proc.HostMemory) int64 {
 	mem := spec.DefaultBytes
 	if mem <= 0 {
 		mem = DefaultHostMemory
@@ -120,7 +135,7 @@ func hostMemory(spec protocol.MemorySpec, cpus int, capacity int64, host proc.Ho
 	if spec.PerSlotBytes <= 0 {
 		return mem
 	}
-	o, _ := offerFor(protocol.WorkerLaunch{Concurrency: max(1, cpus), Memory: spec}, mem, cpus, 0, 0, capacity, host)
+	o, _ := offerFor(protocol.WorkerLaunch{Concurrency: max(1, cpus), Memory: spec}, mem, cpus, 0, 0, capacity, need, host)
 	return max(mem, o.Size)
 }
 
