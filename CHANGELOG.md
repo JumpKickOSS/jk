@@ -71,6 +71,12 @@ packs are 0.70.2's, byte for byte). Two things to know:
   an ABI edit 10.5 → 8.2–8.5 s. The cost: on 6 CPUs that edit's peak memory rose (median 1,134 →
   1,247 MiB), released when the daemon settles (`e2e/BENCH.md`, "Branch `jit-cpu`", "Branch
   `jit-peaks`").
+- **The build scheduler starts the longest chain first and leaves it room.** Among steps ready
+  at once, the one with the longest chain of work still behind it (by the times jkd remembers) is
+  admitted first, and while a chain far longer than the rest runs, steps off it leave it part of
+  the slots. assertj's `jk test`, five alternated pairs: a median 34.99 → 32.64 s with a warm
+  store and 33.99 → 32.06 s with a cold one, faster in every pair; jk's own tree, commons-text and
+  the edit loops level (`e2e/BENCH.md`, "sched-validate").
 - **At most two idle Java pack JVMs across workspaces.** A daemon that built many workspaces in turn
   kept one JVM per workspace until each idled out (ten minutes). It now keeps two idle ones of a
   pack, shutting down the least recently used past that (`JK_PACK_IDLE_HOSTS` in jkd's environment
