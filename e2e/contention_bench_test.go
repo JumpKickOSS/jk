@@ -98,8 +98,9 @@ func contendBurn(n int) {
 // in bytes ("0,6g": quiet and 6 GiB), JK_E2E_CONTEND_HOLD_AT the seconds into the job the holder
 // starts (0: before it), JK_E2E_CONTEND_ARMS the arms as jkd environments ("off=JK_X=0;on=JK_X=1";
 // one arm, "main", with nothing added, by default), JK_E2E_CONTEND_PAIRS the rounds (3). Every run starts from the same
-// state: jkd stopped, no action records or outputs, the journal as the teaching runs left it. The
-// figures go to JK_E2E_RTBENCH_OUT (runs.jsonl, summary.txt, each run's output and jkd log).
+// state: jkd stopped, no action records or outputs, the journal as its arm's teaching runs left it. The
+// figures go to JK_E2E_RTBENCH_OUT (runs.jsonl, summary.txt, each run's output and jkd log, and the
+// journal's remembered memory figures after teaching and after each run).
 func TestContention(t *testing.T) {
 	scen := os.Getenv("JK_E2E_CONTEND")
 	if scen == "" {
@@ -189,26 +190,9 @@ func TestContention(t *testing.T) {
 		}
 		return []string{s}
 	}
-	// Teaching: each tree's job once (fetches what it needs; jkd learns its peaks), then the journal
-	// is kept as every measured run starts from it.
-	for _, name := range []string{"jk", "assertj"} {
-		if trees[name] == "" {
-			continue
-		}
-		r := e.jk(trees[name], cmds[name]...)
-		out.logf(t, "teach %s: exit %d, %.1f s", name, r.code, r.wall.Seconds())
-		if r.code != 0 && r.code != 4 {
-			t.Fatalf("teaching %s: %s", name, r)
-		}
-	}
-	stopAndWait(t, e)
 	journal := filepath.Join(e.home, "journal")
-	taught := filepath.Join(filepath.Dir(e.home), "journal-taught")
-	if err := os.CopyFS(taught, os.DirFS(journal)); err != nil {
-		t.Fatal(err)
-	}
-	reset := func() {
-		stopAndWait(t, e)
+	// wipe leaves what a cold run starts from: no action records, outputs or journal.
+	wipe := func() {
 		dirs := []string{filepath.Join(e.home, "cache", "actions"), journal}
 		for _, tr := range trees {
 			dirs = append(dirs, e.out(tr))
@@ -218,12 +202,58 @@ func TestContention(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := os.CopyFS(journal, os.DirFS(taught)); err != nil {
+	}
+	// Teaching, per arm (what an arm changes may change what jkd remembers): each tree's job once
+	// under the arm's environment (the first fetches what they need; jkd learns their peaks), then
+	// the journal is kept as every measured run of the arm starts from it.
+	stopAndWait(t, e)
+	imported := filepath.Join(filepath.Dir(e.home), "journal-imported") // as the imports left it
+	if err := os.CopyFS(imported, os.DirFS(journal)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	base := slices.Clone(e.vars)
+	taught := make([]string, len(arms))
+	for i, a := range arms {
+		wipe()
+		if err := os.CopyFS(journal, os.DirFS(imported)); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
+		}
+		e.vars = slices.Clone(base)
+		if a.env != "" {
+			e.vars = append(e.vars, a.env)
+		}
+		for _, name := range []string{"jk", "assertj"} {
+			if trees[name] == "" {
+				continue
+			}
+			r := e.jk(trees[name], cmds[name]...)
+			out.logf(t, "teach %s (%s): exit %d, %.1f s", name, a.name, r.code, r.wall.Seconds())
+			if r.code != 0 && r.code != 4 {
+				t.Fatalf("teaching %s: %s", name, r)
+			}
+		}
+		stopAndWait(t, e)
+		keepRemembered(out, journal, "teach-"+a.name)
+		taught[i] = filepath.Join(filepath.Dir(e.home), fmt.Sprintf("journal-taught-%d", i))
+		if err := os.CopyFS(taught[i], os.DirFS(journal)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last := "" // the run whose remembered figures reset keeps, once its daemon has stopped
+	reset := func(arm int) {
+		stopAndWait(t, e)
+		if last != "" {
+			keepRemembered(out, journal, last)
+			last = ""
+		}
+		wipe()
+		if arm >= 0 {
+			if err := os.CopyFS(journal, os.DirFS(taught[arm])); err != nil {
+				t.Fatal(err)
+			}
 		}
 		_ = os.Remove(transport.Paths(e.home).Log)
 	}
-	base := slices.Clone(e.vars)
 	runs, err := os.OpenFile(filepath.Join(outDir(out, t), "runs.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -234,20 +264,22 @@ func TestContention(t *testing.T) {
 		for _, s := range scenarios {
 			for _, hold := range holds {
 				for i := range arms {
-					a := arms[(i+pair-1)%len(arms)] // the first arm alternates from pair to pair
-					reset()
+					ai := (i + pair - 1) % len(arms) // the first arm alternates from pair to pair
+					a := arms[ai]
+					reset(ai)
 					e.vars = slices.Clone(base)
 					if a.env != "" {
 						e.vars = append(e.vars, a.env)
 					}
 					rec := contendRun(t, e, out, s, jobs(s), trees, cmds, hold, holdAt, a.name, pair, cg)
+					last = fmt.Sprintf("%s-%s-%s-%d", s, sizeTag(hold), a.name, pair)
 					b, _ := json.Marshal(rec)
 					fmt.Fprintln(runs, string(b))
 				}
 			}
 		}
 	}
-	reset()
+	reset(-1)
 }
 
 // contendRec is one run's figures.
@@ -449,6 +481,17 @@ func sizeTag(n int64) string {
 		return "quiet"
 	}
 	return fmt.Sprintf("%gg", float64(n)/(1<<30))
+}
+
+// keepRemembered keeps what jkd remembers of memory per workspace (the journal's memory.json, written
+// as hosts and workers end, so read once the daemon has stopped) as <tag>-memory-<workspace>.json.
+func keepRemembered(out *rtOut, journal, tag string) {
+	_ = filepath.WalkDir(journal, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && d.Name() == "memory.json" {
+			out.keep(tag+"-memory-"+filepath.Base(filepath.Dir(p))+".json", readOr(p))
+		}
+		return nil
+	})
 }
 
 func outDir(o *rtOut, t *testing.T) string {
