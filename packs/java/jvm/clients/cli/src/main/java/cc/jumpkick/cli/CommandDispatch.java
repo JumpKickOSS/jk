@@ -252,14 +252,6 @@ public final class CommandDispatch {
         if (commandAt < 0) return null;
         String command = all.get(commandAt);
         Abbreviations.Result<CliCommand> r = Abbreviations.resolve(command, BY_NAME);
-        Optional<RetiredCommands.Retired> retired = RetiredCommands.named(command, r.kind() != Abbreviations.Kind.NONE);
-        if (retired.isPresent()) {
-            onErr(() -> System.err.println(
-                    HelpRenderer.paint("error:", Theme.active().errorLabel(), errAnsi())
-                            + " "
-                            + retired.get().refusal()));
-            return Exit.USAGE;
-        }
         if (r.kind() == Abbreviations.Kind.AMBIGUOUS) {
             onErr(() -> printAmbiguousCommand(command, r.candidates()));
             return Exit.USAGE;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -203,11 +204,11 @@ class ThirdPartyPluginTest {
         assertThatThrownBy(() -> PluginBuild.runWorker(active, cache, spec, WorkerEnv.strict(), null))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("not trusted")
-                .hasMessageContaining("jk trust plugin com.example:hello-jk-plugin");
+                .hasMessageContaining("jk trust plugin " + PluginBuild.trustKey(requireNonNull(active.declaration())));
 
         // 5. Trusted: describe answers, and the command runs through the real command machinery,
         // its plugin's secret on the spec it reads.
-        TrustedPlugins.load(stateDir).add(GROUP + ":" + ARTIFACT);
+        TrustedPlugins.load(stateDir).add(PluginBuild.trustKey(requireNonNull(active.declaration())));
         var report = PluginCommands.run(project, cache, "hello", List.of());
         assertThat(report.error()).isNull();
         assertThat(report.exit()).isZero();

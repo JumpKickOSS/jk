@@ -15,13 +15,13 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Consent gate for third-party {@code [plugins]} workers: the plugin's trust key must be listed in
- * {@code trusted-plugins.toml}, a path pin's {@code sha256:<hex>}. The format also holds a Maven
- * pin's {@code group:artifact} and a group prefix ({@code "com.example:"}), which the Java-only jk
- * wrote; the pack refuses coordinate pins, so those trust no jar. A list another account could
- * have written trusts nothing ({@link #requirePrivate}). First-party plugins are always trusted.
+ * Consent gate for third-party {@code [plugins]} workers: the plugin's jar digest ({@code
+ * sha256:<64 hex>}) must be listed in {@code trusted-plugins.toml}. An entry is a jar's bytes,
+ * never a name or a group; any other entry trusts nothing. A list another account could have
+ * written trusts nothing ({@link #requirePrivate}). First-party plugins are always trusted.
  */
 public final class TrustedPlugins {
 
@@ -99,24 +99,37 @@ public final class TrustedPlugins {
         return List.copyOf(entries);
     }
 
-    /** True when {@code coordinate} ({@code group:artifact}) matches an entry or group prefix. */
-    public boolean isTrusted(String coordinate) {
-        String c = normalize(coordinate);
-        for (String entry : entries) {
-            String e = normalize(entry);
-            if (e.isEmpty()) continue;
-            // A group prefix ("com.example:") covers its group; a bare "sha256:" is no group and
-            // covers no jar's bytes.
-            boolean prefix = e.endsWith(":") && !e.startsWith("sha256:");
-            if (prefix ? c.startsWith(e) : c.equals(e)) return true;
-        }
+    /**
+     * {@code key} as an entry: {@code sha256:<64 hex>}, lower-cased; null for anything else (a
+     * name, a group, a path alias), which trusts nothing.
+     */
+    static @Nullable String digestKey(String key) {
+        String k = normalize(key);
+        if (!k.startsWith("sha256:")) return null;
+        String hex = k.substring("sha256:".length()).strip();
+        return hex.matches("[0-9a-f]{64}") ? "sha256:" + hex : null;
+    }
+
+    /** True when the jar digest {@code key} ({@code sha256:<hex>}) is an entry, compared without case. */
+    public boolean isTrusted(String key) {
+        String k = digestKey(key);
+        if (k == null) return false;
+        for (String entry : entries) if (normalize(entry).equals(k)) return true;
         return false;
     }
 
-    /** Add {@code entry}; returns false when already present. Persists on change. */
+    /**
+     * Add the jar digest {@code entry}; returns false when already present. Persists on change.
+     *
+     * @throws IllegalArgumentException when {@code entry} is no {@code sha256:<64 hex>}
+     */
     public boolean add(String entry) throws IOException {
-        String e = entry.trim();
-        if (entries.stream().anyMatch(x -> normalize(x).equals(normalize(e)))) return false;
+        String e = digestKey(entry);
+        if (e == null)
+            throw new IllegalArgumentException(
+                    "a plugin is trusted by its jar's bytes, never by a name or a group: sha256:<hex>, got: "
+                            + entry.strip());
+        for (String x : entries) if (normalize(x).equals(e)) return false;
         entries.add(e);
         save();
         return true;
@@ -131,10 +144,8 @@ public final class TrustedPlugins {
 
     private void save() throws IOException {
         StringBuilder sb = new StringBuilder();
-        sb.append("# Third-party build plugins allowed to run worker code during builds: a Maven\n");
-        sb.append("# coordinate, or sha256:<hex> for a jar pinned by path. Managed by `jk trust\n");
-        sb.append("# plugin|remove`; hand edits are fine. A trailing-colon entry (\"com.example:\")\n");
-        sb.append("# trusts every plugin in the group.\n");
+        sb.append("# Third-party build plugins allowed to run worker code during builds, by the\n");
+        sb.append("# sha256:<hex> of a jar pinned by path. Managed by `jk trust plugin|remove`.\n");
         sb.append("plugins = [\n");
         for (String e : entries) {
             sb.append("  ").append(MinimalToml.quote(e)).append(",\n");

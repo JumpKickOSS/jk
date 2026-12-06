@@ -136,8 +136,7 @@ public final class TrustCommand extends GroupCommand {
         @Override
         public List<Param> parameters() {
             // Held under HelpWidthTest's 78-column budget beside the parameter name.
-            return List.of(
-                    Param.of("coordinate", Arity.ONE, "group:artifact, a group: prefix, or sha256:<hex> (path pin)."));
+            return List.of(Param.of("digest", Arity.ONE, "sha256:<hex> of the plugin's jar, from its [plugins] row."));
         }
 
         /** A path pin is trusted by its bytes, so the alias the manifest gives it is not a key. */
@@ -156,14 +155,16 @@ public final class TrustCommand extends GroupCommand {
                 CommandWedge.printFail("Trust", PATH_ALIAS_REFUSAL);
                 return Exit.USAGE;
             }
-            if (coordinate.regionMatches(true, 0, "sha256:", 0, 7)) {
-                String hex = coordinate.substring(7).trim();
-                if (hex.length() != 64 || !hex.chars().allMatch(c -> Character.digit(c, 16) >= 0)) {
-                    CommandWedge.printFail("Trust", "expected sha256:<64 hex chars>, got: " + coordinate);
-                    return Exit.USAGE;
-                }
-            } else if (coordinate.contains("://") || !coordinate.contains(":")) {
-                CommandWedge.printFail("Trust", "expected group:artifact (or a group: prefix), got: " + coordinate);
+            if (!coordinate.regionMatches(true, 0, "sha256:", 0, 7)) {
+                CommandWedge.printFail(
+                        "Trust",
+                        "a plugin is trusted by its jar's bytes, never by a name or a group: jk trust plugin"
+                                + " sha256:<hex> from its [plugins] row, got: " + coordinate);
+                return Exit.USAGE;
+            }
+            String hex = coordinate.substring(7).trim();
+            if (hex.length() != 64 || !hex.chars().allMatch(c -> Character.digit(c, 16) >= 0)) {
+                CommandWedge.printFail("Trust", "expected sha256:<64 hex chars>, got: " + coordinate);
                 return Exit.USAGE;
             }
             boolean added = TrustedPlugins.load(stateDir(in)).add(coordinate);
@@ -214,7 +215,7 @@ public final class TrustCommand extends GroupCommand {
             }
             if (prefixes.isEmpty() && plugins.isEmpty()) {
                 CliOutput.out("No trusted sources. Add one with `jk trust add <url-prefix>`"
-                        + " or `jk trust plugin <coordinate>`.");
+                        + " or `jk trust plugin sha256:<hex>`.");
             } else {
                 for (String p : prefixes) CliOutput.out(p);
                 for (String p : plugins) CliOutput.out("plugin " + p);

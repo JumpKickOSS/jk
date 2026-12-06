@@ -621,57 +621,6 @@ public final class EngineFleet {
         return List.copyOf(out);
     }
 
-    /**
-     * Retire engines positively identified in the superseded platform-default product location. Not
-     * from a test sandbox ({@link TestHomes}): that location is the developer's, never the suite's.
-     */
-    public static List<StopResult> retireOldDefaultLayoutEngines() {
-        if (TestHomes.contains(JkDirs.home())) return List.of();
-        RetiredEngineLayouts.Layout layout = RetiredEngineLayouts.currentPlatformDefault();
-        List<Member> candidates = list(layout.stateDir(), "", OtherHomes.PROBED);
-        return retireOldDefaultLayoutEngines(candidates, JkDirs.home(), layout);
-    }
-
-    static List<StopResult> retireOldDefaultLayoutEngines(
-            List<Member> candidates, Path currentHome, RetiredEngineLayouts.Layout retired) {
-        return retireOldDefaultLayoutEngines(candidates, currentHome, retired, EXIT_GRACE_MS);
-    }
-
-    /** As above, with the exit grace each retired engine gets before and after its hard kill. */
-    static List<StopResult> retireOldDefaultLayoutEngines(
-            List<Member> candidates, Path currentHome, RetiredEngineLayouts.Layout retired, long graceMs) {
-        List<StopResult> results = new ArrayList<>();
-        for (Member member : candidates) {
-            String commandLine = ProcessHandle.of(member.pid())
-                    .map(EngineFleet::commandLineOf)
-                    .orElse("");
-            if (!isRetiredDefaultEngine(commandLine, currentHome, retired)) continue;
-            results.add(retire(member, graceMs));
-        }
-        return List.copyOf(results);
-    }
-
-    static boolean isRetiredDefaultEngine(String commandLine, Path currentHome, RetiredEngineLayouts.Layout retired) {
-        if (!isResidentEngine(commandLine)) return false;
-        Path engineHome = homeFromCommandLine(commandLine);
-        if (engineHome == null) return false;
-        Path normalized = WorkingDirectory.resolve(engineHome);
-        return normalized.equals(WorkingDirectory.resolve(retired.engineHome()))
-                && !normalized.equals(WorkingDirectory.resolve(currentHome));
-    }
-
-    /**
-     * A superseded-layout engine always goes: a drain, or a silent engine the graceful stop left
-     * alone, is given the exit grace and then killed.
-     */
-    private static StopResult retire(Member member, long graceMs) {
-        StopResult result = stop(member, false);
-        if (result.outcome() != Outcome.DRAINING && result.outcome() != Outcome.LEFT_ALONE) return result;
-        if (waitGone(member.pid(), graceMs)) return new StopResult(member, Outcome.STOPPED);
-        EngineProcessControl.hardKill(member.pid());
-        return new StopResult(member, waitGone(member.pid(), graceMs) ? Outcome.KILLED : Outcome.SURVIVED);
-    }
-
     /** Stop the engine with this pid, or empty when no running engine has it. */
     public static Optional<StopResult> stopByPid(long pid, boolean now) {
         List<StopResult> results = stopByPids(List.of(pid), now);

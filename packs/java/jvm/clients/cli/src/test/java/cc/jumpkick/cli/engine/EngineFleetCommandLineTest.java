@@ -4,7 +4,6 @@ package cc.jumpkick.cli.engine;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -106,21 +105,6 @@ class EngineFleetCommandLineTest {
                                 + " cc.jumpkick.engine.EngineMain"))
                 .isEqualTo(Path.of("C:/Users/Ada Lovelace/AppData/Local/jk/data"));
         assertThat(EngineFleet.homeFromCommandLine("java -jar other.jar")).isNull();
-    }
-
-    @Test
-    void retired_platform_defaults_are_exact_layouts() {
-        Path unixHome = Path.of("/home/user");
-        var unix = RetiredEngineLayouts.platformDefault(name -> null, unixHome, false);
-        assertThat(unix.engineHome())
-                .isEqualTo(unixHome.resolve(".local").resolve("share").resolve("jk"));
-        assertThat(unix.stateDir())
-                .isEqualTo(unixHome.resolve(".local").resolve("state").resolve("jk"));
-
-        Path windowsHome = Path.of("C:/Users/user");
-        var windows = RetiredEngineLayouts.platformDefault(Map.of("LOCALAPPDATA", "D:/Local")::get, windowsHome, true);
-        assertThat(windows.engineHome()).isEqualTo(Path.of("D:/Local/jk/data"));
-        assertThat(windows.stateDir()).isEqualTo(Path.of("D:/Local/jk/state"));
     }
 
     @Test

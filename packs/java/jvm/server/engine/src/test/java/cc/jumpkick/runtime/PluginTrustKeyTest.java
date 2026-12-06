@@ -2,6 +2,7 @@
 package cc.jumpkick.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.tool.TrustedPlugins;
@@ -22,16 +23,16 @@ class PluginTrustKeyTest {
             new PluginDeclaration("hello", "com.example", "hello-jk-plugin", "1.0.0", HEX);
 
     @Test
-    void a_path_pin_is_keyed_by_the_bytes_its_row_carries_and_a_maven_pin_by_its_coordinate() {
+    void every_pin_is_keyed_by_the_bytes_its_row_carries() {
         assertThat(PluginBuild.trustKey(PATH_PIN)).isEqualTo("sha256:" + HEX);
-        assertThat(PluginBuild.trustKey(MAVEN_PIN)).isEqualTo("com.example:hello-jk-plugin");
+        assertThat(PluginBuild.trustKey(MAVEN_PIN)).isEqualTo("sha256:" + HEX);
     }
 
     @Test
     void the_alias_of_a_path_pin_trusts_nothing_and_its_digest_trusts_exactly_those_bytes(@TempDir Path state)
             throws Exception {
         TrustedPlugins trust = TrustedPlugins.load(state);
-        trust.add("path:hello");
+        assertThatThrownBy(() -> trust.add("path:hello")).isInstanceOf(IllegalArgumentException.class);
         assertThat(trust.isTrusted(PluginBuild.trustKey(PATH_PIN))).isFalse();
         trust.add("sha256:" + HEX);
         assertThat(trust.isTrusted(PluginBuild.trustKey(PATH_PIN))).isTrue();
@@ -50,6 +51,6 @@ class PluginTrustKeyTest {
                 .doesNotContain("path:hello");
         assertThat(PluginBuild.trustRefusal(MAVEN_PIN))
                 .contains("plugin com.example:hello-jk-plugin:1.0.0")
-                .contains("jk trust plugin com.example:hello-jk-plugin");
+                .contains("jk trust plugin sha256:" + HEX);
     }
 }

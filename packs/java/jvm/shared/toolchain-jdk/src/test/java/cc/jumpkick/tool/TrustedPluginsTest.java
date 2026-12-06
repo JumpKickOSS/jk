@@ -33,14 +33,30 @@ class TrustedPluginsTest {
         assertThat(TrustedPlugins.load(state).isTrusted(SHA)).isFalse();
     }
 
-    /** A hand-written {@code "sha256:"} is no group prefix: it trusts no jar, while a group prefix covers its group. */
+    /** Only a jar's digest trusts: a bare {@code "sha256:"}, a name or a group in the file trusts no jar. */
     @Test
-    void aBareShaEntryTrustsNoJar(@TempDir Path state) throws Exception {
-        Files.writeString(state.resolve(TrustedPlugins.FILE_NAME), "plugins = [\"sha256:\", \"\", \"com.example:\"]\n");
+    void onlyADigestTrusts(@TempDir Path state) throws Exception {
+        Files.writeString(
+                state.resolve(TrustedPlugins.FILE_NAME),
+                "plugins = [\"sha256:\", \"\", \"com.example:\", \"com.example:hello\"]\n");
         TrustedPlugins t = TrustedPlugins.load(state);
         assertThat(t.isTrusted(SHA)).isFalse();
-        assertThat(t.isTrusted("com.example:hello")).isTrue();
-        assertThat(t.isTrusted("com.examplex:hello")).isFalse();
+        assertThat(t.isTrusted("com.example:hello")).isFalse();
+        assertThat(t.isTrusted("sha256:")).isFalse();
+    }
+
+    /** {@code add} takes a jar's digest alone, and the file it writes says so. */
+    @Test
+    void addTakesADigestAlone(@TempDir Path state) throws Exception {
+        TrustedPlugins t = TrustedPlugins.load(state);
+        assertThatThrownBy(() -> t.add("com.example:")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> t.add("com.example:hello")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> t.add("sha256:abc")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(t.add(SHA.toUpperCase(Locale.ROOT).replace("SHA256", "sha256")))
+                .isTrue();
+        assertThat(Files.readString(state.resolve(TrustedPlugins.FILE_NAME)))
+                .contains("\"" + SHA + "\"")
+                .doesNotContain("group");
     }
 
     /** A list another account could have written trusts nothing: loading it is refused, saying why. */

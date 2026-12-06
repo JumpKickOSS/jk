@@ -646,14 +646,6 @@ in     = "shared/host/src/test/java/cc/jumpkick/host/JkDirsTest.java"
 reason = "asserts that the retired XDG / AppData variables are ignored"
 
 [[guards.single-home-root.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/cli/engine/RetiredEngineLayouts.java"
-reason = "names the retired layouts in order to migrate away from them"
-
-[[guards.single-home-root.allow]]
-in     = "clients/cli/src/test/java/cc/jumpkick/cli/engine/EngineFleetCommandLineTest.java"
-reason = "fixture for a retired LOCALAPPDATA layout"
-
-[[guards.single-home-root.allow]]
 in     = "clients/cli/src/test/java/cc/jumpkick/command/WrapperTemplateTest.java"
 reason = "asserts the wrapper template does not contain the retired variables"
 

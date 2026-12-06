@@ -885,13 +885,12 @@ public final class PluginBuild {
     }
 
     /**
-     * What {@code trusted-plugins.toml} must list for {@code declaration} to fork: a Maven pin's
-     * {@code group:artifact}; a path pin's {@code sha256:<hex>} — the bytes the row already pins,
-     * never the alias {@code path:<name>}, which is machine-wide and would survive a swap of the
-     * jar behind it.
+     * What {@code trusted-plugins.toml} must list for {@code declaration} to fork: the {@code
+     * sha256:<hex>} of the jar its row pins, never a name, a group or the alias {@code path:<name>},
+     * which would survive a swap of the jar behind it.
      */
     static String trustKey(PluginDeclaration declaration) {
-        return declaration.isPathPin() ? "sha256:" + declaration.sha256() : declaration.coordinate();
+        return "sha256:" + declaration.sha256();
     }
 
     /** The refusal a fork of an untrusted plugin fails with, naming the one command that trusts it. */

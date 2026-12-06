@@ -178,7 +178,7 @@ class ThirdPartyPackagerForecastTest {
                         sdkRows),
                 lockFile);
         assertThat(PluginDescriptorOps.ensureMaterialized(proj, cache)).isTrue();
-        TrustedPlugins.load(stateDir).add(GROUP + ":" + ARTIFACT);
+        TrustedPlugins.load(stateDir).add("sha256:" + fetched.fetched().sha256());
 
         JkBuild project = JkBuildParser.reparse(proj.resolve("jk.toml"));
         BuildLayout layout = BuildLayout.of(proj, project);

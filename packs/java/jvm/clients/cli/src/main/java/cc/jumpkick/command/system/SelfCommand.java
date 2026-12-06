@@ -99,7 +99,6 @@ public final class SelfCommand extends GroupCommand {
                 new MaterializeSub(),
                 new SelfShelveCommand(),
                 new WriteLauncherSub(),
-                new RetireOldEnginesSub(),
                 new RollbackSub(),
                 new SetupTerminalSub(),
                 new SelfDesktopCommand(),
@@ -235,33 +234,6 @@ public final class SelfCommand extends GroupCommand {
                     return back;
                 });
             }
-        }
-    }
-
-    /** Hidden installer seam that removes only engines from the superseded platform default. */
-    static final class RetireOldEnginesSub implements CliCommand {
-
-        @Override
-        public String name() {
-            return "retire-old-engines";
-        }
-
-        @Override
-        public String description() {
-            return "Stop engines from the superseded platform-default home";
-        }
-
-        @Override
-        public boolean hidden() {
-            return true;
-        }
-
-        @Override
-        public int run(Invocation in) {
-            return EngineFleet.retireOldDefaultLayoutEngines().stream()
-                            .anyMatch(result -> result.outcome() == EngineFleet.Outcome.SURVIVED)
-                    ? Exit.FAILURE
-                    : Exit.SUCCESS;
         }
     }
 
