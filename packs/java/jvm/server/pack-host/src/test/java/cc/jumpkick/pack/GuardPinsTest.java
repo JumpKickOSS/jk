@@ -131,7 +131,7 @@ class GuardPinsTest {
     void aPinWhoseJarTheStoreHoldsIsKeptWithoutAskingAnyRepository(@TempDir Path tmp) throws Exception {
         Path root = rules(tmp.resolve("proj"), "com.acme:rules:1.0.0");
         byte[] jar = GuardPins.jar(pack(tmp.resolve("acme"), "[guards.no-x]\nkind = \"forbid\"\n"));
-        GuardPins.Shipped staged = new GuardPins.Shipped("rules", jar, Hashing.sha256Hex(jar), "");
+        GuardPins.Shipped staged = new GuardPins.Shipped("rules", jar, Hashing.sha256Hex(jar));
         Path store = tmp.resolve("store");
         GuardPins.stage(store, List.of(staged));
         GuardPins.Pin prior =
