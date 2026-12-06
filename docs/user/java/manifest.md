@@ -89,5 +89,3 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
 - `[java.application] lib-versions = false` is not applied.
 - Error positions from the Java harness's model refer to its internal translated text, not your
   file (`docs/manifest.md`, "The Java pack's edge").
-- The rewriter loses comments inside an inline table it splits, and refuses layouts it cannot
-  express.

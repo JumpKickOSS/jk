@@ -9492,3 +9492,24 @@ targets' incoming edges and their sites scattered over the mapped base (about 80
 first question (the answer's read above, JK-8M03Y), on the tip also by the index's anon (205–218
 MiB at the first question with segments built four at a time), and in the tests-exact phase, which
 this harness does not run (271–305 MiB, JK-QDA3Y, JK-4ZCXW, JK-B5FPE).
+
+## jk new and jk import without the rewriter (2026-12-06)
+
+Branch `rewriter` (JK-KX7BZ): `jk new`'s templates and `jk import` write the manifest format
+directly; the pack host no longer runs `bin/jk-manifest-rewrite` over every `jk.toml` it wrote.
+
+Method: the workstation (Ryzen 9 7900X), each arm assembled in its own worktree (`origin/main` at
+`8f3114d2` before, this branch after) with the same private build home, then a throwaway e2e test
+run twice: seven `jk new -t java/app`, seven `jk new -t java/spring-boot/webapp` and seven `jk import` of a two-dependency `pom.xml`, each in a fresh directory against
+the one warm jkd and pack host of the test's private home. First run, then the median of the six
+after it; two runs per arm, under the heavy lock. Load 3.0–3.6 before, 3.3–4.0 after.
+
+| (ms) | before, run 1 / 2 | after, run 1 / 2 | change |
+|---|---|---|---|
+| `jk new -t java/app`, median | 718 / 713 | 681 / 681 | −35 (−5%) |
+| `jk new -t java/app`, first | 736 / 729 | 704 / 699 | −31 |
+| `jk new -t java/spring-boot/webapp`, median | 432 / 431 | 409 / 406 | −24 (−6%) |
+| `jk import` (pom), median | 525 / 523 | 519 / 518 | −5 (within noise) |
+
+The new runs lose the rewriter's process start; an import of one module wrote one manifest, and
+the rewriter's run over it was a few milliseconds.

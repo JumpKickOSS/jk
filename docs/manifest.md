@@ -102,22 +102,19 @@ scope` (for a member that names none).
 
 ## The Java table
 
-Every top-level name of the Java implementation's flat format that is not core moves under `[java]`
-with its shape: a key stays a key (`group = "g"` → `[java] group = "g"`), a table becomes a sub-table
-(`[javac]` → `[java.javac]`, `[javac.plugins.ErrorProne]` → `[java.javac.plugins.ErrorProne]`).
+Everything a JVM member sets that is not core sits under `[java]`: a key of the table, or a
+sub-table `[java.<name>]` (`[java.javac]`, `[java.javac.plugins.ErrorProne]`).
 
-| Flat format | jkd's format |
+| In the Java table | What |
 |---|---|
-| `java = 25` | `[java] version = 25` |
-| `java = { workspace = true }` | `[java] version = { workspace = true }` |
-| `group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `multi-release`, `node` | the same key under `[java]` |
-| every `*-dependencies` table, `[managed-dependencies]`, `[repositories]` | `[java.<name>]` |
-| `[javac]`, `[application]`, `[install]`, `[native]`, `[build]`, `[build-info]`, `[resources]`, `[jar]`, `[jvm]`, `[jlink]`, `[image]`, `[train]`, `[nullness]`, `[manifest]`, `[war]`, `[plugins]`, `[variants]`, `[features]`, `[resolve]`, `[deny]`, `[cache]`, `[m2]`, `[forge]`, `[dokka]`, `[kotlin-plugins]` | `[java.<name>]` |
-| each JVM build plugin's table: `[intellij]`, `[protobuf]`, `[spring-boot]`, `[quarkus]`, … | `[java.<plugin-id>]` |
-| `[workspace] modules` | `[workspace] members` |
-| `[workspace.dependencies]` | `[workspace.java.dependencies]` |
-| `[profiles.<name>] javac = […]` | `[profiles.<name>] java.javac = […]` (that is, `[profiles.<name>.java] javac`) |
-| `[test]`, `[publish]`, `[format]` | split, below |
+| `[java] version` | the Java level, the member's toolchain request (`version = { workspace = true }` inherits the root's) |
+| `[java] group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `multi-release`, `node` | keys of `[java]` |
+| every `[java.*-dependencies]` table, `[java.managed-dependencies]`, `[java.repositories]` | the dependency tables |
+| `[java.javac]`, `[java.application]`, `[java.install]`, `[java.native]`, `[java.build]`, `[java.build-info]`, `[java.resources]`, `[java.jar]`, `[java.jvm]`, `[java.jlink]`, `[java.image]`, `[java.train]`, `[java.nullness]`, `[java.manifest]`, `[java.war]`, `[java.plugins]`, `[java.variants]`, `[java.features]`, `[java.resolve]`, `[java.deny]`, `[java.cache]`, `[java.m2]`, `[java.forge]`, `[java.dokka]`, `[java.kotlin-plugins]` | sub-tables |
+| `[java.<plugin-id>]` | each JVM build plugin's table: `[java.intellij]`, `[java.protobuf]`, `[java.spring-boot]`, `[java.quarkus]`, … |
+| `[workspace.java.dependencies]` | the workspace's version catalog |
+| `[profiles.<name>.java]` | a profile's `javac` and `jvm-args` |
+| `[java.test]`, `[java.publish]`, `[java.format]` | the pack's halves of the split tables, below |
 
 ## The splits
 
@@ -174,62 +171,34 @@ Each is a place the rule needed a decision; the owner may move any of them.
   future Node pack's own table would be top-level `[node]`.
 - The Go pack's override of the go.mod toolchain is `[go] version` (it was `[go] toolchain`), the
   key the core reads as the request.
-- A profile's pack settings are written in place as dotted keys (`java.javac = […]`) by the
-  rewriter; `[profiles.<name>.java]` as a table is the same thing.
+- A profile's pack settings are `[profiles.<name>.java]`, as `jk import` writes them; dotted keys
+  in `[profiles.<name>]` (`java.javac = […]`) are the same thing.
 
-## The rewriter
+## What writes it
 
-`packs/java/cmd/jk-manifest-rewrite` (library `packs/java/manifest`) rewrites the flat manifests
-the Java pack's own code writes (`jk new`'s templates, `jk import`) into this format; the pack host
-runs it after each, and tests run it over copies of jk's own trees. It carries the Java vocabulary,
-so it lives with the Java pack, never in the core. It is not an upgrade path for a project an
-earlier jk made. To run it:
-
-```
-go run ./packs/java/cmd/jk-manifest-rewrite [--check] [path ...]
-```
-
-A path is a `jk.toml` or a directory: the directory's `jk.toml` and every member its `[workspace]`
-lists (`members` or `modules`; literal paths and globs). `--check` writes nothing, lists what would
-change and exits 1 when anything would. Files are written atomically with their mode kept; a
-workspace is rewritten in memory first, so a refused member leaves every file untouched.
-
-It edits lines, not a re-encoded tree. Comments, blank lines, key order, quoting, alignment and
-value formatting stay (a renamed key keeps its `=` column: `java     = 25` becomes `version  = 25`); a statement that moves takes the comment lines above it; a table whose keys
-all move keeps its place and comment and only its header changes (`[test]` of JVM keys becomes
-`[java.test]`); a split table's JVM keys go to a new `[java.<table>]` right after it; the root's JVM
-keys open a `[java]` table before the first header. Every result is checked against the same
-mapping applied to the parsed document (`manifest.Transform`), so a rewrite that would change the
-file's meaning is refused, never written. Running it on a file already in the new format changes
-nothing (the mapping is the identity there).
-
-What it does not preserve:
-
-- A table header's comment stays with the header: when a split table keeps some keys, a comment
-  above `[publish]` that describes the POM keys stays above `[publish]`, not the new
-  `[java.publish]`.
-- An inline table whose keys go to different places (`test = { guard-suites = …, jvm-args = … }`) is
-  split into one dotted key per entry; comments inside it are lost.
-- Blank lines between keys that move to a new table are kept as written; the new table gets one
-  blank line before its header.
-- Arrays of tables (`[[plugins]]`) move whole; their contents are never split.
-- A layout the line editor cannot express (a table both opened by a header and extended through
-  dotted keys elsewhere, so the rewrite would define it twice) is refused with the path where the
-  meaning would change: rewrite that file by hand.
-
-The Java pack runs it too, on every `jk.toml` that jk's template and import code writes (`jk new`,
-`jk import`). `e2e/selfhost_test.go` runs it over a copy of jk's own tree (every listed member) before building
-it, so jk's real manifests go through the new format end to end.
+`jk new` and `jk import` write this format in one step. The Java pack's templates are written in
+it (`[java]`, `[java.dependencies]`, `[workspace] members`; a front end of the template's says
+`pack = "node"` and `[node] version`), and jk's importer renders it from what it read of the POM or
+the Gradle build (`JkBuildRenderer` in `server/toolchain`): the identity at the top level, the JVM
+settings under `[java]`, the split tables in their two halves. A module the import finds to be a
+front end (a node build, a `package.json` and no JVM sources) is written for the node pack (`pack =
+"node"`, `[node]`); a JVM root that builds a front end beside its sources (`[java.node] dir`) gets
+that front end as a member of its own (its `jk.toml` with `pack = "node"`, and the root's
+`[workspace] members = [".", "<dir>"]`). A template made as a member of a workspace drops what the
+member inherits from the root (`version`, `[java] group` and `version`, the root's suites and
+`[format]`). Nothing translates a manifest after it is written, and nothing reads an earlier
+format.
 
 ## The Java pack's edge
 
 The pack host reuses the Java engine's model (`JkBuildParser`, `TomlScan` and everything above
-them), which reads the flat format; the Java tree's own `jk.toml` files stay flat so the installed
-Java jk keeps building it. The host translates at its edge: `ManifestTranslation` (module
-`server/pack-host`) turns jkd's format into flat text (the inverse mapping: `[java] version` →
-`java`, `java.<key>` → `<key>` so `[java.test]` merges back into `[test]`, `[workspace.java]` →
-`[workspace]`, `[profiles.<n>.java]` → `[profiles.<n>]`, and `members` → `modules` for a workspace
-jk's engine reads as its own), and `Manifests` binds jk's `ManifestOverlay` around every request
-with the flat text of each manifest of the workspace, so the engine never reads the new format. A
-key written in both halves of a split table is an error there. Positions in a message from jk's
-model refer to the translated text, not the file.
+them), which reads a flat form of its own; the Java tree's own `jk.toml` files are in that form
+because the pinned Java jk builds them (tests that build a copy of that tree put the copy into this
+format first with a test-only translator, `e2e/jktree`). The host reads this format at its edge:
+`ManifestTranslation` (`shared/core`, `cc.jumpkick.config`) turns a `jk.toml` into the model's text
+(`[java] version` → `java`, `java.<key>` → `<key>` so `[java.test]` merges into `[test]`,
+`[workspace.java]` → `[workspace]`, `[profiles.<n>.java]` → `[profiles.<n>]`, and `members` →
+`modules` for a workspace jk's engine reads as its own), and `Manifests` binds jk's
+`ManifestOverlay` around every request with that text for each manifest of the workspace. A key
+written in both halves of a split table is an error there. Positions in a message from jk's model
+refer to the read text, not the file.

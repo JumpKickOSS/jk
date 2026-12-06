@@ -4,6 +4,14 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## Unreleased
+
+**Changed.**
+- **`jk new` and `jk import` write jk's `jk.toml` format directly, and jk ships no manifest rewriter**
+  (`packs/java/bin/jk-manifest-rewrite` is gone). A `jk.toml` still in the Java-only jk's flat form
+  is refused: run `jk import` again on its `pom.xml` or `build.gradle*`, or move its keys under
+  `[java]` by hand (`docs/manifest.md`).
+
 ## 0.71.0
 
 **Upgrading from 0.70.2.** `jk self update`; with Homebrew or Scoop, `brew upgrade jk` or `scoop

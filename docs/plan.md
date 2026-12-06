@@ -591,10 +591,8 @@ rooted there, `Pipeline.managerFor`), and keeps the neutral half: a project made
 (up to a repository's top or the home; not under a group root; not with `-N`) is listed in that
 root's `[workspace] members` (`workspace.AddMember`, line-preserving, idempotent, globs honoured),
 and a project of its own is wired for agents (`agents/setup`). The Java pack answers with jk's own
-code (`PH/Projects.java`: `NewProjectOps`, `TemplateLint`, `ProjectImport`, `NewGroupGuess`), and
-every `jk.toml` jk's code writes in its flat format goes through the pack's Go rewriter
-(`packs/java/bin/jk-manifest-rewrite`, built by `assemble.sh`), so jk's templates land in jkd's
-format unchanged at their source. MCP `new` and `import` call the same family. `jk repo
+code (`PH/Projects.java`: `NewProjectOps`, `TemplateLint`, `ProjectImport`, `NewGroupGuess`); the
+templates are written in jkd's format and the importer renders it (branch `rewriter`, below). MCP `new` and `import` call the same family. `jk repo
 login|logout|list` write jkd's credential store (`creds.Record`, owner-only, the secret on stdin);
 `TestJavaShip` publishes with a login stored that way. Measured (load 8, one series each): a warm
 `jk new -t app` 0.25–0.29 s against the Java jk's 0.44 s; 0.8 s from no daemon. Tests:
@@ -752,9 +750,9 @@ user's home: the e2e harness gives every child a private `HOME`, `USERPROFILE`, 
 `APPDATA`/`LOCALAPPDATA` and `-Duser.home` (through `JAVA_TOOL_OPTIONS`; the JVM ignores `HOME`
 here), and refuses an environment naming `~/.m2`. Whether the pack host reads a settings file is
 not observed directly: on this host none exists, and its `user.home` is now the private one.
-The tree's 65 manifests are jk's flat format; the self-host test puts a copy through the rewriter
-(`packs/java/cmd/jk-manifest-rewrite`, below) before building it, so they reach jkd in its own
-format, and the pack host reads that format through a translation back to jk's flat text at its
+The tree's 65 manifests are jk's flat format; the self-host test puts a copy through a test-only
+translator (`e2e/jktree`; until branch `rewriter` the pack's rewriter) before building it, so they
+reach jkd in its own format, and the pack host reads that format through a translation back to jk's flat text at its
 edge (`ManifestTranslation`; `Manifests` binds jk's `ManifestOverlay` around every request, and
 jk's `TomlScan` now honours the overlay too, the one change outside `server/pack-host`). Since
 the overlay turns off jk's parse memo, the host answers member/read from memory while every
@@ -843,10 +841,9 @@ that name's subtrees under core tables (`[workspace.java]`, `[profiles.ci.java]`
 request is `[<pack>] version`; `java = 25` and `[workspace] modules` are refused with what to
 write; `[test]`, `[publish]` and `[format]` are split into a neutral core half the core checks and
 a pack half (`[java.test]`, …). The descriptor's manifest section is now the table's toolchain kind
-and its keys for suggestions; the core keeps no list of a pack's names. A one-shot rewriter from
-jk's flat format lives with the Java pack (`packs/java/manifest`, `cmd/jk-manifest-rewrite`): line
-edits that keep comments and layout, every result checked against the mapping applied to the parsed
-file, idempotent, `--check`, a whole workspace at once. Not done: nothing reads `[release]`,
+and its keys for suggestions; the core keeps no list of a pack's names. The rewriter from jk's flat
+format this branch added is gone since branch `rewriter` (below): `jk new` and `jk import` write
+the format, and only tests that build a copy of jk's own tree translate it (`e2e/jktree`). Not done: nothing reads `[release]`,
 `[graph]`, `[run]` or `[dev]` yet (the Java pack reads `[guards]` and `[audit]` through its
 translation, branch `quality`); the core reads one lane key itself, `[format] enforce`, to format
 before a guard run (`internal/pipeline/formatfirst.go`).
@@ -966,7 +963,7 @@ repositories and source roots are not handed to a step. The plugin worker is a f
 
 **Third-party build plugins and `jk trust plugin` (branch `pluginspi`, 2026-12-01).** A member
 declares a plugin jar under `[java.plugins]` by `path` and `sha256` (the Java-only jk's shape under
-`[java]`; `jk-manifest-rewrite` moves an old `[plugins]` and the plugin's table). The pack copies the
+`[java]`). The pack copies the
 jar into jk's store and hashes the copy (`PH/ThirdPartyPlugins.java`); a match extracts its
 `jk-plugin.toml` (data) so the plugin's table validates, a mismatch or a missing file refuses the
 member with both digests. The lock gets the `[[plugin]]` row and the SDK floor the plugin compiled
@@ -2781,7 +2778,7 @@ the merge itself changed, each with a test:
   test without a C compiler; and the pack host's `user.home` (`USERPROFILE`), which the plugin forks
   and the KSP JVM now take, with the account's home kept aside for `jk new`'s group guess. Test JVMs get no `user.home` of jk's (the account's, as under the old jk).
 - *A half-copied pack* (the cause of the six Java e2e failures D4 saw on `main`: its worktree had no
-  `plugins/`): `javatest.Assembled` fails a test on a pack with `lib/` but no `plugins/` or `bin/`;
+  `plugins/`): `javatest.Assembled` fails a test on a pack with `lib/` but no `plugins/`;
   `assemble.sh` stamps `lib/SOURCE` with the pack host's commit, which the Java tests log.
 - *The pack host's guards*: D1's and D5's Java failed jk's guards (8 errors); fixed, and
   `jk test -m server/pack-host -X` passes (81 tests) on a private home.
@@ -3206,8 +3203,8 @@ them. Now the ten are in the engine jar beside the seven (from `jk-java/template
 the catalogue's head) and `[templates] official` defaults to none.
 `TestJavaNewEveryTemplate` (`e2e/templates_test.go`, in the default e2e suite) takes every
 `.jk-template.toml` under `packs/` (no list), fails on one `jk template list` does not offer or
-one listed with no source here, and for each: `jk new`, the manifest in jkd's format (the pack's
-rewriter moves nothing), `jk test` with at least one test run, `jk build`, a git snapshot, a
+one listed with no source here, and for each: `jk new`, every manifest it wrote read by the core,
+`jk test` with at least one test run, `jk build`, a git snapshot, a
 second `jk build`, `jk guard` (the starter pack pinned in the lock), `git status` empty. Offline
 (copies of this machine's stores, every request to a recording proxy) 19 pass, 7 skip naming the
 network (a Node member, a `maven()` default looked up at `jk new`, packages not here); 85 s at
@@ -3438,12 +3435,33 @@ POMs, worker jars and fat-jar SBOM), so the self-host test and the benches over 
 copy with this jk's `jk lock` (JK-HHV06); the Java-only jk's compatibility code in `packs/java/jvm`
 the pack can reach (retired engine layouts and verbs, the store layout marker, plugin trust by name
 or group, the retired templates clone; JK-YCQX2); and the word "engine" for jkd (`X-Jk-Daemon-Epoch`,
-the dashboard, the MCP relay, the skill topic; JK-EYWCX). Left: the manifest rewriter, which `jk new`
-and `jk import` still go through (the Java code writes the flat format; JK-KX7BZ). For the next release's notes: delete `~/.jk` (an earlier
+the dashboard, the MCP relay, the skill topic; JK-EYWCX). Branch `rewriter` took the manifest
+rewriter (below). For the next release's notes: delete `~/.jk` (an earlier
 jk's leftovers are no longer listed or removed), run `jk lock` where a lock was written by jk 0.60
 or earlier, pin starter guard packs at the new version in `jk-guards.toml` and run `jk lock`,
 rewrite a jk 0.60 `jk.toml` by hand or import the project again (`jk import`), and install the
 Java pack the release ships (a pack built before speaks `pack/1` and is refused).
+
+**`jk new` and `jk import` write the format (branch `rewriter`, JK-KX7BZ, 2026-12-06).** The Java
+pack wrote the Java-only jk's flat `jk.toml` from its templates and its importer and then ran its Go
+rewriter over every file; both now write the format in one step and the rewriter is gone from what
+jk ships (`packs/java/cmd/jk-manifest-rewrite`, `packs/java/manifest`, the pack's `bin/`, the
+release's `go-commands` in a pack's `dist.toml`, which only it used, and its Windows signing:
+six executables now). The 36 template manifests are in the format;
+jk's importer renders it (`JkBuildRenderer`: the identity at the top level, `[java]` and its
+sub-tables, `[test]`/`[java.test]`, `[publish]`/`[java.publish]`, `[format]`/`[java.format]` and
+`[profiles.<n>.java]` split, `[workspace] members`, `[workspace.java.dependencies]`), and decides
+what the rewriter decided after it: a module whose node build is all it has is the node pack's
+(`pack = "node"`, `[node]`), a JVM root's side-by-side front end becomes a member of its own
+(`FrontEndManifests`); its report rows name the tables as written (`became [java.lint]`). A
+template made as a workspace member drops its inherited identity from the format directly
+(`MemberScaffold`, reading the root without the flat overlay). The pack's reader of the format
+moved to `shared/core` (`cc.jumpkick.config.ManifestTranslation`) so the renderer's tests and the
+engine's POM shadow read what it renders. Tests and benches that build copies of jk's own trees
+(packs/java/jvm stays flat for the pinned Java jk 0.60.0) and the agent bench's corpus translate
+them with a test-only package, `e2e/jktree` (command `e2e/jktree/jktree-form`), never shipped.
+`TestJavaNewEveryTemplate` reads every manifest `jk new` wrote with the core's loader. Measured in
+`e2e/BENCH.md` ("jk new and jk import without the rewriter").
 
 ---
 

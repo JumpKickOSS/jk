@@ -13,7 +13,8 @@ How to run it again:
   records), or `JK_E2E_TEMPLATES_SEED=none JK_E2E_NETWORK=1` (empty stores, Maven Central).
 - jk-examples: `JK_E2E_EXAMPLES=<checkout> JK_E2E_NETWORK=1 go test ./e2e -run 'TestJavaDayOneExamples$'`
   (`JK_E2E_EXAMPLES_ONLY=<dir,…>`, `JK_E2E_DAYONE_OUT=<dir>` keeps every command's output). Each
-  scenario is copied, its manifests rewritten by `packs/java/bin/jk-manifest-rewrite`, then
+  scenario is copied (at the time of this audit its manifests were then rewritten by the pack's
+  rewriter, gone since branch `rewriter`), then
   `jk lock`, `jk build`, `jk test`, `jk run` (servers on port 0, interrupted after 60 s; a server
   that printed its start line passes) and the `check` commands of its `scenario.toml`.
 
@@ -84,7 +85,8 @@ the rewritten projects build wherever the pack has the feature. What it does not
    rows below block them, not the lock.
 2. **Discovery.** Nothing tells a user it exists: `jk build` on a flat manifest stops at the first
    key (`group`: not a jk.toml key … did you mean `group` under [java]?) and names no rewriter,
-   and there is no `jk` verb for it (it ships as `packs/java/bin/jk-manifest-rewrite`).
+   and there is no `jk` verb for it (it shipped as `packs/java/bin/jk-manifest-rewrite`; since
+   branch `rewriter` jk ships no rewriter: a flat manifest is re-imported or edited by hand).
 3. Scenario scripts and checks still spell the Java jk's flags (`--aot-cache`, `-g`, `--variant`,
    `--skip-tests`, `jk trust plugin`, `jk gradle`, `jk mvn`); the rewrite touches manifests only.
 

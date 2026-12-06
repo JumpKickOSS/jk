@@ -107,8 +107,8 @@ direction, this file wins and `plan.md` is to be brought into line.
    `jk-java/templates/` (identical to the catalogue's head). That clone is retired: `[templates]
    official` now defaults to none (a catalogue a user configures, and `[templates.sources]`, still
    work). One checkout stays
-   canonical, so no side repository. The templates' own manifests stay in the Java-only jk's flat
-   format, which `jk new` moves through the pack's rewriter; `TestJavaNewEveryTemplate` holds every
+   canonical, so no side repository. The templates' own manifests are in jkd's format (branch
+   `rewriter`, JK-KX7BZ: no rewriter step); `TestJavaNewEveryTemplate` holds every
    template in the tree to jkd's format, tests that ran, a build, the guard and an unchanged tree.
 
 10. **Lint runs under `jk guard`, not `jk build`** (JK-42FVY, the owner, 2026-12-03; branch
