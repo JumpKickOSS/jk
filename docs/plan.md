@@ -2321,7 +2321,12 @@ output (static files, or a server) cached and restored; the test script with Vit
 SvelteKit adapter-node and (not run here) Nuxt servers. A Java member that depends on a Node member (or names it
 in `[java.node] dir`) lays its static output below its classes under `static/`; a front end no member
 builds fails the plan. The eight jk-examples Node scenarios build (`e2e/BENCH.md`, "Node front ends
-in Java builds"; `TestNodeFrontEnd`). Not done: pnpm, yarn and bun (refused loudly), `node_modules`
+in Java builds"; `TestNodeFrontEnd`). Run on Windows and macOS (JK-NJSY0, 2026-12-05): CI's Windows and macOS e2e jobs
+skip `TestNodeFrontEnd` (no Java pack there) and pass `TestNodeModulesAfterNewHome` on the runner's own Node, so no
+download; with binaries cross-compiled on Linux, `TestNodeFrontEnd`, `TestNodeModulesAfterNewHome`,
+`TestJavaGuardWholeWorkspace` and `TestNodeDownloaded` (an exact pin, so the release is downloaded from nodejs.org
+whatever Node the machine has, its digest compared with `SHASUMS256.txt` by the test) pass on Windows 11 x64
+(two hosts, the win-x64 zip) and macOS arm64 (the darwin-arm64 tar.xz). Not done: pnpm, yarn and bun (refused loudly), `node_modules`
 restored into a fresh tree (the design's question 5), `jk dev` Node servers, the Node host and
 everything of the graph (section B below), `jk image` of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,

@@ -505,7 +505,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   pass `jk guard`, so 22 of 49 scenarios pass every check (`docs/parity-audit.md` section 6).
   `jk lock` could not replace the Java jk's lock: fixed. Node (8): built since branch
   `nodefront` (the node pack in jkd, the Java pack carrying a front end's static files under
-  `static/`; npm only). The Spring workspaces' no-op is at or under the old's since branch
+  `static/`; npm only; run on Windows x64 and macOS arm64 by hand, Node downloaded and checked there:
+  `TestNodeDownloaded`, JK-NJSY0). The Spring workspaces' no-op is at or under the old's since branch
   `testparity` (0.02–0.10 against 0.11–0.13 s: a suite that lists the environment is cached, keyed
   on the names and the values read); their front-end edit still loses (2.0–3.7 against 0.5–2.5 s:
   the app's compile and Spring tests run again), `e2e/BENCH.md`.

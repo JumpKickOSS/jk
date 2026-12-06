@@ -1,11 +1,18 @@
 package e2e
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	nodepack "jumpkick.build/jk/packs/node"
 )
 
 // nodeShop is a workspace of a Node front end (web: npm, a build script that writes dist/, node
@@ -262,4 +269,140 @@ func TestNodeModulesAfterNewHome(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, "web", "node_modules", "greet")); err != nil {
 		t.Errorf("node_modules lost its dependency: %v", err)
 	}
+}
+
+// nodeDownloadVersion is the Node release TestNodeDownloaded pins exactly, so no Node already on
+// the machine (PATH, nvm, C:\Program Files\nodejs) can stand in for the download.
+const nodeDownloadVersion = "22.12.0"
+
+// TestNodeDownloaded (JK-NJSY0): a Node member that pins a release exactly gets it downloaded from
+// nodejs.org into jk's store for this platform (tar.xz on Linux and macOS, zip on Windows), its
+// archive's sha256 checked against the release's SHASUMS256.txt, and its node and npm run the
+// build; the next build, every action redone, downloads nothing. The test reads SHASUMS256.txt itself and compares the
+// digest the store recorded with the line for this platform's archive. Network: JK_E2E_NETWORK=1.
+func TestNodeDownloaded(t *testing.T) {
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skip("downloads Node from nodejs.org: JK_E2E_NETWORK=1")
+	}
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "pinned")
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"pinned\"\nversion = \"1.0.0\"\n\n[workspace]\nmembers = [\"web\"]\n")
+	writeFile(t, filepath.Join(dir, "web/jk.toml"), "name = \"web\"\npack = \"node\"\n\n[node]\nversion = \"="+nodeDownloadVersion+"\"\n")
+	writeFile(t, filepath.Join(dir, "web/package.json"), `{
+  "name": "web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "build": "node build.mjs" }
+}
+`)
+	writeFile(t, filepath.Join(dir, "web/package-lock.json"), `{
+  "name": "web",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": { "": { "name": "web", "version": "1.0.0" } }
+}
+`)
+	writeFile(t, filepath.Join(dir, "web/build.mjs"), `import fs from "node:fs";
+fs.mkdirSync("dist", { recursive: true });
+fs.writeFileSync("dist/version.txt", process.version + " " + (process.env.npm_config_user_agent || "") + "\n");
+`)
+	installing := func(r result) []string {
+		var out []string
+		for _, ev := range events(t, r.stdout) {
+			if s, _ := ev["text"].(string); ev["type"] == "note" && strings.HasPrefix(s, "installing toolchain:node:") {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	r := e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
+	notes := installing(r)
+	t.Logf("download: %v", notes)
+	if len(notes) != 1 || notes[0] != "installing toolchain:node:"+nodeDownloadVersion {
+		t.Errorf("want one note installing toolchain:node:%s, got %v", nodeDownloadVersion, notes)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "web", "dist", "version.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the build ran: %s", strings.TrimSpace(string(b)))
+	if !strings.HasPrefix(string(b), "v"+nodeDownloadVersion+" npm/") {
+		t.Errorf("the build did not run on the downloaded node and its npm: %q", b)
+	}
+
+	// The store's install: its marker names the archive and the digest it was checked against.
+	var marker string
+	_ = filepath.WalkDir(e.home, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.Name() == ".jk-toolchain.json" && filepath.Base(filepath.Dir(p)) == nodeDownloadVersion {
+			marker = p
+		}
+		return nil
+	})
+	if marker == "" {
+		t.Fatalf("no node %s install in the store under %s", nodeDownloadVersion, e.home)
+	}
+	var m struct {
+		URL, SHA256 string
+		Unverified  bool
+	}
+	mb, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(mb, &m); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("installed %s from %s, sha256 %s", filepath.Dir(marker), m.URL, m.SHA256)
+	if m.Unverified || m.SHA256 == "" {
+		t.Fatalf("the install was not verified: %s", mb)
+	}
+	archive := m.URL[strings.LastIndex(m.URL, "/")+1:]
+	want := map[string]string{"linux": "linux-", "darwin": "darwin-", "windows": "win-"}[runtime.GOOS]
+	if want == "" || !strings.HasPrefix(archive, "node-v"+nodeDownloadVersion+"-"+want) {
+		t.Errorf("downloaded %s on %s/%s", archive, runtime.GOOS, runtime.GOARCH)
+	}
+	sums := fetchText(t, nodepack.DistBase+"v"+nodeDownloadVersion+"/SHASUMS256.txt")
+	listed := ""
+	for _, line := range strings.Split(sums, "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[1] == archive {
+			listed = f[0]
+		}
+	}
+	t.Logf("SHASUMS256.txt lists %s  %s", listed, archive)
+	if listed == "" || listed != m.SHA256 {
+		t.Errorf("SHASUMS256.txt lists %q for %s, the store recorded %s", listed, archive, m.SHA256)
+	}
+
+	// The next build finds the install: nothing is downloaded again.
+	if err := os.RemoveAll(filepath.Join(dir, "web", "dist")); err != nil {
+		t.Fatal(err)
+	}
+	if r = e.jk(dir, "-O", "jsonl", "build", "-r"); r.code != 0 {
+		t.Fatalf("second build: %s", r)
+	}
+	if notes := installing(r); len(notes) != 0 {
+		t.Errorf("the second build downloaded Node again: %v", notes)
+	}
+}
+
+func fetchText(t *testing.T, url string) string {
+	t.Helper()
+	c := &http.Client{Timeout: time.Minute}
+	resp, err := c.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s: %s", url, resp.Status)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
