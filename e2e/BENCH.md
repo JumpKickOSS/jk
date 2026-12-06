@@ -9251,3 +9251,17 @@ measured and dropped**: at jkd's levels it never cut (0 cuts in 51 runs); cuttin
 fired 2–4 times per loaded run and moved both jobs at 9 GiB 56.2 → 51.9 s and assertj 44.0 → 40.8 s
 (−7.6%, −7.2%; 5 pairs; the bar is 15%), retries one run in five → none in five (chance a third of
 the time), memory holds 10 → 22. Full table and reasons: `docs/design/leases.md` section 20.
+
+**Outside CPU load, main at today's fixed slots** (JK-7WF2E, the cost only; `JK_E2E_CONTEND_BURN`:
+busy threads in the same scope, 24 cores, slots `GOMAXPROCS` = 24; three rounds each, spreads under
+1.5 s except jk's tree at 24 threads, 73.2–78.7 s):
+
+| job | quiet | 12 busy threads | 24 busy threads |
+|---|---|---|---|
+| jk's tree, cold `build -S` | 30.1 s | 40.6 (+35%) | 74.2 (×2.47) |
+| assertj, cold `test` | 41.6 s | 55.1 (+32%) | 88.8 (×2.13) |
+
+Close to a fair share of the CPU: the job gets about half the machine beside 24 busy threads. Not
+measured: whether fewer slots win any of it back (JK-7WF2E's hand-set slot counts need a knob jkd
+does not have; `GOMAXPROCS` does not reach a spawned jkd), so the slot limiter (JK-BG5JS) stays
+undecided.
