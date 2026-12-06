@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -85,5 +87,74 @@ func TestDiskBuildMatchesHeap(t *testing.T) {
 	}
 	if built == 0 {
 		t.Fatal("nothing built")
+	}
+}
+
+// The union reads each node's in-edges and file edges from its segments' own lists one after
+// another when the segments hold ascending ranges of files (as a disk build cuts them), and
+// otherwise reads each edge's site and sorts: both write what the heap build writes.
+func TestUnionOrderedAndNot(t *testing.T) {
+	r := rand.New(rand.NewPCG(4, 9))
+	live := map[unitKey]*Fragment{}
+	for step := range 60 {
+		unit := fmt.Sprintf("f%d.x", r.IntN(14))
+		tier := Syntactic
+		if r.IntN(3) == 0 {
+			tier = Exact
+		}
+		live[unitKey{unit, tier}] = richFragment(r, unit, tier, step)
+	}
+	heapL, l := NewLinker("k"), NewLinker("k")
+	for _, k := range sortedUnitKeys(live) {
+		if err := heapL.Put(live[k]); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Put(live[k]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want bytes.Buffer
+	if err := WriteSnapshot(&want, heapL.Compact()); err != nil {
+		t.Fatal(err)
+	}
+	l.resolve()
+	view := l.strs.view()
+	var paths []uint32
+	for p := range l.files {
+		paths = append(paths, p)
+	}
+	slices.SortFunc(paths, func(a, b uint32) int { return strings.Compare(view.at(a), view.at(b)) })
+	var stale []StaleUnit
+	for _, fs := range sortedFileStates(l) {
+		for _, u := range fs.stale {
+			stale = append(stale, StaleUnit{Unit: u, Path: view.at(fs.path)})
+		}
+	}
+	var segs []*Graph
+	for i := 0; i < len(paths); i += 4 {
+		var b bytes.Buffer
+		if err := WriteSnapshot(&b, l.segment(nil, paths[i:min(i+4, len(paths))], nil, false)); err != nil {
+			t.Fatal(err)
+		}
+		g, err := ReadSnapshot(b.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		segs = append(segs, g)
+	}
+	if len(segs) < 3 {
+		t.Fatalf("%d segments", len(segs))
+	}
+	for _, order := range []string{"ascending", "descending"} {
+		if order == "descending" {
+			slices.Reverse(segs)
+		}
+		var got bytes.Buffer
+		if err := writeUnion(&got, "k", segs, stale, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			t.Fatalf("segments in %s order: the union (%d bytes) differs from the heap build (%d bytes)", order, got.Len(), want.Len())
+		}
 	}
 }

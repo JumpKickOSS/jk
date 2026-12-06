@@ -88,6 +88,61 @@ func TrimResident() bool {
 	return trimLocked()
 }
 
+// budgetPacer holds a pass's reads of mapped files within MappedBudget as it reads, by what is
+// resident rather than by what it counts or writes: a merge that reads every segment's strings
+// while it writes four bytes a string, say, faults in far more pages than its output suggests,
+// and faster than the trimmer's period (a sequential read faults ~200 MiB a millisecond). Every
+// budgetPaceEvery items it looks at the clock, and every budgetPacePeriod it lets every mapping's
+// pages go if they are over the budget (TrimResident), so it overshoots by what the pass faults
+// in one period. It bounds a pass that reads its mappings in order; a pass that reads them
+// scattered faults every page back in after a drop, so it must read in order to be bounded. Where
+// the resident set is not readable it calls drop every budgetDropEvery items.
+type budgetPacer struct {
+	drop     func()
+	readable bool
+	n, items int
+	last     time.Time
+}
+
+const (
+	budgetPaceEvery  = 64
+	budgetPacePeriod = 200 * time.Microsecond
+	budgetDropEvery  = 1 << 17
+)
+
+// newBudgetPacer paces a pass whose mappings drop lets go; nil (nothing mapped) paces nothing.
+func newBudgetPacer(drop func()) *budgetPacer {
+	if drop == nil {
+		return nil
+	}
+	return &budgetPacer{drop: drop, readable: residentReadable()}
+}
+
+// read counts n items read from the pass's mappings (inlined: a merge calls it per item).
+func (p *budgetPacer) read(n int) {
+	if p != nil {
+		if p.n += n; p.n >= budgetPaceEvery {
+			p.check()
+		}
+	}
+}
+
+func (p *budgetPacer) check() {
+	if !p.readable {
+		if p.items += p.n; p.items >= budgetDropEvery {
+			p.items = 0
+			p.drop()
+		}
+		p.n = 0
+		return
+	}
+	p.n = 0
+	if now := time.Now(); now.Sub(p.last) >= budgetPacePeriod {
+		p.last = now
+		TrimResident()
+	}
+}
+
 // mappedBase is the file-backed resident bytes with every mapping's pages let go: the least of
 // the last few readings right after a drop, so a reading a concurrent read had already faulted
 // pages back into does not raise it for good, while the binary's own pages growing does.

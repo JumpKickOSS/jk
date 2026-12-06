@@ -14,11 +14,13 @@ import (
 // (Linker.segment with no base), each holding the edges of its own files and a version of every
 // node they name, so a node may be in several (the same version in each, and endpoint-only
 // copies). The sections are merged as they are written, k ways, never building the graph: the
-// heap holds a few integers per string, node and edge of the segments. It writes byte for byte
-// what WriteSnapshot of the graph built at once from the same facts writes; stale is the
-// linker's stale list.
+// heap holds a few integers per string, node and edge of the segments. Every pass reads the
+// segments in order (a scattered read faults back in every page a drop lets go) and is paced
+// (budgetPacer: drop lets their pages go), so the merge holds MappedBudget of them resident, not
+// what it read. It writes byte for byte what WriteSnapshot of the graph built at once from the
+// same facts writes; stale is the linker's stale list.
 func writeUnion(w io.Writer, key string, segs []*Graph, stale []StaleUnit, drop func()) error {
-	u := &union{segs: segs, drop: drop}
+	u := &union{segs: segs, pace: newBudgetPacer(drop)}
 	u.mergeNodes()
 	u.mergeStrings(stale)
 	return u.write(w, key, stale, drop)
@@ -26,9 +28,8 @@ func writeUnion(w io.Writer, key string, segs []*Graph, stale []StaleUnit, drop 
 
 type union struct {
 	segs []*Graph
-	// drop lets the segments' mapped pages go (nil: none); tick calls it every dropEvery visits.
-	drop  func()
-	ticks int
+	// pace holds the segments' pages read within the budget (nil: nothing mapped).
+	pace *budgetPacer
 	// nodes: per segment node, its global index; per global node, the segment and node chosen.
 	nodeMap  [][]uint32
 	pickSeg  []uint16
@@ -60,8 +61,9 @@ func (k *kway) Pop() any {
 }
 
 // run merges: n(s) items per segment s, less ordering two segments' current items; visit is
-// called with each segment whose current item is next, in order.
-func run(nseg int, n func(s int) int, less func(sa, ia, sb, ib int) bool, visit func(s, i int)) {
+// called with each segment whose current item is next, in order. Each item visited is one read
+// for pace.
+func run(pace *budgetPacer, nseg int, n func(s int) int, less func(sa, ia, sb, ib int) bool, visit func(s, i int)) {
 	k := &kway{cur: make([]int, nseg)}
 	k.less = func(a, b int) bool {
 		if less(a, k.cur[a], b, k.cur[b]) {
@@ -81,6 +83,7 @@ func run(nseg int, n func(s int) int, less func(sa, ia, sb, ib int) bool, visit 
 	for len(k.ids) > 0 {
 		s := k.ids[0]
 		visit(s, k.cur[s])
+		pace.read(1)
 		k.cur[s]++
 		if k.cur[s] < n(s) {
 			heap.Fix(k, 0)
@@ -90,22 +93,6 @@ func run(nseg int, n func(s int) int, less func(sa, ia, sb, ib int) bool, visit 
 	}
 }
 
-// tick counts one item read from the segments; every unionDropEvery it lets their pages go, so
-// the passes before the write (each reads every segment's nodes, strings or edges) never hold
-// them all resident.
-func (u *union) tick(n int) {
-	if u.drop == nil {
-		return
-	}
-	if u.ticks += n; u.ticks >= unionDropEvery {
-		u.ticks = 0
-		u.drop()
-	}
-}
-
-// unionDropEvery is the items (nodes, strings, edges: tens of bytes each) between two drops.
-const unionDropEvery = 1 << 17
-
 func (u *union) mergeNodes() {
 	segs := u.segs
 	u.nodeMap = make([][]uint32, len(segs))
@@ -114,7 +101,7 @@ func (u *union) mergeNodes() {
 	}
 	last := ""
 	have := false
-	run(len(segs), func(s int) int { return len(segs[s].nodes) },
+	run(u.pace, len(segs), func(s int) int { return len(segs[s].nodes) },
 		func(sa, ia, sb, ib int) bool {
 			return segs[sa].str(segs[sa].nodes[ia].ID) < segs[sb].str(segs[sb].nodes[ib].ID)
 		},
@@ -129,7 +116,6 @@ func (u *union) mergeNodes() {
 				u.pickSeg[k], u.pickNode[k] = uint16(s), uint32(i) // a version over an endpoint's copy
 			}
 			u.nodeMap[s][i] = uint32(len(u.pickSeg) - 1)
-			u.tick(1)
 		})
 }
 
@@ -141,8 +127,8 @@ func (u *union) mergeStrings(stale []StaleUnit) {
 		used[s][0] = true
 		for i := range g.edges {
 			used[s][g.edges[i].Rel], used[s][g.edges[i].Ctx] = true, true
+			u.pace.read(1)
 		}
-		u.tick(len(g.edges))
 	}
 	for k := range u.pickSeg {
 		s := u.pickSeg[k]
@@ -150,7 +136,7 @@ func (u *union) mergeStrings(stale []StaleUnit) {
 		for _, f := range [...]uint32{r.ID, r.Name, r.Fold, r.Kind, r.Subkind, r.Vis, r.Sig, r.Doc} {
 			used[s][f] = true
 		}
-		u.tick(1)
+		u.pace.read(1)
 	}
 	// The stale list's strings: a segment's where one has it, else extra.
 	fresh := map[string]bool{}
@@ -195,8 +181,7 @@ func (u *union) mergeStrings(stale []StaleUnit) {
 		return len(segs[s].offs) - 1
 	}
 	k, last, have := 0, "", false
-	run(ne+1, n, func(sa, ia, sb, ib int) bool { return str(sa, ia) < str(sb, ib) }, func(s, i int) {
-		u.tick(1)
+	run(u.pace, ne+1, n, func(sa, ia, sb, ib int) bool { return str(sa, ia) < str(sb, ib) }, func(s, i int) {
 		if s < ne && !used[s][i] {
 			return
 		}
@@ -267,7 +252,7 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 			}
 			return segs[s].str(uint32(i))
 		}
-		run(ne+1, n, func(sa, ia, sb, ib int) bool { return str(sa, ia) < str(sb, ib) }, func(s, i int) {
+		run(u.pace, ne+1, n, func(sa, ia, sb, ib int) bool { return str(sa, ia) < str(sb, ib) }, func(s, i int) {
 			if s < ne && u.strMap[s][i] == none {
 				return
 			}
@@ -305,6 +290,7 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 		}
 		r.Flags &^= flagsOv
 		recs = append(recs, r)
+		u.pace.read(1)
 		if len(recs) == cap(recs) {
 			sw.words(recWords(recs, nodeWords))
 			recs = recs[:0]
@@ -331,7 +317,13 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 	k := 0
 	var lastKey [9]uint32
 	equal := false
-	run(len(segs), func(s int) int { return len(segs[s].edges) },
+	// Each segment's edges' files, global (none: no edge), and whether an edge has none.
+	fileLo, fileHi := make([]uint32, len(segs)), make([]uint32, len(segs))
+	for s := range segs {
+		fileLo[s] = none
+	}
+	unfiled := false
+	run(u.pace, len(segs), func(s int) int { return len(segs[s].edges) },
 		func(sa, ia, sb, ib int) bool {
 			ka, ga := u.edgeKey(sa, uint32(ia))
 			kb, gb := u.edgeKey(sb, uint32(ib))
@@ -350,8 +342,11 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 			k++
 			outOff[key[0]+1]++
 			inOff[key[1]+1]++
-			if key[3] != none {
-				fileOff[key[3]+1]++
+			if f := key[3]; f != none {
+				fileOff[f+1]++
+				fileLo[s], fileHi[s] = min(fileLo[s], f), max(fileHi[s], f)
+			} else {
+				unfiled = true
 			}
 			erecs = append(erecs, edgeRec{From: key[0], To: key[1], Rel: key[2], File: key[3], Ctx: key[8], Grade: g, Span: [4]uint32{key[4], key[5], key[6], key[7]}})
 			if len(erecs) == cap(erecs) {
@@ -373,7 +368,22 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 	}
 	sw.words(outOff)
 	sw.words(inOff)
-	// inIdx and fileIdx: per global node, the edges of every segment holding it, by site.
+	// inIdx and fileIdx: per global node, the edges of every segment holding it, by site (file,
+	// span, edge). Each segment's list is in that order already (every snapshot's is), and the
+	// global indices keep it (nodeMap and edgeMap grow with the segment's own). Segments cut from
+	// files in path order hold edges of ascending, disjoint ranges of file nodes ("file:" and the
+	// path): then a node's list is its segments' lists one after another, read from their
+	// indices in order. Otherwise each edge's site is read and the lists sorted; that reads edge
+	// records scattered across every segment (a node's edges come from anywhere), and on jk's
+	// Java tree held 60-80 MiB of them resident at once, faulted in faster than any drop.
+	ordered := !unfiled
+	prev := int64(-1)
+	for s := range segs {
+		if fileLo[s] != none {
+			ordered = ordered && int64(fileLo[s]) > prev
+			prev = int64(fileHi[s])
+		}
+	}
 	type site struct {
 		file uint32
 		span pspan
@@ -389,16 +399,30 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 				for cur[s] < len(g.nodes) && u.nodeMap[s][cur[s]] < uint32(k) {
 					cur[s]++
 				}
-				if cur[s] < len(g.nodes) && u.nodeMap[s][cur[s]] == uint32(k) {
-					for _, e := range lists(g, uint32(cur[s])) {
-						r := &g.edges[e]
-						f := none
-						if r.File != none {
-							f = u.nodeMap[s][r.File]
-						}
-						list = append(list, site{f, r.Span, edgeMap[s][e]})
-					}
+				if cur[s] == len(g.nodes) || u.nodeMap[s][cur[s]] != uint32(k) {
+					continue
 				}
+				es := lists(g, uint32(cur[s]))
+				if ordered {
+					for _, e := range es {
+						buf = append(buf, edgeMap[s][e])
+					}
+					u.pace.read(1 + len(es)/16) // 16 indices a 64-byte line
+					continue
+				}
+				for _, e := range es {
+					r := &g.edges[e]
+					f := none
+					if r.File != none {
+						f = u.nodeMap[s][r.File]
+					}
+					list = append(list, site{f, r.Span, edgeMap[s][e]})
+				}
+				u.pace.read(1 + len(es))
+			}
+			if ordered {
+				buf = flushWords(&sw, buf)
+				continue
 			}
 			slices.SortFunc(list, func(a, b site) int {
 				return cmp.Or(cmp.Compare(a.file, b.file), slices.Compare(a.span[:], b.span[:]), cmp.Compare(a.e, b.e))
@@ -419,20 +443,27 @@ func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) e
 	if drop != nil {
 		drop()
 	}
-	// byName: the segments' orders merged, each node once (from the segment it was taken from).
-	names := make([][]uint32, len(segs))
+	// byName: the segments' orders merged, each node once (from the segment it was taken from),
+	// keyed by its global fold string and index. The folds are read in node order, not in the
+	// order of names (scattered across the segment's nodes).
+	names := make([][][2]uint32, len(segs))
+	var fold []uint32
 	for s, g := range segs {
+		fold = slices.Grow(fold[:0], len(g.nodes))[:len(g.nodes)]
+		for j := range g.nodes {
+			fold[j] = u.strMap[s][g.nodes[j].Fold]
+			u.pace.read(1)
+		}
 		for _, j := range g.byName {
 			if k := u.nodeMap[s][j]; int(u.pickSeg[k]) == s && u.pickNode[k] == j {
-				names[s] = append(names[s], j)
+				names[s] = append(names[s], [2]uint32{fold[j], k})
 			}
+			u.pace.read(1)
 		}
 	}
-	nameKey := func(s, i int) (uint32, uint32) {
-		j := names[s][i]
-		return u.strMap[s][segs[s].nodes[j].Fold], u.nodeMap[s][j]
-	}
-	run(len(segs), func(s int) int { return len(names[s]) },
+	fold = nil
+	nameKey := func(s, i int) (uint32, uint32) { return names[s][i][0], names[s][i][1] }
+	run(u.pace, len(segs), func(s int) int { return len(names[s]) },
 		func(sa, ia, sb, ib int) bool {
 			fa, na := nameKey(sa, ia)
 			fb, nb := nameKey(sb, ib)
