@@ -51,6 +51,12 @@ keyed by the jk version (a Quarkus project's two tool rows are written again by 
   from facts older than the edit; it now waits for that file's compile.
 - **The daemon's housekeeping could run twice at once**, and the second pass then no longer stepped
   aside when a build started. One pass runs at a time.
+- **A Scala member compiled again with nothing changed.** The Scala compiler's jars, which key every
+  compile of a member with Scala sources, were listed in one order when jk resolved them and in
+  another when it found them in its store, so a build that resolved them afresh (its store's copy
+  gone) after one that found them, or the other way round, compiled each such member again. With
+  this release's early compiles it could also happen on the build right after a project's first
+  resolve. The jars are listed in one order now.
 
 **Changed.**
 - **Early compiles.** On a Java build that resolves online (no `jk-lock.toml` yet, or a `jk.toml`

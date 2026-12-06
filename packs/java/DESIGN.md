@@ -113,7 +113,12 @@ plan it answers only each member's `java:compile` and, ahead of it, `java:compil
 with Groovy or Scala sources keeps its compiles for the real plan (not shown byte-equal yet), and
 `java:pom` (its BOM-managed test versions come from the test graph), the test compiles, jars and
 tests never run early. Only error diagnostics are answered: `CompilerPins.check` against a lock
-without its compiler rows warns there, and nobody is shown that.
+without its compiler rows warns there, and nobody is shown that. The early plan still plans such a
+member whole before it drops its compiles, so a Scala member's compiler closure is resolved there
+(`Langs.scala`) while the resolve fetches the same closure; the closure is one list whether resolved
+or read back from the store (`ScalaToolResolver.install`), so whichever planner fills the host's
+`Langs.TOOLS` keys the compiles alike (JK-QN589: in resolution order against name order, the second
+build after `jk test` compiled the Scala member again about once in 30 cold runs on a loaded machine).
 
 Measured by the spike (branch `early-spike`): every member of assertj and hoplite planned alone
 from its main-graph resolution answers its `java:compile` and `java:compile-kotlin` byte-equal to

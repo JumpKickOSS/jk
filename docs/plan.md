@@ -392,6 +392,14 @@ against the real Java pack. assertj against origin/main, three alternated pairs 
 CPU count; the pack host's peak on few CPUs median 663 → 698 MiB, counted as a loss (JK-781AK).
 Open: a join, not a per-key wait (JK-WFPVA); members with declared processors (JK-8WFFK); a
 CPU-bound resolve unmeasured (JK-NAKRG).
+A release blocker of 0.71.0, branch `scala-noop` (2026-12-06, JK-QN589): the early plan plans a
+Scala member whole before dropping its compiles, so it resolved the Scala compiler beside the
+resolve's own fetch of it; a fresh resolve listed the closure in resolution order and a read-back in
+name order, the tool's digest keys every Scala compile, and the second build after `jk test`
+compiled the member again (1 in 32 cold runs on four loaded cores; CI run 47631535557). The closure
+is one list now (`ScalaToolResolver.install`); the e2e removes the store's Scala compiler between
+builds and fails 3 of 3 without the fix. The same split made a build after the store lost its copy
+compile every Scala member again in 0.70.2 (read in the code, unchanged since; not run on 0.70.2).
 
 **Lint under `jk guard`, branch `lint-guard` (2026-12-03, JK-42FVY; roadmap decision 10).** The
 lint plugin's check steps (`[java.lint]`: Checkstyle, PMD, SpotBugs, detekt, imported or written by
