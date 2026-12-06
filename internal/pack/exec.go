@@ -1274,6 +1274,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		return res.Status != "cancelled" && !res.Retire && launch.Reuse == "warm"
 	}
 	var res protocol.ExecuteResult
+	w.mem.servedFor(x.m) // a worker of another workspace's (or its host) learns for this one too
 	if w.Slots() > 1 {
 		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {

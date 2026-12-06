@@ -64,6 +64,36 @@ type workerMemory struct {
 	limit    int64
 	mu       sync.Mutex
 	recorded int64
+	// served are the other managers (workspaces) whose executions the process ran: a pool's
+	// worker is shared across workspaces (its identity names none), and so is the host that
+	// serves it. What it learns is theirs too (alsoRemember).
+	served map[*Manager]struct{}
+}
+
+// servedFor notes that the process ran an execution of m's workspace.
+func (wm *workerMemory) servedFor(m *Manager) {
+	if wm == nil || m == nil {
+		return
+	}
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	if wm.served == nil {
+		wm.served = map[*Manager]struct{}{}
+	}
+	wm.served[m] = struct{}{}
+}
+
+// alsoRemember records s under key in the book of every manager the process served but m, which
+// records it itself: the next of them to launch the process starts from what it held, whichever
+// workspace's job happens to launch it (JK-91EC0: a host launched for assertj's tests had only
+// planned for them; the compiles it would serve for both workspaces had been remembered under
+// the other). Called with wm.mu held.
+func (wm *workerMemory) alsoRemember(m *Manager, key string, s journal.MemorySample) {
+	for o := range wm.served {
+		if o != m {
+			o.remember(key, s)
+		}
+	}
 }
 
 // outOfMemory is how this process dies of memory.
@@ -84,7 +114,9 @@ func (m *Manager) rememberPeak(wm *workerMemory, peak int64) bool {
 		return false
 	}
 	wm.recorded = peak
-	m.remember(wm.key, journal.MemorySample{Peak: peak, Ceiling: wm.base, Scale: wm.ceiling, Raised: wm.raised})
+	sample := journal.MemorySample{Peak: peak, Ceiling: wm.base, Scale: wm.ceiling, Raised: wm.raised}
+	m.remember(wm.key, sample)
+	wm.alsoRemember(m, wm.key, sample)
 	return true
 }
 

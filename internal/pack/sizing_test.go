@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"context"
 	"testing"
 
 	"jumpkick.build/jk/internal/journal"
@@ -185,5 +186,58 @@ func TestOfferForRememberedNeed(t *testing.T) {
 		if o.Slots != c.wantSlots || o.Size != c.wantSize {
 			t.Errorf("%s: %d slots at %s, want %d at %s", c.name, o.Slots, proc.FormatBytes(o.Size), c.wantSlots, proc.FormatBytes(c.wantSize))
 		}
+	}
+}
+
+// JK-91EC0: a pool's worker is shared by the daemon's workspaces, and so is the pack host that
+// serves it. The rig's host, launched for assertj's tests, served jk's compiles too, but only the
+// workspace that launched a host learnt its peak: assertj's book held a 195 MiB planning host,
+// and the next host its job launched under a squeeze started at 1 GiB, served both builds' compiles
+// and died of heap. What a host held is remembered by every workspace whose executions it ran.
+func TestASharedHostIsRememberedByEveryWorkspaceItServed(t *testing.T) {
+	const G, M = proc.GiB, proc.MiB
+	const key = "java/jk-java"
+	spec := protocol.MemorySpec{DefaultBytes: G, MinBytes: 512 * M, PerSlotBytes: 192 * M}
+	leases := proc.NewLeases(proc.LeaseConfig{Capacity: func() int64 { return 8 * G }, Slots: func() int { return 24 }})
+	squeezed := func() proc.HostMemory { return proc.HostMemory{Total: 10 * G, Available: G} }
+	jkBook, ajBook, otherBook := &fakeBook{}, &fakeBook{}, &fakeBook{}
+	_ = New(Config{Memory: otherBook}) // a workspace the host never served
+	jk := New(Config{Memory: jkBook, MemoryBudget: 8 * G, Leases: leases, HostMemory: squeezed})
+	aj := New(Config{Memory: ajBook, MemoryBudget: 8 * G, Leases: leases, HostMemory: squeezed})
+	ajBook.Remember(key, journal.MemorySample{Peak: 195 * M, Ceiling: 4 * G})
+	if got := aj.hostDeclared(key, spec); got != G {
+		t.Fatalf("assertj's host, its book holding a planning host: %s, want 1 GiB", proc.FormatBytes(got))
+	}
+	// jk's job launched the host; it served assertj's compiles as well as jk's.
+	mem, _ := jk.hostLease(key, 4*G, spec)
+	mem.servedFor(jk)
+	mem.servedFor(aj)
+	if !jk.rememberPeak(mem, 1636*M) {
+		t.Fatal("the peak was not remembered")
+	}
+	for name, b := range map[string]*fakeBook{"jk's": jkBook, "assertj's": ajBook} {
+		if s := b.Recall(key); len(s) == 0 || s[0].Peak != 1636*M {
+			t.Errorf("%s book: %+v, want the shared host's 1636 MiB peak", name, s)
+		}
+	}
+	if s := otherBook.Recall(key); len(s) != 0 {
+		t.Errorf("a workspace the host never served learnt its peak: %+v", s)
+	}
+	need := 1636*M + 1636*M*15/100
+	if got := aj.hostDeclared(key, spec); got != need {
+		t.Errorf("assertj's next host under the squeeze: %s, want %s", proc.FormatBytes(got), proc.FormatBytes(need))
+	}
+	// Its phases too.
+	g, err := leases.Acquire(context.Background(), proc.Demand{Bytes: G, Ceiling: 4 * G, Owner: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Release()
+	hp := newHostPhases(jk, g, key, G, 4*G, 512*M)
+	hp.mem = mem
+	hp.peaks["javac"] = 1500 * M
+	hp.remember()
+	if s := ajBook.Recall(phaseMemoryKey(key, "javac")); len(s) != 1 || s[0].Peak != 1500*M {
+		t.Errorf("assertj's book, the compile phase: %+v", s)
 	}
 }

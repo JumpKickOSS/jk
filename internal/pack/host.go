@@ -546,6 +546,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 	c := &hostConn{endpoint: ep, grant: grant, mem: mem0}
 	if grant != nil && mem0 != nil {
 		c.phases = newHostPhases(m, grant, mem0.key, grant.Bytes(), mem0.ceiling, h.disk.Host.Memory.MinBytes)
+		c.phases.mem = mem0
 	}
 	c.calls.Add(1)
 	err = ep.conn.Call(ctx, "pack/describe", protocol.DescribeParams{
