@@ -221,6 +221,8 @@ func newEnv(t *testing.T) *env {
 		"JK_EARLY": true,
 		// jkd's memory measurement settings (docs/design/leases.md).
 		"JK_MEMORY_LEARN": true, "JK_MEMORY_BUDGET": true, "JK_LEASE_TRACE": true,
+		// The lease budget cut under memory pressure (proc.PressureBudgetEnv, JK-1TG12).
+		"JK_LEASE_PRESSURE": true,
 		// The Java pack's lint and Quarkus plugins forked in a worker JVM of their own (=0), to measure what running them in the pack host saves.
 		"JK_PACK_PLUGINS_IN_HOST": true,
 		// Where the pack fetches the plugin SDK and jk's own artifacts (jumpkick.build/repo by
