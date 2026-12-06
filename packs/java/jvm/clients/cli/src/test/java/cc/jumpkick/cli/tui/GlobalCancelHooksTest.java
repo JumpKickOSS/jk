@@ -137,7 +137,16 @@ class GlobalCancelHooksTest {
             }
             assertThat(child).as("the passthrough child started").isPresent();
 
-            GlobalCancel.runInterruptHooks(GlobalCancel.HOOKS_BOUND_MILLIS);
+            // The child writes its pid as soon as it runs, which can be before the verb has
+            // registered its hook (awaitExit does, after the start): a signal that early finds no
+            // hook. The hooks run again until the child is gone, as in the test above (CI run
+            // 47583721035: one run of the hooks, and the child outlived it).
+            deadline = System.nanoTime() + 5_000_000_000L;
+            while (child.get().isAlive() && System.nanoTime() < deadline) {
+                GlobalCancel.runInterruptHooks(GlobalCancel.HOOKS_BOUND_MILLIS);
+                if (!child.get().isAlive()) break;
+                Thread.sleep(20);
+            }
 
             assertThat(child.get().isAlive())
                     .as("the child outlived the signal")
