@@ -25,9 +25,8 @@ here.
    what every language has; a pack's settings live under its own table, named for the pack
    (`[java]`, `[java.test]`, `[workspace.java]`), and the core keeps no list of a pack's keys
    (`docs/manifest.md`).
-3. **Formats are free to change** (pre-1.0, no versioning). Nothing here reads an old on-disk or
-   wire format for compatibility. Where a Java format was already neutral and good, keep it and
-   say so.
+3. **No backwards compatibility before 1.0.** See "Before 1.0: no backwards compatibility" below.
+   It is an anti-goal, not a preference, and it outranks every other habit of care.
 4. **Dependencies.** Standard library first. Already in `go.mod`: `golang.org/x/sys`,
    `golang.org/x/term`, `github.com/santhosh-tekuri/jsonschema/v6`, and the ones listed under Checks. No cgo. Do not add a
    dependency or edit `go.mod`/`go.sum`; if one is needed, say so in your report.
@@ -51,6 +50,44 @@ here.
     quota. Copy `packs/java/lib`, `plugins/`, `bin/` and `describe.json` (git-ignored) into a new
     worktree, or the Java tests skip. A full-tree build or self-host test takes
     `flock /var/tmp/jkd-selfhost.lock` around `go test`, never around a daemon left running.
+
+## Before 1.0: no backwards compatibility
+
+jk is before 1.0 and its owner is its only user. **Backwards compatibility is an explicit
+anti-goal.** A breaking change is wanted whenever it gives a cleaner design or cleaner code. The
+best design wins over every installed home, project, lock and script that exists today.
+
+Forbidden, with no exceptions, not "for now" and not "to be safe":
+
+- **No shims, adapters, deprecated aliases or re-exports.** Rename or delete a symbol, package,
+  file, verb, flag, environment variable, `jk.toml` key, MCP tool or HTTP route outright, and
+  change every caller.
+- **No reading of anything an earlier jk wrote.** Lock files, the store, the journal, action
+  records, the graph, caches, `config.toml`, state files, wire messages: change the format in
+  place. No version field, no dual parse, no old key or old name accepted, no silent migration,
+  no "move the old one aside". An older file fails with a plain error, or is ignored and rebuilt
+  when it is a cache.
+- **No upgrade paths between jk versions.** Nothing answers an earlier release's pins, layouts or
+  defaults; no record of what earlier releases shipped; no test that an earlier release's project
+  or home still works.
+- **No shallow renames.** When a term changes, it changes in the whole stack: files and
+  directories, packages, types, keys, contracts, the Java pack, tests, fixtures and docs.
+- **No promises in prose.** Docs, the changelog and release notes never say an older project,
+  home or lock keeps working.
+
+When a change breaks existing state (`~/.jk`, a project's `jk-lock.toml` or `jk-guards.toml`, an
+installed binary), make the clean break and say in your report what to delete or regenerate
+("delete `~/.jk`", "run `jk lock`"). The changelog says the same in one line.
+
+Do not ask whether to keep a fallback, a migration or an alias: the answer is no. If you find
+yourself writing "existing users", "older homes", "so nothing breaks" or "for compatibility",
+stop and delete instead. Compatibility code found in the tree is a defect: remove it, or file a
+ticket naming it.
+
+What this does not forbid, because it is the product and not compatibility with jk's own past:
+importing another tool's project (Maven, Gradle), reading the ecosystem's formats (POMs, Maven
+repositories, `package.json`), and the installer and `jk self update` fetching, verifying and
+swapping in a release.
 
 ## Layout
 
