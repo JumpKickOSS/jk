@@ -9060,3 +9060,79 @@ The pack has no lifecycle for that. Not kept here; ticketed: JK-NASZV.
 
 Not measured: the self-host test suite and the first question's exact phase (both rows `jit-cpu`
 measured on more pairs); 6 CPUs for the tier and AOT arms; macOS and Windows.
+
+## Branch `seg-merge`: a base's segments were merged holding 100-130 MiB of their pages (2026-12-05, JK-FRQKY)
+
+**Harness.** As `warm-once`'s: jk's Java tree, `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_GRAPH=1`,
+main (`de7afd87`) and the branch each in its own worktree with the same assembled pack (no Java
+touched), back to back under the heavy lock on the workstation (Ryzen 9 7900X, 24 CPUs, 30 GiB),
+every run checked `PASS`, loads 0.5–2.6 at the runs' starts. jkd's own process at 5 Hz from
+`/proc/<pid>/status`, the windows as `warm-once`'s; and, in both arms, the same temporary in-process
+1 ms `/proc/self/statm` sampler (not kept) labelled with the union merge's passes (`writeUnion`:
+the node and string merges, then the write's string offsets and bytes, nodes, edges, in-edge and
+file-edge lists, names), the segments' build and the warm-up scan. No other arm: the Java-only jk has
+no graph service.
+
+**Main reproduces the loss** (main1–8): the merge at the first index's end holds 103–111 MiB of file
+pages (26 before it), over 80 MiB for 90–190 ms; at the idle window's rebuild 120–128 (27–46 before
+it), 110–260 ms over 80.
+
+**Where the pages were**, from the 1 ms probe: the write's in-edge and file-edge lists (`perNode`)
+take file pages from 36 to 97 MiB within one 10 ms bucket and hold 103–128 for 80–380 ms. For each
+node they read the site (file, span) of each of its edges in every segment, and a node's edges
+come from files anywhere in the tree: the reads were scattered over every segment's edge records
+(1.6 M edges) while the pass wrote four bytes an edge, so the drop every 8 MiB written did not
+fire. The names pass read each node's fold string in name order, scattered too (58–105 MiB), and
+the string offsets pass read every segment's strings while writing four bytes a string (to 70–72).
+
+**Pacing alone does not bound a scattered read.** A pacer that lets the pages go when over the budget
+(`TrimResident` every 200 µs) held the in-edge pass at 20–29 MiB in a unit test with a 4 MiB budget
+and took it from ~60 to 640 ms: after each drop every read faulted a 64 KiB block back in. The
+earlier attempt on `warm-once` (a pacer every 1,024 items) did not bound it either.
+
+**The change.** (1) Every snapshot's per-node edge lists are in site order already, and a segment's
+local indices map to global ones in the same order. Segments cut from the files in path order hold
+edges of ascending, disjoint ranges of file nodes. When they do (the edge merge, which reads every
+edge in order, checks it), a node's list is its segments' lists one after another, mapped through
+the edge map: the pass reads each segment's index arrays in order and no edge record at all.
+Otherwise it reads the sites and sorts as before (`TestUnionOrderedAndNot`: both ways, byte for byte
+the heap build's snapshot). (2) The names pass reads the folds in node order into a per-segment
+array. (3) A shared pacer in `internal/graph/resident.go` (`budgetPacer`) replaces the merge's count
+of 128k items: each pass's items, every 200 µs, `TrimResident`; where the resident set is not readable
+(not Linux), the old count. Its per-item call is inlined, and `/proc/self/statm` is opened once and
+read with `pread` (1.1–1.7 µs against 6.4 µs open/read/close; the trimmer reads it too).
+`TestUnionHoldsSegmentsWithinBudget`: a base of 400k edges whose types are used from every file, built
+on disk with a 4 MiB budget, holds at most 8.8–8.9 MiB over its base (main 17.8–18.1, limit 12).
+
+The first round (b1–b4 against main1–5, before the inlined call and `pread`) bounded the merge
+the same way, but its edge merge took 250–490 ms against 160–270 ms. In a unit test the pacer
+cost that pass 9 % (median 59.4 against 54.0 ms); with the call inlined and `pread`, 46.5 against
+47.2 ms. Two branch runs of that round, b2 and b3, were disturbed throughout: first answer 9.45 s,
+body edit 3.76 and 2.03 s, rebuild refresh 12.9 and 10.2 s.
+
+| pair (ABBA, tip) | loads main / branch | first answer | index `link` | union at the index's end, 1 ms: max (before) MiB, ms over 80, wall | union at the rebuild | first question jkd peak, 5 Hz: RSS (anon, file) | over 200 MiB | rebuild window peak (file) | 3,154-line refresh wall / link | body / ABI edit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 main6 / b5 | 1.26 / 1.34 | 8.58 / 8.51 s | 3.99 / 3.89 s | 104 (26), 100, 690 ms / **50 (26), 0**, 620 ms | 120 (27), 160 / **61 (41), 0** | 254 (152, 102) / 215 (164, 50) | 0.6 / 0.4 s | 231 (103) / 182 (74) | 5.84/4.07 / 5.55/3.79 s | 1.42/10.97 / 1.39/11.11 s |
+| 2 main7 / b6 | 1.46 / 1.63 | 9.38 / 8.52 s | 4.85 / 3.91 s | 111 (26), 190, 1,510 ms / **50 (26), 0**, 640 ms | 126 (41), 160 / **59 (40), 0** | 256 (155, 100) / 233 (145, 88) | 1.0 / 0.4 s | 228 (109) / 199 (87) | 5.55/3.83 / 6.15/4.32 s | 1.35/11.05 / 2.00/10.98 s |
+| 3 main8 / b7 | 1.09 / 0.74 | 8.84 / 8.33 s | 4.22 / 3.78 s | 111 (27), 180, 900 ms / **50 (26), 0**, 510 ms | 122 (45), 180 / **51 (45), 0** | 268 (163, 104) / 196 (170, 26) | 0.6 / 0.0 s | 245 (119) / 203 (96) | 5.47/3.79 / 5.65/4.01 s | 1.35/10.80 / 1.33/11.29 s |
+
+(Run in the order main6, b5, b6, main7, main8, b7. The first round's runs, main1–5 and b1–4: main
+103–110 MiB at the index's end and 120–128 at the rebuild, the branch 50–51 and 51–62, 0 ms over 80.)
+
+**The merge holds its segments within the budget in all seven branch runs**: at most 50–51 MiB at the
+index's end (24–25 over its base, the budget 24) and 51–62 at the rebuild (6–35 over), never over
+80 MiB; main 103–111 and 120–128, 90–260 ms over 80. The rebuild window's 5 Hz peak is lower in all
+three pairs (228–245 → 182–203 MiB), and the first question's peak in all three too (254–268 →
+196–233), though at 5 Hz one sample lands in a 0.1–0.2 s spike or not. Level: the first answer
+(8.58–9.38 / 8.33–8.52 s: main7's 9.38 had a 1.5 s merge, a disturbed run), the index's `link`
+(3.99–4.85 / 3.78–3.91 s), max anon (163–166 / 164–170), the merge's wall (690–1,510 / 510–640 ms
+at the index's end; 760–950 / 750–1,080 ms at the rebuild, within noise), the 3,154-line refresh
+(5.47–5.84 / 5.55–6.15 s, within noise), the edits' refreshes (0.26–0.35 / 0.27–0.48 s), the body
+and ABI edits.
+
+**The warm-up scan is unchanged** (JK-SB5S6, not touched): at the index's end it holds 108–139 MiB
+for 180–250 ms on main and 106–139 for 180–220 ms on the branch (1 ms probe, all runs), now the
+largest file-page spike near a new base.
+
+**The target is not met**: jkd's first-question peak is 196–233 MiB (anon 164–170 plus the warm-up
+scan's pages). Left: JK-SB5S6, and the rest of JK-GAK9C (JK-QDA3Y, JK-4ZCXW, JK-B5FPE, JK-DX2AP).

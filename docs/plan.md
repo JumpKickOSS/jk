@@ -1712,15 +1712,19 @@ they need the network now and say so). Gaps closed, each with a test that failed
   `TestJavaPullUp`).
 Not closed, found here: a body edit to a file dropped other files' exact uses of its methods from graph
 answers until the next build (881 sites → 43 on jk's tree; closed on branch `fresh`, below); test sources turn exact about 87 s after a `build -S` (46 s after the first question on branch
-`graphlean`, the question's members first); jkd peaks at 231–266 MiB at the first question (over 200
-for 0.2–0.6 s, anon 164–171: 263–289 with anon 226–243 before branch `linker-live` collected at once after
+`graphlean`, the question's members first); jkd peaks at 196–240 MiB at the first question (over 200
+for 0–0.4 s, anon 162–176, the rest the new base's warm-up scan's file pages; 224–271 before branch
+`seg-merge` merged a base's segments within the mapped-pages budget; 263–289 with anon 226–243 before branch `linker-live` collected at once after
 a freeze, stopped the linker keeping cached fragments' string tables and checked symbols without
 allocating) and 271–305 MiB while the tests turn exact (target 200; 306–350 before `linker-live`, 380–410
 before branch `graph-mem` held mapped pages to 24 MiB, 593–601 before the parse helper was accepted on JVM
 trees, `e2e/BENCH.md`; left: local symbols in the linker's string table, JK-QDA3Y, the reports' allocation
-rate, JK-4ZCXW, report refreshes' GOGC, JK-B5FPE, the union merge's segment pages, JK-FRQKY, and the one
-warm-up scan of a new base, JK-SB5S6; since branch `warm-once` a new base is scanned once, not three
-times at the index's end, and the idle window's rebuild peaks at 194–208 MiB against 217–261);
+rate, JK-4ZCXW, report refreshes' GOGC, JK-B5FPE, and the one warm-up scan of a new base, 106–139 MiB
+of file pages for 0.2 s, JK-SB5S6; since branch `warm-once` a new base is scanned once, not three
+times at the index's end, and the idle window's rebuild peaks at 194–208 MiB against 217–261; since
+branch `seg-merge` the merge of a base's segments reads them in order and holds 50–62 MiB of file
+pages at most, within the 24 MiB budget of its base, against 103–128, and the rebuild window peaks at
+182–203 MiB against 228–245);
 an edit landing just after a build, before the graph read that build's report, counted as never
 compiled and the fresh-facts step skipped it (fixed on `graphlean`, `TestEditBeforeReportReadIsChanged`); `jk format --check` offline fails with a raw worker error when
 the formatter is not in the store; Scala's first resolve needs the network once (a version listing);

@@ -289,12 +289,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   35.6–36.6 → 31.1–31.6 s at 38 % less CPU, the ABI edit 10.5 → 8.2–8.5 s (on 6 CPUs its peak is
   +113 MiB at the median while the build-end trim keeps one loader per processor path, gone at the
   25 s settle; tiered and AOT settings measured, none kept, JK-DC12K); beside the index still
-  1.5–2.4 s slower on the first answer, so it stays after it; a question's own members within 10 s not met), jkd's memory with a graph (its own peak 231–266 MiB at the first
-  question, over 200 for under a second, and 271–305 while the tests turn exact against 200; anon at the index's
+  1.5–2.4 s slower on the first answer, so it stays after it; a question's own members within 10 s not met), jkd's memory with a graph (its own peak 196–240 MiB at the first
+  question since branch `seg-merge`, over 200 for at most 0.4 s, and 271–305 while the tests turn exact against 200; anon at the index's
   end 226–243 → 164–171 on branch `linker-live`; 380–410 in the tests-exact phase before mapped pages were held
   to a budget, branch `graph-mem`; 593–601 before the parse helper was accepted on JVM trees; a new base
-  scanned once since branch `warm-once`, its rebuild in the idle window 217–261 → 194–208; left: JK-QDA3Y,
-  JK-4ZCXW, JK-B5FPE, JK-FRQKY, JK-SB5S6), and the Scala and Groovy cold
+  scanned once since branch `warm-once`, its rebuild in the idle window 217–261 → 194–208; its segments
+  merged within the mapped-pages budget since branch `seg-merge`, 103–128 → 50–62 MiB of file pages, the
+  rebuild window 228–245 → 182–203; left: JK-QDA3Y, JK-4ZCXW, JK-B5FPE, JK-SB5S6), and the Scala and Groovy cold
   builds with Scala's resident memory. Graph creation is faster at every step but test sources
   measured from the build's end (the Java-only jk compiles them inside its 86 s build).
   **The first build after `jk import`** (branch `build-step`, `e2e/BENCH.md`): the fresh-home
