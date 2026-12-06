@@ -388,3 +388,62 @@ func TestBenchMemory(t *testing.T) {
 }
 
 func mib(b uint64) float64 { return float64(int64(b)) / (1 << 20) }
+
+// BenchmarkCompactOnDisk builds the synthetic workspace's base on disk (a first index's link),
+// its segments built by 1, 2 or 4 workers, at the default batch and at a quarter of it; with the
+// most the heap rose over its level before the build.
+func BenchmarkCompactOnDisk(b *testing.B) {
+	s := benchSetup(b)
+	for _, c := range []struct{ workers, batch int }{{4, defaultDiskBatch / 4}, {4, defaultDiskBatch}, {2, defaultDiskBatch}, {1, defaultDiskBatch}} {
+		b.Run(fmt.Sprintf("workers=%d/batch=%d", c.workers, c.batch), func(b *testing.B) {
+			l := NewLinker("bench")
+			for _, f := range s.frags {
+				if err := l.Put(f); err != nil {
+					b.Fatal(err)
+				}
+			}
+			l.resolve()
+			dir := b.TempDir()
+			l.BuildOnDisk(dir)
+			l.tune.diskWorkers, l.tune.diskBatch = c.workers, c.batch
+			var peak, over uint64
+			for b.Loop() {
+				runtime.GC()
+				var ms runtime.MemStats
+				runtime.ReadMemStats(&ms)
+				peak = 0
+				stop := heapPeak(&peak)
+				g, err := l.compactOnDisk()
+				stop()
+				if err != nil {
+					b.Fatal(err)
+				}
+				over = max(over, peak-min(peak, ms.HeapAlloc))
+				os.Remove(g.SnapshotFile())
+			}
+			b.ReportMetric(float64(over>>20), "heap-over-MiB")
+		})
+	}
+}
+
+// heapPeak samples the live heap every millisecond into peak until stop is called.
+func heapPeak(peak *uint64) (stop func()) {
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		var ms runtime.MemStats
+		t := time.NewTicker(time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				runtime.ReadMemStats(&ms)
+				*peak = max(*peak, ms.HeapAlloc)
+			}
+		}
+	}()
+	return func() { close(done); <-finished }
+}

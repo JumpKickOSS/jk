@@ -127,6 +127,8 @@ type linkerTuning struct {
 	// graph in the heap.
 	diskDir   string
 	diskBatch int
+	// diskWorkers is how many of those segments are built at once (defaultDiskWorkers when 0).
+	diskWorkers int
 }
 
 var defaultTuning = linkerTuning{overlayRatio: 32, syncRatio: 4, minOverlay: 4096, background: true,
@@ -1039,7 +1041,7 @@ func (l *Linker) settle() {
 	for s := range l.kindCheck {
 		before := l.declKind.at(s)
 		after := uint32(0)
-		if d, _ := l.winner(s); d != nil {
+		if d, _ := l.winner(&l.rd, s); d != nil {
 			after = d.kind
 			if before != 0 && before != after {
 				l.changed[dep(depName, uint64(d.fold))] = struct{}{}
@@ -1098,7 +1100,7 @@ func (l *Linker) addDeclaring(s, p uint32, d int32) {
 
 // winner is s's winning declaration, with its file's facts: the first in the
 // file with the least path, as a graph built from scratch picks it.
-func (l *Linker) winner(s uint32) (*cdecl, *fileFacts) {
+func (l *Linker) winner(rd *factReader, s uint32) (*cdecl, *fileFacts) {
 	best := uint32(0)
 	for _, p := range l.declaring(s) {
 		if best == 0 || strings.Compare(l.strs.str(p), l.strs.str(best)) < 0 {
@@ -1109,7 +1111,7 @@ func (l *Linker) winner(s uint32) (*cdecl, *fileFacts) {
 	if fs == nil {
 		return nil, nil
 	}
-	ff := l.rd.factsOf(fs)
+	ff := rd.factsOf(fs)
 	for i := range ff.decls {
 		if ff.decls[i].sym == s {
 			return &ff.decls[i], ff

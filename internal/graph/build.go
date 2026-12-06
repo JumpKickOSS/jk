@@ -285,15 +285,17 @@ func (l *Linker) buildOverlay(changed []uint32) *overlay {
 	if c != nil && c.base != l.base {
 		c = nil
 	}
-	ov := newOverlay(l.base, l.segment(l.base, changed, c, true))
+	ov := newOverlay(l.base, l.segment(&l.rd, l.base, changed, c, true))
 	l.ovc = &ovCache{base: l.base, epoch: l.epoch, ov: ov}
 	return ov
 }
 
 // segment builds the segment of the files changed over base b (nil: over nothing, so every
 // node the files name is a version), carrying over from c's what has not changed since, with
-// the linker's stale list when stale is set.
-func (l *Linker) segment(b *Graph, changed []uint32, c *ovCache, stale bool) *Graph {
+// the linker's stale list when stale is set. It reads facts through rd and changes nothing of
+// the linker's, so segments over nothing (compactOnDisk) may be built at once, each with a reader
+// of its own.
+func (l *Linker) segment(rd *factReader, b *Graph, changed []uint32, c *ovCache, stale bool) *Graph {
 	if b == nil {
 		b = emptyGraph
 	}
@@ -362,7 +364,7 @@ func (l *Linker) segment(b *Graph, changed []uint32, c *ovCache, stale bool) *Gr
 			continue
 		}
 		n0, e0 := len(gb.nodes), len(gb.edges)
-		gb.fileFacts(fs, l.rd.factsOf(fs), [2]*fileRes{l.rd.resOf(fs.types), l.rd.resOf(fs.members)}, l.declared, labels)
+		gb.fileFacts(fs, rd.factsOf(fs), [2]*fileRes{rd.resOf(fs.types), rd.resOf(fs.members)}, l.declared, labels)
 		for _, n := range gb.nodes[n0:] {
 			recheck[gb.str(n.ID)] = struct{}{}
 			if n.Parent != 0 {
@@ -441,7 +443,7 @@ func (l *Linker) segment(b *Graph, changed []uint32, c *ovCache, stale bool) *Gr
 	slices.SortFunc(order, func(a, b idAt) int { return cmpOr(strings.Compare(a.file, b.file), strings.Compare(a.id, b.id)) })
 	for _, x := range order {
 		id := x.id
-		n, alive := l.nodeNow(id)
+		n, alive := l.nodeNow(rd, id)
 		bi, inBase := b.index(id)
 		// Only a difference from the base is kept, so the overlay stays the
 		// size of what changed, however many edits touched it.
@@ -491,8 +493,8 @@ func sortedFileStates(l *Linker) []*fileState {
 }
 
 // nodeNow is the node a graph built from scratch now would hold for id, and
-// whether it would hold one.
-func (l *Linker) nodeNow(id string) (Node, bool) {
+// whether it would hold one, reading facts through rd.
+func (l *Linker) nodeNow(rd *factReader, id string) (Node, bool) {
 	switch TypeOf(id) {
 	case FileNode:
 		p, _ := PathOfFileID(id)
@@ -528,7 +530,7 @@ func (l *Linker) nodeNow(id string) (Node, bool) {
 	if !ok {
 		return Node{}, false
 	}
-	if d, ff := l.winner(sid); d != nil && l.declared(sid) {
+	if d, ff := l.winner(rd, sid); d != nil && l.declared(sid) {
 		str := l.strs.view().keep
 		return Node{ID: id, Type: SymbolNode, Name: str(d.name), Kind: DeclKind(str(d.kind)), Subkind: str(d.sub),
 			Visibility: str(d.vis), Signature: ff.txt(d.sig), Doc: ff.txt(d.doc), File: str(l.winnerFile(sid)),

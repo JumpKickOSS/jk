@@ -2,17 +2,37 @@ package graph
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 // defaultDiskBatch is the edges' worth of files one segment of a base built on disk holds (jk's
 // Java tree, 1.6 M edges: about a dozen segments, each some 15 MB of heap while it is built).
 const defaultDiskBatch = 1 << 17
+
+// defaultDiskWorkers is how many segments of a base built on disk are built at once (each holds
+// its batch's heap while it is built), at most GOMAXPROCS.
+const defaultDiskWorkers = 4
+
+// diskSegmentHook, when set (tests), is called as each segment of a base built on disk starts.
+var diskSegmentHook func(i int)
+
+// diskWorkers is how many segments compactOnDisk builds at once.
+func (l *Linker) diskWorkers() int {
+	w := l.tune.diskWorkers
+	if w <= 0 {
+		w = defaultDiskWorkers
+	}
+	return max(1, min(w, runtime.GOMAXPROCS(0)))
+}
 
 // compactOnDisk builds the base from every file now as Compact does, through files in
 // l.tune.diskDir: the files in path order, cut into batches, each batch's segment built (as an
@@ -31,36 +51,9 @@ func (l *Linker) compactOnDisk() (*Graph, error) {
 		paths = append(paths, p)
 	}
 	slices.SortFunc(paths, func(a, b uint32) int { return strings.Compare(view.at(a), view.at(b)) })
-	var segs []*Graph
-	var tmps []string
-	defer func() {
-		for _, t := range tmps {
-			os.Remove(t)
-		}
-	}()
-	flush := func(files []uint32) error {
-		if len(files) == 0 {
-			return nil
-		}
-		seg := l.segment(nil, files, nil, false)
-		if err := l.rd.err; err != nil {
-			return err
-		}
-		p := filepath.Join(dir, fmt.Sprintf(".segment-%d-%d-%d.bin", l.id, l.epoch, len(segs)))
-		tmps = append(tmps, p)
-		if err := WriteSnapshotFile(p, seg); err != nil {
-			return err
-		}
-		m, err := MapSnapshotFile(p)
-		if err != nil {
-			return err
-		}
-		segs = append(segs, m)
-		// The segment read its files' facts through the linker's tables: a frozen linker's are
-		// mapped, and a whole build reads all of them.
-		l.DropResident()
-		return nil
-	}
+	// The batches, in path order: each segment holds an ascending range of files, which the
+	// union reads in order (writeUnion).
+	var batches [][]uint32
 	var cur []uint32
 	n := 0
 	for _, p := range paths {
@@ -68,13 +61,75 @@ func (l *Linker) compactOnDisk() (*Graph, error) {
 		cur = append(cur, p)
 		n += int(fs.nFacts + fs.nTypes + fs.nMembers)
 		if n >= batch {
-			if err := flush(cur); err != nil {
-				return nil, err
-			}
-			cur, n = cur[:0], 0
+			batches, cur, n = append(batches, cur), nil, 0
 		}
 	}
-	if err := flush(cur); err != nil {
+	if len(cur) > 0 {
+		batches = append(batches, cur)
+	}
+	segs := make([]*Graph, len(batches))
+	tmps := make([]string, len(batches))
+	for i := range batches {
+		tmps[i] = filepath.Join(dir, fmt.Sprintf(".segment-%d-%d-%d.bin", l.id, l.epoch, i))
+	}
+	defer func() {
+		for _, t := range tmps {
+			os.Remove(t)
+		}
+	}()
+	var loading sync.Mutex
+	flush := func(rd *factReader, i int) error {
+		if diskSegmentHook != nil {
+			diskSegmentHook(i)
+		}
+		seg := l.segment(rd, nil, batches[i], nil, false)
+		if err := rd.err; err != nil {
+			return err
+		}
+		// One segment written and loaded at a time: loading reads every page of it (checksum),
+		// so segments loaded at once would hold all of theirs.
+		loading.Lock()
+		defer loading.Unlock()
+		if err := WriteSnapshotFile(tmps[i], seg); err != nil {
+			return err
+		}
+		m, err := MapSnapshotFile(tmps[i])
+		if err != nil {
+			return err
+		}
+		segs[i] = m
+		// The segment read its files' facts through the linker's tables: a frozen linker's are
+		// mapped, and a whole build reads all of them.
+		l.DropResident()
+		return nil
+	}
+	// Segments over nothing read the linker and change nothing of it (segment): up to
+	// diskWorkers of them are built at once, each through a fact reader of its own.
+	workers := min(l.diskWorkers(), len(batches))
+	errs := make([]error, workers)
+	var next atomic.Int64
+	var failed atomic.Bool
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rd := &factReader{}
+			for !failed.Load() {
+				i := int(next.Add(1) - 1)
+				if i >= len(batches) {
+					return
+				}
+				if err := flush(rd, i); err != nil {
+					errs[w] = err
+					failed.Store(true)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	var stale []StaleUnit

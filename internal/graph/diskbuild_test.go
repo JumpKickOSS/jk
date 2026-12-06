@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // A base built on disk, in segments merged k ways, is byte for byte the snapshot of the base
@@ -48,11 +50,12 @@ func TestDiskBuildMatchesHeap(t *testing.T) {
 		if err := WriteSnapshot(&wantBytes, want); err != nil {
 			t.Fatal(err)
 		}
-		for _, batch := range []int{1, 7, 40, 1 << 20} {
+		for i, batch := range []int{1, 7, 40, 1 << 20} {
 			dir := t.TempDir()
 			l := NewLinker("k")
 			l.BuildOnDisk(dir)
 			l.tune.diskBatch = batch
+			l.tune.diskWorkers = 1 + i%3 // segments built one at a time and at once write the same file
 			for _, k := range sortedUnitKeys(live) {
 				if err := l.Put(live[k]); err != nil {
 					t.Fatal(err)
@@ -87,6 +90,51 @@ func TestDiskBuildMatchesHeap(t *testing.T) {
 	}
 	if built == 0 {
 		t.Fatal("nothing built")
+	}
+}
+
+// A base built on disk builds its segments at once (each with a fact reader of its own): two of
+// them must be under way together, or the hook's barrier times out.
+func TestDiskBuildSegmentsAtOnce(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 8))
+	l := NewLinker("k")
+	l.BuildOnDisk(t.TempDir())
+	l.tune.diskBatch, l.tune.diskWorkers = 1, 3
+	for i := range 12 {
+		if err := l.Put(richFragment(r, fmt.Sprintf("f%d.x", i), Syntactic, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	started, together := 0, false
+	both := make(chan struct{})
+	diskSegmentHook = func(int) {
+		mu.Lock()
+		started++
+		n := started
+		if n == 2 {
+			close(both)
+		}
+		mu.Unlock()
+		if n != 1 {
+			return
+		}
+		// The first segment waits, still under way, for a second one to start.
+		select {
+		case <-both:
+			mu.Lock()
+			together = true
+			mu.Unlock()
+		case <-time.After(5 * time.Second):
+		}
+	}
+	defer func() { diskSegmentHook = nil }()
+	g := l.Graph()
+	if err := l.DiskErr(); err != nil || g.SnapshotFile() == "" {
+		t.Fatalf("not built on disk: %v", err)
+	}
+	if !together {
+		t.Fatal("the segments were built one at a time")
 	}
 }
 
@@ -133,7 +181,7 @@ func TestUnionOrderedAndNot(t *testing.T) {
 	var segs []*Graph
 	for i := 0; i < len(paths); i += 4 {
 		var b bytes.Buffer
-		if err := WriteSnapshot(&b, l.segment(nil, paths[i:min(i+4, len(paths))], nil, false)); err != nil {
+		if err := WriteSnapshot(&b, l.segment(&l.rd, nil, paths[i:min(i+4, len(paths))], nil, false)); err != nil {
 			t.Fatal(err)
 		}
 		g, err := ReadSnapshot(b.Bytes())
