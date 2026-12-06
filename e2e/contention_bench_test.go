@@ -95,7 +95,7 @@ func contendBurn(n int) {
 // "assertj" (assertj's tests, cold; cloned under JK_E2E_CONTEND_WORK, fetched once with
 // JK_E2E_NETWORK=1), "two" (both at once, one daemon). JK_E2E_CONTEND_HOLDS lists the outside loads
 // in bytes ("0,6g": quiet and 6 GiB), JK_E2E_CONTEND_HOLD_AT the seconds into the job the holder
-// starts (0: before it), JK_E2E_CONTEND_ARMS the arms as jkd environments ("off=JK_LEASE_PRESSURE=0,
+// starts (0: before it), JK_E2E_CONTEND_ARMS the arms as jkd environments ("off=JK_LEASE_PRESSURE=0;
 // on=JK_LEASE_PRESSURE=1"), JK_E2E_CONTEND_PAIRS the rounds (3). Every run starts from the same
 // state: jkd stopped, no action records or outputs, the journal as the teaching runs left it. The
 // figures go to JK_E2E_RTBENCH_OUT (runs.jsonl, summary.txt, each run's output and jkd log).
@@ -122,7 +122,12 @@ func TestContention(t *testing.T) {
 	pairs, _ := strconv.Atoi(envOr("JK_E2E_CONTEND_PAIRS", "3"))
 	type arm struct{ name, env string }
 	var arms []arm
-	for _, a := range strings.Split(envOr("JK_E2E_CONTEND_ARMS", "off=JK_LEASE_PRESSURE=0,on=JK_LEASE_PRESSURE=1"), ",") {
+	// Arms are separated by ";" (a switch's value may hold commas), or by "," when there is no ";".
+	armList, sep := envOr("JK_E2E_CONTEND_ARMS", "off=JK_LEASE_PRESSURE=0;on=JK_LEASE_PRESSURE=1"), ";"
+	if !strings.Contains(armList, ";") {
+		sep = ","
+	}
+	for _, a := range strings.Split(armList, sep) {
 		name, kv, _ := strings.Cut(a, "=")
 		arms = append(arms, arm{name, kv})
 	}
