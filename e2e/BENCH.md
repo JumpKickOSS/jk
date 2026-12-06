@@ -9136,3 +9136,77 @@ largest file-page spike near a new base.
 
 **The target is not met**: jkd's first-question peak is 196–233 MiB (anon 164–170 plus the warm-up
 scan's pages). Left: JK-SB5S6, and the rest of JK-GAK9C (JK-QDA3Y, JK-4ZCXW, JK-B5FPE, JK-DX2AP).
+
+## Branch `sched-validate`: the scheduler's chain order and headroom, validated on today's main (2026-12-05, JK-6BDWT, JK-V11NE)
+
+Should the two scheduler commits merged 2026-12-04 (`ffc3668c`, ready steps admitted longest
+remaining chain first by their remembered walls; `9065afcc`, a step whose chain is far longer keeps
+half the slots from the rest) ship in 0.71.0? Main has changed since JK-V11NE measured them (early
+compiles during the resolve, the pooled plugin loader with four JIT threads). Arms: **on** = main
+`645dc0f5` as it is; **off** = branch `sched-off`, the same commit with `git revert 9065afcc
+ffc3668c`. Both reverts applied cleanly, and `internal/sched` and `internal/pipeline` pass under
+`-race` in the off arm. Each arm is its own worktree with its own assembled pack; the 96 jars hash
+alike, since the reverted commits are Go only. The commits after `645dc0f5` on main touch the graph's
+segment merge only, nothing on the build or test path.
+
+Method: the workstation (Ryzen 9 7900X, 24 threads, 30 GiB). Five pairs per row, alternated (odd
+pairs on first, even pairs off first), back to back under two holds of the heavy lock. Each run
+waited for a one-minute load under 3; start loads were 2.1–5.1, and the runs' own steps account for
+most of that. All 40 runs passed, and `success` and the counts were read before any wall. assertj
+and commons-text ran in a 7-CPU, 20 GiB scope (`systemd-run --user --scope -p MemoryMax=20G
+taskset -c 17-23`, as in the last `sched-chain` subsection). assertj is `TestRealProjects/assertj$`
+with `_AFTER_TEST=0` and `_TRACE=1`, and it went 20504/0/45 on every run. *Warm* is
+`JK_E2E_SCOREBOARD_WARM=1`; *cold* has nothing seeded. commons-text is
+`TestSessionSeries/commons-text$`, jk arm only, with its build history, 1832/0. The self-host build
+is `TestSelfHostJavaTree` on all 24 slots, with `JK_E2E_HOSTMEM_OUT` keeping each cold build's
+events. Every assertj home of both arms drew about one HTTP 429 from repo.maven.apache.org on a
+`maven-metadata.xml` request during the import or build, while the jars came from the Google
+mirror. That touches the import and build rows (the cold build is network-bound anyway), not the
+test step. Each row lists off median (range) → on median (range), the per-pair difference on − off,
+and the call.
+
+| row | off | on | on − off per pair | call |
+|---|---|---|---|---|
+| assertj `jk test`, warm (s) | 34.99 (33.18–35.95) | **32.64** (31.87–32.99) | −0.54 −2.96 −3.80 −2.26 −2.77 | **win**, every pair |
+| assertj `jk test`, cold store (s) | 33.99 (33.43–36.40) | **32.06** (31.72–33.98) | −2.42 −3.49 −1.90 −1.75 −1.37 | **win**, every pair |
+| assertj `jk test` peak, warm (MiB) | 2,654 (2,405–2,822) | 2,463 (2,405–2,796) | −26 −231 −116 0 +10 | noise |
+| assertj `jk build -S`, warm (s) | 8.69 (7.89–8.93) | 8.38 (7.93–8.67) | −0.36 +0.53 +0.50 −0.52 −1.00 | noise |
+| assertj `jk build -S`, cold (s) | 20.68 (17.46–24.71) | 21.54 (18.57–22.67) | −0.89 +4.07 +3.74 −5.22 −2.75 | noise (network-bound) |
+| self-host cold build (s) | 31.64 (31.26–32.03) | 31.41 (30.68–32.76) | +1.15 −1.12 −0.50 −0.32 +0.15 | noise |
+| self-host cold tree peak (MiB) | 1,978 (1,861–2,247) | 1,904 (1,835–2,531) | −343 +553 +43 +92 −198 | noise |
+| self-host ABI edit (s) | 8.36 (8.19–8.40) | 8.05 (7.69–8.45) | +0.23 −0.39 −0.13 −0.20 −0.71 | noise (leans on) |
+| self-host ABI edit peak (MiB) | 1,361 (1,350–1,747) | 1,443 (1,245–1,634) | −116 +4 +93 −190 +121 | noise |
+| self-host body edit (s) | 0.232 (0.210–0.250) | 0.214 (0.204–0.238) | −0.00 −0.02 −0.05 +0.03 −0.01 | noise |
+| self-host no-op (s) | 0.108 (0.101–0.118) | 0.114 (0.101–0.116) | −0.02 +0.01 0 +0.01 +0.01 | noise |
+| self-host body edit after idle (s) | 1.33 (1.30–1.33) | 1.31 (1.31–1.32) | −0.00 −0.02 −0.02 +0.01 −0.01 | noise |
+| commons-text `test` (s) | 13.05 (12.32–13.39) | 12.37 (11.51–13.53) | −0.69 +0.14 +1.12 −1.27 −0.76 | noise |
+| commons-text cold build (s) | 2.64 (2.61–2.91) | 2.70 (2.58–2.84) | +0.08 +0.06 +0.23 −0.08 −0.33 | noise |
+| commons-text no-op build (s) | 0.056 (0.048–0.096) | 0.052 (0.046–0.074) | −0.05 +0.03 0 −0.00 −0.02 | noise |
+| commons-text one-file body edit, build (s) | 0.404 (0.397–0.531) | 0.393 (0.331–0.490) | −0.04 −0.20 +0.09 +0.01 −0.04 | noise |
+| commons-text signature edit, build (s) | 0.427 (0.395–0.590) | 0.342 (0.311–0.592) | −0.25 −0.08 +0.13 −0.01 −0.06 | noise |
+| commons-text body edit, test (s) | 7.28 (6.97–7.61) | 7.21 (6.91–7.31) | +0.22 +0.03 −0.18 −0.13 −0.30 | noise |
+
+**Where the assertj win comes from** (each run's `jk test` events, medians of five warm runs, off →
+on). assertj-core's test compile, the chain, is admitted at 1.00 → 0.53 s. Off, the weights admit
+assertj-core-kotlin's Kotlin test compile first (at 0.51 s); on, that compile waits until 1.95 s.
+The chain's compile runs 18.93 → 17.15 s: on, 68–78 admissions per run wait "kept for
+assertj-core:java:compile-test's chain", where off has none. As a side effect, the off-chain compiles
+run shorter once admitted (assertj-core-tests 8.25 → 4.98 s, Kotlin 8.23 → 5.12 s). The test JVM
+starts at 19.92 → 17.68 s and runs as long (14.80 → 14.63 s); the job ends 34.98 → 32.63 s. Cold
+runs show the same: the compile 18.27 → 16.72 s and the JVM's start 19.13 → 17.23 s. Both rules
+show in the trace (the earlier admission is the order, the shorter compile is the headroom). Neither
+was measured alone, since neither showed a loss.
+
+**JK-6BDWT's half second does not recur.** The 2026-12-04 pairs had the self-host cold build 36.3 →
+36.8 s, with `shared/client-io`, `server/toolchain` and `server/engine` compiling 0.1–0.2 s slower.
+From the cold builds' events now (medians, off → on): the headroom still acts (at most 17 → 12–13
+compiles at once; about 160 admissions per run wait "kept for shared/host:java:compile's chain",
+where off has none). The chain's compiles take as long: `shared/core` 4.76 → 4.74 s, `client-io`
+2.50 → 2.60 s (ranges 1.95–2.77 and 1.97–2.72), `toolchain` 1.55 → 1.51 s, `engine` 11.42 → 11.32 s.
+`server/engine` starts at 17.59 → 17.34 s, and the job ends at 31.62 → 31.38 s. No step is slower
+beyond its spread, so there is no loss left to attribute. Its cause on 2026-12-04 is not shown; the
+build has been about 5 s shorter on both arms since then.
+
+**Call: keep both.** The two rules make assertj's `jk test` 2.4 s faster warm (−7 %) and 1.9 s
+faster cold, in every pair. Every other row, the self-host cold wall and peak included, is level.
+Branch `sched-off` and the arms' worktrees were removed.
