@@ -40,6 +40,13 @@ func TestPressureBudgetParse(t *testing.T) {
 	if c.Warn != 0.9 || c.Critical != 0.6 || c.Min != 0.5 || c.Step != 0.1 || c.Window != 20*time.Second || c.Every != 2*time.Second {
 		t.Errorf("tuned %+v", c)
 	}
+	if a := ParsePressureBudget("some=1,full=5"); a == nil || a.SomeWarn != 1 || a.FullCritical != 5 || a.Warn != 0.75 {
+		t.Errorf("thresholds %+v", a)
+	}
+	text := "some avg10=1.50 avg60=0.20 avg300=0.05 total=10\nfull avg10=0.40 avg60=0.10 avg300=0.01 total=5\n"
+	if psiLevel(text) != PressureNormal || psiLevelAt(text, 1, 5) != PressureWarn || psiLevelAt(text, 1, 0.4) != PressureCritical {
+		t.Error("thresholds not applied")
+	}
 }
 
 // A warning cuts by 0.75, critical pressure by 0.5, at most once per window and never under the

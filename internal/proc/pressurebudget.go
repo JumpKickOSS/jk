@@ -11,7 +11,8 @@ import (
 
 // PressureBudgetEnv turns on the lease budget that follows memory pressure (JK-1TG12; off by
 // default): "1" with the defaults, or a list such as "warn=0.75,critical=0.5,window=10s,
-// step=0.05,every=5s,min=0.25" to tune it. Unset, "0" or anything unreadable: off.
+// step=0.05,every=5s,min=0.25" to tune it; "some=1,full=5" cuts at those PSI avg10 percentages
+// instead of jkd's warn and critical levels (10, 10). Unset, "0" or anything unreadable: off.
 const PressureBudgetEnv = "JK_LEASE_PRESSURE"
 
 // PressureBudget lowers the lease budget the ledger grants new bytes from while the machine's
@@ -30,6 +31,9 @@ type PressureBudget struct {
 	Window time.Duration
 	Step   float64
 	Every  time.Duration
+	// SomeWarn and FullCritical, when set, are the PSI avg10 percentages this budget cuts at, in
+	// place of the levels the rest of jkd reads (10 and 10); the caller wires PSIAt for them.
+	SomeWarn, FullCritical float64
 	// Log hears each cut and the return to the whole budget.
 	Log func(string)
 
@@ -70,6 +74,10 @@ func ParsePressureBudget(v string) *PressureBudget {
 			p.Window, err = time.ParseDuration(val)
 		case "every":
 			p.Every, err = time.ParseDuration(val)
+		case "some":
+			p.SomeWarn, err = strconv.ParseFloat(val, 64)
+		case "full":
+			p.FullCritical, err = strconv.ParseFloat(val, 64)
 		default:
 			return nil
 		}
@@ -101,7 +109,11 @@ func (p *PressureBudget) withDefaults() *PressureBudget {
 
 // String names the settings, for the daemon's log.
 func (p *PressureBudget) String() string {
-	return fmt.Sprintf("warn x%.2f, critical x%.2f, at most once per %s, never under %.0f%%; +%.0f%% every %s while normal",
+	at := ""
+	if p.SomeWarn > 0 || p.FullCritical > 0 {
+		at = fmt.Sprintf("PSI some avg10 >= %g%% warns, full >= %g%% is critical; ", p.SomeWarn, p.FullCritical)
+	}
+	return at + fmt.Sprintf("warn x%.2f, critical x%.2f, at most once per %s, never under %.0f%%; +%.0f%% every %s while normal",
 		p.Warn, p.Critical, p.Window, p.Min*100, p.Step*100, p.Every)
 }
 

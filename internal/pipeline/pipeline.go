@@ -231,6 +231,16 @@ func New(cfg Config) (*Pipeline, error) {
 	cut := proc.ParsePressureBudget(os.Getenv(proc.PressureBudgetEnv))
 	if cut != nil {
 		cut.Source, cut.Log = p.pressure, func(s string) { log.Info(s) }
+		if cut.SomeWarn > 0 || cut.FullCritical > 0 {
+			some, full := cut.SomeWarn, cut.FullCritical
+			if some <= 0 {
+				some = 100
+			}
+			if full <= 0 {
+				full = 100
+			}
+			cut.Source = &proc.CachedPressure{Source: proc.PSIAt{SomeWarn: some, FullCritical: full}}
+		}
 		log.Info("lease budget follows memory pressure: " + cut.String())
 	}
 	p.leases = proc.NewLeases(proc.LeaseConfig{
