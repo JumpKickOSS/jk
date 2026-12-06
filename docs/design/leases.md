@@ -188,8 +188,9 @@ but ceiling room (2 × budget), so other work is admitted beside it.
   retry starts the host again on twice its size, and the processes their executions start are
   charged out of the host's tree;
 - `raised` marks a ceiling a retry raised past the declared one.
-Samples older than 30 days are dropped. A worker shared by several workspaces' managers records
-under the workspace whose job started it.
+Samples older than 30 days are dropped. A worker shared by several workspaces' managers (a pool's
+worker identity names no workspace), and the host serving it, records under every workspace whose
+executions it ran, not only the one whose job started it (section 21).
 
 **The estimator** (`reservation`, pure). No sample: the declared figure (today's behaviour, which
 is the size-based estimate: `cost.memoryBytes` / `childBytes` from the pack's own reading of the
@@ -199,7 +200,10 @@ action; a smaller run keeps the peak), the largest of those, plus `max(15 %, 64 
 never above the ceiling and never below the pool's `minBytes`. The *ceiling* is the declared one,
 or the newest raised ceiling when one is remembered (so a build that needed a retry once starts
 where the retry ended). The default the machine shapes is today's `offerFor` (free memory, half
-the ledger, the pool budget); the ledger's budget is RAM less `max(2 GiB, 10 %)`.
+the ledger, the pool budget); the ledger's budget is RAM less `max(2 GiB, 10 %)`. Free memory
+short at launch (memory other processes hold) never sizes a host or worker under its remembered
+need, its largest remembered peak plus the margin, nor above what it is offered with the memory
+free; the pool budget and half the ledger still bound it (section 21).
 
 **Out of memory, recognised.** The pack says how its runtime dies of memory:
 `memory.outOfMemory {exitCodes, signals, lines}` on a worker launch and on an exec action. A death
@@ -1192,3 +1196,76 @@ undecided.
   `readPressure` reads `<own>/engine/memory.pressure`: jkd's own stalls, not its workers'
   (`<own>/workers`) nor anything beside it. Shedding, the gate and overbooking go blind there;
   read `<own>/memory.pressure` (the group jkd governs).
+
+## 21. Branch `host-squeeze`: a host launched under what it is remembered to need (JK-91EC0)
+
+The question: under outside memory load the Java pack host was sized to free memory at launch,
+died of `Java heap space` and was rerun (section 20). Launch it at what it is remembered to need
+instead, and retry from there, without slowing a quiet machine.
+
+**Main, measured again first** (2026-12-06, `TestContention`, both jobs, 10 GiB scope with 3 GiB
+of zram swap as set C, one arm, three rounds; the workstation's load 3–15 beside other workers):
+quiet 49.5, 48.3, 44.8 s; 9 GiB held 89.5 (3 memory retries, 1 OOM kill), 58.7, 56.1 s. The loss
+stood.
+
+**Where it went, from jkd's log and the remembered figures** (the rig now keeps each run's
+`memory.json` and each arm's teaching log). Two causes, the second hiding the first's obvious fix:
+- `hostMemory` sized the host from free memory: `jk-java: 1.0 GiB ceiling, 512 MiB reserved`.
+  The remembered peak set only the reservation, held under that ceiling.
+- **The remembered peak was the wrong process's.** A pool's worker is shared by every workspace of
+  the daemon (its identity names none), and so is the host that serves it (`worker java/tools
+  served by the pack host (pid …)` for both workspaces). Only the workspace whose job launched a
+  host remembered what it held. Teaching ran jk's tree first: its host served assertj's compiles
+  too, and jk's book took the host's 1.6 GiB (`java/jk-java@javac`), while assertj's book held only
+  its own planning host's 195–255 MiB with no compile phase. In the rig assertj's job starts
+  first, so the host that then serves both builds was launched from a book that said it needed
+  512 MiB. A launch floor at the remembered need alone does nothing there (measured: the jk host
+  still started and died at 1.0 GiB).
+
+**What changed.**
+- `offerFor` takes the remembered need (`rememberedNeed`: the largest remembered peak plus the
+  15%/64 MiB margin, at least `minBytes`). Free memory short now never sizes a host or worker under
+  it, nor above what it is offered with the memory free; the pool budget and half the ledger still
+  bound it. Quiet, nothing changes (the offer with the memory free is already at least that).
+- A worker or host remembers what it held (its whole peak and each phase's, section 15) in the
+  book of every workspace whose executions it ran, not only the launching one
+  (`workerMemory.servedFor`, `alsoRemember`).
+- Not changed: the retry ladder (twice the ceiling it died at). A host now dies, if at all, at
+  its remembered size, so "twice the cut one" is gone with the cut.
+- Tried and dropped: counting a process's own peak as never under its own resident set (the
+  tree less its children's leases can read low when test JVMs lease more than they hold). It did
+  not move the rig's figures and is unmeasured elsewhere (JK-4XQ5J, branch
+  `host-squeeze-ownpeak`).
+
+**The A/B** (one test binary, arms `JK_AB_NEED=0` (main's sizing and recording, a
+measurement-only switch not on the branch) and on; each arm taught on its own journal; alternated
+pairs, first arm rotating; every run's jobs checked, assertj 20,504 cases):
+
+| both jobs | arm | walls (s) | median | memory retries | OOM kills | memory holds | failed |
+|---|---|---|---|---|---|---|---|
+| 9 GiB held | main | 653.6, 60.5, 49.4, 66.8, 51.9 | 60.5 | 10 in 3 runs | 5 | 12 | 1 (the 653.6 s run: JK-XCSYW) |
+| | on | 51.7, 49.8, 71.5, 49.8, 50.0 | 50.0 (−17%) | 8 in 1 run | 7 | 9 | 0 (1 test case of 20,504 killed in the 71.5 s run) |
+| quiet | main | 50.2, 50.4, 51.1, 50.5, 50.1 | 50.4 | 0 | 0 | 10 | 0 |
+| | on | 50.3, 50.0, 50.3, 50.9, 50.7 | 50.3 (−0.2%) | 0 | 0 | 5 | 0 |
+
+(Squeezed pairs 13:50–14:12, quiet 15:24–15:45, load 2–17 beside other workers. A first quiet
+session was lost to Maven Central's HTTP 429 while teaching. jkd's tree peak, quiet: main
+4383–5084 MiB (median 4484), on 4792–5230 (median 4829), +8% at the median with the ranges
+overlapping; the ceilings were the same (4.0 GiB) and one host served the pool in both arms, and
+the cause of the difference is not found: see the reading below.)
+
+**Reading it.** Memory retries went from three runs in five to one in five, and the median from
+60.5 to 50.0 s (49.4–66.8 to 49.8–71.5 without main's failed run, whose cause is another: a lease
+waited 10 minutes for a host asked to exit while it was busy, JK-XCSYW). Five pairs on a shared
+machine whose medians of three differed by up to 14.8% with identical code (section 20): a gain
+in retries, the wall's within noise. The bar's "failures gone" is not met: in one run of five the
+host, launched at its remembered 1.8 GiB, still died of heap. Its remembered peak came from
+teaching, one job at a time; in the rig the one host serves both builds' compiles at once, and
+under 9 GiB held the kernel then OOM-killed it at 3.7 GiB, which the retry read as a memory death
+and doubled to 7.3 GiB (an OOM kill of the scope is not one of the process's ceiling: JK-NMPPS).
+Outside the rig the raised ceiling and the larger peak are remembered after that one run; the rig
+restores the taught journal before every run, so each run meets the squeeze afresh. Squeezed,
+jkd's tree peak was no higher (on 2.3–3.0 GiB, main 2.7–3.0). Quiet, the walls are level and
+nothing waits more, but the tree's peak median is 345 MiB higher: what is reserved moved (the
+assertj workspace's host now reserves its shared host's 2.1 GiB, not 512 MiB) and nothing was
+admitted later for it (memory holds 1 a run against 2), so more may run at once; not shown.

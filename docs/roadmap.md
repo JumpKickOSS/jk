@@ -457,8 +457,16 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   and the pack host, sized to free memory at launch (1.0 GiB, quiet 4.0), dies of heap and is
   rerun. A lease budget cut on PSI warn/critical never fired (PSI under 10% throughout, 0 at OOM
   kills without swap); cut at 1%/5% it gave −7% medians, under the 15% bar, with twice the memory
-  holds. Left: launching a host at its remembered size under a squeeze, and the pressure file jkd
-  reads in cgroup mode (tickets).
+  holds. Left: the pressure file jkd reads in cgroup mode (ticket).
+- **A host launched under its remembered need: measured, partly won** (branch `host-squeeze`,
+  JK-91EC0, `docs/design/leases.md` section 21). The host was sized to free memory at launch, and
+  what it needed was remembered only by the workspace that launched it, though one host serves
+  every workspace's compiles. Now free memory never sizes a host or worker under its remembered
+  need, and a shared one is remembered by every workspace it served. Rig, both jobs at 9 GiB held,
+  five pairs: memory retries in one run of five instead of three, median 60.5 → 50.0 s (within
+  noise). Left: one host serving two builds at once still outgrew a one-job figure once; a scope
+  OOM kill read as a memory death doubles the ceiling (JK-NMPPS); a lease waited 10 minutes on a
+  host asked to exit while busy (JK-XCSYW).
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets

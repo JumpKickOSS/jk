@@ -39,7 +39,7 @@ Windows), `${os}`, `${arch}` (Go spellings) and `${pathListSep}`. `platforms` ov
 env per `<os>` or `<os>-<arch>`. `name` is what people see the host process called (`jk status`,
 jkd's log; the Java pack's is `jk-java`); without it, `pack host <pack>`. A host that serves worker pools itself
 (`servedBy: "host"` on the pool) declares `memory.perSlotBytes` as the pool does: jkd then sizes it as
-that pool's worker, a slot per core within the machine's free memory, and `${memoryBytes}` is that size. The host gets jkd's minimal environment (never a user's shell),
+that pool's worker, a slot per core within the machine's free memory (never under what jkd remembers it needed, when others hold that memory), and `${memoryBytes}` is that size. The host gets jkd's minimal environment (never a user's shell),
 its toolchain's activation, and `JK_MEMORY_BUDGET_BYTES`. `argsEnv` names a variable of jkd's own
 environment whose words are added to argv before the first element equal to `argsBefore` (at the
 end without one): a diagnostic switch for the host's runtime that keys nothing (the Java pack's

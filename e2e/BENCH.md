@@ -9354,3 +9354,41 @@ Still a trade: beside the index the first answer is 1.2–1.3 s slower (its link
 javac actions beside it) for everything exact about 6 s sooner, and the tree's peak was higher in two
 pairs of three (the host 2,547 / 2,562 MiB). Its first answer is `main`'s (8.2–8.4 s), so either arm
 beats `main` on both rows; which one to keep is the owner's call (JK-0XHQG). The kept arm stays.
+
+## Branch `host-squeeze`: a host launched under what it is remembered to need (2026-12-06, JK-91EC0)
+
+**Main first** (`TestContention`, both jobs, `systemd-run --user --scope -p MemoryMax=10G
+-p MemorySwapMax=3G -p OOMPolicy=continue`, one arm, three rounds; 24 cores, 30 GiB, other workers
+beside, load 3–15): quiet 49.5 / 48.3 / 44.8 s, 9 GiB held 89.5 / 58.7 / 56.1 s; the 89.5 s run
+had 3 memory retries and an OOM kill. jkd's log: `jk-java (pack java): 1.0 GiB ceiling, 512 MiB
+reserved (remembered)`, then `ran out of memory at 1.0 GiB running assertj-core:java:compile-test;
+ran it again at 2.0 GiB`. The loss stood.
+
+**Why the host was small and its need unknown.** The rig now keeps the journal's `memory.json`
+after teaching and after each run, and each arm's teaching log. One `jk-java` serves both
+workspaces' compiles (the `java/tools` pool's worker names no workspace), but only the workspace
+that launched it remembered what it held: jk's book 1.6 GiB, assertj's book a 195–255 MiB planning
+host. assertj's job starts first in the rig, so the shared host was launched from a book that
+said 512 MiB, and from free memory at 1.0 GiB. Now a host or worker is never launched under its
+remembered need because others hold free memory, and a shared one is remembered by every
+workspace it served (`docs/design/leases.md` section 21).
+
+**A/B** (`JK_E2E_CONTEND_ARMS='off=JK_AB_NEED=0;on=JK_AB_NEED=1'`, a measurement-only switch
+in a copy, not on the branch; each arm taught on its own journal; five alternated pairs):
+
+| both jobs | arm | walls (s) | median | memory retries | OOM kills | failed |
+|---|---|---|---|---|---|---|
+| 9 GiB held | main | 653.6, 60.5, 49.4, 66.8, 51.9 | 60.5 | 10 in 3 runs | 5 | 1 (a 10-min lease wait, JK-XCSYW) |
+| | on | 51.7, 49.8, 71.5, 49.8, 50.0 | 50.0 | 8 in 1 run | 7 | 0 |
+| quiet | main | 50.2, 50.4, 51.1, 50.5, 50.1 | 50.4 | 0 | 0 | 0 |
+| | on | 50.3, 50.0, 50.3, 50.9, 50.7 | 50.3 | 0 | 0 | 0 |
+
+Squeezed pairs 13:50–14:12, quiet 15:24–15:45 (load 2–17, other workers beside; every run under
+the heavy lock). Quiet, the jkd tree's peak median was 4829 MiB against main's 4484 (ranges
+4792–5230 and 4383–5084): not explained (same 4.0 GiB ceilings, one host serving the pool in both).
+
+Retries in one run of five instead of three; the median 17% lower but within this machine's
+noise (medians of three of one binary differed by 14.8%). Not gone: the remembered peak is one
+job's, and the shared host serving two builds at once under 9 GiB held still died once at its
+remembered 1.8 GiB; the kernel's OOM kill at 3.7 GiB then read as a memory death and doubled it to
+7.3 GiB (JK-NMPPS). A first quiet session was lost to Maven Central's HTTP 429 during teaching.
