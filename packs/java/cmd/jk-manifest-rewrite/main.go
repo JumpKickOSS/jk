@@ -8,8 +8,7 @@
 //	jk-manifest-rewrite [--check] [path ...]
 //
 // A path is a jk.toml file or a directory: a directory's jk.toml and every member its [workspace]
-// lists, and its jk-guards.toml, whose starter guard packs (cc.jumpkick.guards:library and the
-// others the Java pack ships) move to the pack's version. With no path, the current directory. --check writes nothing, lists the files that would
+// lists. With no path, the current directory. --check writes nothing, lists the files that would
 // change and exits 1 when there are any. A file the rewrite cannot express without changing its
 // meaning is refused (exit 2) and, for a workspace, nothing is written.
 package main

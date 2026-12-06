@@ -432,7 +432,7 @@ jk's. (The 0.70.0 and 0.70.1 SDK POMs lost that edge, JK-SKECW: a plugin on them
 
 - **Version.** The release's: one version for the binary, the Java pack and the SDK. It is
   `packs/java/jvm/jk.toml`'s `version`; `TestOneVersion` (`packs/java/version_test.go`) holds it
-  equal to `PackHostMain.VERSION`, the guard packs' pin (`manifest.PackVersion`), the newest
+  equal to `PackHostMain.VERSION` (also the starter guard packs' version), the newest
   `CHANGELOG.md` section and the plugin fixture's SDK. A clean checkout of the tag `v<v>` builds
   the jars unsuffixed; anything else builds `<v>-SNAPSHOT`, which `jk-dist sdk` refuses (a
   rehearsal passes `-allow-snapshot`).
@@ -454,8 +454,7 @@ jk's. (The 0.70.0 and 0.70.1 SDK POMs lost that edge, JK-SKECW: a plugin on them
   signed with the release key); `upload-repo.sh` refuses a file it does not list or that differs.
 - **The starter guard packs** (`cc.jumpkick.guards:<name>:<v>`, `packs/java/guards/*`) are not
   published: they ship inside the Java pack (`guards/` beside `lib/`, in `jk-pack-java-<v>.tar.gz`)
-  and the pack host resolves them from there (`GuardPins`); `jk migrate` moves a project's pins to
-  the pack's version.
+  and the pack host resolves them from there (`GuardPins`) at the pack's version only.
 - **Compatibility policy.** A plugin built against SDK X declares `sdk = "X"` in its
   `jk-plugin.toml` (and may declare `jk-compat = ">=Y"`). The consumer's lock pins
   `jk-plugin-sdk` and `jk-host` at X from the repository, with their digests, and the plugin always
@@ -850,11 +849,6 @@ On the commit to be tagged, before step 8:
 - [ ] **The release workflow's build job** passes on the commit as a rehearsal
       (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main`; "Rehearsing the release
       workflow").
-- [ ] **The starter guard packs are recorded at this version.** `packs/java/guards/released.txt` has
-      this version's line for every starter pack; `TestStarterPacksRecorded` (in the checks) fails
-      the version commit until it does, naming the lines (`JK_STARTER_PACKS_RECORD=1` appends them),
-      and holds every earlier release tag to its packs. Nothing to edit per release beyond that: a
-      later jk answers this release's pins from the record (the rehearsal's update step shows it).
 - [ ] **The scoreboard and the examples re-run on the tip** (`e2e/BENCH.md`'s scoreboard, every
       jk-examples scenario), and the figures quoted in the notes are the committed ones.
 - [ ] **The host-name scrub of the benchmark documents** is done (`e2e/BENCH.md`, `docs/`): no private

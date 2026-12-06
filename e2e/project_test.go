@@ -210,13 +210,15 @@ func starterPackGuard(t *testing.T, e *env, dir string) {
 	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, `pack = "cc.jumpkick.guards:monorepo"`) || strings.Contains(lock, `pack = "cc.jumpkick.guards:library"`) {
 		t.Errorf("jk-lock.toml does not pin the monorepo pack alone:\n%s", lock)
 	}
+	// A starter pack pinned at another version than this jk's is refused, naming the pin that takes
+	// this jk's: the starter packs ship inside the pack at its version alone.
 	write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "cc.jumpkick.guards:library:0.0.1", 1))
-	if r := e.jk(dir, "-O", "jsonl", "guard"); r.code == 0 || !strings.Contains(r.stdout, "cc.jumpkick.guards:library:0.0.1") {
-		t.Errorf("jk guard with a starter pack at a version nobody serves: %s", r)
+	if r := e.jk(dir, "-O", "jsonl", "guard"); r.code == 0 || !strings.Contains(r.stdout, "cc.jumpkick.guards:library:0.0.1") ||
+		!strings.Contains(r.stdout, "pin cc.jumpkick.guards:library:"+version+" in [guards] extends, then run `jk lock`") {
+		t.Errorf("jk guard with a starter pack at another version: want the refusal naming the pin to write: %s", r)
 	}
 	write(t, rulesFile, rules)
-	// A pin jk-lock.toml holds whose jar nothing serves any more (gone from its repository, or a
-	// release's own starter pack): jk lock keeps the row and fails naming the pack, never drops it,
+	// A pin jk-lock.toml holds whose jar nothing serves any more (gone from its repository): jk lock keeps the row and fails naming the pack, never drops it,
 	// which would leave jk guard saying "run jk lock" for ever (JK-NRF9X).
 	lockFile := filepath.Join(dir, "jk-lock.toml")
 	lockBefore := read(t, lockFile)
@@ -232,19 +234,6 @@ func starterPackGuard(t *testing.T, e *env, dir string) {
 	}
 	write(t, lockFile, lockBefore)
 	write(t, rulesFile, rules)
-	// A project jk 0.70.0 made or migrated pins its starter packs at 0.70.0, which were published
-	// only inside that release's pack: the pack ships the same rules, so the pin still guards
-	// (guards/released.txt, GuardPins.shippedFor) instead of "not in any repository" after jk self update.
-	if version != "0.70.0" {
-		write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "cc.jumpkick.guards:library:0.70.0", 1))
-		if r := e.jk(dir, "-O", "jsonl", "guard"); r.code != 0 || !strings.Contains(r.stdout, "5 rules over 1 member, clean") {
-			t.Errorf("jk guard with the library pack pinned by jk 0.70.0: %s", r)
-		}
-		if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, `version = "0.70.0"`) || !strings.Contains(lock, `source = "pack:java"`) {
-			t.Errorf("jk-lock.toml does not pin the 0.70.0 starter pack from the pack:\n%s", lock)
-		}
-		write(t, rulesFile, rules)
-	}
 }
 
 // noJFRNote fails when output holds the start-up note of a JFR recording (the test JVMs record

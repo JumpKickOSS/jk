@@ -16,7 +16,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -38,9 +37,9 @@ import org.jspecify.annotations.Nullable;
  * <p>The starter packs ({@code cc.jumpkick.guards:<name>}, the ones {@code jk new}'s templates extend)
  * ship inside the pack ({@code guards/<name>/} beside {@code lib/}) at the pack's own version: each
  * is made a jar here, byte for byte the same from the same files (entries sorted, stored, one
- * timestamp), so its digest is a function of its rules alone. Any other pack, or a starter pack at
- * another version, is fetched as jk's lock fetches one: a first-party shelf, else the project's
- * repositories. The jar the guard's loader reads is staged in the store's content-addressed tree,
+ * timestamp), so its digest is a function of its rules alone. A starter pack pinned at another
+ * version is refused, naming the pin that takes this jk's. Any other pack is fetched as jk's lock
+ * fetches one: a first-party shelf, else the project's repositories. The jar the guard's loader reads is staged in the store's content-addressed tree,
  * where {@link GuardPacks#locateJar} finds it by the pin's digest.
  */
 final class GuardPins {
@@ -100,34 +99,10 @@ final class GuardPins {
         return java != null && JavaWorkspace.lockFile(java) != null;
     }
 
-    /**
-     * A starter pack made a jar: {@code files} is the digest of its files ({@link #filesDigest}),
-     * the digest {@link #RELEASED} records per release.
-     */
-    record Shipped(String artifact, byte[] jar, String sha256, String files) {}
+    /** A starter pack made a jar. */
+    record Shipped(String artifact, byte[] jar, String sha256) {}
 
-    /**
-     * The starter packs' record of every release ({@code guards/released.txt}): one line per
-     * release and pack, {@code <version> <pack> <files digest>}. A pin of a starter pack at an
-     * earlier release is answered with this pack's jar exactly when that release's line for the
-     * pack is this pack's files digest (the same rules, so the same jar and the same lock row);
-     * when the line differs, the pin means other rules and is not answered with these. {@code
-     * packs/java/version_test.go} holds the file to the tree: the current version's lines are the
-     * packs as they are (a version bump fails it, naming the lines to add), and every release tag
-     * the checkout has is recorded with its packs' digests.
-     */
-    static final String RELEASED = "released.txt";
-
-    /** The shipped packs and the record of releases, read once per process. */
-    record Starters(Map<String, Shipped> shipped, Map<String, String> released) {
-        /** That release's files digest for the pack, or {@code null} when the record has no line for it. */
-        @Nullable
-        String released(String version, String artifact) {
-            return released.get(version + " " + artifact);
-        }
-    }
-
-    private static volatile @Nullable Starters starters;
+    private static volatile @Nullable Map<String, Shipped> shipped;
 
     /** Where the starter packs lie, or {@code null} when this host was started from no pack. */
     static @Nullable Path root() {
@@ -144,19 +119,14 @@ final class GuardPins {
         }
     }
 
-    /** The starter packs this pack ships and the record of releases (made once per process). */
-    static Starters starters() throws IOException {
-        Starters s = starters;
+    /** The starter packs this pack ships, by artifact (made once per process). */
+    static Map<String, Shipped> shipped() throws IOException {
+        Map<String, Shipped> s = shipped;
         if (s != null) return s;
         Path dir = root();
-        Starters made = dir == null ? new Starters(Map.of(), Map.of()) : new Starters(shippedIn(dir), releasedIn(dir));
-        starters = made;
+        Map<String, Shipped> made = dir == null ? Map.of() : shippedIn(dir);
+        shipped = made;
         return made;
-    }
-
-    /** The starter packs this pack ships, by artifact. */
-    static Map<String, Shipped> shipped() throws IOException {
-        return starters().shipped();
     }
 
     /** The packs under {@code dir}, each a directory holding a rules file, by artifact. */
@@ -166,42 +136,9 @@ final class GuardPins {
             if (!Files.isRegularFile(p.resolve(GuardPacks.FRAGMENT))) continue;
             String artifact = String.valueOf(p.getFileName());
             byte[] jar = jar(p);
-            out.put(artifact, new Shipped(artifact, jar, Hashing.sha256Hex(jar), filesDigest(p)));
+            out.put(artifact, new Shipped(artifact, jar, Hashing.sha256Hex(jar)));
         }
         return Map.copyOf(out);
-    }
-
-    /** {@code dir}'s {@link #RELEASED} as {@code "<version> <pack>"} to files digest; empty when absent. */
-    static Map<String, String> releasedIn(Path dir) throws IOException {
-        Path f = dir.resolve(RELEASED);
-        if (!Files.isRegularFile(f)) return Map.of();
-        Map<String, String> out = new TreeMap<>();
-        for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
-            String t = line.strip();
-            if (t.isEmpty() || t.startsWith("#")) continue;
-            String[] parts = t.split("\\s+");
-            if (parts.length != 3) throw new IOException(f + ": not `<version> <pack> <digest>`: " + t);
-            out.put(parts[0] + " " + parts[1], parts[2]);
-        }
-        return Map.copyOf(out);
-    }
-
-    /**
-     * The digest of a pack's files: SHA-256 over each file's slash path relative to {@code dir},
-     * a NUL, its bytes and a NUL, in path order. What {@code packs/java/version_test.go} computes.
-     */
-    static String filesDigest(Path dir) throws IOException {
-        Map<String, Path> files = new TreeMap<>();
-        PathUtil.forEachRegularFile(
-                dir, (f, attrs) -> files.put(dir.relativize(f).toString().replace('\\', '/'), f));
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        for (Map.Entry<String, Path> f : files.entrySet()) {
-            bytes.writeBytes(f.getKey().getBytes(StandardCharsets.UTF_8));
-            bytes.write(0);
-            bytes.writeBytes(Files.readAllBytes(f.getValue()));
-            bytes.write(0);
-        }
-        return Hashing.sha256Hex(bytes.toByteArray());
     }
 
     /** {@code dir}'s files as a jar: entries by relative path, stored, at jk's one archive instant. */
@@ -218,35 +155,27 @@ final class GuardPins {
         return bytes.toByteArray();
     }
 
-    /**
-     * The shipped jar for {@code c}: a starter pack at this pack's version, or at an earlier
-     * release whose record ({@link #RELEASED}) says it shipped this pack's files.
-     */
+    /** The shipped jar for {@code c}: a starter pack at this pack's version; null for any other. */
     static @Nullable Shipped shippedFor(GuardPacks.Coordinate c) throws IOException {
-        return shippedFor(c, starters());
+        return shippedFor(c, shipped());
     }
 
-    static @Nullable Shipped shippedFor(GuardPacks.Coordinate c, Starters all) {
-        if (!c.isFirstParty()) return null;
-        Shipped s = all.shipped().get(c.artifact());
-        if (s == null) return null;
-        if (c.version().equals(PackHostMain.VERSION)) return s;
-        return s.files().equals(all.released(c.version(), c.artifact())) ? s : null;
+    static @Nullable Shipped shippedFor(GuardPacks.Coordinate c, Map<String, Shipped> shipped) {
+        if (!c.isFirstParty() || !c.version().equals(PackHostMain.VERSION)) return null;
+        return shipped.get(c.artifact());
     }
 
     /**
-     * True when {@code c} is a starter pack at a release the record names with other files than
-     * this pack's: a pin of rules this jk does not ship.
+     * The refusal of a starter pack this jk ships pinned at another version, or null: the starter
+     * packs ship inside the Java pack at its version alone, so the pin names rules no release of this
+     * jk carries.
      */
-    static boolean otherRules(GuardPacks.Coordinate c) throws IOException {
-        return otherRules(c, starters());
-    }
-
-    static boolean otherRules(GuardPacks.Coordinate c, Starters all) {
-        if (!c.isFirstParty()) return false;
-        Shipped s = all.shipped().get(c.artifact());
-        String then = all.released(c.version(), c.artifact());
-        return s != null && then != null && !then.equals(s.files());
+    static @Nullable String otherVersion(GuardPacks.Coordinate c, Map<String, Shipped> shipped) {
+        if (!c.isFirstParty() || c.version().equals(PackHostMain.VERSION) || !shipped.containsKey(c.artifact()))
+            return null;
+        return "rule pack " + c.gav() + ": this jk (" + PackHostMain.VERSION + ") ships its starter packs at "
+                + PackHostMain.VERSION + " only: pin " + c.ga() + ":" + PackHostMain.VERSION
+                + " in [guards] extends, then run `jk lock`";
     }
 
     /**
@@ -283,8 +212,8 @@ final class GuardPins {
 
     /**
      * The pins for every pack {@code root}'s rules file extends, as {@code rel} (the root relative to
-     * jkd's workspace root) names the root. A starter pack this pack ships at that version (or at a
-     * release that shipped the same files, {@link #shippedFor}) is pinned to its jar. Any other pack
+     * jkd's workspace root) names the root. A starter pack this pack ships is pinned to its jar at
+     * this jk's version and refused at any other ({@link #otherVersion}). Any other pack
      * keeps its {@code prior} row (the lock's, same pack and version) while the store holds that
      * jar, as a lock-mode resolve keeps what the lock holds; else it is fetched, a first-party
      * shelf first, then the project's repositories. With {@code refresh} (a resolve that moves pins)
@@ -304,6 +233,11 @@ final class GuardPins {
             GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
             if (c == null) {
                 problems.add("[guards] extends: `" + declared + "` must be an exact group:artifact:version");
+                continue;
+            }
+            String refused = otherVersion(c, shipped());
+            if (refused != null) {
+                problems.add(refused);
                 continue;
             }
             Shipped s = shippedFor(c);
@@ -404,25 +338,14 @@ final class GuardPins {
     }
 
     /**
-     * The refusal for a pack nothing serves, naming where it was looked for: a starter pack at a
-     * release whose rules are not this pack's says so (answering it with these would run other rules
-     * under its pin); another starter pack names the version this jk ships.
+     * The refusal for a pack nothing serves, naming where it was looked for; a first-party pack this
+     * jk does not ship names the starter packs it does.
      */
     static String unresolvable(GuardPacks.Coordinate c, String where) throws IOException {
         String base = "rule pack " + c.gav() + " is not in any repository the project reads (looked in: " + where + ")";
         if (!c.isFirstParty()) return base + "; check the version, or add the repository that publishes it";
-        if (otherRules(c)) {
-            return base + "; its rules are not the " + c.artifact() + " rules this jk (" + PackHostMain.VERSION
-                    + ") ships: jk " + c.version() + " shipped other ones. Pin " + c.ga() + ":" + PackHostMain.VERSION
-                    + " in [guards] extends to take this jk's rules";
-        }
-        if (!shipped().containsKey(c.artifact())) {
-            return base + "; this jk (" + PackHostMain.VERSION + ") ships the starter packs "
-                    + String.join(", ", shipped().keySet());
-        }
-        return base + "; JumpKick's starter packs ship inside jk, and no release this jk knows shipped "
-                + c.ga() + " at " + c.version() + ". Pin " + c.ga() + ":" + PackHostMain.VERSION
-                + " in [guards] extends";
+        return base + "; this jk (" + PackHostMain.VERSION + ") ships the starter packs "
+                + String.join(", ", shipped().keySet());
     }
 
     /** A pack from a first-party shelf, else from the repositories, as jk's lock fetches one. */

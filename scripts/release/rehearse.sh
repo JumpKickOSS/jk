@@ -148,7 +148,6 @@ if [ "$V" != "$TV" ]; then
   sed -i "s/^version = \"$TV\"\$/version = \"$V\"/" packs/java/jvm/jk.toml
   sed -i "s/^version\( *\)= \"$TV\"\$/version\1= \"$V\"/" packs/java/jvm/jk-lock.toml
   sed -i "s/static final String VERSION = \"$TV\";/static final String VERSION = \"$V\";/" packs/java/jvm/server/pack-host/src/main/java/cc/jumpkick/pack/PackHostMain.java
-  sed -i "s/^const PackVersion = \"$TV\"\$/const PackVersion = \"$V\"/" packs/java/manifest/guards.go
   sed -i "s/^const sdkVersion = \"$TV\"\$/const sdkVersion = \"$V\"/" e2e/thirdparty_test.go
   sed -i "s/:$TV\"/:$V\"/; s/:$TV in/:$V in/" e2e/testdata/javaplugin/hello-plugin/jk.toml
   sed -i "s/^sdk\( *\)= \"$TV\"\$/sdk\1= \"$V\"/" e2e/testdata/javaplugin/hello-plugin/src/main/resources/jk-plugin.toml
@@ -158,10 +157,6 @@ s = open("CHANGELOG.md").read(); i = s.index("\n## ") + 1
 open("CHANGELOG.md", "w").write(s[:i] + f"## {sys.argv[1]}\n\nA rehearsal of the next release.\n\n" + s[i:])
 PY
   (cd packs/java && go test -count=1 -run 'TestOneVersion$' .) || fail "TestOneVersion after setting $V"
-  # The starter guard packs recorded at the new version, as the version commit must (it fails
-  # TestStarterPacksRecorded otherwise).
-  (cd packs/java && JK_STARTER_PACKS_RECORD=1 go test -count=1 -run 'TestStarterPacksRecorded$' . >/dev/null &&
-    go test -count=1 -run 'TestStarterPacksRecorded$' .) || fail "TestStarterPacksRecorded after setting $V"
   git -c user.name=rehearsal -c user.email=rehearsal@invalid commit -q -am "rehearsal: version $V"
   ok "$V set in $(git show --stat --format= HEAD | tail -1)"
   REASSEMBLE=1

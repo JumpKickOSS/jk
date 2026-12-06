@@ -340,16 +340,9 @@ each root of the members they resolve again (`GuardPins`); `frozen` keeps the ro
 packs (`cc.jumpkick.guards:{library,spring,monorepo,quarkus,helidon,android}`, which `jk new`'s
 templates extend at the pack's version, `$jk_version$`) ship in `guards/<name>/` beside `lib/`, each
 made a jar byte for byte the same from the same files, so its digest is a function of its rules.
-They are published nowhere else, so a project an earlier release made keeps pinning that release's
-version: `guards/released.txt` records, per release and pack, the digest of the pack's files, and a
-starter pack pinned at an earlier release is answered with this pack's jar exactly when that
-release's line is the pack's files now (the same rules, the same jar, the same lock row). A release
-whose line differs shipped other rules, and its pin is never answered with these: it keeps the
-lock's row if the store holds that jar, else it is refused by name, saying to pin this version.
-The record cannot fall behind: `packs/java/version_test.go` (`TestStarterPacksRecorded`, in the
-checks) fails a tree whose version has no lines, naming them (`JK_STARTER_PACKS_RECORD=1` appends
-them), and holds every release tag the checkout has to the packs at that tag. Any other pack or
-version is fetched as jk's lock fetches one. `lock` keeps a row whose jar the store holds without
+They are published nowhere else and pinned at the pack's version only: a starter pack pinned at any
+other version is refused by name, saying to pin this version and run `jk lock`
+(`GuardPins.otherVersion`). Any other pack is fetched as jk's lock fetches one. `lock` keeps a row whose jar the store holds without
 asking a repository (as it keeps a member's pins); `update` fetches again. A pack that cannot be
 pinned is an error on the resolve naming the pack, where it was looked for (the starter packs, the
 first-party shelf, each repository, user information left out) and what to do, and its row is kept:
