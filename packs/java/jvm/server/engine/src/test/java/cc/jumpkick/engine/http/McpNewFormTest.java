@@ -523,7 +523,7 @@ class McpNewFormTest {
         String created = mcp.handle(rpc(Map.of("name", "plain", "parentDir", parent.toString())), session)
                 .body();
         assertThat(created).as(created).contains("created");
-        assertThat(parent.resolve("plain/jk.toml")).content().contains("[application]");
+        assertThat(parent.resolve("plain/jk.toml")).content().contains("[java.application]");
     }
 
     @Test
@@ -537,7 +537,10 @@ class McpNewFormTest {
                             rpc(Map.of("template", "app", "name", "hosted", "parentDir", parent.toString())), session)
                     .body();
             assertThat(created).as(created).contains("created");
-            assertThat(parent.resolve("hosted/jk.toml")).content().contains("java = 21");
+            assertThat(parent.resolve("hosted/jk.toml"))
+                    .content()
+                    .contains("\n[java]\n")
+                    .contains("version = 21");
         } finally {
             NewProjectJava.inventory(null);
         }

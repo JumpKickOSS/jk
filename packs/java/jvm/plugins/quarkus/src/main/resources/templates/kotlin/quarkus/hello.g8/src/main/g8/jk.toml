@@ -1,26 +1,28 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
+
+[java]
+group = "$organization$"
 kotlin = "2.4.21"
 
-[application]
+[java.application]
 main = "$package$.Application"
 
-[quarkus]
+[java.quarkus]
 version = "$quarkus_platform_version$"
 
-[dependencies]
+[java.dependencies]
 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
 quarkus-arc = { group = "io.quarkus", name = "quarkus-arc" }
 quarkus-kotlin = { group = "io.quarkus", name = "quarkus-kotlin" }
 
-[test-dependencies]
+[java.test-dependencies]
 quarkus-junit5 = { group = "io.quarkus", name = "quarkus-junit5" }
 rest-assured = { group = "io.rest-assured", name = "rest-assured" }
 
 # `jk image`: the default base, a JRE of this project's `java`. Quarkus's fast-jar starts quickly
 # on its own; `jk native` is its startup path.
-[image]
+[java.image]
 name      = "$name$"
 aot-cache = false
 

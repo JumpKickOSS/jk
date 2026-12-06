@@ -1,20 +1,22 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
-java = $java$
+
+[java]
+group = "$organization$"
+version = $java$
 kotlin = "2.4.21"
 
-[application]
+[java.application]
 main = "$package$.ApplicationKt"
 
-[spring-boot]
+[java.spring-boot]
 version = "4.1.1"
 
 # `git.properties` and Boot's `META-INF/build-info.properties` in the jar, so `/actuator/info`
 # reports the commit and version the build came from.
-[build-info]
+[java.build-info]
 
-[dependencies]
+[java.dependencies]
 starter-webmvc = "org.springframework.boot:spring-boot-starter-webmvc"
 starter-validation = "org.springframework.boot:spring-boot-starter-validation"
 starter-actuator = "org.springframework.boot:spring-boot-starter-actuator"
@@ -23,15 +25,15 @@ h2 = "com.h2database:h2"
 kotlin-reflect = "2.4.21"
 jackson-kotlin = "com.fasterxml.jackson.module:jackson-module-kotlin"
 
-[dev-dependencies]
+[java.dev-dependencies]
 devtools = "org.springframework.boot:spring-boot-devtools"
 
-[test-dependencies]
+[java.test-dependencies]
 starter-test = "org.springframework.boot:spring-boot-starter-test"
 
 # `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
 # with the image's own JVM.
-[image]
+[java.image]
 name      = "$name$"
 aot-cache = true
 

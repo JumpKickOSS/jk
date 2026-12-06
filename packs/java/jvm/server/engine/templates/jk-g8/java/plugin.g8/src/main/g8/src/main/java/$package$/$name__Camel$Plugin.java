@@ -11,7 +11,7 @@ import cc.jumpkick.plugin.build.PluginCommandSpec;
 import java.util.List;
 
 /**
- * The code layer of the {@code [$name$]} plugin. JumpKick forks the jar as a worker, finds this
+ * The code layer of the {@code [java.$name$]} plugin. JumpKick forks the jar as a worker, finds this
  * class through {@code META-INF/services/cc.jumpkick.plugin.Plugin}, and the SDK's harness answers
  * the protocol. {@link #register} is where the plugin adds its steps, packagers and commands.
  */
@@ -44,7 +44,7 @@ public final class $name;format="Camel"$Plugin implements Plugin, BuildPlugin {
                 }));
     }
 
-    /** The line {@code jk $name$} prints, from the validated {@code [$name$]} table. */
+    /** The line {@code jk $name$} prints, from the validated {@code [java.$name$]} table. */
     static String greeting(PluginConfig config) {
         return config.string("greeting") + " from the " + ID + " plugin";
     }

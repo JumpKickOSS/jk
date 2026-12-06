@@ -10,7 +10,7 @@ client/   static Vue 3 UI (CDN), served from the server classpath
 ```
 
 Default login: `user` / `password` (HTTP Basic). First `jk lock` pins the current Spring Boot
-line from `[spring-boot] version = "latest"`.
+line from `[java.spring-boot] version = "latest"`.
 
 ```bash
 jk lock

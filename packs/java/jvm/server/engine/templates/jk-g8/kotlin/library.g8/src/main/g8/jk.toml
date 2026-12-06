@@ -1,11 +1,13 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
-java = $java$
+
+[java]
+group = "$organization$"
+version = $java$
 kotlin = "2.4.21"
 
 $if(deps_guava.truthy || deps_commons_lang.truthy || deps_commons_io.truthy)$
-[dependencies]
+[java.dependencies]
 $if(deps_guava.truthy)$
 guava = "33.8.0-jre"
 $endif$
@@ -18,15 +20,15 @@ $endif$
 # `jk add <library>` adds another at its newest stable release.
 
 $endif$
-[test-dependencies]
+[java.test-dependencies]
 junit-jupiter = "6.1.3"
 
 # `git.properties` in the jar: the commit, branch and dirty flag the library was built from.
-[build-info]
+[java.build-info]
 
 # The javadoc jar beside the sources jar is Dokka's javadoc-format output; the release is a pin
 # `jk update` moves.
-[dokka]
+[java.dokka]
 version = "2.2.0"
 
 # Test tiers: `jk test` runs what no suite claims; `@Tag("integration")` tests are the built-in

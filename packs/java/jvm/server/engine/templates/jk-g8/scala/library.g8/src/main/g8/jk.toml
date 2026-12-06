@@ -1,10 +1,12 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
-java = $java$
+
+[java]
+group = "$organization$"
+version = $java$
 scala = "3.10.0"
 
-[dependencies]
+[java.dependencies]
 $if(deps_guava.truthy)$
 guava = "33.8.0-jre"
 $endif$
@@ -17,7 +19,7 @@ $endif$
 # `jk add <library>` adds another at its newest stable release.
 
 # `git.properties` in the jar: the commit, branch and dirty flag the library was built from.
-[build-info]
+[java.build-info]
 
 # Test tiers: `jk test` runs what no suite claims; `@Tag("integration")` tests are the built-in
 # integration suite's (`jk test -s integration`, or `jk test -g` for both), and each suite below

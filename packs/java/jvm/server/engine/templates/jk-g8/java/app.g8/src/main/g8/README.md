@@ -15,7 +15,7 @@ jk image         # a container image with a JRE and an AOT cache
 $endif$
 ```
 
-Every package is `@NullMarked` and `[nullness]` checks it with NullAway at compile time: a type is
+Every package is `@NullMarked` and `[java.nullness]` checks it with NullAway at compile time: a type is
 non-null unless it says `@Nullable`.
 
 `jk test` is the fast tier; `jk test -s integration` (or `network`, `slow`, `bench`) runs the

@@ -1,6 +1,6 @@
 # $name$
 
-A JumpKick build plugin. It owns the `[$name$]` table of a consumer's `jk.toml` and adds one command,
+A JumpKick build plugin. It owns the `[java.$name$]` table of a consumer's `jk.toml` and adds one command,
 `jk $name$`, that prints the table's `greeting`.
 
 ```text
@@ -15,7 +15,7 @@ jk test          # unit tier
 jk build         # target/$name$-0.1.0-SNAPSHOT.jar is the plugin
 ```
 
-`jk-plugin.toml` is data JumpKick reads itself: the schema validates a consumer's `[$name$]` table, and
+`jk-plugin.toml` is data JumpKick reads itself: the schema validates a consumer's `[java.$name$]` table, and
 `[[contribute.*]]` tables shape a build with no code running. The class registers steps,
 packagers and commands; its protocol prefix must equal `[code] protocol-prefix`.
 
@@ -25,7 +25,7 @@ A consumer pins the jar by content and trusts its code layer before JumpKick for
 [plugins]
 $name$ = { path = "vendor/$name$-0.1.0.jar", sha256 = "<sha256sum of the jar>" }
 
-[$name$]
+[java.$name$]
 greeting = "hi"
 ```
 
@@ -40,5 +40,5 @@ consumer's lock pins the worker's SDK at it. `jk-compat` is the oldest JumpKick 
 Before 1.0 a release may move an SDK type, so the plugin is rebuilt against the release it runs on,
 with both versions moved to it.
 
-Every package is `@NullMarked` and `[nullness]` checks it with NullAway at compile time: a type is
+Every package is `@NullMarked` and `[java.nullness]` checks it with NullAway at compile time: a type is
 non-null unless it says `@Nullable`.

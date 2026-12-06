@@ -31,7 +31,7 @@ jk run -m app     # http://localhost:8080
 
 The app's tests check `/api/hello`, a `/api` miss, and — when the bundle is present — that a client
 route returns the shell. `jk image -m app` builds an OCI image on a JRE base with an AOT cache trained
-at build time (`[image]` in `app/jk.toml`).
+at build time (`[java.image]` in `app/jk.toml`).
 
 ## Develop
 

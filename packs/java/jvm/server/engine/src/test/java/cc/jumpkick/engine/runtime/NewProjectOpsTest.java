@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestOverlay;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.ShippedTemplates;
@@ -27,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -451,20 +454,20 @@ class NewProjectOpsTest {
         try {
             Path standalone = NewProjectOps.create(request(parent, "solo", g8.toString(), true, Map.of(), null))
                     .path();
-            assertThat(standalone.resolve("jk.toml")).content().contains("java = 21");
+            assertThat(standalone.resolve("jk.toml")).content().contains("version = 21");
 
             Path answered = NewProjectOps.create(
                             request(parent, "pinned", g8.toString(), true, Map.of("java", "17"), null))
                     .path();
-            assertThat(answered.resolve("jk.toml")).content().contains("java = 17");
+            assertThat(answered.resolve("jk.toml")).content().contains("version = 17");
 
             // A module keeps what its caller sent, else the template's own: no workspace names a level here.
             Path module = NewProjectOps.create(request(parent, "member", g8.toString(), false, Map.of(), null))
                     .path();
-            assertThat(module.resolve("jk.toml")).content().contains("java = 25");
+            assertThat(module.resolve("jk.toml")).content().contains("version = 25");
             Path sent = NewProjectOps.create(request(parent, "sent", g8.toString(), false, Map.of("java", "17"), null))
                     .path();
-            assertThat(sent.resolve("jk.toml")).content().contains("java = 17");
+            assertThat(sent.resolve("jk.toml")).content().contains("version = 17");
         } finally {
             NewProjectJava.inventory(null);
         }
@@ -473,19 +476,21 @@ class NewProjectOpsTest {
         try {
             Path plain = NewProjectOps.create(request(parent, "plain", g8.toString(), true, Map.of(), null))
                     .path();
-            assertThat(plain.resolve("jk.toml")).content().contains("java = 25");
+            assertThat(plain.resolve("jk.toml")).content().contains("version = 25");
         } finally {
             NewProjectJava.inventory(null);
         }
     }
 
-    /** A Giter8 template at {@code g8} whose {@code jk.toml} carries its name and {@code java} (25 by default). */
+    /** A Giter8 template at {@code g8} whose {@code jk.toml} carries its name and Java level (25 by default). */
     private static Path javaTemplate(Path g8) throws IOException {
         Files.createDirectories(g8.resolve("src/main/g8"));
         Files.writeString(g8.resolve("default.properties"), "name=demo\njava=25\n");
         Files.writeString(g8.resolve("src/main/g8/jk.toml"), """
                 name = "$name$"
-                java = $java$
+
+                [java]
+                version = $java$
                 """);
         return g8;
     }
@@ -513,13 +518,15 @@ class NewProjectOpsTest {
         Path library = shipped("java/library");
         Path ws = Files.createDirectories(temp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "com.acme"
+                version = 25
 
                 [workspace]
-                modules = ["api"]
+                members = ["api"]
 
                 [test.suites.network]
                 tags = ["network"]
@@ -541,10 +548,19 @@ class NewProjectOpsTest {
 
         String manifest = Files.readString(api.resolve("jk.toml"));
         assertThat(manifest)
-                .contains("name = \"api\"", "[nullness]", "[build-info]")
-                .doesNotContain("group =", "version =", "java =", "[test.suites", "[format]", "tags =");
+                .contains("name = \"api\"", "[java.nullness]", "[java.build-info]")
+                .doesNotContain("group =", "version =", "[java]", "[test.suites", "[format]", "tags =");
         assertThat(api.resolve("jk-guards.toml")).doesNotExist();
-        assertThat(WorkspaceLoader.loadModules(ws, JkBuildParser.parseLocal(ws.resolve("jk.toml"))))
+        // As the Java pack reads a workspace: each manifest through ManifestTranslation.
+        Map<Path, String> flat = new HashMap<>();
+        for (Path toml : List.of(ws.resolve("jk.toml"), api.resolve("jk.toml"))) {
+            flat.put(toml, ManifestTranslation.toFlat(Files.readString(toml), true));
+        }
+        String rootFlat = ManifestTranslation.toFlat(Files.readString(ws.resolve("jk.toml")), true);
+        assertThat(ManifestOverlay.reading(
+                        flat,
+                        () -> WorkspaceLoader.loadModules(
+                                ws, JkBuildParser.parseLocal(rootFlat, ws.resolve("jk.toml")))))
                 .as("the workspace loads the module it scaffolded")
                 .containsKey(api);
     }
@@ -572,7 +588,8 @@ class NewProjectOpsTest {
                                 Map.of("java", String.valueOf(level)),
                                 null))
                         .path();
-                var build = JkBuildParser.parseLocal(project.resolve("jk.toml"));
+                Path toml = project.resolve("jk.toml");
+                var build = JkBuildParser.parseLocal(ManifestTranslation.toFlat(Files.readString(toml), false), toml);
                 assertThat(build.project().javaRelease()).as(name).isEqualTo(level);
                 assertThat(build.image()).as("%s has an [image]", name).isNotEqualTo(ImageTable.EMPTY);
                 String base = ImageBaseJava.resolve(
@@ -588,30 +605,36 @@ class NewProjectOpsTest {
     @Test
     void member_manifest_keeps_a_kept_tables_comment_and_drops_a_dropped_ones() {
         String member = MemberScaffold.memberManifest("""
-                group = "x"
                 name = "a"
                 version = "1"
+
+                [java]
+                group = "x"
+                version = 25
 
                 # Formatting.
                 [format]
                 enforce = true
 
                 # The app.
-                [application]
+                [java.application]
                 main = "x.Main"
 
-                [image]
+                [java.image]
                 base = "docker.io/bellsoft/liberica-runtime-container:jre-25-slim-glibc"
                 aot-cache = true
+
+                [test.suites.slow]
+                tags = ["slow"]
                 """);
         assertThat(member).isEqualTo("""
                 name = "a"
 
                 # The app.
-                [application]
+                [java.application]
                 main = "x.Main"
 
-                [image]
+                [java.image]
                 aot-cache = true
                 """);
     }

@@ -1,11 +1,13 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
-java = $java$
+
+[java]
+group = "$organization$"
+version = $java$
 
 # `web` is the SPA bundle as a resource jar; `app` is the service that depends on it.
 [workspace]
-modules = ["web", "app"]
+members = ["web", "app"]
 
 # Tests see every variable of your shell. Uncommented, this keeps them to these names: results
 # stay cached across unrelated variable changes and, with a cache key seed, can be shared, but

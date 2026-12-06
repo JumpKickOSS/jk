@@ -13,7 +13,7 @@ jk test           # unit tests for the command evaluator
 Native builds are opt-in per project. Enable them in `jk.toml`:
 
 ```toml
-[native]
+[java.native]
 enabled = "always"
 ```
 
@@ -30,14 +30,14 @@ native-image step — keep it off while iterating on the JVM if you prefer faste
 GraalVM must be available (`GRAALVM_HOME`, a project JDK with `native-image`, or the
 client-resolved Graal install used by `jk native` / `jk install`).
 
-The project has no `[image]` table: the native binary runs on its own, so it ships as itself
+The project has no `[java.image]` table: the native binary runs on its own, so it ships as itself
 rather than inside a container image.
 
 [JLine]: https://github.com/jline/jline3
 
 ## Tiers, null checking and guards
 
-Every package is `@NullMarked` and `[nullness]` checks it with NullAway at compile time: a type is
+Every package is `@NullMarked` and `[java.nullness]` checks it with NullAway at compile time: a type is
 non-null unless it says `@Nullable`.
 
 `jk test` is the fast tier; `jk test -s integration` (or `network`, `slow`, `bench`) runs the

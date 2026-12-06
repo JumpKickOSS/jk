@@ -1,35 +1,37 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
-java = $java$
 
-[application]
+[java]
+group = "$organization$"
+version = $java$
+
+[java.application]
 main = "$package$.Application"
 
-[spring-boot]
+[java.spring-boot]
 version = "4.1.1"
 
 # `git.properties` and Boot's `META-INF/build-info.properties` in the jar: the commit, branch and
 # version the build came from.
-[build-info]
+[java.build-info]
 
-[dependencies]
+[java.dependencies]
 starter-webmvc = "org.springframework.boot:spring-boot-starter-webmvc"
 mcp-server = "org.springframework.ai:spring-ai-starter-mcp-server-webmvc:2.0.1"
 
-[test-dependencies]
+[java.test-dependencies]
 starter-test = "org.springframework.boot:spring-boot-starter-test"
 
 # `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
 # with the image's own JVM.
-[image]
+[java.image]
 name      = "$name$"
 aot-cache = true
 
 # Null checking: every package is @NullMarked (package-info.java), and NullAway checks it at
 # compile time. The table brings JSpecify, Error Prone and NullAway at versions JumpKick tests
 # together.
-[nullness]
+[java.nullness]
 
 # Tests see every variable of your shell. Uncommented, this keeps them to these names: results
 # stay cached across unrelated variable changes and, with a cache key seed, can be shared, but

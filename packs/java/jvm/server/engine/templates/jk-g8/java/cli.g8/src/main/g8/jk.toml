@@ -1,21 +1,23 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
-java = $java$
 
-[application]
+[java]
+group = "$organization$"
+version = $java$
+
+[java.application]
 main = "$package$.Main"
 
 # `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
 # with the image's own JVM.
-[image]
+[java.image]
 name      = "$name$"
 aot-cache = true
 
 # Null checking: every package is @NullMarked (package-info.java), and NullAway checks it at
 # compile time. The table brings JSpecify, Error Prone and NullAway at versions JumpKick tests
 # together.
-[nullness]
+[java.nullness]
 
 # Test tiers: `jk test` runs what no suite claims; `@Tag("integration")` tests are the built-in
 # integration suite's (`jk test -s integration`, or `jk test -g` for both), and each suite below

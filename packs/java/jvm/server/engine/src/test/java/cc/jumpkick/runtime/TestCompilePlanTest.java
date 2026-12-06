@@ -3,6 +3,8 @@ package cc.jumpkick.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.config.ManifestOverlay;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.engine.runtime.NewProjectOps;
@@ -64,7 +66,13 @@ class TestCompilePlanTest {
                         null,
                         tmp.toString()))
                 .path();
-        assertSameTestCompile(dest);
+        // The template writes the manifest format; the engine's model reads it as the pack does.
+        Path manifest = dest.resolve("jk.toml");
+        Map<Path, String> flat = Map.of(manifest, ManifestTranslation.toFlat(Files.readString(manifest), true));
+        ManifestOverlay.reading(flat, () -> {
+            assertSameTestCompile(dest);
+            return dest;
+        });
     }
 
     @ParameterizedTest

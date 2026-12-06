@@ -26,4 +26,4 @@ kotlinx-serialization compiler plugin is involved.
 tests tagged with that cost, and `jk test -g` runs the fast tier and `integration` together. No framework pack fits a plain service, so `jk-guards.toml` is a small
 house baseline: a `file-size` cap, and a `forbid` that proves it bites against
 `guard-fixtures/no-soft-reference/` (`jk guard explain` lists both). `jk image` builds an OCI image
-on a JRE base with an AOT cache trained at build time (`[image]` in `jk.toml`).
+on a JRE base with an AOT cache trained at build time (`[java.image]` in `jk.toml`).

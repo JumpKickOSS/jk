@@ -1,15 +1,17 @@
-group = "$organization$"
 name = "$name$"
 version = "0.1.0"
-java = $java$
+
+[java]
+group = "$organization$"
+version = $java$
 kotlin = "2.4.21"
 
-[application]
+[java.application]
 main = "$package$.MainKt"
 
 # `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
 # with the image's own JVM.
-[image]
+[java.image]
 name      = "$name$"
 aot-cache = true
 

@@ -1,19 +1,21 @@
 name = "$name$"
-group = "$organization$"
 version = "0.1.0"
-java = $java$
+
+[java]
+group = "$organization$"
+version = $java$
 groovy = "5.1.3"
 
-[application]
+[java.application]
 main = "$package$.Application"
 
-[grails]
+[java.grails]
 version = "8.0.0"
 
 # grails-bom manages every version below. url-mappings/databinding carry plugin
 # descriptors the web chain depends on (absent ⇒ every route 404s); Grails apps
 # declare their own servlet container, logging provider, and connection pool.
-[dependencies]
+[java.dependencies]
 grails-core = { group = "org.apache.grails", name = "grails-core" }
 grails-web-boot = { group = "org.apache.grails", name = "grails-web-boot" }
 grails-url-mappings = { group = "org.apache.grails", name = "grails-url-mappings" }

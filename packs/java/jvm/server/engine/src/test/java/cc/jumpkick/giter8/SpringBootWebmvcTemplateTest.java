@@ -45,8 +45,8 @@ class SpringBootWebmvcTemplateTest {
                 tmpl,
                 dest,
                 Map.of("name", "notes", "organization", "com.acme", "package", "com.acme.notes", "java", "26"));
-        assertThat(dest.resolve("jk.toml")).content().contains("modules = [\"data\", \"client\", \"server\"]");
-        assertThat(dest.resolve("jk.toml")).content().contains("java = 26");
+        assertThat(dest.resolve("jk.toml")).content().contains("members = [\"data\", \"client\", \"server\"]");
+        assertThat(dest.resolve("jk.toml")).content().contains("version = 26");
         assertThat(dest.resolve("data/src/main/java/com/acme/notes/data/note/Note.java"))
                 .content()
                 .contains("package com.acme.notes.data.note");
