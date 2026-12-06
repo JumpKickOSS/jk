@@ -373,7 +373,7 @@ B=$S/homes/b; mkdir -p "$S/homes/b-user"
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/b-user JK_HOME=$B sh
 jkb() { HOME=$S/homes/b-user JK_HOME=$B JAVA_HOME=$JAVA_HOME "$B/bin/jk" "$@"; }
 [ "$(jkb --version)" = "jk $V" ] && ok "home B runs jk $V"
-for f in bin/jkd bin/jk-gocacheprog packs/java/pack.json packs/java/describe.json packs/java/payload.json packs/java/bin/jk-manifest-rewrite; do
+for f in bin/jkd bin/jk-gocacheprog packs/java/pack.json packs/java/describe.json packs/java/payload.json; do
   [ -e "$B/$f" ] || fail "home B has no $f"
 done
 [ -e "$B/packs/java/lib" ] && fail "home B got the pack's jars from the platform archive"

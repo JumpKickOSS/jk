@@ -8,7 +8,6 @@
 //
 //	files = ["pack.json", "describe.json", "lib/*.jar"]   # globs relative to the pack, ** for any depth
 //	notices = "THIRD_PARTY_NOTICES.md"                      # required: the pack's third-party notices
-//	go-commands = ["./cmd/tool"]                           # Go commands built per platform into bin/
 //	payload = ["lib/*.jar"]                                # of those files, the ones fetched on first use
 //
 // A file a glob names that is missing, a glob that matches nothing, or a missing notices file
@@ -84,10 +83,9 @@ type Artifact struct {
 
 // PackSpec is a pack's dist.toml.
 type PackSpec struct {
-	Files      []string `toml:"files"`
-	Notices    string   `toml:"notices"`
-	GoCommands []string `toml:"go-commands"`
-	Payload    []string `toml:"payload"`
+	Files   []string `toml:"files"`
+	Notices string   `toml:"notices"`
+	Payload []string `toml:"payload"`
 }
 
 // ReadPackSpec reads dir/dist.toml.
@@ -410,18 +408,6 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 			}
 			if pk.payload != nil {
 				es = append(es, release.Entry{Path: "packs/" + pk.name + "/" + release.PayloadFile, Data: pk.payload, Mode: 0o644})
-			}
-			for _, c := range pk.spec.GoCommands {
-				out := filepath.Join(work, goos+"-"+goarch, "packs", pk.name, exe(goos, path.Base(c)))
-				o.logf("building %s's %s for %s/%s", pk.name, c, goos, goarch)
-				if err := goBuild(ctx, pk.dir, goos, goarch, o.Version, nil, c, out); err != nil {
-					return nil, err
-				}
-				b, err := os.ReadFile(out)
-				if err != nil {
-					return nil, err
-				}
-				es = append(es, release.Entry{Path: "packs/" + pk.name + "/bin/" + exe(goos, path.Base(c)), Data: b, Mode: 0o755})
 			}
 		}
 		name := release.ArchiveName(o.Version, goos, goarch)

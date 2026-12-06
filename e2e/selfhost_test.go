@@ -18,15 +18,15 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"jumpkick.build/jk/e2e/jktree"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // TestSelfHostJavaTree builds the Java pack's own Java tree (packs/java/jvm, or the tree
 // JK_E2E_SELFHOST names) through the real jk, jkd and the Java pack: a copy of the tree with every
-// manifest put through packs/java/manifest's rewriter and locked by this jk (`jk lock`, offline
+// manifest put into this jk's format by the test-only translator (e2e/jktree) and locked by this jk (`jk lock`, offline
 // from private stores holding a copy of every package the source's jk-lock.toml names; that file is
 // the Java-only jk's and only says what to copy), `jk build -S` green over every
 // member the pack supports (the IntelliJ plugin is reported, not built), then a no-op, then a
@@ -67,7 +67,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
 	// The tree is written in the Java-only jk's form; this jk builds its own, so the copy goes
-	// through the rewriter first (every manifest the workspace lists, end to end) and gets a lock
+	// through the test-only translator first (every manifest the workspace lists) and gets a lock
 	// of this jk's.
 	rewritten := jkdForm(t, tree)
 	var root struct {
@@ -79,9 +79,9 @@ func TestSelfHostJavaTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := len(root.Workspace.Modules) + 1; len(rewritten) < want {
-		t.Fatalf("the rewriter changed %d manifests of the tree, want every member's and the root's (%d)", len(rewritten), want)
+		t.Fatalf("the translator changed %d manifests of the tree, want every member's and the root's (%d)", len(rewritten), want)
 	}
-	if again, err := manifest.RewriteWorkspace(tree, false); err != nil || len(again) != 0 {
+	if again, err := jktree.RewriteWorkspace(tree, false); err != nil || len(again) != 0 {
 		t.Fatalf("a second rewrite would change %v (%v)", again, err)
 	}
 	lockTree(t, e, tree)

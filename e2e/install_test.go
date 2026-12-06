@@ -354,7 +354,7 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 		t.Fatalf("install.sh: %s", r)
 	}
 	for _, f := range []string{"packs/java/pack.json", "packs/java/describe.json", "packs/java/payload.json",
-		"packs/java/bin/jk-manifest-rewrite", "packs/java/THIRD_PARTY_NOTICES.md"} {
+		"packs/java/THIRD_PARTY_NOTICES.md"} {
 		if !fileExists(filepath.Join(e.home, filepath.FromSlash(f))) {
 			t.Errorf("the installed home has no %s", f)
 		}

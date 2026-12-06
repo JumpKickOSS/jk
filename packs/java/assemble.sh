@@ -70,11 +70,6 @@ cp "$target/jk-pack-host.jar" "$here/lib/"
         printf 'uncommitted changes under server/\n'
     fi
 } > "$here/lib/SOURCE"
-# The pack's own manifest rewriter (Go): the host runs it on every jk.toml that jk's template and
-# import code writes in jk's flat format (bin/, beside lib/).
-rm -rf "$here/bin"
-mkdir -p "$here/bin"
-(cd "$here" && go build -o "$here/bin/jk-manifest-rewrite$(go env GOEXE)" ./cmd/jk-manifest-rewrite)
 if [ -z "${JAVA_HOME:-}" ] && [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
     # The JDK the build home's jk installed for the build (jvm/jk.toml asks for 25).
     for j in "$JK_PACK_BUILD_HOME"/jdks/*/bin/java "$JK_PACK_BUILD_HOME"/jdks/*/Contents/Home/bin/java; do
@@ -102,4 +97,4 @@ mv "$here/describe.json.tmp" "$here/describe.json"
 # The licences of every jar laid down above, for the release archives (internal/release/dist):
 # fails on a jar whose licence it cannot name (packs/java/licenses.toml).
 (cd "$here" && go run ./cmd/jk-pack-notices)
-echo "assemble.sh: $(ls "$here/lib" | wc -l | tr -d ' ') jars in $here/lib, bin/jk-manifest-rewrite and describe.json written"
+echo "assemble.sh: $(ls "$here/lib" | wc -l | tr -d ' ') jars in $here/lib and describe.json written"

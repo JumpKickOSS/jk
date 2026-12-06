@@ -113,8 +113,7 @@ trap 'rm -rf "$pay"' EXIT
 (cd "$root" && git ls-files -co --exclude-standard -z | grep -zv '^packs/java/lib/' |
 	tar --null -T - -cf "$pay/src.tar")
 if [ -f "$root/packs/java/lib/jk-pack-host.jar" ] && [ -f "$root/packs/java/describe.json" ]; then
-	# lib/, plugins/ and describe.json are jars and JSON, the same on every OS; bin/ is native
-	# and is built on the host.
+	# lib/, plugins/ and describe.json are jars and JSON, the same on every OS.
 	(cd "$root" && tar -cf "$pay/javapack.tar" packs/java/lib packs/java/describe.json \
 		$( [ -d packs/java/plugins ] && echo packs/java/plugins))
 fi

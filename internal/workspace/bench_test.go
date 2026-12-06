@@ -7,8 +7,8 @@ import (
 )
 
 // realRepo is a large real workspace in the current manifest format, read-only: JKD_BENCH_REPO
-// (for instance a copy of the Java implementation's tree, ~64 members, put through
-// packs/java/cmd/jk-manifest-rewrite). Skipped when it is unset.
+// (for instance a copy of the Java implementation's tree, ~64 members, put through the test-only
+// translator e2e/jktree/jktree-form). Skipped when it is unset.
 func realRepo(tb testing.TB) string {
 	dir := os.Getenv("JKD_BENCH_REPO")
 	if dir == "" {

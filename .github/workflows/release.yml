@@ -6,8 +6,8 @@
 #    every archive, its jars in jk-pack-java-<v>.tar.gz, fetched on first use), the plugin SDK
 #    staged for jumpkick.build/repo (the `repo` artifact, its file list in the release), and the
 #    release key that install.sh names built into the binaries. No secret.
-# 2. authenticode: the Windows executables (jk.exe, jkd.exe, jk-gocacheprog.exe and the Java
-#    pack's jk-manifest-rewrite.exe, both architectures) signed with Azure Artifact Signing, the way
+# 2. authenticode: the Windows executables (jk.exe, jkd.exe and jk-gocacheprog.exe, both
+#    architectures) signed with Azure Artifact Signing, the way
 #    JumpKickOSS/jk-java signed jk.exe: GitHub OIDC to Azure in the `artifact-signing` environment
 #    (secrets AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID). Without those secrets it
 #    says so loudly and the release ships them unsigned, with a line in the notes.
@@ -123,7 +123,7 @@ jobs:
         run: go run ./internal/release/cmd/jk-dist windows-exes -site "$RUNNER_TEMP/site" -version "$VERSION" -out "$RUNNER_TEMP/windows-exes"
       # What the runbook's step 8 checks in the log, checked here for the release and the
       # rehearsal alike: the six archives, the pack archive, the SDK's file list, SHA256SUMS, at
-      # least eight executables for Authenticode.
+      # least six executables for Authenticode.
       - name: What was built
         shell: bash
         env:
@@ -138,7 +138,7 @@ jobs:
             [ -s "$d/$f" ] || { echo "::error::no $f"; exit 1; }
           done
           n=$(find "$RUNNER_TEMP/windows-exes" -type f -iname '*.exe' | wc -l)
-          [ "$n" -ge 8 ] || { echo "::error::$n Windows executables, want at least 8"; exit 1; }
+          [ "$n" -ge 6 ] || { echo "::error::$n Windows executables, want at least 6"; exit 1; }
           {
             echo "### jk $VERSION built$([ "$REHEARSAL" = true ] && echo ' (rehearsal: nothing uploaded)')"
             echo '```'
@@ -215,7 +215,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/exes"
           mapfile -t files < <(find . -type f -iname '*.exe' | LC_ALL=C sort)
-          [[ ${#files[@]} -ge 8 ]] || { echo "::error::${#files[@]} executables, want at least 8 (four per Windows architecture)"; exit 1; }
+          [[ ${#files[@]} -ge 6 ]] || { echo "::error::${#files[@]} executables, want at least 6 (three per Windows architecture)"; exit 1; }
           printf 'to sign: %s\n' "${files[@]}"
           {
             echo "files<<EOF_FILES"

@@ -47,7 +47,7 @@ here.
     it builds `packs/java/jvm` with the released Java jk that `packs/java/jvm/.jk/ci/` pins
     (version and SHA-256), downloaded into that private home (`packs/java/build-home.sh`). On a
     shared machine pass `JK_PACK_SEED_M2=<a seeded Maven repository>` to stay off Maven Central's
-    quota. Copy `packs/java/lib`, `plugins/`, `bin/` and `describe.json` (git-ignored) into a new
+    quota. Copy `packs/java/lib`, `plugins/` and `describe.json` (git-ignored) into a new
     worktree, or the Java tests skip. A full-tree build or self-host test takes
     `flock /var/tmp/jkd-selfhost.lock` around `go test`, never around a daemon left running.
 
@@ -117,10 +117,10 @@ swapping in a release.
 | `internal/graphapi` | The `graph/*` client methods over a graph (query results in wire form) |
 | `internal/anchors` | What a hand edit left under an old name: the stale record and the lines a passing verdict ends with |
 | `internal/term`, `internal/tui`, `internal/cli/args`, `internal/cli/output` | Terminal layer; rendering of job events; argument parsing and dispatch; output-mode selection |
-| `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests; `manifest` and `cmd/jk-manifest-rewrite`, the rewriter from jk's flat `jk.toml`) |
+| `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests) |
 | `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
 | `packs/java/jvm` | The Java pack's JVM source: 43 modules of the Java-only jk at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the pinned Java jk 0.60.0, no `.go` file in it |
-| `e2e` | Go tests driving the real `jk`, `jkd`, `jk-gocacheprog` binaries (fixtures, this repository; `BENCH.md`) |
+| `e2e` | Go tests driving the real `jk`, `jkd`, `jk-gocacheprog` binaries (fixtures, this repository; `BENCH.md`); `e2e/jktree`, the test-only reading of jk's own Java tree (`packs/java/jvm`, still in the pinned Java jk's flat format) into this jk's |
 | `docs/spikes/` | Measured answers to the open questions in the plan |
 
 ## Checks

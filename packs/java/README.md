@@ -16,20 +16,14 @@ frozen as `JumpKickOSS/jk-java`); see `DESIGN.md` for what they reuse and what e
 | `bootstrap-reads.sh` | Writes `jvm/.jk/ci/bootstrap-reads.txt`, the lock keys the pinned release reads (`LockfileReader` at the commit it was cut from, in a jk-java clone), which the `bootstrap-reads-lock` guard holds `jvm/jk-lock.toml` to |
 | `assemble.sh` | Builds `jvm/server/pack-host` with the pinned `jk` in the build home, copies its runtime jars into `lib/`, runs the host once with `--describe` into `describe.json`; builds jk's plugin workers (`JK_PACK_PLUGINS`) and lays each with its runtime closure in `plugins/<id>/` |
 | `plugins/` | jk's own build plugins (git-ignored), which the host's plugin bridge forks: a `[java.<plugin-id>]` table (`[java.antlr]`, `[java.protobuf]`, `[java.spring-boot]`, …) runs the plugin's steps as `java:plugin-step` actions and its packager as the jar (`docs/plan.md` Status, "The plugin bridge") |
-| `manifest/`, `cmd/jk-manifest-rewrite` | The rewriter from the flat `jk.toml` the Java code writes to jkd's format (`docs/manifest.md`): the host's step after `jk new` and `jk import`, and the tests' way to a jkd-format copy of jk's own trees: line-preserving, idempotent, `--check`, a whole workspace at once |
-| `bin/jk-manifest-rewrite` | That rewriter, built by `assemble.sh` (git-ignored): the host runs it on every `jk.toml` jk's template and import code writes (`project/new`, `project/import`; `PH/Projects.java`) |
 | `java_pack_test.go` | The pack driven through jkd's pack manager: `packtest.Run`, an edit sequence (body edit, API edit, compile error, failing test), frozen and lock resolution, warnings replayed on a cache hit |
 | `DESIGN.md` | Seams, actions, keys, what is deferred |
 
 A member's settings live under `[java]` (`[java] version = 25`, `group`, `[java.dependencies]`,
 `[java.test]`, …; `docs/manifest.md` has the whole table). The host reuses the Java engine's model,
-which reads the flat format, and translates at its edge (`ManifestTranslation`, `Manifests` in
-`server/pack-host`). To move a flat manifest or workspace over:
-
-```
-go run ./packs/java/cmd/jk-manifest-rewrite --check <dir>   # what would change
-go run ./packs/java/cmd/jk-manifest-rewrite <dir>           # rewrite it
-```
+which reads a flat text, and reads the manifest into it at its edge (`ManifestTranslation` in
+`shared/core`, `Manifests` in `server/pack-host`). `jk new`'s templates and `jk import` write this
+format directly; a `jk.toml` in the Java-only jk's flat format is refused, not read.
 
 ```
 JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome ./assemble.sh   # the way to build (JK_PACK_HOST_TREE=<other Java tree>, JK_PACK_NO_BUILD=1 to copy only)
@@ -75,7 +69,7 @@ the new form and the old is cut and hosted, the pin (and `ci-bootstrap.sha256`, 
 `bootstrap-reads.txt`) moves to it; only then does the tree write the new form.
 
 `TestSelfHostJavaTree` copies the Java tree (`JK_E2E_SELFHOST=1`: `jvm/`, or a
-path), puts every manifest the workspace lists through the rewriter, seeds private stores with every package the tree's `jk-lock.toml` names
+path), puts every manifest the workspace lists through `e2e/jktree` (the tree is still in the pinned Java jk's flat format), seeds private stores with every package the tree's `jk-lock.toml` names
 (`javatest.SeedLock`: from `~/.m2`, else the jk store's blobs by checksum), and runs `jk build -S`,
 a no-op and a body edit in `shared/host`. `JK_E2E_NETWORK=1` lets jkd fetch the rows neither store
 holds; without it the test skips naming them.

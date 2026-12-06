@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/packs/java/javatest"
-	"jumpkick.build/jk/packs/java/manifest"
 )
 
 // Every template this tree holds (a .jk-template.toml anywhere under packs/: the trees a pack
 // ships, the Java pack's in its engine jar and its plugins' jars) is offered by jk template list,
-// and every one is made with jk new in a private home and must then: write a manifest in jkd's
-// format (the pack's rewriter finds nothing to move), pass jk test with at least one test run (a
+// and every one is made with jk new in a private home and must then: pass jk test with at least
+// one test run (a manifest jk.toml's format refuses fails first, read by the core; a
 // suite that runs none is the false green this test exists for), pass jk build, pass jk guard
 // (the starter guard pack it extends pinned in jkd's lock), and leave the project's tree as the
 // first build left it after a second build and the guard (git status in a repository made after
@@ -182,8 +182,10 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			row("new failed: " + firstLine(r.stdout+r.stderr))
 			continue
 		}
-		if changed, err := manifest.RewriteWorkspace(dir, false); err != nil || len(changed) > 0 {
-			row(fmt.Sprintf("new wrote a manifest not in jkd's format: %v %v", changed, err))
+		// Every manifest jk new wrote is in jk.toml's format, read here by the core itself, since
+		// a node member below goes no further offline.
+		if _, err := workspace.Load(dir, workspace.LoadOptions{Claims: templateClaims(t)}); err != nil {
+			row("new wrote a manifest jk.toml's format refuses: " + firstLine(err.Error()))
 			continue
 		}
 		if network {
@@ -504,4 +506,18 @@ func hasFile(dir, name string) bool {
 		return nil
 	})
 	return found
+}
+
+// templateClaims are the packs a template's members name ([java], a front end's pack = "node"),
+// as their descriptors claim them, for the core's read of what jk new wrote.
+func templateClaims(t *testing.T) *workspace.Claims {
+	t.Helper()
+	c, err := workspace.NewClaims(nil,
+		workspace.PackClaim{Pack: "java", Toolchain: "jdk"},
+		workspace.PackClaim{Pack: "node", Toolchain: "node", NativeFiles: []workspace.NativeFile{{Pattern: "package.json", Role: workspace.RoleMarker}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

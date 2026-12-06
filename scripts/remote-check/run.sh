@@ -45,9 +45,8 @@ step() { # step <name> <cmd...>
 find . -name go.mod -not -path '*/testdata/*' | while read -r m; do (cd "$(dirname "$m")" && go mod download) >>"$S/logs/download.log" 2>&1; done
 # pack: the Java pack in the tree, as the host assembled it (stage assemble) or as it was sent.
 pack() {
-	[ -f packs/java/lib/jk-pack-host.jar ] && [ -x packs/java/bin/jk-manifest-rewrite ] && return 0
+	[ -f packs/java/lib/jk-pack-host.jar ] && return 0
 	tar -C "$S/src" -xf "$S/javapack.tar" 2>/dev/null || return 1
-	go build -o packs/java/bin/jk-manifest-rewrite ./packs/java/cmd/jk-manifest-rewrite
 }
 filter=()
 [ -n "$run" ] && filter=(-run "$run")
@@ -60,7 +59,7 @@ for s in ${stages//,/ }; do
 	checks) step checks bash scripts/ci/checks.sh ;;
 	assemble)
 		# The pack built here from packs/java/jvm by the pinned Java jk, in a private build home.
-		rm -rf packs/java/lib packs/java/bin packs/java/plugins packs/java/describe.json
+		rm -rf packs/java/lib packs/java/plugins packs/java/describe.json
 		JK_PACK_BUILD_HOME="$S/buildhome" JK_PACK_SEED_M2="$S/seed/m2" step assemble sh packs/java/assemble.sh
 		;;
 	java)

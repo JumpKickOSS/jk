@@ -220,7 +220,7 @@ jobs:
         shell: bash
         run: scripts/ci/java-pack.sh
       - name: Keep the assembled pack for the jobs that need it
-        run: tar -C packs/java -czf "$RUNNER_TEMP/java-pack.tar.gz" lib bin plugins describe.json THIRD_PARTY_NOTICES.md
+        run: tar -C packs/java -czf "$RUNNER_TEMP/java-pack.tar.gz" lib plugins describe.json THIRD_PARTY_NOTICES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: java-pack

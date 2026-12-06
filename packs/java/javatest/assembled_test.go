@@ -15,10 +15,10 @@ func TestAssembled(t *testing.T) {
 		problem string
 	}{
 		{"nothing", nil, false, ""},
-		{"all", []string{"lib/jk-pack-host.jar", "describe.json", "plugins/", "bin/"}, true, ""},
+		{"all", []string{"lib/jk-pack-host.jar", "describe.json", "plugins/"}, true, ""},
 		// What a worktree that copied only lib and describe.json had (wave D, branch surface).
-		{"no plugins", []string{"lib/jk-pack-host.jar", "describe.json", "bin/"}, false, "no plugins"},
-		{"lib and describe only", []string{"lib/jk-pack-host.jar", "describe.json"}, false, "no plugins, bin"},
+		{"lib and describe only", []string{"lib/jk-pack-host.jar", "describe.json"}, false, "no plugins"},
+		{"no describe", []string{"lib/jk-pack-host.jar", "plugins/"}, false, "no describe.json"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()

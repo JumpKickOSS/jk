@@ -45,7 +45,7 @@ directory never changes once published (`publish.sh` refuses to overwrite one wi
 ```
 bin/jk, bin/jkd, bin/jk-gocacheprog         (.exe on Windows)
 LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
-packs/java/pack.json, describe.json, agents/, bin/jk-manifest-rewrite, THIRD_PARTY_NOTICES.md, payload.json
+packs/java/pack.json, describe.json, agents/, THIRD_PARTY_NOTICES.md, payload.json
 ```
 
 and the Java pack's own archive, the same bytes for every platform:
@@ -54,8 +54,7 @@ and the Java pack's own archive, the same bytes for every platform:
 jk-pack-java-<v>.tar.gz: lib/*.jar, plugins/**, guards/**, THIRD_PARTY_NOTICES.md
 ```
 
-What a pack ships is the pack's own `dist.toml` (globs, its notices file, the Go commands built per
-platform into its `bin/`, and `payload`: which of those files are fetched on first use). A glob that
+What a pack ships is the pack's own `dist.toml` (globs, its notices file, and `payload`: which of those files are fetched on first use). A glob that
 matches nothing fails the build, so a release never ships half a pack.
 
 Measured on 0.70.0 (2026-12-01, `jk-dist build` of all six platforms here):
@@ -75,9 +74,8 @@ dashboard's vendored assets add 21.7 MB to `jkd`.
 
 **What the Java pack's jars need.** They are platform-independent (no native file in `lib/`,
 `plugins/` or `guards/`) and are built once, by the pack host's Java build (`packs/java/assemble.sh`
-from `server/pack-host`), then packed once. Only `bin/jk-manifest-rewrite` is per platform; it is
-built by the release with the Go binaries and stays in the platform archives, where the pack host
-runs it over the manifests `jk new` and `jk import` write. A pack built anywhere but a clean checkout of the tag names
+from `server/pack-host`), then packed once; nothing in the pack is per platform. A pack built
+anywhere but a clean checkout of the tag names
 jk's own jars `<artifact>-<v>-SNAPSHOT.jar` and reports that version inside; `build.sh` refuses
 such a pack (`JK_RELEASE_SNAPSHOT_PACK=1` lets a rehearsal through, loudly).
 
@@ -347,9 +345,9 @@ certificate. The identity is reachable only from GitHub Actions: GitHub OIDC to 
 Certificate Profile Signer on `public-trust` (jk-java's `docs/contributors/releases.md`).
 
 `release.yml`'s `authenticode` job runs on `windows-2022` in the `artifact-signing` environment with
-`id-token: write`, and checks out nothing: it signs the eight executables the build job took out
-of the Windows archives (`jk-dist windows-exes`: `jk.exe`, `jkd.exe`, `jk-gocacheprog.exe` and the
-Java pack's `jk-manifest-rewrite.exe`, for amd64 and arm64), reads each back with
+`id-token: write`, and checks out nothing: it signs the six executables the build job took out
+of the Windows archives (`jk-dist windows-exes`: `jk.exe`, `jkd.exe` and `jk-gocacheprog.exe`, for amd64
+and arm64), reads each back with
 `Get-AuthenticodeSignature` (Valid, signer CN Bryan Sant, a timestamp; anything else fails the
 release) and runs the signed `jk.exe --version`. The publish job puts them back with
 `jk-dist swap-signed`, which rebuilds each zip with every other entry as it was and refuses a signed
@@ -688,7 +686,7 @@ without being read.
 The build job is the release's own, on the same runner: the Java pack assembled, the checks, the
 plugin SDK staged, six platforms built twice and compared, the Windows executables taken out, and
 the files checked ("What was built": the six archives, `jk-pack-java-<v>.tar.gz`,
-`jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, at least eight executables). A rehearsal
+`jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, at least six executables). A rehearsal
 differs in three things only: its version is `packs/java/jvm/jk.toml`'s; the pack is a snapshot
 build (`JK_RELEASE_SNAPSHOT_PACK=1`, `jk-dist sdk -allow-snapshot`), since only a checkout of the
 tag `v<v>` builds the release's; and its three artifact uploads, the `authenticode`, `publish` and

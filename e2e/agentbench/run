@@ -8,10 +8,11 @@ each on a private home, with one command. The earlier repository is read, never 
     e2e/agentbench/run --system jkd  change-tasks --task commons-lang-rename-indexof --arm jk  # tier 2 cells
     e2e/agentbench/run --system jkd  --preflight                                  # no model: prepare + preflight
 
---system jkd builds this tree's jk, jkd and the manifest rewriter into the private base, puts them first on
-PATH, points JK_PACKS at packs/, and adapts the harness where it reads the Java-only jk's internals:
-every jk command the harness runs in a sandbox first rewrites the sandbox's manifests to jkd's format (the
-rewriter is idempotent; the rewrite is folded into the baseline commit), `jk graph build` is
+--system jkd builds this tree's jk, jkd and the test-only translator of the Java-only jk's manifests
+(e2e/jktree/jktree-form) into the private base, puts them first on PATH, points JK_PACKS at packs/, and
+adapts the harness where it reads the Java-only jk's internals: every jk command the harness runs in a
+sandbox first puts the sandbox's manifests (the corpus is in the Java-only jk's format) into jkd's (the
+translation is idempotent; it is folded into the baseline commit), `jk graph build` is
 `jk code status --refresh` (which prints the same "N edges"), the preflight's target/graph/graph.bin check
 is dropped (jkd's graph lives in its home; the edge count is still checked), and the build id and version
 are jkd's. --system java copies the installed client and engine (~/.jk bin and lib, its plugins' part of
@@ -102,7 +103,7 @@ def setup_jkd(base: Path) -> dict:
     bindir = base / "bin"
     bindir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, CGO_ENABLED="0")
-    for pkg, name in (("./cmd/jk", "jk"), ("./cmd/jkd", "jkd"), ("./packs/java/cmd/jk-manifest-rewrite", "jk-manifest-rewrite")):
+    for pkg, name in (("./cmd/jk", "jk"), ("./cmd/jkd", "jkd"), ("./e2e/jktree/jktree-form", "jktree-form")):
         subprocess.run(["go", "build", "-o", str(bindir / name), pkg], cwd=TREE, check=True, env=env)
     if not (TREE / "packs" / "java" / "lib").is_dir():
         raise SystemExit("packs/java/lib is missing: run packs/java/assemble.sh (or copy it) first")
@@ -126,7 +127,7 @@ def load(script: str):
 
 def adapt_jkd(ct, base: Path) -> None:
     """Point the harness's internals at jkd (see the module doc)."""
-    rewrite = base / "bin" / "jk-manifest-rewrite"
+    rewrite = base / "bin" / "jktree-form"
     real_sh = ct.sh
 
     def sh(cmd, cwd, timeout=1800):
@@ -139,7 +140,7 @@ def adapt_jkd(ct, base: Path) -> None:
         if runs_jk and (cwd / "jk.toml").exists():
             p = subprocess.run([str(rewrite), str(cwd)], capture_output=True, text=True)
             if p.returncode != 0:
-                raise RuntimeError(f"jk-manifest-rewrite {cwd}: {p.stdout}{p.stderr}")
+                raise RuntimeError(f"jktree-form {cwd}: {p.stdout}{p.stderr}")
             if (cwd / ".git").exists() and subprocess.run(["git", "status", "--porcelain"], cwd=cwd, capture_output=True,
                                                           text=True).stdout.strip():
                 subprocess.run(["git", "add", "-A"], cwd=cwd, check=True)

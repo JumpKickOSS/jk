@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"jumpkick.build/jk/packs/java/manifest"
+	"jumpkick.build/jk/e2e/jktree"
 )
 
 // A copy of a tree the Java-only jk builds (packs/java/jvm, jk-java) is built here the way a Maven
@@ -14,11 +14,12 @@ import (
 // manifests in this jk's format and a lock this jk wrote, never the Java-only jk's jk-lock.toml.
 
 // jkdForm turns the copy of a Java-only jk tree at tree into this jk's form: every manifest the
-// workspace lists rewritten, and the Java-only jk's jk-lock.toml removed (lockTree writes this
-// jk's). It returns the manifests the rewrite changed.
+// workspace lists rewritten by the test-only translator (package jktree, never shipped), and the
+// Java-only jk's jk-lock.toml removed (lockTree writes this jk's). It returns the manifests the
+// rewrite changed.
 func jkdForm(t testing.TB, tree string) []string {
 	t.Helper()
-	changed, err := manifest.RewriteWorkspace(tree, true)
+	changed, err := jktree.RewriteWorkspace(tree, true)
 	if err != nil {
 		t.Fatal(err)
 	}

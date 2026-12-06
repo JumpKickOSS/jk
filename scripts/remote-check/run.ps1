@@ -61,10 +61,9 @@ foreach ($g in @(Get-Command git.exe -All -CommandType Application -ErrorAction 
 if (-not $bash -and (Test-Path "$env:ProgramFiles\Git\bin\bash.exe")) { $bash = "$env:ProgramFiles\Git\bin\bash.exe" }
 # Pack: the Java pack in the tree, as the host assembled it (stage assemble) or as it was sent.
 function Pack {
-    if ((Test-Path "packs\java\lib\jk-pack-host.jar") -and (Test-Path "packs\java\bin\jk-manifest-rewrite.exe")) { return $true }
+    if (Test-Path "packs\java\lib\jk-pack-host.jar") { return $true }
     if (-not (Test-Path "$Scratch\javapack.tar")) { return $false }
     tar -C "$Scratch\src" -xf "$Scratch\javapack.tar"
-    go build -o packs\java\bin\jk-manifest-rewrite.exe ./packs/java/cmd/jk-manifest-rewrite
     return $true
 }
 $filter = if ($Run -ne "") { "-run `"$Run`"" } else { "" }

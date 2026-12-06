@@ -257,24 +257,11 @@ func cmdNotices(args []string) error {
 var Commands = []string{"./cmd/jk", "./cmd/jkd", "./cmd/jk-gocacheprog"}
 
 // RootNotices renders the repository's notices: every Go module a shipped binary links (the
-// client, the daemon and the packs' Go commands), every vendored dashboard asset and the
+// client, the daemon and the cache helper), every vendored dashboard asset and the
 // components of the WebAssembly modules jkd embeds. A pack's
 // other components are in the pack's own notices file, beside it in the archive.
 func RootNotices(root string) ([]byte, error) {
-	pkgs := append([]string{}, Commands...)
-	specs, _ := filepath.Glob(filepath.Join(root, "packs", "*", "dist.toml"))
-	for _, s := range specs {
-		dir := filepath.Dir(s)
-		spec, err := dist.ReadPackSpec(dir)
-		if err != nil {
-			return nil, err
-		}
-		rel, _ := filepath.Rel(root, dir)
-		for _, c := range spec.GoCommands {
-			pkgs = append(pkgs, "./"+filepath.ToSlash(filepath.Join(rel, c)))
-		}
-	}
-	mods, err := notices.GoModules(root, pkgs)
+	mods, err := notices.GoModules(root, Commands)
 	if err != nil {
 		return nil, err
 	}

@@ -8,9 +8,9 @@ import (
 )
 
 // assembledParts are what packs/java/assemble.sh lays down beside pack.json, each of which a
-// launch reads: the host's jars, the plugin workers (jk's Kotlin and Groovy compilers among them),
-// the manifest rewriter, and the describe answer.
-var assembledParts = []string{"lib/jk-pack-host.jar", "describe.json", "plugins", "bin"}
+// launch reads: the host's jars, the plugin workers (jk's Kotlin and Groovy compilers among them)
+// and the describe answer.
+var assembledParts = []string{"lib/jk-pack-host.jar", "describe.json", "plugins"}
 
 // Assembled reports whether the Java pack in dir is assembled: ok when every part is there; not
 // ok with an empty problem when none is (a test skips: nothing was built here); not ok with a

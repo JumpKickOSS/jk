@@ -1,9 +1,8 @@
-package manifest
+package jktree
 
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -69,9 +68,7 @@ func TestFrontEndModule(t *testing.T) {
 	}
 }
 
-// TestRewriteWorkspaceFrontEnds is the two shapes of jk-examples' 03-fullstack: a resource
-// module a JVM member depends on (vite-react), and a front end beside a JVM module's sources
-// (vite-sidecar), which is split off as a member of its own.
+// TestRewriteWorkspaceFrontEnds: a resource module a JVM member depends on (jk's clients/web).
 func TestRewriteWorkspaceFrontEnds(t *testing.T) {
 	t.Run("resource module", func(t *testing.T) {
 		dir := t.TempDir()
@@ -92,42 +89,6 @@ func TestRewriteWorkspaceFrontEnds(t *testing.T) {
 		app, _ := os.ReadFile(filepath.Join(dir, "app", "jk.toml"))
 		if !strings.Contains(string(app), "[java.dependencies]") {
 			t.Fatalf("app/jk.toml:\n%s", app)
-		}
-	})
-	t.Run("side by side", func(t *testing.T) {
-		dir := t.TempDir()
-		put(t, dir, map[string]string{
-			"jk.toml":                   "name = \"vs\"\njava = 25\n\n[node]\nversion = 24\ndir = \"web\"\n",
-			"src/main/java/demo/A.java": "",
-			"web/package.json":          "{}",
-		})
-		changed, err := RewriteWorkspace(dir, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := []string{filepath.Join(dir, "web", "jk.toml"), filepath.Join(dir, "jk.toml")}
-		if !slices.Equal(changed, want) {
-			t.Fatalf("changed %v, want %v", changed, want)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "web", "jk.toml")); err == nil {
-			t.Fatal("a check wrote a file")
-		}
-		if _, err := RewriteWorkspace(dir, true); err != nil {
-			t.Fatal(err)
-		}
-		root, _ := os.ReadFile(filepath.Join(dir, "jk.toml"))
-		for _, want := range []string{"[java.node]\nversion = 24\ndir = \"web\"\n", "[workspace]\nmembers = [\".\", \"web\"]\n"} {
-			if !strings.Contains(string(root), want) {
-				t.Fatalf("jk.toml lacks %q:\n%s", want, root)
-			}
-		}
-		web, _ := os.ReadFile(filepath.Join(dir, "web", "jk.toml"))
-		if !strings.Contains(string(web), "name = \"web\"\npack = \"node\"\n\n[node]\nversion = 24\n") {
-			t.Fatalf("web/jk.toml:\n%s", web)
-		}
-		// Rewriting again changes nothing.
-		if again, err := RewriteWorkspace(dir, false); err != nil || len(again) != 0 {
-			t.Fatalf("second rewrite: %v %v", again, err)
 		}
 	})
 }

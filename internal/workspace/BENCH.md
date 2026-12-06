@@ -5,7 +5,7 @@ cold-cache run: dropping caches needs root). `JKD_BENCH_REPO=<tree> go test -run
 RealRepo -benchtime 3s -count 3 ./internal/workspace/`.
 
 Tree: a copy of the Java implementation's tree (the `wip/pack-host` worktree, without `.git`,
-`target` and `node_modules`) put through `packs/java/cmd/jk-manifest-rewrite`, so every manifest is
+`target` and `node_modules`) put through the rewriter now in `e2e/jktree`, so every manifest is
 in the current format: 65 members listed literally in the root's `[workspace] members`, 133 files
 and directories fingerprinted. Claims: a JVM pack (`[java]`, toolchain kind `jdk`, `pom.xml` as an
 import file) and a Node pack (`[node]`, `package.json` marker), with one extra lane

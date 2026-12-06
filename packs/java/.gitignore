@@ -1,6 +1,5 @@
 # What assemble.sh writes beside pack.json (anchored: jvm/ has a plugins/ of its own).
 /lib/
-/bin/
 /describe.json
 /plugins/
 /THIRD_PARTY_NOTICES.md

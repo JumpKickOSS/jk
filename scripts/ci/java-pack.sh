@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assembles the Java pack (packs/java/lib, plugins/, bin/, describe.json, THIRD_PARTY_NOTICES.md)
+# Assembles the Java pack (packs/java/lib, plugins/, describe.json, THIRD_PARTY_NOTICES.md)
 # for CI's Java jobs and the release, from the Java tree in packs/java/jvm.
 #
 #   scripts/ci/java-pack.sh

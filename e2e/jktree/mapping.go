@@ -1,16 +1,16 @@
-// Package manifest rewrites jk.toml files written in the Java implementation's flat format, where
-// every JVM setting sits at the top level (group, java = 25, [dependencies], [javac], [test]
-// jvm-args), into jkd's format, where the top level holds only what every language has and the JVM
-// pack's settings sit under its table, [java]. The pack host runs it over every jk.toml the Java
-// code's templates and import write, and tests run it over copies of jk's own trees. It carries
-// the Java vocabulary, so it lives with the Java pack and never in the core.
+// Package jktree puts a copy of a tree the Java-only jk builds into this jk's jk.toml format, for
+// tests and benches only: jk's own Java tree (packs/java/jvm stays in the Java-only jk's flat
+// format, because the pinned Java jk 0.60.0 builds it) and the agent bench's corpus. It is never
+// shipped and no product path runs it: jk new and jk import write the format themselves.
 //
-// The rewrite edits lines, not a re-encoded tree: comments, blank lines, key order, quoting and
-// value formatting stay as written; a statement that moves takes the comment lines above it. Every
-// result is checked against the same mapping applied to the parsed document (Map), so a rewrite
-// that would change what the file means is refused, never written. Rewriting a file already in the
-// new format changes nothing.
-package manifest
+// The flat format sets every JVM setting at the top level (group, java = 25, [dependencies],
+// [javac], [test] jvm-args); this jk's keeps at the top level only what every language has and
+// puts the JVM settings under [java]. The rewrite edits lines, not a re-encoded tree: comments,
+// blank lines, key order, quoting and value formatting stay as written; a statement that moves
+// takes the comment lines above it. Every result is checked against the same mapping applied to
+// the parsed document (Map), so a rewrite that would change what the file means is refused, never
+// written. Rewriting a file already in the new format changes nothing.
+package jktree
 
 import (
 	"slices"
