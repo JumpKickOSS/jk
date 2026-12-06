@@ -16,8 +16,15 @@ func TestUnionHoldsSegmentsWithinBudget(t *testing.T) {
 	if !residentReadable() {
 		t.Skip("the file-backed resident set is read on Linux only")
 	}
-	defer func(b int64) { MappedBudget = b }(MappedBudget)
-	MappedBudget = 4 << 20
+	// The trimmer reads the budget under the registry's lock, and one of an earlier test may
+	// still be running: set and restore it under that lock.
+	setBudget := func(b int64) (was int64) {
+		maps.mu.Lock()
+		defer maps.mu.Unlock()
+		was, MappedBudget = MappedBudget, b
+		return was
+	}
+	defer setBudget(setBudget(4 << 20))
 	const slack = 8 << 20
 
 	// 2,000 files of 200 references each to types declared anywhere: every type's incoming
