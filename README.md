@@ -16,7 +16,7 @@ A Go module needs no `jk.toml`.
 
 ## State
 
-The current release is 0.70.2: install it with the installers, Homebrew or Scoop
+The current release is 0.71.0: install it with the installers, Homebrew or Scoop
 ([`docs/user/install.md`](docs/user/install.md)), or build from source (below). What works today,
 run on Linux:
 

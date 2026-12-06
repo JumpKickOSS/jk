@@ -1,6 +1,6 @@
 # Install
 
-The current release is 0.70.2 (`CHANGELOG.md`), for Linux and macOS on amd64 and arm64 and for
+The current release is 0.71.0 (`CHANGELOG.md`), for Linux and macOS on amd64 and arm64 and for
 Windows on amd64 and arm64. 0.70.0 and 0.70.1 were withdrawn: their archives are no longer on the
 release site or on GitHub, and only their git tags remain. Install with the installers, Homebrew
 or Scoop, or build from source (below).

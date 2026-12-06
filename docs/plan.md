@@ -460,6 +460,24 @@ release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after 
 the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
 (`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
+**Released: 0.71.0 (2026-12-06).** Tag `v0.71.0` on `2c201e22`; full CI green on the commit (run
+47641765185; the self-host perf gate job has no runner and is skipped), the release workflow's build
+rehearsed on it (47641767687) and `rehearse.sh` passed from the published 0.70.2; the release run
+47647162635 (`build.sh: reproducible`), the site, the plugin SDK and the installers uploaded, the
+GitHub release marked latest, `verify-release` passed (47674360467). From clean homes on Linux,
+Windows and macOS arm64 the installer installed it, a Go module built without the pack, a new Java
+project built, tested and passed its guard on the pack fetched at first use, and jk.exe's
+Authenticode signature is valid; a 0.70.2 home that built a Java project updated, built and guarded
+with `jk-guards.toml`, `jk.toml` and `jk-lock.toml` untouched, rolled back and updated again. Not
+checked: the Sigstore bundles outside the workflow (no cosign here), the update on Windows and
+macOS. jk-examples' `main` is at 0.71.0 (every scenario ran against the candidate, the plugin
+example and quarkus-rest again with the release). The tap and the bucket still hold 0.70.2: their
+commit is the operator's, by hand (`docs/design/release.md`, step 14). Before the tag two faults
+were found by CI on the candidate and fixed: a test's write of the graph's page budget raced the
+trimmer (test only), and the Scala compiler's jars were listed in two orders, which with this
+release's early plan sometimes compiled a Scala member again on the build after a first resolve
+(JK-QN589).
+
 **Released: 0.70.2 (2026-12-04).** Tag `v0.70.2` on `5a316283`; `verify-release` passed (run
 47397496406) and a clean home installed, created, built and tested a Java project on Linux, Windows
 and macOS arm64. The same day 0.70.0 and 0.70.1 were withdrawn on the owner's decision (on Windows

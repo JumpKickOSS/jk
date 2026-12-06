@@ -1,6 +1,6 @@
 # Releases of the Go jk: build, sign, publish, install, update
 
-Status (2026-12-04): 0.70.2 is released and is the only Go release served; 0.70.0 and 0.70.1 were
+Status (2026-12-06): 0.71.0 is released and is the latest; 0.70.2 is still served; 0.70.0 and 0.70.1 were
 released and then withdrawn (`docs/plan.md` Status). Each went through the same runbook, steps 8–15. Steps 1–7 of the runbook
 are done (the key, the GitHub environments and secrets, the public key in the installers and the
 binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
@@ -10,7 +10,8 @@ below). The release workflow's build job can be rehearsed on GitHub without publ
 ("Rehearsing the release workflow"). The Java pack's jars are their own archive, fetched on first use; the plugin SDK
 is published with the release into jumpkick.build/repo; the Homebrew formula and the Scoop manifest
 are generated from the signed `SHA256SUMS` and committed by hand into jk's own tap and bucket
-(`JumpKickOSS/homebrew-tap`, `JumpKickOSS/scoop-bucket`; 0.70.2 is in them), from the release's
+(`JumpKickOSS/homebrew-tap`, `JumpKickOSS/scoop-bucket`; they hold 0.70.2 until the operator commits
+0.71.0's files), from the release's
 files by `scripts/release/channels.sh` ("Homebrew tap and Scoop bucket").
 
 ## The site
@@ -657,8 +658,8 @@ without being read.
     - Linux: `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version`
       says `jk $V`; `jk self update --check` says it is the latest; `jk pack list` says the
       Java pack is fetched on first use; a Go module builds and `$H/.jk/pack-payloads` stays absent;
-      a Java project builds, its notes say `first use of the java pack $V`, and `jk pack list`
-      then says `installed $V`.
+      a Java project is made and builds, the first Java command's notes (`jk new` since 0.71.0)
+      say `first use of the java pack $V`, and `jk pack list` then says `installed $V`.
     - An update (from 0.70.1 on): a home on the previous release that built a Java project, `jk self
       update` says `Updated jk <previous> → $V` and that it fetches the Java pack's `$V` files; that
       project builds and `jk guard` passes in it with its `jk-guards.toml` untouched.
