@@ -7785,7 +7785,7 @@ touch, so not attributed, but recorded as a loss until a second run says otherwi
 ## Branch `sched-chain`: the critical chain keeps headroom (2026-12-04, worker w-sched, JK-V11NE)
 
 `TestRealProjects/assertj$` (`JK_E2E_SCOREBOARD_AFTER_TEST=0`, `_TRACE=1`; a fresh private home per
-run: import, `build -S`, then the timed `jk test`) on the second quiet box (bocaminipc-2: 7 CPUs,
+run: import, `build -S`, then the timed `jk test`) on the second quiet box (7 CPUs,
 about 20 GiB, a container on the Mini PC, nothing else running; each run under its heavy lock and
 started below a one-minute load of 1.5), Temurin 17.0.21 / 25.0.5. *Warm*: `JK_E2E_SCOREBOARD_WARM=1`
 (stores filled by an untimed import and build in another copy); *cold*: nothing seeded. Main is
