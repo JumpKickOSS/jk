@@ -158,6 +158,9 @@ type DaemonMemory struct {
 	// granted on the machine's free memory (overbooking), resident sets above their leases, other
 	// daemons' leases.
 	OverBudget string `json:"overBudget,omitempty"`
+	// BudgetCut, when memory pressure lowered what new leases are granted from (JK_LEASE_PRESSURE),
+	// says to what and why: "5.0 GiB for new leases, cut to 50% by critical memory pressure".
+	BudgetCut string `json:"budgetCut,omitempty"`
 }
 
 // HostVitals describe the machine.

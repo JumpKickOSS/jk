@@ -179,12 +179,19 @@ type LeaseConfig struct {
 	RSS RSSReader
 	// Host, when set, shares the budget with the other processes of its file.
 	Host *HostLeases
-	Log  func(string)
+	// Pressure, when set, lowers the bytes new leases are granted from while memory pressure is up
+	// (JK-1TG12); ceilings, refusals and resizes keep the configured budget.
+	Pressure *PressureBudget
+	Log      func(string)
 }
 
 // Snapshot is the ledger as a status line reads it.
 type Snapshot struct {
-	Budget     int64
+	Budget int64
+	// Effective is what new leases are granted from, Budget unless memory pressure cut it; Cut
+	// says why it is lower ("" when it is not).
+	Effective  int64
+	Cut        string
 	Charged    int64 // each held lease or its larger resident set, plus other processes
 	Reserved   int64 // the held leases' bytes alone, this process's
 	Resident   int64 // the watched processes' resident sets, as last sampled
@@ -445,6 +452,20 @@ func (l *Leases) CapacityBytes() int64 {
 	return l.cfg.Host.Budget(own)
 }
 
+// room is the budget new leases' bytes are granted from: the configured one, lowered by the
+// pressure cut when one is set, never below the largest held lease. Under the lock.
+func (l *Leases) room() int64 {
+	budget := l.CapacityBytes()
+	if l.cfg.Pressure == nil {
+		return budget
+	}
+	cut := int64(float64(budget) * l.cfg.Pressure.Fraction(budget))
+	for _, w := range l.held {
+		cut = max(cut, w.d.Bytes)
+	}
+	return min(budget, cut)
+}
+
 // SlotCap is how many slotted leases may be held at once, host-wide when shared.
 func (l *Leases) SlotCap() int {
 	own := max(1, l.cfg.Slots())
@@ -580,6 +601,7 @@ func (l *Leases) Snapshot() Snapshot {
 	charged := satAdd(l.charged(), others.Bytes)
 	s := Snapshot{
 		Budget:    budget,
+		Effective: l.room(),
 		Charged:   charged,
 		Reserved:  l.leased,
 		Resident:  l.resident(),
@@ -591,6 +613,9 @@ func (l *Leases) Snapshot() Snapshot {
 	if charged > budget {
 		s.Overbooked = charged - budget
 	}
+	if s.Effective < budget && l.cfg.Pressure != nil {
+		s.Cut = l.cfg.Pressure.Why()
+	}
 	s.Excess, s.Others = l.excess, max(0, others.Bytes)
 	for _, w := range l.held {
 		if w.overbooked {
@@ -600,7 +625,7 @@ func (l *Leases) Snapshot() Snapshot {
 	}
 	for _, w := range l.queue {
 		if !w.cancelled {
-			s.Waiting = w.owner() + " " + l.waitLine(w, budget, false)
+			s.Waiting = w.owner() + " " + l.waitLine(w, false)
 			break
 		}
 	}
@@ -650,8 +675,9 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 	l.refresh()
 	l.mu.Lock()
 	capacity := max(1, l.CapacityBytes())
-	if w.d.Bytes > capacity {
-		w.d.Bytes, w.clamped = capacity, true
+	room := max(1, l.room())
+	if w.d.Bytes > room {
+		w.d.Bytes, w.clamped = room, true
 	}
 	if w.parent != nil || len(w.holding) > 0 {
 		// A child lease never waits for room its own ancestors hold: they hold it for as long as
@@ -661,7 +687,7 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 		// holds while it waits (Demand.Holding). It is clamped to the room they leave, as a lease
 		// past the budget is clamped to the budget.
 		bytes, heaps := w.ancestors()
-		if room := max(1, capacity-bytes); w.d.Bytes > room {
+		if room := max(1, room-bytes); w.d.Bytes > room {
 			w.d.Bytes, w.clamped = room, true
 		}
 		if room := l.ceiling(capacity) - heaps; w.d.Ceiling > room {
@@ -741,13 +767,13 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 		if len(l.queue) > 0 {
 			reason = l.queue[0].reason
 		}
-		budget := l.CapacityBytes()
+		budget := l.room()
 		report := Wait{
 			Reason: reason,
 			Need:   w.d.Bytes,
 			Free:   max(0, budget-l.hostCharged()),
 			Waited: now.Sub(arrived),
-			Line:   w.owner() + " " + l.waitLine(w, budget, false),
+			Line:   w.owner() + " " + l.waitLine(w, false),
 		}
 		wake := l.wake
 		l.mu.Unlock()
@@ -805,7 +831,7 @@ func (l *Leases) AdmitsNow(d Demand) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	w := &leaseWaiter{d: d}
-	w.d.Bytes = max(1, min(w.d.Bytes, max(1, l.CapacityBytes())))
+	w.d.Bytes = max(1, min(w.d.Bytes, max(1, l.room())))
 	if w.d.Ceiling < w.d.Bytes {
 		w.d.Ceiling = w.d.Bytes
 	}
@@ -826,7 +852,6 @@ func (l *Leases) refuseIfItNeverFits(w *leaseWaiter) error {
 }
 
 func (l *Leases) giveUp(w *leaseWaiter, waited, still time.Duration) error {
-	budget := l.CapacityBytes()
 	what := "memory"
 	if w.d.Slot && l.hostSlots() >= l.SlotCap() {
 		what = "a slot"
@@ -837,10 +862,10 @@ func (l *Leases) giveUp(w *leaseWaiter, waited, still time.Duration) error {
 	}
 	var line string
 	if len(l.queue) == 0 || l.queue[0] == w {
-		line = l.waitLine(w, budget, true)
+		line = l.waitLine(w, true)
 	} else {
 		first := l.queue[0]
-		line = fmt.Sprintf("needs %s behind %s, first in line, which %s", FormatBytes(w.d.Bytes), first.owner(), l.waitLine(first, budget, true))
+		line = fmt.Sprintf("needs %s behind %s, first in line, which %s", FormatBytes(w.d.Bytes), first.owner(), l.waitLine(first, true))
 	}
 	return &RefusedError{Msg: w.owner() + " " + phrase + " and gave up: " + line}
 }
@@ -875,7 +900,7 @@ func (l *Leases) heldByItsOwnGroup(w *leaseWaiter) bool {
 	if l.ceiling(budget)-l.heaps()+heaps < w.d.Ceiling {
 		return false
 	}
-	return w.d.Bytes <= budget-l.hostCharged()+bytes
+	return w.d.Bytes <= l.room()-l.hostCharged()+bytes
 }
 
 // grantQueued grants the front of the queue while it fits. Under the lock.
@@ -903,13 +928,13 @@ func (l *Leases) reclaimFor(head *leaseWaiter) {
 	if head.d.Slot && l.hostSlots() >= l.SlotCap() {
 		return
 	}
-	budget := l.CapacityBytes()
-	bytesShort := head.d.Bytes - (budget - l.hostCharged())
+	budget, room := l.CapacityBytes(), l.room()
+	bytesShort := head.d.Bytes - (room - l.hostCharged())
 	heapsShort := l.heaps() + head.d.Ceiling - l.ceiling(budget)
 	if head.parent != nil || len(head.holding) > 0 {
 		// Short only of what other holders take of the room its own leave (fitsBesideItsOwn).
 		bytes, heaps := head.ancestors()
-		bytesShort = max(0, l.hostCharged()-bytes) + head.d.Bytes - max(budget-bytes, head.d.Bytes)
+		bytesShort = max(0, l.hostCharged()-bytes) + head.d.Bytes - max(room-bytes, head.d.Bytes)
 		heapsShort = max(0, l.heaps()-heaps) + head.d.Ceiling - max(l.ceiling(budget)-heaps, head.d.Ceiling)
 	}
 	var bytesLeft, heapsLeft int64
@@ -956,8 +981,20 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 		w.reason = HoldSlot
 		return false
 	}
-	budget := l.CapacityBytes()
-	if (w.parent != nil || len(w.holding) > 0) && l.fitsBesideItsOwn(w, budget, others) {
+	budget, room := l.CapacityBytes(), l.room()
+	if room < budget {
+		// Cut by memory pressure after it queued: held to the cut room as it would have been had it
+		// arrived now, so the wait ends once what is held goes.
+		limit := room
+		if w.parent != nil || len(w.holding) > 0 {
+			bytes, _ := w.ancestors()
+			limit = room - bytes
+		}
+		if limit = max(1, limit); w.d.Bytes > limit {
+			w.d.Bytes, w.clamped = limit, true
+		}
+	}
+	if (w.parent != nil || len(w.holding) > 0) && l.fitsBesideItsOwn(w, budget, room, others) {
 		w.overbooked = false
 		return true
 	}
@@ -966,9 +1003,14 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 		return false
 	}
 	charged := satAdd(l.charged(), max(0, others.Bytes))
-	if charged <= budget && w.d.Bytes <= budget-charged {
+	if charged <= room && w.d.Bytes <= room-charged {
 		w.overbooked = false
 		return true
+	}
+	if room < budget {
+		// No overbooking past a pressure cut: the cut is the machine saying it has no room.
+		w.reason = HoldMemory
+		return false
 	}
 
 	if l.overbook(w, budget, charged) {
@@ -984,11 +1026,11 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 // budget or ceiling (a host resident past its lease, a host whose ceiling is most of what held
 // leases may grow to); then w runs once nothing else holds room, and the ledger charges what its
 // processes hold. Room other holders take is waited for. Under the lock.
-func (l *Leases) fitsBesideItsOwn(w *leaseWaiter, budget int64, others HostReading) bool {
+func (l *Leases) fitsBesideItsOwn(w *leaseWaiter, budget, room int64, others HostReading) bool {
 	bytes, heaps := w.ancestors()
 	charged := satAdd(l.charged(), max(0, others.Bytes))
 	otherBytes, otherHeaps := max(0, charged-bytes), max(0, l.heaps()-heaps)
-	return satAdd(otherBytes, w.d.Bytes) <= max(budget-bytes, w.d.Bytes) &&
+	return satAdd(otherBytes, w.d.Bytes) <= max(room-bytes, w.d.Bytes) &&
 		satAdd(otherHeaps, w.d.Ceiling) <= max(l.ceiling(budget)-heaps, w.d.Ceiling)
 }
 
@@ -1248,6 +1290,13 @@ func (l *Leases) RunSampler(ctx context.Context, every time.Duration) {
 		case <-timer:
 		}
 		l.Sample()
+		if l.cfg.Pressure != nil {
+			// The pressure is read between grants too, so a cut and the steps back follow the
+			// machine and not only the next admission.
+			l.mu.Lock()
+			l.room()
+			l.mu.Unlock()
+		}
 	}
 }
 
@@ -1282,7 +1331,8 @@ func (l *Leases) overLeaseLine() string {
 }
 
 // waitLine is "needs 2.0 GiB (1.0 GiB free); held by job 3 3.0 GiB in 2 workers". Under the lock.
-func (l *Leases) waitLine(head *leaseWaiter, budget int64, nameBudget bool) string {
+func (l *Leases) waitLine(head *leaseWaiter, nameBudget bool) string {
+	budget, room := l.CapacityBytes(), l.room()
 	var b strings.Builder
 	b.WriteString("needs ")
 	if head.d.Slot && l.hostSlots() >= l.SlotCap() {
@@ -1293,8 +1343,10 @@ func (l *Leases) waitLine(head *leaseWaiter, budget int64, nameBudget bool) stri
 		if heaps {
 			fmt.Fprintf(&b, " with a %s ceiling", FormatBytes(head.d.Ceiling))
 		}
-		fmt.Fprintf(&b, " (%s free", FormatBytes(max(0, budget-l.hostCharged())))
-		if nameBudget {
+		fmt.Fprintf(&b, " (%s free", FormatBytes(max(0, room-l.hostCharged())))
+		if room < budget && l.cfg.Pressure != nil {
+			fmt.Fprintf(&b, " of the %s worker budget, %s from %s", FormatBytes(room), l.cfg.Pressure.Why(), FormatBytes(budget))
+		} else if nameBudget {
 			fmt.Fprintf(&b, " of the %s worker budget", FormatBytes(budget))
 		}
 		if heaps {

@@ -196,6 +196,9 @@ func (p *Pipeline) Status(r *protocol.StatusResult) {
 	snap := p.leases.Snapshot()
 	r.Memory.BudgetBytes, r.Memory.LeasedBytes = snap.Budget, snap.Charged
 	r.Memory.OverBudget = overBudget(snap)
+	if snap.Cut != "" {
+		r.Memory.BudgetCut = proc.FormatBytes(snap.Effective) + " for new leases, " + snap.Cut
+	}
 	r.Memory.Containment = p.cfg.Containment.Report().String()
 	if p.admit != nil {
 		r.Memory.QueuedJobs = p.admit.Queued()
