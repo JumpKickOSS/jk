@@ -2239,7 +2239,9 @@ commit point), mapped and carried by the linker (`Linker.AdoptDelta`, `AssumeBas
 its delta, `Freeze` with changes since the base); a delta past an eighth of its base is merged on
 disk at nice 19 (`graphsvc` `mergeLater`); a base from nothing and an overlay past an eighth of its
 base are built on disk in file-batch segments merged k ways (`Linker.BuildOnDisk`, `graph/union.go`,
-byte for byte the heap build: `TestDiskBuildMatchesHeap`), so no whole graph is built in the heap;
+byte for byte the heap build: `TestDiskBuildMatchesHeap`), up to four segments built at once, each
+through its own fact reader, written and loaded one at a time (branch `tests-exact`), so no whole
+graph is built in the heap;
 a refresh of 256 files or more has a helper process parse them into the fragment cache
 (`graphsvc.Config.ParseCommand`, `jkd graph-parse`, `TestParseHelper`); at most two graphs loaded
 (`MaxLoaded`, LRU), idle unload after 2 minutes, mapped pages released 15 s after the last
@@ -3353,6 +3355,22 @@ settings (C1 only, C2 only) lose wall time; an AOT cache wins 1.2–2.6 s cold b
 more at rest and has no lifecycle (JK-NASZV). Neither is kept. Tests:
 `a_plugin_class_outlives_its_compile_on_the_same_processor_path`,
 `a_trim_keeps_the_latest_idle_loader_of_a_path_and_closes_the_others`, `TestJavaHostGivesHeapBack`.
+
+**A base built on disk builds its segments four at a time** (JK-5DT3Z, branch `tests-exact`,
+2026-12-06, `e2e/BENCH.md`). Measured on `main` first: test sources exact 39.1–41.5 s after the first
+question (the ticket's 45 s met since `jit-cpu`), the Java-only jk's first answer 36.4 s after its
+94.3 s cold build. Of jkd's 40 s, the refresh after the background compile's build was 4.2–4.5 s, a
+whole base rebuilt on disk (`compactOnDisk`: the test reports turn ~3,000 of 6,845 files exact, past
+an eighth of the base), as were every other refresh during the build, the wide rename's refresh
+after its build-first (JK-7AGYB) and the first index's link: 4.8 of 6.1 CPU-s of it built the
+segments one after another. `segment` changes nothing of the linker but its fact reader's cache, so
+`compactOnDisk` now builds up to four at once, each with its own reader, kept in path order and
+written and loaded one at a time (loading reads every page). Four alternated pairs (load 3.9–6.4):
+the first answer 8.2–8.4 → 6.7–6.8 s (link 3.7–3.9 → 2.3 s), everything exact 37.5–37.8 →
+33.6–34.7 s, jkd's peak level. The wide rename: its refresh 4.6–4.7 → 2.9–3.0 s, its wall 39.2–42.3
+→ 38.6–41.0 s, within noise. Not met: the tree's peak at a cold `build -S`'s (the host's javac on the
+tests and jkd's graph, JK-SFS3G); a question's members within 10 s (JK-HZ4AQ). Tests:
+`TestDiskBuildSegmentsAtOnce`, `TestDiskBuildMatchesHeap` (1–3 workers, `-race`).
 
 ## 9. Risks
 

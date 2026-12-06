@@ -275,12 +275,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   edit, test suite, guard, install, idle restarts, every graph row but one, Kotlin, and the first
   `format --check` with the same findings (branch `format-check`: the bench had left jkd's tools
   unverified in the Maven repository). A test-suite row timed from 2026-11-30 (6aa30745) until branch `junit-launcher` timed a suite whose test JVMs died on 14 members (JK-AZ9ZS); it runs whole again (17,837 cases, one run 139.4 s at load 5, with the rewritten copy's 58 known failures) and is not re-measured against the Java-only jk; the bench now fails a run whose test JVMs die. It loses `format --check` again (0.05–0.1 s), the ABI edit in one run of two (0.7 s), idle CPU
-  (4 s), the wide rename on a just-built tree (10–16 s: 48–51 s proven against 34–38 s that leave
-  the tree uncompilable, branch `wide-rename`; main had refused it since 2026-11-29 over a guard
-  source; up to its edits jkd is level, the rest is its check build and a 5 s graph refresh,
-  JK-7AGYB, JK-0JB87; it wins at 15.6 s once the graph's facts are fresh), the test suite's peak (6.2–6.4
-  GiB against the 6.0 target), test sources exact (44.9–46.5 s after the first question on jk's
-  tree, was 47–48, the target 45 in two runs of four; branch `test-exact` asks for the background
+  (4 s), the wide rename on a just-built tree (1–4 s on 2026-12-06: 38.6–41.0 s proven against the
+  Java-only jk's 37.4 s that leaves the tree uncompilable; 48–51 s on branch `wide-rename`; main had
+  refused it since 2026-11-29 over a guard source; up to its edits jkd is level, the rest is its check
+  build and a 3 s graph refresh (5 s before branch `tests-exact`), JK-7AGYB, JK-0JB87; it wins at 15.6 s once the graph's facts are fresh), the test suite's peak (6.2–6.4
+  GiB against the 6.0 target), test sources exact (33.6–34.7 s after the first question on jk's
+  tree with the first answer at 6.7–6.8 s since branch `tests-exact` builds a base's segments on disk
+  four at a time, was 37.5–37.8 and 8.2–8.4 s in alternated pairs, against the Java-only jk's 36.4 s
+  first answer after its 94 s cold build; the tree's peak over a cold `build -S`'s, JK-SFS3G;
+  earlier 44.9–46.5 s, was 47–48; branch `test-exact` asks for the background
   test compile during the first index and submits it once that answer is out, which stays at
   `main`'s 8.6–8.7 s: compiled beside the index it was exact at 39.5–41.6 s but cost the first answer
   2.2 s, the pack host's JIT taking the cores, JK-PG2VW; branch `jit-cpu` loads the javac plugins

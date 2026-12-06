@@ -144,7 +144,8 @@
 //
 // No whole graph is built in the heap. The linker builds a base from nothing (a first index) on
 // disk ([graph.Linker.BuildOnDisk]): the files in path order cut into batches, each batch's
-// segment built, written and mapped, the segments merged section by section into one snapshot
+// segment built (up to four at once, each with a fact reader of its own), written and mapped
+// (one at a time: loading reads every page), the segments merged section by section into one snapshot
 // file in the state directory, which becomes the snapshot by a rename. A change lays an overlay
 // over the base: its segment, a graph in the snapshot's layout of only the changed files' edges
 // and the nodes they name, a few words per edge. An overlay past an eighth of its base is built

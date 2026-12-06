@@ -9265,3 +9265,77 @@ Close to a fair share of the CPU: the job gets about half the machine beside 24 
 measured: whether fewer slots win any of it back (JK-7WF2E's hand-set slot counts need a knob jkd
 does not have; `GOMAXPROCS` does not reach a spawned jkd), so the slot limiter (JK-BG5JS) stays
 undecided.
+
+## Branch `tests-exact`: a base built on disk builds its segments four at a time (2026-12-06, JK-5DT3Z)
+
+The ticket's loss, measured again on `main` (`0f3a517b`) first: the workstation (Ryzen 9 7900X, 12
+cores / 24 logical CPUs, 30 GiB), other workers' non-heavy jobs beside it, every run under the heavy
+and self-host locks, each run's cold build and question checked passing before it was timed.
+
+**Main, three runs** (`TestJavaTestsExactCost`, `JK_E2E_TESTSEXACT_ALONE=1`, load 5.0–6.8): first
+answer 9.3 / 8.2 / 8.3 s; everything exact 39.9 / 39.1 / 41.5 s after the first question (the ticket's
+45 s is met since `jit-cpu`); tree peak 2,277 / 2,560 / 2,452 MiB against those runs' cold builds'
+2,070 / 2,165 / 1,955. **The Java-only jk** (`TestGraphCreation`, `JK_E2E_GRAPHCREATE_ONLY=old`, one
+run, load 6.0–6.7): cold `build -S` 94.3 s (it compiles the tests), first question 36.4 s, its answer
+covering them (432 uses in tests); tree peak 7,115 MiB. So from the build's end the loss stands at
+about 40 s against 36 s; from a cold start jkd is ahead (31–32 + 40 s against 94 + 36 s). The wide
+rename (`TestJavaRenameOnTree`): 42.4 s, proven (the tree builds after it); the Java-only jk's
+(`TestJavaRenameOldJk`) 37.4 s, and its tree then fails to compile (`EngineTestSupport.java`: no
+`sha256Hex(Path)`), as on 2026-12-05.
+
+**Where the 40 s goes** (jkd's log and a CPU profile, `JKD_CPU_PROFILE`): the first index 8.1–9.1 s
+(link 3.7–4.5); the background compile's build 25–26 s (two javac actions); then the refresh that
+reads its last reports, 4.2–4.5 s (link 3.4–3.6). While the build runs, each question's refresh
+alternates between an overlay (1.0–1.5 s) and **a whole base rebuilt on disk** (`compactOnDisk`,
+4.2–4.7 s): the test reports turn about 3,000 of the tree's 6,845 files exact, so the files changed
+since the base pass an eighth of it (`diskRatio`) every few reports, and the last refresh after the
+build is one too. The rename's refresh after its build-first (4.6–4.9 s, JK-7AGYB) is the same
+rebuild, and the first index's link is the same code over nothing. In the profile `compactOnDisk`
+was 6.1 of the 8.6 CPU-s two such refreshes linked: 4.8 building the segments, one after another on
+one core (`gbuild.finish`'s edge sorts 2.9), 1.2 the k-way union merge.
+
+**The change** (`internal/graph`): `segment` over nothing reads the linker and changes nothing of it
+except its fact reader's decode cache, so `segment`, `nodeNow` and `winner` now take the reader, and
+`compactOnDisk` builds up to four segments at once (`defaultDiskWorkers`, at most `GOMAXPROCS`), each
+through a reader of its own, kept in path order. Each is written and loaded one at a time: loading
+reads every page of a segment (its checksum), and four loaded at once held 12.1 MiB of mapped pages
+in `TestUnionHoldsSegmentsWithinBudget` against its 4 + 8 MiB. The batch stays 128 K edges: split
+four ways it was slower (synthetic 10,000 files: 1 worker 3.0–4.5 s, 2 workers 2.5–3.0, 4 workers
+2.0–2.5, 4 at a quarter batch 2.8–3.7; `BenchmarkCompactOnDisk`, loads 10–15). Tests:
+`TestDiskBuildSegmentsAtOnce` (two segments must be under way together; fails with one worker),
+`TestDiskBuildMatchesHeap` (the same bytes as the heap build with 1–3 workers, also under `-race`).
+
+**Alternated pairs, `TestJavaTestsExactCost`** (base = `main` `0f3a517b` in a second worktree; both
+arms the same assembled pack and tree; load 3.9–6.4; every run passed):
+
+| pair | first answer | first index (link) | everything exact | base-rebuild refreshes | jkd peak (+ parse helper) | tree peak (its cold build's) |
+|---|---|---|---|---|---|---|
+| 1 | 8.2 → 6.7 s | 8.1 (3.7) → 6.6 (2.3) s | 37.5 → 34.2 s | 4.2–4.5 → 2.6–2.8 s | 589 → 595 MiB | 2,226 (1,928) → 2,169 (1,954) MiB |
+| 2 | 8.2 → 6.8 s | 8.0 (3.7) → 6.6 (2.3) s | 37.6 → 33.6 s | 4.2–4.6 → 2.5–2.6 s | 572 → 560 MiB | 2,258 (1,925) → 2,667 (1,896) MiB |
+| 3 | 8.3 → 6.8 s | 8.1 (3.7) → 6.6 (2.3) s | 37.8 → 34.6 s | 4.2–4.5 → 2.5–2.8 s | 615 → 554 MiB | 2,414 (1,878) → 2,236 (1,946) MiB |
+| 4 | 8.4 → 6.8 s | 8.3 (3.9) → 6.7 (2.3) s | 37.7 → 34.7 s | 4.2–4.5 → 2.4–2.6 s | 572 → 616 MiB | 2,717 (1,831) → 2,476 (2,113) MiB |
+
+- **The first answer 8.2–8.4 → 6.7–6.8 s and everything exact 37.5–37.8 → 33.6–34.7 s** in every
+  pair, the spreads apart; the refresh after the build's end 4.2–4.5 → 2.6–2.8 s.
+- jkd's peak (with its parse helper, during the first index) level: 572–615 → 554–616 MiB.
+- **Not met: the tree's peak no higher than a cold build's** (2,169–2,717 against 1,831–2,113 MiB,
+  both arms alike). Two causes, neither this change's: the host compiling the tests peaks at
+  1,929–2,499 MiB against 1,758–2,040 in its own cold build (javac's heap on `server/engine`'s tests),
+  and jkd holds the graph (150–250 MiB at that moment; its 554–616 MiB peak is during the first index,
+  with the parse helper), which a cold `build -S` does not. The bar compares with a build that
+  compiles no tests and holds no graph: JK-SFS3G.
+- Not met: a question's members exact within 10 s (JK-HZ4AQ: its answer is exact with the last file).
+
+**The wide rename, alternated pairs** (`TestJavaRenameOnTree`, load 4.9–7.0; every rename proven,
+the tree built after it):
+
+| pair | rename | first index beside its build-first (link) | refresh after the build-first (link) |
+|---|---|---|---|
+| 1 | 41.6 → 41.0 s | 12.6 (5.2) → 10.7 (3.2) s | 4.7 (3.4) → 2.9 (1.6) s |
+| 2 | 39.2 → 38.6 s | 12.8 (5.3) → 10.3 (3.1) s | 4.6 (3.3) → 3.0 (1.6) s |
+| 3 | 42.3 → 39.8 s | 12.4 (5.1) → 10.2 (3.1) s | 4.7 (3.4) → 3.0 (1.6) s |
+
+The refresh on the rename's path is 1.6–1.8 s shorter in every pair, but **the rename's wall gain
+(0.6–2.5 s) is within its runs' spread (38.6–42.3 s): not shown**. Its first index runs beside the
+build-first (24 s), off the path. Against the Java-only jk's 37.4 s the rest is the build-first of
+the tests in scope and the check build the old jk does not run (JK-9A06T).

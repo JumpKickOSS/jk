@@ -37,7 +37,10 @@ func (l *Linker) diskWorkers() int {
 // compactOnDisk builds the base from every file now as Compact does, through files in
 // l.tune.diskDir: the files in path order, cut into batches, each batch's segment built (as an
 // overlay over nothing), written and mapped, then the segments merged into one snapshot file
-// (writeUnion) that the base maps. The segments' files are removed.
+// (writeUnion) that the base maps. The segments' files are removed. Up to diskWorkers segments
+// are built at once (on jk's Java tree that took the first index's link 3.7-3.9 -> 2.3 s and a
+// base rebuilt after a test compile's reports 4.2-4.5 -> 2.4-2.8 s; e2e/BENCH.md, "Branch
+// tests-exact"), and written and loaded one at a time.
 func (l *Linker) compactOnDisk() (*Graph, error) {
 	l.resolve()
 	dir := l.tune.diskDir
