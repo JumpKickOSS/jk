@@ -670,9 +670,7 @@ public final class PackWorkerMain {
      * a {@code rootFiles} entry lands at the root of the classes.
      */
     static void copyResources(Exec x, Map<String, Object> spec, Path classes) throws IOException {
-        List<String> roots = new ArrayList<>(J.strs(spec, "resourceRoots"));
-        String legacy = J.str(spec, "resourceRoot");
-        if (legacy != null && !roots.contains(legacy)) roots.add(legacy);
+        List<String> roots = J.strs(spec, "resourceRoots");
         List<String> filtered = J.strs(spec, "filteredRoots");
         List<String> rootFiles = J.strs(spec, "rootFiles");
         Map<String, String> values = new LinkedHashMap<>();
