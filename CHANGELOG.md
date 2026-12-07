@@ -12,6 +12,17 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   is refused: run `jk import` again on its `pom.xml` or `build.gradle*`, or move its keys under
   `[java]` by hand (`docs/manifest.md`).
 
+**Fixed.**
+- **A build with tests failed to plan on Windows when the environment held a variable whose name
+  has a space** (`IntelliJ IDEA`, which JetBrains' installer sets): "env ... is not a variable
+  name". An action may now key and receive any variable a platform's environment holds; only `=`,
+  NUL, a line break or a leading space make a name jk refuses.
+- **A jkd started by a client that lost the race to another client's daemon could keep running**,
+  and serve the home once the winner stopped. The client now stops and reaps a daemon it started
+  that is not the one that answered.
+- **A 401 or 403 named no reason when jk had refused the stored login** (other users may read the
+  file): it said there was no login. It now names the file and why it was not used.
+
 **Removed.** Before 1.0 jk keeps no compatibility with its own earlier versions (`AGENTS.md`).
 - **`jk migrate`, and every reader of the Java-only jk's manifests and locks.** Run `jk lock` where
   the lock was written by the Java-only jk.
