@@ -305,3 +305,95 @@ func TestPartialParseKeepsOtherFilesExactUses(t *testing.T) {
 		t.Errorf("complete %v, tier %s, partial files %d; want an answer that is not complete", u.Complete, v.Tier, u.Coverage.Partial)
 	}
 }
+
+// A body edit after the linker that read the build's facts was dropped (a background refresh's
+// cold linker once its state is on disk, an idle one, or a restart): the edit's refresh thaws the
+// frozen linker or relinks it from the fragment cache, and the edited file's stale exact facts
+// still name its declarations, so the unchanged caller's compiler fact keeps its target (run(int)
+// is run(+1) to the syntactic tier: without the stale ids nothing declares what B calls).
+func TestEditAfterLinkerDropKeepsOtherFilesExactUses(t *testing.T) {
+	const srcBI = "package p;\nclass B {\n  void go() { new A().run(1); }\n}\n"
+	for _, how := range []string{"thawed", "relinked", "restarted", "background"} {
+		t.Run(how, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcBI)
+			old := time.Now().Add(-time.Hour)
+			for _, p := range []string{"m/src/A.java", "m/src/B.java"} {
+				if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			writeIntReport(t, report, srcA, srcBI)
+			src := &reportSource{root: root, report: report, listed: true}
+			cfg := Config{StateDir: state, IdleUnload: -1, SweepEvery: -1, QuietDrop: -1}
+			if how == "background" {
+				cfg.LinkerIdle = time.Nanosecond // the cold linker goes once its state is on disk
+			}
+			s := New(cfg, src)
+			t.Cleanup(func() { s.Close() })
+			ctx := context.Background()
+			sites := func(v View) ([]string, int) {
+				u := query.Usages(v.Graph, "A.run(int)")
+				var out []string
+				for _, e := range u.Sites {
+					out = append(out, e.File+" "+e.Grade.String())
+				}
+				return out, len(u.Targets)
+			}
+			if how == "background" {
+				// The refresh after a passing build, before any question: its linker is cold.
+				if _, ran, err := s.Background(ctx, root); err != nil || !ran {
+					t.Fatalf("background: ran %v, err %v", ran, err)
+				}
+			} else if got, _ := sites(mustGraph(t, s, root)); !slices.Equal(got, []string{"m/src/B.java bound"}) {
+				t.Fatalf("built: %v", got)
+			}
+			waitOnDisk(t, s, root)
+			st := wsOf(s, root)
+			switch how {
+			case "thawed", "relinked":
+				waitFrozen(t, st)
+				if how == "relinked" {
+					frozen, _ := filepath.Glob(filepath.Join(st.dir, "linker-*"))
+					for _, f := range frozen {
+						os.Remove(f)
+					}
+				}
+				st.mu.Lock()
+				st.dropLinker()
+				st.mu.Unlock()
+			case "restarted":
+				waitFrozen(t, st)
+				waitPersisted(t, s)
+				s = New(cfg, src)
+				t.Cleanup(func() { s.Close() })
+			case "background":
+				for range 500 {
+					st.mu.Lock()
+					gone := st.linker == nil
+					st.mu.Unlock()
+					if gone {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				st.mu.Lock()
+				gone := st.linker == nil
+				st.mu.Unlock()
+				if !gone {
+					t.Fatal("the background refresh's cold linker was never dropped")
+				}
+			}
+			writeFile(t, root, "m/src/A.java", "// a comment\n"+srcA)
+			v := mustGraph(t, s, root)
+			if got, n := sites(v); !slices.Equal(got, []string{"m/src/B.java bound"}) || n != 1 {
+				t.Errorf("after the edit: sites %v, %d targets; want B's call kept as a compiler fact", got, n)
+			}
+			if v.Tier != "mixed" {
+				t.Errorf("tier %s, want mixed", v.Tier)
+			}
+		})
+	}
+}
