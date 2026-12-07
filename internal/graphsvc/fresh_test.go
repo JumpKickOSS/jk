@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/protocol/graphwire"
 )
@@ -241,5 +242,64 @@ func TestFirstIndexNamesUncompiledEarly(t *testing.T) {
 	}
 	if _, err := s.Answer(ctx, root); err != nil || len(calls) != 1 {
 		t.Errorf("a later refresh called it: %v %v", calls, err)
+	}
+}
+
+// syntaxSource is reportSource with the syntactic extractors' options set.
+type syntaxSource struct {
+	reportSource
+	syntax syntactic.Options
+}
+
+func (s *syntaxSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	w, err := s.reportSource.Workspace(ctx, dir)
+	w.Syntax = &s.syntax
+	return w, err
+}
+
+// A body edit whose parse stops early (the parse deadline is wall time, and a loaded machine
+// cut it: CI's --no-fresh answer of Area.of had 0 sites, JK-FZT5Y): the unchanged caller's
+// compiler fact stays in the answer, the target is still declared in the edited file, and the
+// answer is not complete. Here every parse stops at once (a 1 µs deadline).
+func TestPartialParseKeepsOtherFilesExactUses(t *testing.T) {
+	const srcBI = "package p;\nclass B {\n  void go() { new A().run(1); }\n}\n"
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", srcBI)
+	old := time.Now().Add(-time.Hour)
+	for _, p := range []string{"m/src/A.java", "m/src/B.java"} {
+		if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	writeIntReport(t, report, srcA, srcBI)
+	src := &syntaxSource{reportSource: reportSource{root: root, report: report, listed: true}, syntax: syntactic.Options{Deadline: time.Microsecond}}
+	s := newService(t, state, src, nil)
+	usages := func() (query.UsagesResult, View) {
+		t.Helper()
+		v, err := s.Answer(context.Background(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return query.Usages(v.Graph, "A.run(int)"), v
+	}
+	sites := func(u query.UsagesResult) []string {
+		var out []string
+		for _, e := range u.Sites {
+			out = append(out, e.File+" "+e.Grade.String())
+		}
+		return out
+	}
+	if u, _ := usages(); !slices.Equal(sites(u), []string{"m/src/B.java bound"}) {
+		t.Fatalf("built: %v", sites(u))
+	}
+	writeFile(t, root, "m/src/A.java", "// a comment\n"+srcA)
+	u, v := usages()
+	if !slices.Equal(sites(u), []string{"m/src/B.java bound"}) || len(u.Targets) != 1 || u.Targets[0].File != "m/src/A.java" {
+		t.Errorf("after an edit whose parse stopped early: sites %v, targets %+v; want B's call kept as a compiler fact", sites(u), u.Targets)
+	}
+	if u.Complete || v.Tier == "exact" || u.Coverage.Partial == 0 {
+		t.Errorf("complete %v, tier %s, partial files %d; want an answer that is not complete", u.Complete, v.Tier, u.Coverage.Partial)
 	}
 }

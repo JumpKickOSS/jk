@@ -108,3 +108,44 @@ func TestLinkerKeptIDsNeedAMatch(t *testing.T) {
 		t.Error("the unmatched declarations lost their syntactic ids")
 	}
 }
+
+// A parse of the edited file that stopped early (a deadline on a loaded machine) leaves out
+// declarations it did not reach: they keep the ids, kinds and names the stale exact facts gave
+// them, without the old lines, so the unchanged file's bound calls still arrive at Hashing.x and
+// the file is partial. A parse that read the whole file and has no hex(String) means the edit
+// removed it: it is not declared.
+func TestLinkerKeepsStaleDeclsAPartialParseMissed(t *testing.T) {
+	for _, partial := range []bool{true, false} {
+		t.Run(map[bool]string{true: "stopped early", false: "whole"}[partial], func(t *testing.T) {
+			l := NewLinker("test")
+			syn := keptSyn("sha256:two", 2, "static String hex(String s)")
+			syn.Decls = syn.Decls[:2] // the type and hex(Path): the parse stopped before hex(String)
+			syn.Files[0].Partial = partial
+			for _, f := range append(keptExact("sha256:one"), syn) {
+				if err := l.Put(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g := l.Graph()
+			if n, ok := g.Node(keptHexEx); !ok || !n.Declared() || n.File != "p/Hashing.x" || n.Span.Line() != 5 {
+				t.Errorf("hex(Path), parsed: %+v %v, want declared at its edited line", n, ok)
+			}
+			n, ok := g.Node(keptHexEx2)
+			if !partial {
+				if ok && n.Declared() {
+					t.Errorf("hex(String), gone from a whole parse, is declared: %+v", n)
+				}
+				return
+			}
+			if !ok || !n.Declared() || n.File != "p/Hashing.x" || n.Kind != KindMethod || n.Parent != keptType || n.Span != (Span{}) {
+				t.Errorf("hex(String), not reached: %+v %v, want declared in Hashing.x with no span", n, ok)
+			}
+			if c := g.Callers(keptHexEx2); len(c) != 1 || c[0].Grade != Bound || c[0].File != "p/Use.x" {
+				t.Errorf("callers of hex(String): %v, want Use.x's bound call", edgeLines(c))
+			}
+			if f, ok := g.Node(FileID("p/Hashing.x")); !ok || !f.Partial {
+				t.Errorf("Hashing.x: %+v %v, want partial", f, ok)
+			}
+		})
+	}
+}

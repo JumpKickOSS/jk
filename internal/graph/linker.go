@@ -687,6 +687,9 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 				}
 			}
 		}
+		if fs.partial && c.keepStaleDecls(syn, staleEx, re) {
+			fs.single = unitKey{}
+		}
 		c.finish()
 		return fs, c.ff
 	}

@@ -171,3 +171,43 @@ func oneLine(s string) string {
 	}
 	return s
 }
+
+// keepStaleDecls declares, for a file whose parse stopped early, every declaration its stale
+// exact fragments gave it that the partial syntactic facts do not (ids after keptIDs' remap re):
+// what the parse did not reach is unknown, not removed, and other files' exact facts still name
+// it, so their uses stay in answers instead of pointing at a symbol nothing declares (an edit
+// answered with --no-fresh while a loaded machine cut the edited file's parse: 0 sites). The
+// declarations keep the stale fragment's ids, kinds, names and signatures but no span or extent:
+// their lines are the old content's. The file stays partial, so no answer over it is complete.
+// It reports whether it declared any.
+func (c *compactor) keepStaleDecls(syn, stale []*Fragment, re func(string) string) bool {
+	if len(stale) == 0 {
+		return false
+	}
+	declared := map[string]bool{}
+	for _, f := range syn {
+		i := fileIndex(f, c.path)
+		for _, d := range f.Decls {
+			if d.File == i {
+				declared[re(d.Symbol)] = true
+			}
+		}
+	}
+	kept := false
+	for _, f := range stale {
+		i := fileIndex(f, c.path)
+		if i < 0 {
+			continue
+		}
+		for _, d := range f.Decls {
+			if d.File != i || declared[d.Symbol] || strings.HasPrefix(d.Symbol, "local ") {
+				continue
+			}
+			declared[d.Symbol] = true
+			d.Span, d.Extent = Span{}, Span{}
+			c.decl(d, Exact)
+			kept = true
+		}
+	}
+	return kept
+}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // Fresh facts on ask (JK-CK2D4), on the javagraph fixture after a build:
@@ -22,6 +24,13 @@ import (
 func TestJavaFreshFactsOnAsk(t *testing.T) {
 	e := javaEnv(t)
 	dir := fixture(t, "javagraph")
+	t.Cleanup(func() {
+		if t.Failed() {
+			if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+				t.Logf("jkd's log, its end:\n%s", tail(string(b), 120))
+			}
+		}
+	})
 	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
@@ -73,7 +82,7 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 	src, _ := os.ReadFile(area)
 	write(t, area, strings.Replace(string(src), "public final class Area {", "public final class Area {\n    // a comment\n", 1))
 	sum, sites, wall := ask("usages", "Area.of(Shape)", "--no-fresh")
-	t.Logf("--no-fresh: %d sites in %v, tier %v", len(sites), wall.Round(time.Millisecond), sum["tier"])
+	t.Logf("--no-fresh: %d sites in %v, tier %v; targets %v; note %v", len(sites), wall.Round(time.Millisecond), sum["tier"], sum["targets"], sum["note"])
 	if sum["tier"] == "exact" || sum["complete"] == true {
 		t.Errorf("--no-fresh after an edit: tier %v complete %v", sum["tier"], sum["complete"])
 	}

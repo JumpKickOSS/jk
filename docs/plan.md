@@ -2676,6 +2676,10 @@ Branch `fresh` (worker D2; `e2e/BENCH.md` "Fresh facts on ask", shared machine, 
   take the ids its stale exact facts gave them (same parent, kind, name, and signature or the only
   one left; `internal/graph/kept.go`), so other files' exact uses stay bound; the edited file's own
   facts stay syntactic. jk's tree, body edit, `--no-fresh`: 885 of 886 sites (was 43 of 881).
+  When the edited file's parse stopped early (the parse deadline is wall time, which a loaded machine
+  can outlast; that gives the `--no-fresh` answer of 0 sites a CI runner gave, JK-FZT5Y), what the stale exact facts declare
+  and the partial parse does not stays declared, with no span (its lines are the old content's),
+  and the file is partial, so the answer is not complete (`keepStaleDecls`).
 - *Fresh on ask.* Every graph question (graph/*, `jk code`, the MCP graph tools) first builds the
   members a build gave facts whose files changed since and that the question touches (files that
   spell the question's name, or its file), compile only (tests skipped, or compiled and not run
