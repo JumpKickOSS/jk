@@ -199,6 +199,14 @@ type memoEntry struct {
 
 func newMemo() *graphMemo { return &graphMemo{m: map[string]*memoEntry{}} }
 
+// memoOf is g's memo, or a new one when g has none.
+func memoOf(g *Graph) *graphMemo {
+	if g.memo == nil {
+		return newMemo()
+	}
+	return g.memo
+}
+
 // Memo is the value computed for key on this graph's contents, computing it once: an index a
 // query builds over the whole graph (every file's schemes, say) is paid once per contents, not per
 // question, nor again on the mapped file that stands in for the graph once it is written. A call

@@ -705,7 +705,11 @@ func (s *Set) queryTool() mcp.Tool {
 		if stop != nil || err != nil {
 			return deref(stop), err
 		}
-		text, cov := queryText(v.Graph, question, v.Aliases, tokenBudget(c))
+		search := query.SearchOf
+		if v.Search != nil {
+			search = func(*graph.Graph) *query.Search { return v.Search() }
+		}
+		text, cov := queryText(v.Graph, search(v.Graph), question, v.Aliases, tokenBudget(c))
 		return withNote(text, v, cov), nil
 	}}
 }
@@ -719,7 +723,7 @@ func (s *Set) queryTool() mcp.Tool {
 // queryHops is how far an answer walks from the symbols the question names.
 const queryHops = 3
 
-func queryText(g *graph.Graph, question string, aliases map[string][]string, budget int) (string, *graph.Coverage) {
+func queryText(g *graph.Graph, search *query.Search, question string, aliases map[string][]string, budget int) (string, *graph.Coverage) {
 	var seeds []graph.Node
 	seen := map[string]bool{}
 	addSeed := func(n graph.Node) {
@@ -740,7 +744,6 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 			addSeed(n)
 		}
 	}
-	search := query.SearchOf(g)
 	terms := query.Terms(question, aliases)
 	for _, n := range search.Seeds(terms) {
 		addSeed(n)
@@ -762,6 +765,8 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 	type conn struct {
 		e        graph.Edge
 		from, to graph.Node
+		// near and far are its ends' places in the answer's order, the nearer first.
+		near, far int
 	}
 	// A walk of queryHops from the seeds, breadth first; a hub (a node more connected than all
 	// but a hundredth of the graph's) that is no seed is listed and not walked through.
@@ -771,6 +776,18 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 	}
 	var conns []conn
 	drawn := map[string]bool{}
+	// Each node once: a walk meets a node at each of its edges.
+	nodes := map[string]graph.Node{}
+	nodeOf := func(id string) (graph.Node, bool) {
+		if n, ok := nodes[id]; ok {
+			return n, true
+		}
+		n, ok := g.Node(id)
+		if ok {
+			nodes[id] = n
+		}
+		return n, ok
+	}
 	var neighbours []graph.Node
 	frontier := seeds
 	for d := 1; d <= queryHops && len(frontier) > 0; d++ {
@@ -783,7 +800,7 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 				key := e.From + "\x00" + e.To + "\x00" + e.Rel + "\x00" + e.File + "\x00" + strconv.Itoa(e.Span.Line())
 				if !drawn[key] {
 					drawn[key] = true
-					conns = append(conns, conn{e, from, to})
+					conns = append(conns, conn{e: e, from: from, to: to})
 				}
 				if _, ok := hops[other.ID]; !ok && other.Declared() {
 					hops[other.ID] = d
@@ -795,7 +812,7 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 				if e.Rel == graph.RelContains {
 					continue
 				}
-				if to, ok := g.Node(e.To); ok {
+				if to, ok := nodeOf(e.To); ok {
 					visit(e, to, n, to)
 				}
 			}
@@ -803,7 +820,7 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 				if e.Rel == graph.RelContains {
 					continue
 				}
-				if from, ok := g.Node(e.From); ok {
+				if from, ok := nodeOf(e.From); ok {
 					visit(e, from, from, n)
 				}
 			}
@@ -816,12 +833,21 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 		}
 		return math.MaxInt
 	}
-	slices.SortStableFunc(neighbours, func(a, b graph.Node) int {
-		return cmp.Or(cmp.Compare(relevance(a.ID), relevance(b.ID)), cmp.Compare(hops[a.ID], hops[b.ID]),
-			cmp.Compare(search.Degree(b.ID), search.Degree(a.ID)))
-	})
+	// Each neighbour's keys once (a degree on an overlaid graph reads its edges), then the sort.
+	type keyed struct {
+		n                   graph.Node
+		relevance, hop, deg int
+	}
+	ks := make([]keyed, len(neighbours))
 	for i, n := range neighbours {
-		order[n.ID] = len(seeds) + i
+		ks[i] = keyed{n, relevance(n.ID), hops[n.ID], search.Degree(n.ID)}
+	}
+	slices.SortStableFunc(ks, func(a, b keyed) int {
+		return cmp.Or(cmp.Compare(a.relevance, b.relevance), cmp.Compare(a.hop, b.hop), cmp.Compare(b.deg, a.deg))
+	})
+	for i, k := range ks {
+		neighbours[i] = k.n
+		order[k.n.ID] = len(seeds) + i
 	}
 	at := func(id string) int {
 		if o, ok := order[id]; ok {
@@ -829,14 +855,24 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 		}
 		return math.MaxInt
 	}
-	slices.SortStableFunc(conns, func(a, b conn) int {
-		an, af := min(at(a.from.ID), at(a.to.ID)), max(at(a.from.ID), at(a.to.ID))
-		bn, bf := min(at(b.from.ID), at(b.to.ID)), max(at(b.from.ID), at(b.to.ID))
-		return cmp.Or(cmp.Compare(an, bn), cmp.Compare(af, bf))
+	// The connections in order of their ends' places, the nearer first, by index (a connection
+	// is two nodes and an edge: moving them is most of a sort).
+	byPlace := make([]int, len(conns))
+	for i := range conns {
+		c := &conns[i]
+		f, t := at(c.from.ID), at(c.to.ID)
+		c.near, c.far = min(f, t), max(f, t)
+		byPlace[i] = i
+	}
+	slices.SortFunc(byPlace, func(a, b int) int {
+		return cmp.Or(cmp.Compare(conns[a].near, conns[b].near), cmp.Compare(conns[a].far, conns[b].far), cmp.Compare(a, b))
 	})
-	var edgeLines []string
-	for _, c := range conns {
-		t.Add(c.e.Grade)
+	for i := range conns {
+		t.Add(conns[i].e.Grade)
+	}
+	// A connection's line, built only when the answer can show it (graph.CutAnswer).
+	edgeLine := func(k int) string {
+		c := &conns[byPlace[k]]
 		line := fmt.Sprintf("%s -%s-> %s", c.from.Label(), c.e.Rel, c.to.Label())
 		if c.e.File != "" {
 			line += fmt.Sprintf("  %s:%d", c.e.File, c.e.Span.Line())
@@ -844,7 +880,7 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 		if c.e.Grade.Marked() {
 			line += " (" + c.e.Grade.String() + ")"
 		}
-		edgeLines = append(edgeLines, line)
+		return line
 	}
 	nodeLines := []string{}
 	for _, n := range seeds {
@@ -854,11 +890,11 @@ func queryText(g *graph.Graph, question string, aliases map[string][]string, bud
 		nodeLines = append(nodeLines, headline(n))
 	}
 	head := fmt.Sprintf("%s the question names, %s they connect to, %s.", plural(len(seeds), "symbol"),
-		plural(len(neighbours), "symbol"), plural(len(edgeLines), "connection"))
+		plural(len(neighbours), "symbol"), plural(len(conns), "connection"))
 	cov, complete := query.CodeCoverage(g, t, "connect to them")
 	head += " " + complete
 	nodeLines = append([]string{head}, nodeLines...)
-	return graph.CutAnswer(nodeLines, edgeLines, len(seeds)+1, budget), &cov
+	return graph.CutAnswer(nodeLines, len(conns), edgeLine, len(seeds)+1, budget), &cov
 }
 
 // codeName reports whether a word of a question is written as code: a qualified or member name

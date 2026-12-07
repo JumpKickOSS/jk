@@ -238,6 +238,7 @@ type View struct {
 
 	reports   map[string][]string // the report files each member's plans declare (FreshFor)
 	exactTier bool                // some member has a pack that offers the exact tier
+	st        *wsState            // the workspace it is of (Search)
 	rest      bool                // every pending pass is the rest of a quick answer (memberRec.Rest)
 	notes     []string            // the note's lines after the tier line
 }

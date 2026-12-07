@@ -42,6 +42,12 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   has weekend), doc summaries, annotations and paths, weighted by rarity, reads the project's
   `[graph.aliases]`, takes no test source as a seed unless the question is about tests, and walks
   three hops (10 of 10). `jk code read <Type>` no longer prints the type's constructor twice.
+- **`jk code query` is fast again after it learned to rank by words** (on this repository: the first
+  question after a restart 2.8–3.4 s → 0.7–1.0 s, the first after an edit 1.6–1.7 s → 0.14 s, later
+  ones 150–235 → 97–152 ms, jkd at rest 300–309 → 222–238 MiB):
+  the word index is built once per graph, kept beside the snapshot (`search-*.bin`, rebuilt when
+  missing or unreadable) and laid over per edit, and the answer's edges are written only as far as
+  its budget shows them.
 - **A Java build saw no `jk.toml` edit that kept the file's size and put its modification time back**
   (version 1.2.3 → 1.2.4, then `touch -r`) once the file was older than 2 s: the Java pack now stamps
   manifests and locks by change time and inode (Linux, macOS) or by content (Windows).

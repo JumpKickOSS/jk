@@ -291,6 +291,9 @@ type wsState struct {
 	merges     int          // overlays merged into a new snapshot on disk (tests)
 	inFlight   atomic.Int32 // persisting and warming goroutines running (tests)
 	warms      atomic.Int32 // query.Warm passes that computed (tests)
+	// searchReads and searchBuilds count the bases whose search index was read from beside the
+	// snapshot and built (tests).
+	searchReads, searchBuilds atomic.Int32
 }
 
 func newState(s *Service, root string) *wsState {
@@ -1062,7 +1065,7 @@ func (st *wsState) spill(l *graph.Linker) {
 		st.svc.log.Warn("graph: linker facts stay in memory", "root", st.root, "err", err)
 		return
 	}
-	for _, pat := range []string{"spill-*.facts", "base-*.bin", ".segment-*.bin", ".base-*.tmp"} {
+	for _, pat := range []string{"spill-*.facts", "base-*.bin", ".segment-*.bin", ".base-*.tmp", ".search-*.tmp"} {
 		old, _ := filepath.Glob(filepath.Join(st.dir, pat))
 		for _, p := range old {
 			os.Remove(p)
@@ -1418,13 +1421,16 @@ func (st *wsState) adoptSnapshot(g *graph.Graph, gen uint64, snap string) {
 		st.svc.log.Warn("graph: mapping the snapshot", "path", snap, "err", err)
 		return
 	}
+	// One stand-in for the graph and the linker's base: their memo is one, so the next edit's
+	// indices lie over what the graph's questions computed.
+	stand := mapped.StandIn(g)
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.linker != nil && st.linker.AdoptBase(mapped, g) {
+	if st.linker != nil && st.linker.AdoptBase(stand, g) {
 		st.freeze(gen)
 	}
 	if st.graph == g || st.graph != nil && st.graph.StandsFor(g) {
-		st.graph = mapped.StandIn(g)
+		st.graph = stand
 		st.warmLater()
 	}
 	// The merge read the whole of the old base: its pages would stay in jkd's resident set
@@ -1585,6 +1591,7 @@ func (st *wsState) commit(snap, delta string, t []byte) bool {
 	if snap != st.snapshot {
 		st.snapshot = snap
 		st.baseSum, _ = graph.SnapshotSum(snap)
+		st.removeOtherSearches()
 	}
 	st.delta, st.snapshotAt = delta, st.svc.cfg.Now()
 	return true
@@ -1617,7 +1624,7 @@ func (st *wsState) view() View {
 	}) {
 		st.graph = st.graph.WithUnread(st.unread) // what the walk skipped changed, no file did
 	}
-	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor}
+	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor, st: st}
 	if v.Graph == nil {
 		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
 	}

@@ -78,7 +78,9 @@ func (l *Linker) AssumeBase(g *Graph) bool {
 		snap = g.ov.base
 	}
 	base := *snap
-	base.memo, base.unread, base.lk, base.ov = newMemo(), nil, 0, nil
+	// The base holds snap's contents: what was computed from them (Memo) is its too, so the
+	// next overlaid graph's indices lie over the base's rather than build them again.
+	base.memo, base.unread, base.lk, base.ov = memoOf(snap), nil, 0, nil
 	l.base, l.baseEpoch = &base, l.epoch
 	l.ovc, l.bg = nil, nil
 	clear(l.changedAt)
@@ -126,7 +128,7 @@ func (l *Linker) AdoptBase(snap, built *Graph) bool {
 		return false
 	}
 	base := *snap
-	base.memo, base.unread, base.lk = newMemo(), nil, 0
+	base.memo, base.unread, base.lk = memoOf(snap), nil, 0
 	l.base, l.baseEpoch = &base, built.epoch
 	l.ovc = nil
 	for p, e := range l.changedAt {

@@ -92,13 +92,27 @@ func CutLines(lines []string, tokens int, hint string) string {
 		shown, len(lines), tokens, full, len(lines), hint, kept, len(lines)-shown, hint)
 }
 
-// CutAnswer is a query's symbol lines then its connection lines under a budget
-// of tokens; the first seeds symbol lines are never cut. When every symbol
-// fits, the connections are cut instead, nearest the question first.
-func CutAnswer(nodes, edges []string, seeds, tokens int) string {
-	all := append(append(make([]string, 0, len(nodes)+len(edges)), nodes...), edges...)
-	output := strings.Join(all, "\n")
+// CutAnswer is a query's symbol lines then its edges connection lines (edge(i) is the i-th)
+// under a budget of tokens; the first seeds symbol lines are never cut. When every symbol fits,
+// the connections are cut instead, nearest the question first. The connection lines are built
+// only when the cut can fall past the symbols: when their text is under the budget, every symbol
+// is a seed, or there is one (a cut inside its line keeps it); otherwise only their count is said.
+func CutAnswer(nodes []string, edges int, edge func(i int) string, seeds, tokens int) string {
 	limit := BudgetBytes(tokens)
+	output := strings.Join(nodes, "\n")
+	switch {
+	case edges == 0:
+	case len(output) < limit || seeds >= len(nodes) || len(nodes) <= 1:
+		all := make([]string, 0, len(nodes)+edges)
+		all = append(all, nodes...)
+		for i := range edges {
+			all = append(all, edge(i))
+		}
+		output = strings.Join(all, "\n")
+	default:
+		// Past the budget at the symbols: what follows them is never read but for being there.
+		output += "\n"
+	}
 	if len(output) <= limit {
 		return output
 	}
@@ -118,7 +132,7 @@ func CutAnswer(nodes, edges []string, seeds, tokens int) string {
 		shownEdges := keptLines - len(nodes)
 		full := (len(output) + 2) / CharsPerToken
 		return fmt.Sprintf("[i] All %d symbols; %d of %d connections shown (~%d tokens), those nearest the question first. Every connection takes ~%d: --budget %d (MCP token_budget), or ask about one symbol: jk code usages <Type.method> (MCP usages).\n\n%s\n... %d more connections cut",
-			len(nodes), shownEdges, len(edges), tokens, full, full, kept, len(edges)-shownEdges)
+			len(nodes), shownEdges, edges, tokens, full, full, kept, edges-shownEdges)
 	}
 	nodeBytes := 0
 	for _, l := range nodes {

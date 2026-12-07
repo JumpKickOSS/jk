@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
 )
 
 // Backends is what the daemon wires behind the tools. Any may be nil: a tool
@@ -425,6 +426,9 @@ type GraphView struct {
 	// Aliases are the workspace's [graph.aliases]: a term (a name in the code) and the outside
 	// words that mean it; a question that says one also asks about the term.
 	Aliases map[string][]string
+	// Search, when set, is the word search over Graph as the store keeps it (its index read
+	// from beside the graph's snapshot); else query.SearchOf(Graph).
+	Search func() *query.Search
 }
 
 // Graphs is the daemon's graph store.

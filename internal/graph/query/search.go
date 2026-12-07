@@ -19,12 +19,13 @@ import (
 // question is about tests. Aliases (a term and the outside words that mean it, a project's
 // [graph.aliases]) add the term to a question that says one of its words. No embeddings.
 //
-// A Search is one question's view: the index is built once per graph contents (Graph.Memo), and
-// the degrees a walk asks for are counted as it asks.
+// A Search is one question's view of an index kept per graph contents (Graph.Memo): a graph's
+// base builds it once (or reads it back from beside its snapshot: [ReadSearch]); an overlaid
+// graph lays the entries of what its overlay changed over its base's index, so an edit costs
+// its own files, not the graph.
 type Search struct {
 	*searchIndex
-	g      *graph.Graph
-	degree map[string]int
+	g *graph.Graph
 	// scored is the last terms' scores: Seeds and Rank of one question score once.
 	scored struct {
 		terms  []string
@@ -33,16 +34,42 @@ type Search struct {
 	}
 }
 
-// searchIndex is what a Search reads, kept per graph contents: copies only, no string of the
-// graph's own (a mapped graph's bytes go with it).
+// searchIndex is what a Search reads: no pointer but the arena's and the maps' a layer keeps,
+// so the collector does not walk it, and no string of the graph's own (a mapped graph's bytes go
+// with it). A flat index holds every entry; a layer (an overlaid graph's) holds base's entries
+// but those hide marks, then its own.
 type searchIndex struct {
-	entries []searchEntry
-	// df counts the entries each word is a name's word or a doc's word of.
-	df map[string]int
+	arena   string        // every string its entries and files name
+	entries []searchEntry // by id
+	files   []searchFile  // by path
+	byFile  []uint32      // entries by file then id: files[k].first, files[k].n
+	// df counts the entries each word is a name's word or a doc's word of, sorted by word; a
+	// layer's dfDelta is what to add to its base's counts.
+	df      []dfWord
+	dfDelta map[string]int32
+	n       int // the entries it holds
 	// hub is the edge count from which a node is a hub: the 99th percentile of a sample of the
-	// graph's nodes, and 50 at least.
-	hub int
+	// graph's nodes, and 50 at least (a layer keeps its base's).
+	hub  int
+	base *searchIndex
+	hide bitset // base's entries a layer drops
 }
+
+// span is a string of the index's arena.
+type span struct{ off, n uint32 }
+
+func (s span) in(arena string) string { return arena[s.off : s.off+s.n] }
+
+type dfWord struct {
+	word  span
+	count int32
+}
+
+type bitset []uint64
+
+func newBitset(n int) bitset    { return make(bitset, (n+63)/64) }
+func (b bitset) set(i int)      { b[i/64] |= 1 << (i % 64) }
+func (b bitset) has(i int) bool { return i/64 < len(b) && b[i/64]&(1<<(i%64)) != 0 }
 
 // The weights of a match: a whole name, a prefix of one, one of its words, a substring; the words
 // of the doc summary, of the annotations on it, of its file's path.
@@ -56,118 +83,420 @@ const (
 	matchPath      = 0.5
 )
 
+// searchEntry is one declaration. name is the name lower-cased with its separators dropped
+// ("weekendpercent"); nameLen the declared name's length, which breaks ties. words, doc and attrs
+// are the folded (stem) words of the name, of the doc summary and of the annotations on it, each
+// between spaces (" rate rule "), or empty.
 type searchEntry struct {
-	id string
-	// name is the name lower-cased with its separators dropped ("weekendpercent"); nameLen the
-	// declared name's length, which breaks ties.
-	name    string
-	nameLen int
-	words   []string // the name's words, folded (stem)
-	// doc and attrs are the folded words of the doc summary and of the annotations on it, each
-	// between spaces (" rate rule ").
-	doc, attrs string
-	path       string
-	test       bool
+	id, name, words, doc, attrs span
+	file                        uint32
+	nameLen                     uint32
+	// grams has a bit for each pair of adjacent bytes in name, words and attrs, docGrams in doc
+	// (gramsOf): a term none of whose forms has all its pairs in one matches nothing there.
+	grams, docGrams uint64
 }
 
-// SearchOf is the search over g's declarations; the index is built once per graph contents.
+// gramsOf adds to m a bit for each pair of adjacent bytes of s.
+func gramsOf(m uint64, s string) uint64 {
+	for i := 1; i < len(s); i++ {
+		m |= 1 << ((uint32(s[i-1])*0x9E3779B1 ^ uint32(s[i])*0x85EBCA77) >> 26)
+	}
+	return m
+}
+
+// gramsIn reports whether every bit of g is in m.
+func gramsIn(g, m uint64) bool { return g&^m == 0 }
+
+// searchFile is a file entries are declared in: its path, lower-cased (lower), and whether it
+// is a test source.
+type searchFile struct {
+	path, lower span
+	test        bool
+	first, n    uint32
+}
+
+// searchKey is the index's Graph.Memo key.
+const searchKey = "query.search"
+
+// SearchOf is the search over g's declarations; its index is built once per graph contents.
 func SearchOf(g *graph.Graph) *Search {
-	ix := g.Memo("query.search", func() any { return newSearchIndex(g) }).(*searchIndex)
-	return &Search{searchIndex: ix, g: g, degree: map[string]int{}}
+	return &Search{searchIndex: indexOf(g), g: g}
+}
+
+func indexOf(g *graph.Graph) *searchIndex {
+	return g.Memo(searchKey, func() any {
+		if base, over := g.Base(); over {
+			return newSearchLayer(g, flatOf(base))
+		}
+		return newSearchIndex(g)
+	}).(*searchIndex)
+}
+
+// searchFlatKey is the Graph.Memo key of a base's index as one flat piece, when its own is a
+// layer (flatOf).
+const searchFlatKey = "query.search.flat"
+
+// flatOf is g's index in one flat piece: g's own, or, for a base written from an overlaid graph
+// (a merge: the base shares that graph's memo, and so its layer over the old base), that layer
+// merged with what it lies over, once per contents and without reading the graph.
+func flatOf(g *graph.Graph) *searchIndex {
+	ix := indexOf(g)
+	if ix.base == nil {
+		return ix
+	}
+	return g.Memo(searchFlatKey, func() any { return ix.flatten() }).(*searchIndex)
+}
+
+// flatten is a layer's entries (its base's but those it hides, then its own) in one flat index.
+func (ix *searchIndex) flatten() *searchIndex {
+	b := newIndexBuilder()
+	for i := range ix.base.entries {
+		if !ix.hide.has(i) {
+			b.copyEntry(ix.base, &ix.base.entries[i])
+		}
+	}
+	for i := range ix.entries {
+		b.copyEntry(ix, &ix.entries[i])
+	}
+	flat := b.finish(true)
+	flat.hub = ix.hub
+	return flat
 }
 
 // hubSample is one node in how many whose degree the hub threshold is taken from.
 const hubSample = 64
 
+// indexed reports whether n is a declaration the index holds.
+func indexed(n graph.Node) bool {
+	if n.Type != graph.SymbolNode || !n.Declared() || isLocal(n.ID) || n.File == "" || normName(n.Name) == "" {
+		return false
+	}
+	switch n.Kind {
+	case graph.KindParameter, graph.KindVariable, graph.KindModule:
+		return false
+	}
+	return true
+}
+
+// attrEdge reports whether e is an annotation's use on the declaration it leaves, n: found in
+// n's file before it.
+func attrEdge(e graph.Edge, n graph.Node) bool {
+	switch e.Rel {
+	case graph.RelReference, graph.RelRead, graph.RelTypeRef:
+	default:
+		return false
+	}
+	return e.Context == ContextAnnotation && e.File == n.File && e.Span.Less(n.Span)
+}
+
+// newSearchIndex is the flat index of g: its declarations from one walk of the nodes, the
+// annotations on them from one pass over the annotation edges.
 func newSearchIndex(g *graph.Graph) *searchIndex {
-	s := &searchIndex{df: map[string]int{}}
+	type use struct {
+		to, file string
+		span     graph.Span
+	}
+	uses := map[string][]use{}
+	g.EdgesIn(ContextAnnotation, func(e graph.Edge) bool {
+		switch e.Rel {
+		case graph.RelReference, graph.RelRead, graph.RelTypeRef:
+			uses[e.From] = append(uses[e.From], use{e.To, e.File, e.Span})
+		}
+		return true
+	})
+	b := newIndexBuilder()
 	var degrees []int
-	seen := map[string]bool{}
 	i := 0
 	g.Nodes(func(n graph.Node) bool {
 		if i++; i%hubSample == 0 {
-			degrees = append(degrees, len(g.Outgoing(n.ID))+len(g.Incoming(n.ID)))
+			degrees = append(degrees, g.Degree(n.ID))
 		}
-		if n.Type != graph.SymbolNode || !n.Declared() || isLocal(n.ID) || n.File == "" {
+		if !indexed(n) {
 			return true
-		}
-		switch n.Kind {
-		case graph.KindParameter, graph.KindVariable, graph.KindModule:
-			return true
-		}
-		e := searchEntry{id: strings.Clone(n.ID), name: normName(n.Name), nameLen: len(n.Name),
-			path: strings.Clone(strings.ToLower(n.File)), test: TestPath(n.File)}
-		if e.name == "" {
-			return true
-		}
-		for _, w := range nameWords(n.Name) {
-			e.words = append(e.words, stem(w))
-		}
-		var doc []string
-		for _, w := range plainWords(n.Doc) {
-			doc = append(doc, stem(w))
-		}
-		if len(doc) > 0 {
-			e.doc = " " + strings.Join(doc, " ") + " "
 		}
 		var attrs []string
-		for _, ed := range g.Outgoing(n.ID, graph.RelReference, graph.RelRead, graph.RelTypeRef) {
-			if ed.Context != ContextAnnotation || ed.File != n.File || !ed.Span.Less(n.Span) {
+		for _, u := range uses[n.ID] {
+			if u.file != n.File || !u.span.Less(n.Span) {
 				continue
 			}
-			if a, ok := g.Node(ed.To); ok {
-				for _, w := range nameWords(a.Name) {
-					attrs = append(attrs, stem(w))
-				}
+			if a, ok := g.Node(u.to); ok {
+				attrs = append(attrs, nameWords(a.Name)...)
 			}
 		}
-		if len(attrs) > 0 {
-			e.attrs = " " + strings.Join(attrs, " ") + " "
-		}
-		clear(seen)
-		for _, w := range e.words {
-			seen[w] = true
-		}
-		for _, w := range doc {
-			seen[w] = true
-		}
-		for w := range seen {
-			s.df[w]++
-		}
-		s.entries = append(s.entries, e)
+		b.add(n, attrs, 1)
 		return true
 	})
+	ix := b.finish(true)
 	slices.Sort(degrees)
-	s.hub = 50
+	ix.hub = 50
 	if len(degrees) > 0 {
-		s.hub = max(50, degrees[min(len(degrees)-1, len(degrees)*99/100)])
+		ix.hub = max(50, degrees[min(len(degrees)-1, len(degrees)*99/100)])
 	}
-	return s
+	return ix
+}
+
+// newSearchLayer is the index of g, an overlaid graph, over bix, its base's: bix's entries but
+// those of the files the overlay replaces and of the nodes it has a version of, then an entry
+// for each of those as g has it now (a changed file's unchanged declarations are no version, but
+// the annotations on them are the file's edges).
+func newSearchLayer(g *graph.Graph, bix *searchIndex) *searchIndex {
+	hide := newBitset(len(bix.entries))
+	var again []string
+	mark := func(i int) {
+		if !hide.has(i) {
+			hide.set(i)
+			again = append(again, strings.Clone(bix.entries[i].id.in(bix.arena)))
+		}
+	}
+	g.Changes(func(p string) {
+		if k, ok := bix.fileIndex(p); ok {
+			f := bix.files[k]
+			for _, e := range bix.byFile[f.first : f.first+f.n] {
+				mark(int(e))
+			}
+		}
+	}, func(id string) {
+		if i, ok := bix.entryIndex(id); ok {
+			mark(i)
+		} else {
+			again = append(again, strings.Clone(id))
+		}
+	})
+	b := newIndexBuilder()
+	hidden := 0
+	for i := range bix.entries {
+		if hide.has(i) {
+			hidden++
+			b.countWords(bix.entryWords(&bix.entries[i]), -1)
+		}
+	}
+	slices.Sort(again)
+	for _, id := range slices.Compact(again) {
+		n, ok := g.Node(id)
+		if !ok || !indexed(n) {
+			continue
+		}
+		var attrs []string
+		for _, e := range g.Outgoing(n.ID, graph.RelReference, graph.RelRead, graph.RelTypeRef) {
+			if !attrEdge(e, n) {
+				continue
+			}
+			if a, ok := g.Node(e.To); ok {
+				attrs = append(attrs, nameWords(a.Name)...)
+			}
+		}
+		b.add(n, attrs, 1)
+	}
+	ix := b.finish(false)
+	ix.base, ix.hide, ix.hub = bix, hide, bix.hub
+	ix.n = bix.n - hidden + len(ix.entries)
+	return ix
+}
+
+// indexBuilder writes entries and their strings into one arena.
+type indexBuilder struct {
+	arena   strings.Builder
+	entries []searchEntry
+	files   []searchFile
+	fileOf  map[string]uint32
+	df      map[string]int32
+	seen    map[string]bool
+	words   []string
+}
+
+func newIndexBuilder() *indexBuilder {
+	return &indexBuilder{fileOf: map[string]uint32{}, df: map[string]int32{}, seen: map[string]bool{}}
+}
+
+func (b *indexBuilder) put(s string) span {
+	sp := span{uint32(b.arena.Len()), uint32(len(s))}
+	b.arena.WriteString(s)
+	return sp
+}
+
+// spaced writes words between spaces (" a b "), or nothing for none.
+func (b *indexBuilder) spaced(words []string) span {
+	if len(words) == 0 {
+		return span{uint32(b.arena.Len()), 0}
+	}
+	off := b.arena.Len()
+	for _, w := range words {
+		b.arena.WriteByte(' ')
+		b.arena.WriteString(w)
+	}
+	b.arena.WriteByte(' ')
+	return span{uint32(off), uint32(b.arena.Len() - off)}
+}
+
+// add writes n's entry, with attrs the words of the annotations on it, counting its words by d.
+func (b *indexBuilder) add(n graph.Node, attrs []string, d int32) {
+	k, ok := b.fileOf[n.File]
+	if !ok {
+		k = uint32(len(b.files))
+		b.fileOf[n.File] = k
+		b.files = append(b.files, searchFile{path: b.put(n.File), lower: b.put(strings.ToLower(n.File)), test: TestPath(n.File)})
+	}
+	e := searchEntry{id: b.put(n.ID), name: b.put(normName(n.Name)), nameLen: uint32(len(n.Name)), file: k}
+	words := foldWords(b.words[:0], nameWords(n.Name))
+	e.words = b.spaced(words)
+	nw := len(words)
+	words = foldWords(words, plainWords(n.Doc))
+	e.doc = b.spaced(words[nw:])
+	e.attrs = b.spaced(foldWords(nil, attrs))
+	e.grams, e.docGrams = b.grams(&e)
+	b.countWords(words, d)
+	b.words = words
+	b.entries = append(b.entries, e)
+}
+
+// foldWords appends to dst the stem of each of words a term can meet (three letters or more:
+// a question's terms are, and stem keeps them so) that the words appended since dst's length do
+// not hold yet.
+func foldWords(dst, words []string) []string {
+	from := len(dst)
+	for _, w := range words {
+		if len(w) < 3 {
+			continue
+		}
+		if w = stem(w); !slices.Contains(dst[from:], w) {
+			dst = append(dst, w)
+		}
+	}
+	return dst
+}
+
+// copyEntry writes e, an entry of ix, counting its words.
+func (b *indexBuilder) copyEntry(ix *searchIndex, e *searchEntry) {
+	f := &ix.files[e.file]
+	p := f.path.in(ix.arena)
+	k, ok := b.fileOf[p]
+	if !ok {
+		k = uint32(len(b.files))
+		b.fileOf[p] = k
+		b.files = append(b.files, searchFile{path: b.put(p), lower: b.put(f.lower.in(ix.arena)), test: f.test})
+	}
+	in := func(s span) span { return b.put(s.in(ix.arena)) }
+	b.entries = append(b.entries, searchEntry{id: in(e.id), name: in(e.name), words: in(e.words), doc: in(e.doc),
+		attrs: in(e.attrs), file: k, nameLen: e.nameLen, grams: e.grams, docGrams: e.docGrams})
+	b.countWords(ix.entryWords(e), 1)
+}
+
+// grams is e's grams and docGrams, from what the builder's arena holds of it so far.
+func (b *indexBuilder) grams(e *searchEntry) (grams, docGrams uint64) {
+	a := b.arena.String()
+	return gramsOf(gramsOf(gramsOf(0, e.name.in(a)), e.words.in(a)), e.attrs.in(a)), gramsOf(0, e.doc.in(a))
+}
+
+// countWords adds d to the count of each distinct word of words.
+func (b *indexBuilder) countWords(words []string, d int32) {
+	clear(b.seen)
+	for _, w := range words {
+		if !b.seen[w] {
+			b.seen[w] = true
+			b.df[w] += d
+		}
+	}
+}
+
+// finish is the index of what was added: entries by id, files by path; with flat, the word
+// counts as a flat index keeps them (sorted, in the arena), else as a layer's dfDelta.
+func (b *indexBuilder) finish(flat bool) *searchIndex {
+	ix := &searchIndex{entries: b.entries}
+	if flat {
+		words := make([]string, 0, len(b.df))
+		for w, c := range b.df {
+			if c > 0 {
+				words = append(words, w)
+			}
+		}
+		slices.Sort(words)
+		ix.df = make([]dfWord, len(words))
+		for i, w := range words {
+			ix.df[i] = dfWord{b.put(w), b.df[w]}
+		}
+	} else {
+		ix.dfDelta = b.df
+	}
+	// The builder grows by doubling: the arena keeps only its bytes.
+	ix.arena = strings.Clone(b.arena.String())
+	slices.SortFunc(ix.entries, func(x, y searchEntry) int { return strings.Compare(x.id.in(ix.arena), y.id.in(ix.arena)) })
+	order := make([]uint32, len(b.files))
+	for i := range order {
+		order[i] = uint32(i)
+	}
+	slices.SortFunc(order, func(x, y uint32) int {
+		return strings.Compare(b.files[x].path.in(ix.arena), b.files[y].path.in(ix.arena))
+	})
+	renum := make([]uint32, len(b.files))
+	ix.files = make([]searchFile, len(b.files))
+	for k, old := range order {
+		renum[old] = uint32(k)
+		ix.files[k] = b.files[old]
+	}
+	for i := range ix.entries {
+		e := &ix.entries[i]
+		e.file = renum[e.file]
+		ix.files[e.file].n++
+	}
+	var at uint32
+	for k := range ix.files {
+		ix.files[k].first = at
+		at += ix.files[k].n
+		ix.files[k].n = 0
+	}
+	ix.byFile = make([]uint32, len(ix.entries))
+	for i, e := range ix.entries {
+		f := &ix.files[e.file]
+		ix.byFile[f.first+f.n] = uint32(i)
+		f.n++
+	}
+	ix.n = len(ix.entries)
+	return ix
+}
+
+// fileIndex is the index in ix.files of the file at p.
+func (ix *searchIndex) fileIndex(p string) (int, bool) {
+	return slices.BinarySearchFunc(ix.files, p, func(f searchFile, p string) int { return strings.Compare(f.path.in(ix.arena), p) })
+}
+
+// entryIndex is the index in ix.entries of the declaration id.
+func (ix *searchIndex) entryIndex(id string) (int, bool) {
+	return slices.BinarySearchFunc(ix.entries, id, func(e searchEntry, id string) int { return strings.Compare(e.id.in(ix.arena), id) })
+}
+
+// entryWords are the words e counts in df: its name's and its doc's.
+func (ix *searchIndex) entryWords(e *searchEntry) []string {
+	return append(strings.Fields(e.words.in(ix.arena)), strings.Fields(e.doc.in(ix.arena))...)
+}
+
+// count is how many entries w is a name's or a doc's word of.
+func (ix *searchIndex) count(w string) int {
+	if ix.base != nil {
+		return ix.base.count(w) + int(ix.dfDelta[w])
+	}
+	if i, ok := slices.BinarySearchFunc(ix.df, w, func(d dfWord, w string) int { return strings.Compare(d.word.in(ix.arena), w) }); ok {
+		return int(ix.df[i].count)
+	}
+	return 0
 }
 
 // Degree is how many edges a node has.
-func (s *Search) Degree(id string) int {
-	d, ok := s.degree[id]
-	if !ok {
-		d = len(s.g.Outgoing(id)) + len(s.g.Incoming(id))
-		s.degree[id] = d
-	}
-	return d
-}
+func (s *Search) Degree(id string) int { return s.g.Degree(id) }
 
 // Hub reports whether a node is more connected than all but about a hundredth of the graph's
 // nodes (and has 50 edges or more): a walk lists it and does not go through it.
 func (s *Search) Hub(id string) bool { return s.Degree(id) >= s.hub }
 
 // idf is how much a match on word w says: rare words more.
-func (s *searchIndex) idf(w string) float64 {
-	return math.Log(1 + float64(len(s.entries))/float64(1+s.df[w]))
+func (ix *searchIndex) idf(w string) float64 {
+	return math.Log(1 + float64(ix.n)/float64(1+ix.count(w)))
 }
 
-// ranked is a declaration (its entry) and its score.
+// ranked is a declaration (its id and folded name) and its score.
 type ranked struct {
-	e     *searchEntry
-	score float64
+	id, name string
+	nameLen  int
+	score    float64
 }
 
 // testWords make a question about tests, where tests are seeds too.
@@ -229,7 +558,7 @@ func (s *Search) Rank(terms []string) []string {
 	r, _ := s.score(terms)
 	ids := make([]string, len(r))
 	for i, x := range r {
-		ids[i] = x.e.id
+		ids[i] = x.id
 	}
 	return ids
 }
@@ -237,31 +566,31 @@ func (s *Search) Rank(terms []string) []string {
 // Seeds are where an answer to terms starts: up to three declarations within a fifth of the top
 // score, then the best match of each term in turn, one declaration per name.
 func (s *Search) Seeds(terms []string) []graph.Node {
-	ranked, best := s.score(terms)
-	if len(ranked) == 0 {
+	order, best := s.score(terms)
+	if len(order) == 0 {
 		return nil
 	}
 	var seeds []graph.Node
 	names := map[string]bool{}
-	add := func(e *searchEntry) {
-		if names[e.name] {
+	add := func(r ranked) {
+		if names[r.name] {
 			return
 		}
-		if n, ok := s.g.Node(e.id); ok {
-			names[e.name] = true
+		if n, ok := s.g.Node(r.id); ok {
+			names[r.name] = true
 			seeds = append(seeds, n)
 		}
 	}
-	top := ranked[0].score
-	for _, r := range ranked {
+	top := order[0].score
+	for _, r := range order {
 		if len(seeds) >= 3 || len(seeds) > 0 && r.score < top*0.2 {
 			break
 		}
-		add(r.e)
+		add(r)
 	}
 	for _, t := range terms {
 		if b, ok := best[t]; ok {
-			add(b.e)
+			add(b)
 		}
 	}
 	return seeds
@@ -276,70 +605,117 @@ func (s *Search) score(terms []string) ([]ranked, map[string]ranked) {
 	return out, best
 }
 
+// term is a question's term as scoring reads it: t, its stem st between spaces (" st ", as an
+// entry's words are written) and its weight.
+type term struct {
+	t, st, spaced string
+	w             float64
+	// grams are t's pairs of bytes and spacedGrams spaced's (gramsOf): a name lacking the first
+	// does not hold t, words, a doc or attrs lacking the second do not hold spaced.
+	grams, spacedGrams uint64
+}
+
 func (s *Search) scoreAll(terms []string) ([]ranked, map[string]ranked) {
 	aboutTests := slices.ContainsFunc(terms, func(t string) bool { return testWords[t] })
 	joined := strings.Join(terms, "")
 	joinedWeight := 1.0
-	for _, t := range terms {
-		joinedWeight = max(joinedWeight, s.idf(stem(t)))
+	ts := make([]term, len(terms))
+	for i, t := range terms {
+		st := stem(t)
+		ts[i] = term{t: t, st: st, spaced: " " + st + " ", w: s.idf(st), grams: gramsOf(0, t), spacedGrams: gramsOf(0, " "+st+" ")}
+		joinedWeight = max(joinedWeight, ts[i].w)
 	}
+	joinedGrams := gramsOf(0, joined)
 	var out []ranked
 	best := map[string]ranked{}
-	for i := range s.entries {
-		e := &s.entries[i]
-		if e.test && !aboutTests {
-			continue
-		}
-		score, tiered, matched := 0.0, 0.0, 0
-		if len(terms) > 1 {
-			if e.name == joined {
-				score += matchExact * 10 * joinedWeight
-			} else if strings.HasPrefix(e.name, joined) {
-				score += matchPrefix * 10 * joinedWeight
+	// scoreIndex scores ix's entries but those hide marks.
+	scoreIndex := func(ix *searchIndex, hide bitset) {
+		// Whether each file's path holds each term, once per file.
+		inPath := make([]bool, len(ix.files)*len(ts))
+		for k := range ix.files {
+			if ix.files[k].test && !aboutTests {
+				continue
+			}
+			lower := ix.files[k].lower.in(ix.arena)
+			for j := range ts {
+				inPath[k*len(ts)+j] = strings.Contains(lower, ts[j].t)
 			}
 		}
-		for _, t := range terms {
-			st := stem(t)
-			w := s.idf(st)
-			tier, flat := 0.0, 0.0
-			switch {
-			case e.name == t:
-				tier = matchExact * w
-			case strings.HasPrefix(e.name, t):
-				tier = matchPrefix * w
-			case len(st) >= 3 && slices.Contains(e.words, st):
-				tier = matchWord * w
-			case strings.Contains(e.name, t):
-				flat += matchSubstring * w
+		for i := range ix.entries {
+			if hide.has(i) {
+				continue
 			}
-			if tier > 0 || flat > 0 {
-				matched++
+			e := &ix.entries[i]
+			if ix.files[e.file].test && !aboutTests {
+				continue
 			}
-			if e.doc != "" && strings.Contains(e.doc, " "+st+" ") {
-				flat += matchDoc * w
+			// No term can match an entry whose pairs of bytes hold none of its forms and whose
+			// path holds none: it scores nothing.
+			maybe := len(ts) > 1 && gramsIn(joinedGrams, e.grams)
+			for j := 0; j < len(ts) && !maybe; j++ {
+				t := &ts[j]
+				maybe = gramsIn(t.grams, e.grams) || gramsIn(t.spacedGrams, e.grams) || gramsIn(t.spacedGrams, e.docGrams) ||
+					inPath[int(e.file)*len(ts)+j]
 			}
-			if e.attrs != "" && strings.Contains(e.attrs, " "+st+" ") {
-				flat += matchAttr * w
+			if !maybe {
+				continue
 			}
-			if strings.Contains(e.path, t) {
-				flat += matchPath * w
-			}
-			score += flat
-			tiered += tier
-			if single := tier + flat; single > 0 {
-				if b, ok := best[t]; !ok || better(ranked{e, single}, b) {
-					best[t] = ranked{e, single}
+			name, words, doc, attrs := e.name.in(ix.arena), e.words.in(ix.arena), e.doc.in(ix.arena), e.attrs.in(ix.arena)
+			score, tiered, matched := 0.0, 0.0, 0
+			if len(ts) > 1 {
+				if name == joined {
+					score += matchExact * 10 * joinedWeight
+				} else if strings.HasPrefix(name, joined) {
+					score += matchPrefix * 10 * joinedWeight
 				}
 			}
-		}
-		if tiered > 0 {
-			share := float64(matched) / float64(len(terms))
-			score += tiered * share * share
-		}
-		if score > 0 {
-			out = append(out, ranked{e, score})
+			for j := range ts {
+				t := &ts[j]
+				tier, flat := 0.0, 0.0
+				switch {
+				case name == t.t:
+					tier = matchExact * t.w
+				case strings.HasPrefix(name, t.t):
+					tier = matchPrefix * t.w
+				case len(t.st) >= 3 && strings.Contains(words, t.spaced):
+					tier = matchWord * t.w
+				case strings.Contains(name, t.t):
+					flat += matchSubstring * t.w
+				}
+				if tier > 0 || flat > 0 {
+					matched++
+				}
+				if doc != "" && gramsIn(t.spacedGrams, e.docGrams) && strings.Contains(doc, t.spaced) {
+					flat += matchDoc * t.w
+				}
+				if attrs != "" && strings.Contains(attrs, t.spaced) {
+					flat += matchAttr * t.w
+				}
+				if inPath[int(e.file)*len(ts)+j] {
+					flat += matchPath * t.w
+				}
+				score += flat
+				tiered += tier
+				if single := tier + flat; single > 0 {
+					r := ranked{e.id.in(ix.arena), name, int(e.nameLen), single}
+					if b, ok := best[t.t]; !ok || better(r, b) {
+						best[t.t] = r
+					}
+				}
+			}
+			if tiered > 0 {
+				share := float64(matched) / float64(len(ts))
+				score += tiered * share * share
+			}
+			if score > 0 {
+				out = append(out, ranked{e.id.in(ix.arena), name, int(e.nameLen), score})
+			}
 		}
 	}
+	if s.base != nil {
+		scoreIndex(s.base, s.hide)
+	}
+	scoreIndex(s.searchIndex, nil)
 	slices.SortFunc(out, func(a, b ranked) int {
 		if better(a, b) {
 			return -1
@@ -357,10 +733,10 @@ func better(a, b ranked) bool {
 	if a.score != b.score {
 		return a.score > b.score
 	}
-	if c := cmp.Compare(a.e.nameLen, b.e.nameLen); c != 0 {
+	if c := cmp.Compare(a.nameLen, b.nameLen); c != 0 {
 		return c < 0
 	}
-	return a.e.id < b.e.id
+	return a.id < b.id
 }
 
 // normName is a name lower-cased with what is not a letter or digit dropped.

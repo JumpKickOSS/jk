@@ -1,6 +1,7 @@
 package query
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -65,5 +66,111 @@ func TestSearchOfIsPerGraph(t *testing.T) {
 	}
 	if SearchOf(b).g != b {
 		t.Error("the view is not of its graph")
+	}
+}
+
+// searchFrags are three files with doc summaries, an annotation and a test source.
+func searchFrags() []*graph.Fragment {
+	const (
+		rates   = "lang . . . p/Rates#"
+		weekend = "lang . . . p/Rates#WEEKEND_PERCENT."
+		apply   = "lang . . . p/Rates#applyWeekend()."
+		errs    = "lang . . . p/Errors#"
+		missing = "lang . . . p/Errors#notFound()."
+		handler = "lang . . . p/ExceptionHandler#"
+		rtest   = "lang . . . p/RatesTest#"
+		rcase   = "lang . . . p/RatesTest#weekendRate()."
+	)
+	decl := func(sym string, kind graph.DeclKind, name, parent string, line int, doc string) graph.Decl {
+		return graph.Decl{Symbol: sym, Kind: kind, Name: name, Parent: parent, Span: graph.SpanOn(line, 3, 3+len(name)), Doc: doc}
+	}
+	r := frag("p/Rates.x", graph.Exact, "code")
+	r.Decls = []graph.Decl{decl(rates, graph.KindType, "Rates", "", 1, "The weekend and holiday rate rules."),
+		decl(weekend, graph.KindConstant, "WEEKEND_PERCENT", rates, 2, ""),
+		decl(apply, graph.KindMethod, "applyWeekend", rates, 3, "Applies the weekend uplift to a nightly rate.")}
+	e := frag("p/Errors.x", graph.Exact, "code")
+	e.Decls = []graph.Decl{decl(errs, graph.KindType, "Errors", "", 1, ""), decl(missing, graph.KindMethod, "notFound", errs, 3, "")}
+	e.Refs = []graph.Ref{{From: missing, To: handler, Rel: graph.RelReference, Context: ContextAnnotation, Span: graph.SpanOn(2, 1, 2)}}
+	h := frag("p/ExceptionHandler.x", graph.Exact, "code")
+	h.Decls = []graph.Decl{decl(handler, graph.KindType, "ExceptionHandler", "", 1, "")}
+	tst := frag("p/RatesTest.x", graph.Exact, "code")
+	tst.Decls = []graph.Decl{decl(rtest, graph.KindType, "RatesTest", "", 1, ""), decl(rcase, graph.KindMethod, "weekendRate", rtest, 2, "")}
+	return []*graph.Fragment{r, e, h, tst}
+}
+
+// An overlaid graph's search (its base's index with what the overlay changed laid over it)
+// ranks and scores as the search of the same graph built from scratch, through edits that add,
+// drop and change declarations, their docs and annotations, and remove a file.
+func TestSearchOnOverlay(t *testing.T) {
+	questions := [][]string{{"weekend", "rate"}, {"handles", "exception"}, {"weekend", "test"}, {"rate"}, {"holiday"},
+		{"uplift", "nightly"}, {"missing"}, {"refund"}, {"surcharge"}}
+	for _, c := range []struct {
+		name string
+		edit func(l *graph.Linker, frags []*graph.Fragment) error
+	}{
+		{"a doc changes", func(l *graph.Linker, f []*graph.Fragment) error {
+			f[0].Decls[0].Doc = "The holiday surcharge rules."
+			return l.Put(f[0])
+		}},
+		{"a declaration is added and one dropped", func(l *graph.Linker, f []*graph.Fragment) error {
+			f[0].Decls = append(f[0].Decls[:1], graph.Decl{Symbol: "lang . . . p/Rates#refund().", Kind: graph.KindMethod,
+				Name: "refund", Parent: f[0].Decls[0].Symbol, Span: graph.SpanOn(5, 3, 9), Doc: "Refunds a weekend stay."})
+			return l.Put(f[0])
+		}},
+		{"an annotation goes", func(l *graph.Linker, f []*graph.Fragment) error {
+			f[1].Refs = nil
+			return l.Put(f[1])
+		}},
+		{"a file is removed", func(l *graph.Linker, f []*graph.Fragment) error {
+			return l.RemoveUnit(f[0].Unit, f[0].Tier)
+		}},
+		{"a test file changes", func(l *graph.Linker, f []*graph.Fragment) error {
+			f[3].Decls[1].Name, f[3].Decls[1].Doc = "missingRate", "A missing weekend rate."
+			return l.Put(f[3])
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := graph.NewLinker("q")
+			frags := searchFrags()
+			for _, f := range frags {
+				if err := l.Put(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			base := l.Graph()
+			SearchOf(base) // the base's index, which the overlay's lies over
+			if err := c.edit(l, frags); err != nil {
+				t.Fatal(err)
+			}
+			over := l.Graph()
+			if ok, _ := over.Overlaid(); !ok {
+				t.Fatal("expected an overlaid graph")
+			}
+			if SearchOf(over).base == nil {
+				t.Fatal("the overlay's index is not laid over its base's")
+			}
+			scratch := l.Compact()
+			// A base written from the overlaid graph (a merge) shares its memo: its index is the
+			// layer, merged into one flat piece for the layers laid over it next.
+			flat := &Search{searchIndex: SearchOf(over).flatten(), g: scratch}
+			if flat.base != nil {
+				t.Fatal("flatten left a layer")
+			}
+			for _, terms := range questions {
+				a, ab := SearchOf(over).scoreAll(terms)
+				b, bb := SearchOf(scratch).scoreAll(terms)
+				if !slices.Equal(a, b) || !maps.Equal(ab, bb) {
+					t.Errorf("%q: overlay %v\nscratch %v", terms, a, b)
+				}
+				if f, fb := flat.scoreAll(terms); !slices.Equal(f, b) || !maps.Equal(fb, bb) {
+					t.Errorf("%q: flattened %v\nscratch %v", terms, f, b)
+				}
+				for _, w := range terms {
+					if x, y := SearchOf(over).idf(w), SearchOf(scratch).idf(w); x != y {
+						t.Errorf("idf(%q): overlay %v, scratch %v", w, x, y)
+					}
+				}
+			}
+		})
 	}
 }

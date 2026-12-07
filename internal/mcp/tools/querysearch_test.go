@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
 )
 
 // A small hotel's code, shaped like the places plain-language questions missed when a question's
@@ -101,7 +102,7 @@ func TestQueryFindsAnswersByTheirWords(t *testing.T) {
 		{"annotation words", "which code handles exceptions", nil, "rest/ApiErrors.x", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			text, _ := queryText(g, c.question, c.aliases, 1500)
+			text, _ := queryText(g, query.SearchOf(g), c.question, c.aliases, 1500)
 			if !strings.Contains(text, c.want) {
 				t.Errorf("%q: no %q in\n%s", c.question, c.want, text)
 			}
@@ -115,7 +116,7 @@ func TestQueryFindsAnswersByTheirWords(t *testing.T) {
 // A question that names code in its own spelling resolves it as before: Type.member.
 func TestQueryResolvesCodeNames(t *testing.T) {
 	g := searchFixture(t)
-	text, _ := queryText(g, "who calls AvailabilityQueries.claimFreeRoom", nil, 1500)
+	text, _ := queryText(g, query.SearchOf(g), "who calls AvailabilityQueries.claimFreeRoom", nil, 1500)
 	if !strings.Contains(text, "BookingService.book() -call-> AvailabilityQueries.claimFreeRoom()") {
 		t.Errorf("no call edge in\n%s", text)
 	}
