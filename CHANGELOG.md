@@ -50,8 +50,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   several workspaces was remembered only by the one that started it. It now starts at its
   remembered need (still within the pool's budget), and every workspace it served remembers it.
 - **A code question with `--no-fresh` right after an edit could find no sites** when the edited
-  file's parse stopped early: the declarations it lost took the other files' compiler facts with
-  them. They are kept until the file's facts are fresh.
+  file's parse stopped early or the edit left a syntax error: the declarations the parse lost took
+  the other files' compiler facts with them. They are kept until the file's facts are fresh, and
+  a file with a syntax error counts as partially read.
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and

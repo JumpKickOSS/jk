@@ -720,7 +720,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `TestUnextractedSourceTakesReportedFacts`). `go.mod` itself counts as unread. An edited file
   whose parse stopped early keeps the declarations its last compile named (no span; the file
   partial), so the unchanged files' compiler facts still answer (JK-FZT5Y,
-  `TestPartialParseKeepsOtherFilesExactUses`).
+  `TestPartialParseKeepsOtherFilesExactUses`); so does one whose tree-sitter tree has a syntax
+  error, which is partial as a Go file with one is (`TestBrokenEditKeepsOtherFilesExactUses`).
+  CI's 0-site answer was reproduced as a cut parse with jkd starved, and jkd's log names one.
 - **macOS and Windows: done, with losses.** On the repository as cut (branch `ports2`), on the macOS test host (an M4
   Mac) and the Windows test host (Windows 11): `checks.sh`, the e2e suite, the Java pack assembled on each host
   from `packs/java/jvm` by the pinned 0.60.0 (Windows through Git for Windows' sh and the release's

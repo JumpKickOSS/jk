@@ -2700,6 +2700,18 @@ Branch `fresh` (worker D2; `e2e/BENCH.md` "Fresh facts on ask", shared machine, 
   can outlast; that gives the `--no-fresh` answer of 0 sites a CI runner gave, JK-FZT5Y), what the stale exact facts declare
   and the partial parse does not stays declared, with no span (its lines are the old content's),
   and the file is partial, so the answer is not complete (`keepStaleDecls`).
+  That cut is the one route found to CI's exact answer for that edit (branch `gap-tests`): with jkd
+  starved (stopped 300 ms in every 302) the first parse of the edited file ran 3.0-3.9 s against its
+  306 ms deadline and, without `keepStaleDecls`, `--no-fresh` answered 0 sites and no target, three
+  runs of three; with it, the three bound sites. jkd's log names a cut parse (`graph: a parse ran
+  out of time`, with wall and deadline). The other routes by which a refresh dropped an unchanged
+  file's compiler facts are closed too: a tree-sitter tree with a syntax error is partial, as a Go
+  file with one is (error recovery swallowed an edited class's members, or the tree stopped short
+  of the source: `TestBrokenEditKeepsOtherFilesExactUses`); an edited file's stale exact fragment
+  that cannot be read back is the linker's error, so it is dropped and relinked rather than answer
+  with no target (`TestLinkerStaleExactReadBackFailureIsAnError`); and an edit after the linker was
+  thawed, relinked from the cache, restarted or dropped cold keeps the bound uses
+  (`TestEditAfterLinkerDropKeepsOtherFilesExactUses`).
 - *Fresh on ask.* Every graph question (graph/*, `jk code`, the MCP graph tools) first builds the
   members a build gave facts whose files changed since and that the question touches (files that
   spell the question's name, or its file), compile only (tests skipped, or compiled and not run
