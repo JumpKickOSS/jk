@@ -625,14 +625,18 @@ func TestJavaImportSourceTemplates(t *testing.T) {
 	if !strings.Contains(toml, "source-templates") {
 		t.Fatalf("the import wrote no source templates:\n%s", toml)
 	}
-	jarHas := func(version, want string) {
+	jarHas := func(version, want string, built result) {
 		t.Helper()
 		var jar string
+		var jars []string
 		// Every build after jk import writes under target/, the first too (JK-PVSP0: jkd's
 		// manager kept the output tree it chose before the import wrote jk.toml).
 		_ = filepath.WalkDir(e.out(dir), func(p string, d os.DirEntry, err error) error {
-			if err == nil && d.Name() == "tpl-"+version+"-SNAPSHOT.jar" {
-				jar = p
+			if err == nil && strings.HasSuffix(d.Name(), ".jar") {
+				jars = append(jars, p)
+				if d.Name() == "tpl-"+version+"-SNAPSHOT.jar" {
+					jar = p
+				}
 			}
 			return nil
 		})
@@ -644,7 +648,8 @@ func TestJavaImportSourceTemplates(t *testing.T) {
 		})
 		z, err := zip.OpenReader(jar)
 		if err != nil {
-			t.Fatalf("no tpl-%s-SNAPSHOT.jar in %s: %v", version, e.out(dir), err)
+			t.Fatalf("no tpl-%s-SNAPSHOT.jar in %s: %v\njars there: %q\n--- jk.toml\n%s\n--- the build\n%s",
+				version, e.out(dir), err, jars, read(t, filepath.Join(dir, "jk.toml")), built)
 		}
 		defer z.Close()
 		var all []byte
@@ -664,15 +669,31 @@ func TestJavaImportSourceTemplates(t *testing.T) {
 			}
 		}
 	}
-	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
-		t.Fatalf("jk build:\n%s\n--- jk.toml\n%s", r, toml)
+	first := firstJavaBuild(t, e, dir, "build")
+	if first.code != 0 {
+		t.Fatalf("jk build:\n%s\n--- jk.toml\n%s", first, toml)
 	}
-	jarHas("1.2.3", "1.2.3")
-	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(toml, `version  = "1.2.3"`, `version  = "1.2.4"`, 1))
-	if r := e.jk(dir, "build"); r.code != 0 {
-		t.Fatalf("jk build at 1.2.4:\n%s", r)
+	jarHas("1.2.3", "1.2.3", first)
+	// The edit keeps the manifest's size and lands in its timestamp tick, as on a file system with
+	// coarse times or an edit right after the import: only the content says it changed.
+	manifest := filepath.Join(dir, "jk.toml")
+	imported, err := os.Stat(manifest)
+	if err != nil {
+		t.Fatal(err)
 	}
-	jarHas("1.2.4", "1.2.4")
+	bumped := strings.Replace(toml, `version  = "1.2.3"`, `version  = "1.2.4"`, 1)
+	if bumped == toml {
+		t.Fatalf("the import wrote no `version  = \"1.2.3\"`:\n%s", toml)
+	}
+	write(t, manifest, bumped)
+	if err := os.Chtimes(manifest, imported.ModTime(), imported.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	second := e.jk(dir, "build")
+	if second.code != 0 {
+		t.Fatalf("jk build at 1.2.4:\n%s", second)
+	}
+	jarHas("1.2.4", "1.2.4", second)
 }
 
 // topLevel is a manifest's text before its first table.

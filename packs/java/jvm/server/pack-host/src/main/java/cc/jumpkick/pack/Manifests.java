@@ -6,6 +6,7 @@ import cc.jumpkick.config.ManifestOverlay;
 import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.Request;
 import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.host.time.Clock;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -31,9 +32,19 @@ import org.tomlj.TomlParseResult;
  *
  * <p>The files are learned from member/read (the member's directory, the workspace root its id
  * implies, and every member jkd lists); each translation is kept while its file keeps its size and
- * modification time.
+ * modification time, once that time is {@link #RACY_MILLIS} old: an edit in the same timestamp
+ * tick keeps both (git's racy-clean rule).
  */
 final class Manifests {
+
+    /**
+     * How long after a file's last write its size and modification time cannot vouch for its
+     * content: a write in the same timestamp tick leaves both as they were. Two seconds covers the
+     * coarsest file systems (FAT's 2 s, HFS+'s 1 s), as jkd's own stamps do. A manifest stamped
+     * sooner is read again by the next request: version 1.2.3 rewritten as 1.2.4 in its tick kept
+     * the 1.2.3 member, and its build was up to date with no 1.2.4 jar (CI run 47727465235).
+     */
+    static final long RACY_MILLIS = 2_000;
 
     /** A file's translation at a stamp; {@code flat} is null when the file did not translate. */
     private record Entry(long size, long mtime, @Nullable String flat) {}
@@ -67,33 +78,40 @@ final class Manifests {
 
     /**
      * What reading a member depends on, as a stamp: the size and modification time of every known
-     * manifest and of each root's {@code jk-lock.toml}. Equal stamps, equal readings.
+     * manifest and of each root's {@code jk-lock.toml}. Equal stamps, equal readings. Empty, which
+     * vouches for nothing, while one of them was written within {@link #RACY_MILLIS}.
      */
     String stamp() {
+        long now = Clock.SYSTEM.millis();
         StringBuilder b = new StringBuilder();
         Set<Path> roots = new TreeSet<>();
         List<Path> all = new ArrayList<>(files.keySet());
         all.sort(null);
+        boolean racy = false;
         for (Path f : all) {
-            stamp(b, f);
+            racy |= stamp(b, f, now);
             roots.add(files.get(f));
         }
-        for (Path r : roots) stamp(b, r.resolve(ManifestNames.LOCK));
-        return b.toString();
+        for (Path r : roots) racy |= stamp(b, r.resolve(ManifestNames.LOCK), now);
+        return racy ? "" : b.toString();
     }
 
-    private static void stamp(StringBuilder b, Path f) {
+    /** Appends {@code f}'s stamp; true when it was written too close to {@code now} to vouch for it. */
+    private static boolean stamp(StringBuilder b, Path f, long now) {
         try {
             BasicFileAttributes a = Files.readAttributes(f, BasicFileAttributes.class);
-            b.append(f)
-                    .append(' ')
-                    .append(a.size())
-                    .append(' ')
-                    .append(a.lastModifiedTime().toMillis())
-                    .append('\n');
+            long mtime = a.lastModifiedTime().toMillis();
+            b.append(f).append(' ').append(a.size()).append(' ').append(mtime).append('\n');
+            return racy(mtime, now);
         } catch (IOException e) {
             b.append(f).append(" -\n");
+            return false;
         }
+    }
+
+    /** Whether a file last written at {@code mtime} is too close to {@code now} for its stamp to vouch for it. */
+    static boolean racy(long mtime, long now) {
+        return now - mtime <= RACY_MILLIS;
     }
 
     /**
@@ -136,6 +154,7 @@ final class Manifests {
 
     /** The flat text of {@code file}, or null when it is absent, unreadable or does not translate. */
     private @Nullable String flat(Path file) {
+        long now = Clock.SYSTEM.millis();
         BasicFileAttributes a;
         try {
             a = Files.readAttributes(file, BasicFileAttributes.class);
@@ -153,7 +172,8 @@ final class Manifests {
         } catch (IOException | RuntimeException ex) {
             flat = null; // member/read translates it again and reports why
         }
-        cache.put(file, new Entry(size, mtime, flat));
+        if (racy(mtime, now)) cache.remove(file);
+        else cache.put(file, new Entry(size, mtime, flat));
         return flat;
     }
 

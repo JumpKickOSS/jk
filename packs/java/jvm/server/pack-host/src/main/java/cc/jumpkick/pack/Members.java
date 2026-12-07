@@ -313,7 +313,9 @@ final class Members {
         Member m = byId.get(id);
         // A member with third-party plugins is read anew each time: its answer depends on the
         // plugins' jars, which the manifests' stamp does not cover.
+        // An empty stamp vouches for nothing (a manifest written within its racy window).
         if (m != null
+                && !st.isEmpty()
                 && J.maps(result, "diagnostics").isEmpty()
                 && m.build().plugins().isEmpty()) answers.put(id, new Answer(params, st, m, result));
         else answers.remove(id);
