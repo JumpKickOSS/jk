@@ -2279,7 +2279,10 @@ graph's on this repository and jk's Java tree through edits, a restart and a reb
 string arena and offsets, 25 MiB on this repository) is built once per base and kept beside its
 snapshot (`search-<checksum>.bin`, `graphsvc` `keepSearch`, read at the first question in words);
 an overlaid graph's lays its changed files over its base's (`TestSearchOnOverlay`,
-`TestSearchKeptBesideSnapshot`, JK-N5N4N). On jk's tree: the first question 9.6 s at a jkd peak of 273 MiB (626
+`TestSearchKeptBesideSnapshot`, JK-N5N4N); it scores on every core. The answer's three-hop walk is
+`graph.Walk`: the indices by place, an overlay's base and segment merged in `Outgoing`'s and
+`Incoming`'s orders, each node read once without its doc (`sameWalks` in
+`TestOverlayMatchesScratch`). On jk's tree: the first question 9.6 s at a jkd peak of 273 MiB (626
 on main), the 3,184-file exact refresh 346 MiB (672), the self-host builds with a graph 110–225
 MiB (131–371), cold-on-disk questions 0.10–0.39 s with the first after an unload 0.37 s, the wide
 rename 50.0 s (72.7 s on main in the same session; 53.7 against the Java-only jk's 37.0 in wave B).

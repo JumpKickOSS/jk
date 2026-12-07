@@ -9695,3 +9695,42 @@ done and which member the printing waits for. Checked in all three modes on this
 runs above), `-O jsonl` (46 `group-member` rows, each followed by its own job's rows only, 46
 distinct jobs, one `group-finish`) and interactive (a pseudo-terminal, 100×30: every member's block
 in order, colours kept, one total line).
+
+## Branch `pre0711-go`: `jk code query` back to its speed before the word search (2026-12-07, JK-N5N4N)
+
+`jk code query` on this repository as a Go workspace (`git archive` of main, 8,191 graph files,
+427,384 nodes, the Go pack's exact pass settled), through the real binaries: each arm its own
+private home and graph, `jkd` restarted per round, `--no-fresh`, six questions (the first after
+the restart, five later), then an edit appended to `internal/sched/stage.go` and put back, and RSS
+3 s after the later questions. Five rounds, arms interleaved, under the shared heavy lock, load
+3.2–8.9; round 1 builds main's and the branch's `search-*.bin`, so the table is rounds 2–5. *pre*
+is 0f585979, main before the word search; *main* is origin/main (e62a193b), with d2141444's search
+built per graph contents; *branch* is this one.
+
+| | first after a restart | later (5 questions) | first after an edit | jkd at rest: RSS (anon) | peak RSS |
+|---|---|---|---|---|---|
+| pre | 622–906 ms | 83–97 ms (one 113, one 146) | 114–185 ms | 118–129 (92–95) MiB | 587–620 MiB |
+| main | 2,805–3,173 ms | 1,105–1,265, then 150–280 ms | 1,609–1,799 ms | 210–227 (181–189) MiB | 728–789 MiB |
+| branch | 645–712 ms | 84–103 ms (one round 112–220) | 120–371 ms | 148–158 (116–122) MiB | 606–658 MiB |
+
+Median of the later questions: pre 87.5 ms, branch 93 ms. The second question after an edit took
+1.1 s in some rounds of every arm (the refresh's exact pass) and is left out. The ticket's 0.20 s
+first question was 0.71.0 on the syntactic graph alone (section "Branch `ws-root`"); with the
+exact pass pre's first question is 0.62–0.91 s, and the branch's is within it.
+
+Two steps. The first (e5317982) keeps the word index with the graph: one string arena (25.7 MiB
+here) written beside the snapshot and read back at a restart, laid over per edit, scored through
+bigram masks. That left a question at 2–3× pre's in process (`queryText` on the mapped snapshot
+and delta: 30–37 ms against 4–7 ms), because in jkd the graph is a snapshot with a delta laid
+over it and every question took the overlay's path: the three-hop walk read every edge and node
+through `Outgoing`, `Incoming` and `Node`, each a binary search and a copy of every string, an
+overlaid degree read its edges one by one, and scoring 123k declarations and sorting 2.7k–20k
+matches ran on one goroutine. The second walks the indices (`graph.Walk`: places, the overlay's
+base and segment merged in place, each node read once without its doc, the reads spread over
+goroutines) and scores on every core: `queryText` 9–11 ms against pre's 4–5 ms (load 3–6), the
+answers byte for byte the same (12 questions at three budgets, plain and overlaid). The rest of a
+later question, about 75 ms of CPU in every arm, is the freshness walk of the tree
+(`graphsvc.walk`, a stat per file) that even `--no-fresh` makes.
+
+jkd at rest holds 25–30 MiB more than pre, the index. jk-examples' `bench/agent-graph` names the
+answer in 10 of 10 on main and on the branch, 16,610 / 19,854 tokens on both.

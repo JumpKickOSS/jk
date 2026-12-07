@@ -42,12 +42,12 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   has weekend), doc summaries, annotations and paths, weighted by rarity, reads the project's
   `[graph.aliases]`, takes no test source as a seed unless the question is about tests, and walks
   three hops (10 of 10). `jk code read <Type>` no longer prints the type's constructor twice.
-- **`jk code query` is fast again after it learned to rank by words** (on this repository: the first
-  question after a restart 2.8–3.4 s → 0.7–1.0 s, the first after an edit 1.6–1.7 s → 0.14 s, later
-  ones 150–235 → 97–152 ms, jkd at rest 300–309 → 222–238 MiB):
-  the word index is built once per graph, kept beside the snapshot (`search-*.bin`, rebuilt when
-  missing or unreadable) and laid over per edit, and the answer's edges are written only as far as
-  its budget shows them.
+- **`jk code query` is as fast as before it learned to rank by words** (on this repository: the first
+  question after a restart 2.8–3.2 s → 0.65–0.71 s, the first after an edit 1.6–1.8 s → 0.12–0.37 s,
+  later ones 150–280 → 84–103 ms, against 0.62–0.91 s, 0.11–0.19 s and 83–97 ms before; jkd at
+  rest 210–227 → 148–158 MiB): the word index is built once per graph, kept beside the snapshot
+  (`search-*.bin`, rebuilt when missing or unreadable) and laid over per edit, scoring runs on every
+  core, and the answer's walk reads the graph's indices.
 - **MCP's `build`, `test` and `publish` at a `[workspaces]` group root refuse, naming the members**
   (and the excluded ones with their reasons) to call them with; they answered "FAIL build" and
   "no run record".
@@ -114,11 +114,8 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   dashboard tabs.
 
 **Known gaps.**
-- **A group root is not served over MCP.**
-- **The first `jk code query` on a large tree is slower than 0.71.0's**: it builds the search index
-  once per graph contents, and again after an edit. On this repository as a Go workspace (8,139
-  files): 0.96 s against 0.20 s, later questions 132–193 ms against 87–126 ms (`e2e/BENCH.md`,
-  "Branch `ws-root`").
+- **Over MCP a group root runs nothing**: the build, test and publish tools refuse there, naming
+  the members to call them with.
 
 ## 0.71.0
 
