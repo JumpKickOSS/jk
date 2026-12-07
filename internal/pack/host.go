@@ -73,6 +73,9 @@ type hostConn struct {
 	calls atomic.Int64
 	// phases moves the host's reservation with what it serves (hostphase.go); nil in process.
 	phases *hostPhases
+	// yield is set when the lease ledger asked this run of the host to exit while it was busy: it
+	// exits when its last request ends (Host.release). Under Host.mu.
+	yield bool
 }
 
 // memoryKey is the memory key of pack's host process: "<pack>/<its name>", "<pack>/host"
@@ -365,7 +368,15 @@ func (h *Host) release() {
 	h.mu.Lock()
 	h.inflight--
 	h.lastUsed = h.m.cfg.Clock.Now()
+	c := h.ep
+	if c == nil || h.inflight > 0 || !c.yield {
+		h.mu.Unlock()
+		return
+	}
+	h.ep = nil
 	h.mu.Unlock()
+	h.m.logf("%s asked to exit while busy is idle: shutting down", h.label())
+	go h.stopConn(context.Background(), c)
 }
 
 // reap settles a host that ended on its own: its lease goes back, and how it ended is kept.
@@ -665,7 +676,8 @@ func (h *Host) stopIdle(now time.Time, minIdle time.Duration, why string, args .
 	return true
 }
 
-// hostResident lets the lease ledger ask an idle host to exit when a waiter needs its memory.
+// hostResident lets the lease ledger ask a host to exit when a waiter needs its memory: at once
+// when it is idle, when its last request ends when it is busy.
 type hostResident struct{ h *Host }
 
 func (r hostResident) Idle() bool {
@@ -678,7 +690,12 @@ func (r hostResident) Yield() {
 	h := r.h
 	h.mu.Lock()
 	c := h.ep
-	if c == nil || h.inflight > 0 {
+	if c == nil {
+		h.mu.Unlock()
+		return
+	}
+	if h.inflight > 0 {
+		c.yield = true
 		h.mu.Unlock()
 		return
 	}

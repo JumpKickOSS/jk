@@ -27,6 +27,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   name. `jk run`, `dev`, `watch`, `publish` and `release` are refused there.
 
 **Fixed.**
+- **A step waiting on memory a busy pack host held waited for the host's ten-minute idle-out.** The
+  host asked to exit while it served a request ignored the ask; it now exits as soon as its last
+  request ends, and the waiting step runs then.
 - **`jk code query` finds code by the words a person uses again.** It matched a question's words
   only against whole symbol names and walked one hop, so it named the answer for 5 of jk-examples'
   10 agent-graph questions. It now ranks declarations by the words of their names (`WEEKEND_PERCENT`
