@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	ts "github.com/odvcencio/gotreesitter"
+
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/ids"
 )
@@ -623,24 +625,23 @@ func wholeGo(funcs int) []byte {
 	return b.Bytes()
 }
 
-// brokenJava is a large Java class with a deleted brace in the middle: the
-// tree-sitter engine's error recovery on it runs far past any small deadline.
-func brokenJava(methods int) []byte {
+// bigJava is a large valid Java class: one of 3,000 methods (490 KB) takes some 300 ms to parse
+// on a 2026 desktop core, one of 1,000 some 90 ms. Valid, because a tree with a syntax error is
+// partial whatever the clock (TestBrokenTreeIsPartial): only a valid file shows the deadline.
+func bigJava(methods int) []byte {
 	var b bytes.Buffer
 	b.WriteString("package big;\n\nclass Big {\n")
 	for i := range methods {
 		fmt.Fprintf(&b, "  int m%d(int x) {\n    if (x > %d) {\n      System.out.println(a + x);\n    }\n    for (int i = 0; i < x; i++) {\n      b += i * %d;\n    }\n    return a + b;\n  }\n\n", i, i, i)
 	}
 	b.WriteString("}\n")
-	src := b.Bytes()
-	mid := bytes.Index(src[len(src)/2:], []byte("{\n    if")) + len(src)/2
-	return append(bytes.Clone(src[:mid]), src[mid+1:]...)
+	return b.Bytes()
 }
 
 // The deadline bounds a tree-sitter parse (Java here; Go parses with
 // go/parser, which needs none).
 func TestDeadline(t *testing.T) {
-	src := brokenJava(3000)
+	src := bigJava(3000)
 	deadline := 20 * time.Millisecond
 	o := Options{Deadline: deadline}
 	x := NewJava(o)
@@ -655,7 +656,7 @@ func TestDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !f.Files[0].Partial {
-		t.Errorf("a %d-byte broken file parsed within %v: not marked partial", len(src), deadline)
+		t.Errorf("a %d-byte file parsed within %v: not marked partial", len(src), deadline)
 	}
 	// The bound: the deadline (which covers the retry passes), the walk of
 	// the partial tree, and slack for a loaded machine or the race detector.
@@ -715,9 +716,9 @@ func TestDeadlineFor(t *testing.T) {
 }
 
 // A large file that parses slowly gets more time than a small one: with a
-// scaled deadline the broken file TestDeadline cuts short completes.
+// scaled deadline a file a fixed one cuts short completes.
 func TestDeadlineScalesWithSize(t *testing.T) {
-	src := brokenJava(300) // ~48 KB, ~70 ms to parse on a 2026 desktop core
+	src := bigJava(1000) // ~160 KB, ~90 ms to parse on a 2026 desktop core
 	for _, tt := range []struct {
 		o       Options
 		partial bool
@@ -732,6 +733,49 @@ func TestDeadlineScalesWithSize(t *testing.T) {
 		if f.Files[0].Partial != tt.partial {
 			t.Errorf("%d bytes, deadline %v: partial %v, want %v", len(src), tt.o.DeadlineFor(len(src)), f.Files[0].Partial, tt.partial)
 		}
+	}
+}
+
+// A tree with a syntax error is partial, as a Go file with one is: error recovery can swallow
+// declarations whole, and a tree whose root stops short of the source (gotreesitter's Truncated,
+// which ParseStoppedEarly does not count) loses everything after it. Both fixtures are a body
+// edit of A that leaves run(int)'s declaration in the text and out of the facts: unmarked, an
+// edited file's declarations other files' compiler facts name were gone, not unknown (JK-FZT5Y).
+func TestBrokenTreeIsPartial(t *testing.T) {
+	const head = "package p;\nclass A {\n  void run() {\n    while (i < s.length()) {\n"
+	const tail = "    }\n  }\n  void run(int n) {}\n}\n"
+	for _, tt := range []struct {
+		name, src          string
+		partial, truncated bool
+		runInt             bool // run(int) among the facts (run(+1) to this tier)
+	}{
+		{"valid", head + "      throw new E(dex, token, \"x\");\n" + tail, false, false, true},
+		{"members swallowed", head + "      throw new Ex, token, \"x\");\n" + tail, true, false, false},
+		{"truncated", head + "      throw new ParseExceptiondex, token, \"expected #RGB or #RRGGBB\");\n" + tail, true, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			x := NewJava(Options{})
+			tree, err := ts.NewParser(x.(*extractor).language()).Parse([]byte(tt.src))
+			if err != nil || tree == nil {
+				t.Fatalf("parse: %v", err)
+			}
+			truncated, stopped := tree.ParseRuntime().Truncated, tree.ParseStoppedEarly()
+			tree.Release()
+			if truncated != tt.truncated || stopped {
+				t.Fatalf("the fixture no longer shows it: truncated %v (want %v), stopped early %v", truncated, tt.truncated, stopped)
+			}
+			f, err := x.Extract("p/A.java", []byte(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			runInt := slices.ContainsFunc(f.Decls, func(d graph.Decl) bool { return d.Symbol == "java . . . p/A#run(+1)." })
+			if runInt != tt.runInt {
+				t.Fatalf("the fixture no longer shows it: run(int) among the facts %v, want %v", runInt, tt.runInt)
+			}
+			if f.Files[0].Partial != tt.partial {
+				t.Errorf("partial %v, want %v", f.Files[0].Partial, tt.partial)
+			}
+		})
 	}
 }
 

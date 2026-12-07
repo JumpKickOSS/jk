@@ -306,6 +306,62 @@ func TestPartialParseKeepsOtherFilesExactUses(t *testing.T) {
 	}
 }
 
+// A body edit that leaves a syntax error before run(int): error recovery swallows the members
+// after it, or the tree stops short of the source (gotreesitter's Truncated). Either way run(int)'s
+// declaration is in the text and not in the syntactic facts; the file is partial, so it keeps the
+// declarations its last compile named, and the unchanged caller's compiler fact keeps its target
+// (JK-FZT5Y: without it, 0 sites and no target, the answer CI gave).
+func TestBrokenEditKeepsOtherFilesExactUses(t *testing.T) {
+	const srcBI = "package p;\nclass B {\n  void go() { new A().run(1); }\n}\n"
+	const head = "package p;\nclass A {\n  void run() {\n    while (i < s.length()) {\n"
+	const tail = "    }\n  }\n  void run(int n) {}\n}\n"
+	for _, tt := range []struct{ name, edit string }{
+		{"members swallowed", head + "      throw new Ex, token, \"x\");\n" + tail},
+		{"truncated", head + "      throw new ParseExceptiondex, token, \"expected #RGB or #RRGGBB\");\n" + tail},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcBI)
+			old := time.Now().Add(-time.Hour)
+			for _, p := range []string{"m/src/A.java", "m/src/B.java"} {
+				if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			writeIntReport(t, report, srcA, srcBI)
+			s := newService(t, state, &reportSource{root: root, report: report, listed: true}, nil)
+			usages := func() (query.UsagesResult, View) {
+				t.Helper()
+				v, err := s.Answer(context.Background(), root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return query.Usages(v.Graph, "A.run(int)"), v
+			}
+			sites := func(u query.UsagesResult) []string {
+				var out []string
+				for _, e := range u.Sites {
+					out = append(out, e.File+" "+e.Grade.String())
+				}
+				return out
+			}
+			if u, _ := usages(); !slices.Equal(sites(u), []string{"m/src/B.java bound"}) {
+				t.Fatalf("built: %v", sites(u))
+			}
+			writeFile(t, root, "m/src/A.java", tt.edit)
+			u, v := usages()
+			if !slices.Equal(sites(u), []string{"m/src/B.java bound"}) || len(u.Targets) != 1 || u.Targets[0].File != "m/src/A.java" {
+				t.Errorf("after the edit: sites %v, targets %+v; want B's call kept as a compiler fact", sites(u), u.Targets)
+			}
+			if u.Complete || v.Tier == "exact" || u.Coverage.Partial == 0 {
+				t.Errorf("complete %v, tier %s, partial files %d; want an answer that is not complete", u.Complete, v.Tier, u.Coverage.Partial)
+			}
+		})
+	}
+}
+
 // A body edit after the linker that read the build's facts was dropped (a background refresh's
 // cold linker once its state is on disk, an idle one, or a restart): the edit's refresh thaws the
 // frozen linker or relinks it from the fragment cache, and the edited file's stale exact facts

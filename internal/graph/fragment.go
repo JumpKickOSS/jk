@@ -47,8 +47,9 @@ type File struct {
 	// Kind is an open word for the file ("code", "document", "config", "env").
 	Kind string
 	// Partial says the extractor stopped before it read the whole file (a
-	// parse deadline, a work limit): the facts are what it found, not all
-	// there are, and an answer over this file cannot call itself complete.
+	// parse deadline, a work limit) or could not read all of it (a syntax
+	// error): the facts are what it found, not all there are, and an answer
+	// over this file cannot call itself complete.
 	Partial bool
 	// Order places the file in a series of files that apply in turn (migrations), as
 	// "<series>\x00<place>": places of one series compare as strings, the later file's greater.

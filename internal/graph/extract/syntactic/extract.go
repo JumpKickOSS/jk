@@ -219,11 +219,15 @@ func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial bool)
 		healthy = err == nil
 		return err != nil
 	}
-	// A tree whose root does not span the source (the parser's frontier died past a clean
-	// prefix: gotreesitter's Truncated, which ParseStoppedEarly does not count) dropped the
-	// declarations after it as surely as a timeout does.
-	partial = tree.ParseStoppedEarly() || tree.RetryStopReason() == ts.ParseStopTimeout || tree.ParseRuntime().Truncated
-	if root := tree.RootNode(); root != nil {
+	// A tree with a syntax error is partial as a Go file with one is (golang.go): error recovery
+	// may have swallowed declarations whole (an unbalanced call in a method body hid every
+	// member after it), and a tree whose root does not span the source (gotreesitter's
+	// Truncated, which ParseStoppedEarly does not count) has an error too. What such a parse did
+	// not read is unknown, not removed: an edited file keeps the declarations its last compile
+	// named (graph's keepStaleDecls), and no answer over it is complete.
+	root := tree.RootNode()
+	partial = tree.ParseStoppedEarly() || tree.RetryStopReason() == ts.ParseStopTimeout || root.HasError()
+	if root != nil {
 		w := &base{b: b, src: src, lang: x.language(), partial: partial}
 		switch x.lang {
 		case langJava:

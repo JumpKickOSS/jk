@@ -25,7 +25,9 @@
 // parser is never shared between goroutines), over the whole file (no
 // incremental reparse: on the old engine Java uses it is slower). A
 // parse that stops early still yields the facts of its partial tree, and the
-// file is marked [graph.File.Partial]. A panic inside the parser or a walker
+// file is marked [graph.File.Partial]; so is a tree with a syntax error, as a
+// Go file with one is (error recovery can swallow declarations whole, and a
+// tree whose root stops short of the source loses all after it). A panic inside the parser or a walker
 // yields the facts found so far, marked partial, and the parser is dropped.
 // Extraction is pure but for that deadline: a file that parses within it
 // always gives the same fragment.
