@@ -9513,3 +9513,47 @@ after it; two runs per arm, under the heavy lock. Load 3.0–3.6 before, 3.3–4
 
 The new runs lose the rewriter's process start; an import of one module wrote one manifest, and
 the rewriter's run over it was a few milliseconds.
+
+## Self-host: the host's peak after branch `rewriter` is the draw, not the branch (2026-12-06, JK-M80JZ)
+
+Three merge gates read the pack host's cold peak as 1803 and 1747 MiB before branch `rewriter`
+(`afa918fb`, `3bd0081c`) and 2254 MiB on it (`c05632cb`), the warm no-op's 1259 and 1170 before
+and 1747 on it. Measured again, it is the spread of one run, not the branch.
+
+Method: the workstation (Ryzen 9 7900X, 24 threads, 30 GiB), `TestSelfHostJavaTree` under the
+heavy and self-host locks, each run passing. A 2×2, alternated in three rounds: jk, jkd and the
+assembled Java pack at `c05632cb` or `3bd0081c` ("product"), building the Java tree of
+`c05632cb` or `3bd0081c` (`JK_E2E_SELFHOST=<worktree>/packs/java/jvm`). A watcher read every
+host's command line: each started at `-XX:MaxRAM=5440 MiB` (1 GiB + 23 × 192 MiB, the full
+size; 22–23 GiB free at each start), so the hosts were sized alike. Load 3.0–8.2 at the cold
+build's end.
+
+Cold build, host's peak RSS (MiB), rounds 1 / 2 / 3, and mean:
+
+| product \ tree | tree at `c05632cb` | tree at `3bd0081c` |
+|---|---|---|
+| `c05632cb` | 2101 / 1977 / 2203 (2094) | 1820 / 2037 / 1882 (1913) |
+| `3bd0081c` | 2459 / 1889 / 2405 (2251) | 2302 / 1804 / 2085 (2064) |
+
+The pairs the ticket compares (each commit on its own tree): 2094 against 2064 MiB, +30, with
+`3bd0081c` itself drawing 2302 and the range of all twelve 1804–2459. The product at `c05632cb`
+is lower than at `3bd0081c` on either tree (2003 against 2157 over six runs each). The tree
+built may add something (`c05632cb`'s 2172 against `3bd0081c`'s 1988 over six each; its main
+sources are +189 lines in `server/toolchain` and `server/pack-host`), but that is inside one
+run's spread and unproven. Lease peaks follow the host's RSS (1728–2432 MiB; the ledger charges
+what is resident). Cold walls 29.1–32.5 s, level.
+
+Warm no-op, the host right after (MiB): `c05632cb` on its tree 1309 / 1360 / 1445,
+`3bd0081c` on its own 1319 / 1372 / 1228; cross arms 1297–1964. It is the cold build's heap not
+yet given back: 3 s later (settled no-op) every run is at 566–652.
+
+What the manifests say: the copy's 50 manifests as `e2e/jktree` writes them at `c05632cb` are
+byte-identical to what `jk-manifest-rewrite` wrote at `3bd0081c`; the trees' own non-source files
+differ only in `jk-guards.toml`. The 36 template manifests `jk new` writes (placeholders filled
+alike) parse to the same tables as the old templates put through the old rewriter, except the
+plugin template's description and the webapp's `web/` member, now `pack = "node"` with
+`[node] version`; no heap, fork, worker or memory key changed.
+
+So the 2254 was a high draw and 1747–1803 low ones. The host's cold peak is the G1 heap it
+commits under a 3.8 GiB ceiling while the cold build's compiles overlap, and one run of it is
+no gate: compare medians of three or more.
