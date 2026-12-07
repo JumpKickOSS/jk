@@ -6,6 +6,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+**Added.**
+- **Verbs at a group root.** At a `jk.toml` with `[workspaces]`, `jk build`, `test`, `format`,
+  `install`, `guard`, `lock`, `update`, `clean`, `explain` and the other build verbs run in every
+  member, one job each in the order `members` lists them, then print one total; the excluded members
+  are named with their reasons, `-p <root profile>` adds them back, `-m` picks members by path or
+  name. `jk run`, `dev`, `watch`, `publish` and `release` are refused there.
+
 **Changed.**
 - **`jk new` and `jk import` write jk's `jk.toml` format directly, and jk ships no manifest rewriter**
   (`packs/java/bin/jk-manifest-rewrite` is gone). A `jk.toml` still in the Java-only jk's flat form

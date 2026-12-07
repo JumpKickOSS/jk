@@ -209,6 +209,16 @@ func hasMarker(c *Claims, names []string) bool {
 
 // manifestKind is "group", "workspace" or "project" for a manifest, by its top-level tables
 // alone; a file that does not parse is a "project", and its error surfaces when it loads.
+// DeclaresGroup reports whether dir's jk.toml declares [workspaces]: dir is a group root, where a
+// verb runs over the members (LoadGroup reads it).
+func DeclaresGroup(dir string) bool {
+	file := filepath.Join(dir, ManifestName)
+	if _, err := os.Stat(file); err != nil {
+		return false
+	}
+	return manifestKind(file) == "group"
+}
+
 func manifestKind(file string) string {
 	data, err := os.ReadFile(file)
 	if err != nil {

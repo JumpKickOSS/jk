@@ -34,11 +34,13 @@ type DepsService interface {
 	DepsEdit(ctx context.Context, p protocol.DepsEditParams) (protocol.DepsEditResult, error)
 }
 
-// OpsService answers the housekeeping around a build: workspace/clean, storage/usage and
+// OpsService answers the housekeeping around a build: workspace/clean, workspace/group, storage/usage and
 // storage/clean, the toolchains/* family, build/explain and build/affected. The build pipeline
 // provides the real one.
 type OpsService interface {
 	Clean(ctx context.Context, p protocol.CleanParams) (protocol.CleanResult, error)
+	// Group answers workspace/group: the members a verb at a group root runs.
+	Group(ctx context.Context, p protocol.GroupParams) (protocol.GroupResult, error)
 	StorageUsage(ctx context.Context, p protocol.StorageParams) (protocol.StorageResult, error)
 	StorageClean(ctx context.Context, p protocol.StorageCleanParams) (protocol.StorageCleanResult, error)
 	// ToolchainOp answers method (toolchains/list, …/install, …/uninstall, …/verify, …/pin).

@@ -275,6 +275,79 @@
       ],
       "type": "object"
     },
+    "GroupMember": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "excludedBecause": {
+          "type": "string"
+        },
+        "includedBy": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "dir"
+      ],
+      "type": "object"
+    },
+    "GroupParams": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "type": "object"
+    },
+    "GroupResult": {
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "type": "string"
+        },
+        "rootProfile": {
+          "type": "boolean"
+        },
+        "run": {
+          "items": {
+            "$ref": "#/$defs/GroupMember"
+          },
+          "type": "array"
+        },
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/GroupMember"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "root"
+      ],
+      "type": "object"
+    },
     "KeyChange": {
       "additionalProperties": false,
       "properties": {

@@ -259,3 +259,39 @@ type AffectedTest struct {
 	// Hops from the changed code (0: the test file itself changed).
 	Hops int `json:"hops"`
 }
+
+// GroupParams: workspace/group reads the group root at Dir (a jk.toml with [workspaces]): the
+// members a root verb runs, in the order the root lists them, and the excluded ones it leaves out.
+type GroupParams struct {
+	Dir string `json:"dir"`
+	// Profile is the -p the user gave ("": none). One of the root's profiles adds the members its
+	// include names back; any other is the members' own, passed on to each.
+	Profile string `json:"profile,omitempty"`
+	// Members are the -m names, member paths or names (empty: the default run).
+	Members []string `json:"members,omitempty"`
+}
+
+// GroupResult is what a root verb runs.
+type GroupResult struct {
+	Root string `json:"root"`
+	// RootProfile: Profile is one of the root's profiles, spent on the selection; the members'
+	// jobs do not get it.
+	RootProfile bool `json:"rootProfile,omitempty"`
+	// Run is the members to run, each its own job, in this order.
+	Run []GroupMember `json:"run,omitempty"`
+	// Skipped is the excluded members the selection leaves out, each with its reason.
+	Skipped []GroupMember `json:"skipped,omitempty"`
+}
+
+// GroupMember is one member of a group root.
+type GroupMember struct {
+	// Path is the member's directory relative to the root, "/"-separated; Dir is it absolute.
+	Path string `json:"path"`
+	Dir  string `json:"dir"`
+	// Name is the name its jk.toml gives ("": none).
+	Name string `json:"name,omitempty"`
+	// ExcludedBecause is the reason the root's exclude gives ("": the default run includes it);
+	// IncludedBy is the root profile whose include adds it back ("": none).
+	ExcludedBecause string `json:"excludedBecause,omitempty"`
+	IncludedBy      string `json:"includedBy,omitempty"`
+}

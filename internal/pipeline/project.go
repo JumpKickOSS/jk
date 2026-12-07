@@ -10,8 +10,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
@@ -239,7 +237,7 @@ func joinedRoot(target string) string {
 		}
 		manifest := filepath.Join(dir, workspace.ManifestName)
 		if _, err := os.Stat(manifest); err == nil {
-			if isGroupRoot(manifest) {
+			if workspace.DeclaresGroup(dir) {
 				return ""
 			}
 			return dir
@@ -256,19 +254,6 @@ func joinedRoot(target string) string {
 		}
 		dir = up
 	}
-}
-
-func isGroupRoot(manifest string) bool {
-	b, err := os.ReadFile(manifest)
-	if err != nil {
-		return false
-	}
-	var doc map[string]any
-	if toml.Unmarshal(b, &doc) != nil {
-		return false
-	}
-	_, ok := doc["workspaces"]
-	return ok
 }
 
 // ProjectLint answers project/lint: every serving pack's lint over the paths, joined.

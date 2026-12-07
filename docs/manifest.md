@@ -50,7 +50,7 @@ What `internal/workspace` reads (`doc.go` has the field-level detail):
 | `name`, `version`, `description` | identity; a member without `version` takes the root's |
 | `pack = "<id>"` | the member's primary pack, when several could claim it |
 | `[workspace]` | `members` (paths and globs) and `exclude`; `[workspace.<pack>]` is the pack's (the Java pack's version catalog is `[workspace.java.dependencies]`) |
-| `[workspaces]` | a group root: `members`, `exclude = [{ path, reason }]`, `[profiles.<name>.workspaces] include` |
+| `[workspaces]` | a group root: `members`, `exclude = [{ path, reason }]`, `[profiles.<name>.workspaces] include`. A verb run there (`build`, `test`, `format`, `install`, `guard`, `lock`, `clean`, `explain`, …) runs in each member as `jk -C <member> <verb>` does, one job each in the listed order (the core reads no language's dependencies between members), then totals them; `-m` picks members, `-p <root profile>` adds excluded ones back; `run`, `dev`, `watch`, `publish` and `release` are refused (`cmd/jk/group.go`, `workspace/group`) |
 | `[uses]` | `<member> = "<output kind>"`: a typed artifact edge between members |
 | `[env]` | `require`, `optional`, `vars`, `inherit`, `scope` |
 | `[config]` | CLI preferences of the project |

@@ -194,7 +194,7 @@ func (s *session) Handle(ctx context.Context, req *rpc.Request) (any, error) {
 			return nil, rpc.Errorf(rpc.CodeUnsupported, "this jkd cannot edit dependencies yet")
 		}
 		return d.cfg.Deps.DepsEdit(ctx, p)
-	case "workspace/clean", "storage/usage", "storage/clean", "toolchains/list", "toolchains/install",
+	case "workspace/clean", "workspace/group", "storage/usage", "storage/clean", "toolchains/list", "toolchains/install",
 		"toolchains/uninstall", "toolchains/verify", "toolchains/pin", "build/explain", "build/affected", "tool/resolve":
 		return s.opsCall(ctx, req)
 	case "project/templates", "project/new", "project/lint", "project/import", "project/export":

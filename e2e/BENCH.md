@@ -9557,3 +9557,25 @@ plugin template's description and the webapp's `web/` member, now `pack = "node"
 So the 2254 was a high draw and 1747–1803 low ones. The host's cold peak is the G1 heap it
 commits under a 3.8 GiB ceiling while the cold build's compiles overlap, and one run of it is
 no gate: compare medians of three or more.
+
+## Branch `ws-root`: jk-examples' group root (JK-6YBFA)
+
+`jk build` at jk-examples' root (`c6bf5d9`, `[workspaces]`, 46 members by default, the two the root
+excludes named and skipped) with this branch's jk, each run from an empty `JK_HOME` and store, the
+Maven repository seeded from a copy of the workstation's (no package fetch counted), the pack
+assembled from this tree; workstation, 24 CPUs, load 1.5–3.3. Peak is the summed RSS of jkd and
+every process under it, sampled every 0.5 s. One job per member, one after another.
+
+| run | wall | peak |
+|---|---|---|
+| first build, home 1 | 216.9 s | 4.03 GiB |
+| up to date, home 1 | 34.0 s | 2.20 GiB |
+| first build, home 2 | 186.2 s | 3.53 GiB |
+| up to date, home 2 | 26.9 s | 1.21 GiB |
+
+Every run exits 0. The up-to-date run is the members' own no-op checks summed (0.6–0.85 s each
+for the Java scenarios through the pack host); the root's selection and the client's loop add no
+measurable time. `jk test` at the root, after the build: 28.9 s; `jk guard`: 41.1 s;
+`jk explain`: 0.06 s; `jk format --check`: 20.2 s, failing on the two `05-recipes/migrate`
+scenarios, whose imported sources are left as Maven had them (the same inside each). There is no
+baseline: before this branch the root refused every verb.

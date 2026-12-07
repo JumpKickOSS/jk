@@ -165,7 +165,9 @@ func (c *client) commands() []*args.Command {
 	cmds = append(cmds, c.authCommands()...)
 	cmds = append(cmds, c.trustCommands()...)
 	cmds = append(cmds, c.ideCommands()...)
-	return append(cmds, c.toolCommands()...)
+	cmds = append(cmds, c.toolCommands()...)
+	c.overGroups(cmds)
+	return cmds
 }
 
 // ---- status ----

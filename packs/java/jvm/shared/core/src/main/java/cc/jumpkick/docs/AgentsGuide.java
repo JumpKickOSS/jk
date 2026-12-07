@@ -75,8 +75,9 @@ public final class AgentsGuide {
             - Work inside one member (`cd <member>`): its own `AGENTS.md` and `jk.toml` apply, and it builds
               the same with or without this root.
             - From here `jk build`, `jk test`, `jk install`, `jk guard`, `jk format`, `jk explain` and
-              `jk clean` run over every member in dependency order; `-m <member>` runs one and what it
-              depends on. A member left out by default prints why; `-p <profile>` adds it back.
+              `jk clean` run over every member, one after another in the order `members` lists them;
+              `-m <member>` runs that one. A member left out by default prints why; `-p <profile>` adds
+              it back.
             - `jk release` and `jk publish` run in the member being released; its tag is
               `<artifact>-v<version>`.
             - Never add `pom.xml` or Gradle files, or run `mvn` or `./gradlew`.

@@ -29,6 +29,13 @@ func (s *session) opsCall(ctx context.Context, req *rpc.Request) (any, error) {
 			}
 			return o.Clean(ctx, in)
 		})
+	case "workspace/group":
+		return decodeAnd(req, func(in protocol.GroupParams) (any, error) {
+			if in.Dir == "" {
+				return nil, rpc.Errorf(rpc.CodeInvalidParams, "workspace/group: dir is required")
+			}
+			return o.Group(ctx, in)
+		})
 	case "storage/usage":
 		return decodeAnd(req, func(in protocol.StorageParams) (any, error) { return o.StorageUsage(ctx, in) })
 	case "storage/clean":

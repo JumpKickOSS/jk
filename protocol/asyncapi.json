@@ -303,6 +303,12 @@
         "client.workspace_clean.result": {
           "$ref": "#/components/messages/client.workspace_clean.result"
         },
+        "client.workspace_group.params": {
+          "$ref": "#/components/messages/client.workspace_group.params"
+        },
+        "client.workspace_group.result": {
+          "$ref": "#/components/messages/client.workspace_group.result"
+        },
         "error": {
           "$ref": "#/components/messages/error"
         }
@@ -1699,6 +1705,29 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/client-ops.schema.json#/$defs/CleanResult"
+          }
+        }
+      },
+      "client.workspace_group.params": {
+        "name": "workspace/group",
+        "title": "workspace/group params",
+        "summary": "A group root's members: what a verb run there runs, one job each, and what it leaves out and why.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/GroupParams"
+          }
+        }
+      },
+      "client.workspace_group.result": {
+        "name": "workspace/group",
+        "title": "workspace/group result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/GroupResult"
           }
         }
       },
@@ -3929,6 +3958,32 @@
         "messages": [
           {
             "$ref": "#/channels/client/messages/client.workspace_clean.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.workspace_group.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "workspace/group (request, client → jkd)",
+      "summary": "A group root's members: what a verb run there runs, one job each, and what it leaves out and why.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.workspace_group.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.workspace_group.result"
           },
           {
             "$ref": "#/channels/client/messages/error"

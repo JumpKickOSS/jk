@@ -583,6 +583,21 @@ speak this contract, so the client drives only `jkd`; `e2e/cli` scenarios are no
 latency bars (`--version` ≤ 4 ms, warm no-op ≤ 66 ms, binary < 40 MB) were measured only by the
 2026-11-27 review, on a three-file Go module (met), not on a large tree.
 
+*Group roots (branch `ws-root`, JK-6YBFA).* A `jk.toml` with `[workspaces]` was parsed
+(`workspace.LoadGroup`, `Group.Select`) but no verb ran there: `jk build` at jk-examples' root
+said "in no jk workspace or project". The client now runs a group verb in every member the
+selection names, one job each on jkd's one scheduler, one after another in the order the root
+lists them (the core reads no language's dependencies between members: a member that needs
+another is listed after it), and prints one total (`cmd/jk/group.go`); jkd answers the selection
+with its packs' claims (`workspace/group`, `internal/pipeline/group.go`), so a member known only by
+a `go.mod` counts. Excluded members are named with their reason and the root profile that adds them
+back; a failed member fails the run and the others still run; `run`, `dev`, `watch`, `publish` and
+`release` are refused. `TestGroupRoot`. jk-examples' root: 46 workspaces build in 3 min 37 s at a
+4.0 GiB peak from a fresh home with a seeded Maven repository, 34 s up to date (`e2e/BENCH.md`).
+Not done: the members run one at a time (jobs of several members at once would share the
+scheduler but need a renderer for several jobs), MCP's build tools at a group root still answer
+"in no workspace".
+
 *Starting and importing projects (branch `lifecycle`).* `jk new` (alias `create`), `jk init`, `jk
 template list|lint` and `jk import` are the neutral `project/*` family (`protocol/project.go`): jkd
 picks the pack from the descriptors (`project/new`, or the pack whose `nativeFiles` give the file

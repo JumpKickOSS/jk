@@ -443,7 +443,8 @@ func init() {
 		(*DepNode)(nil), "DepNode", (*DepPath)(nil), "DepPath", (*DepUpdate)(nil), "DepUpdate",
 		(*DepsEditParams)(nil), "DepsEditParams", (*DepChange)(nil), "DepChange", (*DepsEditResult)(nil), "DepsEditResult",
 		(*FileEdit)(nil), "FileEdit")
-	register(sOps, (*CleanParams)(nil), "CleanParams", (*CleanResult)(nil), "CleanResult", (*CleanedPath)(nil), "CleanedPath",
+	register(sOps, (*GroupParams)(nil), "GroupParams", (*GroupResult)(nil), "GroupResult", (*GroupMember)(nil), "GroupMember",
+		(*CleanParams)(nil), "CleanParams", (*CleanResult)(nil), "CleanResult", (*CleanedPath)(nil), "CleanedPath",
 		(*StorageParams)(nil), "StorageParams", (*StorageResult)(nil), "StorageResult", (*StoragePart)(nil), "StoragePart",
 		(*StorageCleanParams)(nil), "StorageCleanParams", (*StorageCleanResult)(nil), "StorageCleanResult",
 		(*ToolchainsParams)(nil), "ToolchainsParams", (*ToolchainsResult)(nil), "ToolchainsResult",
