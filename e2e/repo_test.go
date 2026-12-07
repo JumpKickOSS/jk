@@ -145,11 +145,18 @@ func TestRepository(t *testing.T) {
 		t.Fatalf("jk build of this repository: %s", r)
 	}
 	t.Logf("jk build, cold: %v", r.wall)
-	r = e.jk(dir, "build")
+	// Nothing changed: the second build is a replay, both steps without go (JK-3X7S9: it went
+	// through go, which ran graphsvc's tests again on a Mac and most packages' on Windows).
+	r = e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("second jk build: %s", r)
 	}
 	t.Logf("jk build, warm: %v", r.wall)
+	for step, s := range stepStatuses(t, r.stdout) {
+		if s != "cached" {
+			t.Errorf("second jk build: %s %s, want cached", step, s)
+		}
+	}
 	r = e.jk(dir, "-O", "jsonl", "test", "-m", "internal/cas")
 	if r.code != 0 {
 		t.Fatalf("jk test -m internal/cas: %s", r)

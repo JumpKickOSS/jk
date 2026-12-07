@@ -673,7 +673,8 @@ func TestPlanBuildNeedsNoTestOnlyModule(t *testing.T) {
 // TestTestStepReplays: the test step may be kept and replayed by jk when its key holds. The key
 // holds the job's whole environment (a test may read any variable, and go's test cache checks
 // every one it read), a shell's session variables too, but PWD (go sets it for each test binary);
-// and the tree; -count, go test's own "run them again", is never replayed.
+// and the tree; -count, go test's own "run them again", is never replayed, given to the step or in
+// GOFLAGS.
 func TestTestStepReplays(t *testing.T) {
 	env := map[string]string{"HELM_DEBUG": "1", "PATH": "/usr/bin", "PWD": "/somewhere", "SHLVL": "3", "SSH_AUTH_SOCK": "/run/agent"}
 	res, _ := planFixtureEnv(t, "test", nil, "", env, nil)
@@ -712,6 +713,14 @@ func TestTestStepReplays(t *testing.T) {
 	res, _ = planFixture(t, "test", &protocol.BuildRequest{Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-count=1"]}`)}}, "")
 	if a := actionByID(res, "planmod:go:test"); a == nil || a.Cacheable == nil || *a.Cacheable {
 		t.Errorf("-count=1 replays: %+v", a)
+	}
+	// GOFLAGS: go applies it to the go test it runs, so a -count there is the same "run them".
+	for flags, replays := range map[string]bool{"-count=1": false, "-mod=mod -count=1": false, "-shuffle=on": false, "-mod=mod -modcacherw": true} {
+		res, _ = planFixtureEnv(t, "test", nil, "", nil, map[string]string{"GOFLAGS": flags})
+		a := actionByID(res, "planmod:go:test")
+		if got := a != nil && (a.Cacheable == nil || *a.Cacheable); got != replays {
+			t.Errorf("GOFLAGS=%s: replayable %v, want %v", flags, got, replays)
+		}
 	}
 }
 
@@ -827,25 +836,28 @@ func TestTestTreeCoversModuleRoot(t *testing.T) {
 }
 
 // TestTestFlagsCacheable: the flags whose runs jk may replay are the ones go answers "(cached)"
-// for and whose effects a replay of the report gives back.
+// for and whose effects a replay of the report gives back, and build flags; anything else (an
+// unknown flag, an argument, -args) runs the tests through go.
 func TestTestFlagsCacheable(t *testing.T) {
-	for _, f := range [][]string{nil, {"-v"}, {"-run=X", "-timeout=5m"}, {"-short", "-failfast"}, {"-cpu=1,2"}} {
+	for _, f := range [][]string{nil, {"-v"}, {"-run=X", "-timeout=5m"}, {"-run", "X", "-short"}, {"-short", "-failfast"},
+		{"-cpu=1,2"}, {"-test.v=test2json"}, {"-race", "-tags", "a,b"}, {"-mod=mod", "-modcacherw", "-buildvcs=false"}, {"-skip", "TestY", "-v"}} {
 		if !testFlagsCacheable(f) {
 			t.Errorf("%v: not replayable", f)
 		}
 	}
-	for _, f := range [][]string{{"-count=1"}, {"-test.count=2"}, {"-coverprofile=c.out"}, {"-coverpkg=./..."}, {"-outputdir=/x"},
-		{"-bench=."}, {"-cpuprofile=p"}, {"-exec=xprog"}, {"-args", "-x"}} {
+	for _, f := range [][]string{{"-count=1"}, {"-test.count=2"}, {"-run", "X", "-count=1"}, {"-coverprofile=c.out"}, {"-coverpkg=./..."},
+		{"-cover"}, {"-outputdir=/x"}, {"-bench=."}, {"-cpuprofile=p"}, {"-exec=xprog"}, {"-args", "-x"}, {"-shuffle=on"},
+		{"-paniconexit0"}, {"./..."}, {"-v", "extra"}, {"--"}} {
 		if testFlagsCacheable(f) {
 			t.Errorf("%v: replayable", f)
 		}
 	}
 }
 
-// TestNotAnsweredByGo: a run is kept for jk's replay only when the go command's own test cache
-// answered every package (or it has no test files); a package go ran, a failure, or a package
-// whose end the stream does not show keeps it out.
-func TestNotAnsweredByGo(t *testing.T) {
+// TestNotPassedWhole: a run is kept for jk's replay when every package passed, whether go ran its
+// tests or answered them from its own cache, or has no test files; a failure, or a package whose
+// end the stream does not show, keeps it out.
+func TestNotPassedWhole(t *testing.T) {
 	ev := func(action, pkg, out string) string {
 		b, _ := json.Marshal(map[string]string{"Action": action, "Package": pkg, "Output": out})
 		return string(b) + "\n"
@@ -855,11 +867,22 @@ func TestNotAnsweredByGo(t *testing.T) {
 	ran := ev("start", "m/c", "") + ev("output", "m/c", "ok  \tm/c\t0.002s\n") + ev("pass", "m/c", "")
 	failed := ev("start", "m/d", "") + ev("output", "m/d", "FAIL\tm/d\t0.002s\n") + ev("fail", "m/d", "")
 	cachedFilter := ev("start", "m/e", "") + ev("output", "m/e", "ok  \tm/e\t(cached) [no tests to run]\n") + ev("pass", "m/e", "")
-	if why := notAnsweredByGo([]byte(cached + noTests + cachedFilter + "go: downloading x\n")); why != "" {
-		t.Errorf("all cached: %q", why)
+	testFailed := ev("start", "m/g", "") + `{"Action":"fail","Package":"m/g","Test":"TestX"}` + "\n" + ev("fail", "m/g", "")
+	for name, data := range map[string]string{
+		"all cached": cached + noTests + cachedFilter + "go: downloading x\n",
+		"go ran one": cached + ran,
+		"go ran all": ran + noTests,
+	} {
+		if why := notPassedWhole([]byte(data)); why != "" {
+			t.Errorf("%s: not kept: %q", name, why)
+		}
 	}
-	for name, data := range map[string]string{"ran": cached + ran, "failed": failed, "no end": ev("start", "m/f", "") + ev("output", "m/f", "ok  \tm/f\t(cached)\n")} {
-		if notAnsweredByGo([]byte(data)) == "" {
+	for name, data := range map[string]string{
+		"failed":      cached + failed,
+		"test failed": ran + testFailed,
+		"no end":      ev("start", "m/f", "") + ev("output", "m/f", "ok  \tm/f\t(cached)\n"),
+	} {
+		if notPassedWhole([]byte(data)) == "" {
 			t.Errorf("%s: kept", name)
 		}
 	}

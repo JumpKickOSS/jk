@@ -553,7 +553,7 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
 			}
 			if out.Uncacheable == "" {
-				out.Uncacheable = notAnsweredByGo(data)
+				out.Uncacheable = notPassedWhole(data)
 			}
 			out.Cases = append(out.Cases, r.Cases...)
 			out.Containers = append(out.Containers, r.Containers...)
@@ -576,15 +576,14 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 	return out, nil
 }
 
-// notAnsweredByGo says why a go test -json stream's result must not be kept for jk to replay
-// without go: some package's tests were not answered by the go command's own test cache (it ran
-// them: they or their inputs changed since its last pass, its flags or GOFLAGS make it run them,
-// it declined to cache them, they failed), or the stream does not say how a package ended. ""
-// when every package was answered "(cached)" or has no test files. A replay by jk is then what the
-// go command would answer from the same tree and environment (plan.go, "Replaying a passed test
-// step").
-func notAnsweredByGo(data []byte) string {
-	type pkgState struct{ cached, ended bool }
+// notPassedWhole says why a go test -json stream's result must not be kept for jk to replay
+// without go: some package failed, or the stream does not say how a package ended (go was killed,
+// a build failed). "" when every package passed, from go's own test cache or not, or has no test
+// files. Whether the go command would itself answer the run "(cached)" next time is not asked: the
+// step's key holds more than its check reads, and the flags it never caches under keep the step
+// out of the cache at plan time (plan.go, "Replaying a passed test step").
+func notPassedWhole(data []byte) string {
+	type pkgState struct{ failed, ended bool }
 	pkgs := map[string]*pkgState{}
 	var order []string
 	for _, line := range bytes.Split(data, []byte("\n")) {
@@ -592,7 +591,7 @@ func notAnsweredByGo(data []byte) string {
 		if len(line) == 0 || line[0] != '{' || bytes.Contains(line, []byte(`"Test":"`)) {
 			continue // a test's own event: only the packages' are read
 		}
-		var ev struct{ Action, Package, Test, Output string }
+		var ev struct{ Action, Package, Test string }
 		if json.Unmarshal(line, &ev) != nil || ev.Package == "" || ev.Test != "" {
 			continue
 		}
@@ -603,33 +602,25 @@ func notAnsweredByGo(data []byte) string {
 			order = append(order, ev.Package)
 		}
 		switch ev.Action {
-		case "output":
-			// The package's summary line: "ok  \t<path>\t(cached)" when the cache answered.
-			if strings.HasPrefix(ev.Output, "ok ") && strings.Contains(ev.Output, "\t(cached)") {
-				st.cached = true
-			}
-		case "skip": // [no test files]
-			st.cached, st.ended = true, true
-		case "pass", "fail":
+		case "pass", "skip": // skip: [no test files]
 			st.ended = true
-			if ev.Action == "fail" {
-				st.cached = false
-			}
+		case "fail":
+			st.failed, st.ended = true, true
 		}
 	}
-	var ran []string
+	var bad []string
 	for _, p := range order {
-		if st := pkgs[p]; !st.cached || !st.ended {
-			ran = append(ran, p)
+		if st := pkgs[p]; st.failed || !st.ended {
+			bad = append(bad, p)
 		}
 	}
-	switch len(ran) {
+	switch len(bad) {
 	case 0:
 		return ""
 	case 1:
-		return "the go command ran " + ran[0] + "'s tests itself (its test cache did not answer them)"
+		return bad[0] + " did not pass"
 	}
-	return fmt.Sprintf("the go command ran the tests of %s and %d more packages itself (its test cache did not answer them)", ran[0], len(ran)-1)
+	return fmt.Sprintf("%s and %d more packages did not pass", bad[0], len(bad)-1)
 }
 
 // ---- graph/extract ----

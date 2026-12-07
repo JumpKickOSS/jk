@@ -78,28 +78,20 @@ func TestTinyBuild(t *testing.T) {
 		}
 	}
 
-	r = e.jk(dir, "-O", "jsonl", "build")
+	// The same environment as the first (JK_PHASES too: the test step keys every variable).
+	r = e.run(dir, []string{"JK_PHASES=" + trace}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("second build: %s", r)
 	}
 	st := stepStatuses(t, r.stdout)
-	for _, step := range []string{"go:build"} {
+	// Nothing changed: the second build replays both steps without go, the tests too (the first
+	// build's pass is kept though go ran them rather than answering them from its cache).
+	for _, step := range []string{"go:build", "go:test"} {
 		if st[". "+step] != "cached" {
 			t.Errorf("second build: %s is %q, want cached (%v)", step, st[". "+step], st)
 		}
 	}
-	// The test step goes through go, whose own cache answers every package: that run is kept.
-	if st[". go:test"] != "succeeded" {
-		t.Errorf("second build: tests %q, want succeeded (go's cache answers) (%v)", st[". go:test"], st)
-	}
 	metric(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s")
-	// The third replays without go: nothing changed since go answered it whole.
-	if r = e.jk(dir, "-O", "jsonl", "build"); r.code != 0 {
-		t.Fatalf("third build: %s", r)
-	}
-	if st = stepStatuses(t, r.stdout); st[". go:test"] != "cached" {
-		t.Errorf("third build: tests %q, want cached (%v)", st[". go:test"], st)
-	}
 
 	// Touch calc: build (which links the binaries) and the tests run again.
 	write(t, filepath.Join(dir, "calc", "calc.go"), "// Package calc is the e2e fixture's library.\npackage calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return b + a }\n\n// Mul returns a * b.\nfunc Mul(a, b int) int { return a * b }\n")
@@ -195,17 +187,13 @@ func TestTinyTest(t *testing.T) {
 		}
 	}
 
-	// Again over the same tree: go's own cache answers every package, and jk keeps that run; the
-	// third is replayed by jk (no go process), the same cases reported.
-	if st := stepStatuses(t, e.jk(dir, "-O", "jsonl", "test").stdout); st[". go:test"] != "succeeded" {
-		t.Errorf("second jk test: %q, want succeeded (go's cache answers) (%v)", st[". go:test"], st)
-	}
+	// Again over the same tree: replayed by jk (no go process), the same cases reported.
 	r2 := e.jk(dir, "-O", "jsonl", "test")
 	if r2.code != 0 {
-		t.Fatalf("third jk test: %s", r2)
+		t.Fatalf("second jk test: %s", r2)
 	}
 	if st := stepStatuses(t, r2.stdout); st[". go:test"] != "cached" {
-		t.Errorf("third jk test: %q, want cached (%v)", st[". go:test"], st)
+		t.Errorf("second jk test: %q, want cached (%v)", st[". go:test"], st)
 	}
 	again := 0
 	for _, ev := range events(t, r2.stdout) {
@@ -241,8 +229,9 @@ func TestTinyTest(t *testing.T) {
 	}
 }
 
-// TestGoTestReplayAgreesWithGo: jk replays a passed Go test step without starting go only where
-// the go command would itself answer every package "(cached)". A variable a test reads, unset then
+// TestGoTestReplayAgreesWithGo: jk replays a passed Go test step without starting go while its
+// key holds, from the second run on, and never where the go command would run the tests again.
+// A variable a test reads, unset then
 // set (a shell's own, such as COLUMNS, too), a symbolic link in the tree whose destination outside
 // it changed (go checks the file through the link), and GOFLAGS=-count=1 (go then never caches)
 // all run the tests again. A file outside the module that a test reads directly is checked by
@@ -323,11 +312,10 @@ func TestOutside(t *testing.T) {
 	if st, code := step(); code != 0 || st != "succeeded" {
 		t.Fatalf("first jk test: %q exit %d", st, code)
 	}
-	if st, code := step(); code != 0 || st != "succeeded" {
-		t.Fatalf("second jk test (go's cache answers, the run is kept): %q exit %d", st, code)
-	}
+	// The first run passed and nothing changed: the second is a replay, without go, though go
+	// ran the tests the first time rather than answering them from its cache.
 	if st, code := step(); code != 0 || st != "cached" {
-		t.Fatalf("third jk test: %q exit %d, want a replay", st, code)
+		t.Fatalf("second jk test: %q exit %d, want a replay", st, code)
 	}
 
 	// A variable the tests read, unset then set: go runs them again, so must jk.

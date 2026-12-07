@@ -44,8 +44,9 @@
 // and declare it in Action.reports, so jkd hands it to test/collect after the action ends, success
 // or failure, and again on a cache hit.
 //
-// The test step's passed result is replayed by jk without starting go only where the go command
-// would answer every package "(cached)" itself: the run kept is one go's test cache answered whole
-// (test/collect says uncacheable otherwise), under a key that holds more than go's check reads.
-// plan.go, "Replaying a passed test step", says exactly what is keyed and what neither checks.
+// The test step's passed result is replayed by jk without starting go while its key holds, from
+// the run after the one that passed, whether go ran the tests or answered them from its own cache:
+// the key holds more than go's check reads, and the flags go never caches under (-count, in the
+// step's flags or GOFLAGS) keep the step from being replayed. plan.go, "Replaying a passed test
+// step", says exactly what is keyed and what neither checks.
 package gopack

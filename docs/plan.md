@@ -1838,12 +1838,17 @@ build's. Since branch `gorows` (JK-GHKWG, 2026-12-01) the go command keeps its o
 (`GOCACHEPROG` into the CAS is `JK_GO_CACHEPROG=1`: it cost helm's cold build 0.3–0.5 s, its test
 step 0.9–1.2 s, and the build's peak 400 MiB), `go list` asks only for the fields the pack reads, its
 answer holds through a body edit and a suite's scratch files, and a passed test step replays without
-go, but only where the go command would itself answer every package `(cached)`: the run kept is one
-go's own test cache answered whole (`test/collect` says `uncacheable` otherwise: a package go ran,
-`-count` or `GOFLAGS=-count=1`, a failure), under a key holding more than go's check reads (every
-variable but `PWD`, every entry of the member's module root by stat and content, a link by what it
-leads to; `.git` and jk's `target/` left out), so a replay without go starts at the third
-unchanged run (`TestGoTestReplayAgreesWithGo`, `TestNotAnsweredByGo`, `TestTreeItem`). Files outside
+go while its key holds, from the second unchanged run (JK-3X7S9, 2026-12-07): any run in which every
+package passed is kept, whether go ran its tests or answered them from its own cache
+(`test/collect` says `uncacheable` for a failure or a package with no end), under a key holding
+more than go's check reads (every variable but `PWD`, every entry of the member's module root by
+stat and content, a link by what it leads to; `.git` and jk's `target/` left out); a flag go never
+caches under (outside its cacheable set, in the step's flags or `GOFLAGS`: `-count`, `-shuffle`,
+profiles) keeps it from being replayed (`TestGoTestReplayAgreesWithGo`, `TestNotPassedWhole`,
+`TestTestFlagsCacheable`, `TestTreeItem`). Until then a run was kept only when go's cache had
+answered every package, so an unchanged second build went back through go and through every package
+whose go check had moved where jk's key had not: 52 s on a Mac (graphsvc's tests read `.git`), minutes on
+Windows (`e2e/BENCH.md`, "A second build with nothing changed"). Files outside
 the module that a test reads are checked by neither jk nor go (go's `computeTestInputsID`). On the
 five scoreboard rows the no-op build is 0.01 s (helm's `go build ./...` 3.7 s), the cold runs within
 noise of the go command's (`e2e/BENCH.md`, "Branch `gorows`", with the second-run cells after the

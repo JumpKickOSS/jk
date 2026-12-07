@@ -204,6 +204,7 @@ planned in 10 ms where it ran `go list` for 0.4 s (its tests write under `cmd/he
 `pkg/repo/testdata` and make scratch files in `internal/sympath` and `pkg/registry`).
 
 The test step replays without go while its key holds: the tree by content, the job's environment
-(the shell's bookkeeping left out), the flags; `-count` never replays (`plan.go`, "Replaying a
-passed test step"). A suite that writes into its own tree (helm) is stored under the tree it
+(the shell's bookkeeping left out), the flags; a flag go never caches under (`-count`, in the step's
+flags or `GOFLAGS`) never replays (`plan.go`, "Replaying a passed test step"). The run kept is any
+that passed, so the second unchanged `jk test` is the replay. A suite that writes into its own tree (helm) is stored under the tree it
 started from and runs again, through go's own cache, on the next `jk test`.

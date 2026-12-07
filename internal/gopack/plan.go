@@ -984,7 +984,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	if treeOK {
 		extra = append(extra, tree)
 	}
-	if !treeOK || !testFlagsCacheable(pc.req.TestFlags) {
+	if !treeOK || !testFlagsCacheable(pc.req.TestFlags) || !testFlagsCacheable(pc.goFlags()) {
 		no := false
 		cacheable = &no
 	}
@@ -1013,32 +1013,34 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // listing too). Files outside the module root are not checked by go (cmd/go/internal/test,
 // computeTestInputsID), nor is anything a test learns from the network, the clock or a process it
 // starts. A replay through go still loads and hashes the module and its dependencies (cobra 0.06
-// s, helm 0.75-1.1 s), so jk keeps the step's result itself and replays it without starting go,
-// but only where the go command would itself answer every package "(cached)":
+// s, helm 0.75-1.1 s, jk's own tree 4.5 s on a Mac), so jk keeps a passed step's result itself
+// and replays it without starting go while its key holds:
 //
-//   - jk keeps a run's result only when the go command's own cache answered every package of it
-//     (test/collect, notAnsweredByGo): a run in which go ran any package's tests (they or their
-//     inputs changed, -count or GOFLAGS asked for it, go declined to cache it, it failed) is not
-//     kept. After an edit the first jk test runs the tests through go, the second gets go's
-//     "(cached)" answers and keeps them, the third replays without go.
-//   - The kept result's key holds a superset of what go's check reads: every variable of the
-//     job's environment, set or not as the plan saw it, but PWD (go sets it to the package
-//     directory for each test binary) (testEnvInputs), and every entry of the member's module
-//     root (nested modules included) by path, type, mode, size, modification time and content, a
-//     symbolic link by its target and what it leads to, a directory by its mode and listing (treeItem).
-//     Left out of the tree: .git directories and jk's own output tree, which every build and git
-//     command writes; a test that opens a file under .git or jk's target is the one in-module read
-//     jk does not see change. Any key change sends the step back to go, which answers from its own
-//     cache what it can.
+//   - The key holds a superset of what go's check reads: every variable of the job's environment,
+//     set or not as the plan saw it, but PWD (go sets it to the package directory for each test
+//     binary) (testEnvInputs), and every entry of the member's module root (nested modules
+//     included) by path, type, mode, size, modification time and content, a symbolic link by its
+//     target and what it leads to, a directory by its mode and listing (treeItem). Left out of the
+//     tree: .git directories and jk's own output tree, which every build and git command writes; a
+//     test that opens a file under .git or jk's target is the one in-module read jk does not see
+//     change. Any key change sends the step back to go, which answers from its own cache what it
+//     can.
+//   - A run is kept when every package passed or has no test files (test/collect,
+//     notPassedWhole), whether go ran the tests or answered them from its cache. Asking for go's
+//     "(cached)" answer as well cost an unchanged second build a pass through go, and through
+//     every package whose go check moved where jk's key did not: jk's tree on a Mac (graphsvc's
+//     tests read .git, which git writes), most of it on Windows (e2e/BENCH.md, "A second build
+//     with nothing changed").
+//   - A run go never caches is never kept: flags outside go's cacheable set, given to the step or
+//     in GOFLAGS (testFlagsCacheable). The other runs go declines to cache read a file in the
+//     module younger than 2 s, which jk keys by content and so need not refuse.
 //
-// So jk never replays a pass the go command would run again, but in the .git/target case above;
-// a file outside the module root that a test reads (under HOME or a temporary directory, say) is
-// as unchecked by jk as by go, and so are the network and the clock. The tree is key material,
-// digested when the step is planned: a suite that writes into its own tree (helm's tests rewrite
-// a chart archive under cmd/helm/testdata) moves its own key on every run, so its next run goes
-// through go again. jk test --rerun and -count run it whatever the key says; -coverprofile and
-// -outputdir, whose files go writes again on a cached answer, are never replayed by jk
-// (testFlagsCacheable).
+// So jk never replays a pass under inputs go would check and find changed, but in the .git/target
+// case above; a file outside the module root that a test reads (under HOME or a temporary
+// directory, say) is as unchecked by jk as by go, and so are the network and the clock. The tree is
+// key material, digested when the step is planned: a suite that writes into its own tree (helm's
+// tests rewrite a chart archive under cmd/helm/testdata) moves its own key on every run, so its
+// next run goes through go again. jk test --rerun runs it whatever the key says.
 
 // testEnvInputs are the job's environment variables as env inputs: a test may read any of them.
 func (pc *planCtx) testEnvInputs() []protocol.Input {
@@ -1153,23 +1155,50 @@ func testReplayIgnored(name string) bool {
 }
 
 // testFlagsCacheable reports whether a passed run under these go test flags may be replayed by
-// jk: not -count (go test's own way to say "run them"), benchmarks, fuzzing, profiles, -args or
-// -exec, which go itself does not cache either (a run with them is never answered "(cached)"),
-// nor -coverprofile, -coverpkg and -outputdir, whose files go writes again on a cached answer and
-// jk's replay would not.
+// jk: every flag is one the go command caches a run under (go help testflag: -benchtime, -cpu,
+// -failfast, -fullpath, -list, -parallel, -run, -short, -skip, -timeout, -v) or a build flag
+// whose effect is the test binary, which the step's key holds (-tags, -race and the like). Any
+// other flag (-count, the go command's own way to say "run them", benchmarks, fuzzing,
+// profiles, -shuffle), an argument, or -args makes go run the tests every time, and so does jk.
+// -coverprofile and -outputdir, which go caches under but whose files it writes again on a cached
+// answer and jk's replay would not, and -cover, -covermode and -coverpkg, are not replayed either.
 func testFlagsCacheable(flags []string) bool {
-	for _, f := range flags {
-		if f == "-args" || f == "--args" {
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		if !strings.HasPrefix(f, "-") || f == "-" || f == "--" || f == "-args" || f == "--args" {
 			return false
 		}
-		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
-		switch strings.TrimPrefix(name, "test.") {
-		case "count", "bench", "benchmem", "fuzz", "fuzztime", "cpuprofile", "memprofile", "blockprofile", "mutexprofile",
-			"trace", "coverprofile", "coverpkg", "outputdir", "exec", "c", "o":
+		name, _, hasValue := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		boolean, ok := replayableFlags[strings.TrimPrefix(name, "test.")]
+		if !ok {
 			return false
+		}
+		if !boolean && !hasValue {
+			i++ // the value is the next argument
 		}
 	}
 	return true
+}
+
+// replayableFlags are the go test flags a replay by jk may run under, each with whether it is a
+// boolean flag (one that takes no separate value).
+var replayableFlags = map[string]bool{
+	// go's cacheable test flags
+	"benchtime": false, "cpu": false, "failfast": true, "fullpath": true, "list": false,
+	"parallel": false, "run": false, "short": true, "skip": false, "timeout": false, "v": true,
+	// build flags: their effect is the test binary
+	"a": true, "asan": true, "asmflags": false, "buildvcs": true, "gcflags": false, "json": true,
+	"ldflags": false, "mod": false, "modcacherw": true, "msan": true, "p": false, "pgo": false,
+	"race": true, "tags": false, "trimpath": true, "vet": false, "x": true, "work": true,
+}
+
+// goFlags are the effective GOFLAGS, as go env resolved them for the plan: the go command applies
+// each to the go test it runs.
+func (pc *planCtx) goFlags() []string {
+	if pc.goenv == nil {
+		return nil
+	}
+	return strings.Fields(pc.goenv.keyed["GOFLAGS"])
 }
 
 // testVariants are a package and its test variants (internal and external test packages).
