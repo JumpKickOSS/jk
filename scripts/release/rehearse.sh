@@ -197,7 +197,7 @@ if [ "$REASSEMBLE" = 1 ]; then
   fi
 else
   step "the pack's built files and the SDK's build, from $WT"
-  (cd "$WT/packs/java" && tar -cf - lib plugins bin describe.json THIRD_PARTY_NOTICES.md \
+  (cd "$WT/packs/java" && tar -cf - lib plugins describe.json THIRD_PARTY_NOTICES.md \
     jvm/shared/host/target/*.jar jvm/shared/host/target/*.pom jvm/shared/plugin-sdk/target/*.jar jvm/shared/plugin-sdk/target/*.pom) |
     (cd "$S/src/packs/java" && tar -xf -)
 fi
