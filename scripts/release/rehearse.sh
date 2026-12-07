@@ -56,9 +56,16 @@
 # step. JAVA_HOME names a JDK 25 or later for the Java steps (default: the newest the pack's build
 # home installed, under $JK_PACK_BUILD_HOME/jdks). Needs python3, curl, ssh-keygen, go, network for
 # the previous release's files and Maven Central; pwsh for install.ps1 (DOTNET_ROOT for a
-# dotnet-tool pwsh). A previous release signed with a raw ed25519 signature (0.71.0 and earlier)
-# is refused: this tree verifies SSH signatures only, and that home moves by running the installer
-# again. What cannot be proved here: docs/design/release.md, "What only the real release proves".
+# dotnet-tool pwsh). What cannot be proved here: docs/design/release.md, "What only the real
+# release proves".
+#
+# A previous release signed with raw ed25519 signatures (0.71.0 and earlier) cannot update to a
+# candidate that publishes SSH signatures, nor the candidate verify it. Then its files are verified
+# by its own tag's verify.sh (or jk-dist), its jk self update to the candidate is asserted refused,
+# home A is deleted and the candidate's installer run again (what the release notes tell a user),
+# and the candidate's own update and rollback run against the previous release's SHA256SUMS
+# re-signed in SSH form with the throwaway key: jk self update <previous> by name, then the previous
+# release's jk self rollback back to the candidate.
 set -euo pipefail
 S="${1:?usage: rehearse.sh SCRATCH [JAVA_REPO]}"
 JAVA_REPO="${2:-}"
@@ -81,6 +88,7 @@ if [ -z "$PTAG" ] || ! git -C "$WT" rev-parse -q --verify "refs/tags/$PTAG" >/de
   echo "rehearse.sh: no previous release tag ($PTAG)" >&2; exit 2
 fi
 P=${PTAG#v}
+raw_sig() { ! grep -q -- '-----BEGIN SSH SIGNATURE-----' "$1"; } # FILE: a raw ed25519 signature, not SSH
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; } # newer A B: A > B
 rm -rf "$S"
 mkdir -p "$S"/{keys,www/releases,www/repo,stubbin,homes,tmp,user,work}
@@ -236,9 +244,17 @@ if [ "$PREV_FROM" = site ]; then
       curl -fsSL --proto =https -o "$R/$P/$f.sigstore.json" "$PREV_SITE/$P/$f.sigstore.json"
     done
   fi
+  PREV_RAW=0; raw_sig "$R/$P/SHA256SUMS.sig" && PREV_RAW=1
+  verifier=scripts/release/verify.sh
+  if [ "$PREV_RAW" = 1 ]; then
+    # This tree verifies SSH signatures only: the previous release's own verify.sh checks its files.
+    git clone -q --shared "$WT" "$S/prevtool" || fail "no clone of $WT"
+    git -C "$S/prevtool" checkout -q "$PTAG" || fail "no checkout of $PTAG"
+    verifier=$S/prevtool/scripts/release/verify.sh
+  fi
   JK_RELEASES_URL=$BASE JK_RELEASE_KEYS=$PREV_KEYS JK_RELEASE_REPO=JumpKickOSS/jk JK_VERIFY_COSIGN=$cosign JK_VERIFY_ATTESTATION=0 \
-    scripts/release/verify.sh "$P"
-  ok "$P: $(wc -l <"$R/$P/SHA256SUMS") files, verified against the key $PTAG's install.sh builds in$([ $cosign = 1 ] && echo ', Sigstore bundles included' || echo ' (no cosign here: the Sigstore bundles not checked)')"
+    "$verifier" "$P"
+  ok "$P: $(wc -l <"$R/$P/SHA256SUMS") files, verified against the key $PTAG's install.sh builds in$([ "$PREV_RAW" = 1 ] && echo " by $PTAG's own verify.sh (raw ed25519 signatures)")$([ $cosign = 1 ] && echo ', Sigstore bundles included' || echo ' (no cosign here: the Sigstore bundles not checked)')"
   PREV_ENV=(JK_RELEASE_KEYS="$pub") # the throwaway key, as the real key is built into the published binary
 else
   step "$P: built from $PTAG in a scratch clone, signed with the throwaway key"
@@ -253,7 +269,12 @@ else
     cp install.sh "$S/work/install-$P.sh"
   ) || fail "$P did not build from $PTAG"
   cp -r "$S/prevsite/$P" "$S/prevsite/latest" "$R/"
-  JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -version "$P"
+  PREV_RAW=0; raw_sig "$R/$P/SHA256SUMS.sig" && PREV_RAW=1
+  if [ "$PREV_RAW" = 1 ]; then # signed raw by its own jk-dist: verified by it too
+    (cd "$S/prevsrc" && JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -version "$P")
+  else
+    JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -version "$P"
+  fi
   PREV_ENV=()
 fi
 # A LATEST naming $P signed by the throwaway key, issued before the candidate's: the replay the
@@ -448,19 +469,23 @@ E=$S/homes/e
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/e-user JK_HOME=$E sh -s -- --with-java
 [ -f "$E/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "install.sh --with-java installed the Java pack"
 
+java_project() { # WHY: a Java project made, locked, built, tested and guarded by $V in home A
+  local t0; t0=$(date +%s)
+  (cd "$S/work" && run new updapp -l java) | tail -3
+  (cd "$S/work/updapp" && run lock && run build && run test && run guard) >"$S/work/after-update.log" 2>&1 ||
+    { tail -30 "$S/work/after-update.log"; fail "jk $V in home A did not lock, build, test and guard its own project"; }
+  grep -E "Guard >|guards:" "$S/work/after-update.log" | tail -2
+  [ -d "$A/pack-payloads/java/$V" ] || fail "home A has no Java pack $V after a Java build"
+  ok "jk $V in home A ($1) made, locked, built, tested and guarded a Java project: $(( $(date +%s) - t0 )) s, the pack's fetch from the local site included"
+}
+if [ "$PREV_RAW" = 0 ]; then
 step "jk self update: home A from $P to $V; a Java project made by $V; rollback; update"
 run self update --check
 run self update 2>&1 | tee "$S/work/update.log"
 grep -Eq "Updated jk $P (→|->) $V" "$S/work/update.log" || fail "the update did not say Updated jk $P → $V"
 [ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the update"
 ok "home A updated to $V"
-t0=$(date +%s)
-(cd "$S/work" && run new updapp -l java) | tail -3
-(cd "$S/work/updapp" && run lock && run build && run test && run guard) >"$S/work/after-update.log" 2>&1 ||
-  { tail -30 "$S/work/after-update.log"; fail "jk $V in home A did not lock, build, test and guard its own project"; }
-grep -E "Guard >|guards:" "$S/work/after-update.log" | tail -2
-[ -d "$A/pack-payloads/java/$V" ] || fail "home A has no Java pack $V after a Java build"
-ok "jk $V in home A made, locked, built, tested and guarded a Java project: $(( $(date +%s) - t0 )) s, the pack's fetch from the local site included"
+java_project "updated from $P"
 run self status
 run self rollback
 [ "$(run --version)" = "jk $P" ] || fail "home A did not roll back to $P"
@@ -472,6 +497,35 @@ env HOME="$A0-user" JK_HOME="$A0" "${PREV_ENV[@]}" "$A0/bin/jk" self update
 [ "$(JK_HOME=$A0 "$A0/bin/jk" --version)" = "jk $V" ] || fail "home A0 did not update to $V"
 [ -e "$A0/pack-payloads" ] && fail "the update fetched a pack home A0 never used"
 ok "home A0 updated from $P to $V, no pack fetched"
+else
+step "jk self update from $P: refused ($P verifies raw ed25519 signatures, $V publishes SSH ones); home A deleted and the installer run again, as the release notes say"
+refused "$P's jk self update to $V (home A)" "the signature is not base64" -- run self update
+[ "$(run --version)" = "jk $P" ] || fail "home A is not on $P after the refused update"
+refused "$P's jk self update to $V (home A0)" "the signature is not base64" -- env HOME="$A0-user" JK_HOME="$A0" "${PREV_ENV[@]}" "$A0/bin/jk" self update
+[ "$(JK_HOME=$A0 "$A0/bin/jk" --version)" = "jk $P" ] || fail "home A0 is not on $P after the refused update"
+run daemon stop >/dev/null 2>&1 || true
+rm -rf "$A" "$S/homes/a-user"
+curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/a-user JK_HOME=$A sh
+[ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the installer"
+ok "home A deleted and installed again: jk $V"
+java_project "installed again"
+
+step "$V's own update and rollback: $P's SHA256SUMS re-signed in SSH form with the throwaway key"
+refused "$V's jk self update to $P as published (raw signature)" "not an SSH signature" -- run self update "$P"
+go run ./internal/release/cmd/jk-dist sign -site "$R" -version "$P" -key-file "$S/keys/release.key"
+raw_sig "$R/$P/SHA256SUMS.sig" && fail "$P's SHA256SUMS.sig is still raw"
+run self update "$P" 2>&1 | tee "$S/work/update.log"
+grep -Eq "Updated jk $V (→|->) $P" "$S/work/update.log" || fail "the update did not say Updated jk $V → $P"
+[ "$(run --version)" = "jk $P" ] || fail "home A does not run jk $P after jk self update $P"
+cmp -s "$A/bin/jk" <(tar -xzOf "$R/$P/jk-$P-linux-amd64.tar.gz" bin/jk) || fail "home A's jk is not the $P archive's"
+ok "$V fetched, verified (SSH signature) and swapped in $P's published binary"
+run self status
+run self rollback
+[ "$(run --version)" = "jk $V" ] || fail "$P's jk self rollback did not return home A to $V"
+ok "$P's jk self rollback returned home A to $V"
+(cd "$S/work/updapp" && run build) >"$S/work/after-rollback.log" 2>&1 || { tail -30 "$S/work/after-rollback.log"; fail "jk $V did not build its project after the rollback"; }
+ok "jk $V built its project after the rollback"
+fi
 
 step "refusals: replayed LATEST, tampered SHA256SUMS, tampered archive, another key"
 cp -r "$R/latest" "$S/latest-$V"
