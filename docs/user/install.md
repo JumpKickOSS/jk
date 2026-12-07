@@ -30,10 +30,11 @@ the binaries in `$JK_HOME/bin`. They read:
 | `JK_RELEASE_KEYS` | Trusted ed25519 public keys, base64, comma separated |
 
 What they check before installing anything: the signature on `LATEST` and on `SHA256SUMS`
-(ed25519, verified with `openssl`), then the archive against `SHA256SUMS`. A failed check installs
-nothing. `install.sh` needs `curl` or `wget`, `openssl`, `tar`, and `sha256sum` or `shasum`. It
-supports Linux and macOS on amd64 and arm64. `install.ps1` runs under Windows PowerShell 5.1 and
-PowerShell 7, and needs `openssl.exe` (Git for Windows has one).
+(an ed25519 SSH signature, verified with `ssh-keygen`), then the archive against `SHA256SUMS`. A
+failed check installs nothing. `install.sh` needs `curl` or `wget`, `ssh-keygen` (OpenSSH 8.0 or
+later), `tar`, and `sha256sum` or `shasum`. It supports Linux and macOS on amd64 and arm64.
+`install.ps1` runs under Windows PowerShell 5.1 and PowerShell 7, and needs `ssh-keygen` (the
+Windows OpenSSH Client, or Git for Windows).
 
 Each version is unpacked to `$JK_HOME/versions/<v>`; `versions/current` and `versions/previous`
 record which is active. A running `jk` keeps its file: the old binary is renamed aside. If

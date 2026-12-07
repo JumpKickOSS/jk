@@ -207,7 +207,7 @@ func newEnv(t *testing.T) *env {
 	// takes user.home from the password database, not HOME, hence the JAVA_TOOL_OPTIONS.
 	keep := map[string]bool{"PATH": true, "SYSTEMROOT": true, "TMPDIR": true, "TEMP": true, "TMP": true,
 		// Windows' own variables, which name no user's directory: where programs are installed
-		// (an installer finds Git's openssl.exe there), how a program name becomes a file
+		// (an installer finds Git's ssh-keygen.exe there), how a program name becomes a file
 		// (PATHEXT), the shell, the drive and the processor.
 		"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMW6432": true, "PROGRAMDATA": true,
 		"SYSTEMDRIVE": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "OS": true,

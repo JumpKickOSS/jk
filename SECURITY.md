@@ -206,9 +206,10 @@ sandbox for the code a build runs.
 ## Releases
 
 A release (`docs/design/release.md`) is signed three ways:
-- `LATEST` and `SHA256SUMS` with the project's ed25519 release key. Mandatory: the client and both
-  installers refuse anything that does not verify against a key they trust, and install nothing
-  when a check fails.
+- `LATEST` and `SHA256SUMS` with the project's ed25519 release key, as SSH signatures (namespace
+  `jk-release`). Mandatory: the client and both installers refuse anything that does not verify
+  against a key they trust, and install nothing when a check fails. The installers ask `ssh-keygen`
+  (OpenSSH, already on macOS and Windows); `jk` checks the same signature itself.
   Its public half, the key 0.70.0 and later are signed with, is `BUILTIN_KEYS` in `install.sh`
   (the same in `install.ps1`'s `$BuiltinKeys`), built into the binaries from there.
 - Each file `SHA256SUMS` lists with a Sigstore keyless signature from this repository's release

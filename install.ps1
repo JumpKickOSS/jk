@@ -8,9 +8,10 @@
 # build (windows/arm64 on an x64 machine, or into a folder shared with one); JK_INSTALL_WITH=java
 # also installs the Java pack's files now (otherwise jk fetches them the first time a Java project
 # needs them; `jk pack install java` does it later). The layout is
-# docs/design/release.md's: LATEST and SHA256SUMS are signed (ed25519) and checked with an OpenSSL 3
-# (on PATH, else Git for Windows'; PowerShell has no ed25519) before anything they name is used; the
-# archive is checked against SHA256SUMS. Nothing is installed when a check fails.
+# docs/design/release.md's: LATEST and SHA256SUMS are signed (ed25519 SSH signatures, namespace
+# jk-release) and checked with ssh-keygen (OpenSSH 8.0 or later: Windows' OpenSSH Client, else one
+# on PATH, else Git for Windows') before anything they name is used; the archive is checked against
+# SHA256SUMS. Nothing is installed when a check fails.
 #
 # Tested by e2e/install_test.go under PowerShell 7 on Linux, for both the .zip and the .tar.gz
 # archives; run under Windows PowerShell 5.1 and pwsh 7 on Windows against a scratch site.
@@ -47,45 +48,90 @@ function Install-Jk {
             try { Invoke-WebRequest -UseBasicParsing -Uri "$base/$rel" -OutFile $out }
             catch { throw "jk install: cannot read $base/${rel}: $($_.Exception.Message)" }
         }
-        # Test-Checks: $ssl verifies the signature sig (bytes) over file by the base64 key k.
-        function Test-Checks($ssl, $file, [byte[]]$sig, $k) {
-            # Windows PowerShell 5.1 turns a native command's stderr into an error record, which
-            # 'Stop' makes fatal: openssl's complaint about a signature that does not verify (a
-            # wrong key, a LibreSSL probed) must be a $false here, not the end of the install.
-            $ErrorActionPreference = 'Continue'
-            try { $raw = [Convert]::FromBase64String($k) } catch { return $false }
-            $prefix = [byte[]](0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
-            [IO.File]::WriteAllBytes((Join-Path $tmp 'sig.bin'), $sig)
-            [IO.File]::WriteAllBytes((Join-Path $tmp 'pub.der'), [byte[]]($prefix + $raw))
-            try { & $ssl pkeyutl -verify -pubin -keyform DER -inkey (Join-Path $tmp 'pub.der') -rawin -in $file -sigfile (Join-Path $tmp 'sig.bin') *> $null }
-            catch { return $false }
-            return ($LASTEXITCODE -eq 0)
+        # Get-SshPub: an OpenSSH ssh-ed25519 line for a base64 raw 32-byte key, or $null.
+        # The wire form is string "ssh-ed25519" || string <32 bytes>, then base64.
+        function Get-SshPub($k) {
+            try { $raw = [Convert]::FromBase64String($k) } catch { return $null }
+            if ($raw.Length -ne 32) { return $null }
+            $wire = [byte[]](0, 0, 0, 11) + [Text.Encoding]::ASCII.GetBytes('ssh-ed25519') + [byte[]](0, 0, 0, 32) + $raw
+            return 'ssh-ed25519 ' + [Convert]::ToBase64String($wire)
         }
-        # An openssl that verifies ed25519 (OpenSSL 3; PowerShell has no ed25519): the ones on
-        # PATH, else Git for Windows' (Git\usr\bin and Git\mingw64\bin, which Git keeps off PATH),
-        # found beside git.exe or under the program folders. Each is tried on RFC 8032's second
-        # test vector (the message "r"), so a LibreSSL or an OpenSSL 1.1 is passed over.
+        # Test-Checks: $ssh (ssh-keygen) verifies the SSH signature file over file by the base64 key k.
+        # A native command is started directly: Windows PowerShell 5.1 turns stderr into an error
+        # record, and its pipeline would re-encode the file before ssh-keygen hashed it.
+        function Test-Checks($ssh, $file, $sigFile, $k) {
+            $ErrorActionPreference = 'Continue'
+            $p = $null
+            $fs = $null
+            try {
+                $pub = Get-SshPub $k
+                if (-not $pub) { return $false }
+                $allowed = Join-Path $tmp 'allowed'
+                $utf8 = New-Object System.Text.UTF8Encoding $false
+                [IO.File]::WriteAllText($allowed, "release@jumpkick.build namespaces=`"jk-release`" $pub`n", $utf8)
+                $p = New-Object System.Diagnostics.Process
+                $p.StartInfo.FileName = $ssh
+                $p.StartInfo.UseShellExecute = $false
+                $p.StartInfo.RedirectStandardInput = $true
+                $p.StartInfo.RedirectStandardOutput = $true
+                $p.StartInfo.RedirectStandardError = $true
+                $p.StartInfo.CreateNoWindow = $true
+                if ($PSVersionTable.PSVersion.Major -ge 6) {
+                    foreach ($a in @('-Y', 'verify', '-f', $allowed, '-I', 'release@jumpkick.build', '-n', 'jk-release', '-s', $sigFile)) {
+                        [void]$p.StartInfo.ArgumentList.Add($a)
+                    }
+                } else {
+                    $p.StartInfo.Arguments = "-Y verify -f `"$allowed`" -I release@jumpkick.build -n jk-release -s `"$sigFile`""
+                }
+                if (-not $p.Start()) { return $false }
+                $out = $p.StandardOutput.ReadToEndAsync()
+                $err = $p.StandardError.ReadToEndAsync()
+                $fs = [IO.File]::OpenRead($file)
+                $fs.CopyTo($p.StandardInput.BaseStream)
+                $p.StandardInput.Close()
+                if (-not $p.WaitForExit(20000)) { return $false }
+                $null = $out.Wait(5000)
+                $null = $err.Wait(5000)
+                return ($p.ExitCode -eq 0)
+            } catch {
+                return $false
+            } finally {
+                if ($fs) { try { $fs.Close() } catch {} }
+                if ($p) { try { if (-not $p.HasExited) { $p.Kill() } } catch {} }
+            }
+        }
+        # An ssh-keygen that verifies SSH signatures (OpenSSH 8.0 or later). Windows ships one
+        # (the OpenSSH Client feature); Git for Windows ships another, off PATH. Each is tried on
+        # a throwaway signature over the one byte "r".
         $probe = Join-Path $tmp 'probe'
         [IO.File]::WriteAllBytes($probe, [byte[]](0x72))
-        $probeSig = [Convert]::FromBase64String('kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==')
+        $probePub = 'NpUN2+pjgcSreAb/AIlJjLVLvlgx4MhK2vI+r9BEnbA='
+        $probeSig = 'U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgNpUN2+pjgcSreAb/AIlJjLVLvlgx4MhK2vI+r9BEnbAAAAAKamstcmVsZWFzZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAECXMucBYnLH0I5hbsTQL044UUNkqrhnY10d/NuiNBzxV4R+xjKCE8kKqbYPOw9rr4mOw5l7zCzPT0FoxUL0iPQC'
+        $probeFile = Join-Path $tmp 'probe.sig'
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [IO.File]::WriteAllText($probeFile, "-----BEGIN SSH SIGNATURE-----`n$probeSig`n-----END SSH SIGNATURE-----`n", $utf8)
         $candidates = @()
-        foreach ($c in @(Get-Command openssl.exe, openssl -All -CommandType Application -ErrorAction SilentlyContinue)) { $candidates += $c.Source }
+        foreach ($c in @(Get-Command ssh-keygen.exe, ssh-keygen -All -CommandType Application -ErrorAction SilentlyContinue)) { if ($c.Source) { $candidates += $c.Source } }
+        if ($env:SystemRoot) {
+            $candidates += (Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe')
+            $candidates += (Join-Path $env:SystemRoot 'Sysnative\OpenSSH\ssh-keygen.exe')
+        }
         $gits = @()
         foreach ($g in @(Get-Command git.exe -All -CommandType Application -ErrorAction SilentlyContinue)) { $gits += Split-Path (Split-Path $g.Source) }
         foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs' }))) {
             if ($pf) { $gits += Join-Path $pf 'Git' }
         }
-        foreach ($g in $gits) { $candidates += (Join-Path $g 'usr\bin\openssl.exe'), (Join-Path $g 'mingw64\bin\openssl.exe') }
-        $openssl = $null
+        foreach ($g in $gits) { $candidates += (Join-Path $g 'usr\bin\ssh-keygen.exe') }
+        $ssh = $null
         foreach ($c in $candidates) {
-            if ((Test-Path -PathType Leaf $c) -and (Test-Checks $c $probe $probeSig 'PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=')) { $openssl = $c; break }
+            if (($c) -and (Test-Path -PathType Leaf $c) -and (Test-Checks $c $probe $probeFile $probePub)) { $ssh = $c; break }
         }
-        if (-not $openssl) { throw 'jk install: no openssl here verifies ed25519 signatures: install Git for Windows (it ships OpenSSL 3) or OpenSSL 3, and run this again' }
+        if (-not $ssh) { throw 'jk install: no ssh-keygen here verifies signatures (OpenSSH 8.0 or later): enable the OpenSSH Client Windows feature, or install Git for Windows, and run this again' }
         function Test-Signed($file, $sigFile) {
-            try { $sig = [Convert]::FromBase64String((Get-Content -Raw $sigFile).Trim()) }
-            catch { throw "jk install: $(Split-Path -Leaf $sigFile) is not base64" }
+            $text = [IO.File]::ReadAllText($sigFile)
+            if ($text -notmatch '(?m)^-----BEGIN SSH SIGNATURE-----') { throw "jk install: $(Split-Path -Leaf $sigFile) is not an SSH signature" }
             foreach ($k in $keys) {
-                if (Test-Checks $openssl $file $sig $k) { return }
+                if (Test-Checks $ssh $file $sigFile $k) { return }
             }
             throw "jk install: $(Split-Path -Leaf $file): the signature matches no trusted release key"
         }

@@ -54,10 +54,11 @@
 # Unless the clone assembles it, the Java pack must be assembled (packs/java/assemble.sh), which
 # also builds the SDK modules; JAVA_REPO, a checkout of JumpKickOSS/jk-java, adds the hosting.sh
 # step. JAVA_HOME names a JDK 25 or later for the Java steps (default: the newest the pack's build
-# home installed, under $JK_PACK_BUILD_HOME/jdks). Needs python3, curl, openssl, go, network for
+# home installed, under $JK_PACK_BUILD_HOME/jdks). Needs python3, curl, ssh-keygen, go, network for
 # the previous release's files and Maven Central; pwsh for install.ps1 (DOTNET_ROOT for a
-# dotnet-tool pwsh). What cannot be proved here: docs/design/release.md, "What only the real
-# release proves".
+# dotnet-tool pwsh). A previous release signed with a raw ed25519 signature (0.71.0 and earlier)
+# is refused: this tree verifies SSH signatures only, and that home moves by running the installer
+# again. What cannot be proved here: docs/design/release.md, "What only the real release proves".
 set -euo pipefail
 S="${1:?usage: rehearse.sh SCRATCH [JAVA_REPO]}"
 JAVA_REPO="${2:-}"

@@ -17,9 +17,9 @@
 #   JK_INSTALL_PLATFORM  <os>/<arch> to install another platform's build (darwin/arm64 into a
 #                    folder shared with a Mac, say); default this machine's
 #
-# The release layout is docs/design/release.md's. LATEST and SHA256SUMS are signed (ed25519);
-# both signatures are checked with openssl before anything they name is used, and the archive is
-# checked against SHA256SUMS. Nothing is installed when a check fails.
+# The release layout is docs/design/release.md's. LATEST and SHA256SUMS are signed (ed25519 SSH
+# signatures, namespace jk-release); both are checked with ssh-keygen before anything they name is
+# used, and the archive is checked against SHA256SUMS. Nothing is installed when a check fails.
 #
 # Everything runs from main, called on the last line: a download cut short does nothing.
 
@@ -92,37 +92,43 @@ main() {
   tmp="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-install.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT INT TERM
 
-  # checks OPENSSL FILE SIGFILE KEY: OPENSSL verifies the base64 signature in SIGFILE over FILE
+  # sshpub KEY: an OpenSSH ssh-ed25519 line for a base64 raw 32-byte key, or failure.
+  # The wire form is string "ssh-ed25519" || string <32 bytes>, then base64. 51 bytes encode to
+  # 68 characters, so the line does not wrap.
+  sshpub() {
+    printf '\000\000\000\013ssh-ed25519\000\000\000\040' >"$tmp/wire"
+    printf '%s' "$1" | base64 -d >>"$tmp/wire" 2>/dev/null || return 1
+    [ "$(wc -c <"$tmp/wire" | tr -d '[:space:]')" = 51 ] || return 1
+    printf 'ssh-ed25519 %s' "$(base64 <"$tmp/wire" | tr -d '[:space:]')"
+  }
+  # checks SSH FILE SIGFILE KEY: SSH (ssh-keygen) verifies the SSH signature in SIGFILE over FILE
   # by the base64 ed25519 public key KEY.
   checks() {
-    base64 -d <"$3" >"$tmp/sig.bin" 2>/dev/null || return 1
-    # An ed25519 public key in DER: the SubjectPublicKeyInfo prefix, then the 32 raw bytes.
-    printf '\060\052\060\005\006\003\053\145\160\003\041\000' >"$tmp/pub.der"
-    printf '%s' "$4" | base64 -d >>"$tmp/pub.der" 2>/dev/null || return 1
-    "$1" pkeyutl -verify -pubin -keyform DER -inkey "$tmp/pub.der" -rawin \
-      -in "$2" -sigfile "$tmp/sig.bin" >/dev/null 2>&1
+    pub=$(sshpub "$4") || return 1
+    printf 'release@jumpkick.build namespaces="jk-release" %s\n' "$pub" >"$tmp/allowed"
+    "$1" -Y verify -f "$tmp/allowed" -I release@jumpkick.build -n jk-release -s "$3" <"$2" >/dev/null 2>&1
   }
-  # An openssl that verifies ed25519 (OpenSSL 3): the one on PATH, else Homebrew's or MacPorts'.
-  # macOS's own /usr/bin/openssl is LibreSSL, which cannot. Each is tried on RFC 8032's second
-  # test vector (the message "r").
+  # An ssh-keygen that verifies SSH signatures (OpenSSH 8.0 or later). macOS ships one;
+  # its openssl is LibreSSL and cannot verify ed25519, so this installer does not use openssl.
+  # Each candidate is tried on a throwaway signature over the one byte "r".
+  probe_pub='NpUN2+pjgcSreAb/AIlJjLVLvlgx4MhK2vI+r9BEnbA='
+  probe_sig='U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgNpUN2+pjgcSreAb/AIlJjLVLvlgx4MhK2vI+r9BEnbAAAAAKamstcmVsZWFzZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAECXMucBYnLH0I5hbsTQL044UUNkqrhnY10d/NuiNBzxV4R+xjKCE8kKqbYPOw9rr4mOw5l7zCzPT0FoxUL0iPQC'
   printf 'r' >"$tmp/probe"
-  printf '%s' 'kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==' >"$tmp/probe.sig"
-  ossl=""
-  for o in "$(command -v openssl 2>/dev/null || true)" /opt/homebrew/bin/openssl \
-      /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl \
-      /usr/local/bin/openssl /opt/local/bin/openssl; do
-    if [ -n "$o" ] && [ -x "$o" ] && checks "$o" "$tmp/probe" "$tmp/probe.sig" 'PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw='; then
-      ossl="$o"
+  printf '%s\n%s\n%s\n' '-----BEGIN SSH SIGNATURE-----' "$probe_sig" '-----END SSH SIGNATURE-----' >"$tmp/probe.sig"
+  sshk=""
+  for s in "$(command -v ssh-keygen 2>/dev/null || true)" /usr/bin/ssh-keygen; do
+    if [ -n "$s" ] && [ -x "$s" ] && checks "$s" "$tmp/probe" "$tmp/probe.sig" "$probe_pub"; then
+      sshk="$s"
       break
     fi
   done
-  [ -n "$ossl" ] || die "no openssl here verifies ed25519 signatures (macOS's /usr/bin/openssl is LibreSSL, which cannot): install OpenSSL 3 (on macOS: brew install openssl@3) and run this again"
+  [ -n "$sshk" ] || die "no ssh-keygen here verifies signatures (OpenSSH 8.0 or later): install OpenSSH (on Linux, the openssh-client package) and run this again"
 
-  # verify FILE SIG: the base64 signature SIG over FILE, by any trusted key.
+  # verify FILE SIG: the SSH signature SIG over FILE, by any trusted key.
   verify() {
-    base64 -d <"$2" >/dev/null 2>&1 || die "$2 is not base64"
+    grep -q '^-----BEGIN SSH SIGNATURE-----' "$2" || die "$(basename "$2") is not an SSH signature"
     for k in $keys; do
-      if checks "$ossl" "$1" "$2" "$k"; then
+      if checks "$sshk" "$1" "$2" "$k"; then
         return 0
       fi
     done

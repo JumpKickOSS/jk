@@ -3,9 +3,9 @@
 // replaces and `jk self rollback` undoes. The layout is docs/design/release.md's:
 //
 //	<base>/latest/LATEST                      version <v>\nissued <unix-seconds>\n
-//	<base>/latest/LATEST.sig                  ed25519 over LATEST, base64
+//	<base>/latest/LATEST.sig                  SSH signature over LATEST (ed25519, namespace jk-release)
 //	<base>/<v>/SHA256SUMS                     "<64 hex>  <name>" per artifact, LF
-//	<base>/<v>/SHA256SUMS.sig                 ed25519 over SHA256SUMS, base64
+//	<base>/<v>/SHA256SUMS.sig                 SSH signature over SHA256SUMS
 //	<base>/<v>/jk-<v>-<os>-<arch>.tar.gz      bin/jk, bin/jkd, bin/jk-gocacheprog, packs/… (.zip on Windows)
 //
 // A version directory never changes once published; LATEST is the only pointer that moves. The
@@ -122,28 +122,6 @@ func ParseKeys(s string) (Keys, error) {
 		out = append(out, ed25519.PublicKey(b))
 	}
 	return out, nil
-}
-
-// Verify checks sig (base64) over data against any key.
-func (k Keys) Verify(data, sig []byte) error {
-	if len(k) == 0 {
-		return errors.New("no release key is trusted: set JK_RELEASE_KEYS or [release] trusted-keys")
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
-	if err != nil {
-		return errors.New("the signature is not base64")
-	}
-	for _, pub := range k {
-		if ed25519.Verify(pub, data, raw) {
-			return nil
-		}
-	}
-	return errors.New("the signature matches no trusted release key")
-}
-
-// Sign is the signature (base64) a release's maintainers publish beside data.
-func Sign(priv ed25519.PrivateKey, data []byte) []byte {
-	return []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, data)) + "\n")
 }
 
 // Config is one install or update.

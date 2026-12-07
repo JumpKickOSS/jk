@@ -4,6 +4,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -38,15 +41,121 @@ func TestVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := []byte("version 1.0.0\nissued 1\n")
-	if err := ks.Verify(data, Sign(priv, data)); err != nil {
+	sig := Sign(priv, data)
+	if err := ks.Verify(data, sig); err != nil {
 		t.Fatal(err)
 	}
-	if err := ks.Verify([]byte("version 9.9.9\nissued 1\n"), Sign(priv, data)); err == nil {
-		t.Fatal("a signature over other bytes verified")
+	// The armor's line endings are not part of the signature.
+	if err := ks.Verify(data, []byte(strings.ReplaceAll(string(sig), "\n", "\r\n"))); err != nil {
+		t.Fatal(err)
 	}
-	if err := (Keys{}).Verify(data, Sign(priv, data)); err == nil {
-		t.Fatal("no keys verified")
+	for _, bad := range []struct {
+		name string
+		data []byte
+		sig  []byte
+		want string
+	}{
+		{"other bytes", []byte("version 9.9.9\nissued 1\n"), sig, "matches no trusted"},
+		{"raw ed25519", data, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, data)) + "\n"), "not an SSH signature"},
+		{"other namespace", data, signSSH(priv, "file", data), "matches no trusted"},
+		{"cut short", data, sig[:len(sig)/2], "not an SSH signature"},
+	} {
+		err := ks.Verify(bad.data, bad.sig)
+		if err == nil || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%s: %v", bad.name, err)
+		}
 	}
+	if err := (Keys{}).Verify(data, sig); err == nil || !strings.Contains(err.Error(), "no release key") {
+		t.Fatalf("no keys: %v", err)
+	}
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	if err := (Keys{other}).Verify(data, sig); err == nil {
+		t.Fatal("another key verified")
+	}
+}
+
+// TestSignMatchesOpenSSH checks both directions against the ssh-keygen the installers use.
+func TestSignMatchesOpenSSH(t *testing.T) {
+	ssh := sshKeygen(t)
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	data := []byte("version 1.0.0\nissued 1\n")
+	dir := t.TempDir()
+	msg := filepath.Join(dir, "msg")
+	if err := os.WriteFile(msg, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sig := filepath.Join(dir, "msg.sig")
+	if err := os.WriteFile(sig, Sign(priv, data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	allowed := filepath.Join(dir, "allowed")
+	line := "release@jumpkick.build namespaces=\"" + sigNamespace + "\" " + openSSHPublic(pub) + "\n"
+	if err := os.WriteFile(allowed, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(ssh, "-Y", "verify", "-f", allowed, "-I", "release@jumpkick.build", "-n", sigNamespace, "-s", sig)
+	cmd.Stdin = strings.NewReader(string(data))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen rejected a signature Sign wrote: %v\n%s", err, out)
+	}
+
+	// A second file: ssh-keygen -Y sign will not overwrite an existing .sig, and still exits 0.
+	msg2 := filepath.Join(dir, "msg2")
+	if err := os.WriteFile(msg2, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, "key")
+	if out, err := exec.Command(ssh, "-t", "ed25519", "-f", key, "-N", "", "-q", "-C", "").CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen -t: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(ssh, "-Y", "sign", "-f", key, "-n", sigNamespace, msg2).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen -Y sign: %v\n%s", err, out)
+	}
+	theirPub, err := os.ReadFile(key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirKey, err := parseOpenSSHPublic(string(theirPub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirSig, err := os.ReadFile(msg2 + ".sig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (Keys{theirKey}).Verify(data, theirSig); err != nil {
+		t.Fatalf("a signature ssh-keygen wrote: %v", err)
+	}
+	// The same signature must not verify over one changed byte.
+	changed := append([]byte{}, data...)
+	changed[0] ^= 1
+	if err := (Keys{theirKey}).Verify(changed, theirSig); err == nil {
+		t.Fatal("a changed message verified")
+	}
+}
+
+func parseOpenSSHPublic(line string) (ed25519.PublicKey, error) {
+	f := strings.Fields(line)
+	if len(f) < 2 || f[0] != sshEd25519 {
+		return nil, errNotSSH
+	}
+	blob, err := base64.StdEncoding.DecodeString(f[1])
+	if err != nil {
+		return nil, err
+	}
+	return parseEd25519Key(blob)
+}
+
+func sshKeygen(t *testing.T) string {
+	t.Helper()
+	if p, err := exec.LookPath("ssh-keygen"); err == nil {
+		return p
+	}
+	if _, err := os.Stat("/usr/bin/ssh-keygen"); err == nil {
+		return "/usr/bin/ssh-keygen"
+	}
+	t.Fatal("ssh-keygen is not installed")
+	return ""
 }
 
 func TestUnpackRefusesEscapes(t *testing.T) {

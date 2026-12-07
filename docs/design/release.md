@@ -18,9 +18,9 @@ files by `scripts/release/channels.sh` ("Homebrew tap and Scoop bucket").
 
 ```
 <base>/latest/LATEST                       version <v>\nissued <unix-seconds>\n   (exactly two LF lines)
-<base>/latest/LATEST.sig                   base64 ed25519 signature over LATEST
+<base>/latest/LATEST.sig                   SSH signature over LATEST (ed25519, namespace jk-release)
 <base>/<v>/SHA256SUMS                      "<64 lowercase hex>  <name>\n" per archive, sorted, no duplicates
-<base>/<v>/SHA256SUMS.sig                  base64 ed25519 signature over SHA256SUMS
+<base>/<v>/SHA256SUMS.sig                  SSH signature over SHA256SUMS (ed25519, namespace jk-release)
 <base>/<v>/jk-<v>-<os>-<arch>.tar.gz       linux, darwin × amd64, arm64
 <base>/<v>/jk-<v>-windows-<arch>.zip       windows × amd64, arm64
 <base>/<v>/jk-pack-java-<v>.tar.gz         the Java pack's jars, plugin bundles and guard packs (every platform)
@@ -195,8 +195,12 @@ took 1 min 53 s at load 34.
 ## Signing
 
 1. **ed25519, mandatory.** The clients and both installers check `LATEST.sig` and `SHA256SUMS.sig`
-   before they use anything those files name, and an update with no trusted key is refused. The
-   trusted keys are the union of:
+   before they use anything those files name, and an update with no trusted key is refused. Each
+   file is an SSH signature (PROTOCOL.sshsig): namespace `jk-release`, hash sha512, the ed25519
+   release key. The installers check it with `ssh-keygen -Y verify` (OpenSSH 8.0 or later, which
+   macOS and Windows already ship; Linux installs `openssh-client`). `jk` checks the same bytes
+   with `crypto/ed25519` and does not run `ssh-keygen`. A raw ed25519 signature is refused.
+   The trusted keys are the union of:
    - `JK_RELEASE_KEYS`;
    - `[release] trusted-keys` in `<home>/config.toml`;
    - the keys built in.
@@ -299,11 +303,11 @@ gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s
 
 ## Installing
 
-- `install.sh` needs POSIX sh, curl or wget, openssl, tar, and sha256sum or shasum.
-  `JK_INSTALL_PLATFORM=<os>/<arch>` installs another platform's build.
+- `install.sh` needs POSIX sh, curl or wget, ssh-keygen (OpenSSH 8.0 or later), tar, and sha256sum
+  or shasum. `JK_INSTALL_PLATFORM=<os>/<arch>` installs another platform's build.
 - `install.ps1` runs on Windows PowerShell 5.1 (TLS 1.2 forced) and on PowerShell 7 on any OS. It
-  uses `openssl` on PATH or Git for Windows' copy, because PowerShell has no ed25519. It unpacks a
-  `.zip` with `Expand-Archive` and a `.tar.gz` with `tar`.
+  uses `ssh-keygen` from the Windows OpenSSH Client, else on PATH, else Git for Windows' copy. It
+  unpacks a `.zip` with `Expand-Archive` and a `.tar.gz` with `tar`.
 - **Homebrew and Scoop.** The release's `jk.rb` and `jk.json` pin each archive's digest from the
   verified `SHA256SUMS`. Scoop's `autoupdate` reads the next version's `SHA256SUMS`.
 - `jk self update` refuses to run from a package manager's install and names that manager's update
@@ -657,10 +661,12 @@ without being read.
       Java pack is fetched on first use; a Go module builds and `$H/.jk/pack-payloads` stays absent;
       a Java project is made and builds, the first Java command's notes (`jk new` since 0.71.0)
       say `first use of the java pack $V`, and `jk pack list` then says `installed $V`.
-    - An update (from 0.70.1 on): a home on the previous release that built a Java project, `jk self
-      update` says `Updated jk <previous> → $V` and that it fetches the Java pack's `$V` files; that
-      project builds and `jk guard` passes in it with its `jk-guards.toml` untouched.
-    - macOS: the same, with OpenSSL 3 on PATH (`brew install openssl@3`).
+    - An update from the previous release, when that release's signatures are SSH signatures too: a
+      home on it that built a Java project, `jk self update` says `Updated jk <previous> → $V` and
+      that it fetches the Java pack's `$V` files; that project builds and `jk guard` passes in it
+      with its `jk-guards.toml` untouched. A home on 0.71.0 or earlier cannot `jk self update`
+      across the change to SSH signatures: run the installer again.
+    - macOS: the same. `/usr/bin/ssh-keygen` verifies the signatures.
     - Windows: `$env:JK_HOME="$env:TEMP\jk-clean"; irm https://jumpkick.build/install.ps1 | iex`, then
       `jk --version`, `Get-AuthenticodeSignature $env:JK_HOME\bin\jk.exe` (Valid) and a Java build.
     - The SDK: `curl -fsSI https://jumpkick.build/repo/cc/jumpkick/jk-plugin-sdk/$V/jk-plugin-sdk-$V.pom`

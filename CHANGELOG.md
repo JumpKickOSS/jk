@@ -25,6 +25,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   manifests and locks by change time and inode (Linux, macOS) or by content (Windows).
 
 **Changed.**
+- **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and
+  `SHA256SUMS.sig` are SSH signatures (ed25519, namespace `jk-release`) by the same release key.
+  macOS needs nothing from Homebrew, and Windows needs no Git install when the OpenSSH Client
+  feature is on. An install from 0.71.0 or earlier cannot `jk self update` to this release: run
+  the installer again.
 - **`jk new` and `jk import` write jk's `jk.toml` format directly, and jk ships no manifest rewriter**
   (`packs/java/bin/jk-manifest-rewrite` is gone). A `jk.toml` still in the Java-only jk's flat form
   is refused: run `jk import` again on its `pom.xml` or `build.gradle*`, or move its keys under
