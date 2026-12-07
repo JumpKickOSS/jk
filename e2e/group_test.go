@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,8 +9,8 @@ import (
 	"testing"
 )
 
-// A group root ([workspaces]) runs a verb over its members, one job each in the order the root
-// lists them: the excluded member is named with its reason and the profile that adds it back; -p
+// A group root ([workspaces]) runs a verb over its members, one job each, all at once, printed in
+// the order the root lists them: the excluded member is named with its reason and the profile that adds it back; -p
 // with that profile runs it, and its failure fails the run without stopping the others; -m picks
 // members by name; jk clean cleans each; a verb that belongs to one workspace is refused; a listed
 // member with no project refuses the run.
@@ -59,13 +60,26 @@ include = ["gamma"]
 	}
 	var finish map[string]any
 	var members []string
+	jobs := map[string]float64{} // member -> the job its rows name
 	for _, ev := range events(t, r.stdout) {
 		switch ev["type"] {
 		case "group-member":
 			members = append(members, ev["member"].(string))
 		case "group-finish":
 			finish = ev
+		default:
+			// Every member's rows follow its group-member row, none of another member's among them.
+			if job, ok := ev["job"].(float64); ok && len(members) > 0 {
+				m := members[len(members)-1]
+				if was, seen := jobs[m]; seen && was != job {
+					t.Errorf("rows of job %v among %s's (job %v)", job, m, was)
+				}
+				jobs[m] = job
+			}
 		}
+	}
+	if len(jobs) != 2 || jobs["libs/alpha"] == jobs["libs/beta"] {
+		t.Errorf("jobs per member %v, want one each", jobs)
 	}
 	if !slices.Equal(members, []string{"libs/alpha", "libs/beta"}) {
 		t.Errorf("group-member rows %v, want libs/alpha then libs/beta", members)
@@ -104,6 +118,36 @@ include = ["gamma"]
 	r = e.jk(root, "run")
 	if r.code != 2 || !strings.Contains(r.stderr, "groups workspaces; jk run runs one program") {
 		t.Errorf("run at the group root: want refused with exit 2: %s", r)
+	}
+
+	// The members' jobs run together: each one's test waits for the other's to have started.
+	marks := t.TempDir()
+	for _, name := range []string{"alpha", "beta"} {
+		other := map[string]string{"alpha": "beta", "beta": "alpha"}[name]
+		write(t, filepath.Join(root, "libs", name, name+"_test.go"), fmt.Sprintf(`package %s
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestMeetsTheOther(t *testing.T) {
+	if err := os.WriteFile(filepath.Join(%q, %q), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(%q, %q)); err == nil {
+			return
+		}
+	}
+	t.Fatal("the other member's test never started")
+}
+`, name, marks, name, marks, other))
+	}
+	if r = e.jk(root, "test"); r.code != 0 {
+		t.Errorf("test at the group root, each member's test waiting for the other's: %s", r)
 	}
 
 	write(t, filepath.Join(root, "jk.toml"), "[workspaces]\nmembers = [\"libs/*\", \"gone\"]\n")

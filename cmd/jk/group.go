@@ -3,13 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -17,7 +21,7 @@ import (
 
 // A verb at a group root (a jk.toml whose [workspaces] lists self-contained workspaces) runs in
 // every member the selection names, each exactly as `jk -C <member> <verb>` runs it: one job per
-// member on jkd's one scheduler, one after another in the order the root lists them, then one
+// member, all at once on jkd's one scheduler, printed in the order the root lists them, then one
 // line totals them. -m names members (paths or names) in place of a workspace's members; a -p
 // naming one of the root's profiles picks the members and any other -p reaches every member as
 // written. A member that fails does not stop the others; the run fails with the first failure's
@@ -56,7 +60,7 @@ func (c *client) overGroups(cmds []*args.Command) {
 			run, verb := cmd.Run, cmd.Name
 			cmd.Run = func(ctx context.Context, inv *args.Invocation) int {
 				if root, ok := c.groupRoot(inv); ok {
-					return c.runGroup(ctx, inv, verb, root, run)
+					return c.runGroup(ctx, inv, verb, root)
 				}
 				return run(ctx, inv)
 			}
@@ -91,15 +95,90 @@ func (c *client) groupRoot(inv *args.Invocation) (string, bool) {
 	return dir, true
 }
 
-// groupOutcome is what one member's run came to.
-type groupOutcome struct {
+// memberRun is one member's run at a group root: what it printed, in the order it printed it on
+// either stream, and its exit code once done is closed.
+type memberRun struct {
 	member protocol.GroupMember
+	mu     sync.Mutex
+	chunks []memberChunk
+	sig    chan os.Signal
+	done   chan struct{}
 	code   int
 }
 
-// runGroup runs verb over the members of the group root at root: run is the verb's own Run,
-// called once per member with the member's directory and without the group's selection.
-func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root string, run func(context.Context, *args.Invocation) int) int {
+// memberChunk is one write of a member's run: to stderr when err.
+type memberChunk struct {
+	err bool
+	b   []byte
+}
+
+// memberStream is one of a member's streams, kept in the member's write order.
+type memberStream struct {
+	r   *memberRun
+	err bool
+}
+
+func (w memberStream) Write(b []byte) (int, error) {
+	w.r.mu.Lock()
+	w.r.chunks = append(w.r.chunks, memberChunk{err: w.err, b: slices.Clone(b)})
+	w.r.mu.Unlock()
+	return len(b), nil
+}
+
+// replay writes what the member printed to out and errOut, in the order it printed it.
+func (r *memberRun) replay(out, errOut io.Writer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ch := range r.chunks {
+		if ch.err {
+			_, _ = errOut.Write(ch.b)
+		} else {
+			_, _ = out.Write(ch.b)
+		}
+	}
+	r.chunks = nil
+}
+
+// forMember is a client that runs one member of a group root beside the others: it writes to r's
+// streams and hears interrupts on r's channel. Its output is decided as the group's (the same
+// terminals, colours and widths) but never live: no region, title, status or notification, since
+// it is printed when the members before it are.
+func (c *client) forMember(r *memberRun, cancel context.CancelFunc) *client {
+	env := c.env
+	return &client{
+		stdout: memberStream{r: r}, stderr: memberStream{r: r, err: true},
+		lockUpdate: c.lockUpdate, skipTests: c.skipTests,
+		env: func(k string) (string, bool) {
+			if k == "JK_NONINTERACTIVE" {
+				return "1", true
+			}
+			return env(k)
+		},
+		environ: c.environ, terminal: c.terminal, dial: c.dial, getwd: c.getwd,
+		interrupts: r.sig, windows: c.windows, now: c.now, size: c.size,
+		exit:       func(int) { cancel() },
+		detectNerd: c.nerd, homeDir: c.homeDir, services: c.services, journal: c.journal,
+		runHook: c.runHook, runUpdated: c.runUpdated, startProgram: c.startProgram,
+	}
+}
+
+// memberVerb is verb's own Run in mc's command tree.
+func (mc *client) memberVerb(verb string) func(context.Context, *args.Invocation) int {
+	for _, cmd := range mc.commands() {
+		if cmd.Name == verb {
+			return cmd.Run
+		}
+	}
+	return nil
+}
+
+// runGroup runs verb over the members of the group root at root, every member's job submitted at
+// once: jkd runs them together on its one scheduler, under its slots and its memory leases, so
+// nothing here bounds how many run. What each member prints is held and printed, whole, in the
+// order the root lists the members, as soon as it and every member before it are done; a live
+// terminal shows one line of how many are done meanwhile. A member that fails does not stop the
+// others; an interrupt reaches every member's job.
+func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root string) int {
 	title := strings.ToUpper(verb[:1]) + verb[1:]
 	d := c.decide(inv, true)
 	con := c.console(d)
@@ -143,49 +222,80 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 		base = base.Without("profile")
 	}
 	start := time.Now()
-	var outcomes []groupOutcome
-	for _, m := range g.Run {
-		if ctx.Err() != nil {
-			break
-		}
-		if printer != nil {
-			_ = printer.Emit("group-member", output.F("verb", verb), output.F("member", m.Path), output.F("dir", m.Dir))
-		} else {
-			con.Out(tui.Chip(t, tui.IconPlay, tui.Work, title, m.Path))
-		}
-		code := run(ctx, base.WithValue("dir", m.Dir))
-		outcomes = append(outcomes, groupOutcome{member: m, code: code})
-		if code == tui.ExitInterrupted {
-			break
-		}
+	runs := make([]*memberRun, len(g.Run))
+	var running sync.Map // *memberRun -> struct{}: members whose run has not ended
+	restore := c.handleSignals(func(s os.Signal) {
+		running.Range(func(k, _ any) bool {
+			select {
+			case k.(*memberRun).sig <- s:
+			default:
+			}
+			return true
+		})
+	})
+	defer restore()
+	for i, m := range g.Run {
+		r := &memberRun{member: m, sig: make(chan os.Signal, 2), done: make(chan struct{})}
+		runs[i] = r
+		running.Store(r, struct{}{})
+		mctx, cancel := context.WithCancel(ctx)
+		mc := c.forMember(r, cancel)
+		go func() {
+			defer close(r.done)
+			defer cancel()
+			defer running.Delete(r)
+			mc.startHub()
+			run := mc.memberVerb(verb)
+			if run == nil {
+				r.code = tui.ExitFailure
+				_, _ = fmt.Fprintf(mc.stderr, "jk: no verb %s\n", verb)
+				return
+			}
+			r.code = run(mctx, base.WithValue("dir", m.Dir))
+		}()
 	}
+	region := term.NewRegion(c.stdout, term.ParkInRow, d.Out.Live && !d.Machine).WithSize(c.termSize())
+	stopLine := c.groupLine(region, t, title, runs, start)
+	for _, r := range runs {
+		<-r.done
+		stopLine(func() {
+			if printer != nil {
+				_ = printer.Emit("group-member", output.F("verb", verb), output.F("member", r.member.Path), output.F("dir", r.member.Dir))
+			} else {
+				con.Out(tui.Chip(t, tui.IconPlay, tui.Work, title, r.member.Path))
+			}
+			r.replay(c.stdout, c.stderr)
+		})
+	}
+	stopLine(nil)
 	took := time.Since(start)
 	exit := tui.ExitOK
-	var ok, failed, notRun []string
-	for _, o := range outcomes {
-		if o.code == tui.ExitOK {
-			ok = append(ok, o.member.Path)
+	var ok, failed, interrupted []string
+	for _, r := range runs {
+		switch r.code {
+		case tui.ExitOK:
+			ok = append(ok, r.member.Path)
 			continue
+		case tui.ExitInterrupted:
+			interrupted = append(interrupted, r.member.Path)
+		default:
+			failed = append(failed, r.member.Path)
 		}
-		failed = append(failed, o.member.Path)
 		if exit == tui.ExitOK {
-			exit = o.code
+			exit = r.code
 		}
 	}
-	for _, m := range g.Run[len(outcomes):] {
-		notRun = append(notRun, m.Path)
-	}
-	if len(notRun) > 0 && exit == tui.ExitOK {
+	if len(interrupted) > 0 {
 		exit = tui.ExitInterrupted
 	}
-	total := groupTotal(filepath.Base(g.Root), len(g.Run), failed, notRun, took)
+	total := groupTotal(filepath.Base(g.Root), len(g.Run), failed, interrupted, took)
 	if printer != nil {
 		skipped := map[string]string{}
 		for _, m := range g.Skipped {
 			skipped[m.Path] = m.ExcludedBecause
 		}
 		_ = printer.Emit("group-finish", output.F("verb", verb), output.F("success", exit == tui.ExitOK), output.F("exitCode", exit),
-			output.F("ok", ok), output.F("failed", failed), output.F("notRun", notRun), output.F("skipped", skipped),
+			output.F("ok", ok), output.F("failed", failed), output.F("interrupted", interrupted), output.F("skipped", skipped),
 			output.F("durationMs", took.Milliseconds()))
 		return exit
 	}
@@ -197,9 +307,75 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 	return exit
 }
 
-// groupTotal is the total's text: `examples · 12 workspaces · 1m4s`, or what failed and what did
-// not run.
-func groupTotal(group string, n int, failed, notRun []string, took time.Duration) string {
+// groupLine paints, on a live terminal, one line of how many of runs are done and which listed
+// member the printing waits for, every 200 ms. The returned func lifts the line, calls print
+// (when not nil) and paints it again; called with nil it lifts the line for good.
+func (c *client) groupLine(region *term.Region, t tui.Theme, title string, runs []*memberRun, start time.Time) func(print func()) {
+	if !region.Live() {
+		return func(print func()) {
+			if print != nil {
+				print()
+			}
+		}
+	}
+	var mu sync.Mutex
+	stopped := false
+	paint := func() {
+		n, head := 0, ""
+		for _, r := range runs {
+			select {
+			case <-r.done:
+				n++
+				continue
+			default:
+			}
+			if head == "" {
+				head = r.member.Path
+			}
+		}
+		line := fmt.Sprintf("%d of %d done", n, len(runs))
+		if head != "" {
+			line += " · " + head
+		}
+		_ = region.Paint([]string{tui.Chip(t, tui.IconPlay, tui.Work, title, line+" · "+tui.Human(time.Since(start)))}, 0)
+	}
+	done := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(200 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				mu.Lock()
+				if !stopped {
+					paint()
+				}
+				mu.Unlock()
+			}
+		}
+	}()
+	return func(print func()) {
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped {
+			return
+		}
+		_ = region.Lift(0)
+		if print == nil {
+			stopped = true
+			close(done)
+			return
+		}
+		print()
+		paint()
+	}
+}
+
+// groupTotal is the total's text: `examples · 12 workspaces · 1m4s`, or what failed and what was
+// interrupted.
+func groupTotal(group string, n int, failed, interrupted []string, took time.Duration) string {
 	var b strings.Builder
 	noun := "workspaces"
 	if n == 1 {
@@ -209,8 +385,8 @@ func groupTotal(group string, n int, failed, notRun []string, took time.Duration
 	if len(failed) > 0 {
 		fmt.Fprintf(&b, ", %d failed: %s", len(failed), strings.Join(failed, ", "))
 	}
-	if len(notRun) > 0 {
-		fmt.Fprintf(&b, "; not run: %s", strings.Join(notRun, ", "))
+	if len(interrupted) > 0 {
+		fmt.Fprintf(&b, "; interrupted: %s", strings.Join(interrupted, ", "))
 	}
 	b.WriteString(" · " + tui.Human(took))
 	return b.String()
