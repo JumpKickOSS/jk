@@ -39,7 +39,10 @@
 // detached (in its own session on Unix; a detached process group on Windows) with stdio on the
 // log file, and polls until the socket accepts, failing early with the log's tail if the child
 // exits non-zero. A child that exits 0 lost the election to a concurrent spawn, and the poll
-// connects to the winner. The executable is DialOptions.Exe, else $JK_DAEMON_EXE, else `jkd` beside
+// connects to the winner. A child of this Dial that is not the daemon that answered its hello (it
+// lost, or was still starting when the winner answered) is killed and reaped before Dial returns,
+// so no spawned process outlives a Dial that did not need it; one that ever answered a hello is a
+// daemon and is left alone. The executable is DialOptions.Exe, else $JK_DAEMON_EXE, else `jkd` beside
 // the running executable.
 //
 // DialOptions.Start, when set, comes before the spawn: it starts the daemon some other way (the

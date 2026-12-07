@@ -77,18 +77,38 @@ func Dial(ctx context.Context, o DialOptions) (*rpc.Conn, *protocol.HelloResult,
 	p := Paths(o.Home)
 	kind := resolveTransport(o.Transport)
 	takeovers, spawned := 0, false
+	// The jkds this Dial spawned. One that answered a hello is a daemon (it may be draining with
+	// other clients' jobs) and is never dismissed; the rest are, once the daemon that answers is
+	// known.
+	var mine []*child
+	answered := map[int]bool{}
+	spawn := func(start func(context.Context, DialOptions, DaemonPaths, string) (*child, error)) error {
+		c, err := start(ctx, o, p, kind)
+		if c != nil {
+			mine = append(mine, c)
+		}
+		return err
+	}
 	for {
 		conn, hr, err := connectHello(ctx, o, p, kind)
+		if hr != nil {
+			answered[hr.PID] = true
+		}
 		switch {
 		case err == nil && hr.Draining && o.Spawn && o.Purpose == protocol.PurposeConnect && takeovers < maxTakeovers:
 			// Caught a daemon in the moment it began to drain: it no longer listens, start a successor.
 			conn.Close()
 			takeovers++
-			if err := spawnAndWait(ctx, o, p, kind); err != nil {
+			if err := spawn(spawnAndWait); err != nil {
 				return nil, nil, err
 			}
 			continue
 		case err == nil:
+			for _, c := range mine {
+				if !answered[c.proc.Pid] {
+					c.dismiss(hr.PID)
+				}
+			}
 			return conn, hr, nil
 		case errors.Is(err, errNoAnswer):
 			if !o.Spawn || spawned {
@@ -98,7 +118,7 @@ func Dial(ctx context.Context, o DialOptions) (*rpc.Conn, *protocol.HelloResult,
 				return nil, nil, fmt.Errorf("%w (%s)", ErrNoDaemon, p.Home)
 			}
 			spawned = true
-			if err := startAndWait(ctx, o, p, kind); err != nil {
+			if err := spawn(startAndWait); err != nil {
 				return nil, nil, err
 			}
 		case rpc.IsCode(err, rpc.CodeVersionSkew):
@@ -112,7 +132,7 @@ func Dial(ctx context.Context, o DialOptions) (*rpc.Conn, *protocol.HelloResult,
 			if err := askToDrain(ctx, conn, o); err != nil {
 				return nil, nil, fmt.Errorf("transport: asking the jkd of another version to drain: %w", err)
 			}
-			if err := spawnAndWait(ctx, o, p, kind); err != nil {
+			if err := spawn(spawnAndWait); err != nil {
 				return nil, nil, err
 			}
 		default:

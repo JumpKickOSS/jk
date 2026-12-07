@@ -58,30 +58,33 @@ func daemonEnv(environ []string, kind string) []string {
 
 // startAndWait asks o.Start (when set) to start the daemon some other way and waits as long as it
 // says for the endpoint; when Start declines, fails, or the endpoint stays silent that long, it
-// spawns a detached jkd and waits for that. The election keeps one daemon either way.
-func startAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string) error {
+// spawns a detached jkd and waits for that. The election keeps one daemon either way. The child it
+// spawned, if any, is returned for Dial to dismiss once it knows who answered.
+func startAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string) (*child, error) {
 	if o.Start != nil {
 		if wait, err := o.Start(ctx); err == nil && wait > 0 {
 			if err := waitReady(ctx, p, kind, nil, -1, wait); err == nil || ctx.Err() != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	return spawnAndWait(ctx, o, p, kind)
 }
 
-// spawnAndWait starts a detached daemon for the home and waits until its endpoint accepts.
-func spawnAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string) error {
+// spawnAndWait starts a detached daemon for the home and waits until its endpoint accepts. The
+// endpoint may be another spawn's (a concurrent client's child won the election): the child is
+// returned for Dial to dismiss.
+func spawnAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string) (*child, error) {
 	exe, err := DaemonExe(o.Exe)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := ensurePrivateDir(p.Dir); err != nil {
-		return fmt.Errorf("transport: daemon directory: %w", err)
+		return nil, fmt.Errorf("transport: daemon directory: %w", err)
 	}
 	logf, err := os.OpenFile(p.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return fmt.Errorf("transport: daemon log: %w", err)
+		return nil, fmt.Errorf("transport: daemon log: %w", err)
 	}
 	logStart, _ := logf.Seek(0, 2)
 	cmd := exec.Command(exe, append(DaemonArgs(p.Home), o.SpawnArgs...)...)
@@ -91,12 +94,44 @@ func spawnAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string
 	detach(cmd)
 	if err := withoutStrays(cmd.Start); err != nil {
 		logf.Close()
-		return fmt.Errorf("transport: starting %s: %w", exe, err)
+		return nil, fmt.Errorf("transport: starting %s: %w", exe, err)
 	}
 	logf.Close() // the child has its own handle
 	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	return waitReady(ctx, p, kind, exited, logStart, o.ReadyTimeout)
+	done := make(chan struct{})
+	go func() { exited <- cmd.Wait(); close(done) }()
+	c := &child{proc: cmd.Process, done: done}
+	return c, waitReady(ctx, p, kind, exited, logStart, o.ReadyTimeout)
+}
+
+// child is a jkd this client spawned.
+type child struct {
+	proc *os.Process
+	done <-chan struct{} // closed once it has exited and been reaped
+}
+
+// dismissWithin bounds how long Dial waits for a dismissed child to be reaped.
+const dismissWithin = 5 * time.Second
+
+// dismiss stops the child unless it is the daemon that answered (pid): a child that lost the
+// election exits by itself once it gets there, but one still starting when the winner answered (an
+// exec slowed by a first-run code check on macOS) reaches the election later and, should the
+// winner have stopped meanwhile, wins it and serves a home its client no longer uses. It is
+// killed and reaped, so no process this Dial spawned outlives it unless it is the daemon.
+func (c *child) dismiss(pid int) {
+	if c == nil || c.proc.Pid == pid {
+		return
+	}
+	select {
+	case <-c.done:
+		return
+	default:
+	}
+	_ = c.proc.Kill()
+	select {
+	case <-c.done:
+	case <-time.After(dismissWithin):
+	}
 }
 
 // startingCap is how long a spawned jkd that is still running may take to accept, past the

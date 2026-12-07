@@ -1,13 +1,16 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -470,6 +473,54 @@ func TestResolveTransport(t *testing.T) {
 // TestDialStart: a Start that started the daemon (a service manager) replaces the spawn, and Dial
 // waits as long as it says for the endpoint; a Start that declined or failed, or whose daemon
 // stays silent that long, leaves the spawn.
+// A jkd this Dial spawned that is not the daemon that answered (it lost the election, or is still
+// starting when a concurrent spawn's winner answers) is stopped and reaped before Dial returns: on
+// the Mac a loser still starting after TestSpawnEndToEnd stopped the winner wrote into the home
+// as the test removed it, and one that late can win the election and serve a home nobody uses.
+func TestDialDismissesItsChildWhenAnotherDaemonAnswers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in daemon is a shell script")
+	}
+	home := t.TempDir()
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	script := filepath.Join(t.TempDir(), "jkd")
+	// A daemon that never reaches the election: it records its pid and sleeps.
+	body := "#!/bin/sh\necho $$ > '" + pidFile + "'\nexec sleep 60\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	// Another client's daemon wins once the child is running.
+	go func() {
+		for ctx.Err() == nil {
+			if b, err := os.ReadFile(pidFile); err == nil && len(bytes.TrimSpace(b)) > 0 {
+				serveHello(t, home, defaultTransport, "1")
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	conn, hr, err := Dial(ctx, DialOptions{Home: home, Version: "1", Spawn: true, Exe: script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	b, _ := os.ReadFile(pidFile)
+	pid, err := strconv.Atoi(string(bytes.TrimSpace(b)))
+	if err != nil {
+		t.Fatalf("child pid %q: %v", b, err)
+	}
+	if hr.PID == pid {
+		t.Fatalf("the child answered (pid %d)", pid)
+	}
+	p, _ := os.FindProcess(pid)
+	if err := p.Signal(syscall.Signal(0)); err == nil {
+		_ = p.Kill()
+		t.Fatalf("the spawned jkd (pid %d) outlived a Dial another daemon (pid %d) answered", pid, hr.PID)
+	}
+}
+
 func TestDialStart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
