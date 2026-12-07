@@ -17,7 +17,7 @@ import (
 // in jiffies of 4 ms, so a write and a chmod microseconds after the stamp leave it standing. The
 // racy window covers that tick (a probe never gives under 50 ms), so the test keeps a small window
 // and waits it out before the digest it expects remembered, as a real build's next stat would
-// (a window of zero failed on daybreak-wsl, JK-JX8T4).
+// (a window of zero failed on a WSL2 test host, JK-JX8T4).
 func TestSumFileSeesSameSizeEditWithRestoredMtime(t *testing.T) {
 	cases := []struct {
 		name  string

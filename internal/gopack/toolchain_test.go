@@ -301,7 +301,7 @@ func TestInspectHome(t *testing.T) {
 	}
 }
 
-// goEnvValues is `go env` of keys, one value per line: a GOROOT may hold a space (daybreak's
+// goEnvValues is `go env` of keys, one value per line: a GOROOT may hold a space (a Windows test host's
 // C:\Program Files\Go, which split on spaces failed TestFindInstallsRealGo, JK-JX8T4).
 func goEnvValues(t *testing.T, goBin string, keys ...string) []string {
 	t.Helper()
