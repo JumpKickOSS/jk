@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -301,6 +302,9 @@ func (h *Host) acquire(ctx context.Context) (*hostConn, error) {
 		}
 		if h.ep != nil && h.ep.alive() {
 			h.inflight++
+			if planHoldsFrom(ctx).take(h) {
+				h.inflight++ // the plan's hold, let go when the plan ends
+			}
 			c := h.ep
 			h.mu.Unlock()
 			return c, nil
@@ -349,6 +353,54 @@ func (h *Host) descriptor(ctx context.Context) (protocol.Descriptor, error) {
 		return *d, nil
 	}
 	return h.Describe(ctx)
+}
+
+// planHolds are the hosts one plan has called, each held (counted in flight) from its first call
+// until the plan ends: a host answers plan/actions from what member/read and deps/resolve told it,
+// so one that exited between them (asked to yield by a waiting lease, or past the idle bound,
+// while a group root's members plan at once) came back without them ("member . was not read").
+// A plan answered from the plan cache calls no host and holds none.
+type planHolds struct {
+	mu    sync.Mutex
+	ended bool
+	held  []*Host
+}
+
+type planHoldsKey struct{}
+
+func withPlanHolds(ctx context.Context, ph *planHolds) context.Context {
+	return context.WithValue(ctx, planHoldsKey{}, ph)
+}
+
+func planHoldsFrom(ctx context.Context) *planHolds {
+	ph, _ := ctx.Value(planHoldsKey{}).(*planHolds)
+	return ph
+}
+
+// take says whether h is to be held for the plan: its first call in a plan not yet ended. Called
+// with h.mu held.
+func (ph *planHolds) take(h *Host) bool {
+	if ph == nil {
+		return false
+	}
+	ph.mu.Lock()
+	defer ph.mu.Unlock()
+	if ph.ended || slices.Contains(ph.held, h) {
+		return false
+	}
+	ph.held = append(ph.held, h)
+	return true
+}
+
+// end lets go of every host the plan holds; a call after it holds nothing more.
+func (ph *planHolds) end() {
+	ph.mu.Lock()
+	held := ph.held
+	ph.ended, ph.held = true, nil
+	ph.mu.Unlock()
+	for _, h := range held {
+		h.release()
+	}
 }
 
 // Hold keeps the host running until release is called, starting it if it is not: a caller whose

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/protocol"
 )
 
 // A lease that waits on room a busy host holds asks the host to yield; the host exits as soon as
@@ -94,6 +95,65 @@ func TestYieldAskedOfABusyHostTakesEffectWhenItGoesIdle(t *testing.T) {
 			}
 			if host.Status().Running {
 				t.Error("the host asked to yield still runs")
+			}
+		})
+	}
+}
+
+// A plan holds every host it calls from its first call to its end: a yield asked between two of
+// its calls (the host idle for an instant between member/read and plan/actions, as when a group
+// root's members plan at once and their hosts' leases fill the budget) stops the host only once
+// the plan ends, so the plan's later calls find what its earlier ones told the host. Outside a
+// plan the same yield stops the idle host at once.
+func TestAPlanHoldsTheHostsItCalls(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		plan     bool
+		wantStop bool // the yield between the calls stops the host before the second call
+	}{
+		{"in a plan", true, false},
+		{"outside a plan", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWS(t, nil)
+			w.register("toy", 600_000)
+			m := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+			host, err := w.m.Host("toy")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			holds := &planHolds{}
+			if tc.plan {
+				ctx = withPlanHolds(ctx, holds)
+			}
+			read := func() {
+				t.Helper()
+				if _, err := host.ReadMember(ctx, protocol.MemberReadParams{Member: m.ID, Dir: m.Dir, Tables: m.Tables}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			read()
+			hostResident{host}.Yield()
+			if stopped := !host.Status().Running; stopped != tc.wantStop {
+				t.Fatalf("after a yield between two calls the host stopped: %v, want %v", stopped, tc.wantStop)
+			}
+			read()
+			if got, want := host.Status().Starts, map[bool]int{true: 1, false: 2}[tc.plan]; got != want {
+				t.Errorf("host started %d times, want %d", got, want)
+			}
+			holds.end()
+			if tc.plan {
+				deadline := time.Now().Add(10 * time.Second)
+				for host.Status().Running && time.Now().Before(deadline) {
+					time.Sleep(5 * time.Millisecond)
+				}
+				if host.Status().Running {
+					t.Error("the host asked to yield during the plan still runs after the plan ended")
+				}
+			}
+			if read(); host.Status().Inflight != 0 {
+				t.Errorf("a call after the plan ended left %d in flight", host.Status().Inflight)
 			}
 		})
 	}

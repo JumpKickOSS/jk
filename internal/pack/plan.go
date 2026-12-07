@@ -168,6 +168,9 @@ func (m *Manager) Plan(ctx context.Context, req PlanRequest) (*Plan, error) {
 	if req.Offline {
 		ctx = WithOffline(ctx)
 	}
+	holds := &planHolds{}
+	defer holds.end()
+	ctx = withPlanHolds(ctx, holds)
 	ps := &planSession{bypass: m.cfg.NoPlanCache || req.NoCache, deferred: map[string][]deferredCall{}}
 	plan, err := m.plan(ctx, req, ps)
 	var stale *errStaleCache
