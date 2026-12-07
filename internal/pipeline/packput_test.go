@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -113,6 +114,57 @@ func TestRegistryPut(t *testing.T) {
 	}
 	if _, err := f.put(ctx, protocol.PutParams{URL: srv.URL + "/repo/b.jar", Path: filepath.Join(home, "absent")}); err == nil {
 		t.Error("a missing file was put")
+	}
+}
+
+// A login file that exists but is refused (other users may read it) is named, with the reason,
+// in the 401 a request without it gets: "no login in <dir>" sent its reader looking for a file
+// that was there (the Windows Mini PC's elevated sessions made such files, JK-JX8T4). Never the
+// secret.
+func TestA401NamesTheRefusedLogin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the refusal made here is the Unix mode's")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	home := t.TempDir()
+	credDir := filepath.Join(home, "creds")
+	if err := os.MkdirAll(filepath.Join(credDir, "repo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(credDir, "repo", "corp")
+	if err := os.WriteFile(file, []byte("basic "+srv.URL+"\nalice\nsecret-pw\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body := filepath.Join(home, "a.jar")
+	if err := os.WriteFile(body, []byte("jar bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := newRegistryFetch(creds.Store{Dir: credDir}, nil, nil)
+	f.wait = func(int) time.Duration { return time.Millisecond }
+	for name, call := range map[string]func() error{
+		"put": func() error {
+			_, err := f.put(context.Background(), protocol.PutParams{URL: srv.URL + "/a.jar", Realm: "corp", Path: body})
+			return err
+		},
+		"get": func() error {
+			_, err := f.fetch(context.Background(), t.TempDir(), protocol.FetchParams{URL: srv.URL + "/a.jar", Realm: "corp"})
+			return err
+		},
+	} {
+		err := call()
+		if err == nil || !strings.Contains(err.Error(), "the login stored for it was not used") || !strings.Contains(err.Error(), file) ||
+			!strings.Contains(err.Error(), "chmod 600") {
+			t.Errorf("%s: %v, want the refused file and why", name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "secret-pw") {
+			t.Errorf("%s: the error holds the secret: %v", name, err)
+		}
 	}
 }
 

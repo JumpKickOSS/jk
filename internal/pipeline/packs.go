@@ -418,6 +418,8 @@ func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPack
 		defer os.Remove(part + ".meta")
 		if _, err := f.p.downloadCounted(ctx, file.URL, part, file.SizeBytes, header); err != nil {
 			switch {
+			case !ok && cerr != nil:
+				return cas.Digest{}, fmt.Errorf("%s: %w (the login stored for it was not used: %v)", pkg.Package, err, cerr)
 			case file.Realm != "" && !ok:
 				return cas.Digest{}, fmt.Errorf("%s: %w (realm %s: no login in %s for it; write one there, see internal/creds)", pkg.Package, err, file.Realm, f.creds.Dir)
 			case ok:

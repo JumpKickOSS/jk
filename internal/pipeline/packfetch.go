@@ -120,10 +120,13 @@ type fetchError struct {
 	url    string
 	status int
 	realm  string
-	sent   string    // the scheme of the login sent, or ""
-	dir    string    // the credential store, for the hint
-	until  time.Time // a rate-limited host is not asked again before
-	err    error
+	sent   string // the scheme of the login sent, or ""
+	dir    string // the credential store, for the hint
+	// refused is why a login stored for the request was not used (its path and reason, never
+	// its content), so a 401 names the file to fix rather than saying there is none.
+	refused error
+	until   time.Time // a rate-limited host is not asked again before
+	err     error
 }
 
 func (e *fetchError) Error() string {
@@ -142,6 +145,8 @@ func (e *fetchError) Error() string {
 		switch {
 		case e.sent != "":
 			what += fmt.Sprintf(" (sent the %s login jkd holds for it)", e.sent)
+		case e.refused != nil:
+			what += fmt.Sprintf(" (the login stored for it was not used: %v)", e.refused)
 		case e.realm != "":
 			what += fmt.Sprintf(" (realm %s: no login in %s for it; write one there, see internal/creds)", e.realm, e.dir)
 		}
@@ -216,7 +221,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 	if !ok {
 		cred, ok = f.asker.ask(ctx, p.Realm, p.URL)
 	}
-	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.creds.Dir}
+	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.creds.Dir, refused: cerr}
 	if ok {
 		fe.sent = cred.Scheme()
 	}
@@ -380,7 +385,7 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 	if cerr != nil && f.log != nil {
 		f.log.Warn("registry credential not used", "realm", p.Realm, "err", cerr)
 	}
-	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.creds.Dir}
+	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.creds.Dir, refused: cerr}
 	if ok {
 		fe.sent = cred.Scheme()
 	}
