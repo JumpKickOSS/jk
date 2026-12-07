@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestJavaNew makes projects from the Java pack's templates through the real jk and jkd: a project
@@ -669,13 +670,17 @@ func TestJavaImportSourceTemplates(t *testing.T) {
 			}
 		}
 	}
+	// The first build reads the manifest once it is past every racy window (2 s), as a loaded
+	// runner does (CI run 47886130062): the pack host then keeps what it read under the manifest's
+	// stamp, and only a stamp the edit below moves makes it read the manifest again.
+	time.Sleep(3 * time.Second)
 	first := firstJavaBuild(t, e, dir, "build")
 	if first.code != 0 {
 		t.Fatalf("jk build:\n%s\n--- jk.toml\n%s", first, toml)
 	}
 	jarHas("1.2.3", "1.2.3", first)
-	// The edit keeps the manifest's size and lands in its timestamp tick, as on a file system with
-	// coarse times or an edit right after the import: only the content says it changed.
+	// The edit keeps the manifest's size and puts its modification time back: only its change time
+	// (where the platform has one) and its content say it changed.
 	manifest := filepath.Join(dir, "jk.toml")
 	imported, err := os.Stat(manifest)
 	if err != nil {

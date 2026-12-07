@@ -20,6 +20,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   has weekend), doc summaries, annotations and paths, weighted by rarity, reads the project's
   `[graph.aliases]`, takes no test source as a seed unless the question is about tests, and walks
   three hops (10 of 10). `jk code read <Type>` no longer prints the type's constructor twice.
+- **A Java build saw no `jk.toml` edit that kept the file's size and put its modification time back**
+  (version 1.2.3 → 1.2.4, then `touch -r`) once the file was older than 2 s: the Java pack now stamps
+  manifests and locks by change time and inode (Linux, macOS) or by content (Windows).
 
 **Changed.**
 - **`jk new` and `jk import` write jk's `jk.toml` format directly, and jk ships no manifest rewriter**

@@ -11,10 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A manifest's size and modification time vouch for its content only once that time is older than
- * the racy window: an edit in the same timestamp tick keeps both. CI run 47727465235 built a
- * project imported as 1.2.3 and edited to 1.2.4 at the same size, and the host answered the 1.2.3
- * member (no 1.2.4 jar), although jkd, whose stamps saw the edit, asked it again.
+ * A manifest's stamp ({@link FileStamp}) vouches for its content only once it is older than the
+ * racy window, and an edit at the same size with the modification time put back moves it. CI runs
+ * 47727465235 (the edit in the import's tick) and 47886130062 (the edit after a first build that
+ * stamped the manifest settled) built a project imported as 1.2.3 and edited to 1.2.4 that way,
+ * and the host answered the 1.2.3 member (no 1.2.4 jar), although jkd, whose stamps saw the edit,
+ * asked it again.
  */
 class ManifestsTest {
 
@@ -56,22 +58,30 @@ class ManifestsTest {
     }
 
     @Test
-    void aSettledManifestsStampHoldsAcrossCalls(@TempDir Path dir) throws Exception {
+    void aSettledManifestEditedAtItsSizeWithItsTimePutBackIsReadAgain(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, AT_123);
-        Files.setLastModifiedTime(toml, FileTime.fromMillis(System.currentTimeMillis() - 10 * Manifests.RACY_MILLIS));
-        Manifests manifests = learned(dir);
+        FileTime written = Files.getLastModifiedTime(toml);
+        // Waited out, not backdated: the change time a write sets cannot be put back.
+        Thread.sleep(FileStamp.RACY_MILLIS + 500);
+        Manifests manifests = new Manifests();
+        Members members = new Members(manifests::stamp);
+        Map<String, Object> p = J.obj("member", ".", "dir", dir.toString());
+        manifests.learn(p);
         String stamp = manifests.stamp();
-        assertThat(stamp).contains(toml.toString());
-        assertThat(manifests.stamp()).isEqualTo(stamp);
+        assertThat(stamp).as("a settled manifest's stamp").contains(toml.toString());
+        assertThat(manifests.stamp()).as("holds across calls").isEqualTo(stamp);
+        manifests.reading(() -> members.read(p));
+        assertThat(members.get(".").declaredVersion()).isEqualTo("1.2.3");
         assertThat(manifests.texts().get(toml)).contains("1.2.3");
-    }
 
-    @Test
-    void racyIsTheWindowAfterTheWrite() {
-        assertThat(Manifests.racy(1_000, 1_000)).isTrue();
-        assertThat(Manifests.racy(1_000, 1_000 + Manifests.RACY_MILLIS)).isTrue();
-        assertThat(Manifests.racy(1_000, 1_001 + Manifests.RACY_MILLIS)).isFalse();
+        Files.writeString(toml, AT_124);
+        Files.setLastModifiedTime(toml, written);
+        assertThat(Files.size(toml)).isEqualTo(AT_123.length());
+        assertThat(manifests.stamp()).isNotEqualTo(stamp);
+        assertThat(manifests.texts().get(toml)).contains("1.2.4").doesNotContain("1.2.3");
+        manifests.reading(() -> members.read(p));
+        assertThat(members.get(".").declaredVersion()).isEqualTo("1.2.4");
     }
 
     private static Manifests learned(Path dir) {

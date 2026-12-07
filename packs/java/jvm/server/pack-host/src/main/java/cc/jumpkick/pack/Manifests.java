@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,23 +30,14 @@ import org.tomlj.TomlParseResult;
  * to its flat text, so jk's engine code reads jkd's format without knowing it.
  *
  * <p>The files are learned from member/read (the member's directory, the workspace root its id
- * implies, and every member jkd lists); each translation is kept while its file keeps its size and
- * modification time, once that time is {@link #RACY_MILLIS} old: an edit in the same timestamp
- * tick keeps both (git's racy-clean rule).
+ * implies, and every member jkd lists); each translation is kept while its file keeps its {@link
+ * FileStamp}, which a same-size edit with the modification time put back does not keep, and only
+ * from a stamp that was not racy.
  */
 final class Manifests {
 
-    /**
-     * How long after a file's last write its size and modification time cannot vouch for its
-     * content: a write in the same timestamp tick leaves both as they were. Two seconds covers the
-     * coarsest file systems (FAT's 2 s, HFS+'s 1 s), as jkd's own stamps do. A manifest stamped
-     * sooner is read again by the next request: version 1.2.3 rewritten as 1.2.4 in its tick kept
-     * the 1.2.3 member, and its build was up to date with no 1.2.4 jar (CI run 47727465235).
-     */
-    static final long RACY_MILLIS = 2_000;
-
     /** A file's translation at a stamp; {@code flat} is null when the file did not translate. */
-    private record Entry(long size, long mtime, @Nullable String flat) {}
+    private record Entry(String stamp, @Nullable String flat) {}
 
     /** Numbers each call's request: jk's model keeps request facts only for a job (an id above 0). */
     private static final AtomicLong CALLS = new AtomicLong();
@@ -77,9 +67,9 @@ final class Manifests {
     }
 
     /**
-     * What reading a member depends on, as a stamp: the size and modification time of every known
-     * manifest and of each root's {@code jk-lock.toml}. Equal stamps, equal readings. Empty, which
-     * vouches for nothing, while one of them was written within {@link #RACY_MILLIS}.
+     * What reading a member depends on, as a stamp: the {@link FileStamp} of every known manifest
+     * and of each root's {@code jk-lock.toml}. Equal stamps, equal readings. Empty, which vouches
+     * for nothing, while one of them is racy.
      */
     String stamp() {
         long now = Clock.SYSTEM.millis();
@@ -96,22 +86,16 @@ final class Manifests {
         return racy ? "" : b.toString();
     }
 
-    /** Appends {@code f}'s stamp; true when it was written too close to {@code now} to vouch for it. */
+    /** Appends {@code f}'s stamp; true when it is racy at {@code now}. */
     private static boolean stamp(StringBuilder b, Path f, long now) {
         try {
-            BasicFileAttributes a = Files.readAttributes(f, BasicFileAttributes.class);
-            long mtime = a.lastModifiedTime().toMillis();
-            b.append(f).append(' ').append(a.size()).append(' ').append(mtime).append('\n');
-            return racy(mtime, now);
+            FileStamp s = FileStamp.of(f, now);
+            b.append(f).append(' ').append(s.text()).append('\n');
+            return s.racy();
         } catch (IOException e) {
             b.append(f).append(" -\n");
             return false;
         }
-    }
-
-    /** Whether a file last written at {@code mtime} is too close to {@code now} for its stamp to vouch for it. */
-    static boolean racy(long mtime, long now) {
-        return now - mtime <= RACY_MILLIS;
     }
 
     /**
@@ -155,25 +139,23 @@ final class Manifests {
     /** The flat text of {@code file}, or null when it is absent, unreadable or does not translate. */
     private @Nullable String flat(Path file) {
         long now = Clock.SYSTEM.millis();
-        BasicFileAttributes a;
+        FileStamp s;
         try {
-            a = Files.readAttributes(file, BasicFileAttributes.class);
+            s = FileStamp.of(file, now);
         } catch (IOException e) {
             cache.remove(file);
             return null;
         }
-        long size = a.size();
-        long mtime = a.lastModifiedTime().toMillis();
         Entry e = cache.get(file);
-        if (e != null && e.size() == size && e.mtime() == mtime) return e.flat();
+        if (e != null && e.stamp().equals(s.text())) return e.flat();
         String flat;
         try {
             flat = ManifestTranslation.toFlat(Files.readString(file, StandardCharsets.UTF_8), false);
         } catch (IOException | RuntimeException ex) {
             flat = null; // member/read translates it again and reports why
         }
-        if (racy(mtime, now)) cache.remove(file);
-        else cache.put(file, new Entry(size, mtime, flat));
+        if (s.racy()) cache.remove(file);
+        else cache.put(file, new Entry(s.text(), flat));
         return flat;
     }
 
