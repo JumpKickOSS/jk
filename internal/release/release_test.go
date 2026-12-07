@@ -94,7 +94,14 @@ func TestSignMatchesOpenSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(ssh, "-Y", "verify", "-f", allowed, "-I", "release@jumpkick.build", "-n", sigNamespace, "-s", sig)
-	cmd.Stdin = strings.NewReader(string(data))
+	// The message as a file, not a pipe: the Windows OpenSSH Client's ssh-keygen -Y verify never
+	// returns on a piped stdin (install.ps1 hands it the file through cmd.exe's < for the same reason).
+	in, err := os.Open(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	cmd.Stdin = in
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ssh-keygen rejected a signature Sign wrote: %v\n%s", err, out)
 	}

@@ -307,7 +307,12 @@ gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s
   or shasum. `JK_INSTALL_PLATFORM=<os>/<arch>` installs another platform's build.
 - `install.ps1` runs on Windows PowerShell 5.1 (TLS 1.2 forced) and on PowerShell 7 on any OS. It
   uses `ssh-keygen` from the Windows OpenSSH Client, else on PATH, else Git for Windows' copy. It
-  unpacks a `.zip` with `Expand-Archive` and a `.tar.gz` with `tar`.
+  unpacks a `.zip` with `Expand-Archive` and a `.tar.gz` with `tar`. On Windows the signed file
+  reaches `ssh-keygen -Y verify` through `cmd.exe`'s `<`, a file handle: the OpenSSH Client's copy
+  (OpenSSH_for_Windows_9.5p2, Windows 11 build 26300) never returns on a piped stdin, and before
+  this a machine without Git could not install (every candidate timed out after 20 s). The same
+  copy does not return on a signature that fails either: the installer stops it, with its
+  `cmd.exe`, after 20 s and refuses.
 - **Homebrew and Scoop.** The release's `jk.rb` and `jk.json` pin each archive's digest from the
   verified `SHA256SUMS`. Scoop's `autoupdate` reads the next version's `SHA256SUMS`.
 - `jk self update` refuses to run from a package manager's install and names that manager's update

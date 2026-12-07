@@ -58,7 +58,10 @@ function Install-Jk {
         }
         # Test-Checks: $ssh (ssh-keygen) verifies the SSH signature file over file by the base64 key k.
         # A native command is started directly: Windows PowerShell 5.1 turns stderr into an error
-        # record, and its pipeline would re-encode the file before ssh-keygen hashed it.
+        # record, and its pipeline would re-encode the file before ssh-keygen hashed it. On Windows
+        # the file is ssh-keygen's stdin by cmd.exe's < (a file handle, not a pipe): the OpenSSH
+        # Client's ssh-keygen -Y verify never returns on a piped stdin (Windows 11, 2026-12-07; Git
+        # for Windows' does). A path holding % (which cmd expands) takes the pipe.
         function Test-Checks($ssh, $file, $sigFile, $k) {
             $ErrorActionPreference = 'Continue'
             $p = $null
@@ -76,7 +79,11 @@ function Install-Jk {
                 $p.StartInfo.RedirectStandardOutput = $true
                 $p.StartInfo.RedirectStandardError = $true
                 $p.StartInfo.CreateNoWindow = $true
-                if ($PSVersionTable.PSVersion.Major -ge 6) {
+                $byCmd = $onWindows -and -not ("$ssh$allowed$sigFile$file" -match '%')
+                if ($byCmd) {
+                    $p.StartInfo.FileName = if ($env:ComSpec) { $env:ComSpec } else { Join-Path $env:SystemRoot 'System32\cmd.exe' }
+                    $p.StartInfo.Arguments = "/d /s /c `"`"$ssh`" -Y verify -f `"$allowed`" -I release@jumpkick.build -n jk-release -s `"$sigFile`" < `"$file`"`""
+                } elseif ($PSVersionTable.PSVersion.Major -ge 6) {
                     foreach ($a in @('-Y', 'verify', '-f', $allowed, '-I', 'release@jumpkick.build', '-n', 'jk-release', '-s', $sigFile)) {
                         [void]$p.StartInfo.ArgumentList.Add($a)
                     }
@@ -86,8 +93,10 @@ function Install-Jk {
                 if (-not $p.Start()) { return $false }
                 $out = $p.StandardOutput.ReadToEndAsync()
                 $err = $p.StandardError.ReadToEndAsync()
-                $fs = [IO.File]::OpenRead($file)
-                $fs.CopyTo($p.StandardInput.BaseStream)
+                if (-not $byCmd) {
+                    $fs = [IO.File]::OpenRead($file)
+                    $fs.CopyTo($p.StandardInput.BaseStream)
+                }
                 $p.StandardInput.Close()
                 if (-not $p.WaitForExit(20000)) { return $false }
                 $null = $out.Wait(5000)
@@ -97,7 +106,9 @@ function Install-Jk {
                 return $false
             } finally {
                 if ($fs) { try { $fs.Close() } catch {} }
-                if ($p) { try { if (-not $p.HasExited) { $p.Kill() } } catch {} }
+                # Under cmd.exe, ssh-keygen is cmd's child, and the OpenSSH Client's copy does not
+                # return on a signature that fails: the whole tree goes.
+                if ($p) { try { if (-not $p.HasExited) { if ($byCmd) { & taskkill.exe /T /F /PID $p.Id *> $null }; if (-not $p.HasExited) { $p.Kill() } } } catch {} }
             }
         }
         # An ssh-keygen that verifies SSH signatures (OpenSSH 8.0 or later). Windows ships one

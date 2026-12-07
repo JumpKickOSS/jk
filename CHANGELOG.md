@@ -90,6 +90,8 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
 
 **Known gaps.**
 - **A group root runs its members one after another**, never at once, and not over MCP.
+- **On Windows, `install.ps1` takes 20 s to refuse a signature that does not verify** with the
+  OpenSSH Client's `ssh-keygen`, which does not return then; the installer stops it and refuses.
 - **The first `jk code query` on a large tree is slower than 0.71.0's**: it builds the search index
   once per graph contents, and again after an edit. On this repository as a Go workspace (8,139
   files): 0.96 s against 0.20 s, later questions 132–193 ms against 87–126 ms (`e2e/BENCH.md`,
