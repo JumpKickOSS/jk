@@ -168,7 +168,10 @@ for s in "${stages[@]}"; do
   printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$s" "$rc" "$(($(date +%s) - start))" "$(load)" "$extra"
   if [ "$rc" -ne 0 ]; then
     failed+=("$s")
-    tail -n 30 "$logs/$s.log" | sed "s/^/  $s| /"
+    # The log's tail, long enough to hold every failing test the pack suite names
+    # (java-pack-tests.sh), so a CI log names them without the runner's files.
+    n=$(sed -n '/^java-pack-tests: [0-9]* failing tests/,$p' "$logs/$s.log" | wc -l)
+    tail -n "$((n > 30 ? n : 30))" "$logs/$s.log" | sed "s/^/  $s| /"
   fi
 done
 stop_engine

@@ -71,6 +71,12 @@ failed=$(grep -c '^T ' "$results" || true)
 if [ "$failed" -gt 0 ]; then
   echo "java-pack-tests: $failed failing tests (every one in $results)"
   sed -n 's/^T \([^#]*\)#.*/\1/p' "$results" | sort | uniq -c | sort -rn
+  # Each failing test by name with the head of its failure (the message and where it failed),
+  # so a CI log names them without the runner's files: the first 25 tests, 6 lines each.
+  echo "failing tests:"
+  awk '/^T / { n++; k = 0; if (n <= 25) print "  " substr($0, 3); next }
+       /^  / && n > 0 && n <= 25 && k < 6 { k++; print "  " $0 }
+       END { if (n > 25) print "  ... and " n - 25 " more" }' "$results"
   [ "$rc" -ne 0 ] || rc=1
 fi
 exit "$rc"
