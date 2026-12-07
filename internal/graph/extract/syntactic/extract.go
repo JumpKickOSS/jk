@@ -219,7 +219,10 @@ func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial bool)
 		healthy = err == nil
 		return err != nil
 	}
-	partial = tree.ParseStoppedEarly() || tree.RetryStopReason() == ts.ParseStopTimeout
+	// A tree whose root does not span the source (the parser's frontier died past a clean
+	// prefix: gotreesitter's Truncated, which ParseStoppedEarly does not count) dropped the
+	// declarations after it as surely as a timeout does.
+	partial = tree.ParseStoppedEarly() || tree.RetryStopReason() == ts.ParseStopTimeout || tree.ParseRuntime().Truncated
 	if root := tree.RootNode(); root != nil {
 		w := &base{b: b, src: src, lang: x.language(), partial: partial}
 		switch x.lang {

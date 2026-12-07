@@ -83,7 +83,7 @@ type TSRoot struct {
 // codeVersion changes whenever the facts emitted for some input change;
 // goCodeVersion is Go's (its walker is go/ast's, the others' tree-sitter's).
 const (
-	codeVersion   = "2"
+	codeVersion   = "3"
 	goCodeVersion = "2"
 )
 
