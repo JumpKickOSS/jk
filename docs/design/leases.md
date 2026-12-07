@@ -1269,3 +1269,22 @@ jkd's tree peak was no higher (on 2.3–3.0 GiB, main 2.7–3.0). Quiet, the wal
 nothing waits more, but the tree's peak median is 345 MiB higher: what is reserved moved (the
 assertj workspace's host now reserves its shared host's 2.1 GiB, not 512 MiB) and nothing was
 admitted later for it (memory holds 1 a run against 2), so more may run at once; not shown.
+
+## 22. Branch `gap-sched`: a yield asked of a busy host is kept until it is idle (JK-XCSYW)
+
+On the rig's main arm (section 21, 9 GiB held) `assertj-core:java:test` waited 593 s for a lease
+and the run failed. jkd's log: the ledger asked jk's workspace host to exit for that lease while the
+host was planning; the host's job ended 20 s later; the lease was granted ten minutes after the ask,
+when the host's idle-out stopped it. The ledger asks each resident once (`reclaimFor` sets
+`yieldAsked`, then counts the resident's bytes as coming back), and the contract says a resident
+exits "once the request in flight, if any, ends"; the pack host's `Yield` instead returned without
+doing anything while a request was in flight, so nothing ever acted on the ask. The pool's workers
+kept the contract already (`retire`).
+
+Now the host records the ask on the run it was made of (`hostConn.yield`) and `Host.release` stops
+that run when its last request ends; a request that arrives meanwhile is served and the host stops
+after it; a host started again later carries no ask. `TestYieldAskedOfABusyHostTakesEffectWhenItGoesIdle`
+(`internal/pack/yield_test.go`: a 64 MiB ledger, the toy host holding 32 MiB busy with one or two
+requests, a 48 MiB lease waiting): on main the lease is granted when the idle-out fires (2.009 s
+with a 2 s idle-out; with the descriptor's ten minutes, ten minutes), now 1 ms after the host's last
+request ends.
