@@ -434,14 +434,20 @@ func (l *Linker) replace(k unitKey, f *Fragment) error {
 			frags[e.key] = got
 		}
 		// A stale exact fragment's declarations name the file's symbols as the other files'
-		// exact facts do (keptIDs); best effort, its facts are not merged.
+		// exact facts do (keptIDs); its facts are not merged. One that cannot be read back
+		// leaves the other files' exact uses pointing at symbols nothing declares (an answer
+		// with no target): the linker's error, so it is dropped and relinked from the cache
+		// rather than answer so.
 		for _, e := range entries[p] {
 			if _, ok := frags[e.key]; ok || e.key.tier != Exact || e.key == k {
 				continue
 			}
-			if got, err := l.fragment(e.key, p); err == nil {
-				frags[e.key] = got
+			got, err := l.fragment(e.key, p)
+			if err != nil {
+				l.noteErr(fmt.Errorf("graph linker: the stale exact facts of %s: %w", touched[p], err))
+				continue
 			}
+			frags[e.key] = got
 		}
 	}
 

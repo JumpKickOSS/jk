@@ -1,6 +1,8 @@
 package graph
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -147,5 +149,45 @@ func TestLinkerKeepsStaleDeclsAPartialParseMissed(t *testing.T) {
 				t.Errorf("Hashing.x: %+v %v, want partial", f, ok)
 			}
 		})
+	}
+}
+
+// An edited file's stale exact fragment that cannot be read back is the linker's error: without
+// its ids the syntactic declarations do not take the ids the unchanged Use.x's exact calls name,
+// and an answer would find no target. The caller drops such a linker and relinks.
+func TestLinkerStaleExactReadBackFailureIsAnError(t *testing.T) {
+	frags := map[string]*Fragment{}
+	lost := ""
+	l := NewLinker("test")
+	l.SetLoader(func(unit string, tier Tier) (*Fragment, error) {
+		if unit == lost {
+			return nil, fmt.Errorf("blob of %s lost", unit)
+		}
+		f := frags[unit]
+		if f == nil {
+			return nil, fmt.Errorf("no %s", unit)
+		}
+		return f, nil
+	})
+	put := func(f *Fragment) {
+		t.Helper()
+		frags[f.Unit] = f
+		if err := l.Put(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Both tiers read the first content: the file's facts merge two fragments, so its stale
+	// exact one is read back through the loader once the syntactic one changes.
+	put(keptSyn("sha256:one", 0, "static String hex(String s)"))
+	for _, f := range keptExact("sha256:one") {
+		put(f)
+	}
+	if err := l.Err(); err != nil {
+		t.Fatal(err)
+	}
+	lost = "ex:p/Hashing.x"
+	put(keptSyn("sha256:two", 2, "static String hex(String s)"))
+	if err := l.Err(); err == nil || !strings.Contains(err.Error(), "p/Hashing.x") {
+		t.Errorf("Err() = %v, want the stale exact facts of p/Hashing.x unread", err)
 	}
 }
