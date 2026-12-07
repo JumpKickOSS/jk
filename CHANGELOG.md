@@ -83,6 +83,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   ("toolchain:jdk:… is not bound to an install" for xxl-job's javadoc): an action's toolchain now
   resolves with the job's environment, and the install a pack host was started on resolves by its
   name.
+- **The Java pack kept a Maven-repository file's digest across a same-size rewrite with its
+  modification time put back**: it stamps the file by change time and inode, or by content on
+  Windows.
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and

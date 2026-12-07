@@ -16,6 +16,7 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.lock.Lockfile;
@@ -830,19 +831,29 @@ final class Resolutions {
         };
     }
 
-    private record Stamp(long size, long modified) {}
+    private record Digested(String stamp, String hex) {}
 
-    private record Digested(Stamp stamp, String hex) {}
-
-    /** sha256 of files outside the CAS (Maven's repository), remembered while the file's size and mtime hold. */
+    /**
+     * sha256 of files outside the CAS (Maven's repository), remembered while the file keeps its
+     * {@link FileStamp} (a same-size rewrite with its modification time put back does not keep it),
+     * and only from a stamp that was not racy.
+     */
     private static final Map<Path, Digested> DIGESTS = new ConcurrentHashMap<>();
 
     static String digestOf(Path file) throws IOException {
-        Stamp st = new Stamp(Files.size(file), Files.getLastModifiedTime(file).toMillis());
+        return digestOf(file, Clock.SYSTEM.millis(), FileStamp.CHANGE_TIMES);
+    }
+
+    /** {@link #digestOf(Path)} at {@code now}, with the stamp read by change time or, without, by content. */
+    static String digestOf(Path file, long now, boolean changeTimes) throws IOException {
+        FileStamp st = FileStamp.of(file, now, changeTimes);
+        String content = st.sha256();
+        if (content != null) return content;
         Digested d = DIGESTS.get(file);
-        if (d != null && d.stamp().equals(st)) return d.hex();
+        if (d != null && d.stamp().equals(st.text())) return d.hex();
         String hex = Hashing.sha256Hex(file);
-        DIGESTS.put(file, new Digested(st, hex));
+        if (st.racy()) DIGESTS.remove(file);
+        else DIGESTS.put(file, new Digested(st.text(), hex));
         return hex;
     }
 

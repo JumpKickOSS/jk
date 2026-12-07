@@ -26,6 +26,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -488,5 +489,42 @@ class ResolutionsTest {
                     .append("</version></dependency>");
         }
         return b.append("</dependencies>").toString();
+    }
+
+    /**
+     * A Maven-repository file rewritten at its size with its modification time put back is digested
+     * again, by its change time and identity where Java reads them and by its content where it does
+     * not (Windows); a stamp taken within the racy window is not remembered.
+     */
+    @Test
+    void aSameSizeSwapWithItsTimePutBackIsDigestedAgain(@TempDir Path dir) throws Exception {
+        long later = Long.MAX_VALUE / 4;
+        for (boolean changeTimes : FileStamp.CHANGE_TIMES ? new boolean[] {true, false} : new boolean[] {false}) {
+            Path jar = dir.resolve("a-" + changeTimes + ".jar");
+            Files.writeString(jar, "version 1.2.3");
+            FileTime written = Files.getLastModifiedTime(jar);
+            assertThat(Resolutions.digestOf(jar, later, changeTimes)).isEqualTo(sha256("version 1.2.3"));
+            Thread.sleep(50); // past the change time's tick
+            Files.writeString(jar, "version 1.2.4");
+            Files.setLastModifiedTime(jar, written);
+            assertThat(Resolutions.digestOf(jar, later, changeTimes))
+                    .as("change times %s", changeTimes)
+                    .isEqualTo(sha256("version 1.2.4"));
+        }
+        if (FileStamp.CHANGE_TIMES) {
+            // Racy: digested at once after the write, then swapped in the same tick.
+            Path jar = dir.resolve("racy.jar");
+            Files.writeString(jar, "version 1.2.3");
+            long now = System.currentTimeMillis();
+            Resolutions.digestOf(jar, now, true);
+            FileTime written = Files.getLastModifiedTime(jar);
+            Files.writeString(jar, "version 1.2.4");
+            Files.setLastModifiedTime(jar, written);
+            assertThat(Resolutions.digestOf(jar, now, true)).isEqualTo(sha256("version 1.2.4"));
+        }
+    }
+
+    private static String sha256(String text) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(UTF_8)));
     }
 }

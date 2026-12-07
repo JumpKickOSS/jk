@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A file's stamp for a cache of what was read from it, which an edit that keeps the size and puts
@@ -43,7 +44,7 @@ record FileStamp(String text, boolean racy) {
 
     /** {@code file}'s stamp at {@code now}: by its stat with change times, else by its content. */
     static FileStamp of(Path file, long now, boolean changeTimes) throws IOException {
-        if (!changeTimes) return new FileStamp("sha256:" + Hashing.sha256Hex(file), false);
+        if (!changeTimes) return new FileStamp(CONTENT + Hashing.sha256Hex(file), false);
         Map<String, Object> a = Files.readAttributes(file, "unix:size,lastModifiedTime,ctime,dev,ino");
         FileTime mtime = (FileTime) a.get("lastModifiedTime");
         FileTime ctime = (FileTime) a.get("ctime");
@@ -51,6 +52,14 @@ record FileStamp(String text, boolean racy) {
                 + a.get("dev") + ":" + a.get("ino");
         return new FileStamp(text, racy(Math.max(mtime.toMillis(), ctime.toMillis()), now));
     }
+
+    /** The content's SHA-256 (hex) when this is a content stamp, else null: a cache of a digest needs no other. */
+    @Nullable
+    String sha256() {
+        return text.startsWith(CONTENT) ? text.substring(CONTENT.length()) : null;
+    }
+
+    private static final String CONTENT = "sha256:";
 
     /** Whether a file last changed at {@code changed} is too close to {@code now} for its stat to vouch for it. */
     static boolean racy(long changed, long now) {
