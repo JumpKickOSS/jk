@@ -215,7 +215,8 @@ func memberActions(m *member, tok string, plat protocol.Platform, verb string, w
 }
 
 // sourceInputs are the member's files every build and test reads: all of them but neverInput,
-// the build's output, jk's own files and nested members.
+// the build's output, jk's own files, what the framework's build writes beside its sources, and
+// nested members.
 func sourceInputs(m *member) []protocol.Input {
 	ex := []string{}
 	for _, d := range neverInput {
@@ -228,6 +229,11 @@ func sourceInputs(m *member) []protocol.Input {
 		ex = append(ex, top+"/**")
 	}
 	ex = append(ex, jkFiles...)
+	if m.out.Framework == "next" {
+		// next build writes next-env.d.ts into the project on every build: an input, it made the
+		// build after a first one run again.
+		ex = append(ex, "next-env.d.ts")
+	}
 	for _, n := range m.nested {
 		ex = append(ex, n+"/**")
 	}

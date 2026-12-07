@@ -306,6 +306,37 @@ func TestPlan(t *testing.T) {
 	}
 }
 
+// The source a build and its tests read leaves out what the framework's build writes beside the
+// sources: next build's next-env.d.ts.
+func TestSourceInputsLeaveOutWhatTheBuildWrites(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		out   bool // next-env.d.ts left out
+	}{
+		{"next", map[string]string{"package.json": `{"scripts":{"build":"next build"},"dependencies":{"next":"16"}}`, "package-lock.json": "{}", "next.config.ts": ""}, true},
+		{"vite", map[string]string{"package.json": `{"scripts":{"build":"vite build"},"devDependencies":{"vite":"8"}}`, "package-lock.json": "{}", "vite.config.ts": ""}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, c.files)
+			res := readAndPlan(t, dir, "", "build", nil, nil)
+			var build *protocol.Action
+			for i := range res.Actions {
+				if res.Actions[i].Kind == KindBuild {
+					build = &res.Actions[i]
+				}
+			}
+			if build == nil {
+				t.Fatalf("no build action: %+v", res)
+			}
+			if got := slices.Contains(build.Inputs[0].Exclude, "next-env.d.ts"); got != c.out {
+				t.Errorf("next-env.d.ts left out: %v, want %v (%v)", got, c.out, build.Inputs[0].Exclude)
+			}
+		})
+	}
+}
+
 func TestPlanActionShapes(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{
