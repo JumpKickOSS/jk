@@ -153,7 +153,7 @@ Each is a place the rule needed a decision; the owner may move any of them.
 
 - `[format]` is split like `[test]` and `[publish]` (the owner's default listed it as core): its
   style keys name Java and Kotlin.
-- `[graph]` (code-graph aliases, anchor tail), `[run]` (the running application's log file),
+- `[graph]` (code-graph aliases, which `jk code query` reads: `workspace.GraphAliases`; anchor tail), `[run]` (the running application's log file),
   `[dev]` (`jk dev` sidecars and readiness) and `[audit]` (advisories to ignore) are core lanes: their
   keys are language-neutral. jk's Java descriptor listed them as its own. `[dev]` keeps the Java-only
   jk's shape whole (`ready`, `ready-pattern`, `ready-timeout`, `[dev.sidecars.<name>]` with

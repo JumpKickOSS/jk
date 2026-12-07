@@ -9579,3 +9579,27 @@ measurable time. `jk test` at the root, after the build: 28.9 s; `jk guard`: 41.
 `jk explain`: 0.06 s; `jk format --check`: 20.2 s, failing on the two `05-recipes/migrate`
 scenarios, whose imported sources are left as Maven had them (the same inside each). There is no
 baseline: before this branch the root refused every verb.
+
+## Branch `ws-root`: `jk code query` ranks by words again (JK-82FY2)
+
+jk-examples' `bench/agent-graph` (ten plain-language questions over
+`06-production/hotel-reservations`, private home, after `jk build -S`): main named the answer
+file in 5 of 10 (find 15,507, hold 16,904 tokens); this branch in 10 of 10, find 15,503, hold
+17,417, the same in two runs; the ratchet, recorded with jk 0.20.0, is 15,526 / 16,663. Find is
+within it; hold is 754 over, all in the bench's second step (`jk code read <Type> --view
+structure`, 1,914 tokens against 0.20.0's 1,137: every read ends with the file's sha line and the
+answer's tier, and `Reservation` also names the front end's interface).
+
+What it costs, on this repository as a Go workspace (8,139 files, syntactic graph, private home,
+load 2–3, two rounds of three questions, main then branch):
+
+| | first question on a graph | later questions |
+|---|---|---|
+| main | 0.20 s | 87–126 ms |
+| branch | 0.96 s | 132–193 ms |
+
+The first question builds the search index (once per graph contents, `Graph.Memo`): 0.56 s of it,
+0.29 s the annotations' edges, the rest reading the graph's nodes; a later question scores every
+declaration and walks three hops (2,291 symbols for "how does the scheduler give slots to jobs").
+A first build of the index took 2.2 s before the degrees were sampled. A graph refresh after an edit
+makes new contents, so the next question pays the build again: a loss, not met.

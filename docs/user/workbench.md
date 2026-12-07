@@ -157,7 +157,8 @@ journal. `jk clean`, `cache`, `storage`, `jobs`, `cancel`, `selective`, `tasks`,
   harness applies a profile yet. `-M` is accepted and ignored.
 - `--offline` does not turn the remote cache tier off. Lock pins from `jk toolchain pin` do not
   reach Go members.
-- The core does not read the `[release]`, `[graph]` or `[run]` lanes of `jk.toml` yet (`[dev]` is
-  `jk dev`'s).
+- The core does not read the `[release]` or `[run]` lanes of `jk.toml` yet (`[dev]` is `jk dev`'s);
+  of `[graph]` it reads `aliases`: a term and the outside words that mean it, which `jk code query`
+  adds to a question that says one (`[graph.aliases] PricingPolicy = ["tariff", "nightly rate"]`).
 - Latency targets were measured only on a small Go module, not a large tree. jkd's memory with a
   graph loaded misses its 200 MiB target in most windows (`e2e/BENCH.md`, "Not met").

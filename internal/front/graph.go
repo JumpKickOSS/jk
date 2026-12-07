@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -114,7 +115,11 @@ func (g *graphs) Graph(ctx context.Context, dir string) (tools.GraphView, error)
 		}
 		return tools.GraphView{}, err
 	}
-	return tools.GraphView{Graph: v.Graph, Root: v.Root, Note: v.Note, Tier: v.Tier,
+	aliases, err := workspace.GraphAliases(v.Root)
+	if err != nil {
+		return tools.GraphView{}, err
+	}
+	return tools.GraphView{Graph: v.Graph, Root: v.Root, Note: v.Note, Tier: v.Tier, Aliases: aliases,
 		For:   func(c graph.Coverage) string { return v.For(c).Note },
 		Stale: func(file string) string { return g.stale(ctx, v.Root, file) }}, nil
 }

@@ -422,6 +422,9 @@ type GraphView struct {
 	// Stale, when set, is what a file's usages lead with: the places the last edit of the file
 	// (a path relative to Root) left under an old name, as a passing verdict's lines; "" for none.
 	Stale func(file string) string
+	// Aliases are the workspace's [graph.aliases]: a term (a name in the code) and the outside
+	// words that mean it; a question that says one also asks about the term.
+	Aliases map[string][]string
 }
 
 // Graphs is the daemon's graph store.

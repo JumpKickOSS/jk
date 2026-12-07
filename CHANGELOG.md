@@ -13,6 +13,14 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   are named with their reasons, `-p <root profile>` adds them back, `-m` picks members by path or
   name. `jk run`, `dev`, `watch`, `publish` and `release` are refused there.
 
+**Fixed.**
+- **`jk code query` finds code by the words a person uses again.** It matched a question's words
+  only against whole symbol names and walked one hop, so it named the answer for 5 of jk-examples'
+  10 agent-graph questions. It now ranks declarations by the words of their names (`WEEKEND_PERCENT`
+  has weekend), doc summaries, annotations and paths, weighted by rarity, reads the project's
+  `[graph.aliases]`, takes no test source as a seed unless the question is about tests, and walks
+  three hops (10 of 10). `jk code read <Type>` no longer prints the type's constructor twice.
+
 **Changed.**
 - **`jk new` and `jk import` write jk's `jk.toml` format directly, and jk ships no manifest rewriter**
   (`packs/java/bin/jk-manifest-rewrite` is gone). A `jk.toml` still in the Java-only jk's flat form

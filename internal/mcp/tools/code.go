@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
@@ -480,6 +482,7 @@ func readText(v GraphView, address, view string, budget int) string {
 	if len(nodes) == 0 {
 		return notFound(address, closest)
 	}
+	nodes = outermost(g, nodes)
 	views := []string{"content", "structure", "headline"}
 	if view != "" {
 		views = []string{view}
@@ -625,6 +628,14 @@ func extent(g *graph.Graph, n graph.Node) (int, int) {
 	return from, to
 }
 
+// outermost is nodes without the ones inside another of them: a type's constructors share its
+// name, and reading the type already shows them.
+func outermost(g *graph.Graph, nodes []graph.Node) []graph.Node {
+	return slices.DeleteFunc(slices.Clone(nodes), func(d graph.Node) bool {
+		return slices.ContainsFunc(nodes, func(o graph.Node) bool { return o.ID != d.ID && isInside(g, d, o.ID) })
+	})
+}
+
 func isInside(g *graph.Graph, d graph.Node, owner string) bool {
 	for i := 0; d.Parent != "" && i < 64; i++ {
 		if d.Parent == owner {
@@ -676,12 +687,6 @@ func sourceLines(root, rel string, from, to int) ([]string, error) {
 // digits, '_', '.', '#', at least three long, with a letter.
 var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:[.#][A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?`)
 
-// stopWords are question words never taken for a symbol.
-var stopWords = map[string]bool{"the": true, "and": true, "who": true, "what": true, "where": true, "which": true,
-	"how": true, "does": true, "are": true, "for": true, "with": true, "from": true, "into": true, "that": true,
-	"this": true, "when": true, "why": true, "calls": true, "call": true, "uses": true, "use": true, "used": true,
-	"all": true, "any": true, "its": true, "they": true, "them": true, "not": true, "can": true, "is": true}
-
 func (s *Set) queryTool() mcp.Tool {
 	spec := mcp.Spec{Name: "query", ReadOnly: true,
 		Description: "Answer a question about the code in a token budget: the symbols it names and how they connect, each at file:line, instead of grep and reads.",
@@ -700,18 +705,31 @@ func (s *Set) queryTool() mcp.Tool {
 		if stop != nil || err != nil {
 			return deref(stop), err
 		}
-		text, cov := queryText(v.Graph, question, tokenBudget(c))
+		text, cov := queryText(v.Graph, question, v.Aliases, tokenBudget(c))
 		return withNote(text, v, cov), nil
 	}}
 }
 
-// queryText is the symbols a question names (seeds) and the symbols they
-// connect to, then the connections, nearest the question first.
-func queryText(g *graph.Graph, question string, budget int) (string, *graph.Coverage) {
+// queryText is the symbols a question names (seeds) and the symbols they connect to, then the
+// connections. Seeds are the declarations a code name in the question resolves to (Type.member,
+// an exact name), then the ones the question's words rank best (query.Search: words of names,
+// doc summaries, annotations and paths, and the project's aliases). The symbols they connect to
+// follow by how well the question's words match them, then by how connected they are; a
+// connection ranks by its better end, so a budget cut drops what the question did not ask about.
+// queryHops is how far an answer walks from the symbols the question names.
+const queryHops = 3
+
+func queryText(g *graph.Graph, question string, aliases map[string][]string, budget int) (string, *graph.Coverage) {
 	var seeds []graph.Node
 	seen := map[string]bool{}
+	addSeed := func(n graph.Node) {
+		if !seen[n.ID] {
+			seen[n.ID] = true
+			seeds = append(seeds, n)
+		}
+	}
 	for _, w := range identifier.FindAllString(question, -1) {
-		if len(w) < 3 || stopWords[strings.ToLower(w)] {
+		if !codeName(w) {
 			continue
 		}
 		nodes, _ := query.Resolve(g, w)
@@ -719,62 +737,118 @@ func queryText(g *graph.Graph, question string, budget int) (string, *graph.Cove
 			nodes = nodes[:8]
 		}
 		for _, n := range nodes {
-			if !seen[n.ID] {
-				seen[n.ID] = true
-				seeds = append(seeds, n)
-			}
+			addSeed(n)
 		}
+	}
+	search := query.SearchOf(g)
+	terms := query.Terms(question, aliases)
+	for _, n := range search.Seeds(terms) {
+		addSeed(n)
 	}
 	if len(seeds) == 0 {
 		return "No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name=<glob>).", nil
 	}
-	var t graph.Tally
-	nodeLines := []string{}
-	for _, n := range seeds {
-		nodeLines = append(nodeLines, headline(n))
-	}
-	var edgeLines []string
-	var neighbours []graph.Node
-	addEdge := func(e graph.Edge, from, to graph.Node) {
-		t.Add(e.Grade)
-		line := fmt.Sprintf("%s -%s-> %s", from.Label(), e.Rel, to.Label())
-		if e.File != "" {
-			line += fmt.Sprintf("  %s:%d", e.File, e.Span.Line())
+	rank := map[string]int{}
+	for _, id := range search.Rank(terms) {
+		if _, ok := rank[id]; !ok {
+			rank[id] = len(rank)
 		}
-		if e.Grade.Marked() {
-			line += " (" + e.Grade.String() + ")"
+	}
+	order := map[string]int{}
+	for i, n := range seeds {
+		order[n.ID] = i
+	}
+	var t graph.Tally
+	type conn struct {
+		e        graph.Edge
+		from, to graph.Node
+	}
+	// A walk of queryHops from the seeds, breadth first; a hub (a node more connected than all
+	// but a hundredth of the graph's) that is no seed is listed and not walked through.
+	hops := map[string]int{}
+	for _, n := range seeds {
+		hops[n.ID] = 0
+	}
+	var conns []conn
+	drawn := map[string]bool{}
+	var neighbours []graph.Node
+	frontier := seeds
+	for d := 1; d <= queryHops && len(frontier) > 0; d++ {
+		var next []graph.Node
+		for _, n := range frontier {
+			if d > 1 && search.Hub(n.ID) {
+				continue
+			}
+			visit := func(e graph.Edge, other graph.Node, from, to graph.Node) {
+				key := e.From + "\x00" + e.To + "\x00" + e.Rel + "\x00" + e.File + "\x00" + strconv.Itoa(e.Span.Line())
+				if !drawn[key] {
+					drawn[key] = true
+					conns = append(conns, conn{e, from, to})
+				}
+				if _, ok := hops[other.ID]; !ok && other.Declared() {
+					hops[other.ID] = d
+					neighbours = append(neighbours, other)
+					next = append(next, other)
+				}
+			}
+			for _, e := range g.Outgoing(n.ID) {
+				if e.Rel == graph.RelContains {
+					continue
+				}
+				if to, ok := g.Node(e.To); ok {
+					visit(e, to, n, to)
+				}
+			}
+			for _, e := range g.Incoming(n.ID) {
+				if e.Rel == graph.RelContains {
+					continue
+				}
+				if from, ok := g.Node(e.From); ok {
+					visit(e, from, from, n)
+				}
+			}
+		}
+		frontier = next
+	}
+	relevance := func(id string) int {
+		if r, ok := rank[id]; ok {
+			return r
+		}
+		return math.MaxInt
+	}
+	slices.SortStableFunc(neighbours, func(a, b graph.Node) int {
+		return cmp.Or(cmp.Compare(relevance(a.ID), relevance(b.ID)), cmp.Compare(hops[a.ID], hops[b.ID]),
+			cmp.Compare(search.Degree(b.ID), search.Degree(a.ID)))
+	})
+	for i, n := range neighbours {
+		order[n.ID] = len(seeds) + i
+	}
+	at := func(id string) int {
+		if o, ok := order[id]; ok {
+			return o
+		}
+		return math.MaxInt
+	}
+	slices.SortStableFunc(conns, func(a, b conn) int {
+		an, af := min(at(a.from.ID), at(a.to.ID)), max(at(a.from.ID), at(a.to.ID))
+		bn, bf := min(at(b.from.ID), at(b.to.ID)), max(at(b.from.ID), at(b.to.ID))
+		return cmp.Or(cmp.Compare(an, bn), cmp.Compare(af, bf))
+	})
+	var edgeLines []string
+	for _, c := range conns {
+		t.Add(c.e.Grade)
+		line := fmt.Sprintf("%s -%s-> %s", c.from.Label(), c.e.Rel, c.to.Label())
+		if c.e.File != "" {
+			line += fmt.Sprintf("  %s:%d", c.e.File, c.e.Span.Line())
+		}
+		if c.e.Grade.Marked() {
+			line += " (" + c.e.Grade.String() + ")"
 		}
 		edgeLines = append(edgeLines, line)
 	}
+	nodeLines := []string{}
 	for _, n := range seeds {
-		for _, e := range g.Outgoing(n.ID) {
-			if e.Rel == graph.RelContains {
-				continue
-			}
-			to, ok := g.Node(e.To)
-			if !ok {
-				continue
-			}
-			addEdge(e, n, to)
-			if !seen[to.ID] && to.Declared() {
-				seen[to.ID] = true
-				neighbours = append(neighbours, to)
-			}
-		}
-		for _, e := range g.Incoming(n.ID) {
-			if e.Rel == graph.RelContains {
-				continue
-			}
-			from, ok := g.Node(e.From)
-			if !ok {
-				continue
-			}
-			addEdge(e, from, n)
-			if !seen[from.ID] && from.Declared() {
-				seen[from.ID] = true
-				neighbours = append(neighbours, from)
-			}
-		}
+		nodeLines = append(nodeLines, headline(n))
 	}
 	for _, n := range neighbours {
 		nodeLines = append(nodeLines, headline(n))
@@ -785,6 +859,21 @@ func queryText(g *graph.Graph, question string, budget int) (string, *graph.Cove
 	head += " " + complete
 	nodeLines = append([]string{head}, nodeLines...)
 	return graph.CutAnswer(nodeLines, edgeLines, len(seeds)+1, budget), &cov
+}
+
+// codeName reports whether a word of a question is written as code: a qualified or member name
+// (Type.member, Type#member, a call()), or one with a capital past its first letter, a digit or an
+// underscore (PricingPolicy, WEEKEND_PERCENT); it resolves to the declarations of that name.
+func codeName(w string) bool {
+	if strings.ContainsAny(w, ".#(_0123456789") {
+		return true
+	}
+	for i, r := range w {
+		if i > 0 && unicode.IsUpper(r) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- refactoring ---

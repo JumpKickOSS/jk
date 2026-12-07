@@ -859,7 +859,7 @@ a pack half (`[java.test]`, …). The descriptor's manifest section is now the t
 and its keys for suggestions; the core keeps no list of a pack's names. The rewriter from jk's flat
 format this branch added is gone since branch `rewriter` (below): `jk new` and `jk import` write
 the format, and only tests that build a copy of jk's own tree translate it (`e2e/jktree`). Not done: nothing reads `[release]`,
-`[graph]`, `[run]` or `[dev]` yet (the Java pack reads `[guards]` and `[audit]` through its
+`[run]` or `[dev]` yet, nor `[graph]` but its `aliases` (`jk code query`, branch `ws-root`) (the Java pack reads `[guards]` and `[audit]` through its
 translation, branch `quality`); the core reads one lane key itself, `[format] enforce`, to format
 before a guard run (`internal/pipeline/formatfirst.go`).
 

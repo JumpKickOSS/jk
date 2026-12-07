@@ -92,13 +92,22 @@ Shop  a/Shop.x:1-12
 12| }
 sha a/Shop.x@fd8e35404c9f
 == query {"question":"who calls Shop.total and what does Cart use?"} (isError false)
-3 symbols the question names, 1 symbol they connect to, 2 connections. Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+4 symbols the question names, 5 symbols they connect to, 6 connections. Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; lines marked (inferred) or (ambiguous) were matched by name.
 int total()  a/Shop.x:3
 int total(int)  a/Shop.x:6
 class Cart  a/Cart.x:1
+public class Shop extends Base  a/Shop.x:1
 method Cart.checkout()  a/Cart.x:2
+class Base  a/Base.x:1
+env env:TOKEN
+method Base.run()  a/Base.x:2
+env app.env  app.env:0
 Cart.checkout() -call-> Shop.total(+1)  a/Cart.x:4
 Cart.checkout() -call-> Shop.total(+1)  a/Cart.x:5
+Shop -inherits-> Base  a/Shop.x:1
+Cart.checkout() -uses-> env:TOKEN  a/Cart.x:7 (inferred)
+Cart.checkout() -call-> Base.run()  a/Cart.x:6
+app.env -defines-> env:TOKEN  app.env:1
 == query {"question":"what is the meaning of it all"} (isError false)
 No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name=<glob>).
 == rename {"address":"Shop.total","goal":"g","to":"sum"} (isError true)

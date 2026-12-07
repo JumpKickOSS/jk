@@ -82,7 +82,8 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
 ## What is missing
 
 - No `jk.toml` schema file for editors (the old jk shipped `jk.toml.schema.json`); not found here.
-- The core does not read `[release]`, `[graph]`, `[run]` or `[dev]` yet; the Java harness reads
+- The core does not read `[release]`, `[run]` or `[dev]` yet, and of `[graph]` only `aliases`
+  (`jk code query`); the Java harness reads
   `[guards]` and `[audit]`. The core reads one lane key itself, `[format] enforce`.
 - No harness applies `[profiles.<name>]` yet: `-p` is checked against the root and sent, nothing
   more.
