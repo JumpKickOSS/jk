@@ -3,10 +3,12 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.model.PluginDeclaration;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -108,5 +110,31 @@ class ThirdPartyPluginsTest {
     void aDeclaredForksEnvironmentKeepsNoJkVariable() {
         assertThat(PluginFork.DECLARED_ENV).noneMatch(n -> n.startsWith("JK_") || n.contains("TOKEN"));
         assertThat(PluginFork.DECLARED_ENV).contains("PATH", "HOME", "JAVA_HOME");
+    }
+
+    /**
+     * A plugin jar swapped for another of its size with its modification time put back is hashed
+     * again, by its change time and identity where Java reads them and by its content where it does
+     * not (Windows): trust is checked against the new bytes, never the old jar's hash.
+     */
+    @Test
+    void aSameSizeJarSwapWithItsTimePutBackIsHashedAgain(@TempDir Path dir) throws Exception {
+        Cas cas = new Cas(dir.resolve("cas"));
+        long later = Long.MAX_VALUE / 4;
+        for (boolean changeTimes : FileStamp.CHANGE_TIMES ? new boolean[] {true, false} : new boolean[] {false}) {
+            Path jar = dir.resolve("p-" + changeTimes + ".jar");
+            Files.writeString(jar, "plugin 0.1.0");
+            FileTime written = Files.getLastModifiedTime(jar);
+            String first = ThirdPartyPlugins.hashed(jar, cas, later, changeTimes);
+            assertThat(first).isEqualTo(Hashing.sha256Hex(jar));
+            Thread.sleep(50); // past the change time's tick
+            Files.writeString(jar, "plugin 0.1.1");
+            Files.setLastModifiedTime(jar, written);
+            assertThat(ThirdPartyPlugins.hashed(jar, cas, later, changeTimes))
+                    .as("change times %s", changeTimes)
+                    .isNotEqualTo(first)
+                    .isEqualTo(Hashing.sha256Hex(jar));
+            assertThat(cas.pathFor(Hashing.sha256Hex(jar))).isRegularFile();
+        }
     }
 }

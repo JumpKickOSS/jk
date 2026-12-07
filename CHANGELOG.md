@@ -86,6 +86,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
 - **The Java pack kept a Maven-repository file's digest across a same-size rewrite with its
   modification time put back**: it stamps the file by change time and inode, or by content on
   Windows.
+- **On Windows the Java pack kept a `[java.plugins]` jar's hash across a same-size swap with its
+  modification time put back**, the hash trust is checked against: the jar is stamped by content
+  there.
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and

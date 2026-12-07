@@ -25,8 +25,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -73,22 +71,14 @@ final class ThirdPartyPlugins {
             @Nullable Path declared) {}
 
     /**
-     * The verdicts of jar files already hashed, by path and stamp: a no-op plan hashes nothing. The
-     * stamp is Git's: size, modification and change time and the file's identity, so a rebuilt jar
-     * of the same size with its modification time put back (cp -p, an unpacked archive) is hashed
-     * again; and a jar written too close to when it was hashed is not remembered at all.
+     * The digests of jar files already hashed, by path and {@link FileStamp}: a no-op plan hashes
+     * nothing, a rebuilt jar of the same size with its modification time put back (cp -p, an
+     * unpacked archive) is hashed again, and a jar written too close to when it was hashed is not
+     * remembered at all. Where the stamp is the content's (Windows) it is the digest.
      */
     private static final Map<Path, Stamped> HASHED = new ConcurrentHashMap<>();
 
-    private record Stamped(
-            long size,
-            long modified,
-            long changed,
-            @Nullable Object key,
-            String sha256) {}
-
-    /** How long after a jar's last write its stamp cannot vouch for its bytes (the coarsest clocks' 2 s). */
-    private static final long RACY_MS = 2_000;
+    private record Stamped(String stamp, String sha256) {}
 
     /** The file a path pin names, against the member's directory. */
     static Path declaredPath(Path moduleDir, PluginDeclaration d) {
@@ -148,34 +138,21 @@ final class ThirdPartyPlugins {
 
     /** {@code file}'s sha256, as the store holds a copy of it (copied first, then hashed). */
     private static String hashed(Path file, Cas cas) throws IOException {
-        long now = Clock.SYSTEM.millis();
-        Stamped stamp = stamp(file, "");
-        Stamped known = HASHED.get(file);
-        if (known != null
-                && stamp.equals(new Stamped(known.size(), known.modified(), known.changed(), known.key(), ""))
-                && Files.isRegularFile(cas.pathFor(known.sha256()))) {
-            return known.sha256();
-        }
-        String sha = cas.putFile(file).sha256();
-        if (HASHED.size() > 1024) HASHED.clear();
-        if (now - Math.max(stamp.modified(), stamp.changed()) > RACY_MS) {
-            HASHED.put(file, new Stamped(stamp.size(), stamp.modified(), stamp.changed(), stamp.key(), sha));
-        } else {
-            HASHED.remove(file);
-        }
-        return sha;
+        return hashed(file, cas, Clock.SYSTEM.millis(), FileStamp.CHANGE_TIMES);
     }
 
-    /** {@code file}'s stamp, its digest {@code sha256}: the change time where the platform gives one, else 0. */
-    private static Stamped stamp(Path file, String sha256) throws IOException {
-        BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class);
-        long changed = 0;
-        try {
-            if (Files.getAttribute(file, "unix:ctime") instanceof FileTime t) changed = t.toMillis();
-        } catch (UnsupportedOperationException | IllegalArgumentException noUnixView) {
-            // Windows: size, modification time and identity
-        }
-        return new Stamped(a.size(), a.lastModifiedTime().toMillis(), changed, a.fileKey(), sha256);
+    /** {@link #hashed(Path, Cas)} at {@code now}, the stamp read by change time or, without, by content. */
+    static String hashed(Path file, Cas cas, long now, boolean changeTimes) throws IOException {
+        FileStamp stamp = FileStamp.of(file, now, changeTimes);
+        Stamped known = HASHED.get(file);
+        String sha = stamp.sha256();
+        if (sha == null && known != null && known.stamp().equals(stamp.text())) sha = known.sha256();
+        if (sha != null && Files.isRegularFile(cas.pathFor(sha))) return sha;
+        sha = cas.putFile(file).sha256();
+        if (HASHED.size() > 1024) HASHED.clear();
+        if (stamp.sha256() == null && !stamp.racy()) HASHED.put(file, new Stamped(stamp.text(), sha));
+        else HASHED.remove(file);
+        return sha;
     }
 
     /**
