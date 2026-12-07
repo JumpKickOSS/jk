@@ -116,13 +116,31 @@ func TestSumFileRemembersByStamp(t *testing.T) {
 	if d2 := sum(); d2 == d1 {
 		t.Fatal("an edit that moved the mtime kept the old digest")
 	}
-	write("three", time.Now()) // fresh: racy
-	d3 := sum()
-	if _, ok := digests.Load(f); ok {
-		t.Fatal("a file written just now was remembered")
-	}
-	if d3 == d1 {
-		t.Fatal("a size change kept the old digest")
+	// Fresh: racy. A digest is kept when the hash ends (or a settle pass runs) more than the window
+	// after the file's last write, so "just now" means the check came within the window of the
+	// write. On a loaded Windows host the write, stat and hash took 115 ms, past the 50 ms window,
+	// and the digest was rightly kept (JK-77EQ7). The window is a second here, and an attempt
+	// counts only when the check came within it of the write: then the stamp was racy at every
+	// moment the memo could have kept it, and a remembered digest is a fault.
+	defer setRacyWindow(time.Second)()
+	for attempt := 1; ; attempt++ {
+		at := time.Now()
+		write("three", at)
+		d3 := sum()
+		_, ok := digests.Load(f)
+		if time.Since(at) > racyWin() {
+			if attempt == 5 {
+				t.Fatalf("five writes and hashes each took longer than the %v window", racyWin())
+			}
+			continue
+		}
+		if ok {
+			t.Fatal("a file written just now was remembered")
+		}
+		if d3 == d1 {
+			t.Fatal("a size change kept the old digest")
+		}
+		break
 	}
 }
 
