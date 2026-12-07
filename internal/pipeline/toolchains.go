@@ -548,7 +548,10 @@ func (b *binder) installed(ctx context.Context, h *pack.Host, kind string, hints
 }
 
 // resolveToolchain is the pack manager's ToolchainResolver: the home of a toolchain bound for a
-// job (a full token), or of any install of a kind (a bare kind).
+// job or a pack host started on (a full token), or of any install of a kind (a bare kind). A token
+// neither names is looked for as binding found it: in jk's store, then by discovery reading the
+// job's home variables (jobHints) as well as jkd's, so an install the client's environment alone
+// names resolves in a daemon run that bound nothing (a plan cache hit).
 func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, error) {
 	p.mu.Lock()
 	home, ok := p.homes[token]
@@ -568,7 +571,7 @@ func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, 
 		if inst, ok := p.tools.Lookup(kind, identity); ok {
 			return inst.Home, nil
 		}
-		if xs, err := p.tools.Available(ctx, kind, true); err == nil {
+		if xs, err := p.tools.AvailableFor(ctx, kind, true, jobHints(ctx)); err == nil {
 			for _, x := range xs {
 				if x.Token() == token {
 					return x.Home, nil

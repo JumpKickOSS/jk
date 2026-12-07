@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -76,6 +78,51 @@ func TestToolchainActivation(t *testing.T) {
 	m2 := w.member("m", "toy", strings.ReplaceAll(table, "jdk:25.0.1", "jdk:25.0.2"), nil)
 	if r := w.run(context.Background(), w.plan(m2)); statuses(r)["m:toy:env"] != "succeeded" {
 		t.Fatalf("another tool identity: %v", statuses(r))
+	}
+}
+
+// hintedTools resolves a node or jdk token only from the job's environment: <KIND>_HOME there, as
+// a kind's discovery reads a home variable of the client's that jkd's own environment lacks.
+type hintedTools struct{ fakeTools }
+
+func (h hintedTools) Resolve(ctx context.Context, token string) (string, error) {
+	kind := strings.SplitN(token, ":", 3)[1]
+	if kind != "node" && kind != "jdk" {
+		return h.fakeTools.Resolve(ctx, token)
+	}
+	if home := JobEnvOf(ctx)[strings.ToUpper(kind)+"_HOME"]; home != "" {
+		return home, nil
+	}
+	return "", errors.New(token + " is not bound to an install")
+}
+
+// An action's toolchains resolve with the job's environment on the context, as its worker pool's
+// do (ticket JK-R6VBD): an install the client's environment alone names, the one a pack host was
+// started on, serves the exec the host planned on it.
+func TestActionToolchainResolvesWithTheJobsEnvironment(t *testing.T) {
+	root := t.TempDir()
+	node, jdk := filepath.Join(root, "node"), filepath.Join(root, "jdk")
+	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Toolchains = hintedTools{fakeTools{root: root}} }))
+	m := w.member("m", "toy", `{"envToolchain":"toolchain:node:22.1.0","envTools":["toolchain:jdk:25.0.1"],"envShown":["NODE_HOME","JDK_HOME"]}`,
+		map[string]string{"src/a.txt": "pub a\n"})
+	for _, c := range []struct {
+		name string
+		env  []string
+		ok   bool
+	}{
+		{"no job environment", nil, false},
+		{"the client's homes", []string{"NODE_HOME=" + node, "JDK_HOME=" + jdk}, true},
+	} {
+		r, err := w.m.Run(context.Background(), w.s, "job", w.plan(m), RunOptions{Sink: w, Env: c.env}, nil, sched.KeepGoing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Success != c.ok {
+			t.Fatalf("%s: %v", c.name, statuses(r))
+		}
+	}
+	if got := w.out("m", "env.txt"); !strings.Contains(got, "NODE_HOME="+node+"\n") || !strings.Contains(got, "JDK_HOME="+jdk+"\n") {
+		t.Errorf("the exec saw\n%s", got)
 	}
 }
 

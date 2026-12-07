@@ -77,6 +77,12 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   A test step in which every package passed is now kept whether go ran the tests or answered them
   from its cache, so the second build replays it: 0.14–0.76 s on all five test systems
   (`e2e/BENCH.md`, "A second build with nothing changed").
+  file's parse stopped early: the declarations it lost took the other files' compiler facts with
+  them. They are kept until the file's facts are fresh.
+- **A JDK the client's `JAVA_HOME` alone named could not run the action planned on it**
+  ("toolchain:jdk:… is not bound to an install" for xxl-job's javadoc): an action's toolchain now
+  resolves with the job's environment, and the install a pack host was started on resolves by its
+  name.
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and

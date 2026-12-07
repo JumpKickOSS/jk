@@ -1470,7 +1470,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	home := ""
 	if strings.Contains(strings.Join(append(append([]string{}, e.Argv...), mapValues(e.Env)...), " "), "${toolchain}") {
 		var err error
-		if home, err = x.m.resolveToolchain(ctx, pa.Toolchain); err != nil {
+		if home, err = x.m.resolveToolchain(x.withJobEnv(ctx), pa.Toolchain); err != nil {
 			return nil, 0, fmt.Errorf("%s: toolchain %s: %w", pa.ID, pa.Toolchain, err)
 		}
 	}

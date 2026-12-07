@@ -481,7 +481,7 @@ func (x *Executor) activation(ctx context.Context, pa *PlannedAction) (*protocol
 		if err != nil {
 			return nil, err
 		}
-		home, err := x.m.resolveToolchain(ctx, t)
+		home, err := x.m.resolveToolchain(x.withJobEnv(ctx), t)
 		if err != nil {
 			return nil, fmt.Errorf("%s: toolchain %s: %w", pa.ID, t, err)
 		}

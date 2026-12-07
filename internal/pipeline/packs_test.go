@@ -554,6 +554,65 @@ func TestHostToolchainFromJobHints(t *testing.T) {
 	}
 }
 
+// An install the job's environment alone names, which a pack host runs on and then names as an
+// action's toolchain (the Java pack's own JDK for a javadoc or a jk run, ticket JK-R6VBD: JDK 25
+// only as JAVA_HOME, "toolchain:jdk:temurin-25.0.4.1 is not bound to an install"), resolves at
+// execution as it did for the host: from the job's hints, and in a job without them from what the
+// host's resolution found; another daemon run (a plan cache hit starts no host) finds it from the
+// job's hints alone. Nothing names it without hints in a fresh daemon.
+func TestHintedHostToolchainResolvesForActions(t *testing.T) {
+	root := t.TempDir()
+	rt := filepath.Join(root, "client", "rt")
+	writeFiles(t, rt, map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.2.0\n"})
+	d := staticDescriptor(t, filepath.Join(root, "none"))
+	d.Toolchains[0].Discover.Env = []string{"ACME_HOME"}
+	desc, _ := json.Marshal(d)
+	packs := filepath.Join(root, "packs")
+	writeFiles(t, filepath.Join(packs, "acme"), map[string]string{
+		"pack.json":     `{"pack":"acme","describe":"describe.json","host":{"argv":["${toolchain}/bin/acme"],"toolchain":"acmert","toolchainRequest":"3","memory":{"defaultBytes":1048576}}}`,
+		"describe.json": string(desc),
+	})
+	bg := context.Background()
+	hinted := pack.WithJobEnv(bg, map[string]string{"ACME_HOME": rt, "PATH": "/bin"})
+	open := func() *Pipeline {
+		t.Helper()
+		p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{packs}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { p.Close(bg) })
+		return p
+	}
+	p := open()
+	tok, err := resolver{p}.Identify(bg, "acmert", rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home, err := (resolver{p}).ResolveHost(hinted, "acmert", "3"); err != nil || home != rt {
+		t.Fatalf("host: %s %v", home, err)
+	}
+	steps := []struct {
+		name string
+		p    *Pipeline
+		ctx  context.Context
+		want string // "" an error
+	}{
+		{"the job whose hint started the host", p, hinted, rt},
+		{"a job without the hint", p, bg, rt},
+		{"another daemon run, the job's hint", open(), hinted, rt},
+		{"another daemon run, no hint", open(), bg, ""},
+	}
+	for _, s := range steps {
+		home, err := resolver{s.p}.Resolve(s.ctx, tok)
+		switch {
+		case s.want == "" && err == nil:
+			t.Errorf("%s: resolved %s to %s", s.name, tok, home)
+		case s.want != "" && (err != nil || home != s.want):
+			t.Errorf("%s: %s %v, want %s", s.name, home, err, s.want)
+		}
+	}
+}
+
 // The toolchains/* calls read the caller's home variables as a build does (ticket JK-EW7EM): on a
 // Mac whose only JDK was the one JAVA_HOME named, the build ran on it and `jk jdk` then said no
 // toolchain was found, `jk jdk home` could not name it and `jk jdk pin` could not pin it.
