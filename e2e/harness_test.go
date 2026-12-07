@@ -73,6 +73,12 @@ func TestMain(m *testing.M) {
 		}
 		built = dir
 		defer os.RemoveAll(dir)
+		if gb, err := childGo(goEnv("GOROOT"), dir); err != nil {
+			fmt.Println(err)
+			return 1
+		} else if gb != "" {
+			useChildGo(gb)
+		}
 		root, err := repoRoot()
 		if err != nil {
 			fmt.Println(err)

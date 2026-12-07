@@ -42,9 +42,10 @@ func TestTinyBuild(t *testing.T) {
 		switch ev["type"] {
 		case "note":
 			first = append(first, fmt.Sprintf("note %q", ev["text"]))
-			// The go on PATH (the one running this test) satisfies the fixture's go line: a first
-			// build that installs a Go of its own did not see it. On the hosted Windows runners it
-			// is reached through a junction, which discovery skipped: 40 s of a 54 s first build.
+			// The go on PATH (the one running this test, or TestMain's copy of it when it lies in
+			// the owner's jk home: childGo) satisfies the fixture's go line: a first build that
+			// installs a Go of its own did not see it. On the hosted Windows runners it is reached
+			// through a junction, which discovery skipped: 40 s of a 54 s first build.
 			if s, _ := ev["text"].(string); strings.HasPrefix(s, "installing toolchain:go") {
 				t.Errorf("first build: %s, though the go on PATH satisfies go.mod", s)
 			}
