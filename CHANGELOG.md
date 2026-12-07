@@ -12,6 +12,19 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   is refused: run `jk import` again on its `pom.xml` or `build.gradle*`, or move its keys under
   `[java]` by hand (`docs/manifest.md`).
 
+**Removed.** Before 1.0 jk keeps no compatibility with its own earlier versions (`AGENTS.md`).
+- **`jk migrate`, and every reader of the Java-only jk's manifests and locks.** Run `jk lock` where
+  the lock was written by the Java-only jk.
+- **`jk storage --remove-old` and the handling of an earlier jk's home.** Delete `~/.jk`.
+- **Starter guard packs pinned at an earlier version are refused.** Pin them at this version in
+  `jk-guards.toml`, then run `jk lock`.
+- **`jk engine`, `jk inspect`, `--rebuild`, `jk jdk del`** and the hidden option aliases.
+- **The pack contract is `pack/2` and required.** A Java pack built before this is refused.
+- **Plugin trust by name or group.** Add each plugin again with `jk trust plugin sha256:<hex>`.
+- **A lock of the Java-only jk at a workspace root is no longer read by the Java pack.** With it
+  went first-party worker jars for tests and the fat jar's SBOM.
+- **The daemon's HTTP header is `X-Jk-Daemon-Epoch`.** Reload open dashboard tabs.
+
 ## 0.71.0
 
 **Upgrading from 0.70.2.** `jk self update`; with Homebrew or Scoop, `brew upgrade jk` or `scoop
