@@ -9603,3 +9603,20 @@ The first question builds the search index (once per graph contents, `Graph.Memo
 declaration and walks three hops (2,291 symbols for "how does the scheduler give slots to jobs").
 A first build of the index took 2.2 s before the degrees were sampled. A graph refresh after an edit
 makes new contents, so the next question pays the build again: a loss, not met.
+
+## Release 0.71.1: a Go build of this repository with nothing changed on Windows (2026-12-07)
+
+`jk build` at this repository's root as a Go workspace (9,245 files unpacked from `git archive` of
+the release branch, so no `.git`), on the Windows test host (i7-12700H, 20 threads, Windows 11 Pro
+26300), a private `JK_HOME`, the Go jkd fetched itself (1.27.4), while another worker's e2e suite
+ran on the same host (CPU 2–55 % when sampled; not quiet figures, one run each):
+
+| run | what changed | wall | outcome |
+|---|---|---|---|
+| 1 | cold | 13 min 25 s | `TestSignMatchesOpenSSH` hung to go test's 10 min, `TestSelfUpdate` failed (both the OpenSSH Client's `ssh-keygen` on a piped stdin; fixed before the tag) |
+| 4 | `install.ps1` and `internal/release/release_test.go` replaced by the fix | 9 min 47 s | `TestSumFileRemembersByStamp` failed ("a file written just now was remembered") |
+| 5 | nothing | 5 min 59 s | green |
+| 6 | nothing, after a green build | 8 min 3 s | green; the e2e, graphsvc, graph and pack packages' tests ran again (7 min 14 s the slowest container) |
+
+A second build with nothing changed runs the tests again for minutes on Windows instead of
+answering from the cache: a loss, not met, not diagnosed here.

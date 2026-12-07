@@ -90,6 +90,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
 
 **Known gaps.**
 - **A group root runs its members one after another**, never at once, and not over MCP.
+- **On Windows a second `jk build` of a large Go repository with nothing changed runs its tests
+  again**: 5 min 59 s and 8 min 3 s for this repository on the Windows test host, under another
+  job's load (`e2e/BENCH.md`, "Release 0.71.1").
 - **On Windows, `install.ps1` takes 20 s to refuse a signature that does not verify** with the
   OpenSSH Client's `ssh-keygen`, which does not return then; the installer stops it and refuses.
 - **The first `jk code query` on a large tree is slower than 0.71.0's**: it builds the search index
