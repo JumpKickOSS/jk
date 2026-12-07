@@ -410,6 +410,7 @@ func sameGraph(t *testing.T, what string, got, want *Graph) {
 			t.Fatalf("%s: Members(%s) differs", what, id)
 		}
 	}
+	sameWalks(t, what, got, want, ids)
 	for i := 0; i+1 < len(ids); i += 3 {
 		gp, gok := got.ShortestPath(ids[i], ids[i+1], PathOptions{Undirected: true})
 		wp, wok := want.ShortestPath(ids[i], ids[i+1], PathOptions{Undirected: true})

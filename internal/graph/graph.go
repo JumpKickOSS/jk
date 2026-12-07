@@ -298,10 +298,17 @@ func (g *Graph) index(id string) (uint32, bool) {
 }
 
 func (g *Graph) node(i uint32) Node {
+	n := g.nodeNoDoc(i)
+	n.Doc = g.out(g.nodes[i].Doc)
+	return n
+}
+
+// nodeNoDoc is node i but its Doc, most of a documented node's bytes.
+func (g *Graph) nodeNoDoc(i uint32) Node {
 	r := &g.nodes[i]
 	n := Node{
 		ID: g.out(r.ID), Type: NodeType(r.Type), Name: g.out(r.Name), Kind: DeclKind(g.out(r.Kind)),
-		Subkind: g.out(r.Subkind), Visibility: g.out(r.Vis), Signature: g.out(r.Sig), Doc: g.out(r.Doc),
+		Subkind: g.out(r.Subkind), Visibility: g.out(r.Vis), Signature: g.out(r.Sig),
 		Span: unpackSpan(r.Span), Extent: unpackSpan(r.Extent),
 		Tier: Tier(r.Flags & 3), Partial: r.Flags&4 != 0,
 	}

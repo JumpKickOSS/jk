@@ -3,8 +3,10 @@ package query
 import (
 	"cmp"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"jumpkick.build/jk/internal/graph"
@@ -480,12 +482,10 @@ func (ix *searchIndex) count(w string) int {
 	return 0
 }
 
-// Degree is how many edges a node has.
-func (s *Search) Degree(id string) int { return s.g.Degree(id) }
-
-// Hub reports whether a node is more connected than all but about a hundredth of the graph's
-// nodes (and has 50 edges or more): a walk lists it and does not go through it.
-func (s *Search) Hub(id string) bool { return s.Degree(id) >= s.hub }
+// HubDegree is the degree from which a node is more connected than all but about a hundredth of
+// the graph's nodes (and 50 at least): a walk lists it and does not go through it
+// ([graph.WalkOptions]).
+func (s *Search) HubDegree() int { return s.hub }
 
 // idf is how much a match on word w says: rare words more.
 func (ix *searchIndex) idf(w string) float64 {
@@ -615,6 +615,9 @@ type term struct {
 	grams, spacedGrams uint64
 }
 
+// scoreStretch is the fewest entries a goroutine of scoreAll scores.
+var scoreStretch = 8192
+
 func (s *Search) scoreAll(terms []string) ([]ranked, map[string]ranked) {
 	aboutTests := slices.ContainsFunc(terms, func(t string) bool { return testWords[t] })
 	joined := strings.Join(terms, "")
@@ -626,22 +629,17 @@ func (s *Search) scoreAll(terms []string) ([]ranked, map[string]ranked) {
 		joinedWeight = max(joinedWeight, ts[i].w)
 	}
 	joinedGrams := gramsOf(0, joined)
-	var out []ranked
-	best := map[string]ranked{}
-	// scoreIndex scores ix's entries but those hide marks.
-	scoreIndex := func(ix *searchIndex, hide bitset) {
-		// Whether each file's path holds each term, once per file.
-		inPath := make([]bool, len(ix.files)*len(ts))
-		for k := range ix.files {
-			if ix.files[k].test && !aboutTests {
-				continue
-			}
-			lower := ix.files[k].lower.in(ix.arena)
-			for j := range ts {
-				inPath[k*len(ts)+j] = strings.Contains(lower, ts[j].t)
-			}
-		}
-		for i := range ix.entries {
+	// part is one stretch of an index's entries scored on its own goroutine: its matches and the
+	// best match of each term; the parts merge in order, and better is a total order, so the
+	// answer is the same however the entries were split.
+	type part struct {
+		out  []ranked
+		best map[string]ranked
+	}
+	// scoreRange scores ix's entries lo to hi but those hide marks; inPath says whether each
+	// file's path holds each term.
+	scoreRange := func(ix *searchIndex, hide bitset, inPath []bool, lo, hi int, p *part) {
+		for i := lo; i < hi; i++ {
 			if hide.has(i) {
 				continue
 			}
@@ -698,8 +696,8 @@ func (s *Search) scoreAll(terms []string) ([]ranked, map[string]ranked) {
 				tiered += tier
 				if single := tier + flat; single > 0 {
 					r := ranked{e.id.in(ix.arena), name, int(e.nameLen), single}
-					if b, ok := best[t.t]; !ok || better(r, b) {
-						best[t.t] = r
+					if b, ok := p.best[t.t]; !ok || better(r, b) {
+						p.best[t.t] = r
 					}
 				}
 			}
@@ -708,24 +706,96 @@ func (s *Search) scoreAll(terms []string) ([]ranked, map[string]ranked) {
 				score += tiered * share * share
 			}
 			if score > 0 {
-				out = append(out, ranked{e.id.in(ix.arena), name, int(e.nameLen), score})
+				p.out = append(p.out, ranked{e.id.in(ix.arena), name, int(e.nameLen), score})
 			}
 		}
+		slices.SortFunc(p.out, cmpRanked)
+	}
+	var parts []*part
+	// scoreIndex scores ix's entries but those hide marks, a stretch of scoreStretch or more
+	// on each of up to GOMAXPROCS goroutines.
+	scoreIndex := func(ix *searchIndex, hide bitset) {
+		// Whether each file's path holds each term, once per file.
+		inPath := make([]bool, len(ix.files)*len(ts))
+		for k := range ix.files {
+			if ix.files[k].test && !aboutTests {
+				continue
+			}
+			lower := ix.files[k].lower.in(ix.arena)
+			for j := range ts {
+				inPath[k*len(ts)+j] = strings.Contains(lower, ts[j].t)
+			}
+		}
+		n := len(ix.entries)
+		workers := max(1, min(runtime.GOMAXPROCS(0), n/scoreStretch))
+		var wg sync.WaitGroup
+		for w := range workers {
+			p := &part{best: map[string]ranked{}}
+			parts = append(parts, p)
+			lo, hi := n*w/workers, n*(w+1)/workers
+			if w == workers-1 {
+				scoreRange(ix, hide, inPath, lo, hi, p)
+				continue
+			}
+			wg.Go(func() { scoreRange(ix, hide, inPath, lo, hi, p) })
+		}
+		wg.Wait()
 	}
 	if s.base != nil {
 		scoreIndex(s.base, s.hide)
 	}
 	scoreIndex(s.searchIndex, nil)
-	slices.SortFunc(out, func(a, b ranked) int {
-		if better(a, b) {
-			return -1
+	best := map[string]ranked{}
+	outs := make([][]ranked, len(parts))
+	for i, p := range parts {
+		outs[i] = p.out
+		for t, r := range p.best {
+			if b, ok := best[t]; !ok || better(r, b) {
+				best[t] = r
+			}
 		}
-		if better(b, a) {
-			return 1
+	}
+	// The parts' sorted matches merged a pair at a time.
+	for len(outs) > 1 {
+		var next [][]ranked
+		for i := 0; i < len(outs); i += 2 {
+			if i+1 == len(outs) {
+				next = append(next, outs[i])
+				break
+			}
+			next = append(next, mergeRanked(outs[i], outs[i+1]))
 		}
-		return 0
-	})
+		outs = next
+	}
+	var out []ranked
+	if len(outs) == 1 {
+		out = outs[0]
+	}
 	return out, best
+}
+
+// cmpRanked is better as a comparison: the better first.
+func cmpRanked(a, b ranked) int {
+	if better(a, b) {
+		return -1
+	}
+	if better(b, a) {
+		return 1
+	}
+	return 0
+}
+
+// mergeRanked is a and b, each sorted by better, merged in one sorted slice.
+func mergeRanked(a, b []ranked) []ranked {
+	out := make([]ranked, 0, len(a)+len(b))
+	for len(a) > 0 && len(b) > 0 {
+		if better(b[0], a[0]) {
+			out, b = append(out, b[0]), b[1:]
+		} else {
+			out, a = append(out, a[0]), a[1:]
+		}
+	}
+	return append(append(out, a...), b...)
 }
 
 // better orders matches: the higher score, then the shorter name, then the id.

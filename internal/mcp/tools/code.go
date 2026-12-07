@@ -751,134 +751,71 @@ func queryText(g *graph.Graph, search *query.Search, question string, aliases ma
 	if len(seeds) == 0 {
 		return "No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name=<glob>).", nil
 	}
-	rank := map[string]int{}
-	for _, id := range search.Rank(terms) {
-		if _, ok := rank[id]; !ok {
-			rank[id] = len(rank)
-		}
-	}
-	order := map[string]int{}
-	for i, n := range seeds {
-		order[n.ID] = i
-	}
-	var t graph.Tally
-	type conn struct {
-		e        graph.Edge
-		from, to graph.Node
-		// near and far are its ends' places in the answer's order, the nearer first.
-		near, far int
-	}
 	// A walk of queryHops from the seeds, breadth first; a hub (a node more connected than all
 	// but a hundredth of the graph's) that is no seed is listed and not walked through.
-	hops := map[string]int{}
-	for _, n := range seeds {
-		hops[n.ID] = 0
-	}
-	var conns []conn
-	drawn := map[string]bool{}
-	// Each node once: a walk meets a node at each of its edges.
-	nodes := map[string]graph.Node{}
-	nodeOf := func(id string) (graph.Node, bool) {
-		if n, ok := nodes[id]; ok {
-			return n, true
+	w := g.Walk(seeds, graph.WalkOptions{Hops: queryHops, Skip: graph.RelContains, HubDegree: search.HubDegree()})
+	// The symbols they connect to: the declarations the walk met past the seeds.
+	var near []int
+	for i := len(seeds); i < len(w.Nodes); i++ {
+		if w.Nodes[i].Hop > 0 {
+			near = append(near, i)
 		}
-		n, ok := g.Node(id)
-		if ok {
-			nodes[id] = n
+	}
+	// Each one's place among the declarations the question's words match, best first.
+	relevance := make(map[string]int, len(near))
+	for _, i := range near {
+		relevance[w.Nodes[i].ID] = math.MaxInt
+	}
+	for r, id := range search.Rank(terms) {
+		if v, ok := relevance[id]; ok && v == math.MaxInt {
+			relevance[id] = r
 		}
-		return n, ok
 	}
-	var neighbours []graph.Node
-	frontier := seeds
-	for d := 1; d <= queryHops && len(frontier) > 0; d++ {
-		var next []graph.Node
-		for _, n := range frontier {
-			if d > 1 && search.Hub(n.ID) {
-				continue
-			}
-			visit := func(e graph.Edge, other graph.Node, from, to graph.Node) {
-				key := e.From + "\x00" + e.To + "\x00" + e.Rel + "\x00" + e.File + "\x00" + strconv.Itoa(e.Span.Line())
-				if !drawn[key] {
-					drawn[key] = true
-					conns = append(conns, conn{e: e, from: from, to: to})
-				}
-				if _, ok := hops[other.ID]; !ok && other.Declared() {
-					hops[other.ID] = d
-					neighbours = append(neighbours, other)
-					next = append(next, other)
-				}
-			}
-			for _, e := range g.Outgoing(n.ID) {
-				if e.Rel == graph.RelContains {
-					continue
-				}
-				if to, ok := nodeOf(e.To); ok {
-					visit(e, to, n, to)
-				}
-			}
-			for _, e := range g.Incoming(n.ID) {
-				if e.Rel == graph.RelContains {
-					continue
-				}
-				if from, ok := nodeOf(e.From); ok {
-					visit(e, from, from, n)
-				}
-			}
-		}
-		frontier = next
-	}
-	relevance := func(id string) int {
-		if r, ok := rank[id]; ok {
-			return r
-		}
-		return math.MaxInt
-	}
-	// Each neighbour's keys once (a degree on an overlaid graph reads its edges), then the sort.
-	type keyed struct {
-		n                   graph.Node
-		relevance, hop, deg int
-	}
-	ks := make([]keyed, len(neighbours))
-	for i, n := range neighbours {
-		ks[i] = keyed{n, relevance(n.ID), hops[n.ID], search.Degree(n.ID)}
+	type keyed struct{ i, relevance, hop, deg int }
+	ks := make([]keyed, len(near))
+	for k, i := range near {
+		n := &w.Nodes[i]
+		ks[k] = keyed{i, relevance[n.ID], n.Hop, n.Degree}
 	}
 	slices.SortStableFunc(ks, func(a, b keyed) int {
 		return cmp.Or(cmp.Compare(a.relevance, b.relevance), cmp.Compare(a.hop, b.hop), cmp.Compare(b.deg, a.deg))
 	})
-	for i, k := range ks {
-		neighbours[i] = k.n
-		order[k.n.ID] = len(seeds) + i
+	for k := range ks {
+		near[k] = ks[k].i
 	}
-	at := func(id string) int {
-		if o, ok := order[id]; ok {
-			return o
-		}
-		return math.MaxInt
+	// order is each node's place in the answer: the seeds, then the symbols they connect to.
+	order := make([]int, len(w.Nodes))
+	for i := range order {
+		order[i] = math.MaxInt
 	}
-	// The connections in order of their ends' places, the nearer first, by index (a connection
-	// is two nodes and an edge: moving them is most of a sort).
-	byPlace := make([]int, len(conns))
-	for i := range conns {
-		c := &conns[i]
-		f, t := at(c.from.ID), at(c.to.ID)
-		c.near, c.far = min(f, t), max(f, t)
-		byPlace[i] = i
+	for i := range seeds {
+		order[i] = i
 	}
-	slices.SortFunc(byPlace, func(a, b int) int {
-		return cmp.Or(cmp.Compare(conns[a].near, conns[b].near), cmp.Compare(conns[a].far, conns[b].far), cmp.Compare(a, b))
+	for k, i := range near {
+		order[i] = len(seeds) + k
+	}
+	// The connections in order of their ends' places, the nearer first, by index.
+	type placed struct{ near, far, k int }
+	byPlace := make([]placed, len(w.Edges))
+	var t graph.Tally
+	for k, e := range w.Edges {
+		f, to := order[e.From], order[e.To]
+		byPlace[k] = placed{min(f, to), max(f, to), k}
+		t.Add(e.Grade)
+	}
+	slices.SortFunc(byPlace, func(a, b placed) int {
+		return cmp.Or(cmp.Compare(a.near, b.near), cmp.Compare(a.far, b.far), cmp.Compare(a.k, b.k))
 	})
-	for i := range conns {
-		t.Add(conns[i].e.Grade)
-	}
 	// A connection's line, built only when the answer can show it (graph.CutAnswer).
 	edgeLine := func(k int) string {
-		c := &conns[byPlace[k]]
-		line := fmt.Sprintf("%s -%s-> %s", c.from.Label(), c.e.Rel, c.to.Label())
-		if c.e.File != "" {
-			line += fmt.Sprintf("  %s:%d", c.e.File, c.e.Span.Line())
+		we := w.Edges[byPlace[k].k]
+		e := w.Edge(byPlace[k].k)
+		line := fmt.Sprintf("%s -%s-> %s", w.Nodes[we.From].Label(), e.Rel, w.Nodes[we.To].Label())
+		if e.File != "" {
+			line += fmt.Sprintf("  %s:%d", e.File, e.Span.Line())
 		}
-		if c.e.Grade.Marked() {
-			line += " (" + c.e.Grade.String() + ")"
+		if e.Grade.Marked() {
+			line += " (" + e.Grade.String() + ")"
 		}
 		return line
 	}
@@ -886,15 +823,15 @@ func queryText(g *graph.Graph, search *query.Search, question string, aliases ma
 	for _, n := range seeds {
 		nodeLines = append(nodeLines, headline(n))
 	}
-	for _, n := range neighbours {
-		nodeLines = append(nodeLines, headline(n))
+	for _, i := range near {
+		nodeLines = append(nodeLines, headline(w.Nodes[i].Node))
 	}
 	head := fmt.Sprintf("%s the question names, %s they connect to, %s.", plural(len(seeds), "symbol"),
-		plural(len(neighbours), "symbol"), plural(len(conns), "connection"))
+		plural(len(near), "symbol"), plural(len(w.Edges), "connection"))
 	cov, complete := query.CodeCoverage(g, t, "connect to them")
 	head += " " + complete
 	nodeLines = append([]string{head}, nodeLines...)
-	return graph.CutAnswer(nodeLines, len(conns), edgeLine, len(seeds)+1, budget), &cov
+	return graph.CutAnswer(nodeLines, len(w.Edges), edgeLine, len(seeds)+1, budget), &cov
 }
 
 // codeName reports whether a word of a question is written as code: a qualified or member name

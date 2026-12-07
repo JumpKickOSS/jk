@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Flags a segment's nodes carry beside the tier and partial bits (see [overlay]).
@@ -36,6 +37,8 @@ type overlay struct {
 	live        []uint32 // segment nodes that are live versions, in id order
 	liveByName  []uint32 // the same, by folded name then id
 	changed     int      // changed files
+	xOnce       sync.Once
+	x           *overlayIndex // made by index, for walks
 }
 
 type bitset []uint64

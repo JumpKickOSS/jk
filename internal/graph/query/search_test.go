@@ -1,6 +1,7 @@
 package query
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -172,5 +173,35 @@ func TestSearchOnOverlay(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Scoring split over goroutines (a stretch of entries each, merged) answers as one pass does,
+// whatever the stretch: the matches in the same order and the same best match of each term.
+func TestScoreInParts(t *testing.T) {
+	words := []string{"weekend", "rate", "room", "claim", "free", "night", "refund", "holiday"}
+	l := graph.NewLinker("q")
+	for i := range 40 {
+		f := frag(fmt.Sprintf("p/F%d.x", i), graph.Exact, "code")
+		for j := range 9 {
+			name := words[(i+j)%len(words)] + words[(i*j)%len(words)]
+			f.Decls = append(f.Decls, graph.Decl{Symbol: fmt.Sprintf("lang . . . p/F%d#%s%d().", i, name, j), Kind: graph.KindMethod,
+				Name: name, Span: graph.SpanOn(j+1, 3, 3+len(name)), Doc: "The " + words[j%len(words)] + " rule."})
+		}
+		if err := l.Put(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := SearchOf(l.Graph())
+	defer func(n int) { scoreStretch = n }(scoreStretch)
+	for _, terms := range [][]string{{"weekend", "rate"}, {"room"}, {"claim", "free", "room"}, {"rule"}, {"absent"}} {
+		scoreStretch = 1 << 20
+		want, wantBest := s.scoreAll(terms)
+		for _, stretch := range []int{1, 7, 50} {
+			scoreStretch = stretch
+			if got, best := s.scoreAll(terms); !slices.Equal(got, want) || !maps.Equal(best, wantBest) {
+				t.Errorf("%q in stretches of %d: %v %v\nwant %v %v", terms, stretch, got, best, want, wantBest)
+			}
+		}
 	}
 }
