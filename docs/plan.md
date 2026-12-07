@@ -592,11 +592,19 @@ another is listed after it), and prints one total (`cmd/jk/group.go`); jkd answe
 with its packs' claims (`workspace/group`, `internal/pipeline/group.go`), so a member known only by
 a `go.mod` counts. Excluded members are named with their reason and the root profile that adds them
 back; a failed member fails the run and the others still run; `run`, `dev`, `watch`, `publish` and
-`release` are refused. `TestGroupRoot`. jk-examples' root: 46 workspaces build in 3 min 37 s at a
-4.0 GiB peak from a fresh home with a seeded Maven repository, 34 s up to date (`e2e/BENCH.md`).
-Not done: the members run one at a time (jobs of several members at once would share the
-scheduler but need a renderer for several jobs), MCP's build tools at a group root still answer
-"in no workspace".
+`release` are refused. `TestGroupRoot`. Since branch `gap-sched` (JK-S1VF5) every member's job is
+submitted at once and jkd's one scheduler runs them under its memory leases and CPU slots (no
+limiter in the client); each job writes into a buffer of its own, printed whole in the listed order
+once it and every member before it are done, a live terminal showing one line of progress, so the
+three output modes read as before. The order between members is the root's to say:
+`[workspaces.after]` maps a member to the members it runs after (`Group.Select`'s edges): it starts
+once they succeed, is not run when one fails, and `-m` brings them. A plan holds every pack host it
+calls until it ends (`planHolds`), since a host asked to yield between `member/read` and
+`plan/actions` came back without the members it had read. jk-examples' root: 46 workspaces build
+in 57–85 s from a fresh home (174–210 s one at a time) at a 7.4–7.6 GiB peak (3.3–3.7), 7–8 s up to
+date after it (35 s: the first build's planning answers stop holding, see `e2e/BENCH.md`) and 0.2
+s after that (2.5–2.7 s). Not done: MCP's build tools at a group root still answer "in no
+workspace".
 
 *Starting and importing projects (branch `lifecycle`).* `jk new` (alias `create`), `jk init`, `jk
 template list|lint` and `jk import` are the neutral `project/*` family (`protocol/project.go`): jkd

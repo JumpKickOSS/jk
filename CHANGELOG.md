@@ -22,11 +22,18 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
 **Added.**
 - **Verbs at a group root.** At a `jk.toml` with `[workspaces]`, `jk build`, `test`, `format`,
   `install`, `guard`, `lock`, `update`, `clean`, `explain` and the other build verbs run in every
-  member, one job each in the order `members` lists them, then print one total; the excluded members
-  are named with their reasons, `-p <root profile>` adds them back, `-m` picks members by path or
-  name. `jk run`, `dev`, `watch`, `publish` and `release` are refused there.
+  member, one job each, all at once on jkd's one scheduler under its memory and CPU admission, each
+  member's output printed whole in the order `members` lists them, then one total; a member
+  `[workspaces.after]` names starts once the members it runs after succeed and is not run when one
+  fails. The excluded members are named with their reasons, `-p <root profile>` adds them back,
+  `-m` picks members by path or name. `jk run`, `dev`, `watch`, `publish` and `release` are refused
+  there. jk-examples' 46 workspaces: 57–85 s from a fresh home (174–210 s one at a time), 7–8 s
+  up to date after it (35 s) and 0.2 s after that (2.5–2.7 s), at twice the peak memory
+  (`e2e/BENCH.md`).
 
 **Fixed.**
+- **A Next.js build ran again on the build after the first.** `next build` writes `next-env.d.ts`
+  beside the sources, which the node pack counted as an input; it no longer does.
 - **A step waiting on memory a busy pack host held waited for the host's ten-minute idle-out.** The
   host asked to exit while it served a request ignored the ask; it now exits as soon as its last
   request ends, and the waiting step runs then.
@@ -99,7 +106,7 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   dashboard tabs.
 
 **Known gaps.**
-- **A group root runs its members one after another**, never at once, and not over MCP.
+- **A group root is not served over MCP.**
 - **On Windows, `install.ps1` takes 20 s to refuse a signature that does not verify** with the
   OpenSSH Client's `ssh-keygen`, which does not return then; the installer stops it and refuses.
 - **The first `jk code query` on a large tree is slower than 0.71.0's**: it builds the search index

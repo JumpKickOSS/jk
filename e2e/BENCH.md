@@ -9649,3 +9649,49 @@ connection closed: peer closed", then the test's `jkd.lock` still held at cleanu
 not kept, so the second build went back through go, which ran `internal/daemon` and `cmd/jk` again
 (7.6 and 6.8 s) and answered the other packages from its own cache; the whole step took 114 s. The
 third build, the first after a green one, is the replay.
+
+## Branch `gap-sched`: a group root's members at once (2026-12-07, JK-S1VF5)
+
+`jk build` at jk-examples' root (`5232da3`, 46 default workspaces), origin/main (`e76ddc18`, one
+job per member, one after another) against this branch (every member's job submitted at once to
+jkd's one scheduler, under its memory leases and CPU slots; nothing in the client bounds them).
+Each arm from an empty `JK_HOME` and store, the user home seeded with a primed Maven repository,
+npm cache and toolchains (no package fetch counted), the pack assembled from this tree, then two
+builds with nothing changed against the same daemon; arms alternated fix, main, fix, main, fix;
+workstation, 24 CPUs, 30 GiB, jkd's lease budget 27.4 GiB, other workers' runs beside it. Peak is
+the summed RSS of jkd and every process under it, sampled every 0.5 s. Every run of both arms
+exits 6 on one member, `04-clients/javafx-desktop`, whose `jk-guards.toml` pins the starter guard
+pack at 0.71.0, which this tree (0.71.1) refuses; the other 45 build.
+
+| run | main | this branch |
+|---|---|---|
+| first build | 210.1 s, 174.4 s (load 16, 6) | 79.2 s, 56.7 s, 85.4 s (load 22, 37, 17) |
+| up to date, the first after it | 35.2 s, 35.0 s | 7.7 s, 7.4 s, 7.0 s |
+| up to date, again | 2.7 s, 2.5 s | 0.2 s, 0.2 s |
+| peak, first build | 3.33 GiB, 3.70 GiB | 7.55 GiB, 7.43 GiB, 7.49 GiB |
+| peak, first up to date | 2.42 GiB, 2.42 GiB | 6.63 GiB, 7.11 GiB, 6.78 GiB |
+
+The first build is 2.5–3.1 times faster and the run with nothing changed 12 times; the peak is
+twice main's, a quarter of the lease budget: up to 45 pack hosts (1.4 GiB reserved each, about 150
+MiB resident) and the members' compiles and tests run together, the hosts overbooked past the
+budget while their resident sets leave room ("the host has room"). The load is the machine's 24
+CPUs taken.
+
+What the first build with nothing changed spends, from jkd's log (`JK_PLAN_CACHE_DEBUG=1`): main's
+35 s is not the serial order but the members' planning answers kept by the first build no longer
+holding, so 45 of 46 members ask their pack host again (0.6–0.85 s each, a host started for each:
+pack java keeps two idle hosts). Three causes, all of a first build in a fresh home: the test step
+writes its suite reads (`cache/projects/m-*/suite-reads/test-inputs-*.split`), which the plan reads
+(34 members); the pack's library registry (`store/libs.global.toml`) appeared during the first build
+after most members had read it absent (16); and package copies in the Maven repository moved under
+other members' resolves (28 resolves). At once these cost 7 s (45 hosts starting together); the
+build after that reuses every answer and starts no host. Besides them, `next build` wrote
+`next-env.d.ts` into the two Next.js members, which the node pack counted as a source, so their
+builds ran again (4 s each on main; 13 s at once): the node pack now leaves the file out.
+
+Output: each member's job writes into a buffer of its own and is printed whole, in the listed
+order, once it and every member before it are done; on a live terminal one line says how many are
+done and which member the printing waits for. Checked in all three modes on this run: plain (the
+runs above), `-O jsonl` (46 `group-member` rows, each followed by its own job's rows only, 46
+distinct jobs, one `group-finish`) and interactive (a pseudo-terminal, 100×30: every member's block
+in order, colours kept, one total line).

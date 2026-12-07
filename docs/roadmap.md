@@ -520,10 +520,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   family a platform manages), a workspace root's repositories and `[java.resolve]`, and `jk
   update`'s floor; a 0.70.x lock gains or moves those rows at the next `jk lock` (a build over an
   unchanged manifest reads the lock as it is).
-- **Group roots run their verbs: done, one member at a time** (branch `ws-root`, JK-6YBFA). `jk
-  build`, `test`, `guard` and the other build verbs at a `[workspaces]` root run one job per member
-  in the listed order and total them; jk-examples' root builds its 46 default workspaces in 3 min
-  37 s (34 s up to date) at a 4.0 GiB peak. Left: members at once, MCP at a group root.
+- **Group roots run their verbs: done, members at once** (branch `ws-root`, JK-6YBFA; branch
+  `gap-sched`, JK-S1VF5). `jk build`, `test`, `guard` and the other build verbs at a `[workspaces]`
+  root run one job per member, all at once on jkd's one scheduler, printed in the listed order, and
+  total them; `[workspaces.after]` orders members that need others. jk-examples' root builds its 46
+  default workspaces in 57–85 s (174–210 s one at a time) at a 7.5 GiB peak, 0.2 s up to date
+  (7–8 s on the build right after a fresh home's first). Left: MCP at a group root.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest
