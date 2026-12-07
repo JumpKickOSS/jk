@@ -26,9 +26,9 @@ import (
 // the heap from the same fragments at once (the linker's Compact, which was the graph before
 // the on-disk format), and their snapshots are byte for byte equal: after the first index, after
 // edits (a delta), after a restart (snapshot and delta read back), and after a wide change (the
-// merge). On this repository's tree by default (not -short); JK_GRAPHSVC_EQUAL=<dir>[,<dir>]
-// adds trees (a copy of jk's Java tree, say); JK_GRAPHSVC_EQUAL_EXACT=1 runs the Go pack's exact
-// tier on this repository too.
+// merge). On this repository's tree by default (not -short), the Java pack's source under
+// packs/java/jvm left out; JK_GRAPHSVC_EQUAL=<dir>[,<dir>] adds trees (jk's Java tree, say);
+// JK_GRAPHSVC_EQUAL_EXACT=1 runs the Go pack's exact tier on this repository too.
 func TestAnswersEqualOnTree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads a whole tree")
@@ -41,7 +41,15 @@ func TestAnswersEqualOnTree(t *testing.T) {
 	for i, src := range trees {
 		t.Run(fmt.Sprintf("tree%d", i), func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "tree")
-			copyTree(t, src, root)
+			var leave []string
+			if i == 0 {
+				// The Java pack's source (7,500 of the repository's 9,400 files since the cutover
+				// moved it here) is jk's Java tree, the one JK_GRAPHSVC_EQUAL adds: in the default
+				// tree it made this test 4 to 6.5 minutes of every jk build and took the package
+				// past go test's ten minutes on a Windows desktop (JK-JX8T4).
+				leave = []string{"packs/java/jvm"}
+			}
+			copyTree(t, src, root, leave...)
 			exact := i == 0 && os.Getenv("JK_GRAPHSVC_EQUAL_EXACT") == "1"
 			equalOnTree(t, root, exact)
 		})
@@ -307,7 +315,9 @@ func snapshotDigest(t *testing.T, g *graph.Graph) string {
 
 // copyTree copies src's regular files to dst, leaving out hidden directories and the build
 // outputs a walk skips anyway.
-func copyTree(t *testing.T, src, dst string) {
+// copyTree copies src's files to dst but for dot directories, target, node_modules and the
+// directories leave names (relative, slash-separated).
+func copyTree(t *testing.T, src, dst string, leave ...string) {
 	t.Helper()
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -315,7 +325,7 @@ func copyTree(t *testing.T, src, dst string) {
 		}
 		rel, _ := filepath.Rel(src, p)
 		if d.IsDir() {
-			if rel != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "target" || d.Name() == "node_modules") {
+			if rel != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "target" || d.Name() == "node_modules" || slices.Contains(leave, filepath.ToSlash(rel))) {
 				return filepath.SkipDir
 			}
 			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
