@@ -29,6 +29,9 @@
 #   test-seed.sh <build home> [--templates]  the JK_PACK_BUILD_HOME assemble.sh built with (made if absent)
 #
 #   env $(packs/java/test-seed.sh /var/tmp/jk-pack-build --templates) go test ./e2e ./packs/java/...
+#
+# Kept in a parameter first, zsh passes it whole (it does not split an unquoted parameter): write
+# env ${=seed} there. The tests refuse a JK_HOME holding a line break rather than seed from ~/.jk.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 dir=${1:?usage: test-seed.sh <build home> [--templates]}

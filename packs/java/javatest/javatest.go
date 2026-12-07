@@ -131,6 +131,15 @@ func seed(t testing.TB, dir string, packages []string, fetches bool) Stores {
 	if packages == nil {
 		packages = FixturePackages
 	}
+	for _, v := range []string{"JK_HOME", "JK_STORE_DIR", "JK_M2_LOCAL"} {
+		if strings.ContainsAny(os.Getenv(v), "\r\n") {
+			// zsh does not split an unquoted parameter: `seed=$(packs/java/test-seed.sh …); env $seed
+			// go test …` sets JK_HOME to every line the seed printed, the store and Maven repository
+			// fall back to ~/.jk and ~/.m2, and with packages in ~/.m2 but no jk store every fixture
+			// riding the JUnit launcher at latest failed to resolve (JK-PJXMG).
+			t.Fatalf("%s holds a line break: the seed's variables reached the test as one value (zsh does not split an unquoted parameter); run env $(packs/java/test-seed.sh <build home>) go test …, or env ${=seed} in zsh", v)
+		}
+	}
 	real := RealPaths()
 	s := Stores{Home: filepath.Join(dir, "jkhome"), Store: filepath.Join(dir, "store"), M2: filepath.Join(dir, "m2")}
 	for _, d := range []string{s.Home, s.Store, s.M2} {
@@ -168,16 +177,19 @@ func seed(t testing.TB, dir string, packages []string, fetches bool) Stores {
 			continue
 		}
 		_ = n
+		records := filepath.Join(s.Store, "repos", "central", filepath.FromSlash(p))
 		if real.Store != "" {
-			if _, err := copyFiles(filepath.Join(real.Store, "repos", "central", filepath.FromSlash(p)),
-				filepath.Join(s.Store, "repos", "central", filepath.FromSlash(p)), func(string) bool { return true }); err != nil {
+			if _, err := copyFiles(filepath.Join(real.Store, "repos", "central", filepath.FromSlash(p)), records, func(string) bool { return true }); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if slices.Contains(listedPackages, p) && !hasRecord(records) {
+			missing = append(missing, p+" (no record in "+filepath.Join(real.Store, "repos", "central")+": offline, a version listing is the store's records)")
 		}
 	}
 	if len(missing) > 0 {
 		if !fetches {
-			t.Skipf("the fixtures' packages are not all on this machine (offline tests cannot fetch them); missing:\n  %s", strings.Join(missing, "\n  "))
+			t.Skipf("the fixtures' packages are not all on this machine (offline tests cannot fetch them; `env $(packs/java/test-seed.sh <build home>) go test …` seeds them); missing:\n  %s", strings.Join(missing, "\n  "))
 		}
 		// An e2e run that may reach the network (a clean machine, a fresh CI runner): jkd fetches them.
 		t.Logf("the fixtures' packages not on this machine are fetched by jkd:\n  %s", strings.Join(missing, "\n  "))
@@ -216,6 +228,20 @@ func seedMetadata(t testing.TB, real Real, s Stores) {
 	for _, e := range ents {
 		_ = os.Chtimes(filepath.Join(to, e.Name()), now, now)
 	}
+}
+
+// listedPackages are the fixtures' packages a resolve finds by listing versions rather than by
+// one: the JUnit launcher, which rides latest when a module declares no Jupiter (JupiterLine). An
+// offline resolve lists a package's versions from the store's records (repos/central/<package>/
+// *.jk), not from the Maven repository, so a launcher in the Maven repository with no record in
+// the store failed ten Java e2e tests with "junit-platform-launcher ... latest ... not found in
+// any repository" (JK-PJXMG): it is a missing package, which skips naming the seed.
+var listedPackages = []string{"org/junit/platform/junit-platform-launcher/6.1.3"}
+
+// hasRecord reports whether dir holds a store record (a .jk file) of a package version.
+func hasRecord(dir string) bool {
+	m, _ := filepath.Glob(filepath.Join(dir, "*.jk"))
+	return len(m) > 0
 }
 
 func hasPOM(dir string) bool {
@@ -429,6 +455,15 @@ func SeedLock(t testing.TB, dir, lockFile string) (Stores, []string) {
 	rows, err := LockRows(lockFile)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, v := range []string{"JK_HOME", "JK_STORE_DIR", "JK_M2_LOCAL"} {
+		if strings.ContainsAny(os.Getenv(v), "\r\n") {
+			// zsh does not split an unquoted parameter: `seed=$(packs/java/test-seed.sh …); env $seed
+			// go test …` sets JK_HOME to every line the seed printed, the store and Maven repository
+			// fall back to ~/.jk and ~/.m2, and with packages in ~/.m2 but no jk store every fixture
+			// riding the JUnit launcher at latest failed to resolve (JK-PJXMG).
+			t.Fatalf("%s holds a line break: the seed's variables reached the test as one value (zsh does not split an unquoted parameter); run env $(packs/java/test-seed.sh <build home>) go test …, or env ${=seed} in zsh", v)
+		}
 	}
 	real := RealPaths()
 	s := Stores{Home: filepath.Join(dir, "jkhome"), Store: filepath.Join(dir, "store"), M2: filepath.Join(dir, "m2")}

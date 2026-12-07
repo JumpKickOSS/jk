@@ -208,7 +208,16 @@ func TestSeedFromTheStoresRepositories(t *testing.T) {
 
 type fakeTB struct {
 	testing.TB
-	skip func(string)
+	skip  func(string)
+	fatal func(string)
+}
+
+func (f *fakeTB) Fatalf(format string, args ...any) {
+	if f.fatal == nil {
+		f.TB.Fatalf(format, args...)
+	}
+	f.fatal(sprintf(format, args...))
+	panic("fatal")
 }
 
 func (f *fakeTB) Skipf(format string, args ...any) {
@@ -352,5 +361,81 @@ func TestSeedPackages(t *testing.T) {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("not seeded: %v", err)
 		}
+	}
+}
+
+// The JUnit launcher, which a fixture with no Jupiter resolves at latest, is missing when the
+// store holds no record of it: offline a version listing is the store's records, and a launcher in
+// the Maven repository alone failed ten e2e tests with a resolver error (JK-PJXMG). It skips
+// naming the seed, unless jkd may fetch it.
+func TestSeedNeedsTheLaunchersRecord(t *testing.T) {
+	launcher := "org/junit/platform/junit-platform-launcher/6.1.3"
+	for _, tc := range []struct {
+		name            string
+		record, network bool
+		skip            bool
+	}{
+		{"recorded", true, false, false},
+		{"no record", false, false, true},
+		{"no record, network", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := t.TempDir()
+			t.Setenv("HOME", u)
+			t.Setenv("USERPROFILE", u)
+			t.Setenv("JK_HOME", filepath.Join(u, "jk"))
+			t.Setenv("JK_STORE_DIR", filepath.Join(u, "jk", "store"))
+			t.Setenv("JK_M2_LOCAL", filepath.Join(u, "m2"))
+			t.Setenv("JK_E2E_NETWORK", map[bool]string{true: "1"}[tc.network])
+			files := map[string]string{filepath.Join(u, "m2", filepath.FromSlash(launcher), "junit-platform-launcher-6.1.3.pom"): "<project/>"}
+			if tc.record {
+				files[filepath.Join(u, "jk", "store", "repos", "central", filepath.FromSlash(launcher), "junit-platform-launcher-6.1.3.pom.jk")] = "rec"
+			}
+			for p, text := range files {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write(t, p, text)
+			}
+			var skipped string
+			ft := &fakeTB{TB: t, skip: func(s string) { skipped = s }}
+			func() {
+				defer func() { _ = recover() }()
+				Seed(ft, t.TempDir(), []string{launcher})
+			}()
+			if (skipped != "") != tc.skip {
+				t.Fatalf("skipped %v, want %v: %s", skipped != "", tc.skip, skipped)
+			}
+			if tc.skip && (!strings.Contains(skipped, "packs/java/test-seed.sh") || !strings.Contains(skipped, launcher+" (no record in ")) {
+				t.Errorf("the skip names neither the seed nor the launcher's missing record: %s", skipped)
+			}
+		})
+	}
+}
+
+// The seed's variables joined into one value (zsh's `env $seed`, unsplit) fail naming the cause,
+// rather than let the store fall back to ~/.jk.
+func TestSeedRefusesAJoinedSeed(t *testing.T) {
+	u := t.TempDir()
+	t.Setenv("HOME", u)
+	t.Setenv("USERPROFILE", u)
+	t.Setenv("JK_HOME", filepath.Join(u, "jk")+"\nJK_STORE_DIR="+filepath.Join(u, "jk", "store"))
+	t.Setenv("JK_STORE_DIR", "")
+	t.Setenv("JK_M2_LOCAL", "")
+	var fatal string
+	ft := &fakeTB{TB: t, skip: func(string) {}, fatal: func(s string) { fatal = s }}
+	func() {
+		defer func() { _ = recover() }()
+		Seed(ft, t.TempDir(), []string{"org/example/lib/1.0"})
+	}()
+	if !strings.Contains(fatal, "JK_HOME holds a line break") || !strings.Contains(fatal, "zsh") {
+		t.Errorf("fatal %q", fatal)
+	}
+}
+
+func write(t *testing.T, p, text string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
