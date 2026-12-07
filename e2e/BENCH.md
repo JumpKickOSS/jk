@@ -9620,3 +9620,32 @@ ran on the same host (CPU 2–55 % when sampled; not quiet figures, one run each
 
 A second build with nothing changed runs the tests again for minutes on Windows instead of
 answering from the cache: a loss, not met, not diagnosed here.
+
+## A second build with nothing changed (JK-3X7S9, 2026-12-07)
+
+`jk build` at this repository's root, three times with nothing changed between them and a
+`git status` (which rewrites the index, and so moves `.git`'s modification time) before the third,
+in each machine's own checkout of `main` at `e62a193b`, with `jk`, `jkd` and `jk-gocacheprog`
+built from that checkout and a fresh private `JK_HOME` and `HOME` (`USERPROFILE`, `LOCALAPPDATA`,
+`APPDATA` on Windows), so the first build is cold for jk and for go's own caches. Before is the
+second build of the same root at fleet-reds (`374f39b3`/`999ece5e`, 0.71.0's Go pack) and in the
+release run above. One run per machine; load is the 1-minute average after the first build (CPU %
+on Windows).
+
+| system | before: second build | first | second | third (after `git status`) | load |
+|---|---|---|---|---|---|
+| a Windows mini PC | 322 s; 5 min 59 s, 8 min 3 s (release run, under load); 347 s (the fix's own before run) | 565.0 s, green | 0.74 s, 2 steps cached | 0.76 s, 2 steps cached | 2–21 % |
+| a Windows desktop | 153 s | 622.4 s, 1 test failed | 114.5 s, test step ran (green) | 0.62 s, 2 steps cached | 3–38 % |
+| a Mac | 52 s; 51.8 s, 54.2 s (the fix's own before runs) | 222.4 s, green | 0.18 s, 2 steps cached | 0.16 s, 2 steps cached | 13 |
+| WSL on the mini PC | 69 s | 295.9 s, green | 0.22 s, 2 steps cached | 0.19 s, 2 steps cached | 30 |
+| WSL on the desktop | 59 s | 344.4 s, green | 0.16 s, 2 steps cached | 0.14 s, 2 steps cached | 10 |
+
+"2 steps cached" is the job's `go:build` and `go:test` both `cached` and the outcome `up to date`:
+the test step replays its 82 packages' results without go. Every later build after a green one is
+under a second on every system, the `git status` before the third changes nothing, and each
+checkout's `git status` is empty after the three builds. On the Windows desktop the first build
+failed in `internal/daemon` (`TestDrainLetsJobsFinishAndFreesTheHome`: "daemon/status: rpc:
+connection closed: peer closed", then the test's `jkd.lock` still held at cleanup); a failed step is
+not kept, so the second build went back through go, which ran `internal/daemon` and `cmd/jk` again
+(7.6 and 6.8 s) and answered the other packages from its own cache; the whole step took 114 s. The
+third build, the first after a green one, is the replay.
