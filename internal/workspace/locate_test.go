@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -22,7 +23,12 @@ func TestOpen(t *testing.T) {
 		"unlisted/jk.toml":           "name = \"unlisted\"\n",
 		"examples/":                  "",
 	})
-	opts := LocateOptions{Load: LoadOptions{Claims: testClaims(t)}}
+	// The climb stops above the fixture: a manifest above the temporary directory (daybreak's
+	// C:\Users\bryan\package.json) made "examples" and "." members of a project there (JK-JX8T4).
+	opts := LocateOptions{Load: LoadOptions{Claims: testClaims(t)}, Ceilings: []string{filepath.Dir(top)}}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(top), "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		start               string
 		root, member, group string
