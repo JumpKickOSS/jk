@@ -102,3 +102,17 @@ func TestReleaseGo(t *testing.T) {
 		}
 	}
 }
+
+func TestGoEnvLines(t *testing.T) {
+	for _, c := range []struct {
+		out  string
+		want []string
+	}{
+		{"/usr/lib/golang\ngo1.27.3\n", []string{"/usr/lib/golang", "go1.27.3"}},
+		{"C:\\Program Files\\Go\r\ngo1.27.4\r\n", []string{"C:\\Program Files\\Go", "go1.27.4"}},
+	} {
+		if got := goEnvLines(c.out); !slices.Equal(got, c.want) {
+			t.Errorf("goEnvLines(%q) = %q, want %q", c.out, got, c.want)
+		}
+	}
+}

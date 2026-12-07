@@ -223,7 +223,7 @@ func goDist(root string) (goroot, version string, err error) {
 	if err != nil {
 		return "", "", fmt.Errorf("go env: %v", err)
 	}
-	f := strings.Fields(string(out))
+	f := goEnvLines(string(out))
 	if len(f) != 2 {
 		return "", "", fmt.Errorf("go env printed %q", out)
 	}
@@ -234,6 +234,12 @@ func goDist(root string) (goroot, version string, err error) {
 		}
 	}
 	return f[0], version, nil
+}
+
+// goEnvLines is `go env` output of several keys, one value per line: a GOROOT may hold a space
+// (C:\Program Files\Go), which a split on spaces broke on a Windows desktop (JK-JX8T4).
+func goEnvLines(out string) []string {
+	return strings.Split(strings.TrimSpace(strings.ReplaceAll(out, "\r\n", "\n")), "\n")
 }
 
 // releaseGo is the Go release a go.mod pins exactly, which is the one the release builds with

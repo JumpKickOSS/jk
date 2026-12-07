@@ -301,17 +301,28 @@ func TestInspectHome(t *testing.T) {
 	}
 }
 
+// goEnvValues is `go env` of keys, one value per line: a GOROOT may hold a space (daybreak's
+// C:\Program Files\Go, which split on spaces failed TestFindInstallsRealGo, JK-JX8T4).
+func goEnvValues(t *testing.T, goBin string, keys ...string) []string {
+	t.Helper()
+	out, err := exec.Command(goBin, append([]string{"env"}, keys...)...).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(out), "\r\n", "\n")), "\n")
+	if len(f) != len(keys) {
+		t.Fatalf("go env printed %q", out)
+	}
+	return f
+}
+
 // The real toolchain on this machine is found and identified like `go env` says.
 func TestFindInstallsRealGo(t *testing.T) {
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("no go binary")
 	}
-	out, err := exec.Command(goBin, "env", "GOROOT", "GOVERSION", "GOHOSTOS", "GOHOSTARCH").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := strings.Fields(string(out))
+	f := goEnvValues(t, goBin, "GOROOT", "GOVERSION", "GOHOSTOS", "GOHOSTARCH")
 	installs := FindInstalls(func(k string) string {
 		if k == "HOME" {
 			return t.TempDir() // never scan the real home's ~/sdk in a test
@@ -421,11 +432,7 @@ func TestKindDeclFindsRealGo(t *testing.T) {
 	if err != nil {
 		t.Skip("no go binary")
 	}
-	out, err := exec.Command(goBin, "env", "GOROOT", "GOVERSION", "GOHOSTOS", "GOHOSTARCH").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := strings.Fields(string(out))
+	f := goEnvValues(t, goBin, "GOROOT", "GOVERSION", "GOHOSTOS", "GOHOSTARCH")
 	goroot, host := f[0], protocol.Platform{OS: f[2], Arch: f[3]}
 	ver := strings.TrimPrefix(f[1], "go")
 	if _, err := toolchain.ParseVersion(ver); err != nil {
