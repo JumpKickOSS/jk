@@ -260,7 +260,9 @@ func (s *syntaxSource) Workspace(ctx context.Context, dir string) (Workspace, er
 // A body edit whose parse stops early (the parse deadline is wall time, and a loaded machine
 // cut it: CI's --no-fresh answer of Area.of had 0 sites, JK-FZT5Y): the unchanged caller's
 // compiler fact stays in the answer, the target is still declared in the edited file, and the
-// answer is not complete. Here every parse stops at once (a 1 µs deadline).
+// answer is not complete. Here every parse stops at once: a 1-byte memory budget, which stops it
+// whatever the clock (a 1 µs deadline did not on Windows, whose monotonic clock moves in timer
+// ticks, so the Mini PC's parse of a tiny file finished inside one, JK-JX8T4).
 func TestPartialParseKeepsOtherFilesExactUses(t *testing.T) {
 	const srcBI = "package p;\nclass B {\n  void go() { new A().run(1); }\n}\n"
 	root, state := t.TempDir(), t.TempDir()
@@ -274,7 +276,7 @@ func TestPartialParseKeepsOtherFilesExactUses(t *testing.T) {
 	}
 	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
 	writeIntReport(t, report, srcA, srcBI)
-	src := &syntaxSource{reportSource: reportSource{root: root, report: report, listed: true}, syntax: syntactic.Options{Deadline: time.Microsecond}}
+	src := &syntaxSource{reportSource: reportSource{root: root, report: report, listed: true}, syntax: syntactic.Options{MemoryBudget: 1}}
 	s := newService(t, state, src, nil)
 	usages := func() (query.UsagesResult, View) {
 		t.Helper()
