@@ -602,8 +602,8 @@ calls until it ends (`planHolds`), since a host asked to yield between `member/r
 `plan/actions` came back without the members it had read. jk-examples' root: 46 workspaces build
 in 57–85 s from a fresh home (174–210 s one at a time) at a 7.4–7.6 GiB peak (3.3–3.7), 7–8 s up to
 date after it (35 s: the first build's planning answers stop holding, see `e2e/BENCH.md`) and 0.2
-s after that (2.5–2.7 s). Not done: MCP's build tools at a group root still answer "in no
-workspace".
+s after that (2.5–2.7 s). MCP's job tools (build, test, publish) refuse at a group root, naming the members to call them
+with and the excluded ones (`front` `groupRoot`, JK-MS1F7; `TestGroupRoot`).
 
 *Starting and importing projects (branch `lifecycle`).* `jk new` (alias `create`), `jk init`, `jk
 template list|lint` and `jk import` are the neutral `project/*` family (`protocol/project.go`): jkd

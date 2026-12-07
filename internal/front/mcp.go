@@ -14,10 +14,12 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/quarantine"
 	"jumpkick.build/jk/internal/refactor"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -121,6 +123,9 @@ func (m *mcpBackends) Submit(_ context.Context, spec tools.JobSpec) (int64, erro
 	if spec.Dir == "" {
 		return 0, tools.Invalid("no project: pass dir, or bind the session")
 	}
+	if err := m.groupRoot(spec); err != nil {
+		return 0, err
+	}
 	if err := unservedJobFields(spec); err != nil {
 		return 0, err
 	}
@@ -145,6 +150,39 @@ func (m *mcpBackends) Submit(_ context.Context, spec tools.JobSpec) (int64, erro
 	}
 	m.f.push.noteSession(j.ID, spec.Session)
 	return j.ID, nil
+}
+
+// groupRoot refuses a job whose directory is a group root ([workspaces]): a job runs one
+// workspace, and the tools give one verdict, so the agent names the member to run. The refusal
+// lists the members the root's selection runs and those it leaves out, with why.
+func (m *mcpBackends) groupRoot(spec tools.JobSpec) error {
+	if !workspace.DeclaresGroup(osfile.RealPath(spec.Dir)) {
+		return nil
+	}
+	ops, ok := m.f.cfg.Pipeline.(daemon.OpsService)
+	if !ok {
+		return tools.Invalid(fmt.Sprintf("%s is a group root ([workspaces]): call %s with dir set to one of its members", spec.Dir, spec.Kind))
+	}
+	g, err := ops.Group(context.Background(), protocol.GroupParams{Dir: spec.Dir})
+	if err != nil {
+		return tools.Invalid(fmt.Sprintf("%s is a group root ([workspaces]) whose members cannot be listed: %v", spec.Dir, err))
+	}
+	var dirs, left []string
+	for _, x := range g.Run {
+		dirs = append(dirs, x.Dir)
+	}
+	for _, x := range g.Skipped {
+		left = append(left, x.Path+" ("+x.ExcludedBecause+")")
+	}
+	msg := fmt.Sprintf("%s is a group root ([workspaces]): a %s job runs one workspace. Call it again with dir set to a member: %s",
+		spec.Dir, spec.Kind, strings.Join(dirs, ", "))
+	if len(dirs) == 0 {
+		msg = fmt.Sprintf("%s is a group root ([workspaces]) whose selection runs no member", spec.Dir)
+	}
+	if len(left) > 0 {
+		msg += "; excluded: " + strings.Join(left, ", ")
+	}
+	return tools.Invalid(msg)
 }
 
 func sameRequest(a, b *protocol.BuildRequest) bool {

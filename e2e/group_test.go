@@ -149,6 +149,23 @@ func TestMeetsTheOther(t *testing.T) {
 	if r = e.jk(root, "test"); r.code != 0 {
 		t.Errorf("test at the group root, each member's test waiting for the other's: %s", r)
 	}
+	// The MCP build tool gives one verdict for one workspace: at the group root it refuses, naming
+	// the members to call it with and the one left out; at a member it runs (JK-MS1F7).
+	c := e.mcp(root)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "0"}})
+	c.notify("notifications/initialized")
+	for _, kind := range []string{"build", "test"} {
+		text, isErr := c.tool("build", map[string]any{"kind": kind, "dir": root})
+		if !isErr || !strings.Contains(text, "is a group root ([workspaces]): a "+kind+" job runs one workspace") ||
+			!strings.Contains(text, filepath.Join("libs", "alpha")) || !strings.Contains(text, filepath.Join("libs", "beta")) ||
+			!strings.Contains(text, "excluded: gamma (does not compile yet)") {
+			t.Errorf("MCP %s at the group root: want a refusal naming the members, got (isError %v):\n%s", kind, isErr, text)
+		}
+	}
+	if text, isErr := c.tool("build", map[string]any{"kind": "build", "dir": filepath.Join(root, "libs", "alpha")}); isErr || !strings.HasPrefix(text, "OK build") {
+		t.Errorf("MCP build at a member: %s", text)
+	}
 
 	write(t, filepath.Join(root, "jk.toml"), "[workspaces]\nmembers = [\"libs/*\", \"gone\"]\n")
 	r = e.jk(root, "build")

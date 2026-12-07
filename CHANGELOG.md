@@ -48,6 +48,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   the word index is built once per graph, kept beside the snapshot (`search-*.bin`, rebuilt when
   missing or unreadable) and laid over per edit, and the answer's edges are written only as far as
   its budget shows them.
+- **MCP's `build`, `test` and `publish` at a `[workspaces]` group root refuse, naming the members**
+  (and the excluded ones with their reasons) to call them with; they answered "FAIL build" and
+  "no run record".
 - **A Java build saw no `jk.toml` edit that kept the file's size and put its modification time back**
   (version 1.2.3 → 1.2.4, then `touch -r`) once the file was older than 2 s: the Java pack now stamps
   manifests and locks by change time and inode (Linux, macOS) or by content (Windows).

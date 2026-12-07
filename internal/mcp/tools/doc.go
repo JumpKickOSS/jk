@@ -51,11 +51,12 @@
 // maintenance, scaffolding, publishing, installing, importing native builds,
 // export, editor project files, the module graph, health rows, Windows
 // hosts); each is a verb whose client-contract family is not modelled yet
-// (protocol/README.md). build refuses those kinds by name. The group-root
-// build (one verdict per workspace of a group), the other-session overlap
+// (protocol/README.md). build refuses those kinds by name. At a group root
+// ([workspaces]) a job tool refuses, naming the members to call it with: a
+// job runs one workspace and answers one verdict. The other-session overlap
 // line, the jk://guards and jk://disk resources, the recover-disk prompt and
-// the GET event stream's job events (notifications/jk/event) wait for the
-// same.
+// the GET event stream's job events (notifications/jk/event) wait for a
+// client-contract family.
 //
 // In jkd the backends are internal/front's: jobs and the journal over the
 // daemon and the pipeline (the verdict is internal/journal's AgentVerdict,
