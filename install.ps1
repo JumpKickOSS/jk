@@ -59,9 +59,11 @@ function Install-Jk {
         # Test-Checks: $ssh (ssh-keygen) verifies the SSH signature file over file by the base64 key k.
         # A native command is started directly: Windows PowerShell 5.1 turns stderr into an error
         # record, and its pipeline would re-encode the file before ssh-keygen hashed it. On Windows
-        # the file is ssh-keygen's stdin by cmd.exe's < (a file handle, not a pipe): the OpenSSH
-        # Client's ssh-keygen -Y verify never returns on a piped stdin (Windows 11, 2026-12-07; Git
-        # for Windows' does). A path holding % (which cmd expands) takes the pipe.
+        # ssh-keygen runs under cmd.exe, the file its stdin by < and its stderr NUL (as install.sh's
+        # 2>/dev/null): the OpenSSH Client's copy (OpenSSH_for_Windows_9.5p2) never finishes reading
+        # a piped stdin, and once it has logged an error (a signature that fails) to a stderr that
+        # is a pipe it never goes on or exits. Git for Windows' copy does neither. A path holding %
+        # (which cmd expands) takes the pipe, and the OpenSSH Client's copy then times out.
         function Test-Checks($ssh, $file, $sigFile, $k) {
             $ErrorActionPreference = 'Continue'
             $p = $null
@@ -82,7 +84,7 @@ function Install-Jk {
                 $byCmd = $onWindows -and -not ("$ssh$allowed$sigFile$file" -match '%')
                 if ($byCmd) {
                     $p.StartInfo.FileName = if ($env:ComSpec) { $env:ComSpec } else { Join-Path $env:SystemRoot 'System32\cmd.exe' }
-                    $p.StartInfo.Arguments = "/d /s /c `"`"$ssh`" -Y verify -f `"$allowed`" -I release@jumpkick.build -n jk-release -s `"$sigFile`" < `"$file`"`""
+                    $p.StartInfo.Arguments = "/d /s /c `"`"$ssh`" -Y verify -f `"$allowed`" -I release@jumpkick.build -n jk-release -s `"$sigFile`" < `"$file`" 2>NUL`""
                 } elseif ($PSVersionTable.PSVersion.Major -ge 6) {
                     foreach ($a in @('-Y', 'verify', '-f', $allowed, '-I', 'release@jumpkick.build', '-n', 'jk-release', '-s', $sigFile)) {
                         [void]$p.StartInfo.ArgumentList.Add($a)
@@ -106,8 +108,7 @@ function Install-Jk {
                 return $false
             } finally {
                 if ($fs) { try { $fs.Close() } catch {} }
-                # Under cmd.exe, ssh-keygen is cmd's child, and the OpenSSH Client's copy does not
-                # return on a signature that fails: the whole tree goes.
+                # Under cmd.exe, ssh-keygen is cmd's child: on a timeout the whole tree goes.
                 if ($p) { try { if (-not $p.HasExited) { if ($byCmd) { & taskkill.exe /T /F /PID $p.Id *> $null }; if (-not $p.HasExited) { $p.Kill() } } } catch {} }
             }
         }

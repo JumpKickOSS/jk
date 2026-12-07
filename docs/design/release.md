@@ -307,12 +307,18 @@ gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s
   or shasum. `JK_INSTALL_PLATFORM=<os>/<arch>` installs another platform's build.
 - `install.ps1` runs on Windows PowerShell 5.1 (TLS 1.2 forced) and on PowerShell 7 on any OS. It
   uses `ssh-keygen` from the Windows OpenSSH Client, else on PATH, else Git for Windows' copy. It
-  unpacks a `.zip` with `Expand-Archive` and a `.tar.gz` with `tar`. On Windows the signed file
-  reaches `ssh-keygen -Y verify` through `cmd.exe`'s `<`, a file handle: the OpenSSH Client's copy
-  (OpenSSH_for_Windows_9.5p2, Windows 11 build 26300) never returns on a piped stdin, and before
-  this a machine without Git could not install (every candidate timed out after 20 s). The same
-  copy does not return on a signature that fails either: the installer stops it, with its
-  `cmd.exe`, after 20 s and refuses.
+  unpacks a `.zip` with `Expand-Archive` and a `.tar.gz` with `tar`. On Windows `ssh-keygen -Y
+  verify` runs under `cmd.exe`, the signed file its stdin by `<` (a file handle) and its stderr
+  `NUL`, as `install.sh` sends it to `/dev/null`. The OpenSSH Client's copy
+  (OpenSSH_for_Windows_9.5p2, Windows 11 build 26300) never finishes reading a piped stdin, even
+  for a good signature; and once it has logged an error to a stderr that is a pipe (a changed
+  byte in the file or the signature, a wrong namespace, a missing signature file, a usage error)
+  it never prints its next line or exits (measured past 90 s). A signature by a key the allowed
+  signers do not hold logs nothing and returned at once. With stderr `NUL` every refusal takes
+  0.04 s and a good signature 0.1 s, under Windows PowerShell 5.1 and PowerShell 7, with
+  System32's and Git for Windows' `ssh-keygen` (a refused `LATEST` 0.5–0.9 s end to end, from 40 s
+  before). A path holding `%` takes the pipe instead, where the OpenSSH Client's copy times out
+  after 20 s and the next candidate is tried.
 - **Homebrew and Scoop.** The release's `jk.rb` and `jk.json` pin each archive's digest from the
   verified `SHA256SUMS`. Scoop's `autoupdate` reads the next version's `SHA256SUMS`.
 - `jk self update` refuses to run from a package manager's install and names that manager's update
