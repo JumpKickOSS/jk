@@ -4,7 +4,20 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## Unreleased
+## 0.71.1
+
+**Upgrading from 0.71.0.** This release cannot be reached by `jk self update` from 0.71.0 or
+earlier: its signatures are in another format (below, "Changed"), and 0.71.0 refuses them. Before
+1.0 jk keeps nothing of its earlier versions (`AGENTS.md`), so:
+- Run the installer again (`curl -fsSL https://jumpkick.build/install.sh | sh`, or `irm
+  https://jumpkick.build/install.ps1 | iex` on Windows).
+- Delete `~/.jk` first: this jk reads nothing an earlier jk left in its home.
+- Run `jk lock` in each project.
+- Pin the starter guard packs at 0.71.1 in each project's `jk-guards.toml`
+  (`cc.jumpkick.guards:<name>:0.71.1` in `[guards] extends`), then run `jk lock`: a pin at any
+  other version is refused.
+- Trust each plugin again by its jar's digest: `jk trust plugin sha256:<hex>`. A trust by name or
+  group trusts nothing.
 
 **Added.**
 - **Verbs at a group root.** At a `jk.toml` with `[workspaces]`, `jk build`, `test`, `format`,
@@ -23,19 +36,6 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **A Java build saw no `jk.toml` edit that kept the file's size and put its modification time back**
   (version 1.2.3 → 1.2.4, then `touch -r`) once the file was older than 2 s: the Java pack now stamps
   manifests and locks by change time and inode (Linux, macOS) or by content (Windows).
-
-**Changed.**
-- **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and
-  `SHA256SUMS.sig` are SSH signatures (ed25519, namespace `jk-release`) by the same release key.
-  macOS needs nothing from Homebrew, and Windows needs no Git install when the OpenSSH Client
-  feature is on. An install from 0.71.0 or earlier cannot `jk self update` to this release: run
-  the installer again.
-- **`jk new` and `jk import` write jk's `jk.toml` format directly, and jk ships no manifest rewriter**
-  (`packs/java/bin/jk-manifest-rewrite` is gone). A `jk.toml` still in the Java-only jk's flat form
-  is refused: run `jk import` again on its `pom.xml` or `build.gradle*`, or move its keys under
-  `[java]` by hand (`docs/manifest.md`).
-
-**Fixed.**
 - **A build with tests failed to plan on Windows when the environment held a variable whose name
   has a space** (`IntelliJ IDEA`, which JetBrains' installer sets): "env ... is not a variable
   name". An action may now key and receive any variable a platform's environment holds; only `=`,
@@ -45,6 +45,31 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   that is not the one that answered.
 - **A 401 or 403 named no reason when jk had refused the stored login** (other users may read the
   file): it said there was no login. It now names the file and why it was not used.
+- **A Java pack JVM launched while memory was short could die of heap and start again.** It was
+  sized by the memory free at launch, under what jkd remembered it needs, and a JVM shared by
+  several workspaces was remembered only by the one that started it. It now starts at its
+  remembered need (still within the pool's budget), and every workspace it served remembers it.
+- **A code question with `--no-fresh` right after an edit could find no sites** when the edited
+  file's parse stopped early: the declarations it lost took the other files' compiler facts with
+  them. They are kept until the file's facts are fresh.
+
+**Changed.**
+- **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and
+  `SHA256SUMS.sig` are SSH signatures (ed25519, namespace `jk-release`) by the same release key.
+  macOS needs nothing from Homebrew, and Windows needs no Git install when the OpenSSH Client
+  feature is on. `jk` checks the same signatures itself and refuses a raw ed25519 signature, which
+  is why 0.71.0 cannot update to this release.
+- **`jk new` and `jk import` write jk's `jk.toml` format directly, and jk ships no manifest rewriter**
+  (`packs/java/bin/jk-manifest-rewrite` is gone). A `jk.toml` still in the Java-only jk's flat form
+  is refused: run `jk import` again on its `pom.xml` or `build.gradle*`, or move its keys under
+  `[java]` by hand (`docs/manifest.md`).
+- **The first code question on a Java tree answers sooner.** A graph built on disk builds four
+  segments at a time: on jk's own Java tree the first answer 8.2–8.4 → 6.7–6.8 s and everything
+  exact 37.5–37.8 → 33.6–34.7 s, jkd's peak level (`e2e/BENCH.md`, four alternated pairs). A new
+  graph's warm-up no longer reads the whole mapped base: at most 106 MiB of its file pages for
+  20 ms against 139–140 MiB for 170–180 ms.
+- **`jk agents` leaves a `Bash(jk *)` rule in a Claude Code settings file alone**: it is the user's
+  rule, not one jk removes.
 
 **Removed.** Before 1.0 jk keeps no compatibility with its own earlier versions (`AGENTS.md`).
 - **`jk migrate`, and every reader of the Java-only jk's manifests and locks.** Run `jk lock` where
@@ -52,12 +77,23 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **`jk storage --remove-old` and the handling of an earlier jk's home.** Delete `~/.jk`.
 - **Starter guard packs pinned at an earlier version are refused.** Pin them at this version in
   `jk-guards.toml`, then run `jk lock`.
-- **`jk engine`, `jk inspect`, `--rebuild`, `jk jdk del`** and the hidden option aliases.
+- **The earlier client's words:** `jk engine` (use `jk daemon`), `jk inspect` (`jk tasks inspect`),
+  `--rebuild` (`--redo`), `jk jdk del` (`jk jdk uninstall`), `jk new --no-module` (`--no-member`),
+  and every hidden option alias.
 - **The pack contract is `pack/2` and required.** A Java pack built before this is refused.
 - **Plugin trust by name or group.** Add each plugin again with `jk trust plugin sha256:<hex>`.
 - **A lock of the Java-only jk at a workspace root is no longer read by the Java pack.** With it
   went first-party worker jars for tests and the fat jar's SBOM.
-- **The daemon's HTTP header is `X-Jk-Daemon-Epoch`.** Reload open dashboard tabs.
+- **"engine" for the daemon.** The HTTP header is `X-Jk-Daemon-Epoch` and its 409 body
+  `daemon-epoch-mismatch`; the MCP `skill` tool's topic is `daemon` (no `engine`). Reload open
+  dashboard tabs.
+
+**Known gaps.**
+- **A group root runs its members one after another**, never at once, and not over MCP.
+- **The first `jk code query` on a large tree is slower than 0.71.0's**: it builds the search index
+  once per graph contents, and again after an edit. On this repository as a Go workspace (8,139
+  files): 0.96 s against 0.20 s, later questions 132–193 ms against 87–126 ms (`e2e/BENCH.md`,
+  "Branch `ws-root`").
 
 ## 0.71.0
 
