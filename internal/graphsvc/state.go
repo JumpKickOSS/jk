@@ -867,10 +867,16 @@ func (st *wsState) readOne(reg *graph.Registry, j job) result {
 				continue
 			}
 		}
+		t0 := time.Now()
 		f, err := x.Extract(j.path, src)
 		r.extracted++
 		if err == nil {
 			err = f.Validate()
+		}
+		if wall, limit := time.Since(t0), st.regOpts.DeadlineFor(len(src)); err == nil && len(f.Files) > 0 && f.Files[0].Partial && wall >= limit {
+			// Cut by the parse deadline, which is wall time: on a loaded machine a file's facts
+			// past the cut wait for its next parse (an answer over it is not complete).
+			st.svc.log.Warn("graph: a parse ran out of time", "extractor", x.Name(), "path", j.path, "bytes", len(src), "wall", wall, "deadline", limit)
 		}
 		if err != nil {
 			st.svc.log.Warn("graph: extractor failed", "extractor", x.Name(), "path", j.path, "err", err)
