@@ -736,8 +736,13 @@ toolchain request of role `test` (`ToolchainRequest.role`, `PH/TestJdk`: the lin
 table's version when declared, else the tests' level, never below the runner's 17), which jkd binds
 from that request alone, downloading it when none is installed (`TestBinderBindsRoles`,
 `TestTestsRunOnTheirOwnLine`); offline, the member's JDK serves and the plan warns; the plan says
-which JDK ran whose tests (`java:test-jdk`). A JDK stays a soft preference for building and cache
-hits. Tests of a level from 8 to 15 run with every package of `java.base` opened to the class path,
+which JDK ran whose tests (`java:test-jdk`). A jar on the test class path built for a newer line
+raises a soft line to it (`PH/ClassLevels`: the newest class-file version of each jar's own
+classes, read from jk's store or its repository's tree there, else fetched through jkd's `fetch/get` and kept in that tree, remembered by digest; analysis-ik's ik-core,
+`java = 17` with Lucene for 21): the bound JDK serves only at or above it, else the member's or the
+pack's, and the plan names the jar; a required line is not widened, and a jar above it is an error
+naming the jar (`TestJdkTest`, `ClassLevelsTest`; JK-80Q1H). A JDK stays a soft preference for
+building and cache hits. Tests of a level from 8 to 15 run with every package of `java.base` opened to the class path,
 as their level's JDKs allowed (`--illegal-access=permit` to 15; hoplite's toolchain-11 tests). The
 test JVM's recorded environment view carries the JDK map's field `m`, which kotest's
 `withEnvironment` and its kind write to set variables (`EnvEditsTest`). They run with `[test] locale` and `timezone` pinned first

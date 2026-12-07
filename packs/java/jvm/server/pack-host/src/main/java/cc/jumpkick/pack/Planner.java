@@ -406,11 +406,6 @@ final class Planner {
         Jdk runs = feature(Path.of(home)) >= Runtime.version().feature()
                 ? new Jdk(toolchain, home)
                 : new Jdk(ownToolchain, own.toString());
-        // What the tests run on: the JDK of their own line jkd bound (TestJdk), as jk's engine
-        // forks them on the JDK it ensured for [java] version, so a java = 17 suite sees JDK 17's
-        // locales and zones; else the member's or the pack's, the first that meets their line
-        // (never an older JDK: TestJdk.Runs says, as an error, when neither does).
-        Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()));
         ev.emit("label", J.obj("text", "planning " + m.name()));
         if (!buildable(m, verb, diags)) return;
         if (!pluginsMayRun(m, seams.picked(), diags)) return;
@@ -423,8 +418,17 @@ final class Planner {
             diags.add(manifestDiagnostic(m, "error", "java:profile", m.name() + ": " + e.getMessage()));
             return;
         }
+        // What the tests run on: the JDK of their own line jkd bound (TestJdk), as jk's engine
+        // forks them on the JDK it ensured for [java] version, so a java = 17 suite sees JDK 17's
+        // locales and zones, unless a jar on their class path is built for a newer line; else the
+        // member's or the pack's, the first that meets their line (never an older JDK:
+        // TestJdk.Runs says, as an error, when neither does).
+        ClassLevels.Need need = wantHere.runTests()
+                ? ClassLevels.of(testClassPath(r), resolutions.jkd(), JkStores.store())
+                : ClassLevels.Need.NONE;
+        Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()), need);
         List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile).plan();
-        if (wantHere.runTests()) testJdks.ran(m, tests);
+        if (wantHere.runTests()) testJdks.ran(m, tests, need);
         actions.addAll(planned);
         guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).
@@ -708,6 +712,13 @@ final class Planner {
         for (SiblingOutput s : graph.siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false)) {
             out.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
+        return out;
+    }
+
+    /** The jars a member's test JVMs load: the tests' class path and the runner's own rows. */
+    private static List<Resolutions.Pkg> testClassPath(Resolutions.Resolved r) {
+        List<Resolutions.Pkg> out = new ArrayList<>(r.testRuntime());
+        out.addAll(r.testRunner());
         return out;
     }
 

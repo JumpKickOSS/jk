@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.model.TestJdkSpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -111,27 +112,30 @@ class TestJdkTest {
                 .isTrue();
         assertThat(runs.bound(J.obj("member", "a", "toolchain", t25.toolchain(), "home", t25.home())))
                 .isFalse();
-        assertThat(runs.forMember(members.get("a"), t25, t25)).isEqualTo(t17);
-        assertThat(runs.forMember(members.get("b"), t25, t17)).isEqualTo(t25);
-        assertThat(runs.forMember(members.get("b"), t11, t25))
+        assertThat(runs.forMember(members.get("a"), t25, t25, ClassLevels.Need.NONE))
+                .isEqualTo(t17);
+        assertThat(runs.forMember(members.get("b"), t25, t17, ClassLevels.Need.NONE))
+                .isEqualTo(t25);
+        assertThat(runs.forMember(members.get("b"), t11, t25, ClassLevels.Need.NONE))
                 .as("the runner needs 17")
                 .isEqualTo(t25);
-        assertThat(runs.forMember(members.get("d"), t17, t25))
+        assertThat(runs.forMember(members.get("d"), t17, t25, ClassLevels.Need.NONE))
                 .as("guava-tests: a suggested 24 with none bound takes the newer JDK, never the member's 17")
                 .isEqualTo(t25);
-        assertThat(runs.forMember(members.get("e"), t17, t25))
+        assertThat(runs.forMember(members.get("e"), t17, t25, ClassLevels.Need.NONE))
                 .as("a required 24 that nothing meets: the newer, refused by the plan")
                 .isEqualTo(t25);
-        assertThat(runs.forMember(members.get("f"), t17, t25))
+        assertThat(runs.forMember(members.get("f"), t17, t25, ClassLevels.Need.NONE))
                 .as("nothing at 26: the newer")
                 .isEqualTo(t25);
-        assertThat(runs.forMember(members.get("f"), t26, t25)).isEqualTo(t26);
+        assertThat(runs.forMember(members.get("f"), t26, t25, ClassLevels.Need.NONE))
+                .isEqualTo(t26);
 
-        runs.ran(members.get("a"), t17);
-        runs.ran(members.get("b"), t25);
-        runs.ran(members.get("c"), t25);
-        runs.ran(members.get("d"), t25);
-        runs.ran(members.get("e"), t25);
+        runs.ran(members.get("a"), t17, ClassLevels.Need.NONE);
+        runs.ran(members.get("b"), t25, ClassLevels.Need.NONE);
+        runs.ran(members.get("c"), t25, ClassLevels.Need.NONE);
+        runs.ran(members.get("d"), t25, ClassLevels.Need.NONE);
+        runs.ran(members.get("e"), t25, ClassLevels.Need.NONE);
         assertThat(runs.diagnostics())
                 .extracting(d ->
                         J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
@@ -165,19 +169,20 @@ class TestJdkTest {
                         "toolchains"))
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request") + "|" + J.str(t, "level"))
                 .containsExactly("|8|8", "test|>=17 <22|17");
-        assertThat(runs.forMember(members.get("g"), t25, t17)).isEqualTo(t17);
-        assertThat(runs.forMember(members.get("g"), t26, t25))
+        assertThat(runs.forMember(members.get("g"), t25, t17, ClassLevels.Need.NONE))
+                .isEqualTo(t17);
+        assertThat(runs.forMember(members.get("g"), t26, t25, ClassLevels.Need.NONE))
                 .as("nothing in range: the newer, refused")
                 .isEqualTo(t26);
         TestJdk.Runs ranged = new TestJdk.Runs();
-        ranged.ran(members.get("g"), t17);
+        ranged.ran(members.get("g"), t17, ClassLevels.Need.NONE);
         assertThat(ranged.diagnostics())
                 .extracting(d ->
                         J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
                 .as("on 17, in range: no line about a newer JDK")
                 .noneMatch(l -> l.startsWith("error") || l.contains("nearest installed"));
         TestJdk.Runs outside = new TestJdk.Runs();
-        outside.ran(members.get("g"), t25);
+        outside.ran(members.get("g"), t25, ClassLevels.Need.NONE);
         assertThat(outside.diagnostics())
                 .extracting(d ->
                         J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
@@ -187,11 +192,74 @@ class TestJdkTest {
                         + " [java.test] jdk requirement");
 
         TestJdk.Runs below = new TestJdk.Runs();
-        below.ran(members.get("f"), t25);
+        below.ran(members.get("f"), t25, ClassLevels.Need.NONE);
         assertThat(below.diagnostics())
                 .extracting(d -> J.str((Map<String, Object>) d, "severity"))
                 .as("a suggested 26 run on 25 is refused, not fallen below")
                 .contains("error");
+    }
+
+    /**
+     * A jar on the test class path built for a newer line than the tests' raises their soft line to
+     * it (analysis-ik's ik-core: java = 17, Lucene built for 21, JDK-17 tests failed loading it): the
+     * bound 17 does not serve, the first of the member's and the pack's at or above 21 does, and the
+     * plan names the jar; a requirement is not widened, and a JDK below the jar's line is an error
+     * naming the jar.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aTestClassPathJarForANewerLineRaisesTheTestsJdk(@TempDir Path dir) throws Exception {
+        Planner.Jdk t17 = jdk(dir, "temurin-17.0.21", 17);
+        Planner.Jdk t21 = jdk(dir, "temurin-21.0.9", 21);
+        Planner.Jdk t25 = jdk(dir, "temurin-25.0.5", 25);
+        Members members = new Members(() -> "s");
+        member(members, dir, "ik", "[java]\nversion = 17\n");
+        member(
+                members,
+                dir,
+                "held",
+                "[java]\nversion = 17\n\n[java.test]\njdk = { version = \"17\", required = true }\n");
+        ClassLevels.Need lucene = new ClassLevels.Need(21, "lucene-core-9.12.1.jar");
+        ClassLevels.Need older = new ClassLevels.Need(11, "commons-io-2.16.1.jar");
+        TestJdk.Runs runs = new TestJdk.Runs();
+        runs.bound(J.obj("member", "ik", "toolchain", t17.toolchain(), "home", t17.home(), "role", "test"));
+        runs.bound(J.obj("member", "held", "toolchain", t17.toolchain(), "home", t17.home(), "role", "test"));
+        assertThat(runs.forMember(members.get("ik"), t17, t25, ClassLevels.Need.NONE))
+                .isEqualTo(t17);
+        assertThat(runs.forMember(members.get("ik"), t17, t25, older))
+                .as("a jar for an older line changes nothing")
+                .isEqualTo(t17);
+        assertThat(runs.forMember(members.get("ik"), t17, t25, lucene)).isEqualTo(t25);
+        assertThat(runs.forMember(members.get("ik"), t21, t25, lucene))
+                .as("the member's own when it is at or above the jar's line")
+                .isEqualTo(t21);
+        assertThat(runs.forMember(members.get("held"), t17, t25, lucene))
+                .as("a requirement is not widened: the bound JDK of its line, refused by the plan")
+                .isEqualTo(t17);
+        runs.ran(members.get("ik"), t25, lucene);
+        runs.ran(members.get("held"), t17, lucene);
+        assertThat(runs.diagnostics())
+                .extracting(d ->
+                        J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
+                .contains(
+                        "info: ik: their test class path needs JDK 21 (lucene-core-9.12.1.jar is built for Java 21);"
+                                + " they run on temurin-25.0.5",
+                        "error: held: the tests are held to JDK 17 ([java.test] jdk, required), and their class"
+                                + " path's lucene-core-9.12.1.jar is built for Java 21: raise the requirement to 21 or"
+                                + " later, or delete the [java.test] jdk requirement")
+                .noneMatch(l -> l.contains("nearest installed"));
+        assertThat(TestJdk.effective(members.get("ik"), lucene)).isEqualTo(TestJdkSpec.soft(21));
+
+        TestJdk.Runs none = new TestJdk.Runs();
+        none.ran(members.get("ik"), t17, lucene);
+        assertThat(none.diagnostics())
+                .extracting(d ->
+                        J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
+                .as("nothing at or above the jar's line: an error naming the jar, never a run that cannot load it")
+                .contains("error: ik: the tests need JDK 21 or later (their class path's lucene-core-9.12.1.jar is"
+                        + " built for Java 21), and none is installed or could be downloaded (offline,"
+                        + " toolchain-download refused, or none of that line in the catalog): install one with"
+                        + " `jk toolchain install jdk 21`");
     }
 
     private static void member(Members members, Path root, String id, String toml) throws Exception {

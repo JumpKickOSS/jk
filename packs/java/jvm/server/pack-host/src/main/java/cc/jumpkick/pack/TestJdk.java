@@ -35,6 +35,12 @@ import java.util.TreeSet;
  * and the tests ask for that line softly. A JDK older
  * than the level is never taken: when nothing at or above it could be had (offline, or no JDK of
  * that line in the catalog), the plan says what the tests need, as an error.
+ *
+ * <p>The test class path raises a soft line: a jar on it built for a newer Java ({@link
+ * ClassLevels}: Lucene for 21 under tests written for 17) cannot load on an older JDK, so the
+ * tests run on the bound JDK only when it is at or above that jar's line, else on the member's or
+ * the pack's, the first that is, and the plan says which jar asked. A requirement is never widened:
+ * a jar newer than its lines is an error naming the jar.
  */
 final class TestJdk {
 
@@ -73,6 +79,17 @@ final class TestJdk {
         }
         int suggested = own == null ? Project.majorOf(m.project().jdkSpec().suggestedVersion()) : own.low();
         return TestJdkSpec.soft(Math.max(Math.max(suggested, testRelease(m)), RUNNER_FLOOR));
+    }
+
+    /**
+     * What {@code m}'s tests may run on, their class path needing {@code need}: {@link #spec},
+     * its soft line raised to the class path's; a requirement as it is ({@link Runs#ran} refuses a
+     * JDK below the class path's line).
+     */
+    static TestJdkSpec effective(Members.Member m, ClassLevels.Need need) {
+        TestJdkSpec spec = spec(m);
+        if (spec.required() || need.feature() <= spec.low()) return spec;
+        return TestJdkSpec.soft(need.feature());
     }
 
     /** The Java line {@code m}'s tests ask for: {@link #spec}'s lowest. */
@@ -132,6 +149,7 @@ final class TestJdk {
         private final Map<String, List<String>> byJdk = new TreeMap<>();
         private final Map<Unmet, List<String>> unmet = new TreeMap<>();
         private final Map<String, List<String>> newer = new TreeMap<>();
+        private final Map<String, List<String>> raised = new TreeMap<>();
         private final Map<String, List<String>> opened = new TreeMap<>();
 
         /** Takes {@code b} when it is a test role's binding; false for the member's own. */
@@ -143,33 +161,45 @@ final class TestJdk {
         }
 
         /**
-         * The JDK {@code m}'s tests run on: the one jkd bound for them; else, of the member's own
-         * ({@code member}) and the pack's ({@code pack}), the first that meets the tests' {@link
-         * #level} (exactly its line when required), never an older one; else (nothing meets it,
-         * which {@link #ran} says as an error) the newer of the two.
+         * The JDK {@code m}'s tests run on, its test class path needing {@code need}: the one jkd
+         * bound for them when it meets the tests' {@link #effective} line; else, of the member's own
+         * ({@code member}) and the pack's ({@code pack}), the first that meets it (exactly its line
+         * when required), never an older one; else (nothing meets it, which {@link #ran} says as an
+         * error) the bound one, or the newer of the two.
          */
-        Planner.Jdk forMember(Members.Member m, Planner.Jdk member, Planner.Jdk pack) {
+        Planner.Jdk forMember(Members.Member m, Planner.Jdk member, Planner.Jdk pack, ClassLevels.Need need) {
+            TestJdkSpec spec = effective(m, need);
             Planner.Jdk b = bound.get(m.id());
-            if (b != null) return b;
-            TestJdkSpec spec = spec(m);
+            if (b != null && spec.admits(Planner.feature(Path.of(b.home())))) return b;
             for (Planner.Jdk j : List.of(member, pack)) {
                 if (spec.admits(Planner.feature(Path.of(j.home())))) return j;
             }
+            if (b != null) return b;
             return Planner.feature(Path.of(member.home())) >= Planner.feature(Path.of(pack.home())) ? member : pack;
         }
 
-        /** Records that {@code m}'s tests run on {@code jdk}. */
-        void ran(Members.Member m, Planner.Jdk jdk) {
+        /** Records that {@code m}'s tests run on {@code jdk}, their class path needing {@code need}. */
+        void ran(Members.Member m, Planner.Jdk jdk, ClassLevels.Need need) {
             String name = identity(jdk.toolchain());
             byJdk.computeIfAbsent(name, k -> new ArrayList<>()).add(m.name());
             int feature = Planner.feature(Path.of(jdk.home()));
-            TestJdkSpec spec = spec(m);
+            TestJdkSpec own = spec(m);
+            TestJdkSpec spec = effective(m, need);
+            boolean classpath = need.feature() > own.low();
             int level = spec.low();
-            if (!spec.admits(feature)) {
-                boolean own = TestJdkSpec.parse(m.build().build().testJdk())
+            if (!spec.admits(feature) || (classpath && feature < need.feature())) {
+                boolean table = TestJdkSpec.parse(m.build().build().testJdk())
                         .map(TestJdkSpec::required)
                         .orElse(false);
-                unmet.computeIfAbsent(new Unmet(spec, own), k -> new ArrayList<>())
+                unmet.computeIfAbsent(
+                                new Unmet(spec, table, classpath ? need : ClassLevels.Need.NONE),
+                                k -> new ArrayList<>())
+                        .add(m.name());
+            } else if (classpath) {
+                raised.computeIfAbsent(
+                                "JDK " + need.feature() + " (" + need.jar() + " is built for Java " + need.feature()
+                                        + "); they run on " + name,
+                                k -> new ArrayList<>())
                         .add(m.name());
             } else if (feature != level && !spec.required()) {
                 newer.computeIfAbsent("JDK " + level + "; they run on " + name, k -> new ArrayList<>())
@@ -189,22 +219,12 @@ final class TestJdk {
         List<Object> diagnostics() {
             List<Object> out = new ArrayList<>();
             byJdk.forEach((jdk, ms) -> out.add(line("info", "tests run on " + jdk + ": " + names(ms))));
-            unmet.forEach((u, ms) -> out.add(line(
-                    "error",
-                    names(ms) + ": the tests need " + u.spec().describe()
-                            + (u.ownTable()
-                                    ? " ([java.test] jdk, required)"
-                                    : u.spec().required() ? " (jdk.required)" : "")
-                            + ", and none is installed or could be downloaded (offline, toolchain-download"
-                            + " refused, or none of that line in the catalog): install one with `jk toolchain"
-                            + " install jdk " + installArg(u.spec()) + "`, or "
-                            + (u.ownTable()
-                                    ? "delete the [java.test] jdk requirement"
-                                    : "lower the jdk table's version"))));
+            unmet.forEach((u, ms) -> out.add(line("error", names(ms) + ": " + unmetText(u))));
             newer.forEach((what, ms) -> out.add(line(
                     "info",
                     names(ms) + ": no " + what + ", the nearest installed above it (jdk.required = true runs"
                             + " them on that line, downloaded when absent)")));
+            raised.forEach((what, ms) -> out.add(line("info", names(ms) + ": their test class path needs " + what)));
             opened.forEach((what, ms) -> out.add(line(
                     "info",
                     names(ms) + ": java.base opened to the tests (" + what
@@ -212,8 +232,35 @@ final class TestJdk {
             return out;
         }
 
-        /** A test line nothing met: what the tests were held to, and whether {@code [test] jdk} held them. */
-        private record Unmet(TestJdkSpec spec, boolean ownTable) implements Comparable<Unmet> {
+        /** Why a test line nothing met fails the plan, and what to do. */
+        private static String unmetText(Unmet u) {
+            String held =
+                    u.ownTable() ? " ([java.test] jdk, required)" : u.spec().required() ? " (jdk.required)" : "";
+            String jar = u.need().jar() + " is built for Java " + u.need().feature();
+            if (u.need().feature() > 0 && u.spec().required()) {
+                return "the tests are held to " + u.spec().describe() + held + ", and their class path's " + jar
+                        + ": raise the requirement to " + u.need().feature() + " or later, or "
+                        + (u.ownTable() ? "delete the [java.test] jdk requirement" : "jdk.required");
+            }
+            return "the tests need " + u.spec().describe()
+                    + (u.need().feature() > 0 ? " (their class path's " + jar + ")" : held)
+                    + ", and none is installed or could be downloaded (offline, toolchain-download refused, or none"
+                    + " of that line in the catalog): install one with `jk toolchain install jdk "
+                    + installArg(u.spec())
+                    + "`"
+                    + (u.need().feature() > 0
+                            ? ""
+                            : ", or "
+                                    + (u.ownTable()
+                                            ? "delete the [java.test] jdk requirement"
+                                            : "lower the jdk table's version"));
+        }
+
+        /**
+         * A test line nothing met: what the tests were held to, whether {@code [test] jdk} held
+         * them, and the class path's jar that raised it ({@link ClassLevels.Need#NONE}: none did).
+         */
+        private record Unmet(TestJdkSpec spec, boolean ownTable, ClassLevels.Need need) implements Comparable<Unmet> {
             @Override
             public int compareTo(Unmet o) {
                 int c = Integer.compare(spec.low(), o.spec.low());
@@ -221,7 +268,11 @@ final class TestJdk {
                 c = Integer.compare(spec.high(), o.spec.high());
                 if (c != 0) return c;
                 c = Boolean.compare(spec.required(), o.spec.required());
-                return c != 0 ? c : Boolean.compare(ownTable, o.ownTable);
+                if (c != 0) return c;
+                c = Boolean.compare(ownTable, o.ownTable);
+                if (c != 0) return c;
+                c = Integer.compare(need.feature(), o.need.feature());
+                return c != 0 ? c : need.jar().compareTo(o.need.jar());
             }
         }
 
