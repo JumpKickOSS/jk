@@ -109,6 +109,11 @@ class QuiesceSharedWalkTest {
         } finally {
             serveParent.countDown();
             solver.join(20_000);
+            // The second solve ends too, as PubGrubResolver ends every solve: its read of dep, queued
+            // by the edges it returned, otherwise outlives the method and creates its download temp
+            // in the store while @TempDir deletes it (CI: "Failed to close extension context", the
+            // read's two warnings about the stopped stub printed).
+            second.quiesce();
         }
     }
 }

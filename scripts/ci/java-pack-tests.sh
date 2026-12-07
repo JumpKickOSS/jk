@@ -55,6 +55,45 @@ engine_peak() {
   echo "unknown (no engine cgroup with memory.peak)"
 }
 
+# A JUnit report's failures without their stack frames (12 lines of each at most) and what its
+# class printed (the last 20 lines of each stream), indented under the class.
+report_excerpt() {
+  awk '
+    function stream_end(   i) {
+      if (sn == 0) return
+      print "      " stream " " sn (sn == 1 ? " line" : " lines") (sn > 20 ? ", the last 20:" : ":")
+      for (i = (sn > 20 ? sn - 19 : 1); i <= sn; i++) print "        " buf[i]
+      sn = 0
+    }
+    /<testcase / { if (match($0, /name="[^"]*"/)) tc = substr($0, RSTART + 6, RLENGTH - 7) }
+    /<(failure|error)[ >]/ {
+      print "    " tc ":"
+      if ($0 !~ /<!\[CDATA\[/) {
+        if (match($0, /message="[^"]*"/)) print "      " substr($0, RSTART + 9, RLENGTH - 10)
+        next
+      }
+      inf = 1; k = 0; sub(/.*<!\[CDATA\[/, "")
+    }
+    inf {
+      end = sub(/\]\]><\/(failure|error)>.*/, "")
+      if ($0 !~ /^[[:space:]]*at / && $0 !~ /^[[:space:]]*\.\.\. [0-9]+ more/ && $0 != "" && k < 12) {
+        k++; print "      " $0
+      }
+      if (end) inf = 0
+      next
+    }
+    /<system-(out|err)>/ {
+      stream = ($0 ~ /<system-out>/) ? "printed" : "printed to stderr"; ins = 1; sn = 0
+      sub(/.*<system-(out|err)>(<!\[CDATA\[)?/, "")
+    }
+    ins {
+      end = sub(/(\]\]>)?<\/system-(out|err)>.*/, "")
+      if ($0 != "") buf[++sn] = $0
+      if (end) { ins = 0; stream_end() }
+    }
+  ' "$1"
+}
+
 uptime 2>/dev/null || true
 start=$(date +%s)
 rc=0
@@ -77,6 +116,21 @@ if [ "$failed" -gt 0 ]; then
   awk '/^T / { n++; k = 0; if (n <= 25) print "  " substr($0, 3); next }
        /^  / && n > 0 && n <= 25 && k < 6 { k++; print "  " $0 }
        END { if (n > 25) print "  ... and " n - 25 " more" }' "$results"
+  # What jk's summary leaves out, from each failing class's JUnit report (the first 10 classes):
+  # the failures' causes and suppressed exceptions without their frames (a @TempDir cleanup names
+  # the path it could not delete there), and what the class printed, which jk keeps only under
+  # jk test -v ("printed 2 lines; jk test -v shows them"). The reports go beside the results.
+  echo "failing classes' reports:"
+  sed -n 's/^T \([^#]*\)#.*/\1/p' "$results" | sort -u | head -n 10 | while IFS= read -r cls; do
+    found=0
+    while IFS= read -r report; do
+      found=1
+      cp "$report" "$(dirname "$results")/" 2>/dev/null || true
+      echo "  $cls (${report#"$root"/})"
+      report_excerpt "$report"
+    done < <(find "$root/packs/java/jvm" -path "*/target/surefire-reports/TEST-$cls.xml" 2>/dev/null)
+    [ "$found" = 1 ] || echo "  $cls: no JUnit report under packs/java/jvm"
+  done
   [ "$rc" -ne 0 ] || rc=1
 fi
 exit "$rc"
