@@ -21,11 +21,11 @@ import (
 
 // A verb at a group root (a jk.toml whose [workspaces] lists self-contained workspaces) runs in
 // every member the selection names, each exactly as `jk -C <member> <verb>` runs it: one job per
-// member, all at once on jkd's one scheduler, printed in the order the root lists them, then one
-// line totals them. -m names members (paths or names) in place of a workspace's members; a -p
+// member, all at once on jkd's one scheduler (a member the root's [workspaces.after] names waits
+// for those it runs after), printed in the order the root lists them, then one line totals them. -m names members (paths or names) in place of a workspace's members; a -p
 // naming one of the root's profiles picks the members and any other -p reaches every member as
-// written. A member that fails does not stop the others; the run fails with the first failure's
-// code. The verbs that belong to one workspace are refused there.
+// written. A member that fails does not stop the others, only the members that run after it; the
+// run fails with the first failure's code. The verbs that belong to one workspace are refused there.
 
 // groupVerbs are the verbs that run over a group root's members.
 var groupVerbs = []string{"build", "test", "format", "install", "native", "docs", "assemble", "image",
@@ -104,6 +104,31 @@ type memberRun struct {
 	sig    chan os.Signal
 	done   chan struct{}
 	code   int
+	// notRun says why the member did not run: a member it runs after failed or did not run.
+	notRun string
+}
+
+// waitAfter waits for the runs r runs after; it returns why r is not to run, "" when every one of
+// them succeeded, or ctx's error's text when ctx ends first.
+func (r *memberRun) waitAfter(ctx context.Context, byPath map[string]*memberRun) string {
+	for _, p := range r.member.After {
+		a := byPath[p]
+		if a == nil {
+			continue
+		}
+		select {
+		case <-a.done:
+		case <-ctx.Done():
+			return "interrupted"
+		}
+		switch {
+		case a.notRun != "":
+			return "it runs after " + p + ", which did not run"
+		case a.code != tui.ExitOK:
+			return "it runs after " + p + ", which failed"
+		}
+	}
+	return ""
 }
 
 // memberChunk is one write of a member's run: to stderr when err.
@@ -173,11 +198,12 @@ func (mc *client) memberVerb(verb string) func(context.Context, *args.Invocation
 }
 
 // runGroup runs verb over the members of the group root at root, every member's job submitted at
-// once: jkd runs them together on its one scheduler, under its slots and its memory leases, so
-// nothing here bounds how many run. What each member prints is held and printed, whole, in the
-// order the root lists the members, as soon as it and every member before it are done; a live
-// terminal shows one line of how many are done meanwhile. A member that fails does not stop the
-// others; an interrupt reaches every member's job.
+// once but for those that run after others ([workspaces.after]), submitted when those succeed: jkd
+// runs them together on its one scheduler, under its slots and its memory leases, so nothing here
+// bounds how many run. What each member prints is held and printed, whole, in the order the root
+// lists the members, as soon as it and every member before it are done; a live terminal shows one
+// line of how many are done meanwhile. A member that fails does not stop the others, only those
+// that run after it; an interrupt reaches every member's job.
 func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root string) int {
 	title := strings.ToUpper(verb[:1]) + verb[1:]
 	d := c.decide(inv, true)
@@ -234,9 +260,13 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 		})
 	})
 	defer restore()
+	byPath := map[string]*memberRun{}
 	for i, m := range g.Run {
-		r := &memberRun{member: m, sig: make(chan os.Signal, 2), done: make(chan struct{})}
-		runs[i] = r
+		runs[i] = &memberRun{member: m, sig: make(chan os.Signal, 2), done: make(chan struct{})}
+		byPath[m.Path] = runs[i]
+	}
+	for _, r := range runs {
+		m := r.member
 		running.Store(r, struct{}{})
 		mctx, cancel := context.WithCancel(ctx)
 		mc := c.forMember(r, cancel)
@@ -244,6 +274,13 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 			defer close(r.done)
 			defer cancel()
 			defer running.Delete(r)
+			if why := r.waitAfter(mctx, byPath); why == "interrupted" {
+				r.code = tui.ExitInterrupted
+				return
+			} else if why != "" {
+				r.notRun = why
+				return
+			}
 			mc.startHub()
 			run := mc.memberVerb(verb)
 			if run == nil {
@@ -259,9 +296,14 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 	for _, r := range runs {
 		<-r.done
 		stopLine(func() {
-			if printer != nil {
+			switch {
+			case printer != nil && r.notRun != "":
+				_ = printer.Emit("group-member", output.F("verb", verb), output.F("member", r.member.Path), output.F("dir", r.member.Dir), output.F("notRun", r.notRun))
+			case printer != nil:
 				_ = printer.Emit("group-member", output.F("verb", verb), output.F("member", r.member.Path), output.F("dir", r.member.Dir))
-			} else {
+			case r.notRun != "":
+				con.Out(tui.Chip(t, tui.IconStop, tui.Cancelled, "Skip", r.member.Path+": not run, "+r.notRun))
+			default:
 				con.Out(tui.Chip(t, tui.IconPlay, tui.Work, title, r.member.Path))
 			}
 			r.replay(c.stdout, c.stderr)
@@ -270,8 +312,12 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 	stopLine(nil)
 	took := time.Since(start)
 	exit := tui.ExitOK
-	var ok, failed, interrupted []string
+	var ok, failed, notRun, interrupted []string
 	for _, r := range runs {
+		if r.notRun != "" {
+			notRun = append(notRun, r.member.Path)
+			continue
+		}
 		switch r.code {
 		case tui.ExitOK:
 			ok = append(ok, r.member.Path)
@@ -288,14 +334,14 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 	if len(interrupted) > 0 {
 		exit = tui.ExitInterrupted
 	}
-	total := groupTotal(filepath.Base(g.Root), len(g.Run), failed, interrupted, took)
+	total := groupTotal(filepath.Base(g.Root), len(g.Run), failed, notRun, interrupted, took)
 	if printer != nil {
 		skipped := map[string]string{}
 		for _, m := range g.Skipped {
 			skipped[m.Path] = m.ExcludedBecause
 		}
 		_ = printer.Emit("group-finish", output.F("verb", verb), output.F("success", exit == tui.ExitOK), output.F("exitCode", exit),
-			output.F("ok", ok), output.F("failed", failed), output.F("interrupted", interrupted), output.F("skipped", skipped),
+			output.F("ok", ok), output.F("failed", failed), output.F("notRun", notRun), output.F("interrupted", interrupted), output.F("skipped", skipped),
 			output.F("durationMs", took.Milliseconds()))
 		return exit
 	}
@@ -373,9 +419,9 @@ func (c *client) groupLine(region *term.Region, t tui.Theme, title string, runs 
 	}
 }
 
-// groupTotal is the total's text: `examples · 12 workspaces · 1m4s`, or what failed and what was
-// interrupted.
-func groupTotal(group string, n int, failed, interrupted []string, took time.Duration) string {
+// groupTotal is the total's text: `examples · 12 workspaces · 1m4s`, or what failed, what did not
+// run for it and what was interrupted.
+func groupTotal(group string, n int, failed, notRun, interrupted []string, took time.Duration) string {
 	var b strings.Builder
 	noun := "workspaces"
 	if n == 1 {
@@ -384,6 +430,9 @@ func groupTotal(group string, n int, failed, interrupted []string, took time.Dur
 	fmt.Fprintf(&b, "%s · %d %s", group, n, noun)
 	if len(failed) > 0 {
 		fmt.Fprintf(&b, ", %d failed: %s", len(failed), strings.Join(failed, ", "))
+	}
+	if len(notRun) > 0 {
+		fmt.Fprintf(&b, "; not run: %s", strings.Join(notRun, ", "))
 	}
 	if len(interrupted) > 0 {
 		fmt.Fprintf(&b, "; interrupted: %s", strings.Join(interrupted, ", "))

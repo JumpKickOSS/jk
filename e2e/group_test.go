@@ -10,10 +10,11 @@ import (
 )
 
 // A group root ([workspaces]) runs a verb over its members, one job each, all at once, printed in
-// the order the root lists them: the excluded member is named with its reason and the profile that adds it back; -p
-// with that profile runs it, and its failure fails the run without stopping the others; -m picks
-// members by name; jk clean cleans each; a verb that belongs to one workspace is refused; a listed
-// member with no project refuses the run.
+// the order the root lists them: the excluded member is named with its reason and the profile that
+// adds it back; -p with that profile runs it, and its failure fails the run without stopping the
+// others, only a member that runs after it ([workspaces.after]); -m picks members by name; jk clean
+// cleans each; a verb that belongs to one workspace is refused; a listed member with no project
+// refuses the run.
 func TestGroupRoot(t *testing.T) {
 	e := newEnv(t)
 	root := t.TempDir()
@@ -148,6 +149,28 @@ func TestMeetsTheOther(t *testing.T) {
 	}
 	if r = e.jk(root, "test"); r.code != 0 {
 		t.Errorf("test at the group root, each member's test waiting for the other's: %s", r)
+	}
+
+	// [workspaces.after]: beta runs after gamma, which fails: beta is not run, alpha still builds,
+	// and -m bravo brings gamma.
+	for _, name := range []string{"alpha", "beta"} {
+		if err := os.Remove(filepath.Join(root, "libs", name, name+"_test.go")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(root, "jk.toml"), "[workspaces]\nmembers = [\"libs/*\", \"gamma\"]\n\n[workspaces.after]\n\"libs/beta\" = [\"gamma\"]\n")
+	for _, argv := range [][]string{{"build"}, {"build", "-m", "bravo"}} {
+		r = e.jk(root, argv...)
+		out := r.stdout + r.stderr
+		if r.code == 0 || !strings.Contains(out, "libs/beta: not run, it runs after gamma, which failed") || !strings.Contains(out, "1 failed: gamma; not run: libs/beta") {
+			t.Errorf("%v with libs/beta after a failing gamma: %s", argv, r)
+		}
+		if g, b := strings.Index(out, "gamma"), strings.Index(out, "libs/beta"); g < 0 || b < g {
+			t.Errorf("%v: gamma not printed before libs/beta, which runs after it:\n%s", argv, r)
+		}
+	}
+	if !strings.Contains(r.stdout+r.stderr, "2 workspaces") {
+		t.Errorf("-m bravo does not bring gamma, which it runs after: %s", r)
 	}
 
 	write(t, filepath.Join(root, "jk.toml"), "[workspaces]\nmembers = [\"libs/*\", \"gone\"]\n")

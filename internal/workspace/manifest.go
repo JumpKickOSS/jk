@@ -69,7 +69,17 @@ type GroupDecl struct {
 	Members  []Entry
 	Exclude  []GroupExclude
 	Profiles []GroupProfile
-	Pos      Pos
+	// After are the members that run only once others have ended: [workspaces.after], a member
+	// (path or glob) to the members it waits for. The others run at once.
+	After []GroupAfter
+	Pos   Pos
+}
+
+// GroupAfter is one [workspaces.after] entry: the members Member names wait for those After names.
+type GroupAfter struct {
+	Member string
+	After  []Entry
+	Pos    Pos
 }
 
 // GroupExclude is a member the root's verbs skip by default, and why.
@@ -326,7 +336,7 @@ func (r *reader) group() error {
 		return errorf(r.at("workspaces"), "`workspaces` must be a table")
 	}
 	g := &GroupDecl{Pos: r.at("workspaces")}
-	if err := r.known(t, []string{"workspaces"}, "[workspaces]", []string{"members", "exclude"}); err != nil {
+	if err := r.known(t, []string{"workspaces"}, "[workspaces]", []string{"members", "exclude", "after"}); err != nil {
 		return err
 	}
 	members, err := r.stringList(t, []string{"workspaces", "members"}, "[workspaces] members", true)
@@ -360,6 +370,20 @@ func (r *reader) group() error {
 				return errorf(r.at(ep...), "[workspaces] exclude `%s` needs a reason: jk prints it whenever it skips the member", path)
 			}
 			g.Exclude = append(g.Exclude, GroupExclude{Path: strings.TrimSpace(path), Reason: strings.TrimSpace(reason), Pos: r.at(ep...)})
+		}
+	}
+	if raw, ok := t["after"]; ok {
+		at, ok := raw.(map[string]any)
+		if !ok {
+			return errorf(r.at("workspaces", "after"), "[workspaces.after] must be a table: a member to the members it runs after")
+		}
+		for _, member := range r.doc.orderedKeys([]string{"workspaces", "after"}, at) {
+			ap := []string{"workspaces", "after", member}
+			after, err := r.stringList(at, ap, "[workspaces.after] `"+member+"`", true)
+			if err != nil {
+				return err
+			}
+			g.After = append(g.After, GroupAfter{Member: strings.TrimSpace(member), After: after, Pos: r.at(ap...)})
 		}
 	}
 	if raw, ok := root["profiles"]; ok {
