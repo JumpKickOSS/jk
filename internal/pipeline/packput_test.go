@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -54,12 +55,8 @@ func TestRegistryPut(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(credDir, "repo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(credDir, "repo", "corp"), []byte("basic "+srv.URL+"\nalice\nsecret-pw\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(credDir, "repo", "elsewhere"), []byte("basic https://other.example\nbob\nother-pw\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeLogin(t, filepath.Join(credDir, "repo", "corp"), "basic "+srv.URL+"\nalice\nsecret-pw\n")
+	writeLogin(t, filepath.Join(credDir, "repo", "elsewhere"), "basic https://other.example\nbob\nother-pw\n")
 	body := filepath.Join(home, "a.jar")
 	if err := os.WriteFile(body, []byte("jar bytes"), 0o644); err != nil {
 		t.Fatal(err)
@@ -114,6 +111,17 @@ func TestRegistryPut(t *testing.T) {
 	}
 	if _, err := f.put(ctx, protocol.PutParams{URL: srv.URL + "/repo/b.jar", Path: filepath.Join(home, "absent")}); err == nil {
 		t.Error("a missing file was put")
+	}
+}
+
+// writeLogin writes a login as jk does (transport.WriteOwnerOnly: 0600, a protected DACL on
+// Windows). A file written by hand inherits its directory's ACL, and a temporary directory may
+// grant someone else (the Windows Mini PC's %TEMP% carried an inheritable grant to a deleted
+// account): such a login is refused, rightly, and the test would say nothing about what it covers.
+func writeLogin(t *testing.T, path, content string) {
+	t.Helper()
+	if err := transport.WriteOwnerOnly(path, []byte(content)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -202,9 +210,7 @@ func TestRegistryPost(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(credDir, "repo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(credDir, "repo", "central"), []byte("basic "+srv.URL+"\nalice\nsecret-pw\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeLogin(t, filepath.Join(credDir, "repo", "central"), "basic "+srv.URL+"\nalice\nsecret-pw\n")
 	body := filepath.Join(home, "b.zip")
 	if err := os.WriteFile(body, []byte("zip"), 0o644); err != nil {
 		t.Fatal(err)

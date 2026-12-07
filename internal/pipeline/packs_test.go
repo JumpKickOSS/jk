@@ -249,9 +249,7 @@ func TestPackageFetcherMirrors(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(credDir, "repo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(credDir, "repo", "corp"), []byte("basic "+registry.URL+"\nalice\nsecret-pw\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeLogin(t, filepath.Join(credDir, "repo", "corp"), "basic "+registry.URL+"\nalice\nsecret-pw\n")
 	f := &packageFetcher{p: p, creds: creds.Store{Dir: credDir}}
 	pkg := protocol.ResolvedPackage{Package: "maven:x:a", Version: "1.0"}
 	for _, name := range []string{"good.jar", "lagging.jar", "torn.jar"} {
@@ -479,9 +477,7 @@ func TestPackageFetcherDigestsAndCredentials(t *testing.T) {
 			t.Errorf("the refused login was not logged: %s", logs.String())
 		}
 	}
-	if err := os.Chmod(hostFile, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeLogin(t, hostFile, "bearer "+srv.URL+"\n"+secret+"\n") // as jk writes one: owner-only
 	got, err := f.Fetch(ctx, pkg, file)
 	if err != nil {
 		t.Fatalf("with a login: %v", err)
