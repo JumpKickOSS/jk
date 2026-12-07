@@ -194,7 +194,9 @@ func TestBuilderRefusesMalformedAndDuplicateTokens(t *testing.T) {
 		{"value twice", NewKey("k:x").Producer("p").Value("a", "1").Value("a", "2")},
 		{"list twice", NewKey("k:x").Producer("p").List("a").List("a")},
 		{"env twice", NewKey("k:x").Producer("p").Env("A", "1").EnvUnset("A")},
-		{"env name with a space", NewKey("k:x").Producer("p").Env("A B", "1")},
+		{"env name with =", NewKey("k:x").Producer("p").Env("A=B", "1")},
+		{"env name with a line break", NewKey("k:x").Producer("p").Env("A\nB", "1")},
+		{"empty env name", NewKey("k:x").Producer("p").EnvUnset("")},
 	}
 	for _, tt := range tests {
 		if _, err := tt.b.Build(); err == nil {

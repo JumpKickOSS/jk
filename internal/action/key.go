@@ -308,8 +308,8 @@ func (b *KeyBuilder) Env(name, value string) *KeyBuilder {
 func (b *KeyBuilder) EnvUnset(name string) *KeyBuilder { return b.envToken(name, EnvUnset) }
 
 func (b *KeyBuilder) envToken(name, token string) *KeyBuilder {
-	if !isWord(name) {
-		b.fail(fmt.Errorf("env name %q: want one word", name))
+	if !IsEnvName(name) {
+		b.fail(fmt.Errorf("env name %q: not a variable name", name))
 	}
 	if _, dup := b.env[name]; dup {
 		b.fail(fmt.Errorf("env %s added twice", name))

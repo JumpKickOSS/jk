@@ -268,7 +268,7 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 				v.bad(a.ID, "%s: package %s is not in the pack's resolution", where, key)
 			}
 		case in.Env != "":
-			if strings.ContainsAny(in.Env, "= \t\n") {
+			if !action.IsEnvName(in.Env) {
 				v.bad(a.ID, "%s: env %q is not a variable name", where, in.Env)
 			}
 		case in.Digest != "":

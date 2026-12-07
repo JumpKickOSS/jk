@@ -280,7 +280,7 @@ func Parse(data []byte, want Key) (*Record, error) {
 			r.Inputs[name] = decodeValue(value)
 		case "ENV":
 			value, name, ok := strings.Cut(body, " ")
-			if !ok || !isWord(name) || !isWord(value) {
+			if !ok || !IsEnvName(name) || !isWord(value) {
 				return nil, torn("ENV %q", body)
 			}
 			r.Env[name] = value
@@ -481,8 +481,8 @@ func (r *Record) validate() error {
 		}
 	}
 	for name, v := range r.Env {
-		if !isWord(name) || !isWord(v) {
-			return fmt.Errorf("env %q %q: want two words", name, v)
+		if !IsEnvName(name) || !isWord(v) {
+			return fmt.Errorf("env %q %q: want a variable name and a word", name, v)
 		}
 	}
 	for path, o := range r.Outputs {
@@ -512,6 +512,15 @@ func looksLikeBlob(v string) bool {
 
 // validName: an INPUT name is everything after the value's space, so it may hold spaces but no
 // line break, and must not start with a space (that would read as part of the separator).
+// IsEnvName reports whether n can name an environment variable in a key and a record: anything
+// some platform's environment holds but "=" (which ends the name) and NUL (which ends the entry),
+// and, since a record's ENV line ends with the name, no line break or leading space. Windows
+// allows spaces and punctuation in names ("IntelliJ IDEA", "ProgramFiles(x86)"), and a pack
+// that keys the job's whole environment must be able to name each of them.
+func IsEnvName(n string) bool {
+	return validName(n) && !strings.ContainsAny(n, "=\x00")
+}
+
 func validName(s string) bool {
 	return s != "" && s[0] != ' ' && !strings.ContainsAny(s, "\r\n")
 }

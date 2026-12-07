@@ -2,6 +2,7 @@ package pack
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -119,5 +120,36 @@ func TestJksOwnSecretsReachNoProcess(t *testing.T) {
 		if got.String() != tc.want {
 			t.Errorf("publishing %v, secrets %s: the worker was handed\n%s\nwant\n%s", tc.publishing, tc.secrets, got.String(), tc.want)
 		}
+	}
+}
+
+// A variable whose name Windows allows but a shell does not ("IntelliJ IDEA", which JetBrains'
+// installer sets; "ProgramFiles(x86)") is an env input like any other: the plan validates, the
+// action is keyed on it and sees it (JK-BAN4V: a Go test step keying the whole job environment
+// failed to plan). Only "=" and NUL make a name no platform's environment can hold.
+func TestEnvInputNamesWhatWindowsAllows(t *testing.T) {
+	for _, name := range []string{"IntelliJ IDEA", "ProgramFiles(x86)", "A\tB"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWS(t, []string{"toy"})
+			m := w.member("m", "toy", `{"envKeyed":[`+strconv.Quote(name)+`],"envShown":[`+strconv.Quote(name)+`]}`, nil)
+			job := map[string]string{name: "C:\\JetBrains\\bin;", "PATH": "/usr/bin:/bin"}
+			for k, v := range envOf(w) {
+				if strings.HasPrefix(k, "JK_TOY_") {
+					job[k] = v
+				}
+			}
+			var base []string
+			for k, v := range job {
+				base = append(base, k+"="+v)
+			}
+			r, err := w.m.Run(context.Background(), w.s, "job", w.plan(m), RunOptions{Sink: w, Env: base,
+				LookupEnv: func(n string) (string, bool) { v, ok := job[n]; return v, ok }}, nil, 0)
+			if err != nil || !r.Success {
+				t.Fatalf("run: %v %+v", err, r)
+			}
+			if got, want := w.out("m", "env.txt"), name+"=C:\\JetBrains\\bin;\n"; got != want {
+				t.Fatalf("the action saw %q, want %q", got, want)
+			}
+		})
 	}
 }

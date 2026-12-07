@@ -109,6 +109,42 @@ func TestRecordRoundTrip(t *testing.T) {
 	}
 }
 
+// A variable name Windows allows ("IntelliJ IDEA") keys an action and reads back from its record
+// whole: the ENV line ends with the name (JK-BAN4V).
+func TestEnvNameWithASpaceKeysAndRoundTrips(t *testing.T) {
+	s := mustBuild(t, baseKey().Env("IntelliJ IDEA", "C:\\JetBrains\\bin;").EnvUnset("ProgramFiles(x86)"))
+	if s.Key == mustBuild(t, baseKey().Env("IntelliJ IDEA", "other")).Key {
+		t.Fatal("the value does not reach the key")
+	}
+	r := sampleRecord()
+	r.Env = s.Env
+	text, err := r.MarshalText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Parse(text, keyA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Env["IntelliJ IDEA"] != s.Env["IntelliJ IDEA"] || back.Env["ProgramFiles(x86)"] != EnvUnset {
+		t.Fatalf("env read back as %q", back.Env)
+	}
+}
+
+func TestIsEnvName(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		ok   bool
+	}{
+		{"PATH", true}, {"IntelliJ IDEA", true}, {"ProgramFiles(x86)", true}, {"a.b-c", true}, {"A\tB", true},
+		{"", false}, {"A=B", false}, {"=C:", false}, {"A\x00B", false}, {"A\nB", false}, {" A", false},
+	} {
+		if got := IsEnvName(c.name); got != c.ok {
+			t.Errorf("IsEnvName(%q) = %v, want %v", c.name, got, c.ok)
+		}
+	}
+}
+
 func TestARecordWithoutTheOptionalHeaderReadsItAsAbsent(t *testing.T) {
 	text := "TASK t\nKEY " + keyA.String() + "\nFORMAT 3\nEND 0\n"
 	r, err := Parse([]byte(text), keyA)
