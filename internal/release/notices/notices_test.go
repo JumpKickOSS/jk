@@ -85,3 +85,20 @@ func TestGoTexts(t *testing.T) {
 		})
 	}
 }
+
+// The notices name the Go the release builds with, which go.mod pins, whatever Go this machine
+// runs: TestNoticesUpToDate failed on the Mac (Homebrew's 1.27.4) and on Windows (jk's 1.27.4)
+// against a file generated with go.mod's 1.27.3 (JK-JX8T4).
+func TestReleaseGo(t *testing.T) {
+	for _, c := range []struct{ gomod, want string }{
+		{"module m\n\ngo 1.27.3\n", "1.27.3"},
+		{"module m\n\ngo 1.27.3\n\ntoolchain go1.27.5\n", "1.27.5"},
+		{"module m\ngo 1.27\n", ""},
+		{"module m\n", ""},
+		{"module m\r\ngo 1.27.3\r\n", "1.27.3"},
+	} {
+		if got := releaseGo(c.gomod); got != c.want {
+			t.Errorf("releaseGo(%q) = %q, want %q", c.gomod, got, c.want)
+		}
+	}
+}

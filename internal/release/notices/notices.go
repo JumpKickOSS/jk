@@ -227,7 +227,38 @@ func goDist(root string) (goroot, version string, err error) {
 	if len(f) != 2 {
 		return "", "", fmt.Errorf("go env printed %q", out)
 	}
-	return f[0], strings.TrimPrefix(f[1], "go"), nil
+	version = strings.TrimPrefix(f[1], "go")
+	if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
+		if v := releaseGo(string(b)); v != "" {
+			version = v
+		}
+	}
+	return f[0], version, nil
+}
+
+// releaseGo is the Go release a go.mod pins exactly, which is the one the release builds with
+// (setup-go reads go.mod): its toolchain line, else a go line naming a patch release ("1.27.3");
+// "" when it names only a language version ("1.27"). The notices name that Go and not the one this
+// machine has: a newer patch release here (Homebrew's, or the one jk installs) links the same
+// licence texts but is not what the archives carry, and the checked-in file must not depend on it.
+func releaseGo(gomod string) string {
+	var goLine string
+	for _, l := range strings.Split(gomod, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		switch f[0] {
+		case "toolchain":
+			return strings.TrimPrefix(f[1], "go")
+		case "go":
+			goLine = f[1]
+		}
+	}
+	if strings.Count(goLine, ".") >= 2 {
+		return goLine
+	}
+	return ""
 }
 
 // vendorRow is one row of a vendor directory's README.md table: name | version | licence | source.
