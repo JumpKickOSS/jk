@@ -786,6 +786,22 @@ notes say what to delete or regenerate. On `main` right after a release the tree
 release's version, so the candidate is the next patch, set in the clone where `TestOneVersion`
 holds it and the pack assembled there.
 
+**Across the change to SSH signatures** (a previous release whose `SHA256SUMS.sig` is a raw ed25519
+signature: 0.71.0 and earlier), the update above cannot happen: the candidate verifies SSH
+signatures only and the previous client reads raw ones only. The rehearsal then verifies the
+previous release's mirrored files with that tag's own `verify.sh` (in source mode, its own
+`jk-dist`), asserts that its `jk self update` in homes A and A0 is refused (0.71.0: `LATEST: the
+signature is not base64`) and leaves them on it, deletes home A and runs the candidate's
+`install.sh` into it, as the release notes tell a user, and has that home make, lock, build, test
+and guard a Java project. The candidate's own update path runs against the previous release's
+`SHA256SUMS` re-signed in SSH form with the throwaway key: the published raw signature is refused
+(`the signature is not an SSH signature`), `jk self update <previous>` by name fetches, verifies and
+swaps in the published binary, that release's `jk self rollback` returns the home to the candidate,
+which builds its project again. What it cannot prove: an update between two releases that both
+publish SSH signatures (the first is the release after 0.71.1, whose rehearsal takes the path
+above), and the published previous release's own signatures beyond what its own tag's verifier
+checks. For 0.71.1 (2026-12-07, on `e534746f`, loads 2–8.4) it printed `REHEARSAL PASSED` in 152 s.
+
 ## Pre-tag checklist
 
 On the commit to be tagged, before step 8:
@@ -816,7 +832,7 @@ On the commit to be tagged, before step 8:
       jk-examples scenario), and the figures quoted in the notes are the committed ones.
 - [ ] **The host-name scrub of the benchmark documents** is done (`e2e/BENCH.md`, `docs/`): no private
       machine name, account or path: `git grep -nE '<the fleet's host names>'` finds nothing.
-- [ ] **`SECURITY.md`** describes this release: supported versions (0.70.x), the release key and what it
+- [ ] **`SECURITY.md`** describes this release: supported versions (the release's minor line), the release key and what it
       signs (the archives, the pack archive, the SDK's file list), how to report.
 - [ ] **The release notes** (`CHANGELOG.md`, `## <version>`, no longer "unreleased") say in one
       line what an existing home or project must delete or regenerate (`delete ~/.jk`, `run jk
