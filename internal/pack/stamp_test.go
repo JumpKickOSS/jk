@@ -11,6 +11,13 @@ import (
 
 // An edit that keeps the size and puts the old modification time back (cp -p, rsync -a, tar,
 // an editor preserving timestamps) must not be answered from the digest memo.
+//
+// What catches it is the change time, and only once the clock has ticked: a kernel without
+// fine-grained change times (WSL2's 6.6, any Linux before 6.13's multigrain stamps) moves ctime
+// in jiffies of 4 ms, so a write and a chmod microseconds after the stamp leave it standing. The
+// racy window covers that tick (a probe never gives under 50 ms), so the test keeps a small window
+// and waits it out before the digest it expects remembered, as a real build's next stat would
+// (a window of zero failed on daybreak-wsl, JK-JX8T4).
 func TestSumFileSeesSameSizeEditWithRestoredMtime(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -25,9 +32,10 @@ func TestSumFileSeesSameSizeEditWithRestoredMtime(t *testing.T) {
 			return os.Rename(tmp, p)
 		}},
 	}
-	// The memo keeps a digest only once its stamp is out of the racy window; close it so the
-	// first digest is remembered without sleeping.
-	defer setRacyWindow(0)()
+	// The memo keeps a digest only once its stamp is out of the racy window: past a short window,
+	// longer than any kernel's timestamp tick, the first digest is remembered.
+	const window = 30 * time.Millisecond
+	defer setRacyWindow(window)()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "a.go")
@@ -38,9 +46,13 @@ func TestSumFileSeesSameSizeEditWithRestoredMtime(t *testing.T) {
 			if err := os.Chtimes(p, old, old); err != nil {
 				t.Fatal(err)
 			}
+			time.Sleep(window + 10*time.Millisecond)
 			first, _, err := digestPath(p)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if _, ok := digests.Load(p); !ok {
+				t.Fatal("the first digest, out of the racy window, was not remembered: the test proves nothing")
 			}
 			if err := c.write(p); err != nil {
 				t.Fatal(err)
