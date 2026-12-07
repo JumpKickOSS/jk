@@ -382,8 +382,53 @@ func TestOutside(t *testing.T) {
 	t.Logf("outside file changed: go answered cached=%v, jk %q exit %d", goCached, st, code)
 }
 
+func TestSlowestShape(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		ok   bool
+	}{
+		{`{"type":"slowest-tests","containers":[{"container":"example.com/tiny/calc","durationMs":1163,"member":"example.com/tiny"}]}`, true},
+		{`{"type":"slowest-tests","containers":[]}`, false},
+		{`{"type":"slowest-tests","containers":[{"container":"x","member":"m"}]}`, false},
+		{`{"type":"slowest-tests"}`, false},
+	} {
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(c.line), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if got := slowestShape(ev); got != c.ok {
+			t.Errorf("slowestShape(%s) = %v, want %v", c.line, got, c.ok)
+		}
+	}
+}
+
+// slowestShape reports whether a slowest-tests line holds a non-empty list of containers, each
+// with a member, a container and a duration.
+func slowestShape(ev map[string]any) bool {
+	cs, ok := ev["containers"].([]any)
+	if !ok || len(cs) == 0 {
+		return false
+	}
+	for _, c := range cs {
+		m, ok := c.(map[string]any)
+		if !ok {
+			return false
+		}
+		if _, ok := m["member"].(string); !ok {
+			return false
+		}
+		if _, ok := m["container"].(string); !ok {
+			return false
+		}
+		if _, ok := m["durationMs"].(float64); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // Every -O jsonl line is a job event the protocol's schemas accept (with the client's schema and
-// ts fields taken off).
+// ts fields taken off), but the client's own slowest-tests ranking, which is checked by shape.
 func TestJSONLValidates(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "tiny")
@@ -400,6 +445,16 @@ func TestJSONLValidates(t *testing.T) {
 		delete(ev, "schema")
 		delete(ev, "ts")
 		b, _ := json.Marshal(ev)
+		if ev["type"] == "slowest-tests" {
+			// The client's own ranking, written before job-finished when a test ran slowly (one
+			// of the fixture's took 1.2 s on a Windows desktop): not a daemon event, so no
+			// JobEvent. Its shape is checked instead.
+			if !slowestShape(ev) {
+				t.Errorf("slowest-tests line %s: want containers of member, container and durationMs", b)
+			}
+			types["slowest-tests"]++
+			continue
+		}
 		if err := v.ValidateJSON("client-events.schema.json#/$defs/JobEvent", b); err != nil {
 			t.Errorf("%s\n%v", b, err)
 		}
