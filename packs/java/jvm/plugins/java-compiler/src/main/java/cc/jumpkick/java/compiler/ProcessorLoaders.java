@@ -3,6 +3,7 @@ package cc.jumpkick.java.compiler;
 
 import com.sun.source.util.JavacTask;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -40,14 +41,14 @@ final class ProcessorLoaders {
         private static final ProcessorLoad NONE = new ProcessorLoad(false, null, null);
 
         private final boolean any;
-        private final @Nullable URLClassLoader loader;
+        private final @Nullable PooledLoader loader;
         /** The pool this loader goes back to when its compile ends; null for {@link #none()}. */
         private final @Nullable Pool pool;
 
         private int leases;
         private boolean retired;
 
-        ProcessorLoad(boolean any, @Nullable URLClassLoader loader, @Nullable Pool pool) {
+        ProcessorLoad(boolean any, @Nullable PooledLoader loader, @Nullable Pool pool) {
             this.any = any;
             this.loader = loader;
             this.pool = pool;
@@ -72,7 +73,10 @@ final class ProcessorLoaders {
             return this;
         }
 
-        /** End one compile's hold: back to its pool for the next compile, or closed if retired. */
+        /**
+         * End one compile's hold: back to its pool for the next compile, holding nothing of the one
+         * that ended ({@link PluginCaches}), or closed if retired.
+         */
         void release() {
             boolean idle;
             synchronized (this) {
@@ -82,6 +86,7 @@ final class ProcessorLoaders {
                     return;
                 }
                 idle = leases == 0;
+                if (idle && loader != null) PluginCaches.empty(loader);
             }
             if (idle && pool != null) returnToPool(this);
         }
@@ -243,7 +248,7 @@ final class ProcessorLoaders {
                 throw new IllegalArgumentException("bad processor path entry: " + processorPath.get(i), e);
             }
         }
-        URLClassLoader loader = processorClassLoader(urls);
+        PooledLoader loader = processorClassLoader(urls);
         // Full iteration, not a hasNext() probe: hasNext validates only the FIRST services entry
         // (it loads the provider class without instantiating), so a jar whose second entry is
         // broken would otherwise blow up mid-Zinc-compile as a raw ServiceConfigurationError.
@@ -313,7 +318,44 @@ final class ProcessorLoaders {
      * {@link ServiceLoader} does not inherit {@code META-INF/services} registrations from the
      * worker classpath — those are not on the user's {@code -processorpath}.
      */
-    static URLClassLoader processorClassLoader(URL[] urls) {
-        return new URLClassLoader(urls, ClassLoader.getPlatformClassLoader());
+    static PooledLoader processorClassLoader(URL[] urls) {
+        return new PooledLoader(urls);
+    }
+
+    /**
+     * A processor path's loader, which keeps the classes it defined so that a released compile's
+     * static caches can be emptied ({@link PluginCaches}).
+     */
+    static final class PooledLoader extends URLClassLoader {
+        static {
+            ClassLoader.registerAsParallelCapable();
+        }
+
+        private final List<Class<?>> defined = new ArrayList<>();
+        private int scanned;
+        /** The static cache fields found in {@link #defined} up to {@link #scanned}; read and grown by {@link PluginCaches} only. */
+        final List<Field> caches = new ArrayList<>();
+
+        PooledLoader(URL[] urls) {
+            super(urls, ClassLoader.getPlatformClassLoader());
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            Class<?> c = super.findClass(name);
+            synchronized (defined) {
+                defined.add(c);
+            }
+            return c;
+        }
+
+        /** The classes defined since the last call, now counted as scanned. */
+        List<Class<?>> definedSinceScan() {
+            synchronized (defined) {
+                List<Class<?>> fresh = List.copyOf(defined.subList(scanned, defined.size()));
+                scanned = defined.size();
+                return fresh;
+            }
+        }
     }
 }
