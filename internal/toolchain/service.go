@@ -273,6 +273,10 @@ type InstallOptions struct {
 	AcceptUnverified bool
 	// Progress, when set, receives this install's progress as well as Config.Progress.
 	Progress func(Progress)
+	// Fetching, when set, is called once this caller holds the install lock and will download:
+	// a caller that finds the identity installed, before or after waiting on the lock, never
+	// hears it.
+	Fetching func()
 }
 
 func (s *Service) report(p Progress) {
@@ -356,6 +360,9 @@ func (s *Service) Install(ctx context.Context, kind string, e Entry, opts Instal
 	dl, err := s.store.mkdir(downloadsDir)
 	if err != nil {
 		return Installed{}, err
+	}
+	if opts.Fetching != nil {
+		opts.Fetching()
 	}
 	name := want
 	if name == "" {

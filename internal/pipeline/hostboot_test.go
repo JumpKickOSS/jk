@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -363,7 +364,9 @@ func TestHostToolchainBootstrapResumes(t *testing.T) {
 	}
 }
 
-// Jobs that need the host at once download it once.
+// Jobs that need the host at once download it once, and only the one that downloads says so, on
+// its job and in jkd's log; the others wait on the install lock and say nothing (JK-71W0D: 43
+// "host toolchain download" lines and 43 jobs told "downloading" for one request).
 func TestHostToolchainBootstrapConcurrent(t *testing.T) {
 	good := fakeRuntime(t, "tar.gz", "3.4.1")
 	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "a.tar.gz", good)}, map[string][]byte{"a.tar.gz": good})
@@ -371,15 +374,18 @@ func TestHostToolchainBootstrapConcurrent(t *testing.T) {
 		time.Sleep(200 * time.Millisecond) // the others arrive while this one downloads
 		http.ServeContent(w, r, "a", time.Unix(0, 0), bytes.NewReader(b))
 	}
+	var logged syncBuffer
+	f.p.log = slog.New(slog.NewTextHandler(&logged, nil))
 	const n = 8
 	homes := make([]string, n)
 	errs := make([]error, n)
+	jobs := make([]jobCapture, n)
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			homes[i], errs[i] = resolver{f.p}.ResolveHost(context.Background(), "acmert", "3")
+			homes[i], errs[i] = resolver{f.p}.ResolveHost(jobs[i].ctx(context.Background()), "acmert", "3")
 		}()
 	}
 	wg.Wait()
@@ -391,6 +397,45 @@ func TestHostToolchainBootstrapConcurrent(t *testing.T) {
 	if g := f.gets.Load(); g != 1 {
 		t.Errorf("%d downloads, want 1", g)
 	}
+	log := logged.String()
+	for _, w := range []string{`msg="host toolchain download"`, `msg="host toolchain installed"`} {
+		if c := strings.Count(log, w); c != 1 {
+			t.Errorf("%d log lines %s, want 1:\n%s", c, w, log)
+		}
+	}
+	told, quiet := 0, 0
+	for i := range jobs {
+		all := strings.Join(jobs[i].notes, "\n")
+		switch {
+		case strings.Contains(all, "downloading acmert 3.4.1") && strings.Contains(all, "is installed in "+homes[0]):
+			told++
+		case all == "" && len(jobs[i].events) == 0:
+			quiet++
+		default:
+			t.Errorf("job %d: notes %q, %d events", i, all, len(jobs[i].events))
+		}
+	}
+	if told != 1 || quiet != n-1 {
+		t.Errorf("%d jobs told of the download and %d quiet, want 1 and %d", told, quiet, n-1)
+	}
+}
+
+// syncBuffer is a bytes.Buffer safe for concurrent writers (a logger's handler).
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 // `jk toolchain install` of the host's line works with nothing installed and no host (the pinned

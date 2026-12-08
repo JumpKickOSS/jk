@@ -96,7 +96,7 @@ var errNoHostDownloads = errors.New("no pack lists downloads for it")
 // pinned downloads, saying on the job (when ctx is one) what is downloaded, from where and how
 // large, with its progress. Refused offline or with downloads off, with the command that installs
 // it. Two callers download once: the store's install lock serialises them across processes, and
-// the second finds the first's install.
+// the second finds the first's install without a word on its job or in the log (JK-71W0D).
 func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, error) {
 	d := p.hostBoot[kind]
 	if d == nil {
@@ -145,19 +145,31 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 	}
 	line := fmt.Sprintf("%s runs on %s %s and none is installed: downloading %s %s for %s (%s) from %s into %s, once (%s=false refuses)",
 		who, label, displayRequest(request), label, id, toolchain.PlatformKey(p.tools.Platform()), size, from, p.tools.Root(), ToolchainDownloadKey)
-	note(line)
-	p.log.Info("host toolchain download", "pack", d.Pack, "kind", kind, "identity", id, "url", e.URL, "bytes", e.SizeBytes)
-	progress := downloadProgress(pack.EventsOf(ctx), label+" "+id)
+	// Only the caller that takes the store's install lock and finds nothing downloads: it alone
+	// says so, shows progress and says it installed. The others wait on the lock and find its
+	// install, saying nothing.
+	fetched := false
+	progress := func(toolchain.Progress) {}
+	fetching := func() {
+		fetched = true
+		note(line)
+		p.log.Info("host toolchain download", "pack", d.Pack, "kind", kind, "identity", id, "url", e.URL, "bytes", e.SizeBytes)
+		progress = downloadProgress(pack.EventsOf(ctx), label+" "+id)
+	}
 	start := time.Now()
-	inst, err := p.tools.Install(ctx, kind, e, toolchain.InstallOptions{Progress: progress})
-	progress(toolchain.Progress{Phase: "done"})
+	inst, err := p.tools.Install(ctx, kind, e, toolchain.InstallOptions{Fetching: fetching, Progress: func(pr toolchain.Progress) { progress(pr) }})
+	if fetched {
+		progress(toolchain.Progress{Phase: "done"})
+	}
 	if err != nil {
 		p.log.Warn("host toolchain download", "pack", d.Pack, "identity", id, "err", err)
 		return "", fmt.Errorf("could not download %s %s: %w; nothing was installed. Run `%s` when the network is back, or install one yourself", label, id, err, cmd)
 	}
-	took := time.Since(start).Round(100 * time.Millisecond)
-	note(fmt.Sprintf("%s %s is installed in %s (%s in %s)", label, id, inst.Home, size, took))
-	p.log.Info("host toolchain installed", "pack", d.Pack, "identity", id, "home", inst.Home, "took", took.String())
+	if fetched {
+		took := time.Since(start).Round(100 * time.Millisecond)
+		note(fmt.Sprintf("%s %s is installed in %s (%s in %s)", label, id, inst.Home, size, took))
+		p.log.Info("host toolchain installed", "pack", d.Pack, "identity", id, "home", inst.Home, "took", took.String())
+	}
 	p.mu.Lock()
 	p.installs++
 	p.mu.Unlock()
