@@ -9995,3 +9995,42 @@ the other cases). JVMs' RSS summed, MiB:
 
 Load 1.3–5.6 at the starts. jkd is under the Java-only jk at every figure; the budgets
 `jvmtree.two.*` (the old arm's lower run, 10 % tolerance) gate it from now on.
+
+## Branch `shared-host`: the `AGENTS.md` refresh and project/info start no pack host (2026-12-08, JK-XHNTM, JK-71W0D)
+
+The refresh of `AGENTS.md` after every build job takes the members' packs from the workspace
+(`Pipeline.MemberPacks`), no longer `ProjectInfo`'s `member/read` on the pack's host; and
+`ProjectInfo` reads a member through the plan cache (`Manager.ReadMember`, the plan's own validity
+rule), so it starts a host only when nothing is cached or an input moved. `jk build` three times at
+jk-examples' root (branch `release-0.71.1` from `git archive`, 46 workspaces), one daemon per run,
+jk and jkd of `f03b0e5e` against this branch, both with the start probe of the section above, the
+pack assembled from this tree; each run from an empty `JK_HOME` holding only a package store,
+toolchains and npm cache copied from one earlier first build of this branch (so no first build
+fetched: unlike the section above, whose Maven repository was primed instead), a private `HOME`,
+the plugin SDK 0.71.1 as the official repository; arms alternated before, after, before, after.
+Peak: summed RSS of every process whose environment names the run's `JK_HOME`, every 0.5 s, until
+5 s after the build. Workstation, 24 CPUs, 30 GiB, other workers' runs beside it (load 1 min at
+each build's start). Every build exits 0, 46 of 46.
+
+| | `f03b0e5e` (2 runs) | this branch (2 runs) |
+|---|---|---|
+| first build | 59.7, 61.7 s (load 14, 28) | 52.2, 54.9 s (load 28, 43) |
+| peak, first build | 5.08, 4.88 GiB | 5.64, 4.55 GiB |
+| host starts, first build (of them the refresh) | 190 (32), 178 (32) | 142 (0), 150 (0) |
+| second build, nothing changed | 4.5, 4.5 s (load 32, 39) | **1.7, 1.7 s** (load 39, 41) |
+| peak / host starts, second build | 1.69, 4.27 GiB / 35 (30), 35 (29) | 1.96, 1.94 GiB / 5, 6 (0) |
+| third build | 1.0, 0.9 s, 32 host starts (all the refresh's, after the job) | 0.3, 0.1 s, 0 host starts |
+
+The second build's 5–6 starts left are real re-plans (`member/read` with a moved input:
+spring-boot-petshop, spring-boot-jpa-enhanced, quarkus-rest, javafx-desktop's written lock,
+hello-plugin, intellij-plugin), JK-XHNTM's residue. The first build's peak is within either arm's
+spread at this load. `test/collect` still restarts a retired host 90–105 times per first build:
+the cached-read rule cannot cover it, since a first build's reports are new and the answer is the
+host's parse of them (the plan cache keys collect answers by the reports' content, and those hit
+on every later replay); that needs another mechanism (ticket below in the report).
+
+**JK-71W0D**: the "host toolchain download" line and the job's "downloading" note are said only by
+the caller that holds the store's install lock and fetches (`toolchain.InstallOptions.Fetching`);
+the others wait on the lock and say nothing (`TestHostToolchainBootstrapConcurrent`: eight callers,
+one request, one log line each of download and installed, one job told, seven quiet). Not re-run at
+the root with no JDK on `PATH`.

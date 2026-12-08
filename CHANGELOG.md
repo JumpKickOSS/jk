@@ -4,6 +4,10 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## Unreleased
+
+- At a group root the build right after the first is 1.7 s, no longer 4.5 s: refreshing `AGENTS.md` after a build and `project/info` start no pack host for what the workspace and the plan cache already know (JK-XHNTM), and only the job that downloads a pack host's runtime says "downloading" (JK-71W0D).
+
 ## 0.71.1
 
 **Upgrading from 0.71.0.** This release cannot be reached by `jk self update` from 0.71.0 or

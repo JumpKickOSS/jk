@@ -626,7 +626,10 @@ section 23; JK-VEZWM: at 4 GiB the root build stood still for good, hosts' child
 start that waited for those hosts). jk-examples' root: 46 workspaces build
 in 57–85 s from a fresh home (174–210 s one at a time) at a 7.4–7.6 GiB peak (3.3–3.7), 7–8 s up to
 date after it (35 s: the first build's planning answers stop holding, see `e2e/BENCH.md`) and 0.2
-s after that (2.5–2.7 s). MCP's job tools (build, test, publish) refuse at a group root, naming the members to call them
+s after that (2.5–2.7 s). The `AGENTS.md` refresh after every build job takes the members' packs from
+the workspace and project/info reads a member through the plan cache, so neither starts a pack host
+for what is known (JK-XHNTM, branch `shared-host`): the build up to date after the first is 1.7 s
+with 5–6 host starts (4.5 s and 35 before), `TestJavaRefreshAndInfoStartNoHost`. MCP's job tools (build, test, publish) refuse at a group root, naming the members to call them
 with and the excluded ones (`front` `groupRoot`, JK-MS1F7; `TestGroupRoot`).
 
 *Starting and importing projects (branch `lifecycle`).* `jk new` (alias `create`), `jk init`, `jk
@@ -1614,7 +1617,8 @@ AGENTS.md section and each agent's files as the Java jk did (Claude Code: CLAUDE
 the Codex note), from the tool set jkd serves and the parts the workspace's packs ship in their
 `agents` directory (the Java pack: `[java]`, group:artifact, never mvn or gradle; skill pages
 layout, jdk and a dependencies part); `jk agent-hook` answers the hook without the daemon; a
-build refreshes the section where AGENTS.md has one; `jk skill` and the MCP skill serve the same
+build refreshes the section where AGENTS.md has one (from the workspace's member packs, asking
+no pack host); `jk skill` and the MCP skill serve the same
 eight topics (six neutral, two the Java pack's; imports, plugins and guards are not ported: the
 features are not in jkd). MCP: deps (relocks through a lock job), why, outdated, update, graph
 and slowest are listed and work; `tests=["C#m"]` reaches the job as a container and a case;
