@@ -21,6 +21,16 @@
 # the gate proves jkd keeps the standing against the Java-only jk that the workstation budget
 # allows, not the workstation's seconds. The tiny Go build is against go alone.
 
+# The wide rename on jk's Java tree, proven by a rebuild (TestJavaRenameOnTree, JK_E2E_RENAMEBENCH=1:
+# opt-in, so not required): Hashing.sha256Hex(Path) on a just-built tree, 38.3-40.0 s on 2026-12-08
+# (e2e/BENCH.md, "Branch `scoreboard3`"); the reference is the Java-only jk 0.60.0's lower run of
+# two, 37.1 s, whose tree then does not compile. The ticket's target is 35 s (JK-9A06T).
+[[budget]]
+metric = "rename.wide.wall"
+max = 46.0
+reference = 37.1
+unit = "s"
+
 # jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST).
 [[budget]]
 metric = "selfhost.cold.wall"

@@ -3512,6 +3512,22 @@ workspace is 0.1 s. Tests: `TestStampSetPackageCopiesByDigest`,
 `TestJavaPlanCacheLibraryRegistry`, `LibraryRegistryTest`, `TestReadsTest`,
 `JkBuildParserCatalogMemoTest`.
 
+**A refactoring builds only what its scope consumes; three scoreboard losses re-measured** (branch
+`scoreboard3`, 2026-12-08, JK-9A06T, JK-GAK9C, JK-5DT3Z, `e2e/BENCH.md`). `BuildRequest.MembersOnly`
+keeps of a plan the named members' actions and those they consume (`pack.PlanRequest.Want`, a
+reachability prune over the action graph); the refactor engine's builds of a member scope set it, so
+the wide rename's build-first no longer compiles the tests of every dependency of the 16 members it
+builds: 24.1–26.6 → 23.0–23.9 s in three alternated pairs, the rename 38.3–40.0 s proven against the
+released Java-only jk 0.60.0's 37.1–42.8 s (its tree then fails to compile; `TestJavaRenameOldJk` now
+takes that jk from a build home, `~/.jk` being the Go jk). The 35 s target is not met: 19 s of the
+build-first is javac on `server/engine`'s 1,236 test files and the check build is 11 s. jkd with a
+graph peaks at 330–343 MiB while the tests turn exact (live set 137 MB at the peak: a base rebuilt in
+four segments, a refresh's parse, the reports' facts) and 246–262 MiB at a first index's end: the
+200 MiB target needs a smaller live set through every refresh or the lower GC goal the owner declined
+(JK-B5FPE). Test sources are exact 33.6–36.7 s after the first question; a question's members within
+10 s cannot be met for `usages Hashing.sha256Hex(Path)`, whose `server/engine` tests take 19 s to
+compile (JK-HZ4AQ). Tests: `TestKeepConsumed`, `TestRenameBuildsWhileIndexing`.
+
 ## 9. Risks
 
 | Risk | Guard |

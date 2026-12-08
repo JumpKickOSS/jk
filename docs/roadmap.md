@@ -275,10 +275,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   edit, test suite, guard, install, idle restarts, every graph row but one, Kotlin, and the first
   `format --check` with the same findings (branch `format-check`: the bench had left jkd's tools
   unverified in the Maven repository). A test-suite row timed from 2026-11-30 (6aa30745) until branch `junit-launcher` timed a suite whose test JVMs died on 14 members (JK-AZ9ZS); it runs whole again (17,837 cases, one run 139.4 s at load 5, with the rewritten copy's 58 known failures) and is not re-measured against the Java-only jk; the bench now fails a run whose test JVMs die. It loses `format --check` again (0.05–0.1 s), the ABI edit in one run of two (0.7 s), idle CPU
-  (4 s), the wide rename on a just-built tree (1–4 s on 2026-12-06: 38.6–41.0 s proven against the
-  Java-only jk's 37.4 s that leaves the tree uncompilable; 48–51 s on branch `wide-rename`; main had
-  refused it since 2026-11-29 over a guard source; up to its edits jkd is level, the rest is its check
-  build and a 3 s graph refresh (5 s before branch `tests-exact`), JK-7AGYB, JK-0JB87; it wins at 15.6 s once the graph's facts are fresh), the test suite's peak (6.2–6.4
+  (4 s), the wide rename on a just-built tree against its 35 s target (2026-12-08: 38.3–40.0 s proven since
+  branch `scoreboard3` builds only what the scope consumes, against the released Java-only jk 0.60.0's
+  37.1–42.8 s that leaves the tree uncompilable, so level with it; the build-first is 23 s, 19 of them
+  javac on `server/engine`'s tests, then a 3 s graph refresh and an 11 s check build, JK-7AGYB,
+  JK-0JB87; it wins at 15.6 s once the graph's facts are fresh), the test suite's peak (6.2–6.4
   GiB against the 6.0 target), test sources exact (33.6–34.7 s after the first question on jk's
   tree with the first answer at 6.7–6.8 s since branch `tests-exact` builds a base's segments on disk
   four at a time, was 37.5–37.8 and 8.2–8.4 s in alternated pairs, against the Java-only jk's 36.4 s

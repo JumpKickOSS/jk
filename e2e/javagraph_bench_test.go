@@ -457,6 +457,9 @@ func TestJavaRenameOnTree(t *testing.T) {
 		if isErr { // a refusal's wall is no rename's (main logged one as a timing from 2026-11-29 to 12-05)
 			t.Errorf("rename %s refused: %s", step.address, firstLines(out, 3))
 		}
+		if step == renameSteps[0] && !isErr {
+			metric(t, "rename.wide.wall", wall.Seconds(), "s") // e2e/perf-budgets.toml
+		}
 		for i, l := range strings.Split(strings.TrimSpace(out), "\n") {
 			if i >= 8 && (strings.Contains(l, "Checked by") || strings.HasPrefix(l, "Not done")) {
 				t.Logf("answer: %s", l)

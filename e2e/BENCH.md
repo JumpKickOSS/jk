@@ -10192,3 +10192,79 @@ log is not kept, so whether pressure asked for a trim is not known): cold 29.1 s
 inside the ranges above (cold 29.1–32.8 s, tree peak 1,835–2,531, ABI 7.69–8.45 s, settled host
 566–652) or under them, but the body edit after the idle-out, 35–43 ms over the last section's
 1.344–1.352 s on one run.
+
+## Branch `scoreboard3`: the wide rename, jkd's memory with a graph and test sources exact, re-measured on `c5a9e5d6` (2026-12-08, JK-9A06T, JK-GAK9C, JK-5DT3Z)
+
+The workstation (Ryzen 9 7900X, 24 CPUs, 30 GiB), every run under the heavy and self-host locks
+with another branch's gate between runs, the pack assembled at `c5a9e5d6`, the 1-minute load beside
+each run; every run checked: each rename proven and `build -S` after it passing, each test run
+`PASS`. jkd's own process (the parse helper apart) sampled at 5 Hz from `/proc/<pid>/status`.
+
+**The Java-only arm moved.** `~/.jk` is now the Go jk (0.71.1), so `TestJavaRenameOldJk` could no
+longer copy an installed Java jk (it failed at its setup: no `~/.jk/lib`). It now runs the released
+Java-only jk the pack's own build pins (0.60.0) from a private copy of a build home, as `TestJVMTree`'s
+old arm does (`JK_JVMTREE_OLD=<packs/java/build-home.sh dir>`). Earlier rows compared with whatever
+Java jk was installed then (37.4 s on 2026-12-06).
+
+**The wide rename on `main`** (`TestJavaRenameOnTree`, `JK_E2E_RENAMEBENCH=1`): 39.6 / 41.8 / 46.3 s
+(load 4.8 / 6.0 / 5.2). The Java-only jk 0.60.0 (`JK_E2E_RENAMEBENCH=old`): 42.8 / 37.1 s (load 4.9 /
+7.2), and its tree then fails to compile (`EngineTestSupport.java:63: no suitable method found for
+sha256Hex(java.nio.file.Path)`), as before. The row is level within the spread; the ticket's 35 s is
+not met.
+
+**Where the 39–46 s go** (jkd's log, and a run with `JK_E2E_RENAME_PHASES`, which hands jkd
+`JK_PHASES`): the build-first 24.0–27.8 s, the refresh after it 3.0–3.4 s (apply 1.2, link 1.7–1.9),
+plan and edits 0.3 s, the check build 10.3–15.0 s, its refresh 0.8 s. In the build-first, planning
+takes 1.2 s, then a chain of fixture compiles (host, core, client-io, resolver, engine) until
+`server/engine:java:compile-test` starts at 4.8 s and runs 19.2 s, the last 11 s alone. Beside it ran
+the tests of members no wanted member reads (`shared/core`'s 8.1 s and others: the `-m` closure
+compiled every dependency's tests, JK-D7NNS). The check build is incremental: plan 0.7 s, the main
+chain recompiled for the renamed method (host, core, client-io, io, then `server/engine` 3.2 s), then
+engine's tests 2.9 s.
+
+**The change**: `BuildRequest.MembersOnly` keeps of the plan the named members' actions and those
+they consume (`pack.PlanRequest.Want`, a reachability prune over the action graph, no language in
+it); the refactor engine's builds of a member scope set it (`TestKeepConsumed`, and
+`TestRenameBuildsWhileIndexing` checks the build-first asks for it). Engine's test compile then starts at
+3.9 s and takes 18.9 s.
+
+| pair (load base / branch) | rename | build-first | refresh after it | check build |
+|---|---|---|---|---|
+| 1 (4.8 / 6.0) | 38.9 → 40.0 s | 24.3 → 23.9 s | 3.0 → 3.3 s | 10.3 → 11.2 s |
+| 2 (5.9 / 7.8) | 46.1 → 39.4 s | 26.6 → 23.8 s | 3.2 → 2.9 s | 15.0 → 11.3 s |
+| 3 (6.7 / 6.7) | 39.8 → 38.3 s | 24.1 → 23.0 s | 3.0 → 2.9 s | 11.4 → 10.9 s |
+
+The build-first is 0.4–2.8 s shorter in every pair (all six `main` runs of the session: 24.0–27.8 s;
+the branch's four: 22.8–23.9 s); the rename's wall moves within its spread. **The 35 s target is not
+met**: 23 s of build-first (19 s of it javac on 1,236 test files, attribution, Error Prone, Lombok and
+the facts listener) plus an 11 s check build leave no room under 35 s without a faster javac on
+`server/engine`'s tests. What is left that is not javac: the 3 s refresh (JK-7AGYB; applying the
+reports that land during the build-first's last 11 s would take about 0.7 s off it, not tried).
+
+**jkd's memory with a graph** (JK-GAK9C, `main`):
+
+| run | jkd's peak: RSS (anon, file) | over 200 MiB |
+|---|---|---|
+| `TestSelfHostJavaTree`, `JK_E2E_SELFHOST_GRAPH=1`, 2 runs | 262 (232, 30) / 253 (187, 65) MiB: the first index's end 246–262, the background compile's refresh 253–254 | 2.4 / 2.7 s of 265 s |
+| `TestJavaTestsExactCost`, `ALONE`, 2 runs + 3 in pairs | 330–343 MiB (anon 270–293) | 11.4–13.6 s |
+| `TestJavaRenameOnTree`, 3 runs | 298–310 MiB | 8.8–10.0 s |
+| idle | no graph 82–99 MiB between builds; graph loaded, linker dropped 119–122; after the idle unload 97–104 | |
+
+At the tests-exact peak (`JKD_HEAP_PEAKS`; the heap 233 MiB, 137 MB of it live at the last
+collection): a base rebuilt in four segments at once 41 MB (`gbuild.edge` 31), a refresh's
+syntactic parse of two files 29 MB (tree-sitter's node arenas; one parse of a 12 KB Java file
+allocates 26–34 MB), the reports' facts put 18 MB, the linker's replace 15 MB. With the default
+GOGC the heap runs to about twice the live set, so under 200 MiB of RSS needs a live set near 80 MB
+through every refresh, or a lower GC goal there, which the owner declined on 2026-12-05 (JK-B5FPE:
+-50 MiB for +8 % refresh walls). **Tried, not kept**: sizing a segment's edges and endpoint set from
+its files' counts up front cut `BenchmarkCompactOnDisk`'s allocations 16 % (1.39 → 1.17 GB) at the
+same wall, but raised the tests-exact peak in three alternated pairs (331–340 → 346–355 MiB): four
+segments then hold their full arrays at once. The target is not met; the byte budget across
+workspaces (the ticket's third item) is not started: `MaxLoaded` still counts graphs.
+
+**Test sources exact** (JK-5DT3Z, `TestJavaTestsExactCost`, `ALONE`, 2 runs on `main`, then 3
+alternated pairs): first answer 6.7–6.8 s, everything exact 33.6–36.7 s after it (45 s met), level
+between the arms. The tree's peak while the tests turn exact 2,137–2,791 MiB against those runs'
+cold `build -S` at 1,880–2,560 (JK-SFS3G). For the 10 s item (JK-HZ4AQ): the question `usages
+Hashing.sha256Hex(Path)` touches `server/engine`, whose test compile alone is 18.9–19.2 s on this
+machine, so no grading of the answer's coverage brings its members to exact within 10 s.
