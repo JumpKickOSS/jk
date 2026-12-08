@@ -468,7 +468,14 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 			markers = append(markers, filepath.Dir(v))
 		}
 	}
-	stop := func() { e.stopDaemon(); killMarked(markers) }
+	stop := func() {
+		// jkd's log (the ledger's leases, the hosts' trims), kept beside the steps' logs.
+		if b, err := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log")); err == nil {
+			_ = os.WriteFile(filepath.Join(logs, "jk-jkd.log"), b, 0o644)
+		}
+		e.stopDaemon()
+		killMarked(markers)
+	}
 	r := &sessRunner{t: t, vars: e.vars, check: e.checkEnv, markers: markers, limit: limit, logs: logs, arm: "jk"}
 	jk := filepath.Join(bin, exe("jk"))
 	a.Tool = "jk " + a.Tip
