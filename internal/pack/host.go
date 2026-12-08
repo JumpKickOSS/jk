@@ -17,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/protocol"
 )
@@ -47,12 +48,17 @@ type Host struct {
 	mu       sync.Mutex
 	ep       *hostConn
 	starting chan struct{}
-	inflight int
-	lastUsed time.Time
-	starts   int
-	lastGone string
-	known    *protocol.Descriptor // the last descriptor the host gave
-	runtime  string               // the toolchain home the host last started on
+	// yieldOnStart is a yield the lease ledger asked while the host was starting (its lease
+	// granted, its describe not yet answered): the run that starts takes it as asked while busy.
+	// The ledger asks each lease once, so one dropped here was never asked again and the room
+	// waited for the idle bound (ticket JK-ZTP8N).
+	yieldOnStart bool
+	inflight     int
+	lastUsed     time.Time
+	starts       int
+	lastGone     string
+	known        *protocol.Descriptor // the last descriptor the host gave
+	runtime      string               // the toolchain home the host last started on
 
 	subs sync.Map // token -> func(protocol.PackEventParams)
 	// off is what is in flight on the host that asked for no network (fetch/get refuses for it).
@@ -332,10 +338,13 @@ func (h *Host) acquire(ctx context.Context) (*hostConn, error) {
 		h.mu.Lock()
 		h.starting = nil
 		close(ch)
+		yield := h.yieldOnStart
+		h.yieldOnStart = false
 		if err != nil {
 			h.mu.Unlock()
 			return nil, err
 		}
+		c.yield = yield
 		h.ep = c
 		h.starts++
 		d := c.desc
@@ -414,6 +423,48 @@ func (h *Host) Hold(ctx context.Context) (release func(), err error) {
 	}
 	var once sync.Once
 	return func() { once.Do(h.release) }, nil
+}
+
+// Ready starts the host if it is not running, which may wait for a memory lease, and holds it
+// until release is called; call sends a request to that same running host and never starts one
+// (a host that died since fails it with a *HostError). A caller that will ask under a lock others
+// wait on readies the host first, outside the lock: a host start waits for room that the waiters'
+// own held hosts may be keeping, and they let it go only once the lock does (ticket JK-ZTP8N).
+// release may be called more than once.
+func (h *Host) Ready(ctx context.Context) (call func(ctx context.Context, method string, params, result any) error, release func(), err error) {
+	c, err := h.acquire(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var once sync.Once
+	call = func(ctx context.Context, method string, params, result any) error {
+		c.calls.Add(1)
+		defer h.off.begin("", offlineParams(params))()
+		return h.wrap(ctx, c, method, c.conn.Call(ctx, method, params, result))
+	}
+	return call, func() { once.Do(h.release) }, nil
+}
+
+// CatalogIndex is kind's catalog as the pack's host answers it (toolchain/catalog), for the
+// toolchain service: host names the host, readied (started and held) before the service takes
+// its catalog lock and asked under it.
+func CatalogIndex(host func() (*Host, error), kind string, plat protocol.Platform) toolchain.PackIndex {
+	return func(ctx context.Context) (func(context.Context) (protocol.CatalogResult, error), func(), error) {
+		h, err := host()
+		if err != nil {
+			return nil, nil, err
+		}
+		call, release, err := h.Ready(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		ask := func(ctx context.Context) (protocol.CatalogResult, error) {
+			var res protocol.CatalogResult
+			err := call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: kind, Platform: plat}, &res)
+			return res, err
+		}
+		return ask, release, nil
+	}
 }
 
 func (h *Host) release() {
@@ -743,6 +794,9 @@ func (r hostResident) Yield() {
 	h.mu.Lock()
 	c := h.ep
 	if c == nil {
+		if h.starting != nil {
+			h.yieldOnStart = true
+		}
 		h.mu.Unlock()
 		return
 	}

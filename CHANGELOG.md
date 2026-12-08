@@ -36,6 +36,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
 - **A step waiting on memory a busy pack host held waited for the host's ten-minute idle-out.** The
   host asked to exit while it served a request ignored the ask; it now exits as soon as its last
   request ends, and the waiting step runs then.
+- **A group root's first build from an empty home never finished.** One workspace's JDK catalog ask
+  waited, under the catalog's lock, for its pack host to get memory that the other workspaces'
+  hosts held while they waited on that lock. A host now starts before the lock is taken, and a
+  host asked to exit while it was starting exits once its first request ends.
 - **`jk code query` finds code by the words a person uses again.** It matched a question's words
   only against whole symbol names and walked one hop, so it named the answer for 5 of jk-examples'
   10 agent-graph questions. It now ranks declarations by the words of their names (`WEEKEND_PERCENT`

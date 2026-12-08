@@ -599,7 +599,11 @@ once it and every member before it are done, a live terminal showing one line of
 three output modes read as before. Members are independent: jk reads no order between them (a
 member that needs another's product waits for dependencies between workspaces, JK-TVY3F). A plan holds every pack host it
 calls until it ends (`planHolds`), since a host asked to yield between `member/read` and
-`plan/actions` came back without the members it had read. jk-examples' root: 46 workspaces build
+`plan/actions` came back without the members it had read. No lock or single flight that such plans
+wait on is held across a host start, which may wait for the memory their held hosts keep: the pack
+catalog's ask and a toolchain bind ready (start and hold) their host first and take the lock after
+(`Host.Ready`, `toolchain.PackIndex`; JK-ZTP8N: a fresh home's root build stalled for good on it),
+and a yield asked of a host still starting takes effect when its first request ends. jk-examples' root: 46 workspaces build
 in 57–85 s from a fresh home (174–210 s one at a time) at a 7.4–7.6 GiB peak (3.3–3.7), 7–8 s up to
 date after it (35 s: the first build's planning answers stop holding, see `e2e/BENCH.md`) and 0.2
 s after that (2.5–2.7 s). MCP's job tools (build, test, publish) refuse at a group root, naming the members to call them

@@ -3,6 +3,8 @@ package pack
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -154,6 +156,68 @@ func TestAPlanHoldsTheHostsItCalls(t *testing.T) {
 			}
 			if read(); host.Status().Inflight != 0 {
 				t.Errorf("a call after the plan ended left %d in flight", host.Status().Inflight)
+			}
+		})
+	}
+}
+
+// A yield the ledger asks of a host whose lease is granted but whose start has not ended (its
+// describe unanswered) takes effect as one asked while busy: the host exits when the request that
+// started it ends. The ledger asks each lease once, so a yield dropped while the host started kept
+// its room until the idle bound (ticket JK-ZTP8N: a group root's warm-up waited on it).
+func TestYieldAskedOfAStartingHostTakesEffectWhenItGoesIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		yield    bool
+		wantStop bool
+	}{
+		{"asked while starting", true, true},
+		{"not asked", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gate := filepath.Join(t.TempDir(), "describe")
+			w := newWS(t, nil, withEnv("JK_TOY_DESCRIBE_GATE="+gate))
+			w.register("toy", 600_000)
+			m := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+			host, err := w.m.Host("toy")
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := make(chan error, 1)
+			go func() {
+				_, err := host.ReadMember(context.Background(), protocol.MemberReadParams{Member: m.ID, Dir: m.Dir, Tables: m.Tables})
+				read <- err
+			}()
+			starting := func() bool {
+				host.mu.Lock()
+				defer host.mu.Unlock()
+				return host.starting != nil
+			}
+			for deadline := time.Now().Add(10 * time.Second); !starting(); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the host never started")
+				}
+			}
+			if tc.yield {
+				hostResident{host}.Yield()
+			}
+			if err := os.WriteFile(gate, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-read; err != nil {
+				t.Fatal(err)
+			}
+			var stopped bool
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+				if stopped = !host.Status().Running; stopped {
+					break
+				}
+				if !tc.wantStop && time.Now().After(deadline.Add(-4500*time.Millisecond)) {
+					break // half a second still running is enough for the host not asked
+				}
+			}
+			if stopped != tc.wantStop {
+				t.Fatalf("after its first request ended the host stopped: %v, want %v", stopped, tc.wantStop)
 			}
 		})
 	}

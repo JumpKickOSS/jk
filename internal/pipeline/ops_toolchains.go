@@ -158,16 +158,7 @@ func (p *Pipeline) kindIndex(ctx context.Context, dir, kind string) (toolchain.P
 			return nil, err
 		}
 	}
-	plat := p.tools.Platform()
-	return func(ctx context.Context) (protocol.CatalogResult, error) {
-		h, err := e.mgr.Host(owner)
-		if err != nil {
-			return protocol.CatalogResult{}, err
-		}
-		var res protocol.CatalogResult
-		err = h.Call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: kind, Platform: plat}, &res)
-		return res, err
-	}, nil
+	return pack.CatalogIndex(func() (*pack.Host, error) { return e.mgr.Host(owner) }, kind, p.tools.Platform()), nil
 }
 
 // machineRoot is the root of jkd's own workspace, which hosts the packs a call outside any project

@@ -129,15 +129,7 @@ func (b *binder) warmCatalogs(ctx context.Context, mgr *pack.Manager, members []
 				continue
 			}
 			owner, kind := desc.Pack, k.Kind
-			index := func(ctx context.Context) (protocol.CatalogResult, error) {
-				h, err := mgr.Host(owner)
-				if err != nil {
-					return protocol.CatalogResult{}, err
-				}
-				var res protocol.CatalogResult
-				err = h.Call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: kind, Platform: plat}, &res)
-				return res, err
-			}
+			index := pack.CatalogIndex(func() (*pack.Host, error) { return mgr.Host(owner) }, kind, plat)
 			go func() { _ = p.tools.WarmPackCatalog(ctx, kind, index) }()
 		}
 	}
@@ -314,6 +306,20 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	p := b.p
 	hints := jobHints(ctx)
 	key := b.memoKey(ctx, h, r, pin, offline)
+	p.mu.Lock()
+	memo, ok := p.bindings[key]
+	p.mu.Unlock()
+	if ok && dirExists(memo.Home) {
+		return memo, nil
+	}
+	// The host is started and held before the bind's single flight is taken: other jobs wait on
+	// that flight holding the hosts their plans hold, and a start may wait for the memory those
+	// hold (ticket JK-ZTP8N). The flight's holder only asks a running host.
+	release, err := h.Hold(ctx)
+	if err != nil {
+		return protocol.BoundToolchain{}, err
+	}
+	defer release()
 	for {
 		p.mu.Lock()
 		memo, ok := p.bindings[key]
@@ -447,11 +453,7 @@ func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Des
 	p := b.p
 	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: offline, Pin: pin, Hints: hints}
 	if slices.Contains(desc.Methods, "toolchain/catalog") {
-		req.Index = func(ctx context.Context) (protocol.CatalogResult, error) {
-			var res protocol.CatalogResult
-			err := h.Call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: r.Kind, Platform: p.tools.Platform()}, &res)
-			return res, err
-		}
+		req.Index = pack.CatalogIndex(func() (*pack.Host, error) { return h, nil }, r.Kind, p.tools.Platform())
 	}
 	sel, err := p.tools.Select(ctx, req)
 	if err != nil {

@@ -309,7 +309,11 @@ func (s *Service) loadCatalog(ctx context.Context, d Descriptor, offline bool) (
 
 // loadPackCatalog is the entries the pack serves through toolchain/catalog: asked at most once per
 // TTL (the answer's, else the descriptor's, else 12 hours) and kept on disk; a failed ask falls
-// back to the copy on disk however old; offline uses only that copy.
+// back to the copy on disk however old; offline uses only that copy. Callers that find the copy
+// stale ready their pack (index) first, outside the kind's lock, then ask one at a time under it:
+// the first ready asks, and the others find its answer on disk. No caller waits under the lock for
+// a pack host to start (ticket JK-ZTP8N: a group root's warm-up held it while its host waited for
+// memory the other workspaces' plans held, they waiting on the lock).
 func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline bool, index PackIndex) ([]Entry, error) {
 	s.mu.Lock()
 	mu := s.packCatalogs[d.Kind]
@@ -321,43 +325,59 @@ func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline boo
 		s.packCatalogs[d.Kind] = mu
 	}
 	s.mu.Unlock()
+	path := filepath.Join(s.store.stateDir(), "catalog-"+d.Kind+"-pack.json")
+	read := func() (cached catalogCache, have, fresh bool) {
+		if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &cached) == nil && cached.URL == packIndexURL {
+			have = true
+		}
+		ttl := defaultCatalogTTL
+		if d.Catalog.TTLMs > 0 {
+			ttl = time.Duration(d.Catalog.TTLMs) * time.Millisecond
+		}
+		if cached.TTLMs > 0 {
+			ttl = time.Duration(cached.TTLMs) * time.Millisecond
+		}
+		return cached, have, have && s.now().Sub(time.UnixMilli(cached.FetchedMs)) < ttl
+	}
+	answer := func(cached catalogCache, have bool) []Entry {
+		if !have {
+			return nil
+		}
+		return cached.Catalog.Entries
+	}
+	cached, have, fresh := read()
+	if fresh || offline {
+		return answer(cached, have), nil
+	}
+	ask, done, err := index(ctx)
+	if err != nil {
+		if cached, have, _ = read(); have { // another caller's answer, while this one readied
+			return answer(cached, have), nil
+		}
+		return nil, fmt.Errorf("toolchain: %s catalog from its pack: %w", d.Kind, err)
+	}
+	defer done()
 	mu.Lock()
 	defer mu.Unlock()
-	path := filepath.Join(s.store.stateDir(), "catalog-"+d.Kind+"-pack.json")
-	var cached catalogCache
-	haveCache := false
-	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &cached) == nil && cached.URL == packIndexURL {
-		haveCache = true
+	if cached, have, fresh = read(); fresh {
+		return answer(cached, have), nil
 	}
-	ttl := defaultCatalogTTL
-	if d.Catalog.TTLMs > 0 {
-		ttl = time.Duration(d.Catalog.TTLMs) * time.Millisecond
-	}
-	if cached.TTLMs > 0 {
-		ttl = time.Duration(cached.TTLMs) * time.Millisecond
-	}
-	fresh := haveCache && s.now().Sub(time.UnixMilli(cached.FetchedMs)) < ttl
-	if !fresh && !offline {
-		r, err := index(ctx)
-		switch {
-		case err == nil:
-			var es []Entry
-			for _, e := range entries(r.Entries) {
-				if e.validate() == nil {
-					es = append(es, e)
-				}
+	r, err := ask(ctx)
+	switch {
+	case err == nil:
+		var es []Entry
+		for _, e := range entries(r.Entries) {
+			if e.validate() == nil {
+				es = append(es, e)
 			}
-			cached = catalogCache{URL: packIndexURL, FetchedMs: s.now().UnixMilli(), TTLMs: r.TTLMs, Catalog: Catalog{Kind: d.Kind, Entries: es}}
-			haveCache = true
-			s.writeJSON(path, cached)
-		case !haveCache:
-			return nil, fmt.Errorf("toolchain: %s catalog from its pack: %w", d.Kind, err)
 		}
+		cached = catalogCache{URL: packIndexURL, FetchedMs: s.now().UnixMilli(), TTLMs: r.TTLMs, Catalog: Catalog{Kind: d.Kind, Entries: es}}
+		have = true
+		s.writeJSON(path, cached)
+	case !have:
+		return nil, fmt.Errorf("toolchain: %s catalog from its pack: %w", d.Kind, err)
 	}
-	if !haveCache {
-		return nil, nil
-	}
-	return cached.Catalog.Entries, nil
+	return answer(cached, have), nil
 }
 
 // WarmPackCatalog asks kind's pack catalog now when the copy on disk is missing or stale, so the

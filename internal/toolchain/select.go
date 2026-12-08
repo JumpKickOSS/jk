@@ -63,8 +63,13 @@ type Request struct {
 	Index PackIndex
 }
 
-// PackIndex asks a pack for its kind's catalog (toolchain/catalog).
-type PackIndex func(ctx context.Context) (protocol.CatalogResult, error)
+// PackIndex reaches the pack that serves a kind's catalog (toolchain/catalog), in two steps.
+// The call readies what answers, outside every lock of the service: a pack host started, which
+// may wait for a memory lease. ask sends the request to what was readied, under the kind's catalog
+// lock, and never starts anything; done lets go of it. A host start waits for room that the
+// lock's waiters may be keeping (each holds the host it plans on), so no lease is ever waited for
+// under the lock (ticket JK-ZTP8N).
+type PackIndex func(ctx context.Context) (ask func(context.Context) (protocol.CatalogResult, error), done func(), err error)
 
 // Selection is the answer: an install to use, or an entry to download, and the pin either way.
 type Selection struct {

@@ -38,6 +38,7 @@
 //	JK_TOY_EARLY_LEVEL the key material level an early plan gives its compiles (default the
 //	                   real plan's): another keys them otherwise
 //	JK_TOY_RESOLVE_ERROR a member whose resolve fails (an error diagnostic, after the wait)
+//	JK_TOY_DESCRIBE_GATE a file the host's pack/describe waits for (10 s at most) before it answers
 package toypack
 
 import (
@@ -331,7 +332,22 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 	members := map[string]memberCfg{}
 	return packsdk.ServeHost(ctx, rwc, packsdk.Host{
 		Describe: func(_ context.Context, _ protocol.DescribeParams) (protocol.Descriptor, error) {
+			if gate := os.Getenv("JK_TOY_DESCRIBE_GATE"); gate != "" {
+				for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+					if _, err := os.Stat(gate); err == nil {
+						break
+					}
+				}
+			}
 			return Descriptor(o), nil
+		},
+		// A one-entry catalog of a kind "toyrt", for the tests of a kind whose catalog is the pack's.
+		Catalog: func(_ context.Context, p protocol.CatalogParams) (protocol.CatalogResult, error) {
+			logCall("toolchain/catalog")
+			return protocol.CatalogResult{Entries: []protocol.ToolchainCatalogEntry{{
+				Vendor: "toy", Version: "1.0.0", Platform: p.Platform, URL: "https://example.invalid/toyrt-1.0.0.tar.gz",
+				SHA256: strings.Repeat("a", 64), Archive: "tar.gz",
+			}}}, nil
 		},
 		ReadMember: func(_ context.Context, p protocol.MemberReadParams) (protocol.MemberReadResult, error) {
 			logCall("member/read")

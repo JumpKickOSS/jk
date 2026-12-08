@@ -7,7 +7,9 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
@@ -247,5 +249,98 @@ func TestBinderTakesAHintedBindingWithoutHints(t *testing.T) {
 	writeFiles(t, filepath.Join(runtimes, "acme-3.9.1"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.9.1\n"})
 	if home, err := bind(bg); err != nil || filepath.Base(home) != "acme-3.9.1" {
 		t.Fatalf("a job without hints with an install of its own: %s %v", home, err)
+	}
+}
+
+// gatedDescribe is describeOnly whose pack/describe waits for gate first: a host start that does
+// not end yet (in jkd, one waiting for a memory lease).
+type gatedDescribe struct {
+	describeOnly
+	asked func() // told when the describe arrives
+	gate  <-chan struct{}
+}
+
+func (h gatedDescribe) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
+	mux := rpc.NewMux()
+	mux.Register("pack/describe", rpc.Typed(func(ctx context.Context, _ protocol.DescribeParams) (protocol.Descriptor, error) {
+		h.asked()
+		select {
+		case <-h.gate:
+		case <-ctx.Done():
+		}
+		return h.d, nil
+	}))
+	mux.Register("pack/shutdown", rpc.Typed(func(_ context.Context, _ json.RawMessage) (struct{}, error) {
+		return struct{}{}, nil
+	}))
+	conn := rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+	select {
+	case <-conn.Done():
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// A bind whose host is still starting holds no bind of the same request: another workspace's job
+// binding it on its running host binds at once rather than waiting for that start. In jkd the
+// start may wait for a memory lease that the waiting jobs' own held hosts keep, and they let go
+// only when their binds end (ticket JK-ZTP8N: a background fetch of a staged request whose host
+// had idled out, and a plan of the same request behind it).
+func TestABindWaitingForItsHostToStartHoldsNoOtherBind(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	writeFiles(t, filepath.Join(runtimes, "acme-3.4.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.4.0\n"})
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	gate, starting := make(chan struct{}), make(chan struct{})
+	defer close(gate)
+	var made atomic.Int32
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost {
+			if made.Add(1) == 1 { // the first host made: the first workspace's
+				return gatedDescribe{describeOnly{d}, func() { close(starting) }, gate}
+			}
+			return describeOnly{d}
+		}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	host := func(ws string) *pack.Host {
+		mgr, err := p.managerAt(filepath.Join(root, ws))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := mgr.Host("acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	slow, ready := host("a"), host("b")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r := protocol.ToolchainRequest{Kind: "acmert", Request: "3", Level: "3"}
+	go func() { _, _ = (&binder{p: p}).bind(ctx, slow, r, nil, true) }()
+	select {
+	case <-starting:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first host never started")
+	}
+	done := make(chan error, 1)
+	go func() {
+		bt, err := (&binder{p: p}).bind(ctx, ready, r, nil, true)
+		if err == nil && filepath.Base(bt.Home) != "acme-3.4.0" {
+			err = fmt.Errorf("bound %+v", bt)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the bind on a running host still waits after 5 s for a bind whose host has not started")
 	}
 }

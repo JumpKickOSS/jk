@@ -22,7 +22,7 @@ func TestPackServedCatalog(t *testing.T) {
 	}
 	asked := 0
 	fail := false
-	index := func(context.Context) (protocol.CatalogResult, error) {
+	index := askOnly(func(context.Context) (protocol.CatalogResult, error) {
 		asked++
 		if fail {
 			return protocol.CatalogResult{}, errors.New("feed unreachable")
@@ -32,7 +32,7 @@ func TestPackServedCatalog(t *testing.T) {
 			{Vendor: "temurin", Version: "26.0.1", Platform: linuxAMD, URL: "https://example.invalid/t26.tar.xz", SHA256: strings.Repeat("b", 64), Archive: "tar.xz"},
 			{Vendor: "bad", Version: "not a version", Platform: linuxAMD, URL: "x", Archive: "tar.gz"},
 		}}, nil
-	}
+	})
 	ctx := context.Background()
 	sel := func(r Request) (Selection, error) {
 		r.Kind, r.Index, r.NoDiscover = "jdkx", index, true
@@ -75,7 +75,7 @@ func TestWarmPackCatalogIsTheBindsAnswer(t *testing.T) {
 	}
 	var asked atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})
-	index := func(context.Context) (protocol.CatalogResult, error) {
+	index := askOnly(func(context.Context) (protocol.CatalogResult, error) {
 		if asked.Add(1) == 1 {
 			close(started)
 		}
@@ -83,7 +83,7 @@ func TestWarmPackCatalogIsTheBindsAnswer(t *testing.T) {
 		return protocol.CatalogResult{Entries: []protocol.ToolchainCatalogEntry{
 			{Vendor: "temurin", Version: "25.0.5", Platform: linuxAMD, URL: "https://example.invalid/t25.tar.gz", SHA256: strings.Repeat("a", 64), Archive: "tar.gz"},
 		}}, nil
-	}
+	})
 	ctx := context.Background()
 	warmed := make(chan error, 1)
 	go func() { warmed <- s.WarmPackCatalog(ctx, "jdkx", index) }()
@@ -110,5 +110,87 @@ func TestWarmPackCatalogIsTheBindsAnswer(t *testing.T) {
 	// A kind whose catalog is not the pack's: nothing asked.
 	if err := s.WarmPackCatalog(ctx, "nosuch", index); err != nil || asked.Load() != 1 {
 		t.Fatalf("unknown kind: %v, asked %d", err, asked.Load())
+	}
+}
+
+// askOnly is a PackIndex with nothing to ready: ask is f.
+func askOnly(f func(context.Context) (protocol.CatalogResult, error)) PackIndex {
+	return func(context.Context) (func(context.Context) (protocol.CatalogResult, error), func(), error) {
+		return f, func() {}, nil
+	}
+}
+
+// A caller whose pack is still being readied (its host waits for a memory lease) holds nothing
+// the others need: a select whose pack is ready asks it and answers, and the waiting caller, once
+// ready, finds that answer on disk and asks nothing (ticket JK-ZTP8N: a warm-up held the kind's
+// catalog lock while its host waited for room the selects' own hosts held).
+func TestAPackBeingReadiedHoldsNoCatalogLock(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		warm  bool // the stuck caller is a warm-up (else a select)
+		ready bool // the stuck caller's pack becomes ready in the end (else its readying fails)
+	}{
+		{"warm-up readied later", true, true},
+		{"select readied later", false, true},
+		{"warm-up whose readying fails", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := newSvc(t, linuxAMD, nil)
+			if err := s.Register(Descriptor{Kind: "jdkx", Level: protocol.ToolchainLevel{Components: 1}, Identity: "{vendor}-{version}",
+				Catalog: protocol.ToolchainCatalog{FromPack: true}}); err != nil {
+				t.Fatal(err)
+			}
+			var asked, readied, released atomic.Int32
+			answer := func(context.Context) (protocol.CatalogResult, error) {
+				asked.Add(1)
+				return protocol.CatalogResult{Entries: []protocol.ToolchainCatalogEntry{
+					{Vendor: "temurin", Version: "25.0.5", Platform: linuxAMD, URL: "https://example.invalid/t25.tar.gz", SHA256: strings.Repeat("a", 64), Archive: "tar.gz"},
+				}}, nil
+			}
+			readying, unblock := make(chan struct{}), make(chan struct{})
+			stuck := func(ctx context.Context) (func(context.Context) (protocol.CatalogResult, error), func(), error) {
+				close(readying)
+				select {
+				case <-unblock:
+				case <-ctx.Done():
+					return nil, nil, ctx.Err()
+				}
+				if !tc.ready {
+					return nil, nil, errors.New("no room for the host")
+				}
+				readied.Add(1)
+				return answer, func() { released.Add(1) }, nil
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			first := make(chan error, 1)
+			go func() {
+				if tc.warm {
+					first <- s.WarmPackCatalog(ctx, "jdkx", stuck)
+					return
+				}
+				_, err := s.Select(ctx, Request{Kind: "jdkx", Requirement: "25", Index: stuck, NoDiscover: true})
+				first <- err
+			}()
+			<-readying
+			ready := func(context.Context) (func(context.Context) (protocol.CatalogResult, error), func(), error) {
+				readied.Add(1)
+				return answer, func() { released.Add(1) }, nil
+			}
+			got, err := s.Select(ctx, Request{Kind: "jdkx", Requirement: "25", Index: ready, NoDiscover: true})
+			if err != nil || got.Download == nil || got.Pin.Identity != "temurin-25.0.5" {
+				t.Fatalf("the ready select behind a caller still readying: %+v %v", got, err)
+			}
+			close(unblock)
+			if err := <-first; err != nil {
+				t.Fatalf("the caller readied later: %v", err)
+			}
+			if n := asked.Load(); n != 1 {
+				t.Fatalf("the pack was asked %d times, want once (the later caller reads the answer on disk)", n)
+			}
+			if r, d := readied.Load(), released.Load(); r != d {
+				t.Fatalf("%d readied, %d released", r, d)
+			}
+		})
 	}
 }

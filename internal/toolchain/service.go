@@ -77,7 +77,8 @@ type Service struct {
 	kinds map[string]Descriptor
 	disc  map[string]*discoveryCache // by kind
 	// packCatalogs serialises the asks of one kind's pack catalog (loadPackCatalog), so a job's
-	// early warm (WarmPackCatalog) and its bind ask the pack once between them.
+	// early warm (WarmPackCatalog) and its bind ask the pack once between them. Held only across
+	// an ask of a pack already readied, never across a host start.
 	packCatalogs map[string]*sync.Mutex
 }
 
