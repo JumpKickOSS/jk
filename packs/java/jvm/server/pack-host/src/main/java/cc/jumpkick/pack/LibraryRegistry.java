@@ -132,6 +132,19 @@ final class LibraryRegistry {
         }
     }
 
+    /**
+     * Whether {@code read} (a member/read answer {@link Use#withReads} made) still stands as far as
+     * the registry goes: it used none, or the copy here holds the content it read. The host keeps
+     * a member's answer under its manifests' stamp, which does not cover the registry.
+     */
+    static boolean stillAsRead(Map<String, Object> read) {
+        Map<String, Object> reads = J.map(read, "reads");
+        if (reads.isEmpty()) return true;
+        String path = JkDirs.libraryRegistry().toAbsolutePath().normalize().toString();
+        String now = contentDigest();
+        return now != null && ("sha256:" + now).equals(J.map(reads, "digests").get(path));
+    }
+
     /** The registry copy's sha256, or null when there is none (or it cannot be read). */
     private static @Nullable String contentDigest() {
         Path file = JkDirs.libraryRegistry();

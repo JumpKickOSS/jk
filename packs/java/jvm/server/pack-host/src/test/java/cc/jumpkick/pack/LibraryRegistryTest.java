@@ -141,9 +141,16 @@ class LibraryRegistryTest {
         assertThat(use.withReads(answer)).doesNotContainKey("reads");
 
         use = LibraryRegistry.Use.begin();
-        Map<String, Object> reads = J.map(use.withReads(answer), "reads");
+        Map<String, Object> read = use.withReads(answer);
+        Map<String, Object> reads = J.map(read, "reads");
         assertThat(J.strs(reads, "files")).containsExactly(path);
         assertThat(J.map(reads, "digests")).containsEntry(path, "sha256:" + Hashing.sha256Hex(registry));
+        // The host's kept answer stands while the copy holds what it read, and one that used no
+        // copy stands whatever the copy holds.
+        assertThat(LibraryRegistry.stillAsRead(read)).isTrue();
+        Files.writeString(registry, "[libraries]\nother = \"com.acme:other1\"\n");
+        assertThat(LibraryRegistry.stillAsRead(read)).as("the copy changed").isFalse();
+        assertThat(LibraryRegistry.stillAsRead(answer)).isTrue();
 
         use = LibraryRegistry.Use.begin();
         Files.writeString(registry, "[libraries]\nother = \"com.acme:other2\"\n");

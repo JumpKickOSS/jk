@@ -301,7 +301,12 @@ final class Members {
         Map<String, Object> params = p;
         String st = stamp.get();
         Answer a = answers.get(id);
-        if (a != null && !st.isEmpty() && a.params().equals(params) && a.stamp().equals(st) && sameLayout(a.member())) {
+        if (a != null
+                && !st.isEmpty()
+                && a.params().equals(params)
+                && a.stamp().equals(st)
+                && LibraryRegistry.stillAsRead(a.result())
+                && sameLayout(a.member())) {
             paramsById.put(id, p);
             byId.put(id, a.member());
             return a.result();
@@ -313,10 +318,12 @@ final class Members {
         Member m = byId.get(id);
         // A member with third-party plugins is read anew each time: its answer depends on the
         // plugins' jars, which the manifests' stamp does not cover.
-        // An empty stamp vouches for nothing (a manifest written within its racy window).
+        // An empty stamp vouches for nothing (a manifest written within its racy window), nor does
+        // a read of a registry copy that moved under it.
         if (m != null
                 && !st.isEmpty()
                 && J.maps(result, "diagnostics").isEmpty()
+                && LibraryRegistry.stillAsRead(result)
                 && m.build().plugins().isEmpty()) answers.put(id, new Answer(params, st, m, result));
         else answers.remove(id);
         return result;
