@@ -3,6 +3,7 @@ package nodepack
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -379,6 +380,60 @@ func TestPlanActionShapes(t *testing.T) {
 	}
 	if test.Reports[0].Format != ReportJUnit || !strings.Contains(test.Run.Exec.Env["NODE_OPTIONS"], "--test-reporter=junit") {
 		t.Errorf("node --test report: %+v %v", test.Reports, test.Run.Exec.Env)
+	}
+}
+
+// A member's scripts run in its directory and may write it (svelte-kit sync writes .svelte-kit
+// from the build script and from the test script): every script action of one member holds one
+// lock named for that directory, so none of them runs beside another, in one job or in two; jk's
+// own staging, which writes only its output, holds none, and another member's lock is its own.
+func TestScriptsOfOneMemberDoNotRunAtOnce(t *testing.T) {
+	svelte := map[string]string{
+		"package.json":      `{"scripts":{"build":"svelte-kit sync && vite build","test":"svelte-kit sync && svelte-check"}}`,
+		"package-lock.json": "{}", "svelte.config.js": "", "src/app.html": "",
+	}
+	next := map[string]string{"package.json": `{"scripts":{"build":"next build","test":"node --test"}}`, "package-lock.json": "{}", "next.config.ts": `output: "standalone"`}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		verb  string
+		want  map[string]bool // action id (member-relative) -> holds the member's lock
+	}{
+		{"build plans install, build and test under one lock", svelte, "build", map[string]bool{"install": true, "build": true, "test": true}},
+		{"run's staging holds none", next, "run", map[string]bool{"install": true, "build": true, "stage": false}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, c.files)
+			res := readAndPlan(t, dir, "", c.verb, nil, nil)
+			lock := "node:member-dir:" + filepath.Clean(dir)
+			got := map[string]bool{}
+			for _, a := range res.Actions {
+				var locks []string
+				if a.Cost != nil {
+					locks = a.Cost.Locks
+				}
+				switch {
+				case len(locks) == 0:
+					got[strings.TrimPrefix(a.ID, "web:node:")] = false
+				case slices.Equal(locks, []string{lock}):
+					got[strings.TrimPrefix(a.ID, "web:node:")] = true
+				default:
+					t.Fatalf("%s holds %v, want none or [%s]", a.ID, locks, lock)
+				}
+			}
+			if !maps.Equal(got, c.want) {
+				t.Fatalf("holds the member's lock: %v, want %v", got, c.want)
+			}
+		})
+	}
+	// Two members: two locks.
+	a, b := t.TempDir(), t.TempDir()
+	write(t, a, svelte)
+	write(t, b, svelte)
+	la, lb := readAndPlan(t, a, "", "build", nil, nil).Actions[0].Cost, readAndPlan(t, b, "", "build", nil, nil).Actions[0].Cost
+	if la == nil || lb == nil || slices.Equal(la.Locks, lb.Locks) {
+		t.Fatalf("two members' locks %+v and %+v: want one each, distinct", la, lb)
 	}
 }
 

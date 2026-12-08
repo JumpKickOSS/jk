@@ -165,6 +165,7 @@ func memberActions(m *member, tok string, plat protocol.Platform, verb string, w
 		Run: protocol.Run{Exec: &protocol.Exec{Argv: []string{npm, "ci", "--no-audit", "--no-fund", "--prefer-offline"}, Env: npmEnv}},
 	}
 	acts := []protocol.Action{install}
+	acts[0].Cost = dirLock(m)
 	sources := sourceInputs(m)
 	for _, k := range sortedKeys(env) {
 		sources = append(sources, protocol.Input{Role: "env", Env: k})
@@ -183,7 +184,8 @@ func memberActions(m *member, tok string, plat protocol.Platform, verb string, w
 			Outputs:   []protocol.OutputDecl{{Name: o.Name(), Path: o.Dir, Kind: "dir", Base: protocol.BaseMember}},
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 				value("script", script), value("command", m.pj.Scripts[script]), value("out", o.Dir)}},
-			Run: protocol.Run{Exec: &protocol.Exec{Argv: []string{npm, "run", script}, Env: npmEnv}},
+			Run:  protocol.Run{Exec: &protocol.Exec{Argv: []string{npm, "run", script}, Env: npmEnv}},
+			Cost: dirLock(m),
 		}
 		var stage *protocol.Action
 		if verb == "run" {
@@ -208,10 +210,22 @@ func memberActions(m *member, tok string, plat protocol.Platform, verb string, w
 	}
 	if w.tests {
 		if t := testAction(m, tok, plat, prefix, sources, modules, npmEnv); t != nil {
+			t.Cost = dirLock(m)
 			acts = append(acts, *t)
 		}
 	}
 	return acts, diags
+}
+
+// dirLock is the lock a member's script actions hold while they run (Cost.Locks), so no two
+// of them run at once, in one job or in two. The rule: npm runs every script in the member's own
+// directory, and a script may write anywhere in it, not only its declared output (a framework's
+// generated types and caches: svelte-kit sync's .svelte-kit, Angular's .angular, Vite's
+// node_modules/.vite, a tsbuildinfo). jk knows no script to be isolated from another, so the
+// install, the build and the test of one member run one after another; members still run at
+// once. jk's own staging (the stage action), which writes only its declared output, takes no lock.
+func dirLock(m *member) *protocol.Cost {
+	return &protocol.Cost{Locks: []string{PackName + ":member-dir:" + filepath.Clean(m.dir)}}
 }
 
 // sourceInputs are the member's files every build and test reads: all of them but neverInput,

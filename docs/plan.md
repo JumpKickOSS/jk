@@ -2406,7 +2406,10 @@ nodejs.org's index (archives checked against each release's `SHASUMS256.txt`); `
 home or a changed `package.json` or lock, `npm ci` runs over the `node_modules` there, whichever
 home installed it: JK-MHQCT, `TestNodeModulesAfterNewHome`); the build script's
 output (static files, or a server) cached and restored; the test script with Vitest's and `node
---test`'s JUnit reports collected; `jk run` starts Next.js standalone (staged with its static files),
+--test`'s JUnit reports collected; a member's install, build and test never run at once (each holds
+a lock named for the member's directory: npm runs every script there, and a script may write
+anywhere in it, as SvelteKit's type sync, run by both the build and `svelte-check`, deletes and
+rewrites `.svelte-kit/types`: JK-1CFJW); `jk run` starts Next.js standalone (staged with its static files),
 SvelteKit adapter-node and (not run here) Nuxt servers. A Java member that depends on a Node member (or names it
 in `[java.node] dir`) lays its static output below its classes under `static/`; a front end no member
 builds fails the plan. The eight jk-examples Node scenarios build (`e2e/BENCH.md`, "Node front ends

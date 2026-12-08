@@ -112,6 +112,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   [[tool]] row for …spring-boot-loader… run jk lock" (2 in 37 at jk-examples' root): two
   workspaces with the same lock wrote the Java pack's copy of it at once, and a plain replace
   removes the file before its rename, so the other host read no lock. It is replaced atomically.
+- **A Node member's build and test scripts could run at once in its directory**, and SvelteKit's
+  type sync in one deleted `.svelte-kit/types` files the other's `svelte-check` was reading
+  ("Cannot find module './$types'", 1 in 37 at jk-examples' root). A member's install, build and
+  test now run one at a time; members still run at once.
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and
