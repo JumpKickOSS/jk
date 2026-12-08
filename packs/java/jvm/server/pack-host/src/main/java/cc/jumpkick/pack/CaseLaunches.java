@@ -344,8 +344,6 @@ final class CaseLaunches {
                 a.testJdk.home(),
                 "workspace",
                 m.dir().toString(),
-                "reads",
-                reads.readsToken(),
                 "readsFile",
                 reads.readsFile().toString(),
                 "readsWorkspace",

@@ -13,6 +13,7 @@ import cc.jumpkick.runtime.base.TestEnv;
 import cc.jumpkick.test.SuiteEnvReads;
 import cc.jumpkick.test.SuiteReads;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -72,7 +73,6 @@ final class TestInputs {
      * @param callerNames the caller's variables the action takes as env inputs
      * @param readsKey null: what a run read is keyed by jkd over the reads it reports (the two-level
      *     key), not in the planned key
-     * @param readsToken the names alone of what the suite was found to read before this plan
      * @param namesToken a digest of the names the caller's environment holds that its test JVMs may
      *     see (less the volatile and the allow-listed): readable key material ({@link
      *     #withReadable}), keyed only for a run that listed the environment
@@ -80,28 +80,32 @@ final class TestInputs {
      * @param readsFile where the record of what the suite read is kept, and {@code readsWorkspace}
      *     the root its paths are spelled against: named here, where the manifests are read, for the
      *     worker, which reads none
+     * @param reach what of that record this plan read ({@link #reachFile}): the programs the suite
+     *     started and the hosts it reached, which decide whether it is cached
      */
     record Plan(
             Map<String, Object> fixedEnv,
             String envToken,
             List<String> callerNames,
             String readsKey,
-            String readsToken,
             boolean networkAllowed,
             @Nullable String namesToken,
             @Nullable String allNamesToken,
             @Nullable String uncacheable,
             Path readsFile,
             Path readsWorkspace,
-            SuiteReads.Discovered discovered) {
+            SuiteReads.Discovered reach) {
 
         /**
          * What planning this action read beyond the manifests and source trees, for jkd's plan
-         * cache: the record of what the suite read (whether it is cached at all) and the split
-         * beside it. The files the suite read are no plan input: jkd keys a run over them.
+         * cache: the part of the suite's record that decides whether it is cached ({@link
+         * #reachFile}) and its split ({@link TestJvms#splitFile}). Not the record itself: the
+         * files the suite read are no plan input (jkd keys a run over them), and every run
+         * rewrites it. Each of the two is written only when what this plan takes from it changes,
+         * so the run that follows a plan leaves that plan standing.
          */
         void addReads(Set<String> files, Set<String> listings) {
-            files.add(readsFile.toString());
+            files.add(reachFile(readsFile).toString());
             files.add(TestJvms.splitFile(readsFile).toString());
         }
 
@@ -181,7 +185,9 @@ final class TestInputs {
             if (!copied || literal.contains(k)) fixed.put(k, v);
         });
 
-        SuiteReads.Discovered d = SuiteReads.load(m.dir(), selection);
+        Path readsFile = SuiteReads.discoveredFile(m.dir(), selection);
+        Path readsWorkspace = SuiteReads.workspaceOf(m.dir());
+        SuiteReads.Discovered d = loadReach(readsFile, readsWorkspace);
         Set<String> names = new TreeSet<>(forwarded);
         names.addAll(JVM_OPTIONS);
         // Only what the module's [env] policy lets its test JVMs see of the caller's is keyed (a
@@ -208,14 +214,47 @@ final class TestInputs {
                 envToken(fixed),
                 List.copyOf(caller),
                 null,
-                describe(d),
                 network,
                 namesToken,
                 allNamesToken,
                 why,
-                SuiteReads.discoveredFile(m.dir(), selection),
-                SuiteReads.workspaceOf(m.dir()),
+                readsFile,
+                readsWorkspace,
                 d);
+    }
+
+    /**
+     * Where the part of a suite's record ({@code readsFile}) that a plan reads is kept: the
+     * programs it started and the hosts it reached ({@link #uncacheable}), present only while
+     * there are any. A suite that started none and reached no other host (nearly every one) has
+     * no such file, before its first run and after it.
+     */
+    static Path reachFile(Path readsFile) {
+        return readsFile.resolveSibling(readsFile.getFileName() + ".reach");
+    }
+
+    /** What the suite's last run started and reached ({@link #reachFile}); none before a run found any. */
+    static SuiteReads.Discovered loadReach(Path readsFile, Path readsWorkspace) {
+        return SuiteReads.load(reachFile(readsFile), readsWorkspace);
+    }
+
+    /**
+     * Keep the part of {@code d} a plan reads at {@link #reachFile}: written only when it changes,
+     * removed when the suite started nothing and reached no other host.
+     */
+    static void saveReach(Path readsFile, Path readsWorkspace, SuiteReads.Discovered d) {
+        Path file = reachFile(readsFile);
+        SuiteReads.Discovered reach =
+                SuiteReads.Discovered.NONE.with(Set.of(), d.commands(), d.hosts(), SuiteEnvReads.Record.NONE);
+        if (reach.equals(SuiteReads.Discovered.NONE)) {
+            try {
+                Files.deleteIfExists(file);
+            } catch (IOException ignored) {
+                // the next plan takes the suite as uncached, as its last run said
+            }
+            return;
+        }
+        if (!reach.equals(loadReach(readsFile, readsWorkspace))) SuiteReads.save(file, readsWorkspace, reach);
     }
 
     /**
@@ -232,20 +271,6 @@ final class TestInputs {
             if (why != null) return why;
         }
         return null;
-    }
-
-    /** The names alone of what a suite was found to read, in one stable line per fact. */
-    static String describe(SuiteReads.Discovered d) {
-        StringBuilder sb = new StringBuilder();
-        for (Path f : new TreeSet<>(d.files())) sb.append("file ").append(f).append('\n');
-        for (String c : new TreeSet<>(d.commands()))
-            sb.append("proc ").append(c).append('\n');
-        for (String h : new TreeSet<>(d.hosts())) sb.append("host ").append(h).append('\n');
-        for (String n : new TreeSet<>(d.env().names()))
-            sb.append("env ").append(n).append('\n');
-        if (d.env().listed()) sb.append("env-listed\n");
-        if (d.env().whole()) sb.append("env-whole\n");
-        return Hashing.sha256Hex(sb.toString());
     }
 
     /** The fixed environment as key material: each value with this host's sandbox directories as stand-ins. */

@@ -143,6 +143,7 @@ final class TestReads {
         SuiteReads.Discovered after = SuiteReads.Discovered.NONE.with(
                 read, started, hosts, before.env().with(env));
         if (!after.equals(before)) SuiteReads.save(readsFile, readsWorkspace, after);
+        TestInputs.saveReach(readsFile, readsWorkspace, after);
         if (probeMissing != null) return probeMissing;
         String why = TestInputs.uncacheable(SuiteReads.Discovered.NONE.with(read, started, hosts, env), networkAllowed);
         if (why != null) return why;

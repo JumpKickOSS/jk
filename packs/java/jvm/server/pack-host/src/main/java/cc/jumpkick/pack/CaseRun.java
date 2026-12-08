@@ -266,9 +266,10 @@ final class CaseRun {
             TestJvms.writeWalls(wallsFile, next);
             String readsFile = J.str(spec, "readsFile");
             if (readsFile != null && !readsFile.isBlank() && x.leftOut.isEmpty()) {
-                TestJvms.writeSplit(
+                TestJvms.recordSplit(
                         TestJvms.splitFile(Path.of(readsFile)),
-                        TestJvms.splitAfter(next, Runtime.getRuntime().availableProcessors(), ran, ranMs, spec));
+                        TestJvms.splitAfter(next, Runtime.getRuntime().availableProcessors(), ran, ranMs, spec),
+                        (int) Math.max(1, J.num(spec, "jvms", 1)));
             }
         } catch (IOException unwritten) {
             // the next plan splits as this one did

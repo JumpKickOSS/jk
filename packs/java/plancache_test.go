@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -221,4 +222,109 @@ class ReadsTest {
 		write(t, tool, "#!/bin/sh\nexit 0 # changed\n")
 	}
 	stays("the program the suite started changed")
+}
+
+// TestJavaTestRunLeavesItsPlan proves the run that follows a plan leaves it standing: a suite's
+// first run writes what it read and its split for the next plan, and a suite that started no
+// program, reached no other host and split as planned writes nothing that plan read, so the next
+// plan asks the host nothing. Before, the plan read the whole record of what the suite read (which
+// the first run creates and later runs rewrite) and the split file the first run created, so the
+// build after a first build planned every member with tests again (34 of jk-examples' 46).
+func TestJavaTestRunLeavesItsPlan(t *testing.T) {
+	d, home := setup(t)
+	b := newBuilder(t, d, home, fixture(t))
+	var locks map[string]json.RawMessage
+	plan := func(step string) *pack.Plan {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		p, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "test", Request: &protocol.BuildRequest{}, Members: []pack.Member{b.member},
+			ResolveMode: protocol.ResolveLock, Locks: locks, Bind: b.bind})
+		if err != nil {
+			t.Fatalf("%s: plan: %v", step, err)
+		}
+		if len(p.Locks) > 0 {
+			locks = p.Locks // as jkd hands the stored lock back
+		}
+		t.Logf("%s: %d reused, %d asked", step, p.Reused, p.Asked)
+		return p
+	}
+	plan("first")
+	p := plan("the lock handed back")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	res, err := b.m.Run(ctx, b.s, "first-run", p, pack.RunOptions{Packages: b.packages(), Sink: pack.EventSinkFunc(func(protocol.JobEvent) {})}, nil, sched.KeepGoing)
+	if err != nil || !res.Success {
+		t.Fatalf("first run: %v %+v", err, res)
+	}
+	ran := false
+	for id, n := range res.Nodes {
+		if strings.Contains(id, "java:test") && n.Status == sched.Succeeded {
+			ran = true
+		}
+	}
+	if !ran {
+		t.Fatalf("the suite did not run: %+v", res.Nodes)
+	}
+	time.Sleep(2100 * time.Millisecond) // past jkd's racy window
+	if p := plan("after the first run"); p.Asked != 0 {
+		t.Errorf("after the first run: the host was asked %d times; want the plan the run followed reused", p.Asked)
+	}
+}
+
+// TestJavaPlanCacheLibraryRegistry proves the library registry is a planning input only to an
+// answer that may depend on it: a member naming only libraries the bundled catalog knows keeps its
+// plan when the registry appears (another member's read fetched it: 16 of jk-examples' members
+// planned again after the first build for that), and a plan that read the registry is asked again
+// when it changes. Before, the registry was declared for every answer, absent or not.
+func TestJavaPlanCacheLibraryRegistry(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	registry := filepath.Join(stores.Store, "libs.global.toml")
+	if err := os.Remove(registry); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	planner := func() func(string) *pack.Plan {
+		b := newBuilder(t, d, home, dir)
+		var locks map[string]json.RawMessage
+		return func(step string) *pack.Plan {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			p, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Request: &protocol.BuildRequest{}, Members: []pack.Member{b.member},
+				ResolveMode: protocol.ResolveLock, Locks: locks, Bind: b.bind})
+			if err != nil {
+				t.Fatalf("%s: plan: %v", step, err)
+			}
+			if len(p.Locks) > 0 {
+				locks = p.Locks
+			}
+			t.Logf("%s: %d reused, %d asked", step, p.Reused, p.Asked)
+			return p
+		}
+	}
+	plan := planner()
+	plan("no registry")
+	plan("no registry, the lock handed back")
+	time.Sleep(2100 * time.Millisecond) // past jkd's racy window
+	// It maps a name the fixture uses otherwise: the bundled catalog's mapping stands.
+	write(t, registry, "[libraries]\ncommons-lang3 = \"com.acme:lang-fork\"\nacme-http = \"com.acme:http\"\n")
+	time.Sleep(2100 * time.Millisecond)
+	if p := plan("the registry appeared"); p.Asked != 0 {
+		t.Errorf("the registry appeared: the host was asked %d times; want the plan reused", p.Asked)
+	}
+
+	// A plan made with a registry here read it: a change to it is seen.
+	plan = planner()
+	plan("with a registry")
+	plan("with a registry, the lock handed back")
+	time.Sleep(2100 * time.Millisecond)
+	write(t, registry, "[libraries]\nacme-http = \"com.acme:http2\"\n")
+	time.Sleep(2100 * time.Millisecond)
+	if p := plan("the registry changed"); p.Asked == 0 {
+		t.Error("the registry changed: every answer came from the plan cache; want the host asked")
+	}
+	if p := plan("the registry changed, again"); p.Asked != 0 {
+		t.Errorf("the registry changed, again: the host was asked %d times; want the plan reused", p.Asked)
+	}
 }

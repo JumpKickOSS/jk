@@ -134,4 +134,44 @@ class TestReadsTest {
                 .isEqualTo(3);
         assertThat(TestReads.readPermits(8L << 30)).isEqualTo(8);
     }
+
+    /**
+     * What a plan reads of a suite's record is kept apart from it, and written only when it
+     * changes: nothing for a suite that started no program and reached no other host (its first run
+     * leaves the plan standing), the programs and hosts when it did, removed when it no longer does.
+     */
+    @Test
+    void thePlansPartOfTheRecordIsWrittenOnlyWhenItChanges(@TempDir Path dir) throws Exception {
+        Path reads = dir.resolve("suite-reads").resolve("test-inputs-x");
+        Path reach = TestInputs.reachFile(reads);
+        SuiteReads.Discovered quiet = SuiteReads.Discovered.NONE.with(Set.of(dir.resolve("data.txt")), Set.of(), Set.of());
+        TestInputs.saveReach(reads, dir, quiet);
+        assertThat(reach).doesNotExist();
+        assertThat(TestInputs.loadReach(reads, dir)).isEqualTo(SuiteReads.Discovered.NONE);
+
+        SuiteReads.Discovered online = quiet.with(Set.of(), Set.of(), Set.of("example.com"));
+        TestInputs.saveReach(reads, dir, online);
+        assertThat(TestInputs.loadReach(reads, dir).hosts()).containsExactly("example.com");
+        assertThat(TestInputs.loadReach(reads, dir).files()).isEmpty();
+        var stamp = Files.getLastModifiedTime(reach);
+        Files.setLastModifiedTime(reach, java.nio.file.attribute.FileTime.fromMillis(stamp.toMillis() - 60_000));
+        stamp = Files.getLastModifiedTime(reach);
+        TestInputs.saveReach(reads, dir, online.with(Set.of(dir.resolve("more.txt")), Set.of(), Set.of()));
+        assertThat(Files.getLastModifiedTime(reach)).as("another file read rewrites nothing a plan reads").isEqualTo(stamp);
+
+        TestInputs.saveReach(reads, dir, quiet);
+        assertThat(reach).doesNotExist();
+    }
+
+    /** A run that split as planned records no split the plan had not: only a split that differs, or one already kept. */
+    @Test
+    void aSplitAsPlannedIsNotRecordedAnew(@TempDir Path dir) throws Exception {
+        Path split = dir.resolve("test-inputs-x.split");
+        TestJvms.recordSplit(split, 1, 1);
+        assertThat(split).doesNotExist();
+        TestJvms.recordSplit(split, 3, 1);
+        assertThat(TestJvms.readSplit(split)).isEqualTo(3);
+        TestJvms.recordSplit(split, 2, 2);
+        assertThat(TestJvms.readSplit(split)).as("a kept split follows the runs").isEqualTo(2);
+    }
 }

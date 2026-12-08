@@ -376,6 +376,18 @@ final class TestJvms {
         }
     }
 
+    /**
+     * Record the split a run found ({@code jvms}) at {@code file} for the next plan, which ran over
+     * {@code planned} JVMs: nothing when no split is recorded yet and the run's is the one planned,
+     * so a suite whose split the cold count got right leaves its plan standing (the plan reads the
+     * file: jkd's plan cache would plan again for a file that appeared with the same split in it);
+     * otherwise as {@link #writeSplit}.
+     */
+    static void recordSplit(Path file, int jvms, int planned) throws IOException {
+        if (jvms == planned && !Files.exists(file)) return;
+        writeSplit(file, jvms);
+    }
+
     /** Record {@code jvms} at {@code file}, leaving the file untouched when it already says so. */
     static void writeSplit(Path file, int jvms) throws IOException {
         Files.createDirectories(file.getParent());
