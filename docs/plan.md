@@ -457,6 +457,22 @@ release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after 
 the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
 (`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
+**Released: 0.71.1 (2026-12-08).** Tag `v0.71.1` on `f03b0e5e`; full CI green on the commit (run
+48073843140; the self-host perf gate job has no runner and is skipped), the release workflow's build
+rehearsed on it (48073849837) and `rehearse.sh` passed; the release run 48097880609 (`build.sh:
+reproducible`), the site, the plugin SDK and the installers uploaded, the GitHub release marked
+latest, `verify-release` passed (48118611517). From a clean home on Linux the installer installed
+it, a Go module built without the pack and a new Java project built and tested on the pack fetched
+at first use. On six systems (Linux, two WSL guests, two Windows hosts, macOS arm64) the home was
+deleted, the installer run and `jk build` run twice in this repository: every system ended green
+and jk.exe's Authenticode signature is valid on both Windows hosts; two first builds failed on one
+test each and passed on the second (`TestPlanCacheInvalidation/a_source_file_removed_from_a_declared_tree`
+on a WSL guest, `proc.TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan` on Windows). No home
+updates to it with `jk self update` (the signatures' format changed): the installer is run again.
+jk-examples' `main` is at 0.71.1 (46 of 46 at its root with the release). The tap and the bucket
+hold 0.71.1; the formula installed and passed `brew test` on macOS arm64, the Scoop manifest was not
+tried (no Scoop on the Windows hosts). Not checked: the Sigstore bundles outside the workflow.
+
 **Released: 0.71.0 (2026-12-06).** Tag `v0.71.0` on `2c201e22`; full CI green on the commit (run
 47641765185; the self-host perf gate job has no runner and is skipped), the release workflow's build
 rehearsed on it (47641767687) and `rehearse.sh` passed from the published 0.70.2; the release run
