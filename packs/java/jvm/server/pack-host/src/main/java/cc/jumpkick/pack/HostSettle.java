@@ -6,7 +6,10 @@ import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.run.JkThreads;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 /**
  * The pack host's settle: a collection (and, before a test run, the compiler's resident state
@@ -141,6 +144,25 @@ final class HostSettle {
             work.run();
             return true;
         }
+    }
+
+    /**
+     * What the settle (the idle compiler's, {@link CompilerSettle}) also gives back, each answering
+     * how much it dropped: the state of the workspaces the host served least recently ({@link
+     * Workspaces#evict}).
+     */
+    private static final List<IntSupplier> SETTLE_DROPS = new CopyOnWriteArrayList<>();
+
+    /** Adds {@code drop} to what the settle gives back. */
+    static void onSettle(IntSupplier drop) {
+        SETTLE_DROPS.add(drop);
+    }
+
+    /** Runs what {@link #onSettle} added; how much they dropped. */
+    static int settleDrops() {
+        int n = 0;
+        for (IntSupplier d : SETTLE_DROPS) n += d.getAsInt();
+        return n;
     }
 
     /** Whether {@code op} only waits on the processes it starts (no compile, no work of its own in this heap). */

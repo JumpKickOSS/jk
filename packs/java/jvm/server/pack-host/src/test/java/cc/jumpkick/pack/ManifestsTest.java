@@ -46,7 +46,7 @@ class ManifestsTest {
         FileTime written = Files.getLastModifiedTime(toml);
         Manifests manifests = new Manifests();
         Members members = new Members(manifests::stamp);
-        Map<String, Object> p = J.obj("member", ".", "dir", dir.toString());
+        Map<String, Object> p = J.obj("root", dir.toString(), "member", ".", "dir", dir.toString());
         manifests.learn(p);
         manifests.reading(() -> members.read(p));
         assertThat(members.get(".").declaredVersion()).isEqualTo("1.2.3");
@@ -66,7 +66,7 @@ class ManifestsTest {
         Thread.sleep(FileStamp.RACY_MILLIS + 500);
         Manifests manifests = new Manifests();
         Members members = new Members(manifests::stamp);
-        Map<String, Object> p = J.obj("member", ".", "dir", dir.toString());
+        Map<String, Object> p = J.obj("root", dir.toString(), "member", ".", "dir", dir.toString());
         manifests.learn(p);
         String stamp = manifests.stamp();
         assertThat(stamp).as("a settled manifest's stamp").contains(toml.toString());
@@ -86,7 +86,7 @@ class ManifestsTest {
 
     private static Manifests learned(Path dir) {
         Manifests manifests = new Manifests();
-        manifests.learn(J.obj("member", ".", "dir", dir.toString()));
+        manifests.learn(J.obj("root", dir.toString(), "member", ".", "dir", dir.toString()));
         return manifests;
     }
 }

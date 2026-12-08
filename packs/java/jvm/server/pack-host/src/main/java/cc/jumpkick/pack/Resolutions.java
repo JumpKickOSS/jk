@@ -731,7 +731,11 @@ final class Resolutions {
      * or mirror's id or host ({@link JkdFetch}); without jkd's fetch, requests go out anonymously.
      */
     RepoGroup repositories(JkBuild eff, Cas cas) {
-        JkdFetch.Caller through = jkd;
+        return repositories(eff, cas, jkd);
+    }
+
+    /** {@link #repositories(JkBuild, Cas)} with every remote request through {@code through} (null: none). */
+    static RepoGroup repositories(JkBuild eff, Cas cas, JkdFetch.@Nullable Caller through) {
         return RepoGroupBuilder.buildWithoutCredentials(
                 eff,
                 cas,

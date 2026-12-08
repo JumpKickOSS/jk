@@ -246,47 +246,42 @@ public final class PackHostMain {
         System.exit(Exit.SUCCESS);
     }
 
-    /** The methods, and what the host keeps between them (members read, resolutions). */
+    /**
+     * The methods, and what the host keeps between them: per workspace (members read, resolutions,
+     * the planner's caches), under the root each request names ({@link Workspaces}).
+     */
     static final class PackHost {
         private final Rpc rpc;
-        private final Manifests manifests = new Manifests();
-        private final Members members = new Members(manifests::stamp);
-        private final Resolutions resolutions;
-        private final Planner planner;
-        private final Deps deps;
+        private final Workspaces workspaces = new Workspaces();
         private final Projects projects;
-        private final Exports exports;
 
         PackHost(Rpc rpc) {
             this.rpc = rpc;
             // jk's plugin manifests, so their tables parse and validate as under jk (Plugins).
             Plugins.bundled();
-            this.resolutions = new Resolutions(members);
-            this.planner = new Planner(members, resolutions);
-            this.deps = new Deps(members, resolutions);
-            this.projects = new Projects(resolutions);
-            this.exports = new Exports(members, resolutions);
+            this.projects = new Projects(workspaces::through);
+            // The settle drops the state of all but the most recently used workspaces, so a host
+            // that served every workspace of a group root does not hold each one's for its life.
+            HostSettle.onSettle(() -> workspaces.evict(Workspaces.keep(), Workspaces.DROP_IDLE_NANOS));
         }
 
-        private volatile @Nullable IdeModels ideModels;
-
-        IdeModels ideModels() {
-            IdeModels m = ideModels;
-            return m != null ? m : new IdeModels(members, resolutions, null, null);
+        /** The workspace's requests: {@code body} with its manifests read as jkd's format. */
+        private <T> T reading(Map<String, Object> p, Workspaces.Body<T> body) throws Exception {
+            return workspaces.with(p, w -> w.manifests.reading(() -> body.run(w)));
         }
 
         void register() {
             // The plugin trust list comes from jkd, checked there, never from the file (JkdTrust).
             JkdTrust.over(rpc);
             rpc.on("pack/describe", (p, c) -> describe(p));
-            rpc.on("member/read", (p, c) -> {
-                manifests.learn(p);
-                return manifests.reading(() -> members.read(p));
-            });
+            rpc.on("member/read", (p, c) -> workspaces.with(p, w -> {
+                w.manifests.learn(p);
+                return w.manifests.reading(() -> w.members.read(p));
+            }));
             rpc.on(
                     "deps/resolve",
-                    (p, c) -> manifests.reading(() -> {
-                        Map<String, Object> r = resolutions.resolve(p, events(J.str(p, "token")));
+                    (p, c) -> reading(p, w -> {
+                        Map<String, Object> r = w.resolutions.resolve(p, events(J.str(p, "token")));
                         // A member's resolve jkd's cancel interrupted is no error of that member's:
                         // the request ends as cancelled (Rpc.run).
                         if (c.cancelled) throw new CancellationException("cancelled");
@@ -296,14 +291,14 @@ public final class PackHostMain {
             // ${VAR} and the machine's names expand from the caller's, not this host's.
             rpc.on(
                     "plan/actions",
-                    (p, c) -> manifests.reading(
-                            () -> RequestShell.where(jobEnv(p), () -> planner.plan(p, events(J.str(p, "token"))))));
+                    (p, c) -> reading(
+                            p, w -> RequestShell.where(jobEnv(p), () -> w.planner.plan(p, events(J.str(p, "token"))))));
             rpc.on("test/collect", (p, c) -> collect(p));
             // The deps/* family: queries and edits through jk's own dependency code (Deps).
-            rpc.on("deps/tree", (p, c) -> manifests.reading(() -> deps.tree(p)));
-            rpc.on("deps/why", (p, c) -> manifests.reading(() -> deps.why(p)));
-            rpc.on("deps/outdated", (p, c) -> manifests.reading(() -> deps.outdated(p)));
-            rpc.on("deps/edit", (p, c) -> manifests.reading(() -> deps.edit(p)));
+            rpc.on("deps/tree", (p, c) -> reading(p, w -> w.deps.tree(p)));
+            rpc.on("deps/why", (p, c) -> reading(p, w -> w.deps.why(p)));
+            rpc.on("deps/outdated", (p, c) -> reading(p, w -> w.deps.outdated(p)));
+            rpc.on("deps/edit", (p, c) -> reading(p, w -> w.deps.edit(p)));
             rpc.on("toolchain/catalog", (p, c) -> JdkCatalogs.catalog(p));
             // jkx and jk tool: a coordinate resolved with jk's ToolResolver to a program (Tools).
             rpc.on("tool/resolve", (p, c) -> Tools.resolve(p, toolsThrough));
@@ -311,7 +306,7 @@ public final class PackHostMain {
             // Bound as jk's request shell, so JK_REPO_<ID>_* and its _HOST binding are the caller's.
             rpc.on(
                     "creds/lookup",
-                    (p, c) -> manifests.reading(() -> RequestShell.where(jobEnv(p), () -> resolutions.credsLookup(p))));
+                    (p, c) -> reading(p, w -> RequestShell.where(jobEnv(p), () -> w.resolutions.credsLookup(p))));
             // The project/* family: templates, a new project or member, an import (Projects).
             rpc.on("project/templates", (p, c) -> Projects.plain(() -> projects.templates(p)));
             rpc.on("project/new", (p, c) -> Projects.plain(() -> projects.create(p)));
@@ -321,8 +316,11 @@ public final class PackHostMain {
             // pools, compiling and driving tests on its own threads (descriptor: servedBy host).
             if (oneHost()) PackWorkerMain.serveOn(rpc, PackWorkerMain.POOL_JAVAC, true);
             // An IDE's model of the members, from the resolution jkd laid down (IdeModels).
-            rpc.on("ide/model", (p, c) -> manifests.reading(() -> ideModels().model(p)));
-            rpc.on("project/export", (p, c) -> manifests.readingAsWorkspace(Exports.dir(p), () -> exports.export(p)));
+            rpc.on("ide/model", (p, c) -> reading(p, w -> w.ideModels.model(p)));
+            rpc.on(
+                    "project/export",
+                    (p, c) -> workspaces.with(
+                            p, w -> w.manifests.readingAsWorkspace(Exports.dir(p), () -> w.exports.export(p))));
             rpc.on("pack/shutdown", (p, c) -> {
                 rpc.stopAfterReply();
                 return new LinkedHashMap<String, Object>();
@@ -346,11 +344,10 @@ public final class PackHostMain {
             // jkd fetches what a solve reads (fetch/get) when it says so: its logins, proxies and
             // offline setting apply, and no secret reaches this process.
             JkdFetch.Caller through = J.bool(p, "fetch") ? JkdFetch.over(rpc) : null;
-            resolutions.fetchThrough(through);
             toolsThrough = through;
             JkdHttp.through(through);
             String cache = J.str(J.map(p, "cache"), "dir", "");
-            ideModels = new IdeModels(members, resolutions, through, cache.isEmpty() ? null : Path.of(cache));
+            workspaces.described(through, cache.isEmpty() ? null : Path.of(cache));
             // What a test JVM's first heap is shaped by: the budget jkd leases from.
             TestJvms.budget(J.num(p, "memoryBudgetBytes", 0));
             return descriptor();

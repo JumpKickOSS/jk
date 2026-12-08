@@ -201,13 +201,26 @@ final class Rpc {
      */
     private static final ScopedValue<String> REQUEST = ScopedValue.newInstance();
 
+    /**
+     * The root of the workspace the request a thread works for is about (its params' {@code
+     * root}), carried as {@link #REQUEST} is: one host serves many workspaces, so a fetch/get the
+     * request's solve sends names it and jkd answers it with that workspace's logins.
+     */
+    private static final ScopedValue<String> ROOT = ScopedValue.newInstance();
+
     static {
         ContextPropagator.carry(REQUEST);
+        ContextPropagator.carry(ROOT);
     }
 
     /** The token or execution id of the request this thread works for, or null. */
     static @Nullable String requestToken() {
         return ContextPropagator.get(REQUEST);
+    }
+
+    /** The workspace root of the request this thread works for, or null when it names none. */
+    static @Nullable String requestRoot() {
+        return ContextPropagator.get(ROOT);
     }
 
     /**
@@ -238,7 +251,7 @@ final class Rpc {
      * client refuses, a version list is what the store holds) and the next request is online
      * again; that ships the declared version when the request is a release ({@link #release}), so
      * every name jk's code gives an output follows it for this request alone; and with its token
-     * bound ({@link #requestToken}).
+     * and workspace root bound ({@link #requestToken}, {@link #requestRoot}).
      */
     static <T> T scoped(Map<String, Object> params, Callable<T> body) throws Exception {
         String token = J.str(params, "token");
@@ -252,6 +265,11 @@ final class Rpc {
             if (release) s = s.withRelease(true);
             Session bound = s;
             inner = () -> SessionContext.where(bound, body);
+        }
+        String root = J.str(params, "root");
+        if (root != null) {
+            Callable<T> rooted = inner;
+            inner = () -> ScopedValue.where(ROOT, root).<T, Exception>call(rooted::call);
         }
         if (token == null) return inner.call();
         Callable<T> bound = inner;

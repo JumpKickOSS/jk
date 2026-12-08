@@ -25,12 +25,14 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlParseResult;
 
 /**
- * Every jk.toml of the workspaces this host has been asked about, read through {@link
- * ManifestTranslation}: each request runs with a {@link ManifestOverlay} bound that maps each file
- * to its flat text, so jk's engine code reads jkd's format without knowing it.
+ * Every jk.toml of one workspace (a {@link Workspaces.Workspace}'s), read through {@link
+ * ManifestTranslation}: each of its requests runs with a {@link ManifestOverlay} bound that maps
+ * each file to its flat text, so jk's engine code reads jkd's format without knowing it. One host
+ * serves many workspaces; each has its own, so an edit in one invalidates nothing of another and a
+ * request reads and stamps its own workspace's files alone.
  *
- * <p>The files are learned from member/read (the member's directory, the workspace root its id
- * implies, and every member jkd lists); each translation is kept while its file keeps its {@link
+ * <p>The files are learned from member/read (the workspace root it names, the member's directory,
+ * and every member jkd lists); each translation is kept while its file keeps its {@link
  * FileStamp}, which a same-size edit with the modification time put back does not keep, and only
  * from a stamp that was not racy.
  */
@@ -50,14 +52,10 @@ final class Manifests {
     /** Learns the manifests of a member/read: the member's, its root's and every listed member's. */
     void learn(Map<String, Object> p) {
         String dirText = J.str(p, "dir");
-        if (dirText == null) return;
+        String rootText = J.str(p, "root");
+        if (dirText == null || rootText == null) return;
         Path dir = Path.of(dirText).toAbsolutePath().normalize();
-        String id = J.str(p, "member", ".");
-        Path root = dir;
-        if (!id.equals(".")) {
-            for (int i = 0, n = Path.of(id).getNameCount(); i < n && root.getParent() != null; i++)
-                root = root.getParent();
-        }
+        Path root = Path.of(rootText).toAbsolutePath().normalize();
         files.put(root.resolve(ManifestNames.MANIFEST), root);
         files.put(dir.resolve(ManifestNames.MANIFEST), root);
         for (Map<String, Object> w : J.maps(p, "workspace")) {

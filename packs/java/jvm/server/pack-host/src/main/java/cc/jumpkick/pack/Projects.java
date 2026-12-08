@@ -31,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The project/* family: starting a project from a template ({@code project/templates},
@@ -44,10 +46,11 @@ import java.util.concurrent.Callable;
  */
 final class Projects {
 
-    private final Resolutions resolutions;
+    /** jkd's fetch/get, once pack/describe said it serves it (null before, or when it does not). */
+    private final Supplier<JkdFetch.@Nullable Caller> jkd;
 
-    Projects(Resolutions resolutions) {
-        this.resolutions = resolutions;
+    Projects(Supplier<JkdFetch.@Nullable Caller> jkd) {
+        this.jkd = jkd;
     }
 
     /** A request's body. */
@@ -211,7 +214,7 @@ final class Projects {
         JkBuild none = JkBuildParser.parseLocal(
                 "name = \"import\"\nversion = \"0.0.0\"\n", projectDir.resolve(ManifestNames.MANIFEST));
         PomImporter poms =
-                new PomImporter(resolutions.repositories(none, cas), cas).activeProfiles(J.strs(p, "profiles"));
+                new PomImporter(Resolutions.repositories(none, cas, jkd.get()), cas).activeProfiles(J.strs(p, "profiles"));
         Path tmp = JkDirs.tmp();
         // Gradle's distribution comes through jkd (ToolDownloads), and Gradle keeps its caches and
         // daemon logs under this host's user home (HOME, as jkd gave it), not the account's.
@@ -222,7 +225,7 @@ final class Projects {
                 JkdHttp.http(),
                 ToolProvisioning.Policy.DEFAULT,
                 tmp,
-                new ToolDownloads(resolutions.jkd(), downloads),
+                new ToolDownloads(jkd.get(), downloads),
                 gradleUserHome()));
         List<Object> notes = new ArrayList<>();
         ImportProgress progress = new ImportProgress() {

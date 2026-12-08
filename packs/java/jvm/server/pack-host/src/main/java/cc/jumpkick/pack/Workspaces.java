@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.time.Clock;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What the host keeps about each workspace it serves, under the workspace's root. jkd runs one host
+ * per pack, toolchain home, pack directory and launch for the whole daemon, so this process plans
+ * for every workspace whose plan needs it, and member ids repeat across them ({@code "."} is every
+ * workspace's root member): every request about a workspace names its root, and everything read
+ * from manifests, locks and resolutions lives in that root's {@link Workspace}. What does not
+ * depend on a workspace stays the process's: the plugin trust list, the HTTP client, the bundled
+ * plugins, the test JVM budget, the JDK identity caches, the processor and plugin loader pools.
+ *
+ * <p>Two workspaces' requests run at once: nothing here is held across a request. A request holds
+ * its workspace (counted in flight) while it runs, so the settle never drops one in use.
+ */
+final class Workspaces {
+
+    /** One workspace's state: its manifests and members, its resolutions, its planner's caches. */
+    static final class Workspace {
+        final Path root;
+        final Manifests manifests = new Manifests();
+        final Members members = new Members(manifests::stamp);
+        final Resolutions resolutions = new Resolutions(members);
+        final Planner planner = new Planner(members, resolutions);
+        final Deps deps = new Deps(members, resolutions);
+        final Exports exports = new Exports(members, resolutions);
+        final IdeModels ideModels;
+        private final AtomicInteger inflight = new AtomicInteger();
+        private volatile long lastUsedNanos = Clock.SYSTEM.nanos();
+
+        Workspace(Path root, JkdFetch.@Nullable Caller through, @Nullable Path cache) {
+            this.root = root;
+            resolutions.fetchThrough(through);
+            ideModels = new IdeModels(members, resolutions, through, cache);
+        }
+    }
+
+    /**
+     * How many workspaces' state the settle keeps, the most recently used: {@code
+     * JK_PACK_JAVA_KEEP_WORKSPACES}, else {@link #DEFAULT_KEEP} (e2e/BENCH.md, "Branch
+     * planning-host").
+     */
+    static final int DEFAULT_KEEP = 4;
+
+    /**
+     * A workspace past the kept ones is dropped only when no request of it ran for this long: the
+     * settle comes after the compiler idled 30 s, while a plan of another workspace may still be
+     * between its member/read and its plan/actions.
+     */
+    static final long DROP_IDLE_NANOS = 60_000_000_000L;
+
+    private final Map<Path, Workspace> byRoot = new ConcurrentHashMap<>();
+    private volatile JkdFetch.@Nullable Caller through;
+    private volatile @Nullable Path cache;
+
+    /** What pack/describe said: jkd's fetch/get (null: none) and the pack's cache directory. */
+    void described(JkdFetch.@Nullable Caller through, @Nullable Path cache) {
+        this.through = through;
+        this.cache = cache;
+    }
+
+    /** jkd's fetch/get, once pack/describe said jkd serves it. */
+    JkdFetch.@Nullable Caller through() {
+        return through;
+    }
+
+    /** A request's work on its workspace. */
+    interface Body<T> {
+        T run(Workspace w) throws Exception;
+    }
+
+    /**
+     * {@code body} on the workspace whose root {@code p} names, made on its first request, held (in
+     * flight) until the body returns.
+     */
+    <T> T with(Map<String, Object> p, Body<T> body) throws Exception {
+        Path root = root(p);
+        Workspace w = byRoot.compute(root, (k, v) -> {
+            Workspace x = v != null ? v : new Workspace(k, through, cache);
+            x.inflight.incrementAndGet();
+            return x;
+        });
+        try {
+            return body.run(w);
+        } finally {
+            w.lastUsedNanos = Clock.SYSTEM.nanos();
+            w.inflight.decrementAndGet();
+        }
+    }
+
+    /** The root {@code p} names; a request about a workspace that names none is refused. */
+    static Path root(Map<String, Object> p) {
+        String r = J.str(p, "root");
+        if (r == null || r.isBlank()) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "the request names no workspace root");
+        return Path.of(r).toAbsolutePath().normalize();
+    }
+
+    /** The roots held, for tests and the log. */
+    List<Path> roots() {
+        return byRoot.keySet().stream().sorted().toList();
+    }
+
+    /** The kept count: {@code JK_PACK_JAVA_KEEP_WORKSPACES} when it is a number of at least 1. */
+    static int keep() {
+        String v = ProcessEnv.get("JK_PACK_JAVA_KEEP_WORKSPACES");
+        if (v != null) {
+            try {
+                int n = Integer.parseInt(v.trim());
+                if (n >= 1) return n;
+            } catch (NumberFormatException e) {
+                // the default
+            }
+        }
+        return DEFAULT_KEEP;
+    }
+
+    /**
+     * Drops every workspace's state but the {@code keep} most recently used, of those with no
+     * request in flight and none for {@code idleNanos}; how many it dropped. The next request of a
+     * dropped workspace reads it again (jkd's plan cache answers most of a no-op without asking).
+     */
+    int evict(int keep, long idleNanos) {
+        List<Workspace> all = new ArrayList<>(byRoot.values());
+        all.sort(Comparator.comparingLong((Workspace w) -> w.lastUsedNanos).reversed());
+        long now = Clock.SYSTEM.nanos();
+        int dropped = 0;
+        for (int i = keep; i < all.size(); i++) {
+            Workspace w = all.get(i);
+            boolean[] gone = {false};
+            byRoot.computeIfPresent(w.root, (k, v) -> {
+                if (v != w || v.inflight.get() != 0 || now - v.lastUsedNanos < idleNanos) return v;
+                gone[0] = true;
+                return null;
+            });
+            if (gone[0]) dropped++;
+        }
+        return dropped;
+    }
+}

@@ -210,6 +210,7 @@ final class JkdFetch implements RepoTransport {
                                     "url", url,
                                     "realm", realm,
                                     "token", Rpc.requestToken(),
+                                    "root", Rpc.requestRoot(),
                                     "method", method.equals("GET") ? null : method,
                                     "bodyPath", bodyPath,
                                     "contentType", contentType));

@@ -431,7 +431,7 @@ final class ShipOps {
         public Optional<byte[]> fetch(URI uri, RepoCredential credential) throws IOException, InterruptedException {
             Map<String, Object> r;
             try {
-                r = rpc.call("fetch/get", J.obj("url", uri.toString(), "realm", realm, "token", Rpc.requestToken()));
+                r = rpc.call("fetch/get", J.obj("url", uri.toString(), "realm", realm, "token", Rpc.requestToken(), "root", Rpc.requestRoot()));
             } catch (Rpc.Failure f) {
                 throw new IOException(f.getMessage());
             }

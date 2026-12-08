@@ -22,6 +22,24 @@ jkd registers the `jdk` kind from that file (discovery under `JAVA_HOME`, `~/.jd
 requested level. It never downloads for the host itself (the catalog is served by the host). A live
 describe that disagrees with the file is logged ("rebuild the pack").
 
+**Many workspaces, one host.** jkd runs one `jk-java` per pack directory, JDK home and launch for
+the whole daemon (`docs/design/runtime-hosts.md` 5.1), so the host plans, compiles and drives tests
+for every workspace whose plan needs it, and member ids repeat across them (`"."` is every
+workspace's root member). Every request about a workspace names its root, and the host keeps what
+it reads under that root (`Workspaces.Workspace`: the manifests, whose stamp and texts cover that
+workspace's files only, the members read, the resolutions and early resolutions, the planner's,
+deps' and exports' caches, the IDE models). What does not depend on a workspace stays the
+process's: the plugin trust list, the HTTP client and jkd's `fetch/get`, the bundled plugins, the
+test JVM budget, the JDK identity caches, the processor and plugin loader pools. Third-party
+in-host plugins stay forked, as before. Two workspaces' requests run at once: no lock spans a
+request across workspaces (a request takes its workspace's manifests' overlay for its own thread,
+and one member's plugin closure fork at a time per workspace). A `fetch/get` a request's solve
+sends names the request's root (`Rpc.requestRoot`, carried onto the pool threads as the token is),
+so jkd answers it with that workspace's logins. The settle that follows the compiler's trim (below)
+drops the state of all but the `JK_PACK_JAVA_KEEP_WORKSPACES` (default 4) most recently used
+workspaces, of those with no request in flight and none for a minute; a dropped workspace is read
+again on its next request, which jkd's plan cache mostly answers without asking.
+
 **One compiler JVM.** A `javac` worker accepts as many slots as jkd offers, up to a compile per
 core it sees, so a build normally runs every compile in one JVM, as jk's resident compiler does:
 the compiles share the JIT-compiled javac and Error Prone, the file managers' jar indexes and
