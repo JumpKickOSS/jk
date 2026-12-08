@@ -3415,6 +3415,8 @@ processor-path loader in every task and loaded Error Prone and NullAway through 
 loaded 251,000 classes and unloaded 240,000 over a self-host sequence and its C1/C2 threads were
 147 of a cold build's 246 CPU-s. javac now loads through the pooled loader (`SharedProcessorPath`),
 the build-end trim keeps one idle loader per path, and the host runs `-XX:CICompilerCount=4`.
+A compile releasing its loader empties the static caches of the classes it defined (`PluginCaches`,
+JK-97DAQ): Error Prone's kept the last compile, 370 MiB live in the host at rest after guava's session.
 Alternated pairs (load 5–13): cold 35.6–36.6 → 31.1–31.6 s (JIT 143–147 → 69–70 CPU-s), ABI edit
 10.5 → 8.2–8.5 s, body 0.4 → 0.2–0.3 s, exact 45.9–49.0 → 38.6–38.7 s after the first question with
 its answer level; host RSS at rest lower. Beside the index the first answer is still 10.4–11.0 s

@@ -76,6 +76,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   sized by the memory free at launch, under what jkd remembered it needs, and a JVM shared by
   several workspaces was remembered only by the one that started it. It now starts at its
   remembered need (still within the pool's budget), and every workspace it served remembers it.
+- **The Java pack host held its last compile at rest when the project uses Error Prone** (0.71.0):
+  Error Prone's static caches, alive with its warm classes, kept the compile's trees and symbols
+  (guava's session: host at rest 874–884 → 398–440 MiB, gson's 501–515 → 436–437 MiB; walls level).
+  A compile's caches are now emptied when it hands its processor loader back.
 - **A code question with `--no-fresh` right after an edit could find no sites** when the edited
   file's parse stopped early or the edit left a syntax error: the declarations the parse lost took
   the other files' compiler facts with them. They are kept until the file's facts are fresh, and

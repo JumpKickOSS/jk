@@ -9874,3 +9874,66 @@ cannot resolve `cc.jumpkick:jk-plugin-sdk:0.71.1` from jumpkick.build before the
 first build only two workspaces wrote a lock, the two whose committed locks wait for the release
 (hello-plugin, quarkus-rest); `javafx-desktop` wrote none. The second build is the 3.3–3.7 s of
 the known gap (JK-XHNTM).
+
+## Branch `host-rest`: the Java pack host held its last compile at rest (2026-12-08, JK-97DAQ)
+
+The pre-tag session series (above) read the pack host at rest 2–3 times the committed run's
+(guava 310 → 872–912 MiB, gson 320 → 479–481) and guava's `test-again` 412 → 978–1,010 MiB.
+
+**Method.** The workstation (24 threads, 30 GiB, Temurin 25.0.4.1, other workers beside it),
+`TestSessionSeries/<project>` with `JK_E2E_SESSION_ARMS=jk`, one run at a time under the heavy
+lock, each from its own empty home, every arm starting at a one-minute load of 1.0–1.6. At rest is
+the series' own figure: the host's RSS 5 s after the last step. Diagnostics went through
+`JK_E2E_SESSION_JK_ENV` (`JK_PACK_HOST_JVM_ARGS`: a GC log, JFR with `path-to-gc-roots`, NMT).
+
+**Where it went.** The host's flags are the same at `d0af4764` (the committed run) and on main but
+for `-XX:CICompilerCount=4`; its size did not move. After the session's last trim the host's
+full collection left 370–378 MiB live (javac trees, symbols, lists, `References$Ref`), where the
+heap is 52–76 MiB committed after the fix. JFR's old-object samples at the host's exit: 78 of 111
+held by `com.google.errorprone.dataflow.DataFlow.cfgCache` (a static Caffeine cache whose key holds
+the compile's `JavacProcessingEnvironment`, so its `Symtab`, trees and log), its class defined by
+the pooled processor loader that `ProcessorLoaders` keeps idle; with that cache emptied, 75 of 107
+through `NullnessQualifierInference`'s `inferenceCache` the same way. The loader holds Error Prone's
+classes since `jit-cpu` (`483283f7`, javac's plugins through the pooled loader, in 0.71.0): before,
+javac's per-task loader took them away with each compile. guava and gson both compile with
+`-Xplugin:ErrorProne` and its dataflow checks; jk's own tree runs NullAway alone, which is why
+`jit-peaks` saw its live heap level. `d0af4764` here: guava at rest 389 / 340 MiB, `v0.71.0` 895:
+the move is between them, and the heap path names the commit.
+
+**The fix.** A compile that releases its pooled loader empties the static caches of the classes
+the loader defined (`PluginCaches`: every static field whose type has a public `invalidateAll()`).
+The loader and its compiled code stay warm. Main `7d76ba3e` against the branch (MiB; walls in s):
+
+| guava | at rest | session peak | `test-again` peak | body edit | ABI edit | `body-edit-test` | session wall |
+|---|---|---|---|---|---|---|---|
+| main | 884 / 874 | 2,358 / 2,265 | 979 / 990 | 4.7 / 4.8 | 7.5 / 7.4 | 4.8 / 4.7 | 66.1 / 65.3 |
+| branch | 440 / 398 | 1,793 / 2,065 | 865 / 809 | 4.8 / 4.9 | 7.4 / 8.2 | 4.8 / 4.9 | 63.8 / 66.1 |
+| `d0af4764` | 389 / 340 | 1,788 / 1,745 | 549 / 546 | 5.4 / 5.4 | 9.7 / 9.8 | 6.0 / 5.4 | 72.6 / 69.5 |
+
+| gson | at rest | session peak | `test-again` peak | session wall |
+|---|---|---|---|---|
+| main | 515 / 501 | 1,693 / 1,486 | 1,200 / 958 | 18.4 / 18.5 |
+| branch | 436 / 437 | 1,460 / 1,491 | 936 / 957 | 18.9 / 19.3 |
+| `d0af4764` | 399 / 390 | 1,312 / 1,293 | 833 / 909 | 21.5 / 21.8 |
+
+(The branch's first guava run had NMT on. gson's `ModuleTest` fails in every arm, as in the series.)
+
+**What is left, and the options not taken.** At rest the branch is 15 % above `d0af4764` here for
+guava (mean 419 against 365) and 10 % for gson: the warm loader's classes and compiled code (code
+cache 88 MiB at rest), and what its plugin classes keep of a compile outside the caches: the live
+heap after a build is 62–64 MiB against 22 with the loaders closed, and through the test run after
+guava's test compile 235–237 MiB against 26, given back at the run's end. That is `test-again`'s
+remaining 260–320 MiB over `d0af4764`: the heap of the test step not yet uncommitted when the next
+command starts. Two ways to close it were measured, both costing the edits `jit-cpu` won:
+- Every trim closes every idle loader (the next compile loads its plugins afresh, once): guava at
+  rest 333 / 340 / 348 MiB, `test-again` 447 / 517 / 472, but body edit 5.2 / 6.0 / 5.2 s, ABI edit
+  9.1 / 9.7 / 9.3 s, `body-edit-test` 5.1 / 5.1 / 5.2 s.
+- The fix, and the settle before a test run's JVMs closes every idle loader: guava `test-again`
+  512 / 458, at rest 447 / 365, `body-edit-test` 5.3 / 5.2 s (+0.4); gson at rest 480 / 456.
+Neither is taken: each is a wall loss on the edit loop for memory the host gives back within 25 s
+(the idle settle closes the loaders).
+
+**Self-host** (`TestSelfHostJavaTree`, one run on the branch, load 4.4): cold 29.4 s, tree peak
+2,052 MiB, warm no-op 0.117 s, settled no-op host 640 MiB, body edit 0.255 s, ABI edit 7.87 s
+(peak 1,383 MiB), body edit after the idle-out 1.34 s: inside the ranges above (cold 29.1–32.8 s,
+tree peak 1,835–2,531, ABI 7.69–8.45 s, settled host 566–652), the body edits 5–10 ms over theirs.
