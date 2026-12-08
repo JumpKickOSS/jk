@@ -471,12 +471,14 @@ loaders are already shared this way, `ZincJavaCompiler.ProcessorLoad`).
 
 **As built (branch `planning-host`, JK-FWEA7).** The identity is the simplest rule that keeps it
 honest (`pack.hostIdentity`): the pack, its directory, the toolchain home it runs on and its
-launch for the platform (argv and environment of `pack.json`'s `host`). The home is resolved for
-each call from the job's hints (`ResolveHost`, cached per hint key), so a job whose environment
-picks another JDK reaches another process; anything else that differs (another pack directory,
-another launch) is another process too, and nothing is shared between them. `pack.HostSet` owns the
-processes; each workspace's manager holds a handle (`pack.Host`) that reaches the set's process of
-the identity it resolves to. Every request about a workspace names its root (`pack/3`), and the
+launch for the platform (argv and environment of `pack.json`'s `host`). The home is resolved from
+the job's hints (`ResolveHost`, cached per hint key) when a workspace's handle has no running
+process, so a job whose environment picks another JDK reaches another process; anything else that
+differs (another pack directory, another launch) is another process too, and nothing is shared
+between them. `pack.HostSet` owns the processes; each workspace's manager holds a handle
+(`pack.Host`) that stays on the process it reached while that one runs (a background call with no
+job's hints, which would resolve to jkd's own JDK, does not start a second host), and resolves its
+identity again once it is gone: the home is chosen at a start, as when each workspace had a host. Every request about a workspace names its root (`pack/3`), and the
 host keeps each workspace's state under it (the Java pack: `Workspaces`, `packs/java/DESIGN.md`).
 What jkd learns of a process's memory (its peak, each phase's, a raised ceiling) is the daemon's
 (`<journal>/memory.json`), whichever workspace's job launches it. A host's `fetch/get` names the
