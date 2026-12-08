@@ -108,6 +108,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   ("unknown library `testng`", 1 in 19 at jk-examples' root): a member read while another
   member's host fetched the library registry found the copy fresh, fetched nothing and gave up.
   A refused read, and `jk deps add`, now look again whenever a copy is on disk.
+- **A group's first build could fail a Spring Boot member at planning** with "jk-lock.toml has no
+  [[tool]] row for …spring-boot-loader… run jk lock" (2 in 37 at jk-examples' root): two
+  workspaces with the same lock wrote the Java pack's copy of it at once, and a plain replace
+  removes the file before its rename, so the other host read no lock. It is replaced atomically.
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and

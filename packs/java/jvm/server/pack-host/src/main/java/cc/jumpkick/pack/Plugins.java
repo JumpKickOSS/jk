@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SnapshotQualifier;
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
@@ -29,7 +30,6 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -289,11 +289,10 @@ final class Plugins {
             } finally {
                 Files.deleteIfExists(spec);
             }
-            Files.createDirectories(cached.getParent());
-            Path tmp = cached.resolveSibling(
-                    cached.getFileName() + ".tmp" + ProcessHandle.current().pid());
-            Files.write(tmp, lines, StandardCharsets.UTF_8);
-            Files.move(tmp, cached, StandardCopyOption.REPLACE_EXISTING);
+            // Another host may be writing or reading the same answer: replaced atomically.
+            StringBuilder text = new StringBuilder();
+            for (String line : lines) text.append(line).append('\n');
+            AtomicWrites.replace(cached, text.toString().getBytes(StandardCharsets.UTF_8));
         }
         PluginDeclarations d = PluginDeclarations.decode(lines);
         DESCRIBED.put(key, d);
@@ -871,8 +870,8 @@ final class Plugins {
     }
 
     /**
-     * The member's lock as a file jk's tool fetch reads ({@code [[tool]]} rows): the jk workspace's
-     * own lock, else the text jkd holds for the member, written once by its digest.
+     * The member's lock as a file jk's tool fetch reads ({@code [[tool]]} rows): the text jkd holds
+     * for the member, written once by its digest.
      */
     static Path materializedLock(Resolutions.Resolved r) {
         String text = r.lockText();
@@ -880,22 +879,23 @@ final class Plugins {
         return materializedLock(text);
     }
 
-    /** A lock's text as a file jk's tool fetch reads, written once by its digest. */
+    /**
+     * A lock's text as a file jk's tool fetch reads, written once by its digest. Two members with
+     * the same lock (two workspaces whose apps resolve alike) name one file, and their hosts, each
+     * a process, may both find it absent and write it at once while the first already reads it: a
+     * writer stages its own temporary file and renames it over the name atomically, so a reader
+     * never meets the name removed (a plain replace unlinks the target before its rename) or a
+     * file another writer has not finished.
+     */
     static Path materializedLock(String text) {
         try {
-            Path dir = JkDirs.cache()
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            Path f = JkDirs.cache()
                     .resolve("pack-java")
                     .resolve("locks")
-                    .resolve(Hashing.sha256Hex(text.getBytes(StandardCharsets.UTF_8))
-                            .substring(0, 24));
-            Path f = dir.resolve(ManifestNames.LOCK);
-            if (!Files.isRegularFile(f)) {
-                Files.createDirectories(dir);
-                Path tmp =
-                        dir.resolve("jk-lock.toml.tmp" + ProcessHandle.current().pid());
-                Files.writeString(tmp, text, StandardCharsets.UTF_8);
-                Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
-            }
+                    .resolve(Hashing.sha256Hex(bytes).substring(0, 24))
+                    .resolve(ManifestNames.LOCK);
+            if (!Files.isRegularFile(f)) AtomicWrites.replace(f, bytes);
             return f;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
