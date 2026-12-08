@@ -39,7 +39,7 @@ type worker struct {
 	final  func() // records what it learned, before its lease goes back
 	// host is the pack host that serves this pool itself (WorkerLaunch.ServedBy "host"): ep is the
 	// host's own connection, which closing or killing the worker leaves alone.
-	host *Host
+	host *hostProc
 	// pool is the pool a host-served worker serves: the host's phase while it executes.
 	pool string
 	// mem is what jkd learns from this worker (learn.go); nil for one with no lease of its own.
@@ -64,36 +64,6 @@ type workerMemory struct {
 	limit    int64
 	mu       sync.Mutex
 	recorded int64
-	// served are the other managers (workspaces) whose executions the process ran: a pool's
-	// worker is shared across workspaces (its identity names none), and so is the host that
-	// serves it. What it learns is theirs too (alsoRemember).
-	served map[*Manager]struct{}
-}
-
-// servedFor notes that the process ran an execution of m's workspace.
-func (wm *workerMemory) servedFor(m *Manager) {
-	if wm == nil || m == nil {
-		return
-	}
-	wm.mu.Lock()
-	defer wm.mu.Unlock()
-	if wm.served == nil {
-		wm.served = map[*Manager]struct{}{}
-	}
-	wm.served[m] = struct{}{}
-}
-
-// alsoRemember records s under key in the book of every manager the process served but m, which
-// records it itself: the next of them to launch the process starts from what it held, whichever
-// workspace's job happens to launch it (JK-91EC0: a host launched for assertj's tests had only
-// planned for them; the compiles it would serve for both workspaces had been remembered under
-// the other). Called with wm.mu held.
-func (wm *workerMemory) alsoRemember(m *Manager, key string, s journal.MemorySample) {
-	for o := range wm.served {
-		if o != m {
-			o.remember(key, s)
-		}
-	}
 }
 
 // outOfMemory is how this process dies of memory.
@@ -103,7 +73,9 @@ func (wm *workerMemory) outOfMemory() *protocol.OutOfMemory {
 	return wm.oom
 }
 
-// rememberPeak records peak under wm's key when it rose since the last record; false when not.
+// rememberPeak records peak under wm's key, in the daemon's book of process memory (HostSet:
+// the process is the daemon's, whichever workspace's job launched it), when it rose since the last
+// record; false when not.
 func (m *Manager) rememberPeak(wm *workerMemory, peak int64) bool {
 	if wm == nil || peak <= 0 {
 		return false
@@ -115,8 +87,7 @@ func (m *Manager) rememberPeak(wm *workerMemory, peak int64) bool {
 	}
 	wm.recorded = peak
 	sample := journal.MemorySample{Peak: peak, Ceiling: wm.base, Scale: wm.ceiling, Raised: wm.raised}
-	m.remember(wm.key, sample)
-	wm.alsoRemember(m, wm.key, sample)
+	m.rememberProcess(wm.key, sample)
 	return true
 }
 
@@ -263,11 +234,11 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 	if w.host != nil {
 		// The host serves the pool: it may not idle out while it runs an execution, and one that
 		// restarted since is not this worker.
-		c, err := w.host.acquire(ctx)
+		c, err := w.host.acquire(ctx, nil)
 		if err != nil {
 			return protocol.ExecuteResult{}, err
 		}
-		defer w.host.release()
+		defer c.release()
 		if c.endpoint != w.ep {
 			return protocol.ExecuteResult{}, w.replaced(p.Action)
 		}
@@ -411,15 +382,15 @@ func (w *worker) pinHost(ctx context.Context, action string) (func(), error) {
 	if w.host == nil {
 		return func() {}, nil
 	}
-	c, err := w.host.acquire(ctx)
+	c, err := w.host.acquire(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	if c.endpoint != w.ep {
-		w.host.release()
+		c.release()
 		return nil, w.replaced(action)
 	}
-	return w.host.release, nil
+	return c.release, nil
 }
 
 func (e *WorkerError) Error() string {
@@ -464,15 +435,23 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 	}
 	identity := strings.Join([]string{h.name, process, toolchainHome, packDir,
 		strings.Join(launch.Argv, "\x00"), strings.Join(envPairs(launch.Env), "\x00")}, "\x01")
+	if launch.ServedBy == "host" && h.inproc == nil {
+		// Its executions run in the host process: the host's identity is part of the worker's.
+		hp, err := h.proc(ctx)
+		if err != nil {
+			return nil, err
+		}
+		identity += "\x01" + hp.key
+	}
 	label := "worker " + key
 	budget := m.poolBudget(h.name, launch.Pool)
 	memKey := workerMemoryKey(h.name, process)
-	samples := m.recall(memKey)
+	samples := m.recallProcess(memKey)
 	declared := size
 	// A ceiling a retry raised is the least a new worker of the pool starts at, whatever slots it
 	// is offered (the slots' memory is not added to it again), and the least a warm one must have
 	// to be taken.
-	base, raisedNow := m.ceilingFor(memKey, size, samples)
+	base, raisedNow := m.ceilingForProcess(memKey, size, samples)
 	if limit := m.memoryLimit(h.name, &launch); limit > 0 && base > limit {
 		base = max(size, limit)
 	}
@@ -493,7 +472,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			return m.hostServed(ctx, h, label, launch, size, slots, onWait, pool.Busy()+pool.Idle())
 		}
 		w := &worker{label: label}
-		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off)}
+		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off, nil)}
 		reserved := size
 		if serve == nil {
 			// The ceiling is what it was sized at; the reservation what it last held, when that
@@ -557,8 +536,9 @@ func (m *Manager) hostServed(ctx context.Context, h *Host, label string, launch 
 	if err != nil {
 		return nil, err
 	}
-	defer h.release()
-	w := &worker{label: label, ep: c.endpoint, host: h, mem: c.mem, tree: c.grant, pool: launch.Pool}
+	defer c.release()
+	hp := c.p
+	w := &worker{label: label, ep: c.endpoint, host: hp, mem: c.mem, tree: c.grant, pool: launch.Pool}
 	if c.mem != nil {
 		// The host's own descriptor may say how it dies of memory; else its pool does.
 		c.mem.mu.Lock()
@@ -567,7 +547,7 @@ func (m *Manager) hostServed(ctx context.Context, h *Host, label string, launch 
 		}
 		c.mem.mu.Unlock()
 	}
-	h.served.Store(w)
+	hp.served.Store(w)
 	w.calls.Add(1)
 	hello := protocol.WorkerHelloParams{Contract: protocol.ContractVersion, JkdVersion: m.cfg.JkdVersion, Pool: launch.Pool,
 		MemoryBudgetBytes: size, Concurrency: slots, Offline: m.cfg.Offline, Fetch: m.cfg.Fetch != nil && m.packCache(h.name) != nil}
@@ -579,7 +559,7 @@ func (m *Manager) hostServed(ctx context.Context, h *Host, label string, launch 
 		err = CheckContract(w.hello.Contract)
 	}
 	if err != nil {
-		h.served.CompareAndSwap(w, nil)
+		hp.served.CompareAndSwap(w, nil)
 		return nil, fmt.Errorf("%s: worker/hello on the host: %w", label, err)
 	}
 	m.pools.live.Store(w, struct{}{})

@@ -315,12 +315,12 @@ one pool (`worker/hello`). Trim is fixed by jkd at 5 s. Pressure shedding and ov
 `internal/proc` but nothing wires them (`ShedFor`, `Overbook` have no callers); admission gates
 jobs against jkd's own heap only.
 
-**What it costs that the engine did not.** Per workspace instead of per machine: a second
-workspace starts a second host and a second `javac` JVM. A test driver is a process per test
-action where the engine used a thread. Hosts and workers idle out where the engine stayed. Since
-JK-4FR0Y the daemon keeps at most two idle hosts of a pack across its workspaces (`pack.HostSet`,
-`JK_PACK_IDLE_HOSTS`), the least recently used idle one shut down past that; before, every
-workspace built kept its host for the whole idle-out (51 after the examples run).
+**What it costs that the engine did not.** Per workspace instead of per machine (until branch
+`planning-host`, 5.1): a second workspace started a second host and a second `javac` JVM. A test
+driver is a process per test action where the engine used a thread. Hosts and workers idle out
+where the engine stayed. Since JK-4FR0Y the daemon keeps at most two idle hosts of a pack
+(`pack.HostSet`, `JK_PACK_IDLE_HOSTS`), the least recently used idle one shut down past that;
+before, every workspace built kept its host for the whole idle-out (51 after the examples run).
 
 ## 2b. How other build tools do it
 
@@ -468,6 +468,25 @@ key is what the engine's compiler key was: the runtime it runs on, the pack's ow
 environment, the launch flags (`JavaCompilerHost.residentKey`). Classpaths, processor paths and
 workspaces are not in it; the host keeps what depends on them in its own caches (processor class
 loaders are already shared this way, `ZincJavaCompiler.ProcessorLoad`).
+
+**As built (branch `planning-host`, JK-FWEA7).** The identity is the simplest rule that keeps it
+honest (`pack.hostIdentity`): the pack, its directory, the toolchain home it runs on and its
+launch for the platform (argv and environment of `pack.json`'s `host`). The home is resolved for
+each call from the job's hints (`ResolveHost`, cached per hint key), so a job whose environment
+picks another JDK reaches another process; anything else that differs (another pack directory,
+another launch) is another process too, and nothing is shared between them. `pack.HostSet` owns the
+processes; each workspace's manager holds a handle (`pack.Host`) that reaches the set's process of
+the identity it resolves to. Every request about a workspace names its root (`pack/3`), and the
+host keeps each workspace's state under it (the Java pack: `Workspaces`, `packs/java/DESIGN.md`).
+What jkd learns of a process's memory (its peak, each phase's, a raised ceiling) is the daemon's
+(`<journal>/memory.json`), whichever workspace's job launches it. A host's `fetch/get` names the
+workspace of the request it serves and is answered with that workspace's logins; one that names
+none, the last workspace's. A plan whose host went away mid-way (a crash, a death of memory, which
+may be another workspace's work) is made again once from the start on a fresh host; a second death
+is the job's error, naming how the host ended. In-process hosts (the Go and node packs) stay one
+per workspace's manager: there is no process to share, and their state is per workspace by
+construction. A host only one workspace used is stopped when that workspace's manager shuts down;
+one others use goes on serving them.
 
 What stays a separate process, and why:
 

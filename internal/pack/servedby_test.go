@@ -128,7 +128,7 @@ func TestHostServedWorkerOfARestartedHost(t *testing.T) {
 			return
 		}
 		// The leased worker pins its host: the ledger's yield leaves it running.
-		hostResident{host}.Yield()
+		hostResident{host.current()}.Yield()
 		yielded.Store(host.Status().Starts == 1 && host.Status().Inflight > 0)
 		host.Stop(context.Background())
 	}

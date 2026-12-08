@@ -85,7 +85,7 @@ type Pipeline struct {
 	admit       *proc.Admission // nil: every job is admitted at once
 	machine     *proc.MachineGate
 	pools       *pack.Pools   // worker pools shared by every workspace's manager
-	hosts       *pack.HostSet // every workspace's out-of-process pack hosts: the idle ones bounded per pack
+	hosts       *pack.HostSet // the daemon's out-of-process pack hosts, one per identity for every workspace; the idle ones bounded per pack
 	pressure    proc.PressureSource
 	stopSampler context.CancelFunc
 	store       *cas.Store
@@ -254,6 +254,12 @@ func New(cfg Config) (*Pipeline, error) {
 	}
 	if p.journal, err = journal.Open(filepath.Join(cfg.Home, "journal"), journalOptions()); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	// What a host or worker process held is the daemon's: one process serves every workspace.
+	if os.Getenv(MemoryLearnEnv) != "0" {
+		if b := newProcessBook(p.journal); b != nil {
+			p.hosts.SetMemory(b)
+		}
 	}
 	for _, ip := range cfg.InProcess {
 		p.descs = append(p.descs, ip.Descriptor)
@@ -439,6 +445,8 @@ func (p *Pipeline) Close(ctx context.Context) error {
 			errs = append(errs, m.Shutdown(ctx))
 		}
 	}
+	// The hosts are the daemon's, every workspace's managers refusing work now.
+	p.hosts.Shutdown(ctx)
 	if p.journal != nil {
 		p.journal.Synced() // the last runs' records reach the disk before jkd exits
 	}
@@ -522,15 +530,9 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 // retireManager shuts old, a manager e no longer serves through, down after the job running in
 // e (which took it before it was replaced) has ended: jobs take e.run before they read e.mgr.
 func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
-	running := false
-	for _, h := range old.Status() {
-		running = running || h.Running
-	}
-	if running {
-		p.log.Info("the workspace's output tree moved; its pack hosts restart", "workspace", e.root, "was", old.OutputRoot())
-	} else {
-		p.log.Info("the workspace's output tree moved; no pack host was running", "workspace", e.root, "was", old.OutputRoot())
-	}
+	// Its pack hosts are the daemon's: the new manager reaches the same processes, and one only
+	// the old manager used is stopped with it.
+	p.log.Info("the workspace's output tree moved; its pack manager is replaced", "workspace", e.root, "was", old.OutputRoot())
 	go func() {
 		e.run.Lock()
 		defer e.run.Unlock()

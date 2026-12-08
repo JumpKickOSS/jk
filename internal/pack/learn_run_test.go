@@ -175,7 +175,7 @@ func TestHostLeaseLearns(t *testing.T) {
 	if mem.ceiling != 4<<30 || reserved != (1<<30)+(1<<30)*15/100 {
 		t.Errorf("a remembered peak: ceiling %d reserved %d MiB", mem.ceiling, reserved>>20)
 	}
-	m.raised.raise("java/jk-java", 8<<30)
+	m.cfg.Hosts.raised.raise("java/jk-java", 8<<30) // a host's ceilings are the daemon's
 	mem, _ = m.hostLease("java/jk-java", 4<<30, spec)
 	if mem.ceiling != 8<<30 || !mem.raised {
 		t.Errorf("a raised ceiling: %d raised %v", mem.ceiling, mem.raised)

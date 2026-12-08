@@ -20,7 +20,8 @@ import (
 // pack's, raised when a run died of memory and ran again with more.
 
 // MemoryBook remembers memory figures across runs, per key: the journal's, for the manager's
-// workspace. Recall answers newest first.
+// workspace (what one action's processes held) or for the daemon (what a host or worker process
+// held: HostSet). Recall answers newest first.
 type MemoryBook interface {
 	Recall(key string) []journal.MemorySample
 	Remember(key string, s journal.MemorySample)
@@ -219,7 +220,8 @@ func (r *raised) raise(key string, to int64) {
 
 // InheritRaised takes the ceilings retries raised in old, a manager m replaces for the same
 // workspace, so m starts where old's retries ended even when no book remembers them (no journal,
-// or a retry still running in old).
+// or a retry still running in old). A process's (a host's, a worker's) are the daemon's (HostSet)
+// and need no taking.
 func (m *Manager) InheritRaised(old *Manager) {
 	if old == nil || old == m {
 		return
@@ -249,6 +251,22 @@ func (m *Manager) remember(key string, s journal.MemorySample) {
 		return
 	}
 	m.cfg.Memory.Remember(key, s)
+}
+
+// recallProcess is the daemon's samples for a process's key (a host's, a worker's: HostSet).
+func (m *Manager) recallProcess(key string) []journal.MemorySample { return m.cfg.Hosts.recall(key) }
+
+// rememberProcess records s under a process's key in the daemon's book.
+func (m *Manager) rememberProcess(key string, s journal.MemorySample) { m.cfg.Hosts.remember(key, s) }
+
+// ceilingForProcess is ceilingFor for a process's key: what a retry raised in this daemon, else
+// the daemon's book.
+func (m *Manager) ceilingForProcess(key string, declared int64, samples []journal.MemorySample) (int64, bool) {
+	r := max(m.cfg.Hosts.raised.get(key), raisedCeiling(samples))
+	if r > declared {
+		return r, true
+	}
+	return declared, false
 }
 
 // ceilingFor is the ceiling a run of key declared at declared bytes starts under: the larger of

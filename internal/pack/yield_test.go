@@ -136,7 +136,7 @@ func TestAPlanHoldsTheHostsItCalls(t *testing.T) {
 				}
 			}
 			read()
-			hostResident{host}.Yield()
+			hostResident{host.current()}.Yield()
 			if stopped := !host.Status().Running; stopped != tc.wantStop {
 				t.Fatalf("after a yield between two calls the host stopped: %v, want %v", stopped, tc.wantStop)
 			}
@@ -189,9 +189,13 @@ func TestYieldAskedOfAStartingHostTakesEffectWhenItGoesIdle(t *testing.T) {
 				read <- err
 			}()
 			starting := func() bool {
-				host.mu.Lock()
-				defer host.mu.Unlock()
-				return host.starting != nil
+				p := host.current()
+				if p == nil {
+					return false
+				}
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				return p.starting != nil
 			}
 			for deadline := time.Now().Add(10 * time.Second); !starting(); time.Sleep(time.Millisecond) {
 				if time.Now().After(deadline) {
@@ -199,7 +203,7 @@ func TestYieldAskedOfAStartingHostTakesEffectWhenItGoesIdle(t *testing.T) {
 				}
 			}
 			if tc.yield {
-				hostResident{host}.Yield()
+				hostResident{host.current()}.Yield()
 			}
 			if err := os.WriteFile(gate, nil, 0o644); err != nil {
 				t.Fatal(err)

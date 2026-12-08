@@ -238,9 +238,7 @@ func (h *Host) planCacheDecl(d protocol.Descriptor) *protocol.PlanCacheDecl {
 // planned from the descriptor its host last gave, without starting it again; any other pack's
 // host is started (as Describe does).
 func (h *Host) planDescriptor(ctx context.Context) (protocol.Descriptor, error) {
-	h.mu.Lock()
-	d := h.known
-	h.mu.Unlock()
+	d := h.known(ctx)
 	if d != nil && h.planCacheDecl(*d) != nil {
 		return *d, nil
 	}
@@ -257,10 +255,7 @@ func (m *Manager) packIdentity(h *Host, d protocol.Descriptor) string {
 	if h.disk != nil {
 		launch, _ = json.Marshal(h.disk.Host)
 	}
-	h.mu.Lock()
-	runtimeHome := h.runtime
-	h.mu.Unlock()
-	launch = append(launch, runtimeHome...)
+	launch = append(launch, h.runtime()...)
 	for _, s := range [][]byte{[]byte(m.cfg.JkdVersion), []byte(m.cfg.Platform.OS + "/" + m.cfg.Platform.Arch),
 		[]byte(m.cfg.WorkspaceRoot), []byte(boolWord(m.cfg.Offline)), []byte(h.name), desc, launch} {
 		hs.Write(s)

@@ -123,9 +123,11 @@ type Config struct {
 	PoolMemory map[string]int64
 	// HostMemory reads the host's memory when a worker is sized; proc.ReadHostMemory by default.
 	HostMemory func() proc.HostMemory
-	// Hosts, when set, is the out-of-process hosts of every manager of the same daemon (one per
-	// workspace), holding the idle ones of each pack to its bound (HostSet). Nil: the manager's
-	// own, with no bound but each host's idle-out.
+	// Hosts, when set, is the out-of-process hosts of every manager of the same daemon, one
+	// process per identity that every workspace of it reaches, the idle ones of each pack held to
+	// a bound, and what jkd learns of its processes' memory (HostSet); the daemon stops it after
+	// its managers (HostSet.Shutdown). Nil: the manager's own, with no bound but each host's
+	// idle-out, stopped with the manager.
 	Hosts *HostSet
 	// Pools, when set, are worker pools shared with other managers (one per workspace) of the
 	// same daemon: a worker's identity names no workspace (pack, pool, toolchain, launch), so two
@@ -151,6 +153,9 @@ type Manager struct {
 	cfg Config
 	// raised holds the ceilings retries raised (learn.go).
 	raised raised
+
+	// ownsHosts: the HostSet is the manager's alone (Config.Hosts nil), shut down with it.
+	ownsHosts bool
 
 	mu     sync.Mutex
 	hosts  map[string]*Host
@@ -273,14 +278,17 @@ func New(cfg Config) *Manager {
 	if cfg.Pools == nil {
 		cfg.Pools = NewPools()
 	}
-	if cfg.Hosts == nil {
+	ownsHosts := cfg.Hosts == nil
+	if ownsHosts {
+		// Its processes serve this manager alone: what they hold is remembered in its book.
 		cfg.Hosts = NewHostSet(0)
+		cfg.Hosts.SetMemory(cfg.Memory)
 	}
 	cfg.Pools.mu.Lock()
 	cfg.Pools.users++
 	cfg.Pools.mu.Unlock()
 	m := &Manager{
-		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(),
+		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts,
 		stopReap: cancel, reapDone: make(chan struct{}),
 	}
 	go m.reapLoop(ctx)
@@ -298,11 +306,7 @@ func (m *Manager) Register(d Descriptor) error {
 			h.runDir.Store(&dir)
 		}
 	}
-	if err := m.add(h); err != nil {
-		return err
-	}
-	m.cfg.Hosts.add(h)
-	return nil
+	return m.add(h)
 }
 
 // RegisterInProcess adds a pack whose host runs inside jkd.
@@ -315,7 +319,9 @@ func (m *Manager) RegisterInProcess(p InProcess) error {
 			p.Dir = filepath.Dir(exe)
 		}
 	}
-	return m.add(&Host{m: m, name: p.Pack, inproc: &p})
+	h := &Host{m: m, name: p.Pack, inproc: &p}
+	h.own = &hostProc{name: p.Pack, inproc: &p, dir: p.Dir, m: m}
+	return m.add(h)
 }
 
 func (m *Manager) add(h *Host) error {
@@ -388,7 +394,6 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	hosts := make([]*Host, 0, len(m.hosts))
 	for _, h := range m.hosts {
 		hosts = append(hosts, h)
-		m.cfg.Hosts.remove(h)
 	}
 	m.mu.Unlock()
 	var pools []*proc.Pool[*worker]
@@ -406,9 +411,20 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		wg.Add(1)
 		go func() { defer wg.Done(); p.Shutdown() }()
 	}
+	// An in-process host is the manager's own; the processes of the set serve other workspaces
+	// too, and are the set's to stop (HostSet.Shutdown), unless the set is this manager's alone.
 	for _, h := range hosts {
+		if h.own != nil {
+			wg.Add(1)
+			go func() { defer wg.Done(); h.own.stop(ctx) }()
+		}
+	}
+	if m.ownsHosts {
 		wg.Add(1)
-		go func() { defer wg.Done(); h.Stop(ctx) }()
+		go func() { defer wg.Done(); m.cfg.Hosts.Shutdown(ctx) }()
+	} else {
+		wg.Add(1)
+		go func() { defer wg.Done(); m.cfg.Hosts.detach(ctx, m) }()
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
@@ -446,10 +462,13 @@ func (m *Manager) reapLoop(ctx context.Context) {
 		m.mu.Unlock()
 		pools := m.pools.all()
 		for _, h := range hosts {
-			h.reapIdle(now)
+			if h.own != nil {
+				h.own.reapIdle(now)
+			}
 		}
-		// Idle hosts of a pack past the daemon's bound, across its workspaces (HostSet).
-		m.cfg.Hosts.retireIdle(now)
+		// The set's hosts idle past their bound, then those of a pack past the daemon's bound
+		// (HostSet): one pass a tick, whichever manager's loop makes it.
+		m.cfg.Hosts.reap(now, m.cfg.ReapEvery)
 		// Exited workers' own cgroups: their kill counts and peaks are read, the groups removed.
 		m.cfg.Containment.Sweep()
 		for _, p := range pools {
@@ -500,7 +519,7 @@ func (m *Manager) ShedFor(level proc.PressureLevel) int {
 	}
 	now := m.cfg.Clock.Now()
 	for _, h := range hosts {
-		if h.inproc == nil && h.stopIdle(now, minIdle, "%s: memory is short; shutting it down while idle", h.label()) {
+		if p := h.current(); h.inproc == nil && p != nil && p.stopIdle(now, minIdle, "%s: memory is short; shutting it down while idle", h.label()) {
 			n++
 		}
 	}

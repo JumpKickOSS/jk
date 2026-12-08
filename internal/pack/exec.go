@@ -1082,7 +1082,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		if err == nil && len(tried) > 0 && key != "" {
 			// The ceiling that sufficed: the pool's next workers (or the host) start there, in
 			// later runs too.
-			x.m.remember(key, journal.MemorySample{Ceiling: x.m.raised.get(key), Raised: true})
+			x.m.rememberProcess(key, journal.MemorySample{Ceiling: x.m.cfg.Hosts.raised.get(key), Raised: true})
 		}
 		if err == nil || ctx.Err() != nil || !errors.As(err, &we) || !we.OutOfMemory || launch == nil {
 			return out, err
@@ -1104,7 +1104,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		if !ok {
 			return nil, fmt.Errorf("%s: %s", pa.ID, spentLine(who, pa.ID, tried, limit))
 		}
-		x.m.raised.raise(key, next)
+		x.m.cfg.Hosts.raised.raise(key, next)
 		line := retryLine(who, pa.ID, we.Ceiling, next, len(tried))
 		x.m.logf("%s", line)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
@@ -1274,7 +1274,6 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		return res.Status != "cancelled" && !res.Retire && launch.Reuse == "warm"
 	}
 	var res protocol.ExecuteResult
-	w.mem.servedFor(x.m) // a worker of another workspace's (or its host) learns for this one too
 	if w.Slots() > 1 {
 		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {

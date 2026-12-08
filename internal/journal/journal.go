@@ -88,6 +88,7 @@ type Journal struct {
 
 	mu         sync.Mutex
 	workspaces map[string]*wsState // by key
+	procMu     sync.Mutex          // guards the daemon's memory file (RememberProcessMemory)
 	live       map[*Recorder]struct{}
 	// syncs are the settled records being synced in the background (writeRecord), by
 	// syncWritten (cas.SyncWritten; tests hold it).

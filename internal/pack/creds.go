@@ -85,9 +85,7 @@ func (m *Manager) LookupCreds(ctx context.Context, pack string, p protocol.Creds
 	if err != nil {
 		return protocol.CredsLookupResult{}, err
 	}
-	h.mu.Lock()
-	known := h.known
-	h.mu.Unlock()
+	known := h.known(ctx)
 	var desc protocol.Descriptor
 	if known != nil {
 		desc = *known

@@ -10,8 +10,9 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 )
 
-// memoryFile holds a workspace's remembered memory figures: one record per key (a worker process
-// of a pack, the processes one action starts), its last samples newest first.
+// memoryFile holds remembered memory figures, one record per key, its last samples newest first:
+// a workspace's (the processes one action starts) under the workspace's directory, the daemon's
+// (a pack's host process, a worker process: shared by every workspace) under the journal's root.
 const memoryFile = "memory.json"
 
 // Memory retention: the samples a key keeps, and the age past which a sample is forgotten.
@@ -61,7 +62,46 @@ func (j *Journal) RememberMemory(workspace, key string, s MemorySample) error {
 	}
 	unlock := j.lock(ws)
 	defer unlock()
-	all := j.readMemory(ws)
+	return j.writeMemory(filepath.Join(j.wsDir(ws.key), memoryFile), j.readMemory(ws), key, s)
+}
+
+func (j *Journal) fresh(in []MemorySample) []MemorySample {
+	oldest := j.nowMs() - MemoryMaxAge.Milliseconds()
+	var out []MemorySample
+	for _, s := range in {
+		if s.At >= oldest {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// RecallProcessMemory returns key's samples in the daemon's book (a process every workspace
+// shares), newest first, none older than MemoryMaxAge.
+func (j *Journal) RecallProcessMemory(key string) []MemorySample {
+	j.procMu.Lock()
+	all := readMemoryFile(filepath.Join(j.root, memoryFile))
+	j.procMu.Unlock()
+	return j.fresh(all[key])
+}
+
+// RememberProcessMemory records s as key's newest sample in the daemon's book, keeping
+// MemorySamplesKept.
+func (j *Journal) RememberProcessMemory(key string, s MemorySample) error {
+	if s.At == 0 {
+		s.At = j.nowMs()
+	}
+	j.procMu.Lock()
+	defer j.procMu.Unlock()
+	if unlock, err := cas.LockFile(filepath.Join(j.root, lockFile)); err == nil {
+		defer unlock()
+	}
+	path := filepath.Join(j.root, memoryFile)
+	return j.writeMemory(path, readMemoryFile(path), key, s)
+}
+
+// writeMemory writes all, with s as key's newest sample and what aged out dropped, to path.
+func (j *Journal) writeMemory(path string, all map[string][]MemorySample, key string, s MemorySample) error {
 	kept := append([]MemorySample{s}, j.fresh(all[key])...)
 	if len(kept) > MemorySamplesKept {
 		kept = kept[:MemorySamplesKept]
@@ -78,25 +118,19 @@ func (j *Journal) RememberMemory(workspace, key string, s MemorySample) error {
 	if err != nil {
 		return err
 	}
-	return cas.WriteFileAtomic(filepath.Join(j.wsDir(ws.key), memoryFile), append(b, '\n'), 0o600)
-}
-
-func (j *Journal) fresh(in []MemorySample) []MemorySample {
-	oldest := j.nowMs() - MemoryMaxAge.Milliseconds()
-	var out []MemorySample
-	for _, s := range in {
-		if s.At >= oldest {
-			out = append(out, s)
-		}
-	}
-	return out
+	return cas.WriteFileAtomic(path, append(b, '\n'), 0o600)
 }
 
 // readMemory reads the workspace's memory file; empty when absent or unreadable. Caller holds
 // ws.mu.
 func (j *Journal) readMemory(ws *wsState) map[string][]MemorySample {
+	return readMemoryFile(filepath.Join(j.wsDir(ws.key), memoryFile))
+}
+
+// readMemoryFile reads a memory file; empty when absent or unreadable.
+func readMemoryFile(path string) map[string][]MemorySample {
 	out := map[string][]MemorySample{}
-	f, err := osfile.Open(filepath.Join(j.wsDir(ws.key), memoryFile))
+	f, err := osfile.Open(path)
 	if err != nil {
 		return out
 	}

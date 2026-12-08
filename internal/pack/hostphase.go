@@ -26,7 +26,6 @@ type hostPhases struct {
 	base    int64  // the host's whole reservation (hostLease)
 	ceiling int64
 	floor   int64
-	mem     *workerMemory // the host's: the other workspaces it served learn its phases too
 
 	mu       sync.Mutex
 	inflight map[string]int   // pool -> executions in flight
@@ -86,7 +85,7 @@ func (hp *hostPhases) moveLocked() {
 // reservationLocked is what phase reserves: from its remembered peaks as any reservation, the
 // host's whole reservation when none is remembered, never above it.
 func (hp *hostPhases) reservationLocked(phase string) int64 {
-	samples := hp.m.recall(phaseMemoryKey(hp.key, phase))
+	samples := hp.m.recallProcess(phaseMemoryKey(hp.key, phase))
 	if len(samples) == 0 {
 		return hp.base
 	}
@@ -104,12 +103,7 @@ func (hp *hostPhases) remember() {
 	for phase, peak := range hp.peaks {
 		if peak > 0 {
 			key, sample := phaseMemoryKey(hp.key, phase), journal.MemorySample{Peak: peak, Ceiling: hp.ceiling, Scale: hp.ceiling}
-			hp.m.remember(key, sample)
-			if hp.mem != nil {
-				hp.mem.mu.Lock()
-				hp.mem.alsoRemember(hp.m, key, sample)
-				hp.mem.mu.Unlock()
-			}
+			hp.m.rememberProcess(key, sample)
 		}
 	}
 	hp.peaks = map[string]int64{}

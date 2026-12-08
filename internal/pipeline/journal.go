@@ -209,8 +209,9 @@ func (p *Pipeline) Status(r *protocol.StatusResult) {
 	p.mu.Unlock()
 	busy, idle := 0, 0
 	var rss int64
-	// Every running host: an out-of-process host serves one workspace, so a pack has one per
-	// workspace it serves (an in-process one is the same process in every workspace: listed once).
+	// Every running host once: an out-of-process host serves every workspace of its identity (each
+	// workspace's manager reaches it; the workspace listed is the one it served last), and an
+	// in-process one is the same process in every workspace.
 	seen := map[int]bool{}
 	for _, e := range ws {
 		_, mgr := e.current()

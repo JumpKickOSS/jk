@@ -26,7 +26,7 @@ func TestShedForPressure(t *testing.T) {
 	if n := w.m.ShedFor(proc.PressureWarn); n != 0 {
 		t.Fatalf("a warning shed %d processes idle for less than a minute", n)
 	}
-	h := w.m.hosts["toy"]
+	h := w.m.hosts["toy"].current()
 	h.mu.Lock()
 	h.inflight++ // busy
 	h.mu.Unlock()

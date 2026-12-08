@@ -172,9 +172,11 @@ sampler already charges `max(reservation, RSS)` while the process runs, so the r
 use upward; nothing ever charges less than what is resident. A generous ceiling costs nothing
 but ceiling room (2 × budget), so other work is admitted beside it.
 
-**What is remembered.** Per workspace, in the journal beside the step walls:
-`<journal>/workspaces/<key>/memory.json`, a record per key, the last 10 samples newest first (the old `WINDOW`), each
-`{peak, ceiling, scale, raised, at}`. Keys:
+**What is remembered.** In the journal, a record per key, the last 10 samples newest first (the
+old `WINDOW`), each `{peak, ceiling, scale, raised, at}`: what a process every workspace shares
+held (a pack's host, a worker process) in the daemon's book, `<journal>/memory.json`; what one
+action's processes held per workspace, beside the step walls,
+`<journal>/workspaces/<key>/memory.json`. Keys:
 - a worker process: `<pack>/<process or pool>`; `peak` is the process tree's own peak resident
   set (less what its executions' children leased), `ceiling` its size, `scale` the slots it ran;
 - the processes one action starts: `<pack>/<pool>/children/<action id>`; `peak` is what the worker
@@ -188,9 +190,10 @@ but ceiling room (2 × budget), so other work is admitted beside it.
   retry starts the host again on twice its size, and the processes their executions start are
   charged out of the host's tree;
 - `raised` marks a ceiling a retry raised past the declared one.
-Samples older than 30 days are dropped. A worker shared by several workspaces' managers (a pool's
-worker identity names no workspace), and the host serving it, records under every workspace whose
-executions it ran, not only the one whose job started it (section 21).
+Samples older than 30 days are dropped. A host or worker process is the daemon's (one host per
+pack, pack directory, toolchain home and launch serves every workspace, `pack.HostSet`; a pool's
+worker identity names no workspace), so what it held, its phases and the ceilings a retry raised
+are the daemon's too, whichever workspace's job launches it next (section 21).
 
 **The estimator** (`reservation`, pure). No sample: the declared figure (today's behaviour, which
 is the size-based estimate: `cost.memoryBytes` / `childBytes` from the pack's own reading of the
@@ -1227,9 +1230,9 @@ stood.
   15%/64 MiB margin, at least `minBytes`). Free memory short now never sizes a host or worker under
   it, nor above what it is offered with the memory free; the pool budget and half the ledger still
   bound it. Quiet, nothing changes (the offer with the memory free is already at least that).
-- A worker or host remembers what it held (its whole peak and each phase's, section 15) in the
-  book of every workspace whose executions it ran, not only the launching one
-  (`workerMemory.servedFor`, `alsoRemember`).
+- A worker or host remembers what it held (its whole peak and each phase's, section 15) where
+  every workspace's next launch reads it: since branch `planning-host` the daemon's book
+  (`HostSet`, `<journal>/memory.json`), one host serving every workspace of its identity.
 - Not changed: the retry ladder (twice the ceiling it died at). A host now dies, if at all, at
   its remembered size, so "twice the cut one" is gone with the cut.
 - Tried and dropped: counting a process's own peak as never under its own resident set (the

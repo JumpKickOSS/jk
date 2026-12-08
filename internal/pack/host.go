@@ -36,16 +36,43 @@ func (e *HostError) Error() string {
 	return fmt.Sprintf("pack host %s %s during %s", e.Pack, e.How, e.Method)
 }
 
-// Host is one pack's host. It is started on first use, kept warm, shut down when idle, and
-// started again on the next use after it exited or crashed. Its methods are safe for concurrent
-// use.
+// Host is a workspace's handle on one pack's host. An out-of-process host is a process of the
+// daemon's HostSet, one per identity (the pack, its directory, the toolchain home it runs on, its
+// launch): every workspace whose plan needs that identity reaches the same process, and each
+// request names its workspace's root (withRoot), so the host keeps each workspace's state apart.
+// The process is started on first use, kept warm, shut down when idle, and started again on the
+// next use after it exited or crashed. An in-process host is the handle's own (Go code inside jkd,
+// one per manager). Its methods are safe for concurrent use.
 type Host struct {
 	m      *Manager
 	name   string
 	disk   *Descriptor
 	inproc *InProcess
 
-	mu       sync.Mutex
+	// runDir, when set, is the directory the pack runs from instead of disk.Dir (Config.PackDir).
+	runDir atomic.Pointer[string]
+
+	mu sync.Mutex
+	// own is an in-process host's process (never in a HostSet); last is the process the handle
+	// reached last (its status, the descriptor and runtime a plan works from).
+	own, last *hostProc
+}
+
+// hostProc is one host process and what jkd keeps of it: shared by the handles of every workspace
+// it serves (HostSet), or one in-process handle's own.
+type hostProc struct {
+	set    *HostSet // nil in process
+	key    string   // its identity in the set
+	name   string
+	disk   *Descriptor
+	inproc *InProcess
+	dir    string // ${pack}
+	home   string // the toolchain home it runs on ("" when its descriptor names none)
+
+	mu sync.Mutex
+	// m is the manager whose daemon-wide configuration its runs use (leases, containment, clock,
+	// log): the one whose workspace started the current run.
+	m        *Manager
 	ep       *hostConn
 	starting chan struct{}
 	// yieldOnStart is a yield the lease ledger asked while the host was starting (its lease
@@ -58,7 +85,14 @@ type Host struct {
 	starts       int
 	lastGone     string
 	known        *protocol.Descriptor // the last descriptor the host gave
-	runtime      string               // the toolchain home the host last started on
+	// users are the managers of the workspaces it serves, by root (the one that reached it last
+	// for each); lastRoot is the root of its last request. A fetch/get that names no workspace goes
+	// to the last one's manager.
+	users    map[string]*Manager
+	lastRoot string
+	// gone: the set dropped it (the last workspace it served shut down); a handle that still
+	// points at it reaches the set's process of the identity again.
+	gone bool
 
 	subs sync.Map // token -> func(protocol.PackEventParams)
 	// off is what is in flight on the host that asked for no network (fetch/get refuses for it).
@@ -66,12 +100,11 @@ type Host struct {
 	// served is the worker of a pool the host serves itself (WorkerLaunch.ServedBy "host"), which
 	// the host's worker/* notifications and requests reach.
 	served atomic.Pointer[worker]
-	// runDir, when set, is the directory the pack runs from instead of disk.Dir (Config.PackDir).
-	runDir atomic.Pointer[string]
 }
 
 type hostConn struct {
 	*endpoint
+	p     *hostProc
 	desc  protocol.Descriptor
 	grant *proc.Grant
 	// mem is what jkd learns from the host process (learn.go): its peak, remembered when it
@@ -81,17 +114,20 @@ type hostConn struct {
 	// phases moves the host's reservation with what it serves (hostphase.go); nil in process.
 	phases *hostPhases
 	// yield is set when the lease ledger asked this run of the host to exit while it was busy: it
-	// exits when its last request ends (Host.release). Under Host.mu.
+	// exits when its last request ends (hostProc.release). Under hostProc.mu.
 	yield bool
 }
 
+// release ends one call in flight on the connection's host.
+func (c *hostConn) release() { c.p.release() }
+
 // memoryKey is the memory key of pack's host process: "<pack>/<its name>", "<pack>/host"
 // when its descriptor names none.
-func (h *Host) memoryKey() string {
-	if n := h.processName(); n != "" {
-		return workerMemoryKey(h.name, n)
+func (p *hostProc) memoryKey() string {
+	if n := processName(p.disk); n != "" {
+		return workerMemoryKey(p.name, n)
 	}
-	return workerMemoryKey(h.name, "host")
+	return workerMemoryKey(p.name, "host")
 }
 
 // hostLease is a host process's ceiling and what jkd learns under key (learn.go), and the
@@ -101,9 +137,10 @@ func (h *Host) memoryKey() string {
 // worker's is by its size, plus the margin, within minBytes and the ceiling, and with nothing
 // remembered the host's declared size for one slot (firstReservation): a planning-only command
 // is admitted beside a running build on a small machine, and the ledger charges what it holds.
+// A host's memory is the daemon's (HostSet), whichever workspace starts it.
 func (m *Manager) hostLease(key string, declared int64, spec protocol.MemorySpec) (*workerMemory, int64) {
-	samples := m.recall(key)
-	mem, raisedNow := m.ceilingFor(key, declared, samples)
+	samples := m.recallProcess(key)
+	mem, raisedNow := m.ceilingForProcess(key, declared, samples)
 	limit := m.memoryLimit("", nil)
 	if mx := spec.MaxBytes; mx > 0 && (limit <= 0 || mx < limit) {
 		limit = mx
@@ -119,17 +156,18 @@ func (m *Manager) hostLease(key string, declared int64, spec protocol.MemorySpec
 // now, never under what the host is remembered to need because others hold its free memory.
 func (m *Manager) hostDeclared(key string, spec protocol.MemorySpec) int64 {
 	return hostMemory(spec, m.cfg.Leases.SlotCap(), m.cfg.Leases.CapacityBytes(),
-		rememberedNeed(m.recall(key), spec.MinBytes), m.cfg.HostMemory())
+		rememberedNeed(m.recallProcess(key), spec.MinBytes), m.cfg.HostMemory())
 }
 
 // remember records what the host process held at most, before its lease goes back.
-func (h *Host) remember(c *hostConn) {
+func (p *hostProc) remember(c *hostConn) {
 	if c.grant == nil || c.mem == nil {
 		return
 	}
 	c.phases.remember()
-	if peak := c.grant.Peak(); h.m.rememberPeak(c.mem, peak) {
-		h.m.logf("%s: peak %s resident of a %s ceiling remembered", h.label(), proc.FormatBytes(peak), proc.FormatBytes(c.mem.ceiling))
+	m := p.manager()
+	if peak := c.grant.Peak(); m.rememberPeak(c.mem, peak) {
+		m.logf("%s: peak %s resident of a %s ceiling remembered", p.label(), proc.FormatBytes(peak), proc.FormatBytes(c.mem.ceiling))
 	}
 }
 
@@ -142,7 +180,8 @@ type HostStatus struct {
 	Inflight int
 	Starts   int
 	LastGone string // how the last run of it ended, when it ended on its own
-	// Workspace is the root of the workspace the host serves (each workspace has its own).
+	// Workspace is the root of the workspace the host process served last (one process serves
+	// every workspace of its identity).
 	Workspace string
 	// RSSBytes is the host process's resident set at the ledger's last sample (0 in process).
 	RSSBytes int64
@@ -153,33 +192,61 @@ func (h *Host) Name() string { return h.name }
 
 // label is the host process as jkd's log names it: the descriptor's name for it, else "pack host
 // <pack>".
-func (h *Host) label() string {
-	if n := h.processName(); n != "" {
-		return n + " (pack " + h.name + ")"
+func (h *Host) label() string { return hostLabel(h.name, h.disk) }
+
+func (p *hostProc) label() string { return hostLabel(p.name, p.disk) }
+
+func hostLabel(name string, disk *Descriptor) string {
+	if n := processName(disk); n != "" {
+		return n + " (pack " + name + ")"
 	}
-	return "pack host " + h.name
+	return "pack host " + name
 }
 
 // processName is the descriptor's name for the host process, "" when it gives none.
-func (h *Host) processName() string {
-	if h.disk != nil {
-		return h.disk.Host.Name
+func processName(disk *Descriptor) string {
+	if disk != nil {
+		return disk.Host.Name
 	}
 	return ""
 }
 
-// Status reads the host's state.
-func (h *Host) Status() HostStatus {
+func (p *hostProc) manager() *Manager {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.m
+}
+
+// current is the process the handle reached last (an in-process host's own), nil before any.
+func (h *Host) current() *hostProc {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := HostStatus{Pack: h.name, Name: h.processName(), Inflight: h.inflight, Starts: h.starts, LastGone: h.lastGone}
+	if h.own != nil {
+		return h.own
+	}
+	return h.last
+}
+
+// Status reads the host's state: the process the handle reached last.
+func (h *Host) Status() HostStatus {
+	s := HostStatus{Pack: h.name, Name: processName(h.disk)}
 	if h.m != nil {
 		s.Workspace = h.m.cfg.WorkspaceRoot
 	}
-	if h.ep != nil && h.ep.alive() {
-		s.Running, s.PID = true, h.ep.pid
-		if h.ep.grant != nil {
-			s.RSSBytes = h.ep.grant.Resident()
+	p := h.current()
+	if p == nil {
+		return s
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s.Inflight, s.Starts, s.LastGone = p.inflight, p.starts, p.lastGone
+	if p.lastRoot != "" && p.set != nil {
+		s.Workspace = p.lastRoot
+	}
+	if p.ep != nil && p.ep.alive() {
+		s.Running, s.PID = true, p.ep.pid
+		if p.ep.grant != nil {
+			s.RSSBytes = p.ep.grant.Resident()
 		}
 	}
 	return s
@@ -191,7 +258,7 @@ func (h *Host) Describe(ctx context.Context) (protocol.Descriptor, error) {
 	if err != nil {
 		return protocol.Descriptor{}, err
 	}
-	h.release()
+	c.release()
 	return c.desc, nil
 }
 
@@ -202,9 +269,9 @@ func (h *Host) Call(ctx context.Context, method string, params, result any) erro
 	if err != nil {
 		return err
 	}
-	defer h.release()
+	defer c.release()
 	c.calls.Add(1)
-	defer h.off.begin("", offlineParams(params))()
+	defer c.p.off.begin("", offlineParams(params))()
 	return h.wrap(ctx, c, method, c.conn.Call(ctx, method, withRoot(params, h.m.cfg.WorkspaceRoot), result))
 }
 
@@ -251,14 +318,14 @@ func (h *Host) tokenCall(ctx context.Context, method string, offline bool, param
 	if err != nil {
 		return err
 	}
-	defer h.release()
+	defer c.release()
 	tok := "r" + strconv.FormatInt(c.calls.Add(1), 10)
 	if onEvent != nil {
-		h.subs.Store(tok, onEvent)
-		defer h.subs.Delete(tok)
+		c.p.subs.Store(tok, onEvent)
+		defer c.p.subs.Delete(tok)
 	}
-	defer h.off.begin(tok, offline)()
-	defer h.off.withEnv(tok, JobEnvOf(ctx))()
+	defer c.p.off.begin(tok, offline)()
+	defer c.p.off.withEnv(tok, JobEnvOf(ctx))()
 	return h.wrap(ctx, c, method, c.conn.Call(ctx, method, withRoot(params(tok), h.m.cfg.WorkspaceRoot), result))
 }
 
@@ -275,90 +342,195 @@ func (h *Host) wrap(ctx context.Context, c *hostConn, method string, err error) 
 	}
 }
 
-// Stop shuts the host down (pack/shutdown, then a stop) if it runs. The next use starts it again.
+// Stop shuts the host process the handle reached last down (pack/shutdown, then a stop) if it
+// runs, whichever workspaces it serves. The next use starts it again.
 func (h *Host) Stop(ctx context.Context) {
-	h.mu.Lock()
-	c := h.ep
-	h.ep = nil
-	h.mu.Unlock()
-	if c != nil {
-		h.stopConn(ctx, c)
+	if p := h.current(); p != nil {
+		p.stop(ctx)
 	}
 }
 
-func (h *Host) stopConn(ctx context.Context, c *hostConn) {
+func (p *hostProc) stop(ctx context.Context) {
+	p.mu.Lock()
+	c := p.ep
+	p.ep = nil
+	p.mu.Unlock()
+	if c != nil {
+		p.stopConn(ctx, c)
+	}
+}
+
+func (p *hostProc) stopConn(ctx context.Context, c *hostConn) {
 	grace := 5 * time.Second
 	if d, ok := ctx.Deadline(); ok {
 		grace = time.Until(d)
 	}
 	c.shutdown("pack/shutdown", grace)
-	h.remember(c)
+	p.remember(c)
 	if c.grant != nil {
 		c.grant.Release()
 	}
 }
 
-// acquire returns the running host, starting it if needed, and counts a call in flight.
-func (h *Host) acquire(ctx context.Context) (*hostConn, error) {
-	h.mu.Lock()
-	for {
-		if h.m.isClosed() {
-			h.mu.Unlock()
-			return nil, fmt.Errorf("pack %s: %w", h.name, ErrShutDown)
+// proc is the host process the handle's next call reaches: an in-process host's own, else the
+// set's process of the identity the pack resolves to now (its directory made complete, its
+// toolchain home resolved with the job's hints on ctx), made when no workspace reached it yet.
+// Nothing is started.
+func (h *Host) proc(ctx context.Context) (*hostProc, error) {
+	if h.inproc != nil {
+		return h.own, nil
+	}
+	if err := h.ensureDir(ctx); err != nil {
+		return nil, err
+	}
+	m := h.m
+	d := h.disk
+	var home string
+	if d.Host.Toolchain != "" {
+		var err error
+		if r, ok := m.cfg.Toolchains.(HostToolchainResolver); ok {
+			home, err = r.ResolveHost(ctx, d.Host.Toolchain, d.Host.ToolchainRequest)
+		} else {
+			home, err = m.resolveToolchain(ctx, d.Host.Toolchain)
 		}
-		if h.ep != nil && h.ep.alive() {
-			h.inflight++
-			if planHoldsFrom(ctx).take(h) {
-				h.inflight++ // the plan's hold, let go when the plan ends
+		if err != nil {
+			return nil, fmt.Errorf("pack host %s: toolchain %s: %w", h.name, d.Host.Toolchain, err)
+		}
+	}
+	dir := h.dir()
+	launch := d.Host.For(m.cfg.Platform)
+	key := hostIdentity(h.name, dir, home, launch.Argv, launch.Env)
+	p := m.cfg.Hosts.procFor(key, func() *hostProc {
+		return &hostProc{set: m.cfg.Hosts, key: key, name: h.name, disk: d, dir: dir, home: home, m: m}
+	})
+	h.mu.Lock()
+	h.last = p
+	h.mu.Unlock()
+	return p, nil
+}
+
+// hostIdentity is what makes two workspaces' host the same process: the pack, its directory, the
+// toolchain home it runs on and its launch for this platform. Anything else that differs (another
+// home, another launch) is another process.
+func hostIdentity(pack, dir, home string, argv []string, env map[string]string) string {
+	return strings.Join([]string{pack, dir, home, strings.Join(argv, "\x00"), strings.Join(envPairs(env), "\x00")}, "\x01")
+}
+
+// acquire returns the running host the handle reaches, starting it if needed, and counts a call
+// in flight (released by the connection's release).
+func (h *Host) acquire(ctx context.Context) (*hostConn, error) {
+	for {
+		p, err := h.proc(ctx)
+		if err != nil {
+			return nil, err
+		}
+		c, err := p.acquire(ctx, h)
+		if errors.Is(err, errProcGone) {
+			continue
+		}
+		return c, err
+	}
+}
+
+// errProcGone refuses a call on a process the set dropped: the caller reaches the set again.
+var errProcGone = errors.New("the host process was dropped from its set")
+
+// acquire returns the running process, starting it if needed, and counts a call in flight. h is
+// the handle of the workspace that asks (nil: a worker the process serves, for no one workspace).
+func (p *hostProc) acquire(ctx context.Context, h *Host) (*hostConn, error) {
+	p.mu.Lock()
+	for {
+		if p.gone {
+			p.mu.Unlock()
+			return nil, errProcGone
+		}
+		if h != nil && h.m.isClosed() {
+			p.mu.Unlock()
+			return nil, fmt.Errorf("pack %s: %w", p.name, ErrShutDown)
+		}
+		if h != nil {
+			root := h.m.cfg.WorkspaceRoot
+			if p.users == nil {
+				p.users = map[string]*Manager{}
 			}
-			c := h.ep
-			h.mu.Unlock()
+			p.users[root] = h.m
+			p.lastRoot = root
+		}
+		if p.ep != nil && p.ep.alive() {
+			p.inflight++
+			if planHoldsFrom(ctx).take(p) {
+				p.inflight++ // the plan's hold, let go when the plan ends
+			}
+			c := p.ep
+			p.mu.Unlock()
 			return c, nil
 		}
-		if h.starting != nil {
-			ch := h.starting
-			h.mu.Unlock()
+		if p.starting != nil {
+			ch := p.starting
+			p.mu.Unlock()
 			select {
 			case <-ch:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			h.mu.Lock()
+			p.mu.Lock()
 			continue
 		}
-		dead := h.ep
-		h.ep = nil
+		dead := p.ep
+		p.ep = nil
 		ch := make(chan struct{})
-		h.starting = ch
-		h.mu.Unlock()
-		if dead != nil {
-			h.reap(dead)
+		p.starting = ch
+		if h != nil {
+			p.m = h.m
 		}
-		c, err := h.start(ctx)
-		h.mu.Lock()
-		h.starting = nil
+		m := p.m
+		p.mu.Unlock()
+		if dead != nil {
+			p.reap(dead)
+		}
+		c, err := p.start(ctx, m)
+		p.mu.Lock()
+		p.starting = nil
 		close(ch)
-		yield := h.yieldOnStart
-		h.yieldOnStart = false
+		yield := p.yieldOnStart
+		p.yieldOnStart = false
 		if err != nil {
-			h.mu.Unlock()
+			p.mu.Unlock()
 			return nil, err
 		}
 		c.yield = yield
-		h.ep = c
-		h.starts++
+		p.ep = c
+		p.starts++
 		d := c.desc
-		h.known = &d
+		p.known = &d
 	}
+}
+
+// known is the descriptor the host the handle reaches gave last, without starting it (nil when
+// it was never described): any workspace's describe of the same process stands.
+func (h *Host) known(ctx context.Context) *protocol.Descriptor {
+	p, err := h.proc(ctx)
+	if err != nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.known
+}
+
+// runtime is the toolchain home of the host process the handle reached last ("" before any, or
+// when its descriptor names none).
+func (h *Host) runtime() string {
+	if p := h.current(); p != nil {
+		return p.home
+	}
+	return ""
 }
 
 // descriptor is the host's last descriptor, without starting it again when it was described
 // before (workers outlive an idle host).
 func (h *Host) descriptor(ctx context.Context) (protocol.Descriptor, error) {
-	h.mu.Lock()
-	d := h.known
-	h.mu.Unlock()
-	if d != nil {
+	if d := h.known(ctx); d != nil {
 		return *d, nil
 	}
 	return h.Describe(ctx)
@@ -372,7 +544,7 @@ func (h *Host) descriptor(ctx context.Context) (protocol.Descriptor, error) {
 type planHolds struct {
 	mu    sync.Mutex
 	ended bool
-	held  []*Host
+	held  []*hostProc
 }
 
 type planHoldsKey struct{}
@@ -386,18 +558,18 @@ func planHoldsFrom(ctx context.Context) *planHolds {
 	return ph
 }
 
-// take says whether h is to be held for the plan: its first call in a plan not yet ended. Called
-// with h.mu held.
-func (ph *planHolds) take(h *Host) bool {
+// take says whether p is to be held for the plan: its first call in a plan not yet ended. Called
+// with p.mu held.
+func (ph *planHolds) take(p *hostProc) bool {
 	if ph == nil {
 		return false
 	}
 	ph.mu.Lock()
 	defer ph.mu.Unlock()
-	if ph.ended || slices.Contains(ph.held, h) {
+	if ph.ended || slices.Contains(ph.held, p) {
 		return false
 	}
-	ph.held = append(ph.held, h)
+	ph.held = append(ph.held, p)
 	return true
 }
 
@@ -407,8 +579,8 @@ func (ph *planHolds) end() {
 	held := ph.held
 	ph.ended, ph.held = true, nil
 	ph.mu.Unlock()
-	for _, h := range held {
-		h.release()
+	for _, p := range held {
+		p.release()
 	}
 }
 
@@ -418,11 +590,12 @@ func (ph *planHolds) end() {
 // idle bound shorter than that work (a sync laying packages down over a slow network) made a Mac's
 // jk ide fail with "member lib was not read" (ticket JK-EW7EM). release may be called more than once.
 func (h *Host) Hold(ctx context.Context) (release func(), err error) {
-	if _, err := h.acquire(ctx); err != nil {
+	c, err := h.acquire(ctx)
+	if err != nil {
 		return nil, err
 	}
 	var once sync.Once
-	return func() { once.Do(h.release) }, nil
+	return func() { once.Do(c.release) }, nil
 }
 
 // Ready starts the host if it is not running, which may wait for a memory lease, and holds it
@@ -439,10 +612,10 @@ func (h *Host) Ready(ctx context.Context) (call func(ctx context.Context, method
 	var once sync.Once
 	call = func(ctx context.Context, method string, params, result any) error {
 		c.calls.Add(1)
-		defer h.off.begin("", offlineParams(params))()
+		defer c.p.off.begin("", offlineParams(params))()
 		return h.wrap(ctx, c, method, c.conn.Call(ctx, method, withRoot(params, h.m.cfg.WorkspaceRoot), result))
 	}
-	return call, func() { once.Do(h.release) }, nil
+	return call, func() { once.Do(c.release) }, nil
 }
 
 // CatalogIndex is kind's catalog as the pack's host answers it (toolchain/catalog), for the
@@ -467,47 +640,86 @@ func CatalogIndex(host func() (*Host, error), kind string, plat protocol.Platfor
 	}
 }
 
-func (h *Host) release() {
-	h.mu.Lock()
-	h.inflight--
-	h.lastUsed = h.m.cfg.Clock.Now()
-	c := h.ep
-	if c == nil || h.inflight > 0 || !c.yield {
-		h.mu.Unlock()
+func (p *hostProc) release() {
+	p.mu.Lock()
+	p.inflight--
+	p.lastUsed = p.m.cfg.Clock.Now()
+	c := p.ep
+	if c == nil || p.inflight > 0 || !c.yield {
+		p.mu.Unlock()
 		return
 	}
-	h.ep = nil
-	h.mu.Unlock()
-	h.m.logf("%s asked to exit while busy is idle: shutting down", h.label())
-	go h.stopConn(context.Background(), c)
+	p.ep = nil
+	m := p.m
+	p.mu.Unlock()
+	m.logf("%s asked to exit while busy is idle: shutting down", p.label())
+	go p.stopConn(context.Background(), c)
 }
 
 // reap settles a host that ended on its own: its lease goes back, and how it ended is kept.
-func (h *Host) reap(c *hostConn) {
+func (p *hostProc) reap(c *hostConn) {
 	how := c.gone()
 	c.close()
-	h.remember(c)
+	p.remember(c)
 	if c.grant != nil {
 		c.grant.Release()
 	}
-	h.mu.Lock()
-	h.lastGone = how
-	h.mu.Unlock()
-	h.m.logf("%s %s", h.label(), how)
+	p.mu.Lock()
+	p.lastGone = how
+	m := p.m
+	p.mu.Unlock()
+	m.logf("%s %s", p.label(), how)
+}
+
+// detach forgets m as a user of the process (its manager shut down); true when m was its last
+// user and it is idle, which marks it gone.
+func (p *hostProc) detach(m *Manager) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	was := false
+	for root, u := range p.users {
+		if u == m {
+			delete(p.users, root)
+			was = true
+		}
+	}
+	if was && len(p.users) == 0 && p.inflight == 0 && p.starting == nil {
+		p.gone = true
+	}
+	return p.gone
+}
+
+// userFor is the manager a fetch/get of the process answers for: the workspace's whose root it
+// names, else the one of its last request's workspace, else the manager that started it.
+func (p *hostProc) userFor(root string) *Manager {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if m := p.users[root]; root != "" && m != nil && !m.isClosed() {
+		return m
+	}
+	if m := p.users[p.lastRoot]; m != nil && !m.isClosed() {
+		return m
+	}
+	return p.m
 }
 
 // registryMethods registers what jkd serves a pack's host and workers to reach a package
 // registry under jkd's credentials: fetch/get (Config.Fetch, into the pack's cache directory) and
-// fetch/put (Config.Put). Both are refused, sending nothing, when jkd is offline or the request
-// they serve asked for no network (off: by its token, or while an offline call that carries none
-// is in flight on the connection). With a Config.Home it also serves trust/plugins: the plugin
-// trust list under <Home>/state, checked and read by jkd.
-func (m *Manager) registryMethods(pack string, off *offlineCalls) func(*rpc.Mux) {
+// fetch/put (Config.Put), each answered by the manager route names for the request (the workspace
+// whose root a host's fetch/get names). Both are refused, sending nothing, when jkd is offline or
+// the request they serve asked for no network (off: by its token, or while an offline call that
+// carries none is in flight on the connection). With a Config.Home it also serves trust/plugins:
+// the plugin trust list under <Home>/state, checked and read by jkd.
+func (m *Manager) registryMethods(pack string, off *offlineCalls, route func(root string) *Manager) func(*rpc.Mux) {
+	if route == nil {
+		route = func(string) *Manager { return m }
+	}
 	return func(mux *rpc.Mux) {
 		if cache := m.packCache(pack); m.cfg.Fetch != nil && cache != nil {
 			dir := filepath.Join(cache.Dir, "fetch")
 			mux.Register("fetch/get", rpc.Typed(func(ctx context.Context, p protocol.FetchParams) (protocol.FetchResult, error) {
-				if m.cfg.Offline || off.refuses(p.Token) {
+				u := route(p.Root)
+				if u.cfg.Offline || off.refuses(p.Token) {
 					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: offline: nothing is sent (the request asked for no network)", redactURL(p.URL))
 				}
 				if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -515,7 +727,7 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls) func(*rpc.Mux)
 				}
 				// The credential path may ask this pack for a login (creds/lookup), with the job's
 				// environment when the request that sent it carried one.
-				return m.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), off.envOf(p.Token)), dir, p)
+				return u.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), off.envOf(p.Token)), dir, p)
 			}))
 		}
 		if m.cfg.Home != "" {
@@ -537,98 +749,79 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls) func(*rpc.Mux)
 		}
 		if m.cfg.Put != nil {
 			mux.Register("fetch/put", rpc.Typed(func(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
-				if m.cfg.Offline {
+				u := route("")
+				if u.cfg.Offline {
 					return protocol.PutResult{}, fmt.Errorf("fetch/put: jkd is offline; nothing is sent")
 				}
-				return m.cfg.Put(ctx, p)
+				return u.cfg.Put(ctx, p)
 			}))
 		}
 	}
 }
 
-func (h *Host) start(ctx context.Context) (*hostConn, error) {
-	m := h.m
+func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 	mux := rpc.NewMux()
-	mux.Register("pack/event", rpc.Notification(func(_ context.Context, p protocol.PackEventParams) {
-		if f, ok := h.subs.Load(p.Token); ok {
-			f.(func(protocol.PackEventParams))(p)
+	mux.Register("pack/event", rpc.Notification(func(_ context.Context, ev protocol.PackEventParams) {
+		if f, ok := p.subs.Load(ev.Token); ok {
+			f.(func(protocol.PackEventParams))(ev)
 		}
 	}))
-	cache := m.packCache(h.name)
-	m.registryMethods(h.name, &h.off)(mux)
+	cache := m.packCache(p.name)
+	m.registryMethods(p.name, &p.off, p.userFor)(mux)
 	// A pool the host serves itself: its executions' events, reports and lease requests arrive here.
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
-		if w := h.served.Load(); w != nil {
+		if w := p.served.Load(); w != nil {
 			if f, ok := w.subs.Load(ev.Exec); ok {
 				f.(func(protocol.WorkerEvent))(ev)
 			}
 		}
 	}))
 	mux.Register("worker/report", rpc.Notification(func(_ context.Context, r protocol.WorkerReport) {
-		if w := h.served.Load(); w != nil {
+		if w := p.served.Load(); w != nil {
 			w.report.Store(&r)
 		}
 	}))
-	mux.Register("worker/lease", rpc.Typed(func(ctx context.Context, p protocol.WorkerLeaseParams) (protocol.WorkerLeaseResult, error) {
-		w := h.served.Load()
+	mux.Register("worker/lease", rpc.Typed(func(ctx context.Context, lp protocol.WorkerLeaseParams) (protocol.WorkerLeaseResult, error) {
+		w := p.served.Load()
 		if w == nil {
 			return protocol.WorkerLeaseResult{Refused: "the host serves no pool"}, nil
 		}
-		g, ok := w.growers.Load(p.Exec)
+		g, ok := w.growers.Load(lp.Exec)
 		if !ok {
-			return protocol.WorkerLeaseResult{Refused: "no execution " + p.Exec + " is running"}, nil
+			return protocol.WorkerLeaseResult{Refused: "no execution " + lp.Exec + " is running"}, nil
 		}
-		return g.(leaseGrower)(ctx, p), nil
+		return g.(leaseGrower)(ctx, lp), nil
 	}))
-	mux.Register("worker/logins", rpc.Typed(func(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
-		w := h.served.Load()
+	mux.Register("worker/logins", rpc.Typed(func(ctx context.Context, lp protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
+		w := p.served.Load()
 		if w == nil {
 			return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: the host serves no pool")
 		}
-		return w.grantLogins(ctx, p)
+		return w.grantLogins(ctx, lp)
 	}))
 	// The served worker's fetch/get names its executions: the host's own requests and the
 	// worker's share one offline record (tokens "r…" and execution ids "e…" do not collide).
-	spec := peerSpec{label: h.label(), tap: m.cfg.Tap}
+	spec := peerSpec{label: p.label(), tap: m.cfg.Tap}
 	var grant *proc.Grant
 	var mem0 *workerMemory
-	if h.inproc != nil {
-		spec.serve = h.inproc.Host
+	if p.inproc != nil {
+		spec.serve = p.inproc.Host
 	} else {
-		if err := h.ensureDir(ctx); err != nil {
-			return nil, err
-		}
-		d := h.disk
-		declared := m.hostDeclared(h.memoryKey(), d.Host.Memory)
+		d := p.disk
+		declared := m.hostDeclared(p.memoryKey(), d.Host.Memory)
 		// Leases that learn (learn.go), as for a worker: the ceiling is the declared size, or what
 		// a retry raised it to after the host died of memory serving a pool (the whole host, its
 		// slots' memory not added again); the reservation is what the host last held.
 		var reserved int64
-		mem0, reserved = m.hostLease(h.memoryKey(), declared, d.Host.Memory)
+		mem0, reserved = m.hostLease(p.memoryKey(), declared, d.Host.Memory)
 		mem, raisedNow := mem0.ceiling, mem0.raised
-		vals := launchVals{pack: h.dir(), memoryBytes: mem, platform: m.cfg.Platform}
+		vals := launchVals{pack: p.dir, toolchain: p.home, memoryBytes: mem, platform: m.cfg.Platform}
 		launch := d.Host.For(m.cfg.Platform)
-		if d.Host.Toolchain != "" {
-			var home string
-			var err error
-			if r, ok := m.cfg.Toolchains.(HostToolchainResolver); ok {
-				home, err = r.ResolveHost(ctx, d.Host.Toolchain, d.Host.ToolchainRequest)
-			} else {
-				home, err = m.resolveToolchain(ctx, d.Host.Toolchain)
-			}
-			if err != nil {
-				return nil, fmt.Errorf("pack host %s: toolchain %s: %w", h.name, d.Host.Toolchain, err)
-			}
-			vals.toolchain = home
-			h.mu.Lock()
-			h.runtime = home
-			h.mu.Unlock()
-		}
 		g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
-			Bytes: reserved, Ceiling: mem, Owner: spec.label, Resident: hostResident{h},
+			Bytes: reserved, Ceiling: mem, Owner: spec.label, Resident: hostResident{p},
 		})
 		if err != nil {
-			return nil, fmt.Errorf("pack host %s: memory lease: %w", h.name, err)
+			return nil, fmt.Errorf("pack host %s: memory lease: %w", p.name, err)
 		}
 		grant = g
 		if reserved < mem || raisedNow {
@@ -641,14 +834,14 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 				m.logf("%s: %s adds %s to its launch", spec.label, launch.ArgsEnv, strings.TrimSpace(extra))
 			}
 		}
-		spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, d.Host.Toolchain, vals.toolchain)), launch.Env)
-		spec.dir = h.dir()
+		spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, d.Host.Toolchain, p.home)), launch.Env)
+		spec.dir = p.dir
 		spec.memory = mem
 		spec.onStart = func(pid int) {
 			g.Watch(pid)
 			m.cfg.Containment.Contain(pid, proc.WorkerCap(mem, m.cfg.Leases.CapacityBytes()), spec.label)
 		}
-		spec.onLine = func(line string) { m.logf("%s: %s", h.label(), line) }
+		spec.onLine = func(line string) { m.logf("%s: %s", p.label(), line) }
 	}
 	ep, err := startEndpoint(spec, mux, m.logf)
 	if err != nil {
@@ -657,10 +850,9 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		}
 		return nil, err
 	}
-	c := &hostConn{endpoint: ep, grant: grant, mem: mem0}
+	c := &hostConn{endpoint: ep, p: p, grant: grant, mem: mem0}
 	if grant != nil && mem0 != nil {
-		c.phases = newHostPhases(m, grant, mem0.key, grant.Bytes(), mem0.ceiling, h.disk.Host.Memory.MinBytes)
-		c.phases.mem = mem0
+		c.phases = newHostPhases(m, grant, mem0.key, grant.Bytes(), mem0.ceiling, p.disk.Host.Memory.MinBytes)
 	}
 	c.calls.Add(1)
 	err = ep.conn.Call(ctx, "pack/describe", protocol.DescribeParams{
@@ -673,9 +865,9 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		Fetch:             m.cfg.Fetch != nil && cache != nil,
 	}, &c.desc)
 	if err == nil {
-		err = validateDescriptor(h.name, c.desc)
+		err = validateDescriptor(p.name, c.desc)
 	} else if errors.Is(err, rpc.ErrClosed) && ctx.Err() == nil {
-		err = &HostError{Pack: h.name, Method: "pack/describe", How: c.gone()}
+		err = &HostError{Pack: p.name, Method: "pack/describe", How: c.gone()}
 	}
 	if err != nil {
 		c.close()
@@ -685,15 +877,26 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("pack %s: describe: %w", h.name, err)
+		return nil, fmt.Errorf("pack %s: describe: %w", p.name, err)
 	}
-	if h.disk != nil && h.disk.Static != nil {
-		if why := staticDrift(*h.disk.Static, c.desc); why != "" {
-			m.logf("pack %s: %s disagrees with the running host (%s); rebuild the pack", h.name, h.disk.Describe, why)
+	if p.disk != nil && p.disk.Static != nil {
+		if why := staticDrift(*p.disk.Static, c.desc); why != "" {
+			m.logf("pack %s: %s disagrees with the running host (%s); rebuild the pack", p.name, p.disk.Describe, why)
 		}
 	}
-	go h.watch(c)
+	if p.set != nil {
+		m.logf("%s started (pid %d), %s; one process for every workspace of its identity", p.label(), ep.pid, p.identityLine())
+	}
+	go p.watch(c)
 	return c, nil
+}
+
+// identityLine names what the process's identity holds beyond the pack, for the log.
+func (p *hostProc) identityLine() string {
+	if p.home == "" {
+		return "from " + p.dir
+	}
+	return "from " + p.dir + " on " + p.home
 }
 
 // staticDrift names what a describe file says differently from the live descriptor, in the parts
@@ -716,97 +919,100 @@ func staticDrift(st, live protocol.Descriptor) string {
 }
 
 // watch settles the host's lease as soon as it exits on its own.
-func (h *Host) watch(c *hostConn) {
+func (p *hostProc) watch(c *hostConn) {
 	<-c.done
-	h.mu.Lock()
-	mine := h.ep == c
+	p.mu.Lock()
+	mine := p.ep == c
 	if mine {
-		h.ep = nil
+		p.ep = nil
 	}
-	h.mu.Unlock()
+	p.mu.Unlock()
 	closed := c.wasClosed()
 	if mine && !closed {
-		h.reap(c)
+		p.reap(c)
 	}
 }
 
 // idleFor is how long the host may sit idle; 0 keeps it until drain.
-func (h *Host) idleFor() time.Duration {
-	if h.inproc != nil {
-		return time.Duration(h.inproc.IdleMs) * time.Millisecond
+func (p *hostProc) idleFor() time.Duration {
+	if p.inproc != nil {
+		return time.Duration(p.inproc.IdleMs) * time.Millisecond
 	}
-	if h.m.cfg.HostIdleOverride > 0 {
-		return h.m.cfg.HostIdleOverride
+	m := p.manager()
+	if m.cfg.HostIdleOverride > 0 {
+		return m.cfg.HostIdleOverride
 	}
-	if h.disk.Host.IdleMs > 0 {
-		return time.Duration(h.disk.Host.IdleMs) * time.Millisecond
+	if p.disk.Host.IdleMs > 0 {
+		return time.Duration(p.disk.Host.IdleMs) * time.Millisecond
 	}
-	return h.m.cfg.HostIdle
+	return m.cfg.HostIdle
 }
 
 // reapIdle stops the host when it has been idle past its bound.
-func (h *Host) reapIdle(now time.Time) {
-	idle := h.idleFor()
+func (p *hostProc) reapIdle(now time.Time) {
+	idle := p.idleFor()
 	if idle <= 0 {
 		return
 	}
-	h.mu.Lock()
-	c := h.ep
-	if c == nil || h.inflight > 0 || now.Sub(h.lastUsed) < idle {
-		h.mu.Unlock()
+	p.mu.Lock()
+	c := p.ep
+	if c == nil || p.inflight > 0 || now.Sub(p.lastUsed) < idle {
+		p.mu.Unlock()
 		return
 	}
-	h.ep = nil
-	h.mu.Unlock()
-	h.m.logf("%s idle for %s: shutting down", h.label(), idle)
-	h.stopConn(context.Background(), c)
+	p.ep = nil
+	m := p.m
+	p.mu.Unlock()
+	m.logf("%s idle for %s: shutting down", p.label(), idle)
+	p.stopConn(context.Background(), c)
 }
 
 // stopIdle stops the host when it runs and has been idle at least minIdle, saying why in the
 // log (why and its arguments); true when it did.
-func (h *Host) stopIdle(now time.Time, minIdle time.Duration, why string, args ...any) bool {
-	h.mu.Lock()
-	c := h.ep
-	if c == nil || h.inflight > 0 || now.Sub(h.lastUsed) < minIdle {
-		h.mu.Unlock()
+func (p *hostProc) stopIdle(now time.Time, minIdle time.Duration, why string, args ...any) bool {
+	p.mu.Lock()
+	c := p.ep
+	if c == nil || p.inflight > 0 || now.Sub(p.lastUsed) < minIdle {
+		p.mu.Unlock()
 		return false
 	}
-	h.ep = nil
-	h.mu.Unlock()
-	h.m.logf(why, args...)
-	h.stopConn(context.Background(), c)
+	p.ep = nil
+	m := p.m
+	p.mu.Unlock()
+	m.logf(why, args...)
+	p.stopConn(context.Background(), c)
 	return true
 }
 
 // hostResident lets the lease ledger ask a host to exit when a waiter needs its memory: at once
 // when it is idle, when its last request ends when it is busy.
-type hostResident struct{ h *Host }
+type hostResident struct{ p *hostProc }
 
 func (r hostResident) Idle() bool {
-	r.h.mu.Lock()
-	defer r.h.mu.Unlock()
-	return r.h.inflight == 0
+	r.p.mu.Lock()
+	defer r.p.mu.Unlock()
+	return r.p.inflight == 0
 }
 
 func (r hostResident) Yield() {
-	h := r.h
-	h.mu.Lock()
-	c := h.ep
+	p := r.p
+	p.mu.Lock()
+	c := p.ep
 	if c == nil {
-		if h.starting != nil {
-			h.yieldOnStart = true
+		if p.starting != nil {
+			p.yieldOnStart = true
 		}
-		h.mu.Unlock()
+		p.mu.Unlock()
 		return
 	}
-	if h.inflight > 0 {
+	if p.inflight > 0 {
 		c.yield = true
-		h.mu.Unlock()
+		p.mu.Unlock()
 		return
 	}
-	h.ep = nil
-	h.mu.Unlock()
-	h.stopConn(context.Background(), c)
+	p.ep = nil
+	p.mu.Unlock()
+	p.stopConn(context.Background(), c)
 }
 
 // CheckContract says whether a peer answering contract version v can be spoken to: only one

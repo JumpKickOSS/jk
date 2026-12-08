@@ -2,6 +2,7 @@ package pack
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -109,5 +110,94 @@ func TestNoIdleHostBoundKeepsEveryHost(t *testing.T) {
 	}
 	if n := hosts.retireIdle(time.Now()); n != 0 {
 		t.Fatalf("retired %d with no bound", n)
+	}
+}
+
+// One host process per identity for the whole daemon: two workspaces whose packs are the same
+// (one directory, one launch) plan on one process, each request naming its own root; the fetch/get
+// a request sends is answered for the workspace it names; a workspace that shuts down leaves the
+// process to the other, and the last one's shutdown stops it.
+func TestWorkspacesOfOneIdentityShareOneHostProcess(t *testing.T) {
+	hosts := NewHostSet(2)
+	pools := NewPools()
+	ctx := context.Background()
+	a := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Hosts = hosts; c.Pools = pools }))
+	b := newWS(t, nil, withConfig(func(c *Config) { c.Hosts = hosts; c.Pools = pools }))
+	desc, err := ReadDescriptor(filepath.Join(a.root, "packs", "toy", DescriptorFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.m.Register(desc); err != nil {
+		t.Fatal(err)
+	}
+	libA := a.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "a\n"})
+	libB := b.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "b\n"})
+	for i := range 2 {
+		if r := a.run(ctx, a.plan(libA)); !r.Success {
+			t.Fatalf("round %d: workspace a's build failed", i)
+		}
+		if r := b.run(ctx, b.plan(libB)); !r.Success {
+			t.Fatalf("round %d: workspace b's build failed", i)
+		}
+	}
+	ha, _ := a.m.Host("toy")
+	hb, _ := b.m.Host("toy")
+	if ha.current() != hb.current() || ha.current() == nil {
+		t.Fatal("the two workspaces reach two host processes of one identity")
+	}
+	if n := hosts.Starts(); n != 1 {
+		t.Fatalf("the host started %d times for two workspaces, want once", n)
+	}
+	if sa, sb := ha.Status(), hb.Status(); !sa.Running || sa.PID != sb.PID {
+		t.Fatalf("status: %+v and %+v, want one running process", sa, sb)
+	}
+	p := ha.current()
+	if got := p.userFor(a.m.cfg.WorkspaceRoot); got != a.m {
+		t.Error("a fetch/get naming workspace a is not answered for it")
+	}
+	if got := p.userFor(b.m.cfg.WorkspaceRoot); got != b.m {
+		t.Error("a fetch/get naming workspace b is not answered for it")
+	}
+	if got := p.userFor(""); got != b.m {
+		t.Error("a fetch/get naming no workspace is not answered for the last one's")
+	}
+
+	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_ = a.m.Shutdown(sctx)
+	if !hb.Status().Running {
+		t.Fatal("one workspace's shutdown stopped the host the other uses")
+	}
+	if r := b.run(ctx, b.plan(libB)); !r.Success {
+		t.Fatal("workspace b's build after a's shutdown failed")
+	}
+	if n := hosts.Starts(); n != 1 {
+		t.Fatalf("the host started %d times, want once", n)
+	}
+	_ = b.m.Shutdown(sctx)
+	if hb.Status().Running || len(hosts.all()) != 0 {
+		t.Fatal("the last workspace's shutdown left its host running in the set")
+	}
+}
+
+// A host's identity is its pack, its directory, the toolchain home it runs on and its launch:
+// anything of those that differs is another process.
+func TestHostIdentity(t *testing.T) {
+	base := hostIdentity("java", "/p", "/jdk/25", []string{"java", "-jar"}, map[string]string{"A": "1"})
+	for _, tc := range []struct {
+		name string
+		key  string
+		same bool
+	}{
+		{"the same", hostIdentity("java", "/p", "/jdk/25", []string{"java", "-jar"}, map[string]string{"A": "1"}), true},
+		{"another pack", hostIdentity("node", "/p", "/jdk/25", []string{"java", "-jar"}, map[string]string{"A": "1"}), false},
+		{"another directory", hostIdentity("java", "/q", "/jdk/25", []string{"java", "-jar"}, map[string]string{"A": "1"}), false},
+		{"another toolchain home", hostIdentity("java", "/p", "/jdk/21", []string{"java", "-jar"}, map[string]string{"A": "1"}), false},
+		{"another launch", hostIdentity("java", "/p", "/jdk/25", []string{"java", "-cp"}, map[string]string{"A": "1"}), false},
+		{"another launch environment", hostIdentity("java", "/p", "/jdk/25", []string{"java", "-jar"}, map[string]string{"A": "2"}), false},
+	} {
+		if (tc.key == base) != tc.same {
+			t.Errorf("%s: same identity %v, want %v", tc.name, tc.key == base, tc.same)
+		}
 	}
 }
