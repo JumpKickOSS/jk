@@ -129,10 +129,39 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// Nothing here races the drain. The job runs until the test lets it finish, and the attach that
+// waits for its outcome is in flight before then: a drain ends when its jobs settle, and the daemon
+// then answers the requests it holds and closes its connections, so a call sent after that point
+// is answered "connection closed". The test once ran a 300 ms step instead: a loaded Windows
+// desktop ended the drain before the status call, which failed so, and the successor the test never
+// closed after that failure held jkd.lock against TempDir's cleanup (JK-E864V).
 func TestDrainLetsJobsFinishAndFreesTheHome(t *testing.T) {
-	h := startDaemon(t, nil)
+	release := make(chan struct{})
+	h := startDaemon(t, func(c *Config) {
+		c.Runner = RunnerFunc(func(ctx context.Context, j *Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+			select {
+			case <-release:
+				return protocol.JobOutcome{}, nil
+			case <-ctx.Done():
+				return protocol.JobOutcome{Status: protocol.JobCancelled}, nil
+			}
+		})
+	})
 	c := h.dial()
-	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("d", SelftestArgs{Steps: 1, StepMs: 300}, true)).Job
+	job := call[protocol.JobOutcome](t, c, "job/submit", protocol.SubmitParams{Origin: "d", Verb: "build", Dir: "/work/app", Detach: true}).Job
+	attached := make(chan protocol.JobOutcome, 1)
+	go func() {
+		var out protocol.JobOutcome
+		if err := c.conn.Call(context.Background(), "job/attach", protocol.AttachParams{Job: job, FromSeq: 1 << 40}, &out); err != nil {
+			t.Errorf("job/attach: %v", err)
+		}
+		attached <- out
+	}()
+	for deadline := time.Now().Add(5 * time.Second); h.d.active.Load() != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the attach never reached the daemon")
+		}
+	}
 	res := call[protocol.ShutdownResult](t, c, "daemon/shutdown", protocol.ShutdownParams{Mode: ModeDrain})
 	if !res.Draining || res.Jobs != 1 {
 		t.Fatalf("shutdown %+v", res)
@@ -147,13 +176,15 @@ func TestDrainLetsJobsFinishAndFreesTheHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("successor listen while draining: %v", err)
 	}
+	// Closed however the test ends: an open lock file stops TempDir's cleanup on Windows.
+	t.Cleanup(func() { succ.Close() })
 	// The predecessor still serves the connections it has.
 	st := call[protocol.StatusResult](t, c, "daemon/status", nil)
-	if !st.Draining {
-		t.Fatal("status does not say draining")
+	if !st.Draining || len(st.Jobs) != 1 || st.ActiveRequests != 2 {
+		t.Fatalf("status while draining %+v", st)
 	}
-	out := call[protocol.JobOutcome](t, c, "job/attach", protocol.AttachParams{Job: job, FromSeq: 1 << 40})
-	if out.Status != protocol.JobSucceeded {
+	close(release)
+	if out := <-attached; out.Status != protocol.JobSucceeded {
 		t.Fatalf("drained job outcome %+v", out)
 	}
 	h.waitDone(5 * time.Second)
@@ -161,7 +192,6 @@ func TestDrainLetsJobsFinishAndFreesTheHome(t *testing.T) {
 	if _, err := os.Stat(transport.Paths(h.home).PID); err != nil {
 		t.Fatalf("successor pid file gone: %v", err)
 	}
-	succ.Close()
 }
 
 func TestShutdownWaitAndForce(t *testing.T) {
