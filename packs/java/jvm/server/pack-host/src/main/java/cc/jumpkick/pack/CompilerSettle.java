@@ -38,8 +38,8 @@ final class CompilerSettle {
                 int closed = ZincJavaCompiler.releaseIdleProcessors();
                 int dropped = HostSettle.settleDrops();
                 if (closed > 0 || dropped > 0) System.gc();
-                Log.debug("pack-host: the idle compiler closed " + closed + " annotation processor loaders; "
-                        + dropped + " workspaces' state dropped");
+                Log.debug("pack-host: the idle compiler closed " + closed + " annotation processor loaders");
+                if (dropped > 0) Log.info("pack-host: the settle dropped " + dropped + " workspaces' state");
             });
         });
     }
