@@ -268,9 +268,9 @@ func TestJavaHostGivesHeapBack(t *testing.T) {
 	t.Logf("the host's heap after the build: %d MiB committed, %d MiB resident", c>>20, hostRSS(h)>>20)
 }
 
-// urlLoaders is how many java.net.URLClassLoader instances with classes the JVM pid holds (jcmd
-// VM.classloader_stats), -1 when it cannot be read.
-func urlLoaders(pid int) int {
+// pooledLoaders is how many pooled processor loaders (ProcessorLoaders$PooledLoader) with classes the
+// JVM pid holds (jcmd VM.classloader_stats), -1 when it cannot be read.
+func pooledLoaders(pid int) int {
 	out, err := exec.Command(jcmdFor(pid), strconv.Itoa(pid), "VM.classloader_stats").CombinedOutput()
 	if err != nil {
 		return -1
@@ -279,7 +279,7 @@ func urlLoaders(pid int) int {
 	for _, l := range strings.Split(string(out), "\n") {
 		f := strings.Fields(l)
 		// ClassLoader Parent CLD* Classes ChunkSz BlockSz Type
-		if len(f) >= 7 && f[len(f)-1] == "java.net.URLClassLoader" && f[3] != "0" {
+		if len(f) >= 7 && f[len(f)-1] == "cc.jumpkick.java.compiler.ProcessorLoaders$PooledLoader" && f[3] != "0" {
 			n++
 		}
 	}
@@ -305,13 +305,13 @@ func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
 	if h == 0 {
 		t.Fatal("no Java host runs after the build")
 	}
-	before := urlLoaders(h)
+	before := pooledLoaders(h)
 	if before < 1 {
 		t.Fatalf("no processor loader is held after a build that ran a processor (%d)", before)
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	for {
-		n := urlLoaders(h)
+		n := pooledLoaders(h)
 		if n >= 0 && n < before {
 			t.Logf("processor loaders with classes: %d after the build, %d once the host settled", before, n)
 			return
