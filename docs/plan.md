@@ -2372,7 +2372,7 @@ Not done: one pack plans a member (a second ecosystem inside a member is a neste
 own: stated in `protocol/README.md`); fetched archives are not unpacked (`.tgz`, `.nupkg`); no
 keychain, environment-variable or netrc credentials (`jk repo login` writes the store since branch `lifecycle`); no TypeScript
 or C# types generated from the schemas, no `jk pack test` command; a store-digest check of a 30,000
-file tree costs ~0.2 s of stats on every no-op; pack hosts are still per workspace (worker pools are the daemon's, above);
+file tree costs ~0.2 s of stats on every no-op;
 the Java host has not moved to the new fields (it still sends the deprecated ones, sends no
 contract version, and its junit worker ignores `activate`); Windows and macOS not run (the link
 tests skip on Windows).
@@ -2688,7 +2688,28 @@ resident sets above leases, other daemons). Tests: `TestIdleHostsPastTheBoundRet
 after the last 8 (1,532 MiB) before, 2–3 (≤ 490 MiB, 253 MiB settled) after; the Java-only jk
 0.60.0 on the same eight: 2–4 JVMs, 1,131 MiB at most, 382 MiB idle. The cost: a workspace whose
 host was retired starts it again (a no-op build 554 ms against 19 ms warm). One host shared by
-every workspace is the larger design (filed).
+every workspace is the larger design (filed; built in branch `planning-host`, below).
+
+**One pack host per identity for the whole daemon (branch `planning-host`, JK-FWEA7, 2026-12-08).**
+A pack host process is the daemon's, one per pack, pack directory, toolchain home and launch
+(`pack.HostSet`, `pack.hostIdentity`); each workspace's manager holds a handle (`pack.Host`) that
+reaches the process of the identity it resolves to (the toolchain home with the job's hints), and
+every request about a workspace names its root (`pack/3`: `root` on member/read,
+workspace/members, deps/resolve, plan/actions, test/collect, graph/extract, creds/lookup, the deps
+family, ide/model, project/export, and on a fetch/get a host sends for such a request, answered
+with that workspace's logins). The Java host keeps each workspace's state under its root
+(`Workspaces`) and its settle drops all but the four most recently used workspaces' state. What jkd
+learns of a host's or worker's memory is the daemon's (`<journal>/memory.json`; the per-workspace
+`alsoRemember` workaround is gone). A plan whose host went away mid-way is made again once on a
+fresh host; a second death is the job's error. In-process hosts stay per workspace. jk-examples'
+root, three builds from a seeded store: one host start where there were 140–143 (at most 1 host
+alive, 29–34 before), first build 42.7–51.5 s against 51.6–54.5 s, peak 4.6–6.2 GiB against
+5.8–6.3, the second build 0.19–0.26 s and 1.4 GiB against 1.5–1.6 s and 2.0–2.1 GiB; at rest the one
+host that compiled everything stays warm, 444–461 MiB against two planning hosts of 192–205 MiB (a
+loss, `e2e/BENCH.md` "Branch `planning-host`"). Tests: `TestWorkspacesOfOneIdentityShareOneHostProcess`,
+`TestHostIdentity`, `TestHostCrashMidPlanIsPlannedAgainOnAFreshHost`,
+`TestHostCrashTwiceMidPlanIsThePlansError`, `TestAHostsMemoryIsTheDaemonsWhicheverWorkspaceLaunchesIt`,
+`TestProcessMemorySamples`, the Java `WorkspacesTest`.
 
 ---
 
