@@ -84,6 +84,38 @@ func awaitRecorded(t *testing.T, ls ...*Leases) {
 	}
 }
 
+// retryFS runs f until it succeeds: on Windows a path another process (a virus scanner) holds open
+// for a moment refuses a removal or a write.
+func retryFS(t *testing.T, f func() error) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := f()
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// heldBy is the bytes the file's line of pid charges, -1 when the file is unreadable or has none.
+func heldBy(t *testing.T, dir string, pid int) int64 {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, HostLeaseFile))
+	if err != nil {
+		return -1
+	}
+	for _, text := range strings.Split(string(b), "\n") {
+		if o, l, ok := parseHostLine(text); ok && o.PID == pid {
+			return l.Bytes
+		}
+	}
+	return -1
+}
+
 func fileText(t *testing.T, dir string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, HostLeaseFile))
@@ -307,18 +339,34 @@ func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
 	awaitRecorded(t, a)
 	file := filepath.Join(dir, HostLeaseFile)
 	text := fileText(t, dir)
-	os.Remove(file)
-	os.Mkdir(file, 0o700) // a directory in its place: every read and write fails
+	// Both swaps are made under the file's lock, as a daemon's exchange reads and writes it: on
+	// Windows a directory an offer holds open (its read of the file) cannot be removed, and an
+	// unchecked removal left it in place, the file unreadable for good (JK-14Z92); and an offer
+	// between the removal and the write would be overwritten by the old text.
+	swap := func(f func() error) {
+		unlock, err := lockFile(filepath.Join(dir, HostLeaseFile+".lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		retryFS(t, func() error { return os.Remove(file) })
+		retryFS(t, f)
+	}
+	swap(func() error { return os.Mkdir(file, 0o700) }) // a directory in its place: every read and write fails
 	g.Release()
 	time.Sleep(120 * time.Millisecond) // a couple of failed offers
-	os.Remove(file)
-	os.WriteFile(file, []byte(text), 0o600)
+	swap(func() error { return os.WriteFile(file, []byte(text), 0o600) })
+	// The file itself, not b's reading of it: a reading that fails answers the last one b took,
+	// from before a held anything.
 	deadline := time.Now().Add(5 * time.Second)
-	for b.cfg.Host.Fresh().Bytes != 0 {
+	for heldBy(t, dir, 1001) != 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("the release never reached the file: %q", fileText(t, dir))
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	if got := b.cfg.Host.Fresh().Bytes; got != 0 {
+		t.Fatalf("b reads %d bytes held by others after a's release", got)
 	}
 	if !strings.Contains(strings.Join(w.logs, "\n"), "unreadable") {
 		t.Errorf("no note of the unreadable file: %q", w.logs)
