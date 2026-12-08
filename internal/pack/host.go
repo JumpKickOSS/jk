@@ -376,8 +376,9 @@ func (p *hostProc) stopConn(ctx context.Context, c *hostConn) {
 // process it reached last while that one runs or starts and is still the set's (a call without a
 // job's hints, a background graph pass, stays on the host the job's hints chose, as when the home
 // was resolved only at a start); else the set's process of the identity the pack resolves to now
-// (its directory made complete, its toolchain home resolved with the job's hints on ctx), made
-// when no workspace reached it yet. Nothing is started.
+// (its directory made complete, its toolchain home resolved with the job's hints on ctx, or, for a
+// call without a job's environment, the home of the process the handle reached last: lastHome),
+// made when no workspace reached it yet. Nothing is started.
 func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	if h.inproc != nil {
 		return h.own, nil
@@ -392,6 +393,9 @@ func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	d := h.disk
 	var home string
 	if d.Host.Toolchain != "" {
+		home = h.lastHome(ctx)
+	}
+	if d.Host.Toolchain != "" && home == "" {
 		var err error
 		if r, ok := m.cfg.Toolchains.(HostToolchainResolver); ok {
 			home, err = r.ResolveHost(ctx, d.Host.Toolchain, d.Host.ToolchainRequest)
@@ -412,6 +416,27 @@ func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	h.last = p
 	h.mu.Unlock()
 	return p, nil
+}
+
+// lastHome is the toolchain home of the process the handle reached last, for a call that carries
+// no job's environment (project/info, the AGENTS.md refresh, a background graph pass), while that
+// home exists: such a call reaches the identity the last job's hints chose whether or not its
+// process still runs, rather than the install jkd's own environment would pick. Two installs of
+// one version (one named by the client's home variable, one found by discovery) otherwise gave
+// the same workspace two identities, the second one's plan-cache answers missed and a host was
+// started for what was known. A call with a job's environment resolves the home again ("").
+func (h *Host) lastHome(ctx context.Context) string {
+	if JobEnvOf(ctx) != nil {
+		return ""
+	}
+	p := h.current()
+	if p == nil || p.home == "" {
+		return ""
+	}
+	if fi, err := os.Stat(p.home); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return p.home
 }
 
 // live is the process the handle reached last when it runs or starts and the set still holds it.

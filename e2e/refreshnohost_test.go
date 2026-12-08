@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -80,6 +81,13 @@ func (w *hostWatch) end() []int {
 func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 	e := javaEnv(t)
 	e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=1500", "JK_PLAN_CACHE_DEBUG=1")
+	// Two homes of one JDK version (CI's runner: setup-java's, named by JAVA_HOME, and
+	// /usr/lib/jvm's): the client's JAVA_HOME names one only that variable finds, the newest, beside
+	// the one discovery finds. project/info and the refresh carry no job's environment, yet reach
+	// the identity the builds' host ran on. (Linked files: not on Windows.)
+	if runtime.GOOS != "windows" {
+		clientJDK(t, e)
+	}
 	dir := fixture(t, "javatrio")
 	guide := filepath.Join(dir, agents.GuideFile)
 	write(t, guide, "# trio\n\n"+agents.Begin+"\n"+agents.End+"\n")

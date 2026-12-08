@@ -3,6 +3,7 @@ package pack
 import (
 	"context"
 	"maps"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -237,5 +238,86 @@ func TestAHandleStaysOnItsRunningProcess(t *testing.T) {
 	}
 	if h.current() == first || h.current().key == first.key {
 		t.Fatal("once the process was gone, the handle did not reach the identity it resolves to now")
+	}
+}
+
+// homeByHints resolves a host's toolchain home as the pipeline does when two installs of one
+// version are on the machine: the job's environment names one (hinted), jkd's own discovery finds
+// the other (found).
+type homeByHints struct{ hinted, found string }
+
+func (r homeByHints) Resolve(context.Context, string) (string, error) { return r.found, nil }
+
+func (r homeByHints) ResolveHost(ctx context.Context, _, _ string) (string, error) {
+	if JobEnvOf(ctx) != nil {
+		return r.hinted, nil
+	}
+	return r.found, nil
+}
+
+// For one workspace and unchanged inputs a pack host's toolchain home, and with it the identity
+// its process and its plan-cache answers are kept under, is the same whichever caller asks and
+// whether or not the host runs: a call without a job's environment (project/info, the AGENTS.md
+// refresh, a background graph pass) after the host idled out reaches the home the job's hints
+// chose, not the install jkd's own discovery picks (CI's runner: setup-java's JDK named by
+// JAVA_HOME beside /usr/lib/jvm's; the plan cache dropped every answer and a host was started).
+// A home that is gone is resolved again.
+func TestAHostsHomeStaysForCallsWithoutAJob(t *testing.T) {
+	cases := []struct {
+		name       string
+		removeHome bool
+		want       string // "hinted" or "found"
+	}{
+		{"the job's home", false, "hinted"},
+		{"the job's home was removed", true, "found"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := homeByHints{hinted: t.TempDir(), found: t.TempDir()}
+			w := newWS(t, []string{"toy"}, withConfig(func(cfg *Config) {
+				cfg.Hosts = NewHostSet(2)
+				cfg.Toolchains = r
+			}))
+			h, err := w.m.Host("toy")
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := *h.disk
+			d.Host.Toolchain = "toy"
+			h.disk = &d
+			bg := context.Background()
+			job := WithJobEnv(bg, map[string]string{"TOY_HOME": r.hinted})
+			desc, err := h.Describe(job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := h.runtime(); got != r.hinted {
+				t.Fatalf("the job's host runs on %s, want %s", got, r.hinted)
+			}
+			ident := w.m.packIdentity(h, desc)
+			h.current().stop(bg) // idled out
+			if c.removeHome {
+				if err := os.Remove(r.hinted); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := map[string]string{"hinted": r.hinted, "found": r.found}[c.want]
+			// What a plan without a job asks first: the descriptor known, and the identity.
+			if known := h.known(bg); (known != nil) != (c.want == "hinted") {
+				t.Fatalf("descriptor known without a start: %v", known != nil)
+			}
+			if got := h.runtime(); got != want {
+				t.Fatalf("a call without a job reached %s, want %s", got, want)
+			}
+			if same := w.m.packIdentity(h, desc) == ident; same != (c.want == "hinted") {
+				t.Fatalf("the pack's identity unchanged: %v", same)
+			}
+			if _, err := h.Describe(bg); err != nil {
+				t.Fatal(err)
+			}
+			if got := h.runtime(); got != want || w.m.cfg.Hosts.Starts() != 2 {
+				t.Fatalf("a start without a job ran on %s (starts %d), want %s", got, w.m.cfg.Hosts.Starts(), want)
+			}
+		})
 	}
 }
