@@ -26,9 +26,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   member's output printed whole in the order `members` lists them, then one total. Members
   are independent: jk reads no order between them. The excluded members are named with their reasons, `-p <root profile>` adds them back,
   `-m` picks members by path or name. `jk run`, `dev`, `watch`, `publish` and `release` are refused
-  there. jk-examples' 46 workspaces: 57–85 s from a fresh home (174–210 s one at a time), 3.3–3.7 s
+  there. jk-examples' 46 workspaces: 57–86 s from a fresh home with its package caches seeded (174–210 s one at a time), 3.3–3.7 s
   up to date after it (35 s) and 0.2–1.1 s after that (2.5–2.7 s), at twice the peak memory
-  (6.4–8.6 GiB: many runtimes alive at once; `JK_MEMORY_BUDGET` narrows it for wall time;
+  (5.8–8.0 GiB: many runtimes alive at once; `JK_MEMORY_BUDGET` narrows it for wall time;
   `e2e/BENCH.md`).
 
 **Fixed.**
