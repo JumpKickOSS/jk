@@ -10185,3 +10185,10 @@ at each of those peaks (at most 465 MiB during `test`'s compile) and the rest in
 committed run was on a 7-CPU cgroup, this machine runs more suites at once. No host loss remains on
 commons-text; its test peaks were not compared on one machine. The branch's two runs: at rest 237 /
 238, the steps within `origin/main`'s.
+
+**Self-host** (`TestSelfHostJavaTree`, one run on the branch, load 3.3–4.3, its roomy budget; jkd's
+log is not kept, so whether pressure asked for a trim is not known): cold 29.1 s, tree peak 2,318 MiB, warm no-op 0.120 s, settled no-op host
+562 MiB, body edit 0.224 s, ABI edit 7.14 s (peak 1,598 MiB), body edit after the idle-out 1.387 s:
+inside the ranges above (cold 29.1–32.8 s, tree peak 1,835–2,531, ABI 7.69–8.45 s, settled host
+566–652) or under them, but the body edit after the idle-out, 35–43 ms over the last section's
+1.344–1.352 s on one run.
