@@ -9937,3 +9937,61 @@ Neither is taken: each is a wall loss on the edit loop for memory the host gives
 2,052 MiB, warm no-op 0.117 s, settled no-op host 640 MiB, body edit 0.255 s, ABI edit 7.87 s
 (peak 1,383 MiB), body edit after the idle-out 1.34 s: inside the ranges above (cold 29.1–32.8 s,
 tree peak 1,835–2,531, ABI 7.69–8.45 s, settled host 566–652), the body edits 5–10 ms over theirs.
+
+## Branch `shared-host`: what a group root's pack hosts cost, and two workspaces against the Java-only jk (2026-12-08, JK-XHNTM, JK-1Y0XD, JK-71W0D, JK-XX4JD)
+
+`jk build` three times at jk-examples' root (branch `release-0.71.1`, 46 workspaces, a copy from
+`git archive`) with jk and jkd of `f03b0e5e` and the pack assembled from it, one daemon; each run
+from an empty `JK_HOME`, a private `HOME` with a Maven repository primed for every package the
+examples fetch, the npm cache of a first run, the plugin SDK 0.71.1 served as the official
+repository; then 60 s at rest. Peak is the summed RSS of every process whose environment names the
+run's `JK_HOME`, every 0.5 s; host starts and why from jkd's log with a two-line probe (a start's
+calling frames). Workstation, 24 CPUs, 30 GiB, other workers beside it; load (1 min) beside each
+run. Every build exits 0, 46 of 46.
+
+| | as shipped (3 runs) | no `AGENTS.md` in the copy (2) | `JK_PACK_IDLE_HOSTS=0` (2) |
+|---|---|---|---|
+| first build | 58.9, 56.8, 58.8 s (load 9, 8, 1) | 103.5, 88.0 s (Central 429s) | 63.9, 71.9 s (load 4, 27) |
+| peak, first build | 7.27, 7.14, 6.92 GiB | 7.76, 6.43 GiB | 9.38, 10.02 GiB |
+| Java host JVMs started, first build | 162, 160, 169 | 130, 139 | 84, 83 |
+| second build, nothing changed | 4.1, 3.8, 3.7 s | 1.3, 1.6 s | 1.2, 1.2 s |
+| host starts in it / peak | 33, 33, 34 / 5.33, 5.28, 4.46 GiB | 4, 5 / 2.18, 2.11 GiB | 3, 3 / 5.85, 5.22 GiB |
+| third build | 0.3, 0.3 s | 0.1, 0.1 s | 0.1, 0.1 s |
+| at rest after it | 20–21 hosts, 2.8 GiB, then 2 | 5–7 hosts, 0.8–1.4 GiB | 42–43 hosts, 4.7–5.1 GiB |
+
+Where the first build's 160–176 host starts come from (five first builds): `test/collect` after a
+member's tests 85–95, planning 41–47, the `AGENTS.md` refresh after every build job (`front`'s
+`agents.refresh` → `ProjectInfo` → `member/read` on the host, outside the plan cache) 30–31, the
+toolchain catalog 4–10. They follow retirements: 130–143 by the idle bound (two idle hosts of a
+pack kept across workspaces) and 26–31 asked by the lease ledger. Up to 27–30 hosts live at once,
+3.2–4.4 GiB together at the first build's peak; one of them serves every workspace's compiles
+(the `tools` pool's identity names no workspace) and peaks at 0.9–1.3 GiB with 73–84 CPU-s, the
+others are 100–150 MiB each and took 400–490 CPU-s together (2.4–2.5 CPU-s per start). In the
+second build 29–30 of the 33–34 starts are the `AGENTS.md` refresh; the other 4 are the real
+re-plans (JK-XHNTM: `javafx-desktop`'s and two other written locks, test splits, a `.reach`).
+
+**JK-71W0D** (one run, no JDK on `PATH`, the host JDK served from a local server that logs every
+request): 43 `host toolchain download` lines and 43 `installed` lines, one HTTP request. The
+bytes are fetched once; the other 42 wait on the store's install lock (2.8–3.3 s) and find it, but
+jkd logs and tells each job "downloading" before taking the lock.
+
+**JK-XX4JD** (first build only, alternated, the child-lease change `f862a631` reverted in one arm):
+before 6.78, 6.75 GiB; after 6.85, 6.97 GiB (load 1–33 at the starts, 36–51 at the peaks: not the
+low load asked). No 1 GiB rise; the 0.1–0.2 GiB between them is inside either arm's spread.
+
+**Two workspaces at once against the Java-only jk** (`TestJVMTree`, new case `two`: jk's tree
+copied twice into one home, both cold builds started together, a minute at rest, both tests of
+three members together, a minute at rest; the old arm 0.60.0 in a fresh copy of a build home, as
+the other cases). JVMs' RSS summed, MiB:
+
+| | Java-only jk, run 1 / 2 | jkd, run 1 / 2 |
+|---|---|---|
+| cold build, both: wall | 47.3 / 47.7 s | 36.8 / 36.0 s |
+| cold build, both: JVMs' peak | 5,244 / 4,647 (engine + one compiler) | 2,628 / 2,526 (two `jk-java`, one compiling both) |
+| a minute after | 989 / 978 | 614 / 605 |
+| tests, both: wall | 27.7 / 27.6 s | 13.3 / 12.3 s |
+| tests, both: JVMs' peak | 5,826 / 4,924 | 3,556 / 3,651 |
+| a minute after | 1,096 / 1,106 | 546 / 556 |
+
+Load 1.3–5.6 at the starts. jkd is under the Java-only jk at every figure; the budgets
+`jvmtree.two.*` (the old arm's lower run, 10 % tolerance) gate it from now on.

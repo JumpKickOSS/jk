@@ -193,6 +193,36 @@ reference = 507
 tolerance = 0.10
 unit = "MiB"
 
+# Two workspaces at once (case two: jk's tree copied twice, both builds, then both tests, started
+# together; JK-1Y0XD): the Java-only jk's lower of two runs (e2e/BENCH.md, branch shared-host).
+[[budget]]
+metric = "jvmtree.two.cold.jvm-peak"
+max = 10000
+reference = 4647
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.two.resident-1m.jvms"
+max = 2000
+reference = 978
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.two.test3.jvm-peak"
+max = 10000
+reference = 4924
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.two.test3-resident-1m.jvms"
+max = 2000
+reference = 1096
+tolerance = 0.10
+unit = "MiB"
+
 # The same runs' walls: over the Java-only jk's they are reported as a LOSS (no tolerance: the
 # wall is not gated here, the self-host budgets above are).
 [[budget]]
@@ -205,6 +235,18 @@ unit = "s"
 metric = "jvmtree.self.test3.wall"
 max = 30.0
 reference = 18.8
+unit = "s"
+
+[[budget]]
+metric = "jvmtree.two.cold.wall"
+max = 90.0
+reference = 47.3
+unit = "s"
+
+[[budget]]
+metric = "jvmtree.two.test3.wall"
+max = 50.0
+reference = 27.6
 unit = "s"
 
 [[budget]]
