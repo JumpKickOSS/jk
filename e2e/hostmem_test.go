@@ -346,3 +346,53 @@ func hostLoad() string {
 	}
 	return strings.TrimSpace(string(b))
 }
+
+// TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory: under a budget too small for a
+// test run's JVMs at their ceiling beside the host, jkd asks the host to give back what it keeps
+// warm before they start (worker/trim with memoryWanted) and the host closes its idle processor
+// loaders then, not 25 s later; under a roomy budget it asks nothing and the loaders stay warm for
+// the next edit.
+func TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the host through jcmd")
+	}
+	for _, tc := range []struct {
+		name   string
+		budget string // JK_MEMORY_BUDGET; "" is the machine's
+		want   bool
+	}{
+		{"roomy", "", false},
+		// The host's lease and the test JVMs' (672 MiB, 512 reserved) do not both fit in 1 GiB;
+		// at 2 GiB they do, at their ceiling too, and nothing is asked.
+		{"tight", "1g", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := javaEnv(t)
+			if tc.budget != "" {
+				e.vars = append(e.vars, "JK_MEMORY_BUDGET="+tc.budget)
+			}
+			dir := fixture(t, "javaprocdeps")
+			if r := firstJavaBuild(t, e, dir, "-O", "jsonl", "test"); r.code != 0 {
+				t.Fatalf("jk test: %s", r)
+			}
+			h := javaHostQuiet(e)
+			if h == 0 {
+				t.Fatal("no Java host runs after the test")
+			}
+			loaders := pooledLoaders(h)
+			b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+			gave := strings.Contains(string(b), "gave back what it keeps warm")
+			t.Logf("budget %q: processor loaders with classes right after the test: %d; jkd asked the host to give back: %v", tc.budget, loaders, gave)
+			switch {
+			case tc.want && !gave:
+				t.Fatalf("jkd did not ask the host to give back before the test JVMs under a budget of %s; jkd's log:\n%s", tc.budget, b)
+			case tc.want && loaders != 0:
+				t.Fatalf("the host still holds %d processor loaders right after a test run that was short of memory", loaders)
+			case !tc.want && gave:
+				t.Fatalf("jkd asked the host to give back under a roomy budget; jkd's log:\n%s", b)
+			case !tc.want && loaders < 1:
+				t.Fatalf("the host holds no processor loader right after the test under a roomy budget (%d): the next edit would load them again", loaders)
+			}
+		})
+	}
+}
