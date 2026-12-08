@@ -37,7 +37,7 @@ and one member's plugin closure fork at a time per workspace). A `fetch/get` a r
 sends names the request's root (`Rpc.requestRoot`, carried onto the pool threads as the token is),
 so jkd answers it with that workspace's logins. The settle that follows the compiler's trim (below)
 drops the state of all but the `JK_PACK_JAVA_KEEP_WORKSPACES` (default 4) most recently used
-workspaces, of those with no request in flight and none for a minute; a dropped workspace is read
+workspaces, of those with no request in flight and none for 20 s; a dropped workspace is read
 again on its next request, which jkd's plan cache mostly answers without asking.
 
 **One compiler JVM.** A `javac` worker accepts as many slots as jkd offers, up to a compile per

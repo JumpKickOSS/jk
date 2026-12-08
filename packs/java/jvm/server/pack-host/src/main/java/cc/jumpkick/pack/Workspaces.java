@@ -54,11 +54,12 @@ final class Workspaces {
     static final int DEFAULT_KEEP = 4;
 
     /**
-     * A workspace past the kept ones is dropped only when no request of it ran for this long: the
-     * settle comes after the compiler idled 30 s, while a plan of another workspace may still be
-     * between its member/read and its plan/actions.
+     * A workspace past the kept ones is dropped only when no request of it ran for this long, so a
+     * plan between two of its requests (its member/read answered, its plan/actions not yet asked)
+     * keeps what it told the host. Shorter than the settle's own wait (the compiler idle about 30
+     * s), or the settle that follows a build would find every workspace it served too fresh.
      */
-    static final long DROP_IDLE_NANOS = 60_000_000_000L;
+    static final long DROP_IDLE_NANOS = 20_000_000_000L;
 
     private final Map<Path, Workspace> byRoot = new ConcurrentHashMap<>();
     private volatile JkdFetch.@Nullable Caller through;
