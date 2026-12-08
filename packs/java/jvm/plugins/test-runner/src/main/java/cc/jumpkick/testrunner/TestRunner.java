@@ -5,6 +5,7 @@ import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.Plugin;
 import cc.jumpkick.plugin.PluginManifest;
 import cc.jumpkick.plugin.ProtocolWriter;
+import cc.jumpkick.plugin.process.Closing;
 import cc.jumpkick.plugin.process.CommandChannel;
 import java.io.BufferedReader;
 import java.nio.file.Path;
@@ -116,10 +117,20 @@ public final class TestRunner implements Plugin {
      * JVM's stdin to, gets end-of-input instead of the command stream.
      */
     private static int runPullMode(Args args, EventWriter writer) throws Exception {
-        try (BufferedReader in =
-                CommandChannel.connect(List.of(CommandChannel.COMMANDS + Objects.requireNonNull(args.commands)))) {
-            return runPullMode(args, writer, in);
-        }
+        return runPullMode(
+                args,
+                writer,
+                CommandChannel.connect(List.of(CommandChannel.COMMANDS + Objects.requireNonNull(args.commands))));
+    }
+
+    /**
+     * The pull session over {@code channel}, closed when it ends. A session that dies of the heap
+     * dies of that error whatever the close throws ({@link Closing}): the driver reads a heap death
+     * from the error this JVM dies with, and the close of a JVM out of heap can throw the very
+     * instance the session did.
+     */
+    static int runPullMode(Args args, EventWriter writer, BufferedReader channel) throws Exception {
+        return Closing.use(channel, c -> session(args, writer, c));
     }
 
     /**
@@ -132,7 +143,7 @@ public final class TestRunner implements Plugin {
      * that ends before it was told {@code DONE}, whatever its exit: a test that calls {@code
      * System.exit(0)} mid-class owes that class and every class still queued.
      */
-    static int runPullMode(Args args, EventWriter writer, BufferedReader commands) throws Exception {
+    private static int session(Args args, EventWriter writer, BufferedReader commands) throws Exception {
         LauncherPath.emitReady(writer, args.workerId);
         Launcher launcher = LauncherFactory.create();
         String line;

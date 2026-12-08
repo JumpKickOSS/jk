@@ -3,6 +3,7 @@ package cc.jumpkick.testrunner;
 
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.TestClassRule;
+import cc.jumpkick.plugin.process.Closing;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -167,9 +168,10 @@ final class TestClassShape {
         try {
             Path file = root.resolve(resource);
             if (Files.isRegularFile(file)) return Files.readAllBytes(file);
-            try (InputStream in = loader.getResourceAsStream(resource)) {
-                return in == null ? null : in.readAllBytes();
-            }
+            InputStream in = loader.getResourceAsStream(resource);
+            // Closing: a heap the read and the close both run out of fails as the heap, not as a
+            // self-suppression this catch would take for an unreadable class.
+            return in == null ? null : Closing.use(in, InputStream::readAllBytes);
         } catch (IOException | RuntimeException e) {
             return null;
         }

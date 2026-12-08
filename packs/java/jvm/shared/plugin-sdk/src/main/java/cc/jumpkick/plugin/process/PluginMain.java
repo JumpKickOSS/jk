@@ -79,8 +79,10 @@ public final class PluginMain {
 
         if (args.length > 0 && PluginProtocol.SERVE.equals(args[0])) {
             int exit;
-            try (BufferedReader commands = CommandChannel.connect(List.of(args))) {
-                exit = serve(plugin, writer, commands);
+            // Closing, not try-with-resources: an Error of the serve loop (the heap) is what the
+            // worker dies of, whatever the channel's close throws after it.
+            try {
+                exit = Closing.use(CommandChannel.connect(List.of(args)), commands -> serve(plugin, writer, commands));
             } catch (IOException | IllegalArgumentException e) {
                 Log.error(plugin.manifest().id() + ": command channel: " + e.getMessage(), e);
                 exit = Exit.FAILURE;

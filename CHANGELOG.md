@@ -10,6 +10,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - One pack host per pack, directory, toolchain home and launch serves every workspace of the daemon: at jk-examples' root a build starts one Java host where it started 140, the build after it takes 0.2 s where it took 1.6 s, and the first build peaks lower (4.6–6.2 GiB against 5.8–6.3); the one host stays warm at rest (about 450 MiB, where two planning hosts held 200). A host that dies mid-plan is planned on again once. The pack contract is `pack/3` (every request about a workspace names its `root`): rebuild out-of-tree packs; jkd forgets the per-workspace memory it learned for hosts and workers and learns it again (JK-FWEA7).
 - At a group root the build right after the first is 1.7 s, no longer 4.5 s: refreshing `AGENTS.md` after a build and `project/info` start no pack host for what the workspace and the plan cache already know (JK-XHNTM), and only the job that downloads a pack host's runtime says "downloading" (JK-71W0D).
 
+**Fixed.**
+- A Java test JVM that runs out of heap is run again on a larger one even when closing its command channel fails of the same heap: it died of "Self-suppression not permitted", which jk did not read as a heap death (JK-GPVYB).
+
 ## 0.71.1
 
 **Upgrading from 0.71.0.** This release cannot be reached by `jk self update` from 0.71.0 or

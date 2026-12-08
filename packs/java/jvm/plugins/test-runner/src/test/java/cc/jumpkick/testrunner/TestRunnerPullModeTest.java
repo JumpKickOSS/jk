@@ -3,6 +3,7 @@ package cc.jumpkick.testrunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
@@ -39,6 +40,30 @@ class TestRunnerPullModeTest {
         int exit = TestRunner.runPullMode(args(dir), recording(events), reader("PING\nDONE\n"));
         assertThat(exit).isZero();
         assertThat(events).containsExactly(EventType.READY);
+    }
+
+    /**
+     * A JVM out of heap throws the one OutOfMemoryError instance it keeps for the purpose, from the
+     * session and again from the channel's close: the worker dies of that error, whose words the
+     * driver reads as a heap death, not of "Self-suppression not permitted".
+     */
+    @Test
+    void the_heap_error_comes_out_when_the_channel_close_throws_it_too(@TempDir Path dir) {
+        OutOfMemoryError heap = new OutOfMemoryError("Java heap space");
+        BufferedReader channel = new BufferedReader(new StringReader("")) {
+            @Override
+            public String readLine() {
+                throw heap;
+            }
+
+            @Override
+            public void close() {
+                throw heap;
+            }
+        };
+        Throwable thrown =
+                catchThrowable(() -> TestRunner.runPullMode(args(dir), recording(new ArrayList<>()), channel));
+        assertThat(thrown).isSameAs(heap);
     }
 
     /** The channel's token comes from the environment; the command line names only the address. */
