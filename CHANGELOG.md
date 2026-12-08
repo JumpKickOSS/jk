@@ -40,6 +40,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   waited, under the catalog's lock, for its pack host to get memory that the other workspaces'
   hosts held while they waited on that lock. A host now starts before the lock is taken, and a
   host asked to exit while it was starting exits once its first request ends.
+- **A group root's build under a small memory budget stopped for good.** With `JK_MEMORY_BUDGET=4g`
+  (an 8 GiB machine's default) jk-examples' first root build waited forever: a step's processes
+  waited in line behind leases that waited for the host or worker that step held. A lease that a
+  held host or worker waits for now goes first, and never waits for room that only the line frees.
 - **`jk code query` finds code by the words a person uses again.** It matched a question's words
   only against whole symbol names and walked one hop, so it named the answer for 5 of jk-examples'
   10 agent-graph questions. It now ranks declarations by the words of their names (`WEEKEND_PERCENT`

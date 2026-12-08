@@ -319,41 +319,60 @@ func (w *leaseWaiter) owner() string {
 // to, each counted once. Under the lock.
 func (w *leaseWaiter) ancestors() (bytes, heaps int64) {
 	seen := map[*leaseWaiter]bool{}
-	count := func(p *leaseWaiter) {
-		if p == nil || seen[p] || p.released || !p.granted {
-			return
+	w.eachServed(func(p *leaseWaiter) {
+		if !seen[p] {
+			seen[p] = true
+			bytes = satAdd(bytes, p.d.Bytes+p.excess())
+			heaps = satAdd(heaps, p.heap())
 		}
-		seen[p] = true
-		bytes = satAdd(bytes, p.d.Bytes+p.excess())
-		heaps = satAdd(heaps, p.heap())
-	}
-	for p := w.parent; p != nil; p = p.parent {
-		count(p)
-	}
-	for _, h := range w.holding {
-		for p := h; p != nil; p = p.parent {
-			count(p)
-		}
-	}
+	})
 	return bytes, heaps
 }
 
-// servedBy reports whether h is one of w's ancestors or a lease its requester holds (or one of
-// theirs): a lease that goes only once w is answered. Under the lock.
-func (w *leaseWaiter) servedBy(h *leaseWaiter) bool {
+// eachServed calls f on each held lease that goes only once w is answered: its ancestors and the
+// leases its requester holds while it waits, and theirs (a lease may come more than once). Under
+// the lock.
+func (w *leaseWaiter) eachServed(f func(*leaseWaiter)) {
 	for p := w.parent; p != nil; p = p.parent {
-		if p == h {
-			return true
+		if p.granted && !p.released {
+			f(p)
 		}
 	}
-	for _, x := range w.holding {
-		for p := x; p != nil; p = p.parent {
-			if p == h {
-				return true
+	for _, h := range w.holding {
+		for p := h; p != nil; p = p.parent {
+			if p.granted && !p.released {
+				f(p)
 			}
 		}
 	}
-	return false
+}
+
+// serves reports whether held leases wait for w: a child of a held lease (Demand.Parent) or a lease
+// asked for while its requester holds others (Demand.Holding).
+func (w *leaseWaiter) serves() bool { return w.parent != nil || len(w.holding) > 0 }
+
+// stuck is the room a lease that serves held leases never waits for (JK-VEZWM): the leases it
+// serves, and the held leases that the other queued leases serve. Such room comes back only once
+// a lease in the line is granted (a host's lease goes once the executions it serves end, and they
+// wait for their children's leases), so a wait for it is a wait for the line itself: two hosts
+// each serving an execution that waits for room the other holds waited for good. The set holds
+// each lease once, with what it is charged and may grow to. Under the lock.
+func (l *Leases) stuck(w *leaseWaiter) (set map[*leaseWaiter]bool, bytes, heaps int64) {
+	set = map[*leaseWaiter]bool{}
+	add := func(p *leaseWaiter) {
+		if !set[p] {
+			set[p] = true
+			bytes = satAdd(bytes, p.d.Bytes+p.excess())
+			heaps = satAdd(heaps, p.heap())
+		}
+	}
+	w.eachServed(add)
+	for _, q := range l.queue {
+		if q != w && !q.cancelled {
+			q.eachServed(add)
+		}
+	}
+	return set, bytes, heaps
 }
 
 // heap is w's ceiling, or none while it is a resident between requests.
@@ -673,11 +692,11 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 		l.mu.Unlock()
 		return nil, err
 	}
-	head := len(l.queue) == 0 && l.admit(w, l.others())
+	head := l.firstInLine(w) && l.admit(w, l.others())
 	if head {
 		l.take(w)
 	} else {
-		l.queue = append(l.queue, w)
+		l.enqueue(w, false)
 		l.changed()
 	}
 	l.mu.Unlock()
@@ -785,6 +804,35 @@ func (l *Leases) removeQueued(w *leaseWaiter) {
 			return
 		}
 	}
+}
+
+// firstInLine reports whether w would be first in line: nothing waits, or w serves held leases and
+// nothing that does waits. Under the lock.
+func (l *Leases) firstInLine(w *leaseWaiter) bool {
+	return len(l.queue) == 0 || w.serves() && !l.queue[0].serves()
+}
+
+// enqueue puts w in line. A lease that serves held leases (a child of a host's or worker's lease,
+// or one asked for while holding others) goes ahead of every lease that does not, behind those
+// already waiting: the leases it serves, and the room they hold, go only once it is granted, so a
+// lease ahead of it that waits for that room would wait for good (JK-VEZWM: a host start at the
+// head waited for a busy host asked to yield, whose executions' children waited behind it). front
+// puts w first of its kind (a tentative grant the shared file refused). Under the lock.
+func (l *Leases) enqueue(w *leaseWaiter, front bool) {
+	serving := 0
+	for serving < len(l.queue) && l.queue[serving].serves() {
+		serving++
+	}
+	at := len(l.queue)
+	switch {
+	case w.serves() && front:
+		at = 0
+	case w.serves() || front:
+		at = serving
+	}
+	l.queue = append(l.queue, nil)
+	copy(l.queue[at+1:], l.queue[at:])
+	l.queue[at] = w
 }
 
 // CancelGroup drops every queued lease of group. Held leases stay; their holders release them.
@@ -906,15 +954,18 @@ func (l *Leases) reclaimFor(head *leaseWaiter) {
 	budget := l.CapacityBytes()
 	bytesShort := head.d.Bytes - (budget - l.hostCharged())
 	heapsShort := l.heaps() + head.d.Ceiling - l.ceiling(budget)
-	if head.parent != nil || len(head.holding) > 0 {
-		// Short only of what other holders take of the room its own leave (fitsBesideItsOwn).
-		bytes, heaps := head.ancestors()
+	var stuck map[*leaseWaiter]bool
+	if head.serves() {
+		// Short only of what other holders take of the room the stuck leases leave
+		// (fitsBesideItsOwn); those are never asked: they go once the line moves.
+		var bytes, heaps int64
+		stuck, bytes, heaps = l.stuck(head)
 		bytesShort = max(0, l.hostCharged()-bytes) + head.d.Bytes - max(budget-bytes, head.d.Bytes)
 		heapsShort = max(0, l.heaps()-heaps) + head.d.Ceiling - max(l.ceiling(budget)-heaps, head.d.Ceiling)
 	}
 	var bytesLeft, heapsLeft int64
 	for _, w := range l.held {
-		if w.d.Resident == nil || head.servedBy(w) {
+		if w.d.Resident == nil || stuck[w] {
 			continue
 		}
 		b, h := w.d.Bytes+w.excess(), w.heap()
@@ -935,7 +986,7 @@ func (l *Leases) reclaimFor(head *leaseWaiter) {
 			break
 		}
 		h := w.heap()
-		if w.d.Resident == nil || w.yieldAsked || (bytesShort <= 0 && h == 0) || head.servedBy(w) {
+		if w.d.Resident == nil || w.yieldAsked || (bytesShort <= 0 && h == 0) || stuck[w] {
 			continue
 		}
 		w.yieldAsked = true
@@ -957,7 +1008,7 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 		return false
 	}
 	budget := l.CapacityBytes()
-	if (w.parent != nil || len(w.holding) > 0) && l.fitsBesideItsOwn(w, budget, others) {
+	if w.serves() && l.fitsBesideItsOwn(w, budget, others) {
 		w.overbooked = false
 		return true
 	}
@@ -979,13 +1030,16 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 }
 
 // fitsBesideItsOwn reports whether w, a child lease or one whose requester holds others, fits in
-// what its ancestors and those leases leave, counting only what other holders take of it: they go
-// only once w is answered, so room they hold is never waited for, even when they hold the whole
-// budget or ceiling (a host resident past its lease, a host whose ceiling is most of what held
-// leases may grow to); then w runs once nothing else holds room, and the ledger charges what its
-// processes hold. Room other holders take is waited for. Under the lock.
+// what the stuck leases leave (its ancestors and those leases, and the held leases the other queued
+// leases serve: stuck), counting only what other holders take of it: the stuck leases go only once
+// the line moves, so room they hold is never waited for, even when they hold the whole budget or
+// ceiling (a host resident past its lease, a host whose ceiling is most of what held leases may
+// grow to, hosts each serving an execution that waits); then w runs once nothing else holds room,
+// and the ledger charges what its processes hold. Room other holders take is waited for, and a
+// lease granted so is one of them for the next: such grants past the room run one at a time.
+// Under the lock.
 func (l *Leases) fitsBesideItsOwn(w *leaseWaiter, budget int64, others HostReading) bool {
-	bytes, heaps := w.ancestors()
+	_, bytes, heaps := l.stuck(w)
 	charged := satAdd(l.charged(), max(0, others.Bytes))
 	otherBytes, otherHeaps := max(0, charged-bytes), max(0, l.heaps()-heaps)
 	return satAdd(otherBytes, w.d.Bytes) <= max(budget-bytes, w.d.Bytes) &&
@@ -1031,7 +1085,7 @@ func (l *Leases) confirm(w *leaseWaiter) bool {
 		if stands {
 			l.take(w)
 		} else {
-			l.queue = append([]*leaseWaiter{w}, l.queue...)
+			l.enqueue(w, true)
 		}
 		l.version++
 		seq = l.version
