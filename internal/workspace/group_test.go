@@ -109,18 +109,6 @@ func TestGroupErrors(t *testing.T) {
 		{"a glob with no project",
 			map[string]string{"jk.toml": "[workspaces]\nmembers = [\"examples/*\"]\n", "examples/empty/": ""},
 			"<dir>/jk.toml:2:12: [workspaces] members entry `examples/*` matches no directory with a jk.toml or a file a pack recognises"},
-		{"after names no member",
-			map[string]string{"jk.toml": "[workspaces]\nmembers = [\"libs\"]\n[workspaces.after]\nnope = [\"libs\"]\n"},
-			"<dir>/jk.toml:4:1: [workspaces.after] `nope` names no member"},
-		{"after waits for no member",
-			map[string]string{"jk.toml": "[workspaces]\nmembers = [\"libs\"]\n[workspaces.after]\nlibs = [\"nope\"]\n"},
-			"<dir>/jk.toml:4:9: [workspaces.after] `libs`: `nope` names no member"},
-		{"after itself",
-			map[string]string{"jk.toml": "[workspaces]\nmembers = [\"libs\"]\n[workspaces.after]\nlibs = [\"libs\"]\n"},
-			"<dir>/jk.toml:4:1: [workspaces.after] `libs` runs after itself"},
-		{"after is not a list",
-			map[string]string{"jk.toml": "[workspaces]\nmembers = [\"libs\"]\n[workspaces.after]\nlibs = \"x\"\n"},
-			"<dir>/jk.toml:4:1: [workspaces.after] `libs` must be an array of strings"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -144,41 +132,5 @@ func TestGroupMissingMember(t *testing.T) {
 	}
 	if len(g.Missing) != 1 || g.Missing[0].Value != "gone" || len(g.Members) != 1 {
 		t.Fatalf("missing %+v members %+v", g.Missing, g.Members)
-	}
-}
-
-// [workspaces.after]: a member (path or glob) runs after the members it names; a selection brings
-// them, an excluded one included, and they come first in the run's order.
-func TestGroupAfter(t *testing.T) {
-	root := groupTree(t, map[string]string{"jk.toml": `[workspaces]
-members = ["libs", "apps/*", "tools"]
-exclude = [{ path = "apps/android", reason = "downloads the Android SDK" }]
-
-[workspaces.after]
-"apps/*" = ["tools"]
-libs = ["apps/android"]
-`})
-	g, err := LoadGroup(root, LoadOptions{Claims: testClaims(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string][]string{"apps/android": {"tools"}, "apps/web": {"tools"}, "libs": {"apps/android"}}
-	if !reflect.DeepEqual(g.After, want) {
-		t.Fatalf("after %v, want %v", g.After, want)
-	}
-	for _, tc := range []struct {
-		names []string
-		want  []string
-	}{
-		{nil, []string{"tools", "apps/android", "libs", "apps/web"}},
-		{[]string{"acme-web"}, []string{"tools", "apps/web"}},
-	} {
-		sel, err := g.Select("", tc.names, g.After)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := paths(sel.Run); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("select %v: run %v, want %v", tc.names, got, tc.want)
-		}
 	}
 }

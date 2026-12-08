@@ -278,12 +278,6 @@
     "GroupMember": {
       "additionalProperties": false,
       "properties": {
-        "after": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "dir": {
           "type": "string"
         },

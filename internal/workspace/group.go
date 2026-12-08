@@ -20,9 +20,7 @@ type Group struct {
 	Missing []Entry
 	// Profiles maps a root profile to the member patterns its include adds back.
 	Profiles map[string][]string
-	// After maps a member's path to the member paths it runs after ([workspaces.after]).
-	After map[string][]string
-	prune []string
+	prune    []string
 }
 
 // GroupMember is one workspace (or single project) a group lists.
@@ -124,33 +122,6 @@ func LoadGroup(root string, opts LoadOptions) (*Group, error) {
 		}
 		g.Members = append(g.Members, gm)
 	}
-	for _, a := range m.Group.After {
-		members := matchingPaths(a.Member, paths, opts.Prune)
-		if len(members) == 0 {
-			return nil, errorf(a.Pos, "[workspaces.after] `%s` names no member", a.Member)
-		}
-		var after []string
-		for _, e := range a.After {
-			got := matchingPaths(e.Value, paths, opts.Prune)
-			if len(got) == 0 {
-				return nil, errorf(e.Pos, "[workspaces.after] `%s`: `%s` names no member", a.Member, e.Value)
-			}
-			after = append(after, got...)
-		}
-		if g.After == nil {
-			g.After = map[string][]string{}
-		}
-		for _, p := range members {
-			for _, q := range after {
-				if q == p {
-					return nil, errorf(a.Pos, "[workspaces.after] `%s` runs after itself", p)
-				}
-				if !slices.Contains(g.After[p], q) {
-					g.After[p] = append(g.After[p], q)
-				}
-			}
-		}
-	}
 	var excluded []string
 	for _, gm := range g.Members {
 		if gm.Excluded() {
@@ -226,7 +197,7 @@ func (g *Group) IncludedBy(m GroupMember) string {
 
 // GroupSelection is what a root verb runs.
 type GroupSelection struct {
-	// Run is the members to run, in the listed order, each after the members it runs after.
+	// Run is the members to run, each after the members it depends on.
 	Run []GroupMember
 	// Skipped is the excluded members left out, each with its reason.
 	Skipped []GroupMember

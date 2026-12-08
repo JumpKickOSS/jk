@@ -277,8 +277,7 @@ type GroupResult struct {
 	// RootProfile: Profile is one of the root's profiles, spent on the selection; the members'
 	// jobs do not get it.
 	RootProfile bool `json:"rootProfile,omitempty"`
-	// Run is the members to run, each its own job, all at once but for After, printed in this
-	// order (a member's After come before it).
+	// Run is the members to run, each its own job, in this order.
 	Run []GroupMember `json:"run,omitempty"`
 	// Skipped is the excluded members the selection leaves out, each with its reason.
 	Skipped []GroupMember `json:"skipped,omitempty"`
@@ -295,7 +294,4 @@ type GroupMember struct {
 	// IncludedBy is the root profile whose include adds it back ("": none).
 	ExcludedBecause string `json:"excludedBecause,omitempty"`
 	IncludedBy      string `json:"includedBy,omitempty"`
-	// After is the paths of the members whose runs must end, each a success, before this one
-	// starts ([workspaces.after]); one that fails leaves this one unrun.
-	After []string `json:"after,omitempty"`
 }

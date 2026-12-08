@@ -11,9 +11,8 @@ import (
 )
 
 // Group answers workspace/group: the members a verb at the group root in.Dir runs, each its own
-// job, in the order the root lists them, each with the members it runs after ([workspaces.after];
-// the core reads no language's dependencies between members, so the root says which wait), and the
-// excluded members the selection leaves out. A selected member brings the members it runs after.
+// job, in the order the root lists them (the core reads no language's dependencies between
+// members, so the list's order is the run's), and the excluded members the selection leaves out.
 // A -p naming one of the root's profiles adds the members its include names back; any other is
 // left for the members' jobs. A literal member entry with no project in its directory refuses
 // the run: the list is wrong.
@@ -35,12 +34,12 @@ func (p *Pipeline) Group(_ context.Context, in protocol.GroupParams) (protocol.G
 	if _, ok := g.Profiles[in.Profile]; ok && in.Profile != "" {
 		profile, res.RootProfile = in.Profile, true
 	}
-	sel, err := g.Select(profile, in.Members, g.After)
+	sel, err := g.Select(profile, in.Members, nil)
 	if err != nil {
 		return protocol.GroupResult{}, rpc.Errorf(rpc.CodeInvalidParams, "%v", err)
 	}
 	wire := func(m workspace.GroupMember) protocol.GroupMember {
-		return protocol.GroupMember{Path: m.Path, Dir: m.Dir, Name: m.Name, ExcludedBecause: m.ExcludedBecause, IncludedBy: g.IncludedBy(m), After: g.After[m.Path]}
+		return protocol.GroupMember{Path: m.Path, Dir: m.Dir, Name: m.Name, ExcludedBecause: m.ExcludedBecause, IncludedBy: g.IncludedBy(m)}
 	}
 	for _, m := range sel.Run {
 		res.Run = append(res.Run, wire(m))
