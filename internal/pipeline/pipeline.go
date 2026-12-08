@@ -286,7 +286,6 @@ func journalOptions() journal.Options {
 	}
 }
 
-// Packs names the packs this pipeline serves.
 // PackAgents is each loaded pack's agents directory (pack.json "agents"), absolute, by pack; a
 // pack that names none is absent.
 func (p *Pipeline) PackAgents() map[string]string {
@@ -299,6 +298,27 @@ func (p *Pipeline) PackAgents() map[string]string {
 	return out
 }
 
+// MemberPacks is the root of the workspace holding dir and the packs its members build with, in
+// member order, each once: what the workspace's manifests and native files say, asking no pack.
+// An error is a workspace that does not load.
+func (p *Pipeline) MemberPacks(dir string) (string, []string, error) {
+	e, _, err := p.workspace(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	w, _ := e.current()
+	var used []string
+	for _, m := range w.MemberInfos() {
+		for _, pk := range m.Packs {
+			if !slices.Contains(used, pk) {
+				used = append(used, pk)
+			}
+		}
+	}
+	return e.root, used, nil
+}
+
+// Packs names the packs this pipeline serves.
 func (p *Pipeline) Packs() []string {
 	var out []string
 	for _, d := range p.descs {

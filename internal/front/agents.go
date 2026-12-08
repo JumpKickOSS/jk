@@ -19,6 +19,13 @@ type packAgents interface {
 	PackAgents() map[string]string
 }
 
+// memberPacks is the workspace root holding a directory and the packs its members build with,
+// from the workspace alone (internal/pipeline MemberPacks): the texts need no pack's reading of a
+// member, so writing them starts no pack host.
+type memberPacks interface {
+	MemberPacks(dir string) (string, []string, error)
+}
+
 // agentsService answers agents/setup and agents/skill, and refreshes AGENTS.md after a build: the
 // texts name what the MCP tool set serves, and each pack the workspace builds with adds its part.
 type agentsService struct {
@@ -71,24 +78,13 @@ func packPages(packs []agents.Pack) []tools.PackPage {
 }
 
 // root is the workspace root dir is in, else dir itself; and the packs its members build with.
-func (a *agentsService) root(ctx context.Context, dir string) (string, []string) {
-	root := dir
-	if a.f.cfg.Pipeline != nil {
-		if r, err := a.f.cfg.Pipeline.Root(dir); err == nil && r != "" {
-			root = r
+func (a *agentsService) root(dir string) (string, []string) {
+	if mp, ok := a.f.cfg.Pipeline.(memberPacks); ok && a.f.cfg.Pipeline != nil {
+		if r, used, err := mp.MemberPacks(dir); err == nil && r != "" {
+			return r, used
 		}
 	}
-	var used []string
-	if card, err := (&mcpBackends{f: a.f}).Card(ctx, root); err == nil {
-		for _, m := range card.Members {
-			for _, p := range m.Packs {
-				if !slices.Contains(used, p) {
-					used = append(used, p)
-				}
-			}
-		}
-	}
-	return root, used
+	return dir, nil
 }
 
 // caps is what the tool set serves an agent.
@@ -116,7 +112,7 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 		}
 		root = filepath.Clean(p.Home)
 	} else {
-		root, used = a.root(ctx, p.Dir)
+		root, used = a.root(p.Dir)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -175,31 +171,22 @@ func (a *agentsService) AgentsSkill(_ context.Context, p protocol.AgentsSkillPar
 }
 
 // refresh rewrites jk's section of the workspace's AGENTS.md after a build, where the file has
-// one (as the earlier client did after every build), so it follows the tools and packs.
+// one (as the earlier client did after every build), so it follows the tools and packs. The packs
+// come from the workspace itself: no pack host is asked.
 func (a *agentsService) refresh(dir string) {
-	root := dir
-	if a.f.cfg.Pipeline != nil {
-		if r, err := a.f.cfg.Pipeline.Root(dir); err == nil && r != "" {
-			root = r
-		}
-	}
-	b, err := os.ReadFile(filepath.Join(root, agents.GuideFile))
-	if err != nil || !strings.Contains(string(b), agents.Begin) {
+	mp, ok := a.f.cfg.Pipeline.(memberPacks)
+	if !ok || a.f.cfg.Pipeline == nil {
 		return
 	}
 	// A workspace that does not load (the build just refused it) is not written into: the section
 	// would be written for packs the workspace does not name.
-	card, err := (&mcpBackends{f: a.f}).Card(context.Background(), root)
-	if err != nil {
+	root, used, err := mp.MemberPacks(dir)
+	if err != nil || root == "" {
 		return
 	}
-	var used []string
-	for _, m := range card.Members {
-		for _, p := range m.Packs {
-			if !slices.Contains(used, p) {
-				used = append(used, p)
-			}
-		}
+	b, err := os.ReadFile(filepath.Join(root, agents.GuideFile))
+	if err != nil || !strings.Contains(string(b), agents.Begin) {
+		return
 	}
 	c, err := agents.RefreshGuide(root, agents.Section(a.caps(), a.workspacePacks(used)))
 	if err == nil && c == agents.Updated {

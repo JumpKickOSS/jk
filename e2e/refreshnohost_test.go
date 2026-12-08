@@ -1,0 +1,130 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/protocol"
+)
+
+// projectInfo is jkd's project/info for one member of the workspace at dir, as its JSON.
+func (e *env) projectInfo(dir, member string) string {
+	e.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	conn, _, err := transport.Dial(ctx, transport.DialOptions{Home: e.home, Purpose: protocol.PurposeConnect, Version: "0.0.0-dev"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer conn.Close()
+	var info protocol.ProjectInfo
+	if err := conn.Call(ctx, "project/info", protocol.ProjectInfoParams{Dir: dir, Member: member}, &info); err != nil {
+		e.t.Fatal(err)
+	}
+	b, err := json.Marshal(info)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return string(b)
+}
+
+// hostWatch records every Java pack host pid jkd lists while it runs (a host idles out after
+// 1.5 s here, so a 100 ms poll sees any that starts).
+type hostWatch struct {
+	stop chan struct{}
+	done sync.WaitGroup
+	mu   sync.Mutex
+	pids []int
+}
+
+func watchHosts(e *env) *hostWatch {
+	w := &hostWatch{stop: make(chan struct{})}
+	w.done.Add(1)
+	go func() {
+		defer w.done.Done()
+		for {
+			if pid := javaHostQuiet(e); pid != 0 {
+				w.mu.Lock()
+				w.pids = append(w.pids, pid)
+				w.mu.Unlock()
+			}
+			select {
+			case <-w.stop:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}()
+	return w
+}
+
+func (w *hostWatch) end() []int {
+	close(w.stop)
+	w.done.Wait()
+	return w.pids
+}
+
+// After a build, refreshing AGENTS.md and answering project/info start no Java pack host for
+// what the workspace and the plan cache already know (JK-XHNTM: in a group root the refresh after
+// every build job was 29-30 of the second build's 33-34 host starts): project/info answered from
+// the plan cache is byte-identical to the live host's answer, and a no-op build after the host
+// idled out, with its AGENTS.md refresh, starts none.
+func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=1500", "JK_PLAN_CACHE_DEBUG=1")
+	dir := fixture(t, "javatrio")
+	guide := filepath.Join(dir, agents.GuideFile)
+	write(t, guide, "# trio\n\n"+agents.Begin+"\n"+agents.End+"\n")
+	build := []string{"-O", "jsonl", "build", "-S"}
+	if r := firstJavaBuild(t, e, dir, build...); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	if r := e.jk(dir, build...); r.code != 0 { // the lock was written by the first: now frozen
+		t.Fatalf("second build: %s", r)
+	}
+	// The refresh after the builds wrote the Java pack's lines into the section.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		b, _ := os.ReadFile(guide)
+		if strings.Contains(string(b), "## JumpKick") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("AGENTS.md was not refreshed:\n%s", b)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	waitHostGone(t, e)
+	w := watchHosts(e)
+	cached := e.projectInfo(dir, "lib")
+	if r := e.jk(dir, build...); r.code != 0 {
+		t.Fatalf("no-op build: %s", r)
+	}
+	time.Sleep(3 * time.Second) // the refresh runs after the job; a host it started would show
+	if pids := w.end(); len(pids) != 0 {
+		t.Fatalf("project/info or the no-op build and its AGENTS.md refresh started a host (pids %v); jkd's plan cache said:\n%s", pids, planCacheLog(e))
+	}
+
+	// The live answer: a comment in lib's manifest moves its stamp, not its tables, so the cached
+	// read is not reused and the host is started and asked.
+	man := filepath.Join(dir, "lib", "jk.toml")
+	m, _ := os.ReadFile(man)
+	write(t, man, string(m)+"\n# a comment the parsed tables do not show\n")
+	w = watchHosts(e)
+	live := e.projectInfo(dir, "lib")
+	if pids := w.end(); len(pids) == 0 && javaHost(e.daemonStatus()) == nil {
+		t.Fatalf("project/info after a manifest edit did not ask the host; jkd's plan cache said:\n%s", planCacheLog(e))
+	}
+	if cached != live {
+		t.Fatalf("project/info from the plan cache differs from the host's:\n%s\n%s", cached, live)
+	}
+}

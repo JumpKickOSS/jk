@@ -126,7 +126,7 @@ func (pm priceModel) known(n *sched.Node) (time.Duration, bool) {
 func (pm priceModel) Price(n *sched.Node) (time.Duration, bool) { return pm.known(n) }
 
 // ProjectInfo implements daemon.ProjectReader from the workspace and, for the member asked for (or
-// the one holding dir), its pack's reading of it.
+// the one holding dir), its pack's reading of it (the plan cache's when its inputs are unmoved).
 func (p *Pipeline) ProjectInfo(ctx context.Context, in protocol.ProjectInfoParams) (protocol.ProjectInfo, error) {
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
@@ -158,15 +158,16 @@ func (p *Pipeline) ProjectInfo(ctx context.Context, in protocol.ProjectInfoParam
 	if m.Primary == "" {
 		return info, nil
 	}
-	h, err := mgr.Host(m.Primary)
-	if err != nil {
+	if _, err := mgr.Host(m.Primary); err != nil {
 		return info, nil
 	}
 	params, err := w.MemberRead(m.ID, m.Primary)
 	if err != nil {
 		return info, err
 	}
-	rd, err := h.ReadMember(ctx, params)
+	// Through the plan cache: a member a build planned with unmoved inputs is read without its
+	// pack's host.
+	rd, err := mgr.ReadMember(ctx, m.Primary, params)
 	if err != nil {
 		return info, err
 	}

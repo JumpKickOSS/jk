@@ -923,3 +923,69 @@ func TestPlanCacheReplayLeavesTheReadsOut(t *testing.T) {
 		t.Fatalf("after the plan's read changed: asked %d, want the plan alone (1)", p.Asked)
 	}
 }
+
+// memberReadOf is the member/read request a plan sends for mem.
+func memberReadOf(mem Member) protocol.MemberReadParams {
+	return protocol.MemberReadParams{Member: mem.ID, Dir: mem.Dir, Name: mem.Name, Version: mem.Version, Description: mem.Description,
+		Tables: mem.Tables, RootTables: mem.RootTables, NativeFiles: mem.NativeFiles, Workspace: mem.Workspace}
+}
+
+// A member read outside a plan (project/info, the AGENTS.md card) after a build planned it is the
+// plan's answer, byte for byte what the live host says, with no host started once it idled out;
+// when a declared input moved, the host is started and asked, as a plan would (JK-XHNTM: 29-30 of
+// a group root's 33-34 host starts in the build after its first were these reads).
+func TestReadMemberThroughThePlanCache(t *testing.T) {
+	defer setRacyWindow(0)()
+	w, calls := planCacheWSIdle(t, `{"files":[{"path":"jk.toml"}]}`, 200, func(_ *ws, c *Config) { c.HostIdle = 0 })
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n", "jk.toml": "[toy]\n"})
+	w.plan(lib)
+	h, err := w.m.Host("toy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := h.ReadMember(context.Background(), memberReadOf(lib))
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveJSON, _ := json.Marshal(live)
+	deadline := time.Now().Add(10 * time.Second)
+	for w.m.Status()[0].Running {
+		if time.Now().After(deadline) {
+			t.Fatal("the idle host never exited")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	hostCalls(t, calls)
+	starts := w.m.Status()[0].Starts
+
+	cases := []struct {
+		name   string
+		change func()
+		asked  bool // the host is started and asked
+	}{
+		{name: "unchanged", change: func() {}},
+		{name: "unchanged again", change: func() {}},
+		{name: "a declared input moved", change: func() { w.write("lib", "jk.toml", "[toy]\nx = 2\n") }, asked: true},
+	}
+	for _, c := range cases {
+		c.change()
+		got, err := w.m.ReadMember(context.Background(), "toy", memberReadOf(lib))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		gotJSON, _ := json.Marshal(got)
+		hc, st := hostCalls(t, calls), w.m.Status()[0].Starts
+		if !c.asked {
+			if string(gotJSON) != string(liveJSON) {
+				t.Errorf("%s: the cached read differs from the live host's:\n%s\n%s", c.name, gotJSON, liveJSON)
+			}
+			if len(hc) != 0 || st != starts {
+				t.Errorf("%s: host calls %v, starts %d (before %d)", c.name, hc, st, starts)
+			}
+			continue
+		}
+		if !slices.Contains(hc, "member/read") || st != starts+1 {
+			t.Errorf("%s: host calls %v, starts %d (before %d): the moved input was not read again", c.name, hc, st, starts)
+		}
+	}
+}

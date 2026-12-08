@@ -203,6 +203,33 @@ func (m *Manager) Prime(plan *Plan, pack string) error {
 // ErrStalePlan is a plan whose cached answers a host no longer gives (Prime).
 var ErrStalePlan = errors.New("the plan's cached answers are stale")
 
+// ReadMember is member/read for one member outside a plan (project/info), through the plan cache:
+// a plan's answer for the same request is reused under the plan's own rule (the same request to a
+// pack of the same identity, every input it depends on unmoved), so reading a member a build just
+// planned starts no host. Otherwise the host is asked, and its answer kept as a plan's would be.
+// The manager's offline setting is part of the request, as in a plan.
+func (m *Manager) ReadMember(ctx context.Context, pack string, params protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+	var r protocol.MemberReadResult
+	h, err := m.Host(pack)
+	if err != nil {
+		return r, err
+	}
+	params.Offline = params.Offline || m.cfg.Offline
+	d, err := h.planDescriptor(ctx)
+	if err != nil {
+		return r, err
+	}
+	ident := ""
+	if h.planCacheDecl(d) != nil {
+		ident = m.packIdentity(h, d)
+	}
+	ps := &planSession{bypass: m.cfg.NoPlanCache, deferred: map[string][]deferredCall{}}
+	_, err = m.planCall(ps, h, d, ident, "member/read", []string{params.Dir}, params, &r,
+		true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
+		func() *protocol.PlanReads { return r.Reads })
+	return r, err
+}
+
 func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*Plan, error) {
 	if len(req.Members) == 0 {
 		return nil, errors.New("plan: no members")
