@@ -2330,7 +2330,7 @@ s). macOS and Windows not run.
 
 **The pack and worker contracts** (review K1–K9, branch `contracts`; `protocol/README.md`,
 `docs/writing-a-pack.md`). Done, each with a test that failed before:
-- *Version.* `pack/2` in both handshakes, required; jkd refuses another version or none. Before
+- *Version.* `pack/3` in both handshakes, required; jkd refuses another version or none. Before
   1.0 jkd and its packs change together, so nothing reads an earlier version (`protocol/README.md`).
 - *Where inputs and outputs live (K1).* Path and glob inputs relative to the workspace root
   (`base: workspace`, keyed `//<path>`), glob `exclude`; outputs in the source tree (`base:
@@ -2449,7 +2449,7 @@ TypeScript 7.1 API in bulk (nest, 1,841 files: 8.0–8.2 s, 2.4 GiB peak; the 6.
 package manager's scripts as keyed actions; plain JavaScript compiler-inferred plus runtime answers.
 Nothing of it is built.
 
-**Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/2`) but not
+**Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/3`) but not
 frozen.
 
 **Kotlin, Scala and Groovy (branch `langs`, worker C2, 2026-11-28; `e2e/BENCH.md` "Branch

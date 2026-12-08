@@ -25,7 +25,7 @@ func TestWorkspaceMembers(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "go.work"), []byte(c.work), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		r, err := workspaceMembers(context.Background(), protocol.WorkspaceMembersParams{Dir: dir, File: "go.work"})
+		r, err := workspaceMembers(context.Background(), protocol.WorkspaceMembersParams{Root: dir, File: "go.work"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -33,7 +33,7 @@ func TestWorkspaceMembers(t *testing.T) {
 			t.Errorf("%q: members %v diagnostics %v", c.work, r.Members, r.Diagnostics)
 		}
 	}
-	if _, err := workspaceMembers(context.Background(), protocol.WorkspaceMembersParams{Dir: dir, File: "package.json"}); err == nil {
+	if _, err := workspaceMembers(context.Background(), protocol.WorkspaceMembersParams{Root: dir, File: "package.json"}); err == nil {
 		t.Error("another file was taken")
 	}
 	if !slices.Contains(New(Options{}).Descriptor().Methods, "workspace/members") {

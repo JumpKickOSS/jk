@@ -208,7 +208,7 @@ func TestContract(t *testing.T) {
 	jkd, w, done := connect(t, p)
 	host := protocol.Platform{OS: runtimeOS(), Arch: runtimeArch()}
 
-	desc := call[protocol.Descriptor](t, jkd, "pack/describe", protocol.DescribeParams{Contract: protocol.ContractVersion, JkdVersion: "9.9.9", WorkspaceRoot: ws, MemoryBudgetBytes: 1 << 30, Platform: host})
+	desc := call[protocol.Descriptor](t, jkd, "pack/describe", protocol.DescribeParams{Contract: protocol.ContractVersion, JkdVersion: "9.9.9", MemoryBudgetBytes: 1 << 30, Platform: host})
 	if desc.Pack != "go" || desc.Depth != protocol.DepthIntercept || desc.Toolchains[0].Kind != "go" || !slices.Contains(desc.Methods, "graph/extract") {
 		t.Errorf("descriptor %+v", desc)
 	}
@@ -224,7 +224,7 @@ func TestContract(t *testing.T) {
 	}
 	inst := insp.Installs[0]
 
-	mr := call[protocol.MemberReadResult](t, jkd, "member/read", protocol.MemberReadParams{Member: "svc", Dir: mod,
+	mr := call[protocol.MemberReadResult](t, jkd, "member/read", protocol.MemberReadParams{Root: ws, Member: "svc", Dir: mod,
 		Tables: json.RawMessage(`{"go":{"targets":["linux/arm64"],"vet":true}}`), NativeFiles: []string{"go.mod"}})
 	if mr.Name != "example.com/plan" || len(mr.Toolchains) != 1 || mr.Toolchains[0].Request != ">=1.25" || mr.Toolchains[0].Level != "1.25" {
 		t.Errorf("member/read %+v", mr)
@@ -239,12 +239,12 @@ func TestContract(t *testing.T) {
 		t.Errorf("download select %+v", dl)
 	}
 
-	res := call[protocol.ResolveResult](t, jkd, "deps/resolve", protocol.ResolveParams{Mode: "frozen", Members: []string{"svc"}})
+	res := call[protocol.ResolveResult](t, jkd, "deps/resolve", protocol.ResolveParams{Root: ws, Mode: "frozen", Members: []string{"svc"}})
 	if len(res.Packages) != 0 {
 		t.Errorf("resolve of a module without requirements: %+v", res)
 	}
 
-	plan := call[protocol.PlanResult](t, jkd, "plan/actions", protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "svc", Dir: mod}},
+	plan := call[protocol.PlanResult](t, jkd, "plan/actions", protocol.PlanParams{Root: ws, Verb: "build", Members: []protocol.PlanInput{{Member: "svc", Dir: mod}},
 		Request:    &protocol.BuildRequest{Packs: protocol.PackSections{"go": json.RawMessage(`{"short":true}`)}},
 		Toolchains: []protocol.BoundToolchain{{Member: "svc", Toolchain: sel.Toolchain, Home: sel.Home}}, Platform: host})
 	if len(plan.Diagnostics) > 0 {
@@ -289,7 +289,7 @@ func TestContract(t *testing.T) {
 		}
 	}
 
-	coll := call[protocol.CollectResult](t, jkd, "test/collect", protocol.CollectParams{Action: "svc:go:test", Member: "svc", Format: FormatTestJSON, Reports: []string{reports["svc:go:test/report"]}})
+	coll := call[protocol.CollectResult](t, jkd, "test/collect", protocol.CollectParams{Root: ws, Action: "svc:go:test", Member: "svc", Format: FormatTestJSON, Reports: []string{reports["svc:go:test/report"]}})
 	var names []string
 	for _, c := range coll.Cases {
 		names = append(names, strings.Join(c.Test.Container[1:], "/")+"|"+c.Test.Case+"|"+string(c.Outcome))
@@ -300,14 +300,14 @@ func TestContract(t *testing.T) {
 	if !slices.Equal(names, wantCases) {
 		t.Errorf("collected cases %v, want %v", names, wantCases)
 	}
-	vet := call[protocol.CollectResult](t, jkd, "test/collect", protocol.CollectParams{Action: "svc:go:vet", Member: "svc", Format: FormatVetJSON, Reports: []string{reports["svc:go:vet/report"]}})
+	vet := call[protocol.CollectResult](t, jkd, "test/collect", protocol.CollectParams{Root: ws, Action: "svc:go:vet", Member: "svc", Format: FormatVetJSON, Reports: []string{reports["svc:go:vet/report"]}})
 	if len(vet.Diagnostics) != 0 {
 		t.Errorf("vet of a clean module: %+v", vet.Diagnostics)
 	}
 
 	ex := call[struct {
 		Fragments []json.RawMessage `json:"fragments"`
-	}](t, jkd, "graph/extract", protocol.ExtractParams{Tier: "exact", Member: "svc", Files: []string{"svc/lib/lib.go", "svc/cmd/app/main.go"}})
+	}](t, jkd, "graph/extract", protocol.ExtractParams{Root: ws, Tier: "exact", Member: "svc", Files: []string{"svc/lib/lib.go", "svc/cmd/app/main.go"}})
 	if len(ex.Fragments) != 2 {
 		t.Errorf("graph/extract fragments %d", len(ex.Fragments))
 	}
@@ -338,7 +338,7 @@ func TestContract(t *testing.T) {
 		}
 	}
 	write("package orphan\n\nfunc F() int { return \"not an int\" }\n")
-	plan = call[protocol.PlanResult](t, jkd, "plan/actions", protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "svc", Dir: mod}},
+	plan = call[protocol.PlanResult](t, jkd, "plan/actions", protocol.PlanParams{Root: ws, Verb: "build", Members: []protocol.PlanInput{{Member: "svc", Dir: mod}},
 		Request:    &protocol.BuildRequest{SkipTests: true},
 		Toolchains: []protocol.BoundToolchain{{Member: "svc", Toolchain: sel.Toolchain, Home: sel.Home}}, Platform: host})
 	build := actionByID(plan, "svc:go:build")
@@ -453,8 +453,8 @@ func TestGoWorkMember(t *testing.T) {
 	os.WriteFile(filepath.Join(ws, "go.work"), []byte("go 1.26\n\nuse (\n\t./api\n\t../outside\n)\n"), 0o644)
 	p := New(Options{})
 	ctx := context.Background()
-	p.describe(ctx, protocol.DescribeParams{WorkspaceRoot: ws})
-	r, err := p.memberRead(ctx, protocol.MemberReadParams{Member: ".", Dir: ws})
+	p.describe(ctx, protocol.DescribeParams{})
+	r, err := p.memberRead(ctx, protocol.MemberReadParams{Root: ws, Member: ".", Dir: ws})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,11 @@
     "CollectParams": {
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Root of the workspace whose action wrote the reports."
+        },
         "action": {
           "type": "string",
           "minLength": 1
@@ -30,6 +35,7 @@
         }
       },
       "required": [
+        "root",
         "action",
         "member",
         "reports"

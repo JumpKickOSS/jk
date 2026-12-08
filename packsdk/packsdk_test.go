@@ -54,7 +54,7 @@ func TestExecutionEnviron(t *testing.T) {
 			t.Errorf("environ %q keeps %s", got, gone)
 		}
 	}
-	for _, v := range []string{"", "pack/1", "pack/2.1"} {
+	for _, v := range []string{"", "pack/1", "pack/3.1"} {
 		if err := CheckContract(v); err == nil {
 			t.Errorf("%q accepted", v)
 		}

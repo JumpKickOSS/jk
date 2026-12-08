@@ -7,6 +7,11 @@
       "description": "deps/tree, deps/why, deps/outdated (client → jkd with dir; jkd → pack with members and the pack's lock section).",
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The workspace's root (jkd → pack, always): the workspace the request is about."
+        },
         "dir": {
           "type": "string",
           "description": "The project (client → jkd)."
@@ -184,6 +189,11 @@
       "description": "deps/edit: dependencies to declare or remove in a member's manifest; the pack answers the new text of each file, jkd writes it.",
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The workspace's root (jkd → pack, always)."
+        },
         "dir": {
           "type": "string"
         },

@@ -554,7 +554,7 @@ func (p *Pipeline) nativeMembers(packID, dir, file string) ([]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	r, err := h.WorkspaceMembers(ctx, protocol.WorkspaceMembersParams{Dir: dir, File: file})
+	r, err := h.WorkspaceMembers(ctx, protocol.WorkspaceMembersParams{Root: dir, File: file})
 	if err != nil {
 		return nil, err
 	}

@@ -10,7 +10,7 @@ directory is the definition.
 | pack | `jkd` ↔ pack host | the host's stdio | 12 and `$/cancel` |
 | worker | `jkd` ↔ worker | the worker's stdio | 6 and `$/cancel` |
 
-The pack and worker contracts carry a version, `pack/2` (`protocol.ContractVersion`), in both
+The pack and worker contracts carry a version, `pack/3` (`protocol.ContractVersion`), in both
 handshakes (`DescribeParams.contract`, `Descriptor.contract`, `WorkerHelloParams.contract`,
 `WorkerHelloResult.contract`), and jkd refuses a host or worker that answers another version, or
 none, naming both. Before 1.0 jkd and the packs it ships change together: a change that is more
@@ -103,7 +103,7 @@ Direction is sender → receiver. "req" expects a response; "notif" does not.
 | `toolchain/inspect` | jkd → pack | req | Identify installs: home → `toolchain:<kind>:<identity>`, version, vendor, features |
 | `toolchain/select` | jkd → pack | req | A member's request and the lock's `ToolchainPin` → a pin: an installed home, or a download (url, a digest or a checksum file with an optional Ed25519 signature, archive layout) that jkd fetches and verifies; `exact` when only that identity may build |
 | `toolchain/catalog` | jkd → pack | req | For a kind whose catalog says `fromPack`: its downloadable builds as jkd's catalog entries, translated by the pack from an upstream feed (the Java pack: the JetBrains JDK feed). jkd asks at most once per TTL, keeps the answer on disk, and selects from it itself |
-| `member/read` | jkd → pack | req | A member's core fields (`name`, `version`, `description`: core keys, never among the tables), its manifest tables (parsed by jkd), the same tables of the workspace root (`rootTables`, for inheritance: the member's own key wins), native files, and every member of the workspace (`workspace`: id, name, dir, packs, so a pack can name siblings) → name, version, member deps, toolchain requests, declared packages, its project section, diagnostics (which may name a manifest key instead of a location) |
+| `member/read` | jkd → pack | req | The workspace's `root` (as every request about a workspace), a member's core fields (`name`, `version`, `description`: core keys, never among the tables), its manifest tables (parsed by jkd), the same tables of the workspace root (`rootTables`, for inheritance: the member's own key wins), native files, and every member of the workspace (`workspace`: id, name, dir, packs, so a pack can name siblings) → name, version, member deps, toolchain requests, declared packages, its project section, diagnostics (which may name a manifest key instead of a location) |
 | `deps/resolve` | jkd → pack | req | `frozen` / `lock` / `update` (below): resolved packages (with file digests and where to fetch them) and the pack's own lock section, which jkd stores without reading. With `early` (lock mode, online, a pack declaring an early step kind whose `verbs`, when given, name the plan's verb): each member's early resolution is kept as soon as it is decided, its packages fetched and verified first, and said with a `pack/event` of type `early` (`docs/design/early.md`); `early` is not part of the request's identity |
 | `fetch/get` | pack → jkd | req | A document a resolution reads (an index, metadata, a manifest, a file a lock records), by URL and `realm`: jkd fetches it under its credentials (as for package files), proxies and the job's offline setting, writes it under the pack's cache directory and answers the path, or `notFound` (404, 410). Offered when `pack/describe` says `fetch`; the pack never handles a secret |
 | `plan/actions` | jkd → pack | req | Members + request → actions (below). The pack never runs anything here. With `early`: planned from the members' early resolutions while the resolve runs, only the actions of early step kinds, keyed as the final plan keys them; never a resolve, a member without an early resolution refused; no diagnostic shown |
@@ -199,6 +199,15 @@ schema of its sections in its own documentation (the descriptor's `requestSchema
 Java's `jdksDir`,
 `graalHomes`, `graalInstalls`, `debugJvm` and tail args move into `packs.java`; `skipNode` becomes
 `skipKinds: ["node:*"]`.
+
+**Workspaces.** A pack host is the daemon's, not a workspace's: one process per pack, toolchain
+home, pack directory and launch serves every workspace whose plan needs it. So every pack request
+about a workspace names it in `root` (its absolute root directory): `member/read`,
+`workspace/members`, `deps/resolve`, `plan/actions`, `test/collect`, `graph/extract`,
+`creds/lookup`, `deps/*`, `ide/model`, `project/export`; `pack/describe` names none. A host keeps
+what it learns of a workspace under its root, since member ids repeat across workspaces. A
+`fetch/get` a host sends while serving such a request carries the request's `root`, and jkd
+answers it for that workspace (its pack's `creds/lookup` asked with that root).
 
 **Members.** A member is its workspace-relative directory with forward slashes; the root (or the
 only project) is `"."`, never `""`, so an omitted member is never confused with the root. Java's

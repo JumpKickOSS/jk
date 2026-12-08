@@ -7,6 +7,11 @@
     "PlanParams": {
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute root directory of the workspace the request is about. One host serves every workspace whose plan needs it, so what it keeps about a workspace it keeps under this root."
+        },
         "token": {
           "type": "string"
         },
@@ -62,6 +67,7 @@
         }
       },
       "required": [
+        "root",
         "verb",
         "members",
         "platform"

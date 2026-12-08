@@ -134,7 +134,7 @@ type planCtx struct {
 	hasGoSum  bool
 	goenv     *goEnv
 	jobEnv    map[string]string // the job's environment (PlanParams.env: all of it)
-	root      string            // the workspace root (pack/describe)
+	root      string            // the workspace root (PlanParams.root)
 }
 
 // environ turns a job environment into NAME=value lines, sorted.
@@ -152,7 +152,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	st := p.members[m.Member]
 	p.mu.Unlock()
 	if st == nil || st.dir != m.Dir {
-		_, s, err := p.readMember(m.Member, m.Dir, Config{})
+		_, s, err := p.readMember(in.Root, m.Member, m.Dir, Config{})
 		if err != nil {
 			return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:member"}}, nil
 		}
@@ -184,8 +184,8 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:toolchain",
 			Message: fmt.Sprintf("member %s: %v", m.Member, floorError("the bound toolchain is Go "+v, "install Go "+Floor+" or newer, or let jk download one (not --offline)"))}}, nil
 	}
+	pc.root = in.Root
 	p.mu.Lock()
-	pc.root = p.root
 	if pc.root == "" {
 		pc.root = m.Dir
 	}

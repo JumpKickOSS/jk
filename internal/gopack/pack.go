@@ -70,7 +70,6 @@ type Pack struct {
 	opts Options
 
 	mu       sync.Mutex
-	root     string // workspace root from pack/describe
 	offline  bool
 	platform protocol.Platform
 	members  map[string]*memberState
@@ -313,7 +312,6 @@ func (p *Pack) describedPlatform() protocol.Platform {
 
 func (p *Pack) describe(ctx context.Context, in protocol.DescribeParams) (protocol.Descriptor, error) {
 	p.mu.Lock()
-	p.root = in.WorkspaceRoot
 	p.offline = in.Offline
 	if c := in.Cache; c != nil {
 		if p.opts.CacheDir == "" {
@@ -358,7 +356,7 @@ func (p *Pack) memberRead(ctx context.Context, in protocol.MemberReadParams) (pr
 			}
 		}
 	}
-	res, st, err := p.readMember(in.Member, in.Dir, cfg)
+	res, st, err := p.readMember(in.Root, in.Member, in.Dir, cfg)
 	if err != nil {
 		return res, err
 	}
@@ -375,7 +373,7 @@ func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (pr
 	if in.File != "go.work" {
 		return out, rpc.Errorf(rpc.CodeInvalidParams, "workspace/members: %s is not a Go workspace file", in.File)
 	}
-	data, err := os.ReadFile(filepath.Join(in.Dir, in.File))
+	data, err := os.ReadFile(filepath.Join(in.Root, in.File))
 	if err != nil {
 		return out, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
@@ -398,7 +396,7 @@ func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (pr
 }
 
 // readMember reads a member's go.mod (or go.work) into the neutral facts.
-func (p *Pack) readMember(member, dir string, cfg Config) (protocol.MemberReadResult, *memberState, error) {
+func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.MemberReadResult, *memberState, error) {
 	st := &memberState{dir: dir, config: cfg}
 	var res protocol.MemberReadResult
 	modData, modErr := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -414,7 +412,7 @@ func (p *Pack) readMember(member, dir string, cfg Config) (protocol.MemberReadRe
 		st.mod = wf
 		res.Name = filepath.Base(dir)
 		for _, u := range wf.Use {
-			if m := p.memberOf(member, u); m != "" && m != member {
+			if m := memberOf(root, member, u); m != "" && m != member {
 				res.DependsOn = append(res.DependsOn, m)
 			}
 		}
@@ -428,7 +426,7 @@ func (p *Pack) readMember(member, dir string, cfg Config) (protocol.MemberReadRe
 		res.Name = mf.Module
 		for _, r := range mf.Replace {
 			if r.IsLocal() {
-				if m := p.memberOf(member, r.New); m != "" && m != member && !slices.Contains(res.DependsOn, m) {
+				if m := memberOf(root, member, r.New); m != "" && m != member && !slices.Contains(res.DependsOn, m) {
 					res.DependsOn = append(res.DependsOn, m)
 				}
 			}
@@ -450,11 +448,8 @@ func (p *Pack) readMember(member, dir string, cfg Config) (protocol.MemberReadRe
 }
 
 // memberOf maps a directory written relative to a member (a go.work use, a replace target) to a
-// workspace member name, when it lies inside the workspace.
-func (p *Pack) memberOf(member, rel string) string {
-	p.mu.Lock()
-	root := p.root
-	p.mu.Unlock()
+// workspace member name, when it lies inside the workspace rooted at root.
+func memberOf(root, member, rel string) string {
 	if root == "" || filepath.IsAbs(rel) {
 		return ""
 	}
@@ -650,8 +645,8 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 	if in.Tier != "exact" {
 		return nil, nil, false, rpc.Errorf(rpc.CodeUnsupported, "the Go pack extracts the exact tier only (jkd's syntactic tier covers Go)")
 	}
+	root := in.Root
 	p.mu.Lock()
-	root := p.root
 	member := in.Member
 	if member == "" {
 		member = "."
@@ -663,7 +658,7 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 	offline := p.offline
 	p.mu.Unlock()
 	if root == "" {
-		return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "graph/extract before pack/describe named a workspace root")
+		return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "graph/extract names no workspace root")
 	}
 	if dir == "" {
 		dir = filepath.Join(root, filepath.FromSlash(member))

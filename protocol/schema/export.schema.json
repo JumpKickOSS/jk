@@ -7,6 +7,11 @@
       "description": "project/export (client → jkd with dir; jkd → pack with members and the pack's lock section).",
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The workspace's root (jkd → pack, always): the workspace the request is about."
+        },
         "dir": {
           "type": "string",
           "description": "Where the client stands; jkd → pack, the directory whose manifest is exported."

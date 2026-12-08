@@ -7,6 +7,11 @@
     "ExtractParams": {
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Root of the workspace the files belong to."
+        },
         "token": {
           "type": "string"
         },
@@ -47,6 +52,7 @@
         }
       },
       "required": [
+        "root",
         "tier",
         "files"
       ],

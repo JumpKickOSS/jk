@@ -8,14 +8,13 @@ import "encoding/json"
 // "pack/<n>". jkd sends it in pack/describe and worker/hello; a host or worker answers the one it
 // speaks, and jkd refuses one that answers another, or none. Before 1.0 jkd and the packs it ships
 // change together: a change that is not an added optional field, method or event type moves n.
-const ContractVersion = "pack/2"
+const ContractVersion = "pack/3"
 
 // DescribeParams: pack/describe (jkd → pack), first on the pipe.
 type DescribeParams struct {
 	// Contract is the contract version jkd speaks (ContractVersion).
 	Contract          string   `json:"contract,omitempty"`
 	JkdVersion        string   `json:"jkdVersion"`
-	WorkspaceRoot     string   `json:"workspaceRoot,omitempty"`
 	MemoryBudgetBytes int64    `json:"memoryBudgetBytes"`
 	Offline           bool     `json:"offline"`
 	Platform          Platform `json:"platform"`
@@ -611,6 +610,10 @@ type Download struct {
 
 // MemberReadParams: member/read.
 type MemberReadParams struct {
+	// Root is the root directory of the workspace the request is about, absolute. One host serves
+	// every workspace whose plan needs it (a host is the daemon's, not a workspace's), so what it
+	// keeps about a workspace it keeps under this root.
+	Root   string `json:"root"`
 	Member string `json:"member"`
 	Dir    string `json:"dir"`
 	// Name, Version and Description are the member's core fields as jkd read them from its
@@ -647,16 +650,16 @@ type WorkspaceMember struct {
 // (a NativeFile of role workspace: go.work, a package.json with workspaces, a Cargo.toml with
 // [workspace]) is in a directory with no jk.toml that holds the directory a client works in.
 type WorkspaceMembersParams struct {
-	// Dir is the absolute directory holding the file.
-	Dir string `json:"dir"`
-	// File is the native workspace file's name in Dir.
+	// Root is the absolute directory holding the file: the workspace the request is about.
+	Root string `json:"root"`
+	// File is the native workspace file's name in Root.
 	File string `json:"file"`
 }
 
 // WorkspaceMembersResult is the members the native workspace file names.
 type WorkspaceMembersResult struct {
-	// Members are member directories relative to Dir, "/"-separated, "." for Dir itself, in the
-	// file's order. A directory outside Dir is left out (the native tool still reads it).
+	// Members are member directories relative to Root, "/"-separated, "." for Root itself, in the
+	// file's order. A directory outside Root is left out (the native tool still reads it).
 	Members []string `json:"members,omitempty"`
 	// Diagnostics are what the pack found wrong with the file; an error makes the directory no
 	// workspace.
@@ -772,6 +775,8 @@ const (
 
 // ResolveParams: deps/resolve.
 type ResolveParams struct {
+	// Root is the root directory of the workspace the request is about, absolute. As member/read's.
+	Root    string   `json:"root"`
 	Token   string   `json:"token,omitempty"`
 	Mode    string   `json:"mode"` // ResolveFrozen, ResolveLock, ResolveUpdate
 	Members []string `json:"members,omitempty"`
@@ -838,9 +843,13 @@ type PackageFile struct {
 // Method POST (with BodyPath, a file the sender owns, and ContentType) is a registry's query API
 // that takes a body, such as an advisory database's batch query; GET is the default.
 type FetchParams struct {
-	URL         string `json:"url"`
-	Realm       string `json:"realm,omitempty"`
-	Token       string `json:"token,omitempty"`
+	URL   string `json:"url"`
+	Realm string `json:"realm,omitempty"`
+	Token string `json:"token,omitempty"`
+	// Root is the root of the workspace of the request the fetch serves (its params' root), when
+	// it serves one: jkd answers it for that workspace (the logins its pack's creds/lookup finds
+	// there), since one host serves many.
+	Root        string `json:"root,omitempty"`
 	Method      string `json:"method,omitempty"`
 	BodyPath    string `json:"bodyPath,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
@@ -896,6 +905,9 @@ type TrustPluginsResult struct {
 // naming, an OS keychain record) and answers only for an origin it may send that login to. Env is
 // the job's environment when jkd knows the job.
 type CredsLookupParams struct {
+	// Root is the root of the workspace whose request needs the login (its settings name logins
+	// too).
+	Root  string            `json:"root"`
 	Realm string            `json:"realm,omitempty"`
 	URL   string            `json:"url"`
 	Env   map[string]string `json:"env,omitempty"`
@@ -936,6 +948,8 @@ type LockChange struct {
 
 // PlanParams: plan/actions.
 type PlanParams struct {
+	// Root is the root of the workspace planned, absolute (as member/read's).
+	Root       string           `json:"root"`
 	Token      string           `json:"token,omitempty"`
 	Verb       string           `json:"verb"`
 	Members    []PlanInput      `json:"members"`
@@ -1274,6 +1288,8 @@ type TestReporting struct {
 
 // CollectParams: test/collect.
 type CollectParams struct {
+	// Root is the root of the workspace whose action wrote the reports (as member/read's).
+	Root    string   `json:"root"`
 	Action  string   `json:"action"`
 	Member  string   `json:"member"`
 	Format  string   `json:"format,omitempty"`
@@ -1295,6 +1311,8 @@ type CollectResult struct {
 
 // ExtractParams: graph/extract.
 type ExtractParams struct {
+	// Root is the root of the workspace the files belong to (as member/read's).
+	Root   string   `json:"root"`
 	Token  string   `json:"token,omitempty"`
 	Tier   string   `json:"tier"` // syntactic, exact
 	Member string   `json:"member,omitempty"`

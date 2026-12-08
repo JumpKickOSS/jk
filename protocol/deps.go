@@ -16,7 +16,9 @@ import "encoding/json"
 type DepsParams struct {
 	// Dir is the project (client → jkd); Members narrows it (empty: the member Dir names, else
 	// every member). jkd sends the pack only Members, each one of the pack's.
-	Dir     string   `json:"dir,omitempty"`
+	Dir string `json:"dir,omitempty"`
+	// Root is the workspace's root (jkd → pack, always): the workspace the request is about.
+	Root    string   `json:"root,omitempty"`
 	Members []string `json:"members,omitempty"`
 	// Package is what deps/why asks about: a package id, or a name the pack matches (a Maven
 	// group:artifact, an artifact alone, an npm name).
@@ -92,7 +94,9 @@ type DepUpdate struct {
 // DepsEditParams: deps/edit. Add and Remove change a member's manifest; the pack answers the new
 // text of each file it edits (keeping comments and layout), and jkd writes them.
 type DepsEditParams struct {
-	Dir    string `json:"dir,omitempty"`
+	Dir string `json:"dir,omitempty"`
+	// Root is the workspace's root (jkd → pack, always).
+	Root   string `json:"root,omitempty"`
 	Member string `json:"member,omitempty"`
 	// Add are dependencies to declare (or whose version to change); Remove, by package or name.
 	Add    []DepChange `json:"add,omitempty"`

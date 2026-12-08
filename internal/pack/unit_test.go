@@ -237,7 +237,7 @@ func TestValidateDescriptor(t *testing.T) {
 
 // A describe file beside pack.json is the host's pack/describe answer, read before any host runs.
 func TestReadDescriptorDescribeFile(t *testing.T) {
-	good := `{"contract":"pack/2","pack":"java","version":"1","depth":"own","resolution":"own","manifest":{"toolchain":"jdk"}}`
+	good := `{"contract":"pack/3","pack":"java","version":"1","depth":"own","resolution":"own","manifest":{"toolchain":"jdk"}}`
 	cases := []struct{ name, pack, describe, want string }{
 		{"good", `{"pack":"java","describe":"describe.json","host":{"argv":["${toolchain}/bin/java"],"toolchain":"jdk","toolchainRequest":"25","memory":{"defaultBytes":1}}}`, good, ""},
 		{"missing file", `{"pack":"java","describe":"nope.json","host":{"argv":["x"],"memory":{"defaultBytes":1}}}`, good, "nope.json"},

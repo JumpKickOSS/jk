@@ -69,10 +69,10 @@ func TestExtractUsesGraphCacheProg(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := New(Options{GraphCacheProg: tc.prog})
-			if _, err := p.describe(ctx, protocol.DescribeParams{WorkspaceRoot: root, Offline: true}); err != nil {
+			if _, err := p.describe(ctx, protocol.DescribeParams{Offline: true}); err != nil {
 				t.Fatal(err)
 			}
-			frags, _, _, err := p.ExtractFragments(ctx, protocol.ExtractParams{Tier: "exact", Member: ".", Files: []string{"a.go"}})
+			frags, _, _, err := p.ExtractFragments(ctx, protocol.ExtractParams{Root: root, Tier: "exact", Member: ".", Files: []string{"a.go"}})
 			if tc.wantErr {
 				if err == nil || !strings.Contains(err.Error(), "no-such-helper") {
 					t.Errorf("err %v, want the missing helper named", err)
@@ -83,7 +83,7 @@ func TestExtractUsesGraphCacheProg(t *testing.T) {
 				t.Fatalf("fragments %d err %v", len(frags), err)
 			}
 			// The wire method answers the same facts.
-			r, err := p.Host().Extract(ctx, nil, protocol.ExtractParams{Tier: "exact", Member: ".", Files: []string{"a.go"}})
+			r, err := p.Host().Extract(ctx, nil, protocol.ExtractParams{Root: root, Tier: "exact", Member: ".", Files: []string{"a.go"}})
 			var wire struct {
 				Decls []json.RawMessage `json:"decls"`
 			}
@@ -117,10 +117,10 @@ func TestExtractRunsInTheAskersEnvironment(t *testing.T) {
 	}
 	ctx := context.Background()
 	p := New(Options{})
-	if _, err := p.describe(ctx, protocol.DescribeParams{WorkspaceRoot: root, Offline: true}); err != nil {
+	if _, err := p.describe(ctx, protocol.DescribeParams{Offline: true}); err != nil {
 		t.Fatal(err)
 	}
-	in := protocol.ExtractParams{Tier: "exact", Member: ".", Files: []string{"a.go"}, Env: map[string]string{"GOFLAGS": "-no-such-flag"}}
+	in := protocol.ExtractParams{Root: root, Tier: "exact", Member: ".", Files: []string{"a.go"}, Env: map[string]string{"GOFLAGS": "-no-such-flag"}}
 	if _, _, _, err := p.ExtractFragments(ctx, in); err == nil || !strings.Contains(err.Error(), "no-such-flag") {
 		t.Fatalf("err %v: the asker's GOFLAGS did not reach the go command", err)
 	}

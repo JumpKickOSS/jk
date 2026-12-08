@@ -131,7 +131,7 @@ func TestActionToolchainResolvesWithTheJobsEnvironment(t *testing.T) {
 func TestContractVersionIsChecked(t *testing.T) {
 	for _, c := range []struct{ v, err string }{
 		{protocol.ContractVersion, ""}, {"", "names no contract version; this jkd speaks " + protocol.ContractVersion},
-		{"pack/1", "speaks contract pack/1; this jkd speaks " + protocol.ContractVersion}, {"pack/2.1", "speaks contract pack/2.1"}, {"v1", "speaks contract v1"},
+		{"pack/1", "speaks contract pack/1; this jkd speaks " + protocol.ContractVersion}, {"pack/3.1", "speaks contract pack/3.1"}, {"v1", "speaks contract v1"},
 	} {
 		err := CheckContract(c.v)
 		if (c.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.err)) {

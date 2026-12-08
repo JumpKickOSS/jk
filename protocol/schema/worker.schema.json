@@ -105,7 +105,7 @@
         "contract": {
           "type": "string",
           "pattern": "^pack/[1-9][0-9]*$",
-          "description": "The contract version jkd speaks (pack/2)."
+          "description": "The contract version jkd speaks (pack/3)."
         },
         "jkdVersion": {
           "type": "string",

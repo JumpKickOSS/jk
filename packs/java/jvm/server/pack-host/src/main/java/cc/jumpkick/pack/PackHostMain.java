@@ -40,7 +40,7 @@ public final class PackHostMain {
     static final String VERSION = "0.71.1";
 
     /** The pack and worker contract this host and its workers speak (protocol.ContractVersion in jkd). */
-    static final String CONTRACT = "pack/2";
+    static final String CONTRACT = "pack/3";
 
     /**
      * Java's rules for jkd's refactorings (descriptor graph.refactor): an identifier that is no

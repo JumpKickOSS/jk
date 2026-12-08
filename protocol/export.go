@@ -22,6 +22,8 @@ type ExportParams struct {
 	// Dir is where the client stands (client → jkd); jkd → pack, the directory whose manifest is
 	// exported: a member's, or the workspace root with every member.
 	Dir string `json:"dir,omitempty"`
+	// Root is the workspace's root (jkd → pack, always): the workspace the request is about.
+	Root string `json:"root,omitempty"`
 	// Format is the pack's name for the target.
 	Format string `json:"format"`
 	// Options are the format's own settings (key = value, the pack's words).

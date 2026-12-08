@@ -8,6 +8,11 @@
       "description": "member/read (jkd → pack, request).",
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute root directory of the workspace the request is about. One host serves every workspace whose plan needs it, so what it keeps about a workspace it keeps under this root."
+        },
         "member": {
           "$ref": "common.schema.json#/$defs/Member"
         },
@@ -58,6 +63,7 @@
         }
       },
       "required": [
+        "root",
         "member",
         "dir"
       ],
@@ -97,10 +103,10 @@
       "description": "workspace/members (jkd → pack, request): the members a native workspace file names, for a workspace with no jk.toml.",
       "type": "object",
       "properties": {
-        "dir": {
+        "root": {
           "type": "string",
           "minLength": 1,
-          "description": "Absolute directory holding the file."
+          "description": "Absolute directory holding the file: the workspace the request is about."
         },
         "file": {
           "type": "string",
@@ -109,7 +115,7 @@
         }
       },
       "required": [
-        "dir",
+        "root",
         "file"
       ],
       "additionalProperties": false
@@ -345,6 +351,11 @@
       "description": "deps/resolve (jkd → pack, request). May stream pack/event with token.",
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute root directory of the workspace the request is about. One host serves every workspace whose plan needs it, so what it keeps about a workspace it keeps under this root."
+        },
         "token": {
           "type": "string"
         },
@@ -382,6 +393,7 @@
         }
       },
       "required": [
+        "root",
         "mode",
         "offline"
       ],
@@ -530,6 +542,11 @@
       "description": "fetch/get (pack → jkd, request): a document the resolution reads, fetched by jkd under its credentials (by realm), proxies and the job's offline setting; the pack never handles a secret.",
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Root of the workspace of the request the fetch serves (its params' root), when it serves one: jkd answers for that workspace's logins, since one host serves many."
+        },
         "url": {
           "type": "string",
           "minLength": 1
@@ -669,6 +686,11 @@
       "description": "creds/lookup (jkd → pack, request; optional: the descriptor lists it): the login a request to url under realm needs, when jkd's own store holds none, from what the pack's ecosystem keeps logins in (its tool's settings, environment variables by its naming, an OS keychain record). The pack answers only for an origin it may send that login to.",
       "type": "object",
       "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Root of the workspace whose request needs the login (its settings name logins too)."
+        },
         "realm": {
           "type": "string"
         },
@@ -685,6 +707,7 @@
         }
       },
       "required": [
+        "root",
         "url"
       ],
       "additionalProperties": false

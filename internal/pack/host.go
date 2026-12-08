@@ -205,7 +205,7 @@ func (h *Host) Call(ctx context.Context, method string, params, result any) erro
 	defer h.release()
 	c.calls.Add(1)
 	defer h.off.begin("", offlineParams(params))()
-	return h.wrap(ctx, c, method, c.conn.Call(ctx, method, params, result))
+	return h.wrap(ctx, c, method, c.conn.Call(ctx, method, withRoot(params, h.m.cfg.WorkspaceRoot), result))
 }
 
 // ReadMember is member/read.
@@ -259,7 +259,7 @@ func (h *Host) tokenCall(ctx context.Context, method string, offline bool, param
 	}
 	defer h.off.begin(tok, offline)()
 	defer h.off.withEnv(tok, JobEnvOf(ctx))()
-	return h.wrap(ctx, c, method, c.conn.Call(ctx, method, params(tok), result))
+	return h.wrap(ctx, c, method, c.conn.Call(ctx, method, withRoot(params(tok), h.m.cfg.WorkspaceRoot), result))
 }
 
 func (h *Host) wrap(ctx context.Context, c *hostConn, method string, err error) error {
@@ -440,7 +440,7 @@ func (h *Host) Ready(ctx context.Context) (call func(ctx context.Context, method
 	call = func(ctx context.Context, method string, params, result any) error {
 		c.calls.Add(1)
 		defer h.off.begin("", offlineParams(params))()
-		return h.wrap(ctx, c, method, c.conn.Call(ctx, method, params, result))
+		return h.wrap(ctx, c, method, c.conn.Call(ctx, method, withRoot(params, h.m.cfg.WorkspaceRoot), result))
 	}
 	return call, func() { once.Do(h.release) }, nil
 }
@@ -666,7 +666,6 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 	err = ep.conn.Call(ctx, "pack/describe", protocol.DescribeParams{
 		Contract:          protocol.ContractVersion,
 		JkdVersion:        m.cfg.JkdVersion,
-		WorkspaceRoot:     m.cfg.WorkspaceRoot,
 		MemoryBudgetBytes: m.cfg.MemoryBudget,
 		Offline:           m.cfg.Offline,
 		Platform:          m.cfg.Platform,

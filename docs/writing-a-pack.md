@@ -84,8 +84,21 @@ func main() {
 In another language, speak newline-delimited JSON-RPC 2.0 on stdio (one object per line, no
 batches; logs to stderr), follow the omit-don't-null rule, and generate types from
 `protocol/schema` (the schemas are closed, so a writer cannot drift). Answer `pack/describe`
-with `"contract": "pack/2"`: jkd refuses another version, or none. An added optional field,
+with `"contract": "pack/3"`: jkd refuses another version, or none. An added optional field,
 method or event type keeps the version; ignore what you do not know.
+
+**One host, many workspaces.** jkd keeps one host process per pack, toolchain home, pack
+directory and launch for the whole daemon, not one per workspace: every workspace whose plan
+needs that host is served by it. So every request about a workspace names it: `root`, the
+workspace's absolute root directory, on `member/read`, `workspace/members`, `deps/resolve`,
+`plan/actions`, `test/collect`, `graph/extract`, `creds/lookup`, the `deps/*` family, `ide/model`
+and `project/export`. Keep what you learn about a workspace under its root (member ids repeat
+across workspaces: `"."` is every workspace's root member), never under a member id alone, and
+let two workspaces' requests run at once. A `fetch/get` you send while serving such a request
+names its `root` too, so jkd answers it with that workspace's logins. pack/describe names no
+workspace. A host that keeps a lot per workspace should drop the least recently used ones'
+when it is asked to give memory back (`worker/trim`, for a host that serves pools), so it does
+not grow with every workspace it has seen.
 
 ### Depth
 

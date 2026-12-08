@@ -128,17 +128,17 @@ func planFixtureEnv(t *testing.T, verb string, req *protocol.BuildRequest, table
 	r.env = goenv
 	p := New(Options{Runner: r, CacheProg: "${pack}/jk-gocacheprog -dir /c", Installs: fakeInstalls})
 	ctx := context.Background()
-	if _, err := p.describe(ctx, protocol.DescribeParams{JkdVersion: "1", WorkspaceRoot: filepath.Dir(mod), Platform: linuxAmd64}); err != nil {
+	if _, err := p.describe(ctx, protocol.DescribeParams{JkdVersion: "1", Platform: linuxAmd64}); err != nil {
 		t.Fatal(err)
 	}
-	mr := protocol.MemberReadParams{Member: "planmod", Dir: mod}
+	mr := protocol.MemberReadParams{Root: filepath.Dir(mod), Member: "planmod", Dir: mod}
 	if tables != "" {
 		mr.Tables = json.RawMessage(tables)
 	}
 	if _, err := p.memberRead(ctx, mr); err != nil {
 		t.Fatal(err)
 	}
-	res, err := p.plan(ctx, protocol.PlanParams{Verb: verb, Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Request: req, Platform: linuxAmd64, Env: jobEnv,
+	res, err := p.plan(ctx, protocol.PlanParams{Root: filepath.Dir(mod), Verb: verb, Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Request: req, Platform: linuxAmd64, Env: jobEnv,
 		Toolchains: []protocol.BoundToolchain{{Member: "planmod", Toolchain: Token("1.27.3", linuxAmd64), Home: "/sdk/go1.27.3"}}})
 	if err != nil {
 		t.Fatal(err)
