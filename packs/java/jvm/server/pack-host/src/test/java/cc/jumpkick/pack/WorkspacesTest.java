@@ -63,7 +63,8 @@ class WorkspacesTest {
         read(ws, b);
         String stampB = ws.<String>with(params(b), w -> w.manifests.stamp());
         assertThat(stampB).as("covers its own root only").contains(b.toString()).doesNotContain(a.toString());
-        Set<Path> filesA = ws.<Set<Path>>with(params(a), w -> w.manifests.texts().keySet());
+        Set<Path> filesA =
+                ws.<Set<Path>>with(params(a), w -> w.manifests.texts().keySet());
         assertThat(filesA).allSatisfy(f -> assertThat(f.startsWith(a)).isTrue());
 
         Files.writeString(a.resolve("jk.toml"), manifest("alpha2", 21));

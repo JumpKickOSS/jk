@@ -274,10 +274,12 @@ public final class PackHostMain {
             // The plugin trust list comes from jkd, checked there, never from the file (JkdTrust).
             JkdTrust.over(rpc);
             rpc.on("pack/describe", (p, c) -> describe(p));
-            rpc.on("member/read", (p, c) -> workspaces.with(p, w -> {
-                w.manifests.learn(p);
-                return w.manifests.reading(() -> w.members.read(p));
-            }));
+            rpc.on(
+                    "member/read",
+                    (p, c) -> workspaces.with(p, w -> {
+                        w.manifests.learn(p);
+                        return w.manifests.reading(() -> w.members.read(p));
+                    }));
             rpc.on(
                     "deps/resolve",
                     (p, c) -> reading(p, w -> {

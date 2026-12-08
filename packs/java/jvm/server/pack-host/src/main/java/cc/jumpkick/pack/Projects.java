@@ -213,8 +213,8 @@ final class Projects {
         Cas cas = JkStores.storeCas();
         JkBuild none = JkBuildParser.parseLocal(
                 "name = \"import\"\nversion = \"0.0.0\"\n", projectDir.resolve(ManifestNames.MANIFEST));
-        PomImporter poms =
-                new PomImporter(Resolutions.repositories(none, cas, jkd.get()), cas).activeProfiles(J.strs(p, "profiles"));
+        PomImporter poms = new PomImporter(Resolutions.repositories(none, cas, jkd.get()), cas)
+                .activeProfiles(J.strs(p, "profiles"));
         Path tmp = JkDirs.tmp();
         // Gradle's distribution comes through jkd (ToolDownloads), and Gradle keeps its caches and
         // daemon logs under this host's user home (HOME, as jkd gave it), not the account's.
