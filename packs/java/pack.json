@@ -72,10 +72,6 @@
       {
         "path": "config.toml",
         "base": "home"
-      },
-      {
-        "path": "store/libs.global.toml",
-        "base": "home"
       }
     ],
     "trees": [

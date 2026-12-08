@@ -324,7 +324,8 @@ final class Members {
 
     private Map<String, Object> readDeclared(String id, Map<String, Object> p) {
         try {
-            return SnapshotQualifier.asDeclared(() -> readNow(id, p));
+            LibraryRegistry.Use registry = LibraryRegistry.Use.begin();
+            return registry.withReads(SnapshotQualifier.asDeclared(() -> readNow(id, p, registry)));
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -347,7 +348,7 @@ final class Members {
         }
     }
 
-    private Map<String, Object> readNow(String id, Map<String, Object> p) {
+    private Map<String, Object> readNow(String id, Map<String, Object> p, LibraryRegistry.Use registry) {
         Path dir = Path.of(J.str(p, "dir", ".")).toAbsolutePath().normalize();
         Path toml = dir.resolve(ManifestNames.MANIFEST);
         paramsById.put(id, p);
@@ -374,7 +375,7 @@ final class Members {
             // plugin's table softly, the second sees the plugin.
             for (int pass = 0; ; pass++) {
                 // A short name the catalog here lacks fetches the library registry, then reads again.
-                JkBuild[] read = LibraryRegistry.reading(J.bool(p, "offline"), () -> {
+                JkBuild[] read = registry.reading(J.bool(p, "offline"), () -> {
                     String flat = Manifests.flatText(toml);
                     // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
                     String text = id.equals(".") && Manifests.listsItself(dir)

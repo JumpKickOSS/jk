@@ -5,6 +5,7 @@ import cc.jumpkick.compat.LibraryRegistryMirror;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.repo.LibraryRegistrySync;
@@ -13,6 +14,8 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -49,12 +52,75 @@ final class LibraryRegistry {
      * refusal that stands names the registry when no copy of it is on this machine.
      */
     static <T> T reading(boolean offline, Read<T> read) throws IOException {
+        return Use.begin().reading(offline, read);
+    }
+
+    /**
+     * {@link #reading} for one member's read, noting what it took of the registry: the copy here
+     * when it began, whether it met a name the catalog lacked, and the copy it then read again
+     * with. {@link #withReads} says it in the answer.
+     */
+    static final class Use {
+        private final @Nullable String before;
+        private boolean needed;
+        private @Nullable String retried;
+
+        private Use(@Nullable String before) {
+            this.before = before;
+        }
+
+        /** A read beginning now, with the copy here now. */
+        static Use begin() {
+            return new Use(contentDigest());
+        }
+
+        <T> T reading(boolean offline, Read<T> read) throws IOException {
+            return LibraryRegistry.reading(offline, read, this);
+        }
+
+        /**
+         * {@code read} (a member/read answer) with the registry among what it read, for jkd's
+         * plan cache, when the answer may depend on it. The registry only adds names the catalog
+         * that ships with the pack lacks ({@code LibraryCatalog}: the bundled layer is above it),
+         * so a read that began with no registry on this machine and met no name the catalog lacked
+         * resolved every name without it, and the registry appearing later (fetched for another
+         * member) changes nothing it answered: it is no input. A copy here when the read began is
+         * (it may have answered a name), and so is the registry to a read that met a name the
+         * catalog lacked (it fetched or looked for one) or that has diagnostics (a short name
+         * refused for want of it). The copy's content goes with it when the copy the read last
+         * began with (the one it read again with, else the one here at the start) is the one here
+         * at the end: jkd then keeps the answer by that content even when another member's read
+         * fetched the copy moments before, as many do when a workspace's members are read at once.
+         */
+        Map<String, Object> withReads(Map<String, Object> read) {
+            if (before == null && !needed && J.maps(read, "diagnostics").isEmpty()) return read;
+            String path = JkDirs.libraryRegistry().toAbsolutePath().normalize().toString();
+            String after = contentDigest();
+            String from = needed ? retried : before;
+            Map<String, Object> out = new LinkedHashMap<>(read);
+            out.put(
+                    "reads",
+                    J.obj(
+                            "files",
+                            J.list(path),
+                            "digests",
+                            after != null && after.equals(from) ? J.obj(path, "sha256:" + after) : null));
+            return out;
+        }
+    }
+
+    private static <T> T reading(boolean offline, Read<T> read, Use use) throws IOException {
         try {
             return read.call();
         } catch (JkBuildParseException e) {
             String name = unknownName(e);
             if (name == null) throw e;
-            if (fetch(offline)) {
+            // Read again when this fetch changed the copy, or when there is one now (another
+            // member's read, at once with this one, fetched it after this read missed it).
+            boolean retry = fetch(offline) || stamp(JkDirs.libraryRegistry()) != null;
+            use.needed = true;
+            use.retried = retry ? contentDigest() : null;
+            if (retry) {
                 try {
                     return read.call();
                 } catch (JkBuildParseException again) {
@@ -63,6 +129,16 @@ final class LibraryRegistry {
                 }
             }
             throw explained(offline, e);
+        }
+    }
+
+    /** The registry copy's sha256, or null when there is none (or it cannot be read). */
+    private static @Nullable String contentDigest() {
+        Path file = JkDirs.libraryRegistry();
+        try {
+            return Files.isRegularFile(file) ? Hashing.sha256Hex(file) : null;
+        } catch (IOException | RuntimeException unread) {
+            return null;
         }
     }
 

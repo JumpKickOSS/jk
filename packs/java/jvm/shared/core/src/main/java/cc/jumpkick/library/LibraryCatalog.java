@@ -35,11 +35,16 @@ import org.tomlj.TomlTable;
  *
  * <ol>
  *   <li>{@code jk-libs.toml} at the workspace root (or standalone project root) — optional
- *   <li>system global ({@link JkDirs#libraryRegistry()}) — managed by {@code jk library update}
- *   <li>bundled classpath resource — offline floor
+ *   <li>bundled classpath resource — the catalog that ships with this jk, always present
+ *   <li>system global ({@link JkDirs#libraryRegistry()}), the downloaded registry — names the
+ *       bundled catalog lacks
  * </ol>
  *
- * <p>Per-name shadowing; the bundled layer is always present. There is no host-local catalog file.
+ * <p>Per-name shadowing. The registry is fetched on demand, when a manifest names a library the
+ * catalog here does not know, so it only adds names: a name the bundled catalog knows resolves
+ * the same whether or not a registry was fetched (for this project or another), and a manifest
+ * that names only those reads the same before and after one appears. There is no host-local
+ * catalog file.
  */
 public final class LibraryCatalog {
 
@@ -84,7 +89,7 @@ public final class LibraryCatalog {
         }
     }
 
-    /** System catalog only: global → bundled (no project layer). */
+    /** System catalog only: bundled → global (no project layer). */
     public static LibraryCatalog layered() {
         return layered(w -> {});
     }
@@ -92,8 +97,8 @@ public final class LibraryCatalog {
     /** As {@link #layered()}, reporting skipped-malformed-layer warnings to {@code warn}. */
     public static LibraryCatalog layered(Consumer<String> warn) {
         List<Layer> chain = new ArrayList<>();
-        loadFileLayer(downloadedFile(), "global", warn).ifPresent(chain::add);
         chain.add(loadBundledLayer());
+        loadFileLayer(downloadedFile(), "global", warn).ifPresent(chain::add);
         return new LibraryCatalog(chain);
     }
 

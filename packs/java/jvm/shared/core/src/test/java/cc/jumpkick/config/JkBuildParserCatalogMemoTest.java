@@ -80,6 +80,37 @@ class JkBuildParserCatalogMemoTest {
                 .isEqualTo("com.acme:http-global-two");
     }
 
+    /**
+     * The downloaded registry only adds names the bundled catalog lacks: a name the bundled
+     * catalog knows resolves the same before a registry appears and after one maps it otherwise,
+     * so a manifest naming only such names reads the same whether or not a registry was fetched
+     * (for this project or another); a name only the registry knows resolves through it.
+     */
+    @Test
+    void the_global_layer_adds_names_and_shadows_none_of_the_bundled_ones(@TempDir Path dir) throws IOException {
+        System.setProperty("jk.env.JK_HOME", dir.resolve("home").toString());
+        Path global = JkDirs.libraryRegistry();
+        Files.createDirectories(global.getParent());
+        Path toml = settled(dir.resolve("project").resolve("jk.toml"), """
+                group = "com.example"
+                name = "app"
+                version = "1.0.0"
+
+                [dependencies]
+                commons-lang3 = "3.21.0"
+                """);
+        Files.deleteIfExists(global);
+        assertThat(coordinate(toml)).isEqualTo("org.apache.commons:commons-lang3");
+
+        settled(global, "[libraries]\ncommons-lang3 = \"com.acme:lang-fork\"\nhttp = \"com.acme:http-global\"\n");
+        assertThat(coordinate(toml))
+                .as("a registry that appears does not move a name the bundled catalog knows")
+                .isEqualTo("org.apache.commons:commons-lang3");
+        assertThat(coordinate(settled(dir.resolve("other").resolve("jk.toml"), MANIFEST)))
+                .as("a name only the registry knows resolves through it")
+                .isEqualTo("com.acme:http-global");
+    }
+
     private static String coordinate(Path toml) throws IOException {
         return JkBuildParser.parseLocal(toml)
                 .dependencies()

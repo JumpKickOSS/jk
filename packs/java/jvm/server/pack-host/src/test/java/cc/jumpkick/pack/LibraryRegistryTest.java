@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.Hashing;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -118,5 +119,66 @@ class LibraryRegistryTest {
         assertThat(LibraryRegistry.unknownName(new IllegalStateException(
                         "x", new JkBuildParseException("a: unknown library `foo-bar`; did you mean foo?"))))
                 .isEqualTo("foo-bar");
+    }
+
+    /**
+     * What a member/read answer says it read of the registry, for jkd's plan cache: nothing when
+     * the read began with no copy and met no name the catalog lacked (a copy another member's read
+     * fetched meanwhile is none of its inputs); the copy, with the content it read, when one was
+     * here as it began or when it met an unknown name and read again with the copy fetched for it;
+     * the copy with no content when the copy moved under the read.
+     */
+    @Test
+    void aReadNamesTheRegistryOnlyWhenItMayHaveUsedIt(@TempDir Path tmp) throws Exception {
+        home(tmp, 9105);
+        Path registry = tmp.resolve("home/store/libs.global.toml");
+        String path = registry.toAbsolutePath().normalize().toString();
+        Map<String, Object> answer = J.obj("name", "app");
+
+        LibraryRegistry.Use use = LibraryRegistry.Use.begin();
+        Files.createDirectories(registry.getParent());
+        Files.writeString(registry, "[libraries]\nother = \"com.acme:other\"\n"); // another member's fetch
+        assertThat(use.withReads(answer)).doesNotContainKey("reads");
+
+        use = LibraryRegistry.Use.begin();
+        Map<String, Object> reads = J.map(use.withReads(answer), "reads");
+        assertThat(J.strs(reads, "files")).containsExactly(path);
+        assertThat(J.map(reads, "digests")).containsEntry(path, "sha256:" + Hashing.sha256Hex(registry));
+
+        use = LibraryRegistry.Use.begin();
+        Files.writeString(registry, "[libraries]\nother = \"com.acme:other2\"\n");
+        reads = J.map(use.withReads(answer), "reads");
+        assertThat(J.strs(reads, "files")).containsExactly(path);
+        assertThat(J.map(reads, "digests")).as("the copy moved under the read").isEmpty();
+
+        // A name the copy lacks: fetched, read again, and named with the copy it was read with.
+        Files.delete(registry);
+        use = LibraryRegistry.Use.begin();
+        assertThat(use.reading(false, () -> read(registry, "easymock"))).isEqualTo("easymock");
+        reads = J.map(use.withReads(answer), "reads");
+        assertThat(J.map(reads, "digests")).containsEntry(path, "sha256:" + Hashing.sha256Hex(registry));
+    }
+
+    /**
+     * A read that missed a name while another member's read fetched the registry reads again with
+     * that copy rather than refusing the name: its own fetch finds the copy fresh and changes
+     * nothing.
+     */
+    @Test
+    void aCopyFetchedMeanwhileIsReadAgain(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = home(tmp, 9106);
+        Path registry = tmp.resolve("home/store/libs.global.toml");
+        boolean[] first = {true};
+        assertThat(LibraryRegistry.reading(false, () -> {
+                    if (first[0]) {
+                        first[0] = false;
+                        Files.createDirectories(registry.getParent());
+                        Files.writeString(registry, "[libraries]\neasymock = \"org.easymock:easymock\"\n");
+                        throw new JkBuildParseException("jk.toml: dependencies.easymock: unknown library `easymock`");
+                    }
+                    return read(registry, "easymock");
+                }))
+                .isEqualTo("easymock");
+        assertThat(jkd.asked).as("the copy fetched meanwhile is fresh").isEmpty();
     }
 }
