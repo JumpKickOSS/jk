@@ -127,7 +127,12 @@ such as `javac=4g`) or the host's free memory allow fewer. It gives the worker `
 `perSlotBytes` for each slot past the first, held to `maxBytes` (that is `${memoryBytes}`), and
 fills a worker's slots before it starts another. A cancelled execution on a worker that accepted
 more than one slot gets `$/cancel` and ends at once in jkd; the worker stays up for its other
-executions. jkd sends `worker/trim` once to a warm worker that has sat idle five seconds. The
+executions. jkd sends `worker/trim` once to a warm worker that has sat idle five seconds, and
+with `memoryWanted` when memory is wanted now: before an execution starts processes the budget is
+short for (their lease waited for memory, was clamped or granted past the budget, or the ledger
+would pass the budget were they to reach their ceiling), when the ledger asks a busy host that
+serves a pool to yield, and under memory pressure; the worker then gives back also what it keeps
+warm only for speed, even while other work runs in it. The
 memory a worker last reported (`worker/report`, or the trim's answer) is what `daemon/status`
 counts for the worker pools (`workers.rssBytes`).
 

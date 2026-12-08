@@ -238,7 +238,10 @@ executions; use one when starting the tool costs more than the work (a compiler 
 shared metadata). `concurrency` is the most executions one process may run at once; jkd offers
 fewer when memory is short, sizes the process by `memory` (`${memoryBytes}`), sends `$/cancel` for
 a cancelled execution and keeps the worker for its others, and `worker/trim` when it idles or a
-run that used it ends (`runEnded`: give nothing back while the process runs anything). In Go:
+run that used it ends (`runEnded`: give nothing back while the process runs anything). Keep warm
+what makes the next execution fast; when the trim says `memoryWanted` (an execution's processes
+are short of the budget, a lease waits for the room the process holds, or the machine is under
+memory pressure), give that back too, even while other executions run. In Go:
 
 ```go
 packsdk.RunWorker(packsdk.Worker{

@@ -10,7 +10,7 @@ set (`packs/java/lib/*`), started with different main classes.
 | Process | Main | Launch (`pack.json` / descriptor) |
 |---|---|---|
 | `jk-java` (the host; `pack.json` `host.name`) | `cc.jumpkick.pack.PackHostMain` | the `javac` pool's launch (G1, heap 70 % of `${memoryBytes}`, `MALLOC_ARENA_MAX=4`), sized as that pool's worker (1 GiB + 192 MiB per slot past the first, a slot per core: `memory.perSlotBytes`); it plans, and serves the `javac` and `junit` pools on its own threads (`servedBy: "host"`), as jk's engine planned, compiled and drove tests in one JVM. `pools_test.go` holds `pack.json`'s launch to the `javac` pool's. `JK_PACK_JAVA_ONE_HOST=0` (measurement only) splits it into a planner, a `javac` worker and a `junit` driver |
-| pool `javac` (served by `jk-java`) | (the host) | compiles and writes every jar, up to a compile per core; after 5 s idle jkd's `worker/trim` drops Zinc's stamps and collects; before a test run forks its JVMs with no compile in flight, the same (`PackWorkerMain.settleBeforeTestJvms`: the test run keeps the pool busy, so the idle trim would not come) |
+| pool `javac` (served by `jk-java`) | (the host) | compiles and writes every jar, up to a compile per core; after 5 s idle jkd's `worker/trim` drops Zinc's stamps and collects; before a test run forks its JVMs with no compile in flight, the same (`PackWorkerMain.settleBeforeTestJvms`: the test run keeps the pool busy, so the idle trim would not come); when memory is wanted (`worker/trim` with `memoryWanted`), every idle processor loader closes too |
 | pool `junit` (served by `jk-java`) | (the host) | drives a suite on a thread: forks the suite's own test JVMs on the member's JDK (or the compiler's, when the member's is older), never reused across suites: one JVM, or a suite split by class over several (below); heap the Java-only jk's first one each (a quarter of jkd's budget, at most 2 GiB, `-Xms64m -XX:SoftMaxHeapSize=512m`) on a first run, then 1.3 times what an earlier run's JVMs held in their heap at its fullest (jkd's `childDemandBytes`, remembered per test action, JDK line and JVM flags, grown with the suite's test sources; at least 256 MiB, at most a quarter of RAM; `TestHeaps`), unless the suite's `jvm-args` set one, which is left alone. A JVM that runs out climbs the heap ladder and the next run starts on the rung that sufficed. A suite of a fresh JVM per class runs as many at once as its work pays for (`TestJvms.perClassWidth`: one more JVM only while it saves half a second of wall per MiB it holds), not half the cores. A suite with no recorded walls forks at most two (jk's launcher's cold split); a run bound by its slowest class records no more JVMs than it ran in (`TestJvms.splitAfter`). The action declares its test JVMs (`cost.childBytes`, their ceiling: per JVM its heap and jk's overhead, the larger of 160 MiB and an eighth of the heap; `cost.childReserveBytes`, what jkd reserves until it remembers a peak: 512 MiB a JVM), which jkd leases for the execution |
 | pool `langs` (warm, one compile per JVM) | `cc.jumpkick.pack.PackWorkerMain langs` | the `javac` worker's flags, 1.5 GiB (min 768 MiB), `MALLOC_ARENA_MAX=2`; Kotlin and Groovy through jk's compiler plugins in process (each closure in a child-first class loader, two kept, the plugin's loader as the thread's context loader), Scala as jk's joint Zinc compile (`Langs`); its own JVM (other compilers, other class loaders) |
 
@@ -63,6 +63,15 @@ compiled code (on jk's tree three, ~5,000 classes, ~31 MB of metaspace; the 6-CP
 those classes keep of their last compile beyond the emptied caches stays until then too: on guava
 about 40 MiB of live heap after a build, and 210 MiB through the test run that follows its test
 compile (`e2e/BENCH.md`, "Branch `host-rest`").
+The loaders close at once, all of them, when memory is wanted: jkd's `worker/trim` with
+`memoryWanted` (`HostSettle.giveBack`) closes every idle loader beside running compiles, drops
+what the trim drops when nothing runs, and collects, the collection standing for the next test
+run's settle. jkd sends it when the processes an execution is about to start are short of the
+budget (a test run's JVMs whose lease waited for memory, was clamped or overbooked, or would take
+the ledger past the budget at its ceiling), when the ledger asks the busy host to yield for a
+waiting lease, and under memory pressure (every 30 s at most). On a roomy budget none comes and
+the loaders stay warm; closing them on every trim or before every test run costs each edit its
+plugins' load and JIT again (`e2e/BENCH.md`, "Branch `loader-pressure`").
 The JVM runs four JIT compiler threads (`-XX:CICompilerCount=4`, as jk's engine did; HotSpot's own
 12 on 24 cores spent more CPU compiling than the compiles they served). Each execution runs on its
 own thread with javac's 8 MiB stack. Executions of one action

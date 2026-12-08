@@ -32,8 +32,10 @@ type Worker struct {
 	// Report, when set, is the worker's memory now; it is sent as worker/report about once a
 	// second while an execution runs, and answers worker/trim (after Trim).
 	Report func() protocol.WorkerReport
-	// Trim gives memory back when jkd asks (nothing in flight).
-	Trim func(context.Context)
+	// Trim gives memory back when jkd asks: with nothing in flight (an idle wait, or the run
+	// that used the worker ended: p.RunEnded), keeping what makes the next execution fast; and
+	// when memory is wanted (p.MemoryWanted), that too, even while executions run.
+	Trim func(ctx context.Context, p protocol.TrimParams)
 }
 
 // Execution is one worker/execute: the parameters, and the events it reports while it runs.
@@ -227,9 +229,13 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, w Worker) error {
 		}
 		return res, nil
 	}))
-	m.Register("worker/trim", rpc.Typed(func(ctx context.Context, _ protocol.TrimParams) (protocol.WorkerReport, error) {
+	m.Register("worker/trim", rpc.Typed(func(ctx context.Context, p *protocol.TrimParams) (protocol.WorkerReport, error) {
 		if w.Trim != nil {
-			w.Trim(ctx)
+			var tp protocol.TrimParams
+			if p != nil {
+				tp = *p
+			}
+			w.Trim(ctx, tp)
 		}
 		r := protocol.WorkerReport{}
 		if w.Report != nil {
