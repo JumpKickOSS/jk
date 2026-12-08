@@ -29,7 +29,7 @@ type InProcessHost interface {
 
 // FragmentExtractor is an in-process host that hands graph/extract's answer over as typed
 // fragments, with no JSON on the way (partial as protocol.ExtractResult.Partial). The host has
-// been described first.
+// been described first, and params names the workspace's root as the contract's call does.
 type FragmentExtractor interface {
 	ExtractFragments(ctx context.Context, params protocol.ExtractParams) (frags []*graph.Fragment, diags []protocol.Diagnostic, partial bool, err error)
 }

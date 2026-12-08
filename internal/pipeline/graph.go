@@ -100,6 +100,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 				if _, err := h.Describe(ctx); err != nil {
 					return graphsvc.Typed{}, true, err
 				}
+				params.Root = loc.Root // as the contract's call names it (pack.Host)
 				frags, diags, partial, err := fx.ExtractFragments(ctx, params)
 				return graphsvc.Typed{Fragments: frags, Diagnostics: diags, Partial: partial}, true, err
 			}
