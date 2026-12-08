@@ -166,6 +166,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   and each starts a pack host again.
 - **Over MCP a group root runs nothing**: the build, test and publish tools refuse there, naming
   the members to call them with.
+- **With Error Prone, the Java pack host holds 10–15 % more at rest than 0.70.2's** for about 25 s
+  after a build (guava 398–440 MiB against 340–389, gson 436–437 against 390–399; guava's test run
+  after an edit peaks about 300 MiB higher): the warm plugin classes that keep edits fast, given
+  back when the host's idle loaders close.
 
 ## 0.71.0
 
