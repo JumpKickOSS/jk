@@ -9734,3 +9734,59 @@ later question, about 75 ms of CPU in every arm, is the freshness walk of the tr
 
 jkd at rest holds 25–30 MiB more than pre, the index. jk-examples' `bench/agent-graph` names the
 answer in 10 of 10 on main and on the branch, 16,610 / 19,854 tokens on both.
+
+## Branch `replan`: the build after a fresh home's first (2026-12-07, JK-54H8P)
+
+`jk build` at jk-examples' root (`5232da3`, 46 default workspaces) and in one workspace
+(`06-production/hotel-reservations`, 5 members), origin/main (`7f87a5f4`) against this branch,
+each arm with its own binaries and the Java pack assembled from its own tree. Every run from an
+empty `JK_HOME` and store, the user home seeded with a primed Maven repository, npm cache and
+toolchains, then two builds with nothing changed against the same daemon; root arms alternated
+main, fix, main, fix (then fix, main with a 10 s pause before a third build with nothing
+changed), the workspace's main, fix, main, fix; workstation, 24 CPUs, 30 GiB, other workers' runs
+beside it (load 6–25). Peak is the summed RSS of jkd and every process under it. In the copy
+only, `04-clients/javafx-desktop/jk-guards.toml` pins the starter guard pack at 0.71.1 instead of
+0.71.0 (both trees are 0.71.1 and refuse another pin), so every run of both arms exits 0. A first
+root build from a home with no primed toolchain catalog stalled on main (below), so the seed was
+primed with one workspace built first.
+
+| group root | main | this branch |
+|---|---|---|
+| first build | 150.7, 145.3, 145.9 s | 137.7, 133.8, 167.4 s |
+| up to date, the first after it | 7.4, 7.3, 9.1 s | 3.6, 3.3, 3.7 s |
+| up to date, again | 0.2, 0.6, 1.0 s | 1.1, 1.0, 1.1 s |
+| again after 10 s | 0.8 s | 0.8 s |
+| peak, first build | 7.43, 7.04, 7.49 GiB | 7.36, 8.01, 7.67 GiB |
+| peak, first up to date | 7.11, 6.80, 5.18 GiB | 5.32, 3.04, 3.26 GiB |
+
+| `06-production/hotel-reservations` | main | this branch |
+|---|---|---|
+| first build | 14.3, 13.9 s | 13.7, 13.9 s |
+| up to date, the first after it | 0.2, 0.3 s | 0.1, 0.1 s |
+| up to date, again | 0.1, 0.1 s | 0.1, 0.1 s |
+| peak, first up to date | 698, 648 MiB | 573, 556 MiB |
+
+What main's first build with nothing changed asked the Java pack's hosts again, from jkd's log
+(`JK_PLAN_CACHE_DEBUG=1`, which now also says where a re-asked answer differs from the dropped
+one): 26 `member/read` (the library registry `store/libs.global.toml` appeared during the first
+build; all 26 answers the same), 26 `deps/resolve` (a package copy in the Maven repository moved:
+the store hard-links the copies, so their ctime and link count change, never their bytes; all 26
+the same) and 32 `plan/actions` (a suite-reads file appeared: 26 `.split`, 6 `test-inputs-*`; 18
+answers the same, 13 differing only in the worker spec's token of the record, which no key used,
+1 in a test's memory, the split the run measured). In the first build 29 answers were not kept
+because the registry was written while they were asked.
+
+This branch's first build with nothing changed asks again for 4 workspaces, each for a real change
+of its own: `04-clients/javafx-desktop`'s lock (absent from jk-examples, written by the first
+build), two suites whose measured split doubles their test JVMs (`cost.childBytes` 2.4 → 4.8
+GiB) and one suite's first `.reach` (the commands it started). Their pack hosts were shed for
+memory after the first build, so each starts one (1.0–1.3 s) before its plan: those 4 are the
+3.3–3.7 s. The build after that asks nothing in either arm; its 0.2–1.1 s is the machine (10 s
+later both arms take 0.8 s, no file hashed, every action check uniformly slower). The target, the
+root under 2 s, is missed by the hosts' start; one workspace alone is met (0.1 s).
+
+The first root build from an empty home with no toolchain catalog primed stalled on main for over
+3 minutes with 33 idle hosts: `toolchain.(*Service).loadPackCatalog` holds the per-kind catalog
+lock while it waits for its host to start, 42 other workspaces' catalog warm-ups wait on that lock,
+and jkd keeps asking idle hosts to exit for memory (leases of about 33.5 GiB charged against a 27.4
+GiB budget). Filed as JK-ZTP8N.

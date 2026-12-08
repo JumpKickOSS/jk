@@ -826,7 +826,10 @@ runtime), the bound toolchains, the plan environment, the files and trees the de
 reused only when it moved nothing, a plan only when its pack's resolution moved nothing, never one
 holding a step kind the pack calls uncached or an input given by digest without reads; a host
 asked after earlier answers came from the cache is first replayed them, and a replayed answer that
-differs makes jkd plan again without the cache. The Java pack declares its inputs in `pack.json`
+differs (its reads left out) makes jkd plan again without the cache. Since branch `replan` a
+resolution's package copies are held by their digest when their stat moves, a member's reads are
+inputs of the resolution and plan made from it, and a reported read that gives the content it read
+(`PlanReads.digests`) is judged by that content rather than by when it was written. The Java pack declares its inputs in `pack.json`
 (the manifests, `.env`, the root lock, plugin and worker markers, `.git` HEAD and refs, the `src`,
 `test` and `resources` trees of each member, jk home's `config.toml`), from a reading of the host's
 code; since the integration the host's `deps/resolve` also reports its reads, Maven's
@@ -2906,7 +2909,9 @@ JK-25CJB, JK-8EJCM):
   read (`member/read`) or `jk deps add` that meets an unknown name fetches `libraries.toml` through
   jkd's `fetch/get` (the mirror settings as before, `JK_LIBRARIES_DIST_MIRROR`) into
   `<store>/libs.global.toml` and reads again (`PH/LibraryRegistry.java`); a fresh copy (12 h) and a
-  failed source (10 min) are not asked again. `member/read` carries the job's offline, so jkd
+  failed source (10 min) are not asked again. Since branch `replan` the copy only adds names the
+  bundled catalog lacks (the bundled layer is above it), so it is an input only of the reads that
+  used it. `member/read` carries the job's offline, so jkd
   refuses the fetch and the refusal names the missing file, its URL and how to get it. No
   background refresh: a stale copy is refreshed only when a name is unknown. The Go `jk import`
   writes full coordinates and never needed it.
@@ -3425,6 +3430,24 @@ the first answer 8.2–8.4 → 6.7–6.8 s (link 3.7–3.9 → 2.3 s), everythin
 first answer 8.0–8.2 s against the kept arm's 6.8–6.9 (owner's call, JK-0XHQG). Not met: the tree's peak at a cold `build -S`'s (the host's javac on the
 tests and jkd's graph, JK-SFS3G); a question's members within 10 s (JK-HZ4AQ). Tests:
 `TestDiskBuildSegmentsAtOnce`, `TestDiskBuildMatchesHeap` (1–3 workers, `-race`).
+
+**The build after a fresh home's first** (JK-54H8P, branch `replan`, 2026-12-07, `e2e/BENCH.md`).
+At jk-examples' root the build right after a fresh home's first asked the Java pack's hosts again
+for most workspaces (7.3–9.1 s), though nothing of theirs had changed. There were three causes: the
+library registry appearing partway through (26 reads, 26 resolutions), package copies the store
+hard-linked (26 resolutions) and the suite records a test run writes (32 plans). The registry now
+only adds names the bundled catalog lacks and is reported by the reads that used it, with the content
+they read (`PlanReads.digests`, judged by content rather than by write time); the host's kept member
+answers hold that content too. A resolution's package copies are held by their digest. A member's
+reads are inputs of the resolution and plan built on it. A replayed answer is compared without its
+reads. A suite's plan reads a `.reach` file of the commands and hosts it started and its split,
+each written only when it changes. Now 3.3–3.7 s: four workspaces with a real change of their own,
+each starting a pack host the memory leases shed. The 2 s target is not met at the root; one
+workspace is 0.1 s. Tests: `TestStampSetPackageCopiesByDigest`,
+`TestPlanCacheLaterAnswersTakeTheMemberReads`, `TestPlanCacheKeepsAReadByTheContentItRead`,
+`TestPlanCacheReplayLeavesTheReadsOut`, `TestJavaTestRunLeavesItsPlan`,
+`TestJavaPlanCacheLibraryRegistry`, `LibraryRegistryTest`, `TestReadsTest`,
+`JkBuildParserCatalogMemoTest`.
 
 ## 9. Risks
 

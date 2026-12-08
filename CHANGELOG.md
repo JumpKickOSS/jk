@@ -90,6 +90,12 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
 - **On Windows the Java pack kept a `[java.plugins]` jar's hash across a same-size swap with its
   modification time put back**, the hash trust is checked against: the jar is stamped by content
   there.
+- **The build after a fresh home's first asked the Java pack's hosts again** for most of a group
+  root's workspaces (7.3–9.1 s at jk-examples' root): the library registry fetched partway through,
+  package copies the store hard-linked and the suite records a test run writes each dropped saved
+  plans that had not changed. The registry is now an input only of the reads that used it, a
+  package copy is held by its digest, and a suite's plan reads only what it plans from: 3.3–3.7 s,
+  four workspaces with a real change of their own asked again (`e2e/BENCH.md`).
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and
