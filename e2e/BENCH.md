@@ -10034,3 +10034,93 @@ the caller that holds the store's install lock and fetches (`toolchain.InstallOp
 the others wait on the lock and say nothing (`TestHostToolchainBootstrapConcurrent`: eight callers,
 one request, one log line each of download and installed, one job told, seven quiet). Not re-run at
 the root with no JDK on `PATH`.
+
+## Branch `planning-host`: one pack host per identity for the whole daemon (2026-12-08, JK-FWEA7)
+
+A pack host process is the daemon's, one per pack, pack directory, toolchain home and launch
+(`pack.HostSet`); every workspace's manager reaches it through its own handle, and every request
+about a workspace names its root (`pack/3`). The Java host keeps each workspace's state under that
+root (`Workspaces`) and its settle drops all but the four most recently used. Arms: jk, jkd and the
+pack of `origin/main` (`08e69ae8`, from `git archive`; its pack tree is the one `f03b0e5e`
+assembled) against this branch's, the pack assembled from it. The workstation (Ryzen 9 7900X, 24
+threads, 30 GiB), everything under the heavy lock.
+
+**jk-examples' root, three builds** (`main` from `git archive`, 46 workspaces, one daemon per run,
+each from an empty `JK_HOME` holding only a package store and toolchains, and a private `HOME` with
+an npm cache, copied from one earlier first build of `origin/main`; then 60 s at rest, 90 s for the
+branch so its settle runs). Every process of the home's tree sampled every 0.5 s; host starts are
+the distinct pack host processes (`PackHostMain`) seen; load at each build's start beside it:
+
+| | `origin/main` (3 runs) | branch (5 runs) |
+|---|---|---|
+| first build: wall | 51.9, 51.6, 54.5 s (load 9.8, 7.8, 3.1) | 51.5, 42.7, 43.9, 45.5, 43.4 s (load 1.7–4.1) |
+| first build: tree peak | 6.13, 5.77, 6.27 GiB | 5.21, 5.60, 6.19, 4.63, 5.76 GiB |
+| first build: host starts, most alive at once | 143, 140, 142; 30, 29, 34 | 1; 1 |
+| second build: wall, peak, host starts | 1.51, 1.58, 1.60 s; 2.00–2.08 GiB; 4 | 0.19–0.26 s; 1.37–1.41 GiB; 0 |
+| third build: wall | 0.14 s | 0.13 s |
+| 60 s at rest: tree, hosts | 975–998 MiB; 2 hosts, 192–205 MiB | 1,233–1,242 MiB; 1 host, 444–461 MiB |
+
+The second build no longer starts the four hosts the plan cache could not spare, and the first
+build's peak is lower by about 0.5 GiB (the spread of either arm is about 0.6 GiB). **Loss: at
+rest.** `origin/main` ends with the two last workspaces' planning hosts (10 MiB of Java heap each,
+about 100 MiB resident each), the host that compiled having been retired by the idle bound; the
+branch keeps its one host, which planned and compiled for every workspace, warm: 444–461 MiB
+resident, of it 176–188 MiB of committed heap (118–125 MiB used). After a full collection
+(`jcmd GC.run`) its live heap is 119 MiB keeping four workspaces' state and 128 MiB keeping all 43
+(`JK_PACK_JAVA_KEEP_WORKSPACES=1000`): about 0.2 MiB a workspace; most of the live heap is byte
+arrays and zip index nodes of the jars it compiled against, shared by every workspace, and most of
+the resident set is outside the heap (code cache, metaspace, threads). Keeping 1, 4 or all left the
+resident set at 446, 444–461 and 451 MiB: the eviction bounds what a workspace's state can grow to
+(a large workspace's resolutions and plans are more than these examples'), not this figure. Four
+is kept so going back and forth between a few workspaces finds them read; the settle dropped 39 of
+43 at each run (jkd's log). A `jk test` at the root after the builds (served from the cache, 0.41 s)
+ran on the same host: one host process for the daemon's life over three builds and a test of 46
+workspaces.
+
+**TestJVMTree, case `two`** (jk's tree copied twice into one home, both cold builds at once, a
+minute at rest, both tests of three members at once, a minute at rest; JVMs' RSS summed, MiB;
+alternated before, after, before, after; load 3.5–4.5 at the starts):
+
+| | `origin/main`, run 1 / 2 | branch, run 1 / 2 |
+|---|---|---|
+| cold build, both: wall | 35.7 / 35.9 s | 36.5 / 35.9 s |
+| cold build, both: JVMs' peak | 2,923 / 2,834 (two `jk-java`) | 2,653 / 2,479 (one) |
+| a minute after | 618 / 650 | 507 / 496 |
+| tests, both: wall | 12.3 / 12.2 s | 12.4 / 12.2 s |
+| tests, both: JVMs' peak | 3,590 / 3,772 | 3,962 / 3,550 |
+| a minute after | 552 / 545 | 444 / 426 |
+
+Inside every `jvmtree.two.*` budget. The tests' peak is within the arms' spread (one branch run
+above both of `origin/main`'s, one below). Both arms' tests exit 4: three cases of server/guard's
+`AnnotateEvaluatorTest` fail on this machine on either arm.
+
+**Self-host** (`TestSelfHostJavaTree`, alternated; the branch's first run before the handle kept
+its running host, its second after):
+
+| | `origin/main`, run 1 / 2 | branch, run 1 / 2 |
+|---|---|---|
+| cold: wall, tree peak | 30.2 s, 1,938 / 29.4 s, 1,984 | 30.2 s, 2,216 / 29.9 s, 2,024 |
+| warm no-op | 0.123 / 0.129 s | 0.124 / 0.123 s |
+| settled no-op: host | 625 / 677 | 671 / 648 |
+| body edit | 0.215 / 0.251 s | 0.242 / 0.251 s |
+| ABI edit: wall, tree peak | 7.73 s, 1,334 / 7.41 s, 1,527 | 8.00 s, 1,684 / 7.83 s, 1,520 |
+| body edit after the idle-out | 1.344 / 1.350 s | 1.348 / 1.352 s |
+| load | 4.0 / 3.6 | 5.4 / 3.1 |
+
+Inside the ranges above (cold 29.1–32.8 s, tree peak 1,835–2,531, ABI 7.69–8.45 s) but the
+settled host, whose 566–652 both arms leave today (677 on `origin/main`, 671 on the branch): one
+workspace sees no change but noise.
+
+**Scoreboard session series, the jk arm** (`TestSessionSeries/(gson|guava)`, `JK_E2E_SESSION_ARMS=jk`,
+each arm started at a load under 3, alternated; total wall, peak and at rest of the jk arm, MiB):
+
+| | `origin/main`, run 1 / 2 | branch, run 1 / 2 |
+|---|---|---|
+| gson: total wall | 19.0 / 18.9 s | 18.9 / 18.9 s |
+| gson: peak, at rest | 1,424, 476 / 1,421, 482 | 1,487, 482 / 1,472, 473 |
+| guava: total wall | 66.3 / 66.0 s | 64.5 / 65.6 s |
+| guava: peak, at rest | 2,067, 475 / 2,114, 475 | 1,860, 517 / 2,294, 475 |
+
+No step's wall moved by more than 0.1 s but guava's first test (21.6 / 21.5 s against 20.3 / 21.2).
+One branch run of guava rested 42 MiB higher (the host 451 MiB against 405–407); the other rested
+as `origin/main`'s: not taken as a loss on one run of two, not ruled out either.
