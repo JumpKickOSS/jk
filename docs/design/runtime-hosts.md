@@ -477,8 +477,12 @@ process, so a job whose environment picks another JDK reaches another process; a
 differs (another pack directory, another launch) is another process too, and nothing is shared
 between them. `pack.HostSet` owns the processes; each workspace's manager holds a handle
 (`pack.Host`) that stays on the process it reached while that one runs (a background call with no
-job's hints, which would resolve to jkd's own JDK, does not start a second host), and resolves its
-identity again once it is gone: the home is chosen at a start, as when each workspace had a host. Every request about a workspace names its root (`pack/3`), and the
+job's hints, which would resolve to jkd's own JDK, does not start a second host). Once it is gone a
+call with a job's hints resolves the home again; a call without them (`project/info`, a background
+graph pass) keeps the home of the process the handle reached last while that home exists
+(`Host.lastHome`): two installs of one version, one named by the client's `JAVA_HOME` and one found
+by discovery, otherwise gave one workspace two identities after an idle-out, and the plan cache
+dropped every answer and a host was started for what it knew. Every request about a workspace names its root (`pack/3`), and the
 host keeps each workspace's state under it (the Java pack: `Workspaces`, `packs/java/DESIGN.md`).
 What jkd learns of a process's memory (its peak, each phase's, a raised ceiling) is the daemon's
 (`<journal>/memory.json`), whichever workspace's job launches it. A host's `fetch/get` names the

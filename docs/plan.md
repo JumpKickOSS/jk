@@ -2693,7 +2693,9 @@ every workspace is the larger design (filed; built in branch `planning-host`, be
 **One pack host per identity for the whole daemon (branch `planning-host`, JK-FWEA7, 2026-12-08).**
 A pack host process is the daemon's, one per pack, pack directory, toolchain home and launch
 (`pack.HostSet`, `pack.hostIdentity`); each workspace's manager holds a handle (`pack.Host`) that
-reaches the process of the identity it resolves to (the toolchain home with the job's hints), and
+reaches the process of the identity it resolves to (the toolchain home with the job's hints; a
+call without a job's environment keeps the home of the process the handle reached last, so an
+idle-out does not move the plan cache's identity), and
 every request about a workspace names its root (`pack/3`: `root` on member/read,
 workspace/members, deps/resolve, plan/actions, test/collect, graph/extract, creds/lookup, the deps
 family, ide/model, project/export, and on a fetch/get a host sends for such a request, answered
