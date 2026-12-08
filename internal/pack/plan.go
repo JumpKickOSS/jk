@@ -168,20 +168,39 @@ func (m *Manager) Plan(ctx context.Context, req PlanRequest) (*Plan, error) {
 	if req.Offline {
 		ctx = WithOffline(ctx)
 	}
-	holds := &planHolds{}
-	defer holds.end()
-	ctx = withPlanHolds(ctx, holds)
-	ps := &planSession{bypass: m.cfg.NoPlanCache || req.NoCache, deferred: map[string][]deferredCall{}}
-	plan, err := m.plan(ctx, req, ps)
+	bypass := m.cfg.NoPlanCache || req.NoCache
+	plan, ps, err := m.planHeld(ctx, req, bypass)
 	var stale *errStaleCache
 	if errors.As(err, &stale) {
-		ps = &planSession{bypass: true, deferred: map[string][]deferredCall{}}
-		plan, err = m.plan(ctx, req, ps)
+		bypass = true
+		plan, ps, err = m.planHeld(ctx, req, bypass)
+	}
+	// A host that went away mid-plan (a crash, its runtime's death of memory) took what the plan
+	// told it: the plan is made again from the start, once, on a fresh host (the next call starts
+	// one). A host shared by every workspace of its identity may die of another workspace's work;
+	// a second death planning the same request is this plan's, and the job's error.
+	var he *HostError
+	if errors.As(err, &he) && ctx.Err() == nil {
+		m.logf("%v; planning again once on a fresh host", err)
+		plan, ps, err = m.planHeld(ctx, req, bypass)
+		if errors.As(err, &he) && ctx.Err() == nil {
+			err = fmt.Errorf("%w (planned again on a fresh host, which went away too)", err)
+		}
 	}
 	if plan != nil {
 		plan.session = ps
 	}
 	return plan, err
+}
+
+// planHeld is one plan of req with the hosts it calls held until it ends (planHolds).
+func (m *Manager) planHeld(ctx context.Context, req PlanRequest, bypass bool) (*Plan, *planSession, error) {
+	holds := &planHolds{}
+	defer holds.end()
+	ctx = withPlanHolds(ctx, holds)
+	ps := &planSession{bypass: bypass, deferred: map[string][]deferredCall{}}
+	plan, err := m.plan(ctx, req, ps)
+	return plan, ps, err
 }
 
 // Prime replays to pack's host what the plan answered for it from the plan cache (its member

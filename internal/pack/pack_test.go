@@ -217,25 +217,44 @@ func TestWorkerCrash(t *testing.T) {
 	}
 }
 
-func TestHostCrashRestarts(t *testing.T) {
+// A host that dies mid-plan (here in plan/actions, after member/read and deps/resolve told it the
+// members) is planned on again from the start, once, on a fresh host: the plan succeeds and the
+// status keeps how the first one ended.
+func TestHostCrashMidPlanIsPlannedAgainOnAFreshHost(t *testing.T) {
 	w := newWS(t, nil)
 	marker := filepath.Join(w.root, "crashed")
+	w.extra = append(w.extra, "JK_TOY_CRASH_PLAN="+marker)
+	w.register("toy", 0)
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	p, err := w.m.Plan(context.Background(), PlanRequest{Members: []Member{lib}})
+	if err != nil {
+		t.Fatalf("a plan whose host died once: %v", err)
+	}
+	if r := w.run(context.Background(), p); !r.Success {
+		t.Fatal("run after the replay failed")
+	}
+	st := w.m.Status()[0]
+	if st.Starts != 2 || !st.Running || !strings.Contains(st.LastGone, "exited with code 7") {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+// A host that dies again planning the same request on the fresh host fails the plan with its
+// death: a *HostError naming how it ended, and that it was planned again.
+func TestHostCrashTwiceMidPlanIsThePlansError(t *testing.T) {
+	w := newWS(t, nil)
+	marker := filepath.Join(w.root, "no-such-dir", "crashed") // never written: every plan crashes
 	w.extra = append(w.extra, "JK_TOY_CRASH_PLAN="+marker)
 	w.register("toy", 0)
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
 	_, err := w.m.Plan(context.Background(), PlanRequest{Members: []Member{lib}})
 	var he *HostError
 	if !errors.As(err, &he) || he.Method != "plan/actions" || !strings.Contains(err.Error(), "exited with code 7") ||
-		!strings.Contains(err.Error(), "crashing on purpose") {
-		t.Fatalf("want a HostError naming the exit, got %v", err)
+		!strings.Contains(err.Error(), "crashing on purpose") || !strings.Contains(err.Error(), "planned again on a fresh host") {
+		t.Fatalf("want a HostError naming the exit and the replay, got %v", err)
 	}
-	p := w.plan(lib)
-	if r := w.run(context.Background(), p); !r.Success {
-		t.Fatal("run after restart failed")
-	}
-	st := w.m.Status()[0]
-	if st.Starts != 2 || !st.Running || !strings.Contains(st.LastGone, "exited with code 7") {
-		t.Fatalf("status %+v", st)
+	if st := w.m.Status()[0]; st.Starts != 2 {
+		t.Fatalf("the host started %d times, want twice (the plan and its one replay)", st.Starts)
 	}
 }
 
