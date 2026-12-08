@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -241,6 +242,7 @@ func TestPlanCacheInvalidation(t *testing.T) {
 			}
 			hostCalls(t, calls)
 			e.req.Members = []Member{lib}
+			fsClockPast(t, t.TempDir(), w.root, read)
 			c.change(t, e)
 			clockPast(t, read)
 			p := w.planReq(e.req)
@@ -275,6 +277,53 @@ func clockPast(t *testing.T, path string) {
 	for deadline := time.Now().Add(5 * time.Second); !time.Now().After(st.Changed()); {
 		if time.Now().After(deadline) {
 			t.Fatalf("the clock did not pass %s's change time %v", path, st.Changed())
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// fsClockPast waits until a file written in probeDir is stamped later than the last change of any
+// file or directory under roots, as a change made any real time after a plan is. With the racy
+// window at 0 an entry the plan stamped is vouched for by its stamp alone, but a file system that
+// stamps from a coarse clock (a kernel tick of 4 ms, Linux's before multigrain timestamps, a guest
+// whose tick lags, NTFS through WSL's drvfs) gives a change in the same tick the same times: the
+// setup's writes, the plans and the change here are 3 ms apart, so a source file removed from a
+// declared tree can leave the tree's stamp as it was (JK-A18GG). The product's window is never
+// below 50 ms (fstamp's probe), so it reads such an entry's listing or content instead.
+func fsClockPast(t *testing.T, probeDir string, roots ...string) {
+	t.Helper()
+	var last time.Time
+	for _, root := range roots {
+		err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+			if err == nil {
+				var st fstamp.Stamp
+				if st, _, err = fstamp.Stat(p); err == nil && st.Changed().After(last) {
+					last = st.Changed()
+				}
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // gone while walked: nothing left to stamp
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	probe := filepath.Join(probeDir, "clock")
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if err := os.WriteFile(probe, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		st, _, err := fstamp.Stat(probe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Changed().After(last) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the file system's clock did not pass %v", last)
 		}
 		time.Sleep(time.Millisecond)
 	}
