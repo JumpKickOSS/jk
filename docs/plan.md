@@ -596,9 +596,8 @@ back; a failed member fails the run and the others still run; `run`, `dev`, `wat
 submitted at once and jkd's one scheduler runs them under its memory leases and CPU slots (no
 limiter in the client); each job writes into a buffer of its own, printed whole in the listed order
 once it and every member before it are done, a live terminal showing one line of progress, so the
-three output modes read as before. The order between members is the root's to say:
-`[workspaces.after]` maps a member to the members it runs after (`Group.Select`'s edges): it starts
-once they succeed, is not run when one fails, and `-m` brings them. A plan holds every pack host it
+three output modes read as before. Members are independent: jk reads no order between them (a
+member that needs another's product waits for dependencies between workspaces, JK-TVY3F). A plan holds every pack host it
 calls until it ends (`planHolds`), since a host asked to yield between `member/read` and
 `plan/actions` came back without the members it had read. jk-examples' root: 46 workspaces build
 in 57–85 s from a fresh home (174–210 s one at a time) at a 7.4–7.6 GiB peak (3.3–3.7), 7–8 s up to

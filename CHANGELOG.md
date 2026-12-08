@@ -23,9 +23,8 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
 - **Verbs at a group root.** At a `jk.toml` with `[workspaces]`, `jk build`, `test`, `format`,
   `install`, `guard`, `lock`, `update`, `clean`, `explain` and the other build verbs run in every
   member, one job each, all at once on jkd's one scheduler under its memory and CPU admission, each
-  member's output printed whole in the order `members` lists them, then one total; a member
-  `[workspaces.after]` names starts once the members it runs after succeed and is not run when one
-  fails. The excluded members are named with their reasons, `-p <root profile>` adds them back,
+  member's output printed whole in the order `members` lists them, then one total. Members
+  are independent: jk reads no order between them. The excluded members are named with their reasons, `-p <root profile>` adds them back,
   `-m` picks members by path or name. `jk run`, `dev`, `watch`, `publish` and `release` are refused
   there. jk-examples' 46 workspaces: 57–85 s from a fresh home (174–210 s one at a time), 7–8 s
   up to date after it (35 s) and 0.2 s after that (2.5–2.7 s), at twice the peak memory

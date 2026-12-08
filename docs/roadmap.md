@@ -523,7 +523,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Group roots run their verbs: done, members at once** (branch `ws-root`, JK-6YBFA; branch
   `gap-sched`, JK-S1VF5). `jk build`, `test`, `guard` and the other build verbs at a `[workspaces]`
   root run one job per member, all at once on jkd's one scheduler, printed in the listed order, and
-  total them; `[workspaces.after]` orders members that need others. jk-examples' root builds its 46
+  total them; members are independent (no order between them is read). jk-examples' root builds its 46
   default workspaces in 57–85 s (174–210 s one at a time) at a 7.5 GiB peak, 0.2 s up to date
   (7–8 s on the build right after a fresh home's first). Left: MCP at a group root.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
