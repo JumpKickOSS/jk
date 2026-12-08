@@ -7,6 +7,7 @@ import cc.jumpkick.test.SuiteEnvReads;
 import cc.jumpkick.test.SuiteReads;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -144,7 +145,8 @@ class TestReadsTest {
     void thePlansPartOfTheRecordIsWrittenOnlyWhenItChanges(@TempDir Path dir) throws Exception {
         Path reads = dir.resolve("suite-reads").resolve("test-inputs-x");
         Path reach = TestInputs.reachFile(reads);
-        SuiteReads.Discovered quiet = SuiteReads.Discovered.NONE.with(Set.of(dir.resolve("data.txt")), Set.of(), Set.of());
+        SuiteReads.Discovered quiet =
+                SuiteReads.Discovered.NONE.with(Set.of(dir.resolve("data.txt")), Set.of(), Set.of());
         TestInputs.saveReach(reads, dir, quiet);
         assertThat(reach).doesNotExist();
         assertThat(TestInputs.loadReach(reads, dir)).isEqualTo(SuiteReads.Discovered.NONE);
@@ -154,10 +156,12 @@ class TestReadsTest {
         assertThat(TestInputs.loadReach(reads, dir).hosts()).containsExactly("example.com");
         assertThat(TestInputs.loadReach(reads, dir).files()).isEmpty();
         var stamp = Files.getLastModifiedTime(reach);
-        Files.setLastModifiedTime(reach, java.nio.file.attribute.FileTime.fromMillis(stamp.toMillis() - 60_000));
+        Files.setLastModifiedTime(reach, FileTime.fromMillis(stamp.toMillis() - 60_000));
         stamp = Files.getLastModifiedTime(reach);
         TestInputs.saveReach(reads, dir, online.with(Set.of(dir.resolve("more.txt")), Set.of(), Set.of()));
-        assertThat(Files.getLastModifiedTime(reach)).as("another file read rewrites nothing a plan reads").isEqualTo(stamp);
+        assertThat(Files.getLastModifiedTime(reach))
+                .as("another file read rewrites nothing a plan reads")
+                .isEqualTo(stamp);
 
         TestInputs.saveReach(reads, dir, quiet);
         assertThat(reach).doesNotExist();
@@ -172,6 +176,8 @@ class TestReadsTest {
         TestJvms.recordSplit(split, 3, 1);
         assertThat(TestJvms.readSplit(split)).isEqualTo(3);
         TestJvms.recordSplit(split, 2, 2);
-        assertThat(TestJvms.readSplit(split)).as("a kept split follows the runs").isEqualTo(2);
+        assertThat(TestJvms.readSplit(split))
+                .as("a kept split follows the runs")
+                .isEqualTo(2);
     }
 }
