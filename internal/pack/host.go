@@ -372,13 +372,18 @@ func (p *hostProc) stopConn(ctx context.Context, c *hostConn) {
 	}
 }
 
-// proc is the host process the handle's next call reaches: an in-process host's own, else the
-// set's process of the identity the pack resolves to now (its directory made complete, its
-// toolchain home resolved with the job's hints on ctx), made when no workspace reached it yet.
-// Nothing is started.
+// proc is the host process the handle's next call reaches: an in-process host's own; else the
+// process it reached last while that one runs or starts and is still the set's (a call without a
+// job's hints, a background graph pass, stays on the host the job's hints chose, as when the home
+// was resolved only at a start); else the set's process of the identity the pack resolves to now
+// (its directory made complete, its toolchain home resolved with the job's hints on ctx), made
+// when no workspace reached it yet. Nothing is started.
 func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	if h.inproc != nil {
 		return h.own, nil
+	}
+	if p := h.live(); p != nil {
+		return p, nil
 	}
 	if err := h.ensureDir(ctx); err != nil {
 		return nil, err
@@ -407,6 +412,28 @@ func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	h.last = p
 	h.mu.Unlock()
 	return p, nil
+}
+
+// live is the process the handle reached last when it runs or starts and the set still holds it.
+func (h *Host) live() *hostProc {
+	h.mu.Lock()
+	p := h.last
+	h.mu.Unlock()
+	if p == nil || p.set == nil {
+		return nil
+	}
+	p.set.mu.Lock()
+	held := p.set.procs[p.key] == p
+	p.set.mu.Unlock()
+	if !held {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gone || (p.starting == nil && (p.ep == nil || !p.ep.alive())) {
+		return nil
+	}
+	return p
 }
 
 // hostIdentity is what makes two workspaces' host the same process: the pack, its directory, the

@@ -2,6 +2,7 @@ package pack
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"testing"
 	"time"
@@ -199,5 +200,42 @@ func TestHostIdentity(t *testing.T) {
 		if (tc.key == base) != tc.same {
 			t.Errorf("%s: same identity %v, want %v", tc.name, tc.key == base, tc.same)
 		}
+	}
+}
+
+// A handle stays on the process it reached while that process runs, though the identity it would
+// resolve to now differs (a call without the job's hints, which chose the toolchain home, resolves
+// to another install): the home is chosen when a host starts, as before one host served many
+// workspaces. Once that process is gone, the handle reaches the identity it resolves to then.
+func TestAHandleStaysOnItsRunningProcess(t *testing.T) {
+	ctx := context.Background()
+	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Hosts = NewHostSet(2) }))
+	h, err := w.m.Host("toy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Describe(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first := h.current()
+	other := *h.disk
+	other.Host.Env = maps.Clone(other.Host.Env)
+	if other.Host.Env == nil {
+		other.Host.Env = map[string]string{}
+	}
+	other.Host.Env["JK_TEST_OTHER_IDENTITY"] = "1"
+	h.disk = &other // what the handle resolves to now is another identity
+	if _, err := h.Describe(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h.current() != first || w.m.cfg.Hosts.Starts() != 1 {
+		t.Fatalf("a call while the process runs reached another (starts %d)", w.m.cfg.Hosts.Starts())
+	}
+	first.stop(ctx)
+	if _, err := h.Describe(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h.current() == first || h.current().key == first.key {
+		t.Fatal("once the process was gone, the handle did not reach the identity it resolves to now")
 	}
 }

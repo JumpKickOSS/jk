@@ -2,16 +2,14 @@ package e2e
 
 import (
 	"path/filepath"
-	"slices"
 	"testing"
-	"time"
 )
 
-// Workspaces built one after another keep at most the daemon's bound of idle Java hosts (two by
-// default: the last workspace built and the one before), and daemon/status lists every running
-// host with the workspace it serves (ticket JK-4FR0Y: 49 builds of 46 examples left 51 idle hosts,
-// 7.4 GiB, while status named one). The first workspace's next build starts its host again and
-// succeeds. Skips, before building anything, with no assembled pack or no JDK 25 (javaEnv).
+// Workspaces built one after another are served by one Java host, the daemon's for its identity
+// (JK-FWEA7; before it, ticket JK-4FR0Y: 49 builds of 46 examples left 51 idle hosts, 7.4 GiB),
+// and daemon/status lists it once, with the workspace it served last. The first workspace's next
+// build runs on that same process. Skips, before building anything, with no assembled pack or no
+// JDK 25 (javaEnv).
 func TestJavaIdleHostsBoundedAcrossWorkspaces(t *testing.T) {
 	e := javaEnv(t)
 	var roots []string
@@ -32,37 +30,35 @@ func TestJavaIdleHostsBoundedAcrossWorkspaces(t *testing.T) {
 			t.Fatalf("build %d: %s", i+1, r)
 		}
 	}
-	hosts := func() []string {
-		var ws []string
+	type host struct {
+		pid int
+		ws  string
+	}
+	hosts := func() []host {
+		var hs []host
 		for _, p := range e.daemonStatus().Packs {
 			if p.Pack == "java" {
 				if p.PID == 0 || p.Workspace == "" {
 					t.Fatalf("a java host listed with no pid or workspace: %+v", p)
 				}
-				ws = append(ws, p.Workspace)
+				hs = append(hs, host{p.PID, p.Workspace})
 			}
 		}
-		slices.Sort(ws)
-		return ws
+		return hs
 	}
-	want := slices.Sorted(slices.Values(roots[1:]))
-	waitHosts := func(want []string, what string) {
-		t.Helper()
-		var got []string
-		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-			if got = hosts(); slices.Equal(got, want) {
-				return
-			}
-		}
-		t.Fatalf("%s: java hosts serve %q, want %q", what, got, want)
+	got := hosts()
+	if len(got) != 1 || got[0].ws != roots[2] {
+		t.Fatalf("three workspaces built in turn: java hosts %+v, want one serving %s last", got, roots[2])
 	}
-	waitHosts(want, "three workspaces built in turn")
+	pid := got[0].pid
 
 	r := e.jk(roots[0], "build")
 	if r.code != 0 {
-		t.Fatalf("the first workspace again, its host retired: %s", r)
+		t.Fatalf("the first workspace again: %s", r)
 	}
-	waitHosts(slices.Sorted(slices.Values([]string{roots[0], roots[2]})), "the first workspace built again")
+	if got = hosts(); len(got) != 1 || got[0].pid != pid || got[0].ws != roots[0] {
+		t.Fatalf("the first workspace built again: java hosts %+v, want pid %d serving %s last", got, pid, roots[0])
+	}
 	if st := e.daemonStatus(); st.Memory.LeasedBytes > st.Memory.BudgetBytes && st.Memory.OverBudget == "" {
 		t.Errorf("leased %d of a %d budget, and status says nothing of why", st.Memory.LeasedBytes, st.Memory.BudgetBytes)
 	}
