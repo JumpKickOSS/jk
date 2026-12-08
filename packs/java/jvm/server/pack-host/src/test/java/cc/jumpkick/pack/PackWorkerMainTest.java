@@ -114,7 +114,9 @@ class PackWorkerMainTest {
             last.set(0);
             HostSettle.begin("compile");
             try {
-                assertThat(HostSettle.giveBack(() -> false)).as("no idle loader here").isZero();
+                assertThat(HostSettle.giveBack(() -> false))
+                        .as("no idle loader here")
+                        .isZero();
             } finally {
                 HostSettle.end("compile");
             }
