@@ -26,9 +26,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   member's output printed whole in the order `members` lists them, then one total. Members
   are independent: jk reads no order between them. The excluded members are named with their reasons, `-p <root profile>` adds them back,
   `-m` picks members by path or name. `jk run`, `dev`, `watch`, `publish` and `release` are refused
-  there. jk-examples' 46 workspaces: 57–85 s from a fresh home (174–210 s one at a time), 7–8 s
-  up to date after it (35 s) and 0.2 s after that (2.5–2.7 s), at twice the peak memory
-  (`e2e/BENCH.md`).
+  there. jk-examples' 46 workspaces: 57–85 s from a fresh home (174–210 s one at a time), 3.3–3.7 s
+  up to date after it (35 s) and 0.2–1.1 s after that (2.5–2.7 s), at twice the peak memory
+  (6.4–8.6 GiB: many runtimes alive at once; `JK_MEMORY_BUDGET` narrows it for wall time;
+  `e2e/BENCH.md`).
 
 **Fixed.**
 - **A Next.js build ran again on the build after the first.** `next build` writes `next-env.d.ts`
@@ -134,6 +135,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   20 ms against 139–140 MiB for 170–180 ms.
 - **`jk agents` leaves a `Bash(jk *)` rule in a Claude Code settings file alone**: it is the user's
   rule, not one jk removes.
+- **The library catalog that ships with the Java pack wins over the fetched registry** for a
+  short name both hold; the registry only adds names. A plan that met no unknown name does not
+  depend on the registry.
 
 **Removed.** Before 1.0 jk keeps no compatibility with its own earlier versions (`AGENTS.md`).
 - **`jk migrate`, and every reader of the Java-only jk's manifests and locks.** Run `jk lock` where
@@ -153,6 +157,9 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   dashboard tabs.
 
 **Known gaps.**
+- **At a group root the build right after a first build takes 3.3–3.7 s** at jk-examples' root,
+  not the 0.2–1.1 s of the builds after it: four workspaces plan again for a change of their own
+  and each starts a pack host again.
 - **Over MCP a group root runs nothing**: the build, test and publish tools refuse there, naming
   the members to call them with.
 
