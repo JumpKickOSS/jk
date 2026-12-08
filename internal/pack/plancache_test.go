@@ -795,6 +795,10 @@ func TestStampSetPackageCopiesByDigest(t *testing.T) {
 	}
 	before := st.copies[jar].stamp
 	place(jar, "the jar")
+	// Out of the racy window before the check: with a window of zero a stamp is still racy when
+	// the check's clock reads no later than the file's change time, as Windows' coarser clock does
+	// right after the rename, and a racy copy is verified but not stamped again.
+	time.Sleep(20 * time.Millisecond)
 	ok, fresh := st.check()
 	if !ok {
 		t.Fatalf("the same bytes placed again broke the answer: %s", st.moved())
