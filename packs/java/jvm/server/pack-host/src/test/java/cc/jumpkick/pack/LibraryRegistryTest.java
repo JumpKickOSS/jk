@@ -12,8 +12,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,9 +26,10 @@ class LibraryRegistryTest {
 
     /** A jkd that answers fetch/get with the registry, or refuses when {@code down}. */
     private static final class FakeJkd implements JkdFetch.Caller {
-        final List<String> asked = new ArrayList<>();
+        final List<String> asked = Collections.synchronizedList(new ArrayList<>());
         final Path dir;
-        boolean down;
+        volatile boolean down;
+        volatile long delayMillis;
 
         FakeJkd(Path dir) {
             this.dir = dir;
@@ -34,6 +39,14 @@ class LibraryRegistryTest {
         public Map<String, Object> fetch(String url, String realm) throws IOException {
             asked.add(url);
             if (down) throw new IOException(url + ": connection refused");
+            if (delayMillis > 0) {
+                try {
+                    Thread.sleep(delayMillis);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(e);
+                }
+            }
             Path f = Files.createTempFile(dir, "fetch", ".body");
             Files.writeString(f, "[libraries]\neasymock = \"org.easymock:easymock\"\n");
             return J.obj("path", f.toString());
@@ -187,5 +200,58 @@ class LibraryRegistryTest {
                 }))
                 .isEqualTo("easymock");
         assertThat(jkd.asked).as("the copy fetched meanwhile is fresh").isEmpty();
+    }
+
+    /**
+     * {@code jk deps add} of a short name the catalog lacks asks {@link LibraryRegistry#ensure}
+     * whether to look again: a copy another member's host fetched moments before is fresh, so
+     * nothing is fetched and nothing changes here, and the answer is still yes.
+     */
+    @Test
+    void aFreshCopyAnotherHostFetchedIsOneToLookAgainIn(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = home(tmp, 9107);
+        Path registry = tmp.resolve("home/store/libs.global.toml");
+        assertThat(LibraryRegistry.ensure(true)).as("offline, no copy").isFalse();
+        Files.createDirectories(registry.getParent());
+        Files.writeString(registry, "[libraries]\ntestng = \"org.testng:testng\"\n");
+        assertThat(LibraryRegistry.ensure(false)).isTrue();
+        assertThat(LibraryRegistry.ensure(true)).as("offline, a copy").isTrue();
+        assertThat(jkd.asked).isEmpty();
+    }
+
+    /**
+     * Many members' reads from an empty store at once, each taking a while between looking at the
+     * registry and answering (a manifest's parse), the fetch slow: every one reads the name, though
+     * many find a copy another read fetched while theirs was being refused.
+     */
+    @Test
+    void readsAtOnceFromAnEmptyStoreAllSeeTheRegistry(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = home(tmp, 9108);
+        jkd.delayMillis = 30;
+        Path registry = tmp.resolve("home/store/libs.global.toml");
+        int n = 32;
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        try {
+            List<Future<String>> reads = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                long startAfter = i * 2L;
+                reads.add(pool.submit(() -> {
+                    Thread.sleep(startAfter);
+                    return LibraryRegistry.reading(false, () -> {
+                        boolean known = Files.isRegularFile(registry);
+                        try {
+                            Thread.sleep(15);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new IOException(e);
+                        }
+                        return known ? read(registry, "easymock") : read(tmp.resolve("absent"), "easymock");
+                    });
+                }));
+            }
+            for (Future<String> r : reads) assertThat(r.get()).isEqualTo("easymock");
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

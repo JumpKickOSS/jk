@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -115,9 +114,7 @@ final class LibraryRegistry {
         } catch (JkBuildParseException e) {
             String name = unknownName(e);
             if (name == null) throw e;
-            // Read again when this fetch changed the copy, or when there is one now (another
-            // member's read, at once with this one, fetched it after this read missed it).
-            boolean retry = fetch(offline) || stamp(JkDirs.libraryRegistry()) != null;
+            boolean retry = ensure(offline);
             use.needed = true;
             use.retried = retry ? contentDigest() : null;
             if (retry) {
@@ -166,14 +163,19 @@ final class LibraryRegistry {
 
     /**
      * Fetches the registry unless a fresh copy is here or the request is {@code offline} (as is
-     * the session); whether the copy on disk changed.
+     * the session); whether a copy is on disk now, which the caller's refused read is to run
+     * against once more.
+     *
+     * <p>Not whether this call changed the copy: a group's members are read at once, each in a
+     * pack host of its own over one store, and another host's fetch can land between this host's
+     * refused read and this call. The copy is fresh then, nothing is fetched or changed here, and a
+     * read that never saw it stayed refused ("unknown library `testng`" at a group root). Reading
+     * again when the copy was there all along costs one parse of a manifest naming an unknown name.
      */
-    static boolean fetch(boolean offline) {
+    static boolean ensure(boolean offline) {
         Path file = JkDirs.libraryRegistry();
-        FileTime before = stamp(file);
         LibraryRegistrySync.ensurePresent(offline || offline(), source(), JkdHttp.http(), file);
-        FileTime after = stamp(file);
-        return after != null && !after.equals(before);
+        return present(file);
     }
 
     private static boolean offline() {
@@ -184,18 +186,18 @@ final class LibraryRegistry {
         return LibraryRegistryMirror.current().source();
     }
 
-    private static @Nullable FileTime stamp(Path file) {
+    private static boolean present(Path file) {
         try {
-            return Files.isRegularFile(file) && Files.size(file) > 0 ? Files.getLastModifiedTime(file) : null;
+            return Files.isRegularFile(file) && Files.size(file) > 0;
         } catch (IOException e) {
-            return null;
+            return false;
         }
     }
 
     /** {@code e} with what is missing when the registry is not on this machine; {@code e} itself when it is. */
     static JkBuildParseException explained(boolean offline, JkBuildParseException e) {
         Path file = JkDirs.libraryRegistry();
-        if (stamp(file) != null) return e;
+        if (present(file)) return e;
         String why = offline || offline() ? "jk is offline" : "its fetch failed (jkd's log says why)";
         return new JkBuildParseException(
                 e.getMessage() + "; the library registry that maps short names to coordinates is not on this machine ("

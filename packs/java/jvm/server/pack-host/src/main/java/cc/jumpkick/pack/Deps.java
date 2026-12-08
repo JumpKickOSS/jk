@@ -322,7 +322,7 @@ final class Deps {
                 n = named(J.str(add, "package", ""), catalog);
             } catch (Rpc.Failure unknown) {
                 // A short name the catalog here lacks: fetch the library registry, then ask again.
-                if (!LibraryRegistry.fetch(J.bool(p, "offline"))) throw unknown;
+                if (!LibraryRegistry.ensure(J.bool(p, "offline"))) throw unknown;
                 catalog = LibraryCatalog.forProject(m.dir());
                 n = named(J.str(add, "package", ""), catalog);
             }

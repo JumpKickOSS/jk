@@ -2915,7 +2915,11 @@ JK-25CJB, JK-8EJCM):
   `<store>/libs.global.toml` and reads again (`PH/LibraryRegistry.java`); a fresh copy (12 h) and a
   failed source (10 min) are not asked again. Since branch `replan` the copy only adds names the
   bundled catalog lacks (the bundled layer is above it), so it is an input only of the reads that
-  used it. `member/read` carries the job's offline, so jkd
+  used it. A refused read or `jk deps add` looks again whenever a copy is on disk, not only when
+  its own fetch changed it: a group's members are read at once in hosts of their own, and a copy
+  another host fetched after the refusal is fresh, so nothing changes here (JK-MBYAX, "unknown
+  library `testng`" in 1 of 19 first builds at jk-examples' root). `member/read` carries the job's
+  offline, so jkd
   refuses the fetch and the refusal names the missing file, its URL and how to get it. No
   background refresh: a stale copy is refreshed only when a name is unknown. The Go `jk import`
   writes full coordinates and never needed it.

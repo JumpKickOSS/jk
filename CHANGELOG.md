@@ -100,6 +100,10 @@ earlier: its signatures are in another format (below, "Changed"), and 0.71.0 ref
   plans that had not changed. The registry is now an input only of the reads that used it, a
   package copy is held by its digest, and a suite's plan reads only what it plans from: 3.3–3.7 s,
   four workspaces with a real change of their own asked again (`e2e/BENCH.md`).
+- **A group's first build from a fresh home could refuse a member's short library name**
+  ("unknown library `testng`", 1 in 19 at jk-examples' root): a member read while another
+  member's host fetched the library registry found the copy fresh, fetched nothing and gave up.
+  A refused read, and `jk deps add`, now look again whenever a copy is on disk.
 
 **Changed.**
 - **The installers verify a release with `ssh-keygen`, not OpenSSL.** `LATEST.sig` and
