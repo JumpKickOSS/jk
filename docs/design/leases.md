@@ -1288,3 +1288,75 @@ after it; a host started again later carries no ask. `TestYieldAskedOfABusyHostT
 requests, a 48 MiB lease waiting): on main the lease is granted when the idle-out fires (2.009 s
 with a 2 s idle-out; with the descriptor's ten minutes, ten minutes), now 1 ms after the host's last
 request ends.
+
+## 23. Branch `small-budget`: a lease that a held lease waits for goes first (JK-VEZWM)
+
+At jk-examples' root (46 workspaces, every member's job at once) the first `jk build` with
+`JK_MEMORY_BUDGET=4g`, about what an 8 GiB machine gets by default, stood still about 13 s in and
+never moved again: the lease trace (`JK_LEASE_TRACE`) held 3.5–4.0 GiB reserved and 46 leases
+waiting, unchanged for the next 320 s, nothing granted to anyone, about 0.5 GiB resident. A dump of
+the ledger's line and holders taken during the stand (a debug build, not kept) showed the cycle:
+four `jk-java` hosts held the 4 GiB, two idle and two serving executions; at the head of the line a
+host start, for which `reclaimFor` had asked one of the busy hosts to yield and then counted that
+host's room as coming back, so it asked neither idle one; behind it 27 more host starts, node
+installs, and the children (`<action> (the processes it starts)`, 512–768 MiB, `Demand.Parent` the
+host's grant) of the two busy hosts' executions. A host's lease goes only when it exits, it exits
+only when its executions end, and they end only after their children are granted; the line grants
+its head first. So the head waited for a host whose release waited for leases behind the head: a
+deadlock, not slow progress (jkd's goroutine dump on SIGQUIT: 7 children waiting at
+`exec.go:1225` under `runOnWorker`, 31 host starts, 6 exec leases, 2 worker starts, all in
+`Leases.Acquire`). 10 GiB finished because the hosts and children all fit at once.
+
+The same shape stands without a host start at the head: two hosts (or workers) each serving an
+execution whose children need room the other holds; neither can be asked to yield, being busy.
+
+**The rule.** A lease that serves held leases (a child, `Demand.Parent`, or one asked while its
+requester holds others, `Demand.Holding`) is first in line, ahead of every lease that does not
+(behind those of its kind already waiting), and never waits for room held by a lease that a queued
+lease serves: its own ancestors, as before, and the held leases the other queued leases serve
+(`stuck`). That room comes back only once the line moves, so waiting for it is waiting for itself.
+Such a lease is admitted when what the other holders take fits in the room the stuck leases leave
+(`fitsBesideItsOwn`), and `reclaimFor` asks idle residents for it, never a stuck one.
+
+Why a build cannot wait on itself under it: take any moment when leases wait. A held lease is
+either running work that ends on its own (an exec action, a granted child, a busy host or worker
+whose executions are not waiting in the ledger), an idle resident (asked to yield when the head is
+short of its room), or stuck (a queued lease serves it). If a serving lease waits, the first one is
+the head; it waits only for room held by non-stuck holders, which end or are asked to yield, and
+when they are gone it is granted even past the budget, as a child beside its own host already was.
+Granted, its execution runs and ends, and its host's room comes back. If no serving lease waits,
+nothing held is stuck, and the head (a host or worker start, an exec action) waits only for work
+that ends and for residents that exit once idle. Every wait ends without a timeout. A grant past the
+room is one at a time: once granted it is another holder for the next, and its room is waited for;
+the ledger charges what is resident whatever was reserved.
+
+Tests, each hanging on main and passing now: `TestABuildWhoseHostsWaitForTheirExecutionsChildrenAlwaysMovesOn`
+(`internal/proc`, toy residents on the real ledger: the stand above with its sizes, a worker start
+ahead of a child that fits beside its worker, two busy hosts each short of the other's room, three
+busy hosts and a start) and `TestWorkersWaitingForTheirExecutionsChildrenUnderASmallBudgetFinish`
+(`internal/pack`, two workspaces' toy workers as processes under one ledger, through the executor).
+
+**Measured** (2026-12-08, the workstation: 24 threads, 30 GiB, other agents' work beside it, load
+3–46 at the starts). `jk build` at a copy of jk-examples' root (46 default workspaces, the
+javafx-desktop guard pin set to 0.71.1 in the copy), each run from an empty private `JK_HOME` and
+store, the user home seeded with a copy of a primed Maven repository and npm cache, the toolchains
+and catalogs fetched; main is `4c4940fa`, the fix the same tree with this branch; the pack
+assembled once from the tree and shared by both arms. Peak is the summed resident set of jkd and
+every process under it, every 0.5 s. Maven Central rate-limited the machine (HTTP 429) through
+every run of both arms, which the seeded repository mostly covered.
+
+| budget | main: wall, peak, workspaces built | fix: wall, peak, workspaces built |
+|---|---|---|
+| 4 GiB | stood still at 13 s, cut at 334 s twice; 1.0, 1.2 GiB; 0 of 46 | 189.2, 152.8 s; 3.40, 3.83 GiB; 46 of 46 |
+| 6 GiB | 245.4, 138.9 s; 4.25, 4.04 GiB | 156.8, 83.0 s; 3.75, 6.00 GiB |
+| 10 GiB | 232.7, 84.6 s; 4.91, 5.01 GiB | 206.5, 75.7 s; 5.01, 5.22 GiB |
+| default (27.4 GiB) | 166.5, 107.1, 82.4, 91.6 s; 5.77, 7.55, 5.89, 6.53 GiB | 219.6, 102.8, 86.0, 85.0 s; 6.15, 7.18, 7.16, 7.77 GiB |
+
+Every run that finished built 46 of 46. At 4 GiB the fix's charge went past the budget for at
+most 3 s of a run (4.34 GiB charged at its top), the one grant past the room. The walls swing with
+the network and the load in both arms (the default 82–220 s); single pairs say nothing about speed.
+The default's peak: median 7.17 GiB against main's 6.21 (ranges 6.15–7.77 and 5.77–7.55,
+overlapping), a possible loss of up to 1 GiB: children now go ahead of host starts and exec
+leases, so more test JVMs may run at once. The self-host build, two pairs back to back: cold 30.9,
+30.3 s against main's 30.7, 30.1; ABI edit 7.3, 8.0 s against 8.3, 8.0; cold peak 1,989, 1,962 MiB
+against 1,925, 2,117.

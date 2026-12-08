@@ -603,7 +603,11 @@ calls until it ends (`planHolds`), since a host asked to yield between `member/r
 wait on is held across a host start, which may wait for the memory their held hosts keep: the pack
 catalog's ask and a toolchain bind ready (start and hold) their host first and take the lock after
 (`Host.Ready`, `toolchain.PackIndex`; JK-ZTP8N: a fresh home's root build stalled for good on it),
-and a yield asked of a host still starting takes effect when its first request ends. jk-examples' root: 46 workspaces build
+and a yield asked of a host still starting takes effect when its first request ends. A lease that
+a held lease waits for (an execution's children under its host's or worker's lease) goes first in
+the ledger's line and never waits for room that only the line frees (`docs/design/leases.md`
+section 23; JK-VEZWM: at 4 GiB the root build stood still for good, hosts' children behind a host
+start that waited for those hosts). jk-examples' root: 46 workspaces build
 in 57–85 s from a fresh home (174–210 s one at a time) at a 7.4–7.6 GiB peak (3.3–3.7), 7–8 s up to
 date after it (35 s: the first build's planning answers stop holding, see `e2e/BENCH.md`) and 0.2
 s after that (2.5–2.7 s). MCP's job tools (build, test, publish) refuse at a group root, naming the members to call them

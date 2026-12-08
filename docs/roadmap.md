@@ -526,7 +526,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   total them; members are independent (no order between them is read). jk-examples' root builds its 46
   default workspaces in 57–85 s (174–210 s one at a time) at a 7.5 GiB peak, 0.2 s up to date
   (7–8 s on the build right after a fresh home's first). MCP's job tools refuse there, naming
-  the members (JK-MS1F7).
+  the members (JK-MS1F7). Under a 4 GiB budget (an 8 GiB machine's default) the root build stood
+  still for good until branch `small-budget` (JK-VEZWM, `docs/design/leases.md` section 23); now
+  153–189 s, 46 of 46.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest
