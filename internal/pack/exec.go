@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/action"
@@ -1222,8 +1223,17 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 			childCeiling = max(pa.Cost.ChildBytes, c)
 		}
 		reserved := reservation(childReserve(pa.Cost, childCeiling), childCeiling, 0, samples, childScale)
+		// A wait for memory is memory wanted: the worker gives back what it keeps warm meanwhile.
+		var waited atomic.Bool
+		hold := holdFor(step)
+		onWait := func(wt proc.Wait) {
+			if wt.Reason == proc.HoldMemory && waited.CompareAndSwap(false, true) {
+				go x.m.giveBack(context.WithoutCancel(ctx), w, pa.ID+" waits for memory for the processes it starts", 0)
+			}
+			hold(wt)
+		}
 		cg, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{
-			Bytes: reserved, Ceiling: childCeiling, Owner: pa.ID + " (the processes it starts)", Parent: w.tree, OnWait: holdFor(step),
+			Bytes: reserved, Ceiling: childCeiling, Owner: pa.ID + " (the processes it starts)", Parent: w.tree, OnWait: onWait,
 		})
 		if err != nil {
 			lease.Done(true)
@@ -1248,6 +1258,10 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 			childCeiling = cg.Ceiling()
 		} else {
 			x.m.logf("%s: leased %s for the processes it starts, %s reserved", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()))
+		}
+		if why := childrenPressed(x.m.cfg.Leases, cg, waited.Load()); why != "" {
+			// Before they start, so they start beside what the worker keeps, not its warm extras.
+			x.m.giveBack(ctx, w, pa.ID+" starts processes "+why, 0)
 		}
 	}
 	grow, releaseGrown, grown := x.grower(pa, w, childGrant, step)
@@ -1344,6 +1358,28 @@ func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lea
 		lease.Done(warm && !res.Retire)
 	}
 	return res, err
+}
+
+// childrenPressed says why the processes an execution starts, leased as g, are short of memory:
+// their lease waited for memory, was clamped to what the budget leaves, or was granted past the
+// budget on the machine's free memory, or what the ledger charges would pass the budget were they
+// to grow to their ceiling. "" when the budget is roomy for them: then the worker keeps what it
+// keeps warm, and the edits that follow keep their speed.
+func childrenPressed(l *proc.Leases, g *proc.Grant, waited bool) string {
+	switch {
+	case waited:
+		return "after waiting for memory"
+	case g.Clamped():
+		return "with less than they were expected to hold"
+	case g.Overbooked():
+		return "past the budget"
+	}
+	s := l.Snapshot()
+	if s.Budget > 0 && s.Charged+max(0, g.Ceiling()-g.Bytes()) > s.Budget {
+		return fmt.Sprintf("that would pass the budget at their ceiling (%s charged of %s, %s more at their ceiling)",
+			proc.FormatBytes(s.Charged), proc.FormatBytes(s.Budget), proc.FormatBytes(max(0, g.Ceiling()-g.Bytes())))
+	}
+	return ""
 }
 
 // growWait bounds how long a worker/lease waits for room before it is refused: the execution

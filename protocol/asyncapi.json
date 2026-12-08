@@ -2610,7 +2610,7 @@
       "worker.worker_trim.params": {
         "name": "worker/trim",
         "title": "worker/trim params",
-        "summary": "Nothing in flight: give memory back, report.",
+        "summary": "Nothing in flight, or memory wanted: give memory back, report.",
         "contentType": "application/json",
         "payload": {
           "schemaFormat": "application/schema+json;version=draft-2020-12",
@@ -4998,7 +4998,7 @@
         "$ref": "#/channels/worker"
       },
       "title": "worker/trim (request, jkd → worker)",
-      "summary": "Nothing in flight: give memory back, report.",
+      "summary": "Nothing in flight, or memory wanted: give memory back, report.",
       "messages": [
         {
           "$ref": "#/channels/worker/messages/worker.worker_trim.params"

@@ -236,7 +236,7 @@ var exampleParams = map[string][]any{
 		&WorkerEvent{Exec: "e1", Type: WevTestContainer, Container: &exContainer},
 	},
 	"worker/report":   {&WorkerReport{RSSBytes: 700 << 20, HeapUsedBytes: 300 << 20, HeapCommittedBytes: 512 << 20, HeapLimitBytes: 1 << 30, GCFraction: ptr(0.02), Inflight: 2}},
-	"worker/trim":     {&TrimParams{}},
+	"worker/trim":     {&TrimParams{}, &TrimParams{RunEnded: true}, &TrimParams{MemoryWanted: true}},
 	"worker/logins":   {&WorkerLoginsParams{Exec: "e7", Logins: []LoginRef{{Realm: "corp", URL: "https://maven.corp.example/releases"}}}},
 	"worker/lease":    {&WorkerLeaseParams{Exec: "e7", Bytes: 1 << 30, Why: "a test JVM ran out of its 384 MiB heap"}},
 	"worker/shutdown": {&WorkerShutdownParams{}},

@@ -34,9 +34,13 @@ type worker struct {
 	report  atomic.Pointer[protocol.WorkerReport] // the last worker/report or trim answer
 	// retire: an idle report asked to be ended (WorkerReport.Retire); an execution clears it.
 	retire atomic.Bool
-	once   sync.Once
-	ended  func() // tells the manager the worker is gone
-	final  func() // records what it learned, before its lease goes back
+	// giving is set while a worker/trim that says memory is wanted is in flight (giveBack);
+	// gaveBack is when the last one was sent (Unix nanoseconds).
+	giving   atomic.Bool
+	gaveBack atomic.Int64
+	once     sync.Once
+	ended    func() // tells the manager the worker is gone
+	final    func() // records what it learned, before its lease goes back
 	// host is the pack host that serves this pool itself (WorkerLaunch.ServedBy "host"): ep is the
 	// host's own connection, which closing or killing the worker leaves alone.
 	host *hostProc
@@ -333,12 +337,46 @@ func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Dura
 	}()
 }
 
+// giveBackWait is the most giveBack waits for the worker's answer.
+const giveBackWait = 20 * time.Second
+
+// giveBack sends worker/trim with MemoryWanted to w and waits for its answer: memory is wanted
+// now (why says by whom), so w gives back also what it keeps warm only for speed, even while it
+// runs other work. An idle or run-ended trim keeps that state for the next run, because closing it
+// costs every edit that follows (the Java pack's idle plugin loaders: e2e/BENCH.md, "Branch
+// host-rest"); memory wanted is when that trade turns. At most one is in flight per worker, and
+// none is sent more often than every since when since is positive. Whether it was answered.
+func (m *Manager) giveBack(ctx context.Context, w *worker, why string, since time.Duration) bool {
+	if w == nil || w.ep == nil || m.cfg.TrimAfter < 0 || !w.Alive() {
+		return false
+	}
+	now := m.cfg.Clock.Now()
+	if since > 0 && now.Sub(time.Unix(0, w.gaveBack.Load())) < since {
+		return false
+	}
+	if !w.giving.CompareAndSwap(false, true) {
+		return false
+	}
+	defer w.giving.Store(false)
+	w.gaveBack.Store(now.UnixNano())
+	ctx, cancel := context.WithTimeout(ctx, giveBackWait)
+	defer cancel()
+	r, err := w.trim(ctx, protocol.TrimParams{MemoryWanted: true})
+	if err != nil {
+		m.logf("%s: memory is wanted (%s), and it did not answer worker/trim: %v", w.label, why, err)
+		return false
+	}
+	m.logf("%s gave back what it keeps warm, %s: %s resident", w.label, why, proc.FormatBytes(r.RSSBytes))
+	m.record(w)
+	return true
+}
+
 // trim is worker/trim.
 func (w *worker) trim(ctx context.Context, p protocol.TrimParams) (protocol.WorkerReport, error) {
 	var r protocol.WorkerReport
 	w.calls.Add(1)
 	var params any // an idle trim sends no params
-	if p.RunEnded {
+	if p.RunEnded || p.MemoryWanted {
 		params = p
 	}
 	err := w.ep.conn.Call(ctx, "worker/trim", params, &r)

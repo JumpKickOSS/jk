@@ -97,6 +97,43 @@ class PackWorkerMainTest {
     }
 
     /**
+     * A trim that says memory is wanted gives back with a compile in flight (it closes only idle
+     * loaders, which no compile holds), and it counts as the settle: a test run that starts its
+     * JVMs right after does not collect again.
+     */
+    @Test
+    void memoryWantedGivesBackBesideACompileAndStandsForTheTestRunsSettle() throws Exception {
+        Field compiles = HostSettle.class.getDeclaredField("compilesHere");
+        compiles.setAccessible(true);
+        Field settled = HostSettle.class.getDeclaredField("SETTLED");
+        settled.setAccessible(true);
+        boolean was = compiles.getBoolean(null);
+        compiles.setBoolean(null, true);
+        AtomicLong last = (AtomicLong) settled.get(null);
+        try {
+            last.set(0);
+            HostSettle.begin("compile");
+            try {
+                assertThat(HostSettle.giveBack(() -> false)).as("no idle loader here").isZero();
+            } finally {
+                HostSettle.end("compile");
+            }
+            assertThat(last.get()).as("counted as the settle").isNotZero();
+            HostSettle.begin("test");
+            try {
+                assertThat(HostSettle.settle(true))
+                        .as("the test run's settle right after")
+                        .isFalse();
+            } finally {
+                HostSettle.end("test");
+            }
+        } finally {
+            compiles.setBoolean(null, was);
+            last.set(0);
+        }
+    }
+
+    /**
      * What the idle compiler closes 25 s after its trim, and the trim that ends a run: never with a
      * compile, a test run or a plugin step in flight in this JVM, and none starts while it runs.
      */

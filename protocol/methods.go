@@ -470,7 +470,7 @@ var Methods = []Method{
 		NewParams: newOf[TrustPluginsParams](), NewResult: newOf[TrustPluginsResult]()},
 	{Name: "worker/trim", Contract: ContractWorker, From: fromJkd,
 		Params: def(sWorker, "TrimParams"), Result: def(sWorker, "Report"),
-		Summary:   "Nothing in flight: give memory back, report.",
+		Summary:   "Nothing in flight, or memory wanted: give memory back, report.",
 		NewParams: newOf[TrimParams](), NewResult: newOf[WorkerReport]()},
 	{Name: "worker/shutdown", Contract: ContractWorker, From: fromJkd,
 		Params: def(sWorker, "ShutdownParams"), Result: def(sWorker, "ShutdownResult"),

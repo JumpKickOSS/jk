@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.run.JkThreads;
@@ -131,6 +132,29 @@ final class HostSettle {
             if (idle.getAsBoolean() && TOOLS_RUNNING.get() == 0) ZincJavaCompiler.trimResident();
         }
         System.gc();
+    }
+
+    /**
+     * worker/trim when memory is wanted (jkd's ledger is short of the room this JVM holds, the
+     * processes an execution here is about to start would pass the budget, or the machine is under
+     * memory pressure): every idle processor loader closes, with its plugins' classes and compiled
+     * code and what they keep of their last compile ({@link ZincJavaCompiler#releaseIdleProcessors}:
+     * a loader a compile holds is not idle, so this is safe beside running compiles), what
+     * {@link #trim} drops when {@code idle} holds and no compile or other tool runs, then a
+     * collection, counted as the settle's so a test run starting now does not collect again. An
+     * idle or run-ended trim keeps the loaders warm for the next edit; closing them costs it its
+     * plugins' load and JIT again, a trade made only when memory is wanted. How many loaders
+     * closed.
+     */
+    static int giveBack(BooleanSupplier idle) {
+        int closed = ZincJavaCompiler.releaseIdleProcessors();
+        synchronized (SETTLE) {
+            if (compilesHere && idle.getAsBoolean() && TOOLS_RUNNING.get() == 0) ZincJavaCompiler.trimResident();
+            System.gc();
+            SETTLED.set(Clock.SYSTEM.nanos());
+        }
+        Log.info("pack-host: memory is wanted: closed " + closed + " idle annotation processor loaders");
+        return closed;
     }
 
     /**

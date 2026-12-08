@@ -395,12 +395,17 @@ func (l RegistryLogin) String() string { return "login(" + l.Realm + ", " + l.Sc
 // GoString is String, for %#v.
 func (l RegistryLogin) GoString() string { return l.String() }
 
-// TrimParams: worker/trim.
+// TrimParams: worker/trim: nothing is in flight, or memory is wanted (MemoryWanted).
 type TrimParams struct {
 	// RunEnded: the run that used the worker ended (some of its actions never ran), not an idle
 	// wait. A process that serves several pools or jobs gives nothing back while any of them runs
 	// anything in it.
 	RunEnded bool `json:"runEnded,omitempty"`
+	// MemoryWanted: memory is wanted now (a lease waits for room this process holds, the
+	// processes an execution here is about to start would pass the budget, or the machine is
+	// under memory pressure): give back also what is kept warm only for speed (what an idle or
+	// RunEnded trim keeps for the next run), even while other work runs in the process.
+	MemoryWanted bool `json:"memoryWanted,omitempty"`
 }
 
 // WorkerShutdownParams: worker/shutdown.

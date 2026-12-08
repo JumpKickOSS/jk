@@ -17,6 +17,7 @@ import (
 // (WorkerLaunch.servedBy "host"): worker/hello and worker/execute arrive on its own connection.
 type servingHost struct {
 	hellos, executes atomic.Int32
+	wanted           atomic.Int32 // worker/trim requests that said memory is wanted
 	mu               sync.Mutex
 	execs            []string
 }
@@ -62,6 +63,12 @@ func (h *servingHost) serve(ctx context.Context, rwc ioRWC) error {
 			return protocol.ExecuteResult{}, err
 		}
 		return protocol.ExecuteResult{Exec: p.Exec, Status: "succeeded"}, nil
+	}))
+	mux.Register("worker/trim", rpc.Typed(func(_ context.Context, p *protocol.TrimParams) (protocol.WorkerReport, error) {
+		if p != nil && p.MemoryWanted {
+			h.wanted.Add(1)
+		}
+		return protocol.WorkerReport{RSSBytes: 1 << 20}, nil
 	}))
 	mux.Register("pack/shutdown", rpc.Typed(func(_ context.Context, _ json.RawMessage) (struct{}, error) {
 		return struct{}{}, nil
@@ -146,4 +153,35 @@ func TestHostServedWorkerOfARestartedHost(t *testing.T) {
 	if got := host.Status().Starts; got != 2 {
 		t.Errorf("host started %d times, want 2", got)
 	}
+}
+
+// A busy host the lease ledger asks to yield exits only when its last request ends; meanwhile the
+// pool it serves gives back what it keeps warm (worker/trim with memoryWanted), since the waiter
+// needs the room now.
+func TestABusyHostAskedToYieldGivesBackWhatItsPoolKeepsWarm(t *testing.T) {
+	w := newWS(t, nil)
+	h := &servingHost{}
+	if err := w.m.RegisterInProcess(InProcess{Pack: "one", Host: h.serve}); err != nil {
+		t.Fatal(err)
+	}
+	a := w.member("a", "one", `{}`, map[string]string{"src/x.txt": "x"})
+	if r := w.run(context.Background(), w.plan(a)); !r.Success {
+		t.Fatalf("run: %+v", r.Nodes)
+	}
+	host, err := w.m.Host("one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := host.Hold(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostResident{host.current()}.Yield()
+	if got := h.wanted.Load(); got != 1 {
+		t.Errorf("%d memory-wanted trims reached the busy host's pool, want 1", got)
+	}
+	if !host.Status().Running {
+		t.Error("the busy host stopped before its request ended")
+	}
+	release()
 }

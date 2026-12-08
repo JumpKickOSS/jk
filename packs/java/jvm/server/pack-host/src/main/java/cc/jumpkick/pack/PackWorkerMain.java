@@ -135,8 +135,10 @@ public final class PackWorkerMain {
         rpc.on("worker/execute", (p, c) -> w.execute(p, c));
         rpc.on("worker/trim", (p, c) -> {
             // As jk's resident compiler trims: stamps and decoded producer analyses go, then a
-            // collection, only with nothing in flight.
-            HostSettle.trim(p != null && J.bool(p, "runEnded"), () -> w.inflight.get() == 0);
+            // collection, only with nothing in flight. When memory is wanted, the idle plugin
+            // loaders go too, whatever runs.
+            if (p != null && J.bool(p, "memoryWanted")) HostSettle.giveBack(() -> w.inflight.get() == 0);
+            else HostSettle.trim(p != null && J.bool(p, "runEnded"), () -> w.inflight.get() == 0);
             if (Langs.POOL.equals(pool)) w.releaseLater();
             else if (POOL_JAVAC.equals(pool)) CompilerSettle.later(w.inflight, w.started);
             return w.report();

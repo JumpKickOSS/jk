@@ -1037,7 +1037,8 @@ func (p *hostProc) stopIdle(now time.Time, minIdle time.Duration, why string, ar
 }
 
 // hostResident lets the lease ledger ask a host to exit when a waiter needs its memory: at once
-// when it is idle, when its last request ends when it is busy.
+// when it is idle, when its last request ends when it is busy, and a busy one gives back what
+// the pool it serves keeps warm meanwhile.
 type hostResident struct{ p *hostProc }
 
 func (r hostResident) Idle() bool {
@@ -1058,8 +1059,14 @@ func (r hostResident) Yield() {
 		return
 	}
 	if p.inflight > 0 {
+		// It exits when its last request ends; meanwhile the pool it serves gives back what it
+		// keeps warm (giveBack), as the waiter needs the room now.
 		c.yield = true
+		m := p.m
 		p.mu.Unlock()
+		if w := p.served.Load(); w != nil && m != nil {
+			m.giveBack(context.Background(), w, "a waiting lease needs the memory its host holds", 0)
+		}
 		return
 	}
 	p.ep = nil

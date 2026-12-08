@@ -489,9 +489,23 @@ func (m *Manager) reapLoop(ctx context.Context) {
 				if n := m.ShedFor(lvl); n > 0 {
 					m.logf("memory pressure %s: %d idle host(s) and worker(s) asked to exit", lvl, n)
 				}
+				m.giveBackAll(fmt.Sprintf("memory pressure %s", lvl))
 			}
 		}
 	}
+}
+
+// pressureGiveBackEvery is the least time between two of a worker's give-backs under memory
+// pressure: each costs a collection in the worker, and pressure lasts.
+const pressureGiveBackEvery = 30 * time.Second
+
+// giveBackAll asks every live worker, busy or idle, that ShedFor left running to give back what
+// it keeps warm (giveBack), each on its own goroutine.
+func (m *Manager) giveBackAll(why string) {
+	m.pools.live.Range(func(k, _ any) bool {
+		go m.giveBack(context.Background(), k.(*worker), why, pressureGiveBackEvery)
+		return true
+	})
 }
 
 // ShedFor ends idle hosts and workers as a pressure level asks: under a warning those idle

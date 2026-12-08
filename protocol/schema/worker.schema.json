@@ -759,11 +759,15 @@
       "additionalProperties": false
     },
     "TrimParams": {
-      "description": "worker/trim (jkd → worker, request): nothing is in flight; give memory back. Answered with a Report.",
+      "description": "worker/trim (jkd → worker, request): nothing is in flight, or memory is wanted (memoryWanted); give memory back. Answered with a Report.",
       "type": "object",
       "properties": {
         "runEnded": {
           "description": "The run that used the worker ended (some of its actions never ran), not an idle wait: a process that serves several pools or jobs gives nothing back while any of them runs anything in it.",
+          "type": "boolean"
+        },
+        "memoryWanted": {
+          "description": "Memory is wanted now (a lease waits for room this process holds, the processes an execution here is about to start would pass the budget, or the machine is under memory pressure): give back also what is kept warm only for speed (what an idle or runEnded trim keeps for the next run), even while other work runs in the process.",
           "type": "boolean"
         }
       },
