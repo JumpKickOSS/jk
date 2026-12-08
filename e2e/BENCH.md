@@ -10124,3 +10124,64 @@ each arm started at a load under 3, alternated; total wall, peak and at rest of 
 No step's wall moved by more than 0.1 s but guava's first test (21.6 / 21.5 s against 20.3 / 21.2).
 One branch run of guava rested 42 MiB higher (the host 451 MiB against 405–407); the other rested
 as `origin/main`'s: not taken as a loss on one run of two, not ruled out either.
+
+## Branch `loader-pressure`: idle plugin loaders close when memory is wanted (2026-12-08, JK-97DAQ)
+
+The rule: an idle pooled processor loader (Error Prone's and NullAway's classes, their compiled
+code, what they keep of their last compile) is memory the Java host gives back when memory is
+wanted, and only then. jkd says so with `worker/trim` and `memoryWanted` (the existing trim, one
+neutral field): before an execution starts processes the budget is short for (their lease waited
+for memory, was clamped or granted past the budget, or the ledger's charge would pass the budget
+were they to reach their ceiling), to a busy host the ledger asks to yield for a waiting lease, and
+to every live worker under memory pressure (the PSI reading the reap loop already takes; each at
+most every 30 s). The host then closes every idle loader beside any running compile, drops what the
+idle trim drops when nothing runs, and collects; the collection stands for the test run's settle.
+Arms: jk, jkd and the pack of `origin/main` (`c572e423`) against this branch's, each pack assembled
+from its tree. `TestSessionSeries/<project>`, `JK_E2E_SESSION_ARMS=jk`, one run at a time under the
+heavy lock, each from an empty home, every arm starting at a one-minute load of 1.4–1.5; the
+workstation (24 threads, 30 GiB, other workers beside it). Walls in s, memory in MiB; at rest is the
+pack host's RSS 5 s after the last step.
+
+**Roomy** (the default budget, 27 GiB here): no `memoryWanted` trim in any branch run (jkd's log),
+so the loaders stay warm and nothing is meant to move.
+
+| | guava `origin/main` (3) | guava branch (3) | gson `origin/main` (2) | gson branch (2) |
+|---|---|---|---|---|
+| host at rest | 405 / 392 / 417 | 413 / 379 / 462 | 424 / 431 | 437 / 437 |
+| body edit | 4.8 / 4.8 / 4.7 | 4.8 / 4.8 / 4.8 | 0.4 / 0.4 | 0.4 / 0.4 |
+| ABI edit | 7.9 / 7.8 / 7.6 | 7.7 / 7.7 / 8.2 | 1.6 / 1.6 | 1.5 / 1.5 |
+| `test` | 20.8 / 21.4 / 21.1 | 23.7 / 21.8 / 20.3 | 7.9 / 8.3 | 7.9 / 7.7 |
+| `test-again` peak | 808 / 795 / 804 | 521 / 783 / 851 | 925 / 949 | 931 / 1,197 |
+| `body-edit-test` | 4.9 / 4.9 / 4.8 | 5.7 / 4.9 / 4.8 | 3.0 / 3.2 | 3.0 / 3.0 |
+| session wall | 65.8 / 65.8 / 65.2 | 68.1 / 66.3 / 64.8 | 18.9 / 19.5 | 18.9 / 18.8 |
+
+Cold builds 25.8–26.9 s (guava) and 5.2–5.3 s (gson) in both arms. The branch's first guava run
+(`test` 23.7, `body-edit-test` 5.7) is outside `origin/main`'s three; its two others are inside, and
+no code differs between the arms on a roomy budget but a ledger read in jkd. gson's host rested
+6–13 MiB higher in both branch runs: inside guava's spread of 83 MiB, not ruled out.
+
+**Tight** (`JK_MEMORY_BUDGET=4g`): guava's `test` step leases its test JVMs 3.4 GiB, 1.0 reserved,
+the ledger charging 2.0 GiB with that reservation; at 4 GiB they would pass the budget at their ceiling, so jkd asks
+first (twice a session: the warm-up's test and the session's; the host closed 2 idle loaders each
+time). `body-edit-test`'s JVMs (1.7 GiB, 625–737 MiB reserved) fit, and nothing is asked there.
+
+| guava at 4 GiB | `origin/main`, run 1 / 2 | branch, run 1 / 2 |
+|---|---|---|
+| `test`: wall, peak | 21.3, 1,050 / 20.3, 1,179 | 21.4, 1,061 / 22.1, 1,117 |
+| `test-again` peak | 478 / 558 | **440 / 447** |
+| host at rest | 375 / 440 | **346 / 356** |
+| `body-edit-test`: wall, peak | 4.8, 1,813 / 4.9, 1,852 | **5.1, 1,780 / 5.2, 1,820** |
+| session wall | 65.9 / 64.4 | 66.2 / 66.4 |
+
+What a tight budget buys is small here: `test-again` 40–110 MiB lower, at rest 20–95 MiB, because
+at 4 GiB the test JVMs are sized smaller in both arms and `origin/main`'s `test-again` is already
+under its roomy 800. **Loss: `body-edit-test` +0.3 s** (its compile loads Error Prone again), and
+`test` +0.0–1.8 s (one run inside `origin/main`'s, one 0.8 s above both).
+
+**commons-text** (`origin/main`, two runs, one more with the process trace): the host at rest 222 /
+224 MiB against `d0af4764`'s committed 237; `test` 2,577 / 2,860, `test-again` 2,672 / 2,912,
+`body-edit-test` 3,009 / 3,122 against 2,245, 2,420, 2,316. The trace puts the host at 244–280 MiB
+at each of those peaks (at most 465 MiB during `test`'s compile) and the rest in 3–6 test JVMs: the
+committed run was on a 7-CPU cgroup, this machine runs more suites at once. No host loss remains on
+commons-text; its test peaks were not compared on one machine. The branch's two runs: at rest 237 /
+238, the steps within `origin/main`'s.
