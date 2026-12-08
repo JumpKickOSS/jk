@@ -9790,3 +9790,87 @@ The first root build from an empty home with no toolchain catalog primed stalled
 lock while it waits for its host to start, 42 other workspaces' catalog warm-ups wait on that lock,
 and jkd keeps asking idle hosts to exit for memory (leases of about 33.5 GiB charged against a 27.4
 GiB budget). Filed as JK-ZTP8N.
+
+## Pre-tag 0.71.1: the scoreboard and jk-examples on the tip (2026-12-08)
+
+**The session series** (`scripts/session-series.sh start`, the scoreboard's documented way, on
+the second quiet box as the committed run: 7 CPUs by cgroup, about 20 GiB; main `b93b0eb6`
+unchanged; 2026-12-08 08:30–11:12 UTC, one round, one arm at a time under the box's heavy lock,
+every arm starting at a one-minute load of 0.9–1.5, steps at 0.6–8.0). Against the committed run
+(`28694998` plus `d0af4764`, 2026-12-02: section "Branch `pretag`: the pre-tag checklist on main
+`28694998`" above and
+`docs/scoreboard.md`, "Session series"). One run per cell; the committed text called moves under
+10 % noise and saw unexplained moves of up to 20 % between two runs, so a move is reported here
+when it is over 10 %, and the four jk arms with a memory move were run a second time (the second
+figure). Session wall, jk / own tool, with the committed ratio:
+
+| project | jk / own tool | ratio | was |
+|---|---|---|---|
+| cobra | 7.8 / 7.6 s | 0.97× | 0.97× |
+| sentry-go | 15.9† / 15.6† s | 0.98× | 0.98× |
+| helm | 117.6 / 118.8 s | 1.01× | 1.00× |
+| go-sqlite3 | 133.7 / 136.5 s | 1.02× | 1.00× |
+| caddy | 72.9† / 82.7† s | 1.13× | 1.01× |
+| hoplite | 54.3† / 62.9† s | 1.16× | 1.15× |
+| quarkus-getting-started | 26.4 / 36.6 s | 1.38× | 1.43× |
+| commons-io | 548.6 / 957.0 s | 1.74× | 1.63× |
+| mockito | 81.7, 80.0 / 184.6 s | 2.26× | 2.12× |
+| spock-example | 5.2 / 12.0 s | 2.33× | 1.77× |
+| commons-text | 46.5, 46.3 / 129.9 s | 2.79× | 2.05× |
+| spring-petclinic | 26.3 / 75.4 s | 2.87× | 1.79× |
+| assertj | 90.6 / 275.6 s | 3.04× | 2.37× |
+| commons-lang | 196.7† / 609.7† s | 3.10× | 2.64× |
+| jackson-core | 36.1 / 113.9 s | 3.16× | 3.10× |
+| guava | 102.7, 100.4 / 361.1† s | 3.52× | 3.25× |
+| commons-collections | 101.1 / 429.1 s | 4.24× | 3.50× |
+| gson | 31.1†, 31.1† / 160.1† s | 5.14× | 4.57× |
+
+Every own-tool arm is within 3 % of its committed wall but caddy's go (73.3 → 82.7 s: its
+`test-again` 6.6 → 16.6 s, its own failing tests' timeouts, as in the run before the committed
+one). No jk session is slower.
+
+**Losses beyond the spread** (jk; both runs where there are two; JK-97DAQ):
+- **guava's pack host at rest** 310 → 912, 872 MiB, and its session peak 1,696 → 2,091, 2,173 MiB
+  (`body-edit-test`, against Maven's 1,089); `test-again` 412 → 1,010, 978 MiB with no JVM but
+  the host running, `test` 1,006 → 1,454, 1,407 MiB (Maven 910). The extra is the lone host JVM.
+- **gson's pack host at rest** 320 → 481, 479 MiB.
+- **commons-text's test steps' peaks**: `test-again` 2,420 → 2,754, 2,657 MiB and `body-edit-test`
+  2,316 → 2,516, 2,782 MiB (session peak 2.36 → 2.69, 2.72 GiB; Maven 3.2 GiB).
+- **hoplite's `test-again`** 5.2 → 9.4 s (one run; Gradle 4.2 s), while its `test` 17.4 → 14.8 s
+  and `body-edit-test` 14.3 → 11.8 s.
+- **caddy's jk peak against go's** 3.36 / 3.31 → 3.60 / 2.85 GiB: jk's `body-edit-test` 3,438 →
+  3,684 MiB, go's 3,392 → 2,920 MiB (one run each).
+- Within the spread on the second run: mockito's peak (1,597 → 1,835, then 1,625 MiB).
+
+**Wins beyond the spread**: spring-petclinic 42.6 → 26.3 s (CPU 221 → 115 s, peak 1.51 → 1.09
+GiB), commons-text 63.8 → 46.5 s (its cold build 8.8 → 3.9 s, peak 761 → 341 MiB: lint runs under
+`jk guard` since branch `lint-guard`), spock-example 6.9 → 5.2 s, assertj 116.9 → 90.6 s,
+commons-collections 121.8 → 101.1 s, commons-lang 227.3 → 196.7 s (cold build 17.6 → 9.5 s, CPU
+680 → 401 s), gson 35.0 → 31.1 s (peak 1.25 → 1.06 GiB), commons-io's peak 1.21 → 0.68 GiB (its
+lint, as commons-text's) and sentry-go's 0.75 → 0.64 GiB. The step losses the committed run
+listed stand: jkd resident beside every Go step, quarkus's cold build 11.5 against 4.6 s, guava's
+and gson's test compile in `test` (`cold-build + test` is a win in both), the pack host at rest
+where Maven leaves nothing. Results: `/var/tmp/series-results/tip-b93b0eb6` on the workstation
+(`rerun-jk/` the second runs; not in the repository).
+
+**jk-examples on the tip** (`jk build` at the root of branch `release-0.71.1` of jk-examples:
+its pins at 0.71.1 and its locks rewritten by this tip's `jk lock`; `javafx-desktop`'s lock
+committed). A copy from `git archive`, each run from an empty `JK_HOME` and a private `HOME`
+holding copies of the workstation's Maven repository and npm cache, jk, jkd and the pack built
+from the tip, the plugin SDK 0.71.1 laid out from the pack's jars and served as the official
+repository (`JK_OFFICIAL_REPO_URL`: 0.71.1 is not on jumpkick.build until the release), three
+builds against one daemon; workstation, 24 CPUs, 30 GiB, other workers beside it, load at the
+first build's start 16 and 26 (19–32 during). Peak is the summed RSS of every process whose
+environment names the run's `JK_HOME`, every 0.5 s.
+
+| | run 2 | run 3 |
+|---|---|---|
+| first build | 85.7 s, 6.88 GiB, 46 of 46 | 84.6 s, 6.92 GiB, 46 of 46 |
+| second, nothing changed | 3.7 s, 3.47 GiB | 3.5 s, 4.94 GiB |
+| third, nothing changed | 1.0 s, 2.53 GiB | 0.3 s, 4.83 GiB |
+
+Run 1, without the SDK served, built 45 of 46 (86.0 s, 6.46 GiB; then 4.0 and 1.2 s): hello-plugin
+cannot resolve `cc.jumpkick:jk-plugin-sdk:0.71.1` from jumpkick.build before the release. In the
+first build only two workspaces wrote a lock, the two whose committed locks wait for the release
+(hello-plugin, quarkus-rest); `javafx-desktop` wrote none. The second build is the 3.3–3.7 s of
+the known gap (JK-XHNTM).
