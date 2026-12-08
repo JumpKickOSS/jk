@@ -84,18 +84,19 @@ func newPlanMemo() *planMemo {
 
 // get returns the stored answer under key when its stamps still hold; a stale entry is dropped.
 func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
-	b, ok, _ := pm.lookup(key, now)
+	b, ok, _, _ := pm.lookup(key, now)
 	return b, ok
 }
 
-// lookup is get, with why it missed: no entry under the key, or the input that moved.
-func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string) {
+// lookup is get, with why it missed: no entry under the key, or the input that moved, and then the
+// answer it dropped.
+func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string, []byte) {
 	pm.mu.Lock()
 	e := pm.entries[key]
 	pm.mu.Unlock()
 	if e == nil {
 		pm.count(func(s *PlanCacheStats) { s.Misses++ })
-		return nil, false, "no entry for this request and identity"
+		return nil, false, "no entry for this request and identity", nil
 	}
 	var ok bool
 	var fresh *stampSet
@@ -116,7 +117,7 @@ func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string) {
 		}
 		pm.mu.Unlock()
 		pm.count(func(s *PlanCacheStats) { s.Misses++ })
-		return nil, false, why
+		return nil, false, why, e.result
 	}
 	pm.mu.Lock()
 	e.used = now
@@ -125,7 +126,7 @@ func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string) {
 	}
 	pm.stats.Hits++
 	pm.mu.Unlock()
-	return e.result, true, ""
+	return e.result, true, "", nil
 }
 
 func (pm *planMemo) put(key string, result []byte, st *stampSet, now time.Time) {
@@ -367,11 +368,13 @@ func (e *errStaleCache) Error() string {
 
 // planCall is one planning request through the plan cache. dirs are the directories of the
 // members the request names (the declared member-relative inputs resolve against each). call asks
-// the host and fills result; reads returns what the answer reported it read. lookup says whether
-// a stored answer may be used for this request, keep (after a live call) whether its answer may
-// be stored. It reports whether the answer came from the cache.
+// the host and fills result; reads returns what the answer reported it read. read is what the
+// member/read answers of the members the request names reported: the host answers about a member
+// from its reading of it, so an answer built on that reading depends on what it read too. lookup
+// says whether a stored answer may be used for this request, keep (after a live call) whether its
+// answer may be stored. It reports whether the answer came from the cache.
 func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, ident, method string, dirs []string,
-	params, result any, lookup bool, keep func() bool, call func() error, reads func() *protocol.PlanReads) (bool, error) {
+	params, result any, lookup bool, keep func() bool, call func() error, reads func() *protocol.PlanReads, read ...*protocol.PlanReads) (bool, error) {
 	if phases.On() {
 		inner, t0 := call, time.Now()
 		call = func() error {
@@ -387,8 +390,10 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 		return false, m.callAfterReplay(ps, h.name, call)
 	}
 	now := m.cfg.Clock.Now()
+	var dropped []byte
 	if lookup && !ps.bypass {
-		b, ok, why := m.memo.lookup(key, now)
+		b, ok, why, stale := m.memo.lookup(key, now)
+		dropped = stale
 		if !ok && planCacheDebug {
 			debugCache("pack %s: %s not reused: %s", h.name, method, why)
 		}
@@ -410,6 +415,11 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	if err := m.callAfterReplay(ps, h.name, call); err != nil {
 		return false, err
 	}
+	if planCacheDebug && dropped != nil {
+		if b, err := json.Marshal(result); err == nil {
+			debugCache("pack %s: %s asked again: %s", h.name, method, answerDiff(dropped, b))
+		}
+	}
 	r := reads()
 	notKept := func(why string) (bool, error) {
 		if planCacheDebug {
@@ -427,7 +437,10 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	case !st.holds():
 		return notKept("an input moved while the pack read it: " + st.moved()) // not reusable
 	}
-	if r != nil {
+	for _, r := range append([]*protocol.PlanReads{r}, read...) {
+		if r == nil {
+			continue
+		}
 		if why := st.addReported(r); why != "" {
 			return notKept(why)
 		}
@@ -475,10 +488,69 @@ func (m *Manager) callAfterReplay(ps *planSession, pack string, call func() erro
 	return call()
 }
 
+// answerDiff says, for the debug log, whether two answers are the same, else the first place they
+// differ.
+func answerDiff(a, b []byte) string {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return "an answer does not parse"
+	}
+	if d := firstDiff("", x, y); d != "" {
+		return "the answer differs at " + d
+	}
+	return "the same answer"
+}
+
+func firstDiff(at string, x, y any) string {
+	switch xv := x.(type) {
+	case map[string]any:
+		yv, ok := y.(map[string]any)
+		if !ok {
+			return at
+		}
+		keys := slices.Sorted(maps.Keys(xv))
+		for k := range yv {
+			if _, ok := xv[k]; !ok {
+				keys = append(keys, k)
+			}
+		}
+		for _, k := range keys {
+			if d := firstDiff(at+"."+k, xv[k], yv[k]); d != "" {
+				return d
+			}
+		}
+		return ""
+	case []any:
+		yv, ok := y.([]any)
+		if !ok || len(xv) != len(yv) {
+			return fmt.Sprintf("%s (length or kind)", at)
+		}
+		for i := range xv {
+			if d := firstDiff(fmt.Sprintf("%s[%d]", at, i), xv[i], yv[i]); d != "" {
+				return d
+			}
+		}
+		return ""
+	}
+	if !reflect.DeepEqual(x, y) {
+		return fmt.Sprintf("%s: %.120v -> %.120v", at, x, y)
+	}
+	return ""
+}
+
+// sameAnswer says whether a replayed answer is the one the cache holds. What an answer says it read
+// (its reads) is left out: that tells the cache what to stamp, not what the host answered, and it
+// can name more on a later call with the same answer (a file that has since appeared and that a
+// read now takes into account), while the inputs the cached answer was kept on still hold.
 func sameAnswer(a, b []byte) bool {
 	var x, y any
 	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
 		return false
+	}
+	for _, v := range []any{x, y} {
+		if o, ok := v.(map[string]any); ok {
+			delete(o, "reads")
+		}
 	}
 	return reflect.DeepEqual(x, y)
 }
@@ -576,9 +648,28 @@ type stampSet struct {
 	skip   string // the output root: never part of a tree
 	files  map[string]fileStamp
 	dirs   map[string]dirStamp
-	stats  map[string]fstamp.Stamp // files stamped by stat alone (package copies)
+	// copies are the package copies on this machine an answer names: by stat, and by the digest
+	// the answer gives them when the stat moved (another resolve placing the same bytes again).
+	copies map[string]copyStamp
 	// listed are the directories stamped as a listing alone: a tree over one still walks below it.
 	listed map[string]bool
+}
+
+type copyStamp struct {
+	stamp fstamp.Stamp
+	want  cas.FileDigest // Alg "" when the answer gave no digest jkd reads: the stat alone decides
+}
+
+// holds reports whether the copy at p is still the bytes the answer named, and its stamp now.
+func (c copyStamp) holds(p string) (bool, fstamp.Stamp) {
+	st, _, err := fstamp.Stat(p)
+	if err != nil {
+		return false, st
+	}
+	if st == c.stamp {
+		return true, st
+	}
+	return c.want.Alg != "" && c.want.Holds(p), st
 }
 
 type fileStamp struct {
@@ -622,7 +713,7 @@ func (s *stampSet) settleAfter() time.Duration {
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
-	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, stats: map[string]fstamp.Stamp{}, listed: map[string]bool{}}
+	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, listed: map[string]bool{}}
 }
 
 // addDecl stamps the declared files and trees for every directory; false when one cannot be.
@@ -671,15 +762,23 @@ func (s *stampSet) addDecl(decl *protocol.PlanCacheDecl, dirs []string, root, ho
 }
 
 // addReported stamps what an answer said it read, after the answer: a file written since the
-// request was sent (or too close to it to tell) makes the answer unfit to keep: why says which
-// ("" when it may be kept).
+// request was sent (or too close to it to tell) makes the answer unfit to keep, unless the answer
+// gives the content it read and the file still holds it; a file that no longer holds the content
+// the answer gives does too: why says which ("" when it may be kept).
 func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 	fresh := func(st fstamp.Stamp) bool { return !st.Changed().Before(s.taken.Add(-s.win(st))) }
 	for _, p := range r.Files {
 		if !filepath.IsAbs(p) || !s.addFile(p) {
 			return "the file " + p + " could not be stamped"
 		}
-		if f := s.files[filepath.Clean(p)]; f.exists && fresh(f.stamp) {
+		f := s.files[filepath.Clean(p)]
+		if read, ok := r.Digests[p]; ok {
+			if !f.exists || "sha256:"+f.digest.String() != read {
+				return "the file " + p + " no longer holds what the pack read"
+			}
+			continue // judged by the content it read, whenever it was written
+		}
+		if f.exists && fresh(f.stamp) {
 			return "the file " + p + " was written during the plan"
 		}
 	}
@@ -718,8 +817,10 @@ func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 	return ""
 }
 
-// addPackageFiles stamps the copies on this machine a resolution names (file: URLs) by their
-// stat: the answer points the fetch at them, so one that went away makes it stale.
+// addPackageFiles stamps the copies on this machine a resolution names (file: URLs): the answer
+// points the fetch at them, so one that went away, or holds other bytes than the digest the answer
+// gives, makes it stale. A copy is keyed by that digest, not by its file's times: one replaced by
+// the same bytes (a concurrent resolve placing the package again) still holds.
 func (s *stampSet) addPackageFiles(r *protocol.ResolveResult) bool {
 	for _, pkg := range r.Packages {
 		for _, f := range pkg.Files {
@@ -730,14 +831,15 @@ func (s *stampSet) addPackageFiles(r *protocol.ResolveResult) bool {
 			if !filepath.IsAbs(p) {
 				return false
 			}
-			if _, seen := s.stats[p]; seen {
+			if _, seen := s.copies[p]; seen {
 				continue
 			}
 			st, _, err := fstamp.Stat(p)
 			if err != nil {
 				return false
 			}
-			s.stats[p] = st
+			want, _ := cas.ParseFileDigest(f.Digest)
+			s.copies[p] = copyStamp{stamp: st, want: want}
 		}
 	}
 	return true
@@ -906,8 +1008,8 @@ func debugCache(f string, a ...any) {
 
 // moved names the first stamped input that is no longer as it was, for the debug log.
 func (s *stampSet) moved() string {
-	for p, want := range s.stats {
-		if st, _, err := fstamp.Stat(p); err != nil || st != want {
+	for p, c := range s.copies {
+		if ok, _ := c.holds(p); !ok {
 			return "package copy " + p
 		}
 	}
@@ -948,13 +1050,17 @@ func (s *stampSet) check() (bool, *stampSet) {
 	var fresh *stampSet
 	renew := func() *stampSet {
 		if fresh == nil {
-			fresh = &stampSet{taken: now, window: s.window, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), stats: s.stats}
+			fresh = &stampSet{taken: now, window: s.window, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), copies: maps.Clone(s.copies)}
 		}
 		return fresh
 	}
-	for p, want := range s.stats {
-		if st, _, err := fstamp.Stat(p); err != nil || st != want {
+	for p, c := range s.copies {
+		ok, st := c.holds(p)
+		if !ok {
 			return false, nil
+		}
+		if st != c.stamp && !st.Racy(now, s.win(st)) {
+			renew().copies[p] = copyStamp{stamp: st, want: c.want}
 		}
 	}
 	for p, f := range s.files {
@@ -1001,6 +1107,17 @@ func (s *stampSet) check() (bool, *stampSet) {
 		}
 	}
 	return true, fresh
+}
+
+// memberReads are what the named members' member/read answers reported reading.
+func memberReads(members map[string]PlannedMember, ids []string) []*protocol.PlanReads {
+	var out []*protocol.PlanReads
+	for _, id := range ids {
+		if pm, ok := members[id]; ok && pm.Read.Reads != nil {
+			out = append(out, pm.Read.Reads)
+		}
+	}
+	return out
 }
 
 // memberDirs are the directories of the named members, in the request's order.

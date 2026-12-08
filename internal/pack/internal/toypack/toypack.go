@@ -21,6 +21,10 @@
 //	                   (ExecuteResult.Reads), comma-separated: env:NAME, file:/abs, dir:/abs,
 //	                   material:NAME
 //	JK_TOY_READABLE    NAME=VALUE: readable key material every compile is planned with
+//	JK_TOY_READ_DIGESTS 1: the plan reports the content it read of JK_TOY_READS (PlanReads.Digests)
+//	JK_TOY_MEMBER_READS a file member/read reads and, when it exists, reports
+//	                   (MemberReadResult.Reads); the plan labels every compile with what the
+//	                   member's read found in it
 //	JK_TOY_RETIRE      1: the worker's reports ask to be retired once idle
 //	JK_TOY_CRASH_PLAN  a marker path: the first plan/actions that finds it absent creates it and
 //	                   crashes the host
@@ -39,6 +43,7 @@ package toypack
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -133,6 +138,8 @@ type memberCfg struct {
 	// Count adds an exec action with persistent state: it counts its runs in its state directory
 	// and writes the count to its output.
 	Count bool `json:"count"`
+	// read is what member/read found in JK_TOY_MEMBER_READS.
+	read string
 	// EnvKeyed adds an exec action taking these variables as env inputs that writes what it
 	// sees of EnvShown ("NAME=value", or "NAME unset") to its output.
 	EnvKeyed []string `json:"envKeyed"`
@@ -340,10 +347,16 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 					}
 				}
 			}
+			r := protocol.MemberReadResult{Name: filepath.Base(p.Dir), Version: "1", DependsOn: c.Deps}
+			if f := os.Getenv("JK_TOY_MEMBER_READS"); f != "" {
+				if b, err := os.ReadFile(f); err == nil {
+					c.read = strings.TrimSpace(string(b))
+					r.Reads = &protocol.PlanReads{Files: []string{f}}
+				}
+			}
 			mu.Lock()
 			members[p.Member] = c
 			mu.Unlock()
-			r := protocol.MemberReadResult{Name: filepath.Base(p.Dir), Version: "1", DependsOn: c.Deps}
 			if c.Toolchain != "" {
 				r.Toolchains = []protocol.ToolchainRequest{{Kind: c.Toolchain}}
 			}
@@ -373,6 +386,9 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				b, _ := os.ReadFile(f)
 				label = strings.TrimSpace(string(b))
 				out.Reads = &protocol.PlanReads{Files: []string{f}}
+				if os.Getenv("JK_TOY_READ_DIGESTS") == "1" {
+					out.Reads.Digests = map[string]string{f: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}
+				}
 			}
 			if why := os.Getenv("JK_TOY_PLAN_UNCACHEABLE"); why != "" {
 				out.Reads = &protocol.PlanReads{Uncacheable: why}
@@ -397,7 +413,11 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				}
 				for i := range acts {
 					if acts[i].Kind == o.Pack+":compile" {
-						acts[i].Label = strings.TrimSpace(strings.Join(append([]string{"compile", label}, envs...), " "))
+						words := []string{"compile", label}
+						if r := members[pm.Member].read; r != "" {
+							words = append(words, r)
+						}
+						acts[i].Label = strings.TrimSpace(strings.Join(append(words, envs...), " "))
 						for _, t := range p.Toolchains {
 							if t.Member == pm.Member {
 								acts[i].Label += " " + t.Toolchain

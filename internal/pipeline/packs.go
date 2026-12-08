@@ -3,14 +3,9 @@ package pipeline
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
-	"crypto/sha256"
-	"crypto/sha512"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"net/http"
 	"net/url"
@@ -210,7 +205,7 @@ type packageFetcher struct {
 }
 
 func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile) (string, error) {
-	want, err := parseFileDigest(file.Digest)
+	want, err := cas.ParseFileDigest(file.Digest)
 	if err != nil {
 		return "", fmt.Errorf("%s: file %s: %w", pkg.Package, file.Name, err)
 	}
@@ -220,11 +215,11 @@ func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage
 	}
 	// One download per file at a time across every fetcher of the pipeline (a job's, a background
 	// prefetch's, a sync's): they share the file's partial download path.
-	mu, _ := f.p.fetchLocks.LoadOrStore(want.key(), &sync.Mutex{})
+	mu, _ := f.p.fetchLocks.LoadOrStore(want.Key(), &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
 	store := f.p.store
-	d, known := want.sha256, want.alg == "sha256"
+	d, known := want.SHA256, want.Alg == "sha256"
 	if !known {
 		d, known = f.indexed(want)
 	}
@@ -278,60 +273,9 @@ func (f *packageFetcher) dst(d cas.Digest, name string) string {
 	return filepath.Join(f.p.cfg.Home, "cache", "packages", h[:2], h, name)
 }
 
-// fileDigest is a package file's declared digest: its algorithm and raw bytes, and for sha256
-// the CAS digest itself.
-type fileDigest struct {
-	alg    string // sha1, sha256, sha384, sha512
-	sum    []byte
-	sha256 cas.Digest
-}
-
-func (d fileDigest) key() string { return d.alg + "-" + hex.EncodeToString(d.sum) }
-
-func (d fileDigest) hash() hash.Hash {
-	switch d.alg {
-	case "sha1":
-		return sha1.New()
-	case "sha384":
-		return sha512.New384()
-	case "sha512":
-		return sha512.New()
-	}
-	return sha256.New()
-}
-
-// parseFileDigest reads "<alg>:<hex>" (sha256, sha384, sha512, sha1) or a Subresource Integrity
-// string "<alg>-<base64>" (npm's integrity; the first of several space-separated ones).
-func parseFileDigest(s string) (fileDigest, error) {
-	sizes := map[string]int{"sha1": 20, "sha256": 32, "sha384": 48, "sha512": 64}
-	var d fileDigest
-	if alg, h, ok := strings.Cut(s, ":"); ok {
-		b, err := hex.DecodeString(h)
-		if err != nil || sizes[alg] == 0 || len(b) != sizes[alg] || strings.ToLower(h) != h {
-			return d, fmt.Errorf("digest %q is not <sha1|sha256|sha384|sha512>:<lower-case hex>", s)
-		}
-		d.alg, d.sum = alg, b
-	} else {
-		first, _, _ := strings.Cut(strings.TrimSpace(s), " ")
-		alg, b64, ok := strings.Cut(first, "-")
-		b, err := base64.StdEncoding.DecodeString(b64)
-		if !ok || err != nil || sizes[alg] == 0 || len(b) != sizes[alg] {
-			return d, fmt.Errorf("digest %q is neither <alg>:<hex> nor an integrity string <alg>-<base64>", s)
-		}
-		d.alg, d.sum = alg, b
-	}
-	if d.alg == "sha256" {
-		var err error
-		if d.sha256, err = cas.ParseDigest(hex.EncodeToString(d.sum)); err != nil {
-			return d, err
-		}
-	}
-	return d, nil
-}
-
 // indexed is the sha256 a file of another digest was found to have, when the CAS still holds it.
-func (f *packageFetcher) indexed(want fileDigest) (cas.Digest, bool) {
-	b, err := os.ReadFile(filepath.Join(f.p.cfg.Home, "cache", "packages", ".digests", want.key()))
+func (f *packageFetcher) indexed(want cas.FileDigest) (cas.Digest, bool) {
+	b, err := os.ReadFile(filepath.Join(f.p.cfg.Home, "cache", "packages", ".digests", want.Key()))
 	if err != nil {
 		return cas.Digest{}, false
 	}
@@ -342,16 +286,16 @@ func (f *packageFetcher) indexed(want fileDigest) (cas.Digest, bool) {
 	return d, true
 }
 
-func (f *packageFetcher) index(want fileDigest, d cas.Digest) {
+func (f *packageFetcher) index(want cas.FileDigest, d cas.Digest) {
 	dir := filepath.Join(f.p.cfg.Home, "cache", "packages", ".digests")
 	if os.MkdirAll(dir, 0o755) == nil {
-		_ = os.WriteFile(filepath.Join(dir, want.key()), []byte(d.String()+"\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, want.Key()), []byte(d.String()+"\n"), 0o644)
 	}
 }
 
 // fetch puts the file's bytes into the CAS, verified against its declared digest, and returns
 // their sha256.
-func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want fileDigest) (cas.Digest, error) {
+func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want cas.FileDigest) (cas.Digest, error) {
 	if file.URL == "" {
 		return cas.Digest{}, fmt.Errorf("%s: file %s has no URL and is not in jk's store", pkg.Package, file.Name)
 	}
@@ -399,7 +343,7 @@ func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage
 
 // download fetches file.URL (http or https) under the login jkd holds for its realm or origin,
 // verified against want.
-func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want fileDigest) (cas.Digest, error) {
+func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want cas.FileDigest) (cas.Digest, error) {
 	{
 		var header http.Header
 		cred, ok, cerr := f.creds.Lookup(file.Realm, file.URL)
@@ -416,7 +360,7 @@ func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPack
 		if err := os.MkdirAll(partDir, 0o755); err != nil {
 			return cas.Digest{}, err
 		}
-		part := filepath.Join(partDir, want.key())
+		part := filepath.Join(partDir, want.Key())
 		defer os.Remove(part)
 		defer os.Remove(part + ".meta")
 		if _, err := f.p.downloadCounted(ctx, file.URL, part, file.SizeBytes, header); err != nil {
@@ -435,31 +379,31 @@ func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPack
 }
 
 // putVerified stores the file at path, checked against want, and returns its sha256.
-func (f *packageFetcher) putVerified(path string, want fileDigest, pkg protocol.ResolvedPackage, file protocol.PackageFile) (cas.Digest, error) {
+func (f *packageFetcher) putVerified(path string, want cas.FileDigest, pkg protocol.ResolvedPackage, file protocol.PackageFile) (cas.Digest, error) {
 	fh, err := os.Open(path)
 	if err != nil {
 		return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
 	}
 	defer fh.Close()
-	if want.alg == "sha256" {
-		if _, err := f.p.store.PutVerified(fh, want.sha256); err != nil {
+	if want.Alg == "sha256" {
+		if _, err := f.p.store.PutVerified(fh, want.SHA256); err != nil {
 			var mm *cas.MismatchError
 			if errors.As(err, &mm) {
 				return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s): %w", pkg.Package, file.URL, file.Digest, err)
 			}
 			return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
 		}
-		return want.sha256, nil
+		return want.SHA256, nil
 	}
-	h := want.hash()
+	h := want.Hash()
 	info, err := f.p.store.Put(io.TeeReader(fh, h))
 	if err != nil {
 		return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
 	}
-	if got := h.Sum(nil); !bytes.Equal(got, want.sum) {
+	if got := h.Sum(nil); !bytes.Equal(got, want.Sum) {
 		// The blob is content-addressed, so it harms nothing, but nothing names it: leave it to
 		// the CAS sweep rather than delete what another file might share.
-		return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s; got %s:%s)", pkg.Package, file.URL, file.Digest, want.alg, hex.EncodeToString(got))
+		return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s; got %s:%s)", pkg.Package, file.URL, file.Digest, want.Alg, hex.EncodeToString(got))
 	}
 	f.index(want, info.Digest)
 	return info.Digest, nil

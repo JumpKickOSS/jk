@@ -357,7 +357,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 				r, err = hosts[p].Resolve(ctx, live, onEvent)
 				return err
 			},
-			func() *protocol.PlanReads { return r.Reads })
+			func() *protocol.PlanReads { return r.Reads }, memberReads(plan.Members, byPack[p])...)
 		if err != nil {
 			return nil, err
 		}
@@ -463,7 +463,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		var r protocol.PlanResult
 		reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
 			frozen[p], func() bool { return frozen[p] }, func() (err error) { r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p)); return err },
-			func() *protocol.PlanReads { return r.Reads })
+			func() *protocol.PlanReads { return r.Reads }, memberReads(plan.Members, ids)...)
 		if err != nil {
 			return nil, err
 		}

@@ -1027,6 +1027,14 @@
           },
           "description": "Absolute paths of files read; a path that does not exist is stamped as absent."
         },
+        "digests": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "description": "The content a file of files held when the answer read it, by path, as sha256:<hex>, when the pack knows it: such a file is judged by that content, not by when it was written, so an answer that read a file another request wrote moments before is kept while the file still holds what it read."
+        },
         "trees": {
           "type": "array",
           "items": {

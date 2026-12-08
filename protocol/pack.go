@@ -164,6 +164,11 @@ const (
 type PlanReads struct {
 	// Files are absolute paths of files read; one that does not exist is stamped as absent.
 	Files []string `json:"files,omitempty"`
+	// Digests are the content a file of Files held when the answer read it, by path
+	// ("sha256:<hex>"), when the pack knows it: such a file is judged by that content, not by when
+	// it was written, so an answer that read a file another request wrote moments before is kept
+	// while the file still holds what it read.
+	Digests map[string]string `json:"digests,omitempty"`
 	// Trees are absolute directories whose listing the answer depends on, with every directory
 	// below them.
 	Trees []string `json:"trees,omitempty"`

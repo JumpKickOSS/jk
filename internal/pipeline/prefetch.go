@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/protocol"
 )
@@ -78,11 +79,11 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 
 // inStore reports whether file's content is in jkd's store (laid down or not).
 func (f *packageFetcher) inStore(file protocol.PackageFile) bool {
-	want, err := parseFileDigest(file.Digest)
+	want, err := cas.ParseFileDigest(file.Digest)
 	if err != nil {
 		return true // not ours to fetch: the action that needs it says why
 	}
-	d, known := want.sha256, want.alg == "sha256"
+	d, known := want.SHA256, want.Alg == "sha256"
 	if !known {
 		d, known = f.indexed(want)
 	}

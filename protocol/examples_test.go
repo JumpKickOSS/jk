@@ -344,7 +344,7 @@ var exampleResults = map[string][]any{
 		Section:    raw(`{"mainClass":"app.Main"}`), SourceRoots: []string{"src/main/java", "src/test/java"},
 		SourceFilters: []SourceFilter{{Root: "src/main/java", Ext: []string{".java"}, Exclude: []string{"**/Generated*"}}},
 		Diagnostics:   []Diagnostic{exDiag},
-		Reads:         &PlanReads{Files: []string{"/work/app/gradle.properties"}, Trees: []string{"/work/app/src/test"}, Dirs: []string{"/work/app/build-logic"}}}},
+		Reads:         &PlanReads{Files: []string{"/work/app/gradle.properties"}, Digests: map[string]string{"/work/app/gradle.properties": "sha256:abababababababababababababababababababababababababababababababab"}, Trees: []string{"/work/app/src/test"}, Dirs: []string{"/work/app/build-logic"}}}},
 	"tool/resolve": {&ToolResolveResult{Pack: "java", Name: "tool", Identity: "maven:com.example:tool:1.2.0",
 		Argv: []string{"/opt/jdk/bin/java", "-cp", "/home/u/.jk/store/tool.jar", "com.example.Main"}, EnvDefault: map[string]string{"TOOL_HOME": "${HOME}/.tool"}, Diagnostics: []Diagnostic{exDiag}}},
 	"workspace/members": {&WorkspaceMembersResult{Members: []string{"app", "lib/core"}, Diagnostics: []Diagnostic{exDiag}}},

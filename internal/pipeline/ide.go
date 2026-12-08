@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
@@ -222,11 +223,11 @@ func (p *Pipeline) layDown(ctx context.Context, plan *pack.Plan, offline bool, o
 
 // has says the file is laid down already (its sha256 known and the file at its path).
 func (f *packageFetcher) has(file protocol.PackageFile) bool {
-	want, err := parseFileDigest(file.Digest)
+	want, err := cas.ParseFileDigest(file.Digest)
 	if err != nil {
 		return false
 	}
-	d, known := want.sha256, want.alg == "sha256"
+	d, known := want.SHA256, want.Alg == "sha256"
 	if !known {
 		d, known = f.indexed(want)
 	}

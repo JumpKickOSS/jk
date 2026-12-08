@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/protocol"
 )
@@ -747,5 +749,173 @@ func TestPlanCachePrimeReplaysToTheHost(t *testing.T) {
 	p = w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true, NoCache: true})
 	if got := hostCalls(t, calls); !reflect.DeepEqual(got, []string{"member/read"}) || p.Reused != 0 {
 		t.Fatalf("NoCache: calls %v, reused %d", got, p.Reused)
+	}
+}
+
+// A package copy a resolution names is kept by the digest the answer gives it, not by its file's
+// times: the same bytes placed again (another member's resolve, a new inode and times) hold, and
+// the check after that is a stat again; other bytes, or the copy gone, do not. A copy given no
+// digest jkd reads is judged by its stat alone.
+func TestStampSetPackageCopiesByDigest(t *testing.T) {
+	defer setRacyWindow(0)()
+	dir := t.TempDir()
+	jar := filepath.Join(dir, "lib-1.0.jar")
+	bare := filepath.Join(dir, "bare-1.0.jar")
+	place := func(p, body string) { // a new file moved into place, as a store publishes one
+		tmp := p + ".part"
+		if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		earlier := time.Now().Add(-time.Hour) // a stamp unlike the replaced one's, on any file system
+		if err := os.Chtimes(tmp, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	place(jar, "the jar")
+	place(bare, "no digest")
+	sum := cas.Sum([]byte("the jar"))
+	res := &protocol.ResolveResult{Packages: []protocol.ResolvedPackage{{Package: "g:lib", Version: "1.0", Files: []protocol.PackageFile{
+		{Name: "lib-1.0.jar", URL: fileURL(jar), Digest: "sha256:" + sum.String()},
+		{Name: "bare-1.0.jar", URL: fileURL(bare)},
+	}}}}
+	stamped := func() *stampSet {
+		time.Sleep(20 * time.Millisecond)
+		st := newStampSet(time.Now(), "")
+		if !st.addPackageFiles(res) {
+			t.Fatal("copies not stamped")
+		}
+		return st
+	}
+	st := stamped()
+	if !st.holds() {
+		t.Fatal("untouched copies do not hold")
+	}
+	before := st.copies[jar].stamp
+	place(jar, "the jar")
+	ok, fresh := st.check()
+	if !ok {
+		t.Fatalf("the same bytes placed again broke the answer: %s", st.moved())
+	}
+	if fresh == nil || fresh.copies[jar].stamp == before {
+		t.Fatal("the copy verified by its digest was not stamped again")
+	}
+	place(jar, "other bytes")
+	if fresh.holds() {
+		t.Fatal("a copy holding other bytes than its digest held")
+	}
+	st = stamped()
+	if err := os.Remove(jar); err != nil {
+		t.Fatal(err)
+	}
+	if st.holds() {
+		t.Fatal("a copy that went away held")
+	}
+	place(jar, "the jar")
+	st = stamped()
+	place(bare, "no digest")
+	if st.holds() {
+		t.Fatal("a copy with no digest was judged by more than its stat")
+	}
+}
+
+// fileURL is path as a file: URL, as a pack names a copy on this machine.
+func fileURL(path string) string {
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // C:/x is file:///C:/x
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}
+
+// The host answers about a member from its reading of it, so a later answer over the member (its
+// resolution, its plan) depends on what its member/read reported reading: when that file changes,
+// the plan is asked again with the read, not served from what the earlier read gave it.
+func TestPlanCacheLaterAnswersTakeTheMemberReads(t *testing.T) {
+	defer setRacyWindow(0)()
+	read := filepath.Join(t.TempDir(), "catalog.txt")
+	if err := os.WriteFile(read, []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := planCacheWS(t, `{"files":[{"path":"jk.toml"}]}`, withEnv("JK_TOY_MEMBER_READS="+read))
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n", "jk.toml": "[toy]\n"})
+	clockPast(t, read)
+	if p := w.plan(lib); p.Asked != 2 {
+		t.Fatalf("first plan asked %d, want 2", p.Asked)
+	}
+	if p := w.plan(lib); p.Asked != 0 {
+		t.Fatalf("unchanged: asked %d, want 0", p.Asked)
+	}
+	if err := os.WriteFile(read, []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clockPast(t, read)
+	p := w.plan(lib)
+	if p.Asked != 2 {
+		t.Fatalf("after the member's read changed: asked %d, want the read and the plan asked (2)", p.Asked)
+	}
+	for _, a := range p.Actions {
+		if a.Kind == "toy:compile" && !strings.Contains(a.Label, "two") {
+			t.Errorf("the plan holds %q, made from the earlier read", a.Label)
+		}
+	}
+	if p := w.plan(lib); p.Asked != 0 {
+		t.Fatalf("again: asked %d, want 0", p.Asked)
+	}
+}
+
+// A reported read that gives the content it read is judged by that content, not by when it was
+// written: a file written just before the plan read it (another request's write) keeps the answer
+// while the file holds what the pack read, and a change to it is seen.
+func TestPlanCacheKeepsAReadByTheContentItRead(t *testing.T) {
+	read := filepath.Join(t.TempDir(), "colour.txt")
+	if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := planCacheWS(t, `{}`, withEnv("JK_TOY_READS="+read, "JK_TOY_READ_DIGESTS=1"))
+	// The default window: the file was written just now.
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	w.plan(lib)
+	if p := w.plan(lib); p.Asked != 0 {
+		t.Fatalf("a plan over a just-written read it gave the content of was not reused (asked %d)", p.Asked)
+	}
+	if err := os.WriteFile(read, []byte("blue\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p := w.plan(lib); p.Asked != 1 {
+		t.Fatalf("after the read changed: asked %d, want 1", p.Asked)
+	}
+}
+
+// A cached answer replayed to the host is the host's answer when they differ only in what they say
+// they read: a member's read that names a file which appeared since (empty, so the answer is the
+// same) does not make the plan start again without the cache.
+func TestPlanCacheReplayLeavesTheReadsOut(t *testing.T) {
+	defer setRacyWindow(0)()
+	dir := t.TempDir()
+	catalog, colour := filepath.Join(dir, "catalog.txt"), filepath.Join(dir, "colour.txt")
+	if err := os.WriteFile(colour, []byte("red\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clockPast(t, colour)
+	w, _ := planCacheWS(t, `{"files":[{"path":"jk.toml"}]}`, withEnv("JK_TOY_MEMBER_READS="+catalog, "JK_TOY_READS="+colour))
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n", "jk.toml": "[toy]\n"})
+	w.plan(lib)
+	if p := w.plan(lib); p.Asked != 0 {
+		t.Fatalf("unchanged: asked %d, want 0", p.Asked)
+	}
+	// The member's read now finds the catalog, which adds nothing; the plan's own read changes.
+	if err := os.WriteFile(catalog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(colour, []byte("blue\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clockPast(t, catalog)
+	clockPast(t, colour)
+	if p := w.plan(lib); p.Asked != 1 {
+		t.Fatalf("after the plan's read changed: asked %d, want the plan alone (1)", p.Asked)
 	}
 }
