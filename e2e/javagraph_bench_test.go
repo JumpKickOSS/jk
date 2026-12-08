@@ -413,6 +413,9 @@ func TestJavaRenameOnTree(t *testing.T) {
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
 	jkdForm(t, tree)
+	if p := os.Getenv("JK_E2E_RENAME_PHASES"); p != "" {
+		e.vars = append(e.vars, "JK_PHASES="+p) // where each step's wall goes (internal/phases), jkd's too
+	}
 	lockTree(t, e, tree)
 	rtGitInit(t, tree, e.vars) // the edits each rename makes, counted by git
 	coldStart := time.Now()

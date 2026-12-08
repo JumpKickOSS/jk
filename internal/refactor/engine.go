@@ -117,13 +117,14 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 }
 
 // build runs a build of dir (members, or every one) that compiles the tests without running
-// them, and waits for its record.
+// them, and waits for its record. Of the members' dependencies it builds only what the members
+// consume: their facts are what a plan reads, and a dependency's own tests are not.
 func (e *Engine) build(ctx context.Context, r tools.RefactorRequest, members []string) (tools.Run, error) {
 	var skip []string
 	if e.cfg.TestKinds != nil {
 		skip = e.cfg.TestKinds()
 	}
-	return e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, Session: r.Session, Goal: r.Goal})
+	return e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, MembersOnly: len(members) > 0, Session: r.Session, Goal: r.Goal})
 }
 
 func (e *Engine) job(ctx context.Context, spec tools.JobSpec) (tools.Run, error) {

@@ -83,6 +83,9 @@ type JobSpec struct {
 	// Workers caps how many of the job's actions run at once (0: the daemon's slots); set by jkd's
 	// own background jobs, never by a tool's arguments.
 	Workers int `json:"-"`
+	// MembersOnly builds Members' actions and only what they consume of their dependencies
+	// (BuildRequest.MembersOnly); set by jkd's own jobs (a refactoring's builds).
+	MembersOnly bool `json:"-"`
 	// Publish is a publish job's choice, from the publish tool only: without Upload it is a dry
 	// run that sends nothing.
 	Publish *PublishSpec `json:"publish,omitempty"`

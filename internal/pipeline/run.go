@@ -165,9 +165,14 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		t.OnlyMembers = only
 		req.Tests = &t
 	}
-	ids, restrict, err := selectMembers(w, loc, req.Members)
+	picked, restrict, err := selectMembers(w, loc, req.Members)
 	if err != nil {
 		return configFailure(emit, err), nil
+	}
+	ids := w.Graph().Closure(picked)
+	var want []string // the members whose actions the plan keeps, with what they consume
+	if req.MembersOnly && len(req.Members) > 0 {
+		want = picked
 	}
 	if len(restrict) > 0 {
 		t := protocol.TestSelection{}
@@ -240,7 +245,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
 		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
 			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
-			NoCache: verb == "lock" && req.Force, Early: early})
+			NoCache: verb == "lock" && req.Force, Early: early, Want: want})
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.
@@ -451,7 +456,7 @@ func configFailure(emit func(protocol.JobEvent), err error) protocol.JobOutcome 
 // member, anywhere else every member. A token that names no member but a directory inside one
 // selects that member and restricts its tests to that directory ("./<dir>/..." container
 // selectors), so `jk test -m internal/cas` in a single-module repository tests one package. The
-// result holds every selected member's dependencies, in dependency order.
+// result is the selected members; the graph's Closure adds their dependencies.
 func selectMembers(w *workspace.Workspace, loc workspace.Location, specs []string) ([]string, []string, error) {
 	var picked, restrict []string
 	switch {
@@ -474,7 +479,7 @@ func selectMembers(w *workspace.Workspace, loc workspace.Location, specs []strin
 			restrict = append(restrict, "./"+sub+"/...")
 		}
 	}
-	return w.Graph().Closure(picked), restrict, nil
+	return picked, restrict, nil
 }
 
 // dirInMember reads spec as a directory (relative to start, else to the root) inside a member.

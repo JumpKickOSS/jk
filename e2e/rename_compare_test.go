@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"jumpkick.build/jk/packs/java/javatest"
 )
 
 // renameSteps are the renames both systems make on jk's tree: a public method about 150 files
@@ -49,7 +47,7 @@ func gitShortstat(t *testing.T, tree string, vars []string) string {
 }
 
 // TestJavaRenameOldJk makes renameSteps through the Java-only jk's MCP rename tool (`jk mcp` of
-// the installed jk on a private home, its own engine), on the tree TestJavaRenameOnTree renames
+// the released Java-only jk of a build home, JK_JVMTREE_OLD, on a private copy, its own engine), on the tree TestJavaRenameOnTree renames
 // through jkd: after a cold build -S, each rename with check=false, its wall, the engine tree's
 // peak, the files and lines it changed (git), and a build -S after both that says whether the
 // tree still compiles. Opt-in: JK_E2E_RENAMEBENCH=old; it takes the self-host lock itself.
@@ -60,70 +58,12 @@ func TestJavaRenameOldJk(t *testing.T) {
 		t.Skip("measurement: set JK_E2E_RENAMEBENCH=old")
 	}
 	src := rtSource(t)
-	u, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip(err)
-	}
-	owner := filepath.Join(u, ".jk")
-	if _, err := os.Stat(filepath.Join(owner, "bin", "jk")); err != nil {
-		t.Skip("no installed Java jk")
-	}
-	base := shortTempDir(t)
-	h := filepath.Join(base, "jkhome")
-	if err := os.MkdirAll(h, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	cp := func(from, to string) {
-		if b, err := exec.Command("cp", "-a", "--reflink=auto", from, to).CombinedOutput(); err != nil {
-			t.Fatalf("cp %s: %v\n%s", from, err, b)
-		}
-	}
-	cp(filepath.Join(owner, "bin"), filepath.Join(h, "bin"))
-	cp(filepath.Join(owner, "lib"), filepath.Join(h, "lib"))
-	cp(filepath.Join(owner, "store"), filepath.Join(h, "store"))
-	cp(filepath.Join(u, ".m2"), filepath.Join(base, "m2"))
-	if err := os.MkdirAll(filepath.Join(base, "jdks"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	jdks, _ := filepath.Glob(filepath.Join(u, ".jdks", "temurin-*"))
-	for _, j := range jdks {
-		if fi, err := os.Lstat(j); err != nil || !fi.IsDir() {
-			continue
-		}
-		cp(j, filepath.Join(base, "jdks", filepath.Base(j)))
-	}
-	port := 19944 + os.Getpid()%1000
-	vars := []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1", "TMPDIR=" + os.TempDir(),
-		"JK_HOME=" + h, "JK_STORE_DIR=" + filepath.Join(h, "store"), "JK_M2_LOCAL=" + filepath.Join(base, "m2"),
-		"JK_JDKS_DIR=" + filepath.Join(base, "jdks"), "JK_HTTP_PORT=" + strconv.Itoa(port),
-		"JK_SELF_UPDATE=0", "JK_NONINTERACTIVE=1"}
-	vars = append(vars, privateUserEnv(t, filepath.Join(base, "user"))...)
-	if err := javatest.Check(vars); err != nil {
-		t.Fatal(err)
-	}
-	for _, kv := range vars {
-		if strings.Contains(kv, owner) || strings.Contains(kv, filepath.Join(u, ".m2")) {
-			t.Fatalf("would hand the owner's home to the Java jk: %s", kv)
-		}
-	}
-	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", base).Run() })
-	tree := filepath.Join(base, "jk")
-	copySource(t, src, tree)
-	// As TestRuntimeHostsOldJk: no native image, no IntelliJ plugin; the tree since the cutover
-	// (packs/java/jvm) asks for neither, and an edit with nothing to change is logged.
-	for _, ed := range []struct{ file, from, to string }{
-		{"clients/cli/jk.toml", "enabled = \"always\"", "enabled = true"},
-		{"jk.toml", "  \"clients/intellij\",\n", ""},
-	} {
-		p := filepath.Join(tree, ed.file)
-		b, err := os.ReadFile(p)
-		if err != nil || !strings.Contains(string(b), ed.from) {
-			t.Logf("%s holds no %q (%v): nothing to change", ed.file, ed.from, err)
-			continue
-		}
-		write(t, p, strings.Replace(string(b), ed.from, ed.to, 1))
-	}
-	rtGitInit(t, tree, vars)
+	// The released Java-only jk the pack's build pins (0.60.0), in a fresh private copy of the
+	// build home JK_JVMTREE_OLD names (packs/java/build-home.sh), as TestJVMTree's old arm: its
+	// store primed by an unmeasured sync, the tree a git repository.
+	tree := filepath.Join(shortTempDir(t), "jk")
+	sys := jvmTreeOld(t, src, tree)
+	h, vars := sys.home, sys.vars
 
 	engineDir := filepath.Join(h, "state", "engine")
 	root := func() int {

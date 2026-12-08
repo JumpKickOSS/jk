@@ -120,6 +120,10 @@
           },
           "description": "Step kinds not to run, with * as a wildcard: node:* skips every node step."
         },
+        "membersOnly": {
+          "type": "boolean",
+          "description": "Build the named members' actions and, of their dependencies', only those they consume (a dependency's tests are not compiled)."
+        },
         "dirtyHint": {
           "type": "array",
           "items": {

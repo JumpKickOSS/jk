@@ -112,11 +112,14 @@ func TestRenameBuildsWhileIndexing(t *testing.T) {
 	if len(jobs.specs) == 0 || !slices.Equal(jobs.specs[0].Members, []string{"a", "c"}) {
 		t.Fatalf("first build: %+v, want members a and c", jobs.specs)
 	}
+	if !jobs.specs[0].MembersOnly {
+		t.Errorf("first build %+v also builds what a and c do not consume of their dependencies", jobs.specs[0])
+	}
 	if len(g.order) < 2 || g.order[0] != "build" || g.order[1] != "indexed" {
 		t.Fatalf("order %v: the build did not start before the index answered", g.order)
 	}
 	// The graph gave no scope (no declaration): every member is built after.
-	if len(jobs.specs) != 2 || jobs.specs[1].Members != nil {
+	if len(jobs.specs) != 2 || jobs.specs[1].Members != nil || jobs.specs[1].MembersOnly {
 		t.Fatalf("builds %+v, want a second one of every member", jobs.specs)
 	}
 }

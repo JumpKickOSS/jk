@@ -97,13 +97,14 @@ func TestSelectMembers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, restrict, err := selectMembers(w, tt.loc, tt.specs)
+			picked, restrict, err := selectMembers(w, tt.loc, tt.specs)
 			if (err != nil) != tt.err {
 				t.Fatalf("err %v", err)
 			}
 			if tt.err {
 				return
 			}
+			got := w.Graph().Closure(picked)
 			slices.Sort(got)
 			want := slices.Sorted(slices.Values(tt.want))
 			if !slices.Equal(got, want) || !slices.Equal(restrict, tt.restrict) {

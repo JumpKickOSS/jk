@@ -267,11 +267,15 @@ type BuildRequest struct {
 	TestOnly bool `json:"testOnly,omitempty"`
 	// RerunTests runs every test action again, as Force does, while every other action keeps
 	// its cache (jk test --rerun).
-	RerunTests  bool           `json:"rerunTests,omitempty"`
-	Tests       *TestSelection `json:"tests,omitempty"`
-	SkipKinds   []string       `json:"skipKinds,omitempty"`
-	DirtyHint   []string       `json:"dirtyHint,omitempty"`
-	FreshenLock bool           `json:"freshenLock,omitempty"`
+	RerunTests bool           `json:"rerunTests,omitempty"`
+	Tests      *TestSelection `json:"tests,omitempty"`
+	SkipKinds  []string       `json:"skipKinds,omitempty"`
+	// MembersOnly builds the named members' actions and, of their dependencies', only those they
+	// consume: a dependency's tests are not compiled (a refactoring's build of the members whose
+	// tests it must read).
+	MembersOnly bool     `json:"membersOnly,omitempty"`
+	DirtyHint   []string `json:"dirtyHint,omitempty"`
+	FreshenLock bool     `json:"freshenLock,omitempty"`
 	// Update names the packages a freshened lock moves (each pack's spelling, or a name it
 	// matches); empty moves every package. It implies FreshenLock.
 	Update           []string `json:"update,omitempty"`

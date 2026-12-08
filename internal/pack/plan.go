@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -76,6 +77,9 @@ type PlanRequest struct {
 	// lock-mode resolve online, of a plan that goes on to actions, by a pack that declares early
 	// step kinds. The caller seals it (Wait) before running the plan, or Stops it when Plan fails.
 	Early *Early
+	// Want, when set, keeps of the planned actions only these members' and those they consume
+	// (BuildRequest.MembersOnly): the other members are planned for what the wanted ones read.
+	Want []string
 }
 
 // Plan is the joined action graph of every member's pack.
@@ -547,6 +551,9 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Planned: plan}
 	}
 
+	if len(req.Want) > 0 {
+		keepConsumed(plan.Actions, req.Want)
+	}
 	ids := sortedKeys(plan.Actions)
 	nodes := make([]*sched.Node, 0, len(ids))
 	for _, id := range ids {
@@ -559,6 +566,34 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 	plan.Graph = g
 	return plan, nil
+}
+
+// keepConsumed drops from actions every action that is neither a want member's nor one a kept
+// action consumes (a dependency's tests, its packaging no wanted member reads).
+func keepConsumed(actions map[string]*PlannedAction, want []string) {
+	keep := map[string]bool{}
+	var walk func(id string)
+	walk = func(id string) {
+		pa := actions[id]
+		if pa == nil || keep[id] {
+			return
+		}
+		keep[id] = true
+		for _, d := range pa.Deps {
+			walk(d)
+		}
+		for _, in := range pa.Inputs {
+			if in.Action != "" {
+				walk(in.Action)
+			}
+		}
+	}
+	for id, pa := range actions {
+		if slices.Contains(want, pa.Member) {
+			walk(id)
+		}
+	}
+	maps.DeleteFunc(actions, func(id string, _ *PlannedAction) bool { return !keep[id] })
 }
 
 // planCall is one plan/actions call of a plan: a pack, the members it plans, and its members a
