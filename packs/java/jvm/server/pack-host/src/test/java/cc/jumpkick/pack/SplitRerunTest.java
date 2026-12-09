@@ -241,7 +241,8 @@ class SplitRerunTest {
     @Test
     void offRunsNothingAgain(@TempDir Path tmp) throws Exception {
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
-            SplitRerun r = new SplitRerun(J.obj("rerunApart", false), spool, tmp, s -> {}, s -> {}, new AtomicBoolean());
+            SplitRerun r =
+                    new SplitRerun(J.obj("rerunApart", false), spool, tmp, s -> {}, s -> {}, new AtomicBoolean());
             spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
             assertThat(r.rerun(1, 2, false, (cs, n, id) -> {
                         throw new AssertionError("ran again");
