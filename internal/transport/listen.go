@@ -66,6 +66,9 @@ type Listener interface {
 func Listen(o ListenOptions) (Listener, error) {
 	p := Paths(o.Home)
 	kind := resolveTransport(o.Transport)
+	if err := elevatedTransport(kind); err != nil {
+		return nil, err
+	}
 	if err := ensurePrivateDir(p.Dir); err != nil {
 		return nil, fmt.Errorf("transport: daemon directory: %w", err)
 	}

@@ -215,20 +215,21 @@ func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, erro
 			return nil, fmt.Errorf("transport: %w", err)
 		}
 	}
+	addr := strings.TrimSpace(string(addrB))
 	if err := ownedByMe(p.Token); err != nil && !errors.Is(err, os.ErrNotExist) {
-		if e := elevatedDaemonError(p, err); e != nil {
+		if e := elevatedDaemonError(p, addr, err); e != nil {
 			return nil, e
 		}
 		return nil, fmt.Errorf("transport: %w", err)
 	}
 	tokB, err := os.ReadFile(p.Token)
 	if err != nil {
-		if e := elevatedDaemonError(p, err); e != nil {
+		if e := elevatedDaemonError(p, addr, err); e != nil {
 			return nil, e
 		}
 		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
-	addr, token := strings.TrimSpace(string(addrB)), strings.TrimSpace(string(tokB))
+	token := strings.TrimSpace(string(tokB))
 	if !isLoopback(addr) {
 		return nil, fmt.Errorf("transport: endpoint %q is not a loopback address", addr)
 	}

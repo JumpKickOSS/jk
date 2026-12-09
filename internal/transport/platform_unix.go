@@ -103,9 +103,9 @@ func restrictSocket(path string) error { return os.Chmod(path, 0o600) }
 
 // detach puts the spawned daemon in its own session, so the terminal's signals and hangup do not
 // reach it.
-func detach(cmd *exec.Cmd) func() {
+func detach(cmd *exec.Cmd) (func(), error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return func() {}
+	return func() {}, nil
 }
 
 // isRefused reports a connect error that means nothing listens there.
@@ -121,4 +121,7 @@ func restrictFile(string) error { return nil }
 func restrictDaemonSecret(string) error { return nil }
 
 // elevatedDaemonError is nil on POSIX: there is no UAC elevation boundary within one uid.
-func elevatedDaemonError(DaemonPaths, error) error { return nil }
+func elevatedDaemonError(DaemonPaths, string, error) error { return nil }
+
+// elevatedTransport is nil on POSIX: every transport is open to the same uid alike.
+func elevatedTransport(string) error { return nil }

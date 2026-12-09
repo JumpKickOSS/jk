@@ -92,7 +92,11 @@ func spawnAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string
 	cmd.Env = daemonEnv(os.Environ(), kind)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.Dir = p.Dir
-	cleanup := detach(cmd)
+	cleanup, err := detach(cmd)
+	if err != nil {
+		logf.Close()
+		return nil, fmt.Errorf("transport: starting %s: %w", exe, err)
+	}
 	err = withoutStrays(cmd.Start)
 	cleanup()
 	if err != nil {

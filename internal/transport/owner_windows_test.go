@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,15 @@ func TestMain(m *testing.M) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		c, err := Connect(ctx, home, transportTCP)
+		if err != nil {
+			fmt.Print(err.Error())
+			os.Exit(1)
+		}
+		c.Close()
+		fmt.Print("ok")
+		os.Exit(0)
+	case "dial-unix":
+		c, err := net.Dial("unix", os.Getenv("JKD_WIN_TEST_SOCKET"))
 		if err != nil {
 			fmt.Print(err.Error())
 			os.Exit(1)
@@ -159,14 +169,19 @@ func runDeElevatedHelper(t *testing.T, mode, home string, extraEnv ...string) (s
 	return string(out), err
 }
 
-// The daemon directory belongs to the user even when an elevated process made it (whose objects
-// the Administrators group owns by default): the same user's jkd without elevation must accept it.
-// Run elevated (an administrator's ssh session, CI's runner) this is the case that failed.
+// The daemon directory, and the home it is made in, belong to the user even when an elevated
+// process made them (whose objects the Administrators group owns by default): the same user's jkd
+// without elevation must accept them. Run elevated (an administrator's ssh session, CI's runner)
+// this is the case that failed.
 func TestPrivateDirOwnedByTheUser(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "daemon")
+	home := filepath.Join(t.TempDir(), "new", "home")
+	dir := filepath.Join(home, "daemon")
 	if err := ensurePrivateDir(dir); err != nil {
 		t.Fatal(err)
 	}
+	// The directories made on the way, the home a first run makes among them, are the user's too.
+	assertOwnedByCurrentUser(t, home)
+	assertOwnedByCurrentUser(t, filepath.Dir(home))
 	assertOwnedByCurrentUser(t, dir)
 	if err := checkPrivateDir(dir); err != nil {
 		t.Fatal(err)
@@ -262,13 +277,13 @@ func TestElevatedDaemonRefusesUnelevatedClient(t *testing.T) {
 
 	// Unelevated client is refused immediately with a clear message (Connect and Dial(Spawn: true)).
 	out, err := runDeElevatedHelper(t, "connect", home)
-	if err == nil || !strings.Contains(out, "running elevated") {
-		t.Fatalf("unelevated Connect: err=%v out=%q, want running elevated refusal", err, out)
+	if err == nil || !strings.Contains(out, "runs elevated") {
+		t.Fatalf("unelevated Connect: err=%v out=%q, want the runs-elevated refusal", err, out)
 	}
 	start := time.Now()
 	out, err = runDeElevatedHelper(t, "dial", home, "JKD_WIN_TEST_SPAWN=1")
-	if err == nil || !strings.Contains(out, "running elevated") {
-		t.Fatalf("unelevated Dial(Spawn): err=%v out=%q, want running elevated refusal", err, out)
+	if err == nil || !strings.Contains(out, "runs elevated") {
+		t.Fatalf("unelevated Dial(Spawn): err=%v out=%q, want the runs-elevated refusal", err, out)
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Errorf("unelevated Dial(Spawn) took %s; should fail fast without waiting for spawn", time.Since(start))
@@ -297,5 +312,66 @@ func TestStaleElevatedTokenDoesNotBlockUnelevatedClient(t *testing.T) {
 	out, err := runDeElevatedHelper(t, "dial", home, "JKD_WIN_TEST_SPAWN=1", "JKD_WIN_TEST_SHUTDOWN=1")
 	if err != nil {
 		t.Fatalf("unelevated Dial(Spawn) over stale elevated token: %v (%s)", err, out)
+	}
+}
+
+// An elevated daemon does not serve the unix transport: a socket has no token, and the user's
+// unelevated processes can connect to a socket an elevated process made.
+func TestElevatedDaemonRefusesUnixTransport(t *testing.T) {
+	if !osfile.IsElevated() {
+		t.Skip("requires an elevated Windows session")
+	}
+	if _, err := Listen(ListenOptions{Home: t.TempDir(), Transport: transportUnix}); err == nil || !strings.Contains(err.Error(), "loopback TCP") {
+		t.Fatalf("elevated Listen(unix) = %v, want a refusal", err)
+	}
+	// What the refusal guards against: a socket an elevated process made answers an unelevated one.
+	f, err := os.CreateTemp("", "u*.sock") // short: a socket path holds 108 bytes
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := f.Name()
+	f.Close()
+	os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skipf("no AF_UNIX here: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			c.Close()
+		}
+	}()
+	out, err := runDeElevatedHelper(t, "dial-unix", "", "JKD_WIN_TEST_SOCKET="+sock)
+	t.Logf("an unelevated process connecting to an elevated process's socket: err=%v out=%q", err, out)
+}
+
+// A stale token an unelevated client may not read, with a live process at the endpoint that is
+// not jkd's (the lock is free): the client is not told an elevated jkd runs unless something
+// listens there, and with nothing listening it spawns a jkd of its own without touching the lock.
+func TestUnreadableTokenWithNothingListeningIsStale(t *testing.T) {
+	if !osfile.IsElevated() {
+		t.Skip("requires an elevated Windows session")
+	}
+	home := t.TempDir()
+	p := Paths(home)
+	if err := ensurePrivateDir(p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close() // nothing listens there now
+	if err := WriteOwnerOnly(p.Endpoint, []byte(addr+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteDaemonSecret(p.Token, []byte("stale-secret\n")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runDeElevatedHelper(t, "connect", home)
+	if err == nil || strings.Contains(out, "runs elevated") || !strings.Contains(out, "gone") {
+		t.Fatalf("unelevated Connect over a dead elevated jkd's token: err=%v out=%q, want no answer", err, out)
 	}
 }

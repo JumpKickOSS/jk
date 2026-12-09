@@ -32,12 +32,27 @@
 // Listener.Close removes those files and only then releases the lock, so a successor never sees a
 // predecessor's files.
 //
+// # Windows elevation
+//
+// UAC gives one user two tokens, and the daemon runs everything a client asks for, so jkd keeps the
+// boundary between them. A client that runs elevated (an elevated terminal, an administrator's
+// OpenSSH session, a CI runner) spawns jkd with the token the user's unelevated processes get: no
+// Administrators group, Medium integrity, the user as default owner and a default DACL granting the
+// user (osfile.DeElevatedToken). When that token cannot be made the spawn fails with the reason;
+// SYSTEM, which has no unelevated self, spawns jkd as itself. What an elevated process writes in
+// the daemon directory, and the directories a spawn makes on its way there, the home included,
+// the user owns, not BUILTIN\Administrators. A jkd that runs elevated anyway (started so by hand)
+// labels its token and HTTP token High integrity with no read-up, mints a new HTTP token for its
+// own life, and does not serve the unix transport: the user's unelevated processes cannot drive
+// it. An unelevated client that may not read the token connects to nothing: when something
+// listens at the endpoint it is refused with the elevated jkd's pid, and when nothing does the
+// token is a dead elevated jkd's, and it spawns its own, which removes it under the election.
+//
 // # Dial, spawn and takeover
 //
 // Dial connects, authenticates and says hello. When no daemon answers (no socket, a refused
 // connection, a stale TCP endpoint) and Spawn is set, it starts `jkd --home <home> --foreground`
-// detached (in its own session on Unix; a detached process group on Windows, de-elevated with a
-// Medium-integrity LUA token when the spawning client is elevated) with stdio on the
+// detached (in its own session on Unix; a detached process group on Windows) with stdio on the
 // log file, and polls until the socket accepts, failing early with the log's tail if the child
 // exits non-zero. A child that exits 0 lost the election to a concurrent spawn, and the poll
 // connects to the winner. A child of this Dial that is not the daemon that answered its hello (it
