@@ -158,7 +158,7 @@ ok:      terminal -- stdout plain - stderr plain - colour none
 ok:      nerd-font -- no private-use glyphs
            auto: no terminal identified; glyphs stay off (unknown-terminal)
 ok:      home -- <JK_HOME>
-ok:      daemon -- 0.0.0-dev - commit unknown - pid <PID> - answered in <T>
+ok:      daemon -- 0.0.0-dev - commit <HEX> - pid <PID> - answered in <T>
 ok:      http -- http://127.0.0.1:<PORT>/
 ok:      mcp -- http://127.0.0.1:<PORT>/mcp
 skip:    hook claude -- not wired in <DIR>

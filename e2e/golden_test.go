@@ -178,6 +178,8 @@ var scrubs = []struct {
 	{regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?(\.\d+)?Z?)?`), "<DATE>"},
 	{regexp.MustCompile(`\b\d{2}:\d{2}:\d{2}\b`), "<CLOCK>"},
 	{regexp.MustCompile(`\b[0-9a-f]{12,}\b(\+dirty)?`), "<HEX>"},
+	// A jk built outside a checkout (by go test in a copied tree) has no commit to name.
+	{regexp.MustCompile(`\bcommit unknown\b`), "commit <HEX>"},
 	{regexp.MustCompile(`\bpid \d+`), "pid <PID>"},
 	{regexp.MustCompile(`\b\d+(\.\d+)? ?(B|KiB|MiB|GiB|kB|KB|MB|GB)\b`), "<SIZE>"},
 	{regexp.MustCompile(`\b(\d+h)?(\d+m)?\d+(\.\d+)? ?(ns|µs|us|ms|s|m|h)\b`), "<T>"},
@@ -278,6 +280,7 @@ func TestScrubOutput(t *testing.T) {
 		{"| cas     | 4.5 MiB |    13 |", "| cas     | <SIZE> |    13 |"},
 		{"http://127.0.0.1:44271/mcp", "http://127.0.0.1:<PORT>/mcp"},
 		{"commit 85f446b069fe+dirty - " + runtime.GOOS + "/" + runtime.GOARCH, "commit <HEX> - <PLATFORM>"},
+		{"client -- 0.0.0-dev - commit unknown - x", "client -- 0.0.0-dev - commit <HEX> - x"},
 		{"daemon -- pid 1376532", "daemon -- pid <PID>"},
 		{"last pruned 2026-12-09 00:34", "last pruned <DATE>"},
 		{"until 09:41:35, and", "until <CLOCK>, and"},
