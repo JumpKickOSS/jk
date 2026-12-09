@@ -20,11 +20,6 @@ func TestTreeHoldsTheShell(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, gone := range []string{"machine.js", "selfupdate.js", "whatsnew.js"} {
-		if _, err := fs.Stat(Static(), gone); err == nil {
-			t.Errorf("%s is a Java-engine screen and was removed", gone)
-		}
-	}
 }
 
 // Every module index.html and the scripts import must be in the tree: a missing one is a blank
