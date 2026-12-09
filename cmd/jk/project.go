@@ -227,17 +227,16 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 		}
 		return tui.ExitOK
 	}
+	t := con.OutTheme()
 	var lines []string
 	if wired != nil {
-		for _, ch := range wired.Changes {
-			lines = append(lines, fmt.Sprintf("  %s %s", ch.Change, ch.File))
-		}
+		lines = append(lines, wiredSummary(t, wired, c.boolSetting(inv, "verbose"))...)
 		for _, n := range wired.Notes {
-			lines = append(lines, "  note: "+n)
+			lines = append(lines, tui.Hint(t, n))
 		}
 	}
 	for _, n := range r.Notes {
-		lines = append(lines, "  note: "+n)
+		lines = append(lines, tui.Hint(t, n))
 	}
 	msg := fmt.Sprintf("Applied template %s (%d files) → %s", r.Template, len(r.Files), rel)
 	chip := "New Project"
@@ -248,6 +247,25 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, chip, msg))
 	con.Out(lines...)
 	return tui.ExitOK
+}
+
+// wiredSummary is what jk new says of the agents it wired: one line naming them and counting the
+// files, each file under verbose (jk agents lists them too).
+func wiredSummary(t tui.Theme, w *protocol.AgentsSetupResult, verbose bool) []string {
+	if len(w.Changes) == 0 {
+		return nil
+	}
+	who := strings.Join(w.Wired, ", ")
+	if who == "" {
+		who = "AGENTS.md only"
+	}
+	out := []string{fmt.Sprintf("  agents: %s %s", who, t.Dim(fmt.Sprintf("(%d files)", len(w.Changes))))}
+	if verbose {
+		for _, ch := range w.Changes {
+			out = append(out, t.Dim(fmt.Sprintf("    %s %s", ch.Change, ch.File)))
+		}
+	}
+	return out
 }
 
 // templateBase is the name a template gives a project nobody named: its last path element,
@@ -346,7 +364,7 @@ func (c *client) cmdTemplateLint(ctx context.Context, inv *args.Invocation) int 
 }
 
 // importNotice is jk import's first line: what running it lets happen.
-const importNotice = "Import reads the project's build to write jk.toml: a Gradle build's own scripts run (they are the project's code) to read its model; a Maven POM is read, its parents and BOMs fetched."
+const importNotice = "import runs a Gradle build's scripts, or fetches a POM's parents"
 
 func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 	title := "Import"
@@ -384,7 +402,7 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"), Env: envMap(c.environ())}
 	if !d.Machine {
 		// Running jk import is the consent; it says first what it consents to.
-		con.Err(importNotice)
+		con.Err(tui.Hint(con.ErrTheme(), importNotice))
 	}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {

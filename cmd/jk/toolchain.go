@@ -123,7 +123,7 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 		con.Out(tb.Lines(t)...)
 	}
 	for _, n := range r.Notes {
-		con.Out(t.Dim(n))
+		con.Out(tui.Hint(t, n))
 	}
 }
 
@@ -158,7 +158,7 @@ func (c *client) toolchainRun(method string, printHome bool) func(context.Contex
 		}
 		if printHome && !d.Machine && len(r.Installs) == 1 {
 			for _, n := range r.Notes {
-				con.Err(con.ErrTheme().Dim(n))
+				con.Err(tui.Hint(con.ErrTheme(), n))
 			}
 			fmt.Fprintln(c.stdout, r.Installs[0].Home)
 			return tui.ExitOK

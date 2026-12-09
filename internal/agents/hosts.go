@@ -46,9 +46,9 @@ const (
 
 // Notes a project setup adds for those hosts.
 const (
-	CodexTrustNote = "Codex reads .codex/ only in a project you trust, and runs a new or changed hook only after you review it in /hooks"
-	GlobalNote     = "%s keeps its MCP servers in your home, not the project: jk agents --global registers jk's"
-	ClaudeUserNote = "Claude Code: jk agents writes its project files; for every project run claude mcp add --scope user jk -- jk mcp"
+	CodexTrustNote = "Codex reads .codex/ once trusted; review a new hook in /hooks"
+	GlobalNote     = "%s keeps MCP servers in your home: jk agents -g registers jk"
+	ClaudeUserNote = "Claude Code, every project: claude mcp add --scope user jk -- jk mcp"
 )
 
 // homeDirs are, per host, the directories under the user's home whose presence says the host is

@@ -61,8 +61,9 @@ const Server = "jk"
 // Notes a setup adds.
 const (
 	TrustNote = "Agents ignore AGENTS.md and .mcp.json until you trust this folder"
-	// AllowNote is what a host's settings let an agent run unasked.
-	AllowNote = "Claude Code may run jk's read, build, test and code verbs unasked; publish, release, install, image, self, repo, auth, decide, trust, daemon, tool and agents always ask, and every other jk verb asks as Claude Code's default does (.claude/settings.json)"
+	// AllowNote is what a host's settings let an agent run unasked; which verbs always ask is in
+	// .claude/settings.json and docs/user/agents.md.
+	AllowNote = "Claude Code may run jk's read, build, test and code verbs unasked"
 )
 
 // AllowedVerbs are the jk verbs a host may run unasked: reading reports, building, checking,

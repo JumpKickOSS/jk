@@ -96,7 +96,7 @@ func (c *client) cmdIde(ctx context.Context, inv *args.Invocation, forced []stri
 	}
 	if print {
 		if len(r.Models) > 1 {
-			con.Err(fmt.Sprintf("  note: %d packs model this workspace; printing the %s pack's", len(r.Models), r.Models[0].Pack))
+			con.Err(tui.Hint(con.ErrTheme(), fmt.Sprintf("%d packs model this workspace; printing the %s pack's", len(r.Models), r.Models[0].Pack)))
 		}
 		_, _ = c.stdout.Write(append(append([]byte(nil), r.Models[0].Model...), '\n'))
 		return tui.ExitOK
@@ -120,7 +120,7 @@ func (c *client) cmdIde(ctx context.Context, inv *args.Invocation, forced []stri
 	for _, m := range r.Models {
 		n += len(m.Wrote)
 		for _, note := range m.Notes {
-			con.Out("  " + note)
+			con.Out(tui.Hint(con.OutTheme(), note))
 		}
 	}
 	con.Out(fmt.Sprintf("  wrote %d files, and %s", n, relWithin(dir, bsp)))

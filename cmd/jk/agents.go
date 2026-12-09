@@ -170,8 +170,8 @@ func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
 	for _, ch := range r.Changes {
 		lines = append(lines, fmt.Sprintf("  %s %s", ch.Change, ch.File))
 	}
-	for i, n := range r.Notes {
-		lines = append(lines, fmt.Sprintf("  %d. %s", i+1, n))
+	for _, n := range r.Notes {
+		lines = append(lines, tui.Hint(con.OutTheme(), n))
 	}
 	wired := strings.Join(r.Wired, ", ")
 	if wired == "" {

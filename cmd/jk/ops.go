@@ -227,7 +227,7 @@ func (c *client) cmdCacheClean(ctx context.Context, inv *args.Invocation) int {
 	}
 	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Cache", msg))
 	for _, n := range r.Notes {
-		con.Out(t.Dim(n))
+		con.Out(tui.Hint(t, n))
 	}
 	return tui.ExitOK
 }
