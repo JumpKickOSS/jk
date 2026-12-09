@@ -6,13 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.giter8.Giter8Maven;
-import cc.jumpkick.http.Http;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.ToolCoordSpec;
-import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.script.ScriptHeader;
 import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
 import cc.jumpkick.tool.ToolEnv;
@@ -83,48 +80,6 @@ class SidePathMirrorsTest {
 
     private String jarPath() {
         return MavenStub.path(GROUP, ARTIFACT, version, ".jar");
-    }
-
-    @Test
-    void a_script_without_repositories_of_its_own_resolves_through_the_settings_xml_mirror() throws Exception {
-        mirrorEverythingToTheStub();
-
-        RepoGroup repos = ScriptPlans.buildRepos(ScriptHeader.empty(), null, new Http(), cas());
-
-        assertThat(repos.repos())
-                .filteredOn(repo -> !repos.isLocalInstall(repo))
-                .isNotEmpty()
-                .allSatisfy(repo -> assertThat(repo.mirror()).isPresent());
-        assertThat(repos.tryFetchArtifact(coordinate())).isPresent();
-        assertThat(http.requested()).contains(jarPath());
-    }
-
-    @Test
-    void a_repository_a_script_header_names_is_routed_through_the_mirror_that_stands_in_for_it() throws Exception {
-        mirrorEverythingToTheStub();
-        ScriptHeader header = new ScriptHeader(
-                List.of(),
-                null,
-                List.of(URI.create("https://repo.example.invalid/maven2/")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                null,
-                null,
-                null,
-                null,
-                null);
-
-        RepoGroup repos = ScriptPlans.buildRepos(header, null, new Http(), cas());
-
-        MavenRepo only = repos.repos().getFirst();
-        assertThat(repos.repos()).hasSize(1);
-        assertThat(only.baseUrl()).hasToString("https://repo.example.invalid/maven2/");
-        assertThat(only.mirror()).isPresent();
-        assertThat(repos.tryFetchArtifact(coordinate())).isPresent();
-        assertThat(http.requested()).contains(jarPath());
     }
 
     @Test

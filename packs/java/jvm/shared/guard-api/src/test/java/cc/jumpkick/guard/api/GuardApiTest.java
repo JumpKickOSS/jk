@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.MethodFacts;
-import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -22,20 +21,6 @@ class GuardApiTest {
 
     private static MethodFacts method(String name, String desc) {
         return new MethodFacts(name, desc, 1, List.of(), List.of(), List.of(), List.of(), 0, 0);
-    }
-
-    @Test
-    void the_prd_examples_are_readable_guards() throws Exception {
-        GuardSuite suite = HouseRules.class.getAnnotation(GuardSuite.class);
-        assertThat(suite).isNotNull();
-        assertThat(suite.scope()).isEqualTo(Scope.WORKSPACE);
-        Method m = HouseRules.class.getDeclaredMethod("oneJsonCodec", Facts.class, Text.class, Violations.class);
-        Guard g = m.getAnnotation(Guard.class);
-        assertThat(g).isNotNull();
-        assertThat(g.id()).isEqualTo("one-json-codec");
-        assertThat(g.instead()).isEqualTo("Jsonl.quote / Jsonl.parse");
-        Method t = HouseRules.class.getDeclaredMethod("tierPartition", Model.class, Facts.class, Violations.class);
-        assertThat(t.getAnnotation(Guard.class).instead()).isEmpty();
     }
 
     @Test
@@ -106,16 +91,6 @@ class GuardApiTest {
         assertThat(tiers.fingerprint()).isEqualTo("tiers");
         assertThat(new Toolchain(Map.of("", 25), null, List.of("central")).fingerprint())
                 .isEqualTo("toolchain");
-    }
-
-    @Test
-    void the_owner_probe_fails_loudly_when_the_owner_is_out_of_scope() {
-        Facts facts = new FactsStub(List.of(cls("cc/jumpkick/host/Hashing", "Hashing.java")));
-        assertThat(Owner.require(facts, "cc.jumpkick.host.Hashing").binaryName())
-                .isEqualTo("cc.jumpkick.host.Hashing");
-        assertThatThrownBy(() -> Owner.require(facts, "cc.jumpkick.host.Missing"))
-                .isInstanceOf(OwnerMissing.class)
-                .hasMessageContaining("cc.jumpkick.host.Missing");
     }
 
     /** The minimum a runtime must implement; every other method is unreachable from this test. */

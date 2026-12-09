@@ -4,9 +4,7 @@ package cc.jumpkick.runtime;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
@@ -16,18 +14,12 @@ import cc.jumpkick.resolver.ResolveObserver;
 import cc.jumpkick.run.BuildPlan;
 import cc.jumpkick.run.BuildPlanResult;
 import cc.jumpkick.runtime.base.ReachabilityMetadata;
-import cc.jumpkick.runtime.workspace.OutdatedPlans;
-import cc.jumpkick.runtime.workspace.SyncPlans;
-import cc.jumpkick.testing.FakeJdk;
-import cc.jumpkick.wire.protocol.OutdatedReport;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -84,107 +76,6 @@ class LockNativePinStageTest {
 
         assertThat(LockfileReader.read(LockPaths.lockFile(project)).nativeMetadata())
                 .isNull();
-    }
-
-    /**
-     * {@code jk outdated} reports the pin. A version nobody can see is a version nobody bumps: for
-     * as long as it was a constant in the engine, learning that a newer repository existed meant
-     * reading jk's source.
-     */
-    @Test
-    void outdated_reports_current_compatible_and_latest_for_the_pin(@TempDir Path tmp) throws Exception {
-        Path repo = repo(tmp);
-        Path project = project(tmp, "metadata-repository = \"^1.0.0\"\n");
-        lock(project, repo, tmp);
-        RepoGroup.clearProcessVersionsCache();
-
-        OutdatedReport report =
-                OutdatedPlans.compute(project, tmp.resolve("cache"), repo.toUri(), false, OutdatedPlans.Progress.NONE);
-
-        assertThat(report.error()).isNull();
-        assertThat(report.rows())
-                .filteredOn(r -> r.coordinate().equals("org.graalvm.buildtools:graalvm-reachability-metadata"))
-                .singleElement()
-                .satisfies(r -> {
-                    assertThat(r.current()).isEqualTo("1.1.4");
-                    assertThat(r.compatible()).as("newest stable inside ^1.0.0").isEqualTo("1.1.4");
-                    assertThat(r.latest())
-                            .as("newest stable overall, range or not")
-                            .isEqualTo("2.0.0");
-                });
-    }
-
-    /**
-     * The report beats once per row before that row's repository read, the total known from the
-     * first beat: one declared dependency plus the native pin, so a client's bar is determinate
-     * before any network.
-     */
-    @Test
-    void outdated_beats_once_per_row_with_the_total_known_up_front(@TempDir Path tmp) throws Exception {
-        Path repo = repo(tmp);
-        Path project = project(tmp, "metadata-repository = \"^1.0.0\"\n");
-        lock(project, repo, tmp);
-        RepoGroup.clearProcessVersionsCache();
-        List<String> beats = new ArrayList<>();
-
-        OutdatedReport report = OutdatedPlans.compute(
-                project,
-                tmp.resolve("cache"),
-                repo.toUri(),
-                false,
-                (checked, total, coordinate) -> beats.add(checked + "/" + total + " " + coordinate));
-
-        assertThat(report.rows()).hasSize(2);
-        assertThat(beats)
-                .containsExactly("0/2 com.acme:util", "1/2 org.graalvm.buildtools:graalvm-reachability-metadata");
-    }
-
-    /** A project with no {@code [native]} table contributes no row. */
-    @Test
-    void outdated_says_nothing_when_no_module_declares_native(@TempDir Path tmp) throws Exception {
-        Path repo = repo(tmp);
-        Path project = project(tmp, null);
-        lock(project, repo, tmp);
-
-        assertThat(OutdatedPlans.compute(
-                                project, tmp.resolve("cache"), repo.toUri(), false, OutdatedPlans.Progress.NONE)
-                        .rows())
-                .noneMatch(r -> r.coordinate().contains("graalvm-reachability-metadata"));
-    }
-
-    /**
-     * {@code jk sync} materializes the pin, so an offline native build has its config dirs. Proven
-     * the only way that means anything: the remote is deleted afterwards and the metadata still
-     * resolves.
-     */
-    @Test
-    void sync_materializes_the_pinned_repository_into_the_store(@TempDir Path tmp) throws Exception {
-        Path repo = repo(tmp);
-        // A release of its own: the tier's store is shared, and this is the one test that unpacks.
-        Path project = project(tmp, "metadata-repository = \"=1.0.0\"\n");
-        lock(project, repo, tmp);
-        Path extracted = ReachabilityMetadata.repositoryRoot(JkStores.store(), "1.0.0");
-        PathUtil.deleteRecursively(extracted);
-        // The sync resolves java = 25 first; a JDK of its own keeps the host's inventory out of it.
-        FakeJdk.create(tmp.resolve("jdks").resolve("temurin-25.0.4"), "25.0.4");
-
-        BuildPlanResult result = run(SyncPlans.syncBuildPlan(
-                project,
-                tmp.resolve("cache"),
-                tmp.resolve("jdks"),
-                repo.toUri(),
-                false,
-                new AtomicInteger(),
-                new AtomicInteger(),
-                null,
-                false));
-        assertThat(result.success()).as("sync errors: %s", result.errors()).isTrue();
-        assertThat(extracted.resolve(".complete")).exists();
-
-        // Offline from here: nothing is left to fetch from.
-        PathUtil.deleteRecursively(repo);
-        RepoGroup.clearProcessFetchCache();
-        assertThat(extracted.resolve("com.acme/util/index.json")).exists();
     }
 
     // ---- fixture -------------------------------------------------------------

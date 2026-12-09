@@ -6,10 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.runtime.workspace.BuildService;
 import cc.jumpkick.task.ActionCache;
 import cc.jumpkick.task.ClasspathFingerprint;
-import cc.jumpkick.wire.runtime.ExplainPlan;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,14 +72,6 @@ class TaskForecasterPackageKeyTest {
         Files.delete(blob); // the payload is gone; the record is not
         assertThat(ForecastSteps.present(ac, "key-1")).isFalse();
         assertThat(ForecastSteps.present(ac, "no-such-key")).isFalse();
-    }
-
-    @Test
-    void estimate_eta_is_zero_when_plan_is_fully_cached(@TempDir Path tmp) {
-        // Empty plan modules → 0; fully-cached modules skipped in estimateEtaMillis.
-        ExplainPlan empty = new ExplainPlan(List.of(), Map.of(), 1, List.of());
-        long eta = BuildService.estimateEtaMillis(empty, tmp, tmp.resolve("cache"), 1, null, null, false, false, 1);
-        assertThat(eta).isZero();
     }
 
     @Test

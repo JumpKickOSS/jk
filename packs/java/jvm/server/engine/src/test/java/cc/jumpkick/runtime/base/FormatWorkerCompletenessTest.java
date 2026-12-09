@@ -9,8 +9,6 @@ import cc.jumpkick.run.BuildPlan;
 import cc.jumpkick.run.BuildPlanResult;
 import cc.jumpkick.run.Task;
 import cc.jumpkick.runtime.FormatWorkerStub;
-import cc.jumpkick.wire.protocol.EngineProtocol;
-import cc.jumpkick.wire.protocol.ProtoEvents;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -141,25 +139,6 @@ class FormatWorkerCompletenessTest {
         assertThat(r.plan().get(FormatWorker.ERRORS)).contains(0);
         assertThat(r.plan().get(FormatWorker.WORKER_EXIT)).contains(139);
         assertThat(r.observed()).hasSize(3);
-    }
-
-    /**
-     * The wire — and, through it, the journal row and the dashboard. {@code FormatVerb} encodes the
-     * same {@code result.success()} into the terminal plan-finish, and {@code PlanBurst} turns it
-     * into the {@code JobOutcome} the accumulator stamps on the journal entry.
-     */
-    @Test
-    void the_plan_finish_event_for_a_dead_worker_carries_success_false(@TempDir Path tmp) throws Exception {
-        List<Path> files = sources(tmp, 8);
-
-        Run r = run(0, 8, false, null, 139, repeat("clean", 3), files.subList(0, 3));
-        String line = ProtoEvents.planFinishFormat(
-                EngineProtocol.SINGLE_PLAN_DIR,
-                r.result().success(),
-                r.plan().get(FormatWorker.TOTAL).orElse(8),
-                r.plan().get(FormatWorker.WORKER_EXIT).orElse(-1));
-
-        assertThat(line).contains("\"success\":false").contains("\"formatWorkerExit\":139");
     }
 
     /**

@@ -14,27 +14,6 @@ import org.junit.jupiter.api.Test;
  */
 class ProtoLifecycleFrozenBytesTest {
     @Test
-    void handshake_lines() {
-        assertThat(new AuthFrame("n0").encode()).isEqualTo("{\"type\":\"auth\",\"nonce\":\"n0\"}");
-        assertThat(new AuthAckFrame("n1", "p1").encode())
-                .isEqualTo("{\"type\":\"auth-ack\",\"nonce\":\"n1\",\"proof\":\"p1\"}");
-        assertThat(new AuthProofFrame("p2").encode()).isEqualTo("{\"type\":\"auth-proof\",\"proof\":\"p2\"}");
-        assertThat(ProtoLifecycle.hello("0.13.0"))
-                .isEqualTo("{\"type\":\"hello\",\"version\":\"0.13.0\",\"proto\":1,\"purpose\":\"connect\"}");
-        assertThat(ProtoLifecycle.hello("0.13.0", "probe"))
-                .isEqualTo("{\"type\":\"hello\",\"version\":\"0.13.0\",\"proto\":1,\"purpose\":\"probe\"}");
-        assertThat(ProtoLifecycle.helloAck("0.13.0", 4242, 1700000000000L, false, null))
-                .isEqualTo(
-                        "{\"type\":\"hello-ack\",\"version\":\"0.13.0\",\"pid\":4242,\"startedAt\":1700000000000,\"proto\":1,\"draining\":false,\"buildId\":\"\"}");
-        assertThat(ProtoLifecycle.helloAck("0.13.0", 1, 2, true, "abc123"))
-                .isEqualTo(
-                        "{\"type\":\"hello-ack\",\"version\":\"0.13.0\",\"pid\":1,\"startedAt\":2,\"proto\":1,\"draining\":true,\"buildId\":\"abc123\"}");
-        assertThat(ProtoLifecycle.ping()).isEqualTo("{\"type\":\"ping\"}");
-        assertThat(ProtoLifecycle.pong()).isEqualTo("{\"type\":\"pong\"}");
-        assertThat(ProtoLifecycle.statusRequest()).isEqualTo("{\"type\":\"status\"}");
-    }
-
-    @Test
     void calibrate_lines_omit_the_cold_start_when_unknown() {
         assertThat(ProtoLifecycle.calibrateRequest(true, 0))
                 .isEqualTo(

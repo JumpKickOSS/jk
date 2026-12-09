@@ -1,32 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.JkVersion;
-import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.runtime.base.PluginDescriptorOps;
-import cc.jumpkick.tool.TrustedPlugins;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -95,132 +82,6 @@ class ThirdPartyPluginTest {
     @AfterEach
     void clearSeam() {
         System.clearProperty("jk.trust.state.dir");
-    }
-
-    @Test
-    void hello_world_plugin_runs_from_a_published_coordinate(@TempDir Path tmp) throws Exception {
-        Path repo = publishFixture(tmp.resolve("repo"));
-        ThirdPartyPluginFixture.publishSdkFloor(repo);
-        Path cache = tmp.resolve("cache");
-        Path project = Files.createDirectories(tmp.resolve("proj"));
-        Path stateDir = Files.createDirectories(tmp.resolve("state"));
-        System.setProperty("jk.trust.state.dir", stateDir.toString());
-
-        Path jar = repo.resolve(GROUP.replace('.', '/'))
-                .resolve(ARTIFACT)
-                .resolve(VERSION)
-                .resolve(ARTIFACT + "-" + VERSION + ".jar");
-        String hex = Hashing.sha256Hex(jar);
-
-        Files.writeString(project.resolve("jk.toml"), """
-                name = "demo"
-                group = "com.demo"
-                version = "0.1.0"
-
-                # Keep the fixture jar+pom under repos/<name>/ (not ~/.m2) so worker launch
-                # finds a sibling POM next to the jar.
-                [m2]
-                integration = false
-
-                [install]
-                destination = "jk"
-
-                # The fixture stands in for the JumpKick repository, so the SDK floor's first-party
-                # coordinates resolve from it too.
-                [repositories]
-                jumpkick = "%s"
-
-                [plugins]
-                hello = { group = "%s", name = "%s", version = "%s", sha256 = "%s" }
-
-                [hello]
-                greeting = "yo"
-                token = "sesame"
-                """.formatted(repo.toUri(), GROUP, ARTIFACT, VERSION, hex));
-
-        // 1. Pre-lock: the declaration is unresolved — the parse stays soft, no config yet.
-        JkBuild build = JkBuildParser.parse(project.resolve("jk.toml"));
-        assertThat(build.pluginConfig("hello")).isEmpty();
-        assertThat(build.plugins().getFirst().sha256()).isEqualTo(hex);
-
-        // 2. Lock: resolve the coordinate exactly as lock-plugins does — fetch, SHA-pin, extract.
-        // JkStores.cas, not new Cas(cache): the engine reads plugin jars through the shared
-        // store root, so the fetch must land there too or ensureMaterialized sees no jar.
-        // JkStores.cas ignores the temp cache path and uses the ambient product store (same
-        // root PluginDescriptorOps.ensureMaterialized reads). Fetch into that store, then put the
-        // jar into the CAS blob pool — matching SyncPlans.syncPlugins.
-        Cas cas = JkStores.storeCas();
-        RepoGroup repos = RepoGroupBuilder.buildFor(build, null, cas);
-        Coordinate jarCoord = Coordinate.of(GROUP, ARTIFACT, VERSION);
-        var fetched = repos.tryFetchArtifact(jarCoord).orElseThrow();
-        assertThat(fetched.fetched().sha256()).isEqualTo(hex);
-        // Sibling POM is required for worker classpath reconstruction.
-        repos.tryFetchArtifact(new Coordinate(GROUP, ARTIFACT, VERSION, null, "pom"))
-                .orElseThrow();
-        cas.putFile(fetched.fetched().cachePath(), hex);
-        var entry = new Lockfile.PluginEntry(
-                GROUP + ":" + ARTIFACT, VERSION, "sha256:" + fetched.fetched().sha256());
-        // The SDK floor the plugin forks with rides in the consumer's lock as plugin-scoped rows;
-        // the manifest names no sdk, so the floor is the running jk's and the lock notes it.
-        List<String> notes = new ArrayList<>();
-        List<Lockfile.Artifact> sdkRows =
-                PluginSdkFloor.rows(repos, build.plugins().getFirst(), null, notes::add);
-        assertThat(sdkRows).extracting(Lockfile.Artifact::version).containsOnly(JkVersion.VERSION);
-        assertThat(notes).singleElement().asString().contains("declares no SDK version");
-        LockfileWriter.write(
-                PluginSdkFloor.withRows(
-                        new Lockfile(
-                                Lockfile.CURRENT_VERSION,
-                                "test",
-                                Lockfile.RESOLUTION_ALGORITHM,
-                                null,
-                                null,
-                                List.of(),
-                                List.of(entry)),
-                        sdkRows),
-                project.resolve("jk-lock.toml"));
-        assertThat(PluginDescriptorOps.ensureMaterialized(project, cache)).isTrue();
-
-        // 3. Re-parse: the table validates against the extracted schema; the contribution applies.
-        build = JkBuildParser.reparse(project.resolve("jk.toml"));
-        assertThat(build.pluginConfig("hello")).isPresent();
-        assertThat(build.pluginConfig("hello").orElseThrow().string("greeting")).isEqualTo("yo");
-        assertThat(PluginContributions.javacArgs(build, project, Set.of())).contains("-Averbose.greeting=yo");
-
-        // 3b. With the plugin resolved, a genuinely unowned table is the plan's hard error.
-        Files.writeString(
-                project.resolve("jk.toml"), Files.readString(project.resolve("jk.toml")) + "\n[bogus]\nx = 1\n");
-        assertThatThrownBy(() -> JkBuildParser.reparse(project.resolve("jk.toml")))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[bogus]: no installed plugin reads this table");
-        Files.writeString(
-                project.resolve("jk.toml"),
-                Files.readString(project.resolve("jk.toml")).replace("\n[bogus]\nx = 1\n", ""));
-        build = JkBuildParser.reparse(project.resolve("jk.toml"));
-
-        // 4. Untrusted: the engine refuses to fork the worker, naming the remedy.
-        var active = ActivePlugins.of(build, project).getFirst();
-        Path spec = Files.writeString(tmp.resolve("noop.spec"), "{\"t\":\"op\",\"op\":\"describe\"}\n");
-        assertThatThrownBy(() -> PluginBuild.runWorker(active, cache, spec, WorkerEnv.strict(), null))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("not trusted")
-                .hasMessageContaining("jk trust plugin " + PluginBuild.trustKey(requireNonNull(active.declaration())));
-
-        // 5. Trusted: describe answers, and the command runs through the real command machinery,
-        // its plugin's secret on the spec it reads.
-        TrustedPlugins.load(stateDir).add(PluginBuild.trustKey(requireNonNull(active.declaration())));
-        var report = PluginCommands.run(project, cache, "hello", List.of());
-        assertThat(report.error()).isNull();
-        assertThat(report.exit()).isZero();
-        assertThat(report.output()).containsExactly("hello from the plugin worker", "the token arrived");
-
-        // 6. A worker that dies before it speaks the protocol fails the command with its stderr.
-        var crashed = PluginCommands.run(project, cache, "hello", List.of("--crash"));
-        assertThat(crashed.found()).isTrue();
-        assertThat(crashed.exit()).isEqualTo(1);
-        assertThat(crashed.error())
-                .contains("plugin worker hello failed (exit 1)")
-                .contains("java.lang.IllegalStateException: hello worker cannot start: no greeting");
     }
 
     /**

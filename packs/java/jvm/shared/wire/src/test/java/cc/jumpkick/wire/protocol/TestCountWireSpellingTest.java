@@ -36,42 +36,6 @@ class TestCountWireSpellingTest {
                 .isEqualTo("{\"total\":4323,\"succeeded\":4314,\"failed\":0,\"skipped\":9}");
     }
 
-    @Test
-    void plan_finish_carries_the_counts_object() {
-        String line = ProtoEvents.planFinish("/w", true, 12, 10, 1, 1);
-
-        assertThat(line).contains("\"tests\":{\"total\":12,\"succeeded\":10,\"failed\":1,\"skipped\":1}");
-    }
-
-    @Test
-    void image_plan_finish_uses_the_same_object() {
-        String line = ProtoEvents.planFinishImage("/w", true, 12, 12, 0, 0, "reg.io/app:1.0", null, "app", "1.0", null);
-
-        assertThat(line).contains("\"tests\":{\"total\":12,\"succeeded\":12,\"failed\":0,\"skipped\":0}");
-    }
-
-    /** No test phase omits the field outright: the client tells "no tests ran" from "no test step". */
-    @Test
-    void a_run_with_no_test_phase_omits_the_field_rather_than_writing_minus_one() {
-        String line = ProtoEvents.planFinish("/w", true, "up-to-date", -1, -1, -1, -1);
-
-        assertThat(line).doesNotContain("\"tests\"").doesNotContain("-1");
-        assertThat(TestSummary.readCounts(line)).isNull();
-    }
-
-    /** The decoder reads the encoder's text — and reads it out of a full line, not a bare object. */
-    @Test
-    void the_decoder_reads_what_plan_finish_wrote() {
-        TestSummary counts = requireNonNull(TestSummary.readCounts(ProtoEvents.planFinish("/w", false, 7, 4, 2, 1)));
-
-        assertThat(counts).isNotNull();
-        assertThat(counts.total()).isEqualTo(7);
-        assertThat(counts.succeeded()).isEqualTo(4);
-        assertThat(counts.failed()).isEqualTo(2);
-        assertThat(counts.skipped()).isEqualTo(1);
-        assertThat(counts.allPassed()).isFalse();
-    }
-
     /**
      * The journal writes the object with {@code MiniJson}'s pretty printer (spaces after the colon)
      * and the wire writes it compact. One decoder has to read both, or {@code jk history show} and

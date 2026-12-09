@@ -7,19 +7,10 @@ import cc.jumpkick.compile.JavaCompilerHost;
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.Request;
 import cc.jumpkick.config.RequestScope;
-import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.engine.plugin.WorkerScope;
-import cc.jumpkick.resolver.ResolveObserver;
-import cc.jumpkick.runtime.LockPlans;
 import cc.jumpkick.testing.LoopbackHttp;
-import cc.jumpkick.testing.MavenStub;
 import cc.jumpkick.testing.SysProps;
-import cc.jumpkick.wire.runtime.WorkspaceBuildListener;
-import cc.jumpkick.wire.runtime.WorkspaceRequest;
-import cc.jumpkick.wire.runtime.WorkspaceResult;
-import cc.jumpkick.wire.runtime.WorkspaceSpec;
-import cc.jumpkick.wire.runtime.WorkspaceTarget;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -54,49 +45,6 @@ class BareJobRequestScopeTest {
     @AfterEach
     void clear() {
         RequestScope.clearAll();
-    }
-
-    @Test
-    void a_build_under_a_bare_job_request_loads_the_module_list_once() throws Exception {
-        Path workspace = workspace();
-        Path cache = tmp.resolve("cache");
-        new MavenStub(http)
-                .leaf("org.junit.jupiter", "junit-jupiter", "6.1.0")
-                .leaf("org.junit.platform", "junit-platform-launcher", "6.1.0");
-        assertThat(LockPlans.lockBuildPlan(
-                                workspace, cache, http.base(), List.of(), true, false, ResolveObserver.NOOP, null)
-                        .run()
-                        .success())
-                .as("workspace lock")
-                .isTrue();
-        WorkspaceRequest request = new WorkspaceRequest(
-                workspace,
-                cache,
-                null,
-                0,
-                null,
-                false,
-                false,
-                1,
-                null,
-                false,
-                false,
-                false,
-                null,
-                null,
-                false,
-                WorkspaceSpec.of(WorkspaceTarget.COMPILE),
-                null,
-                false);
-
-        long before = WorkspaceLoader.loads();
-        WorkspaceResult result = Request.of(4_242L, new IoLedger())
-                .call(() -> WorkspaceExecute.buildWorkspace(request, new WorkspaceBuildListener() {}));
-
-        assertThat(result.errors()).isEmpty();
-        assertThat(WorkspaceLoader.loads() - before)
-                .as("one request, one module list, through the forecast and the build")
-                .isEqualTo(1);
     }
 
     /**

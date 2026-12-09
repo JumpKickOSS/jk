@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.JkConfig;
 import cc.jumpkick.config.JkEngineConfig;
 import cc.jumpkick.config.Request;
 import cc.jumpkick.config.Session;
@@ -23,7 +22,6 @@ import cc.jumpkick.jdk.JdkOwnership;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.layout.InputTrees;
 import cc.jumpkick.model.BuildIdentity;
-import cc.jumpkick.runtime.workspace.BuildService;
 import cc.jumpkick.task.FileHashMemo;
 import cc.jumpkick.task.TestStamp;
 import cc.jumpkick.testing.Symlinks;
@@ -528,20 +526,6 @@ class PreflightMemoTest {
 
         // The stored fingerprint is pre-edit, so the next preflight must miss and re-forecast.
         assertThat(PreflightMemo.tryLoadDirty(tmp, graph, false)).isEmpty();
-    }
-
-    @Test
-    void forecastDirtyDirs_uses_memo_on_second_call(@TempDir Path tmp) throws Exception {
-        writeProject(tmp);
-        BuildGraph.Result graph =
-                BuildGraph.resolve(tmp, JkBuildParser.parse(Files.readString(tmp.resolve("jk.toml"))));
-        Session session = Session.defaults().withConfig(JkConfig.empty());
-        Set<Path> first = SessionContext.where(
-                session, () -> BuildService.forecastDirtyDirs(graph, tmp.resolve("cache"), false, tmp));
-        assertThat(PreflightMemo.memoFile(tmp)).exists();
-        Set<Path> second = SessionContext.where(
-                session, () -> BuildService.forecastDirtyDirs(graph, tmp.resolve("cache"), false, tmp));
-        assertThat(second).isEqualTo(first);
     }
 
     @Test

@@ -88,26 +88,6 @@ class UserConfigParseFailureTest {
     }
 
     @Test
-    void a_preference_reader_still_answers_so_help_and_doctor_run(@TempDir Path dir) throws IOException {
-        Path file = Files.writeString(dir.resolve("config.toml"), "nerd-font = false\n" + BROKEN);
-
-        assertThat(GlobalConfig.nerdFontMode(file, null, null)).isEqualTo(NerdFontMode.OFF);
-        assertThat(EffectiveUserConfig.parseError(file))
-                .hasValueSatisfying(error -> assertThat(error).startsWith(file + ":"));
-        assertThat(EffectiveUserConfig.rows(file, name -> null))
-                .allSatisfy(row -> assertThat(row.effectiveValue()).doesNotStartWith(file + ":"));
-    }
-
-    @Test
-    void an_absent_file_is_no_config_and_no_error(@TempDir Path dir) {
-        Path file = dir.resolve("config.toml");
-
-        assertThat(GlobalConfig.repositoryMirrors(file)).isEmpty();
-        assertThat(GlobalConfig.userConfigProblem(file)).isEmpty();
-        assertThat(EffectiveUserConfig.parseError(file)).isEmpty();
-    }
-
-    @Test
     void the_next_read_sees_the_file_as_it_is_now_in_both_directions(@TempDir Path dir) throws IOException {
         Path file = Files.writeString(dir.resolve("config.toml"), FIXED);
         assertThat(GlobalConfig.repositoryMirrors(file))

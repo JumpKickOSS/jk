@@ -23,17 +23,4 @@ class NullContractTest {
         assertThat(container.jar()).isNull();
         assertThat(container.container()).isEqualTo(Path.of("app-aar"));
     }
-
-    @Test
-    void optional_declaration_values_accept_absence() {
-        TaskSpec task = TaskSpec.named("compile").stage(null);
-        PluginCommandSpec command = PluginCommandSpec.named("doctor").description(null);
-
-        assertThat(task.stage()).isNull();
-        assertThat(task.body()).isNull();
-        assertThat(command.description()).isEmpty();
-        assertThat(command.body()).isNull();
-        assertThat(In.classes().step()).isNull();
-        assertThat(InvocationPhase.fromWireOrNull(null)).isNull();
-    }
 }

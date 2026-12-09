@@ -4,8 +4,6 @@ package cc.jumpkick.wire.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
-import cc.jumpkick.wire.protocol.EtaEvent;
-import cc.jumpkick.wire.protocol.WorkspaceProgressEvent;
 import org.junit.jupiter.api.Test;
 
 /** The estimate's spread, range and confidence. */
@@ -49,25 +47,5 @@ class EtaSpreadTest {
         assertThat(EtaSpread.defaultFor(StepCost.Rung.PROJECT)).isLessThan(EtaSpread.defaultFor(StepCost.Rung.HOST));
         assertThat(EtaSpread.defaultFor(StepCost.Rung.HOST))
                 .isLessThan(EtaSpread.defaultFor(StepCost.Rung.CALIBRATION));
-    }
-
-    @Test
-    void the_confidence_rides_workspace_progress_and_eta_and_is_left_out_when_unknown() {
-        var e = new WorkspaceProgressEvent(
-                "/ws", 10, 100, 10.0, "execute", 1, 4, 30_000, 90_000, -1, 24_000, 39_000, 0.4372);
-        String line = e.encode();
-        assertThat(line).contains("\"confidence\":0.44");
-        var back = WorkspaceProgressEvent.decode(line);
-        assertThat(back.confidence()).isEqualTo(0.44);
-        assertThat(back.etaLowMs()).isEqualTo(24_000);
-        assertThat(back.etaHighMs()).isEqualTo(39_000);
-
-        var none = new WorkspaceProgressEvent("/ws", 10, 100, 10.0, "execute", 1, 4, 30_000, 90_000);
-        assertThat(none.encode()).doesNotContain("confidence");
-        assertThat(WorkspaceProgressEvent.decode(none.encode()).confidence()).isEqualTo(-1);
-
-        var eta = new EtaEvent(60_000, -1, 50_000, 75_000, 1.0);
-        assertThat(eta.encode()).contains("\"confidence\":1");
-        assertThat(EtaEvent.decode(eta.encode()).confidence()).isEqualTo(1.0);
     }
 }

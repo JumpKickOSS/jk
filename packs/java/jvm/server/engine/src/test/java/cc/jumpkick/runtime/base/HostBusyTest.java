@@ -4,19 +4,14 @@ package cc.jumpkick.runtime.base;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
-import cc.jumpkick.builds.ProjectStore;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.testing.Await;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.io.TempDir;
 
 /** A wall measured under one external load is priced for a run under another. */
 class HostBusyTest {
@@ -51,30 +46,6 @@ class HostBusyTest {
     }
 
     @Test
-    void the_ledger_reads_each_wall_as_an_idle_hosts_by_its_own_runs_load(@TempDir Path home) {
-        RunShapes.Shape shape = new RunShapes.Shape("", false, false);
-        Set<String> frontier = Set.of("/ws/a");
-        // The same work: 2 s idle, 2.6 s and 2.6 s under half the host busy elsewhere.
-        double loaded = Math.round(2_000 / HostBusy.factor(0, 0.5));
-        for (double[] run : new double[][] {{0, 2_000}, {0.5, loaded}, {0.5, loaded}}) {
-            StepLedger.append(
-                    home,
-                    shape,
-                    frontier,
-                    Map.of(),
-                    Map.of(),
-                    StepLedger.UNKNOWN_WARMTH,
-                    run[0],
-                    List.of(new StepLedger.Sample("/ws/a", "guard", "SUCCESS", (long) run[1])));
-        }
-        assertThat(StepLedger.load(home)
-                        .price("/ws/a", "guard", "SUCCESS", shape, frontier)
-                        .orElse(0))
-                .as("every sample read as the idle host's 2 s, not the loaded median")
-                .isBetween(1_999L, 2_001L);
-    }
-
-    @Test
     void a_proc_pid_stat_line_reads_as_its_own_and_reaped_childrens_ticks() {
         String line = "4242 (java (main) x) S 1 4242 4242 0 -1 4194560 100 0 0 0 70 30 500 200 20 0 41 0 9 0 0";
         assertThat(HostBusy.parseStat(line))
@@ -82,23 +53,6 @@ class HostBusyTest {
                 .isEqualTo(70 + 30 + 500 + 200);
         assertThat(HostBusy.statTicks(Path.of("/proc/self/stat-that-is-not-there")))
                 .isEqualTo(-1);
-    }
-
-    @Test
-    void a_run_whose_load_is_unknown_records_it_as_unknown(@TempDir Path home) {
-        StepLedger.append(
-                home,
-                RunShapes.Shape.DEFAULT,
-                null,
-                Map.of(),
-                Map.of(),
-                StepLedger.UNKNOWN_WARMTH,
-                StepLedger.UNKNOWN_BUSY,
-                List.of(new StepLedger.Sample("/ws/a", "guard", "SUCCESS", 2_000)));
-        assertThat(ProjectStore.runs(home)).singleElement().asString().contains("\"busy\":\"unknown\"");
-        assertThat(StepLedger.load(home).price("/ws/a", "guard", "SUCCESS", RunShapes.Shape.DEFAULT, Set.of()))
-                .as("read as it ran")
-                .hasValue(2_000);
     }
 
     @Test

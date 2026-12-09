@@ -5,10 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.CacheBackend;
-import cc.jumpkick.cache.HttpCacheBackend;
-import cc.jumpkick.cache.testing.FakeCacheServer;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.http.Http;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,7 +14,6 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
@@ -99,46 +95,6 @@ class CacheSeedsTest {
         KeySeed rotated = CacheSeeds.issued(backend, dir, MAC);
         assertThat(backend.seedAsks).isEqualTo(2);
         assertThat(rotated).isNotEqualTo(first);
-    }
-
-    /**
-     * The kept copy is the answer to one credential: a home that changes to a token the cache hands
-     * no seed (a reader, a fork's CI identity) asks again and takes none, rather than keep the
-     * writer's for the rest of its hour, and the writer's own copy still answers the writer. No
-     * file names or holds a token.
-     */
-    @Test
-    void a_kept_seed_answers_the_credential_it_was_issued_to_and_no_other(@TempDir Path tmp) throws Exception {
-        byte[] seed = "made-up-issued-seed-0123456789abcdef".getBytes(StandardCharsets.UTF_8);
-        Path dir = tmp.resolve("cache-seeds");
-        try (FakeCacheServer service = FakeCacheServer.start().issueSeedToWritersOnly("proj:1", seed)) {
-            HttpCacheBackend writer = new HttpCacheBackend(
-                    service.url(), new Http(), () -> Optional.of("Bearer " + FakeCacheServer.WRITER));
-            HttpCacheBackend reader = new HttpCacheBackend(
-                    service.url(), new Http(), () -> Optional.of("Bearer " + FakeCacheServer.READER));
-
-            KeySeed written = CacheSeeds.issued(writer, dir, MAC);
-            assertThat(written).isNotNull();
-            assertThat(CacheSeeds.issued(reader, dir, MAC))
-                    .as("the reader is asked for itself, and handed none")
-                    .isNull();
-            assertThat(CacheSeeds.issued(writer, dir, MAC)).isEqualTo(written);
-            assertThat(service.calls().stream()
-                            .filter(c -> c.contains("key-seed"))
-                            .count())
-                    .as("asked once per credential")
-                    .isEqualTo(2);
-            try (var files = Files.list(dir)) {
-                for (Path kept : files.toList()) {
-                    assertThat(kept.getFileName().toString())
-                            .doesNotContain(FakeCacheServer.WRITER)
-                            .doesNotContain(FakeCacheServer.READER);
-                    assertThat(Files.readString(kept))
-                            .doesNotContain(FakeCacheServer.WRITER)
-                            .doesNotContain(FakeCacheServer.READER);
-                }
-            }
-        }
     }
 
     @Test

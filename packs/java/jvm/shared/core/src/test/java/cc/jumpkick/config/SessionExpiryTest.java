@@ -37,14 +37,4 @@ class SessionExpiryTest {
         assertThat(SessionExpiry.spell(Duration.ofDays(7))).isEqualTo("7d");
         assertThat(SessionExpiry.spell(Duration.ofMinutes(90))).isEqualTo("90m");
     }
-
-    @Test
-    void is_honoured_with_http_and_mcp_off(@TempDir Path tempDir) throws IOException {
-        Path toml = tempDir.resolve("config.toml");
-        Files.writeString(toml, "[http]\nenabled = false\n\n[mcp]\nenabled = false\nsession-expiry = \"8h\"\n");
-        assertThat(JkHttpConfig.fromToml(toml)).as("the server is off").isEmpty();
-        assertThat(fromFile(toml)).isEqualTo(Duration.ofHours(8));
-        assertThat(SessionExpiry.resolve(toml, Map.of("JK_HTTP_ENABLED", "false")::get))
-                .isEqualTo(Duration.ofHours(8));
-    }
 }

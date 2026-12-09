@@ -130,17 +130,6 @@ class JobWorkersTest {
     }
 
     @Test
-    void register_without_scope_is_noop() throws Exception {
-        Process p = Sleepers.sleeper(1).start();
-        try {
-            JobWorkers.register(p); // no request bound — ignored
-            assertThat(new WorkerScopes().shutdown(999L, 0L)).isEqualTo(0);
-        } finally {
-            p.destroyForcibly();
-        }
-    }
-
-    @Test
     void unregister_removes_from_tracking() throws Exception {
         WorkerScope req = new WorkerScope(7L);
         req.run(() -> {

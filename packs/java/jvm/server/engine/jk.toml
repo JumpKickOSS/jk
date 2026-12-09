@@ -1,9 +1,5 @@
 name = "jk-engine"
-description = "Resident build engine: plan, cache, compile, and test"
-
-[application]
-main = "cc.jumpkick.engine.EngineMain"
-assembly = true
+description = "The build engine the Java pack runs: plan, cache, compile, and test"
 
 [dependencies]
 jk-engine-api.workspace = true
@@ -17,7 +13,6 @@ jk-test-orchestrator.workspace = true
 jk-guards-junit.workspace = true
 jk-dynamic-surface.workspace = true
 jk-ide.workspace = true
-jk-web.workspace = true
 asm = "9.11.1"
 asm-tree = "9.11.1"
 asm-commons = "9.11.1"
@@ -46,18 +41,7 @@ options = [
   "-Xep:NullAway:ERROR",
   "-XepOpt:NullAway:OnlyNullMarked=true",
   "-XepOpt:NullAway:JSpecifyMode=true",
-  # A CLI command's fields are its parsed invocation: run(Invocation) assigns them and nothing
-  # reads them before it. Identical across the enforced modules so the block is one block.
-  "-XepOpt:NullAway:KnownInitializers=cc.jumpkick.model.command.CliCommand.run",
 ]
-
-# Installing the engine is not publishing a coordinate. Its real output is a jar materialized into
-# jk's own product library, with jk-engine.toml stamped to name it by sha and a downgrade refused —
-# the one place jk installs jk. Declared so both the CLI (which owns that destination) and the
-# freshness check agree; before this the only record of the fact was a path-pattern match, and a
-# missing engine install read as "already done".
-[install]
-product-lib = "jk-engine"
 
 [resources]
 # The templates jk new offers live in templates/jk-g8, not under src/main/resources/cc/jumpkick/…:
@@ -91,7 +75,7 @@ test-plugin-jars = [
 ]
 
 [test]
-# The helpers e2e/engine's tests share with this suite (TestInputs, SecondBuild, ToolLockFixtures).
+# The helpers e2e/engine's tests share with this suite (TestInputs, ToolLockFixtures).
 fixtures = true
 # Four CPUs per test JVM: its in-process engines size their carrier and worker pools from this,
 # and at the host's full count the liveness tests that pin every carrier starve the rest of the

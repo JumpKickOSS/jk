@@ -4,16 +4,9 @@ package cc.jumpkick.test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
-import cc.jumpkick.config.JkHistoryConfig;
 import cc.jumpkick.config.Request;
-import cc.jumpkick.engine.jobs.JobSessions;
-import cc.jumpkick.engine.journal.BuildAccumulator;
-import cc.jumpkick.engine.journal.BuildJournal;
-import cc.jumpkick.engine.journal.JournalWriter;
 import cc.jumpkick.orchestrator.FailureClip;
 import cc.jumpkick.run.JkThreads;
-import cc.jumpkick.runtime.base.BuildMetrics;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -183,36 +176,6 @@ class MarkdownTestReportTest {
                     .containsExactly("g:core-again", "g:web");
             assertThat(sink.takeCoverage()).isEmpty();
         });
-    }
-
-    /**
-     * The engine's own shape, as a journaled e2e drives it: register the request, bind its sink,
-     * publish from the run, and the request's record holds the rows the write drains.
-     */
-    @Test
-    void a_run_published_between_a_writers_open_and_close_lands_on_that_requests_record(@TempDir Path ws)
-            throws Exception {
-        JobSessions sessions = new JobSessions(() -> 0L);
-        JournalWriter writer = new JournalWriter(
-                sessions,
-                new BuildJournal(ws.resolve("builds")),
-                new JkHistoryConfig(false, 30, 512),
-                () -> BuildMetrics.load(ws.resolve("metrics.json")),
-                System::currentTimeMillis,
-                "9.9-test",
-                line -> {});
-        Path project = Files.createDirectories(ws.resolve("calc"));
-        writer.register(7L, "build", project.toString(), "cli", null, true, false, 0L, null);
-        Request.detached().with(RunResults.SLOT, writer.results(7L)).run(() -> {
-            MarkdownTestReport run = new MarkdownTestReport();
-            run.recordFinished("[class:com.example.CalcTest]", "subtracts()", 3, null);
-            run.publish(project.toString(), "com.example:calc", cls -> "");
-        });
-        BuildAccumulator acc = Objects.requireNonNull(sessions.accumulator(7L));
-        assertThat(acc.results().takeTests())
-                .singleElement()
-                .extracting(MarkdownTestReport.ModuleRun::label)
-                .isEqualTo("com.example:calc");
     }
 
     private static CoverageResults.Module module(Path dir, String label) {

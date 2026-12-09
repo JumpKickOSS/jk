@@ -1,14 +1,6 @@
 # Engine-owned. Tightened on every jk build; grown only by `jk guard freeze <id> -W`.
 # Never edit by hand: an entry without a reason is a suppression, and there is no suppression syntax.
 
-[anchor-push-mcp-only]
-[anchor-push-mcp-only.populations]
-"server/engine" = { classes = 2084, sites = 147465 }
-"server/guard" = { classes = 209, sites = 0 }
-"server/io" = { classes = 83, sites = 0 }
-"server/resolver" = { classes = 138, sites = 0 }
-"server/toolchain" = { classes = 230, sites = 0 }
-
 [archive-instant-owner]
 [archive-instant-owner.populations]
 "plugins/android" = { classes = 30, sites = 1970 }
@@ -159,14 +151,6 @@ at     = "cc.jumpkick.quarkus.QuarkusPlugin#findQuarkusRunJar(Ljava/nio/file/Pat
 reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
 [[blind-tree-walks.entries]]
 in     = "server/engine"
-at     = "cc.jumpkick.engine.http.HttpReadApi#handleFs(Lcom/sun/net/httpserver/HttpExchange;)V -> java.nio.file.Files#newDirectoryStream(Ljava/nio/file/Path;)Ljava/nio/file/DirectoryStream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
-at     = "cc.jumpkick.engine.http.mcp.McpMachine#tools()Ljava/util/Map; -> java.nio.file.Files#list(Ljava/nio/file/Path;)Ljava/util/stream/Stream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
 at     = "cc.jumpkick.giter8.Giter8Apply#apply(Ljava/nio/file/Path;Ljava/nio/file/Path;Ljava/util/Map;Lcc/jumpkick/giter8/MavenVersionLookup;Lcc/jumpkick/giter8/JkRelease$Lookup;)I -> java.nio.file.Files#walkFileTree(Ljava/nio/file/Path;Ljava/nio/file/FileVisitor;)Ljava/nio/file/Path;"
 reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
 [[blind-tree-walks.entries]]
@@ -189,30 +173,6 @@ reason = "pure move: the runtime split re-keyed the walks into runtime.workspace
 in     = "server/engine"
 at     = "cc.jumpkick.runtime.base.TestFailureSource#scanByFileName(Lcc/jumpkick/runtime/base/TestFailureSource$Cache;Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;Lcc/jumpkick/runtime/base/TestFailureSource$Layout;)Ljava/util/Optional; -> java.nio.file.Files#walk(Ljava/nio/file/Path;[Ljava/nio/file/FileVisitOption;)Ljava/util/stream/Stream;"
 reason = "pure move: the runtime split re-keyed the walks into runtime.workspace and runtime.base; same walks, same count"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
-at     = "cc.jumpkick.task.CacheRetention#children(Ljava/nio/file/Path;)Ljava/util/List; -> java.nio.file.Files#newDirectoryStream(Ljava/nio/file/Path;)Ljava/nio/file/DirectoryStream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
-at     = "cc.jumpkick.task.CacheRetention#delete(Ljava/nio/file/Path;Z)Lcc/jumpkick/task/CacheRetention$Tally; -> java.nio.file.Files#walk(Ljava/nio/file/Path;[Ljava/nio/file/FileVisitOption;)Ljava/util/stream/Stream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
-at     = "cc.jumpkick.task.CacheRetention#newestMtime(Ljava/nio/file/Path;Lcc/jumpkick/task/CacheRetention$Probe;)J -> java.nio.file.Files#walk(Ljava/nio/file/Path;[Ljava/nio/file/FileVisitOption;)Ljava/util/stream/Stream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
-at     = "cc.jumpkick.task.CacheRetention#pruneEmptyDirs(Ljava/nio/file/Path;)V -> java.nio.file.Files#list(Ljava/nio/file/Path;)Ljava/util/stream/Stream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
-at     = "cc.jumpkick.task.CacheRetention#pruneEmptyDirs(Ljava/nio/file/Path;)V -> java.nio.file.Files#walk(Ljava/nio/file/Path;[Ljava/nio/file/FileVisitOption;)Ljava/util/stream/Stream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
-[[blind-tree-walks.entries]]
-in     = "server/engine"
-at     = "cc.jumpkick.task.CacheRetention#sweepFiles(Ljava/nio/file/Path;Lcc/jumpkick/task/Bound;JJZLcc/jumpkick/task/CacheRetention$Probe;)Lcc/jumpkick/task/CacheRetention$Tally; -> java.nio.file.Files#walk(Ljava/nio/file/Path;[Ljava/nio/file/FileVisitOption;)Ljava/util/stream/Stream;"
-reason = "measured 2026-09-06 from walk-baseline.txt: every remaining blind walk needs its own read (directories, a depth limit, ordering); the ratchet only shrinks"
 [[blind-tree-walks.entries]]
 in     = "server/engine"
 at     = "cc.jumpkick.task.FileHashMemo$Store#sweepResidue(Ljava/nio/file/Path;Ljava/nio/file/Path;)V -> java.nio.file.Files#list(Ljava/nio/file/Path;)Ljava/util/stream/Stream;"
@@ -573,11 +533,6 @@ population = { files = 2434 }
 
 [file-size]
 population = { units = 4145 }
-[[file-size.entries]]
-unit   = "clients/web/src/main/resources/web/vendor/marked-15.0.12/marked.esm.js"
-value  = 2164
-reason = "marked 15.0.12 as published, vendored byte for byte; ShellPolicyTest holds its hash, so it is never edited to fit"
-
 [forecast-key-owner-callers]
 [forecast-key-owner-callers.populations]
 "server/engine" = { examined = 58 }
@@ -680,27 +635,7 @@ unit   = "server/engine/src/main/java/cc/jumpkick/engine/http/package-info.java"
 value  = 1
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
 [[no-fqcn.entries]]
-unit   = "server/engine/src/main/java/cc/jumpkick/engine/jobs/JobBody.java"
-value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "server/engine/src/main/java/cc/jumpkick/engine/jobs/package-info.java"
-value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "server/engine/src/main/java/cc/jumpkick/engine/journal/package-info.java"
-value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "server/engine/src/main/java/cc/jumpkick/engine/listen/package-info.java"
-value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
 unit   = "server/engine/src/main/java/cc/jumpkick/engine/plugin/PluginProcess.java"
-value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "server/engine/src/main/java/cc/jumpkick/engine/verbs/package-info.java"
 value  = 1
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
 [[no-fqcn.entries]]
@@ -720,15 +655,7 @@ unit   = "server/engine/src/test/java/cc/jumpkick/engine/plugin/JvmOptionsTest.j
 value  = 1
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
 [[no-fqcn.entries]]
-unit   = "server/engine/src/test/java/cc/jumpkick/engine/runtime/CacheInventoryOpsTest.java"
-value  = 2
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
 unit   = "server/engine/src/test/java/cc/jumpkick/engine/runtime/NewProjectOpsTest.java"
-value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "server/engine/src/test/java/cc/jumpkick/runtime/CachePlansPurgeTest.java"
 value  = 1
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
 [[no-fqcn.entries]]
@@ -780,10 +707,6 @@ unit   = "shared/core/src/test/java/cc/jumpkick/config/ManifestTrainTest.java"
 value  = 1
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
 [[no-fqcn.entries]]
-unit   = "shared/core/src/test/java/cc/jumpkick/config/ModuleDotGraphTest.java"
-value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
 unit   = "shared/core/src/test/java/cc/jumpkick/config/NerdFontDetectCostTest.java"
 value  = 1
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
@@ -798,10 +721,6 @@ reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reason
 [[no-fqcn.entries]]
 unit   = "shared/core/src/test/java/cc/jumpkick/plugin/manifest/VariantApplyTest.java"
 value  = 1
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "shared/core/src/test/java/cc/jumpkick/resolver/DependencyGraphModelTest.java"
-value  = 3
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
 [[no-fqcn.entries]]
 unit   = "shared/core/src/test/java/cc/jumpkick/templates/OfficialTemplatesFreshenTest.java"
@@ -1219,9 +1138,6 @@ population = { poms = 38 }
 "shared/toolchain-jdk" = { classes = 216, sites = 11470 }
 "shared/wire" = { classes = 262, sites = 13450 }
 
-[release-session-owner]
-population = { files = 1499 }
-
 [repository-names]
 population = { constants = 5, files = 2266, literals = 44269 }
 
@@ -1341,17 +1257,6 @@ in     = "server/engine"
 unit   = "server/engine:cc.jumpkick.runtime.TestSteps"
 value  = 30
 reason = "the flaky-test quarantine through TestFlakes, the cone forecast's replayed tests (TestClassRecording.replayedAfter), then the suite JVMs' environment, which leaves TestLaunch (it forks them from a fork spec keyed by value) for SuiteEnvironment, which the suite code key keeps (TestSteps 29 to 30)"
-[[runtime-efferent-coupling.entries]]
-in     = "server/engine"
-unit   = "server/engine:cc.jumpkick.runtime.workspace.WorkspacePreflightPhase"
-value  = 21
-reason = "the runtime packages as the coupling guard first measured them, and InstallFreshness: an install's preflight decides which modules it rebuilds, and a jar packaged from other classes than its tree is one"
-[[runtime-efferent-coupling.entries]]
-in     = "server/engine"
-unit   = "server/engine:cc.jumpkick.runtime.workspace.WorkspaceRunPhase"
-value  = 16
-reason = "the runtime packages as the coupling guard first measured them"
-
 [runtime-mutual-classes]
 [runtime-mutual-classes.populations]
 "server/engine" = { classes = 290, edges = 1059 }
@@ -1532,21 +1437,6 @@ value  = 2
 reason = "the runtime packages as the coupling guard first measured them"
 [[runtime-mutual-classes.entries]]
 in     = "server/engine"
-unit   = "server/engine:cc.jumpkick.runtime.workspace.BuildEta~cc.jumpkick.runtime.workspace.BuildService"
-value  = 6
-reason = "the runtime packages as the coupling guard first measured them"
-[[runtime-mutual-classes.entries]]
-in     = "server/engine"
-unit   = "server/engine:cc.jumpkick.runtime.workspace.BuildService~cc.jumpkick.runtime.workspace.WorkspaceLock"
-value  = 6
-reason = "the runtime packages as the coupling guard first measured them"
-[[runtime-mutual-classes.entries]]
-in     = "server/engine"
-unit   = "server/engine:cc.jumpkick.runtime.workspace.GuardPackPins~cc.jumpkick.runtime.workspace.ManifestUpdates"
-value  = 5
-reason = "the runtime packages as the coupling guard first measured them"
-[[runtime-mutual-classes.entries]]
-in     = "server/engine"
 unit   = "server/engine:cc.jumpkick.runtime.workspace.ImagePlans~cc.jumpkick.runtime.workspace.ImageWrite"
 value  = 4
 reason = "the runtime packages as the coupling guard first measured them"
@@ -1637,9 +1527,6 @@ reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests
 unit   = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/JdkCatalogClient.java"
 value  = 2
 reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-
-[spa-no-class-key]
-population = { files = 29 }
 
 [spike-cache-temp-dir]
 [spike-cache-temp-dir.populations]

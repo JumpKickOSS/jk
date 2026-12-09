@@ -11,8 +11,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What the solver sees of the dependency universe: a list of available versions per package and the
  * dependency edges of each (package, version) pair. Decoupled from {@code MavenRepo} so the solver
- * can be tested in-process with {@link InMemoryPackageSource}; production uses {@code
- * MavenPackageSource}.
+ * can be tested in-process with {@code InMemoryPackageSource} (this module's fixtures); production
+ * uses {@code MavenPackageSource}.
  */
 public interface PackageSource {
 

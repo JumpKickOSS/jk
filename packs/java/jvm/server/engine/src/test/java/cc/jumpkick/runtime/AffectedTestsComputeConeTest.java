@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.TestSelection;
-import cc.jumpkick.engine.http.mcp.McpReads;
 import cc.jumpkick.host.GitCommand;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.layout.BuildLayout;
@@ -68,34 +67,6 @@ class AffectedTestsComputeConeTest {
         assertThat(onlyApp.refused()).isFalse();
         assertThat(onlyApp.classNames()).containsExactly("com.acme.app.BarTest");
         assertThat(onlyApp.modules()).allSatisfy(m -> assertThat(m.path()).isEqualTo("app"));
-    }
-
-    /**
-     * The ranking follows the suites the selection runs, as the test step would: the workspace
-     * root's {@code [test.suites.slow]} claims a {@code slow} test, so the default suite (and MCP
-     * {@code affected_tests} naming no suite) leaves it out and naming {@code slow} ranks it.
-     */
-    @Test
-    void the_ranking_follows_the_roots_suites(@TempDir Path ws) throws Exception {
-        workspace(ws, """
-
-                [test.suites.slow]
-                tags = ["slow"]
-                """, "slow");
-
-        assertThat(AffectedTestsCompute.fromDisk(ws, TestSelection.DEFAULT, null, null)
-                        .classNames())
-                .doesNotContain("com.acme.app.BarTest");
-        var slow = TestSelection.of(List.of("slow"), false, List.of(), List.of());
-        assertThat(AffectedTestsCompute.fromDisk(ws, slow, null, null).classNames())
-                .contains("com.acme.app.BarTest");
-
-        assertThat(McpReads.affectedTests(ws.toString(), List.of(), List.of(), List.of(), List.of())
-                        .toString())
-                .doesNotContain("com.acme.app.BarTest");
-        assertThat(McpReads.affectedTests(ws.toString(), List.of(), List.of(), List.of("slow"), List.of())
-                        .toString())
-                .contains("com.acme.app.BarTest");
     }
 
     /**

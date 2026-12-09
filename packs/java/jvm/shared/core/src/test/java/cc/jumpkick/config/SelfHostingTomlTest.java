@@ -4,7 +4,6 @@ package cc.jumpkick.config;
 import static cc.jumpkick.config.JkBuildParserFixtures.workspaceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.LockManifestDigest;
 import cc.jumpkick.lock.LockfileReader;
@@ -73,7 +72,6 @@ class SelfHostingTomlTest {
                         "server/test-orchestrator",
                         "server/engine",
                         "server/pack-host",
-                        "clients/web",
                         "plugins/test-runner",
                         "plugins/java-compiler",
                         "plugins/kotlin-compiler",
@@ -174,26 +172,6 @@ class SelfHostingTomlTest {
                         + " with the manifest/pin edit: `jk lock` keeps every pinned version and moves"
                         + " only what the edit rules out; `jk lock -F` / `jk update` float on purpose")
                 .isEqualTo(LockManifestDigest.compute(REPO));
-    }
-
-    @Test
-    void engine_is_assembly_app_and_depends_on_web() throws Exception {
-        JkBuild engine = JkBuildParser.parse(REPO.resolve("server/engine/jk.toml"));
-        assertThat(engine.assembly()).isTrue();
-        assertThat(engine.mainClass()).isEqualTo("cc.jumpkick.engine.EngineMain");
-        assertThat(engine.dependencies().of(Scope.MAIN).stream()
-                        .map(d -> d.library())
-                        .toList())
-                .contains("jk-web");
-    }
-
-    @Test
-    void web_module_is_resources_library() throws Exception {
-        JkBuild web = JkBuildParser.parse(REPO.resolve("clients/web/jk.toml"));
-        assertThat(web.project().name()).isEqualTo("jk-web");
-        assertThat(web.mainClass()).isNull();
-        assertThat(web.assembly()).isFalse();
-        assertThat(SourceLayout.looksTraditional(REPO.resolve("clients/web"))).isTrue();
     }
 
     @Test

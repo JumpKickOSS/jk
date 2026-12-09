@@ -38,16 +38,6 @@ class EngineControlsTest {
     }
 
     @Test
-    void dashboard_lists_every_engine_toml_key() {
-        var rows = EffectiveUserConfig.rows(Path.of("/no/such/config.toml"), k -> null);
-        Set<String> keys = new LinkedHashSet<>();
-        rows.forEach(r -> keys.add(r.key()));
-        for (var c : EngineControls.TABLE) {
-            assertThat(keys).as("EffectiveUserConfig missing [engine] key").contains("engine." + c.toml());
-        }
-    }
-
-    @Test
     void toml_scan_keys_match_the_catalog() {
         assertThat(EngineControls.tomlScanKeys())
                 .containsExactly(EngineControls.TABLE.stream()

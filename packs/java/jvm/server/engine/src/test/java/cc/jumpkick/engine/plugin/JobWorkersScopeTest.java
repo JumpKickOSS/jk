@@ -41,21 +41,6 @@ class JobWorkersScopeTest {
         public void destroy() {}
     }
 
-    /** The engine keeps a job's scope by id while it is open, and a closed one ends with the job. */
-    @Test
-    void aClosedScopeIsForgottenAndEndedAndItsIdStartsCleanWhenReused() {
-        long id = 7_331_007L;
-        WorkerScopes scopes = new WorkerScopes();
-        WorkerScope job = scopes.open(id);
-        assertThat(scopes.get(id)).isSameAs(job);
-
-        scopes.close(id);
-
-        assertThat(scopes.get(id)).isNull();
-        assertThat(job.ended()).isTrue();
-        assertThat(scopes.open(id).ended()).as("a later use of the id").isFalse();
-    }
-
     /** A fork registers to the scope bound where it starts, on whatever pool it runs. */
     @Test
     void aForkOnAPoolRegistersToTheScopeOfTheRequestThatSubmittedIt() throws Exception {

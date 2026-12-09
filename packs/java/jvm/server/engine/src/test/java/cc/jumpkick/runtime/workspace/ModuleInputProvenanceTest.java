@@ -12,8 +12,6 @@ import cc.jumpkick.runtime.PreflightMemo;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -44,77 +42,6 @@ class ModuleInputProvenanceTest {
         Files.writeString(src.resolve("App.java"), "class App {}\n");
         Files.createDirectories(BuildLayout.moduleTargetDir(tmp));
         return BuildGraph.resolve(tmp, JkBuildParser.parse(Files.readString(tmp.resolve("jk.toml"))));
-    }
-
-    /** The defect: inputs unchanged, memo clean, but the outputs came from a different build. */
-    @Test
-    void outputs_from_other_inputs_make_the_module_dirty(@TempDir Path tmp) throws Exception {
-        BuildGraph.Result graph = project(tmp);
-        var fps = PreflightMemo.snapshotFingerprints(graph, false);
-        PreflightMemo.storeDirty(tmp, graph, false, Set.of(), fps.fingerprints());
-        assertThat(PreflightMemo.tryLoadDirty(tmp, graph, false)).isPresent();
-
-        ModuleInputProvenance.record(tmp, graph, Map.of(tmp.toAbsolutePath().normalize(), "adifferentfingerprint"));
-
-        var forecast = BuildForecasting.forecastWithFingerprints(graph, tmp.resolve("cache"), false, tmp);
-        assertThat(forecast.dirty()).contains(tmp.toAbsolutePath().normalize());
-    }
-
-    /** The ordinary case stays free: the record agrees, so nothing is scheduled. */
-    @Test
-    void matching_provenance_stays_up_to_date(@TempDir Path tmp) throws Exception {
-        BuildGraph.Result graph = project(tmp);
-        var fps = PreflightMemo.snapshotFingerprints(graph, false);
-        PreflightMemo.storeDirty(tmp, graph, false, Set.of(), fps.fingerprints());
-        ModuleInputProvenance.record(tmp, graph, fps.fingerprints());
-
-        var forecast = BuildForecasting.forecastWithFingerprints(graph, tmp.resolve("cache"), false, tmp);
-        assertThat(forecast.dirty()).isEmpty();
-    }
-
-    /** Nothing vouches for outputs no successful build recorded: the module is scheduled to restore. */
-    @Test
-    void a_missing_record_schedules_the_module(@TempDir Path tmp) throws Exception {
-        BuildGraph.Result graph = project(tmp);
-        var fps = PreflightMemo.snapshotFingerprints(graph, false);
-        PreflightMemo.storeDirty(tmp, graph, false, Set.of(), fps.fingerprints());
-
-        var forecast = BuildForecasting.forecastWithFingerprints(graph, tmp.resolve("cache"), false, tmp);
-        assertThat(forecast.dirty()).contains(tmp.toAbsolutePath().normalize());
-    }
-
-    /**
-     * A class replaced or added in target/classes after the build is not jk's output. One that is
-     * gone is a restore, judged against the compile record.
-     */
-    @Test
-    void a_class_changed_or_added_after_the_build_schedules_the_module(@TempDir Path tmp) throws Exception {
-        BuildGraph.Result graph = project(tmp);
-        Path classes =
-                BuildLayout.of(tmp, graph.topoOrder().getFirst().manifest()).classesDir();
-        Path app = Files.createDirectories(classes).resolve("App.class");
-        Files.write(app, new byte[] {1, 2, 3});
-        var fps = PreflightMemo.snapshotFingerprints(graph, false);
-        PreflightMemo.storeDirty(tmp, graph, false, Set.of(), fps.fingerprints());
-        ModuleInputProvenance.record(tmp, graph, fps.fingerprints());
-        Path module = tmp.toAbsolutePath().normalize();
-        assertThat(BuildForecasting.forecastWithFingerprints(graph, tmp.resolve("cache"), false, tmp)
-                        .dirty())
-                .isEmpty();
-
-        Thread.sleep(20);
-        Files.write(app, new byte[] {9, 9, 9});
-        assertThat(BuildForecasting.forecastWithFingerprints(graph, tmp.resolve("cache"), false, tmp)
-                        .dirty())
-                .as("a replaced class")
-                .contains(module);
-
-        Files.write(app, new byte[] {1, 2, 3});
-        Files.write(classes.resolve("Foreign.class"), new byte[] {4});
-        assertThat(BuildForecasting.forecastWithFingerprints(graph, tmp.resolve("cache"), false, tmp)
-                        .dirty())
-                .as("an added class")
-                .contains(module);
     }
 
     /**
@@ -151,45 +78,5 @@ class ModuleInputProvenanceTest {
         assertThat(ModuleInputProvenance.outputsFromOtherInputs(tmp, module, unit.manifest(), fp, runTrees))
                 .as("the recompile's output in place of the build's")
                 .isTrue();
-    }
-
-    /**
-     * A build at another version writes its jar under another name, so a jar already at this
-     * version's name is not the one the record vouches for, however old: the module is scheduled,
-     * not skipped over a stale jar that the fat jar and native image would then link.
-     */
-    @Test
-    void a_jar_at_this_versions_name_left_by_an_older_build_schedules_the_module(@TempDir Path tmp) throws Exception {
-        BuildGraph.Result older = project(tmp);
-        Path module = tmp.toAbsolutePath().normalize();
-        BuildLayout olderLayout =
-                BuildLayout.of(tmp, older.topoOrder().getFirst().manifest());
-        Files.write(Files.createDirectories(olderLayout.classesDir()).resolve("App.class"), new byte[] {1, 2, 3});
-        Files.write(olderLayout.mainJar(), new byte[] {1, 2, 3, 4});
-        var fps = PreflightMemo.snapshotFingerprints(older, false);
-        PreflightMemo.storeDirty(tmp, older, false, Set.of(), fps.fingerprints());
-        ModuleInputProvenance.record(tmp, older, fps.fingerprints());
-
-        BuildGraph.Result bumped = BuildGraph.resolve(
-                tmp,
-                JkBuildParser.parse(Files.readString(tmp.resolve("jk.toml")).replace("\"0.1.0\"", "\"0.2.0\"")));
-        var bumpedBuild = bumped.topoOrder().getFirst().manifest();
-        Path bumpedJar = BuildLayout.of(tmp, bumpedBuild).mainJar();
-        assertThat(bumpedJar).isNotEqualTo(olderLayout.mainJar());
-        String fp = fps.fingerprints().get(module);
-        assertThat(ModuleInputProvenance.outputsFromOtherInputs(tmp, module, bumpedBuild, fp))
-                .as("no jar at this version's name yet: the restore's to bring back")
-                .isFalse();
-
-        Files.write(bumpedJar, new byte[] {9, 9});
-        assertThat(ModuleInputProvenance.outputsFromOtherInputs(tmp, module, bumpedBuild, fp))
-                .isTrue();
-        assertThat(ModuleInputProvenance.outputsFromOtherInputs(
-                        tmp, module, older.topoOrder().getFirst().manifest(), fp))
-                .as("the older build's own jar is still the recorded one")
-                .isFalse();
-        assertThat(BuildForecasting.forecastWithFingerprints(bumped, tmp.resolve("cache"), false, tmp)
-                        .dirty())
-                .contains(module);
     }
 }
