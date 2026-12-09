@@ -303,7 +303,7 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 empty `HOME` and `XDG_RUNTIME_DIR`, only the checkout, Go, the JDK, Node, Maven and the build home
 bound read-only, its own process namespace, a dozen named variables), one run instead of the
 narrowed-`PATH` environment, the build home's seed always; their skips are printed and held to
-`scripts/ci/expected-skips.txt` (77 in the merge tier: measurements, opt-in and network tests, and
+`scripts/ci/expected-skips.txt` (47 in the merge tier: opt-in, slow and network tests, and
 the second-JDK tests that passed only on this desktop). Spike: `internal/transport`, `cmd/jk`,
 `internal/proc` and four Java e2e tests (pack host sockets, the memory tests' cgroup reads) pass
 inside; `TestOwnedByMe` now asks about `/usr`, since a sandbox's `/` is the caller's. Suites wall,
