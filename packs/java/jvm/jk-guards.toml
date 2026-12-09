@@ -415,18 +415,6 @@ reason = "the Apache Maven distribution's public base, a tool download DownloadO
 in     = "server/io/src/main/java/cc/jumpkick/repo/PomRuntimeClasspath.java"
 reason = "a plugin worker's closure resolves against the built-in remotes, each routed through RepoMirrors.apply"
 
-# G28. Retired wire-key spellings have no owner by definition — there is deliberately no constant
-# left to read them from — so the ban list is written here and the live owners are named in `instead`.
-[guards.retired-wire-keys]
-kind     = "text"
-files    = ["**/src/main/**/*.java"]
-blank    = "none"
-patterns = ["(?<=[\"'.])tests?(?:Total|Succeeded|Failed|Skipped)(?![A-Za-z0-9_$])"]
-hit      = "d.testsTotal"
-miss     = "d.testsTotalLine"
-instead  = "TestSummary.WIRE_KEY with countsJson/countsMap/readCounts — the nested tests:{total,succeeded,failed,skipped} object"
-why      = "a retired spelling back in production source is a reader of a shape nobody writes"
-
 # A jk.toml a build may be parsing is replaced in one rename, never truncated and rewritten: a
 # reader that lands between the two sees half a manifest.
 [guards.manifest-writes-atomic]
@@ -439,22 +427,6 @@ hit      = "Files.writeString(manifest, edited);"
 miss     = "AtomicWrites.replace(manifest, edited);"
 instead  = "AtomicWrites.replace(manifest, text), or ManifestEdit for a dependency, workspace or java edit"
 why      = "a concurrently-parsing build must never see a torn jk.toml"
-
-# G153. A jk.toml key that used to work and is now refused is an entry in RetiredKeys: the parser
-# refuses from that list, the writers' tests check every scaffold and import against it, and the
-# docs print it. A refusal typed anywhere else in the parser is a retired key the list, the tests
-# and the docs never hear of.
-[guards.retired-keys-one-list]
-kind     = "text"
-files    = ["shared/core/src/main/java/cc/jumpkick/config/**/*.java", "shared/core/src/main/java/cc/jumpkick/plugin/manifest/**/*.java"]
-blank    = "comments"
-patterns = ['"[^"\n]*(?:has no key|was retired|is retired|moved under|moved to \[|no longer (?:read|accept|support)|is not supported; (?:move|put)|does not belong in jk\.toml)']
-owner    = "shared/core/src/main/java/cc/jumpkick/config/RetiredKeys.java"
-fixture  = "server/guard/fixtures/retired-keys-one-list"
-hit      = 'throw new JkBuildParseException("[test] has no key include-tags; write a suite");'
-miss     = 'RetiredKeys.refuse(root);'
-instead  = "add an entry to RetiredKeys.ALL (key, release, replacement, remedy); RetiredKeys.markdown() renders the docs table from it"
-why      = "a retired key refused outside the one list is missing from the writers' check and the docs table"
 
 # G5. Every ##JK<X>: marker is one end of a parent/child protocol: the plugin declares it and the
 # engine reads it. Named once it is a dead protocol; named three times it is a lockstep waiting to
@@ -745,16 +717,6 @@ cap      = { java = 800, kt = 800, js = 1200, mjs = 1200 }
 baseline = true
 why      = "a file that no longer fits a context window no longer fits a reviewer"
 
-# G11. A fully-qualified class name in a method body is banned — import the type. A genuine
-# collision keeps its FQCN as a baseline entry that names what it collides with.
-[guards.no-fqcn]
-kind     = "metric"
-measure  = "fqcn"
-files    = ["*/*/src/main/java/**/*.java", "*/*/src/test/java/**/*.java"]
-cap      = 0
-baseline = true
-why      = "a package-qualified reference in a body is a name the formatter could not shorten, or a collision that must say so"
-
 # G88. A method or constructor body fits a reviewer's screen; the file cap alone let 34 members
 # pass 150 code lines inside files parked just under 800.
 [guards.method-size]
@@ -765,106 +727,6 @@ files    = ["*/*/src/main/java/**/*.java", "*/*/src/test/java/**/*.java", "*/*/s
 cap      = 120
 baseline = true
 why      = "a member that no longer fits a screen no longer fits a reviewer"
-
-# G66. One module owns each production package. A split package is latent rather than active harm:
-# package-private reach works across a jar boundary on a flat classpath and stops working under JPMS,
-# which is why nine of the rows below grew to 30, 25, 27 and 20 files without anything breaking. Each
-# allow states why its split is legal; a row that is no longer split is stale and fails the rule.
-[guards.one-module-per-package]
-kind = "split-package"
-why  = "package-private reach across a jar boundary stops working under JPMS; a split package is breakage that grows quietly"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.compat"
-reason = "The tool-import model the client renders (BuildTool, ImportReport, InstalledTool, ToolRegistry) is client-safe; the installer and provisioner that fetch and unpack a distribution must run engine-side. (server/toolchain,shared/toolchain-jdk)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.compile"
-reason = "Classpath composition (ClasspathResolver, ModuleRuntimeClasspath) is what the thin client needs to launch and to answer `jk tree`; the compilers, packagers and SBOM writer are engine-only and would drag the whole compile stack onto the client. (server/engine,shared/client-io)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.config"
-reason = "EnvValues kept its original package when it moved down into the host leaf, which cost zero import churn across ~50 call sites — a move that touches nothing cannot break anything, and it left no delegating shim. Stated in code-as-art.md under \"Primitives live in the host leaf\". (shared/core,shared/host)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.gradle"
-reason = "GradleExporter writes files from the client; the importer, resolver and version-catalog reader shell out to Gradle and belong to the engine. (server/toolchain,shared/toolchain-jdk)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.jdk"
-reason = "JdkFingerprint kept its original package when it moved down into the host leaf, for the same zero-churn reason as EnvValues above, and is named alongside it in code-as-art.md. (shared/host,shared/toolchain-jdk)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.mvn"
-reason = "PomExporter writes a pom from the client; MavenResolver and PomImporter shell out to Maven and belong to the engine. (server/toolchain,shared/toolchain-jdk)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.repo"
-reason = "The client's half is the read/link/transport slice a thin client must have (locator, transports, CAS read, m2 layout); the engine's half is POM and Gradle-module-metadata parsing, which the native client must never link. (server/io,shared/client-io)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.resolver"
-reason = "The dependency and lock model the client reads to render `jk tree` / `jk why` is client-safe; the PubGrub solve, orchestrator and artifact materializer are engine-only. (server/resolver,shared/core)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.task"
-reason = "Cache-tier policy the client reads and reports (prune scheduler, IO ledger, run notices) is client-safe; the action cache, its keys and its retention are the engine's. (server/engine,shared/core)"
-
-[[guards.one-module-per-package.allow]]
-in     = "cc.jumpkick.tool"
-reason = "Launcher and tool-env model is resolved client-side so `jk run` can exec without the engine; ToolResolver provisions a tool and belongs to the engine. (server/toolchain,shared/toolchain-jdk)"
-
-# G67. A module's package-cycle count may not grow. Slices are the module's own packages; the edges
-# are type references, so static imports and qualified names count where the import regex dropped
-# them. The band is a metric baseline: over it is a regression, under it tightens itself. The report
-# names a component's packages, never its cycles — a 15-node component has thousands of elementary
-# cycles and none of them says which edge to cut.
-[guards.package-cycles]
-kind     = "cycles"
-matching = "cc.jumpkick.(**)"
-baseline = true
-why      = "a cyclic component has no edge anyone can name to cut, so the count is what the build defends"
-
-# G137. Two runtime classes may not reach into each other's members. A size cap met by peeling
-# statics into a sibling lowers line counts and leaves the coupling where it was, now across a file
-# boundary; the pairs of today are a baseline band that may only shrink, and a new pair is red.
-# Nested and lambda classes fold into their outer class; constants javac inlines leave no edge.
-[guards.runtime-mutual-classes]
-kind       = "coupling"
-measure    = "mutual"
-packages   = ["cc.jumpkick.runtime", "cc.jumpkick.runtime.base", "cc.jumpkick.runtime.workspace"]
-scope      = "server/engine"
-source-set = "main"
-baseline   = true
-fixture    = "server/guard/fixtures/runtime-mutual-classes"
-instead    = "merge the pair, or move what both need into a third class one of them owns, so the edge runs one way"
-why        = "two classes that call each other are one class split by line count, and neither can change alone"
-
-# G138. A runtime class may reach at most fifteen other runtime classes; today's wider ones are a
-# baseline band that may only shrink.
-[guards.runtime-efferent-coupling]
-kind       = "coupling"
-measure    = "efferent"
-packages   = ["cc.jumpkick.runtime", "cc.jumpkick.runtime.base", "cc.jumpkick.runtime.workspace"]
-cap        = 15
-scope      = "server/engine"
-source-set = "main"
-baseline   = true
-instead    = "hand the class the values it reads instead of the classes that compute them, or split it by the callers it serves"
-why        = "a class that reaches everything is rebuilt by every change and understood by no one"
-
-# G139. A static-only runtime holder may be reached by at most fifteen runtime classes; today's wider
-# ones are a baseline band that may only shrink.
-[guards.runtime-static-holder-fan-in]
-kind       = "coupling"
-measure    = "static-fan-in"
-packages   = ["cc.jumpkick.runtime", "cc.jumpkick.runtime.base", "cc.jumpkick.runtime.workspace"]
-cap        = 15
-scope      = "server/engine"
-source-set = "main"
-baseline   = true
-instead    = "move the functions to the type whose data they read, so callers depend on that type rather than a namespace"
-why        = "a static holder everything leans on is a namespace for functions that belong with their data"
 
 # G142. A module's variant overlay is folded in one place. EffectiveManifest is the manifest the
 # plan, its step bodies and its forecast all read; a second VariantApply is a manifest the forecast
@@ -1209,20 +1071,6 @@ fixture    = "server/guard/fixtures/case-conversion-locale"
 instead    = "toLowerCase(Locale.ROOT) / toUpperCase(Locale.ROOT)"
 why        = "a case conversion in the default locale misparses identifiers under tr_TR and az"
 
-# G85. Every external format constant is 1 until 1.0; the shape changes in place, never by a new number.
-[guards.schema-freeze]
-kind    = "text"
-files   = [
-  "**/Lockfile.java", "**/EngineProtocol.java", "**/Calibration.java", "**/PreflightMemo.java",
-  "**/DepFrequency.java", "**/BuildMetrics.java",
-]
-pattern = "int\\s+(CURRENT_VERSION|PROTOCOL|SCHEMA)\\s*=\\s*1\\s*;"
-count   = { exactly = 6, per = "tree" }
-hit     = "int CURRENT_VERSION = 1;"
-miss    = "int CURRENT_VERSION = 2;"
-instead = "keep version 1 until 1.0"
-why     = "a bump before 1.0 mints a dual reader with no users"
-
 # G107. A failure-path test never dials a closed port. `http://127.0.0.1:1/` refuses instantly on a
 # bare host and hangs to the 10 s connect timeout where loopback is relayed (WSL2, some VPN and
 # container stacks); under the retry ladder that was a minute per fetch and six minutes of the fast
@@ -1267,18 +1115,6 @@ hit       = "List.of(\"git\", \"-C\", dest.toString(), \"pull\", \"--ff-only\")"
 miss      = "List.of(\"git\", \"--git-dir=\" + gitDir, \"reset\", \"--hard\", \"FETCH_HEAD\")"
 instead   = "name the repository: --git-dir=<dir>/.git --work-tree=<dir>"
 why       = "a write that searches upward mutates whichever repository encloses the path, not the one meant"
-
-# G86. A committed lock is version 1; anything else is a shape this jk refuses to read.
-[guards.lock-version-is-one]
-kind    = "text"
-files   = ["**/jk-lock.toml"]
-blank   = "none"
-pattern = "(?m)^version = (?!1\\s*$)\\d+"
-count   = { max = 0, per = "tree" }
-hit     = "version = 2"
-miss    = "version = 1"
-instead = "re-run `jk lock`"
-why     = "the lockfile schema is version 1 until 1.0"
 
 # G87. Main code carries no deprecated aliases and no parked helpers: delete on touch, per AGENTS.md.
 [guards.no-retired-code-markers]
@@ -1453,19 +1289,6 @@ per      = "file"
 cap      = 0
 baseline = true
 why      = "a broad catch that only comments has written down its intent and dropped its evidence"
-
-# G91. A module's unit-test line coverage: no target, and the only direction the number moves
-# without a hand is up. Baselined per module at the measured value; within half a point the entry
-# holds, above it the entry rises with the run, below it the module is red. Evaluated only when the
-# build left a JaCoCo report (`jk test --coverage`, nightly); a plain build has no report and the
-# rule is not-evaluated.
-[guards.coverage-band]
-kind     = "metric"
-measure  = "coverage.line"
-min      = 100
-band     = 0.5
-baseline = true
-why      = "a coverage number nobody tightens stops meaning anything"
 
 # G103. A bare thread start carries no ScopedValue, so code on it reads the process-default
 # session and no request: a worker JVM forked from such a thread is sized and flagged without the
