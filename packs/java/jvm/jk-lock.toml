@@ -4,22 +4,12 @@ generated-by-build = "bfb347682929"
 generated-by-build-time = "2026-11-24T14:27:52Z"
 resolution-algorithm = "pubgrub-v1"
 jk-min = "0.60.0"
-manifests-sha256 = "937aa12c21e8964c219ce01b91bbb3009bde20fc6dc71bc8aef990dd13237075"
+manifests-sha256 = "629f19909b6b51bb39d335442f775d305fef6d9747e354e71d1e85b2b9fd5bd4"
 project-id = "a66f86e5f1e675e17a67c9c36474f968"
 
 [jdk]
 suggested-vendor = "temurin"
 suggested-version = "25.0.2"
-
-[node]
-version = "24.22.0"
-npm = "11.19.1"
-sha256.darwin-arm64 = "6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5"
-sha256.darwin-x64 = "495e3f273c645f3c4677d438304cdfc701729ea5dec5728f5c8e76a2dece4b91"
-sha256.linux-arm64 = "b7e7991d5407815adfa74a2a9cd4db683552c8ce32ff4a295c22e972849c3f5d"
-sha256.linux-x64 = "28ea0a438de9a13bd7891fd758eee6c7819ee8af5442dfd8d45bd65e56d4228c"
-sha256.win-arm64 = "3a5c209a5bc59e65b3bc0fa13ed5e166a26bd3d55332847f498b76b037408d61"
-sha256.win-x64 = "f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3"
 
 [native]
 metadata-repository = "1.1.14"
@@ -1783,7 +1773,7 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:d78396e3c5bce3f2865c9186647481e5589d34cacc632484715b686108d17c66"
 scopes   = ["test"]
 licenses = ["Apache-2.0"]
-members  = ["clients/web", "plugins/antlr", "plugins/asyncapi", "plugins/auditor", "plugins/avro", "plugins/formatter", "plugins/generator", "plugins/grails", "plugins/groovy-compiler", "plugins/image-builder", "plugins/intellij", "plugins/java-compiler", "plugins/jaxb", "plugins/jooq", "plugins/json-schema", "plugins/kotlin-compiler", "plugins/lint", "plugins/localizer", "plugins/micronaut", "plugins/minified", "plugins/openapi", "plugins/protobuf", "plugins/publisher", "plugins/quarkus", "plugins/spring-boot", "plugins/taglib", "plugins/test-runner", "server/engine", "server/guard", "server/io", "server/pack-host", "server/resolver", "server/test-orchestrator", "server/toolchain", "shared/client-io", "shared/core", "shared/dynamic-surface", "shared/guard-api", "shared/host", "shared/ide", "shared/jk-api", "shared/plugin-sdk", "shared/sigstore", "shared/toolchain-jdk", "shared/wire"]
+members  = ["plugins/antlr", "plugins/asyncapi", "plugins/auditor", "plugins/avro", "plugins/formatter", "plugins/generator", "plugins/grails", "plugins/groovy-compiler", "plugins/image-builder", "plugins/intellij", "plugins/java-compiler", "plugins/jaxb", "plugins/jooq", "plugins/json-schema", "plugins/kotlin-compiler", "plugins/lint", "plugins/localizer", "plugins/micronaut", "plugins/minified", "plugins/openapi", "plugins/protobuf", "plugins/publisher", "plugins/quarkus", "plugins/spring-boot", "plugins/taglib", "plugins/test-runner", "server/engine", "server/guard", "server/io", "server/pack-host", "server/resolver", "server/test-orchestrator", "server/toolchain", "shared/client-io", "shared/core", "shared/dynamic-surface", "shared/guard-api", "shared/host", "shared/ide", "shared/jk-api", "shared/plugin-sdk", "shared/sigstore", "shared/toolchain-jdk", "shared/wire"]
 
 [[artifact]]
 name     = "net.jcip:jcip-annotations:jar:"
@@ -4246,15 +4236,6 @@ description = "JumpKick: the JVM build system built for coding agents"
 install.destination = "jk"
 
 [[module]]
-path    = "clients/web"
-group   = "cc.jumpkick"
-name    = "jk-web"
-version = "0.71.1"
-java    = 25
-description = "Web dashboard static assets for the engine UI"
-install.destination = "jk"
-
-[[module]]
 path    = "plugins/antlr"
 group   = "cc.jumpkick"
 name    = "jk-antlr"
@@ -4512,7 +4493,7 @@ group   = "cc.jumpkick"
 name    = "jk-engine"
 version = "0.71.1"
 java    = 25
-description = "Resident build engine: plan, cache, compile, and test"
+description = "The build engine the Java pack runs: plan, cache, compile, and test"
 install.destination = "jk"
 
 [[module]]
