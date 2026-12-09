@@ -84,7 +84,12 @@ class %[1]s {
 	if strings.Contains(out, "passed when run apart") || strings.Contains(out, "on a rerun") {
 		t.Errorf("the second run reran the class:\n%s", out)
 	}
-	if !strings.Contains(out, "kept together in one test JVM beside the others") {
-		t.Errorf("the second run does not say which classes it kept together:\n%s", out)
+	// Which classes a run keeps together, as an earlier run found, is context (that run warned):
+	// the agent channel says it, a person's terminal under -v.
+	if strings.Contains(out, "kept together in one test JVM beside the others") {
+		t.Errorf("the second run shows a person what an earlier run already warned of:\n%s", out)
+	}
+	if r = e.jk(dir, "-O", "jsonl", "test", "--rerun"); r.code != 0 || !strings.Contains(r.stdout, "kept together in one test JVM beside the others") {
+		t.Errorf("the third run's -O jsonl does not say which classes it kept together: %s", r)
 	}
 }
