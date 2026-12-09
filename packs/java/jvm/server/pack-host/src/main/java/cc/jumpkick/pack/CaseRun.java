@@ -944,6 +944,7 @@ final class CaseRun {
         if (watch != null) {
             if (kind.equals("started") && type.contains("TEST"))
                 watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
+            else if (kind.equals("started")) watch.begun();
             else if (kind.equals("finished") || kind.equals("skipped")) watch.ended(J.str(e, "uniqueId", ""));
         }
         if (kind.equals("finished") && !type.contains("TEST"))

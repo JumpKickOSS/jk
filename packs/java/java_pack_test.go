@@ -89,11 +89,17 @@ junit-jupiter = "6.1.3"
 func fixture(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "app")
+	fixtureIn(t, dir)
+	return dir
+}
+
+// fixtureIn writes the single-module Java project in dir.
+func fixtureIn(t *testing.T, dir string) {
+	t.Helper()
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml)
 	write(t, filepath.Join(dir, "src/main/java/com/example/Greeter.java"), fixtureMain)
 	write(t, filepath.Join(dir, "src/main/resources/greeting.txt"), "hello\n")
 	write(t, filepath.Join(dir, "src/test/java/com/example/GreeterTest.java"), fixtureTest)
-	return dir
 }
 
 func write(t *testing.T, path, body string) {

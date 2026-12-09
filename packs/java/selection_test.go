@@ -81,10 +81,12 @@ func ran(b *builder) []string {
 	return out
 }
 
-// TestJavaSelection proves the Java pack runs what a request selects, as `jk test` did: classes
-// and methods, suites, tags, and a profile; that each selection is keyed apart from the default
-// suite; and that a class nothing declares is an error, not a green run. (The plan's
-// appliedTests answer is checked by jkd itself, on branch plan-cache.)
+// TestJavaSelection proves the Java pack runs what a request selects, as `jk test` did: a method,
+// a package, a suite, an explicit suite under a profile; that each selection is keyed apart from
+// the default suite; and that a class, package, suite or profile nothing declares is an error, not
+// a green run. The flags a person writes (-S Class#method, -I and -E tags, -g, -p) are e2e's
+// TestJavaTestSelection and the guard tests'. (The plan's appliedTests answer is checked by jkd
+// itself, on branch plan-cache.)
 func TestJavaSelection(t *testing.T) {
 	f := setup(t)
 	dir := selectionFixture(t)
@@ -102,22 +104,16 @@ func TestJavaSelection(t *testing.T) {
 			map[string]string{"test": "ran"}},
 		{"a method of a class", &protocol.TestSelection{Containers: []string{"GreeterTest"}, Cases: []string{"greets"}}, "",
 			[]string{"GreeterTest#greets()=passed"}, map[string]string{"test": "ran"}},
-		{"class#method in one container", &protocol.TestSelection{Containers: []string{"com.example.GreeterTest#greets"}}, "",
-			[]string{"GreeterTest#greets()=passed"}, nil},
 		// A package alone is its own top-level classes (JK-H2GB6: guava's com.google.common.base matched
 		// none), in the selected suite: SlowTest stays the slow suite's.
 		{"a package", &protocol.TestSelection{Containers: []string{"com.example"}}, "",
 			[]string{"GreeterTest#greets()=passed", "GreeterTest#greetsNobody()=passed"}, map[string]string{"test": "ran"}},
 		{"a suite by name", &protocol.TestSelection{Suites: []string{"slow"}}, "",
 			[]string{"SlowTest#slowly()=passed"}, map[string]string{"test": "ran"}},
-		{"an include tag", &protocol.TestSelection{Suites: []string{"test", "slow"}, IncludeTags: []string{"slow"}}, "",
-			[]string{"SlowTest#slowly()=passed"}, nil},
 		{"the default suite again is a hit", nil, "",
 			[]string{"GreeterTest#greets()=passed", "GreeterTest#greetsNobody()=passed"}, map[string]string{"test": "cached"}},
 		{"the method again is a hit", &protocol.TestSelection{Containers: []string{"GreeterTest"}, Cases: []string{"greets"}}, "",
 			[]string{"GreeterTest#greets()=passed"}, map[string]string{"test": "cached"}},
-		{"-g: the guard's suites (the default one, and integration, which nothing here has)", &protocol.TestSelection{Guard: true}, "",
-			[]string{"GreeterTest#greets()=passed", "GreeterTest#greetsNobody()=passed"}, nil},
 		{"an explicit suite under a profile", &protocol.TestSelection{Suites: []string{"profiled"}}, "ci",
 			[]string{"ProfileTest#underCi()=passed"}, map[string]string{"test": "ran"}},
 		{"the explicit suite without the profile fails", &protocol.TestSelection{Suites: []string{"profiled"}}, "",

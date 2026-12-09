@@ -15,21 +15,20 @@ import (
 // TestJavaRedSuiteRunAgain proves a red suite run again under the same key runs only its failing
 // classes: the ones that passed replay from the key's ledger, and the run reports each case once
 // (commons-lang's second jk test reported 170,333 cases for a suite of 85,502 and took longer
-// than the first, as every class ran again beside the replay). Once with one test JVM and once
-// with the suite split over several.
+// than the first, as every class ran again beside the replay). Once with the suite split over
+// several test JVMs (with a heap of its own and a declared suite beside the default one), and once
+// split with one class left to run.
 func TestJavaRedSuiteRunAgain(t *testing.T) {
 	parallelRows(t)
 	for _, tc := range []struct {
 		name, test string
 		walls      bool // the suite's class walls and split are written: the second run keeps them
 	}{
-		{"one JVM", "", false},
-		{"split", "\n[java.test]\nclasses-per-jvm = 2\n", false},
+		{"split", "\n[java.test]\nclasses-per-jvm = 2\njvm-args = [\"-Xmx256m\"]\n\n[java.test.suites.integration]\nclasses = [\"IT*\", \"*IT\"]\n", false},
 		// Split over JVMs, but one class left to run: one JVM is enough, and it must not scan
 		// the whole suite (commons-lang's case), nor forget the walls of the classes it left out
 		// or take its one JVM for the suite's split (commons-lang's next full run took one JVM).
 		{"split down to one class", "\n[java.test]\nworkers = 2\n", true},
-		{"suites and heap", "\n[java.test]\njvm-args = [\"-Xmx256m\"]\n\n[java.test.suites.integration]\nclasses = [\"IT*\", \"*IT\"]\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setup(t)

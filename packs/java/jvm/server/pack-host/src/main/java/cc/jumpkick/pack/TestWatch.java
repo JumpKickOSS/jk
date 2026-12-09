@@ -49,17 +49,35 @@ final class TestWatch {
     /** The most lines of a thread dump a report carries. */
     static final int DUMP_LINES = 4_000;
 
+    /**
+     * Until its runner starts a test or container, a JVM is booting (loading the runner, the
+     * engines, a launcher listener of the suite's): it is taken for hung only after this long or
+     * the window, whichever is longer. A short window as written counted from the JVM's start cut
+     * one still loading JUnit's launcher on a loaded CI runner (0.7 s of CPU in 3.8 s), before any
+     * test had started: a JVM slow to boot is not a hung test.
+     */
+    static final long BOOT_MS = 60_000;
+
     /** A test started and not finished: what the report names. */
     record Running(String uniqueId, @Nullable String display, long startNanos) {}
 
     final long budgetMs;
+    private final long bootMs;
     private volatile long lastLine = Clock.SYSTEM.nanos();
+    /** Set once the runner started its first test or container: the window counts from then on. */
+    private volatile boolean begun;
+
     private final Map<String, Running> running = new ConcurrentHashMap<>();
     /** Set once the JVM was taken for hung and its tests reported. */
     volatile boolean hung;
 
     TestWatch(long budgetMs) {
+        this(budgetMs, BOOT_MS);
+    }
+
+    TestWatch(long budgetMs, long bootMs) {
         this.budgetMs = budgetMs;
+        this.bootMs = bootMs;
     }
 
     /**
@@ -87,8 +105,15 @@ final class TestWatch {
         lastLine = Clock.SYSTEM.nanos();
     }
 
+    /** A container started: the runner is up, and the window counts from now. */
+    void begun() {
+        lastLine = Clock.SYSTEM.nanos();
+        begun = true;
+    }
+
     /** A test (not a container) started. */
     void started(String uniqueId, @Nullable String display) {
+        begun();
         running.put(uniqueId, new Running(uniqueId, display, Clock.SYSTEM.nanos()));
     }
 
@@ -97,9 +122,14 @@ final class TestWatch {
         running.remove(uniqueId);
     }
 
-    /** Whether the JVM has printed nothing for the window (never, with no window). */
+    /**
+     * Whether the JVM has printed nothing for the window (never, with no window); before its runner
+     * started anything, for the window or {@link #BOOT_MS}, whichever is longer.
+     */
     boolean overdue() {
-        return budgetMs > 0 && !hung && (Clock.SYSTEM.nanos() - lastLine) / 1_000_000 >= budgetMs;
+        if (budgetMs <= 0 || hung) return false;
+        long window = begun ? budgetMs : Math.max(budgetMs, bootMs);
+        return (Clock.SYSTEM.nanos() - lastLine) / 1_000_000 >= window;
     }
 
     /** The tests running now, the longest-running first. */

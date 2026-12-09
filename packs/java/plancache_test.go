@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/packs/java/javatest"
@@ -31,6 +32,7 @@ func TestJavaPlanCacheInputs(t *testing.T) {
 	b := newBuilder(t, f, dir, func(c *pack.Config) {
 		c.Env = func() []string { return append(f.env(), "JK_M2_SETTINGS="+settings) }
 	})
+	racy := probeRacy(f, dir, settings)
 	var locks map[string]json.RawMessage
 	plan := func(step, verb string, req *protocol.BuildRequest) *pack.Plan {
 		t.Helper()
@@ -49,9 +51,9 @@ func TestJavaPlanCacheInputs(t *testing.T) {
 	}
 	stale := func(step, verb string, req *protocol.BuildRequest) *pack.Plan {
 		t.Helper()
-		// A reported read written within jkd's racy window (2 s) cannot vouch for an answer, which
-		// is then asked again rather than kept: wait it out, as any real edit is older.
-		time.Sleep(2100 * time.Millisecond)
+		// A reported read written within jkd's racy window cannot vouch for an answer, which is
+		// then asked again rather than kept: wait it out, as any real edit is older.
+		racy.wait()
 		p := plan(step, verb, req)
 		if p.Asked == 0 {
 			t.Errorf("%s: every answer came from the plan cache (%d reused); want the host asked", step, p.Reused)
@@ -170,6 +172,7 @@ class ReadsTest {
 }
 `)
 	b := newBuilder(t, f, dir)
+	racy := probeRacy(f, dir, outside)
 	var locks map[string]json.RawMessage
 	plan := func(step string) *pack.Plan {
 		t.Helper()
@@ -189,7 +192,7 @@ class ReadsTest {
 	// Asked again, then reused: what the step changed is seen, and nothing else moves.
 	moved := func(step string) {
 		t.Helper()
-		time.Sleep(2100 * time.Millisecond) // past jkd's racy window, as any real edit is
+		racy.wait() // past jkd's racy window, as any real edit is
 		if p := plan(step); p.Asked == 0 {
 			t.Errorf("%s: every answer came from the plan cache; want the host asked", step)
 		}
@@ -206,7 +209,7 @@ class ReadsTest {
 	// Reused: none of these is a plan input.
 	stays := func(step string) {
 		t.Helper()
-		time.Sleep(2100 * time.Millisecond)
+		racy.wait()
 		if p := plan(step); p.Asked != 0 {
 			t.Errorf("%s: the host was asked %d times; want the plan reused", step, p.Asked)
 		}
@@ -233,7 +236,9 @@ class ReadsTest {
 // build after a first build planned every member with tests again (34 of jk-examples' 46).
 func TestJavaTestRunLeavesItsPlan(t *testing.T) {
 	f := setup(t)
-	b := newBuilder(t, f, fixture(t))
+	dir := fixture(t)
+	b := newBuilder(t, f, dir)
+	racy := probeRacy(f, dir)
 	var locks map[string]json.RawMessage
 	plan := func(step string) *pack.Plan {
 		t.Helper()
@@ -267,7 +272,7 @@ func TestJavaTestRunLeavesItsPlan(t *testing.T) {
 	if !ran {
 		t.Fatalf("the suite did not run: %+v", res.Nodes)
 	}
-	time.Sleep(2100 * time.Millisecond) // past jkd's racy window
+	racy.wait() // past jkd's racy window
 	if p := plan("after the first run"); p.Asked != 0 {
 		t.Errorf("after the first run: the host was asked %d times; want the plan the run followed reused", p.Asked)
 	}
@@ -292,6 +297,7 @@ func TestJavaPlanCacheLibraryRegistry(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(sibling.Store, "libs.global.toml")); seeded == nil && err != nil {
 		t.Fatalf("another test's registry: %v (the tests' stores are not their own)", err)
 	}
+	racy := probeRacy(f, dir)
 	planner := func() func(string) *pack.Plan {
 		b := newBuilder(t, f, dir)
 		var locks map[string]json.RawMessage
@@ -314,10 +320,10 @@ func TestJavaPlanCacheLibraryRegistry(t *testing.T) {
 	plan := planner()
 	plan("no registry")
 	plan("no registry, the lock handed back")
-	time.Sleep(2100 * time.Millisecond) // past jkd's racy window
+	racy.wait() // past jkd's racy window
 	// It maps a name the fixture uses otherwise: the bundled catalog's mapping stands.
 	write(t, registry, "[libraries]\ncommons-lang3 = \"com.acme:lang-fork\"\nacme-http = \"com.acme:http\"\n")
-	time.Sleep(2100 * time.Millisecond)
+	racy.wait()
 	if p := plan("the registry appeared"); p.Asked != 0 {
 		t.Errorf("the registry appeared: the host was asked %d times; want the plan reused", p.Asked)
 	}
@@ -326,9 +332,9 @@ func TestJavaPlanCacheLibraryRegistry(t *testing.T) {
 	plan = planner()
 	plan("with a registry")
 	plan("with a registry, the lock handed back")
-	time.Sleep(2100 * time.Millisecond)
+	racy.wait()
 	write(t, registry, "[libraries]\nacme-http = \"com.acme:http2\"\n")
-	time.Sleep(2100 * time.Millisecond)
+	racy.wait()
 	if p := plan("the registry changed"); p.Asked == 0 {
 		t.Error("the registry changed: every answer came from the plan cache; want the host asked")
 	}
@@ -336,3 +342,25 @@ func TestJavaPlanCacheLibraryRegistry(t *testing.T) {
 		t.Errorf("the registry changed, again: the host was asked %d times; want the plan reused", p.Asked)
 	}
 }
+
+// racyWindow is how long after a write jkd's plan cache keeps from vouching for what it read.
+type racyWindow time.Duration
+
+// probeRacy measures the racy window of the file systems a plan-cache test writes on, as jkd
+// measures its workspace's when a build starts (fstamp.Probe, pipeline's probe): the tick of a file
+// system with fine timestamps, 2 s on a coarse one or one never probed.
+func probeRacy(f *fx, dirs ...string) racyWindow {
+	var w time.Duration
+	for _, d := range append(dirs, f.stores.Home, f.stores.Store, f.stores.M2) {
+		for ; d != "" && d != filepath.Dir(d); d = filepath.Dir(d) {
+			if _, err := os.Stat(d); err == nil {
+				break // a file not yet written is stamped where its nearest directory is
+			}
+		}
+		w = max(w, fstamp.Probe(d))
+	}
+	return racyWindow(w)
+}
+
+// wait waits until what was written before it is past the racy window, as any real edit is.
+func (w racyWindow) wait() { time.Sleep(time.Duration(w) + 20*time.Millisecond) }

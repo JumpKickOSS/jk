@@ -77,6 +77,27 @@ class TestWatchTest {
         assertThat(new TestWatch(0).overdue()).isFalse();
     }
 
+    /** A JVM slow to boot is not hung: the window counts from its runner's first start. */
+    @Test
+    void aBootingJvmHasTheLongerOfItsWindowAndTheBootAllowance() throws Exception {
+        TestWatch w = new TestWatch(50, 400);
+        Thread.sleep(80);
+        assertThat(w.overdue()).isFalse();
+        w.begun();
+        assertThat(w.overdue()).isFalse();
+        Thread.sleep(80);
+        assertThat(w.overdue()).isTrue();
+
+        TestWatch stuck = new TestWatch(50, 100);
+        Thread.sleep(130);
+        assertThat(stuck.overdue()).isTrue();
+
+        TestWatch first = new TestWatch(50, 400);
+        Thread.sleep(80);
+        first.started("[class:a.B]/[method:m()]", "m()");
+        assertThat(first.overdue()).isFalse();
+    }
+
     @Test
     void aMissingJcmdIsSaid() {
         assertThat(TestWatch.threadDump(Path.of("/nonexistent-jdk"), 1)).startsWith("(no thread dump: ");

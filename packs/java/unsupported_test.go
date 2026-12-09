@@ -17,9 +17,12 @@ import (
 // other than Java (by key or by sources), a generator or a framework battery leaves the module
 // unbuilt and fails the plan with an error naming the table (never exit 0 with nothing built); an
 // extra artifact or check builds the module and warns that the artifact is missing; an artifact
-// another verb builds (jk image's, jk native's) is never said.
+// another verb builds (jk image's, jk native's) is never said. Every row is a member of one
+// workspace, planned on one manager (one host), as jkd plans a workspace's members.
 func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 	f := setup(t)
+	root := t.TempDir()
+	b := newBuilder(t, f, filepath.Join(root, "plain"))
 	cases := []struct {
 		name string
 		// key is a line added to [java]; table is a [java.<name>] table appended; file a source.
@@ -36,6 +39,8 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		plans string
 		// verb is the verb planned (build when empty); lacks an action kind the plan must not hold.
 		verb, lacks string
+		// root: the member is the workspace's root (its own manager), not one member of the rows'.
+		root bool
 	}{
 		// Kotlin, Scala and Groovy are compiled (branch langs; e2e TestJavaOtherLanguages*): a
 		// pin without sources compiles nothing more, as under jk. With sources the language's compile
@@ -98,7 +103,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// one plans without fetching (its host is provisioned when it runs). A project's guard
 		// stem runs under jk test -g only (e2e TestJavaBuildLogicRoot): a build plans the module.
 		{name: "build logic", file: ".jk/scripts/after-resources.kts", built: true, plans: ":java:logic:after-resources"},
-		{name: "guard script", file: ".jk/scripts/guard.groovy", built: true},
+		{name: "guard script", file: ".jk/scripts/guard.groovy", built: true, root: true},
 		{name: "plain java", built: true},
 	}
 	for _, c := range cases {
@@ -109,14 +114,16 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 			if c.network && os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
 				t.Skip("JK_PACK_JAVA_NETWORK=1: the case fetches what the seed lacks")
 			}
-			dir := fixture(t)
 			if c.name == "spring boot aot" && os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
 				// Boot's BOM, the JUnit it pins and its loader are not in the seed (the owner's
 				// ~/.m2 holds the loader without its POM); offline this case only passed by
 				// reaching Maven Central, which offline no longer does.
 				t.Skip("JK_PACK_JAVA_NETWORK=1: Spring Boot's BOM and loader are not seeded")
 			}
-			toml := fixtureToml
+			id := strings.ReplaceAll(c.name, " ", "-")
+			dir := filepath.Join(root, id)
+			fixtureIn(t, dir)
+			toml := strings.Replace(fixtureToml, `name = "app"`, `name = "`+id+`"`, 1)
 			if c.key != "" {
 				toml = strings.Replace(toml, "group = \"com.example\"\n", "group = \"com.example\"\n"+c.key+"\n", 1)
 			}
@@ -127,14 +134,18 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 			if c.file != "" {
 				write(t, filepath.Join(dir, c.file), "package demo\n")
 			}
-			b := newBuilder(t, f, dir)
+			member, m := pack.Member{ID: id, Dir: dir, Pack: "java", Tables: tables}, b.m
+			if c.root {
+				rb := newBuilder(t, f, dir)
+				member, m, id = rb.member, rb.m, rb.member.ID
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			verb := c.verb
 			if verb == "" {
 				verb = "build"
 			}
-			plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: verb, Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
+			plan, err := m.Plan(ctx, pack.PlanRequest{Verb: verb, Members: []pack.Member{member}, ResolveMode: protocol.ResolveLock})
 			var pe *pack.PlanError
 			if errors.As(err, &pe) && !c.built {
 				// A battery's table jk's model refuses outright (no plugin is installed in the
@@ -154,7 +165,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 			}
 			actions, planned := 0, false
 			for _, a := range plan.Actions {
-				if a.Member == "." {
+				if a.Member == id {
 					actions++
 					planned = planned || (c.plans != "" && strings.HasSuffix(a.ID, c.plans))
 					if c.lacks != "" && strings.HasSuffix(a.ID, c.lacks) {
