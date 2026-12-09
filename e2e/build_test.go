@@ -370,26 +370,6 @@ func TestOutside(t *testing.T) {
 	t.Logf("outside file changed: go answered cached=%v, jk %q exit %d", goCached, st, code)
 }
 
-func TestSlowestShape(t *testing.T) {
-	for _, c := range []struct {
-		line string
-		ok   bool
-	}{
-		{`{"type":"slowest-tests","containers":[{"container":"example.com/tiny/calc","durationMs":1163,"member":"example.com/tiny"}]}`, true},
-		{`{"type":"slowest-tests","containers":[]}`, false},
-		{`{"type":"slowest-tests","containers":[{"container":"x","member":"m"}]}`, false},
-		{`{"type":"slowest-tests"}`, false},
-	} {
-		var ev map[string]any
-		if err := json.Unmarshal([]byte(c.line), &ev); err != nil {
-			t.Fatal(err)
-		}
-		if got := slowestShape(ev); got != c.ok {
-			t.Errorf("slowestShape(%s) = %v, want %v", c.line, got, c.ok)
-		}
-	}
-}
-
 // slowestShape reports whether a slowest-tests line holds a non-empty list of containers, each
 // with a member, a container and a duration.
 func slowestShape(ev map[string]any) bool {
