@@ -472,32 +472,6 @@ func TestJavaTestProcessorWithItsOwnDependencies(t *testing.T) {
 	}
 }
 
-// A suite of 100,000 cases runs through the pack's warm junit driver, whose heap is a couple of
-// hundred MiB whatever the suite: the driver spools each case to disk rather than holding it, so
-// the count does not size it (commons-lang's 85,502 cases ran it out of heap when it held them).
-func TestJavaTestDriverHoldsNoCases(t *testing.T) {
-	e := javaEnv(t)
-	dir := fixture(t, "javamanycases")
-	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "test")
-	if r.code != 0 || strings.Contains(r.stdout+r.stderr, "OutOfMemoryError") {
-		t.Fatalf("jk test: %s", r)
-	}
-	tests := 0
-	for _, ev := range events(t, r.stdout) {
-		res, _ := ev["result"].(map[string]any)
-		if ev["type"] != "test-container" || res == nil {
-			continue
-		}
-		if path, _ := res["container"].([]any); len(path) == 1 {
-			n, _ := res["tests"].(float64)
-			tests += int(n)
-		}
-	}
-	if tests != 100_000 {
-		t.Errorf("jk test reported %d cases, want 100000", tests)
-	}
-}
-
 // jk run on a Java workspace: the member with a main class that nothing depends on is the program
 // (gen has a main too, and app depends on it); it starts on the member's JDK with its runtime
 // classpath (here a sibling's jar and the classes the sibling's annotation processor generated),

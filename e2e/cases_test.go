@@ -339,22 +339,24 @@ func head(s string, n int) string {
 	return strings.Join(lines, "")
 }
 
-// jkd's cost per case through the Java pack (JK-DJ9N1): a generated JUnit suite of 300,000 cases
-// in three classes, one failing, run by the real pack's test driver, which reports them in a
-// jk:jsonl file jkd reads as the run ends (guava's 1.7 million took jkd to 10 GiB). jkd's resident
-// set may grow by a few dozen bytes per case; the client shows the failure and the counts.
+// jkd's cost per case through the Java pack (JK-DJ9N1), and the pack's test driver's: a generated
+// JUnit suite of 100,000 cases in three classes, one failing, each case named at length with a
+// character outside Latin-1 as commons-lang's 85,502 are (tens of MB of results), run by the real
+// pack's test driver, which spools each case to disk rather than holding it (held, commons-lang's
+// ran the driver out of heap) and reports them in a jk:jsonl file jkd reads as the run ends
+// (guava's 1.7 million took jkd to 10 GiB). jkd's resident set may grow by a few dozen bytes per
+// case; the client shows the failure, and the run's record holds every case.
 //
-// JK_E2E_JAVA_CASES sizes the suite (default 300,000).
+// JK_E2E_JAVA_CASES sizes the suite (default 100,000).
 func TestJavaManyCasesCostJkdLittle(t *testing.T) {
 	e := javaEnv(t)
 	dir := fixture(t, "javamanycases")
-	n := 300_000
+	n := 100_000
 	if v, err := strconv.Atoi(os.Getenv("JK_E2E_JAVA_CASES")); err == nil && v > 0 {
 		n = v
 	}
-	_ = os.Remove(filepath.Join(dir, "src/test/java/many/ParityTest.java"))
 	for c := 0; c < 3; c++ {
-		write(t, filepath.Join(dir, fmt.Sprintf("src/test/java/many/Parity%dTest.java", c)), fmt.Sprintf(`package many;
+		writeAll(t, filepath.Join(dir, fmt.Sprintf("src/test/java/many/Parity%dTest.java", c)), fmt.Sprintf(`package many;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -366,13 +368,17 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class Parity%[1]dTest {
+    static final String PADDING = "against its remainder by two, one case of a hundred thousand, named at"
+            + " length as a parameterized suite's cases often are, so that the results the driver collects"
+            + " for the suite add up to tens of megabytes";
+
     static IntStream numbers() throws IOException {
         try (InputStream in = Parity%[1]dTest.class.getResourceAsStream("/count.txt")) {
             return IntStream.range(0, Integer.parseInt(new String(in.readAllBytes(), StandardCharsets.UTF_8).trim()));
         }
     }
 
-    @ParameterizedTest(name = "{index} parity of {0} against its remainder by two")
+    @ParameterizedTest(name = "{index} parity of {0} \u2192 " + PADDING)
     @MethodSource("numbers")
     void evenEveryOther(int n) {
         assertEquals((n %% 2 == 0) != (n == %[2]d), Parity.even(n));
@@ -400,7 +406,7 @@ class Parity%[1]dTest {
 	r := e.jk(dir, "test")
 	top := peak.stop()
 	cpu = pidCPU(pid) - cpu
-	if r.code != 4 || !strings.Contains(r.stdout+r.stderr, "4322 parity of 4321") {
+	if r.code != 4 || !strings.Contains(r.stdout+r.stderr, "4322 parity of 4321") || strings.Contains(r.stdout+r.stderr, "OutOfMemoryError") {
 		t.Fatalf("jk test: want exit 4 and the failure named: %s", r)
 	}
 	growth := max(0, top-base)
