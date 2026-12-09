@@ -362,18 +362,41 @@ func TestPlanCacheOptOut(t *testing.T) {
 	}
 }
 
-// A reported read written while the pack planned (or too close to tell) is not trusted.
+// A reported read written while the pack planned, or too close before it to tell, is not trusted;
+// one written before the plan by more than the racy window is. The window is set for each case:
+// the default one is the file system's, and once a test in the process has probed it
+// (fstamp.Probe) it is tens of milliseconds, which a loaded machine passes between the test's write
+// and the plan (the case once relied on the default and failed so). A write during the plan is
+// judged under the file system's window: its change time comes from a clock coarser than the
+// one the request was timed by, and can read up to a tick before the request.
 func TestPlanCacheRefusesAReadWrittenDuringThePlan(t *testing.T) {
-	read := filepath.Join(t.TempDir(), "colour.txt")
-	if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	w, _ := planCacheWS(t, `{}`, withEnv("JK_TOY_READS="+read))
-	// The default window: the file was written just now.
-	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
-	w.plan(lib)
-	if p := w.plan(lib); p.Asked != 1 {
-		t.Fatalf("a plan over a just-written read was reused (asked %d)", p.Asked)
+	for _, c := range []struct {
+		name    string
+		window  time.Duration // racyWindow; -1: the file system's
+		rewrite bool          // the plan writes the file again after reading it
+		asked   int
+	}{
+		{"written during the plan", -1, true, 1},
+		{"written just before, inside the window", time.Hour, false, 1},
+		{"written before, past the window", 0, false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			defer setRacyWindow(c.window)()
+			read := filepath.Join(t.TempDir(), "colour.txt")
+			if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			env := []string{"JK_TOY_READS=" + read}
+			if c.rewrite {
+				env = append(env, "JK_TOY_READS_REWRITE=1")
+			}
+			w, _ := planCacheWS(t, `{}`, withEnv(env...))
+			lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+			w.plan(lib)
+			if p := w.plan(lib); p.Asked != c.asked {
+				t.Fatalf("the second plan asked the host %d times, want %d", p.Asked, c.asked)
+			}
+		})
 	}
 }
 

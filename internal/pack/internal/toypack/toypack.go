@@ -22,6 +22,8 @@
 //	                   material:NAME
 //	JK_TOY_READABLE    NAME=VALUE: readable key material every compile is planned with
 //	JK_TOY_READ_DIGESTS 1: the plan reports the content it read of JK_TOY_READS (PlanReads.Digests)
+//	JK_TOY_READS_REWRITE 1: the plan writes the bytes it read of JK_TOY_READS back after reading
+//	                   them (a file written during the plan)
 //	JK_TOY_MEMBER_READS a file member/read reads and, when it exists, reports
 //	                   (MemberReadResult.Reads); the plan labels every compile with what the
 //	                   member's read found in it
@@ -408,6 +410,9 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			if f := os.Getenv("JK_TOY_READS"); f != "" {
 				b, _ := os.ReadFile(f)
 				label = strings.TrimSpace(string(b))
+				if os.Getenv("JK_TOY_READS_REWRITE") == "1" {
+					_ = os.WriteFile(f, b, 0o644)
+				}
 				out.Reads = &protocol.PlanReads{Files: []string{f}}
 				if os.Getenv("JK_TOY_READ_DIGESTS") == "1" {
 					out.Reads.Digests = map[string]string{f: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}
