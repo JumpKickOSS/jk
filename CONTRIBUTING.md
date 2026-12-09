@@ -36,11 +36,15 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
   machines. Use `TMPDIR=/var/tmp/<dir> go test ./e2e`.
 - **Every jk, jkd or pack process a test starts** gets a private jk home and a private `HOME`; the
   e2e harness refuses a child environment that names your real ones. Do not weaken that check.
-- **The e2e suite runs its tests in parallel**, in two bounded pools: a general one, and a smaller
-  one for tests that start JVMs. `JK_E2E_PARALLEL` and `JK_E2E_JAVA_PARALLEL` size them, and
-  `JK_E2E_SERIAL=1` runs one test at a time. The Java pack's own tests (`packs/java`) run side by
-  side too, `JK_PACK_JAVA_PARALLEL` at once (default 6, fewer on a smaller machine), and those that
-  measure memory or judge a timeout one at a time beside them.
+- **The e2e suite runs its tests in parallel**, in two bounded pools: a general one (a quarter of
+  the CPUs) and one for tests that start JVMs (a slot per 3 GiB of free memory). `JK_E2E_PARALLEL`
+  and `JK_E2E_JAVA_PARALLEL` size them, and `JK_E2E_SERIAL=1` runs one test at a time. A test
+  calls `newEnv` (or `javaEnv`, `parallel`) first: work before it runs alone and holds back the
+  whole package, and a test that does more than a second of it fails. The tests share one Go
+  build cache; one that needs a cold one calls `coldGoCache`.
+- **The Java pack's own tests** (`packs/java`) run side by side too, `JK_PACK_JAVA_PARALLEL` at
+  once (default 6, fewer on a smaller machine), and those that measure memory or judge a timeout
+  one at a time beside them.
 - **A test that takes minutes** calls `slowTest(t)`; CI runs those on a schedule.
 - **A test that measures something** the scoreboard tracks records it with
   `metric(t, name, value, unit)`. A budget for it goes in `e2e/perf-budgets.toml`, with the

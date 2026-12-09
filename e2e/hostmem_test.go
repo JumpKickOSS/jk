@@ -356,6 +356,7 @@ func TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory(t *testing.T
 	if runtime.GOOS != "linux" {
 		t.Skip("reads the host through jcmd")
 	}
+	parallel(t, jvmSlots) // the rows make the envs, one after another in this slot
 	for _, tc := range []struct {
 		name   string
 		budget string // JK_MEMORY_BUDGET; "" is the machine's

@@ -47,6 +47,7 @@ func buildVersion(t *testing.T, version string) map[string][]byte {
 // the first with install.sh (install.ps1 on Windows), updates to the latest with jk self update (the daemon it starts is
 // the new one), rolls back, and refuses a tampered archive and an untrusted key.
 func TestSelfUpdate(t *testing.T) {
+	parallel(t, generalSlots) // the releases are built beside the other tests, not before them
 	tools := []string{"sh", "tar"}
 	if runtime.GOOS == "windows" {
 		tools = []string{"powershell"}

@@ -44,6 +44,7 @@ func TestDaemonReapedWhenTestBinaryDies(t *testing.T) {
 	if bin == "" {
 		t.Skip("no go binary on PATH")
 	}
+	parallel(t, generalSlots) // the child that waits out its own 5 s -timeout runs beside the rest
 	type ending struct {
 		name    string
 		timeout string            // the child's -test.timeout

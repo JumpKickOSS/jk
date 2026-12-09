@@ -428,6 +428,7 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 	var e *env
 	if p.tool == "go" {
 		e = newEnv(t)
+		e.coldGoCache() // removed after the warm-up (sessRemoveGoCache): never the suite's shared one
 		tmp := filepath.Dir(e.home)
 		e.vars = append(e.vars, "GOMODCACHE="+filepath.Join(tmp, "gomod"), "GOPATH="+filepath.Join(tmp, "gopath"),
 			"GOPROXY=https://proxy.golang.org,direct", "GOSUMDB=sum.golang.org", "GOFLAGS=-modcacherw", "GOWORK=")

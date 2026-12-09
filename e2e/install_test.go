@@ -87,6 +87,7 @@ func TestReleasePipeline(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh is for Linux and macOS; install.ps1 runs under pwsh here")
 	}
+	parallel(t, generalSlots) // the release is built beside the other tests, not before them
 	for _, tool := range []string{"sh", "ssh-keygen", "tar", "git"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip("no " + tool)
@@ -437,6 +438,7 @@ func TestSelfUpdateCarriesAUsedPack(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh is for Linux and macOS")
 	}
+	parallel(t, generalSlots) // the release is built beside the other tests, not before them
 	for _, tool := range []string{"sh", "ssh-keygen", "tar", "git"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip("no " + tool)

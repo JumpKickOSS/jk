@@ -115,7 +115,8 @@ func corpJar(t *testing.T) []byte {
 // URL), and without any login the build fails naming the realm. The secret is in no output and
 // no jkd log line.
 func TestJavaLoginsAsJkReadsThem(t *testing.T) {
-	javaPacks(t) // skips before corpJar's javac where there is no assembled pack or no JDK
+	javaPacks(t)          // skips before corpJar's javac where there is no assembled pack or no JDK
+	parallel(t, jvmSlots) // the rows make the envs, one after another in this slot
 	repo := newCredsRepo(t)
 	settings := func(server, bind bool) string {
 		var b strings.Builder

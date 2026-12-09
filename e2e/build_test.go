@@ -25,6 +25,7 @@ import (
 // edit that re-runs only what it touches, a compile error with a located diagnostic.
 func TestTinyBuild(t *testing.T) {
 	e := newEnv(t)
+	e.coldGoCache() // the first build's wall is a budgeted metric: from nothing, as on a fresh machine
 	dir := fixture(t, "tiny")
 
 	// The first build traces its phases (internal/phases; the jkd it starts inherits the file).
@@ -214,6 +215,19 @@ func TestTinyTest(t *testing.T) {
 	if st := stepStatuses(t, e.jk(dir, "-O", "jsonl", "test").stdout); st[". go:test"] != "succeeded" {
 		t.Errorf("after a data file changed: %q, want succeeded (%v)", st[". go:test"], st)
 	}
+
+	// A function body edited: the tests run against the edit, though the suite's Go build cache
+	// (shared by every test, warm) holds the package as it was.
+	calc := filepath.Join(dir, "calc", "calc.go")
+	orig, err := os.ReadFile(calc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, calc, strings.Replace(string(orig), "return a + b", "return a - b", 1))
+	if r := e.jk(dir, "-O", "jsonl", "test"); r.code != 4 || !strings.Contains(r.stdout, `"TestAdd"`) {
+		t.Errorf("after Add's body changed: want exit 4 naming TestAdd: %s", r)
+	}
+	write(t, calc, string(orig))
 
 	write(t, filepath.Join(dir, "calc", "fail_test.go"), "package calc\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"broken on purpose\") }\n")
 	r = e.jk(dir, "test")

@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/packs/java/javatest"
 )
@@ -96,9 +97,25 @@ func TestMain(m *testing.M) {
 				return 1
 			}
 		}
+		// One Go build cache for every test's children (GOCACHE is not in jk's keys,
+		// internal/gopack/goenv.go): a test builds what it builds, not the standard library from
+		// nothing again (2 to 3 s of each Go test alone, about 7 at the suite's load). It is in the
+		// binaries' directory, so whatever removes that removes it. A test that measures or needs
+		// a cold cache takes its own (env.coldGoCache).
+		goCache = filepath.Join(dir, "gocache")
 		bin = dir
-		return m.Run()
+		return runTests(m)
 	}())
+}
+
+// goCache is the Go build cache the tests' children share ("" in a child test binary, whose
+// tests each get their own).
+var goCache string
+
+// runTests runs the tests, the serial phase timed from now (see parallel).
+func runTests(m *testing.M) int {
+	serialPhase.handOff()
+	return m.Run()
 }
 
 func repoRoot() (string, error) {
@@ -198,6 +215,10 @@ func newEnv(t *testing.T) *env {
 	// "Access is denied"), and a test whose first t.TempDir came after newEnv failed in cleanup.
 	_ = t.TempDir()
 	e := &env{t: t, home: filepath.Join(tmp, "jkhome"), user: filepath.Join(tmp, "user")}
+	gocache := goCache
+	if gocache == "" {
+		gocache = filepath.Join(tmp, "gocache")
+	}
 	// Registered before anything can start a daemon for it: whatever ends this test, the home's
 	// daemon is stopped (in this cleanup, else at the end of TestMain, else by the reaper).
 	reg.addHome(e.home)
@@ -253,29 +274,65 @@ func newEnv(t *testing.T) *env {
 	e.vars = append(e.vars,
 		"JK_HOME="+e.home,
 		"JK_DAEMON_EXE="+filepath.Join(bin, exe("jkd")),
-		"GOCACHE="+filepath.Join(tmp, "gocache"),
+		"GOCACHE="+gocache,
 		"GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=", "GONOSUMDB=", "GOSUMDB=off",
 		"NO_COLOR=1",
+		// jk agents and jk new wire every agent jk knows, not those this machine happens to have
+		// on PATH (what they write differed between a workstation and CI).
+		"JK_AGENTS=all",
 		// A forge's own CLI (gh, glab) reads the user's real login from a keychain: never asked.
 		"JK_FORGE_CLI=0",
 	)
 	return e
 }
 
-// Tests run in parallel: each top-level test that makes an env (a private home, its own daemon,
-// its own build cache) runs beside the others from its first newEnv or javaEnv call on, holding
-// one slot of a pool until it ends. A test that starts JVMs takes a slot of the smaller JVM pool
-// instead (a pack host and a compile worker are about 1.5 GiB together), so the run's memory stays
-// bounded on a shared machine. JK_E2E_PARALLEL and JK_E2E_JAVA_PARALLEL size the pools
-// (default: a quarter of the CPUs, at least 2 and at most 8; and 3); JK_E2E_SERIAL=1 runs every
-// test alone, as before. A subtest is never made parallel here (a table's rows often share their
-// parent's directory in order), and a test that set the process environment (t.Setenv) stays
-// serial: Go refuses both.
+// coldGoCache gives this env's children a Go build cache of their own, empty: for a test that
+// measures a first build (TestTinyBuild's budgeted go.tiny.first-build.wall), or one whose proof
+// needs the compiles a warm cache would answer (TestGoNothingCompilesAfterTheVerbReturns). Called
+// right after newEnv, before anything starts a daemon (which keeps the environment it started
+// with).
+func (e *env) coldGoCache() {
+	e.t.Helper()
+	cold := "GOCACHE=" + filepath.Join(filepath.Dir(e.home), "gocache")
+	for i, kv := range e.vars {
+		if strings.HasPrefix(kv, "GOCACHE=") {
+			e.vars[i] = cold
+		}
+	}
+}
+
+// Tests run in parallel: each top-level test that makes an env (a private home, its own daemon)
+// runs beside the others from its first newEnv or javaEnv call on, holding one slot of a pool
+// until it ends. A test that starts JVMs takes a slot of the JVM pool instead (a pack host and a
+// compile worker are about 1.5 GiB together, with room for a test's own JVMs), so the run's memory
+// stays bounded on a shared machine. The pools are sized from the machine when the run starts
+// (generalSlotsFor, jvmSlotsFor); JK_E2E_PARALLEL and JK_E2E_JAVA_PARALLEL override them, and
+// JK_E2E_SERIAL=1 runs every test alone. A subtest is never made parallel here (a table's rows
+// often share their parent's directory in order): its top-level test is. A test that set the
+// process environment (t.Setenv) stays serial: Go refuses both.
 var (
-	generalSlots = make(chan struct{}, slotCount("JK_E2E_PARALLEL", min(8, max(2, runtime.NumCPU()/4))))
-	jvmSlots     = make(chan struct{}, slotCount("JK_E2E_JAVA_PARALLEL", 3))
+	generalSlots = make(chan struct{}, slotCount("JK_E2E_PARALLEL", generalSlotsFor(runtime.NumCPU())))
+	jvmSlots     = make(chan struct{}, slotCount("JK_E2E_JAVA_PARALLEL", jvmSlotsFor(proc.ReadHostMemory().Available, runtime.NumCPU())))
 	parallelized sync.Map // *testing.T already made parallel (or left serial)
 )
+
+// generalSlotsFor is the general pool for a machine of cpus: a quarter of them, 2 to 8.
+func generalSlotsFor(cpus int) int { return min(8, max(2, cpus/4)) }
+
+// jvmSlotGiB is the memory a test holding a JVM slot may take: its pack host and workers, the
+// JVMs its tests start, and room for the general tests beside it.
+const jvmSlotGiB = 3
+
+// jvmSlotsFor is the JVM pool for a machine with available bytes of memory free (-1: the OS did
+// not say) and cpus: a slot per 3 GiB, at most one per four-thirds of a CPU (a JVM test keeps
+// about one busy, its compiles and the general tests the rest), 2 to 8.
+func jvmSlotsFor(available int64, cpus int) int {
+	n := 2
+	if available > 0 {
+		n = int(available / (jvmSlotGiB << 30))
+	}
+	return min(8, max(2, min(n, cpus*3/4)))
+}
 
 func slotCount(key string, def int) int {
 	if n, err := strconv.Atoi(os.Getenv(key)); err == nil && n > 0 {
@@ -284,21 +341,88 @@ func slotCount(key string, def int) int {
 	return def
 }
 
+// serialBudget is how long a test may run alone before it goes parallel. Go runs every top-level
+// test up to its t.Parallel alone, one after another, and no parallel test resumes until all have
+// paused or ended: work before newEnv (a release built, a child test binary waited for, a table
+// whose rows make the envs) held back the whole package, 35 s of each run and 200 s under -race.
+const serialBudget = time.Second
+
+// serialPhase times the tests that run alone. Top-level tests run alone one after another, so
+// the time since the last hand-off (the run's start, a test going parallel, a test that ran alone
+// ending, the end of a parallel test: a -count run's next round starts after the last) is the
+// time the test now calling parallel has run alone, with any test before it that never calls
+// newEnv.
+var serialPhase serialClock
+
+type serialClock struct {
+	sync.Mutex
+	mark time.Time
+	tops map[string]bool // top-level tests whose own run called parallel
+}
+
+// handOff marks a hand-off now and returns the time since the previous one.
+func (s *serialClock) handOff() time.Duration {
+	s.Lock()
+	defer s.Unlock()
+	now := time.Now()
+	since := now.Sub(s.mark)
+	s.mark = now
+	return since
+}
+
 // parallel makes t a parallel test holding a slot of pool, once per test; later calls (a second
-// env, javaEnv's newEnv) do nothing.
+// env, javaEnv's newEnv) do nothing. A top-level test that ran alone for more than serialBudget
+// before it, or that stays serial and runs for longer, fails, and so does a subtest's call whose
+// top-level test runs alone: the work must move after newEnv, or the top-level test must call
+// parallel (or newEnv) itself.
 func parallel(t *testing.T, pool chan struct{}) {
 	t.Helper()
 	if _, done := parallelized.LoadOrStore(t, true); done {
 		return
 	}
-	if os.Getenv("JK_E2E_SERIAL") == "1" || strings.Contains(t.Name(), "/") {
+	if os.Getenv("JK_E2E_SERIAL") == "1" {
 		return
+	}
+	if top, _, sub := strings.Cut(t.Name(), "/"); sub {
+		serialPhase.Lock()
+		seen := serialPhase.tops[top]
+		serialPhase.Unlock()
+		if !seen {
+			t.Errorf("%s runs alone, holding back every other test, while its subtests make envs: call parallel(t, pool) (or newEnv, javaEnv) at its top", top)
+		}
+		return
+	}
+	alone := serialPhase.handOff()
+	serialPhase.Lock()
+	if serialPhase.tops == nil {
+		serialPhase.tops = map[string]bool{}
+	}
+	serialPhase.tops[t.Name()] = true
+	serialPhase.Unlock()
+	if alone > serialBudget {
+		t.Errorf("work before newEnv runs alone (%v here, or in a test before this one that never calls newEnv), holding back every other test: call newEnv (or javaEnv, parallel) first",
+			alone.Round(time.Millisecond))
 	}
 	if !tryParallel(t) {
+		start := time.Now().Add(-alone)
+		t.Cleanup(func() {
+			if d := time.Since(start); d > serialBudget {
+				t.Errorf("ran alone for %v, holding back every other test: it set the process environment (t.Setenv, t.Chdir); give its children the variable through the env's vars instead",
+					d.Round(time.Millisecond))
+			}
+			serialPhase.handOff()
+		})
 		return
 	}
+	queued := time.Now()
 	pool <- struct{}{}
-	t.Cleanup(func() { <-pool }) // registered first, so it runs after the env's own cleanups
+	if w := time.Since(queued); w >= 100*time.Millisecond {
+		t.Logf("waited %v for a slot", w.Round(10*time.Millisecond)) // the test's own wall is the rest
+	}
+	t.Cleanup(func() { // registered first, so it runs after the env's own cleanups
+		<-pool
+		serialPhase.handOff()
+	})
 }
 
 // tryParallel is t.Parallel, false when Go refuses it (the test called t.Setenv or t.Chdir:
@@ -603,4 +727,30 @@ func outcomeOf(t *testing.T, out string) map[string]any {
 // <root>/target with a jk.toml, else under the home (a repository with only native files).
 func (e *env) out(root string, rel ...string) string {
 	return filepath.Join(append([]string{workspace.OutputDir(e.home, root)}, rel...)...)
+}
+
+// The pools follow the machine: the general one its CPUs, the JVM one its free memory, bounded by
+// its CPUs.
+func TestPoolSizes(t *testing.T) {
+	const gib = int64(1) << 30
+	for _, c := range []struct {
+		name          string
+		cpus          int
+		available     int64
+		general, jvms int
+	}{
+		{"workstation, 24 threads, 24 GiB free", 24, 24 * gib, 6, 8},
+		{"workstation, others holding memory", 24, 13 * gib, 6, 4},
+		{"CI runner, 4 vCPUs, 13 GiB free", 4, 13 * gib, 2, 3},
+		{"2 vCPUs", 2, 6 * gib, 2, 2},
+		{"short of memory", 16, 4 * gib, 4, 2},
+		{"memory unknown", 8, -1, 2, 2},
+		{"large machine", 128, 512 * gib, 8, 8},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if g, j := generalSlotsFor(c.cpus), jvmSlotsFor(c.available, c.cpus); g != c.general || j != c.jvms {
+				t.Errorf("%d CPUs, %d GiB free: %d general and %d JVM slots, want %d and %d", c.cpus, c.available/gib, g, j, c.general, c.jvms)
+			}
+		})
+	}
 }

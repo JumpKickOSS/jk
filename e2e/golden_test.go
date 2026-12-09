@@ -338,8 +338,6 @@ func TestGoldenAgents(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "tiny")
 	g := newGolden(t, e, "agents", "DIR="+dir)
-	// Every agent jk knows is wired, not those this machine happens to have.
-	g.extra = []string{"JK_AGENTS=all"}
 	g.run(dir, []outMode{modePlain}, "agents")
 	g.run(dir, []outMode{modeANSI, modeQuiet, modeJSONL}, "agents")
 	g.run(dir, []outMode{modePlain, modeQuiet}, "wrapper")
@@ -373,8 +371,6 @@ func TestGoldenJavaNewAndPacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := newGolden(t, e, "java-new-packs", "TOP="+top, "PACKS="+filepath.Join(root, "packs"))
-	// Every agent jk knows is wired, not those this machine happens to have.
-	g.extra = []string{"JK_AGENTS=all"}
 	for _, m := range allModes {
 		name := "demo-" + strings.ReplaceAll(m.name, " ", "")
 		if r := g.run(top, []outMode{m}, "new", "-t", "library", "-U", "com.acme", name); r.code != 0 {

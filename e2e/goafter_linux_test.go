@@ -27,6 +27,11 @@ func TestGoNothingCompilesAfterTheVerbReturns(t *testing.T) {
 		t.Skip("-short")
 	}
 	e := newEnv(t)
+	// A cache of its own: in the suite's shared one, a run before this one (-count, a question
+	// that read the nested module) leaves heavy compiled, and a background pass that wrongly
+	// compiles it again is answered from the cache and starts no compile: this would pass with
+	// the bug back.
+	e.coldGoCache()
 	dir := filepath.Join(t.TempDir(), "after")
 	write := func(rel, text string) {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
