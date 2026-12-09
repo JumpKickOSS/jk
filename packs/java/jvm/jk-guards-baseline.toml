@@ -3,82 +3,77 @@
 
 [archive-instant-owner]
 [archive-instant-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [archive-stream-owner]
-population = { files = 2087 }
+population = { files = 2064 }
 
 [async-names-its-executor]
 [async-names-its-executor.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13624 }
-"server/io" = { classes = 78, sites = 4704 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 231, sites = 17217 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 213, sites = 11232 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [atomic-move-owner]
-population = { files = 4211 }
+population = { files = 4171 }
 
 [blind-tree-walks]
 [blind-tree-walks.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 2089 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 13, sites = 1201 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 22, sites = 1742 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 28, sites = 1858 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 230, sites = 17254 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 218, sites = 11517 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 [[blind-tree-walks.entries]]
 in     = "plugins/android"
 at     = "cc.jumpkick.android.AndroidDeps#copyRetraceArtifacts(Lcc/jumpkick/plugin/build/PackageIo;)V -> java.nio.file.Files#list(Ljava/nio/file/Path;)Ljava/util/stream/Stream;"
@@ -163,77 +158,73 @@ population = { examined = 2 }
 population = { examined = 2 }
 
 [cache-tiers]
-population = { constants = 52, files = 2122, literals = 48247 }
+population = { constants = 52, files = 2099, literals = 47638 }
 
 [carried-value-owners]
-population = { files = 1892 }
+population = { files = 1871 }
 
 [case-conversion-locale]
 [case-conversion-locale.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [cause-chain-owner]
-population = { files = 2109 }
+population = { files = 2086 }
 
 [central-address]
-population = { files = 2161 }
+population = { files = 2138 }
 
 [central-through-the-group]
-population = { files = 2161 }
+population = { files = 2138 }
 
 [cheapest-rejection-first]
-population = { examined = 1930 }
+population = { examined = 2086 }
 
 [child-env-owner]
 [child-env-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 2089 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1546 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/publisher" = { classes = 24, sites = 1324 }
-"plugins/quarkus" = { classes = 22, sites = 1625 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 28, sites = 1851 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13606 }
-"server/io" = { classes = 75, sites = 4579 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 205, sites = 15281 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 210, sites = 10447 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 [[child-env-owner.entries]]
 in     = "server/engine"
 at     = "cc.jumpkick.runtime.SourceProjectBuilder#run(Ljava/nio/file/Path;Ljava/nio/file/Path;Ljava/util/List;Z)Lcc/jumpkick/runtime/SourceProjectBuilder$RunResult; -> java.lang.ProcessBuilder#environment()Ljava/util/Map;"
@@ -250,126 +241,114 @@ reason = "OfficialTemplatesFreshen#runGit takes the http.proxy it hands git, so 
 in     = "shared/toolchain-jdk"
 at     = "cc.jumpkick.tool.NativeImageDriver#run(Lcc/jumpkick/tool/NativeImageDriver$Request;Lcc/jumpkick/tool/NativeImageDriver$ProgressListener;Ljava/util/function/Consumer;)I -> java.lang.ProcessBuilder#environment()Ljava/util/Map;"
 reason = "spawners that build a child's environment on purpose on 2026-10-28; new ones compose it through WorkerEnv or TaskExec"
-[[child-env-owner.entries]]
-in     = "shared/toolchain-jdk"
-at     = "cc.jumpkick.tool.ToolLauncher#start(Ljava/util/List;Ljava/util/Map;)Ljava/lang/Process; -> java.lang.ProcessBuilder#environment()Ljava/util/Map;"
-reason = "spawners that build a child's environment on purpose on 2026-10-28; new ones compose it through WorkerEnv or TaskExec"
 
 [child-start-owner]
 [child-start-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 209, sites = 14153 }
-"server/io" = { classes = 83, sites = 5117 }
-"server/resolver" = { classes = 138, sites = 9286 }
-"server/toolchain" = { classes = 230, sites = 17254 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/toolchain-jdk" = { classes = 216, sites = 11470 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [clock-owner]
 [clock-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 20, sites = 1681 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 24, sites = 1324 }
-"plugins/quarkus" = { classes = 16, sites = 1277 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 28, sites = 1851 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 209, sites = 14153 }
-"server/io" = { classes = 83, sites = 5117 }
-"server/resolver" = { classes = 138, sites = 9347 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 218, sites = 11574 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [config-error-through-broad-catch]
-population = { examined = 99 }
+population = { examined = 98 }
 
 [engine-log-owner]
 [engine-log-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
 "shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
 
 [engine-off-virtual-threads]
 [engine-off-virtual-threads.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/io" = { classes = 75, sites = 4579 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
 
 [engine-static-memo]
 [engine-static-memo.populations]
 "server/engine" = { classes = 1170 }
+"server/guard" = { classes = 199 }
+"server/io" = { classes = 86 }
+"server/resolver" = { classes = 135 }
+"server/toolchain" = { classes = 249 }
 "shared/client-io" = { classes = 248 }
-"shared/core" = { classes = 552 }
-"shared/host" = { classes = 134 }
-"shared/wire" = { classes = 83 }
-"server/engine" = { classes = 1171 }
-"server/guard" = { classes = 189 }
-"server/io" = { classes = 77 }
-"server/resolver" = { classes = 125 }
-"server/toolchain" = { classes = 223 }
+"shared/core" = { classes = 550 }
 "shared/dynamic-surface" = { classes = 8 }
-"shared/jk-api" = { classes = 207 }
-"shared/plugin-sdk" = { classes = 70 }
-"shared/toolchain-jdk" = { classes = 196 }
+"shared/host" = { classes = 134 }
+"shared/jk-api" = { classes = 210 }
+"shared/plugin-sdk" = { classes = 67 }
+"shared/toolchain-jdk" = { classes = 172 }
+"shared/wire" = { classes = 83 }
 
 [env-key-owner]
 [env-key-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 209, sites = 14153 }
-"server/io" = { classes = 83, sites = 5117 }
-"server/resolver" = { classes = 138, sites = 9286 }
-"server/toolchain" = { classes = 230, sites = 17254 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 
 [env-value-plain-digest]
-population = { files = 1892 }
+population = { files = 1871 }
 
 [executors-through-jkthreads]
 [executors-through-jkthreads.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13624 }
-"server/io" = { classes = 78, sites = 4704 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 231, sites = 17217 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 213, sites = 11232 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [forecast-key-parity]
 [forecast-key-parity.populations]
@@ -382,472 +361,445 @@ population = { files = 1892 }
 "server/engine" = { examined = 14 }
 
 [git-command-owner]
-population = { files = 4215 }
+population = { files = 4175 }
 
 [git-writes-are-pinned]
-population = { files = 2109 }
+population = { files = 2086 }
 
 [hand-built-java-binary]
-population = { examined = 1929 }
+population = { examined = 2085 }
 
 [install-tests-redirect-m2]
-population = { files = 2031 }
+population = { files = 2014 }
 
 [jk-version-parity]
 population = { examined = 1 }
 
 [json-concat]
-population = { files = 2109 }
+population = { files = 2086 }
 
 [junit-pin-parity]
 population = { examined = 49 }
 
 [key-contract-recorded]
-population = { examined = 299 }
+population = { examined = 298 }
 
 [local-repo-owner]
-population = { files = 2113 }
+population = { files = 2090 }
 
 [lock-list-complete]
 population = { examined = 11 }
 scope-reason = "the cut of 2026-11-29 left its e2e/, bench/ and docs/ subjects in jk-java; the scan covers what came over"
 
 [manifest-names]
-population = { constants = 7, files = 2122, literals = 48273 }
+population = { constants = 7, files = 2099, literals = 47664 }
 
 [manifest-reader-owner]
-population = { files = 2109 }
+population = { files = 2086 }
 
 [manifest-writes-atomic]
-population = { files = 2109 }
+population = { files = 2086 }
 
 [module-classpath-owner]
 [module-classpath-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"server/engine" = { classes = 1205, sites = 92249 }
+"server/engine" = { classes = 1204, sites = 92205 }
 
 [module-languages-owner]
 [module-languages-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"server/engine" = { classes = 1205, sites = 92249 }
+"server/engine" = { classes = 1204, sites = 92205 }
 
 [named-exit-codes]
-population = { files = 2087 }
+population = { files = 2064 }
 
 [no-closed-port-endpoints]
-population = { files = 4264 }
+population = { files = 4224 }
 
 [no-glued-inline-tag]
-population = { files = 4264 }
+population = { files = 4224 }
 
 [no-historical-narration]
-population = { files = 4393 }
+population = { files = 4353 }
 
 [no-inheritable-thread-local]
 [no-inheritable-thread-local.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13624 }
-"server/io" = { classes = 78, sites = 4704 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 231, sites = 17217 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 213, sites = 11232 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [no-parallel-streams]
 [no-parallel-streams.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13624 }
-"server/io" = { classes = 78, sites = 4704 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 231, sites = 17217 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 213, sites = 11232 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [no-retired-code-markers]
-population = { files = 2161 }
+population = { files = 2138 }
 
 [no-ticket-ids]
-population = { files = 4813 }
+population = { files = 4771 }
 
 [null-marked-packages]
 [null-marked-packages.populations]
-"server/engine" = { classes = 1204, elements = 13 }
-"shared/client-io" = { classes = 261, elements = 11 }
-"shared/core" = { classes = 580, elements = 19 }
-"shared/host" = { classes = 141, elements = 6 }
-"shared/wire" = { classes = 89, elements = 4 }
-"plugins/android" = { classes = 30, elements = 1 }
 "plugins/formatter" = { classes = 27, elements = 1 }
-"plugins/image-builder" = { classes = 19, elements = 1 }
-"plugins/java-compiler" = { classes = 66, elements = 1 }
+"plugins/image-builder" = { classes = 29, elements = 1 }
+"plugins/java-compiler" = { classes = 77, elements = 1 }
 "plugins/micronaut" = { classes = 2, elements = 1 }
 "plugins/minified" = { classes = 7, elements = 1 }
-"plugins/protobuf" = { classes = 4, elements = 1 }
-"plugins/publisher" = { classes = 16, elements = 1 }
-"plugins/quarkus" = { classes = 16, elements = 1 }
+"plugins/protobuf" = { classes = 5, elements = 1 }
+"plugins/publisher" = { classes = 23, elements = 1 }
+"plugins/quarkus" = { classes = 22, elements = 1 }
 "plugins/spring-boot" = { classes = 10, elements = 1 }
-"plugins/test-runner" = { classes = 15, elements = 1 }
-"server/engine" = { classes = 1205, elements = 13 }
-"server/guard" = { classes = 178, elements = 7 }
-"server/io" = { classes = 56, elements = 1 }
-"server/resolver" = { classes = 111, elements = 3 }
-"server/toolchain" = { classes = 205, elements = 4 }
+"plugins/test-runner" = { classes = 54, elements = 3 }
+"server/engine" = { classes = 1204, elements = 13 }
+"server/guard" = { classes = 214, elements = 7 }
+"server/io" = { classes = 87, elements = 1 }
+"server/resolver" = { classes = 140, elements = 3 }
+"server/toolchain" = { classes = 255, elements = 4 }
+"shared/client-io" = { classes = 261, elements = 11 }
+"shared/core" = { classes = 578, elements = 19 }
 "shared/dynamic-surface" = { classes = 11, elements = 1 }
-"shared/jk-api" = { classes = 221, elements = 8 }
-"shared/plugin-sdk" = { classes = 74, elements = 4 }
-"shared/toolchain-jdk" = { classes = 168, elements = 11 }
+"shared/host" = { classes = 141, elements = 6 }
+"shared/jk-api" = { classes = 223, elements = 7 }
+"shared/plugin-sdk" = { classes = 71, elements = 4 }
+"shared/toolchain-jdk" = { classes = 188, elements = 11 }
+"shared/wire" = { classes = 89, elements = 4 }
 
 [one-digest-surface]
 [one-digest-surface.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [one-env-surface]
 [one-env-surface.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 2089 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 20, sites = 1681 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/publisher" = { classes = 24, sites = 1324 }
-"plugins/quarkus" = { classes = 22, sites = 1625 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 28, sites = 1851 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13606 }
-"server/io" = { classes = 75, sites = 4579 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 205, sites = 15281 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 214, sites = 11356 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [one-hex-spelling]
 [one-hex-spelling.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [one-host-surface]
 [one-host-surface.populations]
-"server/engine" = { classes = 1204, sites = 70721 }
-"shared/client-io" = { classes = 261, sites = 10584 }
-"shared/core" = { classes = 580, sites = 29088 }
-"shared/host" = { classes = 141, sites = 4296 }
-"shared/wire" = { classes = 89, sites = 4097 }
-"plugins/android" = { classes = 30, sites = 1355 }
-"plugins/formatter" = { classes = 27, sites = 1218 }
-"plugins/image-builder" = { classes = 19, sites = 1114 }
-"plugins/java-compiler" = { classes = 66, sites = 3183 }
+"plugins/formatter" = { classes = 27, sites = 1221 }
+"plugins/image-builder" = { classes = 29, sites = 2051 }
+"plugins/java-compiler" = { classes = 77, sites = 3561 }
 "plugins/micronaut" = { classes = 2, sites = 124 }
 "plugins/minified" = { classes = 7, sites = 390 }
-"plugins/protobuf" = { classes = 4, sites = 115 }
-"plugins/publisher" = { classes = 16, sites = 447 }
-"plugins/quarkus" = { classes = 11, sites = 640 }
+"plugins/protobuf" = { classes = 5, sites = 229 }
+"plugins/publisher" = { classes = 23, sites = 947 }
+"plugins/quarkus" = { classes = 22, sites = 1341 }
 "plugins/spring-boot" = { classes = 10, sites = 576 }
-"plugins/test-runner" = { classes = 15, sites = 832 }
-"server/engine" = { classes = 1205, sites = 70758 }
-"server/guard" = { classes = 178, sites = 8280 }
-"server/io" = { classes = 56, sites = 2576 }
-"server/resolver" = { classes = 111, sites = 5253 }
-"server/toolchain" = { classes = 205, sites = 11965 }
-"shared/dynamic-surface" = { classes = 11, sites = 485 }
-"shared/jk-api" = { classes = 221, sites = 8642 }
-"shared/plugin-sdk" = { classes = 74, sites = 2125 }
-"shared/toolchain-jdk" = { classes = 168, sites = 6288 }
+"plugins/test-runner" = { classes = 54, sites = 2503 }
+"server/engine" = { classes = 1204, sites = 70728 }
+"server/guard" = { classes = 214, sites = 11081 }
+"server/io" = { classes = 87, sites = 4287 }
+"server/resolver" = { classes = 140, sites = 7562 }
+"server/toolchain" = { classes = 255, sites = 15334 }
+"shared/client-io" = { classes = 261, sites = 10584 }
+"shared/core" = { classes = 578, sites = 28980 }
+"shared/dynamic-surface" = { classes = 11, sites = 511 }
+"shared/host" = { classes = 141, sites = 4296 }
+"shared/jk-api" = { classes = 223, sites = 9168 }
+"shared/plugin-sdk" = { classes = 71, sites = 2153 }
+"shared/toolchain-jdk" = { classes = 188, sites = 7701 }
+"shared/wire" = { classes = 89, sites = 4097 }
 
 [one-http-client]
 [one-http-client.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 16, sites = 1277 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [one-json-codec]
-population = { examined = 1928 }
+population = { examined = 2084 }
 
 [one-json-splicer]
-population = { files = 2109 }
+population = { files = 2086 }
 
 [one-loopback]
-population = { files = 2161 }
+population = { files = 2138 }
 
 [one-module-planner]
 [one-module-planner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 0 }
-"shared/core" = { classes = 580, sites = 0 }
-"shared/host" = { classes = 141, sites = 0 }
-"shared/wire" = { classes = 89, sites = 0 }
-"plugins/android" = { classes = 30, sites = 0 }
 "plugins/formatter" = { classes = 27, sites = 0 }
-"plugins/image-builder" = { classes = 20, sites = 0 }
-"plugins/java-compiler" = { classes = 66, sites = 0 }
+"plugins/image-builder" = { classes = 29, sites = 0 }
+"plugins/java-compiler" = { classes = 77, sites = 0 }
 "plugins/micronaut" = { classes = 2, sites = 0 }
 "plugins/minified" = { classes = 7, sites = 0 }
-"plugins/publisher" = { classes = 24, sites = 0 }
-"plugins/quarkus" = { classes = 19, sites = 0 }
+"plugins/publisher" = { classes = 23, sites = 0 }
+"plugins/quarkus" = { classes = 22, sites = 0 }
 "plugins/spring-boot" = { classes = 10, sites = 0 }
-"plugins/test-runner" = { classes = 28, sites = 0 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 0 }
-"server/io" = { classes = 59, sites = 0 }
-"server/resolver" = { classes = 130, sites = 0 }
-"server/toolchain" = { classes = 205, sites = 0 }
+"plugins/test-runner" = { classes = 54, sites = 0 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 0 }
+"server/io" = { classes = 87, sites = 0 }
+"server/resolver" = { classes = 140, sites = 0 }
+"server/toolchain" = { classes = 255, sites = 0 }
+"shared/client-io" = { classes = 261, sites = 0 }
+"shared/core" = { classes = 578, sites = 0 }
 "shared/dynamic-surface" = { classes = 11, sites = 0 }
-"shared/jk-api" = { classes = 221, sites = 0 }
-"shared/plugin-sdk" = { classes = 74, sites = 0 }
-"shared/toolchain-jdk" = { classes = 214, sites = 0 }
+"shared/host" = { classes = 141, sites = 0 }
+"shared/jk-api" = { classes = 223, sites = 0 }
+"shared/plugin-sdk" = { classes = 71, sites = 0 }
+"shared/toolchain-jdk" = { classes = 188, sites = 0 }
+"shared/wire" = { classes = 89, sites = 0 }
 
 [one-recursive-delete]
-population = { files = 2087 }
+population = { files = 2064 }
 
 [own-algorithm-by-name]
 [own-algorithm-by-name.populations]
-"server/engine" = { classes = 1204, sites = 70721 }
-"shared/client-io" = { classes = 261, sites = 10584 }
-"shared/core" = { classes = 580, sites = 29088 }
-"shared/host" = { classes = 141, sites = 4296 }
-"shared/wire" = { classes = 89, sites = 4097 }
-"plugins/android" = { classes = 30, sites = 1355 }
-"plugins/formatter" = { classes = 27, sites = 1218 }
-"plugins/image-builder" = { classes = 19, sites = 1114 }
-"plugins/java-compiler" = { classes = 66, sites = 3183 }
+"plugins/formatter" = { classes = 27, sites = 1221 }
+"plugins/image-builder" = { classes = 29, sites = 2051 }
+"plugins/java-compiler" = { classes = 77, sites = 3561 }
 "plugins/micronaut" = { classes = 2, sites = 124 }
 "plugins/minified" = { classes = 7, sites = 390 }
-"plugins/protobuf" = { classes = 4, sites = 115 }
-"plugins/publisher" = { classes = 16, sites = 447 }
-"plugins/quarkus" = { classes = 11, sites = 640 }
+"plugins/protobuf" = { classes = 5, sites = 229 }
+"plugins/publisher" = { classes = 23, sites = 947 }
+"plugins/quarkus" = { classes = 22, sites = 1341 }
 "plugins/spring-boot" = { classes = 10, sites = 576 }
-"plugins/test-runner" = { classes = 15, sites = 832 }
-"server/engine" = { classes = 1205, sites = 70758 }
-"server/guard" = { classes = 178, sites = 8280 }
-"server/io" = { classes = 56, sites = 2576 }
-"server/resolver" = { classes = 111, sites = 5253 }
-"server/toolchain" = { classes = 205, sites = 11965 }
-"shared/dynamic-surface" = { classes = 11, sites = 485 }
-"shared/jk-api" = { classes = 221, sites = 8642 }
-"shared/plugin-sdk" = { classes = 74, sites = 2125 }
-"shared/toolchain-jdk" = { classes = 168, sites = 6288 }
+"plugins/test-runner" = { classes = 54, sites = 2503 }
+"server/engine" = { classes = 1204, sites = 70728 }
+"server/guard" = { classes = 214, sites = 11081 }
+"server/io" = { classes = 87, sites = 4287 }
+"server/resolver" = { classes = 140, sites = 7562 }
+"server/toolchain" = { classes = 255, sites = 15334 }
+"shared/client-io" = { classes = 261, sites = 10584 }
+"shared/core" = { classes = 578, sites = 28980 }
+"shared/dynamic-surface" = { classes = 11, sites = 511 }
+"shared/host" = { classes = 141, sites = 4296 }
+"shared/jk-api" = { classes = 223, sites = 9168 }
+"shared/plugin-sdk" = { classes = 71, sites = 2153 }
+"shared/toolchain-jdk" = { classes = 188, sites = 7701 }
+"shared/wire" = { classes = 89, sites = 4097 }
 
 [pipe-reader-platform-thread]
-population = { examined = 2109 }
+population = { examined = 2086 }
 
 [plugin-family]
-population = { examined = 15 }
+population = { examined = 28 }
 
 [plugin-fork-owner]
 [plugin-fork-owner.populations]
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
 
 [process-output-owner]
-population = { examined = 4204 }
+population = { examined = 4164 }
 
 [properties-render-owner]
 [properties-render-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [published-poms]
 population = { poms = 46 }
 
 [redactor-owner]
 [redactor-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 209, sites = 14153 }
-"server/io" = { classes = 83, sites = 5117 }
-"server/resolver" = { classes = 138, sites = 9286 }
-"server/toolchain" = { classes = 230, sites = 17254 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 0 }
-"shared/toolchain-jdk" = { classes = 216, sites = 11470 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [repository-names]
-population = { constants = 6, files = 2122, literals = 48233 }
+population = { constants = 6, files = 2099, literals = 47624 }
 
 [request-thread-carries-session]
 [request-thread-carries-session.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13624 }
-"server/io" = { classes = 78, sites = 4704 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 231, sites = 17217 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 213, sites = 11232 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [runnable-owner]
 [runnable-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [schema-compared-to-its-constant]
-population = { files = 4264 }
+population = { files = 4224 }
 
 [scoped-value-carried]
-population = { files = 1892 }
+population = { files = 1871 }
 
 [sdk-version-is-the-release]
 population = { examined = 2 }
 
 [single-home-root]
-population = { files = 4397 }
+population = { files = 4357 }
 
 [single-truth-set]
-population = { examined = 2109 }
+population = { examined = 2086 }
 [[single-truth-set.entries]]
 unit   = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java"
 value  = 2
@@ -884,100 +836,94 @@ reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests
 "server/engine" = { examined = 33 }
 
 [swallowed-broad-catch]
-population = { files = 2109 }
+population = { files = 2086 }
 
 [swallowed-broad-catch-ratchet]
-population = { units = 2109 }
+population = { units = 2086 }
 
 [target-dir]
-population = { constants = 1, files = 2122, literals = 48273 }
+population = { constants = 1, files = 2099, literals = 47664 }
 
 [task-names]
-population = { constants = 84, files = 2122, literals = 48174 }
+population = { constants = 84, files = 2099, literals = 47565 }
 
 [test-env-forwarded]
-population = { examined = 48 }
+population = { examined = 47 }
 
 [test-paths-from-checkout-root]
-population = { files = 2096 }
+population = { files = 2079 }
 
 [test-stamp-extras-owner]
 [test-stamp-extras-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"server/engine" = { classes = 1205, sites = 92249 }
+"server/engine" = { classes = 1204, sites = 92205 }
 
 [test-suites-resolve-owner]
 [test-suites-resolve-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"server/engine" = { classes = 1205, sites = 92249 }
+"server/engine" = { classes = 1204, sites = 92205 }
 
 [tests-skip-symlinks-on-windows]
-population = { files = 2096 }
+population = { files = 2079 }
 
 [thread-local-owner]
 [thread-local-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 204, sites = 13624 }
-"server/io" = { classes = 78, sites = 4704 }
-"server/resolver" = { classes = 130, sites = 8587 }
-"server/toolchain" = { classes = 231, sites = 17217 }
+"shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 213, sites = 11232 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
 
 [tree-copy-owner]
-population = { files = 2087 }
+population = { files = 2064 }
 
 [variant-apply-owner]
 [variant-apply-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"server/engine" = { classes = 1205, sites = 92249 }
+"server/engine" = { classes = 1204, sites = 92205 }
 
 [wire-key-closure]
-population = { examined = 2105 }
+population = { examined = 2082 }
 
 [wire-prefix-pairs]
-population = { files = 2134 }
+population = { files = 2111 }
 
 [wire-types]
-population = { constants = 152, files = 2122, literals = 48100 }
+population = { constants = 152, files = 2099, literals = 47491 }
 
 [worker-offline-from-spec]
-population = { files = 250 }
+population = { files = 245 }
 
 [xml-parser-hardening]
 population = { files = 1 }
 
 [xml-parser-owner]
 [xml-parser-owner.populations]
-"server/engine" = { classes = 1204, sites = 92197 }
-"shared/client-io" = { classes = 261, sites = 13830 }
-"shared/core" = { classes = 580, sites = 36327 }
-"shared/host" = { classes = 141, sites = 5797 }
-"shared/wire" = { classes = 89, sites = 4715 }
-"plugins/android" = { classes = 30, sites = 1970 }
-"plugins/formatter" = { classes = 27, sites = 1570 }
-"plugins/image-builder" = { classes = 19, sites = 1522 }
-"plugins/java-compiler" = { classes = 66, sites = 4380 }
+"plugins/formatter" = { classes = 27, sites = 1571 }
+"plugins/image-builder" = { classes = 29, sites = 2679 }
+"plugins/java-compiler" = { classes = 77, sites = 4912 }
 "plugins/micronaut" = { classes = 2, sites = 173 }
 "plugins/minified" = { classes = 7, sites = 526 }
-"plugins/protobuf" = { classes = 4, sites = 184 }
-"plugins/publisher" = { classes = 16, sites = 690 }
-"plugins/quarkus" = { classes = 11, sites = 868 }
+"plugins/protobuf" = { classes = 5, sites = 331 }
+"plugins/publisher" = { classes = 23, sites = 1257 }
+"plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 15, sites = 1099 }
-"server/engine" = { classes = 1205, sites = 92249 }
-"server/guard" = { classes = 178, sites = 10898 }
-"server/io" = { classes = 56, sites = 3311 }
-"server/resolver" = { classes = 111, sites = 6750 }
-"server/toolchain" = { classes = 205, sites = 15281 }
-"shared/dynamic-surface" = { classes = 11, sites = 612 }
-"shared/jk-api" = { classes = 221, sites = 10524 }
-"shared/plugin-sdk" = { classes = 74, sites = 2797 }
-"shared/toolchain-jdk" = { classes = 168, sites = 8506 }
+"plugins/test-runner" = { classes = 54, sites = 3397 }
+"server/engine" = { classes = 1204, sites = 92205 }
+"server/guard" = { classes = 214, sites = 14331 }
+"server/io" = { classes = 87, sites = 5429 }
+"server/resolver" = { classes = 140, sites = 9461 }
+"server/toolchain" = { classes = 255, sites = 19555 }
+"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/core" = { classes = 578, sites = 36200 }
+"shared/dynamic-surface" = { classes = 11, sites = 637 }
+"shared/host" = { classes = 141, sites = 5797 }
+"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/plugin-sdk" = { classes = 71, sites = 2850 }
+"shared/toolchain-jdk" = { classes = 188, sites = 10270 }
+"shared/wire" = { classes = 89, sites = 4715 }
