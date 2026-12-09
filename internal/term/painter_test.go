@@ -174,11 +174,21 @@ func TestARegionWhoseTopScrolledOutOfReachIsRepaintedFromAsHighAsItReaches(t *te
 	assertShows(t, vt, []string{"ONE", "two", "three"}, "after the wipe")
 }
 
+// seeds is how many random seeds a painter property runs: all of them, or under -short the few
+// that still catch a painter that drops a row every time.
+func seeds(all, short uint64) uint64 {
+	if testing.Short() {
+		return short
+	}
+	return all
+}
+
 // Random frames, growth, shrink, drift and styles, with and without ONLCR: after every paint the
 // emulated region shows exactly the frame and nothing is left under it.
 func TestTheScreenAlwaysShowsTheFrame(t *testing.T) {
 	var wg sync.WaitGroup
-	for seed := uint64(1); seed <= 300; seed++ {
+	for i := range seeds(300, 50) {
+		seed := i + 1
 		wg.Go(func() {
 			rnd := rand.New(rand.NewPCG(seed, 7))
 			vt := vtscreen.New(rows, cols)
@@ -209,7 +219,8 @@ func TestTheScreenAlwaysShowsTheFrame(t *testing.T) {
 
 func TestAnInRowRegionAlwaysShowsTheFrame(t *testing.T) {
 	var wg sync.WaitGroup
-	for seed := uint64(1); seed <= 200; seed++ {
+	for i := range seeds(200, 30) {
+		seed := i + 1
 		wg.Go(func() {
 			rnd := rand.New(rand.NewPCG(seed, 11))
 			vt := vtscreen.New(rows, cols)
