@@ -285,6 +285,17 @@ func testServer(t *testing.T, mod func(*Options)) (*Server, *httptest.Server, *f
 	return s, ts, f
 }
 
+// serve hands s one request with the token and no socket. A body over the cap goes this way: over
+// a real connection the server waits net/http's half a second for the client to stop sending the
+// body it never read before it closes.
+func serve(s *Server, method, path, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+testToken)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return w
+}
+
 // req builds a request to ts with the token unless noAuth.
 func req(t *testing.T, ts *httptest.Server, method, path, body string, hdr map[string]string) *http.Response {
 	t.Helper()

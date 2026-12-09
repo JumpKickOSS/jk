@@ -409,12 +409,11 @@ func TestUnsupportedBackends(t *testing.T) {
 }
 
 func TestBodyCap(t *testing.T) {
-	_, ts, f := testServer(t, func(o *Options) { o.MaxBodyBytes = 1024 })
+	s, _, f := testServer(t, func(o *Options) { o.MaxBodyBytes = 1024 })
 	big := `{"verb":"build","dir":"` + strings.Repeat("x", 2048) + `"}`
-	resp := req(t, ts, "POST", "/api/jobs", big, nil)
-	body := readAll(t, resp)
-	if resp.StatusCode != 413 || !strings.Contains(body, `"maxBytes":1024`) {
-		t.Fatalf("%d %s", resp.StatusCode, body)
+	resp := serve(s, "POST", "/api/jobs", big)
+	if body := resp.Body.String(); resp.Code != 413 || !strings.Contains(body, `"maxBytes":1024`) {
+		t.Fatalf("%d %s", resp.Code, body)
 	}
 	for _, c := range f.calls {
 		if c == "submit" {

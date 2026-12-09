@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -63,8 +64,12 @@ func TestHTTPRefusals(t *testing.T) {
 		t.Errorf("pinned without session: %d %s", status, body)
 	}
 	big := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":"` + strings.Repeat("x", 70<<10) + `"}}`
-	if status, _, _ := h.Post(big, nil); status != 413 {
-		t.Errorf("body cap: %d", status)
+	// Straight to the handler: over a socket net/http waits half a second before it closes a
+	// connection whose body was left unread.
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(big)))
+	if w.Code != 413 {
+		t.Errorf("body cap: %d", w.Code)
 	}
 }
 

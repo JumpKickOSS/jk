@@ -189,12 +189,12 @@ func TestConfinedPackSections(t *testing.T) {
 // names no path is not touched.
 func TestConfinedBodyPassesThrough(t *testing.T) {
 	ws := t.TempDir()
-	_, ts, f := testServer(t, func(o *Options) { o.Confine = confineTo(ws); o.MaxBodyBytes = 1024 })
-	resp := req(t, ts, "POST", "/api/jobs", `{"verb":"build","dir":`+strconv.Quote(ws)+`,"x":"`+strings.Repeat("x", 2048)+`"}`, nil)
-	if body := readAll(t, resp); resp.StatusCode != 413 || !strings.Contains(body, `"maxBytes":1024`) {
-		t.Errorf("over the cap: %d %s", resp.StatusCode, body)
+	s, ts, f := testServer(t, func(o *Options) { o.Confine = confineTo(ws); o.MaxBodyBytes = 1024 })
+	over := serve(s, "POST", "/api/jobs", `{"verb":"build","dir":`+strconv.Quote(ws)+`,"x":"`+strings.Repeat("x", 2048)+`"}`)
+	if body := over.Body.String(); over.Code != 413 || !strings.Contains(body, `"maxBytes":1024`) {
+		t.Errorf("over the cap: %d %s", over.Code, body)
 	}
-	resp = req(t, ts, "POST", "/api/jobs", `[1]`, nil)
+	resp := req(t, ts, "POST", "/api/jobs", `[1]`, nil)
 	if body := readAll(t, resp); resp.StatusCode != 400 || !strings.Contains(body, "JSON object") {
 		t.Errorf("not an object: %d %s", resp.StatusCode, body)
 	}
