@@ -25,9 +25,6 @@ options = [
   "-Xep:NullAway:ERROR",
   "-XepOpt:NullAway:OnlyNullMarked=true",
   "-XepOpt:NullAway:JSpecifyMode=true",
-  # A CLI command's fields are its parsed invocation: run(Invocation) assigns them and nothing
-  # reads them before it. Identical across the enforced modules so the block is one block.
-  "-XepOpt:NullAway:KnownInitializers=cc.jumpkick.model.command.CliCommand.run",
 ]
 
 [test-dependencies]
