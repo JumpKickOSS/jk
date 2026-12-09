@@ -87,7 +87,7 @@ func TestGoTexts(t *testing.T) {
 }
 
 // The notices name the Go the release builds with, which go.mod pins, whatever Go this machine
-// runs: TestNoticesUpToDate failed on the Mac (Homebrew's 1.27.4) and on Windows (jk's 1.27.4)
+// runs: the notices check failed on the Mac (Homebrew's 1.27.4) and on Windows (jk's 1.27.4)
 // against a file generated with go.mod's 1.27.3 (JK-JX8T4).
 func TestReleaseGo(t *testing.T) {
 	for _, c := range []struct{ gomod, want string }{
