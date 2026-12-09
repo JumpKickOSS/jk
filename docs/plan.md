@@ -310,7 +310,8 @@ inside; `TestOwnedByMe` now asks about `/usr`, since a sandbox's `/` is the call
 alternated at load 34–42: sandboxed 175 and 177 s, unsandboxed 192 and 187 s. Proof: a test
 asserting the workstation's host name and one requiring `claude` on `PATH` both fail in the gate,
 and a planted `t.Skip` fails it as a new skip. The batch tier's `starved` stage
-(`scripts/ci/starved.sh`) runs the unit packages under `GOMAXPROCS=2` beside 24 busy loops.
+(`scripts/ci/starved.sh`) runs the unit packages under `GOMAXPROCS=2` beside 24 busy loops,
+`-count=3 -shuffle=on -short`: its first run took 186 s and nothing failed.
 
 **Windows before merge, branch `gate-remote-windows` (2026-12-09).** `scripts/ci/remote-windows.sh`
 cross-builds 23 packages' test binaries and the e2e binaries, runs them on a Windows machine over ssh
