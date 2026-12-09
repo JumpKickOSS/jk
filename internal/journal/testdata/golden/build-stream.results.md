@@ -43,6 +43,10 @@ _1 step cached._
 
 - `compile` `lib/src/main/java/lib/Util.java:12:9` — [deprecation] Thread.stop() has been deprecated
 
+## Notes
+
+- 1 test failed in app; see target/jk-results.md
+
 ## Members
 
 | Member | Outcome | Time |

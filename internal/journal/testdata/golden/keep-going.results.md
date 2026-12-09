@@ -21,6 +21,10 @@ Members: 3 (**1 failed**, 1 skipped)
 
 _3 steps skipped._
 
+## Notes
+
+- kept going past a failure: 1 member skipped
+
 ## Members
 
 | Member | Outcome | Time |

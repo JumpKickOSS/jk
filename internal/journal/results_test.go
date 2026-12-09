@@ -461,3 +461,28 @@ func TestClipStackKeepsTheTestFrame(t *testing.T) {
 		t.Errorf("%d lines", n)
 	}
 }
+
+// What a person sees only under -v (notes, notice and info diagnostics) an agent reads in the
+// results file whatever the flags: the human gate never thins the agent channel.
+func TestNotesSectionKeepsWhatHumansSeeOnlyUnderVerbose(t *testing.T) {
+	ds := []DiagRecord{
+		diag(protocol.SeverityInfo, ".", "test", "test-runtime", "tests run on runtime-25: app"),
+		diag(protocol.SeverityNotice, ".", "guard", "guards", "3 rules, all clean\nsecond line"),
+		diag(protocol.SeverityWarning, ".", "compile", "compile", "deprecated API"),
+	}
+	r := record(protocol.JobSucceeded, nil, ds)
+	r.Notes = []string{"wrote jk-lock.toml", "registry.example.org is rate-limiting this network (HTTP 429) (1 refusal)"}
+	md := render(r, nil)
+	mustContain(t, md, "## Notes\n\n- wrote jk-lock.toml\n- registry.example.org is rate-limiting this network (HTTP 429) (1 refusal)\n",
+		"- `test` tests run on runtime-25: app\n", "- `guard` 3 rules, all clean\n", "## Warnings")
+	if i := strings.Index(md, "## Notes"); i < strings.Index(md, "## Warnings") || strings.Contains(md[i:], "deprecated API") {
+		t.Errorf("a warning stays in Warnings, ahead of the notes:\n%s", md)
+	}
+	var many []string
+	for i := 0; i < maxNoteLines+3; i++ {
+		many = append(many, fmt.Sprintf("note %d", i))
+	}
+	r = record(protocol.JobSucceeded, nil, nil)
+	r.Notes = many
+	mustContain(t, render(r, nil), "- note 19\n- _+3 more — see `details.jsonl`._")
+}

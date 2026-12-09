@@ -21,6 +21,7 @@ const (
 	maxExplanation  = 4000
 	maxErrors       = 40
 	maxWarnings     = 20
+	maxNoteLines    = 20
 	maxWarningLine  = 400
 	maxStackLines   = 24
 	maxSnippetLines = 16
@@ -77,6 +78,7 @@ func Render(rec *Record, tr *TestReport, opt RenderOptions) string {
 		{"Failed steps", v.failedSteps},
 		{"Lock notes", v.lockNotes},
 		{"Warnings", v.warnings},
+		{"Notes", v.notes},
 		{"Members", v.membersTable},
 	}
 	const reserve = 200 // the omitted-sections line and the tokens line
@@ -1012,6 +1014,46 @@ func (v *view) warningLine(d DiagRecord) string {
 	}
 	sb.WriteByte('\n')
 	return sb.String()
+}
+
+// notes is what a person sees only under -v and an agent always: the run's notes, then its notice
+// and info diagnostics (a test runtime chosen, a lock written, a mirror used), one line each.
+func (v *view) notes(limit int) (string, int) {
+	var lines []string
+	for _, n := range v.r.Notes {
+		if n = strings.TrimSpace(n); n != "" {
+			lines = append(lines, "- "+clipOneLine(firstLine(n), maxWarningLine)+"\n")
+		}
+	}
+	for _, d := range v.r.Diagnostics {
+		switch d.Diagnostic.Severity {
+		case protocol.SeverityNotice, protocol.SeverityInfo:
+			if !isTestDiag(d) && !isLockNote(d) {
+				lines = append(lines, v.warningLine(d))
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return "", 0
+	}
+	b := &budget{limit: limit}
+	b.sb.WriteString("## Notes\n\n")
+	shown := 0
+	for _, l := range lines {
+		if shown >= maxNoteLines || !b.fits(l) {
+			break
+		}
+		b.sb.WriteString(l)
+		shown++
+	}
+	if shown == 0 {
+		return "", len(lines)
+	}
+	if left := len(lines) - shown; left > 0 {
+		fmt.Fprintf(&b.sb, "- _+%d more — see `details.jsonl`._\n", left)
+	}
+	b.sb.WriteByte('\n')
+	return b.sb.String(), 0
 }
 
 func (v *view) membersTable(limit int) (string, int) {
