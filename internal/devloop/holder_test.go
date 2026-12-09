@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ func TestListenersNameThisProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := takenBy(port, listeners)
+	h := takenBy(port, listeners, tick, tick)
 	if h == nil || len(ls) == 0 {
 		t.Fatalf("port %d held by this test: listeners %v, takenBy nil", port, ls)
 	}
@@ -49,9 +50,19 @@ func TestListenersNameThisProcess(t *testing.T) {
 		t.Fatal("still() false with the holder listening")
 	}
 	free := freePort(t)
-	if takenBy(free, listeners) != nil {
+	if takenBy(free, listeners, tick, tick) != nil {
 		t.Fatalf("free port %d reported taken", free)
 	}
+}
+
+// tick is the harness's probe, settle and judging interval (probeEvery, holderSettle, loggedTick):
+// a test that waits for nothing to happen waits a few of them, or counts looks at the table.
+const tick = 10 * time.Millisecond
+
+// countLooks counts the looks at the listener table: each still() of a held port is one.
+func countLooks(lookup func(int, bool) ([]listener, error)) (func(int, bool) ([]listener, error), func() int64) {
+	var n atomic.Int64
+	return func(port int, owners bool) ([]listener, error) { n.Add(1); return lookup(port, owners) }, n.Load
 }
 
 func freePort(t *testing.T) int {
@@ -70,22 +81,28 @@ func freePort(t *testing.T) int {
 func TestAppPortTakenIsNotReady(t *testing.T) {
 	port, stopHolder := serve(t, 0, "not the app")
 	h := newHarness(t)
+	lookup, looks := countLooks(listeners)
 	h.onStart = func(p *fakeProc) {
 		if p.label != "the app" || h.proc("the app", 1) != nil {
 			return
 		}
-		time.Sleep(300 * time.Millisecond)
+		// The app binds late (a JVM a while after its start): the probe looks at the held port
+		// three times first, the holder answering all along.
+		from := looks()
+		h.waitFor("three looks at the held port", func() bool { return looks() >= from+3 || h.count(protocol.EvDevReady) > 0 })
 		p.say(fmt.Sprintf("listen tcp 127.0.0.1:%d: bind: address already in use", port))
 		p.exit(1, "exited")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	spec := Spec{App: Probe{URL: fmt.Sprintf("http://localhost:%d/", port), Timeout: 5 * time.Second}}
-	done := run(h, ctx, h.config(spec))
+	c := h.config(spec)
+	c.lookup = lookup
+	done := run(h, ctx, c)
 	<-h.built
 	h.builds <- BuildResult{Program: program()}
 	h.waitFor("app-exited", func() bool { return h.count(protocol.EvAppExited) == 1 })
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(3 * tick)
 	if h.count(protocol.EvDevReady) != 0 {
 		t.Fatalf("dev-ready on another server's answer: %s", h.describe())
 	}
@@ -109,6 +126,7 @@ func TestAppPortTakenIsNotReady(t *testing.T) {
 // An app that binds beside the holder (another address on the same port, as Windows and macOS
 // allow) is a new listener: its answers count.
 func TestAppReadyBesideTheHolder(t *testing.T) {
+	t.Parallel()
 	port, _ := serve(t, 0, "answers")
 	var mu sync.Mutex
 	table := []listener{{id: "other", pid: 42, cmd: "other-server", addr: "0.0.0.0"}}
@@ -116,16 +134,18 @@ func TestAppReadyBesideTheHolder(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := h.config(Spec{App: Probe{URL: fmt.Sprintf("http://localhost:%d/", port), Timeout: 5 * time.Second}})
-	c.lookup = func(int, bool) ([]listener, error) {
+	var looks func() int64
+	c.lookup, looks = countLooks(func(int, bool) ([]listener, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]listener(nil), table...), nil
-	}
+	})
 	done := run(h, ctx, c)
 	<-h.built
 	h.builds <- BuildResult{Program: program()}
 	h.waitFor("the taken note", func() bool { return h.noted("already taken by pid 42 (other-server) on 0.0.0.0") })
-	time.Sleep(300 * time.Millisecond)
+	from := looks()
+	h.waitFor("three looks at the held port", func() bool { return looks() >= from+3 || h.count(protocol.EvDevReady) > 0 })
 	if h.count(protocol.EvDevReady) != 0 {
 		t.Fatalf("dev-ready while only the holder listens: %s", h.describe())
 	}
@@ -141,12 +161,15 @@ func TestAppReadyBesideTheHolder(t *testing.T) {
 // process still holding it (here the first run's listener, left behind) is said, and the next run
 // naming that port is not ready on its answers.
 func TestLoggedPortTakenOnRestart(t *testing.T) {
+	t.Parallel()
 	port, _ := serve(t, 0, "the first run")
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := h.config(Spec{})
 	c.quiet = time.Hour // only the port can make it ready
+	var looks func() int64
+	c.lookup, looks = countLooks(listeners)
 	done := run(h, ctx, c)
 	<-h.built
 	h.builds <- BuildResult{Program: program()}
@@ -158,9 +181,10 @@ func TestLoggedPortTakenOnRestart(t *testing.T) {
 	h.builds <- BuildResult{Program: program()}
 	h.waitFor("the taken note", func() bool { return h.noted(fmt.Sprintf("port %d is already taken by pid %d", port, os.Getpid())) })
 	h.waitFor("the second app", func() bool { return h.proc("the app", 1) != nil })
-	time.Sleep(300 * time.Millisecond) // past a tick with no port named yet
+	time.Sleep(3 * tick) // past a tick with no port named yet
+	from := looks()
 	h.proc("the app", 1).say(fmt.Sprintf("listening on 127.0.0.1:%d", port))
-	time.Sleep(400 * time.Millisecond)
+	h.waitFor("three looks at the held port", func() bool { return looks() >= from+3 || h.count(protocol.EvDevReady) > 1 })
 	if n := h.count(protocol.EvDevReady); n != 1 {
 		t.Fatalf("dev-ready on the leftover listener's answers: %s", h.describe())
 	}
@@ -169,6 +193,7 @@ func TestLoggedPortTakenOnRestart(t *testing.T) {
 }
 
 func TestLocalPort(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]int{
 		"http://localhost:8080/health": 8080,
 		"http://127.0.0.1:3000":        3000,
@@ -187,6 +212,7 @@ func TestLocalPort(t *testing.T) {
 }
 
 func TestProcNetListeners(t *testing.T) {
+	t.Parallel()
 	tcp := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 111 1 0000 100 0 0 10 0
    1: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 222 1 0000 100 0 0 10 0
@@ -205,6 +231,7 @@ func TestProcNetListeners(t *testing.T) {
 }
 
 func TestLsofListeners(t *testing.T) {
+	t.Parallel()
 	out := "p4242\ncnode\nf23\nn*:8080\nf24\nn[::1]:8080\np77\ncjava\nf5\nn127.0.0.1:8080\n"
 	ls := lsofListeners([]byte(out))
 	if len(ls) != 3 || ls[0] != (listener{id: "4242/23", addr: "*:8080", pid: 4242, cmd: "node"}) || ls[2].pid != 77 || ls[2].cmd != "java" {
@@ -213,6 +240,7 @@ func TestLsofListeners(t *testing.T) {
 }
 
 func TestTCPTableListeners(t *testing.T) {
+	t.Parallel()
 	be := func(port int) uint32 { return uint32(port>>8&0xff) | uint32(port&0xff)<<8 }
 	v4 := make([]byte, 4+2*24)
 	binary.LittleEndian.PutUint32(v4, 2)

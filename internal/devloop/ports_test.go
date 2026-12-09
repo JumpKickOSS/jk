@@ -3,6 +3,7 @@ package devloop
 import "testing"
 
 func TestLoggedPort(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		line string
 		want int

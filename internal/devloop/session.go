@@ -116,9 +116,12 @@ type Config struct {
 
 	AppGrace, SidecarGrace time.Duration
 	// Clock hooks for tests.
-	after  func(time.Duration) <-chan time.Time
-	quiet  time.Duration                                   // QuietReady
-	lookup func(port int, owners bool) ([]listener, error) // listeners
+	after      func(time.Duration) <-chan time.Time
+	quiet      time.Duration                                   // QuietReady
+	lookup     func(port int, owners bool) ([]listener, error) // listeners
+	every      time.Duration                                   // probeEvery
+	settle     time.Duration                                   // holderSettle
+	loggedTick time.Duration                                   // loggedTick
 }
 
 // ErrStopping is the cause a session ends with when jkd stops.
@@ -235,6 +238,15 @@ func Run(ctx context.Context, c Config) error {
 	}
 	if c.lookup == nil {
 		c.lookup = listeners
+	}
+	if c.every <= 0 {
+		c.every = probeEvery
+	}
+	if c.settle <= 0 {
+		c.settle = holderSettle
+	}
+	if c.loggedTick <= 0 {
+		c.loggedTick = loggedTick
 	}
 	if c.AppName == "" {
 		c.AppName = "app"

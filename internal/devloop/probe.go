@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-// probeEvery is how often a URL probe asks.
+// probeEvery is how often a URL probe asks, and how often a port held before the start is looked
+// at again (Config.every).
 const probeEvery = 250 * time.Millisecond
 
 // answers reports whether rawURL answers 2xx or 3xx now. A localhost URL is tried on 127.0.0.1 and

@@ -30,6 +30,7 @@ func devTable(t *testing.T, toml string) (workspace.Table, string) {
 
 // The hotel example's table, every key of the Java-only jk's shape, and the file's order.
 func TestParse(t *testing.T) {
+	t.Parallel()
 	tb, dir := devTable(t, `
 name = "w"
 [dev]
@@ -69,6 +70,7 @@ docs = { command = "mkdocs serve", restart = "on-exit", ready-timeout = 5 }
 
 // Every key outside the shape is refused by name, with where; so are malformed values.
 func TestParseRefuses(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ toml, want string }{
 		{"[dev]\nwatch = [\"src\"]", "jk.toml:3:1: [dev] unknown key `watch`"},
 		{"[dev.sidecars]\ndb = { command = \"pg\", healthcheck = \"x\" }", "[dev.sidecars.db] unknown key `healthcheck`"},
@@ -92,6 +94,7 @@ func TestParseRefuses(t *testing.T) {
 }
 
 func TestSplitCommand(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string][]string{
 		`npm run dev`:                           {"npm", "run", "dev"},
 		`  a   "b c"  'd e' `:                   {"a", "b c", "d e"},
@@ -110,6 +113,7 @@ func TestSplitCommand(t *testing.T) {
 
 // A member's table lays over the root's, name by name, keeping the root's order.
 func TestMerge(t *testing.T) {
+	t.Parallel()
 	root := Spec{Sidecars: []Sidecar{{Name: "db", Argv: []string{"a"}}, {Name: "web", Argv: []string{"b"}}}, App: Probe{URL: "http://root"}}
 	mod := Spec{Sidecars: []Sidecar{{Name: "web", Argv: []string{"c"}}, {Name: "docs", Argv: []string{"d"}}}}
 	got := Merge(root, mod)

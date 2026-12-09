@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,6 +117,7 @@ func (h *harness) config(spec Spec) Config {
 		Spec: spec, Env: []string{"PATH=/bin", "JK_GITHUB_TOKEN=sekrit", "KEEP=1"}, Dir: "/w", AppName: "api",
 		Debounce: 5 * time.Millisecond, Build: h.build, Watch: chanWatch(h.changes), Emit: h.emit, Launch: h.launch,
 		AppGrace: time.Millisecond, SidecarGrace: time.Millisecond, quiet: 5 * time.Millisecond,
+		every: tick, settle: tick, loggedTick: tick,
 	}
 }
 
@@ -202,6 +204,7 @@ func run(h *harness, ctx context.Context, c Config) chan error {
 // (without jk's secrets, with the sidecars' URLs); dev-ready follows; cancelling stops the app
 // first and then the sidecars in reverse start order, and Run returns the cause.
 func TestSessionStartsInOrderAndStopsInReverse(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	spec := Spec{Sidecars: []Sidecar{
 		patternCar("db", "listening", true),
@@ -251,6 +254,7 @@ func TestSessionStartsInOrderAndStopsInReverse(t *testing.T) {
 // A sidecar whose probe times out fails the session with its last lines; the app never starts,
 // and the sidecar is stopped.
 func TestSidecarNotReadyFailsTheSession(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	car := patternCar("db", "never", true)
 	car.Probe.Timeout = 30 * time.Millisecond
@@ -274,6 +278,7 @@ func TestSidecarNotReadyFailsTheSession(t *testing.T) {
 // A sidecar that exits before its probe passes fails the session, saying so; one whose command
 // cannot start fails it at once.
 func TestSidecarExitBeforeReady(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.onStart = func(p *fakeProc) { p.say("port 5432 in use"); p.exit(1, "exited") }
 	done := run(h, context.Background(), h.config(Spec{Sidecars: []Sidecar{patternCar("db", "listening", true)}}))
@@ -295,6 +300,7 @@ func TestSidecarExitBeforeReady(t *testing.T) {
 // it and starts the new one, and dev-ready is said again (the app is the front door); a no-op
 // build restarts nothing.
 func TestRebuildRestartsOnlyOnSuccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -343,6 +349,7 @@ func TestRebuildRestartsOnlyOnSuccess(t *testing.T) {
 
 // The first build failing starts nothing until a build succeeds; the sidecars keep running.
 func TestFirstBuildFailsThenSucceeds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -369,6 +376,7 @@ func TestFirstBuildFailsThenSucceeds(t *testing.T) {
 
 // Changes during a build are built once it ends.
 func TestChangeDuringBuildBuildsAgain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -387,6 +395,7 @@ func TestChangeDuringBuildBuildsAgain(t *testing.T) {
 
 // jkd stopping ends the session as a cancel does, every process stopped.
 func TestDaemonStoppingEndsTheSession(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	stopping := make(chan struct{})
 	c := h.config(Spec{Sidecars: []Sidecar{patternCar("db", "up", false)}})
@@ -409,6 +418,7 @@ func TestDaemonStoppingEndsTheSession(t *testing.T) {
 // A client gone mid-build (the request cancelled) cancels the build and stops the sidecars: Run
 // returns only once the build has ended.
 func TestCancelDuringFirstBuild(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onStart = func(p *fakeProc) { p.say("up") }
@@ -425,6 +435,7 @@ func TestCancelDuringFirstBuild(t *testing.T) {
 
 // The app exiting on its own is reported; the next successful build starts it again.
 func TestAppExitIsReported(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -445,13 +456,27 @@ func TestAppExitIsReported(t *testing.T) {
 // The app's own probe gates dev-ready, after every restart; a probe that fails is said, the
 // session goes on.
 func TestAppProbe(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	// 500 ms, not 50: on CI's Windows runner the probe ran out before the test's line, said some
-	// 10 ms after the start, was read (run 47573996695: "not ready after 50ms", then the line).
+	// The probe's deadline is the test's to fire: the first run's never comes (on CI's Windows
+	// runner a real 50 ms ran out before the test's line, run 47573996695), the second's at once.
 	spec := Spec{App: Probe{Pattern: regexp.MustCompile(`Started \w+`), Timeout: 500 * time.Millisecond}}
-	done := run(h, ctx, h.config(spec))
+	c := h.config(spec)
+	var deadlines atomic.Int32
+	c.after = func(d time.Duration) <-chan time.Time {
+		if d != spec.App.Timeout {
+			return time.After(d)
+		}
+		if deadlines.Add(1) == 1 {
+			return nil
+		}
+		fired := make(chan time.Time, 1)
+		fired <- time.Now()
+		return fired
+	}
+	done := run(h, ctx, c)
 	<-h.built
 	h.builds <- BuildResult{Program: program()}
 	h.waitFor("the app", func() bool { return h.proc("the app", 0) != nil })
@@ -474,6 +499,7 @@ func TestAppProbe(t *testing.T) {
 
 // restart = "on-exit" restarts with backoff and gives up after MaxRestarts failures in a row.
 func TestSidecarRestartOnExit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -524,6 +550,7 @@ func TestSidecarRestartOnExit(t *testing.T) {
 
 // A sidecar's exit with restart = "never" is reported once and the session goes on.
 func TestSidecarExitNever(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -544,6 +571,7 @@ func TestSidecarExitNever(t *testing.T) {
 
 // Every exported URL reaches every other process: JK_DEV_<NAME>_URL.
 func TestURLExports(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -565,6 +593,7 @@ func TestURLExports(t *testing.T) {
 // The environment: .env files beneath the shell (the shell wins), the overlay on top, jk's own
 // secrets never, from any of them.
 func TestEnv(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	root, mod := filepath.Join(dir, ".env"), filepath.Join(dir, "m.env")
 	_ = os.WriteFile(root, []byte("A=root\nB=root\nJK_CACHE_REMOTE_TOKEN=x\n"), 0o600)
@@ -593,6 +622,7 @@ func TestEnv(t *testing.T) {
 // With no [dev] probe the app is ready once a port it logs answers, and that address is the front
 // door: http://localhost:<port>.
 func TestAppURLFromLoggedPort(t *testing.T) {
+	t.Parallel()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -630,6 +660,7 @@ func TestAppURLFromLoggedPort(t *testing.T) {
 // that serves nothing: before its first line it gets SilentFactor times as long, and the port it
 // then logs is its address.
 func TestSilentStartIsNotQuiet(t *testing.T) {
+	t.Parallel()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -664,6 +695,7 @@ func TestSilentStartIsNotQuiet(t *testing.T) {
 }
 
 func TestStartedWithoutPort(t *testing.T) {
+	t.Parallel()
 	t0 := time.Unix(1000, 0)
 	q := time.Second
 	for _, c := range []struct {
@@ -685,6 +717,7 @@ func TestStartedWithoutPort(t *testing.T) {
 // A first build that fails on the project's configuration ends the session (no save would mend
 // it); a later one is a failed build like any other.
 func TestConfigFailure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.onStart = func(p *fakeProc) { p.say("up") }
 	done := run(h, context.Background(), h.config(Spec{Sidecars: []Sidecar{patternCar("db", "up", false)}}))

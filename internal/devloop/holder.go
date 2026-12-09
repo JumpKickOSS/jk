@@ -30,6 +30,7 @@ type held struct {
 	// lookup is the OS's listener table (listeners); err when it cannot be read, and then the
 	// port is held for as long as it answers.
 	lookup func(port int, owners bool) ([]listener, error)
+	every  time.Duration // probeEvery: how often still looks
 	// The last answer of still and when it was given: a probe asks every 50 ms at first, and a
 	// look at the table can be a process (lsof).
 	at   time.Time
@@ -42,18 +43,19 @@ const holderSettle = 250 * time.Millisecond
 
 // takenBy reports who listens on port before the app starts: nil when nobody does (the common
 // case costs one look at the OS's table, or one refused connection where there is none to read).
-func takenBy(port int, lookup func(int, bool) ([]listener, error)) *held {
+// A listener is given settle (holderSettle) to go; the holder found is looked at every every.
+func takenBy(port int, lookup func(int, bool) ([]listener, error), settle, every time.Duration) *held {
 	if port <= 0 {
 		return nil
 	}
-	deadline := time.Now().Add(holderSettle)
+	deadline := time.Now().Add(settle)
 	for {
 		ls, err := lookup(port, false)
 		if err != nil {
 			if !PortAnswers(port) {
 				return nil
 			}
-			return &held{port: port, lookup: lookup}
+			return &held{port: port, lookup: lookup, every: every}
 		}
 		if len(ls) == 0 {
 			return nil
@@ -62,19 +64,19 @@ func takenBy(port int, lookup func(int, bool) ([]listener, error)) *held {
 			if named, err := lookup(port, true); err == nil && len(named) > 0 {
 				ls = named
 			}
-			return &held{port: port, before: ls, lookup: lookup}
+			return &held{port: port, before: ls, lookup: lookup, every: every}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
 // still reports whether the port is still held by the listeners found before the start, looking
-// at most every probeEvery. Only the goroutine that awaits the app's readiness calls it.
+// at most every h.every. Only the goroutine that awaits the app's readiness calls it.
 func (h *held) still() bool {
 	if h == nil {
 		return false
 	}
-	if !h.at.IsZero() && time.Since(h.at) < probeEvery {
+	if !h.at.IsZero() && time.Since(h.at) < h.every {
 		return h.last
 	}
 	h.last, h.at = h.look(), time.Now()

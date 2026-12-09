@@ -190,7 +190,7 @@ func (s *session) await(r *running, p Probe, alive time.Duration, what string) s
 		}
 	case p.URL != "":
 		// Briskly at first (an application restarted after a one-line edit is up in well under a
-		// second), then every probeEvery.
+		// second), then every probeEvery (s.c.every).
 		start := time.Now()
 		for {
 			if h != nil && !h.still() {
@@ -199,9 +199,9 @@ func (s *session) await(r *running, p Probe, alive time.Duration, what string) s
 			if h == nil && answers(s.ctx, p.URL) && !exitedNow(r) {
 				return ""
 			}
-			every := probeEvery
+			every := s.c.every
 			if time.Since(start) < 2*time.Second {
-				every = probeEvery / 5
+				every = s.c.every / 5
 			}
 			select {
 			case <-time.After(every):
@@ -255,7 +255,7 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 		port = s.lastPort
 		s.mu.Unlock()
 	}
-	if r.held = takenBy(port, s.c.lookup); r.held != nil {
+	if r.held = takenBy(port, s.c.lookup, s.c.settle, s.c.every); r.held != nil {
 		s.note(r.held.takenNote())
 	}
 	spec := ProcSpec{
@@ -320,13 +320,16 @@ func StartedWithoutPort(started, last, now time.Time, quiet time.Duration) bool 
 	return now.Sub(last) >= quiet
 }
 
+// loggedTick is how often an application with no [dev] probe is judged (awaitLogged).
+const loggedTick = 100 * time.Millisecond
+
 // awaitLogged is the readiness of an application with no [dev] probe, as MCP's run start judges
 // it: ready once a port it logs answers (its address, http://localhost:<port>, is the front door
 // when no sidecar is), or once it has named no port and StartedWithoutPort says so. A port it names
 // that never answers within DefaultReadyTimeout is said, and the app counts as ready without an
 // address.
 func (s *session) awaitLogged(gen int, r *running) {
-	tick := time.NewTicker(100 * time.Millisecond)
+	tick := time.NewTicker(s.c.loggedTick)
 	defer tick.Stop()
 	deadline := time.Now().Add(DefaultReadyTimeout)
 	h := r.held
