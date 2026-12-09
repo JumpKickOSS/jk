@@ -1,0 +1,42 @@
+== ansi: jk new -t library -U com.acme demo-ansi
+exit 0
+-- stdout
+
+\e[38;2;255;255;255;48;2;0;125;73m ✓ New Project  \e[0m Applied template library (8 files) → demo-ansi
+  agents: claude, cursor, agy, codex, copilot \e[38;2;84;110;122m(10 files)\e[0m
+  \e[38;2;84;110;122mnote: \e[0mAgents ignore AGENTS.md and .mcp.json until you trust this folder
+  \e[38;2;84;110;122mnote: \e[0mClaude Code may run jk's read, build, test and code verbs unasked
+  \e[38;2;84;110;122mnote: \e[0mCodex reads .codex/ once trusted; review a new hook in /hooks
+  \e[38;2;84;110;122mnote: \e[0mCopilot CLI keeps MCP servers in your home: jk agents -g registers jk
+
+== plain: jk new -t library -U com.acme demo-plain --no-ansi
+exit 0
+-- stdout
+
+jk: + New Project > Applied template library (8 files) -> demo-plain
+  agents: claude, cursor, agy, codex, copilot (10 files)
+  note: Agents ignore AGENTS.md and .mcp.json until you trust this folder
+  note: Claude Code may run jk's read, build, test and code verbs unasked
+  note: Codex reads .codex/ once trusted; review a new hook in /hooks
+  note: Copilot CLI keeps MCP servers in your home: jk agents -g registers jk
+
+== jsonl: jk new -t library -U com.acme demo-jsonl -O jsonl
+exit 0
+-- stdout
+{"agents":{"changes":[{"change":"updated","file":"AGENTS.md"},{"change":"created","file":"CLAUDE.md"},{"change":"created","file":".mcp.json"},{"change":"created","file":".claude/settings.json"},{"change":"created","file":".cursor/mcp.json"},{"change":"created","file":".cursor/rules/jk.mdc"},{"change":"created","file":".agents/rules/jk.md"},{"change":"created","file":".codex/config.toml"},{"change":"created","file":".codex/hooks.json"},{"change":"created","file":".github/hooks/jk.json"}],"notes":["Agents ignore AGENTS.md and .mcp.json until you trust this folder","Claude Code may run jk's read, build, test and code verbs unasked","Codex reads .codex/ once trusted; review a new hook in /hooks","Copilot CLI keeps MCP servers in your home: jk agents -g registers jk"],"root":"<TOP>/demo-jsonl","wired":["claude","cursor","agy","codex","copilot"]},"dir":"<TOP>/demo-jsonl","files":[".gitignore","AGENTS.md","README.md","jk-guards.toml","jk.toml","src/main/java/com/acme/Greeter.java","src/main/java/com/acme/package-info.java","src/test/java/com/acme/GreeterTest.java"],"pack":"java","schema":1,"template":"library","type":"new"}
+== ansi: jk pack list
+exit 0
+-- stdout
+
+ \e[38;2;207;216;220mjava\e[0m\e[38;2;84;110;122m.......:\e[0m \e[38;2;236;239;241mcomplete\e[0m
+
+== plain: jk pack list --no-ansi
+exit 0
+-- stdout
+
+ java.......: complete
+
+== jsonl: jk pack list -O jsonl
+exit 0
+-- stdout
+{"dir":"<PACKS>/java","pack":"java","schema":1,"state":"complete","type":"pack"}
