@@ -1,0 +1,143 @@
+package main
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
+)
+
+// flagVerbs are the verbs the flag discipline runs, each against a daemon that answers what it
+// serves and an empty object for everything else: so each verb renders an answer or fails, and
+// both paths are held to the rules.
+var flagVerbs = [][]string{
+	{"version"}, {"status"}, {"daemon", "status"}, {"ping"}, {"storage"}, {"cache", "usage"}, {"cache", "dir"},
+	{"config"}, {"env"}, {"doctor"}, {"jobs"}, {"agents"}, {"toolchain", "list"}, {"toolchain", "verify"},
+	{"code", "status"}, {"code", "find", "Add"}, {"selective"}, {"clean"}, {"stats"}, {"history"}, {"flaky"},
+	{"slowest"}, {"decide"}, {"trust", "list"}, {"pack", "list"}, {"self", "status"}, {"template", "list"},
+	{"wrapper"}, {"new", "demo"}, {"import"}, {"build"}, {"test"}, {"explain", "x"}, {"cancel", "x"},
+	{"nosuchverb"}, {"build", "--nosuchflag"}, {"deps", "tree"},
+}
+
+// located is a diagnostic in the compiler's shape: path:line:col: severity: message.
+var located = regexp.MustCompile(`^\S+:\d+:\d+: (error|warning|notice|info): `)
+
+// flagAnswers make the verbs that print notes print them.
+var flagAnswers = map[string]any{
+	"toolchains/list": protocol.ToolchainsResult{Kinds: []string{"go"},
+		Installs: []protocol.ToolchainInstall{{Kind: "go", Identity: "1.25.0", Version: "1.25.0", Source: "path:go", Home: "/opt/go"}},
+		Notes:    []string{"a toolchain note"}},
+	"workspace/clean": protocol.CleanResult{Root: "/contract/ws", Removed: []protocol.CleanedPath{{Path: "/contract/ws/out", Bytes: 10, Files: 1}},
+		Bytes: 10, Note: "caches kept"},
+	"graph/status": protocol.GraphStatusResult{Workspace: "/contract/ws", State: "none", Note: "a graph note"},
+	"graph/find":   protocol.GraphFindResult{Pattern: "Add", Text: "1 match\n" + protocol.GraphCompleteLine + "every file read.", Complete: true, Note: "tier exact"},
+}
+
+// Every verb under each global output flag: -O jsonl prints only JSON lines on stdout and nothing
+// on stderr (a failure, a usage error and a hint are records too); -q prints no hint; --no-ansi
+// and every other mode off a terminal print no escape and no line over 80 columns; a terminal
+// takes its colour; the notes a verb has are hints, shown without -q.
+func TestFlagDiscipline(t *testing.T) {
+	modes := []struct {
+		name  string
+		flags []string
+		tty   bool
+	}{
+		{"plain", nil, false},
+		{"tty", nil, true},
+		{"quiet", []string{"-q"}, true},
+		{"quiet plain", []string{"-q", "--no-ansi"}, false},
+		{"verbose", []string{"-v", "--no-ansi"}, false},
+		{"agent", []string{"-a"}, false},
+		{"no-ansi", []string{"--no-ansi"}, true},
+		{"no-progress", []string{"--no-progress"}, true},
+		{"jsonl", []string{"-O", "jsonl"}, false},
+		{"jsonl tty", []string{"-O", "jsonl"}, true},
+	}
+	for _, verb := range flagVerbs {
+		for _, m := range modes {
+			name := strings.Join(verb, " ") + " " + m.name
+			h := newHarness(t, map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"})
+			h.d.answers = flagAnswers
+			h.d.agentNotes = []string{"Agents ignore AGENTS.md until you trust this folder"}
+			h.d.running = true
+			h.c.terminal = output.Fixed{Out: m.tty, Err: m.tty, Columns: 80}
+			ws := t.TempDir()
+			h.c.getwd = func() (string, error) { return ws, nil }
+			writeFile(t, filepath.Join(ws, "jk.toml"), "name = \"ws\"\n")
+			h.c.environ = func() []string { return []string{"JK_HOME=" + h.c.homeDir, "HOME=" + ws} }
+			argv := append(append([]string{}, verb...), m.flags...)
+			h.run(argv...)
+			out, errs := h.out.String(), h.err.String()
+			both := out + errs
+			switch {
+			case strings.Contains(m.name, "jsonl"):
+				if strings.TrimSpace(errs) != "" {
+					t.Errorf("%s: stderr under -O jsonl: %q", name, errs)
+				}
+				for _, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+					var rec map[string]any
+					if l == "" && out == "" {
+						continue
+					}
+					if err := json.Unmarshal([]byte(l), &rec); err != nil || rec["type"] == nil {
+						t.Errorf("%s: a stdout line that is no record: %q", name, l)
+					}
+				}
+				continue
+			case m.tty && !strings.Contains(m.name, "no-ansi"):
+				// A terminal: colour is allowed; the line budget is the plain mode's to keep.
+			default:
+				if strings.Contains(both, "\x1b") {
+					t.Errorf("%s: an escape off a terminal or under --no-ansi:\n%s", name, both)
+				}
+				for _, l := range strings.Split(both, "\n") {
+					if located.MatchString(l) {
+						continue // a compiler's own words at a file and line: never cut
+					}
+					if c := term.Columns(l); c > tui.PlainBudget {
+						t.Errorf("%s: a line of %d columns: %q", name, c, l)
+					}
+				}
+			}
+			if strings.HasPrefix(m.name, "quiet") && strings.Contains(term.StripANSI(both), "note: ") {
+				t.Errorf("%s: a hint under -q:\n%s", name, both)
+			}
+		}
+	}
+}
+
+// The verbs with notes show them as hints, so the -q check above is not empty; -O jsonl carries
+// each note's text.
+func TestFlagDisciplineHintsShow(t *testing.T) {
+	for _, tc := range []struct {
+		verb []string
+		note string
+	}{{[]string{"agents"}, "Agents ignore AGENTS.md"}, {[]string{"toolchain", "list"}, "a toolchain note"}, {[]string{"clean"}, "caches kept"},
+		{[]string{"code", "status"}, "a graph note"}, {[]string{"code", "find", "Add"}, "tier exact"}} {
+		verb := tc.verb
+		h := newHarness(t, nil)
+		h.d.answers = flagAnswers
+		h.d.agentNotes = []string{"Agents ignore AGENTS.md until you trust this folder"}
+		ws := t.TempDir()
+		h.c.getwd = func() (string, error) { return ws, nil }
+		h.run(verb...)
+		if !strings.Contains(h.out.String(), "  note: "+tc.note) {
+			t.Errorf("%v shows no hint:\n%s%s", verb, h.out.String(), h.err.String())
+		}
+		h = newHarness(t, nil)
+		h.d.answers = flagAnswers
+		h.d.agentNotes = []string{"Agents ignore AGENTS.md until you trust this folder"}
+		h.c.getwd = func() (string, error) { return ws, nil }
+		h.run(append(verb, "-O", "jsonl")...)
+		if !strings.Contains(h.out.String(), tc.note) {
+			t.Errorf("%v -O jsonl lacks %q:\n%s", verb, tc.note, h.out.String())
+		}
+	}
+}

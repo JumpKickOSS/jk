@@ -80,10 +80,13 @@ func (c *client) cmdTasksList(ctx context.Context, inv *args.Invocation) int {
 	}
 	if !d.Machine {
 		con.Out(tb.Lines(con.OutTheme())...)
-		con.Out(con.OutTheme().Dim("a verb runs the steps of its stages: build compile..package, test adds test; `jk tasks inspect <step>` says why one ran"))
+		con.Hint(tasksHint)
 	}
 	return tui.ExitOK
 }
+
+// tasksHint follows the steps' table.
+const tasksHint = "`jk tasks inspect <step>` says why a step ran"
 
 func (c *client) cmdTasksInspect(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)

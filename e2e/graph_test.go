@@ -88,7 +88,7 @@ func TestCodeGraphOnRepository(t *testing.T) {
 	landed := waitExact(t, e, dir, 5*time.Minute)
 	t.Logf("exact pass landed %v after the first answer", landed.Round(time.Millisecond))
 
-	r = e.jk(dir, "code", "usages", "Store.PutBytes")
+	r = e.jk(dir, "code", "usages", "Store.PutBytes", "-v") // -v: the complete answer says so
 	t.Logf("usages %v:\n%s", r.wall.Round(time.Millisecond), r.stdout)
 	if r.code != 0 || !strings.Contains(r.stdout, "Complete: a type checker read every file") || !strings.Contains(r.stdout, "tier exact") {
 		passLog(t, e.home) // which platform passes ran, and what they said

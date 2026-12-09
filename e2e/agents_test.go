@@ -62,7 +62,7 @@ func TestAgentsWiring(t *testing.T) {
 			t.Errorf("%s not written", f)
 		}
 	}
-	if r := e.jk(dir, "agents", "--all"); r.code != 0 || !strings.Contains(r.stdout, "already wired") {
+	if r := e.jk(dir, "agents", "--all"); r.code != 0 || !strings.Contains(r.stdout, "Already wired") {
 		t.Errorf("second jk agents: %s", r)
 	}
 

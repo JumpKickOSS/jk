@@ -5,7 +5,9 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/protocol"
 )
 
 // Console is a command's two human streams under jk's blank-line envelope: exactly one blank line
@@ -23,6 +25,11 @@ type Console struct {
 	script bool
 	// Bare drops the envelope on both streams: an agent reads the lines, not the spacing.
 	bare bool
+	// quiet drops hints (-q).
+	quiet bool
+	// machine, under -O jsonl, takes every line as a record on stdout: the stream parses, and
+	// stderr carries no prose.
+	machine *output.Printer
 }
 
 // NewConsole writes human lines to out and err, each painted for its theme.
@@ -50,11 +57,98 @@ func (c *Console) Bare() {
 	c.mu.Unlock()
 }
 
+// Quiet drops hints: -q asks for the verb's answer, its errors and its warnings only.
+func (c *Console) Quiet() {
+	c.mu.Lock()
+	c.quiet = true
+	c.mu.Unlock()
+}
+
+// Machine makes every line a record on p (-O jsonl): a "message" record for a line, a "hint"
+// record for a hint, an "error" record for Fail, each with its text in plain ASCII.
+func (c *Console) Machine(p *output.Printer) {
+	c.mu.Lock()
+	c.machine = p
+	c.mu.Unlock()
+}
+
 // Out writes lines to stdout, opening the envelope first.
 func (c *Console) Out(lines ...string) { c.write(c.out, c.outTheme, lines) }
 
 // Err writes lines to stderr, opening the envelope first.
 func (c *Console) Err(lines ...string) { c.write(c.err, c.errTheme, lines) }
+
+// Hint writes each text as a Hint on stdout; nothing under Quiet.
+func (c *Console) Hint(texts ...string) { c.hint(c.out, c.outTheme, texts) }
+
+// ErrHint writes each text as a Hint on stderr (beside a payload on stdout); nothing under Quiet.
+func (c *Console) ErrHint(texts ...string) { c.hint(c.err, c.errTheme, texts) }
+
+func (c *Console) hint(w io.Writer, t Theme, texts []string) {
+	c.mu.Lock()
+	quiet, machine := c.quiet, c.machine
+	c.mu.Unlock()
+	if machine != nil {
+		for _, s := range texts {
+			_ = machine.Emit("hint", output.F("text", plainText(s)))
+		}
+		return
+	}
+	if quiet || len(texts) == 0 {
+		return
+	}
+	lines := make([]string, len(texts))
+	for i, s := range texts {
+		lines[i] = Hint(t, s)
+	}
+	c.write(w, t, lines)
+}
+
+// Fail says the verb failed: the title's failure chip and msg on stderr, or an "error" record
+// under Machine. Every verb's failure goes through it, so -O jsonl reads it as a record.
+func (c *Console) Fail(title, msg string) {
+	c.mu.Lock()
+	machine := c.machine
+	c.mu.Unlock()
+	if machine != nil {
+		_ = machine.Emit("error", output.F("title", title), output.F("message", plainText(msg)))
+		return
+	}
+	c.Err(Chip(c.errTheme, IconCross, Fail, title, msg))
+}
+
+// Warn is a warning the person must act on: the title's warning chip and msg on stderr, or a
+// "warning" record under Machine. Quiet keeps it.
+func (c *Console) Warn(title, msg string) {
+	c.mu.Lock()
+	machine := c.machine
+	c.mu.Unlock()
+	if machine != nil {
+		_ = machine.Emit("warning", output.F("title", title), output.F("message", plainText(msg)))
+		return
+	}
+	c.Err(Chip(c.errTheme, IconBang, Warning, title, msg))
+}
+
+// Diagnostic shows a diagnostic of a verb that runs no job, as a job's are shown (RenderDiagnostic)
+// on stderr, through the human gate (an info one only under verbose); under Machine a
+// "diagnostic" record carries it whole, whatever its severity.
+func (c *Console) Diagnostic(d protocol.Diagnostic, verbose bool) {
+	c.mu.Lock()
+	machine := c.machine
+	c.mu.Unlock()
+	if machine != nil {
+		_ = machine.EmitObject("diagnostic", d)
+		return
+	}
+	if !humanSees(d.Severity, verbose) {
+		return
+	}
+	c.Err(RenderDiagnostic(c.errTheme, "", "", d)...)
+}
+
+// plainText is s without escapes, in ASCII: what a record carries of a line painted for a person.
+func plainText(s string) string { return PlainASCII(term.StripANSI(s)) }
 
 // Begin opens the envelope without writing a line (a live region is about to paint on out).
 func (c *Console) Begin() {
@@ -74,6 +168,16 @@ func (c *Console) open(w io.Writer) {
 func (c *Console) write(w io.Writer, t Theme, lines []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.machine != nil {
+		stream := "out"
+		if w == c.err {
+			stream = "err"
+		}
+		for _, l := range lines {
+			_ = c.machine.Emit("message", output.F("stream", stream), output.F("text", plainText(l)))
+		}
+		return
+	}
 	c.open(w)
 	var b strings.Builder
 	for _, l := range lines {

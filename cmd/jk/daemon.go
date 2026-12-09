@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -190,7 +191,7 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 		t := con.OutTheme()
 		msg := "Daemon is not running"
 		if !errors.Is(err, ErrNotRunning) {
-			msg = "Daemon is not answering: " + err.Error()
+			msg = notAnswering(err)
 		}
 		lines := []string{tui.Chip(t, tui.IconStop, tui.Work, "Daemon", msg)}
 		if unit != nil {
@@ -202,7 +203,7 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 	defer conn.Close()
 	var s protocol.StatusResult
 	if err := conn.Call(ctx, "daemon/status", protocol.StatusParams{}, &s); err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", errText(err)))
+		con.Fail("Daemon", errText(err))
 		return tui.ExitSoftware
 	}
 	unit := c.unitStatus(ctx)
@@ -391,7 +392,7 @@ func (c *client) cmdStart(ctx context.Context, inv *args.Invocation) int {
 	}
 	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", err.Error()))
+		con.Fail("Daemon", err.Error())
 		return tui.ExitSoftware
 	}
 	defer d.Close()
@@ -422,6 +423,16 @@ type stopOutcome struct {
 	notRunning bool
 }
 
+// notAnswering is what a dial that found a daemon but got no service says: the refusal of one
+// that runs and will not serve this client (its own words: why, and what to do), else that it
+// does not answer.
+func notAnswering(err error) string {
+	if errors.Is(err, transport.ErrRefused) {
+		return "Daemon refuses this jk: " + err.Error()
+	}
+	return "Daemon is not answering: " + err.Error()
+}
+
 // stop asks the daemon to stop: drain (finish running jobs) or now. With watch set and jobs still
 // running it shows the live drain view until the daemon exits or Ctrl-X stops it now.
 func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch bool) stopOutcome {
@@ -430,7 +441,7 @@ func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch boo
 		if errors.Is(err, ErrNotRunning) {
 			return stopOutcome{msg: "not running", ok: true, notRunning: true}
 		}
-		return stopOutcome{msg: "Daemon is not answering: " + err.Error()}
+		return stopOutcome{msg: notAnswering(err)}
 	}
 	defer d.Close()
 	mode := "drain"
@@ -553,7 +564,7 @@ func (c *client) cmdStop(ctx context.Context, inv *args.Invocation) int {
 	c.stopUnit(ctx, con, r)
 	switch {
 	case !r.ok:
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", r.msg))
+		con.Fail("Daemon", r.msg)
 		return tui.ExitFailure
 	case r.abandoned:
 		return tui.ExitInterrupted
@@ -570,18 +581,18 @@ func (c *client) cmdRestart(ctx context.Context, inv *args.Invocation) int {
 	con := c.console(c.decide(inv, false))
 	defer con.Close()
 	if r := c.stop(ctx, false, con, false); !r.ok {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", r.msg))
+		con.Fail("Daemon", r.msg)
 		return tui.ExitFailure
 	}
 	// An installed unit restarts through its manager: the old daemon (draining now, the
 	// election released) gets the stop signal and its grace, and the manager starts the new one.
 	if _, err := c.restartUnit(ctx); err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", err.Error()))
+		con.Fail("Daemon", err.Error())
 		return tui.ExitSoftware
 	}
 	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", err.Error()))
+		con.Fail("Daemon", err.Error())
 		return tui.ExitSoftware
 	}
 	defer d.Close()
@@ -597,14 +608,14 @@ func (c *client) cmdPing(ctx context.Context, inv *args.Invocation) int {
 	defer con.Close()
 	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Ping", err.Error()))
+		con.Fail("Ping", err.Error())
 		return tui.ExitSoftware
 	}
 	defer d.Close()
 	now := c.clock()
 	start := now()
 	if err := d.Call(ctx, "ping", protocol.PingParams{}, &protocol.PingResult{}); err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Ping", errText(err)))
+		con.Fail("Ping", errText(err))
 		return tui.ExitSoftware
 	}
 	rtt := now().Sub(start)

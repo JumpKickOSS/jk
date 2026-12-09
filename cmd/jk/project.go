@@ -11,6 +11,7 @@ import (
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -137,7 +138,7 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 	con := c.console(d)
 	defer con.Close()
 	if r := newRefusal(inv); r != "" {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, title, r))
+		con.Fail(title, r)
 		return tui.ExitUsage
 	}
 	cwd, err := c.jobDir(inv)
@@ -148,7 +149,7 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 	for _, kv := range inv.Values("param") {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok || strings.TrimSpace(k) == "" {
-			con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, title, "--param expects key=value, got: "+kv))
+			con.Fail(title, "--param expects key=value, got: "+kv)
 			return tui.ExitUsage
 		}
 		params[strings.TrimSpace(k)] = v
@@ -227,17 +228,6 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 		}
 		return tui.ExitOK
 	}
-	t := con.OutTheme()
-	var lines []string
-	if wired != nil {
-		lines = append(lines, wiredSummary(t, wired, c.boolSetting(inv, "verbose"))...)
-		for _, n := range wired.Notes {
-			lines = append(lines, tui.Hint(t, n))
-		}
-	}
-	for _, n := range r.Notes {
-		lines = append(lines, tui.Hint(t, n))
-	}
 	msg := fmt.Sprintf("Applied template %s (%d files) → %s", r.Template, len(r.Files), rel)
 	chip := "New Project"
 	if r.Workspace != "" {
@@ -245,7 +235,11 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 		msg += ", listed in " + relWithin(cwd, filepath.Join(r.Workspace, "jk.toml"))
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, chip, msg))
-	con.Out(lines...)
+	if wired != nil {
+		con.Out(wiredSummary(con.OutTheme(), wired, c.boolSetting(inv, "verbose"))...)
+		con.Hint(wired.Notes...)
+	}
+	con.Hint(r.Notes...)
 	return tui.ExitOK
 }
 
@@ -326,8 +320,14 @@ func (c *client) cmdTemplateList(ctx context.Context, inv *args.Invocation) int 
 	for _, t := range r.Templates {
 		w = max(w, len(t.ID))
 	}
+	// A description is cut to the line (-O jsonl carries it whole).
+	cols, more := c.textWidth(d), tui.GlyphEllipsis
+	if !con.OutTheme().ANSI {
+		more = "..."
+	}
 	for _, t := range r.Templates {
-		con.Out(fmt.Sprintf("  %s  %-8s %s", padRight(t.ID, w), t.Language, t.Description))
+		line := fmt.Sprintf("  %s  %-8s %s", padRight(t.ID, w), t.Language, t.Description)
+		con.Out(term.Truncate(line, cols, more))
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Templates", fmt.Sprintf("%d templates (jk new -t <id>)", len(r.Templates))))
 	return tui.ExitOK
@@ -400,10 +400,8 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 	}
 	req := protocol.ImportParams{Dir: cwd, Source: src, Out: abs(cwd, out), Report: abs(cwd, report), Profiles: profiles,
 		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"), Env: envMap(c.environ())}
-	if !d.Machine {
-		// Running jk import is the consent; it says first what it consents to.
-		con.Err(tui.Hint(con.ErrTheme(), importNotice))
-	}
+	// Running jk import is the consent; it says first what it consents to.
+	con.ErrHint(importNotice)
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
 		return c.fail(con, title, errText(err))
@@ -440,15 +438,13 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 		con.Out("  " + verb + " " + relWithin(cwd, w))
 	}
 	if wired != nil {
-		for _, ch := range wired.Changes {
-			con.Out(fmt.Sprintf("  %s %s", ch.Change, ch.File))
-		}
+		con.Out(wiredSummary(con.OutTheme(), wired, c.boolSetting(inv, "verbose"))...)
 	}
 	if r.Report != "" {
-		con.Out("  report " + r.Report)
+		con.Out("  report " + relWithin(cwd, r.Report))
 	}
-	for i, is := range r.Issues {
-		con.Out(fmt.Sprintf("  %d. %s", i+1, is))
+	for _, is := range r.Issues {
+		con.Warn(title, is)
 	}
 	if r.Exit != 0 {
 		msg := r.Error

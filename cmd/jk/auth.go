@@ -112,7 +112,7 @@ func (c *client) cmdAuthLogin(_ context.Context, inv *args.Invocation) int {
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Auth", fmt.Sprintf("%s the %s token for %s", verb, f.Display, host)))
 	if r, ok, _ := s.Resolve(f, host); ok && r.Source != creds.SourceStore {
-		con.Out(tui.Hint(con.OutTheme(), sourceText(r)+" wins over the stored token while set"))
+		con.Hint(sourceText(r) + " wins over the stored token while set")
 	}
 	return tui.ExitOK
 }

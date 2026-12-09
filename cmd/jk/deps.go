@@ -66,14 +66,15 @@ func (c *client) depsCall(ctx context.Context, inv *args.Invocation, title, meth
 	return c.codeCall(ctx, inv, title, method, params, result)
 }
 
-// depsProblems prints the answer's diagnostics; it reports whether any is an error.
-func (c *client) depsProblems(con *tui.Console, ds []protocol.Diagnostic) bool {
+// depsProblems prints the answer's diagnostics (tui.Console.Diagnostic); it reports whether any
+// is an error.
+func (c *client) depsProblems(con *tui.Console, inv *args.Invocation, ds []protocol.Diagnostic) bool {
 	failed := false
 	for _, d := range ds {
 		if d.Severity == protocol.SeverityError {
 			failed = true
 		}
-		con.Err(string(d.Severity) + ": " + d.Message)
+		con.Diagnostic(d, c.boolSetting(inv, "verbose"))
 	}
 	return failed
 }
@@ -101,7 +102,7 @@ func (c *client) cmdDepsTree(ctx context.Context, inv *args.Invocation) int {
 			con.Out(lines...)
 		}
 	}
-	if c.depsProblems(con, r.Diagnostics) {
+	if c.depsProblems(con, inv, r.Diagnostics) {
 		return tui.ExitFailure
 	}
 	return tui.ExitOK
@@ -161,7 +162,7 @@ func (c *client) cmdDepsWhy(ctx context.Context, inv *args.Invocation) int {
 			}
 		}
 	}
-	if c.depsProblems(con, r.Diagnostics) {
+	if c.depsProblems(con, inv, r.Diagnostics) {
 		return tui.ExitFailure
 	}
 	return tui.ExitOK
@@ -207,7 +208,7 @@ func (c *client) cmdDepsOutdated(ctx context.Context, inv *args.Invocation) int 
 			con.Out("every dependency is at its newest version")
 		}
 	}
-	if c.depsProblems(con, r.Diagnostics) {
+	if c.depsProblems(con, inv, r.Diagnostics) {
 		return tui.ExitFailure
 	}
 	return tui.ExitOK
@@ -229,7 +230,7 @@ func (c *client) edit(ctx context.Context, inv *args.Invocation, title string, p
 	} else {
 		con.Out(r.Declared...)
 	}
-	failed := c.depsProblems(con, r.Diagnostics)
+	failed := c.depsProblems(con, inv, r.Diagnostics)
 	con.Close()
 	if failed {
 		return tui.ExitFailure
@@ -270,7 +271,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		con.Close()
 		return code
 	}
-	if c.depsProblems(con, r.Diagnostics) {
+	if c.depsProblems(con, inv, r.Diagnostics) {
 		con.Close()
 		return tui.ExitFailure
 	}
@@ -313,7 +314,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 			return ecode
 		}
 		econ.Out(er.Declared...)
-		failed := c.depsProblems(econ, er.Diagnostics)
+		failed := c.depsProblems(econ, inv, er.Diagnostics)
 		econ.Close()
 		if failed {
 			return tui.ExitFailure

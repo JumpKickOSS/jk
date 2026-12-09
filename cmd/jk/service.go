@@ -131,7 +131,7 @@ func (c *client) cmdInstallService(ctx context.Context, inv *args.Invocation) in
 		tui.DetailRow(t, "Home", spec.Home),
 	}
 	if runningPID > 0 {
-		lines = append(lines, t.Dim("the daemon running now (pid "+strconv.Itoa(runningPID)+") was not started by the service; `jk daemon restart` hands it over"))
+		defer con.Hint("pid " + strconv.Itoa(runningPID) + " runs outside the service; `jk daemon restart` hands it over")
 	}
 	con.Out(lines...)
 	return tui.ExitOK
@@ -195,7 +195,7 @@ func (c *client) stopUnit(ctx context.Context, con *tui.Console, r stopOutcome) 
 		return
 	}
 	if err := m.Stop(ctx, c.serviceHome()); err != nil {
-		con.Err(con.ErrTheme().Dim("the service " + u.Name + " did not stop: " + err.Error()))
+		con.Warn("Service", "the service "+u.Name+" did not stop: "+err.Error())
 	}
 }
 

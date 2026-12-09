@@ -96,7 +96,7 @@ func (c *client) cmdVerify(ctx context.Context, inv *args.Invocation) int {
 		return c.fail(con, verifyTitle, err.Error())
 	}
 	if _, err := os.Stat(filepath.Join(dir, "jk.toml")); err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, verifyTitle, "no jk.toml in "+dir))
+		con.Fail(verifyTitle, "no jk.toml in "+dir)
 		return tui.ExitConfig
 	}
 	outputsOf := func(at string) (protocol.ExplainResult, error) {
@@ -113,13 +113,13 @@ func (c *client) cmdVerify(ctx context.Context, inv *args.Invocation) int {
 	// actions, and may store its records under the same keys).
 	before, err := outputsOf(dir)
 	if err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, verifyTitle, journalError("build/explain", err)+"; run `jk build` first"))
+		con.Fail(verifyTitle, journalError("build/explain", err)+"; run `jk build` first")
 		return exitNoInput
 	}
 	existing := packaged(before)
 	if len(existing) == 0 {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, verifyTitle,
-			fmt.Sprintf("run %d (%s) packaged nothing to compare; run `jk build` first", before.Build, before.Verb)))
+		con.Fail(verifyTitle,
+			fmt.Sprintf("run %d (%s) packaged nothing to compare; run `jk build` first", before.Build, before.Verb))
 		return exitNoInput
 	}
 	// The run is the workspace's: copy from its root, rebuild where the client stands in it.
@@ -188,7 +188,7 @@ func (c *client) cmdVerify(ctx context.Context, inv *args.Invocation) int {
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, verifyTitle, fmt.Sprintf("Reproducible: %d outputs of run %d made again byte for byte", len(rows), before.Build)))
 		return tui.ExitOK
 	}
-	con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, verifyTitle, fmt.Sprintf("not reproducible: %d of %d outputs differ", bad, len(rows))))
+	con.Fail(verifyTitle, fmt.Sprintf("not reproducible: %d of %d outputs differ", bad, len(rows)))
 	return tui.ExitFailure
 }
 

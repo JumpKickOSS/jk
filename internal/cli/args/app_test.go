@@ -325,9 +325,27 @@ func TestDispatchErrors(t *testing.T) {
 			if errb.String() != tc.err {
 				t.Fatalf("stderr:\n%s\nwant:\n%s", errb, tc.err)
 			}
+			// A machine reader gets the message alone, unpainted, and no screen.
+			rec = &recorder{}
+			app, out, errb = fixtureApp(rec)
+			var got []string
+			app.UsageRecord = func(msg string) { got = append(got, msg) }
+			app.ErrPaint = bracketPainter{}
+			if code := app.Run(context.Background(), tc.args); code != ExitUsage {
+				t.Fatalf("exit %d with UsageRecord", code)
+			}
+			first, _, _ := strings.Cut(tc.err, "\n")
+			if out.Len() != 0 || errb.Len() != 0 || len(got) != 1 || got[0] != strings.TrimPrefix(first, "error: ") {
+				t.Fatalf("UsageRecord %q, stdout %q, stderr %q", got, out, errb)
+			}
 		})
 	}
 }
+
+// bracketPainter marks every painted piece, so an unpainted message shows none.
+type bracketPainter struct{}
+
+func (bracketPainter) Paint(_ Role, s string) string { return "[" + s + "]" }
 
 func TestDispatchRuns(t *testing.T) {
 	cases := []struct {

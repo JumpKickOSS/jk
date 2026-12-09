@@ -735,7 +735,7 @@ func notBuilt(out string) []string {
 func importNote(out string) string {
 	items, skipped := 0, 0
 	for _, l := range strings.Split(out, "\n") {
-		if regexp.MustCompile(`^\s*\d+\. `).MatchString(l) {
+		if strings.HasPrefix(l, "jk: ! Import > ") { // each issue is a warning (plain output)
 			items++
 			if regexp.MustCompile(`(?i)skipped|by hand|not imported|not written|not ported|unsupported|no equivalent`).MatchString(l) {
 				skipped++
@@ -1860,7 +1860,7 @@ func TestScoreboardParsers(t *testing.T) {
 		lintFailed(`{"type":"step-finished","step":"a:java:compile","status":"failed"}`+"\n") {
 		t.Errorf("lintFailed: a failed lint step, and only that, is a lint failure")
 	}
-	if got := importNote("  1. maven-enforcer-plugin not imported\n  2. lint plugins: became [lint]\n  3. x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
+	if got := importNote("jk: ! Import > maven-enforcer-plugin not imported\njk: ! Import > lint plugins: became [lint]\njk: ! Import > x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
 		t.Errorf("importNote: %q", got)
 	}
 	net := jobNetwork(`{"type":"note","text":"x"}` + "\n" +

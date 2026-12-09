@@ -243,9 +243,7 @@ func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
 		return c.fail(con, "Shell", err.Error())
 	}
 	want, notes := c.projectEnv(ctx, dir, true)
-	for _, n := range notes {
-		con.Err(con.ErrTheme().Dim(n))
-	}
+	con.ErrHint(notes...)
 	sh := c.envLookup()("SHELL")
 	if sh == "" {
 		sh = "/bin/sh"

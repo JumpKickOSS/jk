@@ -111,8 +111,8 @@ func (c *client) cmdClean(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitOK
 	}
 	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Clean", fmt.Sprintf("%s %d files, %s", verb, files, tui.Size(r.Bytes))))
-	if r.Note != "" && !c.boolSetting(inv, "quiet") {
-		con.Out(t.Dim(r.Note))
+	if r.Note != "" {
+		con.Hint(r.Note)
 	}
 	return tui.ExitOK
 }
@@ -191,8 +191,7 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		if r.LastPrunedAt > 0 {
 			pruned = time.UnixMilli(r.LastPrunedAt).Format("2006-01-02 15:04")
 		}
-		lines = append(lines, t.Dim(fmt.Sprintf("action cache budget %s (JK_MAX_CACHE_SIZE_GB); last pruned %s; `jk cache clean` prunes now",
-			tui.Size(r.BudgetBytes), pruned)))
+		defer con.Hint(fmt.Sprintf("budget %s (JK_MAX_CACHE_SIZE_GB), last pruned %s", tui.Size(r.BudgetBytes), pruned))
 	}
 	con.Out(lines...)
 	return tui.ExitOK
@@ -203,8 +202,7 @@ func (c *client) cmdCacheClean(ctx context.Context, inv *args.Invocation) int {
 	if v, ok := inv.Value("older-than"); ok {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil || n <= 0 {
-			fmt.Fprintln(c.stderr, "jk: --older-than takes a whole number of days, not '"+v+"'")
-			return args.ExitUsage
+			return c.usageFail(inv, "Cache", "--older-than takes a whole number of days, not '"+v+"'")
 		}
 		days = n
 	}
@@ -226,9 +224,7 @@ func (c *client) cmdCacheClean(ctx context.Context, inv *args.Invocation) int {
 		msg = fmt.Sprintf("Dry run: would reclaim %s", tui.Size(r.Freed))
 	}
 	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Cache", msg))
-	for _, n := range r.Notes {
-		con.Out(tui.Hint(t, n))
-	}
+	con.Hint(r.Notes...)
 	return tui.ExitOK
 }
 
@@ -256,7 +252,7 @@ func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 	}
 	if !inv.IsSet("yes") {
 		if !c.interactive(d) {
-			con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Cache", "jk cache nuke deletes "+tui.Size(bytes)+": pass -y to confirm"))
+			con.Fail("Cache", "jk cache nuke deletes "+tui.Size(bytes)+": pass -y to confirm")
 			return tui.ExitFailure
 		}
 		if !c.ask(fmt.Sprintf("Delete every cache under %s (%s)? The daemon stops and the next build is cold. [y/N] ", dir, tui.Size(bytes))) {
@@ -265,18 +261,18 @@ func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 		}
 	}
 	if r := c.stop(ctx, false, con, false); !r.ok {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Cache", "the daemon did not stop: "+r.msg))
+		con.Fail("Cache", "the daemon did not stop: "+r.msg)
 		return tui.ExitFailure
 	}
 	// Move it aside first: a rename is atomic, so a daemon the next command starts never sees half
 	// a cache.
 	trash := dir + ".nuke-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	if err := os.Rename(dir, trash); err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Cache", err.Error()))
+		con.Fail("Cache", err.Error())
 		return tui.ExitFailure
 	}
 	if err := os.RemoveAll(trash); err != nil {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Cache", "deleting "+trash+": "+err.Error()))
+		con.Fail("Cache", "deleting "+trash+": "+err.Error())
 		return tui.ExitFailure
 	}
 	if d.Machine {
@@ -393,7 +389,7 @@ func (c *client) cmdCancel(ctx context.Context, inv *args.Invocation) int {
 	if pos := inv.Positionals(); len(pos) == 1 {
 		n, err := strconv.ParseInt(strings.TrimPrefix(pos[0], "#"), 10, 64)
 		if err != nil || n <= 0 {
-			fmt.Fprintln(c.stderr, "jk: a job id is a positive number (from `jk jobs`), not '"+pos[0]+"'")
+			con.Fail("Cancel", "a job id is a positive number (from `jk jobs`), not '"+pos[0]+"'")
 			return args.ExitUsage
 		}
 		p.Job = n
@@ -453,8 +449,7 @@ func (c *client) cmdExplain(ctx context.Context, inv *args.Invocation) int {
 	if pos := inv.Positionals(); len(pos) == 1 {
 		n, err := strconv.ParseInt(pos[0], 10, 64)
 		if err != nil || n <= 0 {
-			fmt.Fprintln(c.stderr, "jk: a run is a build number (from `jk history`), not '"+pos[0]+"'")
-			return args.ExitUsage
+			return c.usageFail(inv, "Explain", "a run is a build number (from `jk history`), not '"+pos[0]+"'")
 		}
 		build = n
 	}
@@ -560,7 +555,7 @@ func (c *client) cmdSelectiveResolve(ctx context.Context, inv *args.Invocation) 
 			con.Out("test " + t.Member + " " + t.Container + "  " + con.OutTheme().Dim(fmt.Sprintf("%s, %d hops", t.File, t.Hops)))
 		}
 		if r.Note != "" {
-			con.Out(con.OutTheme().Dim(r.Note))
+			con.Hint(r.Note)
 		}
 	}
 	return tui.ExitOK

@@ -360,7 +360,7 @@ func (r *Run) testTail(t Theme, count func(int) string) string {
 		if n > 1 {
 			all = "all " + all
 		}
-		lead += ". Build up to date (" + all + ")"
+		lead += ", " + all
 	default:
 		lead += ", " + t.Paint(fmt.Sprint(served), t.focused()) + " served from cache"
 	}

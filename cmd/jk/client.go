@@ -170,6 +170,13 @@ func (c *client) app() *args.App {
 		d := c.decideWith(globals, false, clientcfg.Files{}, false)
 		a.OutPaint = tui.HelpPainter(tui.ThemeFor(d.Out, d.Nerd))
 		a.ErrPaint = tui.HelpPainter(tui.ThemeFor(d.Err, d.Nerd))
+		// A reader of JSON lines gets a usage error as the error record every verb's failure is
+		// (tui.Console.Fail), on stdout, and no screen on stderr.
+		if flag, _ := globals.Value(args.OutputOption); output.MachineRequested(flag, c.env) {
+			a.UsageRecord = func(msg string) {
+				_ = output.NewPrinter(c.stdout).Emit("error", output.F("title", "Usage"), output.F("message", msg))
+			}
+		}
 		// A harness's verbs are listed only in its project; the files are read only when a help
 		// screen asks.
 		dir, _ := globals.Value("dir")
@@ -189,8 +196,13 @@ func (c *client) run(ctx context.Context, argv []string) int {
 	c.startHub()
 	defer c.closeProgress()
 	a := c.app()
-	if why := c.agentRefusal(a.ScanGlobals(argv)); why != "" {
-		fmt.Fprintln(c.stderr, "jk: refused: "+why)
+	globals := a.ScanGlobals(argv)
+	if why := c.agentRefusal(globals); why != "" {
+		if flag, _ := globals.Value(args.OutputOption); output.MachineRequested(flag, c.env) {
+			_ = output.NewPrinter(c.stdout).Emit("error", output.F("title", "Refused"), output.F("message", why))
+		} else {
+			fmt.Fprintln(c.stderr, "jk: refused: "+why)
+		}
 		return tui.ExitUsage
 	}
 	a.Unknown = func(ctx context.Context, name string, rest []string) (int, bool) {
@@ -232,17 +244,30 @@ func (c *client) decideWith(inv *args.Invocation, machine bool, files clientcfg.
 
 // console is the human streams for decision d.
 func (c *client) console(d output.Decision) *tui.Console {
-	out := c.stdout
-	if d.Machine {
-		// Every stdout line of a machine command parses; its human lines go to stderr.
-		out = c.stderr
-	}
-	con := tui.NewConsole(out, c.stderr, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
+	// Under -O jsonl the console's lines are records on stdout (Console.Machine).
+	con := tui.NewConsole(c.stdout, c.stderr, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
 	if d.Agent {
 		con.Bare()
 	}
+	if d.Machine {
+		con.Machine(output.NewPrinter(c.stdout))
+	}
+	if c.inv != nil && c.boolSetting(c.inv, "quiet") {
+		con.Quiet()
+	}
 	c.progressFor(d, con)
 	return con
+}
+
+// textWidth is the columns a human line of stdout may take: the terminal's, else 80 (a pipe, a
+// CI log).
+func (c *client) textWidth(d output.Decision) int {
+	if d.Out.Terminal {
+		if w := c.termSize()().Cols; w > 0 {
+			return w
+		}
+	}
+	return tui.PlainBudget
 }
 
 // nerd answers nerd-font auto: the test's stand-in, else the full detection, once per process.

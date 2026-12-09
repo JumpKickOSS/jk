@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -91,5 +92,46 @@ func TestSessionProgressFollowsTheCommandsFlags(t *testing.T) {
 				t.Errorf("envelope broken: %q", out)
 			}
 		})
+	}
+}
+
+// A client-side install whose verb says what it installed (jk pack install, jk self update) lifts
+// its Download row without a settle line of its own; one that is the only word on the fetch (a
+// pack payload after a self update) settles it. -O jsonl gets the download record either way.
+func TestReleaseProgressSettles(t *testing.T) {
+	steps := []release.Step{{Phase: protocol.PhaseDownload, Total: 50 << 20, From: "https://site.example/p.tar.gz"},
+		{Phase: protocol.PhaseDownload, Done: 50 << 20, Total: 50 << 20}}
+	for _, tc := range []struct {
+		name   string
+		argv   []string
+		settle bool
+		want   []string
+		absent []string
+	}{
+		{"own line", []string{"--no-ansi"}, false, []string{"jk: * Download > demo 1.0: 50.0 MiB from site.example"}, []string{"jk: + Download"}},
+		{"settled", []string{"--no-ansi"}, true, []string{"jk: + Download > demo 1.0 50.0 MiB"}, nil},
+		{"own line jsonl", []string{"-O", "jsonl"}, false, []string{`"type":"download"`, `"dir":"/h/demo"`}, []string{"Download >"}},
+	} {
+		h := newHarness(t, nil)
+		inv := h.c.app().ScanGlobals(tc.argv)
+		con := h.c.console(h.c.decide(inv, true))
+		step, end := h.c.releaseProgress("demo-1.0", "demo 1.0", tc.settle)
+		for _, s := range steps {
+			step(s)
+		}
+		end("/h/demo", nil)
+		h.c.closeProgress()
+		con.Close()
+		got := h.out.String() + h.err.String()
+		for _, w := range tc.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: lacks %q:\n%s", tc.name, w, got)
+			}
+		}
+		for _, w := range tc.absent {
+			if strings.Contains(got, w) {
+				t.Errorf("%s: holds %q:\n%s", tc.name, w, got)
+			}
+		}
 	}
 }

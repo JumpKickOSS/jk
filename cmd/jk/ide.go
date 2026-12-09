@@ -89,14 +89,14 @@ func (c *client) cmdIde(ctx context.Context, inv *args.Invocation, forced []stri
 			failed = true
 		}
 		// Never on stdout under --print-model: the plugin parses it.
-		con.Err(fmt.Sprintf("  %s: %s", dg.Severity, dg.Message))
+		con.Diagnostic(dg, c.boolSetting(inv, "verbose"))
 	}
 	if failed || len(r.Models) == 0 {
 		return c.fail(con, title, "no IDE model: the workspace does not resolve")
 	}
 	if print {
 		if len(r.Models) > 1 {
-			con.Err(tui.Hint(con.ErrTheme(), fmt.Sprintf("%d packs model this workspace; printing the %s pack's", len(r.Models), r.Models[0].Pack)))
+			con.ErrHint(fmt.Sprintf("%d packs model this workspace; printing the %s pack's", len(r.Models), r.Models[0].Pack))
 		}
 		_, _ = c.stdout.Write(append(append([]byte(nil), r.Models[0].Model...), '\n'))
 		return tui.ExitOK
@@ -119,9 +119,7 @@ func (c *client) cmdIde(ctx context.Context, inv *args.Invocation, forced []stri
 	n := 0
 	for _, m := range r.Models {
 		n += len(m.Wrote)
-		for _, note := range m.Notes {
-			con.Out(tui.Hint(con.OutTheme(), note))
-		}
+		con.Hint(m.Notes...)
 	}
 	con.Out(fmt.Sprintf("  wrote %d files, and %s", n, relWithin(dir, bsp)))
 	if s := r.Sync; s != nil && s.Fetched > 0 {

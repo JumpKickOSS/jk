@@ -221,7 +221,7 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	con := c.console(d)
 	defer con.Close()
 	fail := func(code int, msg string) int {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, releaseTitle, msg))
+		con.Fail(releaseTitle, msg)
 		return code
 	}
 	dir, err := c.jobDir(inv)

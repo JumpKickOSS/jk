@@ -45,6 +45,11 @@ type fakeDaemon struct {
 	// deps records deps/tree and deps/why calls.
 	deps  []protocol.DepsParams
 	conns []*rpc.Conn
+	// agentNotes are the notes agents/setup answers with.
+	agentNotes []string
+	// answers, when set, answers every method the fake does not serve: the method's entry, else
+	// an empty object.
+	answers map[string]any
 }
 
 var hello = &protocol.HelloResult{Version: version, PID: 4242, StartedAt: 1_767_225_600_000, BuildID: "abcdef0123456789"}
@@ -121,7 +126,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 		if p.Global {
 			root = p.Home
 		}
-		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}}, nil
+		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}, Notes: f.agentNotes}, nil
 	})
 	for _, m := range []string{"deps/tree", "deps/why"} {
 		mux.Register(m, rpc.Typed(func(_ context.Context, p protocol.DepsParams) (protocol.DepsResult, error) {
@@ -154,6 +159,14 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 		}
 		return f.replay(ctx, req, p)
 	})
+	if f.answers != nil {
+		mux.Fallback(rpc.HandlerFunc(func(_ context.Context, req *rpc.Request) (any, error) {
+			if a, ok := f.answers[req.Method]; ok {
+				return a, nil
+			}
+			return json.RawMessage(`{}`), nil
+		}))
+	}
 	dconn := rpc.NewConn(dr, dw, rpc.Options{Handler: mux})
 	cconn := rpc.NewConn(cr, cw, rpc.Options{Handler: r.Handler})
 	f.mu.Lock()

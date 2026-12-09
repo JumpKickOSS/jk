@@ -141,7 +141,8 @@ func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
 		}
 		from = abs
 	}
-	step, end := c.releaseProgress(id+"-"+found.Payload.Version, id+" pack "+found.Payload.Version)
+	// The Pack line below says what was installed: the download's row lifts without its own.
+	step, end := c.releaseProgress(id+"-"+found.Payload.Version, id+" pack "+found.Payload.Version, false)
 	dir, err := release.InstallPackPayload(ctx, release.PackFetch{
 		Home: c.jkHome(), Stub: found.Dir, Payload: found.Payload, Base: c.envLookup()("JK_RELEASES_URL"), From: from, Progress: step,
 	})

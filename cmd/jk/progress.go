@@ -92,6 +92,17 @@ func (c *client) showProgress(p protocol.ProgressParams) {
 	}
 }
 
+// liftProgress lifts the fetch the running command shows, saying nothing of it: a done that
+// follows is then the end of a fetch the view no longer shows, and settles no line.
+func (c *client) liftProgress() {
+	c.progressMu.Lock()
+	s := c.progress
+	c.progressMu.Unlock()
+	if s != nil {
+		s.view.Close()
+	}
+}
+
 // closeProgress lifts a fetch still shown when the command ends.
 func (c *client) closeProgress() {
 	c.progressMu.Lock()
@@ -104,9 +115,11 @@ func (c *client) closeProgress() {
 }
 
 // releaseProgress turns a client-side install's steps (jk pack install, jk self update) into
-// progress for the command's sink: one fetch named id and title, settled by the returned func
-// with where it was installed, or the error.
-func (c *client) releaseProgress(id, title string) (func(release.Step), func(dir string, err error)) {
+// progress for the command's sink: one fetch named id and title, ended by the returned func with
+// where it was installed, or the error. settle says whether a person sees the Download line it
+// ends with; false when the verb's own line says what was installed (the -O jsonl download
+// record is emitted either way).
+func (c *client) releaseProgress(id, title string, settle bool) (func(release.Step), func(dir string, err error)) {
 	var done, total int64
 	begun := false
 	step := func(s release.Step) {
@@ -126,6 +139,9 @@ func (c *client) releaseProgress(id, title string) (func(release.Step), func(dir
 		if err != nil {
 			c.showProgress(protocol.ProgressParams{ID: id, Title: title, Phase: protocol.PhaseFailed, Done: done, Total: total, Detail: err.Error()})
 			return
+		}
+		if !settle {
+			c.liftProgress()
 		}
 		c.showProgress(protocol.ProgressParams{ID: id, Title: title, Phase: protocol.PhaseDone, Done: max(done, total), Total: total, Detail: dir})
 	}

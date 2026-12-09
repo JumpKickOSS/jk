@@ -171,8 +171,17 @@ func (c *client) journalStart(inv *args.Invocation) (output.Decision, *tui.Conso
 }
 
 func (c *client) fail(con *tui.Console, title, msg string) int {
-	con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, title, msg))
+	con.Fail(title, msg)
 	return tui.ExitFailure
+}
+
+// usageFail is a verb's refusal of its arguments, before it made a console: the failure (an
+// error record under -O jsonl) and the usage exit.
+func (c *client) usageFail(inv *args.Invocation, title, msg string) int {
+	con := c.console(c.decide(inv, true))
+	defer con.Close()
+	con.Fail(title, msg)
+	return args.ExitUsage
 }
 
 // ---- history ----
@@ -474,7 +483,7 @@ func (c *client) cmdResults(ctx context.Context, inv *args.Invocation) int {
 	d, con, dir, err := c.journalStart(inv)
 	defer con.Close()
 	if err != nil {
-		return c.fail(con, "results", err.Error())
+		return c.fail(con, "Results", err.Error())
 	}
 	details := inv.IsSet("details") || d.MachineRequested
 	all := inv.IsSet("all") && !details
@@ -505,7 +514,7 @@ func (c *client) cmdResults(ctx context.Context, inv *args.Invocation) int {
 		case all:
 			what = "problem report"
 		}
-		return c.fail(con, "results", "no "+what+" for this project (run a build first)")
+		return c.fail(con, "Results", "no "+what+" for this project (run a build first)")
 	}
 	if c.boolSetting(inv, "verbose") {
 		label := "Results: "
@@ -516,7 +525,7 @@ func (c *client) cmdResults(ctx context.Context, inv *args.Invocation) int {
 	}
 	f, err := os.Open(file)
 	if err != nil {
-		return c.fail(con, "results", "reading "+file+": "+err.Error())
+		return c.fail(con, "Results", "reading "+file+": "+err.Error())
 	}
 	defer f.Close()
 	if details {
@@ -531,7 +540,7 @@ func (c *client) cmdResults(ctx context.Context, inv *args.Invocation) int {
 		}
 	}
 	if err != nil {
-		return c.fail(con, "results", "reading "+file+": "+err.Error())
+		return c.fail(con, "Results", "reading "+file+": "+err.Error())
 	}
 	return tui.ExitOK
 }

@@ -128,7 +128,7 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 	if len(res.Removed) == 0 {
 		res.Note = "nothing to clean"
 	} else {
-		res.Note = "the caches are kept: the next build restores what is still current (`jk cache clean` prunes them)"
+		res.Note = "caches kept: the next build restores what is still current"
 	}
 	return res, nil
 }
@@ -198,7 +198,7 @@ var storageWhat = map[string]string{
 	"creds":          "repository credentials",
 	"bin":            "jk's own binaries",
 	"packs":          "language packs",
-	"out":            "build outputs of repositories without a jk.toml (jk clean there removes its own)",
+	"out":            "outputs of projects with no jk.toml",
 }
 
 // storageParts names the parts of home: each directory under cache/, then each other top-level

@@ -149,13 +149,22 @@ func (c *client) codeCall(ctx context.Context, inv *args.Invocation, title, meth
 	return d, con, 0, true
 }
 
-// printAnswer is the person's view: the rendered answer, then the note.
-func (c *client) printAnswer(con *tui.Console, text, note string) {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if note != "" {
-		lines = append(lines, con.OutTheme().Dim(note))
+// printAnswer is the person's view: the rendered answer, then the note as a hint. A complete
+// answer's completeness line is left out but under -v: a person needs to hear when an answer is
+// not complete, not each time it is (agents read it in the answer's text).
+func (c *client) printAnswer(con *tui.Console, inv *args.Invocation, text, note string) {
+	verbose := c.boolSetting(inv, "verbose")
+	var lines []string
+	for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		if !verbose && strings.HasPrefix(l, protocol.GraphCompleteLine) {
+			continue
+		}
+		lines = append(lines, l)
 	}
 	con.Out(lines...)
+	if note != "" {
+		con.Hint(note)
+	}
 }
 
 // value is a flag's value, trimmed ("" when it is not given).
@@ -205,7 +214,7 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 	} else if ans.IsError {
 		con.Err(strings.Split(strings.TrimRight(ans.Text, "\n"), "\n")...)
 	} else {
-		c.printAnswer(con, ans.Text, "")
+		c.printAnswer(con, inv, ans.Text, "")
 	}
 	if ans.IsError {
 		return tui.ExitFailure
@@ -245,7 +254,7 @@ func (c *client) cmdCodeUsages(ctx context.Context, inv *args.Invocation) int {
 		}{r.Query, r.Targets, len(r.Sites), r.Tally, r.Coverage, r.Complete, r.Completeness, r.Note, r.GraphAnswerTier})
 		return tui.ExitOK
 	}
-	c.printAnswer(con, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note)
 	return tui.ExitOK
 }
 
@@ -273,7 +282,7 @@ func (c *client) cmdCodeFind(ctx context.Context, inv *args.Invocation) int {
 		_ = p.EmitObject("graph-find", withTier(map[string]any{"pattern": r.Pattern, "decls": len(r.Decls), "anchors": len(r.Anchors), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
-	c.printAnswer(con, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note)
 	return tui.ExitOK
 }
 
@@ -304,7 +313,7 @@ func (c *client) cmdCodeOutline(ctx context.Context, inv *args.Invocation) int {
 	if !r.Found {
 		return c.fail(con, "Outline", "no such file in the graph: "+r.File)
 	}
-	c.printAnswer(con, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note)
 	return tui.ExitOK
 }
 
@@ -325,7 +334,7 @@ func (c *client) cmdCodeImpact(ctx context.Context, inv *args.Invocation) int {
 		_ = p.EmitObject("graph-impact", withTier(map[string]any{"seeds": r.Seeds, "dependents": len(r.Dependents), "cut": r.Cut, "tally": r.Tally, "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
-	c.printAnswer(con, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note)
 	return tui.ExitOK
 }
 
@@ -346,7 +355,7 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 	lines := []string{tui.MenuWedge("Graph", r.Workspace).Line(t, 0)}
 	row := func(k, v string) { lines = append(lines, "  "+padRight(k, 10)+v) }
 	if r.State == "none" {
-		row("State", "not indexed yet (jk code status --refresh indexes it; any graph question does)")
+		row("State", "not indexed yet: --refresh or any graph question indexes it")
 	} else {
 		row("Files", strconv.Itoa(r.Files)+" ("+strconv.Itoa(r.ExactFiles)+" with exact facts, "+strconv.Itoa(r.SyntacticFiles)+" syntactic only, "+strconv.Itoa(r.PartialFiles)+" partial)")
 		row("Graph", strconv.Itoa(r.Nodes)+" nodes, "+strconv.Itoa(r.Edges)+" edges")
@@ -370,10 +379,10 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 			row("Member", firstNonEmpty(m.Member, ".")+": "+v)
 		}
 	}
-	if r.Note != "" {
-		lines = append(lines, t.Dim(r.Note))
-	}
 	con.Out(lines...)
+	if r.Note != "" {
+		con.Hint(r.Note)
+	}
 	return tui.ExitOK
 }
 

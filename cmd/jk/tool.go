@@ -178,7 +178,7 @@ func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Tool", fmt.Sprintf("Installed %s (%s) as %s", name, r.Identity, launcher)))
 	if !dirOnPath(c.binDir()) {
-		con.Out(con.OutTheme().Dim("  " + c.binDir() + " is not on PATH"))
+		con.Hint(c.binDir() + " is not on PATH")
 	}
 	return tui.ExitOK
 }

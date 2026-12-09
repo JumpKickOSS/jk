@@ -21,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -368,7 +369,7 @@ func (c *client) cmdDoctor(ctx context.Context, inv *args.Invocation) int {
 		default:
 			prefix = t.Bad("fail:    ")
 		}
-		lines = append(lines, prefix+t.Name(ch.Label)+" — "+ch.Detail)
+		lines = append(lines, doctorLines(prefix+t.Name(ch.Label)+" — ", ch.Detail, c.textWidth(d))...)
 	}
 	summary := t.Strong(strconv.Itoa(counts[checkOK])) + " ok"
 	if n := counts[checkWarn]; n > 0 {
@@ -380,6 +381,24 @@ func (c *client) cmdDoctor(ctx context.Context, inv *args.Invocation) int {
 	lines = append(lines, t.Dim("---"), summary)
 	con.Out(lines...)
 	return code
+}
+
+// doctorLines is one check: head and its detail, the detail's " · " parts carried onto lines of
+// their own, under the detail, where the line would pass width.
+func doctorLines(head, detail string, width int) []string {
+	parts := strings.Split(detail, " · ")
+	line := head + parts[0]
+	indent := strings.Repeat(" ", len("ok:      "))
+	var out []string
+	for _, p := range parts[1:] {
+		if term.Columns(term.StripANSI(line+" · "+p)) > width {
+			out = append(out, line)
+			line = indent + "  " + p
+			continue
+		}
+		line += " · " + p
+	}
+	return append(out, line)
 }
 
 func (c *client) checkConfig(inv *args.Invocation) doctorCheck {
@@ -431,9 +450,6 @@ func (c *client) checkTerminal(d output.Decision) doctorCheck {
 	}
 	if tui.Multiplexed(get) {
 		parts = append(parts, "multiplexer (OSC 9;4 progress)")
-	}
-	if !d.Out.Terminal && !d.Err.Terminal {
-		return doctorCheck{checkOK, "terminal", strings.Join(parts, " · ") + " (no terminal: plain output)"}
 	}
 	return doctorCheck{checkOK, "terminal", strings.Join(parts, " · ")}
 }
@@ -512,6 +528,9 @@ func (c *client) checkDaemon(ctx context.Context) []doctorCheck {
 		return []doctorCheck{{checkWarn, "daemon", "not running (starts on the next command that needs it)"}}
 	}
 	if err != nil {
+		if errors.Is(err, transport.ErrRefused) {
+			return []doctorCheck{{checkFail, "daemon", err.Error()}}
+		}
 		return []doctorCheck{{checkFail, "daemon", "not answering: " + err.Error() + "; `jk daemon stop -n` stops it"}}
 	}
 	defer d.Close()

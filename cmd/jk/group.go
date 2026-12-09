@@ -302,7 +302,7 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 	if exit == tui.ExitOK {
 		con.Out(tui.Chip(t, tui.IconCheck, tui.OK, title, total))
 	} else {
-		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, title, total))
+		con.Fail(title, total)
 	}
 	return exit
 }

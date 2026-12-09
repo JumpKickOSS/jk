@@ -51,6 +51,9 @@ type App struct {
 	// Settle, when set, runs between a leaf's parse and its Run (after --version and the -O
 	// check), and may end the command.
 	Settle func(ctx context.Context, inv *Invocation) (code int, done bool)
+	// UsageRecord, when set (a machine reader asked for JSON lines), is a usage error: one call
+	// with its message unpainted, in place of the error screen on Err.
+	UsageRecord func(msg string)
 }
 
 // OutputOption is the canonical name of the global option whose value is checked against a
@@ -276,10 +279,12 @@ func (a *App) TryDispatch(ctx context.Context, args []string) (code int, ok bool
 	name := args[at]
 	r := a.ResolveCommand(name)
 	if r.Kind == Ambiguous {
-		p := a.errPaint()
-		a.errLine(p.Paint(RoleErrorLabel, "error:") + " '" + p.Paint(RoleHighlight, name) + "' is ambiguous: " + strings.Join(r.Candidates, ", "))
-		a.errLine("")
-		a.errLine(a.helpHint(p))
+		a.usageError(func(p Painter) string {
+			return "'" + p.Paint(RoleHighlight, name) + "' is ambiguous: " + strings.Join(r.Candidates, ", ")
+		}, func(p Painter) {
+			a.errLine("")
+			a.errLine(a.helpHint(p))
+		})
 		return ExitUsage, true
 	}
 	if r.Value == nil {
@@ -288,13 +293,15 @@ func (a *App) TryDispatch(ctx context.Context, args []string) (code int, ok bool
 				return code, true
 			}
 		}
-		p := a.errPaint()
-		a.errLine(p.Paint(RoleErrorLabel, "error:") + " unrecognized command '" + p.Paint(RoleHighlight, name) + "'")
-		a.suggest("command", name, a.Commands)
-		a.errLine("")
-		a.errLine(usage(a.Name, " <COMMAND> [OPTIONS]", p))
-		a.errLine("")
-		a.errLine(a.helpHint(p))
+		a.usageError(func(p Painter) string {
+			return "unrecognized command '" + p.Paint(RoleHighlight, name) + "'"
+		}, func(p Painter) {
+			a.suggest("command", name, a.Commands)
+			a.errLine("")
+			a.errLine(usage(a.Name, " <COMMAND> [OPTIONS]", p))
+			a.errLine("")
+			a.errLine(a.helpHint(p))
+		})
 		return ExitUsage, true
 	}
 	c := r.Value
@@ -344,16 +351,19 @@ func (a *App) dispatch(ctx context.Context, c *Command, qualified string, args s
 		}
 		subName := rest[at]
 		r := Resolve(subName, index(c.Subcommands))
-		p := a.errPaint()
 		if r.Kind == Ambiguous {
-			a.errLine(p.Paint(RoleErrorLabel, "error:") + " subcommand '" + p.Paint(RoleHighlight, subName) + "' is ambiguous: " + strings.Join(r.Candidates, ", "))
-			a.usageTail(c, qualified, p)
+			a.usageError(func(p Painter) string {
+				return "subcommand '" + p.Paint(RoleHighlight, subName) + "' is ambiguous: " + strings.Join(r.Candidates, ", ")
+			}, func(p Painter) { a.usageTail(c, qualified, p) })
 			return ExitUsage
 		}
 		if r.Value == nil {
-			a.errLine(p.Paint(RoleErrorLabel, "error:") + " unrecognized subcommand '" + p.Paint(RoleHighlight, subName) + "'")
-			a.suggest("subcommand", subName, c.Subcommands)
-			a.usageTail(c, qualified, p)
+			a.usageError(func(p Painter) string {
+				return "unrecognized subcommand '" + p.Paint(RoleHighlight, subName) + "'"
+			}, func(p Painter) {
+				a.suggest("subcommand", subName, c.Subcommands)
+				a.usageTail(c, qualified, p)
+			})
 			return ExitUsage
 		}
 		return a.dispatch(ctx, r.Value, qualified+" "+r.Value.Name, split(args.leading, rest, at))
@@ -532,6 +542,18 @@ func (a *App) helpRequested(c *Command, args []string) bool {
 
 func (a *App) errLine(s string) { io.WriteString(a.err(), s+"\n") }
 
+// usageError is one usage error: msg after "error:" and the tail (usage, tips) on Err, or msg
+// alone, unpainted, to UsageRecord.
+func (a *App) usageError(msg func(p Painter) string, tail func(p Painter)) {
+	if a.UsageRecord != nil {
+		a.UsageRecord(msg(Plain))
+		return
+	}
+	p := a.errPaint()
+	a.errLine(p.Paint(RoleErrorLabel, "error:") + " " + msg(p))
+	tail(p)
+}
+
 func (a *App) helpHint(p Painter) string {
 	return "For more information, try '" + p.Paint(RoleHelpHint, "--help") + "'"
 }
@@ -564,32 +586,33 @@ func (a *App) suggest(noun, typo string, cmds []*Command) {
 }
 
 func (a *App) printParseError(c *Command, qualified string, err error) {
-	p := a.errPaint()
-	msg := err.Error()
-	if pe, ok := err.(*ParseError); ok {
-		switch pe.Kind {
-		case UnknownOption:
-			msg = "unrecognized option '" + p.Paint(RoleHighlight, pe.Token) + "'"
-		case MissingRequired:
-			msg = "missing required argument " + p.Paint(RoleHighlight, pe.Token)
+	a.usageError(func(p Painter) string {
+		if pe, ok := err.(*ParseError); ok {
+			switch pe.Kind {
+			case UnknownOption:
+				return "unrecognized option '" + p.Paint(RoleHighlight, pe.Token) + "'"
+			case MissingRequired:
+				return "missing required argument " + p.Paint(RoleHighlight, pe.Token)
+			}
 		}
-	}
-	a.errLine(p.Paint(RoleErrorLabel, "error:") + " " + msg)
-	a.usageTail(c, qualified, p)
+		return err.Error()
+	}, func(p Painter) { a.usageTail(c, qualified, p) })
 }
 
 func (a *App) printRefusedOutput(c *Command, qualified, format string) {
-	p := a.errPaint()
 	f := c.Formats()
 	prints := f[0] + " only"
 	if len(f) > 1 {
 		prints = strings.Join(f[:len(f)-1], ", ") + " or " + f[len(f)-1]
 	}
-	a.errLine(p.Paint(RoleErrorLabel, "error:") + " " + qualified + " has no " + p.Paint(RoleHighlight, "-O "+format) + " output; it prints " + prints)
-	if format == "json" && slices.Contains(f, "jsonl") {
-		// The machine stream is JSON lines (one object per line), never one document.
-		a.errLine("")
-		a.errLine("  tip: its machine output is JSON lines: '" + p.Paint(RoleSuccess, "-O jsonl") + "'")
-	}
-	a.usageTail(c, qualified, p)
+	a.usageError(func(p Painter) string {
+		return qualified + " has no " + p.Paint(RoleHighlight, "-O "+format) + " output; it prints " + prints
+	}, func(p Painter) {
+		if format == "json" && slices.Contains(f, "jsonl") {
+			// The machine stream is JSON lines (one object per line), never one document.
+			a.errLine("")
+			a.errLine("  tip: its machine output is JSON lines: '" + p.Paint(RoleSuccess, "-O jsonl") + "'")
+		}
+		a.usageTail(c, qualified, p)
+	})
 }

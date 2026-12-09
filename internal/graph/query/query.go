@@ -457,12 +457,15 @@ func compact(s []string) []string {
 	return slices.Compact(s)
 }
 
+// CompleteLine begins the completeness line of a complete answer (protocol.GraphCompleteLine).
+const CompleteLine = "Complete: "
+
 // completeness is the answer's second line.
 func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string {
 	if t.CompleteOver(c) && !gp.anchors {
-		s := "Complete: a type checker read every file a build compiles that could " + what + ", and every edge counted is bound or declared."
+		s := CompleteLine + "a type checker read every file a build compiles that could " + what + ", and every edge counted is bound or declared."
 		if c.NoBuild == 0 {
-			s = "Complete: a type checker read every file that could " + what + ", and every edge counted is bound or declared."
+			s = CompleteLine + "a type checker read every file that could " + what + ", and every edge counted is bound or declared."
 		}
 		for _, l := range []string{gp.noBuildLine(c), gp.unextractedLine(c)} {
 			if l != "" {

@@ -166,30 +166,36 @@ func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
 		_ = output.NewPrinter(c.stdout).EmitObject("agents", r)
 		return tui.ExitOK
 	}
-	var lines []string
-	for _, ch := range r.Changes {
-		lines = append(lines, fmt.Sprintf("  %s %s", ch.Change, ch.File))
-	}
-	for _, n := range r.Notes {
-		lines = append(lines, tui.Hint(con.OutTheme(), n))
+	where := r.Root
+	if wd, err := c.jobDir(inv); err == nil {
+		where = relWithin(wd, r.Root)
 	}
 	wired := strings.Join(r.Wired, ", ")
 	if wired == "" {
-		wired = "no agent (AGENTS.md only)"
+		wired = "AGENTS.md only"
 	}
+	files := fmt.Sprintf(" (%d files)", len(r.Changes))
 	msg := ""
 	switch {
 	case remove && len(r.Changes) == 0:
-		msg = r.Root + " has no jk wiring"
+		msg = where + " has no jk wiring"
 	case remove:
-		msg = "Removed jk from " + r.Root
+		msg = "Removed jk's wiring" + files
 	case len(r.Changes) == 0:
-		msg = r.Root + " is already wired: " + wired
+		msg = "Already wired: " + wired
 	default:
-		msg = "Wired " + r.Root + " for coding agents: " + wired
+		msg = "Wired " + wired + files
+	}
+	if where != "." && !(remove && len(r.Changes) == 0) {
+		msg += " in " + where
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Agents", msg))
-	con.Out(lines...)
+	if c.boolSetting(inv, "verbose") {
+		for _, ch := range r.Changes {
+			con.Out(con.OutTheme().Dim(fmt.Sprintf("    %s %s", ch.Change, ch.File)))
+		}
+	}
+	con.Hint(r.Notes...)
 	return tui.ExitOK
 }
 

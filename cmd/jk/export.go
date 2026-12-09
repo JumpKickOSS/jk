@@ -85,11 +85,7 @@ func (c *client) cmdExport(ctx context.Context, inv *args.Invocation) int {
 		con.Out("  " + verb + " " + relWithin(dir, p))
 	}
 	for _, dg := range r.Diagnostics {
-		tag := "note"
-		if dg.Severity == protocol.SeverityError {
-			tag = "error"
-		}
-		con.Err("  " + tag + ": " + dg.Message)
+		con.Diagnostic(dg, c.boolSetting(inv, "verbose"))
 	}
 	if exit != tui.ExitOK {
 		return c.failWith(con, title, exit, "nothing written")

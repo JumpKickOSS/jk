@@ -122,9 +122,7 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 		}
 		con.Out(tb.Lines(t)...)
 	}
-	for _, n := range r.Notes {
-		con.Out(tui.Hint(t, n))
-	}
+	con.Hint(r.Notes...)
 }
 
 func (c *client) cmdToolchainList(ctx context.Context, inv *args.Invocation) int {
@@ -157,9 +155,7 @@ func (c *client) toolchainRun(method string, printHome bool) func(context.Contex
 			return code
 		}
 		if printHome && !d.Machine && len(r.Installs) == 1 {
-			for _, n := range r.Notes {
-				con.Err(tui.Hint(con.ErrTheme(), n))
-			}
+			con.ErrHint(r.Notes...)
 			fmt.Fprintln(c.stdout, r.Installs[0].Home)
 			return tui.ExitOK
 		}
@@ -190,8 +186,7 @@ func (c *client) cmdToolchainPin(ctx context.Context, inv *args.Invocation) int 
 	p := c.toolchainParams(inv)
 	p.Exact, p.Remove, p.Members = inv.IsSet("exact"), inv.IsSet("remove"), inv.Values("members")
 	if p.Request == "" && !p.Remove {
-		fmt.Fprintln(c.stderr, "jk: name what to pin (jk toolchain pin <kind> <version>), or pass --remove")
-		return args.ExitUsage
+		return c.usageFail(inv, "Toolchain", "name what to pin (jk toolchain pin <kind> <version>), or pass --remove")
 	}
 	r, d, con, code, ok := c.toolchainCall(ctx, inv, "toolchains/pin", p)
 	defer con.Close()
@@ -222,7 +217,7 @@ func (c *client) cmdToolchainVerify(ctx context.Context, inv *args.Invocation) i
 	c.emitToolchains(d, con, r, "Verified")
 	if bad > 0 {
 		if !d.Machine {
-			con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Toolchain", fmt.Sprintf("%d problems", bad)))
+			con.Fail("Toolchain", fmt.Sprintf("%d problems", bad))
 		}
 		return tui.ExitFailure
 	}

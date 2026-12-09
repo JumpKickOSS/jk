@@ -69,6 +69,9 @@ type projectStats struct {
 	CachedUnpaced int    `json:"cachedUnpriced,omitempty"`
 }
 
+// statsPricing says how the time a cached step saved is reckoned.
+const statsPricing = "cached steps are priced at the median wall of their uncached runs"
+
 func (c *client) cmdStats(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)
 	con := c.console(d)
@@ -76,7 +79,7 @@ func (c *client) cmdStats(ctx context.Context, inv *args.Invocation) int {
 	v, _ := inv.Value("since")
 	since, period, err := parseSince(v, c.clock()())
 	if err != nil {
-		fmt.Fprintln(c.stderr, "jk: "+err.Error())
+		con.Fail("Stats", err.Error())
 		return args.ExitUsage
 	}
 	var runs []protocol.RunRecord
@@ -209,13 +212,13 @@ func (c *client) cmdStats(ctx context.Context, inv *args.Invocation) int {
 		}
 		lines = append(lines, pt.Lines(t)...)
 	}
-	note := "a cached step is priced at the median wall of its own runs that did the work"
+	con.Out(lines...)
+	con.Hint(statsPricing)
 	if total.CachedUnpaced > 0 {
-		note += fmt.Sprintf("; %d cached steps never ran in these runs and are not priced", total.CachedUnpaced)
+		con.Hint(fmt.Sprintf("%d cached steps never ran uncached in these runs: not priced", total.CachedUnpaced))
 	}
 	if len(runs) >= statsMaxRuns {
-		note += fmt.Sprintf("; the newest %d runs were read", statsMaxRuns)
+		con.Hint(fmt.Sprintf("only the newest %d runs were read", statsMaxRuns))
 	}
-	con.Out(append(lines, t.Dim(note))...)
 	return tui.ExitOK
 }

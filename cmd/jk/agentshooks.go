@@ -98,7 +98,7 @@ func (c *client) reapplyAgents(ctx context.Context, con *tui.Console, exe string
 	}
 	out, err := run(ctx, exe, []string{"agents", "--reapply", "--no-ansi"})
 	if err != nil {
-		con.Err(con.ErrTheme().Dim(fmt.Sprintf("the agent wiring was not re-applied (%v): run jk agents in each project", err)))
+		con.Warn("Agents", fmt.Sprintf("the agent wiring was not re-applied (%v): run jk agents in each project", err))
 		return
 	}
 	if s := strings.TrimSpace(string(out)); s != "" && !quiet {

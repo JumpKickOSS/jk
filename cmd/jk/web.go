@@ -96,7 +96,7 @@ func (c *client) cmdWeb(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitOK
 	}
 	if err := c.openBrowser(signed); err != nil {
-		con.Err(con.ErrTheme().Dim("  Could not open a browser (" + err.Error() + "); copy the address above."))
+		con.ErrHint("no browser opened (" + err.Error() + "): copy the address above")
 	}
 	return tui.ExitOK
 }
@@ -218,7 +218,8 @@ func (c *client) cmdDecide(ctx context.Context, inv *args.Invocation) int {
 		for _, r := range list.Decisions {
 			tb.Row(r.ID, r.State, r.Question)
 		}
-		con.Out(append(tb.Lines(con.OutTheme()), con.OutTheme().Dim("Answer one with `jk decide <id> --accept` or `--decline`."))...)
+		con.Out(tb.Lines(con.OutTheme())...)
+		con.Hint("answer one: `jk decide <id> --accept` or `--decline`")
 		return tui.ExitOK
 	}
 	if yes && no {

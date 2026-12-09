@@ -23,6 +23,9 @@ func (c *client) wrapperCommand() *args.Command {
 	return &args.Command{Name: "wrapper", Help: "Write ./jk and ./jk.bat: scripts that run (and if need be install) jk", Run: c.cmdWrapper}
 }
 
+// wrapperHint follows what jk wrapper wrote.
+const wrapperHint = "commit them: ./jk runs jk, and installs it first where there is none"
+
 func (c *client) cmdWrapper(_ context.Context, inv *args.Invocation) int {
 	con := c.console(c.decide(inv, false))
 	defer con.Close()
@@ -51,6 +54,11 @@ func (c *client) cmdWrapper(_ context.Context, inv *args.Invocation) int {
 		}
 		_ = os.Chmod(p, f.mode)
 	}
-	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Wrapper", "Wrote "+filepath.Join(dir, "jk")+" and jk.bat: commit them; ./jk runs jk, installing it when needed"))
+	msg := "Wrote jk and jk.bat"
+	if wd, err := c.getwd(); err == nil && relWithin(wd, dir) != "." {
+		msg += " in " + relWithin(wd, dir)
+	}
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Wrapper", msg))
+	con.Hint(wrapperHint)
 	return tui.ExitOK
 }

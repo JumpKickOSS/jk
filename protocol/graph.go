@@ -119,6 +119,12 @@ type GraphUsagesResult struct {
 	GraphAnswerTier
 }
 
+// GraphCompleteLine begins the completeness line of a graph answer's Text that is complete
+// ("Complete: a type checker read every file …"); an incomplete one begins "Not complete: ".
+// A person's terminal leaves the complete one out (the client prints it under -v); agents read
+// it in Text.
+const GraphCompleteLine = "Complete: "
+
 // GraphFindParams: graph/find (client → jkd).
 type GraphFindParams struct {
 	Dir     string   `json:"dir"`

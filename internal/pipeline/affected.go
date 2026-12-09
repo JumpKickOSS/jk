@@ -3,6 +3,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -196,6 +197,17 @@ func testContainer(id string) string {
 	return ""
 }
 
+// nonBlankLines are s's non-blank lines, trimmed.
+func nonBlankLines(s string) []string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // changedFiles is what differs in root's repository: from the merge base with since (committed
 // on this branch since it forked), and what is uncommitted or untracked; with no since, only the
 // uncommitted and untracked. Paths are relative to root.
@@ -206,19 +218,17 @@ func changedFiles(ctx context.Context, root, since string, env []string) ([]stri
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		if err := cmd.Run(); err != nil {
-			msg := strings.TrimSpace(errb.String())
+			// git's first line says what went wrong; a usage screen may follow it.
+			msg, _, _ := strings.Cut(strings.TrimSpace(errb.String()), "\n")
 			if msg == "" {
 				msg = err.Error()
 			}
 			return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
 		}
-		var lines []string
-		for _, l := range strings.Split(out.String(), "\n") {
-			if l = strings.TrimSpace(l); l != "" {
-				lines = append(lines, l)
-			}
-		}
-		return lines, nil
+		return nonBlankLines(out.String()), nil
+	}
+	if _, err := git("rev-parse", "--git-dir"); err != nil {
+		return nil, errors.New("no git repository: name the changed files with --files")
 	}
 	var out []string
 	if since != "" {

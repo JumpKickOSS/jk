@@ -91,6 +91,9 @@ func (r flakyRow) state() string {
 	return "quarantined"
 }
 
+// flakyLegend reads a test's history column.
+const flakyLegend = "oldest first: P pass, F fail, R rerun pass, S skip, A abort, | release"
+
 func (c *client) cmdFlaky(ctx context.Context, inv *args.Invocation, show bool) int {
 	d, con, dir, err := c.journalStart(inv)
 	defer con.Close()
@@ -135,7 +138,7 @@ func (c *client) cmdFlaky(ctx context.Context, inv *args.Invocation, show bool) 
 		return tui.ExitOK
 	}
 	t := con.OutTheme()
-	legend := t.Dim("history: oldest first; P passed, F failed, R passed on a re-run, S skipped, A aborted, | released")
+	legend := flakyLegend
 	if show {
 		var lines []string
 		for _, r := range rows {
@@ -153,7 +156,8 @@ func (c *client) cmdFlaky(ctx context.Context, inv *args.Invocation, show bool) 
 			}
 			lines = append(lines, fmt.Sprintf("  last %d:  %d passed on a re-run", r.Runs, r.Reruns), "  history:  "+r.History)
 		}
-		con.Out(append(lines, legend)...)
+		con.Out(lines...)
+		con.Hint(legend)
 		return tui.ExitOK
 	}
 	tb := tui.NewTable("Flaky and quarantined tests", "Test", "Member", "State", "Re-run passes", "Flips", "History", "Issue")
@@ -171,7 +175,8 @@ func (c *client) cmdFlaky(ctx context.Context, inv *args.Invocation, show bool) 
 		}
 		tb.Row(testLabel(r.Test, false), r.Member, r.state(), passes, strconv.Itoa(r.Flips), r.History, issue)
 	}
-	con.Out(append(tb.Lines(t), legend)...)
+	con.Out(tb.Lines(t)...)
+	con.Hint(legend)
 	return tui.ExitOK
 }
 

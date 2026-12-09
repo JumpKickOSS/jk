@@ -117,7 +117,8 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 		}
 		cfg.Version = v
 	}
-	step, end := c.releaseProgress("jk-"+cfg.Version, "jk "+cfg.Version)
+	// The Update line below says what was installed: the download's row lifts without its own.
+	step, end := c.releaseProgress("jk-"+cfg.Version, "jk "+cfg.Version, false)
 	cfg.Progress = step
 	v, err := release.Install(ctx, cfg)
 	end(filepath.Join(c.jkHome(), "versions", v), err)
@@ -128,7 +129,7 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	// The daemon is the old version's: a client refuses a daemon of another version, so it goes
 	// now (its jobs finish) and the next command starts the new one.
 	if r := c.stop(ctx, false, con, false); !r.ok {
-		con.Err(con.ErrTheme().Dim("the daemon did not stop: " + r.msg + "; `jk daemon restart` before the next build"))
+		con.Warn("Update", "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")
 	}
 	// The agents' files name this jk's texts and hook options: the new jk writes its own.
 	updated := filepath.Join(c.jkHome(), "bin", "jk")
@@ -148,7 +149,7 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Update", msg))
 	if exe, err := os.Executable(); err == nil && filepath.Dir(exe) != filepath.Join(c.jkHome(), "bin") {
-		con.Out(con.OutTheme().Dim(fmt.Sprintf("this jk runs from %s; the updated one is %s", exe, filepath.Join(c.jkHome(), "bin", "jk"))))
+		con.Hint("this jk runs from " + filepath.Dir(exe) + "; the update is in " + filepath.Join(c.jkHome(), "bin"))
 	}
 	c.reapplyAgents(ctx, con, updated, false)
 	return tui.ExitOK
@@ -164,7 +165,7 @@ func (c *client) cmdSelfRollback(ctx context.Context, inv *args.Invocation) int 
 		return c.fail(con, "Rollback", err.Error())
 	}
 	if r := c.stop(ctx, false, con, false); !r.ok {
-		con.Err(con.ErrTheme().Dim("the daemon did not stop: " + r.msg))
+		con.Warn("Rollback", "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")
 	}
 	if d.Machine {
 		_ = output.NewPrinter(c.stdout).Emit("self-rollback", output.F("from", have), output.F("to", v))
@@ -217,12 +218,11 @@ func (c *client) updatePackPayloads(ctx context.Context, base string, con *tui.C
 		if len(used) == 0 {
 			continue // never used here: fetched on first use, if ever
 		}
-		step, end := c.releaseProgress(p.Pack+"-"+p.Version, p.Pack+" pack "+p.Version)
+		step, end := c.releaseProgress(p.Pack+"-"+p.Version, p.Pack+" pack "+p.Version, true)
 		dir, err := release.InstallPackPayload(ctx, release.PackFetch{Home: home, Stub: stub, Payload: p, Base: base, Progress: step})
 		end(dir, err)
-		if err != nil && !machine {
-			con.Err(tui.Chip(con.ErrTheme(), tui.IconBang, tui.Warning, "Update",
-				fmt.Sprintf("the %s pack %s was not fetched; the first build fetches it", p.Pack, p.Version)), con.ErrTheme().Dim("  "+err.Error()))
+		if err != nil {
+			con.Warn("Update", fmt.Sprintf("the %s pack %s was not fetched (%v); the first build fetches it", p.Pack, p.Version, err))
 		}
 	}
 	st := release.State(home)
