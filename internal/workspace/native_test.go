@@ -69,7 +69,9 @@ func TestOpenNativeWorkspace(t *testing.T) {
 		"javaroot/g/go.mod": "module g\n",
 	})
 	var asked []string
-	opts := LocateOptions{Load: LoadOptions{Claims: nativeClaims(t), NativeMembers: lines(&asked)}}
+	// The climb stops above the fixture: every ancestor listed up to / (a /var/tmp of 15,000
+	// entries) cost a third of a second per Open.
+	opts := LocateOptions{Load: LoadOptions{Claims: nativeClaims(t), NativeMembers: lines(&asked)}, Ceilings: []string{filepath.Dir(top)}}
 	cases := []struct {
 		start, root, member string
 		members             []string
@@ -133,7 +135,7 @@ func TestOpenNativeWorkspace(t *testing.T) {
 	}
 
 	// Without a lister, a go.work makes no workspace (the old behaviour).
-	plain := LocateOptions{Load: LoadOptions{Claims: nativeClaims(t)}}
+	plain := LocateOptions{Load: LoadOptions{Claims: nativeClaims(t)}, Ceilings: opts.Ceilings}
 	if w, loc, err := Open(filepath.Join(top, "work"), plain); err != nil || w != nil || loc.Root != "" {
 		t.Fatalf("no lister: %v %q %v", w, loc.Root, err)
 	}

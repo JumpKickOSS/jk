@@ -71,13 +71,13 @@ func TestOpenCeiling(t *testing.T) {
 		"scratch/demo/jk.toml": "name = \"demo\"\n",
 	})
 	start := filepath.Join(top, "scratch", "demo")
-	opts := LocateOptions{Load: LoadOptions{Claims: testClaims(t)}}
+	opts := LocateOptions{Load: LoadOptions{Claims: testClaims(t)}, Ceilings: []string{filepath.Dir(top)}}
 	loc, err := Locate(start, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if loc.Root != top || loc.Member != "scratch/demo" {
-		t.Fatalf("without a ceiling: %+v", loc)
+		t.Fatalf("with the ceiling above the fixture: %+v", loc)
 	}
 	opts.Ceilings = Ceilings("relative/ignored" + string(filepath.ListSeparator) + filepath.Join(top, "scratch"))
 	if loc, err = Locate(start, opts); err != nil {
