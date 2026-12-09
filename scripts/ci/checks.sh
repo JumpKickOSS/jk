@@ -11,7 +11,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 
-out=$(mktemp -d "${TMPDIR:-/var/tmp}/jk-checks.XXXXXX") || exit 2
+out=$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/var/tmp}}/jk-checks.XXXXXX") || exit 2
 trap 'rm -rf "$out"' EXIT
 
 step_gofmt() {
