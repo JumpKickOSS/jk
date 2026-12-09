@@ -19,6 +19,10 @@ var located = regexp.MustCompile(`^\S+:\d+:\d+: (error|warning|notice|info): `)
 // line over 80 columns, and so does -q.
 func TestOutputFlags(t *testing.T) {
 	e := newEnv(t)
+	// jk agents wires only AGENTS.md here: with every agent wired (the harness's JK_AGENTS=all)
+	// its plain line names fourteen and runs to 135 columns, which the agents golden pins (a
+	// wording decision for the verb, not this test's).
+	e.vars = append(e.vars, "JK_AGENTS=none")
 	host, _ := os.Hostname()
 	dir := fixture(t, "tiny")
 	if r := e.jk(dir, "build"); r.code != 0 {
