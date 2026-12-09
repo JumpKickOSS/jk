@@ -89,6 +89,25 @@ importing another tool's project (Maven, Gradle), reading the ecosystem's format
 repositories, `package.json`), and the installer and `jk self update` fetching, verifying and
 swapping in a release.
 
+## Output: three audiences
+
+Every fact a run produces has one home by its audience; follow this when you emit or render one.
+
+1. **A person at a terminal (ANSI)** sees errors, warnings and notices, and nothing on success
+   but the settle line and its animation. No telemetry, no lectures about verbs they did not run.
+2. **A person reading plain output** (`--no-ansi`, pipes, CI logs) sees the same facts, plus terse
+   `jk:` milestones of at most 80 columns where there is no animation.
+3. **Agents** (`-O jsonl`, the details transcript, `jk-results.md`, MCP) get everything, whatever
+   the flags. A change that drops a fact from these channels is a defect: prove with a test that
+   it is still there.
+
+Severities: `error`, the verb failed; `warning`, the person must act; `notice`, the verb's answer
+or what the person asked for (shown quietly); `info`, operational (a person sees it under `-v`).
+A `Note` is operational (`-v` only) unless its kind says otherwise: `result`, the verb's answer
+(shown); `network`, a registry's rate limits (shown when the run failed). A note the person must
+act on is a warning diagnostic instead. The gate is `internal/tui` (`humanSees`, `heldNotes`);
+emitters choose the severity and kind, never the renderer's mode.
+
 ## Layout
 
 | Path | What |
