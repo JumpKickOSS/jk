@@ -164,7 +164,7 @@ func elevatedDaemonError(p DaemonPaths, addr string, err error) error {
 	if pid := ReadPID(p); pid > 0 {
 		who = fmt.Sprintf("jkd (pid %d)", pid)
 	}
-	return fmt.Errorf("transport: %s runs elevated and does not serve an unelevated jk: stop it from an elevated terminal (jk daemon stop)", who)
+	return &refusedError{why: who + " runs elevated and serves no unelevated jk; stop it from an elevated terminal (jk daemon stop)"}
 }
 
 // elevatedTransport refuses the unix transport to an elevated daemon: a socket has no token an

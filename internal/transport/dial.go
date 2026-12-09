@@ -17,6 +17,17 @@ import (
 // ErrNoDaemon is returned by Dial when no daemon serves the home and Spawn is not set.
 var ErrNoDaemon = errors.New("transport: no jkd is running for this home")
 
+// ErrRefused is a jkd that runs and answers but will not serve this client (an elevated jkd and an
+// unelevated client on Windows); the error wrapping it says why and what to do.
+var ErrRefused = errors.New("jkd refuses this client")
+
+// refusedError is an ErrRefused with its reason, which is all its text says.
+type refusedError struct{ why string }
+
+func (e *refusedError) Error() string { return e.why }
+
+func (e *refusedError) Is(target error) bool { return target == ErrRefused }
+
 // DialOptions configure Dial.
 type DialOptions struct {
 	Home    string // the jk home; "" means DefaultHome
