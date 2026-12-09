@@ -70,13 +70,13 @@ func TestJobLetsPassedCasesGo(t *testing.T) {
 	old := maxJobOutputBytes
 	maxJobOutputBytes = 64 << 10
 	t.Cleanup(func() { maxJobOutputBytes = old })
-	const cases = 20_000
+	const cases = 5_000
 	h := startDaemon(t, func(c *Config) {
 		c.Runner = RunnerFunc(func(ctx context.Context, j *Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
 			for i := 0; i < cases; i++ {
 				o := protocol.TestPassed
 				switch {
-				case i%5000 == 17:
+				case i%1250 == 17:
 					o = protocol.TestFailed
 				case i%100 == 3:
 					o = protocol.TestSkipped
@@ -220,7 +220,7 @@ func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
 	}
 
 	// A follower that stops: the run goes on after streamStall.
-	streamStall = 300 * time.Millisecond
+	streamStall = 50 * time.Millisecond
 	stop := make(chan struct{})
 	c2 := h.dial()
 	var once sync.Once

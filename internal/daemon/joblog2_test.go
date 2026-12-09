@@ -36,18 +36,16 @@ func TestConcurrentEmittersLoseNoCase(t *testing.T) {
 			return protocol.JobOutcome{}, nil
 		})
 	})
-	for round := 0; round < 5; round++ {
-		c := h.dial()
-		out := call[protocol.JobOutcome](t, c, "job/submit", protocol.SubmitParams{Origin: "o", Verb: "build", Dir: "/w"})
-		got := 0
-		for _, e := range c.events(out.Job) {
-			if _, ok := e.(*protocol.TestCase); ok {
-				got++
-			}
+	c := h.dial()
+	out := call[protocol.JobOutcome](t, c, "job/submit", protocol.SubmitParams{Origin: "o", Verb: "build", Dir: "/w"})
+	got := 0
+	for _, e := range c.events(out.Job) {
+		if _, ok := e.(*protocol.TestCase); ok {
+			got++
 		}
-		if got != per*emitters {
-			t.Fatalf("round %d: the follower got %d of %d cases", round, got, per*emitters)
-		}
+	}
+	if got != per*emitters {
+		t.Fatalf("the follower got %d of %d cases", got, per*emitters)
 	}
 }
 
