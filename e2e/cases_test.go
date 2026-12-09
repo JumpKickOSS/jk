@@ -192,7 +192,11 @@ func TestManyTestCases(t *testing.T) {
 	// 4-vCPU runners, whose collector runs late, read 44 before that change. The bound scales with
 	// the run, the headroom does not: a fixed allowance over the plain run (40 MiB, then) was what a
 	// runner at load 25 measured, not what jkd holds.
-	if limit := plain + int64(len(r.stdout)); bounds && growth > limit {
+	// Only where the cases outweigh the cap twice over: a run whose cases all fit under the 8 MiB
+	// jkd may hold says nothing about holding them (10,000 cases are 3.3 MiB, and a runner's
+	// collector moved the resident set by more than that: 11.2 MiB against 7.3 plain).
+	received := int64(len(r.stdout))
+	if limit := plain + received; bounds && received > 2*(8<<20) && growth > limit {
 		t.Errorf("-O jsonl: jkd grew %s for %d cases, %s without it; want at most %s (the plain run's growth and the %s of cases the client received)",
 			mib(growth), jn, mib(plain), mib(limit), mib(int64(len(r.stdout))))
 	}
