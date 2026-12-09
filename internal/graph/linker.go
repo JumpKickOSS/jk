@@ -104,8 +104,11 @@ type Linker struct {
 	err        error       // the first error reading them back
 	diskErr    error       // why the last base was not built on disk
 	diskBuilds int         // bases built on disk
-	rd         factReader  // the linker's own reads of them
-	ebuf       []byte      // encoding buffer
+	// unionRead is the items their merges' pacers counted (budgetPacer total), unionDrops the
+	// times the pacers let the segments' pages go.
+	unionRead, unionDrops int
+	rd                    factReader // the linker's own reads of them
+	ebuf                  []byte     // encoding buffer
 }
 
 // Loader reads back the fragment of unit and tier that was put earlier (from
@@ -129,6 +132,9 @@ type linkerTuning struct {
 	diskBatch int
 	// diskWorkers is how many of those segments are built at once (defaultDiskWorkers when 0).
 	diskWorkers int
+	// paceEvery, when set, has the merge of those segments let their pages go every this many
+	// items it reads, whatever the resident set says (tests; budgetPacer.every).
+	paceEvery int
 }
 
 var defaultTuning = linkerTuning{overlayRatio: 32, syncRatio: 4, minOverlay: 4096, background: true,

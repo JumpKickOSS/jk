@@ -19,9 +19,9 @@ import (
 // segments in order (a scattered read faults back in every page a drop lets go) and is paced
 // (budgetPacer: drop lets their pages go), so the merge holds MappedBudget of them resident, not
 // what it read. It writes byte for byte what WriteSnapshot of the graph built at once from the
-// same facts writes; stale is the linker's stale list.
-func writeUnion(w io.Writer, key string, segs []*Graph, stale []StaleUnit, drop func()) error {
-	u := &union{segs: segs, pace: newBudgetPacer(drop)}
+// same facts writes; stale is the linker's stale list. pace is newBudgetPacer(drop).
+func writeUnion(w io.Writer, key string, segs []*Graph, stale []StaleUnit, pace *budgetPacer, drop func()) error {
+	u := &union{segs: segs, pace: pace}
 	u.mergeNodes()
 	u.mergeStrings(stale)
 	return u.write(w, key, stale, drop)

@@ -7,6 +7,46 @@ import (
 	"testing"
 )
 
+// The merge of a base built on disk lets its segments' pages go as it reads them, through every
+// pass: its pacer counts at least one item for each node of the base, and, set to drop every
+// paceEvery items whatever the resident set says, it drops that often. The count does not depend
+// on the machine, so it runs under -short, where the resident-set measurement below does not.
+func TestUnionPacesItsReads(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 8))
+	const files, refs, every = 300, 40, 256
+	sym := func(i int) string { return fmt.Sprintf("lang . . . p%d/T%d#", i%17, i) }
+	l := NewLinker("k")
+	l.BuildOnDisk(t.TempDir())
+	l.tune.diskBatch = 2000
+	l.tune.paceEvery = every
+	for f := range files {
+		path := fmt.Sprintf("src/p%d/F%d.x", f%17, f)
+		fr := &Fragment{Unit: path, Tier: Syntactic, Extractor: "t", Version: "1",
+			Files: []File{{Path: path, Digest: "sha256:0", Kind: "code"}},
+			Decls: []Decl{{Symbol: sym(f), Kind: KindType, Name: fmt.Sprint("T", f), Span: SpanOn(1, 1, 2)}}}
+		for i := range refs {
+			fr.Refs = append(fr.Refs, Ref{From: sym(f), To: sym(r.IntN(files)), Rel: RelInherits, Span: SpanOn(2+i, 1, 2)})
+		}
+		if err := l.Put(fr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := l.Graph()
+	if err := l.DiskErr(); err != nil || g.SnapshotFile() == "" {
+		t.Fatalf("not built on disk: %v", err)
+	}
+	if l.diskBuilds != 1 {
+		t.Fatalf("%d bases built on disk, want 1", l.diskBuilds)
+	}
+	t.Logf("%d nodes, %d edges: the merge counted %d items and dropped %d times", len(g.nodes), len(g.edges), l.unionRead, l.unionDrops)
+	if l.unionRead < len(g.nodes) {
+		t.Fatalf("the merge's pacer counted %d items for %d nodes: a pass reads unpaced", l.unionRead, len(g.nodes))
+	}
+	if want := l.unionRead/every - 1; l.unionDrops < want || l.unionDrops == 0 {
+		t.Fatalf("the merge let its pages go %d times over %d items, want at least %d", l.unionDrops, l.unionRead, max(want, 1))
+	}
+}
+
 // A base built on disk holds its segments' pages within the budget while they are merged. The
 // passes that wrote each node's edges read every segment's edge records scattered (a node's
 // edges come from every file), writing four bytes an edge, and let pages go only every 8 MiB

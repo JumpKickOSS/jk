@@ -203,7 +203,7 @@ func TestUnionOrderedAndNot(t *testing.T) {
 			slices.Reverse(segs)
 		}
 		var got bytes.Buffer
-		if err := writeUnion(&got, "k", segs, stale, nil); err != nil {
+		if err := writeUnion(&got, "k", segs, stale, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(got.Bytes(), want.Bytes()) {

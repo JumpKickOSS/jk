@@ -155,7 +155,10 @@ func (l *Linker) compactOnDisk() (*Graph, error) {
 	}
 	// The merge reads every segment's pages: they leave the resident set as it goes.
 	bw := bufio.NewWriterSize(&dropEvery{w: tmp, drop: drop}, 1<<20)
-	err = writeUnion(bw, l.key, segs, stale, drop)
+	pace := newBudgetPacer(func() { l.unionDrops++; drop() })
+	pace.every = l.tune.paceEvery
+	err = writeUnion(bw, l.key, segs, stale, pace, drop)
+	l.unionRead += pace.total
 	if err == nil {
 		err = bw.Flush()
 	}

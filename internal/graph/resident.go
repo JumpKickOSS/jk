@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"cmp"
 	"sync"
 	"time"
 )
@@ -102,6 +103,11 @@ type budgetPacer struct {
 	readable bool
 	n, items int
 	last     time.Time
+	// every, when set, calls drop every this many items whatever the resident set says (tests:
+	// a count that does not depend on the machine).
+	every int
+	// total is the items counted at the checks.
+	total int
 }
 
 const (
@@ -128,8 +134,9 @@ func (p *budgetPacer) read(n int) {
 }
 
 func (p *budgetPacer) check() {
-	if !p.readable {
-		if p.items += p.n; p.items >= budgetDropEvery {
+	p.total += p.n
+	if !p.readable || p.every > 0 {
+		if p.items += p.n; p.items >= cmp.Or(p.every, budgetDropEvery) {
 			p.items = 0
 			p.drop()
 		}
