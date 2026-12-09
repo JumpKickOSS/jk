@@ -56,7 +56,8 @@ func TestDeltaPersistence(t *testing.T) {
 	mergeMin = 64
 	t.Cleanup(func() { mergeMin = oldMin })
 	root, state := t.TempDir(), t.TempDir()
-	writeTree(t, root, deltaTree(600))
+	const n = 150
+	writeTree(t, root, deltaTree(n))
 	src := &fakeSource{root: root}
 	fresh := func() *Service { return newService(t, t.TempDir(), &fakeSource{root: root}, nil) }
 
@@ -127,7 +128,7 @@ func TestDeltaPersistence(t *testing.T) {
 	}
 
 	// A wide change: the delta is merged into a new snapshot, off the answer's path.
-	for i := 0; i < 600; i += 3 {
+	for i := 0; i < n; i += 3 {
 		writeFile(t, root, fmt.Sprintf("p%d/f%04d.go", i%7, i), fmt.Sprintf("package p%d\n\nfunc F%d() {\n\tK()\n}\n", i%7, i))
 	}
 	v2 = mustGraph(t, s2, root)

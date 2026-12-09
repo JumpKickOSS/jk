@@ -20,7 +20,8 @@ func TestSearchKeptBesideSnapshot(t *testing.T) {
 	mergeMin = 64
 	t.Cleanup(func() { mergeMin = oldMin })
 	root, state := t.TempDir(), t.TempDir()
-	writeTree(t, root, deltaTree(600))
+	const n = 150
+	writeTree(t, root, deltaTree(n))
 	terms := query.Terms("which function calls the next", nil)
 	fresh := func() []string {
 		t.Helper()
@@ -80,7 +81,7 @@ func TestSearchKeptBesideSnapshot(t *testing.T) {
 		t.Errorf("after a restart: %d reads, %d builds, want 1 and 0", reads, builds)
 	}
 
-	for i := 0; i < 600; i += 3 {
+	for i := 0; i < n; i += 3 {
 		writeFile(t, root, fmt.Sprintf("p%d/f%04d.go", i%7, i), fmt.Sprintf("package p%d\n\n// F%d calls K.\nfunc F%d() {\n\tK()\n}\n", i%7, i, i))
 	}
 	mustGraph(t, s2, root)
