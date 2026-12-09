@@ -111,7 +111,7 @@ A member this release does not build is named by every verb that reaches it, wit
 | Android members (`[android]`) | refused: "not built: Android is not built by this release of JumpKick" | build them with Gradle and the Android Gradle Plugin; leave them out of `[workspace] members` (or `exclude` them) to build the rest |
 | `jk dev` and `[dev.sidecars]` | absent: `jk run` starts no sidecar | start the database yourself (`docker compose up`) |
 | Third-party build plugins pinned by coordinate | built once trusted: `jk trust plugin <jar or group:artifact>` | — |
-| `[native]`, `[image]` | built by `jk native` and `jk image` only, not by `jk build` | — |
+| `[native]`, `[image]` | built by `jk native` and `jk image` only; `jk build` says nothing of them | — |
 | `[dokka]`, `[train]`, `[lint]` without the lint plugin | built without them, with a warning naming each | — |
 | `[deny]` | checked by `jk deny`, not by `jk build`, `jk guard` or `jk publish` `jk add` does not refuse a dependency whose new lock breaks it | run `jk deny` after `jk add` and in CI |
 

@@ -16,7 +16,8 @@ import (
 // TestJavaSaysWhatItDoesNotBuild proves no module is built as plain Java in silence: a language
 // other than Java (by key or by sources), a generator or a framework battery leaves the module
 // unbuilt and fails the plan with an error naming the table (never exit 0 with nothing built); an
-// extra artifact or check builds the module and warns that the artifact is missing.
+// extra artifact or check builds the module and warns that the artifact is missing; an artifact
+// another verb builds (jk image's, jk native's) is never said.
 func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 	d, home := setup(t)
 	cases := []struct {
@@ -77,11 +78,16 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// Quarkus is carried (branch quarkus): its augmentation after the compile and the fast-jar
 		// packager; its bootstrap tools and the extensions' closure are fetched, not seeded.
 		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", built: true, plans: ":java:plugin:quarkus-augment", network: true},
-		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true, says: "built without native: the native image is built by `jk native` only"},
+		// The native and OCI images are their own verbs' (jk native, jk image): a build is not
+		// degraded for lacking them, and says nothing of them.
+		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true},
 		{name: "javadoc", key: "javadoc = true", built: true, plans: ":java:javadoc"},
 		{name: "war", table: "[java.war]\nwebapp = \"src/main/webapp\"", built: true, plans: ":java:war"},
-		{name: "oci image", table: "[java.image]\nbase = \"eclipse-temurin:25-jre\"", built: true, says: "built without image"},
+		{name: "oci image", table: "[java.image]\nbase = \"eclipse-temurin:25-jre\"", built: true},
+		// What only the tests miss is said when they run (a build runs them), never by a verb
+		// that runs none.
 		{name: "node", key: "node = 24", built: true, says: "built without node"},
+		{name: "node without tests", verb: "compile", key: "node = 24", built: true},
 		// [deny] is checked by jk deny, never by a build (as under jk): no warning at all.
 		{name: "deny", table: "[java.deny.licenses]\nallow = [\"Apache-2.0\"]", built: true},
 		// A front end beside the JVM sources that no node member builds: an error, never a jar

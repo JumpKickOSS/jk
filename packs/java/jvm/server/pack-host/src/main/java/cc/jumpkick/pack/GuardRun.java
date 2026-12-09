@@ -618,7 +618,7 @@ final class GuardRun {
             diag(x, "error", "guards", r.error(), null, null);
             return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
         }
-        diag(x, "info", "guards", r.text().stripTrailing(), null, null);
+        diag(x, "notice", "guards", r.text().stripTrailing(), null, null); // the answer asked for
         return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
     }
 

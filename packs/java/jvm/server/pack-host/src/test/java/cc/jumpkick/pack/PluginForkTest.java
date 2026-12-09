@@ -64,9 +64,10 @@ class PluginForkTest {
         assertThat(d).containsEntry("severity", "warning").containsEntry("message", "[FinalClass] x");
         assertThat(d).containsEntry("code", "FinalClass");
         assertThat(d.get("location")).isEqualTo(Map.of("file", "/m/src/main/java/demo/A.java", "line", 12, "col", 5));
-        // A notice (no jkd severity) is a warning; a diagnostic with no file has no location.
+        // A notice is context (info, off a person's terminal); a diagnostic with no file has no
+        // location.
         Map<String, Object> notice = PluginFork.diagnostic(PluginReply.diagnostic("notice", null, 0, 0, "left out"));
-        assertThat(notice).containsEntry("severity", "warning").doesNotContainKey("location");
+        assertThat(notice).containsEntry("severity", "info").doesNotContainKey("location");
     }
 
     /**

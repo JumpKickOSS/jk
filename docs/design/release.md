@@ -107,10 +107,13 @@ checkout's assembled pack, anything `JK_PACKS` names) runs where it is, as befor
 build, the e2e suites and a developer's tree never fetch.
 
 - **When.** The first time the pack's host starts (`pack.Config.PackDir`, called from the host's
-  start, so every path that starts a host fetches: a build, a graph question, MCP). The job's notes
-  say so: `first use of the java pack 0.70.0: fetching jk-pack-java-0.70.0.tar.gz (107.4 MB) from
-  <site>, once for this version`, then 25 %, 50 %, 75 %, 100 %, `verified … ; unpacking` and where
-  it is installed. A Go-only workspace never starts the Java host and never fetches.
+  start, so every path that starts a host fetches: a build, a graph question, MCP). It is said:
+  `first use of the java pack 0.70.0: fetching jk-pack-java-0.70.0.tar.gz (107.4 MB) from
+  <site>, once for this version`, then `verified … ; unpacking` and where it is installed. In a job
+  these are operational notes (`jk-results.md`, `-O jsonl`, MCP, a terminal under `-v`) and the
+  download is a live progress row; a request that is not a job (`jk new`) gets them as
+  `daemon/note`s on standard error, with a note at 25 %, 50 %, 75 % and 100 %. A Go-only workspace
+  never starts the Java host and never fetches.
 - **Ahead of time.** `jk pack install java` (CI images, a machine about to go offline);
   `jk pack install java --from <file>` (an air-gapped machine given a copy of the archive);
   `install.sh --with-java` (or `JK_INSTALL_WITH=java`) and `install.ps1` with `JK_INSTALL_WITH=java`,

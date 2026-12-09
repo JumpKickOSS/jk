@@ -154,7 +154,7 @@ final class Coverage {
                         "diagnostic",
                         J.obj(
                                 "severity",
-                                "info",
+                                "notice",
                                 "code",
                                 "coverage",
                                 "message",

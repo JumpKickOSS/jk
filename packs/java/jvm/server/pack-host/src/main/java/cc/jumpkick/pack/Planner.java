@@ -407,7 +407,7 @@ final class Planner {
                 ? new Jdk(toolchain, home)
                 : new Jdk(ownToolchain, own.toString());
         ev.emit("label", J.obj("text", "planning " + m.name()));
-        if (!buildable(m, verb, diags)) return;
+        if (!buildable(m, verb, want.runTests(), diags)) return;
         if (!pluginsMayRun(m, seams.picked(), diags)) return;
         Want wantHere = want;
         if (wantHere.runTests() && !seams.picked().pick().runsTestsOf(m)) wantHere = wantHere.withoutTestRun();
@@ -439,16 +439,18 @@ final class Planner {
     /**
      * Whether the pack builds {@code m} under {@code verb}: what the module asks for that the pack
      * does not do leaves it unbuilt (a language, generator or battery; never plain Java in silence)
-     * or is said (a missing artifact or check), and a {@code jk assemble} with nothing to assemble
-     * is an error. Each finding goes to {@code diags}.
+     * or is said (a missing artifact or check, and what only the tests miss when {@code runsTests}),
+     * and a {@code jk assemble} with nothing to assemble is an error. Each finding goes to {@code
+     * diags}. An artifact a verb of its own builds ({@link Unsupported.Effect#OWN_VERB}) is never
+     * said: a build is not degraded for lacking what {@code jk image} makes.
      */
-    private static boolean buildable(Members.Member m, String verb, List<Object> diags) {
+    private static boolean buildable(Members.Member m, String verb, boolean runsTests, List<Object> diags) {
         boolean notBuilt = false;
         for (Unsupported.Finding f : Unsupported.findings(m)) {
             if (f.table().equals("node")) {
                 // A front end is the node pack's member, carried under static/ (assetSiblings).
                 String why = Unsupported.frontEnd(m);
-                if (why != null)
+                if (why != null && (why.startsWith("not built") || runsTests))
                     diags.add(manifestDiagnostic(
                             m,
                             why.startsWith("not built") ? "error" : "warning",
@@ -456,8 +458,8 @@ final class Planner {
                             m.name() + ": " + why));
                 continue;
             }
-            if (f.table().equals("native") && "native".equals(verb)) continue; // jk native builds it
-            if (f.table().equals("image") && "image".equals(verb)) continue; // jk image builds it
+            if (f.effect() == Unsupported.Effect.OWN_VERB) continue;
+            if (f.effect() == Unsupported.Effect.TESTS_WITHOUT && !runsTests) continue;
             boolean skip = f.effect() == Unsupported.Effect.NOT_BUILT;
             notBuilt |= skip;
             // A member planned nothing fails the job: a green build or test run would claim a

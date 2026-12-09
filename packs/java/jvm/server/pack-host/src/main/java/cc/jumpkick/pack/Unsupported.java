@@ -35,9 +35,14 @@ import org.tomlj.TomlTable;
  *       Java would give classes or a jar that are not what the module is, so it is planned no
  *       actions and reported as an error naming each table: the job fails, never green with the
  *       module unbuilt.
- *   <li>{@link Effect#BUILT_WITHOUT}: an extra artifact or check (a native image, jlink, an OCI
- *       image, a war, javadoc and sources jars, a Node step, lint). The module's
- *       classes and jar are right, so it is built, with a warning that names what is missing.
+ *   <li>{@link Effect#BUILT_WITHOUT}: an extra artifact or check (documentation, an AOT training
+ *       run, lint). The module's classes and jar are right, so it is built, with a warning that
+ *       names what is missing.
+ *   <li>{@link Effect#TESTS_WITHOUT}: something only the module's tests miss (Node.js on PATH,
+ *       first-party worker jars): a warning when the tests run, nothing for a verb that runs none.
+ *   <li>{@link Effect#OWN_VERB}: an artifact a verb of its own builds (the native image by {@code
+ *       jk native}, the OCI image by {@code jk image}). No other verb says anything of it: a build
+ *       that did not make what it was not asked for is not degraded.
  * </ul>
  *
  * Each entry is a jk battery whose steps live in jk's engine and have no action form here yet.
@@ -49,7 +54,9 @@ final class Unsupported {
     /** What becomes of a module that asks for an entry. */
     enum Effect {
         NOT_BUILT,
-        BUILT_WITHOUT
+        BUILT_WITHOUT,
+        TESTS_WITHOUT,
+        OWN_VERB
     }
 
     /** One thing a module asks for that the pack does not do: the key or table, and why. */
@@ -68,12 +75,15 @@ final class Unsupported {
         notBuilt(t, "scala", "Scala is not compiled by the Java pack yet");
         notBuilt(t, "groovy", "Groovy is not compiled by the Java pack yet");
         // [plugins]: third-party build plugins run once trusted (ThirdPartyPlugins, Planner's gate).
-        built(t, "native", "the native image is built by `jk native` only (it takes minutes and gigabytes)");
-        built(t, "image", "the OCI image is built by `jk image` only (it pulls a base image and pushes or writes one)");
+        ownVerb(t, "native", "the native image is built by `jk native`");
+        ownVerb(t, "image", "the OCI image is built by `jk image`");
         built(t, "dokka", "the dokka documentation is not built by the Java pack yet");
         built(t, "train", "the AOT training run is not done by the Java pack yet");
-        built(t, "node", "the module's tests do not get Node.js on PATH (a front end is a member of the node pack's)");
-        built(
+        testsWithout(
+                t,
+                "node",
+                "the module's tests do not get Node.js on PATH (a front end is a member of the node pack's)");
+        testsWithout(
                 t,
                 "build.test-plugin-jars",
                 "the module's tests are not handed first-party worker jars (-Djk.<worker>.plugin.jar)");
@@ -114,6 +124,14 @@ final class Unsupported {
 
     private static void built(Map<String, Finding> t, String key, String why) {
         t.put(key, new Finding(key, Effect.BUILT_WITHOUT, why));
+    }
+
+    private static void testsWithout(Map<String, Finding> t, String key, String why) {
+        t.put(key, new Finding(key, Effect.TESTS_WITHOUT, why));
+    }
+
+    private static void ownVerb(Map<String, Finding> t, String key, String why) {
+        t.put(key, new Finding(key, Effect.OWN_VERB, why));
     }
 
     /**

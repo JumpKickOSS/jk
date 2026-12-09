@@ -183,12 +183,13 @@ final class QualityOps {
     }
 
     /**
-     * A lane's one-line account: the step's label, and an info diagnostic, which every output
-     * mode prints (a label shows only on a live terminal).
+     * A lane's one-line account: the step's label, and a notice, the answer of the verb the
+     * person ran, which every output mode prints (a label shows only on a live terminal; an info
+     * is context a person's terminal leaves out).
      */
     static void summary(PackWorkerMain.Exec x, String code, String text) {
         x.event("label", J.obj("text", text));
-        x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "info", "code", code, "message", text)));
+        x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "notice", "code", code, "message", text)));
     }
 
     // ---- deny ------------------------------------------------------------------------------

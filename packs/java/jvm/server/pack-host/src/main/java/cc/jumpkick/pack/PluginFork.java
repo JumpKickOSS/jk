@@ -640,12 +640,14 @@ final class PluginFork {
     /**
      * A plugin's diagnostic reply ({@code PluginReply.diagnostic}: {@code sev}, {@code file},
      * {@code line}, {@code col}, {@code key}, {@code msg}) as the pack contract's diagnostic. A
-     * notice, which jkd has no severity for, is a warning.
+     * plugin's notice is context, not a problem: info (an agent reads it; a person's terminal does
+     * not show it). Anything else not an error is a warning.
      */
     static Map<String, Object> diagnostic(String json) {
         String file = Jsonl.str(json, "file");
         String sev = String.valueOf(Jsonl.str(json, "sev")).toLowerCase(Locale.ROOT);
-        if (!sev.equals("error") && !sev.equals("info")) sev = "warning";
+        if (sev.equals("notice")) sev = "info";
+        else if (!sev.equals("error") && !sev.equals("info")) sev = "warning";
         String key = Jsonl.str(json, "key");
         Map<String, Object> d = J.obj(
                 "severity",

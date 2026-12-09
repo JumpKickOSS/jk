@@ -101,8 +101,11 @@ of it first, `https://maven-central.storage-download.googleapis.com/maven2/`:
   never the mirror: a lock is the same whichever host served the bytes.
 
 When Central answers 429 anyway, jkd leaves it alone until the time it named (an hour at most; 5
-minutes when it names none), sends nothing more to it meanwhile, and the run says once, as a note:
-`repo.maven.apache.org is rate-limiting this network (HTTP 429); jkd sends it nothing until 09:41:35 and a pack asks its mirror meanwhile`.
+minutes when it names none), sends nothing more to it meanwhile, and the run says once, as a
+network note:
+`repo.maven.apache.org is rate-limiting this network (HTTP 429: 3 refusals, 12 requests not sent); jkd sends it nothing until 09:41:35, and a pack with a mirror asks that`.
+`jk-results.md`, `-O jsonl` and MCP always carry it; a terminal shows it when the run failed (a
+build the mirror served stays quiet), and under `-v`.
 A short `Retry-After` (30 s or less) is waited out. A build waits on no multi-minute pause: what
 the mirror has, it gets; only a file neither has fails. `jk status` lists each registry
 host's requests, 429s and cooldown since jkd started; a job's outcome (`-O jsonl`, `job-finished`)
