@@ -969,6 +969,7 @@ public final class Http {
                 lastStatus = status;
                 answered = true;
             } catch (RedirectRefusedException
+                    | InFlightRequests.Aborted
                     | CentralMirror.BlockedException
                     | NotOnTheMirrorException
                     | DeniedHostException
@@ -1068,6 +1069,17 @@ public final class Http {
         return response;
     }
 
+    /**
+     * One request on the wire, waited for as {@link HttpClient#send} waits (an interrupt cancels
+     * it), and cancelled as well when a stall watch gives up on this thread ({@link
+     * InFlightRequests#abort}).
+     */
+    private <T> HttpResponse<T> exchange(HttpRequest request, HttpResponse.BodyHandler<T> handler)
+            throws IOException, InterruptedException {
+        if (Thread.interrupted()) throw new InterruptedException();
+        return InFlightRequests.await(client.sendAsync(request, handler));
+    }
+
     private <T> HttpResponse<T> sendToHost(HttpRequest request, HttpResponse.BodyHandler<T> handler)
             throws IOException, InterruptedException {
         URI uri = request.uri();
@@ -1075,11 +1087,11 @@ public final class Http {
         checkAddress(uri);
         if (RepositorySpec.isCentralHost(uri.getHost()))
             SessionContext.current().io().centralRequest();
-        if (!PhaseTrace.on()) return client.send(request, handler);
+        if (!PhaseTrace.on()) return exchange(request, handler);
         long start = PhaseTrace.start();
         int status = -1;
         try {
-            HttpResponse<T> response = client.send(request, handler);
+            HttpResponse<T> response = exchange(request, handler);
             status = response.statusCode();
             return response;
         } finally {

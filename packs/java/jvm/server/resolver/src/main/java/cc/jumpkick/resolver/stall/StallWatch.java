@@ -6,6 +6,7 @@ import cc.jumpkick.host.HostLoad;
 import cc.jumpkick.host.HostProcessors;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.http.InFlightRequests;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -20,10 +21,11 @@ import org.jspecify.annotations.Nullable;
  * by hand is taken as written; {@code 0} never stops the work.
  *
  * <p>A stalled thread is usually parked inside a read, where no budget check runs, so a watcher
- * thread samples the progress counter and interrupts the worker once the window passes without a
- * change. The worker then reads {@link #stall()} for the sentence naming what it was doing and the
- * URL it was waiting on, and {@link #stop()} clears the interrupt so the thread leaves the work as
- * it entered it.
+ * thread samples the progress counter and, once the window passes without a change, cancels every
+ * request the worker is waiting on ({@link InFlightRequests#abort}) and interrupts it: the read
+ * ends then, not when the server answers or the socket times out. The worker then reads {@link
+ * #stall()} for the sentence naming what it was doing and the URL it was waiting on, and {@link
+ * #stop()} clears the interrupt so the thread leaves the work as it entered it.
  */
 public final class StallWatch {
 
@@ -140,7 +142,10 @@ public final class StallWatch {
                         + " completed)"
                         + (parked.isEmpty() ? "" : "; " + parked)
                         + "; JK_RESOLVE_TIMEOUT_MS sets this limit (0 = none)";
-                if (solver != null) solver.interrupt();
+                if (solver != null) {
+                    InFlightRequests.abort(solver);
+                    solver.interrupt();
+                }
                 return;
             }
         }
@@ -158,7 +163,7 @@ public final class StallWatch {
         }
     }
 
-    /** True once the window passed without progress and the worker was interrupted. */
+    /** True once the window passed without progress and the worker was stopped. */
     public boolean tripped() {
         return stall != null;
     }

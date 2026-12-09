@@ -2,7 +2,7 @@
 package cc.jumpkick.mvn;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import cc.jumpkick.testing.FakeClock;
 import com.sun.net.httpserver.HttpServer;
@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,14 +31,26 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>The window runs on a {@link FakeClock} the repository moves only once the POM request reaches
  * it, so the watch can trip only while that read is parked there, however slowly the import gets
- * that far; every other path answers 404 at once.
+ * that far; every other path answers 404 at once. The watch abandons the parked request, so the
+ * import ends within the window and {@link #ENDS_WITHIN} of it, long before the repository would
+ * have given up.
  */
 class PomImporterStallTest {
 
     private HttpServer server;
+
+    /** Run as the repository moves the clock: the moment the POM read is parked there. */
+    private volatile Runnable clockAdvanced = () -> {};
+
     private URI base;
     private final CountDownLatch release = new CountDownLatch(1);
     private final FakeClock clock = new FakeClock();
+
+    /** How long after its window a stalled import may take to end. */
+    private static final Duration ENDS_WITHIN = Duration.ofSeconds(2);
+
+    /** How long the repository holds a POM request before it closes it unanswered: past the bound. */
+    private static final Duration HELD = Duration.ofSeconds(5);
 
     @BeforeEach
     void start() throws IOException {
@@ -52,8 +65,9 @@ class PomImporterStallTest {
                 return;
             }
             clock.advance(Duration.ofSeconds(1));
+            clockAdvanced.run();
             try {
-                release.await(30, TimeUnit.SECONDS);
+                release.await(HELD.toMillis(), TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -70,7 +84,7 @@ class PomImporterStallTest {
     }
 
     @Test
-    @Timeout(30)
+    @Timeout(20)
     void a_parent_read_that_never_answers_stops_the_import_naming_the_url(@TempDir Path tempDir) throws Exception {
         Path project = Files.createDirectories(tempDir.resolve("project"));
         Path pom = project.resolve("pom.xml");
@@ -86,10 +100,20 @@ class PomImporterStallTest {
                   <artifactId>stalled</artifactId>
                 </project>
                 """, StandardCharsets.UTF_8);
+        long windowMs = 300;
         PomImporter importer =
-                TestImporters.over(tempDir, base).stallWindowMs(300).stallClock(clock);
+                TestImporters.over(tempDir, base).stallWindowMs(windowMs).stallClock(clock);
 
-        assertThatThrownBy(() -> importer.importFrom(pom))
+        AtomicLong parked = new AtomicLong();
+        clockAdvanced = () -> parked.compareAndSet(0, System.nanoTime());
+        Throwable thrown = catchThrowable(() -> importer.importFrom(pom));
+        long ended = System.nanoTime();
+
+        assertThat(parked.get()).as("the POM read reached the repository").isNotZero();
+        assertThat(Duration.ofNanos(ended - parked.get()))
+                .as("the import ends within its window and %s, not when the repository gives up", ENDS_WITHIN)
+                .isLessThan(Duration.ofMillis(windowMs).plus(ENDS_WITHIN));
+        assertThat(thrown)
                 .isInstanceOf(IOException.class)
                 .hasMessageStartingWith("Resolution budget exceeded: no POM read advanced for 0 s while reading the"
                         + " parent com.acme.never:never-parent:1.0")

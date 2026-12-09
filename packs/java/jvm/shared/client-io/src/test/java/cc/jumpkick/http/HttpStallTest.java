@@ -91,6 +91,49 @@ class HttpStallTest {
                 .doesNotContain(uri.toString());
     }
 
+    /**
+     * A request the caller abandons ({@link InFlightRequests#abort}, as a stall watch does) ends its
+     * wait at once, with no interrupt and whatever its own timeout, and is not asked again.
+     */
+    @Test
+    @Timeout(30)
+    void an_abandoned_request_ends_its_wait_at_once_and_is_not_asked_again() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        server.createContext("/abandoned/answers.pom", exchange -> {
+            calls.incrementAndGet();
+            try {
+                release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        Http http = new Http(Http.standardClient(), new Duration[] {Duration.ofMillis(10), Duration.ofMillis(10)})
+                .withRequestTimeout(Duration.ofSeconds(60));
+        URI uri = base.resolve("/abandoned/answers.pom");
+
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread attempt = Thread.ofVirtual().start(() -> {
+            try {
+                http.get(uri);
+            } catch (Throwable t) {
+                failure.set(t);
+            }
+        });
+        awaitCalls(calls);
+        assertThat(calls.get()).as("the request reached the server").isEqualTo(1);
+        assertThat(InFlightRequests.abort(attempt))
+                .as("the one request it has in flight")
+                .isEqualTo(1);
+        assertThat(attempt.join(Duration.ofSeconds(2))).as("the wait ended").isTrue();
+
+        assertThat(failure.get()).isInstanceOf(InFlightRequests.Aborted.class);
+        assertThat(calls.get()).as("an abandoned request is not asked again").isEqualTo(1);
+        assertThat(InFlightRequests.abort(attempt))
+                .as("nothing is left in flight")
+                .isZero();
+    }
+
     /** What the process says it waits on, once that names {@code uri}; a hang guard, not a deadline. */
     private static String awaitInFlight(URI uri) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
