@@ -7,10 +7,11 @@
 #
 #   scripts/ci/gate.sh [stage...]       default: every stage
 #
-# The stages run in three phases: assemble; then four lanes side by side (guard, checks, suites,
-# longtmp); then packtests and selfhost, each alone: the pack's Java suite holds tests with their
-# own time limits, which the suites' JVMs beside them ran out, and selfhost's timings want a quiet
-# machine.
+# The stages run in three phases: assemble; then five lanes side by side (guard, checks, suites,
+# longtmp, selfhost); then packtests alone: the pack's Java suite holds tests with their own time
+# limits, which the suites' JVMs beside them ran out. No stage measures anything: the self-host
+# walls and memory, judged against e2e/perf-budgets.toml, want a quiet machine and are
+# scripts/ci/selfhost-perf.sh's, run once per batch of merges.
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              Java jk that packs/java/jvm/.jk/ci pins, in the private build home
@@ -24,8 +25,9 @@
 #              no coding agent's variables, no JK_AGENT or JK_AGENTS
 #   longtmp    the tests about temp-path length (cmd/jk, internal/tui, the e2e output goldens)
 #              under a long TMPDIR, as on a hosted runner, in the same environment as suites
-#   selfhost   TestSelfHostJavaTree: jk's Java tree built through jkd (network on); its cold and
-#              ABI-edit wall times are printed at the end
+#   selfhost   TestSelfHostJavaTree's correctness legs: jk's Java tree built through jkd (network
+#              on), a no-op from the plan cache, a body edit compiling one member, an ABI edit
+#              compiling its dependents
 #   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home
 #
 # The variables (each optional):
@@ -258,8 +260,9 @@ lane guard &
 lane checks &
 lane suites &
 lane longtmp &
+lane selfhost &
 wait
-lane packtests selfhost
+lane packtests
 stop_engine
 rm -rf "$cibin"
 
@@ -281,9 +284,6 @@ done)
 if [ -n "$fails" ]; then
   echo "gate: failing tests:"
   printf '%s\n' "$fails" | awk '!seen[$0]++' | sed 's/^/  /'
-fi
-if [ -f "$logs/selfhost.log" ]; then
-  grep -hoE 'metric selfhost\.(cold|abi-edit)\.wall = .*' "$logs/selfhost.log" | sed 's/^/gate: /'
 fi
 tree_after=$(git status --porcelain)
 if [ "$tree_before" != "$tree_after" ]; then

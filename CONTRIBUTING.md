@@ -25,7 +25,10 @@ scripts/ci/checks.sh     # gofmt, vet (also GOOS=windows and darwin), go test -r
                          # package but e2e, the third-party notices, the installers' syntax, the
                          # dashboard's node suites
 scripts/ci/gate.sh       # the merge gate: the Java pack, its guard and suites, checks.sh, the e2e
-                         # suite, the self-host build
+                         # suite, the self-host build's correctness legs
+scripts/ci/selfhost-perf.sh  # once per batch of merges, on a quiet machine: the self-host build's
+                         # walls and memory held to e2e/perf-budgets.toml, naming the commits
+                         # it covers
 scripts/ci/e2e.sh        # the end-to-end suite and the pack suites, then the performance gate
 scripts/ci/e2e.sh --slow # also the slow tests (go test -tags slow ./e2e)
 ```

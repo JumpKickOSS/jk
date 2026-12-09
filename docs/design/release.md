@@ -262,7 +262,7 @@ Once a day and on request it runs everything else:
 - the slow tests (`-tags slow`) and the other network-gated tests;
 - the self-host build of jk's tree with the performance gate. Its budgets are in
   `e2e/perf-budgets.toml`, with the Java-only jk's figures beside them, taken on the 24-core
-  workstation: there (`scripts/ci/gate.sh selfhost`, or any quiet box) the gate proves the absolute
+  workstation: there (`scripts/ci/selfhost-perf.sh`, or any quiet box) the gate proves the absolute
   walls. A 4-vCPU hosted runner cannot: the job first builds the same tree with the Java-only jk
   0.60.0 the build home pins (`TestSelfHostJavaOnly`), and the cold, ABI-edit and after-idle walls
   are held to those figures by the same ratio each workstation budget allows over the workstation's
@@ -289,13 +289,20 @@ reads contents only, no job of `ci.yml` reads a secret, and every action is pinn
 stages of it. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
 conflict marker. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
 `target/gate/logs`) are reported as it ends, the failing tests are listed, and the gate fails when
-any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) runs first; then four
+any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) runs first; then five
 lanes side by side: `guard` (the build home's engine stopped first; `build-home.sh --stop` returns
 once it has exited) then `packtests`, which share that engine; `checks`; `suites`
 (`go test ./e2e ./packs/java/...`); `longtmp` (the tests about temp-path length, `cmd/jk`,
 `internal/tui` and the e2e output goldens, under a long `TMPDIR` as on a
-hosted runner); then `selfhost` alone (`TestSelfHostJavaTree`, network on, under
-`flock $JK_GATE_SELFHOST_LOCK` when set), whose cold and ABI-edit walls the gate prints. `suites`
+hosted runner); `selfhost` (`TestSelfHostJavaTree`'s correctness legs, network on, under
+`flock $JK_GATE_SELFHOST_LOCK` when set: the cold build, a no-op from the plan cache, a body edit
+compiling one member, an ABI edit compiling its dependents). The gate judges no timing: run beside
+other work, a wall says nothing. The self-host walls and memory peaks are
+`scripts/ci/selfhost-perf.sh`'s, run once per batch of merges and before a release on a quiet
+machine: `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_PERF=1` (also the settled no-op and the no-op
+and body edit after the host idled out), `e2e/perfgate` over its metrics; it names the commits it
+covers (from the last passing run's tip, kept in `JK_SELFHOST_PERF_DIR`, or the commit given), so
+a regression is among a short list, and the recorded tip moves only on a pass. `suites`
 and `longtmp` run in a CI runner's environment: `PATH` only the Go and JDK directories, Node's
 `node`, `npm` and `npx`, and `/usr/bin:/bin`; no coding agent's marking variables, no `JK_AGENT`
 or `JK_AGENTS`. The pinned jk runs only in the private
