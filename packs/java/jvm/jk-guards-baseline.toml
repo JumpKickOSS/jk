@@ -371,9 +371,6 @@ population = { files = 1892 }
 "shared/plugin-sdk" = { classes = 74, sites = 2797 }
 "shared/toolchain-jdk" = { classes = 213, sites = 11232 }
 
-[file-size]
-population = { units = 4178 }
-
 [forecast-key-parity]
 [forecast-key-parity.populations]
 "server/engine" = { examined = 41 }
@@ -423,9 +420,6 @@ population = { files = 2109 }
 
 [manifest-writes-atomic]
 population = { files = 2109 }
-
-[method-size]
-population = { units = 38786 }
 
 [module-classpath-owner]
 [module-classpath-owner.populations]

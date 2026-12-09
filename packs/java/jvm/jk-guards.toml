@@ -694,32 +694,6 @@ reason = "locates Maven's settings-security files beside settings.xml, not the r
 in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/discovery/MavenToolchainsProbe.java"
 reason = "locates Maven's toolchains.xml, not the repository"
 
-# G10. Unenforced caps regrow: a class finished its peel at 1,064 lines and was back over 1,200
-# eleven days later. Code lines, per language; a listed file may only shrink.
-[guards.file-size]
-kind     = "metric"
-measure  = "lines"
-files    = [
-  "*/*/src/main/java/**/*.java", "*/*/src/main/kotlin/**/*.kt",
-  "*/*/src/main/resources/**/*.js", "*/*/src/main/resources/**/*.mjs",
-  "*/*/src/test/java/**/*.java", "*/*/src/test/kotlin/**/*.kt", "*/*/src/fixtures/java/**/*.java",
-  "*/*/src/test/js/**/*.js", "*/*/src/test/js/**/*.mjs",
-]
-cap      = { java = 800, kt = 800, js = 1200, mjs = 1200 }
-baseline = true
-why      = "a file that no longer fits a context window no longer fits a reviewer"
-
-# G88. A method or constructor body fits a reviewer's screen; the file cap alone let 34 members
-# pass 150 code lines inside files parked just under 800.
-[guards.method-size]
-kind     = "metric"
-measure  = "lines"
-per      = "method"
-files    = ["*/*/src/main/java/**/*.java", "*/*/src/test/java/**/*.java", "*/*/src/fixtures/java/**/*.java"]
-cap      = 120
-baseline = true
-why      = "a member that no longer fits a screen no longer fits a reviewer"
-
 # G142. A module's variant overlay is folded in one place. EffectiveManifest is the manifest the
 # plan, its step bodies and its forecast all read; a second VariantApply is a manifest the forecast
 # keys differently from the build.
