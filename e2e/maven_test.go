@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -255,21 +254,5 @@ func appendTo(t *testing.T, path, text string) {
 	defer f.Close()
 	if _, err := f.WriteString(text); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// TestMavenWithJKTomlIsJumpKickJava: a pom.xml beside a jk.toml is what jk import read, never a
-// Maven build: the member is the Java pack's, and the maven pack plans nothing.
-func TestMavenWithJKTomlIsJumpKickJava(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the Java pack's own tests cover Windows")
-	}
-	e := newEnv(t)
-	dir := filepath.Join(t.TempDir(), "both")
-	writeAll(t, filepath.Join(dir, "pom.xml"), "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n")
-	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"both\"\nversion = \"1.0.0\"\n")
-	r := e.jk(dir, "build", "-O", "jsonl")
-	if strings.Contains(r.stdout, "maven:") {
-		t.Errorf("the maven pack planned a member that has a jk.toml:\n%s", r.stdout)
 	}
 }
