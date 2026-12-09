@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -63,7 +64,6 @@ func severityWord(s protocol.Severity) string {
 func RenderDiagnostic(t Theme, member, step string, d protocol.Diagnostic) []string {
 	sev := severityWord(d.Severity)
 	title := DiagTitle(step, d.Code)
-	isErr := d.Severity == protocol.SeverityError
 	msgLines := strings.Split(strings.TrimRight(d.Message, "\n"), "\n")
 	src := snippetAt(d)
 	if !t.ANSI {
@@ -98,12 +98,10 @@ func RenderDiagnostic(t Theme, member, step string, d protocol.Diagnostic) []str
 		}
 		return plainLines(out)
 	}
-	railStyle := t.warning()
-	if isErr {
-		railStyle = t.errorStyle()
-	}
+	look := severityLook(d.Severity)
+	railStyle := t.fg(look.rail)
 	railed := func(content string) string { return " " + t.Paint(rail, railStyle) + " " + content }
-	out := []string{diagHeader(t, title, isErr, member)}
+	out := []string{diagHeader(t, title, look, member)}
 	if loc := locus(d.Location); loc != "" {
 		out = append(out, railed(t.Paint(loc, t.path())))
 	}
@@ -120,21 +118,38 @@ func RenderDiagnostic(t Theme, member, step string, d protocol.Diagnostic) []str
 	return append(out, " "+t.Paint(footer, railStyle))
 }
 
-// diagHeader is the pill and "Failure in member" / "Warning in member".
-func diagHeader(t Theme, title string, isErr bool, member string) string {
-	word := "Warning"
-	chipRGB, ink := rgbNormalYellow, t.fg(rgbBlack)
-	if isErr {
-		word, chipRGB, ink = "Failure", rgbNormalRed, t.fg(rgbWhite)
+// look is how a severity is painted under ANSI: the pill's word, chip and ink, and the rail.
+type look struct {
+	word       string
+	chip, rail term.RGB
+	ink        term.RGB
+}
+
+// severityLook: an error is a red Failure, a warning (or a severity this build does not know) a
+// yellow Warning; a notice and an info are quiet, a blue Notice and a gray Info, never painted as
+// a warning.
+func severityLook(s protocol.Severity) look {
+	switch s {
+	case protocol.SeverityError:
+		return look{"Failure", rgbNormalRed, rgbNormalRed, rgbWhite}
+	case protocol.SeverityNotice:
+		return look{"Notice", rgbHeaderBlue, rgbBrightBlue, rgbWhite}
+	case protocol.SeverityInfo:
+		return look{"Info", rgbBrightBlack, rgbBrightBlack, rgbForeground}
 	}
-	body := t.on(ink, chipRGB)
+	return look{"Warning", rgbNormalYellow, rgbNormalYellow, rgbBlack}
+}
+
+// diagHeader is the pill and "Failure in member" (or Warning, Notice, Info).
+func diagHeader(t Theme, title string, lk look, member string) string {
+	body := t.on(t.fg(lk.ink), lk.chip)
 	var pill string
 	if t.Pill {
-		pill = t.Paint(PillLeftNerd, t.fg(chipRGB)) + t.Paint(title, body) + t.Paint(PillRightNerd, t.fg(chipRGB))
+		pill = t.Paint(PillLeftNerd, t.fg(lk.chip)) + t.Paint(title, body) + t.Paint(PillRightNerd, t.fg(lk.chip))
 	} else {
 		pill = t.Paint(" "+title+" ", body)
 	}
-	s := pill + " " + t.Paint(word, t.midGray())
+	s := pill + " " + t.Paint(lk.word, t.midGray())
 	if member != "" {
 		s += t.Paint(" in ", t.midGray()) + t.Paint(member, t.coordName())
 	}

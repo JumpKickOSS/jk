@@ -98,7 +98,7 @@ func feed(r Renderer, events []protocol.JobEvent, clock *fakeClock, step time.Du
 }
 
 // The build-stream transcript on a pipe: each member's block and completion line as it
-// finishes, then the notes and the settle line.
+// finishes, then the settle line (the run's note is for -v and the agent channels).
 func TestBuildStreamPlainPipe(t *testing.T) {
 	events, outcome := conformanceEvents(t, "build-stream.jsonl")
 	var out, errb bytes.Buffer
@@ -123,8 +123,6 @@ func TestBuildStreamPlainPipe(t *testing.T) {
 		" |     AssertionFailedError thrown at line 20",
 		" +--",
 		"! [2 of 2] app -- failed",
-		"1 test failed in app; see target/jk-results.md",
-		"",
 		"jk: ! Build > Failed to build app - took 2.6s",
 		"",
 		"",
@@ -170,7 +168,6 @@ func TestBuildStreamPlainCadence(t *testing.T) {
 		" |     app/src/test/java/app/MainTest.java:20",
 		" |     AssertionFailedError thrown at line 20",
 		" +--",
-		"1 test failed in app; see target/jk-results.md",
 		"",
 		"jk: ! Build > Failed to build app - took 2.6s",
 		"",
@@ -406,7 +403,6 @@ func TestBuildStreamLive(t *testing.T) {
 	wantTail := []string{
 		" ┃ lib/src/main/java/lib/Util.java:12:9",
 		"Test Failure in app › 1 test failed",
-		"1 test failed in app; see target/jk-results.md",
 		" ✘ Build " + SegmentEndNerd + " Failed to build app took 2.6s",
 	}
 	for _, w := range wantTail {

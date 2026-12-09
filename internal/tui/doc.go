@@ -19,6 +19,13 @@
 //     exactly one terminal job-finished line on every outcome, failures before the job started
 //     included.
 //
+// # Audiences
+//
+// The two human renderers show errors, warnings, notices and result notes; network notes when the
+// run did not succeed; info diagnostics and operational notes only under -v (humanSees,
+// heldNotes). The machine renderer writes every event whatever the flags (AGENTS.md, "Output:
+// three audiences").
+//
 // # Around the run
 //
 // A live region also keeps the terminal's title ("◐ JumpKick - Building shop...", the glyph

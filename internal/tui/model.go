@@ -417,8 +417,6 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 	case *protocol.Downloads:
 		r.downloads = ev
 		return changeDownloads
-	case *protocol.Note:
-		r.notes = append(r.notes, ev.Text)
 	case *protocol.JobFinished:
 		o := ev.Outcome
 		r.outcome = &o

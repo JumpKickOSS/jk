@@ -28,7 +28,9 @@ func TestJavaFirstRunNoJDK(t *testing.T) {
 		e.vars = append(e.vars, "JK_PACK_HOST_JDK_URL="+m)
 	}
 	dir := fixture(t, "javaapp")
-	r := firstJavaBuild(t, e, dir, "build")
+	// The download's account is a note: the agent channel carries it (a person sees the
+	// download's progress, and the note under -v).
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
@@ -57,7 +59,7 @@ func TestJavaFirstRunNoJDK(t *testing.T) {
 		}
 	}
 	e.stopDaemon()
-	r = e.jk(dir, "build")
+	r = e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 || strings.Contains(r.stdout+r.stderr, "downloading JDK") {
 		t.Errorf("second build (a fresh jkd): %s", r)
 	}

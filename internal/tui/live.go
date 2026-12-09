@@ -26,8 +26,9 @@ const HoldLine = "JumpKick is waiting for system memory to become available…"
 
 // liveRenderer paints the run as a live region on a terminal: the wedge header with the bar,
 // ETA and clock; the running and failed work rows, newest first; the last finished members.
-// Member blocks (diagnostics, failed tests) and notes print above the settle line. Process output
-// goes to a window Ctrl-O shows above the region.
+// Member blocks (diagnostics, failed tests) and the notes a person sees (AGENTS.md, "Output: three
+// audiences") print above the settle line. Process output goes to a window Ctrl-O shows above the
+// region.
 type liveRenderer struct {
 	mu     sync.Mutex
 	o      Options
@@ -40,6 +41,7 @@ type liveRenderer struct {
 	stop   func()
 
 	deferred []string
+	held     heldNotes
 
 	ring       []string
 	uncommit   int // ring lines not yet in scrollback
@@ -148,6 +150,9 @@ func (l *liveRenderer) Event(e protocol.JobEvent) {
 	l.run.Apply(e)
 	switch ev := e.(type) {
 	case *protocol.DiagnosticEvent:
+		if !humanSees(ev.Diagnostic.Severity, l.o.Verbose) {
+			break
+		}
 		if ev.Member == "" {
 			l.deferred = append(l.deferred, RenderDiagnostic(l.t, "", ev.Step, ev.Diagnostic)...)
 		} else {
@@ -158,7 +163,7 @@ func (l *liveRenderer) Event(e protocol.JobEvent) {
 	case *protocol.Output:
 		l.processLine(ev.Line)
 	case *protocol.Note:
-		l.deferred = append(l.deferred, ev.Text)
+		l.deferred = append(l.deferred, l.held.note(ev, l.o.Verbose)...)
 	case *protocol.MemberFinished:
 		m := l.run.members[ev.Member]
 		l.deferred = append(l.deferred, l.blocks.take(l.t, l.run.memberName(ev.Member), ev.Member)...)
@@ -649,6 +654,7 @@ func (l *liveRenderer) Finish(outcome *protocol.JobOutcome, err error) int {
 			lines = append(lines, d)
 		}
 	}
+	lines = append(lines, l.held.settle(l.run.outcome)...)
 	lines = append(lines, l.run.slowest.Lines(l.t)...)
 	if len(lines) > 0 || l.shownAbove > 0 {
 		lines = append(lines, "")

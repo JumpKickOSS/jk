@@ -30,6 +30,7 @@ type appendRenderer struct {
 	blocks  *blocks
 
 	deferred  []string
+	held      heldNotes
 	completed int
 	done      bool
 	stop      func()
@@ -69,6 +70,9 @@ func (a *appendRenderer) Event(e protocol.JobEvent) {
 	ch := a.run.Apply(e)
 	switch ev := e.(type) {
 	case *protocol.DiagnosticEvent:
+		if !humanSees(ev.Diagnostic.Severity, a.o.Verbose) {
+			break
+		}
 		if ev.Member == "" {
 			lines := RenderDiagnostic(a.t, "", ev.Step, ev.Diagnostic)
 			if a.cadence {
@@ -92,7 +96,7 @@ func (a *appendRenderer) Event(e protocol.JobEvent) {
 			a.blocks.output(ev.Member, ev.Line)
 		}
 	case *protocol.Note:
-		a.deferred = append(a.deferred, ev.Text)
+		a.deferred = append(a.deferred, a.held.note(ev, a.o.Verbose)...)
 	case *protocol.MemberFinished:
 		a.memberFinished(ev)
 	}
@@ -421,6 +425,7 @@ func (a *appendRenderer) Finish(outcome *protocol.JobOutcome, err error) int {
 			above = append(above, l)
 		}
 	}
+	above = append(above, a.held.settle(a.run.outcome)...)
 	above = append(above, a.run.slowest.Lines(a.t)...)
 	if len(above) > 0 {
 		above = append(above, "")
