@@ -301,6 +301,10 @@ func TestExpireDeletesUnusedAndOrphanedGraphs(t *testing.T) {
 	if err := all[0].svc.Activate(ctx, all[0].root); err != nil {
 		t.Fatal(err)
 	}
+	// One jkd has one service: the other two here stand for earlier runs of it, and are closed so
+	// nothing of theirs holds a root or its state open (Windows keeps a held directory).
+	_ = all[1].svc.Close()
+	_ = all[2].svc.Close()
 	if err := os.RemoveAll(all[2].root); err != nil {
 		t.Fatal(err)
 	}
