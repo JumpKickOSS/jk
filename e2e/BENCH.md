@@ -10461,6 +10461,19 @@ way): the first question, then the background test compile until the answer is e
 | new | 6.8 s | 36.9 s | 190 s | 2,388 MiB | 6.5 |
 | base | 6.7 s | 36.5 s | 176 s | 2,347 MiB | 5.0 |
 
-The wall is unchanged. The new arm's tree CPU is 12–49 s higher at a higher load (its JIT time
-76 and 48 s against 42 and 39), within what load moves it by but not shown to be noise: a follow-up
-measures it at equal load.
+Re-run after the rebase onto `134340d3` (base `5c83148e`, new `a672a348`) as alternated pairs at
+equal load: each run starts once the one-minute load is under 3 (2.6–3.0 at every start; the load
+during the run in brackets).
+
+| pair | base exact after | base tree CPU | new exact after | new tree CPU |
+|---|---|---|---|---|
+| 1 | 35.2 s (4.7) | 176 s | 36.6 s (4.3) | 177 s |
+| 2 | 36.8 s (4.0) | 185 s | 36.6 s (4.6) | 182 s |
+| 3 | 34.4 s (4.2) | 168 s | 35.1 s (5.1) | 178 s |
+| 4 | 34.0 s (4.7) | 166 s | 36.1 s (4.6) | 181 s |
+
+The first answer is 6.7–6.8 s in every run. The 39.7 s reading was load: at equal load the new arm
+takes 36.1 s on average against 35.1 (+1.0 s, 3 %) and 180 s of tree CPU against 174, the ranges
+overlapping (34.0–36.8 against 35.1–36.6). A small cost, not noise-proof either way; the
+likely place is the graph reading each test compile's report from the cache record instead of a
+file under `target/`.
