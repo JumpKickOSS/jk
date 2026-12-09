@@ -5,14 +5,22 @@
 # as it ends, its output goes to a log of its own, the failing tests are listed, and the script
 # fails when any stage failed (every selected stage still runs).
 #
-#   scripts/ci/gate.sh [stage...]       default: every stage
+#   scripts/ci/gate.sh [--tier merge|batch] [stage...]     default: the tier's stages
 #
-# The stages run in three phases: assemble; then four lanes side by side (guard, checks, suites,
-# longtmp); then packtests and selfhost, each alone. The pack's Java suite holds tests with their
-# own time limits, which the suites' JVMs beside them ran out; selfhost builds the whole Java tree,
-# and beside the suites took 237 s for its 51 s and held them back by 100 s. No stage measures
-# anything: the self-host walls and memory, judged against e2e/perf-budgets.toml, want a quiet
-# machine and are scripts/ci/selfhost-perf.sh's, run once per batch of merges.
+# Two tiers. merge (the default) is what every merge passes: assemble, guard, checks, suites,
+# longtmp, selfhost, packtests. batch runs once per batch of merges and before a release, on a
+# quiet machine (nothing else building): assemble, guard, checks, units, suites with -tags slow
+# (this repository built and graphed by jk, the release shipped with the Java pack), longtmp,
+# packtests with --rerun (every test runs, none replayed from the build home's cache), and perf in
+# place of selfhost. Stages named on the command line run in the tier's way (gate.sh --tier batch
+# suites: the suites with -tags slow). CI's daily run is the nightly tier, in ci.yml's own jobs.
+#
+# The stages run in three phases: assemble; then four lanes side by side (guard, checks then
+# units, suites, longtmp); then packtests, selfhost and perf, each alone. The pack's Java suite
+# holds tests with their own time limits, which the suites' JVMs beside them ran out; selfhost
+# builds the whole Java tree, and beside the suites took 237 s for its 51 s and held them back by
+# 100 s. Only perf measures anything: the self-host walls and memory, judged against
+# e2e/perf-budgets.toml, want a quiet machine.
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              Java jk that packs/java/jvm/.jk/ci pins, in the private build home
@@ -21,6 +29,7 @@
 #              it, on a workstation the guard formats the file and the stage fails because
 #              packs/java/jvm changed
 #   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck, node)
+#   units      scripts/ci/units.sh: the same packages without -short and without the race detector
 #   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack), in the
 #              environment a CI runner has: PATH only the Go and JDK directories and /usr/bin:/bin,
 #              no coding agent's variables, no JK_AGENT or JK_AGENTS
@@ -30,6 +39,9 @@
 #              on), a no-op from the plan cache, a body edit compiling one member, an ABI edit
 #              compiling its dependents
 #   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home
+#   perf       scripts/ci/selfhost-perf.sh: TestSelfHostJavaTree in its performance mode (the
+#              correctness legs and the timed ones), every step judged by e2e/perfgate, naming the
+#              commits since the last passing run; it measures a commit, so the tree must be clean
 #
 # The variables (each optional):
 #   JK_PACK_BUILD_HOME       the private build home (default $RUNNER_TEMP/jk-pack-build, else
@@ -54,7 +66,9 @@
 #                            caller's PATH resolves to (the suites' PATH holds no Maven).
 #                            JK_E2E_MAVEN_REPO, a seeded Maven repository, is passed on as it is
 #   JK_GATE_PACKTESTS_FLAGS  extra `jk test` flags for packtests, e.g. --rerun (results of unchanged
-#                            modules are otherwise replayed from the build home's cache)
+#                            modules are otherwise replayed from the build home's cache; the batch
+#                            tier's default is --rerun)
+#   JK_SELFHOST_PERF_DIR, JK_PERF_SCALE   passed on to selfhost-perf.sh (perf)
 #   JK_WORKER_BUDGET_MB      passed on to the pinned jk's engine: the memory its workers and test
 #                            JVMs may lease (default: what the host or its cgroup has)
 #
@@ -78,9 +92,19 @@ case "$home" in
 "$root" | "$root"/*) echo "gate.sh: the build home $home is inside the checkout; the pack's tests need it outside any repository" >&2; exit 2 ;;
 esac
 
-all=(assemble guard checks suites longtmp selfhost packtests)
+tier=merge
+if [ "${1:-}" = --tier ]; then
+  tier=${2:-}
+  shift 2 || shift
+fi
+all=(assemble guard checks units suites longtmp selfhost packtests perf)
+case "$tier" in
+merge) tier_stages=(assemble guard checks suites longtmp selfhost packtests) ;;
+batch) tier_stages=(assemble guard checks units suites longtmp packtests perf) ;;
+*) echo "gate.sh: unknown tier '$tier' (tiers: merge batch)" >&2; exit 2 ;;
+esac
 stages=("$@")
-[ ${#stages[@]} -gt 0 ] || stages=("${all[@]}")
+[ ${#stages[@]} -gt 0 ] || stages=("${tier_stages[@]}")
 for s in "${stages[@]}"; do
   case " ${all[*]} " in
   *" $s "*) ;;
@@ -164,6 +188,8 @@ stage_guard() {
 
 stage_checks() { scripts/ci/checks.sh; }
 
+stage_units() { scripts/ci/units.sh; }
+
 # The seed's variables (JK_GATE_SEED_SUITES=1), made once before the lanes start: test-seed.sh
 # builds in the build home, whose engine the guard lane then uses.
 seedenv="$logs/seed.env"
@@ -203,7 +229,11 @@ ci_run() {
 }
 
 stage_suites() {
-  ci_run go test -count=1 -timeout 40m ./e2e ./packs/java/...
+  if [ "$tier" = batch ]; then
+    ci_run go test -count=1 -tags slow -timeout 60m ./e2e ./packs/java/...
+  else
+    ci_run go test -count=1 -timeout 40m ./e2e ./packs/java/...
+  fi
 }
 
 # A hosted runner's TMPDIR is long; a socket path or a wrapped line that fits under /var/tmp can
@@ -228,8 +258,16 @@ stage_selfhost() {
 }
 
 stage_packtests() {
+  local flags=${JK_GATE_PACKTESTS_FLAGS:-}
+  [ -n "$flags" ] || [ "$tier" != batch ] || flags=--rerun
   # shellcheck disable=SC2086 # one flag per word is wanted
-  JK_PACK_TEST_LOG="$logs/packtests-jk.log" scripts/ci/java-pack-tests.sh ${JK_GATE_PACKTESTS_FLAGS:-}
+  JK_PACK_TEST_LOG="$logs/packtests-jk.log" scripts/ci/java-pack-tests.sh $flags
+}
+
+# selfhost-perf.sh holds JK_GATE_SELFHOST_LOCK itself and keeps its runs in JK_SELFHOST_PERF_DIR.
+stage_perf() {
+  # shellcheck disable=SC2046 # one VAR=value per word is wanted
+  env $(cat "$seedenv") scripts/ci/selfhost-perf.sh
 }
 
 # run <name> <command...>: the command's output to <logs>/<name>.log, its exit status and wall time
@@ -241,7 +279,7 @@ run() {
   "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$?
   wall=$(($(date +%s) - start))
   echo "$rc $wall" >"$logs/$name.status"
-  extra=$(grep -hE '^(guard|java-pack-tests): ' "$logs/$name.log" | tr '\n' ' ')
+  extra=$(grep -hE '^(guard|java-pack-tests|units): |^selfhost-perf: (passed|FAILED) ' "$logs/$name.log" | tr '\n' ' ')
   printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$name" "$rc" "$wall" "$(load)" "$extra"
 }
 
@@ -252,20 +290,20 @@ lane() { local s; for s in "$@"; do selected "$s" && run "$s" "stage_$s"; done; 
 tree_state() { git status --porcelain -- . ':!packs/java/jvm/.jk/test/quarantine.toml'; }
 gate_start=$(date +%s)
 tree_before=$(tree_state)
-echo "gate: tip $(git rev-parse --short HEAD), load $(load), $(date +%T), stages: ${stages[*]}"
+echo "gate: tip $(git rev-parse --short HEAD), load $(load), $(date +%T), $tier tier, stages: ${stages[*]}"
 echo "gate: build home $home, logs $logs"
 for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
 lane assemble
-if [ "${JK_GATE_SEED_SUITES:-}" = 1 ] && { selected suites || selected longtmp || selected selfhost; }; then
+if [ "${JK_GATE_SEED_SUITES:-}" = 1 ] && { selected suites || selected longtmp || selected selfhost || selected perf; }; then
   run seed make_seed
   stop_engine
 fi
 lane guard &
-lane checks &
+lane checks units &
 lane suites &
 lane longtmp &
 wait
-lane packtests selfhost
+lane packtests selfhost perf
 stop_engine
 rm -rf "$cibin"
 
@@ -281,7 +319,7 @@ for s in seed "${all[@]}"; do
   tail -n "$((n > 30 ? n : 30))" "$logs/$s.log" | sed "s/^/  $s| /"
 done
 # Every failing Go test and package, by stage.
-fails=$(for s in checks suites longtmp selfhost; do
+fails=$(for s in checks units suites longtmp selfhost perf; do
   [ -f "$logs/$s.log" ] && grep -hE '^[[:space:]]*--- FAIL: |^FAIL[[:space:]]' "$logs/$s.log" | sed "s/^[[:space:]]*/$s: /"
 done)
 if [ -n "$fails" ]; then

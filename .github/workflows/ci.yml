@@ -447,24 +447,31 @@ jobs:
           JK_E2E_NETWORK: "1"
         run: scripts/ci/e2e.sh --slow -v -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)|^TestRepository$|^TestCodeGraphOnRepository$'
 
-  # jk's own Java tree built through jkd (TestSelfHostJavaTree in its performance mode, as
-  # scripts/ci/selfhost-perf.sh runs it on a quiet workstation), its metrics held to
-  # e2e/perf-budgets.toml. A hosted runner is not the workstation the budgets were set on: the
-  # same tree is built first by the Java-only jk the build home pins (TestSelfHostJavaOnly), and
-  # the cold, ABI-edit and after-idle walls are held to those figures by the workstation budgets'
-  # ratios, so the gate compares like with like; the absolute seconds are the workstation gate's.
+  # jk's own Java tree built through jkd (TestSelfHostJavaTree in its performance mode), its
+  # metrics held to e2e/perf-budgets.toml by scripts/ci/selfhost-perf.sh, as on a quiet
+  # workstation. A hosted runner is not the workstation the budgets were set on: the same tree is
+  # built first by the Java-only jk the build home pins (TestSelfHostJavaOnly), and the cold,
+  # ABI-edit and after-idle walls are held to those figures by the workstation budgets' ratios, so
+  # the gate compares like with like; the absolute seconds are the workstation gate's.
   # JK_PERF_SCALE (a repository variable) scales the other walls, and the variable JK_PERF_RUNNER
   # names a self-hosted runner label to use instead.
+  # The run names the commits it covers: those since the commit the last daily run whose self-host
+  # job passed measured (from the workflow's own run history), so a failure's commits are covered
+  # again until a run passes.
   selfhost:
     name: self-host and performance gate
     needs: java
     if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || inputs.selfhost) }}
     runs-on: ${{ vars.JK_PERF_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # the earlier runs' self-host jobs, for the commit range
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the commits since the last passing run, by name
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -507,27 +514,49 @@ jobs:
         shell: bash
         env:
           JK_E2E_SELFHOST_OLD: ${{ env.JK_PACK_BUILD_HOME }}
-          JK_E2E_METRICS: ${{ runner.temp }}/selfhost-metrics.jsonl
+          JK_E2E_METRICS: ${{ runner.temp }}/java-only-metrics.jsonl
         run: |
           mkdir -p "$RUNNER_TEMP/selfhost-old"
           uptime
           TMPDIR="$RUNNER_TEMP/selfhost-old" go test ./e2e -run 'TestSelfHostJavaOnly$' -timeout 60m -v
           uptime
-      - name: Self-host build of jk's Java tree
+      # The newest earlier daily run whose self-host job passed, and the commit it measured; none
+      # (the first run, or history this checkout does not hold) covers this commit alone.
+      - name: The commits since the last passing self-host run
+        id: since
         shell: bash
         env:
-          JK_E2E_SELFHOST: "1"
-          JK_E2E_SELFHOST_PERF: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=""
+          while read -r id sha; do
+            c=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name == "self-host and performance gate") | .conclusion' || true)
+            if [ "$c" = success ]; then since=$sha; break; fi
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=schedule&status=completed&per_page=30" \
+            --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | \"\\(.id) \\(.head_sha)\"" || true)
+          if [ -n "$since" ] && ! git cat-file -e "$since^{commit}" 2>/dev/null; then
+            echo "the last passing run measured $since, which this checkout does not hold"
+            since=""
+          fi
+          echo "since=$since" >>"$GITHUB_OUTPUT"
+      - name: Self-host build of jk's Java tree, judged by the performance gate
+        shell: bash
+        env:
           JK_E2E_NETWORK: "1"
-          JK_E2E_METRICS: ${{ runner.temp }}/selfhost-metrics.jsonl
-        run: |
-          mkdir -p "$RUNNER_TEMP/selfhost"
-          uptime
-          TMPDIR="$RUNNER_TEMP/selfhost" go test ./e2e -run TestSelfHostJavaTree -timeout 100m -v
-          uptime
-      - name: Performance gate
-        shell: bash
-        env:
+          JK_SELFHOST_PERF_DIR: ${{ runner.temp }}/selfhost-perf
+          JK_PERF_METRICS: ${{ runner.temp }}/java-only-metrics.jsonl
           JK_PERF_SCALE: ${{ vars.JK_PERF_SCALE || '1' }}
+          SINCE: ${{ steps.since.outputs.since }}
         run: |
-          go run ./e2e/perfgate "$RUNNER_TEMP/selfhost-metrics.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+          uptime
+          scripts/ci/selfhost-perf.sh ${SINCE:+"$SINCE"}
+      - name: Performance summary
+        if: always()
+        shell: bash
+        run: |
+          for r in "$RUNNER_TEMP"/selfhost-perf/runs/*/; do
+            [ -d "$r" ] || continue
+            { echo "### Self-host performance"; cat "$r/verdict" 2>/dev/null; echo; cat "$r/perfgate.txt"
+              echo; echo "Commits covered:"; echo '```'; cat "$r/range.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          done

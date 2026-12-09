@@ -3,15 +3,18 @@
 # performance mode (cold build, warm and settled no-ops, body and ABI edits, the no-op and body
 # edit after the host idled out), each step's wall and memory peaks held to e2e/perf-budgets.toml
 # by e2e/perfgate. The merge gate (gate.sh's selfhost stage) runs the same tree's correctness legs
-# beside its other lanes and judges no timing; this runs once per batch of merges, and before a
-# release, on a quiet machine (nothing else building), with the Java pack assembled in packs/java.
+# beside its other lanes and judges no timing; this runs once per batch of merges (gate.sh --tier
+# batch, its perf stage), and before a release, on a quiet machine (nothing else building), with
+# the Java pack assembled in packs/java, and in CI's daily self-host job.
 #
 #   scripts/ci/selfhost-perf.sh [<since>]
 #
 # The run measures HEAD and names the commits it covers: <since>..HEAD, where <since> is the
-# commit the last passing run measured (kept in the run directory) unless given. A failure says a
-# regression is among those commits; the recorded tip moves only on a pass, so the next run still
-# covers them.
+# commit the last passing run measured (kept in the run directory) unless given; with neither, the
+# run covers HEAD alone and says no earlier run is recorded. A failure says a regression is among
+# those commits; the recorded tip moves only on a pass, so the next run still covers them. CI keeps
+# no run directory between runs and passes <since>: the commit its last passing daily run measured.
+# perfgate prints the measured rows and the failing ones (-measured).
 #
 # The variables (each optional):
 #   JK_SELFHOST_PERF_DIR    where the runs are kept: last-tip, and runs/<time>-<tip>/ with the
@@ -20,6 +23,9 @@
 #   JK_PERF_BUDGETS         the budgets file (default e2e/perf-budgets.toml)
 #   JK_PERF_SCALE           multiplies the walls' budgets (a machine slower than the workstation
 #                           they were set on)
+#   JK_PERF_METRICS         more metrics files, space-separated, judged with the run's own: the
+#                           Java-only jk's figures on the same machine (TestSelfHostJavaOnly), which
+#                           the budgets' `against` ratios hold the walls to
 #   JK_GATE_SELFHOST_LOCK   a file the run holds with flock (a machine that runs several gates)
 #
 # No installed jk is ever run: ~/.jk/bin is taken out of PATH, the test gives every jk and jkd a
@@ -112,7 +118,8 @@ fi
 # The budgets, judged whether or not the test passed: a step that ran was measured.
 prc=0
 if [ -s "$run/metrics.jsonl" ]; then
-  go run ./e2e/perfgate -budgets "$budgets" "$run/metrics.jsonl" >"$run/perfgate.txt" 2>&1 || prc=$?
+  # shellcheck disable=SC2086 # one file per word is wanted
+  go run ./e2e/perfgate -measured -budgets "$budgets" "$run/metrics.jsonl" ${JK_PERF_METRICS:-} >"$run/perfgate.txt" 2>&1 || prc=$?
 else
   echo "no metrics were recorded" >"$run/perfgate.txt"
   prc=1
