@@ -333,18 +333,31 @@ small desktop heap, past which a process fails to start with `0xC0000142`. When 
 the pack's Java suite failed and passed on a re-run often enough, the pinned jk writes
 `packs/java/jvm/.jk/test/quarantine.toml`; `java-pack-tests.sh` names its classes and removes it
 (and one left before its run), and the tree check leaves that path to it. `suites`
-and `longtmp` run in a CI runner's environment: `PATH` only the Go and JDK directories, Node's
-`node`, `npm` and `npx`, and `/usr/bin:/bin`; no coding agent's marking variables, no `JK_AGENT`
-or `JK_AGENTS`. The pinned jk runs only in the private
+and `longtmp` run in a sandbox shaped like a CI runner (`scripts/ci/sandbox.sh`, bubblewrap), one
+run, not a second pass: the host name `runner-x1`, an empty `HOME`, an empty private
+`XDG_RUNTIME_DIR`, the system's `/usr` and `/etc`, and of the owner's directories only those the
+run needs, bound where they are and read-only (the checkout and its git directory, Go and its
+module cache, the one JDK on `PATH` as `JAVA_HOME`, Node, the Maven the Maven tests drive and its
+seeded repository, the build home), the Go build cache and the gate's temp directory writable;
+process and IPC namespaces of its own, so whatever a test leaves running ends with it; `PATH` only
+the Go and JDK directories, Node's `node`, `npm` and `npx`, and `/usr/bin:/bin`; an environment of
+a dozen named variables (no coding agent's, no `JK_AGENT`); the network is the machine's. Without
+bwrap, or with `JK_SANDBOX=0`, the same environment runs in the caller's session. The tests run
+with `-v`, and their skips are printed at the end of the gate and held to
+`scripts/ci/expected-skips.txt` (`<tier> <stage> <package> <test>`): a skip not in the list fails
+the gate, a listed test that ran is said so the list follows (`JK_GATE_UPDATE_SKIPS=1` rewrites
+the lines of the stages that ran). That list is the answer to what a gate did not prove: here the
+tests needing a second JDK under `~/.jdks` skip as on CI instead of passing on this desktop alone.
+The batch tier's `starved` stage (`scripts/ci/starved.sh`) runs the unit packages under
+`GOMAXPROCS=2` beside one busy loop per CPU, `-count=3 -shuffle=on -short`, alone. The pinned jk runs only in the private
 build home (`JK_PACK_BUILD_HOME`, default `$RUNNER_TEMP/jk-pack-build`, else
 `/var/tmp/jk-pack-build`), never from PATH (`~/.jk/bin` is taken out of it). That home must be short
 and outside any git checkout: the pack's own tests put Unix sockets under its private `HOME`
 (`<home>/user/.jk-test-tmp/<pid>/…`, 102 bytes at most, which leaves about 24 characters for the
 home) and some assert that their temp directory is in no repository; the gate refuses a home inside
-the checkout, and CI uses `$HOME/jkb`. The Go suites run with the real `HOME` and no `JK_HOME`,
-`JK_STORE_DIR` or `JK_M2_LOCAL`: each test makes its own private home seeded read-only from the
-account's stores, or, with `JK_GATE_SEED_SUITES=1` (a machine with no stores of its own), from the
-build home's.
+the checkout, and CI uses `$HOME/jkb`. The Go suites copy the fixtures' packages from the build
+home's store (`packs/java/test-seed.sh --templates`, run once before the lanes), as on a fresh
+runner: the sandbox's `HOME` holds no store.
 
 On a 24-core workstation (2026-12-01, load 5–16, one run each): the guard with the store warm and
 nothing compiled 69 s and an engine peak of 5,722 MiB; with everything compiled 3–9 s and

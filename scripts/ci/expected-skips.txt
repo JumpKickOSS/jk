@@ -1,0 +1,85 @@
+# The tests the merge gate's sandboxed stages (suites, longtmp) skip, one per line:
+# <tier> <stage> <package> <test>. scripts/ci/gate.sh compares the skips of every stage it ran with
+# this list: a skip not here fails the gate (a test that stopped proving anything where a runner
+# would run it); a line here that no longer skips is said, so the list follows. Rewrite the lines
+# of the stages a gate ran with JK_GATE_UPDATE_SKIPS=1, and review the change: a new line is a test
+# this gate no longer proves. Most are measurements and network or opt-in tests; the ones that
+# need a second JDK under ~/.jdks or a tool this machine has and a runner does not (Gradle, a
+# native-image) skip here as on CI.
+merge suites e2e TestAgentBenchTier0
+merge suites e2e TestBenchGraphCold
+merge suites e2e TestBenchGraphMemory
+merge suites e2e TestBenchJava
+merge suites e2e TestBenchRepository
+merge suites e2e TestClaudeCodeMatchesJkRules
+merge suites e2e TestCodeGraphOnRepository
+merge suites e2e TestContention
+merge suites e2e TestGoOldGoLineDownloadsCurrentGo
+merge suites e2e TestGraphCreation
+merge suites e2e TestGraphRetrievalBench
+merge suites e2e TestJavaCoverage
+merge suites e2e TestJavaDayOneExamples
+merge suites e2e TestJavaFactsCost
+merge suites e2e TestJavaFirstRunNoJDK
+merge suites e2e TestJavaFormatKotlin
+merge suites e2e TestJavaFormatStyles
+merge suites e2e TestJavaFreshOnTree
+merge suites e2e TestJavaGrails
+merge suites e2e TestJavaGroovyAndScalaMixed/langscalamix
+merge suites e2e TestJavaHibernate
+merge suites e2e TestJavaHostMemory
+merge suites e2e TestJavaImportGradleAndroidDeclaredNotApplied
+merge suites e2e TestJavaImportGradleBuild
+merge suites e2e TestJavaImportKeepsLint
+merge suites e2e TestJavaImportLintAsMaven
+merge suites e2e TestJavaIntellij
+merge suites e2e TestJavaJavaFX
+merge suites e2e TestJavaLint
+merge suites e2e TestJavaLintBesideTests
+merge suites e2e TestJavaLintCancel
+merge suites e2e TestJavaLockRestoresMissingPins
+merge suites e2e TestJavaMinified
+merge suites e2e TestJavaNativeImage
+merge suites e2e TestJavaPluginProtobuf
+merge suites e2e TestJavaPluginSpringBoot
+merge suites e2e TestJavaQuarkus
+merge suites e2e TestJavaQuarkusConditionalDependencies
+merge suites e2e TestJavaQuarkusRepositoryLogin
+merge suites e2e TestJavaRenameOldJk
+merge suites e2e TestJavaRenameOnTree
+merge suites e2e TestJavaTestJdkNeverOlder
+merge suites e2e TestJavaTestsExactCost
+merge suites e2e TestJavaToolRun
+merge suites e2e TestJVMTree
+merge suites e2e TestLazyFactsMeasure
+merge suites e2e TestLazyFactsRetention
+merge suites e2e TestLazyFactsSpike
+merge suites e2e TestLeakHelper
+merge suites e2e TestLeasesBench
+merge suites e2e TestNodeDownloaded
+merge suites e2e TestPortsBench
+merge suites e2e TestRealProjects
+merge suites e2e TestRealProjectsTable
+merge suites e2e TestReleaseShipsJavaPack
+merge suites e2e TestRepository
+merge suites e2e TestRuntimeHostsGC
+merge suites e2e TestRuntimeHostsJkd
+merge suites e2e TestRuntimeHostsOldJk
+merge suites e2e TestSelfHostJavaOnly
+merge suites e2e TestSelfHostJavaTests
+merge suites e2e TestSelfHostJavaTree
+merge suites e2e TestSelfHostPlanCapture
+merge suites e2e TestSelfHostVerbs
+merge suites e2e TestSessionSeries
+merge suites e2e TestSessionSeriesTable
+merge suites e2e TestShellHookPowerShell
+merge suites packs/java TestFormat
+merge suites packs/java TestJavaSaysWhatItDoesNotBuild/grails
+merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint
+merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_guard
+merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_run-on_build
+merge suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
+merge suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
+merge suites packs/java TestTestsRunOnTheirOwnLine
+merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
+merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level

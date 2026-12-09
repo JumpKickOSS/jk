@@ -12,11 +12,11 @@
 # before a release, on a quiet machine (nothing else building): assemble, guard, checks, units,
 # suites with -tags slow (this repository built and graphed by jk, the release shipped with the
 # Java pack), longtmp, windows (its unit and end-to-end lanes), packtests with --rerun (every test
-# runs, none replayed from the build home's cache), and perf in place of selfhost. Stages named on the command line run in the tier's way (gate.sh --tier batch
+# runs, none replayed from the build home's cache), starved, and perf in place of selfhost. Stages named on the command line run in the tier's way (gate.sh --tier batch
 # suites: the suites with -tags slow). CI's daily run is the nightly tier, in ci.yml's own jobs.
 #
 # The stages run in three phases: assemble; then five lanes side by side (guard, checks then
-# units, suites, longtmp, windows); then packtests, selfhost and perf, each alone. The pack's Java suite
+# units, suites, longtmp, windows); then packtests, selfhost, starved and perf, each alone. The pack's Java suite
 # holds tests with their own time limits, which the suites' JVMs beside them ran out; selfhost
 # builds the whole Java tree, and beside the suites took 237 s for its 51 s and held them back by
 # 100 s. Only perf measures anything: the self-host walls and memory, judged against
@@ -30,11 +30,12 @@
 #              packs/java/jvm changed
 #   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck, node)
 #   units      scripts/ci/units.sh: the same packages without -short and without the race detector
-#   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack), in the
-#              environment a CI runner has: PATH only the Go and JDK directories and /usr/bin:/bin,
-#              no coding agent's variables, no JK_AGENT or JK_AGENTS
+#   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack), in a sandbox
+#              shaped like a CI runner (scripts/ci/sandbox.sh: a host name of its own, an empty
+#              HOME, only the directories the run needs, read-only, PATH only the Go, JDK and
+#              Node directories and /usr/bin:/bin, no coding agent's variables)
 #   longtmp    the tests about temp-path length (cmd/jk, internal/tui, the e2e output goldens)
-#              under a long TMPDIR, as on a hosted runner, in the same environment as suites
+#              under a long TMPDIR, as on a hosted runner, in the same sandbox as suites
 #   windows    scripts/ci/remote-windows.sh: the packages with Windows code (and, in the batch tier,
 #              the end-to-end tests), cross-built here and run on a Windows machine over ssh
 #              (JK_REMOTE_WINDOWS); without one it is skipped, and the summary says so
@@ -42,6 +43,8 @@
 #              on), a no-op from the plan cache, a body edit compiling one member, an ABI edit
 #              compiling its dependents
 #   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home
+#   starved    scripts/ci/starved.sh: the unit packages under GOMAXPROCS=2 beside a busy loop per
+#              CPU, -count=3 -shuffle=on (timing races), alone
 #   perf       scripts/ci/selfhost-perf.sh: TestSelfHostJavaTree in its performance mode (the
 #              correctness legs and the timed ones), every step judged by e2e/perfgate, naming the
 #              commits since the last passing run; it measures a commit, so the tree must be clean
@@ -59,12 +62,8 @@
 #                            makes its long one under it)
 #   JK_GATE_SELFHOST_LOCK    a file the self-host stage holds with flock (a machine that runs
 #                            several gates sets one); unset, no lock
-#   JK_GATE_SEED_SUITES=1    the Go suites copy the fixtures' packages from the build home's store
-#                            and what the shipped templates resolve (packs/java/test-seed.sh
-#                            --templates, run once before the lanes start), for a machine with no
-#                            ~/.m2 and jk store (a fresh CI runner); otherwise they run with the
-#                            real HOME and no JK_HOME, JK_STORE_DIR or JK_M2_LOCAL, and each test
-#                            makes its own private home seeded read-only from the account's stores
+#   JK_SANDBOX=0             the suites in this session with the sandbox's environment only (also
+#                            where there is no bwrap)
 #   JK_E2E_MAVEN_HOME        the Maven the Maven tests drive; default the one `mvn` on the
 #                            caller's PATH resolves to (the suites' PATH holds no Maven).
 #                            JK_E2E_MAVEN_REPO, a seeded Maven repository, is passed on as it is
@@ -102,10 +101,10 @@ if [ "${1:-}" = --tier ]; then
   tier=${2:-}
   shift 2 || shift
 fi
-all=(assemble guard checks units suites longtmp windows selfhost packtests perf)
+all=(assemble guard checks units suites longtmp windows selfhost packtests starved perf)
 case "$tier" in
 merge) tier_stages=(assemble guard checks suites longtmp windows selfhost packtests) ;;
-batch) tier_stages=(assemble guard checks units suites longtmp windows packtests perf) ;;
+batch) tier_stages=(assemble guard checks units suites longtmp windows packtests starved perf) ;;
 *) echo "gate.sh: unknown tier '$tier' (tiers: merge batch)" >&2; exit 2 ;;
 esac
 stages=("$@")
@@ -195,8 +194,12 @@ stage_checks() { scripts/ci/checks.sh; }
 
 stage_units() { scripts/ci/units.sh; }
 
-# The seed's variables (JK_GATE_SEED_SUITES=1), made once before the lanes start: test-seed.sh
-# builds in the build home, whose engine the guard lane then uses.
+stage_starved() { scripts/ci/starved.sh; }
+
+# The seed's variables, made once before the lanes start: the Go suites copy the fixtures' packages
+# from the build home's store and what the shipped templates resolve (packs/java/test-seed.sh
+# --templates), as on a fresh CI runner: the sandbox's HOME is empty, with no ~/.m2 and no jk
+# store. test-seed.sh builds in the build home, whose engine the guard lane then uses.
 seedenv="$logs/seed.env"
 : >"$seedenv"
 make_seed() {
@@ -222,22 +225,23 @@ cipath() {
 }
 ci_path=$(cipath)
 
-# ci_run [VAR=value...] <command...>: the command in the Go suites' environment, TMPDIR and the
-# seed's variables, as a CI runner has it: PATH as above, none of the variables by which a coding
-# agent marks the processes it starts (internal/cli/output's SpawnedVars), no JK_AGENT or
-# JK_AGENTS. A leading VAR=value overrides the same variable.
+# ci_run <name> [VAR=value...] <command...>: the command in the sandbox (scripts/ci/sandbox.sh,
+# in a directory of its own, <name>), with TMPDIR, PATH as above and the seed's variables: none of
+# the variables by which a coding agent marks the processes it starts reach it, nor any of the
+# owner's but the few the sandbox keeps. A leading VAR=value overrides the same variable. The
+# tests run with -v: the skipped ones are read from the log (skips, below).
 ci_run() {
+  local name=$1
+  shift
   # shellcheck disable=SC2046 # one VAR=value per word is wanted
-  env -u GROK_AGENT -u CLAUDECODE -u AI_AGENT -u CURSOR_AGENT -u CODEX_THREAD_ID -u CODEX_SANDBOX \
-    -u GEMINI_CLI -u JK_AGENT -u JK_AGENTS \
-    $(cat "$seedenv") TMPDIR="$gotmp" PATH="$ci_path" "$@"
+  scripts/ci/sandbox.sh "$gotmp/sandbox-$name-$$" $(cat "$seedenv") TMPDIR="$gotmp" PATH="$ci_path" "$@"
 }
 
 stage_suites() {
   if [ "$tier" = batch ]; then
-    ci_run go test -count=1 -tags slow -timeout 60m ./e2e ./packs/java/...
+    ci_run suites go test -count=1 -v -tags slow -timeout 60m ./e2e ./packs/java/...
   else
-    ci_run go test -count=1 -timeout 40m ./e2e ./packs/java/...
+    ci_run suites go test -count=1 -v -timeout 40m ./e2e ./packs/java/...
   fi
 }
 
@@ -247,8 +251,8 @@ stage_longtmp() {
   local base="$gotmp/a-very-long-directory-name-to-imitate-a-runner-$$" rc=0
   local tmp="$base/and-another-level-of-it"
   mkdir -p "$tmp"
-  ci_run TMPDIR="$tmp" go test -count=1 ./cmd/jk ./internal/tui/... ./internal/transport/... || rc=$?
-  ci_run TMPDIR="$tmp" go test -count=1 -timeout 30m ./e2e -run 'Golden|OutputFlags|QuietPassingBuild' || rc=$?
+  ci_run longtmp TMPDIR="$tmp" go test -count=1 -v ./cmd/jk ./internal/tui/... ./internal/transport/... || rc=$?
+  ci_run longtmp TMPDIR="$tmp" go test -count=1 -v -timeout 30m ./e2e -run 'Golden|OutputFlags|QuietPassingBuild' || rc=$?
   rm -rf "$base"
   return "$rc"
 }
@@ -292,7 +296,7 @@ run() {
   "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$?
   wall=$(($(date +%s) - start))
   echo "$rc $wall" >"$logs/$name.status"
-  extra=$(grep -hE '^(guard|java-pack-tests|units): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED) ' "$logs/$name.log" | tr '\n' ' ')
+  extra=$(grep -hE '^(guard|java-pack-tests|units|starved): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED) ' "$logs/$name.log" | tr '\n' ' ')
   printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$name" "$rc" "$wall" "$(load)" "$extra"
 }
 
@@ -328,7 +332,7 @@ echo "gate: tip $(git rev-parse --short HEAD), load $(load), $(date +%T), $tier 
 echo "gate: build home $home, logs $logs"
 for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
 lane assemble
-if [ "${JK_GATE_SEED_SUITES:-}" = 1 ] && { selected suites || selected longtmp || selected selfhost || selected perf; }; then
+if { selected suites || selected longtmp || selected selfhost || selected perf; }; then
   run seed make_seed
   stop_engine
 fi
@@ -338,9 +342,59 @@ lane suites &
 lane longtmp &
 lane windows &
 wait
-lane packtests selfhost perf
+lane packtests selfhost starved perf
 stop_engine
-rm -rf "$cibin"
+rm -rf "$cibin" "$gotmp"/sandbox-*-$$
+
+# The tests the sandboxed stages skipped, "<tier> <stage> <package> <test>" (subtests too), from
+# their -v logs: a package's lines end with its ok or FAIL line.
+skips() {
+  [ -f "$logs/$1.log" ] || return 0
+  awk -v tier="$tier" -v st="$1" '
+    /^[[:space:]]*--- SKIP: / { k++; name[k] = $3; next }
+    /^(ok|FAIL)[[:space:]]+[^[:space:]]+\// {
+      pkg = $2; sub(/^jumpkick\.build\/jk\//, "", pkg)
+      for (i = 1; i <= k; i++) print tier, st, pkg, name[i]
+      k = 0
+    }' "$logs/$1.log" | sort -u
+}
+# What this gate did not prove, test by test, held to scripts/ci/expected-skips.txt: a skip the
+# list does not hold fails the gate (a test that stopped running here, where a runner would run
+# it, is a test that proves nothing); one the list holds that no longer skips is said, so the list
+# is brought up to date. JK_GATE_UPDATE_SKIPS=1 writes the list's lines for the stages that ran.
+expected_skips=scripts/ci/expected-skips.txt
+skips_ran=()
+for s in suites longtmp; do
+  [ -f "$logs/$s.status" ] || continue
+  read -r rc _ <"$logs/$s.status"
+  [ "$rc" = skip ] || skips_ran+=("$s")
+done
+skips_new=""
+if [ ${#skips_ran[@]} -gt 0 ]; then
+  for s in "${skips_ran[@]}"; do skips "$s"; done >"$logs/skips.txt"
+  pat="^$tier ($(IFS='|'; echo "${skips_ran[*]}")) "
+  grep -E "$pat" "$expected_skips" 2>/dev/null | sort -u >"$logs/skips.expected"
+  skips_new=$(comm -23 "$logs/skips.txt" "$logs/skips.expected")
+  skips_gone=$(comm -13 "$logs/skips.txt" "$logs/skips.expected")
+  if [ "${JK_GATE_UPDATE_SKIPS:-}" = 1 ]; then
+    { grep '^#' "$expected_skips" 2>/dev/null
+      grep -v '^#' "$expected_skips" 2>/dev/null | grep -vE "$pat"
+      cat "$logs/skips.txt"; } | awk '/^#/ { print; next } { body[++n] = $0 } END { for (i = 1; i <= n; i++) print body[i] | "sort -u" }' >"$expected_skips.new"
+    mv "$expected_skips.new" "$expected_skips"
+    echo "gate: $expected_skips written for $tier ${skips_ran[*]}"
+    skips_new=""
+  fi
+  echo "gate: $(grep -c . "$logs/skips.txt") tests skipped in ${skips_ran[*]} (the list: $logs/skips.txt):"
+  sed 's/^[^ ]* /  /' "$logs/skips.txt"
+  if [ -n "$skips_gone" ]; then
+    echo "gate: no longer skipped, take them out of $expected_skips (JK_GATE_UPDATE_SKIPS=1):"
+    printf '%s\n' "$skips_gone" | sed 's/^[^ ]* /  /'
+  fi
+  if [ -n "$skips_new" ]; then
+    echo "gate: skipped here but not in $expected_skips (a test this gate no longer proves):"
+    printf '%s\n' "$skips_new" | sed 's/^[^ ]* /  /'
+  fi
+fi
 
 failed=()
 skipped=()
@@ -359,13 +413,14 @@ for s in seed "${all[@]}"; do
   tail -n "$((n > 30 ? n : 30))" "$logs/$s.log" | sed "s/^/  $s| /"
 done
 # Every failing Go test and package, by stage.
-fails=$(for s in checks units suites longtmp windows selfhost perf; do
+fails=$(for s in checks units suites longtmp windows selfhost starved perf; do
   [ -f "$logs/$s.log" ] && grep -hE '^[[:space:]]*--- FAIL: |^FAIL[[:space:]]' "$logs/$s.log" | sed "s/^[[:space:]]*/$s: /"
 done)
 if [ -n "$fails" ]; then
   echo "gate: failing tests:"
   printf '%s\n' "$fails" | awk '!seen[$0]++' | sed 's/^/  /'
 fi
+[ -z "$skips_new" ] || failed+=(skips)
 tree_after=$(tree_state)
 if [ "$tree_before" != "$tree_after" ]; then
   echo "gate: the gate changed the working tree:"

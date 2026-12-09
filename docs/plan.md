@@ -298,6 +298,20 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**The Go suites in a runner-shaped sandbox, branch `gate-sandbox` (2026-12-09).** `gate.sh`'s
+`suites` and `longtmp` run inside `scripts/ci/sandbox.sh` (bubblewrap: host name `runner-x1`, an
+empty `HOME` and `XDG_RUNTIME_DIR`, only the checkout, Go, the JDK, Node, Maven and the build home
+bound read-only, its own process namespace, a dozen named variables), one run instead of the
+narrowed-`PATH` environment, the build home's seed always; their skips are printed and held to
+`scripts/ci/expected-skips.txt` (77 in the merge tier: measurements, opt-in and network tests, and
+the second-JDK tests that passed only on this desktop). Spike: `internal/transport`, `cmd/jk`,
+`internal/proc` and four Java e2e tests (pack host sockets, the memory tests' cgroup reads) pass
+inside; `TestOwnedByMe` now asks about `/usr`, since a sandbox's `/` is the caller's. Suites wall,
+alternated at load 34–42: sandboxed 175 and 177 s, unsandboxed 192 and 187 s. Proof: a test
+asserting the workstation's host name and one requiring `claude` on `PATH` both fail in the gate,
+and a planted `t.Skip` fails it as a new skip. The batch tier's `starved` stage
+(`scripts/ci/starved.sh`) runs the unit packages under `GOMAXPROCS=2` beside 24 busy loops.
+
 **Windows before merge, branch `gate-remote-windows` (2026-12-09).** `scripts/ci/remote-windows.sh`
 cross-builds 23 packages' test binaries and the e2e binaries, runs them on a Windows machine over ssh
 (`JK_REMOTE_WINDOWS`) in a directory of its own, removed at the end, and fails on what failed there;

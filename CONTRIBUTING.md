@@ -16,7 +16,8 @@ of work.
     released Java jk; `packs/java/README.md`; `scripts/ci/java-pack.sh` is CI's route).
   - Without the pack, the Java tests skip and say why.
 - Optional, used when present: `shellcheck`, `pwsh` (PowerShell 7, which runs `install.ps1`'s
-  tests), `actionlint`.
+  tests), `actionlint`, `bwrap` (bubblewrap: the merge gate runs the Go suites in a runner-shaped
+  sandbox with it; without it they run in your session with the sandbox's environment only).
 
 ## The checks
 
@@ -28,8 +29,11 @@ scripts/ci/units.sh      # every package but e2e without -short and without the 
 scripts/ci/gate.sh       # the merge gate: the Java pack, its guard and suites, checks.sh, the e2e
                          # suite, the Windows unit lane, the self-host build's correctness legs
 scripts/ci/gate.sh --tier batch  # once per batch of merges, on a quiet machine: also units.sh, the
-                         # slow tests, the Windows e2e lane, the pack's suite with --rerun, and
-                         # selfhost-perf.sh in place of the self-host stage
+                         # slow tests, the Windows e2e lane, the pack's suite with --rerun,
+                         # starved.sh, and selfhost-perf.sh in place of the self-host stage
+scripts/ci/sandbox.sh <dir> <command>  # a command in the runner-shaped sandbox the gate runs the
+                         # Go suites in (bwrap: host name runner-x1, empty HOME, read-only binds)
+scripts/ci/starved.sh    # the unit packages under GOMAXPROCS=2 beside a busy loop per CPU, -count=3
 scripts/ci/remote-windows.sh [units] [e2e]  # cross-built tests run on a Windows machine over ssh
                          # (JK_REMOTE_WINDOWS=<ssh destination>, JK_REMOTE_WINDOWS_SSH=<options>);
                          # unset, the gate's windows stage is skipped and says so
