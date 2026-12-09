@@ -123,12 +123,11 @@ func (s scriptReplan) notRan(what, stem, manifest string, args ...string) {
 	}
 }
 
-// TestJavaBuildLogicScriptReplan: a standalone module's stems (before-compile, after-resources,
+// buildLogicModuleReplan (in TestJavaBuildLogic): a standalone module's stems (before-compile, after-resources,
 // after-compile, before-package; Groovy and Kotlin) added to a project with no .jk at all, to an
 // existing .jk/scripts, edited, given the "jk: always" pragma, made executable and removed; and
 // a script added while jkd was down.
-func TestJavaBuildLogicScriptReplan(t *testing.T) {
-	e := javaEnv(t)
+func buildLogicModuleReplan(t *testing.T, e *env) {
 	dir := t.TempDir()
 	manifest := filepath.Join(dir, "jk.toml")
 	writeAll(t, manifest, "name = \"replan\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n")
@@ -241,10 +240,9 @@ func TestJavaBuildLogicScriptReplan(t *testing.T) {
 	s.ran("after-compile added while jkd was down", "after-compile", manifest)
 }
 
-// TestJavaBuildLogicRootScriptReplan: a workspace root's stems (after-build, guard) and a
+// buildLogicRootReplan (in TestJavaBuildLogicRoot): a workspace root's stems (after-build, guard) and a
 // member's, added after a no-op, removed, and a root stem added while jkd was down.
-func TestJavaBuildLogicRootScriptReplan(t *testing.T) {
-	e := javaEnv(t)
+func buildLogicRootReplan(t *testing.T, e *env) {
 	dir := t.TempDir()
 	manifest := filepath.Join(dir, "jk.toml")
 	writeAll(t, manifest, "name = \"shop\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"lib\", \"app\"]\n")

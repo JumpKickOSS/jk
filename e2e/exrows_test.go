@@ -108,13 +108,29 @@ func buildLogicFetched(t *testing.T, r result) {
 	}
 }
 
-// TestJavaBuildLogic: a module's .jk/scripts stems run as jk's engine runs them. A
+// TestJavaBuildLogic: a module's build-logic scripts, in one env: their stems run
+// (buildLogicModule, buildLogicKts) and a plan follows the scripts (buildLogicModuleReplan).
+func TestJavaBuildLogic(t *testing.T) {
+	e := javaEnv(t)
+	buildLogicModule(t, e)
+	buildLogicKts(t, e)
+	buildLogicModuleReplan(t, e) // last: it stops jkd
+}
+
+// TestJavaBuildLogicRoot: a workspace root's build-logic scripts, in one env: its stems run
+// (buildLogicRoot) and a plan follows the scripts (buildLogicRootReplan).
+func TestJavaBuildLogicRoot(t *testing.T) {
+	e := javaEnv(t)
+	buildLogicRoot(t, e)
+	buildLogicRootReplan(t, e) // last: it stops jkd
+}
+
+// buildLogicModule: a module's .jk/scripts stems run as jk's engine runs them. A
 // before-compile Groovy script generates a source the compile reads, an after-resources one a
 // resource on the classpath (build-logic/line-count's), and the program reads both. The scripts
 // are cached as actions: a no-op build runs neither, and a source edit runs the scripts again
 // (they are keyed on what they could read).
-func TestJavaBuildLogic(t *testing.T) {
-	e := javaEnv(t)
+func buildLogicModule(t *testing.T, e *env) {
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"logic\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"demo.App\"\n")
 	writeAll(t, filepath.Join(dir, "src/main/java/demo/App.java"), `package demo;
@@ -181,11 +197,10 @@ println "counted $total lines"
 	}
 }
 
-// TestJavaBuildLogicRoot: a workspace root's stems run as jk's engine runs them (JK-XZR95).
+// buildLogicRoot: a workspace root's stems run as jk's engine runs them (JK-XZR95).
 // after-build runs once per build, after every member, with projectDir the root, and is cached
 // like any script; guard runs under jk test -g only; a root stem in a member is refused.
-func TestJavaBuildLogicRoot(t *testing.T) {
-	e := javaEnv(t)
+func buildLogicRoot(t *testing.T, e *env) {
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"lib\", \"app\"]\n")
 	for _, m := range []string{"lib", "app"} {
@@ -223,11 +238,10 @@ func TestJavaBuildLogicRoot(t *testing.T) {
 	}
 }
 
-// TestJavaBuildLogicKts: a Kotlin script stem (.jk/scripts/before-compile.kts) runs as jk's
+// buildLogicKts: a Kotlin script stem (.jk/scripts/before-compile.kts) runs as jk's
 // engine runs it, in jk's shared Kotlin script host, with the bindings projectDir and outDir: the
 // source it writes is compiled and the program prints it.
-func TestJavaBuildLogicKts(t *testing.T) {
-	e := javaEnv(t)
+func buildLogicKts(t *testing.T, e *env) {
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"logickts\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"demo.App\"\n")
 	writeAll(t, filepath.Join(dir, "src/main/java/demo/App.java"), "package demo;\n\npublic final class App {\n    public static void main(String[] args) {\n        System.out.println(Generated.GREETING);\n    }\n}\n")

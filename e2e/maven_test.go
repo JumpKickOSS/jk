@@ -103,8 +103,9 @@ func TestMavenReactor(t *testing.T) {
 	greeter := filepath.Join(dir, "core", "src", "main", "java", "com", "acme", "core", "Greeter.java")
 	main := filepath.Join(dir, "app", "src", "main", "java", "com", "acme", "app", "Main.java")
 
-	// The output contract: each mode's run does Maven's work (an edit before each).
-	for i, mode := range allModes {
+	// The output contract for a person: each mode's run does Maven's work (an edit before the
+	// second). -O jsonl's is the one-module edit's run below.
+	for i, mode := range []outMode{modeANSI, modePlain} {
 		t.Run(mode.name, func(t *testing.T) {
 			if i > 0 {
 				appendTo(t, main, fmt.Sprintf("// edit %d\n", i))
@@ -112,24 +113,6 @@ func TestMavenReactor(t *testing.T) {
 			r := e.run(dir, mode.extra, filepath.Join(bin, exe("jk")), append([]string{"build", "--offline"}, mode.args...)...)
 			if r.code != 0 {
 				t.Fatalf("jk build: %s", r)
-			}
-			if mode.name == modeJSONL.name {
-				if got := stepStatuses(t, r.stdout)[". maven:package"]; got != "succeeded" {
-					t.Fatalf("the reactor's mvn package step is %q, want succeeded:\n%s", got, r.stdout)
-				}
-				outputs := 0
-				for _, ev := range events(t, r.stdout) {
-					if ev["type"] == "output" && strings.Contains(fmt.Sprint(ev["line"]), "BUILD SUCCESS") {
-						outputs++
-					}
-				}
-				if outputs == 0 {
-					t.Errorf("-O jsonl lacks Maven's own log (no BUILD SUCCESS line):\n%s", r.stdout)
-				}
-				if strings.TrimSpace(r.stderr) != "" {
-					t.Errorf("-O jsonl wrote to stderr: %q", r.stderr)
-				}
-				return
 			}
 			var lines []string
 			for _, l := range strings.Split(r.stdout+r.stderr, "\n") {
@@ -173,10 +156,24 @@ func TestMavenReactor(t *testing.T) {
 		t.Errorf("jk test after jk build ran again:\n%s", r)
 	}
 
-	// A one-module edit runs Maven again; a deleted target does too (it is kept by digest).
+	// A one-module edit runs Maven again, and -O jsonl carries Maven's own log and nothing on
+	// stderr; a deleted target runs Maven again too (it is kept by digest).
 	appendTo(t, greeter, "// changed\n")
 	if r := e.jk(dir, "build", "--offline", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". maven:package"] != "succeeded" {
 		t.Errorf("the build after an edit to core did not run Maven:\n%s", r)
+	} else {
+		outputs := 0
+		for _, ev := range events(t, r.stdout) {
+			if ev["type"] == "output" && strings.Contains(fmt.Sprint(ev["line"]), "BUILD SUCCESS") {
+				outputs++
+			}
+		}
+		if outputs == 0 {
+			t.Errorf("-O jsonl lacks Maven's own log (no BUILD SUCCESS line):\n%s", r.stdout)
+		}
+		if strings.TrimSpace(r.stderr) != "" {
+			t.Errorf("-O jsonl wrote to stderr: %q", r.stderr)
+		}
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "app", "target")); err != nil {
 		t.Fatal(err)
