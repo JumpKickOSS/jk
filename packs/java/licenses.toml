@@ -259,29 +259,3 @@ license = "BSD-2-Clause"
 source = "https://github.com/RedHatProductSecurity/cvss-v4-calculator"
 in = "jk-auditor"
 notice = "The jk-auditor plugin's CVSS v4.0 scoring is ported from the CVSS v4.0 reference calculator, and its MacroVector score table is copied from it, licensed under the BSD 2-Clause License. Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors."
-
-# The dashboard of the jk engine (module clients/web, packs/java/jvm) ships these in jk-web's
-# web/vendor/, each with its licence file beside it.
-[[included]]
-name = "Vue"
-version = "3.5.39"
-license = "MIT"
-source = "https://registry.npmjs.org/vue/-/vue-3.5.39.tgz"
-in = "jk-web (web/vendor/vue-3.5.39)"
-notice = "Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors. Licensed under the MIT License (web/vendor/vue-3.5.39/LICENSE)."
-
-[[included]]
-name = "marked"
-version = "15.0.12"
-license = "MIT"
-source = "https://registry.npmjs.org/marked/-/marked-15.0.12.tgz"
-in = "jk-web (web/vendor/marked-15.0.12)"
-notice = "Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/); Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/). Licensed under the MIT License (web/vendor/marked-15.0.12/LICENSE.md)."
-
-[[included]]
-name = "DOMPurify"
-version = "3.2.5"
-license = "MPL-2.0 OR Apache-2.0"
-source = "https://registry.npmjs.org/dompurify/-/dompurify-3.2.5.tgz"
-in = "jk-web (web/vendor/dompurify-3.2.5)"
-notice = "Copyright 2025 Dr.-Ing. Mario Heiderich, Cure53. Used under the Apache License 2.0 (or, at your option, the Mozilla Public License 2.0; web/vendor/dompurify-3.2.5/LICENSE)."

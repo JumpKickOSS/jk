@@ -13,48 +13,16 @@ import (
 // checked against Map applied to the parsed document; a rewrite that would change the file's
 // meaning (a layout the line editor cannot express, such as a table both opened by a header and
 // extended through dotted keys elsewhere) is an error and nothing is returned.
-func Rewrite(src []byte) ([]byte, error) { return rewriteAs(src, Map, false) }
-
-// RewriteFrontEnd rewrites the manifest of a front-end module (a package.json and no JVM sources):
-// as Rewrite, but its node settings go to the node pack's table ([node] version, [node] out), and
-// pack = "node" makes the node pack build it, whatever JVM keys (group) it still carries.
-func RewriteFrontEnd(src []byte) ([]byte, error) { return rewriteAs(src, MapFrontEnd, true) }
-
-func rewriteAs(src []byte, m func([]string) []string, frontEnd bool) ([]byte, error) {
+func Rewrite(src []byte) ([]byte, error) {
 	d, err := parse(string(src))
 	if err != nil {
 		return nil, err
 	}
-	d.mapper, d.frontEnd = m, frontEnd
 	out := d.rewrite()
-	if frontEnd {
-		out = withPackKey(out, d.eol)
-	}
-	if err := verifyWith(src, out, m, frontEnd); err != nil {
+	if err := verify(src, out); err != nil {
 		return nil, err
 	}
 	return out, nil
-}
-
-// withPackKey puts pack = "node" above the first statement or table of a manifest that names no
-// pack (after its leading comments).
-func withPackKey(out []byte, eol string) []byte {
-	var probe map[string]any
-	if toml.Unmarshal(out, &probe) == nil {
-		if _, ok := probe["pack"]; ok {
-			return out
-		}
-	}
-	lines := strings.SplitAfter(string(out), "\n")
-	for i, l := range lines {
-		t := strings.TrimSpace(l)
-		if t == "" || strings.HasPrefix(t, "#") {
-			continue
-		}
-		line := "pack = \"" + FrontEndPack + "\"" + eol
-		return []byte(strings.Join(lines[:i], "") + line + strings.Join(lines[i:], ""))
-	}
-	return append(out, []byte("pack = \""+FrontEndPack+"\""+eol)...)
 }
 
 // placed is a statement in the output: where it sits, and the key it is written with there.
@@ -95,7 +63,7 @@ func (d *document) rewrite() []byte {
 		}
 		for _, st := range sec.stmts {
 			k := names(st.keys)
-			nf := d.mapper(append(slices.Clone(sec.path), k...))
+			nf := Map(append(slices.Clone(sec.path), k...))
 			if len(sec.path) > 0 && hasPrefix(nf, sec.path) {
 				o.stmts = append(o.stmts, placed{st, nf[len(sec.path):]})
 				continue
@@ -251,11 +219,7 @@ func hasPrefix(p, prefix []string) bool {
 }
 
 // verify checks that out parses and holds exactly what Map makes of src.
-func verify(src, out []byte) error { return verifyWith(src, out, Map, false) }
-
-// verifyWith checks that out parses and holds exactly what m makes of src (and pack = "node" for
-// a front end).
-func verifyWith(src, out []byte, m func([]string) []string, frontEnd bool) error {
+func verify(src, out []byte) error {
 	var before, after map[string]any
 	if err := toml.Unmarshal(src, &before); err != nil {
 		return fmt.Errorf("not valid TOML: %w", err)
@@ -263,12 +227,7 @@ func verifyWith(src, out []byte, m func([]string) []string, frontEnd bool) error
 	if err := toml.Unmarshal(out, &after); err != nil {
 		return fmt.Errorf("the rewrite is not valid TOML (%v); rewrite this file by hand", err)
 	}
-	want := transformWith(before, m)
-	if frontEnd {
-		if _, ok := before["pack"]; !ok {
-			want["pack"] = FrontEndPack
-		}
-	}
+	want := Transform(before)
 	if !reflect.DeepEqual(want, after) {
 		return fmt.Errorf("the line-preserving rewrite would change the file's meaning at %s; rewrite this file by hand", firstDiff(want, after, ""))
 	}
@@ -277,9 +236,7 @@ func verifyWith(src, out []byte, m func([]string) []string, frontEnd bool) error
 
 // Transform is Map applied to a parsed document: every value moved to its new path. Arrays (an
 // array of tables included) move whole.
-func Transform(doc map[string]any) map[string]any { return transformWith(doc, Map) }
-
-func transformWith(doc map[string]any, m func([]string) []string) map[string]any {
+func Transform(doc map[string]any) map[string]any {
 	out := map[string]any{}
 	var walk func(path []string, v any)
 	walk = func(path []string, v any) {
@@ -289,7 +246,7 @@ func transformWith(doc map[string]any, m func([]string) []string) map[string]any
 			}
 			return
 		}
-		set(out, m(path), v)
+		set(out, Map(path), v)
 	}
 	for k, v := range doc {
 		walk([]string{k}, v)

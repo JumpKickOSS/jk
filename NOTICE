@@ -29,12 +29,3 @@ The Java pack's source (packs/java/jvm) includes:
   MacroVector score table, copied from it, licensed under the BSD 2-Clause
   License.
   Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors.
-
-- In the engine dashboard's assets (clients/web/src/main/resources/web/vendor),
-  each with its licence file beside it:
-  Vue 3.5.39 (MIT), Copyright (c) 2018-present, Yuxi (Evan) You and Vue
-  contributors;
-  marked 15.0.12 (MIT), Copyright (c) 2018+, MarkedJS, and
-  Copyright (c) 2011-2018, Christopher Jeffrey;
-  DOMPurify 3.2.5 (Apache-2.0 or MPL-2.0), Copyright 2025 Dr.-Ing. Mario
-  Heiderich, Cure53.

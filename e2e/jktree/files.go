@@ -111,67 +111,6 @@ func matchSegs(pat, name []string) bool {
 	return ok && matchSegs(pat[1:], name[1:])
 }
 
-// rewriteIn rewrites src, the manifest of the module at dir: as a front end (RewriteFrontEnd)
-// when the module is one, else as JVM settings (Rewrite).
-func rewriteIn(dir string, src []byte) ([]byte, error) {
-	if FrontEndModule(dir, src) {
-		return RewriteFrontEnd(src)
-	}
-	return Rewrite(src)
-}
-
-// FrontEndModule reports whether the module at dir, whose manifest is src, is a Node front end:
-// it sets node (node = 24, or a [node] table), holds a package.json at its root and no JVM
-// sources, and is no workspace root. The Java-only jk built it as a resource jar; jkd's node pack
-// builds it, and a JVM member that depends on it carries its static files.
-func FrontEndModule(dir string, src []byte) bool {
-	var doc map[string]any
-	if toml.Unmarshal(src, &doc) != nil {
-		return false
-	}
-	if _, ok := doc[FrontEndPack]; !ok {
-		return false
-	}
-	if _, ok := doc["workspace"]; ok {
-		return false
-	}
-	if p, ok := doc["pack"].(string); ok && p != FrontEndPack {
-		return false
-	}
-	return isFile(filepath.Join(dir, "package.json")) && !jvmSources(dir)
-}
-
-// jvmSources reports whether dir holds JVM sources as the Java-only jk's NodeShape saw them: a
-// src/main/{java,kotlin,groovy,scala} directory, or such a file anywhere below src/.
-func jvmSources(dir string) bool {
-	for _, l := range []string{"java", "kotlin", "groovy", "scala"} {
-		if fi, err := os.Stat(filepath.Join(dir, "src", "main", l)); err == nil && fi.IsDir() {
-			return true
-		}
-	}
-	found := false
-	_ = filepath.WalkDir(filepath.Join(dir, "src"), func(p string, d fs.DirEntry, err error) error {
-		if err != nil || found {
-			return filepath.SkipDir
-		}
-		if d.IsDir() && d.Name() == "node_modules" {
-			return filepath.SkipDir
-		}
-		switch filepath.Ext(p) {
-		case ".java", ".kt", ".groovy", ".scala":
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
-}
-
-func isFile(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.Mode().IsRegular()
-}
-
 func writeFile(file string, out []byte) error {
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(file); err == nil {
@@ -210,7 +149,7 @@ func RewriteWorkspace(dir string, write bool) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		out, err := rewriteIn(filepath.Dir(f), src)
+		out, err := Rewrite(src)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}

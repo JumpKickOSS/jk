@@ -101,25 +101,9 @@ func Map(p []string) []string {
 	return in(Pack)
 }
 
-// mapTable is where a table header written at p goes; unlike Map, [java] itself stays [java]
-// (and, for a front end, [node] stays [node]).
+// mapTable is where a table header written at p goes; unlike Map, [java] itself stays [java].
 func (d *document) mapTable(p []string) []string {
-	if len(p) == 1 && (p[0] == Pack || p[0] == FrontEndPack && d.frontEnd) {
-		return p
-	}
-	return d.mapper(p)
-}
-
-// FrontEndPack is the pack that builds a Node front end, and its table.
-const FrontEndPack = "node"
-
-// MapFrontEnd is Map for a front-end module: node = 24 is the node pack's toolchain request
-// ([node] version) and [node] its table; everything else maps as Map does.
-func MapFrontEnd(p []string) []string {
-	if len(p) > 0 && p[0] == FrontEndPack {
-		if len(p) == 1 || (len(p) == 2 && p[1] == "workspace") {
-			return append([]string{FrontEndPack, "version"}, p[1:]...)
-		}
+	if len(p) == 1 && p[0] == Pack {
 		return p
 	}
 	return Map(p)

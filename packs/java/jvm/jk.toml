@@ -62,7 +62,6 @@ modules = [
   "server/test-orchestrator",
   "server/engine",
   "server/pack-host",
-  "clients/web",
   "plugins/test-runner",
   "plugins/java-compiler",
   "plugins/kotlin-compiler",
