@@ -3573,20 +3573,24 @@ four segments, a refresh's parse, the reports' facts) and 246–262 MiB at a fir
 10 s cannot be met for `usages Hashing.sha256Hex(Path)`, whose `server/engine` tests take 19 s to
 compile (JK-HZ4AQ). Tests: `TestKeepConsumed`, `TestRenameBuildsWhileIndexing`.
 
-**jkd's memory with a graph, held to the owner's bar; the question's members first, checked**
-(branch `restate`, 2026-12-08, JK-GAK9C, JK-HZ4AQ, JK-5DT3Z, `e2e/BENCH.md` "Branch `restate`"). The
-owner replaced "under 200 MiB at every instant" with: idle with a graph loaded under 150 MiB, a burst
-above 200 MiB under 15 s and under 350 MiB, within 20 MiB of the no-graph level once unloaded. The
-graph benches (`TestJavaTestsExactCost`, `TestJavaRenameOnTree`, `TestSelfHostJavaTree` with a graph)
+**jkd's memory with a graph, held to the owner's bar; the question's members first** (branch
+`restate`, 2026-12-08/09, JK-GAK9C, JK-HZ4AQ, JK-5DT3Z, `e2e/BENCH.md` "Branch `restate`"). The owner
+replaced "under 200 MiB at every instant" with: idle with a graph loaded under 150 MiB, a burst above
+200 MiB under 15 s and under 350 MiB, within 20 MiB of the no-graph level once unloaded. The graph
+benches (`TestJavaTestsExactCost`, `TestJavaRenameOnTree`, `TestSelfHostJavaTree` with a graph)
 sample jkd at 5 Hz and record its peak, its seconds above 200 MiB and its idle level, held by
-`e2e/perf-budgets.toml` and by the benches themselves. Met: the bursts (tests-exact 326–340 MiB,
-11.6–12.0 s; rename 305–317 MiB, 7.6–8.0 s; self-host 256–258 MiB, 2.4 s). **Not met: idle.** In the
-two minutes before the idle unload, with no job, jkd's anonymous memory climbs about 1 MiB/s for 50 s
-after the last question, to 176–184 MiB (tests-exact) and 214–218 (rename); after a build's background
-refresh it reads 104–105. The question's members compiled first (the restated JK-5DT3Z item, which
-replaces "exact within 10 s") holds only when the graph was already indexed: a first question's
-compile, started during its first index, is adopted by the view without the question's members and
-builds every member at once (JK-HZ4AQ). Tests: `TestBursts`.
+`e2e/perf-budgets.toml` and by the benches themselves; the self-host run's steps with a graph have
+their own entries. Idle grew about 1 MiB/s for a minute after the last question (176–218 MiB): the
+lease sampler read every process's stat on the host with fresh strings every two seconds per lease,
+and that garbage faulted back the heap the idle pass had returned. `proc.LiveRSS.TreeRSS` now reads
+`/proc` into reused memory (1 allocation a call, was 8,300): idle 122–126 MiB (tests-exact) and
+136–145 (rename), flat; first answer and everything-exact level in alternated pairs. Bursts:
+tests-exact 10–12 s over 200 MiB, peak 313–391 MiB (six runs of thirteen over 350, on both sides of
+the change: the peak bar holds in the median only); rename 277–317 MiB, 6–8 s. A first question's
+background compile now builds the members it touches first, as a later question's does (the view
+that adopts the compile its first index started sets them; was one build of every member):
+JK-HZ4AQ, the restated JK-5DT3Z item that replaces "exact within 10 s". Tests: `TestBursts`,
+`TestTreeRSSReadsTheTreeWithoutGarbage`, `TestTestsCompileEarlyQuestionMembersFirst`.
 
 ## 9. Risks
 

@@ -10361,3 +10361,50 @@ without asking which members the question touches, so one build of every member 
 test of the early path (members m, touched, and n): first build `[m n]`, want `[m]`; the later path
 (graph indexed, then the question) builds `[m]` first. On jk's tree jkd's log shows one build of 48
 members and no "of the question's members" line. Not changed here (no scheduler change was in scope).
+
+### Both closed on the same branch (2026-12-09)
+
+**The question's members first, on a first question too (JK-HZ4AQ).** The view that adopts the
+compile its first index started now sets the touched members as a run of its own does, and `run`
+reads them under the lock once released (`TestTestsCompileEarlyQuestionMembersFirst`: first build
+`[m]` then `[m n]`, on the first-index path and on the indexed one; it fails without the change).
+On jk's tree jkd's log now shows "background test compile of the question's members, members 16"
+then the build of all 48.
+
+**jkd's idle growth: the lease sampler's garbage.** Heap profiles and `MemStats` (`JKD_PPROF`, at
+15, 25, 45, 75 and 105 s after the last question, on a private daemon): the live heap after each
+collection stays near 90 MB, but TotalAlloc rose 1.6-1.8 MB/s with no job and no question, and
+HeapReleased fell 166 → 93 MB as that garbage faulted back, page by page, the heap the idle pass had
+returned 10 s after the last job (`returnFreed`), up to the next collection's goal (NextGC 170 MB);
+two collections in 90 s. The allocations over that window, past pprof's own: `proc.Leases.Sample` →
+`LiveRSS.TreeRSS` → `statFields` (`os.ReadFile`, `strings.Fields`): every two seconds, for every
+held lease (the pack host keeps one for its 10 minutes), every process's stat on the host read with
+fresh strings, 8,300 allocations a call on this machine. The graph's mapped-pages trimmer was not it
+(file-backed pages flat at 29-30 MiB throughout). `TreeRSS` now reads `/proc` into reused memory
+(`getdents64` and `openat` on a reused buffer): 1 allocation a call
+(`TestTreeRSSReadsTheTreeWithoutGarbage`, also against a plain reading of every stat).
+
+Alternated rotations (`TestJavaTestsExactCost`, ALONE; base `cbf8c947`, fix1 `83875808` the order,
+fix2 `a7b49025` both; two rotations at load 4.8-8.5, the others at load 15-34 from other workers'
+runs, listed apart):
+
+| run (load) | first answer | everything exact | jkd peak | over 200 MiB | idle 20-110 s |
+|---|---|---|---|---|---|
+| base 1 / 2 / 4 (5.5 / 5.7 / 4.0) | 6.9 / 6.8 / 6.8 s | 37 / 34 / 36 s | 391 / 346 / 354 MiB | 12.4 / 12.0 / 11.4 s | 190 / 186 / 194 MiB |
+| fix1 1 / 2 (6.4 / 5.2) | 7.2 / 6.8 s | 37 / 37 s | 313 / 359 MiB | 10.2 / 12.0 s | 193 / 199 MiB |
+| fix2 1 / 2 (4.8 / 8.5) | 6.8 / 6.9 s | 37 / 36 s | 327 / 324 MiB | 12.2 / 10.8 s | **125 / 126 MiB, flat** |
+| loaded: base 3 (17), fix1 3 (34), fix2 3 / 4 (15 / 15) | 8.2; 14.4; 7.5 / 8.1 s | 42; 60; 44 / 46 s | 349; 356; 357 / 362 | 12.4; 23.2; 15.8 / 12.4 | 180; 202; 122 / 125 |
+
+The first answer and everything-exact are level; the idle level falls from 180-202 to 122-126 MiB
+and stays flat (anon 92-96, file 30). The wide rename (`TestJavaRenameOnTree`, two pairs, load 2-12):
+base peak 291 / 285 MiB, 6.0 / 6.0 s over 200, idle 211 / 211; fix2 287 / 277 MiB, 7.8 / 6.6 s,
+idle **138 / 145, flat**; walls 53.3 (load 9) / 39.1 against 39.4 / ~39 s. The self-host run with a
+graph on fix2 (two runs): peak 260 / 262 MiB, 2.4 / 2.8 s over 200, idle after the last build 113.
+
+**Still at risk: the peak.** Over all thirteen tests-exact runs the peak reads 313-391 MiB on both
+sides of the change, six of them over 350 (three at load 4-6); the bar holds in the median, not in
+every run. Its causes are as `scoreboard3` found them (a base rebuilt in four segments, a refresh's
+parse, the reports' facts at the default GC goal).
+
+The graph-mode self-host steps now record `selfhost.graph.<step>` with budgets of their own
+(`e2e/perf-budgets.toml`); the no-graph `selfhost.*` entries are the perf job's alone.
