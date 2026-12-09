@@ -3,6 +3,7 @@ package graph
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -87,6 +88,7 @@ func TestTrimmerStopsWithNoMapping(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
+		runtime.GC() // graphs earlier tests mapped and dropped release their mappings when collected
 		maps.mu.Lock()
 		running, live := maps.running, len(maps.live)
 		maps.mu.Unlock()
