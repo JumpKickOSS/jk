@@ -264,7 +264,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/toolchain-jdk" = { classes = 218, sites = 11574 }
 
 [config-error-through-broad-catch]
-population = { examined = 159 }
 
 [coverage-band]
 population = { units = 32 }
@@ -465,7 +464,6 @@ population = { examined = 1 }
 population = { files = 2240 }
 
 [junit-pin-parity]
-population = { examined = 111 }
 
 [key-contract-recorded]
 population = { examined = 299 }
@@ -922,7 +920,6 @@ value  = 2
 reason = "banked from cycle-baseline.txt on 2026-09-06 — the facts edges found the same 9 components the import regex did; per-module follow-up work shrinks them"
 
 [pipe-reader-platform-thread]
-population = { examined = 2942 }
 
 [plugin-family]
 population = { examined = 15 }
@@ -943,7 +940,6 @@ population = { examined = 15 }
 "shared/plugin-sdk" = { classes = 74, sites = 2797 }
 
 [process-output-owner]
-population = { examined = 5694 }
 
 [properties-render-owner]
 [properties-render-owner.populations]
@@ -1329,7 +1325,6 @@ population = { examined = 2 }
 population = { files = 4559 }
 
 [single-truth-set]
-population = { examined = 3221 }
 [[single-truth-set.entries]]
 unit   = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java"
 value  = 2
@@ -1400,7 +1395,6 @@ population = { files = 2203 }
 "server/engine" = { classes = 1205, sites = 92249 }
 
 [wire-key-closure]
-population = { examined = 3269 }
 
 [wire-prefix-pairs]
 population = { files = 2257 }
