@@ -320,8 +320,9 @@ func TestBackground(t *testing.T) {
 		if _, ran, err := s.Background(ctx, root); err != nil || !ran {
 			t.Fatalf("warm: ran %v, err %v", ran, err)
 		}
+		// On disk and no pass working: the last chance to drop it (dropColdLinker after the write
+		// and at the pass's end) has passed.
 		waitOnDisk(t, s, root)
-		time.Sleep(50 * time.Millisecond)
 		st.mu.Lock()
 		kept := st.linker != nil
 		st.mu.Unlock()

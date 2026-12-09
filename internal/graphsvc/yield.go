@@ -33,10 +33,18 @@ func (s *Service) JobStarted(dir string) {
 	go func() { // a workspace's lock may be held by a refresh: not on the job's event path
 		for _, st := range s.statesHolding(dir) {
 			st.mu.Lock()
-			if st.working && st.loopBg && st.loopCancel != nil {
+			// Only while a job still runs there: this stop may come after the job ended, and
+			// the pass its end started must not be stopped with nothing to start it again.
+			if st.working && st.loopBg && st.loopCancel != nil && s.busyUnder(st.root) {
 				st.loopCancel()
 			}
 			st.mu.Unlock()
+		}
+		s.busyMu.Lock()
+		stopped := s.jobStopped
+		s.busyMu.Unlock()
+		if stopped != nil {
+			stopped()
 		}
 	}()
 }

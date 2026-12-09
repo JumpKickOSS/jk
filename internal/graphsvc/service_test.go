@@ -1004,7 +1004,8 @@ func TestSweep(t *testing.T) {
 				}
 			}
 			src := &fakeSource{root: root, exact: true}
-			s := New(Config{StateDir: state, Store: store, SweepGrace: time.Nanosecond, SweepEvery: -1}, src)
+			// No grace: the old entries are swept however recently the clock says they were written.
+			s := New(Config{StateDir: state, Store: store, SweepGrace: -time.Hour, SweepEvery: -1}, src)
 			t.Cleanup(func() { s.Close() })
 			ctx := context.Background()
 			if _, err := s.Settled(ctx, root); err != nil {
@@ -1020,7 +1021,6 @@ func TestSweep(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitOnDisk(t, s, root)
-			time.Sleep(10 * time.Millisecond)
 			rep, err := s.Sweep(ctx)
 			if err != nil {
 				t.Fatal(err)

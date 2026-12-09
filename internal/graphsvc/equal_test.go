@@ -109,6 +109,9 @@ func equalOnTree(t *testing.T, root string, exact bool) {
 		}
 		f.WriteString(text)
 		f.Close()
+		// A clock tick later than the index, whatever the file system's time resolution.
+		later := time.Now().Add(2 * time.Second)
+		os.Chtimes(filepath.Join(root, filepath.FromSlash(p)), later, later)
 	}
 	decl := func(p string, i int) string {
 		switch {
@@ -120,7 +123,6 @@ func equalOnTree(t *testing.T, root string, exact bool) {
 		return fmt.Sprintf("\n// equal edit %d\n", i)
 	}
 	// Three edits: a delta over the base.
-	time.Sleep(10 * time.Millisecond)
 	for i, p := range []string{paths[0], paths[len(paths)/2], paths[len(paths)-1]} {
 		edit(p, decl(p, i))
 	}

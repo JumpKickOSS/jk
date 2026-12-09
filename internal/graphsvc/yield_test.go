@@ -10,6 +10,26 @@ import (
 	"jumpkick.build/jk/internal/graph"
 )
 
+// startJob is s.JobStarted(dir), returned once its stop of running passes (asynchronous: a
+// workspace's lock may be held) is done, so it cannot stop a pass started after it.
+func startJob(t *testing.T, s *Service, dir string) {
+	t.Helper()
+	done := make(chan struct{})
+	setHook := func(f func()) {
+		s.busyMu.Lock()
+		s.jobStopped = f
+		s.busyMu.Unlock()
+	}
+	setHook(func() { close(done) })
+	defer setHook(nil)
+	s.JobStarted(dir)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("JobStarted's stop did not end")
+	}
+}
+
 // The exact pass a background refresh starts yields to the workspace's builds: it waits for a job
 // running there, a job that starts stops it (its member pending again) and it runs when the job
 // ends; a pass a question asked for runs whatever jobs run.
@@ -53,9 +73,12 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 			t.Fatalf("ran %v err %v", ran, err)
 		}
 		st := wsOf(s, root)
-		time.Sleep(50 * time.Millisecond)
-		if n := src.callCount(); n != 0 || !pending(st) {
-			t.Fatalf("%d exact calls while a job runs (pending %v)", n, pending(st))
+		// Background decides under the workspace's lock whether a pass starts: none did.
+		st.mu.Lock()
+		working := st.working
+		st.mu.Unlock()
+		if n := src.callCount(); n != 0 || working || !pending(st) {
+			t.Fatalf("%d exact calls while a job runs (working %v, pending %v)", n, working, pending(st))
 		}
 		s.JobFinished(root, true)
 		deadline := time.Now().Add(10 * time.Second)
@@ -113,8 +136,7 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		for src.callCount() == 0 {
 			time.Sleep(5 * time.Millisecond)
 		}
-		s.JobStarted(root)
-		time.Sleep(50 * time.Millisecond)
+		startJob(t, s, root)
 		st.mu.Lock()
 		working := st.working
 		st.mu.Unlock()
@@ -235,7 +257,7 @@ func TestBackgroundPassLeavesTheColdRestToAQuestion(t *testing.T) {
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
-			time.Sleep(50 * time.Millisecond)
+			// The pass ended (not working): no call is in flight.
 			src.mu.Lock()
 			calls := slices.Clone(src.calls)
 			src.mu.Unlock()
@@ -293,7 +315,7 @@ func TestWorkListsThePasses(t *testing.T) {
 	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
 	t.Cleanup(func() { s.Close() })
 	mustActivate(t, s, root)
-	s.JobStarted(root)
+	startJob(t, s, root)
 	if _, _, err := s.Background(ctx, root); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +332,6 @@ func TestWorkListsThePasses(t *testing.T) {
 	if w := work(); len(w) != 1 || w[0].Running || !w[0].Background || w[0].Member != "." {
 		t.Errorf("while a job runs: %+v, want the member's background pass queued", w)
 	}
-	time.Sleep(20 * time.Millisecond) // JobStarted's stop of running passes, which is asynchronous
 	s.JobFinished(root, true)
 	for src.callCount() == 0 {
 		time.Sleep(5 * time.Millisecond)
