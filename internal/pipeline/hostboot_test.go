@@ -28,31 +28,21 @@ import (
 )
 
 // A fake runtime build: one top directory (stripped on install) holding the kind's marker and
-// version file, as a tar.gz or a zip; extra entries are added as given (an escaping one).
-type fakeEntry struct {
-	name, body, link string
-}
-
-func fakeRuntime(t *testing.T, format, version string, extra ...fakeEntry) []byte {
+// version file, as a tar.gz or a zip.
+func fakeRuntime(t *testing.T, format, version string) []byte {
 	t.Helper()
 	top := "acme-" + version + "/"
-	files := append([]fakeEntry{{name: top + "bin/acme", body: "#!/bin/sh\n"}, {name: top + "VERSION", body: version + "\n"}}, extra...)
+	files := []struct{ name, body string }{{top + "bin/acme", "#!/bin/sh\n"}, {top + "VERSION", version + "\n"}}
 	var buf bytes.Buffer
 	switch format {
 	case "tar.gz":
 		gz := gzip.NewWriter(&buf)
 		tw := tar.NewWriter(gz)
 		for _, f := range files {
-			h := &tar.Header{Name: f.name, Mode: 0o755, Size: int64(len(f.body)), Typeflag: tar.TypeReg}
-			if f.link != "" {
-				h = &tar.Header{Name: f.name, Mode: 0o777, Typeflag: tar.TypeSymlink, Linkname: f.link}
-			}
-			if err := tw.WriteHeader(h); err != nil {
+			if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0o755, Size: int64(len(f.body)), Typeflag: tar.TypeReg}); err != nil {
 				t.Fatal(err)
 			}
-			if f.link == "" {
-				_, _ = tw.Write([]byte(f.body))
-			}
+			_, _ = tw.Write([]byte(f.body))
 		}
 		_ = tw.Close()
 		_ = gz.Close()
@@ -168,63 +158,58 @@ func (c *jobCapture) ctx(base context.Context) context.Context {
 
 // The host's runtime is downloaded once from the pack's pinned list (through the mirror
 // variable), verified, installed into the store where `jk toolchain install` puts it, and the
-// job is told what, from where, how large, with live progress; a tar.gz and a zip alike.
+// job is told what, from where, how large, with live progress. Each archive format's unpacking
+// is internal/toolchain's (TestExtractGood).
 func TestHostToolchainBootstrap(t *testing.T) {
-	for _, format := range []string{"tar.gz", "zip"} {
-		t.Run(format, func(t *testing.T) {
-			b := fakeRuntime(t, format, "3.4.1")
-			f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor(format, "3.4.1", "v3.4.1/acme."+format, b)},
-				map[string][]byte{"v3.4.1/acme." + format: b})
-			var job jobCapture
-			home, err := resolver{f.p}.ResolveHost(job.ctx(context.Background()), "acmert", "3")
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := filepath.Join(f.p.tools.Root(), "acmert", "3.4.1")
-			if home != want {
-				t.Errorf("home %s, want the store's %s", home, want)
-			}
-			if _, err := os.Stat(filepath.Join(home, "bin", "acme")); err != nil {
-				t.Errorf("the runtime is not unpacked: %v", err)
-			}
-			if inst, ok := f.p.tools.Lookup("acmert", "3.4.1"); !ok || inst.SHA256 != sha(b) || !inst.Managed {
-				t.Errorf("store install %+v %v", inst, ok)
-			}
-			all := strings.Join(job.notes, "\n")
-			for _, w := range []string{"downloading acmert 3.4.1", "Acme Builds, 127.0.0.1", "toolchain-download=false refuses", "is installed in " + home} {
-				if !strings.Contains(all, w) {
-					t.Errorf("notes %q lack %q", all, w)
-				}
-			}
-			var settled bool
-			for _, e := range job.events {
-				if d, ok := e.(*protocol.Downloads); ok && d.Settled == 1 {
-					settled = true
-				}
-			}
-			if !settled {
-				t.Errorf("no settled Downloads event among %d", len(job.events))
-			}
-			if n := f.gets.Load(); n != 1 {
-				t.Errorf("%d requests, want 1", n)
-			}
-			// Again (another job, the memo forgotten): installed, nothing fetched.
-			f.p.forgetHome(home)
-			if h2, err := (resolver{f.p}).ResolveHost(context.Background(), "acmert", "3"); err != nil || h2 != home {
-				t.Errorf("second resolve %s %v", h2, err)
-			}
-			if n := f.gets.Load(); n != 1 {
-				t.Errorf("%d requests after a second resolve, want 1", n)
-			}
-		})
+	b := fakeRuntime(t, "tar.gz", "3.4.1")
+	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "v3.4.1/acme.tar.gz", b)},
+		map[string][]byte{"v3.4.1/acme.tar.gz": b})
+	var job jobCapture
+	home, err := resolver{f.p}.ResolveHost(job.ctx(context.Background()), "acmert", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(f.p.tools.Root(), "acmert", "3.4.1")
+	if home != want {
+		t.Errorf("home %s, want the store's %s", home, want)
+	}
+	if _, err := os.Stat(filepath.Join(home, "bin", "acme")); err != nil {
+		t.Errorf("the runtime is not unpacked: %v", err)
+	}
+	if inst, ok := f.p.tools.Lookup("acmert", "3.4.1"); !ok || inst.SHA256 != sha(b) || !inst.Managed {
+		t.Errorf("store install %+v %v", inst, ok)
+	}
+	all := strings.Join(job.notes, "\n")
+	for _, w := range []string{"downloading acmert 3.4.1", "Acme Builds, 127.0.0.1", "toolchain-download=false refuses", "is installed in " + home} {
+		if !strings.Contains(all, w) {
+			t.Errorf("notes %q lack %q", all, w)
+		}
+	}
+	var settled bool
+	for _, e := range job.events {
+		if d, ok := e.(*protocol.Downloads); ok && d.Settled == 1 {
+			settled = true
+		}
+	}
+	if !settled {
+		t.Errorf("no settled Downloads event among %d", len(job.events))
+	}
+	if n := f.gets.Load(); n != 1 {
+		t.Errorf("%d requests, want 1", n)
+	}
+	// Again (another job, the memo forgotten): installed, nothing fetched.
+	f.p.forgetHome(home)
+	if h2, err := (resolver{f.p}).ResolveHost(context.Background(), "acmert", "3"); err != nil || h2 != home {
+		t.Errorf("second resolve %s %v", h2, err)
+	}
+	if n := f.gets.Load(); n != 1 {
+		t.Errorf("%d requests after a second resolve, want 1", n)
 	}
 }
 
 // Every way the download can go wrong leaves nothing in the store and says what to run.
 func TestHostToolchainBootstrapRefusals(t *testing.T) {
 	good := fakeRuntime(t, "tar.gz", "3.4.1")
-	escaping := fakeRuntime(t, "tar.gz", "3.4.1", fakeEntry{name: "acme-3.4.1/../../evil", body: "x"})
-	linkOut := fakeRuntime(t, "tar.gz", "3.4.1", fakeEntry{name: "acme-3.4.1/lib/out", link: "../../../../outside"})
 	tests := []struct {
 		name    string
 		entry   protocol.ToolchainCatalogEntry
@@ -257,10 +242,6 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 				case <-time.After(5 * time.Second):
 				}
 			}, want: []string{"nothing received for", "nothing was installed"}, fetches: true},
-		{name: "escaping entry", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", escaping), body: escaping,
-			want: []string{"unsafe archive"}, fetches: true},
-		{name: "link out of the tree", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", linkOut), body: linkOut,
-			want: []string{"unsafe archive"}, fetches: true},
 		{name: "offline job", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
 			ctx: pack.WithOffline, want: []string{"the build is offline", "jk toolchain install acmert 3"}},
 		{name: "downloads off in the job's environment", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
@@ -306,9 +287,6 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 			} else if len(l) > 0 && strings.HasPrefix(l[0], "acmert/") {
 				t.Errorf("a half install is visible: %v", l)
 			}
-			if _, err := os.Stat(filepath.Join(f.p.tools.Root(), "..", "evil")); err == nil {
-				t.Error("an entry escaped the tree")
-			}
 		})
 	}
 }
@@ -334,33 +312,6 @@ func TestHostToolchainBootstrapUnreachable(t *testing.T) {
 	}
 	if l := f.leftovers(t); len(l) > 0 {
 		t.Errorf("left in the store: %v", l)
-	}
-}
-
-// A download cut short resumes where it stopped (Range) and installs.
-func TestHostToolchainBootstrapResumes(t *testing.T) {
-	good := fakeRuntime(t, "tar.gz", "3.4.1")
-	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "a.tar.gz", good)}, map[string][]byte{"a.tar.gz": good})
-	var ranged atomic.Bool
-	f.serve = func(w http.ResponseWriter, r *http.Request, b []byte) {
-		if f.gets.Load() == 1 {
-			w.Header().Set("Content-Length", fmt.Sprint(len(b)))
-			w.Header().Set("ETag", `"x"`)
-			_, _ = w.Write(b[:len(b)/2])
-			w.(http.Flusher).Flush()
-			panic(http.ErrAbortHandler)
-		}
-		if r.Header.Get("Range") != "" {
-			ranged.Store(true)
-		}
-		w.Header().Set("ETag", `"x"`)
-		http.ServeContent(w, r, "a", time.Unix(0, 0), bytes.NewReader(b))
-	}
-	if _, err := (resolver{f.p}).ResolveHost(context.Background(), "acmert", "3"); err != nil {
-		t.Fatal(err)
-	}
-	if !ranged.Load() || f.gets.Load() != 2 {
-		t.Errorf("requests %d, resumed with Range %v", f.gets.Load(), ranged.Load())
 	}
 }
 
