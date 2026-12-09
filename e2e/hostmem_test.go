@@ -288,14 +288,16 @@ func pooledLoaders(pid int) int {
 
 // TestJavaHostClosesIdleProcessorLoaders: a build whose member runs an annotation processor leaves
 // the processor path's loader warm for the next compile; once the host has stayed idle past its
-// settle time (CompilerSettle.AFTER_MS, 25 s after the build's trim) it closes the idle
-// loader and collects, so the loader and its classes are gone (a processor's static state held its
-// last compiles' trees: docs/design/leases.md section 15).
+// settle time (CompilerSettle.AFTER_MS, 25 s after the build's trim; here JK_PACK_HOST_SETTLE_MS
+// makes it 5 s, room for the read of the loaders right after the build) it closes the idle loader
+// and collects, so the loader and its classes are gone (a processor's static state held its last
+// compiles' trees: docs/design/leases.md section 15).
 func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("reads the host through jcmd")
 	}
 	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_HOST_SETTLE_MS=5000")
 	dir := fixture(t, "javaproc")
 	r := firstJavaBuild(t, e, dir, "build", "-S")
 	if r.code != 0 {
@@ -309,7 +311,7 @@ func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
 	if before < 1 {
 		t.Fatalf("no processor loader is held after a build that ran a processor (%d)", before)
 	}
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		n := pooledLoaders(h)
 		if n >= 0 && n < before {
@@ -317,9 +319,9 @@ func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the idle host still holds %d processor loaders 60 s after the build (%d right after it)", n, before)
+			t.Fatalf("the idle host still holds %d processor loaders 30 s after the build (%d right after it), settling after 5 s", n, before)
 		}
-		time.Sleep(time.Second)
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 

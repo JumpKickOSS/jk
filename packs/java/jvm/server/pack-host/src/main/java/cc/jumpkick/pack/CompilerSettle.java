@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.run.JkThreads;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,20 +16,37 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class CompilerSettle {
 
-    /** How long the compiler stays idle after its trim before it settles. */
+    /** How long the compiler stays idle after its trim before it settles, by default. */
     static final long AFTER_MS = 25_000;
+
+    /** Overrides {@link #AFTER_MS}, in milliseconds (measurements and tests of the settle). */
+    static final String AFTER_ENV = "JK_PACK_HOST_SETTLE_MS";
 
     private CompilerSettle() {}
 
+    /** {@link #AFTER_ENV} when it is a number of at least 0, else {@link #AFTER_MS}. */
+    static long afterMs() {
+        String v = ProcessEnv.get(AFTER_ENV);
+        if (v != null) {
+            try {
+                long ms = Long.parseLong(v.trim());
+                if (ms >= 0) return ms;
+            } catch (NumberFormatException e) {
+                // the default
+            }
+        }
+        return AFTER_MS;
+    }
+
     /**
-     * {@link #AFTER_MS} from now, if nothing ran on the compiler in between ({@code inflight} is
+     * {@link #afterMs} from now, if nothing ran on the compiler in between ({@code inflight} is
      * zero and {@code started} has not moved) and nothing runs in this JVM then.
      */
     static void later(AtomicInteger inflight, AtomicLong started) {
         long at = started.get();
         JkThreads.platform().submit(() -> {
             try {
-                Thread.sleep(AFTER_MS);
+                Thread.sleep(afterMs());
             } catch (InterruptedException e) {
                 return;
             }
