@@ -36,7 +36,7 @@ func TestDiscoverThroughAJunction(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newClock()
-			s, err := New(Config{Root: filepath.Join(t.TempDir(), "store"), Platform: win, Now: c.now, Sleep: c.sleep,
+			s, err := New(Config{Sync: noSync, Root: filepath.Join(t.TempDir(), "store"), Platform: win, Now: c.now, Sleep: c.sleep,
 				Getenv: func(k string) string { return tc.env[k] }, HomeDir: filepath.Join(root, "home")})
 			if err != nil {
 				t.Fatal(err)

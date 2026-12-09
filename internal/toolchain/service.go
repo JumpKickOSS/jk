@@ -47,6 +47,9 @@ type Config struct {
 	// StallTimeout ends a download attempt that receives nothing for this long (the next attempt
 	// resumes). Default 60s.
 	StallTimeout time.Duration
+	// Sync makes a finished tree durable before it is renamed into its install name. Default
+	// cas.SyncTree.
+	Sync func(dir string) error
 }
 
 // Progress is one step of an install.
@@ -130,7 +133,10 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.store = store{root: root, now: s.now, sleep: sleepCtx} // lock polling waits in real time
+	s.store = store{root: root, now: s.now, sleep: sleepCtx, sync: cfg.Sync} // lock polling waits in real time
+	if s.store.sync == nil {
+		s.store.sync = cas.SyncTree
+	}
 	if err := s.store.ensureRoot(); err != nil {
 		return nil, err
 	}

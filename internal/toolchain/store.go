@@ -51,6 +51,7 @@ type store struct {
 	root  string
 	now   func() time.Time
 	sleep func(context.Context, time.Duration) error
+	sync  func(dir string) error
 }
 
 func (st *store) dir(kind, id string) string      { return filepath.Join(st.root, kind, id) }
@@ -225,7 +226,7 @@ func (st *store) place(tree, kind, id string) error {
 		_ = os.Remove(target) // only succeeds when empty
 	}
 	// The marker makes the tree believed after the rename: its bytes must be durable first.
-	if err := cas.SyncTree(tree); err != nil {
+	if err := st.sync(tree); err != nil {
 		return fmt.Errorf("toolchain: install %s: %w", target, err)
 	}
 	if err := os.Rename(tree, target); err != nil {

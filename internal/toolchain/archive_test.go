@@ -235,7 +235,7 @@ func TestExtractRealXz(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{Root: t.TempDir()})
+	s, err := New(Config{Sync: noSync, Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -74,7 +74,7 @@ func newWorld(t *testing.T) *world {
 
 	env := map[string]string{"GOROOT": filepath.Join(w.root, "goroot"), "PATH": ""}
 	w.clk = newClock()
-	svc, err := New(Config{Root: filepath.Join(w.root, "store"), Platform: linuxAMD, Now: w.clk.now, Sleep: w.clk.sleep,
+	svc, err := New(Config{Sync: noSync, Root: filepath.Join(w.root, "store"), Platform: linuxAMD, Now: w.clk.now, Sleep: w.clk.sleep,
 		Getenv: func(k string) string { return env[k] }, HomeDir: w.home})
 	if err != nil {
 		t.Fatal(err)

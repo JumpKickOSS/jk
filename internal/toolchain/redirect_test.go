@@ -33,7 +33,7 @@ func TestDefaultClientRefusesARedirectToPlainHTTP(t *testing.T) {
 	plainHTTPAllowed = func(string) bool { return false }
 	defer func() { plainHTTPAllowed = old }()
 
-	s, err := New(Config{Root: filepath.Join(t.TempDir(), "store"), Platform: linuxAMD})
+	s, err := New(Config{Sync: noSync, Root: filepath.Join(t.TempDir(), "store"), Platform: linuxAMD})
 	if err != nil {
 		t.Fatal(err)
 	}

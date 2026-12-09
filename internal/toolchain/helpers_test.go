@@ -312,13 +312,17 @@ func (c *clock) sleeps() []time.Duration {
 	return append([]time.Duration(nil), c.slept...)
 }
 
+// noSync stands in for cas.SyncTree: a syncfs flushes the whole filesystem, which under a
+// loaded test run costs seconds per install and proves nothing about the store.
+func noSync(string) error { return nil }
+
 var linuxAMD = Platform{OS: "linux", Arch: "amd64", Libc: "gnu"}
 
 // newSvc makes a service over a temp store for platform p with a fake clock.
 func newSvc(t *testing.T, p Platform, env map[string]string) (*Service, *clock) {
 	t.Helper()
 	c := newClock()
-	s, err := New(Config{
+	s, err := New(Config{Sync: noSync,
 		Root: filepath.Join(t.TempDir(), "toolchains"), Platform: p, Now: c.now, Sleep: c.sleep,
 		Getenv: func(k string) string { return env[k] }, HomeDir: t.TempDir(),
 	})

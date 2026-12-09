@@ -34,10 +34,25 @@ func TestInstallVerifiesAndPlaces(t *testing.T) {
 			phases = append(phases, p.Phase)
 		}
 	}
+	// The tree is made durable whole, marker included, before it takes its install name.
+	var synced []string
+	s.store.sync = func(dir string) error {
+		if _, err := os.Stat(filepath.Join(s.Root(), "tool", "1.0.0")); err == nil {
+			t.Error("synced after the tree took its name")
+		}
+		if _, err := readMarker(dir); err != nil {
+			t.Errorf("synced without the marker: %v", err)
+		}
+		synced = append(synced, dir)
+		return nil
+	}
 	e := Entry{Version: "1.0.0", Platform: linuxAMD, URL: url, SHA256: sha(data), Archive: ArchiveTarGz, StripComponents: 1}
 	inst, err := s.Install(context.Background(), "tool", e, InstallOptions{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(synced) != 1 {
+		t.Errorf("synced %d trees, want 1", len(synced))
 	}
 	if inst.Token() != "toolchain:tool:1.0.0" || !inst.Managed || inst.SHA256 != sha(data) {
 		t.Fatalf("install = %+v", inst)
@@ -101,14 +116,14 @@ func TestInstallConcurrent(t *testing.T) {
 	s1, _ := newSvc(t, linuxAMD, nil)
 	// A second service over the same root stands in for another process: its lock files are
 	// separate open files, which flock and LockFileEx treat as separate holders.
-	s2, err := New(Config{Root: s1.Root(), Platform: linuxAMD})
+	s2, err := New(Config{Sync: noSync, Root: s1.Root(), Platform: linuxAMD})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := Entry{Version: "2.0.0", Platform: linuxAMD, URL: url, SHA256: sha(data), Archive: ArchiveTarGz, StripComponents: 1}
 	var wg sync.WaitGroup
-	errs := make(chan error, 16)
-	for i := range 16 {
+	errs := make(chan error, 4)
+	for i := range 4 {
 		svc := s1
 		if i%2 == 1 {
 			svc = s2

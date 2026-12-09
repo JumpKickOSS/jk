@@ -71,7 +71,7 @@ func TestDiscoverJDKLike(t *testing.T) {
 		}
 	}
 	c := newClock()
-	s, err := New(Config{Root: filepath.Join(root, "store"), Platform: linuxAMD, Now: c.now, Sleep: c.sleep,
+	s, err := New(Config{Sync: noSync, Root: filepath.Join(root, "store"), Platform: linuxAMD, Now: c.now, Sleep: c.sleep,
 		Getenv: func(k string) string { return env[k] }, HomeDir: home})
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestDiscoverProbe(t *testing.T) {
 	}
 	// Cached: no second run, also from a fresh service reading the disk cache.
 	s.Discover(context.Background(), "rt")
-	s2, _ := New(Config{Root: s.Root(), Platform: hostOS, Getenv: func(k string) string { return map[string]string{"RT_HOME": home}[k] }})
+	s2, _ := New(Config{Sync: noSync, Root: s.Root(), Platform: hostOS, Getenv: func(k string) string { return map[string]string{"RT_HOME": home}[k] }})
 	s2.Register(d)
 	if found, _ := s2.Discover(context.Background(), "rt"); len(found) != 1 {
 		t.Fatalf("fresh service: %v", found)
@@ -350,7 +350,7 @@ func TestDiscoverSkipsSystemShims(t *testing.T) {
 		want int
 	}{{Platform{OS: "darwin", Arch: "arm64"}, 0}, {linuxAMD, 1}} {
 		c := newClock()
-		s, err := New(Config{Root: filepath.Join(root, "store-"+tc.p.OS), Platform: tc.p, Now: c.now, Sleep: c.sleep,
+		s, err := New(Config{Sync: noSync, Root: filepath.Join(root, "store-"+tc.p.OS), Platform: tc.p, Now: c.now, Sleep: c.sleep,
 			Getenv: func(k string) string { return env[k] }, HomeDir: filepath.Join(root, "home")})
 		if err != nil {
 			t.Fatal(err)
