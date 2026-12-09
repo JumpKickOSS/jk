@@ -38,7 +38,7 @@ func TestJavaGraphUnplannedMember(t *testing.T) {
 	start := time.Now()
 	var last map[string]any
 	for time.Since(start) < 3*time.Minute {
-		time.Sleep(2 * time.Second)
+		time.Sleep(100 * time.Millisecond)
 		if last = ask(); last["complete"] == true {
 			break
 		}

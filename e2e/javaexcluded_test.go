@@ -72,7 +72,7 @@ func TestJavaExcludedRootIsNoBuild(t *testing.T) {
 	start := time.Now()
 	last := ask()
 	for last["complete"] != true && time.Since(start) < 3*time.Minute {
-		time.Sleep(2 * time.Second)
+		time.Sleep(100 * time.Millisecond)
 		last = ask()
 	}
 	note, why := fmt.Sprint(last["note"]), fmt.Sprint(last["completeness"])

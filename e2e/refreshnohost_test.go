@@ -99,25 +99,19 @@ func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 		t.Fatalf("second build: %s", r)
 	}
 	// The refresh after the builds wrote the Java pack's lines into the section.
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		b, _ := os.ReadFile(guide)
-		if strings.Contains(string(b), "## JumpKick") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("AGENTS.md was not refreshed:\n%s", b)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	waitGuideRefreshed(t, guide)
 
 	waitHostGone(t, e)
+	// The section emptied, so the refresh after the no-op build writes it again: its end shows.
+	write(t, guide, "# trio\n\n"+agents.Begin+"\n"+agents.End+"\n")
 	w := watchHosts(e)
 	cached := e.projectInfo(dir, "lib")
 	if r := e.jk(dir, build...); r.code != 0 {
 		t.Fatalf("no-op build: %s", r)
 	}
-	time.Sleep(3 * time.Second) // the refresh runs after the job; a host it started would show
+	// The refresh runs after the job; a host it started would show by the time it wrote the file.
+	waitGuideRefreshed(t, guide)
+	time.Sleep(300 * time.Millisecond) // three of the watch's polls
 	if pids := w.end(); len(pids) != 0 {
 		t.Fatalf("project/info or the no-op build and its AGENTS.md refresh started a host (pids %v); jkd's plan cache said:\n%s", pids, planCacheLog(e))
 	}
@@ -134,5 +128,22 @@ func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 	}
 	if cached != live {
 		t.Fatalf("project/info from the plan cache differs from the host's:\n%s\n%s", cached, live)
+	}
+}
+
+// waitGuideRefreshed waits until jkd's refresh after a build has written its section of the
+// AGENTS.md at guide.
+func waitGuideRefreshed(t *testing.T, guide string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		b, _ := os.ReadFile(guide)
+		if strings.Contains(string(b), "## JumpKick") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("AGENTS.md was not refreshed:\n%s", b)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
