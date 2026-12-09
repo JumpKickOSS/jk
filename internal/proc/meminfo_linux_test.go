@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // treeRSSReference is TreeRSS as plainly written: every process's parent from its stat, then the
@@ -59,8 +60,20 @@ func TestTreeRSSReadsTheTreeWithoutGarbage(t *testing.T) {
 			_ = c.Wait()
 		}
 	}()
-	// The children's sets hold still; this process's moves with what the test allocates, so it
-	// is held to its children's and its own reading at least.
+	// A child just started is still loading its program: wait until each one's set holds still.
+	for _, c := range kids {
+		last := int64(-1)
+		for range 200 {
+			now := treeRSSReference(t, c.Process.Pid)
+			if now > 0 && now == last {
+				break
+			}
+			last = now
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	// The children's sets now hold still; this process's moves with what the test allocates, so
+	// it is held to its children's and its own reading at least.
 	var kidsRSS int64
 	for i, c := range kids {
 		t.Run("child "+strconv.Itoa(i), func(t *testing.T) {
