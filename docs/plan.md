@@ -3369,6 +3369,26 @@ and e2e `TestOutputFlags` (15 verbs through the real binaries). Not done: the JV
 JAVA_TOOL_OPTIONS" line (JK-JC8XN: it needs the pack to mark the line, not the renderer); plain
 output prints `!` for a failure and a warning alike.
 
+**Output guardrails (JK-J3GSP, branch `out-guard`, 2026-12-09).** Goldens of real output through
+the real binaries in ANSI (`JK_FORCE_ANSI`: chrome and colour, no live region, since the harness
+has no terminal), plain and `-O jsonl` (`e2e/golden_test.go`, `e2e/testdata/golden`): the Go
+fixture's up-to-date, failing and warning builds, `jk test`, `jk tasks`, `jk code usages` and
+`status`, `jk doctor`, `jk agents`, `jk wrapper`, usage errors; `jk new` and `jk pack list` with the
+Java pack; `jk pack install`, `jk self update` and `-v`. One scrub (`scrubOutput`, `scrubRecords`)
+removes times, sizes, paths, ports, hashes, pids, dates and the volatile record fields; a golden
+changes only with `-update-output-goldens`, a run that always fails and is refused under CI.
+`TestJavaQuietPassingBuild` builds a Java project with `[java.image]`, a test JDK, a lock written
+and a loopback registry answering 429 with a one-second Retry-After that jkd waits out: ANSI and
+plain print the Build line alone (beside the JVM's `Picked up JAVA_TOOL_OPTIONS` line, JK-JC8XN), `jk-results.md` and `-O jsonl` name the `java:test-jdk` diagnostic, the lock note and the
+network note (the image is jk image's and is said nowhere). `cmd/jk`'s `TestNoRawHumanOutput`
+fails on a write to a stream past `tui.Console` outside `rawWrites` (payloads and protocol streams,
+each with its reason) and on `os.Stdout`/`os.Stderr` in the packages jk prints through;
+`TestHumanCopyFitsAHint` measures every hint argument, result note and `…Note`/`…Hint` constant
+in `cmd/` and `internal/` against 78 columns. Not done: goldens on Windows (paths and the
+console differ); a real terminal (no pty in the harness); a 429 from a repository asked before
+another fails the resolve rather than failing over (jkd's cooldown refusal stops the version-list
+leg), so the scenario's 429 is one waited out.
+
 **What holds a test step's peak over Maven's; check steps one at a time beside the tests** (branch
 `test-heap`, worker w-heap, 2026-12-03; tickets JK-47RXW, JK-EGXNS; `docs/design/leases.md` section 17,
 `e2e/BENCH.md` "Branch `test-heap`"). The session series' test peaks over Maven's read again as

@@ -114,6 +114,12 @@ must act on, `Fail` for the failure, `Diagnostic` for a diagnostic (the same gat
 jsonl` the console turns each into a record on stdout and stderr stays empty; never write to
 stderr around it. A remedy in an error stays whole; a lecture is cut to a hint or to the docs.
 
+Tests hold this: `cmd/jk`'s `TestNoRawHumanOutput` fails on a write to a stream past the console
+(a payload a script reads is listed in `rawWrites` with its reason), `TestHumanCopyFitsAHint`
+measures every hint, result note and `…Note`/`…Hint` constant, and the e2e goldens
+(`e2e/testdata/golden`, changed only with `-update-output-goldens`) and `TestJavaQuietPassingBuild`
+pin real output in the three modes.
+
 ## Layout
 
 | Path | What |

@@ -805,8 +805,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   JK-KW2Z1 before it). A person sees a settle line and what to act on, in 78 columns, notes as
   `  note:` hints that `-q` drops; `-O jsonl` is records only with nothing on stderr, usage errors
   and failures included. `TestFlagDiscipline` runs 37 verbs under ten flag sets, e2e
-  `TestOutputFlags` 15 through the real binaries. Left: the JVM's `Picked up JAVA_TOOL_OPTIONS`
-  line (JK-JC8XN), long pack-sourced `jk import`/`jk new` errors, goldens (JK-J3GSP).
+  `TestOutputFlags` 15 through the real binaries; goldens of real output in the three modes, a
+  quiet passing Java build with four facts for agents, and a static guard against raw writes and
+  long hints (JK-J3GSP). Left: the JVM's `Picked up JAVA_TOOL_OPTIONS` line (JK-JC8XN), long
+  pack-sourced `jk import`/`jk new` errors, plain lines over 80 columns that are no milestone (a
+  `jk code` answer's first line, a job-level warning's line).
 - **Agent surface: done, unverified in real hosts.** Off-list tools through `skill` (read-only) and
   `call` (writes); Codex and seven more hosts wired (14), `-g`, doctor, safe-edit tokens; the
   dashboard's assets vendored; 12 pages of `docs/user/`. No model or real host has been run against
