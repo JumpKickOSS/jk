@@ -306,10 +306,10 @@ fronts, verbs, jobs, journal, workspace pipeline and ETA), with the tests whose 
 guard rules that guard nothing shipped (schema freeze, retired keys, coverage band, the design
 ratchets) and their baselines. 49 modules to 46, 7,282 tracked files to 4,813, 1.16M lines to 0.76M
 (main Java 601k to 396k). The pack's suite (`gate.sh packtests --rerun`): 17,872 tests in 104 s to
-11,332 in 62–64 s. `TestSelfHostJavaTree` on the workstation: cold 29.5 s to 23.0–23.5 s, ABI edit
+11,333 in 63–64 s. `TestSelfHostJavaTree` on the workstation: cold 29.5 s to 23.0–23.5 s, ABI edit
 7.4 s to 6.2–6.9 s; no budget moved. `shared/toolchain-jdk` stays whole until the pack is shown
-never to install a JDK, and `RetiredKeys` stays (the parser refuses through it). Population floors
-of the guards over the modules that shrank were dropped (a guard run did not record new ones).
+never to install a JDK, and `RetiredKeys` stays (the parser refuses through it). The guards'
+population floors over the modules that shrank are recorded again at the measured sizes.
 
 **Unmodified Maven builds, branch `native-builds` (2026-12-09, JK-MFTXC).** `packs/maven`, hosted in
 jkd: a `pom.xml` with no `jk.toml` (the new native file role `build`) is a member, built and tested by
