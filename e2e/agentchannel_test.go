@@ -56,12 +56,12 @@ func TestAgentChannelBoundaries(t *testing.T) {
 	if resp.StatusCode != 202 || json.Unmarshal(body, &held) != nil || held.Status != "needs-decision" || held.Decision == "" {
 		t.Fatalf("install over HTTP: %d %s", resp.StatusCode, body)
 	}
-	time.Sleep(300 * time.Millisecond)
+	// Held: listed as a decision waiting, and no job of the verb runs or ran.
+	if _, body := h.do("GET", "/api/decisions", nil, true); !strings.Contains(string(body), held.Decision) || !strings.Contains(string(body), "install") {
+		t.Errorf("the decision is not listed: %s", body)
+	}
 	if jobs := jobsOf(t, h, "install"); len(jobs) != 0 || inHistory(t, h, dir, "install") {
 		t.Fatalf("install started before its decision: %+v", jobs)
-	}
-	if _, body := h.do("GET", "/api/decisions", nil, true); !strings.Contains(string(body), held.Decision) {
-		t.Errorf("the decision is not listed: %s", body)
 	}
 	if resp, body := h.do("POST", "/api/decisions/"+held.Decision, map[string]any{"action": "accept"}, true); resp.StatusCode != 200 {
 		t.Fatalf("accept: %d %s", resp.StatusCode, body)

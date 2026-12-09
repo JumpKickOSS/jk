@@ -12,7 +12,8 @@ import (
 )
 
 // TestWatchBuild runs jk watch build on a Go workspace: the first build, then a build for each
-// edit (two edits in a burst make one), ending on an interrupt. The debounce is a second: the two
+// edit (two edits in a burst make one), not for the lock file or the output tree (written just
+// before an edit, the next build names the edit alone), ending on an interrupt. The debounce is a second: the two
 // edits of the burst are 50 ms apart, and a test stalled past a 300 ms debounce between them on
 // a loaded runner gets two builds, which is the designed answer.
 func TestWatchBuild(t *testing.T) {
@@ -65,12 +66,20 @@ func TestWatchBuild(t *testing.T) {
 	if !strings.Contains(text(), "and 1 more changed: running build") {
 		t.Fatalf("the change is not named:\n%s", text())
 	}
-	// The lock and the output tree do not trigger a build.
+	// The lock and the output tree do not trigger a build: written just before an edit (within
+	// one debounce), a watched one would be named with it or run a build of its own.
 	write(t, filepath.Join(dir, "jk-lock.toml"), "# x\n")
 	write(t, filepath.Join(dir, "target", "junk"), "x")
-	time.Sleep(2500 * time.Millisecond) // past the debounce, with room for the build it would start
-	if n := strings.Count(text(), "changed: running build"); n != 1 {
-		t.Fatalf("an ignored file ran a build:\n%s", text())
+	write(t, lib, strings.Replace(src, "returns a greeting.", "returns a greeting (2).", 1))
+	waitFor("watching:", 3)
+	var changed []string
+	for _, l := range strings.Split(text(), "\n") {
+		if strings.Contains(l, "changed: running build") {
+			changed = append(changed, l)
+		}
+	}
+	if len(changed) != 2 || !strings.HasSuffix(changed[1], filepath.Join("lib", "lib.go")+" changed: running build") {
+		t.Fatalf("an ignored file was seen (the edit's build, want named \"lib/lib.go changed\" alone):\n%s", text())
 	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
