@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestMemoryLimit(t *testing.T) {
@@ -69,5 +70,32 @@ func TestReturnFreed(t *testing.T) {
 	returnFreed(context.Background(), log)
 	if now := mappedHeap(); now > before-32<<20 {
 		t.Fatalf("mapped heap %d -> %d MiB, want 32 MiB or more returned", before>>20, now>>20)
+	}
+}
+
+func TestMaintainAfter(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		want    time.Duration
+		wantErr bool
+	}{
+		{"", 0, false},
+		{"500ms", 500 * time.Millisecond, false},
+		{" 2s ", 2 * time.Second, false},
+		{"0", 0, true},
+		{"-1s", 0, true},
+		{"soon", 0, true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			got, err := maintainAfter(func(k string) string {
+				if k == maintainAfterEnv {
+					return tc.value
+				}
+				return ""
+			})
+			if (err != nil) != tc.wantErr || got != tc.want {
+				t.Fatalf("maintainAfter(%q) = %v, %v; want %v, error %v", tc.value, got, err, tc.want, tc.wantErr)
+			}
+		})
 	}
 }

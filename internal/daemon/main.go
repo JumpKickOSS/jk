@@ -21,22 +21,23 @@ import (
 
 // Options configure Main, the jkd process.
 type Options struct {
-	Home        string              // the jk home; "" means transport.DefaultHome
-	Version     string              // this jkd's version
-	BuildID     string              // optional build identity
-	IdleTimeout time.Duration       // see Config.IdleTimeout
-	Transport   string              // "unix" or "tcp"; "" reads the environment
-	Runner      JobRunner           // see Config.Runner
-	Project     ProjectReader       // see Config.Project
-	Deps        DepsService         // see Config.Deps
-	Ops         OpsService          // see Config.Ops
-	Projects    ProjectService      // see Config.Projects
-	Ide         IdeService          // see Config.Ide
-	Journal     JobJournal          // see Config.Journal
-	Secrets     func(*Job) []string // see Config.Secrets
-	StatusExtra func(*protocol.StatusResult)
-	History     HistoryReader // see Config.History
-	Packs       []string
+	Home          string              // the jk home; "" means transport.DefaultHome
+	Version       string              // this jkd's version
+	BuildID       string              // optional build identity
+	IdleTimeout   time.Duration       // see Config.IdleTimeout
+	MaintainAfter time.Duration       // see Config.MaintainAfter
+	Transport     string              // "unix" or "tcp"; "" reads the environment
+	Runner        JobRunner           // see Config.Runner
+	Project       ProjectReader       // see Config.Project
+	Deps          DepsService         // see Config.Deps
+	Ops           OpsService          // see Config.Ops
+	Projects      ProjectService      // see Config.Projects
+	Ide           IdeService          // see Config.Ide
+	Journal       JobJournal          // see Config.Journal
+	Secrets       func(*Job) []string // see Config.Secrets
+	StatusExtra   func(*protocol.StatusResult)
+	History       HistoryReader // see Config.History
+	Packs         []string
 	// Services, when set, is called once this process has won the election (so a jkd that loses
 	// never opens the stores another daemon owns) to supply the fields above; its Close runs
 	// after Serve returns, as the drain's last step.
@@ -145,7 +146,7 @@ func Main(ctx context.Context, o Options) (err error) {
 				front.Status(r)
 			}
 		},
-		IdleTimeout: o.IdleTimeout, Maintain: maintain,
+		IdleTimeout: o.IdleTimeout, Maintain: maintain, MaintainAfter: o.MaintainAfter,
 		Logger: log, LogPath: paths.Log,
 	})
 	if err != nil {

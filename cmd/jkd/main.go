@@ -114,6 +114,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "jkd: %v\n", err)
 		return 2
 	}
+	maintainAfter, err := maintainAfter(os.Getenv)
+	if err != nil {
+		fmt.Fprintf(stderr, "jkd: %v\n", err)
+		return 2
+	}
 	h := *home
 	if h == "" {
 		h = transport.DefaultHome()
@@ -158,7 +163,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	var pl *pipeline.Pipeline
 	err = daemon.Main(context.Background(), daemon.Options{
-		Home: h, Version: version, BuildID: buildID(), IdleTimeout: *idle,
+		Home: h, Version: version, BuildID: buildID(), IdleTimeout: *idle, MaintainAfter: maintainAfter,
 		Services: func(log *slog.Logger) (daemon.Services, error) {
 			var err error
 			startDiagnostics(log, h)
@@ -271,4 +276,23 @@ func buildID() string {
 		rev += "+dirty"
 	}
 	return rev
+}
+
+// maintainAfterEnv is the quiet after the last job before the daemon's idle pass (cache
+// retention, the heap returned to the system) as a Go duration; unset, 10 s. Read from the
+// environment, so a daemon a client spawns inherits it: a test that waits for the pass sets it
+// short.
+const maintainAfterEnv = "JKD_MAINTAIN_AFTER"
+
+// maintainAfter is JKD_MAINTAIN_AFTER, zero (the daemon's default) when unset.
+func maintainAfter(getenv func(string) string) (time.Duration, error) {
+	v := strings.TrimSpace(getenv(maintainAfterEnv))
+	if v == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s=%q: want a positive duration such as 500ms", maintainAfterEnv, v)
+	}
+	return d, nil
 }
