@@ -2265,7 +2265,9 @@ linker dropped holds 89 MiB here and 69–70 MiB on jk's Java tree (134–136 an
 the Java tree's first answer takes 11.3–11.4 s (12.6–16.0) at a 913–948 MiB peak (1,421–1,503). The
 stale-anchor refresh after a build (`graphsvc.Background`), on a workspace whose linker is not in
 memory, relinks from the fragment cache over the snapshot (`Linker.AssumeBase`, no base build) and
-drops the linker once the result is on disk.
+drops the linker once the result is on disk. A CI run (the job's client environment sets `CI`,
+not jkd's) does none of that refresh, first index or anchors comparison for a workspace with no
+graph in memory or on disk, the mark of a question asked (`internal/front/anchors.go`, JK-XVXM4).
 
 **The graph's memory, part two** (branch `graph-lean`; `e2e/BENCH.md`, "The graph's memory, part
 two"). Done: a linker's per-file facts are varint-packed blobs in a file it reads back with pread

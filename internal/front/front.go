@@ -56,6 +56,7 @@ import (
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 	"jumpkick.build/jk/web"
@@ -464,6 +465,9 @@ func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 		switch eventType {
 		case "job-started":
 			f.push.jobStarted(j.Dir)
+			if pipeline.CIRun(j.Request.Env) {
+				f.push.noteCI(j.ID)
+			}
 		case "job-finished":
 			f.push.jobEnded(j.Dir)
 		}

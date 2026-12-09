@@ -69,7 +69,9 @@ An anchor is a name that code and files share but no compiler checks. Today the 
 environment variables and configuration keys (`internal/graph/extract/envconfig`). After a hand
 edit renames or removes one, the next passing build lists the places that still use the old name
 (at most five files, then `+N more`). A use a compiler bound is never listed; prose files are kept
-in the record but not listed. A file's `usages` lead with its stale anchors.
+in the record but not listed. A file's `usages` lead with its stale anchors. A CI run (`CI` set in
+jk's environment) does no graph work after a build for a workspace nobody has asked a graph
+question about; a question there indexes it, and later CI builds keep it fresh.
 
 ## Refactoring
 

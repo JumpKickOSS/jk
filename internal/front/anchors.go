@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/phases"
+	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -33,6 +34,12 @@ var buildVerbs = []string{"build", "test", "compile", "check", "vet", "lint", "p
 // linker: an edit's cost) but skips the first index of a large one (jk's own Java tree: ~600 MB
 // a build must not pay for). Asking a graph question about such a workspace indexes it, and the
 // lines follow every build after.
+//
+// A CI run (its client's environment says CI) gets none of that unless someone has asked a graph
+// question about the workspace: with no graph in memory or on disk (graphsvc.Indexed) it starts
+// no first index, no refresh and no anchors comparison. On a fresh CI checkout only a question
+// creates a graph, so a graph there is the mark of one (an agent whose sandbox sets CI keeps
+// everything); a question still indexes on demand.
 type anchorPush struct {
 	svc    *anchors.Service
 	graphs *graphsvc.Service
@@ -42,10 +49,15 @@ type anchorPush struct {
 	// sessions are the MCP sessions' labels ("claude-code 3f9a") of the jobs they submitted, by
 	// job: the session a verdict's overlap line is for (the run record carries none).
 	sessions map[int64]string
+	// ci are the jobs whose client's environment says CI (pipeline.CIRun), noted when they start:
+	// a verdict asked over MCP has no environment to read it from.
+	ci map[int64]bool
 	// jobs are the build-shaped jobs running, by directory, and lastEnd when one last ended
 	// there: the refresh after a build waits for the workspace to be quiet (quietBefore).
 	jobs    map[string]int
 	lastEnd map[string]time.Time
+	// firsts are the first indexes started after a build, in the background.
+	firsts sync.WaitGroup
 }
 
 // quietFor is how long a workspace must have run no build-shaped job before the refresh after a
@@ -134,6 +146,22 @@ func (a *anchorPush) noteSession(job int64, session string) {
 	a.sessions[job] = session
 }
 
+// noteCI records that job is a CI run.
+func (a *anchorPush) noteCI(job int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ci == nil || len(a.ci) > 4096 {
+		a.ci = map[int64]bool{}
+	}
+	a.ci[job] = true
+}
+
+func (a *anchorPush) ciJob(job int64) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ci[job]
+}
+
 func (a *anchorPush) sessionOf(job int64) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -189,10 +217,20 @@ func (a *anchorPush) forRun(rec *journal.Record, env map[string]string) string {
 
 func (a *anchorPush) compute(rec *journal.Record, env map[string]string) string {
 	ws := rec.Workspace
-	if !a.graphs.Indexed(ws) {
+	indexed := a.graphs.Indexed(ws)
+	// The phase trace says which work the run got (none, a first index, a refresh).
+	work := func(w string) { phases.Mark("afterJob.graph", time.Now(), "job", rec.Job, "work", w) }
+	if !indexed && (a.ciJob(rec.Job) || pipeline.CIRun(env)) {
+		work("none") // CI and nobody asked
+		return ""
+	}
+	if !indexed {
+		work("first")
 		// No graph yet: build one quietly so the next passing build can compare (when the
 		// workspace is small enough to index unasked: graphsvc.Background).
+		a.firsts.Add(1)
 		go func() {
+			defer a.firsts.Done()
 			ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), 10*time.Minute)
 			defer cancel()
 			a.quietBefore(ctx, ws)
@@ -200,6 +238,7 @@ func (a *anchorPush) compute(rec *journal.Record, env map[string]string) string 
 		}()
 		return ""
 	}
+	work("refresh")
 	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), anchorWait)
 	defer cancel()
 	a.quietBefore(ctx, ws)

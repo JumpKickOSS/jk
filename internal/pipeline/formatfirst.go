@@ -33,13 +33,14 @@ func (p *Pipeline) formatsFirst(job *daemon.Job, req *protocol.BuildRequest) (ch
 		if enforce, _ := v["enforce"].(bool); !enforce {
 			return false, false
 		}
-		return ciRun(job.Request.Env), true
+		return CIRun(job.Request.Env), true
 	}
 	return false, false
 }
 
-// ciRun is true when the client's environment says it is a CI run.
-func ciRun(env map[string]string) bool {
+// CIRun is true when the client's environment (a job's, not jkd's own: the daemon may outlive it)
+// says it is a CI run.
+func CIRun(env map[string]string) bool {
 	switch strings.ToLower(strings.TrimSpace(env["CI"])) {
 	case "", "0", "false", "no":
 		return false
