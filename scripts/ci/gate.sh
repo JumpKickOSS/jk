@@ -7,9 +7,10 @@
 #
 #   scripts/ci/gate.sh [stage...]       default: every stage
 #
-# The stages run in three phases: assemble; then four lanes side by side (guard then packtests,
-# which share the build home's engine; checks; suites; longtmp); then selfhost alone, its timings
-# wanting a quiet machine.
+# The stages run in three phases: assemble; then four lanes side by side (guard, checks, suites,
+# longtmp); then packtests and selfhost, each alone: the pack's Java suite holds tests with their
+# own time limits, which the suites' JVMs beside them ran out, and selfhost's timings want a quiet
+# machine.
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              Java jk that packs/java/jvm/.jk/ci pins, in the private build home
@@ -253,12 +254,12 @@ if [ "${JK_GATE_SEED_SUITES:-}" = 1 ] && { selected suites || selected longtmp |
   run seed make_seed
   stop_engine
 fi
-lane guard packtests &
+lane guard &
 lane checks &
 lane suites &
 lane longtmp &
 wait
-lane selfhost
+lane packtests selfhost
 stop_engine
 rm -rf "$cibin"
 
