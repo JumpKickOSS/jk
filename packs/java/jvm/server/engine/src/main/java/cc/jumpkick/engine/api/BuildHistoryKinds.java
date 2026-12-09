@@ -40,7 +40,7 @@ public final class BuildHistoryKinds {
 
     /**
      * Engine {@code kind} strings that are project builds: every goal's job kind and the external
-     * tools. Exclusive admission ({@link BuildJobFingerprint#EXCLUSIVE_KINDS}) is this same set.
+     * tools.
      */
     public static final Set<String> ALL = Set.copyOf(all());
 

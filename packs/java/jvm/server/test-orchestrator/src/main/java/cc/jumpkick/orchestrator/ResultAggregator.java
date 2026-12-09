@@ -12,6 +12,7 @@ import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.SecretRedactor;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.protocol.JUnitUniqueIds;
+import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.run.SessionCancel;
 import cc.jumpkick.run.TestFailureInfo;
 import cc.jumpkick.run.TestSummary;
@@ -156,7 +157,7 @@ public final class ResultAggregator {
     }
 
     private void acceptJson(String json) {
-        String event = Jsonl.str(json, "event");
+        String event = Jsonl.str(json, PluginProtocol.EVENT);
         if (event == null) return;
         switch (event) {
             case "discovery_total" -> {

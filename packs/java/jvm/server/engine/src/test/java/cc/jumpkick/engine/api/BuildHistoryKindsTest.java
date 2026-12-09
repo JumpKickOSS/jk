@@ -52,14 +52,4 @@ class BuildHistoryKindsTest {
             assertThat(BuildHistoryKinds.isBuildLike(kind)).as("kind=%s", kind).isFalse();
         }
     }
-
-    @Test
-    void exclusive_kinds_match_build_history() {
-        assertThat(BuildJobFingerprint.EXCLUSIVE_KINDS).isEqualTo(BuildHistoryKinds.ALL);
-        for (String kind : BuildHistoryKinds.ALL) {
-            assertThat(BuildJobFingerprint.isExclusiveKind(kind)).isTrue();
-        }
-        assertThat(BuildJobFingerprint.isExclusiveKind("lock")).isFalse();
-        assertThat(BuildJobFingerprint.isExclusiveKind("format")).isFalse();
-    }
 }

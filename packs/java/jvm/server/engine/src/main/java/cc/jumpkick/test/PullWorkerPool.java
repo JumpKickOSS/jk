@@ -19,6 +19,7 @@ import cc.jumpkick.orchestrator.ResultAggregator;
 import cc.jumpkick.orchestrator.RunShortfall;
 import cc.jumpkick.orchestrator.SuiteReport;
 import cc.jumpkick.orchestrator.TestProgressListener;
+import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.run.SessionCancel;
 import cc.jumpkick.run.TestFailureInfo;
 import cc.jumpkick.run.TestSummary;
@@ -344,7 +345,7 @@ final class PullWorkerPool {
             AtomicBoolean done,
             AtomicReference<String> held) {
         return (json, convo) -> {
-            String event = Jsonl.str(json, "event");
+            String event = Jsonl.str(json, PluginProtocol.EVENT);
             if ("ready".equals(event)) {
                 String next = queue.pollFirst();
                 held.set(next == null ? "" : next);

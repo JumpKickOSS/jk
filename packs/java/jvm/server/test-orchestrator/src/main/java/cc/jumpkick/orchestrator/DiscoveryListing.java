@@ -2,6 +2,7 @@
 package cc.jumpkick.orchestrator;
 
 import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.plugin.protocol.PluginProtocol;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -44,7 +45,7 @@ public final class DiscoveryListing {
      */
     public Consumer<String> handler(TestProgressListener listener) {
         return json -> {
-            String event = Jsonl.str(json, "event");
+            String event = Jsonl.str(json, PluginProtocol.EVENT);
             if ("discovered".equals(event)) {
                 classes.add(Jsonl.str(json, "class"));
             } else if ("discovery_total".equals(event)) {

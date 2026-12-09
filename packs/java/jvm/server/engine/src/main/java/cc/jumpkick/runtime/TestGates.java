@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import cc.jumpkick.engine.api.BuildJobFingerprint;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.runtime.base.LiveUnits;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,9 +15,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The serial test gate of each checkout: without {@code --parallel-tests} one suite of a checkout
  * runs at a time, because its suites share ports, lock files and fixtures. Two checkouts share none
- * of that, so each has its own gate, keyed by its workspace root as {@link
- * BuildJobFingerprint#canonicalDir} spells it (a symlinked path and its target are one checkout,
- * two worktrees are two). A caller with no workspace root shares one fallback gate. A gate exists
+ * of that, so each has its own gate, keyed by its workspace root's real path ({@link #canonicalDir}:
+ * a symlinked path and its target are one checkout, two worktrees are two). A caller with no workspace root shares one fallback gate. A gate exists
  * only while a suite holds it or waits for it.
  */
 final class TestGates {
@@ -45,7 +45,7 @@ final class TestGates {
      * as a running unit: it shares the machine with nobody yet.
      */
     static Hold acquire(@Nullable Path workspaceRoot, BooleanSupplier cancelled) {
-        String key = workspaceRoot == null ? "" : BuildJobFingerprint.canonicalDir(workspaceRoot.toString());
+        String key = workspaceRoot == null ? "" : canonicalDir(workspaceRoot);
         Gate gate = GATES.compute(key, (k, g) -> {
             Gate held = g == null ? new Gate() : g;
             held.users++;
@@ -98,5 +98,18 @@ final class TestGates {
             Thread.currentThread().interrupt();
             throw new CancellationException("test run interrupted");
         }
+    }
+
+    /** The real path when the tree exists, else the absolute normalized path. */
+    static String canonicalDir(Path dir) {
+        Path p = dir.toAbsolutePath().normalize();
+        if (Files.exists(p)) {
+            try {
+                return p.toRealPath().toString();
+            } catch (Exception e) {
+                Log.debug("canonicalDir: fall through to absolute form", e);
+            }
+        }
+        return p.toString();
     }
 }
