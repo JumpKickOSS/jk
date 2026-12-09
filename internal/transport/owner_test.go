@@ -21,8 +21,9 @@ func TestOwnedByMe(t *testing.T) {
 	if err := ownedByMe(f + ".missing"); !os.IsNotExist(err) {
 		t.Errorf("missing file: %v", err)
 	}
+	// /usr, not /: a sandbox's root (bwrap's, the merge gate's) is a directory of the caller's own.
 	if runtime.GOOS != "windows" && os.Getuid() != 0 {
-		if err := ownedByMe("/"); err == nil || !strings.Contains(err.Error(), "another user") {
+		if err := ownedByMe("/usr"); err == nil || !strings.Contains(err.Error(), "another user") {
 			t.Errorf("root's directory: %v", err)
 		}
 	}
