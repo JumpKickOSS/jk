@@ -29,15 +29,7 @@ final class EngineRules {
     private static final String ENGINE_MAIN = "server/engine/src/main/java/**/*.java";
 
     /** Plans no module build runs: the forecast never sees their steps. */
-    private static final List<String> NOT_MODULE_PLANS = List.of(
-            "AuditPlans.java",
-            "CachePlans.java",
-            "CompatPlans.java",
-            "FormatPlans.java",
-            "LockPlans.java",
-            "ScriptPlans.java",
-            "SyncPlans.java",
-            "ToolPlans.java");
+    private static final List<String> NOT_MODULE_PLANS = List.of("FormatPlans.java", "LockPlans.java");
 
     @Guard(
             id = "steps-declare-forecast",
@@ -110,15 +102,6 @@ final class EngineRules {
             instead =
                     "move the code into cc.jumpkick.test or a class named for tests or suites, or allow it here when it only builds the selection the stamp keys, plans, schedules or reports")
     @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/engine/http/mcp/McpReads.java",
-            reason = "builds a selection from an MCP request; the stamp keys the selection itself")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/engine/jobs/JobSelect.java",
-            reason = "builds a selection from a job's arguments; the stamp keys the selection itself")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/engine/verbs/WorkspaceBuildVerb.java",
-            reason = "hands the request's selection to the session; the stamp keys the selection itself")
-    @Allow(
             in = "server/engine/src/main/java/cc/jumpkick/runtime/EffortWeights.java",
             reason = "names the step a suite's history is kept under, to weigh work; it schedules")
     @Allow(
@@ -139,21 +122,6 @@ final class EngineRules {
     @Allow(
             in = "server/engine/src/main/java/cc/jumpkick/runtime/base/RecentClassWalls.java",
             reason = "the classes' last walls, which spread classes over workers; it picks none")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/runtime/workspace/NativePlans.java",
-            reason = "turns a run's diagnostic into an exit code, after the marker is stored")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/runtime/workspace/StepEta.java",
-            reason = "estimates a step's time; it runs nothing")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/runtime/workspace/WorkspaceFinalPhase.java",
-            reason = "reads the build's verdict for its exit code, after every marker is stored")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/runtime/workspace/WorkspacePreparePhase.java",
-            reason = "names the step and tier a suite's history is kept under, to schedule")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/runtime/workspace/WorkspaceResourcePhase.java",
-            reason = "names the step and tier a suite's history is kept under, to size the run")
     @Allow(
             in = "server/engine/src/main/java/cc/jumpkick/runtime/TestLaunch.java",
             reason =

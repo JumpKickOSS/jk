@@ -120,7 +120,8 @@ class StoreCasGcTest {
                         "cc/jumpkick/plugin/process/PluginMain.class",
                         "com/acme/AcmePlugin.class"),
                 2 * hour);
-        String kept = put(cas, jar("cc.jumpkick.plugin.process.PluginMain", "cc/jumpkick/java/compiler/A.class"), 2 * hour);
+        String kept =
+                put(cas, jar("cc.jumpkick.plugin.process.PluginMain", "cc/jumpkick/java/compiler/A.class"), 2 * hour);
         String justShelved =
                 put(cas, jar("cc.jumpkick.plugin.process.PluginMain", "cc/jumpkick/java/compiler/B.class"), 0.2 * hour);
 
@@ -132,7 +133,9 @@ class StoreCasGcTest {
         assertThat(cas.contains(thirdParty))
                 .as("a third-party plugin under the same host keeps the ordinary jar window")
                 .isTrue();
-        assertThat(cas.contains(kept)).as("pinned by the current or previous install").isTrue();
+        assertThat(cas.contains(kept))
+                .as("pinned by the current or previous install")
+                .isTrue();
         assertThat(cas.contains(justShelved)).as("younger than the minimum age").isTrue();
     }
 
