@@ -289,11 +289,43 @@ type wsState struct {
 	baseSum    uint32       // the checksum of snapshot, which a delta over it names
 	delta      string       // the delta over snapshot persisted with it, if any
 	merges     int          // overlays merged into a new snapshot on disk (tests)
-	inFlight   atomic.Int32 // persisting and warming goroutines running (tests)
+	inFlight   flight       // persisting and warming goroutines running (tests)
 	warms      atomic.Int32 // query.Warm passes that computed (tests)
 	// searchReads and searchBuilds count the bases whose search index was read from beside the
 	// snapshot and built (tests).
 	searchReads, searchBuilds atomic.Int32
+}
+
+// flight counts a state's background goroutines (persisting, warming); each one's end is told
+// to whoever waits on ended (tests: what those goroutines leave behind is waited for, not polled).
+type flight struct {
+	n  atomic.Int32
+	mu sync.Mutex
+	ch chan struct{} // closed at the next end; nil when nobody waits
+}
+
+func (f *flight) Add(d int32) {
+	f.n.Add(d)
+	if d < 0 {
+		f.mu.Lock()
+		if f.ch != nil {
+			close(f.ch)
+			f.ch = nil
+		}
+		f.mu.Unlock()
+	}
+}
+
+func (f *flight) Load() int32 { return f.n.Load() }
+
+// ended is closed when a goroutine next ends.
+func (f *flight) ended() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ch == nil {
+		f.ch = make(chan struct{})
+	}
+	return f.ch
 }
 
 func newState(s *Service, root string) *wsState {

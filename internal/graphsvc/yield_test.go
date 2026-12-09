@@ -73,14 +73,11 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 			t.Fatalf("%d exact calls while a job runs (working %v, pending %v)", n, working, pending(st))
 		}
 		s.JobFinished(root, true)
-		deadline := time.Now().Add(10 * time.Second)
-		for pending(st) || src.callCount() == 0 {
-			if time.Now().After(deadline) {
-				t.Fatal("no pass after the job ended")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		src.waitCallCount(t, 1) // the pass after the job
 		waitIdle(t, st)
+		if pending(st) {
+			t.Fatal("the pass after the job left its member pending")
+		}
 		if v, err := s.Answer(ctx, root); err != nil || v.Tier != "exact" {
 			t.Fatalf("after the job: tier %q err %v", v.Tier, err)
 		}
@@ -94,9 +91,7 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 		st := wsOf(s, root)
-		for src.callCount() == 0 {
-			time.Sleep(5 * time.Millisecond)
-		}
+		src.waitCallCount(t, 1)
 		s.JobStarted(root + "/sub") // a job in a directory of the workspace
 		waitIdle(t, st)
 		if !pending(st) {
@@ -105,14 +100,11 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		close(gate)
 		src.set(func(f *fakeSource) { f.gate = nil })
 		s.JobFinished(root+"/sub", true)
-		deadline := time.Now().Add(10 * time.Second)
-		for pending(st) || src.callCount() < 2 {
-			if time.Now().After(deadline) {
-				t.Fatal("no pass after the job ended")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		src.waitCallCount(t, 2) // the pass after the job
 		waitIdle(t, st)
+		if pending(st) {
+			t.Fatal("the pass after the job left its member pending")
+		}
 		if v, err := s.Answer(ctx, root); err != nil || v.Tier != "exact" {
 			t.Fatalf("after the job: tier %q err %v", v.Tier, err)
 		}
@@ -125,9 +117,7 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		s.JobStarted(root)
 		mustGraph(t, s, root) // a question: its pass starts though a job runs
 		st := wsOf(s, root)
-		for src.callCount() == 0 {
-			time.Sleep(5 * time.Millisecond)
-		}
+		src.waitCallCount(t, 1)
 		startJob(t, s, root)
 		st.mu.Lock()
 		working := st.working
@@ -236,19 +226,11 @@ func TestBackgroundPassLeavesTheColdRestToAQuestion(t *testing.T) {
 				t.Fatalf("ran %v err %v", ran, err)
 			}
 			st := wsOf(s, root)
-			deadline := time.Now().Add(10 * time.Second)
-			for {
+			waitState(t, st, "the background pass deferring its rest", func() bool {
 				st.mu.Lock()
-				working, deferred := st.working, st.members["."].Deferred
-				st.mu.Unlock()
-				if !working && deferred {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("the background pass did not defer its rest (working %v, deferred %v)", working, deferred)
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
+				defer st.mu.Unlock()
+				return !st.working && st.members["."].Deferred
+			})
 			// The pass ended (not working): no call is in flight.
 			src.mu.Lock()
 			calls := slices.Clone(src.calls)
@@ -325,9 +307,7 @@ func TestWorkListsThePasses(t *testing.T) {
 		t.Errorf("while a job runs: %+v, want the member's background pass queued", w)
 	}
 	s.JobFinished(root, true)
-	for src.callCount() == 0 {
-		time.Sleep(5 * time.Millisecond)
-	}
+	src.waitCallCount(t, 1)
 	w := work()
 	if len(w) != 1 || !w[0].Running || !w[0].Background || w[0].Started.IsZero() {
 		t.Errorf("while it runs: %+v", w)

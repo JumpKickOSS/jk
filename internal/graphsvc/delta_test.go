@@ -30,13 +30,7 @@ func waitWritten(t *testing.T, s *Service, root string) {
 	t.Helper()
 	waitOnDisk(t, s, root)
 	st := wsOf(s, root)
-	for range 2000 {
-		if st.inFlight.Load() == 0 {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("a snapshot or delta write never ended")
+	waitState(t, st, "the snapshot and delta writes' end", func() bool { return st.inFlight.Load() == 0 })
 }
 
 func deltaTree(n int) map[string]string {

@@ -48,6 +48,8 @@ type fakeSource struct {
 	// cold are the files a Background call leaves out (answering partial), as the Go pack leaves
 	// a nested module no build compiled.
 	cold []string
+	// called is closed at the next call (waitCalls), nil when nobody waits.
+	called chan struct{}
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -85,6 +87,10 @@ func (f *fakeSource) extract(ctx context.Context, pack string, p protocol.Extrac
 func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.ExtractParams) (_ []*graph.Fragment, _ []protocol.Diagnostic, partial bool, _ error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, p)
+	if f.called != nil {
+		close(f.called)
+		f.called = nil
+	}
 	fail, gate, ndiag, at, later := f.fail, f.gate, f.diags, f.diagAt, f.later
 	if !p.Quick && f.full != nil {
 		gate = f.full
@@ -163,6 +169,35 @@ func (f *fakeSource) set(fn func(f *fakeSource)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn(f)
+}
+
+// waitCalls waits until the calls made so far satisfy cond, woken by each call.
+func (f *fakeSource) waitCalls(t *testing.T, what string, cond func([]protocol.ExtractParams) bool) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		f.mu.Lock()
+		ok := cond(f.calls)
+		if f.called == nil {
+			f.called = make(chan struct{})
+		}
+		called := f.called
+		f.mu.Unlock()
+		if ok {
+			return
+		}
+		select {
+		case <-called:
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// waitCallCount waits for at least n calls.
+func (f *fakeSource) waitCallCount(t *testing.T, n int) {
+	t.Helper()
+	f.waitCalls(t, fmt.Sprintf("%d exact calls", n), func(c []protocol.ExtractParams) bool { return len(c) >= n })
 }
 
 func (f *fakeSource) callCount() int {
@@ -908,20 +943,41 @@ func wsOf(s *Service, root string) *wsState {
 	return s.ws[filepath.Clean(root)]
 }
 
+// waitState waits until cond holds of st, woken by the end of each of its passes and of each of
+// its background goroutines (persisting, warming): what changes what the tests wait for.
+func waitState(t *testing.T, st *wsState, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		ended := st.inFlight.ended()
+		st.mu.Lock()
+		working, idle := st.working, st.idle
+		st.mu.Unlock()
+		if cond() {
+			return
+		}
+		var passEnd <-chan struct{}
+		if working {
+			passEnd = idle
+		}
+		select {
+		case <-ended:
+		case <-passEnd:
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
 // waitOnDisk waits for root's state to reach the disk.
 func waitOnDisk(t *testing.T, s *Service, root string) {
 	t.Helper()
 	w := wsOf(s, root)
-	for range 1000 {
+	waitState(t, w, "the state on disk", func() bool {
 		w.mu.Lock()
-		ok := w.onDisk() && !w.working
-		w.mu.Unlock()
-		if ok {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("state never reached the disk")
+		defer w.mu.Unlock()
+		return w.onDisk() && !w.working
+	})
 }
 
 // An idle workspace's graph leaves memory and comes back from the snapshot on the next question.

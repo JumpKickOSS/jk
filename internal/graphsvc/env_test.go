@@ -5,7 +5,6 @@ import (
 	"maps"
 	"strings"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/protocol"
@@ -129,12 +128,9 @@ func TestExactPassRunsInTheAskersEnvironment(t *testing.T) {
 	if _, err := s.Graph(WithEnv(bg, alice), root); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); src.lastCall(t).Env["GOFLAGS"] != "-tags=a"; {
-		if time.Now().After(deadline) {
-			t.Fatal("alice's pass did not start")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	src.waitCalls(t, "alice's pass", func(c []protocol.ExtractParams) bool {
+		return len(c) > 0 && c[len(c)-1].Env["GOFLAGS"] == "-tags=a"
+	})
 	if _, err := s.Graph(WithEnv(bg, bob), root); err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +138,9 @@ func TestExactPassRunsInTheAskersEnvironment(t *testing.T) {
 	gate2 := make(chan struct{})
 	src.set(func(f *fakeSource) { f.gate = gate2 })
 	close(gate)
-	for deadline := time.Now().Add(5 * time.Second); src.lastCall(t).Env["GOFLAGS"] != "-tags=b"; {
-		if time.Now().After(deadline) {
-			t.Fatal("bob's pass did not start")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	src.waitCalls(t, "bob's pass", func(c []protocol.ExtractParams) bool {
+		return len(c) > 0 && c[len(c)-1].Env["GOFLAGS"] == "-tags=b"
+	})
 	// Status does not refresh (a refresh would drop alice's facts again): what the pass applied.
 	if m := mustStatus(t, s, root).Members[0]; m.ExactFiles != 0 {
 		t.Fatalf("%d files have facts from alice's pass, which landed after bob asked", m.ExactFiles)

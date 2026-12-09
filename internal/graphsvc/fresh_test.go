@@ -428,21 +428,11 @@ func TestEditAfterLinkerDropKeepsOtherFilesExactUses(t *testing.T) {
 				s = New(cfg, src)
 				t.Cleanup(func() { s.Close() })
 			case "background":
-				for range 500 {
+				waitState(t, st, "the background refresh's cold linker dropped", func() bool {
 					st.mu.Lock()
-					gone := st.linker == nil
-					st.mu.Unlock()
-					if gone {
-						break
-					}
-					time.Sleep(10 * time.Millisecond)
-				}
-				st.mu.Lock()
-				gone := st.linker == nil
-				st.mu.Unlock()
-				if !gone {
-					t.Fatal("the background refresh's cold linker was never dropped")
-				}
+					defer st.mu.Unlock()
+					return st.linker == nil
+				})
 			}
 			writeFile(t, root, "m/src/A.java", "// a comment\n"+srcA)
 			v := mustGraph(t, s, root)

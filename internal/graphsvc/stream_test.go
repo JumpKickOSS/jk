@@ -300,19 +300,11 @@ func TestBackground(t *testing.T) {
 			t.Error("no Moon after a cold background refresh")
 		}
 		waitOnDisk(t, s, root)
-		deadline := time.Now().Add(5 * time.Second)
-		for {
+		waitState(t, st, "the linker a background refresh built dropped", func() bool {
 			st.mu.Lock()
-			kept := st.linker != nil
-			st.mu.Unlock()
-			if !kept {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("the linker a background refresh built stayed in memory")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+			defer st.mu.Unlock()
+			return st.linker == nil
+		})
 		// Asked about: the linker built for the question stays.
 		writeFile(t, root, "b.go", "package m\n\nfunc Moon() {}\n\nfunc Star() {}\n")
 		mustGraph(t, s, root)
@@ -360,19 +352,15 @@ func TestLowGC(t *testing.T) {
 // waitFrozen waits for the workspace's linker to be frozen (after its snapshot is written).
 func waitFrozen(t *testing.T, st *wsState) {
 	t.Helper()
-	for range 500 {
+	waitState(t, st, "the linker frozen", func() bool {
 		st.mu.Lock()
+		defer st.mu.Unlock()
 		frozen := false
 		if st.linker != nil {
 			frozen, _ = st.linker.Frozen()
 		}
-		st.mu.Unlock()
-		if frozen {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("the linker was never frozen")
+		return frozen
+	})
 }
 
 // lowMemory lowers the soft limit while any use runs, keeps the lowest asked for, never raises
@@ -415,17 +403,20 @@ func TestFreezeCollectsAtOnce(t *testing.T) {
 	writeTree(t, root, fixture)
 	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, &fakeSource{root: root})
 	defer s.Close()
-	var collected atomic.Int32
+	collected := make(chan struct{}, 1)
 	s.freeMu.Lock()
-	s.collect = func() { collected.Add(1) }
+	s.collect = func() {
+		select {
+		case collected <- struct{}{}:
+		default:
+		}
+	}
 	s.freeMu.Unlock()
 	mustGraph(t, s, root)
 	waitFrozen(t, wsOf(s, root))
-	frozen := time.Now()
-	for collected.Load() == 0 && time.Since(frozen) < freeDelay/2 {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if collected.Load() == 0 {
+	select {
+	case <-collected:
+	case <-time.After(freeDelay / 2):
 		t.Fatalf("no collection within %v of the freeze", freeDelay/2)
 	}
 }
