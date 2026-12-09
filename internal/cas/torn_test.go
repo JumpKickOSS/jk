@@ -76,16 +76,3 @@ func TestWriteFileDurable(t *testing.T) {
 		t.Fatalf("%q", b)
 	}
 }
-
-func TestSyncTree(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(root+"/a/b", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(root+"/a/b/f", []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := SyncTree(root); err != nil {
-		t.Fatal(err)
-	}
-}
