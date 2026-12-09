@@ -50,7 +50,8 @@ func TestOutputFlags(t *testing.T) {
 				t.Errorf("%s: an escape:\n%s", name, all)
 			}
 			for _, l := range strings.Split(all, "\n") {
-				if n := utf8.RuneCountInString(l); n > 80 && !located.MatchString(l) {
+				// A path is as long as the machine makes it: a deep absolute path counts as a short one.
+				if n := utf8.RuneCountInString(deepPath.ReplaceAllString(l, "/p")); n > 80 && !located.MatchString(l) {
 					t.Errorf("%s: a line of %d columns: %q", name, n, l)
 				}
 			}
@@ -60,3 +61,6 @@ func TestOutputFlags(t *testing.T) {
 		}
 	}
 }
+
+// deepPath is an absolute path of three or more elements, with or without a drive letter.
+var deepPath = regexp.MustCompile("(?:[A-Za-z]:)?(?:[\\\\/][^\\s\\\\/:\"']+){3,}")

@@ -105,7 +105,9 @@ func TestFlagDiscipline(t *testing.T) {
 					if located.MatchString(l) {
 						continue // a compiler's own words at a file and line: never cut
 					}
-					if c := term.Columns(l); c > tui.PlainBudget {
+					// A path is data and as long as the machine makes it (a runner's temp directory):
+					// the budget is for jk's words, so a deep absolute path counts as a short one.
+					if c := term.Columns(deepPath.ReplaceAllString(l, "/p")); c > tui.PlainBudget {
 						t.Errorf("%s: a line of %d columns: %q", name, c, l)
 					}
 				}
@@ -145,3 +147,6 @@ func TestFlagDisciplineHintsShow(t *testing.T) {
 		}
 	}
 }
+
+// deepPath is an absolute path of three or more elements, with or without a drive letter.
+var deepPath = regexp.MustCompile("(?:[A-Za-z]:)?(?:[\\\\/][^\\s\\\\/:\"']+){3,}")
