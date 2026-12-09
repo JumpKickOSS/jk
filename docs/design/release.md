@@ -294,12 +294,13 @@ reads contents only, no job of `ci.yml` reads a secret, and every action is pinn
 `main` (the merge tier, the default); CI runs single stages of it. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
 conflict marker. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
 `target/gate/logs`) are reported as it ends, the failing tests are listed, and the gate fails when
-any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) runs first; then four
-lanes side by side: `guard` (the build home's engine stopped first; `build-home.sh --stop` returns
+any stage or the working tree changed; a selected stage that could not run is listed with its
+reason at the end, as not proven by that run. `assemble` (`packs/java/assemble.sh`) runs first; then
+five lanes side by side: `guard` (the build home's engine stopped first; `build-home.sh --stop` returns
 once it has exited); `checks`; `suites`
 (`go test ./e2e ./packs/java/...`); `longtmp` (the tests about temp-path length, `cmd/jk`,
 `internal/tui` and the e2e output goldens, under a long `TMPDIR` as on a
-hosted runner). After the lanes, each alone: `packtests`, in the guard's engine (its tests carry their
+hosted runner); `windows` (below). After the lanes, each alone: `packtests`, in the guard's engine (its tests carry their
 own time limits); then `selfhost` (`TestSelfHostJavaTree`'s correctness legs, network on, under
 `flock $JK_GATE_SELFHOST_LOCK` when set: the cold build, a no-op from the plan cache, a body edit
 compiling one member, an ABI edit compiling its dependents). The gate judges no timing: run beside
@@ -311,7 +312,24 @@ covers (from the last passing run's tip, kept in `JK_SELFHOST_PERF_DIR`, or the 
 a regression is among a short list, and the recorded tip moves only on a pass; perfgate prints the
 measured rows and the failing ones (`-measured`). `gate.sh --tier batch` is the batch run: `units`
 (`scripts/ci/units.sh`) after `checks` in its lane, `suites` with `-tags slow`, `packtests` with
-`--rerun`, and `perf` (`selfhost-perf.sh`) alone at the end in place of `selfhost`. When a class of
+`--rerun`, and `perf` (`selfhost-perf.sh`) alone at the end in place of `selfhost`. The `windows`
+lane (`scripts/ci/remote-windows.sh`) runs Windows' tests before a merge rather than in the daily
+run: everything is cross-built here (`go test -c` for the packages with Windows code or path
+handling; `jk.exe`, `jkd.exe`, `jk-gocacheprog.exe` and `e2e.test.exe`, which `JK_E2E_BIN` points at
+so the harness builds nothing and needs no Go), packed with the working tree's tracked files (the
+Java tree aside, but its templates), copied over ssh to a directory of the run's own under the
+remote user's temp directory, run there in one session with every home, user directory and temp
+directory inside it, and removed at the end, also on failure; what outlived the run is stopped by
+PID (a process whose executable is inside that directory). The machine is `JK_REMOTE_WINDOWS` (an
+ssh destination; more ssh options in `JK_REMOTE_WINDOWS_SSH`); unset, the stage is skipped and the
+gate's summary lists it among the stages not proven. The merge tier runs its unit lane (23
+packages, about a minute, a dozen seconds of this machine's cores); the batch tier also its
+end-to-end lane (every test: the Java tests skip, no pack is copied; about four and a half
+minutes). On an ssh login to a Windows administrator the session is elevated: three tests whose
+daemon (started de-elevated) works in what the elevated test wrote are left out and named
+(`TestHousekeepingVerbs`, `TestMCPHousekeepingTools`, `TestNodeModulesAfterNewHome`), and the
+end-to-end lane runs three tests at a time with `GOFLAGS=-p=4`: the session's processes share one
+small desktop heap, past which a process fails to start with `0xC0000142`. When a class of
 the pack's Java suite failed and passed on a re-run often enough, the pinned jk writes
 `packs/java/jvm/.jk/test/quarantine.toml`; `java-pack-tests.sh` names its classes and removes it
 (and one left before its run), and the tree check leaves that path to it. `suites`

@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# The Windows lane: the packages with Windows code or path handling, and the end-to-end tests that
+# need no Go on the far side, run on a Windows machine reached over ssh, before a merge rather than
+# in CI's daily run a day later. Everything is cross-built here (that machine needs no Go and
+# nothing is installed on it): one test binary per package, beside a copy of the working tree's
+# tracked files (so testdata and the files a test reads by relative path are where it looks), and
+# jk.exe, jkd.exe, jk-gocacheprog.exe and e2e.test.exe, which run with JK_E2E_BIN naming the
+# binaries (the harness then builds nothing). It all goes in one directory under the remote user's
+# temp directory, runs in one ssh session, and the directory is removed at the end, also on
+# failure or interrupt; what the run started and left is stopped by PID first (a process whose
+# executable is inside that directory), never by name.
+#
+#   scripts/ci/remote-windows.sh [units] [e2e]          default: both
+#
+# The variables:
+#   JK_REMOTE_WINDOWS          the ssh destination (user@host or a Host alias of the ssh config);
+#                              unset, the script prints "remote-windows: not configured" and exits 0
+#   JK_REMOTE_WINDOWS_SSH      more ssh options, one per word (e.g. -o HostName=<address>)
+#   JK_REMOTE_WINDOWS_E2E_RUN  the end-to-end tests' -run pattern (default: every test)
+#   JK_REMOTE_WINDOWS_E2E_PARALLEL  their JK_E2E_PARALLEL (default 3: an ssh session's processes share
+#                              one small desktop heap, and past it a process fails to start with
+#                              0xC0000142, STATUS_DLL_INIT_FAILED)
+#   JK_REMOTE_WINDOWS_LOGS     where the run's logs go (default ${TMPDIR:-/var/tmp}/jk-remote-windows)
+#
+# The remote shell is Windows PowerShell (OpenSSH's default on Windows). Every test process gets a
+# JK_HOME, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP inside the run's directory,
+# JK_FORGE_CLI=0 and JK_SELF_UPDATE=never, and a PATH without any directory of an installed jk.
+# The script fails when a package or the end-to-end run failed, and prints which tests skipped.
+set -uo pipefail
+cd "$(dirname "$0")/../.." || exit 2
+
+if [ -z "${JK_REMOTE_WINDOWS:-}" ]; then
+  echo "remote-windows: not configured (JK_REMOTE_WINDOWS names no ssh destination)"
+  exit 0
+fi
+dest=$JK_REMOTE_WINDOWS
+# shellcheck disable=SC2206 # one option per word is wanted
+sshopts=(-o BatchMode=yes -o ConnectTimeout=15 ${JK_REMOTE_WINDOWS_SSH:-})
+
+lanes=("$@")
+[ ${#lanes[@]} -gt 0 ] || lanes=(units e2e)
+for l in "${lanes[@]}"; do
+  case "$l" in
+  units | e2e) ;;
+  *) echo "remote-windows: unknown lane $l (lanes: units e2e)" >&2; exit 2 ;;
+  esac
+done
+want() { case " ${lanes[*]} " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# The packages with a _windows.go file, or whose tests are about paths, files and processes.
+units=(cmd/jk cmd/jk/internal/nerdfont internal/action internal/cas internal/creds internal/daemon
+  internal/devloop internal/front internal/fstamp internal/fswatch internal/graph internal/httpapi
+  internal/journal internal/mcp internal/osfile internal/pack internal/proc internal/service
+  internal/term internal/toolchain internal/transport internal/trust internal/workspace)
+# The end-to-end tests: every one, but the Java tests skip there (no assembled pack is copied) and
+# a test that runs a Go build skips or fails without a Go on that machine's PATH. Left out: the
+# tests that fail only because an ssh login on Windows is elevated: what the elevated test
+# writes is owned by the Administrators group, and the daemon, which jk starts de-elevated, then
+# finds git refusing the repository (safe.directory) and npm's links unreadable.
+e2erun=${JK_REMOTE_WINDOWS_E2E_RUN:-.}
+e2eskip='^(TestHousekeepingVerbs|TestMCPHousekeepingTools|TestNodeModulesAfterNewHome)$'
+e2epar=${JK_REMOTE_WINDOWS_E2E_PARALLEL:-3}
+
+logs=${JK_REMOTE_WINDOWS_LOGS:-${TMPDIR:-/var/tmp}/jk-remote-windows}
+mkdir -p "$logs" || exit 2
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/jk-remote-windows.XXXXXX") || exit 2
+remote=""
+# shellcheck disable=SC2029 # the command is built here for the remote shell
+rsh() { ssh "${sshopts[@]}" "$dest" "$@"; }
+
+# What the run started and left, stopped by PID, then the directory removed (retried: Windows
+# keeps a file open a moment after its process ends).
+# shellcheck disable=SC2329 # the EXIT trap's
+cleanup() {
+  if [ -n "$remote" ]; then
+    rsh "\$d='$remote'
+      Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -and \$_.ExecutablePath.StartsWith(\$d + '\\') } |
+        ForEach-Object { Write-Output \"remote-windows: stopping \$(\$_.Name) pid \$(\$_.ProcessId)\"; Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }
+      for (\$i = 0; \$i -lt 10 -and (Test-Path \$d); \$i++) { Remove-Item -Recurse -Force \$d -ErrorAction SilentlyContinue; if (Test-Path \$d) { Start-Sleep -Milliseconds 500 } }
+      if (Test-Path \$d) { Write-Output \"remote-windows: could not remove \$d\"; exit 1 }" ||
+      echo "remote-windows: cleanup of $remote on $dest failed" >&2
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+start=$(date +%s)
+stage="$work/s"
+mkdir -p "$stage/tree" "$stage/bin"
+# The working tree's tracked files, but the Java tree (nothing there builds it) other than its
+# templates (the template tests compare their list with the tree's).
+{ git ls-files -z -- . ':!packs/java/jvm'; git ls-files -z -- packs/java/jvm/server/engine/templates; } | tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -xf - -C "$stage/tree" || {
+  echo "remote-windows: copying the tree failed" >&2
+  exit 1
+}
+
+export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
+built=1
+if want units; then
+  pkgs=()
+  for p in "${units[@]}"; do pkgs+=("./$p"); done
+  go test -c -ldflags='-s -w' -o "$work/unit-bin/" "${pkgs[@]}" || built=0
+  for p in "${units[@]}"; do
+    exe="$work/unit-bin/$(basename "$p").test.exe"
+    [ -f "$exe" ] && mv "$exe" "$stage/tree/$p/"
+  done
+fi
+if want e2e; then
+  go build -ldflags='-s -w' -o "$stage/bin/" ./cmd/jk ./cmd/jkd ./cmd/jk-gocacheprog || built=0
+  go test -c -ldflags='-s -w' -o "$stage/tree/e2e/e2e.test.exe" ./e2e || built=0
+fi
+unset GOOS GOARCH CGO_ENABLED
+if [ "$built" != 1 ]; then
+  echo "remote-windows: cross-building for windows/amd64 failed" >&2
+  exit 1
+fi
+printf '%s\n' "${units[@]}" >"$stage/units.txt"
+cp scripts/ci/remote-windows.ps1 "$stage/run.ps1"
+tar -czf "$work/payload.tgz" -C "$stage" .
+echo "remote-windows: built and packed in $(($(date +%s) - start)) s ($(du -m "$work/payload.tgz" | cut -f1) MiB)"
+
+# A directory of the run's own under the remote user's temp directory, short (Windows' path limit).
+# shellcheck disable=SC2016 # PowerShell's own $variables
+remote=$(rsh '$d = Join-Path $env:TEMP ("jkrw-" + [guid]::NewGuid().ToString("N").Substring(0, 8)); New-Item -ItemType Directory $d | Out-Null; Write-Output $d' | tr -d '\r')
+case "$remote" in
+[A-Za-z]:\\*) ;;
+*) echo "remote-windows: could not make a directory on $dest (got '$remote')" >&2; remote=""; exit 1 ;;
+esac
+send=$(date +%s)
+scp -q "${sshopts[@]}" "$work/payload.tgz" "$dest:/${remote//\\//}/payload.tgz" || {
+  echo "remote-windows: copying to $dest failed" >&2
+  exit 1
+}
+echo "remote-windows: copied in $(($(date +%s) - send)) s to $dest"
+
+log="$logs/remote-windows.log"
+rs=$(date +%s)
+rsh "tar.exe -xzf '$remote\\payload.tgz' -C '$remote'; if (\$LASTEXITCODE -ne 0) { Write-Output 'unpacking failed'; exit 1 }; Remove-Item '$remote\\payload.tgz'
+  powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '$remote\\run.ps1' -Dir '$remote' -Lanes '${lanes[*]}' -E2ERun '$e2erun' -E2ESkip '$e2eskip' -E2EParallel '$e2epar'" >"$log" 2>&1
+rrc=$?
+tr -d '\r' <"$log" >"$log.tmp" && mv "$log.tmp" "$log"
+echo "remote-windows: ran in $(($(date +%s) - rs)) s (log $log)"
+
+# The run's verdict, from its log: a line per package and the end-to-end run, the failing tests,
+# the skipped end-to-end tests.
+rc=0
+summary() {
+  awk -v want="$1" '
+    /^=== LANE / { lane = $3 }
+    /^=== PKG / { if (pkg != "") flush(); pkg = $3; rc = $4; wall = $5; pass = fail = skip = 0; next }
+    /^=== END$/ { if (pkg != "") flush(); pkg = "" }
+    pkg != "" && /^[[:space:]]*--- PASS/ { pass++ }
+    pkg != "" && /^[[:space:]]*--- FAIL/ { fail++ }
+    pkg != "" && /^[[:space:]]*--- SKIP/ { skip++ }
+    function flush() { if (lane == want) printf "remote-windows: %-6s %-28s %s %s pass %d fail %d skip %d\n", lane, pkg, rc, wall, pass, fail, skip }
+  ' "$log"
+}
+for l in units e2e; do
+  want "$l" || continue
+  summary "$l"
+  grep -q "^=== DONE $l" "$log" || { echo "remote-windows: the $l lane did not finish (ssh rc=$rrc)"; rc=1; }
+done
+if grep -qE '^=== PKG .* rc=[^0]' "$log"; then rc=1; fi
+fails=$(grep -E '^[[:space:]]*--- FAIL: ' "$log" | sed 's/^[[:space:]]*//' | awk '!seen[$0]++')
+if [ -n "$fails" ]; then
+  echo "remote-windows: failing tests:"
+  printf '%s\n' "$fails" | sed 's/^/  /'
+fi
+if want e2e; then
+  skips=$(awk '/^=== PKG e2e /{on=1; next} /^=== END$/{on=0} on && /^--- SKIP: /{print $3}' "$log" | sort -u)
+  echo "remote-windows: e2e left out (elevated ssh login): $e2eskip"
+  echo "remote-windows: e2e skipped $(printf '%s' "$skips" | grep -c .) tests: $(printf '%s' "$skips" | tr '\n' ' ')"
+fi
+echo "remote-windows: rc=$rc, $(($(date +%s) - start)) s wall"
+exit "$rc"

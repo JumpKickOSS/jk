@@ -26,10 +26,13 @@ scripts/ci/checks.sh     # gofmt, vet (also GOOS=windows and darwin), go test -r
                          # dashboard's node suites
 scripts/ci/units.sh      # every package but e2e without -short and without the race detector
 scripts/ci/gate.sh       # the merge gate: the Java pack, its guard and suites, checks.sh, the e2e
-                         # suite, the self-host build's correctness legs
+                         # suite, the Windows unit lane, the self-host build's correctness legs
 scripts/ci/gate.sh --tier batch  # once per batch of merges, on a quiet machine: also units.sh, the
-                         # slow tests, the pack's suite with --rerun, and selfhost-perf.sh in
-                         # place of the self-host stage
+                         # slow tests, the Windows e2e lane, the pack's suite with --rerun, and
+                         # selfhost-perf.sh in place of the self-host stage
+scripts/ci/remote-windows.sh [units] [e2e]  # cross-built tests run on a Windows machine over ssh
+                         # (JK_REMOTE_WINDOWS=<ssh destination>, JK_REMOTE_WINDOWS_SSH=<options>);
+                         # unset, the gate's windows stage is skipped and says so
 scripts/ci/selfhost-perf.sh  # the self-host build's walls and memory held to
                          # e2e/perf-budgets.toml, naming the commits it covers
 scripts/ci/e2e.sh        # the end-to-end suite and the pack suites, then the performance gate

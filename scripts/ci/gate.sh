@@ -8,15 +8,15 @@
 #   scripts/ci/gate.sh [--tier merge|batch] [stage...]     default: the tier's stages
 #
 # Two tiers. merge (the default) is what every merge passes: assemble, guard, checks, suites,
-# longtmp, selfhost, packtests. batch runs once per batch of merges and before a release, on a
-# quiet machine (nothing else building): assemble, guard, checks, units, suites with -tags slow
-# (this repository built and graphed by jk, the release shipped with the Java pack), longtmp,
-# packtests with --rerun (every test runs, none replayed from the build home's cache), and perf in
-# place of selfhost. Stages named on the command line run in the tier's way (gate.sh --tier batch
+# longtmp, windows (its unit lane), selfhost, packtests. batch runs once per batch of merges and
+# before a release, on a quiet machine (nothing else building): assemble, guard, checks, units,
+# suites with -tags slow (this repository built and graphed by jk, the release shipped with the
+# Java pack), longtmp, windows (its unit and end-to-end lanes), packtests with --rerun (every test
+# runs, none replayed from the build home's cache), and perf in place of selfhost. Stages named on the command line run in the tier's way (gate.sh --tier batch
 # suites: the suites with -tags slow). CI's daily run is the nightly tier, in ci.yml's own jobs.
 #
-# The stages run in three phases: assemble; then four lanes side by side (guard, checks then
-# units, suites, longtmp); then packtests, selfhost and perf, each alone. The pack's Java suite
+# The stages run in three phases: assemble; then five lanes side by side (guard, checks then
+# units, suites, longtmp, windows); then packtests, selfhost and perf, each alone. The pack's Java suite
 # holds tests with their own time limits, which the suites' JVMs beside them ran out; selfhost
 # builds the whole Java tree, and beside the suites took 237 s for its 51 s and held them back by
 # 100 s. Only perf measures anything: the self-host walls and memory, judged against
@@ -35,6 +35,9 @@
 #              no coding agent's variables, no JK_AGENT or JK_AGENTS
 #   longtmp    the tests about temp-path length (cmd/jk, internal/tui, the e2e output goldens)
 #              under a long TMPDIR, as on a hosted runner, in the same environment as suites
+#   windows    scripts/ci/remote-windows.sh: the packages with Windows code (and, in the batch tier,
+#              the end-to-end tests), cross-built here and run on a Windows machine over ssh
+#              (JK_REMOTE_WINDOWS); without one it is skipped, and the summary says so
 #   selfhost   TestSelfHostJavaTree's correctness legs: jk's Java tree built through jkd (network
 #              on), a no-op from the plan cache, a body edit compiling one member, an ABI edit
 #              compiling its dependents
@@ -69,6 +72,8 @@
 #                            modules are otherwise replayed from the build home's cache; the batch
 #                            tier's default is --rerun)
 #   JK_SELFHOST_PERF_DIR, JK_PERF_SCALE   passed on to selfhost-perf.sh (perf)
+#   JK_REMOTE_WINDOWS, JK_REMOTE_WINDOWS_SSH   the Windows machine's ssh destination and more ssh
+#                            options, passed on to remote-windows.sh (windows)
 #   JK_WORKER_BUDGET_MB      passed on to the pinned jk's engine: the memory its workers and test
 #                            JVMs may lease (default: what the host or its cgroup has)
 #
@@ -97,10 +102,10 @@ if [ "${1:-}" = --tier ]; then
   tier=${2:-}
   shift 2 || shift
 fi
-all=(assemble guard checks units suites longtmp selfhost packtests perf)
+all=(assemble guard checks units suites longtmp windows selfhost packtests perf)
 case "$tier" in
-merge) tier_stages=(assemble guard checks suites longtmp selfhost packtests) ;;
-batch) tier_stages=(assemble guard checks units suites longtmp packtests perf) ;;
+merge) tier_stages=(assemble guard checks suites longtmp windows selfhost packtests) ;;
+batch) tier_stages=(assemble guard checks units suites longtmp windows packtests perf) ;;
 *) echo "gate.sh: unknown tier '$tier' (tiers: merge batch)" >&2; exit 2 ;;
 esac
 stages=("$@")
@@ -248,6 +253,15 @@ stage_longtmp() {
   return "$rc"
 }
 
+# Its log goes to the gate's logs; its scratch under the gate's TMPDIR.
+# The unit lane takes about a minute and a dozen seconds of this machine's cores (the cross-build);
+# the end-to-end lane about four minutes, so only the batch tier runs it.
+stage_windows() {
+  local lanes=(units)
+  [ "$tier" != batch ] || lanes=(units e2e)
+  JK_REMOTE_WINDOWS_LOGS="$logs/windows" TMPDIR="$gotmp" scripts/ci/remote-windows.sh "${lanes[@]}"
+}
+
 stage_selfhost() {
   local lock=()
   if [ -n "${JK_GATE_SELFHOST_LOCK:-}" ]; then lock=(flock "$JK_GATE_SELFHOST_LOCK"); fi
@@ -278,11 +292,32 @@ run() {
   "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$?
   wall=$(($(date +%s) - start))
   echo "$rc $wall" >"$logs/$name.status"
-  extra=$(grep -hE '^(guard|java-pack-tests|units): |^selfhost-perf: (passed|FAILED) ' "$logs/$name.log" | tr '\n' ' ')
+  extra=$(grep -hE '^(guard|java-pack-tests|units): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED) ' "$logs/$name.log" | tr '\n' ' ')
   printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$name" "$rc" "$wall" "$(load)" "$extra"
 }
 
-lane() { local s; for s in "$@"; do selected "$s" && run "$s" "stage_$s"; done; return 0; }
+# skip_reason <stage>: why a selected stage does not run here ("" when it runs).
+skip_reason() {
+  case "$1" in
+  windows) [ -n "${JK_REMOTE_WINDOWS:-}" ] || echo "not configured (JK_REMOTE_WINDOWS names no Windows machine)" ;;
+  esac
+}
+
+# skip <name> <reason>: the stage is recorded as skipped, with its reason, and said at once.
+skip() {
+  printf 'skip %s\n' "$2" >"$logs/$1.status"
+  printf 'gate: %-9s skipped: %s\n' "$1" "$2"
+}
+
+lane() {
+  local s why
+  for s in "$@"; do
+    selected "$s" || continue
+    why=$(skip_reason "$s")
+    if [ -n "$why" ]; then skip "$s" "$why"; else run "$s" "stage_$s"; fi
+  done
+  return 0
+}
 
 # The working tree as the stages found it and left it. The pinned jk's quarantine file is left out:
 # java-pack-tests.sh removes it before and after its run and names the classes it held.
@@ -301,15 +336,21 @@ lane guard &
 lane checks units &
 lane suites &
 lane longtmp &
+lane windows &
 wait
 lane packtests selfhost perf
 stop_engine
 rm -rf "$cibin"
 
 failed=()
+skipped=()
 for s in seed "${all[@]}"; do
   [ -f "$logs/$s.status" ] || continue
-  read -r rc _ <"$logs/$s.status"
+  read -r rc why <"$logs/$s.status"
+  if [ "$rc" = skip ]; then
+    skipped+=("$s: $why")
+    continue
+  fi
   [ "$rc" -eq 0 ] && continue
   failed+=("$s")
   # The log's tail, long enough to hold every failing test the pack suite names
@@ -318,7 +359,7 @@ for s in seed "${all[@]}"; do
   tail -n "$((n > 30 ? n : 30))" "$logs/$s.log" | sed "s/^/  $s| /"
 done
 # Every failing Go test and package, by stage.
-fails=$(for s in checks units suites longtmp selfhost perf; do
+fails=$(for s in checks units suites longtmp windows selfhost perf; do
   [ -f "$logs/$s.log" ] && grep -hE '^[[:space:]]*--- FAIL: |^FAIL[[:space:]]' "$logs/$s.log" | sed "s/^[[:space:]]*/$s: /"
 done)
 if [ -n "$fails" ]; then
@@ -332,6 +373,11 @@ if [ "$tree_before" != "$tree_after" ]; then
   failed+=(tree)
 fi
 total=$(($(date +%s) - gate_start))
+# What this gate did not prove: every selected stage it skipped, and why.
+if [ ${#skipped[@]} -gt 0 ]; then
+  echo "gate: skipped stages (not proven by this run):"
+  printf '  %s\n' "${skipped[@]}"
+fi
 if [ ${#failed[@]} -gt 0 ]; then
   echo "gate: FAILED: ${failed[*]}, $total s (logs in $logs)"
   exit 1

@@ -298,6 +298,16 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**Windows before merge, branch `gate-remote-windows` (2026-12-09).** `scripts/ci/remote-windows.sh`
+cross-builds 23 packages' test binaries and the e2e binaries, runs them on a Windows machine over ssh
+(`JK_REMOTE_WINDOWS`) in a directory of its own, removed at the end, and fails on what failed there;
+`gate.sh` runs it as the `windows` stage (merge: the unit lane, about 55 s; batch: also the e2e lane,
+about 4.5 min: 76 tests pass, the Java ones skip without a pack). Unconfigured, the stage is skipped
+and the gate's summary lists it as not proven. The e2e harness takes prebuilt binaries
+(`JK_E2E_BIN`) without a `go` on PATH. Proof: `openForSync` in `internal/cas/fs_windows.go` opening
+without delete sharing turned the lane red (`TestSyncHandleLetsTheFileGo`, the sharing violation)
+while Linux stayed green.
+
 **The Java tree cut to what the pack host reaches, branches `gate-java-10a`–`10c` (2026-12-09).**
 `packs/java/jvm` lost the Java CLI and its terminal layer (the BSP answers moved into
 `server/pack-host`), the engine dashboard, and the 737 main classes no path from the pack host, a
