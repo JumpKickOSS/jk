@@ -94,6 +94,25 @@ report_excerpt() {
   ' "$1"
 }
 
+# The pinned jk puts a class in quarantine on its own when it failed and then passed on a re-run
+# often enough ([test] quarantine; its history is in the build home), by writing this file into
+# the tree; a quarantined class's failures no longer fail a run. It is that tool's side effect,
+# never committed: one left by an earlier run is removed before this one, so it hides nothing, and
+# one this run writes is named with its classes and removed, so it is not an anonymous change to
+# the working tree.
+quarantine=packs/java/jvm/.jk/test/quarantine.toml
+drop_quarantine() {
+  [ -f "$root/$quarantine" ] || return 0
+  if git -C "$root" ls-files --error-unmatch "$quarantine" >/dev/null 2>&1; then
+    echo "java-pack-tests: $quarantine is committed; it is the pinned jk's own record and must not be"
+    return 0
+  fi
+  echo "java-pack-tests: $1: $(sed -n 's/^name *= *"\(.*\)"/\1/p' "$root/$quarantine" | paste -sd' ' -); removed $quarantine, which that jk wrote (never committed)"
+  rm -f "$root/$quarantine"
+  rmdir "$root/packs/java/jvm/.jk/test" 2>/dev/null || true
+}
+drop_quarantine "an earlier run left classes in quarantine"
+
 uptime 2>/dev/null || true
 start=$(date +%s)
 rc=0
@@ -102,6 +121,7 @@ rc=0
 echo "java-pack-tests: $(($(date +%s) - start)) s wall, jk test rc=$rc, engine memory peak $(engine_peak)"
 uptime 2>/dev/null || true
 grep -E '^(OK|FAIL) ' "$log" || tail -n 15 "$log"
+drop_quarantine "the pinned jk quarantined flaky classes (each failed, then passed on a re-run, as often as [test] quarantine allows)"
 # Every failure: jk's record of this run, read with the same environment (the record is keyed by
 # it), the failing tests counted per class.
 # shellcheck disable=SC2086

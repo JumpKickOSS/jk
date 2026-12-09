@@ -247,8 +247,11 @@ run() {
 
 lane() { local s; for s in "$@"; do selected "$s" && run "$s" "stage_$s"; done; return 0; }
 
+# The working tree as the stages found it and left it. The pinned jk's quarantine file is left out:
+# java-pack-tests.sh removes it before and after its run and names the classes it held.
+tree_state() { git status --porcelain -- . ':!packs/java/jvm/.jk/test/quarantine.toml'; }
 gate_start=$(date +%s)
-tree_before=$(git status --porcelain)
+tree_before=$(tree_state)
 echo "gate: tip $(git rev-parse --short HEAD), load $(load), $(date +%T), stages: ${stages[*]}"
 echo "gate: build home $home, logs $logs"
 for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
@@ -285,10 +288,10 @@ if [ -n "$fails" ]; then
   echo "gate: failing tests:"
   printf '%s\n' "$fails" | awk '!seen[$0]++' | sed 's/^/  /'
 fi
-tree_after=$(git status --porcelain)
+tree_after=$(tree_state)
 if [ "$tree_before" != "$tree_after" ]; then
   echo "gate: the gate changed the working tree:"
-  git status --short | head -20
+  git status --short -- . ':!packs/java/jvm/.jk/test/quarantine.toml' | head -20
   failed+=(tree)
 fi
 total=$(($(date +%s) - gate_start))
