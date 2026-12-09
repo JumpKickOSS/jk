@@ -495,7 +495,8 @@ func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParam
 	}
 	res.Notes = append(res.Notes, fmt.Sprintf("pinned %s in %s (%s; %s)", row.Toolchain, workspace.LockName, how, sel.Reason))
 	if sel.Download != nil {
-		res.Notes = append(res.Notes, "not installed yet: the next build installs it (or `jk toolchain install "+in.Kind+" "+sel.Pin.Identity+"`)")
+		res.Notes = append(res.Notes, "not installed yet: the next build installs it",
+			"`jk toolchain install "+in.Kind+" "+sel.Pin.Identity+"` installs it now")
 	}
 	return res, nil
 }

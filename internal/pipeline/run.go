@@ -347,7 +347,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	plan.TracePackages()
 	phases.Mark("plan", planStart, "actions", len(plan.Actions), "reused", plan.Reused, "asked", plan.Asked, "planCacheEntries", mgr.PlanCacheStats().Entries)
-	label := fmt.Sprintf("%d actions in %d ms", len(plan.Actions), since(planStart))
+	label := fmt.Sprintf("%s in %d ms", plural(len(plan.Actions), "action"), since(planStart))
 	if plan.Reused > 0 && plan.Asked == 0 {
 		label += ", from the plan cache"
 	}

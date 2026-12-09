@@ -171,7 +171,7 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 	})
 	res.Note = fmt.Sprintf("tests from the code graph (%s tier)", ans.Tier)
 	if ans.Cut {
-		res.Note += "; the graph's answer was cut at its budget: more tests may reach the change"
+		res.Note = fmt.Sprintf("cut at the graph's budget (%s tier): more tests may reach the change", ans.Tier)
 	}
 	return res, nil
 }

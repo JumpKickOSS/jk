@@ -578,6 +578,11 @@ func (c *client) cmdSelectiveRun(ctx context.Context, inv *args.Invocation) int 
 		con.Close()
 		return tui.ExitOK
 	}
+	if verb == "test" && inv.IsSet("tests") && len(r.Tests) == 0 {
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Selective", "The change reaches no test: nothing to test"))
+		con.Close()
+		return tui.ExitOK
+	}
 	var ids []string
 	for _, m := range r.Members {
 		ids = append(ids, m.Member)
@@ -586,10 +591,6 @@ func (c *client) cmdSelectiveRun(ctx context.Context, inv *args.Invocation) int 
 	con.Close()
 	argv := []string{verb, "-m", strings.Join(ids, ",")}
 	if verb == "test" && inv.IsSet("tests") {
-		if len(r.Tests) == 0 {
-			fmt.Fprintln(c.stdout, "No affected tests: nothing to test")
-			return tui.ExitOK
-		}
 		var sel []string
 		for _, t := range r.Tests {
 			sel = append(sel, t.Container)
