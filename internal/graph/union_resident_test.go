@@ -13,6 +13,9 @@ import (
 // written: the merge of these segments held 18 MiB of them at once against a 4 MiB budget. Now
 // every pass reads in order and is paced by what is resident.
 func TestUnionHoldsSegmentsWithinBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: measures the resident set over a 400,000-edge build")
+	}
 	if !residentReadable() {
 		t.Skip("the file-backed resident set is read on Linux only")
 	}

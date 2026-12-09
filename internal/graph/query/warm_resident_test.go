@@ -28,8 +28,13 @@ func fileResident(f *os.File) (int64, bool) {
 // a service warms on every new graph) reads the file summaries the base was written with, not
 // every file's edges and the ids they name: it held 29 MiB of this base's pages at once when it
 // did (letting them go every 512 files), and about 3 now (the file nodes, the summaries, code
-// pages). On jk's Java tree that scan held 75-139 MiB for 0.2 s after every new base.
-func TestCodeFilesReadNoEdgesOfAMappedBase(t *testing.T) {
+// pages). On jk's Java tree that scan held 75-139 MiB for 0.2 s after every new base. The gate
+// holds the cause structurally (internal/graph's TestCodeFilesReadNoEdgesOfAMappedBase: the index
+// is computed with the edge sections unreadable); this measures the resident set.
+func TestCodeFilesHoldFewPagesOfAMappedBase(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: measures the resident set over a 450,000-edge base")
+	}
 	statm, err := os.Open("/proc/self/statm")
 	if err != nil {
 		t.Skip("the file-backed resident set is read on Linux only")
