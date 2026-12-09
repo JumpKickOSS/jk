@@ -3,17 +3,43 @@ package pgwasm
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
+// cacheDir is wazero's compiled code, shared by every test's parser: the module compiles once per
+// test process (about 2.5 s under the race detector), not once per parser.
+var cacheDir string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "pgwasm-cache-")
+	if err != nil {
+		panic(err)
+	}
+	cacheDir = dir
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// TestParse: trees, syntax errors with their byte offset, the statement split, and a NUL byte
+// refused before the module is loaded.
 func TestParse(t *testing.T) {
-	p := New(Config{})
+	p := New(Config{CacheDir: cacheDir})
 	defer p.Close()
 	ctx := context.Background()
+	if _, err := p.Parse(ctx, "SELECT 1\x00"); err == nil {
+		t.Fatal("a NUL byte parsed")
+	}
+	if p.Loaded() {
+		t.Error("a refused input loaded the module")
+	}
 	cases := []struct {
 		sql, want string // want: a substring of the tree, or of the error with "!" first
 	}{
@@ -37,14 +63,10 @@ func TestParse(t *testing.T) {
 			t.Errorf("Parse(%q) = %s, %v; want %s", c.sql, tree, err, c.want)
 		}
 	}
-}
 
-// TestSyntaxErrorOffset: the cursor is a byte offset in the statement, multi-byte text before it.
-func TestSyntaxErrorOffset(t *testing.T) {
-	p := New(Config{})
-	defer p.Close()
+	// The cursor is a byte offset in the statement, multi-byte text before it.
 	sql := "SELECT 'ééé' FROM WHERE"
-	_, err := p.Parse(context.Background(), sql)
+	_, err := p.Parse(ctx, sql)
 	var se *SyntaxError
 	if !errors.As(err, &se) {
 		t.Fatalf("got %v", err)
@@ -52,30 +74,16 @@ func TestSyntaxErrorOffset(t *testing.T) {
 	if se.Offset != strings.Index(sql, "WHERE") {
 		t.Errorf("offset %d, want %d", se.Offset, strings.Index(sql, "WHERE"))
 	}
-}
 
-func TestSplit(t *testing.T) {
-	p := New(Config{})
-	defer p.Close()
-	got, err := p.Split(context.Background(), "SELECT 1; CREATE FUNCTION f() RETURNS int AS $$ SELECT 1; $$ LANGUAGE sql;")
+	got, err := p.Split(ctx, "SELECT 1; CREATE FUNCTION f() RETURNS int AS $$ SELECT 1; $$ LANGUAGE sql;")
 	if err != nil || len(got) != 2 || got[0] != (Statement{0, 8}) {
-		t.Fatalf("got %v %v", got, err)
-	}
-}
-
-func TestNUL(t *testing.T) {
-	p := New(Config{})
-	if _, err := p.Parse(context.Background(), "SELECT 1\x00"); err == nil {
-		t.Fatal("a NUL byte parsed")
-	}
-	if p.Loaded() {
-		t.Error("a refused input loaded the module")
+		t.Fatalf("split: got %v %v", got, err)
 	}
 }
 
 // TestIdleUnload: instances and the compiled module go after the idle time, and come back.
 func TestIdleUnload(t *testing.T) {
-	p := New(Config{Idle: 50 * time.Millisecond})
+	p := New(Config{CacheDir: cacheDir, Idle: 50 * time.Millisecond})
 	defer p.Close()
 	if p.Loaded() {
 		t.Fatal("loaded before the first parse")
@@ -96,14 +104,14 @@ func TestIdleUnload(t *testing.T) {
 	if _, err := p.Parse(context.Background(), "SELECT 2"); err != nil {
 		t.Fatal(err)
 	}
-	if s := p.Stats(); s.Compiles != 2 {
+	if s := p.Stats(); s.Compiles != 2 { // loads: the second from the compiled code in cacheDir
 		t.Errorf("compiles %d, want 2", s.Compiles)
 	}
 }
 
 // TestRetire: an instance whose memory grew past the bound is closed, not reused.
 func TestRetire(t *testing.T) {
-	p := New(Config{Idle: -1, Retire: 4 << 20})
+	p := New(Config{CacheDir: cacheDir, Idle: -1, Retire: 4 << 20})
 	defer p.Close()
 	big := "SELECT " + strings.Repeat("1,", 1<<15) + "1"
 	if _, err := p.Parse(context.Background(), big); err != nil {
@@ -118,13 +126,14 @@ func TestRetire(t *testing.T) {
 }
 
 // TestDeep: nesting deep enough to exhaust a stack is an error (PostgreSQL's own check, or a
-// trap of the instance, which is then closed), and the parser goes on.
+// trap of the instance, which is then closed), and the parser goes on. The second is a trap from
+// 1<<14 terms on.
 func TestDeep(t *testing.T) {
-	p := New(Config{Idle: -1})
+	p := New(Config{CacheDir: cacheDir, Idle: -1})
 	defer p.Close()
 	for _, sql := range []string{
 		"SELECT " + strings.Repeat("(", 50000) + "1" + strings.Repeat(")", 50000),
-		"SELECT " + strings.Repeat("1 + ", 1<<20) + "1",
+		"SELECT " + strings.Repeat("1 + ", 1<<16) + "1",
 	} {
 		if _, err := p.Parse(context.Background(), sql); err == nil {
 			t.Errorf("a %d-byte nest parsed", len(sql))
@@ -138,7 +147,7 @@ func TestDeep(t *testing.T) {
 }
 
 func TestConcurrent(t *testing.T) {
-	p := New(Config{Instances: 3, Idle: -1})
+	p := New(Config{CacheDir: cacheDir, Instances: 3, Idle: -1})
 	defer p.Close()
 	var wg sync.WaitGroup
 	errs := make(chan error, 64)
@@ -168,9 +177,11 @@ func TestModuleSum(t *testing.T) {
 	}
 }
 
-// TestCacheDir: a second parser over the same cache directory loads the compiled code.
+// TestCacheDir: a parser over a cache directory leaves the compiled code there (it compiled it,
+// or an earlier test's parser did); a second parser over it loads that code and writes nothing.
 func TestCacheDir(t *testing.T) {
-	dir := t.TempDir()
+	dir := cacheDir
+	var written map[string]time.Time
 	for i := range 2 {
 		p := New(Config{CacheDir: dir})
 		if _, err := p.Parse(context.Background(), "SELECT 1"); err != nil {
@@ -178,6 +189,28 @@ func TestCacheDir(t *testing.T) {
 		}
 		t.Logf("run %d: %v", i, p.Stats().Compile)
 		p.Close()
+		files := map[string]time.Time{}
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			info, err := d.Info()
+			if err == nil {
+				files[path] = info.ModTime()
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if len(files) == 0 {
+				t.Fatal("no compiled code in the cache directory")
+			}
+			written = files
+		} else if !maps.EqualFunc(files, written, time.Time.Equal) {
+			t.Fatalf("the second parser wrote to the cache: %v, then %v", written, files)
+		}
 	}
 }
 
