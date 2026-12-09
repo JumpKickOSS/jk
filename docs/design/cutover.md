@@ -36,7 +36,9 @@ same 43 modules as at `03bfc09a32` (`cutover/modules.txt`); `[test-dependencies]
 Two heavy edges are worth cutting later: `server/pack-host` depends on `clients/cli` (89.5k main
 lines) only for `cc.jumpkick.cli.bsp.BspAnswers`, and `server/engine` on `clients/web` (22k lines of
 dashboard assets). Cut on 2026-12-09: the BSP answers moved into `server/pack-host`
-(`cc.jumpkick.pack.BspAnswers`) and `clients/cli` and `clients/cli-terminal` were deleted.
+(`cc.jumpkick.pack.BspAnswers`) and `clients/cli` and `clients/cli-terminal` were deleted. Then `clients/web`
+and every main class the pack host cannot reach went: the old resident engine (`EngineMain`, its
+server, HTTP and MCP fronts, verbs, jobs, journal and workspace pipeline), 737 classes.
 
 ### 1.2 Size
 
