@@ -10,14 +10,43 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
 
+// openOwnChild starts a child of this test binary and opens it by pid with the rights a process
+// tree needs (a job object's assignment, a kill): a de-elevated token whose default DACL still
+// granted only the Administrators group (deny-only in it) would make the process it starts
+// unreachable by pid to itself.
+func openOwnChild() int {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), testChildEnv+"=sleep")
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "start:", err)
+		return 6
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, uint32(cmd.Process.Pid))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "OpenProcess(own child):", err)
+		return 7
+	}
+	windows.CloseHandle(h)
+	return 0
+}
+
 const testChildEnv = "JK_OSFILE_TEST_CHILD"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(testChildEnv) != "probe" {
+	switch os.Getenv(testChildEnv) {
+	case "probe":
+	case "sleep":
+		time.Sleep(20 * time.Second)
+		os.Exit(0)
+	case "open-child":
+		os.Exit(openOwnChild())
+	default:
 		os.Exit(m.Run())
 	}
 	if IsElevated() {
@@ -230,5 +259,24 @@ func TestDeElevatedTokenAndHighLabel(t *testing.T) {
 	childOwner, _, err := sd2.Owner()
 	if err != nil || !windows.EqualSid(childOwner, me) {
 		t.Fatalf("child file owner %v (%v), want user %v", childOwner, err, me)
+	}
+}
+
+// A process started with the de-elevated token can open by pid the processes it starts itself
+// (jkd puts each child in a job object that way, and a client stops jkd by pid).
+func TestDeElevatedChildOpensItsOwnChildren(t *testing.T) {
+	if !IsElevated() {
+		t.Skip("requires an elevated Windows session")
+	}
+	tok, err := DeElevatedToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tok.Close()
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), testChildEnv+"=open-child")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok)}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("de-elevated child: %v\n%s", err, out)
 	}
 }

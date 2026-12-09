@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -74,8 +75,50 @@ func MakeOwnerOnly(path string, dir bool) error {
 	if err != nil {
 		return err
 	}
-	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, sid, nil, acl, nil)
+	// The DACL first: an owner may always rewrite it, and it then grants the right to take
+	// ownership, which what a file inherits need not (Modify does not). The owner is written only
+	// when it is someone else, so a file this user already owns needs no more than that.
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		return err
+	}
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	if owner, _, err := sd.Owner(); err == nil && owner != nil && windows.EqualSid(owner, sid) {
+		return nil
+	}
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, sid, nil, nil, nil)
+}
+
+// MkdirAllMine is os.MkdirAll whose new directories this user owns: an elevated process makes
+// BUILTIN\Administrators the owner of what it creates, and a jk home an elevated terminal made on
+// its first run would stay the group's. Their DACLs are left as they inherit.
+func MkdirAllMine(dir string) error {
+	var made []string
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(d); err == nil || filepath.Dir(d) == d {
+			break
+		}
+		made = append(made, d)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if len(made) == 0 || !IsElevated() {
+		return nil
+	}
+	me, err := currentUserSID()
+	if err != nil {
+		return err
+	}
+	for _, d := range made {
+		if err := windows.SetNamedSecurityInfo(d, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, me, nil, nil, nil); err != nil {
+			return fmt.Errorf("%s: owner: %w", d, err)
+		}
+	}
+	return nil
 }
 
 // IsElevated reports whether this process runs with an elevated Windows token (e.g., an elevated
@@ -113,9 +156,16 @@ func RestrictToElevated(path string) error {
 		labelSecurityInformation, nil, nil, nil, sacl)
 }
 
-// DeElevatedToken returns a Medium-integrity, unelevated primary token for this user when this
-// process is running elevated (and is not SYSTEM), or 0 when already unelevated. The caller must
-// Close a non-zero token once it has started its child process.
+// DeElevatedToken returns a primary token for this user without elevation when this process runs
+// elevated, or 0 when it does not (and for SYSTEM, which has no unelevated self to drop to). It is
+// what UAC gives the same user's unelevated processes: a LUA token (CreateRestrictedToken's
+// LUA_TOKEN: the Administrators group deny-only, the administrative privileges gone) at Medium
+// integrity, owning what it creates as the user, and with a default DACL granting the user and
+// SYSTEM: an elevated token's default DACL grants Administrators and SYSTEM only, so a process
+// started with it could not open by pid the processes it starts itself (a job object's
+// assignment, a kill), nor could the user's other unelevated processes open it. The caller passes
+// it as SysProcAttr.Token (CreateProcessAsUser: a restricted copy of the caller's own token needs
+// no privilege an elevated administrator lacks) and Closes it once the child has started.
 func DeElevatedToken() (windows.Token, error) {
 	if !IsElevated() {
 		return 0, nil
@@ -124,53 +174,67 @@ func DeElevatedToken() (windows.Token, error) {
 	if err != nil {
 		return 0, err
 	}
-	if me.String() == "S-1-5-18" {
-		// SYSTEM cannot meaningfully be de-elevated to a normal user.
+	if me.IsWellKnown(windows.WinLocalSystemSid) {
 		return 0, nil
 	}
 	var cur windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(),
 		windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_ADJUST_DEFAULT, &cur); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("open process token: %w", err)
 	}
 	defer cur.Close()
 
 	var lua windows.Token
-	r1, _, e1 := procCreateRestrictedTok.Call(
-		uintptr(cur),
-		uintptr(luaToken),
-		0, 0,
-		0, 0,
-		0, 0,
-		uintptr(unsafe.Pointer(&lua)),
-	)
-	if r1 == 0 {
-		return 0, e1
+	if r1, _, e1 := procCreateRestrictedTok.Call(uintptr(cur), luaToken, 0, 0, 0, 0, 0, 0,
+		uintptr(unsafe.Pointer(&lua))); r1 == 0 {
+		return 0, fmt.Errorf("CreateRestrictedToken: %w", e1)
 	}
-	med, err := windows.StringToSid("S-1-16-8192")
-	if err != nil {
-		lua.Close()
-		return 0, err
-	}
-	tml := windows.Tokenmandatorylabel{
-		Label: windows.SIDAndAttributes{
-			Sid:        med,
-			Attributes: windows.SE_GROUP_INTEGRITY,
-		},
-	}
-	if err := windows.SetTokenInformation(lua, windows.TokenIntegrityLevel,
-		(*byte)(unsafe.Pointer(&tml)), uint32(unsafe.Sizeof(tml))+windows.GetLengthSid(med)); err != nil {
-		lua.Close()
-		return 0, err
-	}
-	to := tokenOwner{Owner: me}
-	if err := windows.SetTokenInformation(lua, windows.TokenOwner,
-		(*byte)(unsafe.Pointer(&to)), uint32(unsafe.Sizeof(to))); err != nil {
+	if err := deElevate(lua, me); err != nil {
 		lua.Close()
 		return 0, err
 	}
 	return lua, nil
 }
+
+// deElevate gives the LUA token t Medium integrity, the user as default owner, and a default DACL
+// granting the user and SYSTEM full access.
+func deElevate(t windows.Token, me *windows.SID) error {
+	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
+	if err != nil {
+		return err
+	}
+	tml := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: medium, Attributes: windows.SE_GROUP_INTEGRITY}}
+	if err := windows.SetTokenInformation(t, windows.TokenIntegrityLevel,
+		(*byte)(unsafe.Pointer(&tml)), tml.Size()); err != nil {
+		return fmt.Errorf("token integrity level: %w", err)
+	}
+	to := tokenOwner{Owner: me}
+	if err := windows.SetTokenInformation(t, windows.TokenOwner,
+		(*byte)(unsafe.Pointer(&to)), uint32(unsafe.Sizeof(to))); err != nil {
+		return fmt.Errorf("token owner: %w", err)
+	}
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		return err
+	}
+	full := func(sid *windows.SID, kind windows.TRUSTEE_TYPE) windows.EXPLICIT_ACCESS {
+		return windows.EXPLICIT_ACCESS{AccessPermissions: windows.GENERIC_ALL, AccessMode: windows.GRANT_ACCESS,
+			Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: kind, TrusteeValue: windows.TrusteeValueFromSID(sid)}}
+	}
+	dacl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{full(me, windows.TRUSTEE_IS_USER), full(system, windows.TRUSTEE_IS_WELL_KNOWN_GROUP)}, nil)
+	if err != nil {
+		return err
+	}
+	td := tokenDefaultDacl{DefaultDacl: dacl}
+	if err := windows.SetTokenInformation(t, windows.TokenDefaultDacl,
+		(*byte)(unsafe.Pointer(&td)), uint32(unsafe.Sizeof(td))); err != nil {
+		return fmt.Errorf("token default DACL: %w", err)
+	}
+	return nil
+}
+
+// tokenDefaultDacl is TOKEN_DEFAULT_DACL, which x/sys/windows does not declare.
+type tokenDefaultDacl struct{ DefaultDacl *windows.ACL }
 
 // OpenToOthers is what the POSIX checks of a mode's group and other bits are on Windows: nil when
 // path's owner is this user (or the token's default owner), BUILTIN\Administrators or SYSTEM, and
