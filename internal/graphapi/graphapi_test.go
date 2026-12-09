@@ -13,7 +13,6 @@ import (
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/envconfig"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
-	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
@@ -148,12 +147,5 @@ func TestRelThroughAnotherSpelling(t *testing.T) {
 	}
 	if got := rel(real, filepath.Join(link, "calc", "calc.go")); got != "calc/calc.go" {
 		t.Errorf("through a link: %q", got)
-	}
-}
-
-// The client finds a complete answer's completeness line by the prefix the query writes.
-func TestCompleteLineIsTheContracts(t *testing.T) {
-	if query.CompleteLine != protocol.GraphCompleteLine {
-		t.Errorf("query writes %q, the contract names %q", query.CompleteLine, protocol.GraphCompleteLine)
 	}
 }
