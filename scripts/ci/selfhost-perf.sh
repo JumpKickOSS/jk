@@ -84,7 +84,7 @@ short=$(git rev-parse --short "$tip")
 if [ "$range" = "$tip" ]; then
   span="$short (no earlier run recorded)"
 else
-  span="$(git rev-parse --short "$since")..$short, $count commits"
+  span="$(git rev-parse --short "$since")..$short, $count commit$([ "$count" = 1 ] || echo s)"
 fi
 
 run="$dir/runs/$(date -u +%Y%m%dT%H%M%SZ)-$short"

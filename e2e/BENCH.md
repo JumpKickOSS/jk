@@ -10503,3 +10503,35 @@ Proofs. The interface token of an action input made constant (`internal/pack/exe
 of the tree". `selfhost.noop.wall`'s max lowered to 0.01 s in a copy of the budgets
 (`JK_PERF_BUDGETS`): the batch run fails "over budget by 1172.3%" and ends "FAILED over
 275a1141..64a8c6a7, 8 commits: the regression is among these commits".
+
+## Branch `tk-ci-scripts`: the gate's batch tier, and the self-host floor after the Java cut (2026-12-09, JK-H988W, JK-XS6Z7, JK-84K1E)
+
+**The floor.** After the Java tree's cut to 46 modules, `TestSelfHostJavaTree` on the 24-thread
+workstation (branch `gate-java-10c`'s measurement): cold 23.0–23.5 s, ABI edit 6.2–6.9 s (29.5 s
+and 7.4 s before the cut). No budget in `e2e/perf-budgets.toml` was moved: `selfhost.cold.wall`
+stays 48 s and `selfhost.abi-edit.wall` 14 s, about twice the floor.
+
+**`selfhost-perf.sh`'s three paths**, a scratch `JK_SELFHOST_PERF_DIR`, under the heavy and
+self-host locks, the workstation shared with other agents:
+- the first run, no recorded tip (`gate.sh --tier batch perf` on `860e293a`, load 25 at its start,
+  70 s): "covers 860e293a (no earlier run recorded)", every budget ok, `last-tip` written
+  (cold 30.5 s at load 23, ABI edit 9.25 s);
+- a failing run on the next commit with `selfhost.noop.wall`'s max at 0.01 s in a copy of the
+  budgets (`JK_PERF_BUDGETS`): "FAILED over 860e293a..8cbeac7a, 1 commits", `last-tip` unchanged;
+- the same commit with the real budgets (load 5.6, 62 s): passed over the same range, `last-tip`
+  moved to `8cbeac7a`. Cold 25.2 s and 1,919 MiB tree peak, no-op 0.12 s, body edit 0.21 s, body
+  edit after the idle-out 1.52 s, ABI edit 6.9 s and 1,306 MiB.
+
+`perfgate -measured` printed those 9 rows and "43 other budgets were not measured by this run".
+
+**The unit packages without `-short`** (`scripts/ci/units.sh`, the daily `units` job), on the
+workstation under the heavy lock: 82 packages pass in 78 s at load 15–30 (`internal/graphsvc` 75 s,
+`internal/graph` 36 s). `TestAnswersEqualOnTree` (35 s) and `TestSyntacticRecallOnRepository` (22 s;
+methods recall 90.8 %, precision 76.1 %; functions 99.0 % / 97.8 %) pass.
+
+**The quarantine file.** A flaky class in a scratch copy of the tree (failing every other attempt):
+after its second pass on a re-run, the pinned jk wrote `packs/java/jvm/.jk/test/quarantine.toml`
+while `packtests` itself was green (jk test rc 0). With main's scripts the gate failed "the gate
+changed the working tree: ?? packs/java/jvm/.jk/test/"; now `java-pack-tests.sh` prints "the pinned
+jk quarantined flaky classes …: cc.jumpkick.host.QuarantineProbeTest; removed …" and the gate
+passes; a planted file is removed before the run, named the same way.
