@@ -31,7 +31,10 @@ import (
 // bin is where TestMain built the binaries ("" when go is missing).
 var bin string
 
-// binEnv, when set, names a directory already holding the binaries; TestMain builds none.
+// binEnv, when set, names a directory already holding the binaries: a child test binary's of this
+// package's own tests (the parent built them), or binaries cross-built for a machine with no Go
+// (scripts/ci/remote-windows.sh). TestMain builds none and needs no go on PATH; a test that runs
+// a Go build of its own needs one all the same.
 const binEnv = "JK_E2E_BIN"
 
 func TestMain(m *testing.M) {
@@ -48,7 +51,8 @@ func TestMain(m *testing.M) {
 		_ = flag.Set("test.parallel", "1024")
 	}
 	os.Exit(func() int {
-		if _, err := exec.LookPath("go"); err != nil {
+		prebuilt := os.Getenv(binEnv)
+		if _, err := exec.LookPath("go"); err != nil && prebuilt == "" {
 			fmt.Println("e2e: no go binary on PATH; every test skips")
 			return m.Run()
 		}
@@ -64,9 +68,9 @@ func TestMain(m *testing.M) {
 			return 1
 		}
 		defer stop()
-		if d := os.Getenv(binEnv); d != "" {
-			bin = d // a child test binary of this package's own tests: the parent built them
-			return m.Run()
+		if prebuilt != "" {
+			bin = prebuilt
+			return runTests(m)
 		}
 		dir, err := os.MkdirTemp("", "jk-e2e-bin-")
 		if err != nil {
