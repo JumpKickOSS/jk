@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# The self-host performance run: jk's Java tree built through jkd in TestSelfHostJavaTree's
+# performance mode (cold build, warm and settled no-ops, body and ABI edits, the no-op and body
+# edit after the host idled out), each step's wall and memory peaks held to e2e/perf-budgets.toml
+# by e2e/perfgate. The merge gate (gate.sh's selfhost stage) runs the same tree's correctness legs
+# beside its other lanes and judges no timing; this runs once per batch of merges, and before a
+# release, on a quiet machine (nothing else building), with the Java pack assembled in packs/java.
+#
+#   scripts/ci/selfhost-perf.sh [<since>]
+#
+# The run measures HEAD and names the commits it covers: <since>..HEAD, where <since> is the
+# commit the last passing run measured (kept in the run directory) unless given. A failure says a
+# regression is among those commits; the recorded tip moves only on a pass, so the next run still
+# covers them.
+#
+# The variables (each optional):
+#   JK_SELFHOST_PERF_DIR    where the runs are kept: last-tip, and runs/<time>-<tip>/ with the
+#                           range, the test's log, the metrics and the verdict (default
+#                           /var/tmp/jk-selfhost-perf)
+#   JK_PERF_BUDGETS         the budgets file (default e2e/perf-budgets.toml)
+#   JK_PERF_SCALE           multiplies the walls' budgets (a machine slower than the workstation
+#                           they were set on)
+#   JK_GATE_SELFHOST_LOCK   a file the run holds with flock (a machine that runs several gates)
+#
+# No installed jk is ever run: ~/.jk/bin is taken out of PATH, the test gives every jk and jkd a
+# private home. JK_FORGE_CLI=0.
+set -uo pipefail
+cd "$(dirname "$0")/../.." || exit 2
+root=$(pwd)
+
+dir="${JK_SELFHOST_PERF_DIR:-/var/tmp/jk-selfhost-perf}"
+budgets="${JK_PERF_BUDGETS:-$root/e2e/perf-budgets.toml}"
+for d in "$dir" "$budgets"; do
+  case "$d" in
+  /*) ;;
+  *) echo "selfhost-perf: $d must be an absolute path" >&2; exit 2 ;;
+  esac
+done
+[ -f "$budgets" ] || { echo "selfhost-perf: no budgets file $budgets" >&2; exit 2; }
+if [ ! -f packs/java/describe.json ]; then
+  echo "selfhost-perf: the Java pack is not assembled in packs/java (JK_PACK_BUILD_HOME=<dir> packs/java/assemble.sh)" >&2
+  exit 2
+fi
+# What is measured is HEAD: a changed tracked file would be measured under HEAD's name.
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "selfhost-perf: the working tree has uncommitted changes; the run measures a commit" >&2
+  git status --short --untracked-files=no >&2
+  exit 2
+fi
+
+tip=$(git rev-parse HEAD)
+since="${1:-}"
+if [ -z "$since" ] && [ -f "$dir/last-tip" ]; then
+  since=$(cat "$dir/last-tip")
+fi
+range="$tip"
+if [ -n "$since" ]; then
+  if ! since=$(git rev-parse --verify --quiet "$since^{commit}"); then
+    echo "selfhost-perf: ${1:-$dir/last-tip} names no commit here" >&2
+    exit 2
+  fi
+  if ! git merge-base --is-ancestor "$since" "$tip"; then
+    base=$(git merge-base "$since" "$tip")
+    echo "selfhost-perf: $(git rev-parse --short "$since") is not an ancestor of HEAD; covering from their merge base $(git rev-parse --short "$base")"
+    since=$base
+  fi
+  range="$since..$tip"
+fi
+covered() {
+  if [ "$range" = "$tip" ]; then
+    git log -1 --oneline "$tip"
+  else
+    git log --oneline --first-parent "$range"
+  fi
+}
+count=$(covered | wc -l)
+short=$(git rev-parse --short "$tip")
+if [ "$range" = "$tip" ]; then
+  span="$short (no earlier run recorded)"
+else
+  span="$(git rev-parse --short "$since")..$short, $count commits"
+fi
+
+run="$dir/runs/$(date -u +%Y%m%dT%H%M%SZ)-$short"
+mkdir -p "$run"
+tmp="${RUNNER_TEMP:-/var/tmp}/jk-sh-perf.$$" # short: sockets are made under it
+mkdir -p "$tmp"
+trap 'rm -rf "$tmp"' EXIT
+covered >"$run/range.txt"
+
+export JK_FORGE_CLI=0
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v "^$HOME/\.jk" | paste -sd: -)
+export PATH
+unset JK_HOME JK_STORE_DIR JK_M2_LOCAL
+
+load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || uptime 2>/dev/null || true; }
+echo "selfhost-perf: covers $span:"
+sed 's/^/  /' "$run/range.txt"
+echo "selfhost-perf: load $(load), $(date +%T), run kept in $run"
+
+lock=()
+if [ -n "${JK_GATE_SELFHOST_LOCK:-}" ]; then lock=(flock "$JK_GATE_SELFHOST_LOCK"); fi
+start=$(date +%s)
+rc=0
+env TMPDIR="$tmp" JK_E2E_SELFHOST=1 JK_E2E_SELFHOST_PERF=1 JK_E2E_NETWORK=1 \
+  JK_E2E_METRICS="$run/metrics.jsonl" "${lock[@]}" \
+  go test ./e2e -count=1 -run 'TestSelfHostJavaTree$' -v -timeout 40m >"$run/test.log" 2>&1 </dev/null || rc=$?
+echo "selfhost-perf: test rc=$rc, $(($(date +%s) - start)) s, load $(load)"
+if [ "$rc" -ne 0 ]; then
+  grep -hE '^[[:space:]]*--- FAIL: |_test\.go:[0-9]+: ' "$run/test.log" | tail -n 30 | sed 's/^/  /'
+fi
+# The budgets, judged whether or not the test passed: a step that ran was measured.
+prc=0
+if [ -s "$run/metrics.jsonl" ]; then
+  go run ./e2e/perfgate -budgets "$budgets" "$run/metrics.jsonl" >"$run/perfgate.txt" 2>&1 || prc=$?
+else
+  echo "no metrics were recorded" >"$run/perfgate.txt"
+  prc=1
+fi
+cat "$run/perfgate.txt"
+
+if [ "$rc" -ne 0 ] || [ "$prc" -ne 0 ]; then
+  echo "selfhost-perf: FAILED over $span: the regression is among these commits (run in $run)" | tee "$run/verdict"
+  exit 1
+fi
+echo "$tip" >"$dir/last-tip"
+echo "selfhost-perf: passed over $span (run in $run)" | tee "$run/verdict"

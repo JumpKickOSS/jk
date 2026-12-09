@@ -29,16 +29,27 @@ import (
 // manifest put into this jk's format by the test-only translator (e2e/jktree) and locked by this jk (`jk lock`, offline
 // from private stores holding a copy of every package the source's jk-lock.toml names; that file is
 // the Java-only jk's and only says what to copy), `jk build -S` green over every
-// member the pack supports (the IntelliJ plugin is reported, not built), then a no-op, then a
-// body edit in shared/host that recompiles that member alone.
+// member the pack supports (the IntelliJ plugin is reported, not built), then a no-op from the
+// plan cache, a body edit in shared/host that recompiles that member alone, and an ABI edit there
+// that recompiles its dependents.
 //
 // Opt-in, since it compiles about 6,000 files: JK_E2E_SELFHOST=1 (the default tree, this
-// repository's packs/java/jvm) or JK_E2E_SELFHOST=<a Java tree>. Walls are logged (-v).
+// repository's packs/java/jvm) or JK_E2E_SELFHOST=<a Java tree>. Two modes:
+//
+//   - by default the correctness legs alone, as the merge gate runs it beside other work: walls
+//     are logged (-v) and nothing is measured;
+//   - JK_E2E_SELFHOST_PERF=1, the performance run (scripts/ci/selfhost-perf.sh, on a quiet
+//     machine): also the settled no-op (3 s after the warm one) and, after the host idled out
+//     (forced to 15 s), a no-op and a body edit; every step's wall and memory peaks recorded as
+//     metrics for e2e/perfgate.
 func TestSelfHostJavaTree(t *testing.T) {
 	src := os.Getenv("JK_E2E_SELFHOST")
 	if src == "" {
 		t.Skip("set JK_E2E_SELFHOST=1 (or a Java tree) to build the pack's Java tree through jkd")
 	}
+	// JK_E2E_SELFHOST_GRAPH=1 is a measurement of its own (below), so a performance run.
+	graphMode := os.Getenv("JK_E2E_SELFHOST_GRAPH") == "1"
+	perf := os.Getenv("JK_E2E_SELFHOST_PERF") == "1" || graphMode
 	src = selfHostTree(t, src)
 	if _, err := os.Stat(filepath.Join(src, "jk-lock.toml")); err != nil {
 		t.Skipf("%s holds no jk-lock.toml: %v", src, err)
@@ -51,13 +62,16 @@ func TestSelfHostJavaTree(t *testing.T) {
 		}
 		return s
 	})
-	// The host idles out after 15 s (not 10 minutes) so the steps after an idle-out are measured:
+	// In the performance run the host idles out after 15 s (not 10 minutes) so the steps after an
+	// idle-out are measured (the plan cache after an idle-out is proven in the gate by
+	// TestJavaPlanCacheAfterIdleOut):
 	// they come last, after the warm edits, since in production the host (which, in the Java
 	// pack's jk-java, is also the compiler) stays 10 minutes, as the Java-only jk's compiler did,
 	// and an edit loop runs warm. After the idle-out: a no-op (from the plan cache, no JVM) and a
 	// body edit, which starts the host again (the Java-only jk's after its own idle-out: 2.7–2.9 s).
-	// JK_E2E_SELFHOST_KEEP_HOST=1 keeps the host (its 10 minutes) and leaves those steps out.
-	keepHost := os.Getenv("JK_E2E_SELFHOST_KEEP_HOST") == "1"
+	// JK_E2E_SELFHOST_KEEP_HOST=1 keeps the host (its 10 minutes) and leaves those steps out; the
+	// correctness run always does.
+	keepHost := !perf || os.Getenv("JK_E2E_SELFHOST_KEEP_HOST") == "1"
 	if !keepHost {
 		e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=15000")
 	}
@@ -129,7 +143,14 @@ func TestSelfHostJavaTree(t *testing.T) {
 		t.Fatalf("first build: %s", r)
 	}
 	t.Logf("cold build (host and workers started, nothing cached): %v; %s", r.wall, rss.done())
-	rss.record(t, "selfhost.cold", r.wall)
+	// record writes a step's metrics in the performance run; the correctness run's walls are in
+	// its log lines alone, so no perf gate ever judges a run made beside other work.
+	record := func(s *treeSampler, step string, wall time.Duration) {
+		if perf {
+			s.record(t, step, wall)
+		}
+	}
+	record(rss, "selfhost.cold", r.wall)
 	if memSnap {
 		t.Logf("cold build: host peak %d MiB", stopPeak()>>20)
 		if h := javaHostQuiet(e); h > 0 {
@@ -173,7 +194,6 @@ func TestSelfHostJavaTree(t *testing.T) {
 	// JK_E2E_SELFHOST_GRAPH=1: a graph question after the cold build, then the linker's idle drop,
 	// so every later build's stale-anchor refresh starts from no linker in memory; each build's
 	// figure then includes the 15 s after it, when that refresh runs.
-	graphMode := os.Getenv("JK_E2E_SELFHOST_GRAPH") == "1"
 	// The steps after the graph question are measured with a graph in jkd: their own metrics
 	// (selfhost.graph.<step>), not the no-graph run's the perf job holds.
 	step := func(name string) string {
@@ -221,17 +241,19 @@ func TestSelfHostJavaTree(t *testing.T) {
 		// change the next job's planning inputs.
 		t.Errorf("the warm no-op was planned again (%q), not answered from the plan cache", planLabel(t, r.stdout))
 	}
-	rss.record(t, step("noop"), r.wall)
-	// The same no-op once the cold build's last writes are well past any racy window: the steady
-	// state a developer's next build meets.
-	time.Sleep(3 * time.Second)
-	rss = sampleTree(e.home)
-	r = e.jk(tree, "-O", "jsonl", "build", "-S")
-	if r.code != 0 || outcomeOf(t, r.stdout)["noop"] == nil {
-		t.Fatalf("the settled no-op is not a no-op:\n%s", tail(r.stdout, 20))
+	record(rss, step("noop"), r.wall)
+	if perf {
+		// The same no-op once the cold build's last writes are well past any racy window: the
+		// steady state a developer's next build meets.
+		time.Sleep(3 * time.Second)
+		rss = sampleTree(e.home)
+		r = e.jk(tree, "-O", "jsonl", "build", "-S")
+		if r.code != 0 || outcomeOf(t, r.stdout)["noop"] == nil {
+			t.Fatalf("the settled no-op is not a no-op:\n%s", tail(r.stdout, 20))
+		}
+		t.Logf("settled no-op (3 s later): %v, plan %q; %s", r.wall, planLabel(t, r.stdout), rss.done())
+		record(rss, step("noop-settled"), r.wall)
 	}
-	t.Logf("settled no-op (3 s later): %v, plan %q; %s", r.wall, planLabel(t, r.stdout), rss.done())
-	rss.record(t, step("noop-settled"), r.wall)
 
 	hashing := filepath.Join(tree, "shared/host/src/main/java/cc/jumpkick/host/Hashing.java")
 	b, err := os.ReadFile(hashing)
@@ -246,7 +268,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	afterBuild()
 	t.Logf("body edit in shared/host: %v; %s", r.wall, rss.done())
-	rss.record(t, step("body-edit"), r.wall)
+	record(rss, step("body-edit"), r.wall)
 	if compiled := compiledMembers(t, r.stdout); len(compiled) != 1 || compiled[0] != "shared/host" {
 		t.Errorf("a body edit in shared/host compiled %v, want [shared/host] (every other compile reads it by interface)", compiled)
 	}
@@ -262,13 +284,13 @@ func TestSelfHostJavaTree(t *testing.T) {
 	compiled := compiledMembers(t, r.stdout)
 	afterBuild()
 	t.Logf("ABI edit in shared/host (%d compiles): %v; %s", len(compiled), r.wall, rss.done())
-	rss.record(t, step("abi-edit"), r.wall)
+	record(rss, step("abi-edit"), r.wall)
 	if len(compiled) < 40 {
 		t.Errorf("an ABI edit in shared/host recompiled %d members, want most of the tree", len(compiled))
 	}
 	// After the host idled out: the no-op planned from jkd's plan cache with no JVM started, then a
 	// body edit that starts the host again.
-	if keepHost && os.Getenv("JK_E2E_SELFHOST_SETTLED") == "1" {
+	if perf && keepHost && os.Getenv("JK_E2E_SELFHOST_SETTLED") == "1" {
 		// The host kept (its 10 minutes) and left idle 40 s, past its settle (it closes its idle
 		// processor loaders 25 s after the build's trim): its resident set then, and a body edit
 		// on the settled host.
@@ -288,7 +310,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 			t.Fatalf("build after a body edit on the settled host: %s", r)
 		}
 		t.Logf("body edit on the settled host: %v; %s", r.wall, rss.done())
-		rss.record(t, step("body-edit-settled"), r.wall)
+		record(rss, step("body-edit-settled"), r.wall)
 	}
 	if !keepHost {
 		selfHostNoopAfterIdle(t, e, tree, afterBuild)
@@ -301,7 +323,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 		}
 		afterBuild()
 		t.Logf("body edit after the host idled out: %v; %s", r.wall, rss.done())
-		rss.record(t, step("body-edit-after-idle"), r.wall)
+		record(rss, step("body-edit-after-idle"), r.wall)
 		if compiled := compiledMembers(t, r.stdout); len(compiled) != 1 || compiled[0] != "shared/host" {
 			t.Errorf("a body edit after the idle-out compiled %v, want [shared/host]", compiled)
 		}

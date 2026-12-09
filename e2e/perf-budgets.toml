@@ -152,7 +152,9 @@ metric = "selfhost.graph.body-edit-after-idle.jkd-peak"
 max = 200
 unit = "MiB"
 
-# jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST).
+# jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST=1 JK_E2E_SELFHOST_PERF=1:
+# scripts/ci/selfhost-perf.sh on a quiet machine once per batch of merges, and CI's self-host job;
+# the merge gate runs the correctness legs alone and records none of these).
 [[budget]]
 metric = "selfhost.cold.wall"
 max = 48.0

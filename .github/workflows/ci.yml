@@ -426,7 +426,8 @@ jobs:
           JK_E2E_NETWORK: "1"
         run: scripts/ci/e2e.sh --slow -v -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)|^TestRepository$|^TestCodeGraphOnRepository$'
 
-  # jk's own Java tree built through jkd (TestSelfHostJavaTree), its metrics held to
+  # jk's own Java tree built through jkd (TestSelfHostJavaTree in its performance mode, as
+  # scripts/ci/selfhost-perf.sh runs it on a quiet workstation), its metrics held to
   # e2e/perf-budgets.toml. A hosted runner is not the workstation the budgets were set on: the
   # same tree is built first by the Java-only jk the build home pins (TestSelfHostJavaOnly), and
   # the cold, ABI-edit and after-idle walls are held to those figures by the workstation budgets'
@@ -495,6 +496,7 @@ jobs:
         shell: bash
         env:
           JK_E2E_SELFHOST: "1"
+          JK_E2E_SELFHOST_PERF: "1"
           JK_E2E_NETWORK: "1"
           JK_E2E_METRICS: ${{ runner.temp }}/selfhost-metrics.jsonl
         run: |
