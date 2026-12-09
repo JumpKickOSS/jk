@@ -37,8 +37,8 @@ import org.jspecify.annotations.Nullable;
  * JVM of the suite running), within the same step: once, the failing classes only, at most
  * {@link #MAX_CLASSES} of them (more is not a race over a file, and the suite is reported failed
  * as it ran). A class that passes so is reported passed, its cases that had failed at attempt 2
- * and its class container {@code passedOnRerun}, with an info diagnostic naming it ({@link
- * #CODE}), never silently; and it is remembered beside the suite's class walls until its class
+ * and its class container {@code passedOnRerun}, with a warning naming it ({@link #CODE}): the
+ * suite shares state its author should know of, never silently; and it is remembered beside the suite's class walls until its class
  * files change. Later splits run the remembered classes together, in one JVM of their own beside
  * the others' (one after another, so they no longer overlap one another); a remembered class that
  * fails even so, and passes when run alone, runs apart from then on: after the others, with no
@@ -66,6 +66,7 @@ final class SplitRerun {
 
     private final CaseSpool spool;
     private final Consumer<String> info;
+    private final Consumer<String> warn;
     private final AtomicBoolean quiet;
     private final Path classes;
     private final @Nullable Path memo;
@@ -77,12 +78,20 @@ final class SplitRerun {
 
     /**
      * The rerun of the suite {@code spec} plans, its cases in {@code spool}, its test classes in
-     * the tree {@code classes}; {@code info} says what it did, and {@code quiet} is set while the
-     * rerun's output is dropped.
+     * the tree {@code classes}; {@code info} says what it did as an earlier run found (context),
+     * {@code warn} what this run found (classes that share state, which the suite's author should
+     * fix), and {@code quiet} is set while the rerun's output is dropped.
      */
-    SplitRerun(Map<String, Object> spec, CaseSpool spool, Path classes, Consumer<String> info, AtomicBoolean quiet) {
+    SplitRerun(
+            Map<String, Object> spec,
+            CaseSpool spool,
+            Path classes,
+            Consumer<String> info,
+            Consumer<String> warn,
+            AtomicBoolean quiet) {
         this.spool = spool;
         this.info = info;
+        this.warn = warn;
         this.quiet = quiet;
         this.classes = classes;
         String reads = J.str(spec, "readsFile");
@@ -193,11 +202,11 @@ final class SplitRerun {
         Set<String> fresh = new TreeSet<>(passed);
         fresh.removeAll(kept);
         if (!fresh.isEmpty())
-            info.accept(fresh.size() + (fresh.size() == 1 ? " test class" : " test classes")
+            warn.accept(fresh.size() + (fresh.size() == 1 ? " test class" : " test classes")
                     + " passed when run apart from the other test JVMs of this module: they share state outside the JVM"
                     + " (or are flaky); kept together from now on: " + String.join(", ", fresh));
         if (!raced.isEmpty())
-            info.accept(raced.size() + (raced.size() == 1 ? " test class" : " test classes")
+            warn.accept(raced.size() + (raced.size() == 1 ? " test class" : " test classes")
                     + " kept together failed beside the other test JVMs and passed alone; run apart from now on: "
                     + String.join(", ", raced));
         Map<String, Boolean> remembered = new TreeMap<>();

@@ -125,8 +125,9 @@ func TestJavaSplitRaceRunsApart(t *testing.T) {
 	if apart == nil {
 		t.Fatalf("first build: no java:test-run-apart diagnostic; diagnostics %v", b.diagnostics())
 	}
-	if apart.Severity != protocol.SeverityInfo || !strings.Contains(apart.Message, "Race") {
-		t.Errorf("first build: diagnostic %+v, want info naming the race class", apart)
+	// A class that passes only apart shares state the suite's author should fix: a warning.
+	if apart.Severity != protocol.SeverityWarning || !strings.Contains(apart.Message, "Race") {
+		t.Errorf("first build: diagnostic %+v, want a warning naming the race class", apart)
 	}
 	var retried int
 	for _, c := range b.cases() {

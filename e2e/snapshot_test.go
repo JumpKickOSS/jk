@@ -136,7 +136,8 @@ func TestJavaSnapshotNames(t *testing.T) {
 		t.Errorf("jk publish off the tag: want the refusal, got %s", r)
 	}
 	releaseGit(t, e, dir, "tag", "-a", "v1.2.3", "-m", "Release 1.2.3")
-	r := e.jk(dir, "build", "-S")
+	// Which version a build names is context, a note: the agent channel says it (a person, under -v).
+	r := e.jk(dir, "-O", "jsonl", "build", "-S")
 	if r.code != 0 || !strings.Contains(r.stdout+r.stderr, "Release 1.2.3 (tag v1.2.3)") {
 		t.Fatalf("jk build -S at the tag: %s", r)
 	}
@@ -150,7 +151,7 @@ func TestJavaSnapshotNames(t *testing.T) {
 
 	// A change at the tag builds a snapshot, and says why.
 	write(t, filepath.Join(dir, "notes.txt"), "wip\n")
-	if r := e.jk(dir, "build", "-S"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "HEAD is v1.2.3 but the tree differs from it, so this build is a snapshot") {
+	if r := e.jk(dir, "-O", "jsonl", "build", "-S"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "HEAD is v1.2.3 but the tree differs from it, so this build is a snapshot") {
 		t.Fatalf("jk build -S with a change at the tag: %s", r)
 	}
 	if r := e.jk(dir, "publish", "--dry-run", "-S", "-R", "https://example.invalid/maven/"); r.code != protocol.ExitConfig ||

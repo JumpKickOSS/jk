@@ -105,7 +105,7 @@ class SplitRerunTest {
         AtomicBoolean quiet = new AtomicBoolean();
         List<String> runs = new ArrayList<>();
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
-            SplitRerun first = new SplitRerun(spec, spool, classes, said::add, quiet);
+            SplitRerun first = new SplitRerun(spec, spool, classes, said::add, said::add, quiet);
             List<String> queue = List.of("a.GreenTest", "a.RaceTest");
             assertThat(first.split(queue)).isEqualTo(queue);
             int exit = first.run(queue, 2, (cs, n, id) -> {
@@ -127,7 +127,7 @@ class SplitRerunTest {
 
             runs.clear();
             said.clear();
-            SplitRerun next = new SplitRerun(spec, spool, classes, said::add, quiet);
+            SplitRerun next = new SplitRerun(spec, spool, classes, said::add, said::add, quiet);
             List<String> rest = next.split(queue);
             assertThat(rest).containsExactly("a.GreenTest");
             next.run(rest, 2, (cs, n, id) -> {
@@ -159,6 +159,7 @@ class SplitRerunTest {
                     spool,
                     classes,
                     s -> {},
+                    s -> {},
                     new AtomicBoolean());
             List<String> rest = r.split(List.of("a.GreenTest", "a.OtherTest", "a.RaceTest"));
             int exit = r.run(rest, 3, (cs, n, id) -> {
@@ -184,7 +185,7 @@ class SplitRerunTest {
         Map<String, Object> spec = J.obj("readsFile", reads.toString());
         List<String> said = new ArrayList<>();
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
-            SplitRerun r = new SplitRerun(spec, spool, classes, said::add, new AtomicBoolean());
+            SplitRerun r = new SplitRerun(spec, spool, classes, said::add, said::add, new AtomicBoolean());
             List<String> rest = r.split(List.of("a.GreenTest", "a.RaceTest"));
             int exit = r.run(rest, 2, (cs, n, id) -> {
                 if (cs.contains("a.RaceTest"))
@@ -202,7 +203,7 @@ class SplitRerunTest {
                     .containsExactlyEntriesOf(Map.of("a.RaceTest", true));
 
             List<String> runs = new ArrayList<>();
-            SplitRerun next = new SplitRerun(spec, spool, classes, said::add, new AtomicBoolean());
+            SplitRerun next = new SplitRerun(spec, spool, classes, said::add, said::add, new AtomicBoolean());
             next.run(next.split(List.of("a.GreenTest", "a.RaceTest")), 2, (cs, n, id) -> {
                 runs.add(cs + "x" + n);
                 return 0;
@@ -222,7 +223,7 @@ class SplitRerunTest {
         Map<String, Object> spec = J.obj("readsFile", tmp.resolve("reads.json").toString());
         List<String> said = new ArrayList<>();
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
-            SplitRerun r = new SplitRerun(spec, spool, classes, said::add, new AtomicBoolean());
+            SplitRerun r = new SplitRerun(spec, spool, classes, said::add, said::add, new AtomicBoolean());
             r.split(List.of("a.BrokenTest"));
             spool.add(J.obj("test", J.obj("container", List.of("a.BrokenTest"), "case", "b"), "outcome", "failed"));
             int exit = r.rerun(1, 3, false, (cs, n, id) -> {
@@ -240,7 +241,7 @@ class SplitRerunTest {
     @Test
     void offRunsNothingAgain(@TempDir Path tmp) throws Exception {
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
-            SplitRerun r = new SplitRerun(J.obj("rerunApart", false), spool, tmp, s -> {}, new AtomicBoolean());
+            SplitRerun r = new SplitRerun(J.obj("rerunApart", false), spool, tmp, s -> {}, s -> {}, new AtomicBoolean());
             spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
             assertThat(r.rerun(1, 2, false, (cs, n, id) -> {
                         throw new AssertionError("ran again");

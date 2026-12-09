@@ -204,7 +204,13 @@ final class CaseRun {
         List<String> sel = tags;
         SplitRerun.Runner again =
                 (c, n, id) -> runSplit(c, n, id, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, sel);
-        SplitRerun apart = new SplitRerun(spec, spool(), scan, s -> diagnostic("info", SplitRerun.CODE, s), quiet);
+        SplitRerun apart = new SplitRerun(
+                spec,
+                spool(),
+                scan,
+                s -> diagnostic("info", SplitRerun.CODE, s),
+                s -> diagnostic("warning", SplitRerun.CODE, s),
+                quiet);
         int exit;
         if (!split) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);

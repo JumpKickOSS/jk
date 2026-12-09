@@ -1337,7 +1337,7 @@ classes race on one file under `target/` when two JVMs run them at once (27 and 
 main's pack, every assertj test run measured). A suite that ran over two or more JVMs at once and
 failed now runs its failing classes (at most five; none after a hang or classes never run) once
 more in one JVM, alone, in the same step; a class that passes is reported passed at attempt 2 with
-an info diagnostic naming it (`java:test-run-apart`), counted on jk test's success line ("N test
+a warning naming it (`java:test-run-apart`), counted on jk test's success line ("N test
 containers passed only on a rerun") and in the record (`tests.passedOnRerun`, `jk history show`),
 and remembered beside the class walls to run apart from the start until its class files change; a
 class that fails again is reported once. `[java.test] rerun-apart = false` turns it off (keyed);

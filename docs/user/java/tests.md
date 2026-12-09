@@ -79,7 +79,7 @@ The test JVMs of a suite share the member's directory as their working directory
 (`target/out.txt`) can race when two JVMs run them at once; Surefire's single fork never does. When
 a suite split over several JVMs has failures, its failing classes (at most five) run once more in
 one JVM, with no other running, in the same step. A class that passes then is reported passed, and
-always said: an info diagnostic `java:test-run-apart` names it ("passed when run apart from the
+always said: a warning `java:test-run-apart` names it ("passed when run apart from the
 other test JVMs of this module: they share state outside the JVM (or are flaky); kept together
 from now on"), the success line counts it ("1 test container passed only on a rerun"), and
 `jk history show` counts its cases "passed on a rerun". Later runs keep such classes apart from the
