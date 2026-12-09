@@ -11,7 +11,7 @@ today.
 
 ## What was measured
 
-`protocol/envelope_bench_test.go`, five hot events in the new shape (`protocol/events.go`):
+`protocol/envelope_bench_test.go` (deleted once the decision was made), five hot events in the new shape (`protocol/events.go`):
 `step-progress`, `step-started`, `step-finished`, `output` (an 80-character test line) and the
 job-level `progress`. Each is measured two ways:
 
