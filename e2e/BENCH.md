@@ -10334,7 +10334,7 @@ at 5 Hz themselves (`e2e/graphburst_test.go`, test harness only) and record `<be
 |---|---|---|---|
 | `TestJavaTestsExactCost`, `ALONE` (te1, te2, te4; load 4.0-6.5) | 340 / 326 / 327 MiB | 11.6 / 11.6 / 12.0 s (longest stretch 2.6-2.8 s) | 145 / 146 MiB 20-30 s after the last question; 176 MiB over 20-110 s (te4) |
 | the same, at load 14-21 (te3, not evidence) | 377 MiB | 16.2 s | 184 MiB over 20-110 s |
-| `TestJavaRenameOnTree` (rn1, rn2; load 6-8) | 305 / 309 MiB | 8.0 / 7.6 s | 157 MiB 20-30 s after the rename; 214 over 20-110 s |
+| `TestJavaRenameOnTree` (rn1, rn2, rn3; load 5-8) | 305 / 309 / 317 MiB | 8.0 / 7.6 / 8.0 s | 157 MiB 20-30 s after the rename; 214 / 218 over 20-110 s (rn3: anon 119 → 187, file 30-31) |
 | `TestSelfHostJavaTree`, `JK_E2E_SELFHOST_GRAPH=1` (sh1, sh2; whole run from the first question) | 256 / 258 MiB | 2.4 / 2.4 s | 105 / 104 MiB after the last build's refresh |
 
 The walls were level with `scoreboard3`'s: first answer 6.8-7.2 s, everything exact 36-37 s after
@@ -10343,13 +10343,13 @@ it; the rename 42.8 / 39.7 s; self-host cold 30.1 s.
 **Met:** the bursts (peak and duration) in every quiet run. **Not met: idle.** With no job and no
 question, jkd's anonymous memory grows about 1 MiB a second for 50 s after the last question and
 stays there: te4 at 20 s 129 MiB (anon 99, file 29), 40 s 149, 60 s 169, 70-110 s 176 (anon 146,
-file flat at 29). After the rename the same climb ends at 214. `scoreboard3`'s 119-122 MiB was the
+file flat at 29). After the rename the same climb ends at 214-218. `scoreboard3`'s 119-122 MiB was the
 self-host run's state after a build's background refresh (the graph loaded, its cold linker
 dropped), which reads 104-105 here; the window before the 2-minute idle unload, the linker held, had
 not been measured. Its cause is not found (to file).
 
 **Budgets set:** peak 350 MiB and over-200 15 s for tests-exact (the bar; readings 326-340, 11.6-12.0);
-rename 350 MiB and 12 s (305-309, 7.6-8.0); self-host with a graph 300 MiB and 5 s (256-258, 2.4);
+rename 350 MiB and 12 s (305-317, 7.6-8.0); self-host with a graph 300 MiB and 5 s (256-258, 2.4);
 idle 150 MiB for all three (the bar): the tests-exact and rename benches fail on it today. In graph
 mode the self-host run's no-op, body and ABI `jkd-peak` read 139-159 MiB against their 110 MiB
 budgets, which are set for the run without a graph (the perf job's).

@@ -3580,9 +3580,9 @@ above 200 MiB under 15 s and under 350 MiB, within 20 MiB of the no-graph level 
 graph benches (`TestJavaTestsExactCost`, `TestJavaRenameOnTree`, `TestSelfHostJavaTree` with a graph)
 sample jkd at 5 Hz and record its peak, its seconds above 200 MiB and its idle level, held by
 `e2e/perf-budgets.toml` and by the benches themselves. Met: the bursts (tests-exact 326–340 MiB,
-11.6–12.0 s; rename 305–309 MiB, 7.6–8.0 s; self-host 256–258 MiB, 2.4 s). **Not met: idle.** In the
+11.6–12.0 s; rename 305–317 MiB, 7.6–8.0 s; self-host 256–258 MiB, 2.4 s). **Not met: idle.** In the
 two minutes before the idle unload, with no job, jkd's anonymous memory climbs about 1 MiB/s for 50 s
-after the last question, to 176–184 MiB (tests-exact) and 214 (rename); after a build's background
+after the last question, to 176–184 MiB (tests-exact) and 214–218 (rename); after a build's background
 refresh it reads 104–105. The question's members compiled first (the restated JK-5DT3Z item, which
 replaces "exact within 10 s") holds only when the graph was already indexed: a first question's
 compile, started during its first index, is adopted by the view without the question's members and

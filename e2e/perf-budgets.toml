@@ -40,8 +40,8 @@ unit = "s"
 #   tests-exact (TestJavaTestsExactCost, ALONE): peak 340/326/327 MiB, over 200 MiB 11.6/11.6/12.0 s
 #     (a fourth run at load 14-21: 377 MiB, 16.2 s); idle 20-110 s after the last question
 #     176-184 MiB (145-146 in its first 10 s): anon grows ~1 MiB/s for 50 s with no job (to file).
-#   rename (TestJavaRenameOnTree): peak 305/309 MiB, over 200 MiB 8.0/7.6 s; idle 157 (20-30 s),
-#     214 (20-110 s).
+#   rename (TestJavaRenameOnTree): peak 305/309/317 MiB, over 200 MiB 8.0/7.6/8.0 s; idle 157
+#     (20-30 s), 214/218 (20-110 s).
 #   self-host with a graph (TestSelfHostJavaTree, JK_E2E_SELFHOST_GRAPH): peak 256/258 MiB, over
 #     200 MiB 2.4/2.4 s of the whole run; idle after the last build's refresh 105/104 MiB.
 # The peaks and bursts are held at the owner's bar where the reading is near it, tighter where it is
