@@ -4,7 +4,7 @@ generated-by-build = "bfb347682929"
 generated-by-build-time = "2026-11-24T14:27:52Z"
 resolution-algorithm = "pubgrub-v1"
 jk-min = "0.60.0"
-manifests-sha256 = "6d4bc60b39728179048bbc1b9bebccf384bbf942160c589235aa22ab5c483ac0"
+manifests-sha256 = "937aa12c21e8964c219ce01b91bbb3009bde20fc6dc71bc8aef990dd13237075"
 project-id = "a66f86e5f1e675e17a67c9c36474f968"
 
 [jdk]
@@ -1783,7 +1783,7 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:d78396e3c5bce3f2865c9186647481e5589d34cacc632484715b686108d17c66"
 scopes   = ["test"]
 licenses = ["Apache-2.0"]
-members  = ["clients/cli", "clients/cli-terminal", "clients/web", "plugins/antlr", "plugins/asyncapi", "plugins/auditor", "plugins/avro", "plugins/formatter", "plugins/generator", "plugins/grails", "plugins/groovy-compiler", "plugins/image-builder", "plugins/intellij", "plugins/java-compiler", "plugins/jaxb", "plugins/jooq", "plugins/json-schema", "plugins/kotlin-compiler", "plugins/lint", "plugins/localizer", "plugins/micronaut", "plugins/minified", "plugins/openapi", "plugins/protobuf", "plugins/publisher", "plugins/quarkus", "plugins/spring-boot", "plugins/taglib", "plugins/test-runner", "server/engine", "server/guard", "server/io", "server/pack-host", "server/resolver", "server/test-orchestrator", "server/toolchain", "shared/client-io", "shared/core", "shared/dynamic-surface", "shared/guard-api", "shared/host", "shared/ide", "shared/jk-api", "shared/plugin-sdk", "shared/sigstore", "shared/toolchain-jdk", "shared/wire"]
+members  = ["clients/web", "plugins/antlr", "plugins/asyncapi", "plugins/auditor", "plugins/avro", "plugins/formatter", "plugins/generator", "plugins/grails", "plugins/groovy-compiler", "plugins/image-builder", "plugins/intellij", "plugins/java-compiler", "plugins/jaxb", "plugins/jooq", "plugins/json-schema", "plugins/kotlin-compiler", "plugins/lint", "plugins/localizer", "plugins/micronaut", "plugins/minified", "plugins/openapi", "plugins/protobuf", "plugins/publisher", "plugins/quarkus", "plugins/spring-boot", "plugins/taglib", "plugins/test-runner", "server/engine", "server/guard", "server/io", "server/pack-host", "server/resolver", "server/test-orchestrator", "server/toolchain", "shared/client-io", "shared/core", "shared/dynamic-surface", "shared/guard-api", "shared/host", "shared/ide", "shared/jk-api", "shared/plugin-sdk", "shared/sigstore", "shared/toolchain-jdk", "shared/wire"]
 
 [[artifact]]
 name     = "net.jcip:jcip-annotations:jar:"
@@ -2680,7 +2680,7 @@ name     = "org.bouncycastle:bcpg-jdk18on:jar:"
 version  = "1.86"
 source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:8a52ea45b2063f6d41b8ca94409f255a1f4604922f7451c18a7cfd3a3c5b85ab"
-scopes   = ["main", "test"]
+scopes   = ["main"]
 licenses = ["MIT", "Apache-2.0"]
 deps = [
   "org.bouncycastle:bcprov-jdk18on:jar:@1.86",
@@ -2712,7 +2712,7 @@ name     = "org.bouncycastle:bcprov-jdk18on:jar:"
 version  = "1.86"
 source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:2af190b300cbb0b35e248ccf5f4a06b6072030aeb3da7a98ec73abe5b4cb371f"
-scopes   = ["main", "test"]
+scopes   = ["main"]
 licenses = ["MIT"]
 
 [[artifact]]
@@ -2732,7 +2732,7 @@ name     = "org.bouncycastle:bcutil-jdk18on:jar:"
 version  = "1.86"
 source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:1c268e15f785aafb1e4670d8d6e5f856f69475e96c162dadcd1ff9b350e9139f"
-scopes   = ["main", "test"]
+scopes   = ["main"]
 licenses = ["MIT"]
 deps = [
   "org.bouncycastle:bcprov-jdk18on:jar:@1.86",
@@ -3085,25 +3085,6 @@ deps = [
 ]
 
 [[artifact]]
-name     = "org.graalvm.sdk:nativeimage:jar:"
-version  = "25.4.4.1.1"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:d633cb9895f01db443dbd2b6e54211cd505e679279f6745a84b1fee843156677"
-scopes   = ["provided"]
-licenses = ["Universal Permissive License, Version 1.0"]
-deps = [
-  "org.graalvm.sdk:word:jar:@25.4.4.1.1",
-]
-
-[[artifact]]
-name     = "org.graalvm.sdk:word:jar:"
-version  = "25.4.4.1.1"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:f20b7adf174a8c61018ce4e717d9dda65fec27d00540e547e63f1bafa400ac9a"
-scopes   = ["provided"]
-licenses = ["Universal Permissive License, Version 1.0"]
-
-[[artifact]]
 name     = "org.hibernate.models:hibernate-models:jar:"
 version  = "1.1.2"
 source   = "central+https://repo.maven.apache.org/maven2/"
@@ -3282,15 +3263,6 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"
 scopes   = ["provided", "test"]
 licenses = ["Apache-2.0"]
-
-[[artifact]]
-name     = "org.jetbrains:annotations:jar:"
-version  = "26.1.0"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054"
-scopes   = ["test"]
-licenses = ["Apache-2.0"]
-members  = ["clients/cli"]
 
 [[artifact]]
 name     = "org.jline:jline-native:jar:"
@@ -4271,24 +4243,6 @@ name    = "jk"
 version = "0.71.1"
 java    = 25
 description = "JumpKick: the JVM build system built for coding agents"
-install.destination = "jk"
-
-[[module]]
-path    = "clients/cli"
-group   = "cc.jumpkick"
-name    = "jk-cli"
-version = "0.71.1"
-java    = 25
-description = "The CLI (and primary) client for interacting with the JumpKick build system"
-install.destination = "jk"
-
-[[module]]
-path    = "clients/cli-terminal"
-group   = "cc.jumpkick"
-name    = "jk-cli-terminal"
-version = "0.71.1"
-java    = 25
-description = "Controlling TTY, VT style, and keys for the native CLI"
 install.destination = "jk"
 
 [[module]]
