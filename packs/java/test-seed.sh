@@ -1,7 +1,8 @@
 #!/bin/sh
 # Puts the packages the Java tests' fixtures use (javatest.FixturePackages: commons-lang3, JUnit
 # Jupiter and its launcher, Lombok, their parents and BOMs, jspecify 1.0.0 and the 1.0.1 the plugin
-# SDK's jk-host names), Groovy 6.0.0 (the Groovy fixtures'
+# SDK's jk-host names), JUnit 4.13.2 with its Hamcrest and the Vintage engine (the JUnit 4
+# fixtures' packages, runnerview_test.go's junit4Packages), Groovy 6.0.0 (the Groovy fixtures'
 # one dependency, which also compiles them) and the closure of the Kotlin 2.4.21
 # compiler the Kotlin fixtures build with into a build home's store, by having its pinned Java jk
 # build a one-class Java project and a one-file Kotlin project that declare them. Then prints the
@@ -39,7 +40,7 @@ templates=${2:-}
 case "$templates" in ""|--templates) ;; *) echo "usage: test-seed.sh <build home> [--templates]" >&2; exit 2 ;; esac
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
-if [ ! -f "$dir/.test-seeded-4" ]; then
+if [ ! -f "$dir/.test-seeded-5" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
     mkdir -p "$p/src/main/java/fx" "$p/src/test/java/fx"
@@ -61,6 +62,7 @@ lombok = "1.18.48"
 lombok = "1.18.48"
 
 [test-dependencies]
+junit = { group = "junit", version = "4.13.2" }
 junit-jupiter = "6.1.3"
 junit-platform-launcher = { group = "org.junit.platform", version = "6.1.3" }
 EOF
@@ -89,7 +91,7 @@ EOF
     (cd "$p" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
     # shellcheck disable=SC2086
     (cd "$k" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
-    : > "$dir/.test-seeded-4"
+    : > "$dir/.test-seeded-5"
 fi
 printf 'JK_HOME=%s\nJK_STORE_DIR=%s\nJK_M2_LOCAL=%s\n' "$dir/jkhome" "$dir/jkhome/store" "$dir/m2/repository"
 [ "$templates" = --templates ] || exit 0

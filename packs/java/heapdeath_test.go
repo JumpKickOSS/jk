@@ -21,17 +21,18 @@ import (
 // same starved death, every run. Both ladders: a suite in one JVM, and a JVM per class (the class
 // the dead JVM held runs again).
 func TestJavaTestHeapClimbsWithoutItsMark(t *testing.T) {
+	parallelRows(t)
 	for _, c := range []struct{ name, toml string }{
 		{"one JVM", ""},
 		{"a JVM per class", "\n[java.test]\nclasses-per-jvm = 1\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			d, home := setup(t)
+			f := setupAlone(t)
 			dir := fixture(t)
 			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+c.toml)
 			write(t, filepath.Join(dir, "src/test/java/com/example/BigTest.java"), midTest)
 			out := filepath.Join(t.TempDir(), "no;mark", "out")
-			b := newBuilder(t, d, home, dir, smallBudget(&memoryBook{}), func(cf *pack.Config) { cf.OutputRoot = out })
+			b := newBuilder(t, f, dir, smallBudget(&memoryBook{}), func(cf *pack.Config) { cf.OutputRoot = out })
 			b.verb = "test"
 			b.request = &protocol.BuildRequest{}
 			did, r := b.build()
@@ -102,16 +103,17 @@ class MemoryTest {
 // Java code, unmarked) is not run again on a larger heap, which would not cure it: the step fails
 // once, saying what ran out and which flag raises it.
 func TestJavaTestMemoryAHeapDoesNotCure(t *testing.T) {
+	parallelRows(t)
 	for _, c := range []struct{ mode, flag, said string }{
 		{"meta", "-XX:MaxMetaspaceSize=64m", "ran out of Metaspace (more heap does not cure it"},
 		{"direct", "-XX:MaxDirectMemorySize=1m", "ran out of direct buffer memory (more heap does not cure it"},
 	} {
 		t.Run(c.mode, func(t *testing.T) {
-			d, home := setup(t)
+			f := setupAlone(t)
 			dir := fixture(t)
 			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\njvm-args = [\""+c.flag+"\"]\n")
 			write(t, filepath.Join(dir, "src/test/java/com/example/MemoryTest.java"), strings.ReplaceAll(memoryTest, "MODE", c.mode))
-			b := newBuilder(t, d, home, dir, smallBudget(&memoryBook{}))
+			b := newBuilder(t, f, dir, smallBudget(&memoryBook{}))
 			b.verb = "test"
 			b.request = &protocol.BuildRequest{}
 			did, _ := b.build()

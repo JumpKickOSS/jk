@@ -12,7 +12,7 @@ import (
 // include-src leaves a tree no include names out; [java.test] exclude-src and include-src do the
 // same for the tests. Each left-out file fails to compile, so a build that read one fails.
 func TestJavaDeclaredSourceGlobs(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+`
 [java.build]
@@ -30,7 +30,7 @@ exclude-src = ["**/Broken*"]
 	write(t, filepath.Join(dir, "src/main/java/other/Outside.java"), broken("other", "Outside"))
 	write(t, filepath.Join(dir, "src/test/java/com/example/BrokenTest.java"), broken("com.example", "BrokenTest"))
 	write(t, filepath.Join(dir, "src/test/java/com/example/Helper.java"), broken("com.example", "Helper"))
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"compile": "ran", "compile-test": "ran", "test": "ran", "jar": "ran"})
 	for _, diag := range b.diagnostics() {

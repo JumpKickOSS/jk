@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
@@ -22,11 +21,11 @@ var junit4Packages = []string{
 }
 
 // setupJUnit4 is setup with the JUnit 4 packages seeded too.
-func setupJUnit4(t *testing.T) (pack.Descriptor, string) {
+func setupJUnit4(t *testing.T) *fx {
 	t.Helper()
-	d, home := setup(t)
-	stores = javatest.SeedLocal(t, t.TempDir(), append(slices.Clone(javatest.FixturePackages), junit4Packages...))
-	return d, home
+	f := setup(t)
+	f.stores = javatest.SeedLocal(t, t.TempDir(), append(slices.Clone(javatest.FixturePackages), junit4Packages...))
+	return f
 }
 
 const junit4Toml = `name = "app"
@@ -55,7 +54,7 @@ junit-jupiter = "6.1.3"
 // test runs is the one that defined it (Spring Data proxies a non-public repository interface in
 // it).
 func TestJavaRunnerOutOfTheTestsView(t *testing.T) {
-	d, home := setupJUnit4(t)
+	f := setupJUnit4(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), junit4Toml)
 	write(t, filepath.Join(dir, "src/test/java/com/example/GreeterTest.java"), `package com.example;
@@ -119,7 +118,7 @@ public class ViewTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	passed := 0
@@ -141,7 +140,7 @@ public class ViewTest {
 // before, every runner was built before the first test ran, and guava-testlib's 1.1 million cases
 // outgrew its own -Xmx1536M.
 func TestJavaVintageClassByClass(t *testing.T) {
-	d, home := setupJUnit4(t)
+	f := setupJUnit4(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), junit4Toml+"\n[java.test]\njvm-args = [\"-Xmx96m\"]\n")
 	write(t, filepath.Join(dir, "src/test/java/com/example/GreeterTest.java"), `package com.example;
@@ -181,7 +180,7 @@ public class Big%[1]dTest extends TestCase {
 }
 `, i, cases))
 	}
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	passed := 0
@@ -210,7 +209,7 @@ public class Big%[1]dTest extends TestCase {
 // the Java-only jk and Surefire put it; below it, beside jk's runner, the test JVM failed with
 // NoClassDefFoundError: org/junit/platform/launcher/TestExecutionListener and no case ran.
 func TestJavaTestsListenerSeesTheLauncher(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/com/example/PlanListener.java"), `package com.example;
 
@@ -241,7 +240,7 @@ class ListenerTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	passed := 0
@@ -269,7 +268,7 @@ class ListenerTest {
 // NoClassDefFoundError: org/junit/platform/launcher/TestExecutionListener; here the project's
 // PluginMain stands in for it and exits.
 func TestJavaRunnerClassesOnTheTestsPathStayJks(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/cc/jumpkick/plugin/process/PluginMain.java"), `package cc.jumpkick.plugin.process;
 
@@ -280,7 +279,7 @@ public final class PluginMain {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	passed := 0
@@ -307,14 +306,14 @@ public final class PluginMain {
 // plugin lookup met the tests' providers and the test JVM failed with ServiceConfigurationError:
 // cc.jumpkick.plugin.Plugin: ... not a subtype.
 func TestJavaRunnerServicesOnTheTestsPathStayJks(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/com/example/NotJksPlugin.java"), `package com.example;
 
 public final class NotJksPlugin {}
 `)
 	write(t, filepath.Join(dir, "src/test/resources/META-INF/services/cc.jumpkick.plugin.Plugin"), "com.example.NotJksPlugin\n")
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	passed := 0

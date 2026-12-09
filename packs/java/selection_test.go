@@ -86,9 +86,9 @@ func ran(b *builder) []string {
 // suite; and that a class nothing declares is an error, not a green run. (The plan's
 // appliedTests answer is checked by jkd itself, on branch plan-cache.)
 func TestJavaSelection(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := selectionFixture(t)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	b.verb = "test"
 
 	steps := []struct {
@@ -167,14 +167,14 @@ func TestJavaSelection(t *testing.T) {
 // gson's ShrinkingIT and OSGiManifestIT ran in the default suite though the import declared them
 // an integration suite), and that the suite asked by name runs them.
 func TestJavaDefaultSuiteLeavesClaimedClasses(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+`
 [java.test.suites.integration]
 classes = ["IT*", "*IT", "*ITCase"]
 `)
 	write(t, filepath.Join(dir, "src/test/java/com/example/GreeterIT.java"), strings.ReplaceAll(fixtureSlowTest, "class SlowTest", "class GreeterIT"))
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	b.verb = "test"
 	b.request = &protocol.BuildRequest{}
 	b.build()

@@ -23,6 +23,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pack/packtest"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/protocol"
@@ -108,12 +109,62 @@ func write(t *testing.T, path, body string) {
 // tables are the jk.toml tables jkd hands member/read (the host reads jk.toml itself).
 var tables = json.RawMessage(`{"java":{"version":25,"group":"com.example","dependencies":{"commons-lang3":"3.21.0"},"test-dependencies":{"junit-jupiter":"6.1.3"}}}`)
 
-// setup finds the assembled pack and a JDK, or skips.
-func setup(t *testing.T) (pack.Descriptor, string) {
+// fx is what a test that starts the pack runs with: the pack's descriptor, the JDK home the host
+// runs on, and the test's private jk home, store and Maven repository (the host never sees the
+// owner's). Every test has its own, so tests run side by side.
+type fx struct {
+	d      pack.Descriptor
+	home   string
+	stores javatest.Stores
+}
+
+// Tests that start the pack run side by side, each holding a slot of a pool until it ends: a pack
+// host and the test JVMs it forks are about 1.5 GiB. JK_PACK_JAVA_PARALLEL sizes the pool
+// (default 6, fewer on a machine with less than 18 GiB or 12 CPUs, leaving half of each to what
+// runs beside the package, such as the e2e suite). A test that measures heap or memory or judges a
+// timeout takes the pool of one instead (setupAlone): a neighbour of its own kind would disturb it.
+var (
+	packSlots  = make(chan struct{}, packSlotCount())
+	aloneSlots = make(chan struct{}, 1)
+)
+
+func packSlotCount() int {
+	if n, err := strconv.Atoi(os.Getenv("JK_PACK_JAVA_PARALLEL")); err == nil && n > 0 {
+		return n
+	}
+	n := min(6, max(1, runtime.NumCPU()/2))
+	if total := proc.ReadHostMemory().Total; total > 0 {
+		n = min(n, max(1, int(total/(3<<30))))
+	}
+	return n
+}
+
+// setup finds the assembled pack and a JDK, or skips; it makes t parallel under the pack pool and
+// seeds its private stores.
+func setup(t *testing.T) *fx {
+	t.Helper()
+	return setupIn(t, packSlots)
+}
+
+// setupAlone is setup for a test that measures heap or memory or judges a timeout: it runs beside
+// the pool's tests but never beside another of its kind.
+func setupAlone(t *testing.T) *fx {
+	t.Helper()
+	return setupIn(t, aloneSlots)
+}
+
+// parallelRows makes a test whose rows each call setup run beside the other tests; the rows hold
+// the slots.
+func parallelRows(t *testing.T) { t.Parallel() }
+
+func setupIn(t *testing.T, pool chan struct{}) *fx {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("starts JVMs")
 	}
+	t.Parallel()
+	pool <- struct{}{}
+	t.Cleanup(func() { <-pool }) // registered first, so it runs after the test's own cleanups
 	if ok, problem := javatest.Assembled("."); !ok {
 		if problem != "" {
 			t.Fatal(problem)
@@ -128,13 +179,8 @@ func setup(t *testing.T) (pack.Descriptor, string) {
 	if home == "" {
 		t.Skip("no JDK 25 or later (JAVA_HOME or ~/.jdks)")
 	}
-	stores = javatest.SeedLocal(t, t.TempDir(), nil)
-	return d, home
+	return &fx{d: d, home: home, stores: javatest.SeedLocal(t, t.TempDir(), nil)}
 }
-
-// stores are the running test's private jk home, store and Maven repository (setup seeds them):
-// the host never sees the owner's.
-var stores javatest.Stores
 
 var releaseVersion = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d+)`)
 
@@ -196,10 +242,13 @@ func jdkResolver(home string) pack.ToolchainResolver {
 }
 
 // fileFetcher lays down a package file the host named by a file: URL (its copy in the local
-// store), after checking the file still has the digest the resolution recorded.
-type fileFetcher struct{}
+// store), after checking the file is in the test's private stores and still has the digest the
+// resolution recorded.
+type fileFetcher struct{ stores javatest.Stores }
 
-func (fileFetcher) Fetch(_ context.Context, pkg protocol.ResolvedPackage, f protocol.PackageFile) (string, error) {
+func (f *fx) fetcher() fileFetcher { return fileFetcher{f.stores} }
+
+func (ff fileFetcher) Fetch(_ context.Context, pkg protocol.ResolvedPackage, f protocol.PackageFile) (string, error) {
 	u, err := url.Parse(f.URL)
 	if err != nil || u.Scheme != "file" {
 		return "", fmt.Errorf("%s: not a local file: %q", pkg.Package, f.URL)
@@ -208,7 +257,7 @@ func (fileFetcher) Fetch(_ context.Context, pkg protocol.ResolvedPackage, f prot
 	if runtime.GOOS == "windows" {
 		p = strings.TrimPrefix(p, `\`)
 	}
-	if !javatest.Mentions(p, stores.Store) && !javatest.Mentions(p, stores.M2) {
+	if !javatest.Mentions(p, ff.stores.Store) && !javatest.Mentions(p, ff.stores.M2) {
 		return "", fmt.Errorf("%s: %s is outside the test's private stores", pkg.Package, p)
 	}
 	b, err := os.ReadFile(p)
@@ -224,11 +273,8 @@ func (fileFetcher) Fetch(_ context.Context, pkg protocol.ResolvedPackage, f prot
 
 // env is the host's environment: this process's, pointed at the private stores, never naming the
 // owner's jk home, store or Maven repository (a test fails rather than hand them over).
-func env() []string {
-	if stores.Store == "" {
-		panic("env before setup seeded the private stores")
-	}
-	e := stores.Env(os.Environ())
+func (f *fx) env() []string {
+	e := f.stores.Env(os.Environ())
 	if os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
 		e = append(e, "JK_PACK_JAVA_OFFLINE=1")
 	}
@@ -242,15 +288,15 @@ func env() []string {
 // plan/actions twice (the same actions), a build on its workers, and a second build that is
 // all cache hits, with every line on every pipe validated against the schemas.
 func TestContract(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	start := time.Now()
-	res := packtest.Run(t, packtest.Peer{Descriptor: &d}, packtest.Options{
+	res := packtest.Run(t, packtest.Peer{Descriptor: &f.d}, packtest.Options{
 		Members:     []pack.Member{{ID: ".", Dir: dir, Pack: "java", Tables: tables}},
 		Build:       true,
-		Toolchains:  jdkResolver(home),
-		Packages:    fileFetcher{},
-		Env:         env,
+		Toolchains:  jdkResolver(f.home),
+		Packages:    f.fetcher(),
+		Env:         f.env,
 		Timeout:     5 * time.Minute,
 		ResolveMode: protocol.ResolveLock,
 	})
@@ -287,6 +333,7 @@ func elapsed(r *sched.Result) string {
 // jkd, recording the client events.
 type builder struct {
 	t      *testing.T
+	f      *fx
 	m      *pack.Manager
 	s      *sched.Scheduler
 	member pack.Member
@@ -313,7 +360,7 @@ type builder struct {
 	events []protocol.JobEvent
 }
 
-func newBuilder(t *testing.T, d pack.Descriptor, home, dir string, configure ...func(*pack.Config)) *builder {
+func newBuilder(t *testing.T, f *fx, dir string, configure ...func(*pack.Config)) *builder {
 	tmp := t.TempDir()
 	store, err := cas.Open(filepath.Join(tmp, "cas"))
 	if err != nil {
@@ -325,14 +372,14 @@ func newBuilder(t *testing.T, d pack.Descriptor, home, dir string, configure ...
 	}
 	cfg := pack.Config{
 		JkdVersion: "0.0.0-test", WorkspaceRoot: filepath.Dir(dir), OutputRoot: filepath.Join(tmp, "out"),
-		Cache: cache, Toolchains: jdkResolver(home), Env: env,
+		Cache: cache, Toolchains: jdkResolver(f.home), Env: f.env,
 		Logf: func(f string, a ...any) { t.Logf("pack: "+f, a...) },
 	}
 	for _, c := range configure {
 		c(&cfg)
 	}
 	m := pack.New(cfg)
-	if err := m.Register(d); err != nil {
+	if err := m.Register(f.d); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -340,7 +387,7 @@ func newBuilder(t *testing.T, d pack.Descriptor, home, dir string, configure ...
 		defer cancel()
 		_ = m.Shutdown(ctx)
 	})
-	return &builder{t: t, m: m, s: sched.New(sched.Config{}), member: pack.Member{ID: ".", Dir: dir, Pack: "java", Tables: tables}}
+	return &builder{t: t, f: f, m: m, s: sched.New(sched.Config{}), member: pack.Member{ID: ".", Dir: dir, Pack: "java", Tables: tables}}
 }
 
 // build plans and runs once, and returns what each action did: ran, cached or failed.
@@ -403,7 +450,7 @@ func (b *builder) packages() pack.PackageFetcher {
 	if b.fetcher != nil {
 		return b.fetcher
 	}
-	return fileFetcher{}
+	return b.f.fetcher()
 }
 
 func short(id string) string { return strings.TrimPrefix(id, "app:java:") }
@@ -472,9 +519,9 @@ func expect(t *testing.T, step string, got, want map[string]string) {
 // run; an API change recompiles the tests; a compile error is a located diagnostic; a failing
 // test is reported as container path and case.
 func TestEdits(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 
 	did, _ := b.build()
 	expect(t, "first build", did, map[string]string{"compile": "ran", "compile-test": "ran", "test": "ran", "jar": "ran"})
@@ -560,9 +607,9 @@ func firstLine(s string) string {
 // (through packtest's Locks), and without a lock a frozen plan is refused with a resolve-phase
 // error rather than resolved.
 func TestFrozenLock(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
@@ -573,9 +620,9 @@ func TestFrozenLock(t *testing.T) {
 	if len(lock) == 0 {
 		t.Fatal("a lock-mode resolution answered no lock section")
 	}
-	packtest.Run(t, packtest.Peer{Descriptor: &d}, packtest.Options{
+	packtest.Run(t, packtest.Peer{Descriptor: &f.d}, packtest.Options{
 		Members:    []pack.Member{{ID: ".", Dir: dir, Pack: "java", Tables: tables}},
-		Toolchains: jdkResolver(home), Packages: fileFetcher{}, Env: env, Timeout: 5 * time.Minute,
+		Toolchains: jdkResolver(f.home), Packages: f.fetcher(), Env: f.env, Timeout: 5 * time.Minute,
 		ResolveMode: protocol.ResolveFrozen, Locks: map[string]json.RawMessage{"java": lock},
 	})
 	_, err = b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveFrozen})
@@ -596,15 +643,15 @@ func TestFrozenLock(t *testing.T) {
 // classes and collected again, the replayed warnings stamped with when they were produced. The
 // later builds run on packtest's kept manager and cache.
 func TestWarningsReplay(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.javac]\nargs = [\"-Xlint:all\"]\n")
 	write(t, filepath.Join(dir, "src/main/java/com/example/Raw.java"), "package com.example;\n\npublic class Raw {\n    public java.util.List names() {\n        return new java.util.ArrayList();\n    }\n}\n")
 	opts := packtest.Options{
 		Members: []pack.Member{{ID: ".", Dir: dir, Pack: "java", Tables: tables}}, Build: true, Keep: true,
-		Toolchains: jdkResolver(home), Packages: fileFetcher{}, Env: env, Timeout: 5 * time.Minute, ResolveMode: protocol.ResolveLock,
+		Toolchains: jdkResolver(f.home), Packages: f.fetcher(), Env: f.env, Timeout: 5 * time.Minute, ResolveMode: protocol.ResolveLock,
 	}
-	res := packtest.Run(t, packtest.Peer{Descriptor: &d}, opts)
+	res := packtest.Run(t, packtest.Peer{Descriptor: &f.d}, opts)
 	if res.Manager == nil || res.Cache == nil || res.Plan == nil {
 		t.Fatal("packtest kept no manager, cache or plan")
 	}
@@ -619,7 +666,7 @@ func TestWarningsReplay(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	r, err := res.Manager.Run(ctx, sched.New(sched.Config{}), "replay", res.Plan, pack.RunOptions{Packages: fileFetcher{}, Sink: sink}, nil, sched.KeepGoing)
+	r, err := res.Manager.Run(ctx, sched.New(sched.Config{}), "replay", res.Plan, pack.RunOptions{Packages: f.fetcher(), Sink: sink}, nil, sched.KeepGoing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,12 +691,12 @@ func TestFormat(t *testing.T) {
 	if os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
 		t.Skip("resolves the formatter's jars: set JK_PACK_JAVA_NETWORK=1")
 	}
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	main := filepath.Join(dir, "src/main/java/com/example/Greeter.java")
 	ugly := strings.Replace(fixtureMain, "    public String greet(String name) {", "  public String greet(String name)   {", 1)
 	write(t, main, ugly)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	b.verb, b.request = "format", &protocol.BuildRequest{Check: true}
 	did, res := b.build()
 	if did["format"] != "failed" || res.Success {

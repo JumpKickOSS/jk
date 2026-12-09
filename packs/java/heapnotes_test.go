@@ -89,10 +89,10 @@ func said(ds []protocol.Diagnostic, text string) int {
 // runs out once, climbs one rung and passes (one retry, no failure), and the remembered demand is
 // raised so the run after starts on the rung that sufficed, with no climb.
 func TestJavaTestHeapIsLearned(t *testing.T) {
-	d, home := setup(t)
+	f := setupAlone(t)
 	book := &memoryBook{}
 	dir := fixture(t)
-	b := newBuilder(t, d, home, dir, func(c *pack.Config) { c.Memory = book })
+	b := newBuilder(t, f, dir, func(c *pack.Config) { c.Memory = book })
 	b.verb = "test"
 	b.request = &protocol.BuildRequest{}
 
@@ -159,11 +159,11 @@ func TestJavaTestHeapIsLearned(t *testing.T) {
 // TestJavaTestOwnHeapIsLeftAlone: a suite that sets its own -Xmx runs on it every time; nothing is
 // learned for it and no heap is said.
 func TestJavaTestOwnHeapIsLeftAlone(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	book := &memoryBook{}
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\njvm-args = [\"-Xmx200m\"]\n")
-	b := newBuilder(t, d, home, dir, func(c *pack.Config) { c.Memory = book })
+	b := newBuilder(t, f, dir, func(c *pack.Config) { c.Memory = book })
 	b.verb = "test"
 	b.request = &protocol.BuildRequest{}
 	for n := 1; n <= 2; n++ {

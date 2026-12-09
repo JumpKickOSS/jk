@@ -25,6 +25,7 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pipeline"
+	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -44,9 +45,9 @@ type privateRepo struct {
 	asked []string // path and whether the login came with it
 }
 
-func newPrivateRepo(t *testing.T, home string) *privateRepo {
+func newPrivateRepo(t *testing.T, f *fx) *privateRepo {
 	t.Helper()
-	jar := secretJar(t, home)
+	jar := secretJar(t, f)
 	pom := []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -104,13 +105,13 @@ func (r *privateRepo) requests() []string {
 }
 
 // secretJar compiles com.corp.Secret with the test's JDK into a jar.
-func secretJar(t *testing.T, home string) []byte {
+func secretJar(t *testing.T, f *fx) []byte {
 	t.Helper()
 	src := filepath.Join(t.TempDir(), "src")
 	write(t, filepath.Join(src, "com/corp/Secret.java"), "package com.corp;\n\npublic final class Secret {\n    public static String word() { return \"corp\"; }\n}\n")
 	classes := filepath.Join(t.TempDir(), "classes")
-	cmd := exec.Command(filepath.Join(home, "bin", "javac"), "-d", classes, filepath.Join(src, "com/corp/Secret.java"))
-	cmd.Env = env()
+	cmd := exec.Command(filepath.Join(f.home, "bin", "javac"), "-d", classes, filepath.Join(src, "com/corp/Secret.java"))
+	cmd.Env = f.env()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("javac: %v\n%s", err, out)
 	}
@@ -130,7 +131,7 @@ func secretJar(t *testing.T, home string) []byte {
 
 // loopbackOnly refuses to fetch anything but the test's own repository: the test never reaches
 // the network, and a request for Maven Central shows up as a failure, not as a download.
-func loopbackOnly(next func(context.Context, string, protocol.FetchParams) (protocol.FetchResult, error)) func(context.Context, string, protocol.FetchParams) (protocol.FetchResult, error) {
+func loopbackOnly(stores javatest.Stores, next func(context.Context, string, protocol.FetchParams) (protocol.FetchResult, error)) func(context.Context, string, protocol.FetchParams) (protocol.FetchResult, error) {
 	return func(ctx context.Context, dir string, p protocol.FetchParams) (protocol.FetchResult, error) {
 		u, err := url.Parse(p.URL)
 		if err != nil {
@@ -140,7 +141,7 @@ func loopbackOnly(next func(context.Context, string, protocol.FetchParams) (prot
 			return next(ctx, dir, p)
 		}
 		if u.Hostname() == "repo.maven.apache.org" {
-			return centralFromSeed(dir, strings.TrimPrefix(u.Path, "/maven2/"))
+			return centralFromSeed(stores, dir, strings.TrimPrefix(u.Path, "/maven2/"))
 		}
 		return protocol.FetchResult{NotFound: true}, nil
 	}
@@ -152,8 +153,8 @@ func loopbackOnly(next func(context.Context, string, protocol.FetchParams) (prot
 // (the pack never sees it), and the jar jkd downloads with the same login compiles the member.
 // Without the login the solve fails naming the realm.
 func TestJavaPrivateRepository(t *testing.T) {
-	d, home := setup(t)
-	repo := newPrivateRepo(t, home)
+	f := setup(t)
+	repo := newPrivateRepo(t, f)
 	dir := fixture(t)
 	toml := strings.Replace(fixtureToml, "[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n", "", 1)
 	toml = strings.Replace(toml, "commons-lang3 = \"3.21.0\"\n",
@@ -167,10 +168,10 @@ func TestJavaPrivateRepository(t *testing.T) {
 	credsDir := filepath.Join(t.TempDir(), "creds")
 	online := func(c *pack.Config) {
 		c.PackCaches = filepath.Join(t.TempDir(), "packs")
-		c.Fetch = loopbackOnly(pipeline.RegistryFetch(credsDir, nil))
+		c.Fetch = loopbackOnly(f.stores, pipeline.RegistryFetch(credsDir, nil))
 		c.Env = func() []string {
 			var out []string
-			for _, kv := range env() {
+			for _, kv := range f.env() {
 				if !strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") {
 					out = append(out, kv)
 				}
@@ -186,7 +187,7 @@ func TestJavaPrivateRepository(t *testing.T) {
 	}
 
 	// No login in jkd's store: the repository refuses, and the error names the realm.
-	b := newBuilder(t, d, home, dir, online)
+	b := newBuilder(t, f, dir, online)
 	err := plan(b)
 	if err == nil || !strings.Contains(err.Error(), "realm corp") {
 		t.Fatalf("plan without a login: %v, want a failure naming realm corp", err)
@@ -202,8 +203,8 @@ func TestJavaPrivateRepository(t *testing.T) {
 	if err := os.Chmod(filepath.Join(credsDir, "repo", "corp"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b = newBuilder(t, d, home, dir, online)
-	b.fetcher = &loginFetcher{credsDir: credsDir}
+	b = newBuilder(t, f, dir, online)
+	b.fetcher = &loginFetcher{credsDir: credsDir, local: f.fetcher()}
 	if err := plan(b); err != nil {
 		t.Fatalf("plan with the login: %v (requests %v)", err, repo.requests())
 	}
@@ -226,11 +227,14 @@ func TestJavaPrivateRepository(t *testing.T) {
 // loginFetcher lays down package files as jkd's fetcher does for a realm: a file: URL from the
 // private stores (fileFetcher), an http one with the login jkd's store holds for it, checked
 // against the digest the resolution recorded.
-type loginFetcher struct{ credsDir string }
+type loginFetcher struct {
+	credsDir string
+	local    fileFetcher
+}
 
 func (l *loginFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage, f protocol.PackageFile) (string, error) {
 	if strings.HasPrefix(f.URL, "file:") {
-		return fileFetcher{}.Fetch(ctx, pkg, f)
+		return l.local.Fetch(ctx, pkg, f)
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(l.credsDir), "pkg-")
 	if err != nil {
@@ -255,9 +259,9 @@ func (l *loginFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage, 
 }
 
 // centralFromSeed answers a request for Maven Central from the test's seeded private Maven
-// repository (javatest.Seed's copies): its files as they are, and a module's maven-metadata.xml
+// repository (stores, javatest.Seed's copies): its files as they are, and a module's maven-metadata.xml
 // made from the version directories it holds. What the seed lacks is not found.
-func centralFromSeed(dir, rel string) (protocol.FetchResult, error) {
+func centralFromSeed(stores javatest.Stores, dir, rel string) (protocol.FetchResult, error) {
 	var body []byte
 	if strings.HasSuffix(rel, "/maven-metadata.xml") {
 		mod := strings.TrimSuffix(rel, "/maven-metadata.xml")

@@ -111,9 +111,9 @@ func diagnosticWith(ds []protocol.Diagnostic, code, text string) *protocol.Diagn
 // and the one that failed passes alone again: a class that raced even so runs apart from then on,
 // and the run after reruns nothing. A class that fails on its own is still red, reported once.
 func TestJavaSplitRaceRunsApart(t *testing.T) {
-	d, home := setup(t)
+	f := setupAlone(t)
 	dir := splitFixture(t)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 
 	did, _ := b.build()
 	expect(t, "first build", did, map[string]string{"test": "ran"})

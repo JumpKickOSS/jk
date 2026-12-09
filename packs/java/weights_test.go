@@ -11,7 +11,7 @@ import (
 // run for (cost.weight, milliseconds from the member's sources: Weights in the pack host), which
 // jkd orders a first build's ready steps by and judges a chain far longer than the rest from.
 func TestJavaActionsWeighTheirSources(t *testing.T) {
-	d, home := setupJUnit4(t)
+	f := setupJUnit4(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), junit4Toml)
 	for i := range 9 {
@@ -29,7 +29,7 @@ public class More%dTest {
 }
 `, i))
 	}
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	b.verb = "test"
 	b.build()
 	want := map[string]int64{"java:compile": 4, "java:compile-test": 40, "java:test": 40} // 1 main source, 10 test sources, 4 ms each

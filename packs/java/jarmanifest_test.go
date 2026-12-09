@@ -15,7 +15,7 @@ import (
 // it on every jar (JK-51Z1P: commons-io's Automatic-Module-Name was lost, the jar holding only
 // Manifest-Version), and that changing an attribute packages the jar again.
 func TestJavaJarManifest(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+`
 [java.manifest]
@@ -23,7 +23,7 @@ Automatic-Module-Name = "com.example.app"
 Implementation-Title = "App"
 `)
 	out := filepath.Join(t.TempDir(), "out")
-	b := newBuilder(t, d, home, dir, func(c *pack.Config) { c.OutputRoot = out })
+	b := newBuilder(t, f, dir, func(c *pack.Config) { c.OutputRoot = out })
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"jar": "ran"})
 	if t.Failed() {

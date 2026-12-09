@@ -18,6 +18,7 @@ import (
 // than the first, as every class ran again beside the replay). Once with one test JVM and once
 // with the suite split over several.
 func TestJavaRedSuiteRunAgain(t *testing.T) {
+	parallelRows(t)
 	for _, tc := range []struct {
 		name, test string
 		walls      bool // the suite's class walls and split are written: the second run keeps them
@@ -31,7 +32,7 @@ func TestJavaRedSuiteRunAgain(t *testing.T) {
 		{"suites and heap", "\n[java.test]\njvm-args = [\"-Xmx256m\"]\n\n[java.test.suites.integration]\nclasses = [\"IT*\", \"*IT\"]\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, home := setup(t)
+			f := setup(t)
 			dir := fixture(t)
 			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+tc.test)
 			const passing = 5
@@ -66,7 +67,7 @@ class BrokenTest {
 }
 `)
 			state := filepath.Join(t.TempDir(), "state")
-			b := newBuilder(t, d, home, dir, func(c *pack.Config) { c.StateRoot = state })
+			b := newBuilder(t, f, dir, func(c *pack.Config) { c.StateRoot = state })
 			type tally struct{ ran, replayed, failed int }
 			count := func() (n tally, ranClasses map[string]int) {
 				ranClasses = map[string]int{}
@@ -91,7 +92,7 @@ class BrokenTest {
 			if first.ran != total || first.replayed != 0 || first.failed != 1 {
 				t.Fatalf("first run: %+v, want %d run, one failed", first, total)
 			}
-			walls, split := suiteMemory(t, stores.Home)
+			walls, split := suiteMemory(t, f.stores.Home)
 			if tc.walls && (len(walls) < passing+2 || split == "") {
 				t.Fatalf("first run: walls %v, split %q: want every class's wall and a split", walls, split)
 			}
@@ -105,7 +106,7 @@ class BrokenTest {
 				t.Errorf("second run ran %v, want BrokenTest's two cases alone", ran)
 			}
 			if tc.walls {
-				after, splitAfter := suiteMemory(t, stores.Home)
+				after, splitAfter := suiteMemory(t, f.stores.Home)
 				for c := range walls {
 					if !after[c] {
 						t.Errorf("second run forgot the wall of %s (walls now %v)", c, after)

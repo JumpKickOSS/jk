@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -24,11 +25,11 @@ import (
 // asks the host again, then by one that is reused. A stale plan is the worst outcome here: a
 // mirror or repository the user just declared would be silently ignored.
 func TestJavaPlanCacheInputs(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	settings := filepath.Join(t.TempDir(), "m2", "settings.xml") // absent at first
-	b := newBuilder(t, d, home, dir, func(c *pack.Config) {
-		c.Env = func() []string { return append(env(), "JK_M2_SETTINGS="+settings) }
+	b := newBuilder(t, f, dir, func(c *pack.Config) {
+		c.Env = func() []string { return append(f.env(), "JK_M2_SETTINGS="+settings) }
 	})
 	var locks map[string]json.RawMessage
 	plan := func(step, verb string, req *protocol.BuildRequest) *pack.Plan {
@@ -76,7 +77,7 @@ func TestJavaPlanCacheInputs(t *testing.T) {
 
 	// The host's user config: a mirror of Maven Central. Nothing in jkd's declaration names this
 	// file here (the builder gives jkd no home): only the host's reported reads do.
-	write(t, filepath.Join(stores.Home, "config.toml"),
+	write(t, filepath.Join(f.stores.Home, "config.toml"),
 		"[repositories.corp-mirror]\nurl = \"http://127.0.0.1:9/central/\"\nmirror-of = [\"central\"]\n")
 	stale("user config changed", "build", noTests)
 
@@ -118,9 +119,9 @@ func TestJavaPlanCacheInputs(t *testing.T) {
 // Java jk's --rebuild does: jkd resets the compile's state (its Zinc analysis), so the forced
 // compile is full, where it used to find itself up to date and compile none of its files.
 func TestJavaForceCompilesEverything(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	b.request = &protocol.BuildRequest{SkipTests: true}
 	b.build()
 	b.force = true
@@ -138,7 +139,7 @@ func TestJavaForceCompilesEverything(t *testing.T) {
 // is no plan input: jkd keys a run over the reads it reports, so a file the suite read, the
 // directory it sits in and a program it started leave the plan reused.
 func TestJavaTestPlanCached(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	outside := t.TempDir()
 	colour := filepath.Join(outside, "data", "colour.txt")
@@ -168,7 +169,7 @@ class ReadsTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	var locks map[string]json.RawMessage
 	plan := func(step string) *pack.Plan {
 		t.Helper()
@@ -231,8 +232,8 @@ class ReadsTest {
 // the first run creates and later runs rewrite) and the split file the first run created, so the
 // build after a first build planned every member with tests again (34 of jk-examples' 46).
 func TestJavaTestRunLeavesItsPlan(t *testing.T) {
-	d, home := setup(t)
-	b := newBuilder(t, d, home, fixture(t))
+	f := setup(t)
+	b := newBuilder(t, f, fixture(t))
 	var locks map[string]json.RawMessage
 	plan := func(step string) *pack.Plan {
 		t.Helper()
@@ -278,14 +279,21 @@ func TestJavaTestRunLeavesItsPlan(t *testing.T) {
 // planned again after the first build for that), and a plan that read the registry is asked again
 // when it changes. Before, the registry was declared for every answer, absent or not.
 func TestJavaPlanCacheLibraryRegistry(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
-	registry := filepath.Join(stores.Store, "libs.global.toml")
+	registry := filepath.Join(f.stores.Store, "libs.global.toml")
+	// Tests run side by side, each on its own seeded stores: removing this test's registry leaves
+	// another's in place.
+	sibling := javatest.SeedLocal(t, t.TempDir(), nil)
+	_, seeded := os.Stat(registry)
 	if err := os.Remove(registry); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(filepath.Join(sibling.Store, "libs.global.toml")); seeded == nil && err != nil {
+		t.Fatalf("another test's registry: %v (the tests' stores are not their own)", err)
+	}
 	planner := func() func(string) *pack.Plan {
-		b := newBuilder(t, d, home, dir)
+		b := newBuilder(t, f, dir)
 		var locks map[string]json.RawMessage
 		return func(step string) *pack.Plan {
 			t.Helper()

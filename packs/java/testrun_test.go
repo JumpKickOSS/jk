@@ -16,7 +16,7 @@ import (
 // loaded 4-vCPU runner a 3 s one cut the test JVM while it was still loading JUnit's launcher
 // (0.7 s of CPU in 3.8 s), before the test had started.
 func TestJavaHungTestIsNamed(t *testing.T) {
-	d, home := setup(t)
+	f := setupAlone(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[test]\nidle-timeout = \"20s\"\n")
 	write(t, filepath.Join(dir, "src/test/java/com/example/SpinTest.java"), `package com.example;
@@ -34,7 +34,7 @@ class SpinTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	start := time.Now()
 	did, _ := b.build()
 	if took := time.Since(start); took > 2*time.Minute {
@@ -76,7 +76,7 @@ class SpinTest {
 // asserts it), named main, normal priority. A test that leaves a non-daemon thread running and one
 // that sleeps past its @Timeout do not keep the test JVM up: the run ends and reports each case.
 func TestJavaTestsRunOnANonDaemonThread(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/com/example/ThreadTest.java"), `package com.example;
 
@@ -116,7 +116,7 @@ class ThreadTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	start := time.Now()
 	did, _ := b.build()
 	if took := time.Since(start); took > 2*time.Minute {
@@ -148,7 +148,7 @@ class ThreadTest {
 // its own (Surefire's reuseForks = false, which jk import maps to it): two classes that each
 // count on fresh static state both pass, and each ran in another process.
 func TestJavaClassesPerJvm(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\nclasses-per-jvm = 1\njvm-args = [\"-Xmx64m\"]\n")
 	write(t, filepath.Join(dir, "src/test/java/com/example/Counter.java"), `package com.example;
@@ -174,7 +174,7 @@ class `+name+` {
 }
 `)
 	}
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	passed := 0
@@ -194,14 +194,14 @@ class `+name+` {
 // test/, its <testSourceDirectory>) compiles and runs them: the plan once took a member without
 // files in its layout's test root for one without tests, and jk test exited 0 having run none.
 func TestJavaTestsOnlyInExtraSrc(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\nextra-src = [\"qa\"]\n")
 	write(t, filepath.Join(dir, "qa/com/example/GreeterTest.java"), fixtureTest)
 	if err := os.RemoveAll(filepath.Join(dir, "src/test")); err != nil {
 		t.Fatal(err)
 	}
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"compile-test": "ran", "test": "ran"})
 	if n := len(b.cases()); n != 2 {

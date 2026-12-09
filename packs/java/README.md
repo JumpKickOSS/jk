@@ -27,7 +27,7 @@ format directly; a `jk.toml` in the Java-only jk's flat format is refused, not r
 
 ```
 JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome ./assemble.sh   # the way to build (JK_PACK_HOST_TREE=<other Java tree>, JK_PACK_NO_BUILD=1 to copy only)
-go test ./packs/java/                 # skips without lib/ or a JDK 25+ (JAVA_HOME, ~/.jdks)
+go test ./packs/java/                 # skips without lib/ or a JDK 25+ (JAVA_HOME, ~/.jdks); JK_PACK_JAVA_PARALLEL tests at once
 JK_PACK_JAVA_NETWORK=1 go test ./packs/java/   # let resolution reach Maven Central
 go test ./e2e -run 'Java|Mixed|GoOnly'         # the real jk and jkd on Java fixtures
 JK_E2E_BENCH=1 go test ./e2e -run TestBenchJava -v   # walls against the installed Java jk

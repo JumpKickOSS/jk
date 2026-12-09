@@ -19,7 +19,7 @@ import (
 // network half (JK_PACK_JAVA_NETWORK=1) pins and fetches the release from Maven Central;
 // native-image itself is not run (TestJavaNativeImage in e2e does, opt-in).
 func TestJavaNativeReachability(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	toml := fixtureToml + `
 [java.application]
@@ -31,7 +31,7 @@ args = ["--no-fallback"]
 	// commons-lang3 is in the metadata repository.
 	network := os.Getenv("JK_PACK_JAVA_NETWORK") == "1"
 	write(t, filepath.Join(dir, "jk.toml"), toml)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "native", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})

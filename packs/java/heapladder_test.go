@@ -99,14 +99,14 @@ func smallBudget(book pack.MemoryBook) func(*pack.Config) {
 // says it climbed. jkd remembers where the ladder ended (and what the test JVM held): the next run
 // of the suite starts there, with no climb.
 func TestJavaTestHeapLadder(t *testing.T) {
-	d, home := setup(t)
+	f := setupAlone(t)
 	book := &memoryBook{}
 	dir := fixture(t)
 	write(t, dir+"/src/test/java/com/example/BigTest.java", bigTest)
 	write(t, dir+"/src/test/java/com/example/ASmallTest.java", strings.ReplaceAll(smallTest, "RUN", "1"))
 	// ASmallTest first, so it has passed when BigTest runs out.
 	write(t, dir+"/src/test/resources/junit-platform.properties", "junit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName\n")
-	b := newBuilder(t, d, home, dir, smallBudget(book))
+	b := newBuilder(t, f, dir, smallBudget(book))
 	b.verb = "test"
 	b.request = &protocol.BuildRequest{}
 	did, _ := b.build()
@@ -234,12 +234,12 @@ func (b *memoryBook) all() map[string][]journal.MemorySample {
 // of heap runs that class again on twice the heap, and jkd remembers where the ladder ended: the
 // next run's JVMs start there (or on 1.3 times what the JVM held there, when that is more).
 func TestJavaSplitSuiteRemembersItsRung(t *testing.T) {
-	d, home := setup(t)
+	f := setupAlone(t)
 	book := &memoryBook{}
 	dir := fixture(t)
 	write(t, dir+"/jk.toml", fixtureToml+"\n[java.test]\nclasses-per-jvm = 1\n")
 	write(t, dir+"/src/test/java/com/example/BigTest.java", midTest)
-	b := newBuilder(t, d, home, dir, smallBudget(book))
+	b := newBuilder(t, f, dir, smallBudget(book))
 	b.verb = "test"
 	b.request = &protocol.BuildRequest{}
 	did, _ := b.build()
@@ -290,11 +290,11 @@ func TestJavaSplitSuiteRemembersItsRung(t *testing.T) {
 // default 4 GiB), so a suite that holds 500 MiB runs once, never climbing; and the peak jkd
 // remembers for its JVM is the JVM's own reading as it ended (JK-GJRWK), at least what it held.
 func TestJavaTestFirstHeapIsTheMachines(t *testing.T) {
-	d, home := setup(t)
+	f := setupAlone(t)
 	book := &memoryBook{}
 	dir := fixture(t)
 	write(t, dir+"/src/test/java/com/example/BigTest.java", midTest)
-	b := newBuilder(t, d, home, dir, func(c *pack.Config) { c.Memory = book })
+	b := newBuilder(t, f, dir, func(c *pack.Config) { c.Memory = book })
 	b.verb = "test"
 	b.request = &protocol.BuildRequest{}
 	did, _ := b.build()
@@ -333,7 +333,7 @@ func (b *bigChildren) Recall(key string) []journal.MemorySample {
 // JVMs (jkd's ExecuteParams.scale), and says so: never a wait for room the host holds, never more
 // JVMs than the lease pays for.
 func TestJavaTestRunsNarrowerOnAClampedLease(t *testing.T) {
-	d, home := setup(t)
+	f := setupAlone(t)
 	dir := fixture(t)
 	// Eighty classes of 80 ms: after the first run their walls (6.4 s) split the suite.
 	for i := range 80 {
@@ -355,7 +355,7 @@ class Many%02dTest {
 	var capacity atomic.Int64
 	capacity.Store(8 << 30)
 	leases := proc.NewLeases(proc.LeaseConfig{Capacity: capacity.Load, Slots: func() int { return 8 }, WaitAtMost: 20 * time.Second})
-	b := newBuilder(t, d, home, dir, func(c *pack.Config) {
+	b := newBuilder(t, f, dir, func(c *pack.Config) {
 		c.Memory = &bigChildren{}
 		c.MemoryBudget = 1536 << 20
 		c.Leases = leases

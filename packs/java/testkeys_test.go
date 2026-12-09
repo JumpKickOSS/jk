@@ -43,16 +43,16 @@ class ReadsTest {
 // (jkd's two-level key: the planned key leads to what the run read, valued again on lookup), so
 // the second replays; a read's value moving re-runs, by content and by value or unset.
 func TestTestResultsKeyWhatTheTestsRead(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/com/example/ReadsTest.java"), readsTest)
 	golden := filepath.Join(dir, "src/test/data/golden.txt")
 	write(t, golden, "Hello, World!\n")
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	// The job's environment: what the test JVMs start from and what jkd keys a read on (the two
 	// must agree, as RunOptions says).
 	base := []string{}
-	for _, kv := range env() {
+	for _, kv := range f.env() {
 		if !strings.HasPrefix(kv, "JKD_") {
 			base = append(base, kv)
 		}
@@ -104,12 +104,12 @@ class ListingTest {
 // variable it never read changing its value replays the result; the one it read changing reruns
 // it; a variable newly set reruns it.
 func TestListingTestsAreCachedOnTheNamesAndTheValuesRead(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/com/example/ListingTest.java"), listingTest)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	base := []string{}
-	for _, kv := range env() {
+	for _, kv := range f.env() {
 		if !strings.HasPrefix(kv, "JKD_") {
 			base = append(base, kv)
 		}
@@ -207,7 +207,8 @@ func jdkUnder(prefix string, major int) string {
 // java = 17 suite walks JDK 17's locales); one bound to another install of the pack's level runs
 // them on that install. The test JVM's locale and zone are pinned (en-US, UTC) as jk's are.
 func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
+	home := f.home
 	cases := []struct {
 		name, prefix string
 		major        int
@@ -226,7 +227,7 @@ func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 			level := strconv.Itoa(c.major)
 			write(t, filepath.Join(dir, "jk.toml"), strings.Replace(fixtureToml, "version = 25", "version = "+level, 1))
 			write(t, filepath.Join(dir, "src/test/java/com/example/JdkTest.java"), jdkTest)
-			b := newBuilder(t, d, home, dir)
+			b := newBuilder(t, f, dir)
 			b.member.Tables = json.RawMessage(strings.Replace(string(tables), `"version":25`, `"version":`+level, 1))
 			b.bind = binder{token: "toolchain:jdk:" + filepath.Base(bound), home: bound}
 			plan, err := b.m.Plan(context.Background(), pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind})
@@ -270,7 +271,8 @@ func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 // version raises it), never an older one; a required line nothing meets is refused (JK-TP786). Tests of a level that let code reflect into the JDK (java =
 // 11) run with java.base opened to them, as on the JDK 11 a Gradle toolchain runs them on.
 func TestTestsRunOnTheirOwnLine(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
+	home := f.home
 	jdk17 := jdkUnder("temurin-", 17)
 	if jdk17 == "" {
 		t.Skip("no temurin-17 under ~/.jdks")
@@ -309,7 +311,7 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 			}
 			write(t, filepath.Join(dir, "jk.toml"), manifest)
 			write(t, filepath.Join(dir, "src/test/java/com/example/JdkTest.java"), jdkTest)
-			b := newBuilder(t, d, home, dir)
+			b := newBuilder(t, f, dir)
 			b.member.Tables = json.RawMessage(strings.Replace(string(tables), `"version":25`, `"version":`+c.level, 1))
 			bind := binder{token: own, home: home, tests: c.tests}
 			if c.member != "" {
@@ -394,10 +396,10 @@ class StdinTest {
 // TestTestJVMStdinIsAtEnd: a test JVM's stdin is at end-of-input (as under jk's launcher), so a
 // test or a program it hands its stdin to never waits for input.
 func TestTestJVMStdinIsAtEnd(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/com/example/StdinTest.java"), stdinTest)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	if did["test"] != "ran" {
 		for _, c := range b.cases() {

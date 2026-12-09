@@ -12,7 +12,7 @@ import (
 // (mockito-junit-jupiter's StrictnessTest$StrictStubs fails by design), never a test class of its
 // own, while a @Nested inner class runs under its outer class.
 func TestJavaNestedClassesLeftOut(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "src/test/java/com/example/OuterTest.java"), `package com.example;
 
@@ -39,7 +39,7 @@ class OuterTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	var ran []string
@@ -64,7 +64,7 @@ class OuterTest {
 // its own (LauncherFactory.create()), which found no engine when jk moved the declared
 // junit-jupiter-engine below the tests with its runner.
 func TestJavaDeclaredEngineIsTheTests(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), `name = "app"
 version = "0.1.0"
@@ -104,7 +104,7 @@ class OwnLauncherTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	found := false
@@ -127,7 +127,7 @@ class OwnLauncherTest {
 // *Tester helpers), and nested-classes runs a static nested class an engine reports as a class of
 // its own, as Surefire does once a POM's own excludes replace its default **/*$*.
 func TestJavaDeclaredTestClassSelection(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+`
 [java.test]
@@ -175,7 +175,7 @@ class Unnamed {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"test": "ran"})
 	var ran []string
@@ -200,7 +200,7 @@ class Unnamed {
 // leaves out what [java.jar] exclude names (JK-JEMQR: mockito-core's tests assert the jar has no
 // dispatcher class, which Gradle's jar task excludes and its classes tree keeps).
 func TestJavaTestsReadTheJar(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+`
 [java.test]
@@ -229,7 +229,7 @@ class JarTest {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"jar": "ran", "test": "ran"})
 	found := false

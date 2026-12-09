@@ -17,7 +17,7 @@ import (
 // entry that replaces a class; the jar carries both under META-INF/versions/ with Multi-Release:
 // true, and the suite, on a JDK 25, reads the class the jar would give it.
 func TestJavaMultiReleaseJar(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(fixtureToml, "version = 25\n", "version = 8\n", 1)+`
 [java.multi-release]
@@ -42,7 +42,7 @@ class WhereTest {
 }
 `)
 	out := filepath.Join(t.TempDir(), "out")
-	b := newBuilder(t, d, home, dir, func(c *pack.Config) { c.OutputRoot = out })
+	b := newBuilder(t, f, dir, func(c *pack.Config) { c.OutputRoot = out })
 	did, _ := b.build()
 	expect(t, "build", did, map[string]string{"compile": "ran", "jar": "ran", "test": "ran"})
 	if t.Failed() {

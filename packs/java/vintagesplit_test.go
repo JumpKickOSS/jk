@@ -28,7 +28,7 @@ func caseKeys(cases []protocol.TestResult) []string {
 // another module), which, queued as a class of its own, ran on its own and reported its tests
 // skipped (guava: 1,032 extra skipped cases).
 func TestJavaVintageSplitRunsWhatOneJvmRuns(t *testing.T) {
-	d, home := setupJUnit4(t)
+	f := setupJUnit4(t)
 	dir := fixture(t)
 	write(t, filepath.Join(dir, "jk.toml"), junit4Toml+"\n[java.test]\nexclude-classes = [\"regex:.*Tester\"]\n")
 	for i := range 40 {
@@ -104,7 +104,7 @@ public class SizeSuiteTest extends TestCase {
     }
 }
 `)
-	b := newBuilder(t, d, home, dir)
+	b := newBuilder(t, f, dir)
 	did, _ := b.build()
 	expect(t, "split", did, map[string]string{"test": "ran"})
 	var split int64

@@ -19,7 +19,7 @@ import (
 // extra artifact or check builds the module and warns that the artifact is missing; an artifact
 // another verb builds (jk image's, jk native's) is never said.
 func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
-	d, home := setup(t)
+	f := setup(t)
 	cases := []struct {
 		name string
 		// key is a line added to [java]; table is a [java.<name>] table appended; file a source.
@@ -127,7 +127,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 			if c.file != "" {
 				write(t, filepath.Join(dir, c.file), "package demo\n")
 			}
-			b := newBuilder(t, d, home, dir)
+			b := newBuilder(t, f, dir)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			verb := c.verb
