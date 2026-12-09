@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/pack"
 )
 
 // The retention pass runs (review C10): it keeps every blob another user of the shared store
@@ -218,5 +220,51 @@ func TestMaintainKeepsTheGraphsFragments(t *testing.T) {
 		if !p.store.Has(d) {
 			t.Errorf("fragment %s was swept by the retention pass", d)
 		}
+	}
+}
+
+// A graph report kept apart from its action is never heavy, however large: the action's next
+// incremental run starts from it (JK-DCG89). An output of the same size in an action's record is.
+func TestMaintainNeverTakesAGraphReportAsHeavy(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	p, err := New(Config{Home: home, Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	ctx := context.Background()
+	store := func(task, body string) *action.Record {
+		t.Helper()
+		info, err := p.store.PutBytes([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := action.Key(sha256.Sum256([]byte(task)))
+		r, err := p.cache.StoreOutputs(ctx, action.Spec{Key: k, Task: task, Kind: "toy:compile"}, map[string]cas.Digest{"out": info.Digest}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	big := strings.Repeat("facts ", 1000)
+	report := store(pack.ReportTask("lib:toy:compile", "graph"), big)
+	image := store("lib:toy:image", big+"image")
+	old := time.Now().Add(-13 * time.Hour)
+	_ = filepath.WalkDir(filepath.Join(home, "cache"), func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			_ = os.Chtimes(path, old, old)
+		}
+		return nil
+	})
+	pol := cachePolicy()
+	pol.Heavy.Bytes = 1024 // the 32 MiB rule, lowered
+	if _, err := p.maintainWith(ctx, pol); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := p.cache.Lookup(ctx, report.Key, action.Want{LocalOnly: true}); r == nil || !p.store.Has(report.Outputs["out"].Blob) {
+		t.Error("the graph report went as heavy")
+	}
+	if r, _ := p.cache.Lookup(ctx, image.Key, action.Want{LocalOnly: true}); r != nil {
+		t.Error("an action's output of the same size was not heavy")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
 )
 
@@ -73,9 +74,20 @@ func (p *Pipeline) Maintain(ctx context.Context, force bool) (MaintainReport, er
 	if fi, err := os.Stat(stamp); !force && err == nil && time.Since(fi.ModTime()) < PruneEvery {
 		return MaintainReport{}, nil
 	}
+	return p.prune(ctx, cachePolicy(), stamp)
+}
+
+// cachePolicy is the cache's retention policy: action.DefaultPolicy with the budget the
+// environment sets, and a graph report kept apart from its action (pack.ReportTask) never heavy:
+// a large one (jk's tree: 36 MiB) is what the action's next incremental run starts from, and it
+// went 12 hours after its last use.
+func cachePolicy() action.Policy {
 	pol := action.DefaultPolicy()
 	pol.ActionBudget = CacheBudget(os.Getenv)
-	return p.prune(ctx, pol, stamp)
+	if pol.Heavy != nil {
+		pol.Heavy.Light = func(task, _ string) bool { return pack.IsReportTask(task) }
+	}
+	return pol
 }
 
 // maintainWith runs the retention pass now under pol (its Live sets are the pipeline's).

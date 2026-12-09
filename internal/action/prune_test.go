@@ -360,6 +360,16 @@ func TestHeavyOutputs(t *testing.T) {
 			t.Fatal("kept")
 		}
 	})
+	t.Run("a record marked light is never heavy, however large", func(t *testing.T) {
+		p := newPruneFixture(t)
+		r := p.entry("lib#report@1", 13*time.Hour, 13*time.Hour, big)
+		pol := heavy(12*time.Hour, 1, func(string, string) bool { return true })
+		pol.Heavy.Light = func(task, kind string) bool { return strings.HasPrefix(task, "lib#report") }
+		p.prune(pol)
+		if !p.has(r) {
+			t.Fatal("evicted")
+		}
+	})
 	t.Run("a zero window takes every heavy output past the grace", func(t *testing.T) {
 		p := newPruneFixture(t)
 		old := p.entry("a@1", 2*time.Hour, 2*time.Hour, big)

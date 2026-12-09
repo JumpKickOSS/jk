@@ -53,6 +53,9 @@ type HeavyPolicy struct {
 	// IsHeavy marks further records heavy whatever their size (a pack's word for a fat
 	// archive); nil marks none.
 	IsHeavy func(task, kind string) bool
+	// Light marks records never heavy whatever their size (a report kept apart from its action,
+	// which the action's next incremental run reads); nil marks none. It outranks IsHeavy.
+	Light func(task, kind string) bool
 	// Window after the last use; zero takes every heavy record past the grace.
 	Window time.Duration
 	// Budget for heavy blobs together, least recently used going first; <= 0: no budget.
@@ -375,6 +378,9 @@ func (ev *evictor) expire(entries []*pruneEntry, window time.Duration) int64 {
 }
 
 func (ev *evictor) heavy(e *pruneEntry, h *HeavyPolicy) bool {
+	if h.Light != nil && h.Light(e.task, e.kind) {
+		return false
+	}
 	if h.IsHeavy != nil && h.IsHeavy(e.task, e.kind) {
 		return true
 	}

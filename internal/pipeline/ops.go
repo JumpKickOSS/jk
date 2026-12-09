@@ -14,7 +14,6 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
@@ -255,8 +254,7 @@ func (p *Pipeline) cacheBytes() int64 {
 func (p *Pipeline) StorageClean(ctx context.Context, in protocol.StorageCleanParams) (protocol.StorageCleanResult, error) {
 	res := protocol.StorageCleanResult{Before: p.cacheBytes()}
 	if in.DryRun || in.OlderThanDays > 0 {
-		pol := action.DefaultPolicy()
-		pol.ActionBudget = CacheBudget(os.Getenv)
+		pol := cachePolicy()
 		pol.DryRun = in.DryRun
 		if in.OlderThanDays > 0 {
 			pol.ActionWindow = time.Duration(in.OlderThanDays) * 24 * time.Hour
