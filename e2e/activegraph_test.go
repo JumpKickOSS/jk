@@ -8,11 +8,12 @@ import (
 	"time"
 )
 
-// A build of a workspace that is not graph-active does no graph work, on CI or off it: once the
-// run's after-build step is done (jkd's afterJob.anchors phase) it got none (afterJob.graph
-// work=none), no graph is on disk, its jk-results.md says no stale-anchor check ran and what
-// starts one, and status says the workspace is not active. A graph question makes it active; from
-// then on a build (here on CI) refreshes the graph and names what an edit left under an old name.
+// A build of a workspace that is not graph-active does no graph work, on CI or off it: the run's
+// settle decided none (jkd's settle.anchors work=none), no graph is on disk, its jk-results.md
+// says no stale-anchor check ran and what starts one, and status says the workspace is not
+// active; all of it holds the moment jk build returns. A graph question makes it active; from then
+// on a build (here on CI) refreshes the graph: its results say at once that the check is running
+// and where its result goes, and that file names what an edit left under an old name.
 func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
 	e := newEnv(t)
 	trace := filepath.Join(t.TempDir(), "phases")
@@ -27,31 +28,18 @@ func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
 		ents, _ := os.ReadDir(filepath.Join(e.home, "graph"))
 		return ents
 	}
-	afterJobs := func() int {
-		b, _ := os.ReadFile(trace)
-		return strings.Count(string(b), " afterJob.anchors ")
-	}
-	// graphWork is the work each run got after it, in order (jkd's afterJob.graph phase).
+	// graphWork is the work each run got after it, in order (jkd's settle.anchors phase, marked
+	// as the run settles, before jk build returns).
 	graphWork := func() []string {
 		b, _ := os.ReadFile(trace)
 		var w []string
 		for _, line := range strings.Split(string(b), "\n") {
-			if strings.Contains(line, " afterJob.graph ") {
+			if strings.Contains(line, " settle.anchors ") {
 				_, v, _ := strings.Cut(line, " work=")
 				w = append(w, strings.TrimSpace(v))
 			}
 		}
 		return w
-	}
-	waitAfterJobs := func(n int) {
-		t.Helper()
-		deadline := time.Now().Add(2 * time.Minute)
-		for afterJobs() < n {
-			if time.Now().After(deadline) {
-				t.Fatalf("jkd never finished the step after build %d", n)
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
 	}
 
 	for i, run := range []struct {
@@ -61,23 +49,15 @@ func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
 		if r := e.run(ciDir, run.env, jk, "build"); r.code != 0 {
 			t.Fatalf("%s: %s", run.name, r)
 		}
-		waitAfterJobs(i + 1)
+		b, err := os.ReadFile(e.out(ciDir, "jk-results.md"))
+		if !strings.Contains(string(b), "## Stale anchors not checked") {
+			t.Errorf("the results of a %s do not say no stale-anchor check ran (read: %v):\n%s", run.name, err, b)
+		}
 		if w := graphWork(); len(w) != i+1 || w[i] != "none" {
 			t.Errorf("graph work after a %s nobody asked a graph question about: %q, want none", run.name, w)
 		}
 		if g := graphDirs(); len(g) != 0 {
 			t.Errorf("a %s nobody asked a graph question about left a graph: %v", run.name, g)
-		}
-		// The phase is marked when the lines are known; they reach the file a moment later.
-		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-			b, err := os.ReadFile(e.out(ciDir, "jk-results.md"))
-			if strings.Contains(string(b), "Stale anchors not checked") {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Errorf("the results of a %s do not say no stale-anchor check ran (read: %v):\n%s", run.name, err, b)
-				break
-			}
 		}
 	}
 	if r := e.run(ciDir, ci, jk, "code", "status"); r.code != 0 || !strings.Contains(r.stdout, "not indexed") || !strings.Contains(r.stdout, "Active    no") {
@@ -96,13 +76,17 @@ func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
 	if r := e.run(ciDir, ci, jk, "build"); r.code != 0 {
 		t.Fatalf("CI build after the rename: %s", r)
 	}
-	waitAfterJobs(3)
+	anchorsFile := e.out(ciDir, "jk-anchors.md")
+	if b, _ := os.ReadFile(e.out(ciDir, "jk-results.md")); !strings.Contains(string(b), "## Stale anchors being checked") || !strings.Contains(string(b), anchorsFile) {
+		t.Errorf("the results of a CI build after a question do not say the check runs and where its result goes:\n%s", b)
+	}
 	if w := graphWork(); len(w) != 3 || w[2] != "refresh" {
 		t.Errorf("graph work after a CI build that followed a question: %q, want a refresh", w)
 	}
+	// The check's result is written whole once the refresh is done.
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
-		b, _ := os.ReadFile(e.out(ciDir, "jk-results.md"))
+		b, _ := os.ReadFile(anchorsFile)
 		if strings.Contains(string(b), "these places still use the old one") && strings.Contains(string(b), "Dockerfile:2") {
 			break
 		}

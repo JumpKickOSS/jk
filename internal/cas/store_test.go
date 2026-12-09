@@ -670,3 +670,41 @@ func TestWriteFileAtomic(t *testing.T) {
 		}
 	}
 }
+
+// WriteFileAtomicExisting writes like WriteFileAtomic into a directory that exists, and leaves a
+// missing one missing; WriteFileAtomic makes it.
+func TestWriteFileAtomicExistingMakesNoDirectory(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		write    func(string, []byte, os.FileMode) error
+		exists   bool
+		wantFile bool
+	}{
+		{"existing, there", WriteFileAtomicExisting, true, true},
+		{"existing, gone", WriteFileAtomicExisting, false, false},
+		{"atomic, gone", WriteFileAtomic, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "target")
+			if c.exists {
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := filepath.Join(dir, "f.md")
+			err := c.write(p, []byte("x"), 0o644)
+			got, rerr := os.ReadFile(p)
+			if c.wantFile && (err != nil || rerr != nil || string(got) != "x") {
+				t.Errorf("write: %v, read %q: %v", err, got, rerr)
+			}
+			if !c.wantFile {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("write into a missing directory: %v, want not exist", err)
+				}
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					t.Errorf("the directory was made again (%v)", err)
+				}
+			}
+		})
+	}
+}

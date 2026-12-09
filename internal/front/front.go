@@ -245,6 +245,13 @@ func Start(cfg Config) (*Front, error) {
 			})
 		}
 		f.push = newAnchorPush(as, svc)
+		if cfg.Pipeline != nil {
+			if j := cfg.Pipeline.Journal(); j != nil {
+				// A run's results file is whole when it settles: the anchors section is the
+				// journal's to write (resultsTail), never appended after.
+				j.SetResultsTail(f.push.resultsTail)
+			}
+		}
 		if sk, ok := cfg.Pipeline.(interface{ StageKinds(string) []string }); ok && cfg.Pipeline != nil {
 			m := &mcpBackends{f: f}
 			f.graphs.tests = newTestCompiles(m, m, func() []string { return sk.StageKinds("test") }, log)

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
@@ -94,6 +95,33 @@ type Journal struct {
 	// syncWritten (cas.SyncWritten; tests hold it).
 	syncs       sync.WaitGroup
 	syncWritten func(string) error
+	// tail is the section another service ends a settled run's results file with (SetResultsTail).
+	tail atomic.Pointer[ResultsTail]
+}
+
+// ResultsTail gives the section, in the results file's markdown, that ends a settled run's
+// results file: what a service beside the journal has to say about the run (the front's
+// stale-anchor check). own is the run's own results file, latest its latest copy ("" when none
+// is written). It is called once per settled run, while the run's job is settling: it must not
+// block. "" adds nothing.
+type ResultsTail func(rec *Record, own, latest string) string
+
+// SetResultsTail installs the results file's tail: the file is then whole when the run settles,
+// with no second writer after it.
+func (j *Journal) SetResultsTail(f ResultsTail) {
+	if f == nil {
+		j.tail.Store(nil)
+		return
+	}
+	j.tail.Store(&f)
+}
+
+func (j *Journal) resultsTail(rec *Record, own, latest string) string {
+	f := j.tail.Load()
+	if f == nil {
+		return ""
+	}
+	return (*f)(rec, own, latest)
 }
 
 // Synced waits for the settled records written so far to be synced to disk.
@@ -493,7 +521,7 @@ func (j *Journal) recover(ws *wsState, stub *Record) (*Summary, error) {
 	} else {
 		acc.finish(StateIncomplete, "the daemon stopped before the job finished")
 	}
-	j.finalizeFiles(ws, rec, acc.report(), "", true)
+	j.finalizeFiles(ws, rec, acc.report(), "", "", true)
 	if err := j.writeRecord(ws.key, rec); err != nil {
 		return nil, err
 	}

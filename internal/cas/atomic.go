@@ -11,14 +11,21 @@ import (
 // not, which a caller must recover from by recomputing (a torn record reads as a miss). A file
 // that is believed once it exists is written with WriteFileDurable.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, false)
+	return writeFileAtomic(path, data, perm, false, true)
+}
+
+// WriteFileAtomicExisting is WriteFileAtomic into a directory that must still exist: a missing
+// one is not made again (the error is fs.ErrNotExist). For a file written after the fact into a
+// directory someone may delete meanwhile (a build's output tree, which jk clean removes).
+func WriteFileAtomicExisting(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm, false, false)
 }
 
 // WriteFileDurable is WriteFileAtomic for a commit point: the data is synced before the rename
 // and the directory after it, so after a power loss path holds either the old bytes or the new.
 // About 2 ms a call; not for files written by the thousand.
 func WriteFileDurable(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, true)
+	return writeFileAtomic(path, data, perm, true, true)
 }
 
 // SyncWritten makes a file WriteFileAtomic wrote durable after the fact: its data, then its
@@ -36,9 +43,9 @@ func SyncWritten(path string) error {
 // read never blocks the next replace.
 func ReadFile(path string) ([]byte, error) { return readFile(path) }
 
-func writeFileAtomic(path string, data []byte, perm os.FileMode, durable bool) error {
+func writeFileAtomic(path string, data []byte, perm os.FileMode, durable, mkdir bool) error {
 	dir := filepath.Dir(path)
-	f, tmp, err := createStaging(dir, "w")
+	f, tmp, err := createStagingIn(dir, "w", mkdir)
 	if err != nil {
 		return err
 	}

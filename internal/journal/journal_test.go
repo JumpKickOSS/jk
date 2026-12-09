@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -792,5 +793,61 @@ func TestASettledRecorderHoldsNoCases(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(r.RunDir(), TestsFile)); err != nil || !bytes.Contains(b, []byte("t49")) {
 		t.Fatalf("the run's tests were not written: %v", err)
+	}
+}
+
+// The results file is whole when the run settles: the tail a service beside the journal gives
+// (the front's stale-anchor section) ends both copies as the journal writes them, before the
+// recorder's job-finished event returns; the tail is told the run and both paths, and a run it
+// has nothing for keeps the file as rendered.
+func TestResultsTailEndsTheFileAtSettle(t *testing.T) {
+	cases := []struct {
+		name   string
+		status protocol.JobStatus
+		tail   string
+	}{
+		{"passing, a tail", protocol.JobSucceeded, "## Stale anchors not checked\n\n- no active graph\n"},
+		{"failing, no tail", protocol.JobFailed, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			j, clk, tmp := openTest(t, Options{})
+			meta := testMeta(tmp)
+			type call struct {
+				build       int64
+				status      protocol.JobStatus
+				own, latest string
+			}
+			var calls []call
+			j.SetResultsTail(func(rec *Record, own, latest string) string {
+				calls = append(calls, call{rec.BuildNumber, rec.Status, own, latest})
+				if rec.Status != protocol.JobSucceeded {
+					return ""
+				}
+				return c.tail
+			})
+			spec := simple(1, c.status)
+			if c.status == protocol.JobFailed {
+				spec.steps = map[string]string{"compile": "failed"}
+			}
+			r := runJob(t, j, clk, meta, spec)
+			want := []call{{r.BuildNumber(), c.status, r.ResultsPath(), meta.LatestResults}}
+			if !slices.Equal(calls, want) {
+				t.Errorf("tail calls %+v, want %+v", calls, want)
+			}
+			for _, p := range []string{r.ResultsPath(), meta.LatestResults} {
+				b, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				md := string(b)
+				if c.tail != "" && !strings.HasSuffix(md, "\n\n"+c.tail) {
+					t.Errorf("%s does not end with the tail:\n%s", p, md)
+				}
+				if c.tail == "" && strings.Contains(md, "Stale anchors") {
+					t.Errorf("%s has a tail nobody gave:\n%s", p, md)
+				}
+			}
+		})
 	}
 }

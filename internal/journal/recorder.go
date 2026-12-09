@@ -184,7 +184,8 @@ func (r *Recorder) settle(state RunState, reason string) {
 		r.latest = ""
 	}
 	t0 := time.Now()
-	r.fail(r.j.finalizeFiles(r.ws, r.rec, r.acc.report(), r.latest, false))
+	tail := r.j.resultsTail(r.rec, filepath.Join(r.dir, ResultsFile), r.latest)
+	r.fail(r.j.finalizeFiles(r.ws, r.rec, r.acc.report(), r.latest, tail, false))
 	t1 := time.Now()
 	r.fail(r.j.writeRecord(r.ws.key, r.rec))
 	t2 := time.Now()
@@ -204,8 +205,9 @@ func (r *Recorder) settle(state RunState, reason string) {
 }
 
 // finalizeFiles writes a settled run's tests, results file and history rows. latest, when set,
-// gets a copy of the results file. held says the caller holds the workspace lock (j.lock).
-func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest string, held bool) error {
+// gets a copy of the results file; tail, when set, ends it (ResultsTail). held says the caller
+// holds the workspace lock (j.lock).
+func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest, tail string, held bool) error {
 	dir := j.runDir(ws.key, rec.BuildNumber)
 	var errs []error
 	if tr.spill != nil {
@@ -230,6 +232,9 @@ func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest
 		ResultsPath: latestOr(latest, filepath.Join(dir, ResultsFile)),
 		MaxBytes:    j.opts.ResultsMaxBytes,
 	})
+	if tail != "" {
+		md += "\n" + tail
+	}
 	body := append([]byte(bom), md...)
 	errs = append(errs, cas.WriteFileAtomic(filepath.Join(dir, ResultsFile), body, 0o600))
 	errs = append(errs, cas.WriteFileAtomic(filepath.Join(dir, ProblemsFile), []byte(AgentProblems(rec, tr, "", 0)), 0o600))

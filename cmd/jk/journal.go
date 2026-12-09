@@ -535,6 +535,13 @@ func (c *client) cmdResults(ctx context.Context, inv *args.Invocation) int {
 		// is not that reader.
 		var b []byte
 		b, err = io.ReadAll(f)
+		if err == nil && !all {
+			// A graph-active workspace's stale-anchor check ends in its own file beside the
+			// results (the results file names it); once it is there, it is part of the answer.
+			if a, aerr := os.ReadFile(filepath.Join(filepath.Dir(file), anchorsFile)); aerr == nil {
+				b = append(append(b, '\n'), strings.TrimPrefix(string(a), "\ufeff")...)
+			}
+		}
 		if err == nil {
 			_, err = c.stdout.Write([]byte(strings.TrimPrefix(string(b), "\ufeff")))
 		}
@@ -547,6 +554,10 @@ func (c *client) cmdResults(ctx context.Context, inv *args.Invocation) int {
 
 // problemsFile is the journal's per-run agent report of every problem (journal.ProblemsFile).
 const problemsFile = "problems.txt"
+
+// anchorsFile is a run's stale-anchor check, beside its results file, when the check needed a
+// graph refresh after the build (jkd's front writes it).
+const anchorsFile = "jk-anchors.md"
 
 // latestResultsFile is target/jk-results.md of the workspace dir belongs to: the outermost
 // directory above it whose jk.toml has a [workspace] table, else the nearest jk.toml's directory,

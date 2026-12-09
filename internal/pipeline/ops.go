@@ -132,9 +132,11 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 	return res, nil
 }
 
-// removeHeld removes p, trying again for at most wait while it fails: a file a writer still holds
-// (the lines a settled build's results gain a moment later, a scanner) cannot be deleted on
-// Windows until it is closed.
+// removeHeld removes p, trying again for at most wait while it fails: a file someone still holds
+// cannot be deleted on Windows until it is closed. The results file is whole when its build
+// settles, but a virus scanner or an indexer opens new files in the output tree, and a
+// graph-active workspace's anchors file is written (a staging file renamed into place) a moment
+// after the build.
 func removeHeld(ctx context.Context, remove func(string) error, p string, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
 	for {

@@ -652,7 +652,8 @@ Maven/Gradle, `jkx`, the explain forecast, a first signed release.
   ask again; right after a passing build or test it waits for the exact pass over what was built
   and says how long. Graph positions are spans, and ids are SCIP-shaped.
 - **New views.** `jk code outline` and `impact`, `jk slowest` over steps, and `jk details`.
-- **Anchors in results.** Stale anchors are written to the results file too.
+- **Anchors in results.** Stale anchors are written to the results file too: in it when the build
+  returns, or, when a graph refresh must run first, in `jk-anchors.md`, which the results name.
 - **Client.** It is 13 MB against 40 MB, and `--version` takes 2.1 ms.
 
 ## 5. Where the plan's Status and the code disagree

@@ -2025,6 +2025,17 @@ graph facts"). Done:
   while an exact pass runs its toolchain process (`go list`, working directory the root) holds
   the folder, as a build's would. No setting. The dashboard has no graph view today; any graph
   method it calls activates as a question does.
+- *A results file whole at settle* (branch `results-whole`, JK-5R7P2). The stale-anchor section
+  is the journal's tail (`journal.SetResultsTail`, installed by the front's `resultsTail`): it is
+  in `jk-results.md` as the run settles, before the job-finished event and so before `jk build`
+  returns, and nothing appends to the file after. A workspace that is not graph-active gets "Stale
+  anchors not checked"; a graph-active one gets "Stale anchors being checked" naming
+  `jk-anchors.md` beside it, which the refresh after the build writes whole (staged and renamed,
+  `cas.WriteFileAtomicExisting`: never into an output tree a `jk clean` removed, never beside a
+  later run's results) beside both copies; `jk results` prints it after the results. The MCP
+  verdict still waits for the lines (at most 10 s). Waiting for the refresh before the build
+  settles was measured and refused (see the branch's report: the refresh waits for the
+  workspace to be quiet and costs a large tree's relink on the answer's path).
 - A file with current exact facts is not parsed by the code extractors (`syntactic.ReadsCode`).
 - Members with reports count as having an exact tier. The view names the files that changed
   since their member's build.

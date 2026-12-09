@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/anchors"
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/phases"
-	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -44,6 +44,11 @@ type anchorPush struct {
 	// there: the refresh after a build waits for the workspace to be quiet (quietBefore).
 	jobs    map[string]int
 	lastEnd map[string]time.Time
+
+	// wmu orders the anchors files' writes with the runs that settle: latestRun is the build
+	// number of the run whose results the latest copy at each path holds.
+	wmu       sync.Mutex
+	latestRun map[string]int64
 }
 
 // quietFor is how long a workspace must have run no build-shaped job before the refresh after a
@@ -138,45 +143,88 @@ func (a *anchorPush) sessionOf(job int64) string {
 	return a.sessions[job]
 }
 
+// anchorsFile is where a graph-active workspace's passing build gets its stale-anchor lines,
+// beside both copies of its results file. The check needs a graph refresh, which runs once the
+// build has settled (and the workspace is quiet), so the results file, whole when the build
+// returns, says the check is running and names this file; the file appears, written whole, when
+// the check is done.
+const anchorsFile = "jk-anchors.md"
+
+// pushRun is one passing run's stale-anchor lines: decided when the run settles (active), computed
+// once (compute), for the MCP verdict and the run's anchors file.
 type pushRun struct {
-	done chan struct{}
-	text string
+	done    chan struct{}
+	started bool
+	// active says the workspace was graph-active when the run settled: the lines need a refresh.
+	active bool
+	// own and latest are the run's results files, as the journal wrote them ("" when the run did
+	// not settle through this daemon's journal; latest "" when no latest copy was written).
+	own, latest string
+	text        string
+	checked     bool // the check ran (text "" then means nothing is stale)
 }
 
 func newAnchorPush(svc *anchors.Service, g *graphsvc.Service) *anchorPush {
 	return &anchorPush{svc: svc, graphs: g, runs: map[string]*pushRun{}}
 }
 
-// forRun is the run's lines ("" when there are none or the run did not pass; notActive when the
-// workspace is not graph-active), computed once and waited for at most anchorWait. env is the build's environment (its
-// submit's; nil when it sent none or is not known): the refresh and its exact passes run in it.
-func (a *anchorPush) forRun(rec *journal.Record, env map[string]string) string {
-	if rec == nil || rec.Status != protocol.JobSucceeded || !slices.Contains(buildVerbs, rec.Verb) {
-		return ""
+// passing reports whether rec is a passing build-shaped run: the runs that name what an edit left
+// under an old name.
+func passing(rec *journal.Record) bool {
+	return rec != nil && rec.Status == protocol.JobSucceeded && slices.Contains(buildVerbs, rec.Verb)
+}
+
+func runKey(rec *journal.Record) string {
+	return rec.Workspace + "#" + strconv.FormatInt(rec.BuildNumber, 10)
+}
+
+// runLocked is rec's pushRun, made (and its workspace's state decided) when it is new. a.mu is
+// held.
+func (a *anchorPush) runLocked(rec *journal.Record) *pushRun {
+	key := runKey(rec)
+	if r := a.runs[key]; r != nil {
+		return r
 	}
-	key := rec.Workspace + "#" + strconv.FormatInt(rec.BuildNumber, 10)
-	a.mu.Lock()
-	r := a.runs[key]
-	if r == nil {
-		r = &pushRun{done: make(chan struct{})}
-		a.runs[key] = r
-		if len(a.runs) > 256 {
-			for k, o := range a.runs {
-				if k != key {
-					select {
-					case <-o.done:
-						delete(a.runs, k)
-					default:
-					}
+	r := &pushRun{done: make(chan struct{}), active: a.graphs.Active(rec.Workspace)}
+	a.runs[key] = r
+	if len(a.runs) > 256 {
+		for k, o := range a.runs {
+			if k != key {
+				select {
+				case <-o.done:
+					delete(a.runs, k)
+				default:
 				}
 			}
 		}
+	}
+	return r
+}
+
+// start computes r's lines once, in the build's environment env (its submit's; nil when it sent
+// none or is not known): the refresh and its exact passes run in it.
+func (a *anchorPush) start(rec *journal.Record, env map[string]string) *pushRun {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r := a.runLocked(rec)
+	if !r.started {
+		r.started = true
 		go func() {
 			defer close(r.done)
-			r.text = a.compute(rec, env)
+			r.text, r.checked = a.compute(rec, r.active, env)
 		}()
 	}
-	a.mu.Unlock()
+	return r
+}
+
+// forRun is the run's lines for its MCP verdict ("" when there are none or the run did not pass;
+// notActive when the workspace is not graph-active), computed once and waited for at most
+// anchorWait.
+func (a *anchorPush) forRun(rec *journal.Record, env map[string]string) string {
+	if !passing(rec) {
+		return ""
+	}
+	r := a.start(rec, env)
 	select {
 	case <-r.done:
 		return r.text
@@ -191,21 +239,62 @@ const notActive = "Stale anchors not checked:\n" +
 	"no active graph: a graph question (jk code) or an agent session starts one\n" +
 	"an unused graph is deleted after 14 days\n"
 
-func (a *anchorPush) compute(rec *journal.Record, env map[string]string) string {
-	ws := rec.Workspace
-	// The phase trace says which work the run got (none, a refresh).
-	work := func(w string) { phases.Mark("afterJob.graph", time.Now(), "job", rec.Job, "work", w) }
-	if !a.graphs.Active(ws) {
-		work("none")
-		return notActive
+// resultsTail is the journal's ResultsTail: the section a passing build's results file ends with,
+// in the file as the journal writes it when the run settles. A workspace that is not graph-active
+// gets notActive (no graph work); a graph-active one gets a section that says the check is
+// running and where its result will be (afterJob writes it). It runs on the job's settle and
+// does not block: a stat, and the removal of the previous run's anchors file beside the latest
+// copy, which no longer describes the latest run.
+func (a *anchorPush) resultsTail(rec *journal.Record, own, latest string) string {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
+	if latest != "" {
+		if a.latestRun == nil || len(a.latestRun) > 1024 {
+			a.latestRun = map[string]int64{}
+		}
+		a.latestRun[filepath.Clean(latest)] = rec.BuildNumber
+		_ = os.Remove(filepath.Join(filepath.Dir(latest), anchorsFile))
 	}
-	work("refresh")
+	if !passing(rec) {
+		return ""
+	}
+	a.mu.Lock()
+	r := a.runLocked(rec)
+	r.own, r.latest = own, latest
+	a.mu.Unlock()
+	work := "none"
+	if r.active {
+		work = "refresh"
+	}
+	// The phase trace says which work the run gets (none, a refresh).
+	phases.Mark("settle.anchors", time.Now(), "job", rec.Job, "work", work)
+	if !r.active {
+		return anchors.Markdown(notActive)
+	}
+	where := filepath.Join(filepath.Dir(own), anchorsFile)
+	if latest != "" {
+		where = filepath.Join(filepath.Dir(latest), anchorsFile)
+	}
+	return "## Stale anchors being checked\n\n" +
+		"- the graph refresh after this build runs once the workspace is quiet\n" +
+		"- its result will be in `" + where + "`\n"
+}
+
+// compute is the run's lines and whether the check ran: notActive for a workspace that was not
+// graph-active when the run settled, else what the refreshed graph's stale record holds.
+func (a *anchorPush) compute(rec *journal.Record, active bool, env map[string]string) (string, bool) {
+	if !active {
+		return notActive, true
+	}
+	ws := rec.Workspace
 	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), anchorWait)
 	defer cancel()
 	a.quietBefore(ctx, ws)
+	refreshStart := time.Now()
 	v, ran, err := a.graphs.Background(ctx, ws)
+	phases.Mark("afterJob.refresh", refreshStart, "job", rec.Job)
 	if err != nil || !ran {
-		return ""
+		return "", false
 	}
 	text := a.svc.Tail(v.Root)
 	session := a.sessionOf(rec.Job)
@@ -214,17 +303,37 @@ func (a *anchorPush) compute(rec *journal.Record, env map[string]string) string 
 	}); line != "" {
 		text += line + "\n"
 	}
-	return text
+	return text, true
 }
 
-// afterJob runs once a passing build-shaped job settled: it waits for the run's record to be
-// written, then appends the lines, if any, to the run's results file and to the workspace's
-// latest copy.
+// anchorsMarkdown is a run's anchors file: the check's lines, or that nothing is stale, or that
+// the check did not finish.
+func anchorsMarkdown(build int64, r *pushRun) string {
+	md := "# Stale anchors after build " + strconv.FormatInt(build, 10) + "\n\n"
+	switch {
+	case !r.checked:
+		return md + "## Stale anchors not checked\n\n- the graph refresh after the build did not finish\n"
+	case r.text == "":
+		return md + "## No stale anchors\n\n- no place still uses a name an edit changed\n"
+	}
+	return md + anchors.Markdown(r.text)
+}
+
+// afterJob runs once a passing build-shaped job settled: it computes the run's lines in the
+// build's environment and, for a graph-active workspace, writes them whole (a new file renamed
+// over the old) beside the run's results file and, while it is still the latest run, beside the
+// latest copy. The results file itself is the journal's alone: written once, when the run
+// settled (resultsTail).
 func (f *Front) afterJob(job int64, env map[string]string) {
 	if f.push == nil || f.cfg.Pipeline == nil {
 		return
 	}
 	j := f.cfg.Pipeline.Journal()
+	if j == nil {
+		return
+	}
+	// The run settled before its job-finished event was sent; the loop is for a record another
+	// writer is still finishing.
 	var s *journal.Summary
 	for i := 0; i < 200; i++ {
 		if got, ok := j.FindJob(job); ok && got.State != journal.StateRunning {
@@ -237,27 +346,38 @@ func (f *Front) afterJob(job int64, env map[string]string) {
 		return
 	}
 	rec, err := j.Get(s.Workspace, s.BuildNumber)
-	if err != nil {
+	if err != nil || !passing(rec) {
 		return
 	}
 	pushStart := time.Now()
-	md := anchors.Markdown(f.push.forRun(rec, env))
-	phases.Mark("afterJob.anchors", pushStart, "job", job)
-	if md == "" {
+	r := f.push.start(rec, env)
+	<-r.done // compute is bounded (anchorWait)
+	if !r.active || r.own == "" {
 		return
 	}
-	for _, p := range []string{s.ResultsPath, filepath.Join(workspace.OutputDir(f.cfg.Home, filepath.FromSlash(s.Workspace)), journal.ResultsFile)} {
-		if p == "" {
-			continue
-		}
-		fh, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0)
-		if err != nil {
-			continue
-		}
-		_, _ = fh.WriteString("\n" + md)
-		_ = fh.Close()
+	f.push.writeAnchors(rec, r)
+	phases.Mark("afterJob.anchors", pushStart, "job", job)
+}
+
+// writeAnchors writes r's anchors file beside the run's own results file and, while rec is the
+// latest run there, beside the latest copy; never into a directory that is gone (a jk clean
+// after the build).
+func (a *anchorPush) writeAnchors(rec *journal.Record, r *pushRun) {
+	body := []byte(bom + anchorsMarkdown(rec.BuildNumber, r))
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
+	write := func(results string, perm os.FileMode) {
+		_ = cas.WriteFileAtomicExisting(filepath.Join(filepath.Dir(results), anchorsFile), body, perm)
+	}
+	write(r.own, 0o600)
+	if r.latest != "" && a.latestRun[filepath.Clean(r.latest)] == rec.BuildNumber {
+		write(r.latest, 0o644)
 	}
 }
+
+// bom leads the anchors file as it leads the results file: PowerShell 5.1 reads a file without
+// one in the ANSI codepage.
+const bom = "\uFEFF"
 
 // settledOK reports whether a job-finished event's outcome succeeded.
 func settledOK(raw json.RawMessage) bool {

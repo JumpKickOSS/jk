@@ -592,13 +592,18 @@ func isStaging(name string) bool {
 }
 
 func createStaging(dir, tag string) (*os.File, string, error) {
+	return createStagingIn(dir, tag, true)
+}
+
+// createStagingIn is createStaging; mkdir false leaves a missing dir missing (the error says so).
+func createStagingIn(dir, tag string, mkdir bool) (*os.File, string, error) {
 	for attempt := 0; ; attempt++ {
 		name := stagingName(dir, tag)
 		f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
 			return f, name, nil
 		}
-		if attempt < 3 && errors.Is(err, fs.ErrNotExist) {
+		if mkdir && attempt < 3 && errors.Is(err, fs.ErrNotExist) {
 			if merr := mkdirOwnerOnly(dir); merr != nil {
 				return nil, "", merr
 			}
