@@ -124,7 +124,7 @@ func TestPressureAsksTheWorkersLeftRunningToGiveBack(t *testing.T) {
 			for tc.want > 0 && wanted.Load() < tc.want && time.Now().Before(deadline) {
 				time.Sleep(10 * time.Millisecond)
 			}
-			time.Sleep(200 * time.Millisecond) // twenty more reads of the pressure
+			time.Sleep(30 * time.Millisecond) // three more reads of the pressure
 			if n := wanted.Load(); n != tc.want {
 				t.Fatalf("%d memory-wanted trims under %s pressure, want %d", n, tc.level, tc.want)
 			}

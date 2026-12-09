@@ -15,7 +15,7 @@ func TestExecRunsInTheJobsEnvironment(t *testing.T) {
 	m := w.member("m", "toy", `{"envKeyed":["TOOL_FLAGS","KEYED_SET"],"envShown":["FROM_DAEMON","FROM_CLIENT","TOOL_FLAGS","KEYED_SET"]}`, nil)
 	job := map[string]string{"FROM_CLIENT": "yes", "KEYED_SET": "v", "PATH": "/usr/bin:/bin"}
 	for k, v := range envOf(w) {
-		if strings.HasPrefix(k, "JK_TOY_") {
+		if strings.HasPrefix(k, "JK_TOY_") || k == "GORACE" { // GORACE: the race detector's exit sleep stays off
 			job[k] = v
 		}
 	}
@@ -77,7 +77,7 @@ func TestJksOwnSecretsReachNoProcess(t *testing.T) {
 		"JK_GPG_PASSPHRASE": "gpg-secret", "JK_REPO_FWD_TOKEN": "forwarded"}
 	w := newWS(t, []string{"toy"})
 	for k, v := range envOf(w) {
-		if strings.HasPrefix(k, "JK_TOY_") {
+		if strings.HasPrefix(k, "JK_TOY_") || k == "GORACE" { // GORACE: the race detector's exit sleep stays off
 			job[k] = v
 		}
 	}
@@ -134,7 +134,7 @@ func TestEnvInputNamesWhatWindowsAllows(t *testing.T) {
 			m := w.member("m", "toy", `{"envKeyed":[`+strconv.Quote(name)+`],"envShown":[`+strconv.Quote(name)+`]}`, nil)
 			job := map[string]string{name: "C:\\JetBrains\\bin;", "PATH": "/usr/bin:/bin"}
 			for k, v := range envOf(w) {
-				if strings.HasPrefix(k, "JK_TOY_") {
+				if strings.HasPrefix(k, "JK_TOY_") || k == "GORACE" { // GORACE: the race detector's exit sleep stays off
 					job[k] = v
 				}
 			}

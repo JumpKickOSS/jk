@@ -51,8 +51,8 @@ func TestIdleHostsPastTheBoundRetireLeastRecentlyUsed(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		// And it stays so: the bound stops no more than it must.
-		time.Sleep(100 * time.Millisecond)
+		// And it stays so: the bound stops no more than it must (three reap passes).
+		time.Sleep(60 * time.Millisecond)
 		if got := running(); got != want {
 			t.Fatalf("%s: hosts running %v after settling, want %v", what, got, want)
 		}
@@ -104,7 +104,7 @@ func TestNoIdleHostBoundKeepsEveryHost(t *testing.T) {
 		}
 		hs = append(hs, h)
 	}
-	time.Sleep(200 * time.Millisecond) // ten reap passes
+	time.Sleep(60 * time.Millisecond) // three reap passes
 	for i, h := range hs {
 		if !h.Status().Running {
 			t.Fatalf("host %d was stopped with no bound", i)

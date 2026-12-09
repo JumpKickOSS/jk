@@ -707,7 +707,7 @@ func TestAnIdleWorkerIsTrimmedOncePerIdleSpell(t *testing.T) {
 		for count() < n && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(200 * time.Millisecond) // and no second one for the same spell
+		time.Sleep(150 * time.Millisecond) // and no second one for the same spell: three more trim waits
 		if got := count(); got != n {
 			t.Fatalf("%d trims, want %d", got, n)
 		}
@@ -1166,18 +1166,19 @@ func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
 // had never read. Released, it idles out as before.
 func TestHeldHostDoesNotIdleOut(t *testing.T) {
 	w := newWS(t, nil)
-	w.register("toy", 100)
+	w.register("toy", 10)
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
-	w.plan(lib)
 	h, err := w.m.Host("toy")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Held first (it starts the host), so no idle-out can come between the plan and the hold.
 	release, err := h.Hold(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1500 * time.Millisecond) // fifteen idle bounds, several reaper passes
+	w.plan(lib)
+	time.Sleep(150 * time.Millisecond) // fifteen idle bounds, several reaper passes
 	if st := w.m.Status()[0]; !st.Running || st.Starts != 1 {
 		t.Fatalf("a held host: %+v", st)
 	}

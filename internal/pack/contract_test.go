@@ -4,12 +4,14 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,7 +113,7 @@ func TestActionToolchainResolvesWithTheJobsEnvironment(t *testing.T) {
 		ok   bool
 	}{
 		{"no job environment", nil, false},
-		{"the client's homes", []string{"NODE_HOME=" + node, "JDK_HOME=" + jdk}, true},
+		{"the client's homes", []string{"NODE_HOME=" + node, "JDK_HOME=" + jdk, "GORACE=" + os.Getenv("GORACE")}, true},
 	} {
 		r, err := w.m.Run(context.Background(), w.s, "job", w.plan(m), RunOptions{Sink: w, Env: c.env}, nil, sched.KeepGoing)
 		if err != nil {
@@ -434,24 +436,52 @@ func TestWorkerRetiresWhenItKeepsNothing(t *testing.T) {
 		if retire {
 			env = append(env, "JK_TOY_RETIRE=1")
 		}
+		// The idle trim's answer is what asks to retire: the test waits for it, then for a few
+		// reap passes (20 ms each), not for a fixed time.
+		var mu sync.Mutex
+		trims := map[string]bool{} // peer and request id of each worker/trim sent
+		var answered atomic.Bool
 		w := newWS(t, []string{"toy"}, withEnv(env...), withConfig(func(c *Config) {
 			c.TrimAfter = 50 * time.Millisecond
 			c.WorkerLinger = time.Hour
+			c.Tap = func(peer string, fromJkd bool, line []byte) {
+				var msg struct {
+					ID     json.RawMessage `json:"id"`
+					Method string          `json:"method"`
+					Result json.RawMessage `json:"result"`
+				}
+				if json.Unmarshal(line, &msg) != nil || msg.ID == nil {
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				switch key := peer + " " + string(msg.ID); {
+				case fromJkd && msg.Method == "worker/trim":
+					trims[key] = true
+				case !fromJkd && msg.Result != nil && trims[key]:
+					answered.Store(true)
+				}
+			}
 		}))
 		m := w.member("m", "toy", `{}`, map[string]string{"src/a.txt": "a\n"})
 		if r := w.run(context.Background(), w.plan(m)); !r.Success {
 			t.Fatal(statuses(r))
 		}
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
+		deadline := time.Now().Add(5 * time.Second)
+		for !answered.Load() {
+			if time.Now().After(deadline) {
+				t.Fatal("no idle trim was answered")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		for settle := time.Now().Add(100 * time.Millisecond); time.Now().Before(settle); time.Sleep(5 * time.Millisecond) {
 			if idle, busy := w.m.Workers(); idle+busy == 0 {
 				break
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
 		idle, busy := w.m.Workers()
 		if gone := idle+busy == 0; gone != retire {
-			t.Errorf("retire %v: %d idle and %d busy workers 3 s after the run", retire, idle, busy)
+			t.Errorf("retire %v: %d idle and %d busy workers five reap passes after its idle trim's answer", retire, idle, busy)
 		}
 	}
 }
