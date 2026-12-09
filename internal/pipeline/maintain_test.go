@@ -268,3 +268,22 @@ func TestMaintainNeverTakesAGraphReportAsHeavy(t *testing.T) {
 		t.Error("an action's output of the same size was not heavy")
 	}
 }
+
+// A retention pass runs what OnRetention added first (the graph's expiry); a dry run does not.
+func TestMaintainRunsWhatOnRetentionAdded(t *testing.T) {
+	p, err := New(Config{Home: filepath.Join(t.TempDir(), "home"), Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	n := 0
+	p.OnRetention(func(context.Context) { n++ })
+	if _, err := p.Maintain(context.Background(), true); err != nil || n != 1 {
+		t.Fatalf("forced pass: %d runs, %v", n, err)
+	}
+	pol := cachePolicy()
+	pol.DryRun = true
+	if _, err := p.maintainWith(context.Background(), pol); err != nil || n != 1 {
+		t.Errorf("dry run: %d runs, %v", n, err)
+	}
+}

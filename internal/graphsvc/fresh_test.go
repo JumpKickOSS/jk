@@ -399,7 +399,9 @@ func TestEditAfterLinkerDropKeepsOtherFilesExactUses(t *testing.T) {
 				return out, len(u.Targets)
 			}
 			if how == "background" {
-				// The refresh after a passing build, before any question: its linker is cold.
+				// The refresh after a passing build, before any question (an agent's session made
+				// the workspace active): its linker is cold.
+				mustActivate(t, s, root)
 				if _, ran, err := s.Background(ctx, root); err != nil || !ran {
 					t.Fatalf("background: ran %v, err %v", ran, err)
 				}

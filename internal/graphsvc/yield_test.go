@@ -21,6 +21,7 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		src := &fakeSource{root: root, exact: true}
 		s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
 		t.Cleanup(func() { s.Close() })
+		mustActivate(t, s, root) // an agent's session started there: builds refresh its graph
 		return s, src, root
 	}
 	pending := func(st *wsState) bool {
@@ -215,6 +216,7 @@ func TestBackgroundPassLeavesTheColdRestToAQuestion(t *testing.T) {
 			state := t.TempDir()
 			s := New(Config{StateDir: state, IdleUnload: -1, SweepEvery: -1}, src)
 			t.Cleanup(func() { s.Close() })
+			mustActivate(t, s, root)
 			v, ran, err := s.Background(ctx, root)
 			if err != nil || !ran {
 				t.Fatalf("ran %v err %v", ran, err)
@@ -290,6 +292,7 @@ func TestWorkListsThePasses(t *testing.T) {
 	src := &fakeSource{root: root, exact: true, gate: gate}
 	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
 	t.Cleanup(func() { s.Close() })
+	mustActivate(t, s, root)
 	s.JobStarted(root)
 	if _, _, err := s.Background(ctx, root); err != nil {
 		t.Fatal(err)

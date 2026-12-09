@@ -62,7 +62,7 @@ func TestMemoryPhases(t *testing.T) {
 	if v := os.Getenv("JK_GRAPHSVC_INDEXLIMIT"); v != "" {
 		limit, _ = strconv.ParseInt(v, 10, 64)
 	}
-	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, LinkerIdle: time.Hour, SweepEvery: -1, BackgroundFiles: -1, IndexMemoryLimit: limit}, src)
+	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, LinkerIdle: time.Hour, SweepEvery: -1, IndexMemoryLimit: limit}, src)
 	defer s.Close()
 
 	phase := func(name string, f func() string) {

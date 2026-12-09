@@ -36,7 +36,19 @@ const (
 )
 
 // maintenance serialises retention passes.
-type maintenance struct{ mu sync.Mutex }
+type maintenance struct {
+	mu sync.Mutex
+	// also run first in every pass (OnRetention).
+	also []func(context.Context)
+}
+
+// OnRetention adds f to every retention pass, run first: jkd's graph service expires the graphs
+// of workspaces no longer graph-active and sweeps what only they named.
+func (p *Pipeline) OnRetention(f func(context.Context)) {
+	p.maint.mu.Lock()
+	defer p.maint.mu.Unlock()
+	p.maint.also = append(p.maint.also, f)
+}
 
 // MaintainReport is what one retention pass did.
 type MaintainReport struct {
@@ -103,6 +115,11 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, stamp string) (
 	start := time.Now()
 	rep.Ran = true
 	rep.BudgetByte = pol.ActionBudget
+	if !pol.DryRun {
+		for _, f := range p.maint.also {
+			f(ctx)
+		}
+	}
 	pol.Live = []func(context.Context, func(cas.Digest)) error{
 		func(ctx context.Context, retain func(cas.Digest)) error {
 			ix, err := cacheprog.OpenIndex(filepath.Join(p.cfg.Home, "cache", "go", "index"))

@@ -218,7 +218,7 @@ func TestMCPOverStdio(t *testing.T) {
 
 // Anchors pushed after an edit: a variable renamed in .env makes the next passing build's verdict
 // (and jk-results.md) list the Dockerfile and shell uses still under the old name; a decoy edit
-// (a value, a comment) lists nothing; nothing is said before the workspace has a graph.
+// (a value, a comment) lists nothing. The session's first call made the workspace graph-active.
 func TestAnchorsAfterAnEdit(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "anchors")
@@ -231,7 +231,7 @@ func TestAnchorsAfterAnEdit(t *testing.T) {
 	if !strings.HasPrefix(text, "OK build") || strings.Contains(text, "Your edit changed") {
 		t.Fatalf("first build: %q", text)
 	}
-	// The first passing build started the graph; wait for it.
+	// The session made the workspace graph-active, so its builds refresh the graph; index it now.
 	if r := e.jk(dir, "code", "status", "--refresh"); r.code != 0 || strings.Contains(r.stdout, "not indexed") {
 		t.Fatalf("graph: %s", r)
 	}

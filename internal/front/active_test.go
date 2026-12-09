@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -25,25 +26,21 @@ func (c *countingSource) Workspace(context.Context, string) (graphsvc.Workspace,
 	return graphsvc.Workspace{Root: c.root, Members: []graphsvc.Member{{Dir: ".", Packs: []string{"go"}}}}, nil
 }
 
-// A passing build whose client's environment says CI does no graph work for a workspace nobody
-// asked a graph question about: no first index, no refresh, no anchors comparison, nothing on
-// disk or in memory. Once a question was asked, a CI build refreshes as any other; off CI the
-// first passing build starts the graph, as before.
-func TestCIBuildDoesNoGraphWorkNobodyAskedFor(t *testing.T) {
+// A passing build does no graph work for a workspace that is not graph-active, on CI or off it:
+// no index, no refresh, no anchors comparison, nothing on disk or in memory, and its results say
+// in one line that no stale-anchor check ran and what starts one. Once a question made the
+// workspace active, a build refreshes its graph, on CI as anywhere.
+func TestABuildDoesGraphWorkOnlyForAGraphActiveWorkspace(t *testing.T) {
 	cases := []struct {
-		name   string
-		env    map[string]string // the job's (its client's) environment
-		noted  bool              // the job was noted as a CI run when it started (an MCP verdict reads that)
-		asked  bool              // a graph question came before the build
-		wantGo bool              // the build leads to graph work
+		name  string
+		env   map[string]string // the job's (its client's) environment
+		asked bool              // a graph question came before the build
 	}{
+		{name: "nobody asked", env: map[string]string{}},
 		{name: "CI, nobody asked", env: map[string]string{"CI": "true"}},
-		{name: "CI=1, nobody asked", env: map[string]string{"CI": "1"}},
-		{name: "noted CI, verdict without environment", noted: true},
-		{name: "CI, a question asked", env: map[string]string{"CI": "true"}, asked: true, wantGo: true},
-		{name: "CI=false", env: map[string]string{"CI": "false"}, wantGo: true},
-		{name: "off CI", env: map[string]string{}, wantGo: true},
-		{name: "no environment known", wantGo: true},
+		{name: "no environment known"},
+		{name: "a question asked", env: map[string]string{}, asked: true},
+		{name: "CI, a question asked", env: map[string]string{"CI": "true"}, asked: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,19 +59,14 @@ func TestCIBuildDoesNoGraphWorkNobodyAskedFor(t *testing.T) {
 				if _, err := (&graphs{svc: svc}).reader().GraphUsages(context.Background(), protocol.GraphUsagesParams{Dir: root, Query: "Hello"}); err != nil {
 					t.Fatal(err)
 				}
-				if !svc.Indexed(root) {
-					t.Fatal("a question left no graph")
+				if !svc.Active(root) {
+					t.Fatal("a question did not make the workspace active")
 				}
 			}
 			before := src.calls.Load()
-			const job = 7
-			if c.noted {
-				a.noteCI(job)
-			}
-			rec := &journal.Record{Workspace: root, BuildNumber: 1, Job: job, Verb: "build", Status: protocol.JobSucceeded}
-			_ = a.forRun(rec, c.env)
-			a.firsts.Wait() // a first index started in the background has ended
-			if !c.wantGo {
+			rec := &journal.Record{Workspace: root, BuildNumber: 1, Job: 7, Verb: "build", Status: protocol.JobSucceeded}
+			text := a.forRun(rec, c.env)
+			if !c.asked {
 				if n := src.calls.Load() - before; n != 0 {
 					t.Errorf("the build resolved the workspace's graph %d times", n)
 				}
@@ -84,10 +76,14 @@ func TestCIBuildDoesNoGraphWorkNobodyAskedFor(t *testing.T) {
 				if left, _ := os.ReadDir(state); len(left) != 0 {
 					t.Errorf("the build wrote graph state: %v", left)
 				}
+				md := anchors.Markdown(text)
+				if !strings.Contains(md, "## Stale anchors not checked") || !strings.Contains(md, "jk code") {
+					t.Errorf("the results do not say no stale-anchor check ran:\n%s", md)
+				}
 				return
 			}
-			if src.calls.Load() == before || !svc.Indexed(root) {
-				t.Errorf("no graph work after the build (resolutions %d, indexed %v)", src.calls.Load()-before, svc.Indexed(root))
+			if src.calls.Load() == before || text == notActive {
+				t.Errorf("no graph work after the build (resolutions %d, text %q)", src.calls.Load()-before, text)
 			}
 		})
 	}

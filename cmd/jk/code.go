@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
@@ -362,6 +363,11 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 			}
 			lines = append(lines, "  "+padRight(k, 10)+l)
 		}
+	}
+	if r.Active {
+		row("Active", "yes, until "+time.UnixMilli(r.ActiveUntil).Format("2006-01-02")+": builds keep the graph current")
+	} else {
+		row("Active", "no: builds skip the graph until a graph question or an agent session uses it")
 	}
 	if r.State == "none" {
 		row("State", "not indexed yet: --refresh or any graph question indexes it")

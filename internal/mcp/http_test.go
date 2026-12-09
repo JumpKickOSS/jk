@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -337,5 +338,36 @@ func TestHTTPEventStreamCarriesListChanged(t *testing.T) {
 			t.Fatal("no list_changed on the stream")
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+}
+
+// A session's workspace is announced once, on its first tool call that has one (jkd marks it
+// graph-active): a pinned session's on its first call, an unpinned one's when a call binds it.
+func TestHTTPSessionAnnouncesItsWorkspaceOnce(t *testing.T) {
+	var mu sync.Mutex
+	var told []string
+	got := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(told)
+	}
+	opt := mcp.Options{OnWorkspace: func(root string) { mu.Lock(); told = append(told, root); mu.Unlock() }}
+	s := newServer(t, newHarness(), opt)
+	pinned, h := mcptest.NewHTTP(t, s)
+	h.Project = "/proj"
+	pinned.Initialize(nil)
+	pinned.Tool("echo", nil)
+	pinned.Tool("echo", nil)
+	free, _ := mcptest.NewHTTP(t, s)
+	free.Initialize(nil)
+	free.Tool("echo", map[string]any{"dir": "b"})
+	free.Tool("echo", map[string]any{"dir": "b/sub"})
+	deadline := time.Now().Add(5 * time.Second)
+	for len(got()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if g := got(); len(g) != 2 || !slices.Contains(g, "/abs/proj") || !slices.Contains(g, "/abs/b") {
+		t.Errorf("workspaces announced: %v, want /abs/proj and /abs/b once each", g)
 	}
 }

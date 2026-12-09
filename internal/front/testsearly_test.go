@@ -30,7 +30,7 @@ func (b builtSource) Workspace(context.Context, string) (graphsvc.Workspace, err
 		Reports: []graphsvc.Report{{Action: "m:java:compile", Member: "m", Dir: filepath.Join(b.root, "m"), Pack: "java", Output: "graph"}},
 		// The build's record of the report: here the file the test wrote.
 		ReportKey: func(string, string) string { return "built" },
-		OpenReport: func(context.Context, string, bool) (io.ReadCloser, time.Time, error) {
+		OpenReport: func(context.Context, string) (io.ReadCloser, time.Time, error) {
 			fi, err := os.Stat(report)
 			if err != nil {
 				return nil, time.Time{}, err

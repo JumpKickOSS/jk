@@ -142,7 +142,10 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 	if err != nil {
 		return protocol.GraphStatusResult{}, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
-	out := protocol.GraphStatusResult{Workspace: st.Root, State: "none"}
+	out := protocol.GraphStatusResult{Workspace: st.Root, State: "none", Active: st.Active}
+	if st.Active {
+		out.ActiveUntil = ms(st.ActiveUntil)
+	}
 	if !st.Indexed {
 		return out, nil
 	}

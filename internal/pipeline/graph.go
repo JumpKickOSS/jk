@@ -210,11 +210,12 @@ func (p *Pipeline) reportKey(e *wsEntry, id, output string) string {
 	return pack.ReportKey(k, output).String()
 }
 
-// openReport opens the report the record key holds (graphsvc.Workspace.OpenReport).
-func (p *Pipeline) openReport(ctx context.Context, key string, remote bool) (io.ReadCloser, time.Time, error) {
+// openReport opens the report the record key holds, from a remote cache when this host lacks it
+// (graphsvc.Workspace.OpenReport: the graph refreshes only a graph-active workspace).
+func (p *Pipeline) openReport(ctx context.Context, key string) (io.ReadCloser, time.Time, error) {
 	k, err := action.ParseKey(key)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	return pack.OpenReport(ctx, p.cache, k, remote)
+	return pack.OpenReport(ctx, p.cache, k, true)
 }

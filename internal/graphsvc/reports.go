@@ -29,8 +29,8 @@ import (
 // tree, never fetched with the action's outputs), so the graph's exact tier for that pack needs no
 // pass of its own. The pipeline lists the reports of its plans' actions (Workspace.Reports) and
 // names the record holding each one's last build (Workspace.ReportKey); every refresh reads the
-// ones whose record changed through Workspace.OpenReport, which may fetch it from a remote cache only when the refresh is
-// for a question or a workspace that has a graph (not the first index after a build), and lays the
+// ones whose record changed through Workspace.OpenReport, which may fetch it from a remote cache (a refresh runs only for a
+// question or a graph-active workspace: active.go), and lays the
 // facts of each source whose content is the one the facts were read from into the linker as that
 // pack's exact unit for the file.
 //
@@ -38,7 +38,7 @@ import (
 // that read code (syntactic.ReadsCode): the exact facts supersede everything they would give.
 // When the facts go (the source changed, or a later report no longer covers it), the next
 // refresh parses it. A report that cannot be opened (a failed compile wrote none, the record was
-// evicted, or it is remote and the refresh may not fetch) leaves the facts read before in place:
+// evicted) leaves the facts read before in place:
 // each still applies only while its file holds the content it was read from.
 //
 // What no report covers is said, never waited for in silence. A member no plan declared a report
@@ -102,7 +102,7 @@ type pendingReport struct {
 // remote lets OpenReport fetch a record this host lacks. It returns them, with the files they will
 // hold exact facts for (path → digest), which the refresh then does not parse. Files that lose
 // their facts are dropped from the linker here and marked for a parse. Caller holds st.mu.
-func (st *wsState) scanReports(ctx context.Context, w Workspace, remote bool) (pending []pendingReport, exactFor map[string]string) {
+func (st *wsState) scanReports(ctx context.Context, w Workspace) (pending []pendingReport, exactFor map[string]string) {
 	if st.reports == nil {
 		st.reports = map[string]*reportRec{}
 	}
@@ -136,14 +136,14 @@ func (st *wsState) scanReports(ctx context.Context, w Workspace, remote bool) (p
 		}
 		var written time.Time
 		open := func() (io.ReadCloser, error) {
-			rc, at, err := w.OpenReport(ctx, want, remote)
+			rc, at, err := w.OpenReport(ctx, want)
 			written = at
 			return rc, err
 		}
 		lines, err := readReportHeads(open, rec.Dir)
 		if err != nil {
-			// Not here (a failed compile wrote none, the record went, or it is remote and this
-			// refresh may not fetch): the facts read before stay while their files do not change.
+			// Not here (a failed compile wrote none, the record went): the facts read before stay
+			// while their files do not change.
 			st.svc.log.Debug("graph: a fact report not read", "action", rec.Action, "key", want, "err", err)
 			continue
 		}
@@ -589,20 +589,6 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 		slices.Sort(ps)
 	}
 	return built, stale, never
-}
-
-type localReportsKey struct{}
-
-// withLocalReports marks a refresh that may read only the fact reports this host holds: the first
-// index of a workspace no question was asked about (Background). Facts come from a remote cache
-// only for a question, or for a workspace that has a graph.
-func withLocalReports(ctx context.Context) context.Context {
-	return context.WithValue(ctx, localReportsKey{}, true)
-}
-
-func localReports(ctx context.Context) bool {
-	v, _ := ctx.Value(localReportsKey{}).(bool)
-	return v
 }
 
 // WithUncompiled has a first index on ctx (a refresh of a workspace with no graph yet) call

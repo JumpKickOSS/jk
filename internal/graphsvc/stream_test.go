@@ -163,8 +163,8 @@ func TestCancelledRefreshIsPublishedLater(t *testing.T) {
 	}
 }
 
-// Background refreshes a small workspace, or one whose linker is in memory, and skips a large one
-// nobody asked about; it never counts as a question and starts no exact pass on a cold workspace.
+// Background refreshes a graph-active workspace and skips any other; it never counts as a question,
+// and starts no exact pass on a large cold workspace (a small one gets its pass).
 func TestBackground(t *testing.T) {
 	ctx := context.Background()
 	t.Run("small, cold: indexed, the exact pass started", func(t *testing.T) {
@@ -175,6 +175,7 @@ func TestBackground(t *testing.T) {
 		src := &fakeSource{root: root, exact: true}
 		s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
 		defer s.Close()
+		mustActivate(t, s, root) // graph-active, never asked about yet
 		v, ran, err := s.Background(ctx, root)
 		if err != nil || !ran {
 			t.Fatalf("ran %v, err %v", ran, err)
@@ -218,7 +219,7 @@ func TestBackground(t *testing.T) {
 		st.dropLinker()
 		st.used = time.Time{}
 		st.mu.Unlock()
-		s.cfg.BackgroundFiles = 2
+		s.passFiles = 2
 		writeFile(t, root, "b.go", "package m\n\nfunc Sun() {}\n")
 		if _, ran, err := s.Background(ctx, root); err != nil || !ran {
 			t.Fatalf("ran %v, err %v", ran, err)
@@ -233,7 +234,8 @@ func TestBackground(t *testing.T) {
 	t.Run("large: skipped until indexed, then refreshed by thawing", func(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, fixture)
-		s := New(Config{StateDir: t.TempDir(), BackgroundFiles: 2, IdleUnload: -1, SweepEvery: -1}, &fakeSource{root: root})
+		s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, &fakeSource{root: root})
+		s.passFiles = 2
 		defer s.Close()
 		if _, ran, err := s.Background(ctx, root); err != nil || ran {
 			t.Fatalf("ran %v, err %v", ran, err)

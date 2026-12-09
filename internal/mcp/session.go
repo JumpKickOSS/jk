@@ -36,6 +36,7 @@ type Session struct {
 	root     string // the workspace: the pin, else the first bind
 	lastSeen time.Time
 	calls    int
+	told     bool // the workspace was announced (Options.OnWorkspace)
 	closed   bool
 	reqSeq   int64
 	pending  map[string]chan json.RawMessage // requests sent to the client, by id
@@ -108,6 +109,17 @@ func (s *Session) seen(now time.Time) {
 		s.lastSeen = now
 	}
 	s.mu.Unlock()
+}
+
+// announce reports whether the session's workspace is yet to be announced, and marks it told.
+func (s *Session) announce() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.told {
+		return false
+	}
+	s.told = true
+	return true
 }
 
 func (s *Session) callStarted() {

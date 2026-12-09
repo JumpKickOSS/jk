@@ -796,6 +796,14 @@
             "syntactic"
           ],
           "description": "What a question would be answered from now; absent before the first index."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "The workspace is graph-active: a graph question, a refactoring or an agent's MCP session used its graph lately. Only then do builds refresh it and name what an edit left stale."
+        },
+        "activeUntil": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When the graph is deleted unless used again."
         }
       },
       "required": [

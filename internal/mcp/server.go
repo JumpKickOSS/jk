@@ -48,6 +48,9 @@ type Options struct {
 	MaxTextBytes int
 	// Now is the clock (default time.Now).
 	Now func() time.Time
+	// OnWorkspace, when set, is told a session's workspace on the session's first tool call
+	// that has one (jkd marks the workspace graph-active). It runs on its own goroutine.
+	OnWorkspace func(root string)
 }
 
 // Server is the MCP server: one method table behind two transports, an
@@ -449,6 +452,11 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		}
 		if c.Name != "bind" && c.session != nil && c.session.Dir() == "" {
 			c.session.Bind(abs)
+		}
+	}
+	if c.session != nil && s.opt.OnWorkspace != nil {
+		if root := c.session.Root(); root != "" && c.session.announce() {
+			go s.opt.OnWorkspace(root)
 		}
 	}
 	for _, k := range tool.Spec().Paths {

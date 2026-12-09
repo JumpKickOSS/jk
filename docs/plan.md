@@ -1999,8 +1999,17 @@ graph facts"). Done:
   facts are laid in only while the file holds the content they were read from. The table keeps
   the record each report was read from, so a later daemon keeps the facts, and a report it cannot
   open (a failed compile, an evicted or remote-only record) leaves the facts that still fit.
-  Expiry of graph state and the graph-active mark are not built (owner's call on triggers and
-  window: `docs/spikes/lazy-graph-facts.md`, steps 5 and 6).
+- *Graph-active workspaces* (branch `lazy-facts`, JK-8W9X2; `internal/graphsvc/active.go`). A
+  workspace is graph-active once a graph question (`Graph`, `Answer`: `jk code`, the graph methods
+  and MCP tools), a refactoring (`Settled`) or an agent's MCP session's first call
+  (`mcp.Options.OnWorkspace` → `Service.Activate`) used it; the mark is the file `active` in its
+  saved state, its time the last such event (a status does not activate). Only an active
+  workspace is refreshed after a build (`Background`) and gets the stale-anchor lines; any other
+  gets no graph work at all, CI or not, and its `jk-results.md` says "Stale anchors not checked"
+  and what starts a graph; `jk code status` has an `Active` row. A graph unused for 14 days, or
+  whose root is gone, is deleted at the next cache retention pass (`Service.Expire`, run through
+  `Pipeline.OnRetention`, then `Sweep` for what only it named). No setting. The dashboard has no
+  graph view today; any graph method it calls activates as a question does.
 - A file with current exact facts is not parsed by the code extractors (`syntactic.ReadsCode`).
 - Members with reports count as having an exact tier. The view names the files that changed
   since their member's build.
@@ -2285,9 +2294,8 @@ linker dropped holds 89 MiB here and 69–70 MiB on jk's Java tree (134–136 an
 the Java tree's first answer takes 11.3–11.4 s (12.6–16.0) at a 913–948 MiB peak (1,421–1,503). The
 stale-anchor refresh after a build (`graphsvc.Background`), on a workspace whose linker is not in
 memory, relinks from the fragment cache over the snapshot (`Linker.AssumeBase`, no base build) and
-drops the linker once the result is on disk. A CI run (the job's client environment sets `CI`,
-not jkd's) does none of that refresh, first index or anchors comparison for a workspace with no
-graph in memory or on disk, the mark of a question asked (`internal/front/anchors.go`, JK-XVXM4).
+drops the linker once the result is on disk. Since branch `lazy-facts` (JK-8W9X2) it runs only for
+a graph-active workspace (below, "Graph-active workspaces"); the CI rule of JK-XVXM4 is gone.
 
 **The graph's memory, part two** (branch `graph-lean`; `e2e/BENCH.md`, "The graph's memory, part
 two"). Done: a linker's per-file facts are varint-packed blobs in a file it reads back with pread
@@ -2300,7 +2308,8 @@ linker settles at 70 MiB (406), 95–107 after an edit; a background refresh wit
 takes 0.46–0.66 s at a 118–188 MiB peak (3.4–7.2 s, 591–624 MiB). Through `jk code` on the Java
 tree: the first question 12.0 s at a 627 MiB jkd peak (15.1 s, 897), a question after the idle
 linker drop 0.49 s at 84 MiB (3.84 s, 732). `Background` refreshes any workspace that has a graph;
-`BackgroundFiles` (2,000) now bounds only a first index unasked. Go's other-platform exact passes
+`BackgroundFiles` (2,000) then bounded only a first index unasked (gone since branch `lazy-facts`:
+no build indexes a workspace). Go's other-platform exact passes
 check against export data from `go list -export` (facts byte-identical on this repository's 682
 files; `Member.SourceDeps` keeps the old way). Not done then (branch `graph-disk2` below changed
 the first two): the refresh after a build on a large tree rewrote the whole snapshot: with a graph, the
@@ -2949,8 +2958,8 @@ JK-25CJB, JK-8EJCM):
 - *The first graph answer after a build.* On a Go repository the exact pass started only at the
   first question, and a member's first pass also lists every other platform, compiling the standard
   library for each on a cold cache (cobra 9.7 s, of which the host pass is 0.3 s). Now the refresh
-  after a passing build starts the pending passes of a workspace of at most `BackgroundFiles`
-  files, warm or cold (its cold linker is dropped once the result is on disk), and a member's first
+  after a passing build starts the pending passes of a graph-active workspace of at most 2,000
+  files (`backgroundPassFiles`), warm or cold (its cold linker is dropped once the result is on disk), and a member's first
   pass asks for the pack's quick facts first (`graph/extract` `quick`, answered `partial`: the Go
   pack's host pass alone, `gograph.Member.ExtractHost`); they land at once (tier mixed, a note that
   says so), the full pass follows (the quick call has started its other platforms' listings, so

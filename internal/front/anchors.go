@@ -15,7 +15,6 @@ import (
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/phases"
-	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -28,18 +27,10 @@ var buildVerbs = []string{"build", "test", "compile", "check", "vet", "lint", "p
 
 // anchorPush says, after a passing build, what an edit left under an old name: it refreshes the
 // workspace's graph (whose refresh hook updates the stale record) and renders the lines, once per
-// run, for both the MCP verdict and the run's results file. A workspace with no graph gets nothing
-// and starts one in the background, so the next build has a graph to compare with. Both go
-// through graphsvc.Background, which refreshes any workspace that has a graph (thawing its frozen
-// linker: an edit's cost) but skips the first index of a large one (jk's own Java tree: ~600 MB
-// a build must not pay for). Asking a graph question about such a workspace indexes it, and the
-// lines follow every build after.
-//
-// A CI run (its client's environment says CI) gets none of that unless someone has asked a graph
-// question about the workspace: with no graph in memory or on disk (graphsvc.Indexed) it starts
-// no first index, no refresh and no anchors comparison. On a fresh CI checkout only a question
-// creates a graph, so a graph there is the mark of one (an agent whose sandbox sets CI keeps
-// everything); a question still indexes on demand.
+// run, for both the MCP verdict and the run's results file. Only a graph-active workspace
+// (graphsvc active.go: a graph question, a refactoring or an agent's MCP session activated it in
+// the last 14 days) has a graph to compare with; for any other the build does no graph work at
+// all, CI or not, and the run says so in one line (notActive).
 type anchorPush struct {
 	svc    *anchors.Service
 	graphs *graphsvc.Service
@@ -49,15 +40,10 @@ type anchorPush struct {
 	// sessions are the MCP sessions' labels ("claude-code 3f9a") of the jobs they submitted, by
 	// job: the session a verdict's overlap line is for (the run record carries none).
 	sessions map[int64]string
-	// ci are the jobs whose client's environment says CI (pipeline.CIRun), noted when they start:
-	// a verdict asked over MCP has no environment to read it from.
-	ci map[int64]bool
 	// jobs are the build-shaped jobs running, by directory, and lastEnd when one last ended
 	// there: the refresh after a build waits for the workspace to be quiet (quietBefore).
 	jobs    map[string]int
 	lastEnd map[string]time.Time
-	// firsts are the first indexes started after a build, in the background.
-	firsts sync.WaitGroup
 }
 
 // quietFor is how long a workspace must have run no build-shaped job before the refresh after a
@@ -146,22 +132,6 @@ func (a *anchorPush) noteSession(job int64, session string) {
 	a.sessions[job] = session
 }
 
-// noteCI records that job is a CI run.
-func (a *anchorPush) noteCI(job int64) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.ci == nil || len(a.ci) > 4096 {
-		a.ci = map[int64]bool{}
-	}
-	a.ci[job] = true
-}
-
-func (a *anchorPush) ciJob(job int64) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.ci[job]
-}
-
 func (a *anchorPush) sessionOf(job int64) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -177,8 +147,8 @@ func newAnchorPush(svc *anchors.Service, g *graphsvc.Service) *anchorPush {
 	return &anchorPush{svc: svc, graphs: g, runs: map[string]*pushRun{}}
 }
 
-// forRun is the run's lines ("" when there are none, the run did not pass, or the workspace has no
-// graph), computed once and waited for at most anchorWait. env is the build's environment (its
+// forRun is the run's lines ("" when there are none or the run did not pass; notActive when the
+// workspace is not graph-active), computed once and waited for at most anchorWait. env is the build's environment (its
 // submit's; nil when it sent none or is not known): the refresh and its exact passes run in it.
 func (a *anchorPush) forRun(rec *journal.Record, env map[string]string) string {
 	if rec == nil || rec.Status != protocol.JobSucceeded || !slices.Contains(buildVerbs, rec.Verb) {
@@ -215,28 +185,18 @@ func (a *anchorPush) forRun(rec *journal.Record, env map[string]string) string {
 	}
 }
 
+// notActive is what a passing build's results say when its workspace is not graph-active: no
+// stale-anchor check ran, and why.
+const notActive = "Stale anchors not checked:\n" +
+	"this workspace has no active graph: a graph question (jk code), a refactoring or an agent's MCP session starts one, and it is kept 14 days after its last use\n"
+
 func (a *anchorPush) compute(rec *journal.Record, env map[string]string) string {
 	ws := rec.Workspace
-	indexed := a.graphs.Indexed(ws)
-	// The phase trace says which work the run got (none, a first index, a refresh).
+	// The phase trace says which work the run got (none, a refresh).
 	work := func(w string) { phases.Mark("afterJob.graph", time.Now(), "job", rec.Job, "work", w) }
-	if !indexed && (a.ciJob(rec.Job) || pipeline.CIRun(env)) {
-		work("none") // CI and nobody asked
-		return ""
-	}
-	if !indexed {
-		work("first")
-		// No graph yet: build one quietly so the next passing build can compare (when the
-		// workspace is small enough to index unasked: graphsvc.Background).
-		a.firsts.Add(1)
-		go func() {
-			defer a.firsts.Done()
-			ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), 10*time.Minute)
-			defer cancel()
-			a.quietBefore(ctx, ws)
-			_, _, _ = a.graphs.Background(ctx, ws)
-		}()
-		return ""
+	if !a.graphs.Active(ws) {
+		work("none")
+		return notActive
 	}
 	work("refresh")
 	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), anchorWait)
@@ -306,4 +266,17 @@ func settledOK(raw json.RawMessage) bool {
 		} `json:"outcome"`
 	}
 	return json.Unmarshal(raw, &e) == nil && e.Outcome.Status == protocol.JobSucceeded
+}
+
+// activateGraph marks the workspace holding dir graph-active: an agent's MCP session made its
+// first call there (graphsvc active.go).
+func (f *Front) activateGraph(dir string) {
+	if f.graphs == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := f.graphs.svc.Activate(ctx, dir); err != nil && f.log != nil {
+		f.log.Debug("graph: an MCP session's workspace not marked active", "dir", dir, "err", err)
+	}
 }

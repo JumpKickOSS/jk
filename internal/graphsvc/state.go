@@ -562,7 +562,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	}
 	slices.Sort(deleted)
 	// Exact facts from build reports: the files they cover are not parsed for code (reports.go).
-	pending, exactFor := st.scanReports(ctx, w, !localReports(ctx))
+	pending, exactFor := st.scanReports(ctx, w)
 	if early := uncompiledHook(ctx); early != nil && first {
 		early(st.root, st.earlyUncompiled(all, exactFor))
 	}
@@ -1794,6 +1794,11 @@ func (st *wsState) status(w Workspace) Status {
 	s := Status{Root: st.root, Indexed: st.graph != nil || len(st.files) > 0, Files: len(st.files),
 		IndexedAt: st.indexedAt, IndexWall: st.indexWall, RefreshedAt: st.refreshedAt, RefreshWall: st.refreshWall,
 		Extracted: st.extracted, CacheHits: st.hits}
+	if fi, err := os.Stat(filepath.Join(st.dir, activeFile)); err == nil {
+		s.LastActive = fi.ModTime()
+		s.ActiveUntil = s.LastActive.Add(st.svc.activeWindow())
+		s.Active = st.svc.cfg.Now().Before(s.ActiveUntil)
+	}
 	if st.graph != nil {
 		s.Nodes, s.Edges = st.graph.Size()
 		st.graph.IDPrefix("file:", func(n graph.Node) bool {

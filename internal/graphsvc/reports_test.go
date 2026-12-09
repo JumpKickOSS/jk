@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,10 +22,8 @@ type reportSource struct {
 	root   string
 	report string
 	listed bool // Workspace lists the report (a plan declared it)
-	// remote, when set, is told whether each read of the report may fetch it from a remote cache;
-	// local, when set, is a read that may not finds nothing (the record is remote only).
-	remote func(bool)
-	local  bool
+	// reads, when set, counts the reads of the report.
+	reads *int
 }
 
 func (r *reportSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -35,13 +32,10 @@ func (r *reportSource) Workspace(ctx context.Context, dir string) (Workspace, er
 		w.Reports = []Report{fileReport("m:java:compile", filepath.Join(r.root, "m"))}
 	}
 	w.ReportKey, w.OpenReport = fileReportKey(r.report), openFileReport
-	if r.remote != nil {
-		w.OpenReport = func(ctx context.Context, key string, remote bool) (io.ReadCloser, time.Time, error) {
-			r.remote(remote)
-			if r.local && !remote {
-				return nil, time.Time{}, os.ErrNotExist
-			}
-			return openFileReport(ctx, key, remote)
+	if r.reads != nil {
+		w.OpenReport = func(ctx context.Context, key string) (io.ReadCloser, time.Time, error) {
+			*r.reads++
+			return openFileReport(ctx, key)
 		}
 	}
 	return w, nil
@@ -66,7 +60,7 @@ func fileReportKey(path string) func(action, output string) string {
 
 // openFileReport is Workspace.OpenReport for fileReport's keys: the file, while it holds that
 // content, and its modification time.
-func openFileReport(_ context.Context, key string, _ bool) (io.ReadCloser, time.Time, error) {
+func openFileReport(_ context.Context, key string) (io.ReadCloser, time.Time, error) {
 	path, sum, _ := strings.Cut(key, "\x00")
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -217,39 +211,126 @@ func TestReportFacts(t *testing.T) {
 	}
 }
 
-// A first index no question asked for (Background after a build) reads only the reports this host
-// holds; a question, or a refresh of a workspace that has a graph, may fetch them from a remote
-// cache. Here the report is remote only: the background index has no facts, the question does.
-func TestReportsFromARemoteCacheOnlyWhenWanted(t *testing.T) {
-	root, state := t.TempDir(), t.TempDir()
-	writeFile(t, root, "m/src/A.java", srcA)
-	writeFile(t, root, "m/src/B.java", srcB)
-	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
-	writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
-	var reads []bool
-	src := &reportSource{root: root, report: report, listed: true, local: true, remote: func(r bool) { reads = append(reads, r) }}
-	s := New(Config{StateDir: state, BackgroundFiles: -1}, src)
-	t.Cleanup(func() { s.Close() })
+// A workspace becomes graph-active by a question (Graph; Answer, as jk code and the MCP tools
+// ask; Settled, as a refactoring asks), or by Activate (an MCP session's first call), and not by
+// a build's Background or a status: Background on a workspace that is not does nothing (no index, no fact
+// report read); once it is, Background refreshes it.
+func TestOnlyAGraphActiveWorkspaceIsRefreshedAfterABuild(t *testing.T) {
+	for _, how := range []string{"question", "answer", "refactor", "activate"} {
+		t.Run(how, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcB)
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+			reads := 0
+			src := &reportSource{root: root, report: report, listed: true, reads: &reads}
+			s := newService(t, state, src, nil)
+			ctx := context.Background()
+			if _, ran, err := s.Background(ctx, root); err != nil || ran {
+				t.Fatalf("background before any question: ran %v, %v", ran, err)
+			}
+			if st, _ := s.Status(ctx, root); st.Indexed || st.Active || reads != 0 {
+				t.Fatalf("a build indexed a workspace nobody asked about: %+v, %d reads", st, reads)
+			}
+			if s.Active(root) {
+				t.Fatal("a status made the workspace active")
+			}
+			switch how {
+			case "question":
+				if _, err := s.Graph(ctx, root); err != nil {
+					t.Fatal(err)
+				}
+			case "answer":
+				if _, err := s.Answer(ctx, root); err != nil {
+					t.Fatal(err)
+				}
+			case "refactor":
+				if _, err := s.Settled(ctx, root); err != nil {
+					t.Fatal(err)
+				}
+			case "activate":
+				if err := s.Activate(ctx, root); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !s.Active(root) {
+				t.Fatalf("%s did not make the workspace active", how)
+			}
+			if _, ran, err := s.Background(ctx, root); err != nil || !ran {
+				t.Fatalf("background on an active workspace: ran %v, %v", ran, err)
+			}
+			if st, _ := s.Status(ctx, root); !st.Active || st.ActiveUntil.Sub(st.LastActive) != DefaultActiveWindow || reads == 0 {
+				t.Errorf("status after %s: %+v, %d reads", how, st, reads)
+			}
+		})
+	}
+}
+
+// A graph unused for the window is deleted at the next expiry, as is one whose root is gone; an
+// active one stays, and so does the state of one a pass is still writing.
+func TestExpireDeletesUnusedAndOrphanedGraphs(t *testing.T) {
 	ctx := context.Background()
-	if _, ran, err := s.Background(ctx, root); err != nil || !ran {
-		t.Fatalf("background: ran %v, %v", ran, err)
+	state := t.TempDir()
+	now := time.Now()
+	clock := func() time.Time { return now }
+	mk := func(name string) (string, *reportSource) {
+		root := filepath.Join(t.TempDir(), name)
+		writeFile(t, root, "m/src/A.java", srcA)
+		report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+		writeReport(t, report, map[string]string{"src/A.java": srcA})
+		return root, &reportSource{root: root, report: report, listed: true}
 	}
-	if !slices.Equal(reads, []bool{false}) {
-		t.Fatalf("the background index read the report %v, want once and local only", reads)
+	type ws struct {
+		root string
+		svc  *Service
 	}
-	if st, _ := s.Status(ctx, root); st.Extracted != 2 {
-		t.Errorf("%d files parsed by the background index, want 2 (no facts)", st.Extracted)
+	var all []ws
+	for _, name := range []string{"used", "unused", "gone"} {
+		root, src := mk(name)
+		s := New(Config{StateDir: state, Now: clock, SweepEvery: -1}, src)
+		t.Cleanup(func() { s.Close() })
+		if _, err := s.Graph(ctx, root); err != nil {
+			t.Fatal(err)
+		}
+		waitOnDisk(t, s, root)
+		all = append(all, ws{root, s})
 	}
-	reads = nil
-	v, err := s.Graph(ctx, root)
+	// 15 days later: "used" was asked about yesterday, "unused" 15 days ago, "gone" was deleted.
+	now = now.Add(15 * 24 * time.Hour)
+	if err := all[0].svc.Activate(ctx, all[0].root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(all[2].root); err != nil {
+		t.Fatal(err)
+	}
+	s := all[0].svc
+	if s.Active(all[1].root) {
+		t.Fatal("a graph unused for 15 days is still active")
+	}
+	rep, err := s.Expire(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reads) == 0 || !reads[0] {
-		t.Fatalf("the question read the report %v, want a read that may fetch", reads)
+	if rep.Unused != 1 || rep.Gone != 1 || rep.Bytes == 0 {
+		t.Errorf("expiry: %+v, want one unused and one gone", rep)
 	}
-	if r := query.Usages(v.Graph, "A.run()"); !r.Complete {
-		t.Errorf("the question's answer is not exact: %+v", r.Coverage)
+	for i, w := range all {
+		_, err := os.Stat(s.stateDirOf(w.root))
+		if kept := err == nil; kept != (i == 0) {
+			t.Errorf("%s: state kept %v", filepath.Base(w.root), kept)
+		}
+	}
+	if !s.Active(all[0].root) {
+		t.Error("the used graph is no longer active")
+	}
+}
+
+// mustActivate marks root graph-active, as an agent's MCP session's first call does.
+func mustActivate(t *testing.T, s *Service, root string) {
+	t.Helper()
+	if err := s.Activate(context.Background(), root); err != nil {
+		t.Fatal(err)
 	}
 }
 

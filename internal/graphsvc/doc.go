@@ -172,12 +172,12 @@
 // every base and every edit, until the summaries were written with it).
 //
 // [Service.Background] is for work nobody asked for (the stale-anchor record after a passing
-// build): it refreshes only a workspace whose linker is in memory or that has at most
-// Config.BackgroundFiles files (2,000), does not count as a question, and starts no exact pass
-// on a workspace whose linker is not in memory. There it rebuilds the linker from the fragment
+// build): it refreshes only a graph-active workspace (active.go: a question, a refactoring or an
+// MCP session used it within 14 days), does not count as a question, and starts no exact pass on
+// a large workspace whose linker is not in memory. There it rebuilds the linker from the fragment
 // cache with the snapshot as its base (graph.Linker.AssumeBase: no parsing, no base build) and
-// drops it again once the result is on disk. A large tree a client never asks about is never
-// indexed or kept in memory by builds. jkd runs with a soft memory limit (cmd/jkd: GOMEMLIMIT, --memory-limit, else
+// drops it again once the result is on disk. A workspace no client asks about is never indexed
+// or kept in memory by builds, and its graph is deleted 14 days after its last use (Expire). jkd runs with a soft memory limit (cmd/jkd: GOMEMLIMIT, --memory-limit, else
 // a sixteenth of the host's memory within 768 MiB..2 GiB) so the collector works harder before
 // the heap grows during a large pass.
 //

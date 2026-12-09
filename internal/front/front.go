@@ -58,7 +58,6 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
-	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 	"jumpkick.build/jk/web"
@@ -236,6 +235,15 @@ func Start(cfg Config) (*Front, error) {
 		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
 			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors}, cfg.GraphSource)
 		f.graphs = &graphs{svc: svc, stale: func(_ context.Context, root, file string) string { return as.ForFile(root, file) }}
+		if rp, ok := cfg.Pipeline.(interface{ OnRetention(func(context.Context)) }); ok {
+			// The cache's retention pass deletes the graphs no longer graph-active (unused for 14
+			// days, or their root gone) and then what only they named.
+			rp.OnRetention(func(ctx context.Context) {
+				if rep, err := svc.Expire(ctx); err == nil && rep.Unused+rep.Gone > 0 {
+					_, _ = svc.Sweep(ctx)
+				}
+			})
+		}
 		f.push = newAnchorPush(as, svc)
 		if sk, ok := cfg.Pipeline.(interface{ StageKinds(string) []string }); ok && cfg.Pipeline != nil {
 			m := &mcpBackends{f: f}
@@ -293,7 +301,7 @@ func Start(cfg Config) (*Front, error) {
 		// Addressed to the person, never a recipe for the agent: a steered agent with a shell
 		// that read how to lift its guard could follow it (SECURITY.md documents the switches).
 		Hint: "Whether an agent may reach more is the decision of the person running jk: ask the person you work for; do not change jk's configuration to get around this",
-	}})
+	}, OnWorkspace: f.activateGraph})
 	if err != nil {
 		ln.Close()
 		f.err = err.Error()
@@ -509,9 +517,6 @@ func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 		switch eventType {
 		case "job-started":
 			f.push.jobStarted(j.Dir)
-			if pipeline.CIRun(j.Request.Env) {
-				f.push.noteCI(j.ID)
-			}
 		case "job-finished":
 			f.push.jobEnded(j.Dir)
 		}

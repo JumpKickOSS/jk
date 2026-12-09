@@ -273,4 +273,10 @@ type GraphStatusResult struct {
 	// Tier is what a question would be answered from now (see GraphAnswerTier); absent before
 	// the first index.
 	Tier string `json:"tier,omitempty"`
+	// Active says the workspace is graph-active: a graph question, a refactoring or an agent's
+	// MCP session used its graph lately. Only then do builds refresh it and name what an edit
+	// left stale, and its facts come from a remote cache. ActiveUntil (Unix milliseconds) is when
+	// its graph is deleted unless used again.
+	Active      bool  `json:"active,omitempty"`
+	ActiveUntil int64 `json:"activeUntil,omitempty"`
 }

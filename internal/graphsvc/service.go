@@ -68,9 +68,9 @@ type Workspace struct {
 	// ReportKey names the cache record holding the report output of action's last build, "" when
 	// none is known.
 	ReportKey func(action, output string) string
-	// OpenReport opens the report the cache record key holds and says when it was made; remote
-	// lets it fetch a record this host lacks (from a remote cache). An error: not available.
-	OpenReport func(ctx context.Context, key string, remote bool) (io.ReadCloser, time.Time, error)
+	// OpenReport opens the report the cache record key holds, fetching it from a remote cache when
+	// this host lacks it, and says when it was made. An error: not available.
+	OpenReport func(ctx context.Context, key string) (io.ReadCloser, time.Time, error)
 	// SkipDirs are, by pack, the directory names a pack's descriptor says hold no member
 	// sources (graph.skipDirs): not walked inside the members that pack builds.
 	SkipDirs map[string][]string
@@ -146,13 +146,9 @@ type Config struct {
 	// deleted (the first sweep runs a minute after New): 0 is [DefaultSweepEvery], negative
 	// never. SweepGrace spares what was written more recently than that (0: an hour).
 	SweepEvery, SweepGrace time.Duration
-	// BackgroundFiles bounds the first index [Service.Background] makes of a workspace that has
-	// no graph yet: only workspaces of at most this many files are indexed unasked, since a
-	// first index of a large tree costs hundreds of megabytes and seconds of CPU nobody asked
-	// for. A workspace with a graph is refreshed whatever its size (its linker thaws from its
-	// frozen files: an edit's cost, not the tree's). 0 is [DefaultBackgroundFiles], negative no
-	// bound.
-	BackgroundFiles int
+	// ActiveWindow is how long a workspace stays graph-active after the last event that
+	// activated it (active.go): 0 is [DefaultActiveWindow].
+	ActiveWindow time.Duration
 	// IndexMemoryLimit is a soft memory limit (bytes) the process runs under while a refresh
 	// reads many files (a first index); 0 is none. It only lowers a limit already set
 	// (GOMEMLIMIT, jkd's own). On jk's Java tree 384 MiB holds the read near 430 MiB of heap and
@@ -182,10 +178,11 @@ const (
 	DefaultQuietDrop  = 15 * time.Second
 	DefaultLinkerIdle = 2 * time.Minute
 	DefaultSweepEvery = 6 * time.Hour
-	// DefaultBackgroundFiles: about the size of this repository (700 files) with room; jk's own
-	// Java tree (7,500 files: its first index peaks near 600 MiB) is over it.
-	DefaultBackgroundFiles = 2000
-	defaultSweepGrace      = time.Hour
+	defaultSweepGrace = time.Hour
+	// backgroundPassFiles: a cold graph-active workspace of at most this many files gets its
+	// pending exact passes after a build, so the next question finds them (this repository's
+	// 700 files with room; jk's Java tree, 7,500, waits for its question).
+	backgroundPassFiles = 2000
 )
 
 func (s *Service) indexMemoryLimit() int64 { return max(s.cfg.IndexMemoryLimit, 0) }
@@ -421,9 +418,13 @@ func roundDur(d time.Duration) string {
 type Status struct {
 	Root string
 	// Indexed is false when the workspace was never indexed (nothing in memory or on disk).
-	Indexed      bool
-	Files        int
-	Nodes, Edges int
+	Indexed bool
+	// Active says the workspace is graph-active (active.go); LastActive is its last activating
+	// event (zero when never) and ActiveUntil when its graph is deleted unless activated again.
+	Active                  bool
+	LastActive, ActiveUntil time.Time
+	Files                   int
+	Nodes, Edges            int
 	// PartialFiles counts the files the graph holds that were not read whole: a parse stopped
 	// early, an extractor could not follow a part ([graph.File.Gaps]), a type checker reported
 	// problems.
@@ -474,14 +475,16 @@ var ErrClosed = errors.New("graph service closed")
 
 // Service keeps one graph per workspace root.
 type Service struct {
-	cfg    Config
-	src    Source
-	blobs  blobStore
-	keys   keyIndex
-	log    *slog.Logger
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	// passFiles: backgroundPassFiles (tests lower it).
+	passFiles int
+	cfg       Config
+	src       Source
+	blobs     blobStore
+	keys      keyIndex
+	log       *slog.Logger
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
 	// register, in tests, adds extractors after the built-in ones.
 	register func(r *graph.Registry) error
 
@@ -515,7 +518,7 @@ func New(cfg Config, src Source) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{cfg: cfg, src: src, blobs: blobs, keys: keyIndex{dir: filepath.Join(base, "keys")},
-		log: log, ctx: ctx, cancel: cancel, ws: map[string]*wsState{}}
+		log: log, ctx: ctx, cancel: cancel, ws: map[string]*wsState{}, passFiles: backgroundPassFiles}
 	s.goBackground(s.janitor)
 	return s
 }
@@ -893,6 +896,9 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.used = time.Now()
+	if err := st.activate(); err != nil { // a question makes the workspace graph-active
+		s.log.Warn("graph: marking the workspace active", "root", st.root, "err", err)
+	}
 	if err := st.refresh(ctx, w); err != nil {
 		return nil, err
 	}
@@ -911,38 +917,28 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 }
 
 // Background is a refresh for a caller that is not asking a question (the stale-anchor record
-// after a passing build): it brings the workspace's graph up to date and returns it, ran true,
-// and does nothing (ran false, no error) for a workspace with no graph yet of more than
-// Config.BackgroundFiles files. It does not count as a question (the idle unloads keep their
-// clocks) and starts the pending exact passes of a workspace whose linker is in memory or that
-// has at most Config.BackgroundFiles files, so the first question after a build finds the
-// facts of what was built (a member's first pass asks for them first: ExtractParams.Quick); on a
-// larger cold one a pass it leaves pending runs at the next question. Without a linker in memory
-// it thaws the linker frozen with the snapshot (else rebuilds it from the fragment cache over
-// the snapshot: no parsing, no base build) and drops it again once the result is on disk and no
-// pass runs, unless a question came meanwhile.
+// after a passing build): it brings the graph of a graph-active workspace (active.go) up to date
+// and returns it, ran true, and does nothing (ran false, no error) for any other workspace: a
+// build never indexes a workspace nobody asked about. It does not count as a question (the idle
+// unloads keep their clocks, the mark its time) and starts the pending exact passes of a
+// workspace whose linker is in memory or that is small (backgroundPassFiles). Without a linker in memory it thaws the linker frozen with
+// the snapshot (else rebuilds it from the fragment cache over the snapshot: no parsing, no base
+// build) and drops it again once the result is on disk and no pass runs, unless a question came
+// meanwhile.
 func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool, err error) {
 	w, st, err := s.resolve(ctx, dir)
 	if err != nil {
 		return View{}, false, err
 	}
+	if !s.Active(st.root) {
+		return View{}, false, nil
+	}
 	s.makeRoom(st)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	warm := st.loaded && st.linker != nil
-	limit := s.cfg.BackgroundFiles
-	if limit == 0 {
-		limit = DefaultBackgroundFiles
-	}
-	small := func() bool { return limit < 0 || st.size() <= limit } // after a refresh: the table's count
-	if !warm && !st.hasGraph() && !small() {
-		return View{}, false, nil
-	}
 	// A refresh after a build runs beside the next one, off any answer's path: a lower heap goal
 	// keeps the relink's garbage from doubling jkd's heap for a few percent of CPU.
-	if !st.hasGraph() {
-		ctx = withLocalReports(ctx) // nobody asked about it: no facts from a remote cache
-	}
 	restore := lowGC(exactGOGC)
 	err = st.refresh(ctx, w)
 	restore()
@@ -952,7 +948,7 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 	if !warm && st.linker != nil {
 		st.coldLinker = true
 	}
-	if warm || small() {
+	if warm || st.size() <= s.passFiles {
 		if !st.working {
 			st.bg = true // a pass no question asked for: it yields to jobs (yield.go)
 		}
