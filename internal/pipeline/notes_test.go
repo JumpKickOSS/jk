@@ -1,10 +1,14 @@
 package pipeline
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"jumpkick.build/jk/internal/gopack"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -83,44 +87,85 @@ func TestUnclaimedMemberWarns(t *testing.T) {
 	}
 }
 
-// A pack payload's download is a live Downloads row in a job (a person's terminal draws it), and
-// notes a quarter of the way outside one (a request with notes only).
-func TestPayloadProgress(t *testing.T) {
+// A fetch on a caller's behalf is reported to whatever ctx carries: in a job, a live Downloads row
+// that settles and the start and install notes (for the agent channels); in a request that is
+// not a job, daemon/progress from the first download step to done, with no notes; with nothing,
+// nothing. A fetch that fails ends failed, and a report never started says nothing.
+func TestFetchReport(t *testing.T) {
 	cases := []struct {
-		name      string
-		inJob     bool
-		wantNotes int
-		wantRows  bool
+		name          string
+		job, session  bool
+		fail, nostart bool
+		wantNotes     []string
+		wantPhases    []string
+		wantRows      bool
 	}{
-		{"in a job", true, 0, true},
-		{"outside a job", false, 5, false},
+		{name: "in a job", job: true, wantNotes: []string{"fetching x", "installed in /d"}, wantRows: true},
+		{name: "a request", session: true, wantPhases: []string{"download", "download", "download", "verify", "unpack", "done"}},
+		{name: "a request that fails", session: true, fail: true, wantPhases: []string{"download", "download", "download", "verify", "unpack", "failed"}},
+		{name: "found installed", job: true, session: true, nostart: true},
+		{name: "no sink", wantNotes: nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var notes []string
-			var downloads []*protocol.Downloads
-			var emit func(protocol.JobEvent)
-			if c.inJob {
-				emit = func(e protocol.JobEvent) {
+			var rows []*protocol.Downloads
+			var sent []protocol.ProgressParams
+			ctx := context.Background()
+			if c.job {
+				ctx = pack.WithNotes(ctx, func(s string) { notes = append(notes, s) })
+				ctx = pack.WithEvents(ctx, func(e protocol.JobEvent) {
 					if d, ok := e.(*protocol.Downloads); ok {
-						downloads = append(downloads, d)
+						rows = append(rows, d)
 					}
+				})
+			}
+			if c.session {
+				ctx = pack.WithProgress(ctx, func(p protocol.ProgressParams) { sent = append(sent, p) })
+			}
+			r := newFetchReport(ctx, "x-1", "x 1")
+			if !c.nostart {
+				r.start("https://site/x.tgz", 0, 100, "fetching x")
+				r.bytes(50, 100)
+				r.bytes(100, 100)
+				r.phase("verify")
+				r.phase("unpack")
+			}
+			var err error
+			if c.fail {
+				err = errors.New("digest")
+			}
+			r.finish("/d", "installed in /d", err)
+			if !slices.Equal(notes, c.wantNotes) {
+				t.Errorf("notes %q, want %q", notes, c.wantNotes)
+			}
+			var phases []string
+			for _, p := range sent {
+				phases = append(phases, p.Phase)
+				if p.ID != "x-1" || p.Title != "x 1" {
+					t.Errorf("progress %+v lacks its id and title", p)
 				}
 			}
-			progress := payloadProgress(emit, func(s string) { notes = append(notes, s) }, "pack.tar.gz")
-			for _, done := range []int64{0, 25, 50, 75, 100} {
-				progress(done, 100)
+			if !slices.Equal(phases, c.wantPhases) {
+				t.Errorf("phases %q, want %q", phases, c.wantPhases)
 			}
-			if len(notes) != c.wantNotes {
-				t.Errorf("notes %q, want %d", notes, c.wantNotes)
-			}
-			if c.wantRows != (len(downloads) > 0) {
-				t.Fatalf("downloads %+v, want rows %v", downloads, c.wantRows)
-			}
-			if c.wantRows {
-				if last := downloads[len(downloads)-1]; last.Settled != 1 {
-					t.Errorf("last row %+v, want it settled", last)
+			if len(sent) > 0 {
+				if sent[0].Detail != "https://site/x.tgz" || sent[0].Total != 100 {
+					t.Errorf("first progress %+v, want the URL and the size", sent[0])
 				}
+				last := sent[len(sent)-1]
+				if !c.fail && (last.Detail != "/d" || last.Done != 100) {
+					t.Errorf("last progress %+v, want where it was installed", last)
+				}
+				if c.fail && last.Detail != "digest" {
+					t.Errorf("last progress %+v, want why it failed", last)
+				}
+			}
+			if c.wantRows != (len(rows) > 0) {
+				t.Fatalf("downloads %+v, want rows %v", rows, c.wantRows)
+			}
+			if c.wantRows && rows[len(rows)-1].Settled != 1 {
+				t.Errorf("last row %+v, want it settled", rows[len(rows)-1])
 			}
 		})
 	}

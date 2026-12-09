@@ -17,6 +17,21 @@ func WithNotes(ctx context.Context, note func(string)) context.Context {
 	return context.WithValue(ctx, notesKey{}, note)
 }
 
+type progressKey struct{}
+
+// WithProgress carries a request's progress sink on ctx: what jkd fetches on behalf of a request
+// that is not a job (a pack's files on first use, a runtime for a pack's host, a toolchain) is
+// reported to it as it happens; a job reports the same through WithEvents and WithNotes.
+func WithProgress(ctx context.Context, report func(protocol.ProgressParams)) context.Context {
+	return context.WithValue(ctx, progressKey{}, report)
+}
+
+// ProgressOf is the sink WithProgress carried, or nil.
+func ProgressOf(ctx context.Context) func(protocol.ProgressParams) {
+	f, _ := ctx.Value(progressKey{}).(func(protocol.ProgressParams))
+	return f
+}
+
 type eventsKey struct{}
 
 // WithEvents carries a job's event stream on ctx: live progress of what jkd does on the job's

@@ -107,13 +107,15 @@ checkout's assembled pack, anything `JK_PACKS` names) runs where it is, as befor
 build, the e2e suites and a developer's tree never fetch.
 
 - **When.** The first time the pack's host starts (`pack.Config.PackDir`, called from the host's
-  start, so every path that starts a host fetches: a build, a graph question, MCP). It is said:
-  `first use of the java pack 0.70.0: fetching jk-pack-java-0.70.0.tar.gz (107.4 MB) from
-  <site>, once for this version`, then `verified … ; unpacking` and where it is installed. In a job
-  these are operational notes (`jk-results.md`, `-O jsonl`, MCP, a terminal under `-v`) and the
-  download is a live progress row; a request that is not a job (`jk new`) gets them as
-  `daemon/note`s on standard error, with a note at 25 %, 50 %, 75 % and 100 %. A Go-only workspace
-  never starts the Java host and never fetches.
+  start, so every path that starts a host fetches: a build, a graph question, MCP). In a job the
+  download is a live progress row, and two operational notes (`jk-results.md`, `-O jsonl`, MCP, a
+  terminal under `-v`) say `first use of the java pack 0.70.0: fetching jk-pack-java-0.70.0.tar.gz
+  (102 MiB) from <url>, once for this version` and where it is installed. A request that is not a
+  job (`jk new`) reports it as `daemon/progress`: on a terminal one row with a bar that settles to
+  `✓ Download  java pack 0.70.0 102.4 MiB took 5.2s`; on plain output `jk: * Download > java pack
+  0.70.0: 102.4 MiB from <host>` and `jk: + Download > java pack 0.70.0 102.4 MiB - took 5.2s`; on
+  `-O jsonl` a `download` record with the URL and the directory. A Go-only workspace never starts
+  the Java host and never fetches.
 - **Ahead of time.** `jk pack install java` (CI images, a machine about to go offline);
   `jk pack install java --from <file>` (an air-gapped machine given a copy of the archive);
   `install.sh --with-java` (or `JK_INSTALL_WITH=java`) and `install.ps1` with `JK_INSTALL_WITH=java`,
@@ -673,11 +675,12 @@ without being read.
     - Linux: `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version`
       says `jk $V`; `jk self update --check` says it is the latest; `jk pack list` says the
       Java pack is fetched on first use; a Go module builds and `$H/.jk/pack-payloads` stays absent;
-      a Java project is made and builds, the first Java command's notes (`jk new` since 0.71.0)
-      say `first use of the java pack $V`, and `jk pack list` then says `installed $V`.
+      a Java project is made and builds, the first Java command (`jk new`) says
+      `Download  java pack $V` (`jk: + Download > java pack $V` piped), and `jk pack list` then
+      says `installed $V`.
     - An update from the previous release, when that release's signatures are SSH signatures too: a
       home on it that built a Java project, `jk self update` says `Updated jk <previous> → $V` and
-      that it fetches the Java pack's `$V` files; that project builds and `jk guard` passes in it
+      shows the Java pack's `$V` files downloaded (`Download  java pack $V`); that project builds and `jk guard` passes in it
       with its `jk-guards.toml` untouched. A home on 0.71.0 or earlier cannot `jk self update`
       across the change to SSH signatures: run the installer again.
     - macOS: the same. `/usr/bin/ssh-keygen` verifies the signatures.

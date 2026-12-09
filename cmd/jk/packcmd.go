@@ -83,6 +83,7 @@ func (c *client) cmdPackList(_ context.Context, inv *args.Invocation) int {
 	con := c.console(d)
 	defer con.Close()
 	t := con.OutTheme()
+	verbose := c.boolSetting(inv, "verbose")
 	for _, p := range c.packsOnDisk() {
 		state, dir := "complete", p.Dir
 		switch {
@@ -92,14 +93,17 @@ func (c *client) cmdPackList(_ context.Context, inv *args.Invocation) int {
 			if got, ok := release.PackPayloadInstalled(c.jkHome(), p.Payload); ok {
 				state, dir = "installed "+p.Payload.Version, got
 			} else {
-				state = fmt.Sprintf("fetched on first use (%s, %.0f MB; jk pack install %s fetches it now)", p.Payload.Archive, float64(p.Payload.Size)/1e6, p.ID)
+				state = fmt.Sprintf("fetched on first use (%s; jk pack install %s)", tui.Size(p.Payload.Size), p.ID)
 			}
 		}
 		if d.Machine {
 			_ = output.NewPrinter(c.stdout).Emit("pack", output.F("pack", p.ID), output.F("dir", dir), output.F("state", state))
 			continue
 		}
-		con.Out(tui.DetailRow(t, p.ID, state+" — "+dir))
+		con.Out(tui.DetailRow(t, p.ID, state))
+		if verbose {
+			con.Out(t.Dim("  " + dir))
+		}
 	}
 	return tui.ExitOK
 }
@@ -137,21 +141,11 @@ func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
 		}
 		from = abs
 	}
-	say := func(s string) {
-		if !d.Machine {
-			con.Err(con.ErrTheme().Dim(s))
-		}
-	}
-	step := int64(-1)
+	step, end := c.releaseProgress(id+"-"+found.Payload.Version, id+" pack "+found.Payload.Version)
 	dir, err := release.InstallPackPayload(ctx, release.PackFetch{
-		Home: c.jkHome(), Stub: found.Dir, Payload: found.Payload, Base: c.envLookup()("JK_RELEASES_URL"), From: from, Note: say,
-		Progress: func(done, total int64) {
-			if s := done * 10 / total; s != step {
-				step = s
-				say(fmt.Sprintf("%3d%% of %.0f MB", done*100/total, float64(total)/1e6))
-			}
-		},
+		Home: c.jkHome(), Stub: found.Dir, Payload: found.Payload, Base: c.envLookup()("JK_RELEASES_URL"), From: from, Progress: step,
 	})
+	end(dir, err)
 	if err != nil {
 		return c.fail(con, "Pack", err.Error())
 	}
@@ -159,6 +153,9 @@ func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
 		_ = output.NewPrinter(c.stdout).Emit("pack-install", output.F("pack", id), output.F("version", found.Payload.Version), output.F("dir", dir))
 		return tui.ExitOK
 	}
-	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Pack", fmt.Sprintf("the %s pack %s is installed in %s", id, found.Payload.Version, dir)))
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Pack", fmt.Sprintf("the %s pack %s is installed", id, found.Payload.Version)))
+	if c.boolSetting(inv, "verbose") {
+		con.Out(con.OutTheme().Dim("  " + dir))
+	}
 	return tui.ExitOK
 }

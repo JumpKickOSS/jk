@@ -125,16 +125,41 @@
       "type": "object",
       "additionalProperties": false
     },
-    "NoteParams": {
-      "description": "daemon/note (jkd → client, notification): a fact the person keeps, sent while jkd serves a request that is not a job.",
+    "ProgressParams": {
+      "description": "daemon/progress (jkd → client, notification): a fetch's progress (a pack's files, a runtime, a toolchain) while jkd serves a request that is not a job; one task's notifications share an id.",
       "type": "object",
       "properties": {
-        "text": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "download",
+            "verify",
+            "unpack",
+            "done",
+            "failed"
+          ]
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detail": {
           "type": "string"
         }
       },
       "required": [
-        "text"
+        "id",
+        "title",
+        "phase"
       ],
       "additionalProperties": false
     },

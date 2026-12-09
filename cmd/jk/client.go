@@ -83,6 +83,12 @@ type client struct {
 	// journal stands in for the daemon's journal reads (tests); nil dials the daemon.
 	journal journalAPI
 
+	// inv is the running command's parse (decide), which its progress reads -q and -v from.
+	inv *args.Invocation
+	// progress is where the running command shows a fetch's progress (progressFor).
+	progressMu sync.Mutex
+	progress   *progressSink
+
 	// The file layers read for the running command (configFor).
 	cfg       clientcfg.Files
 	cfgKey    string
@@ -181,6 +187,7 @@ func (c *client) app() *args.App {
 // run is the whole invocation: the exit code of argv.
 func (c *client) run(ctx context.Context, argv []string) int {
 	c.startHub()
+	defer c.closeProgress()
 	a := c.app()
 	if why := c.agentRefusal(a.ScanGlobals(argv)); why != "" {
 		fmt.Fprintln(c.stderr, "jk: refused: "+why)
@@ -201,6 +208,7 @@ func (c *client) run(ctx context.Context, argv []string) int {
 // decide is the output decision for a parse, over the configuration files; machine says whether
 // the command prints JSON lines.
 func (c *client) decide(inv *args.Invocation, machine bool) output.Decision {
+	c.inv = inv
 	return c.decideWith(inv, machine, c.configFor(inv), true)
 }
 
@@ -233,6 +241,7 @@ func (c *client) console(d output.Decision) *tui.Console {
 	if d.Agent {
 		con.Bare()
 	}
+	c.progressFor(d, con)
 	return con
 }
 

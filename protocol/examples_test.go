@@ -126,7 +126,7 @@ var exampleParams = map[string][]any{
 		Client:       &ClientInfo{Name: "jk", PID: 1234, Session: "tty:/dev/pts/3", SessionLeader: "1200@1767225500000"},
 		Capabilities: &ClientCapabilities{EnvAsk: true, EventTypes: []string{EvStepStarted, EvStepFinished}}}},
 	"ping":            {&PingParams{}},
-	"daemon/note":     {&NoteParams{Text: "first use of the java pack 0.70.1: fetching jk-pack-java-0.70.1.tar.gz (108.0 MB) from https://jumpkick.build/releases, once for this version"}},
+	"daemon/progress": {&ProgressParams{ID: "java-0.70.1", Title: "java pack 0.70.1", Phase: PhaseDownload, Done: 27000000, Total: 108000000, Detail: "https://jumpkick.build/releases/0.70.1/jk-pack-java-0.70.1.tar.gz"}},
 	"daemon/status":   {&StatusParams{}},
 	"daemon/shutdown": {&ShutdownParams{Mode: "drain", DeadlineMs: 60000, Wait: true}},
 	"job/submit": {&SubmitParams{Origin: "c1", Verb: "build", Dir: "/work", Build: &exBuildRequest,

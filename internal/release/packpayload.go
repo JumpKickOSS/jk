@@ -116,9 +116,9 @@ type PackFetch struct {
 	// Offline refuses a download.
 	Offline bool
 	Client  *http.Client
-	// Note hears a line per step (nil: nothing); Progress the bytes downloaded so far.
-	Note     func(string)
-	Progress func(done, total int64)
+	// Progress hears each step of the install (nil: nothing). An install that finds the payload
+	// already there has none; one from a file has no download step.
+	Progress func(Step)
 }
 
 // PackRemedy is what a refused or failed payload install tells the user to do.
@@ -140,8 +140,8 @@ func InstallPackPayload(ctx context.Context, f PackFetch) (string, error) {
 	if p == nil {
 		return f.Stub, nil
 	}
-	if f.Note == nil {
-		f.Note = func(string) {}
+	if f.Progress == nil {
+		f.Progress = func(Step) {}
 	}
 	if dir, ok := PackPayloadInstalled(f.Home, p); ok {
 		return dir, nil
@@ -168,6 +168,7 @@ func InstallPackPayload(ctx context.Context, f PackFetch) (string, error) {
 			return "", err
 		}
 	}
+	f.Progress(Step{Phase: "verify", Done: p.Size, Total: p.Size})
 	got, err := fileSHA256(archive)
 	if err != nil {
 		return "", err
@@ -178,7 +179,7 @@ func InstallPackPayload(ctx context.Context, f PackFetch) (string, error) {
 		}
 		return "", fmt.Errorf("%s: sha256 %s, the release's pack names %s: refused, nothing unpacked", filepath.Base(archive), got, p.SHA256)
 	}
-	f.Note(fmt.Sprintf("verified %s (sha256 %s); unpacking", p.Archive, p.SHA256[:12]))
+	f.Progress(Step{Phase: "unpack", Done: p.Size, Total: p.Size})
 	dest := PackPayloadDir(f.Home, p)
 	tmp := dest + ".part-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	fail := func(err error) (string, error) {
@@ -326,11 +327,11 @@ func download(ctx context.Context, f PackFetch, file string) error {
 	switch {
 	case resp.StatusCode == http.StatusPartialContent && have > 0:
 		flags |= os.O_APPEND
-		f.Note(fmt.Sprintf("resuming %s at %s of %s", p.Archive, mib(have), mib(p.Size)))
+		f.Progress(Step{Phase: "download", Done: have, Total: p.Size, From: url, Resumed: true})
 	case resp.StatusCode == http.StatusOK:
 		flags |= os.O_TRUNC
 		have = 0
-		f.Note(fmt.Sprintf("first use of the %s pack %s: fetching %s (%s) from %s, once for this version", p.Pack, p.Version, p.Archive, mib(p.Size), base))
+		f.Progress(Step{Phase: "download", Total: p.Size, From: url})
 	default:
 		return refuse(errors.New(resp.Status))
 	}
@@ -338,7 +339,9 @@ func download(ctx context.Context, f PackFetch, file string) error {
 	if err != nil {
 		return err
 	}
-	pr := &progressWriter{done: have, total: p.Size, report: f.Progress}
+	pr := &progressWriter{done: have, total: p.Size, report: func(done, total int64) {
+		f.Progress(Step{Phase: "download", Done: done, Total: total})
+	}}
 	n, err := io.Copy(io.MultiWriter(out, pr), io.LimitReader(resp.Body, p.Size-have+1))
 	if cerr := out.Close(); err == nil {
 		err = cerr
@@ -358,7 +361,8 @@ func download(ctx context.Context, f PackFetch, file string) error {
 
 func mib(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
 
-// progressWriter reports a download's bytes at most every 2% (and at the end).
+// progressWriter reports a download's bytes at most every 2% (and at the end), or every MB when
+// the size is unknown.
 type progressWriter struct {
 	done, total, last int64
 	report            func(done, total int64)
@@ -366,7 +370,11 @@ type progressWriter struct {
 
 func (w *progressWriter) Write(b []byte) (int, error) {
 	w.done += int64(len(b))
-	if w.report != nil && (w.done-w.last >= w.total/50 || w.done == w.total) {
+	step := w.total / 50
+	if w.total <= 0 {
+		step = 1 << 20
+	}
+	if w.report != nil && (w.done-w.last >= step || w.done == w.total) {
 		w.last = w.done
 		w.report(w.done, w.total)
 	}

@@ -39,15 +39,16 @@ func TestALostDaemonIsNamed(t *testing.T) {
 	}
 }
 
-// The daemon's notes (a pack fetched, a JDK downloaded while it serves jk new) are written as
-// they arrive whatever the verb, and every other message still reaches the verb's own handler.
-func TestNotingDialWritesTheDaemonsNotes(t *testing.T) {
+// The daemon's progress (a pack fetched, a JDK downloaded while it serves jk new) is shown as
+// it arrives whatever the verb, and every other message still reaches the verb's own handler.
+func TestProgressDialShowsTheDaemonsProgress(t *testing.T) {
 	var got rpc.Handler
-	var out strings.Builder
-	dial := notingDial(func(_ context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
+	var out, errOut strings.Builder
+	c := &client{stdout: &out, stderr: &errOut}
+	dial := c.progressDial(func(_ context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
 		got = r.Handler
 		return closedDaemon{}, nil, nil
-	}, &out)
+	})
 	var seen []string
 	inner := rpc.HandlerFunc(func(_ context.Context, req *rpc.Request) (any, error) {
 		seen = append(seen, req.Method)
@@ -56,15 +57,16 @@ func TestNotingDialWritesTheDaemonsNotes(t *testing.T) {
 	if _, _, err := dial(context.Background(), DialRequest{Handler: inner}); err != nil {
 		t.Fatal(err)
 	}
-	note := &rpc.Request{Method: protocol.MethodNote, Params: []byte(`{"text":"first use of the java pack 0.70.1: fetching"}`)}
+	note := &rpc.Request{Method: protocol.MethodProgress, Params: []byte(`{"id":"java-0.70.1","title":"java pack 0.70.1","phase":"download","total":108000000,"detail":"https://jumpkick.build/releases/0.70.1/x.tar.gz"}`)}
 	if _, err := got.Handle(context.Background(), note); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := got.Handle(context.Background(), &rpc.Request{Method: protocol.MethodJobEvent, Params: []byte(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "note: first use of the java pack 0.70.1: fetching\n" {
-		t.Errorf("written: %q", out.String())
+	// No command made a console yet: plain milestones on stderr.
+	if want := "\njk: * Download > java pack 0.70.1: 103.0 MiB from jumpkick.build\n"; errOut.String() != want || out.Len() != 0 {
+		t.Errorf("written: %q, stdout %q", errOut.String(), out.String())
 	}
 	if len(seen) != 1 || seen[0] != protocol.MethodJobEvent {
 		t.Errorf("the verb's handler saw %v, want only %s", seen, protocol.MethodJobEvent)

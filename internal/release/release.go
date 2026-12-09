@@ -135,12 +135,22 @@ type Config struct {
 	Client  *http.Client
 	GOOS    string
 	GOARCH  string
-	// Progress hears a line per step; nil hears nothing.
-	Progress func(string)
+	// Progress hears each step of an install (nil: nothing).
+	Progress func(Step)
 	// Installed is the version installed now ("" none). Resolving the latest refuses a LATEST
 	// that names an older one: a stale or replayed index, from a mirror, a cache or an attacker,
 	// cannot downgrade jk. A version asked for by name is the user's choice and may be older.
 	Installed string
+}
+
+// Step is one step of an install (a release, a pack's payload): "download" (Done of Total bytes,
+// Total 0 when unknown; the first carries From, the URL, and Resumed when it continues an
+// interrupted download), then "verify" and "unpack".
+type Step struct {
+	Phase       string
+	Done, Total int64
+	From        string
+	Resumed     bool
 }
 
 // Installed is the home's install state.
@@ -174,7 +184,7 @@ func (c *Config) fill() {
 		c.GOARCH = runtime.GOARCH
 	}
 	if c.Progress == nil {
-		c.Progress = func(string) {}
+		c.Progress = func(Step) {}
 	}
 }
 
@@ -192,6 +202,34 @@ func (c *Config) get(ctx context.Context, rel string, limit int64) ([]byte, erro
 		return nil, fmt.Errorf("%s: %s", rel, resp.Status)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
+}
+
+// download is get of a release archive with its progress: a first step naming the URL and the
+// size the server gives, then the bytes as they arrive.
+func (c *Config) download(ctx context.Context, rel string, limit int64) ([]byte, error) {
+	url := c.Base + "/" + rel
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: %s", rel, resp.Status)
+	}
+	total := max(resp.ContentLength, 0)
+	c.Progress(Step{Phase: "download", Total: total, From: url})
+	pr := &progressWriter{total: total, report: func(done, total int64) {
+		c.Progress(Step{Phase: "download", Done: done, Total: total})
+	}}
+	b, err := io.ReadAll(io.TeeReader(io.LimitReader(resp.Body, limit), pr))
+	if err == nil && pr.last != int64(len(b)) {
+		c.Progress(Step{Phase: "download", Done: int64(len(b)), Total: max(total, int64(len(b)))})
+	}
+	return b, err
 }
 
 // Resolve is the version to install: the one asked for, else LATEST's, verified.
@@ -322,7 +360,6 @@ func Install(ctx context.Context, c Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	c.Progress("version " + v)
 	sums, err := c.get(ctx, v+"/SHA256SUMS", 1<<20)
 	if err != nil {
 		return "", err
@@ -343,17 +380,18 @@ func Install(ctx context.Context, c Config) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("release %s has no build for %s/%s", v, c.GOOS, c.GOARCH)
 	}
-	c.Progress("download " + name)
-	archive, err := c.get(ctx, v+"/"+name, 2<<30)
+	archive, err := c.download(ctx, v+"/"+name, 2<<30)
 	if err != nil {
 		return "", err
 	}
+	c.Progress(Step{Phase: "verify", Done: int64(len(archive)), Total: int64(len(archive))})
 	got := sha256.Sum256(archive)
 	if hex.EncodeToString(got[:]) != want {
 		return "", fmt.Errorf("%s: sha256 %s, SHA256SUMS says %s", name, hex.EncodeToString(got[:]), want)
 	}
 	dest := filepath.Join(versionsDir(c.Home), v)
 	if _, err := os.Stat(filepath.Join(dest, "bin")); err != nil {
+		c.Progress(Step{Phase: "unpack", Done: int64(len(archive)), Total: int64(len(archive))})
 		tmp := dest + ".part-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 		if err := unpack(archive, name, tmp); err != nil {
 			_ = os.RemoveAll(tmp)

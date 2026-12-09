@@ -463,3 +463,29 @@ func TestToolchainInstallFromHostDownloads(t *testing.T) {
 		t.Errorf("a line nothing lists: %v", err)
 	}
 }
+
+// Outside a job (jk new, jk toolchain install) the host's runtime download is the request's
+// progress: from the URL and size to done with the install's home, and no note anywhere.
+func TestHostToolchainBootstrapProgress(t *testing.T) {
+	b := fakeRuntime(t, "tar.gz", "3.4.1")
+	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "v3.4.1/acme.tar.gz", b)},
+		map[string][]byte{"v3.4.1/acme.tar.gz": b})
+	var mu sync.Mutex
+	var sent []protocol.ProgressParams
+	ctx := pack.WithProgress(context.Background(), func(p protocol.ProgressParams) { mu.Lock(); sent = append(sent, p); mu.Unlock() })
+	home, err := resolver{f.p}.ResolveHost(ctx, "acmert", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) < 2 {
+		t.Fatalf("progress %+v", sent)
+	}
+	first, last := sent[0], sent[len(sent)-1]
+	if first.Phase != protocol.PhaseDownload || !strings.HasSuffix(first.Detail, "v3.4.1/acme.tar.gz") || first.Total != int64(len(b)) ||
+		first.Title != "acmert 3.4.1" || first.ID == "" {
+		t.Errorf("first progress %+v", first)
+	}
+	if last.Phase != protocol.PhaseDone || last.Detail != home || last.ID != first.ID {
+		t.Errorf("last progress %+v, want done in %s", last, home)
+	}
+}

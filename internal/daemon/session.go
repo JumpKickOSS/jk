@@ -126,12 +126,12 @@ func (s *session) Handle(ctx context.Context, req *rpc.Request) (any, error) {
 		return nil, rpc.Errorf(rpc.CodeUnsupported, "%s is not served on a probe connection", req.Method)
 	}
 	if !strings.HasPrefix(req.Method, "job/") {
-		// What jkd does on a request's behalf that the person keeps (a pack fetched on its first
-		// use, a JDK downloaded for its host) reaches the asker as it happens, as a job's notes
-		// reach its stream: one sink for every request, never a message per verb.
+		// What jkd fetches on a request's behalf (a pack's files on first use, a runtime for a
+		// pack's host, a toolchain) reaches the asker as it happens, as a job's downloads reach
+		// its stream: one sink for every request, never a message per verb.
 		conn := req.Conn()
-		ctx = pack.WithNotes(ctx, func(text string) {
-			_ = conn.Notify(context.Background(), protocol.MethodNote, protocol.NoteParams{Text: text})
+		ctx = pack.WithProgress(ctx, func(p protocol.ProgressParams) {
+			_ = conn.Notify(context.Background(), protocol.MethodProgress, p)
 		})
 	}
 

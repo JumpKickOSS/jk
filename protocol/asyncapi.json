@@ -33,8 +33,8 @@
         "client.cancel_rt.params": {
           "$ref": "#/components/messages/client.cancel_rt.params"
         },
-        "client.daemon_note.params": {
-          "$ref": "#/components/messages/client.daemon_note.params"
+        "client.daemon_progress.params": {
+          "$ref": "#/components/messages/client.daemon_progress.params"
         },
         "client.daemon_shutdown.params": {
           "$ref": "#/components/messages/client.daemon_shutdown.params"
@@ -672,15 +672,15 @@
           }
         }
       },
-      "client.daemon_note.params": {
-        "name": "daemon/note",
-        "title": "daemon/note params",
-        "summary": "A note while jkd serves a request that is not a job (a pack fetched, a JDK downloaded).",
+      "client.daemon_progress.params": {
+        "name": "daemon/progress",
+        "title": "daemon/progress params",
+        "summary": "A fetch's progress while jkd serves a request that is not a job (a pack's files, a runtime, a toolchain).",
         "contentType": "application/json",
         "payload": {
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
-            "$ref": "schema/client-session.schema.json#/$defs/NoteParams"
+            "$ref": "schema/client-session.schema.json#/$defs/ProgressParams"
           }
         }
       },
@@ -2769,16 +2769,16 @@
         }
       ]
     },
-    "client.daemon_note.send": {
+    "client.daemon_progress.send": {
       "action": "send",
       "channel": {
         "$ref": "#/channels/client"
       },
-      "title": "daemon/note (notification, jkd → client)",
-      "summary": "A note while jkd serves a request that is not a job (a pack fetched, a JDK downloaded).",
+      "title": "daemon/progress (notification, jkd → client)",
+      "summary": "A fetch's progress while jkd serves a request that is not a job (a pack's files, a runtime, a toolchain).",
       "messages": [
         {
-          "$ref": "#/channels/client/messages/client.daemon_note.params"
+          "$ref": "#/channels/client/messages/client.daemon_progress.params"
         }
       ]
     },

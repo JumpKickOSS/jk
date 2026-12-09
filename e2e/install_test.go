@@ -380,13 +380,16 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	}
 
 	// A new user's first use is jk new's: it fetches the pack and says so, as a build does
-	// (JK-RDQT3: jk new had fetched it, and on macOS and Windows a JDK, in silence).
+	// (JK-RDQT3: jk new had fetched it, and on macOS and Windows a JDK, in silence): on plain
+	// output a jk: milestone when it starts and one when it is installed.
 	if r := e.run(t.TempDir(), env, jk, "new", "-t", "java/library", "-U", "com.acme", "demo"); r.code != 0 ||
-		!strings.Contains(r.stdout+r.stderr, "first use of the java pack "+v) || !fileExists(filepath.Join(payload, "lib", "jk-pack-host.jar")) {
+		!strings.Contains(r.stdout, "jk: * Download > java pack "+v+": ") || !strings.Contains(r.stdout, "jk: + Download > java pack "+v+" ") ||
+		!fileExists(filepath.Join(payload, "lib", "jk-pack-host.jar")) {
 		t.Errorf("jk new's first use did not fetch the pack, saying so: %s", r)
 	}
 	dir := fixture(t, "javaapp")
-	r := e.run(dir, env, jk, "test")
+	// On -O jsonl, where a job's first use would be a note.
+	r := e.run(dir, env, jk, "test", "-O", "jsonl")
 	if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skipf("the fixture's packages are not in the local stores:\n%s", r)
 	}
@@ -474,7 +477,7 @@ func TestSelfUpdateCarriesAUsedPack(t *testing.T) {
 
 	release1("2.0.1", t0.Add(time.Minute))
 	r := e.run(t.TempDir(), good, jk, "self", "update")
-	if r.code != 0 || !strings.Contains(r.stderr+r.stdout, "this home uses the fakep pack: fetching its 2.0.1 files") {
+	if r.code != 0 || !strings.Contains(r.stdout, "jk: + Download > jk 2.0.1 ") || !strings.Contains(r.stdout, "jk: + Download > fakep pack 2.0.1 ") {
 		t.Fatalf("jk self update 2.0.0 → 2.0.1: %s", r)
 	}
 	if !fileExists(payload("2.0.1")) || !fileExists(payload("2.0.0")) {
@@ -485,7 +488,7 @@ func TestSelfUpdateCarriesAUsedPack(t *testing.T) {
 	}
 
 	release1("2.0.2", t0.Add(2*time.Minute))
-	r = e.run(t.TempDir(), good, jk, "self", "update")
+	r = e.run(t.TempDir(), good, jk, "self", "update", "-v")
 	if r.code != 0 || !fileExists(payload("2.0.2")) || !fileExists(payload("2.0.1")) || fileExists(payload("2.0.0")) ||
 		!strings.Contains(r.stderr+r.stdout, "removed the pack payload") {
 		t.Errorf("jk self update 2.0.1 → 2.0.2: 2.0.2 fetched, 2.0.1 kept, 2.0.0 removed: %s", r)

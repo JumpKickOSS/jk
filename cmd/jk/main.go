@@ -56,13 +56,12 @@ func main() {
 func newClient() *client {
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, term.CancelSignals()...)
-	return &client{
+	c := &client{
 		stdout:     os.Stdout,
 		stderr:     os.Stderr,
 		env:        output.OSEnv(),
 		environ:    os.Environ,
 		terminal:   output.System(),
-		dial:       notingDial(dialDaemon, os.Stderr),
 		getwd:      longWd,
 		interrupts: sigs,
 		windows:    runtime.GOOS == "windows",
@@ -70,6 +69,8 @@ func newClient() *client {
 		stops:      stopSignals,
 		pipes:      catchBrokenPipe,
 	}
+	c.dial = c.progressDial(dialDaemon)
+	return c
 }
 
 // longWd is the working directory with Windows' 8.3 short names spelled out (osfile.LongPath): a

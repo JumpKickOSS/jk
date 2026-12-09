@@ -56,15 +56,36 @@ type PingParams struct{}
 // PingResult answers ping.
 type PingResult struct{}
 
-// MethodNote is the notification jkd sends while it serves a request that is not a job (jk new,
-// jk template list, a dependency question): a fact the person keeps, such as a pack fetched on
-// its first use or a JDK downloaded for a pack's host. A job carries the same notes in its own
-// stream (Note).
-const MethodNote = "daemon/note"
+// MethodProgress is the notification jkd sends while it serves a request that is not a job (jk
+// new, jk toolchain install, a dependency question) and fetches something on the request's behalf:
+// a pack's files on their first use, a runtime for a pack's host, a toolchain. One task's
+// notifications share an ID, from its first download step to done or failed. A job carries the
+// same as its Downloads rows and notes instead.
+const MethodProgress = "daemon/progress"
 
-// NoteParams: daemon/note.
-type NoteParams struct {
-	Text string `json:"text"`
+// The phases of a ProgressParams.
+const (
+	PhaseDownload = "download"
+	PhaseVerify   = "verify"
+	PhaseUnpack   = "unpack"
+	PhaseDone     = "done"
+	PhaseFailed   = "failed"
+)
+
+// ProgressParams: daemon/progress.
+type ProgressParams struct {
+	// ID names one task across its notifications.
+	ID string `json:"id"`
+	// Title is what is fetched, as a person names it ("java pack 0.71.1", "JDK temurin-25.0.1").
+	Title string `json:"title"`
+	// Phase is download, verify, unpack, done or failed.
+	Phase string `json:"phase"`
+	// Done and Total are the bytes downloaded so far and in all (0: unknown).
+	Done  int64 `json:"done,omitempty"`
+	Total int64 `json:"total,omitempty"`
+	// Detail is, on the first download step, where it comes from (a URL); on done, where it was
+	// installed; on failed, why.
+	Detail string `json:"detail,omitempty"`
 }
 
 // StatusParams: daemon/status.

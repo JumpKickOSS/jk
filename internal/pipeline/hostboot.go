@@ -138,7 +138,6 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 		size = proc.FormatBytes(e.SizeBytes)
 	}
 	id := sel.Pin.Identity
-	note := pack.NotesOf(ctx)
 	who := "the " + d.Pack + " pack's host"
 	if d.Product != "" {
 		who = d.Product
@@ -146,28 +145,23 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 	line := fmt.Sprintf("%s runs on %s %s and none is installed: downloading %s %s for %s (%s) from %s into %s, once (%s=false refuses)",
 		who, label, displayRequest(request), label, id, toolchain.PlatformKey(p.tools.Platform()), size, from, p.tools.Root(), ToolchainDownloadKey)
 	// Only the caller that takes the store's install lock and finds nothing downloads: it alone
-	// says so, shows progress and says it installed. The others wait on the lock and find its
+	// reports the download and says it installed. The others wait on the lock and find its
 	// install, saying nothing.
-	fetched := false
-	progress := func(toolchain.Progress) {}
+	rep := newFetchReport(ctx, kind+"-"+id, label+" "+id)
 	fetching := func() {
-		fetched = true
-		note(line)
+		rep.start(e.URL, 0, e.SizeBytes, line)
 		p.log.Info("host toolchain download", "pack", d.Pack, "kind", kind, "identity", id, "url", e.URL, "bytes", e.SizeBytes)
-		progress = downloadProgress(pack.EventsOf(ctx), label+" "+id)
 	}
 	start := time.Now()
-	inst, err := p.tools.Install(ctx, kind, e, toolchain.InstallOptions{Fetching: fetching, Progress: func(pr toolchain.Progress) { progress(pr) }})
-	if fetched {
-		progress(toolchain.Progress{Phase: "done"})
-	}
+	inst, err := p.tools.Install(ctx, kind, e, toolchain.InstallOptions{Fetching: fetching, Progress: rep.toolchain})
 	if err != nil {
+		rep.finish("", "", err)
 		p.log.Warn("host toolchain download", "pack", d.Pack, "identity", id, "err", err)
 		return "", fmt.Errorf("could not download %s %s: %w; nothing was installed. Run `%s` when the network is back, or install one yourself", label, id, err, cmd)
 	}
-	if fetched {
+	if rep.begun() {
 		took := time.Since(start).Round(100 * time.Millisecond)
-		note(fmt.Sprintf("%s %s is installed in %s (%s in %s)", label, id, inst.Home, size, took))
+		rep.finish(inst.Home, fmt.Sprintf("%s %s is installed in %s (%s in %s)", label, id, inst.Home, size, took), nil)
 		p.log.Info("host toolchain installed", "pack", d.Pack, "identity", id, "home", inst.Home, "took", took.String())
 	}
 	p.mu.Lock()

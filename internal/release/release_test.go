@@ -1,12 +1,17 @@
 package release
 
 import (
+	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -212,5 +217,29 @@ func TestBuiltinKeysAreTrusted(t *testing.T) {
 	BuiltinKeys = "not a key"
 	if _, err := TrustedKeys(t.TempDir(), func(string) string { return "" }); err == nil {
 		t.Error("a bad built-in key was accepted")
+	}
+}
+
+// A release archive's download reports its steps: the first names the URL and the size the
+// server gives, the last has every byte.
+func TestDownloadProgress(t *testing.T) {
+	body := bytes.Repeat([]byte("x"), 3<<20)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	var steps []Step
+	c := Config{Base: srv.URL, Progress: func(s Step) { steps = append(steps, s) }}
+	c.fill()
+	got, err := c.download(context.Background(), "1.0.0/jk.tar.gz", 1<<30)
+	if err != nil || len(got) != len(body) {
+		t.Fatalf("download: %d bytes, %v", len(got), err)
+	}
+	if len(steps) < 2 || steps[0].From != srv.URL+"/1.0.0/jk.tar.gz" || steps[0].Total != int64(len(body)) || steps[0].Phase != "download" {
+		t.Fatalf("steps %+v", steps)
+	}
+	if last := steps[len(steps)-1]; last.Done != int64(len(body)) {
+		t.Errorf("last step %+v", last)
 	}
 }

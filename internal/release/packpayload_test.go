@@ -95,11 +95,15 @@ func TestPackPayloadFirstUse(t *testing.T) {
 	if _, ok := PackPayloadInstalled(home, p); ok {
 		t.Fatal("installed before any install")
 	}
-	var notes []string
+	var steps []Step
 	var last int64
 	f := s.fetch(home)
-	f.Note = func(n string) { notes = append(notes, n) }
-	f.Progress = func(done, total int64) { last = done }
+	f.Progress = func(st Step) {
+		steps = append(steps, st)
+		if st.Phase == "download" {
+			last = st.Done
+		}
+	}
 	dir, err := InstallPackPayload(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +119,9 @@ func TestPackPayloadFirstUse(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(dir, "bin", "helper")); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 { // Windows has no execute bit
 		t.Errorf("the stub's helper lost its mode: %v", err)
 	}
-	if last != p.Size || len(notes) == 0 || !strings.Contains(notes[0], "first use of the demo pack 1.2.3") {
-		t.Errorf("progress %d of %d, notes %q", last, p.Size, notes)
+	if last != p.Size || len(steps) < 3 || steps[0].Phase != "download" || steps[0].Resumed || !strings.HasSuffix(steps[0].From, "/1.2.3/"+p.Archive) ||
+		steps[len(steps)-2].Phase != "verify" || steps[len(steps)-1].Phase != "unpack" {
+		t.Errorf("progress %d of %d, steps %+v", last, p.Size, steps)
 	}
 	// Installed: no second download.
 	if _, err := InstallPackPayload(context.Background(), s.fetch(home)); err != nil || s.gets.Load() != 1 {
@@ -219,14 +224,18 @@ func TestPackPayloadInterrupted(t *testing.T) {
 	if _, err := os.Stat(PackPayloadDir(home, s.payload)); err == nil {
 		t.Fatal("a cut download left the pack's directory")
 	}
-	var notes []string
+	var first *Step
 	f := s.fetch(home)
-	f.Note = func(n string) { notes = append(notes, n) }
+	f.Progress = func(st Step) {
+		if first == nil {
+			first = &st
+		}
+	}
 	if _, err := InstallPackPayload(context.Background(), f); err != nil {
 		t.Fatal(err)
 	}
-	if len(notes) == 0 || !strings.HasPrefix(notes[0], "resuming") {
-		t.Errorf("not resumed: %q", notes)
+	if first == nil || first.Phase != "download" || !first.Resumed || first.Done == 0 {
+		t.Errorf("not resumed: %+v", first)
 	}
 }
 

@@ -110,16 +110,21 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 				"(brew upgrade jk, scoop update jk), or --into-home to install the release into "+filepath.Join(c.jkHome(), "bin")+" beside it")
 		}
 	}
-	cfg.Progress = func(s string) {
-		if !d.Machine {
-			con.Err(con.ErrTheme().Dim(s))
+	if cfg.Version == "" {
+		v, err := release.Resolve(ctx, cfg)
+		if err != nil {
+			return c.fail(con, "Update", err.Error())
 		}
+		cfg.Version = v
 	}
+	step, end := c.releaseProgress("jk-"+cfg.Version, "jk "+cfg.Version)
+	cfg.Progress = step
 	v, err := release.Install(ctx, cfg)
+	end(filepath.Join(c.jkHome(), "versions", v), err)
 	if err != nil {
 		return c.fail(con, "Update", err.Error())
 	}
-	c.updatePackPayloads(ctx, cfg.Base, cfg.Progress)
+	c.updatePackPayloads(ctx, cfg.Base, con, d.Machine, c.boolSetting(inv, "verbose"))
 	// The daemon is the old version's: a client refuses a daemon of another version, so it goes
 	// now (its jobs finish) and the next command starts the new one.
 	if r := c.stop(ctx, false, con, false); !r.ok {
@@ -193,9 +198,10 @@ func packageManaged(exe, home string) string {
 
 // updatePackPayloads follows a self-update with the packs the home uses: a binary loads only its
 // own version's payload, so each pack whose payload this home fetched for another version has the
-// new version's fetched now (a failure only says that the first build fetches it), and the
-// payloads of versions that are neither current nor the rollback target are removed.
-func (c *client) updatePackPayloads(ctx context.Context, base string, say func(string)) {
+// new version's fetched now (a failure is a warning that the first build fetches it), and the
+// payloads of versions that are neither current nor the rollback target are removed (said under
+// verbose).
+func (c *client) updatePackPayloads(ctx context.Context, base string, con *tui.Console, machine, verbose bool) {
 	home := c.jkHome()
 	ents, _ := os.ReadDir(filepath.Join(home, "packs"))
 	for _, e := range ents {
@@ -211,13 +217,18 @@ func (c *client) updatePackPayloads(ctx context.Context, base string, say func(s
 		if len(used) == 0 {
 			continue // never used here: fetched on first use, if ever
 		}
-		say(fmt.Sprintf("this home uses the %s pack: fetching its %s files", p.Pack, p.Version))
-		if _, err := release.InstallPackPayload(ctx, release.PackFetch{Home: home, Stub: stub, Payload: p, Base: base, Note: say}); err != nil {
-			say(fmt.Sprintf("the %s pack %s was not fetched (%v); the first build that needs it fetches it", p.Pack, p.Version, err))
+		step, end := c.releaseProgress(p.Pack+"-"+p.Version, p.Pack+" pack "+p.Version)
+		dir, err := release.InstallPackPayload(ctx, release.PackFetch{Home: home, Stub: stub, Payload: p, Base: base, Progress: step})
+		end(dir, err)
+		if err != nil && !machine {
+			con.Err(tui.Chip(con.ErrTheme(), tui.IconBang, tui.Warning, "Update",
+				fmt.Sprintf("the %s pack %s was not fetched; the first build fetches it", p.Pack, p.Version)), con.ErrTheme().Dim("  "+err.Error()))
 		}
 	}
 	st := release.State(home)
 	for _, gone := range release.PrunePackPayloads(home, func(v string) bool { return v == st.Current || v == st.Previous }) {
-		say("removed the pack payload " + gone)
+		if verbose && !machine {
+			con.Out(con.OutTheme().Dim("removed the pack payload " + gone))
+		}
 	}
 }

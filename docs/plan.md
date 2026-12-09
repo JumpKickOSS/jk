@@ -3338,11 +3338,15 @@ pack's release, as `$jk_version$` (a development pack pinned an unpublished `-SN
 Restored from jk-java, retargeted: `FrameworkTemplateEnvScopeTest`, `WebappTemplateShapeTest`.
 JK-RDQT3 reproduced on Linux with the released 0.70.1 in a clean home (`jk new` fetched the pack
 and a JDK in 11 s, printing neither note, and `jk build` then had nothing to say): every request
-that is not a job now carries a notes sink in the session (`daemon/note`, `protocol/README.md`)
-and `jk` writes each note to standard error as it arrives, so the pack's first-use note and the
-host JDK's download note come from the same steps (`packDir`, `bootHost`) for `jk new` as for a
-build (`TestReleaseShipsJavaPack` now makes the first use `jk new`, and fails without the sink;
-`TestNotingDialWritesTheDaemonsNotes`).
+that is not a job now carries a progress sink in the session (`daemon/progress`,
+`protocol/README.md`; JK-KJV3Y replaced the earlier `daemon/note` text) and `jk` shows it through
+the running command's console and flags (`tui.ProgressView`: a live row with a bar and OSC 9;4, terse
+`jk:` milestones on plain output, a `download` record on `-O jsonl`, nothing for `-q` and agents),
+so the pack's first use and the host JDK's download come from the same steps (`packDir`,
+`bootHost`, `fetchReport`) for `jk new` as for a build, where they are a Downloads row and notes
+(`TestReleaseShipsJavaPack` makes the first use `jk new`; `TestProgressDialShowsTheDaemonsProgress`,
+`TestSessionProgressFollowsTheCommandsFlags`). `jk pack install`, `jk self update` and
+`jk toolchain install` show their downloads through the same view.
 
 **What holds a test step's peak over Maven's; check steps one at a time beside the tests** (branch
 `test-heap`, worker w-heap, 2026-12-03; tickets JK-47RXW, JK-EGXNS; `docs/design/leases.md` section 17,

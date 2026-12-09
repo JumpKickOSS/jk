@@ -39,6 +39,9 @@ type fakeDaemon struct {
 	submit func(ctx context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error)
 	// setups records agents/setup calls.
 	setups []protocol.AgentsSetupParams
+	// progress is sent as daemon/progress notifications before agents/setup answers (a fetch
+	// made on a request's behalf).
+	progress []protocol.ProgressParams
 	// deps records deps/tree and deps/why calls.
 	deps  []protocol.DepsParams
 	conns []*rpc.Conn
@@ -100,16 +103,26 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 			return protocol.ControlResult{Job: p.Job, Applied: true}, nil
 		}))
 	}
-	mux.Register("agents/setup", rpc.Typed(func(_ context.Context, p protocol.AgentsSetupParams) (protocol.AgentsSetupResult, error) {
+	mux.RegisterFunc("agents/setup", func(ctx context.Context, req *rpc.Request) (any, error) {
+		var p protocol.AgentsSetupParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
 		f.mu.Lock()
 		f.setups = append(f.setups, p)
+		progress := f.progress
 		f.mu.Unlock()
+		for _, pr := range progress {
+			if err := req.Conn().Notify(ctx, protocol.MethodProgress, pr); err != nil {
+				return nil, err
+			}
+		}
 		root := p.Dir
 		if p.Global {
 			root = p.Home
 		}
 		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}}, nil
-	}))
+	})
 	for _, m := range []string{"deps/tree", "deps/why"} {
 		mux.Register(m, rpc.Typed(func(_ context.Context, p protocol.DepsParams) (protocol.DepsResult, error) {
 			f.mu.Lock()

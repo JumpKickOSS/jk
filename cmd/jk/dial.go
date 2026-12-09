@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 
 	"jumpkick.build/jk/internal/rpc"
@@ -40,17 +39,19 @@ func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResu
 	return lostDaemon{conn, transport.Paths(transport.DefaultHome()).Log}, hello, nil
 }
 
-// notingDial is dial with the daemon's notes (protocol.MethodNote: a pack fetched on its first
-// use, a JDK downloaded for a pack's host, while jkd serves a request that is not a job) written
-// to w as they arrive, for every verb at once; a job's notes come in its own stream instead.
-func notingDial(dial Dialer, w io.Writer) Dialer {
+// progressDial is dial with the daemon's progress (protocol.MethodProgress: a pack's files
+// fetched on first use, a runtime downloaded for a pack's host, a toolchain installed, while jkd
+// serves a request that is not a job) shown as it arrives through the running command's console
+// and output decision (c.showProgress), for every verb at once; a job's downloads come in its own
+// stream instead. Every other message reaches the verb's own handler.
+func (c *client) progressDial(dial Dialer) Dialer {
 	return func(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
 		inner := r.Handler
 		r.Handler = rpc.HandlerFunc(func(ctx context.Context, req *rpc.Request) (any, error) {
-			if req.Method == protocol.MethodNote && req.IsNotification() {
-				var p protocol.NoteParams
-				if req.Decode(&p) == nil && p.Text != "" {
-					fmt.Fprintln(w, "note: "+p.Text)
+			if req.Method == protocol.MethodProgress && req.IsNotification() {
+				var p protocol.ProgressParams
+				if req.Decode(&p) == nil && p.ID != "" {
+					c.showProgress(p)
 				}
 				return nil, nil
 			}

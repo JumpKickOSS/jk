@@ -6,8 +6,8 @@ import (
 	"os"
 
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/release"
-	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -31,41 +31,34 @@ func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) 
 	if base == "" {
 		base = os.Getenv("JK_RELEASES_URL")
 	}
-	note := pack.NotesOf(ctx)
+	rep := newFetchReport(ctx, d.Pack+"-"+pl.Version, d.Pack+" pack "+pl.Version)
 	dir, err := release.InstallPackPayload(ctx, release.PackFetch{
-		Home: p.cfg.Home, Stub: d.Dir, Payload: pl, Base: base, Offline: pack.OfflineOf(ctx), Note: note,
-		Progress: payloadProgress(pack.EventsOf(ctx), note, pl.Archive),
+		Home: p.cfg.Home, Stub: d.Dir, Payload: pl, Base: base, Offline: pack.OfflineOf(ctx),
+		Progress: func(st release.Step) {
+			switch {
+			case st.Phase == protocol.PhaseDownload && st.From != "":
+				rep.start(st.From, st.Done, st.Total, payloadNote(d.Pack, pl, st))
+			case st.Phase == protocol.PhaseDownload:
+				rep.bytes(st.Done, st.Total)
+			default:
+				rep.phase(st.Phase)
+			}
+		},
 	})
 	if err != nil {
+		rep.finish("", "", err)
 		p.log.Warn("pack payload", "pack", d.Pack, "err", err)
 		return "", err
 	}
 	p.log.Info("pack payload installed", "pack", d.Pack, "version", pl.Version, "dir", dir)
-	note(fmt.Sprintf("the %s pack %s is installed in %s", d.Pack, pl.Version, dir))
+	rep.finish(dir, fmt.Sprintf("the %s pack %s is installed in %s", d.Pack, pl.Version, dir), nil)
 	return dir, nil
 }
 
-// payloadProgress is a payload download's progress: in a job, its live Downloads row (a person's
-// terminal draws it as a bar); outside one (jk new's request, which has notes only), a note a
-// quarter of the way.
-func payloadProgress(emit func(protocol.JobEvent), note func(string), archive string) func(done, total int64) {
-	if emit != nil {
-		row := downloadProgress(emit, archive)
-		return func(done, total int64) {
-			row(toolchain.Progress{Phase: "download", Done: done, Total: total})
-			if total > 0 && done >= total {
-				row(toolchain.Progress{Phase: "done"})
-			}
-		}
+// payloadNote is what a job's notes say when a pack's payload download starts (or resumes).
+func payloadNote(pack string, pl *release.PackPayload, st release.Step) string {
+	if st.Resumed {
+		return fmt.Sprintf("resuming %s at %s of %s", pl.Archive, proc.FormatBytes(st.Done), proc.FormatBytes(pl.Size))
 	}
-	step := int64(-1)
-	return func(done, total int64) {
-		if total <= 0 {
-			return
-		}
-		if s := done * 4 / total; s != step {
-			step = s
-			note(fmt.Sprintf("%s: %d%% of %.0f MB", archive, done*100/total, float64(total)/1e6))
-		}
-	}
+	return fmt.Sprintf("first use of the %s pack %s: fetching %s (%s) from %s, once for this version", pack, pl.Version, pl.Archive, proc.FormatBytes(pl.Size), st.From)
 }

@@ -199,14 +199,39 @@ func (p *Pipeline) toolchainInstall(ctx context.Context, in protocol.ToolchainsP
 		before[m.Identity] = true
 	}
 	// The pack host that serves the kind's catalog may itself need a toolchain downloaded first
-	// (bootHost): the user asked for an install, so it is not refused, and what it says is this
-	// call's notes.
-	var mu sync.Mutex
-	ctx = pack.WithNotes(withConsent(ctx), func(s string) { mu.Lock(); res.Notes = append(res.Notes, s); mu.Unlock() })
+	// (bootHost): the user asked for an install, so it is not refused. Its download and this
+	// install's are reported as the request's progress.
+	ctx = withConsent(ctx)
 	if in.Offline {
 		ctx = pack.WithOffline(ctx)
 	}
-	inst, _, err := p.tools.Ensure(ctx, req, toolchain.InstallOptions{})
+	var mu sync.Mutex
+	var rep *fetchReport
+	label := in.Kind
+	if td, ok := p.tools.Descriptor(in.Kind); ok && td.Label != "" {
+		label = td.Label
+	}
+	progress := func(pr toolchain.Progress) {
+		mu.Lock()
+		if rep == nil && pr.Phase == protocol.PhaseDownload {
+			rep = newFetchReport(ctx, pr.Kind+"-"+pr.Identity, label+" "+pr.Identity)
+			mu.Unlock()
+			rep.start("", pr.Done, pr.Total, "")
+			return
+		}
+		r := rep
+		mu.Unlock()
+		if r != nil {
+			r.toolchain(pr)
+		}
+	}
+	inst, _, err := p.tools.Ensure(ctx, req, toolchain.InstallOptions{Progress: progress})
+	mu.Lock()
+	r := rep
+	mu.Unlock()
+	if r != nil {
+		r.finish(inst.Home, "", err)
+	}
 	if err != nil {
 		return res, toolchainErr(err)
 	}
