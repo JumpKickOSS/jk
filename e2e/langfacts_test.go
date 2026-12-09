@@ -49,7 +49,7 @@ func TestJavaGraphKotlinExact(t *testing.T) {
 	}
 	usages := func(addr string, want ...string) string {
 		t.Helper()
-		r := e.jk(dir, "code", "usages", addr)
+		r := e.jk(dir, "code", "usages", addr, "-v")
 		out := r.stdout + r.stderr
 		t.Logf("jk code usages %s (exit %d):\n%s", addr, r.code, out)
 		for _, w := range want {
@@ -123,19 +123,19 @@ func TestJavaGraphGroovyExact(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
 	}
-	r := e.jk(dir, "code", "usages", "Greeter.greet")
+	r := e.jk(dir, "code", "usages", "Greeter.greet", "-v")
 	out := r.stdout + r.stderr
 	t.Logf("jk code usages Greeter.greet (exit %d):\n%s", r.code, out)
 	if !strings.Contains(out, "Report.java:7") || !strings.Contains(out, "Complete:") {
 		t.Errorf("usages of a Groovy method Java calls: want Report.java:7, complete")
 	}
-	r = e.jk(dir, "code", "usages", "Point.getX")
+	r = e.jk(dir, "code", "usages", "Point.getX", "-v")
 	out = r.stdout + r.stderr
 	t.Logf("jk code usages Point.getX (exit %d):\n%s", r.code, out)
 	if !strings.Contains(out, "Norm.groovy:8") || !strings.Contains(out, "Complete:") {
 		t.Errorf("usages of a Java method statically compiled Groovy calls: want Norm.groovy:8, complete")
 	}
-	r = e.jk(dir, "code", "usages", "JavaUtil.shout")
+	r = e.jk(dir, "code", "usages", "JavaUtil.shout", "-v")
 	out = r.stdout + r.stderr
 	t.Logf("jk code usages JavaUtil.shout (exit %d):\n%s", r.code, out)
 	// Greeter's dynamic call is on a class literal (a static call) of the only method of its name
@@ -178,7 +178,7 @@ func TestJavaGraphGroovyDynamicCalls(t *testing.T) {
 	// weakest when a line has several).
 	usages := func(q string) (string, map[string]any, map[string]string) {
 		t.Helper()
-		r := e.jk(dir, "code", "usages", q)
+		r := e.jk(dir, "code", "usages", q, "-v")
 		t.Logf("jk code usages %s (exit %d):\n%s%s", q, r.code, r.stdout, r.stderr)
 		j := e.jk(dir, "-O", "jsonl", "code", "usages", q)
 		grades := map[string]string{}
@@ -236,7 +236,7 @@ func TestJavaGraphGroovyCrossMemberWrite(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
 	}
-	r := e.jk(dir, "code", "usages", "Publisher.send")
+	r := e.jk(dir, "code", "usages", "Publisher.send", "-v")
 	out := r.stdout + r.stderr
 	t.Logf("jk code usages Publisher.send (exit %d):\n%s", r.code, out)
 	j := e.jk(dir, "-O", "jsonl", "code", "usages", "Publisher.send")
@@ -345,14 +345,14 @@ func TestJavaFreshFactsKotlin(t *testing.T) {
 	}
 	shapes := filepath.Join(dir, "src/main/kotlin/com/example/Shapes.kt")
 	write(t, shapes, strings.Replace(readFile(t, shapes), "package com.example\n", "package com.example\n\n// an edit above every line\n", 1))
-	if r := e.jk(dir, "code", "usages", "JavaUtil.round2", "--no-fresh"); strings.Contains(r.stdout, "Complete:") {
+	if r := e.jk(dir, "code", "usages", "JavaUtil.round2", "--no-fresh", "-v"); strings.Contains(r.stdout, "Complete:") {
 		t.Errorf("--no-fresh after a Kotlin edit says complete:\n%s", r.stdout)
 	}
 	var out string
 	compiling := false
 	for i, start := 0, time.Now(); ; i++ {
 		ask := time.Now()
-		r := e.jk(dir, "code", "usages", "JavaUtil.round2")
+		r := e.jk(dir, "code", "usages", "JavaUtil.round2", "-v")
 		out = r.stdout + r.stderr
 		t.Logf("ask %d after %v (%v):\n%s", i+1, time.Since(start).Round(time.Millisecond), time.Since(ask).Round(time.Millisecond), out)
 		if !strings.Contains(out, "jkd is compiling") {

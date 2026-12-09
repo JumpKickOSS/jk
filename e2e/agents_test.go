@@ -39,7 +39,7 @@ func TestAgentsWiring(t *testing.T) {
 		t.Fatalf("first build: %s", r)
 	}
 
-	r := e.jk(dir, "agents", "--all")
+	r := e.jk(dir, "agents", "--all", "-v") // -v: the files it wrote
 	if r.code != 0 || !strings.Contains(r.stdout, "Wired") || !strings.Contains(r.stdout, "created AGENTS.md") {
 		t.Fatalf("jk agents --all: %s", r)
 	}

@@ -22,7 +22,7 @@ func TestJavaGraphAcrossLanguages(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
 	}
-	r := e.jk(dir, "code", "usages", "JavaUtil.round2")
+	r := e.jk(dir, "code", "usages", "JavaUtil.round2", "-v")
 	t.Logf("jk code usages JavaUtil.round2 (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
 	out := r.stdout + r.stderr
 	// Kotlin's exact facts (branch jvmfacts) name the use; before them the answer had to say it

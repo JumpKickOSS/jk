@@ -323,12 +323,11 @@ class TaggedTest {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Minute)
 		for {
-			_, se := text()
-			if strings.Count(se, what) >= n {
+			so, se := text()
+			if strings.Count(so+se, what) >= n { // under -O jsonl the note is a message record on stdout
 				return
 			}
 			if time.Now().After(deadline) {
-				so, _ := text()
 				t.Fatalf("no %d× %q:\n%s\n%s", n, what, se, so)
 			}
 			time.Sleep(50 * time.Millisecond)
@@ -352,8 +351,7 @@ class TaggedTest {
 		}
 		return jobs
 	}
-	// The watch note is on stderr and the events on stdout: two pipes, read by two copiers, so the
-	// note can arrive before the run's last events. Wait for the events too.
+	// The note can come before the run's last events are read. Wait for the events too.
 	waitRuns := func(n int) []map[string]string {
 		t.Helper()
 		deadline := time.Now().Add(time.Minute)
@@ -373,9 +371,9 @@ class TaggedTest {
 	g := filepath.Join(dir, "src/main/antlr4/calc/parse/Calc.g4")
 	write(t, g, strings.Replace(readFile(t, g), "('*'|'/')", "('*'|'/'|'%')", 1))
 	waitFor("watching:", 2)
-	_, se := text()
-	if n := strings.Count(se, "changed: running test"); n != 1 {
-		t.Fatalf("a grammar edit ran %d test runs:\n%s", n, se)
+	so, se := text()
+	if n := strings.Count(so+se, "changed: running test"); n != 1 {
+		t.Fatalf("a grammar edit ran %d test runs:\n%s\n%s", n, se, so)
 	}
 	j := waitRuns(2)
 	if len(j) != 2 {

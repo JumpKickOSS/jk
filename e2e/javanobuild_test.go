@@ -22,7 +22,7 @@ func TestJavaResourceSourcesNoBuildCompiles(t *testing.T) {
 	if r := firstJavaBuild(t, e, dir, "test"); r.code != 0 {
 		t.Fatalf("jk test: %s", r)
 	}
-	r := e.jk(dir, "code", "usages", "Greeter.greet")
+	r := e.jk(dir, "code", "usages", "Greeter.greet", "-v") // -v: the completeness line
 	if r.code != 0 {
 		t.Fatalf("jk code usages: %s", r)
 	}

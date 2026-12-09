@@ -226,7 +226,7 @@ func TestZeroConfigGoModuleNoHarnessWords(t *testing.T) {
 	if st := e.jk(dir, "code", "status", "--refresh"); st.code != 0 {
 		t.Fatalf("code status: %s", st)
 	}
-	u := e.jk(dir, "code", "usages", "Add")
+	u := e.jk(dir, "code", "usages", "Add", "-v") // -v: a complete answer counts what it did not read there
 	if u.code != 0 || !strings.Contains(u.stdout, "1 .cfg") || !strings.Contains(u.stdout, "tier exact") {
 		t.Errorf("usages does not count the .cfg file unread:\n%s", u)
 	}
