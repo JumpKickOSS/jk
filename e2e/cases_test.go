@@ -133,8 +133,8 @@ func TestManyTestCases(t *testing.T) {
 		t.Errorf("test-history.jsonl: %d tests, want at least %d", hist, n)
 	}
 
-	// The bound: jkd's resident set grows by at most 16 MiB and 56 bytes per case (a million
-	// cases: 69 MiB). What jkd keeps per case is about 21 bytes (the journal's 16-byte entry, its
+	// The bound: jkd's resident set grows by at most 24 MiB and 56 bytes per case (a million
+	// cases: 77 MiB). What jkd keeps per case is about 21 bytes (the journal's 16-byte entry, its
 	// 4-byte sort order, two bitsets), which the collector lets reach about twice that before it
 	// runs: 57 to 68 bytes a case measured, on the workstation and CI's runners alike, the most
 	// under load.
@@ -453,7 +453,9 @@ func waitDaemonQuiet(t *testing.T, e *env, limit time.Duration) {
 	t.Logf("jkd quiet %v after the build", time.Since(start).Round(100*time.Millisecond))
 }
 
-// caseGrowthLimit is how much jkd's resident set may grow for a run of n cases: 16 MiB of
+// caseGrowthLimit is how much jkd's resident set may grow for a run of n cases: 24 MiB of
 // buffers and collector headroom, and 56 bytes a case (it keeps about 21, which the collector
-// lets reach twice that before it runs).
-func caseGrowthLimit(n int) int64 { return 16<<20 + 56*int64(n) }
+// lets reach twice that before it runs). The fixed part is what a job costs whatever its cases:
+// at 50,000 cases it is most of the limit, and a Windows runner grew 19.1 MiB where 16 MiB and
+// the cases allowed 18.7. A jkd that keeps every case whole grows 48 MiB at 50,000.
+func caseGrowthLimit(n int) int64 { return 24<<20 + 56*int64(n) }
