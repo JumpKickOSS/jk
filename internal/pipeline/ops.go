@@ -117,7 +117,7 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 			}
 		}
 		if !in.DryRun {
-			if err := os.RemoveAll(t); err != nil {
+			if err := removeHeld(ctx, os.RemoveAll, t, 3*time.Second); err != nil {
 				return res, fmt.Errorf("clean %s: %w", t, err)
 			}
 		}
@@ -130,6 +130,20 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 		res.Note = "caches kept: the next build restores what is still current"
 	}
 	return res, nil
+}
+
+// removeHeld removes p, trying again for at most wait while it fails: a file a writer still holds
+// (the lines a settled build's results gain a moment later, a scanner) cannot be deleted on
+// Windows until it is closed.
+func removeHeld(ctx context.Context, remove func(string) error, p string, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		err := remove(p)
+		if err == nil || !time.Now().Before(deadline) || ctx.Err() != nil {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // stateDirsOf is the state directories of member id's actions: an action id starts with its
