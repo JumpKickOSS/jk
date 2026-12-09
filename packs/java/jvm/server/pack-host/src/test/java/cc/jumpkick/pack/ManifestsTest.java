@@ -3,6 +3,8 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.testing.FakeClock;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -62,9 +64,9 @@ class ManifestsTest {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, AT_123);
         FileTime written = Files.getLastModifiedTime(toml);
-        // Waited out, not backdated: the change time a write sets cannot be put back.
-        Thread.sleep(FileStamp.RACY_MILLIS + 500);
-        Manifests manifests = new Manifests();
+        // Settled by a clock past the racy window, not by waiting it out or backdating the file:
+        // the change time a write sets cannot be put back.
+        Manifests manifests = new Manifests(settled());
         Members members = new Members(manifests::stamp);
         Map<String, Object> p = J.obj("root", dir.toString(), "member", ".", "dir", dir.toString());
         manifests.learn(p);
@@ -82,6 +84,11 @@ class ManifestsTest {
         assertThat(manifests.texts().get(toml)).contains("1.2.4").doesNotContain("1.2.3");
         manifests.reading(() -> members.read(p));
         assertThat(members.get(".").declaredVersion()).isEqualTo("1.2.4");
+    }
+
+    /** A clock whose now is past the racy window of every file this test writes. */
+    static Clock settled() {
+        return new FakeClock().set(Clock.SYSTEM.instant().plusSeconds(3_600));
     }
 
     private static Manifests learned(Path dir) {

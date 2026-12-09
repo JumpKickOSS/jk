@@ -29,18 +29,24 @@ final class Workspaces {
     /** One workspace's state: its manifests and members, its resolutions, its planner's caches. */
     static final class Workspace {
         final Path root;
-        final Manifests manifests = new Manifests();
-        final Members members = new Members(manifests::stamp);
-        final Resolutions resolutions = new Resolutions(members);
-        final Planner planner = new Planner(members, resolutions);
-        final Deps deps = new Deps(members, resolutions);
-        final Exports exports = new Exports(members, resolutions);
+        final Manifests manifests;
+        final Members members;
+        final Resolutions resolutions;
+        final Planner planner;
+        final Deps deps;
+        final Exports exports;
         final IdeModels ideModels;
         private final AtomicInteger inflight = new AtomicInteger();
         private volatile long lastUsedNanos = Clock.SYSTEM.nanos();
 
-        Workspace(Path root, JkdFetch.@Nullable Caller through, @Nullable Path cache) {
+        Workspace(Path root, JkdFetch.@Nullable Caller through, @Nullable Path cache, Clock clock) {
             this.root = root;
+            this.manifests = new Manifests(clock);
+            this.members = new Members(manifests::stamp);
+            this.resolutions = new Resolutions(members);
+            this.planner = new Planner(members, resolutions);
+            this.deps = new Deps(members, resolutions);
+            this.exports = new Exports(members, resolutions);
             resolutions.fetchThrough(through);
             ideModels = new IdeModels(members, resolutions, through, cache);
         }
@@ -65,6 +71,18 @@ final class Workspaces {
     private volatile JkdFetch.@Nullable Caller through;
     private volatile @Nullable Path cache;
 
+    /** The now each workspace's {@link Manifests} judges a racy stamp against. */
+    private final Clock clock;
+
+    Workspaces() {
+        this(Clock.SYSTEM);
+    }
+
+    /** As {@link #Workspaces()}, its manifests' stamps judged racy against {@code clock}. */
+    Workspaces(Clock clock) {
+        this.clock = clock;
+    }
+
     /** What pack/describe said: jkd's fetch/get (null: none) and the pack's cache directory. */
     void described(JkdFetch.@Nullable Caller through, @Nullable Path cache) {
         this.through = through;
@@ -88,7 +106,7 @@ final class Workspaces {
     <T> T with(Map<String, Object> p, Body<T> body) throws Exception {
         Path root = root(p);
         Workspace w = byRoot.compute(root, (k, v) -> {
-            Workspace x = v != null ? v : new Workspace(k, through, cache);
+            Workspace x = v != null ? v : new Workspace(k, through, cache, clock);
             x.inflight.incrementAndGet();
             return x;
         });

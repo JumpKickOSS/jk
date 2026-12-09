@@ -49,6 +49,18 @@ final class Manifests {
 
     private final Map<Path, Entry> cache = new ConcurrentHashMap<>();
 
+    /** Whose {@link Clock#millis} the racy check reads as now. */
+    private final Clock clock;
+
+    Manifests() {
+        this(Clock.SYSTEM);
+    }
+
+    /** As {@link #Manifests()}, judging a stamp racy against {@code clock}'s now. */
+    Manifests(Clock clock) {
+        this.clock = clock;
+    }
+
     /** Learns the manifests of a member/read: the member's, its root's and every listed member's. */
     void learn(Map<String, Object> p) {
         String dirText = J.str(p, "dir");
@@ -70,7 +82,7 @@ final class Manifests {
      * for nothing, while one of them is racy.
      */
     String stamp() {
-        long now = Clock.SYSTEM.millis();
+        long now = clock.millis();
         StringBuilder b = new StringBuilder();
         Set<Path> roots = new TreeSet<>();
         List<Path> all = new ArrayList<>(files.keySet());
@@ -136,7 +148,7 @@ final class Manifests {
 
     /** The flat text of {@code file}, or null when it is absent, unreadable or does not translate. */
     private @Nullable String flat(Path file) {
-        long now = Clock.SYSTEM.millis();
+        long now = clock.millis();
         FileStamp s;
         try {
             s = FileStamp.of(file, now);

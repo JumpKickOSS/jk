@@ -57,8 +57,7 @@ class WorkspacesTest {
         Path a = workspace(tmp.resolve("a"), "alpha", 21);
         Path b = workspace(tmp.resolve("b"), "beta", 25);
         // Settled, so the stamps vouch for the files (a manifest written just now stamps nothing).
-        Thread.sleep(FileStamp.RACY_MILLIS + 500);
-        Workspaces ws = new Workspaces();
+        Workspaces ws = new Workspaces(ManifestsTest.settled());
         read(ws, a);
         read(ws, b);
         String stampB = ws.<String>with(params(b), w -> w.manifests.stamp());
