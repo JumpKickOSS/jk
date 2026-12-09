@@ -433,8 +433,7 @@ final class GraphFacts implements References.NamesFactory {
          * is missing or of another version is made full (its Zinc state {@code zincDir} removed): it
          * would leave the sources it skips without facts.
          */
-        static @Nullable Session open(
-                PackWorkerMain.Exec x, Path work, @Nullable Path previous, @Nullable Path zincDir)
+        static @Nullable Session open(PackWorkerMain.Exec x, Path work, @Nullable Path previous, @Nullable Path zincDir)
                 throws IOException {
             Path output = x.optionalOutput("graph");
             if (output == null) return null;

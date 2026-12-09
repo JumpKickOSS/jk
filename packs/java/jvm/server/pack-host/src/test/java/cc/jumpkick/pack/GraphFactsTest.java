@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -240,8 +241,9 @@ class GraphFactsTest {
         assertThat(GraphFacts.covers(r)).isTrue();
         Files.writeString(
                 r,
-                GraphFacts.head(GraphFacts.EXTRACTOR, "0", "src/A.java", "sha256:00").finish() + "\n",
-                java.nio.file.StandardOpenOption.APPEND);
+                GraphFacts.head(GraphFacts.EXTRACTOR, "0", "src/A.java", "sha256:00")
+                                .finish() + "\n",
+                StandardOpenOption.APPEND);
         assertThat(GraphFacts.covers(r)).isFalse();
     }
 }
