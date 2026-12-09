@@ -297,6 +297,10 @@ reason = "the target field of the Kotlin and KSP compile keys: the JVM bytecode 
 in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Projects.java"
 reason = "the target parameter of jkd's project/new request, in the harness protocol"
 
+[[guards.target-dir.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/BspJson.java"
+reason = "the target field of a BSP item (a build target's identifier), in the Build Server Protocol"
+
 # G16. A repository name is spelled once, in RepositorySpec: `central` is the store directory, the
 # lockfile source prefix and the repo-group entry at once, so a store written under one spelling and
 # read under another is a cache that silently never hits.
@@ -1271,11 +1275,11 @@ why        = "a case conversion in the default locale misparses identifiers unde
 kind    = "text"
 files   = [
   "**/Lockfile.java", "**/EngineProtocol.java", "**/McpEnvelope.java", "**/JsonlEnvelope.java",
-  "**/CliSessionTranscript.java", "**/BuildRecord.java", "**/Calibration.java", "**/PreflightMemo.java",
+  "**/BuildRecord.java", "**/Calibration.java", "**/PreflightMemo.java",
   "**/DepFrequency.java", "**/BuildMetrics.java",
 ]
 pattern = "int\\s+(CURRENT_VERSION|PROTOCOL|SCHEMA)\\s*=\\s*1\\s*;"
-count   = { exactly = 10, per = "tree" }
+count   = { exactly = 9, per = "tree" }
 hit     = "int CURRENT_VERSION = 1;"
 miss    = "int CURRENT_VERSION = 2;"
 instead = "keep version 1 until 1.0"
