@@ -801,6 +801,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   GitHub; Sigstore, SLSA and a real Authenticode signature on a release never produced; no
   workflow updates the tap and the bucket (a manual step); the SDK not on Maven Central; `jk self update` only against a
   local site; no notarization (decided: not now); the tag and the uploads (the runbook's steps 8–15).
+- **Output by audience: done for every verb** (branch `out-sweep`, JK-94Y0M; JK-KJV3Y, JK-F452E and
+  JK-KW2Z1 before it). A person sees a settle line and what to act on, in 78 columns, notes as
+  `  note:` hints that `-q` drops; `-O jsonl` is records only with nothing on stderr, usage errors
+  and failures included. `TestFlagDiscipline` runs 37 verbs under ten flag sets, e2e
+  `TestOutputFlags` 15 through the real binaries. Left: the JVM's `Picked up JAVA_TOOL_OPTIONS`
+  line (JK-JC8XN), long pack-sourced `jk import`/`jk new` errors, goldens (JK-J3GSP).
 - **Agent surface: done, unverified in real hosts.** Off-list tools through `skill` (read-only) and
   `call` (writes); Codex and seven more hosts wired (14), `-g`, doctor, safe-edit tokens; the
   dashboard's assets vendored; 12 pages of `docs/user/`. No model or real host has been run against
