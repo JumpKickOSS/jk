@@ -2085,8 +2085,11 @@ survives crashes"). Done, each with a test that failed before:
   output events in memory; the log rolls while jkd runs; a plain-http toolchain archive needs its
   own sha256, a signature or an https checksum file; the client trusts an endpoint and token only
   from files this user owns, and on Windows the daemon directory gets an owner-only protected
-  DACL (run on Windows 11: an elevated session's new directory is owned by Administrators, the
-  token's default owner, which the check now accepts).
+  DACL. On Windows the UAC boundary holds (branch `win-elevation`): an elevated client spawns jkd
+  with the user's unelevated token (Medium integrity, default DACL granting the user), what an
+  elevated process writes in the daemon directory and the home a spawn makes are the user's, and a
+  jkd started elevated by hand labels its token and HTTP token High no-read-up, serves no unix
+  socket, and is refused to unelevated clients (`internal/transport/doc.go`, "Windows elevation").
 Not done: `systemd-run --scope` for the spawned jkd (it stays in the terminal's scope), `go list`
 and toolchain probes started outside `proc` get no death signal; the reap tests pass on Windows and macOS (branch `ports`). Self-host
 walls and memory show no regression (seven alternating runs, `e2e/BENCH.md`), but one branch run of
