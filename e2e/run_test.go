@@ -19,10 +19,26 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// jk run builds a main package and runs it with the user's arguments, exiting with its status;
-// with several main packages it names them and asks for one.
+// jk run and the keys of what it runs in one home, each subtest on a fresh copy of the tiny
+// fixture. The client environment's subtest is first: it spawns the daemon, whose own environment
+// it checks.
 func TestRun(t *testing.T) {
 	e := newEnv(t)
+	for _, c := range []struct {
+		name string
+		run  func(*testing.T, *env)
+	}{
+		{"client environment is the job's", clientEnvironmentIsTheJobs},
+		{"same-size edit with restored mtime", sameSizeEditWithRestoredMtime},
+		{"programs and their exit status", runPrograms},
+	} {
+		t.Run(c.name, func(t *testing.T) { c.run(t, e.sub(t)) })
+	}
+}
+
+// runPrograms: jk run builds a main package and runs it with the user's arguments, exiting with
+// its status; with several main packages it names them and asks for one.
+func runPrograms(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	if err := os.MkdirAll(filepath.Join(dir, "cmd", "exit"), 0o755); err != nil {
 		t.Fatal(err)
@@ -98,18 +114,7 @@ func TestSuspendStopsProcesses(t *testing.T) {
 		t.Fatal("no job id")
 	}
 	job, _ := strconv.ParseInt(m[1], 10, 64)
-	// Wait for the test binary itself: go test runs calc.test once it is linked.
-	jkd := transport.ReadPID(transport.Paths(e.home))
-	var testPID int
-	deadline := time.Now().Add(time.Minute)
-	for testPID == 0 && time.Now().Before(deadline) {
-		for _, p := range descendants(jkd) {
-			if strings.HasSuffix(p.comm, ".test") {
-				testPID = p.pid
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	testPID := testProcess(e)
 	if testPID == 0 {
 		t.Fatal("no test process under jkd")
 	}
@@ -150,6 +155,20 @@ func TestSuspendStopsProcesses(t *testing.T) {
 	}
 	waitState(false)
 	_ = cmd.Process.Signal(syscall.SIGINT)
+}
+
+// testProcess waits up to a minute for a Go test binary under the env's jkd (go test runs
+// <package>.test once it is linked) and returns its pid, 0 when none came (Linux: /proc).
+func testProcess(e *env) int {
+	jkd := transport.ReadPID(transport.Paths(e.home))
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		for _, p := range descendants(jkd) {
+			if strings.HasSuffix(p.comm, ".test") {
+				return p.pid
+			}
+		}
+	}
+	return 0
 }
 
 type procEntry struct {

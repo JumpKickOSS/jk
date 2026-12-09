@@ -80,7 +80,7 @@ over the file's bytes. jk's edit tools (`rename`, `delete`, `move`, `pull_up`,
 file). If a file changed since, the edit is refused, nothing is written, and the answer names the
 file and its sha now. A successful edit ends with `new_sha`, the edited files' shas, so the next
 edit needs no re-read (`internal/mcp/tools/sha.go`, `e2e/refactor_test.go`
-`TestGoRefactorSHAChain`).
+`TestGoRefactor/safe-edit_tokens_chain`).
 
 ## Resources and prompts
 

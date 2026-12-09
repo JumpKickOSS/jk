@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// The journal verbs against the real daemon: history, history show, results, details, flaky and
+// journalVerbs: the journal verbs against the real daemon: history, history show, results, details, flaky and
 // slowest after a passing and a failing test run, in plain and -O jsonl output.
-func TestJournalVerbsAgainstDaemon(t *testing.T) {
-	e := newEnv(t)
+func journalVerbs(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	if r := e.jk(dir, "test"); r.code != 0 {
 		t.Fatalf("jk test: %s", r)

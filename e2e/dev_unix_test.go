@@ -122,6 +122,20 @@ func (s *devSession) index(typ string) int {
 	return -1
 }
 
+// nth is the index of the n-th event of typ (from 1), -1 when there are fewer.
+func (s *devSession) nth(typ string, n int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, e := range s.evs {
+		if e["type"] == typ {
+			if n--; n == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
 func (s *devSession) text() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -215,17 +229,33 @@ db = { command = ["sh", "-c", "sleep 600 & echo child $!; sleep 0.3; echo db is 
 	return dir
 }
 
-// TestDev runs jk dev on a Go program with a command sidecar: the sidecar is ready before the app
-// starts, the app gets the caller's environment without jk's secrets, an edit is served after the
+// TestDev: jk dev's sessions in one home and daemon, each subtest a session on a fresh copy of
+// the devapp fixture with a port of its own. The daemon is spawned by the first with devDiagEnv,
+// so a session that outlives its client is diagnosed (assertGone); the last stops the daemon.
+func TestDev(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		name string
+		run  func(*testing.T, *env)
+	}{
+		{"restarts on edits and stops on Ctrl-C", devRestarts},
+		{"port taken", devPortTaken},
+		{"stops without its client", devStopsWithoutItsClient},
+	} {
+		t.Run(c.name, func(t *testing.T) { c.run(t, e.sub(t)) })
+	}
+}
+
+// devRestarts runs jk dev on a Go program with a command sidecar: the sidecar is ready before the
+// app starts, the app gets the caller's environment without jk's secrets, an edit is served after the
 // rebuild, a broken edit leaves the app up, undoing the edits (a cache hit) serves the first
 // version again, and Ctrl-C stops the app and the sidecar with its child (asserted by pid) and
 // exits 130.
-func TestDev(t *testing.T) {
-	e := newEnv(t)
+func devRestarts(t *testing.T, e *env) {
 	port := freeTCPPort(t)
 	dir := devFixture(t, port)
 	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
-	s := startDev(t, e, dir, "PORT="+strconv.Itoa(port), "DEV_MARK=from-the-shell", "JK_REPO_CENTRAL_TOKEN=s3cret-value")
+	s := startDev(t, e, dir, "PORT="+strconv.Itoa(port), "DEV_MARK=from-the-shell", "JK_REPO_CENTRAL_TOKEN=s3cret-value", devDiagEnv)
 	s.waitFor("dev-ready", func() bool { return s.count("dev-ready") == 1 })
 	if a, r := s.index("app-started"), s.index("sidecar-ready"); a < r || r < 0 {
 		t.Fatalf("the app started (event %d) before the run-before sidecar was ready (event %d):\n%s", a, r, s.text())
@@ -277,15 +307,16 @@ func TestDev(t *testing.T) {
 	}
 }
 
-// A dev session ends with every process it started when its client goes away without a word
-// (killed), and when jkd stops.
-func TestDevStopsWithoutItsClient(t *testing.T) {
-	e := newEnv(t)
+// devStopsWithoutItsClient: a dev session ends with every process it started when its client goes
+// away without a word (killed), and when jkd stops.
+func devStopsWithoutItsClient(t *testing.T, e *env) {
 	for _, how := range []string{"client killed", "jkd stopped"} {
 		t.Run(how, func(t *testing.T) {
+			e := e.sub(t)
 			port := freeTCPPort(t)
 			dir := devFixture(t, port)
-			// devDiagEnv: jkd (spawned by the first) serves its goroutines, for assertGone's report.
+			// devDiagEnv: jkd (spawned by TestDev's first session, or this one) serves its
+			// goroutines, for assertGone's report.
 			s := startDev(t, e, dir, "PORT="+strconv.Itoa(port), devDiagEnv)
 			s.waitFor("dev-ready", func() bool { return s.count("dev-ready") == 1 })
 			pids := s.pids()

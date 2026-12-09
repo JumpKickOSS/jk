@@ -7,11 +7,10 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// jk test's selection reaches the pack: the Go pack applies containers and cases; a part it does
+// testSelectionAndProfile: jk test's selection reaches the pack: the Go pack applies containers and cases; a part it does
 // not apply (tags) fails the job with that said, rather than run every test. An undeclared
 // profile is refused.
-func TestTestSelectionAndProfile(t *testing.T) {
-	e := newEnv(t)
+func testSelectionAndProfile(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 
 	r := e.jk(dir, "-O", "jsonl", "test", "-S", "./calc#TestAdd")

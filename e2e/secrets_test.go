@@ -7,12 +7,11 @@ import (
 	"testing"
 )
 
-// A value the workspace declares secret (a .env name, here shadowed by the shell, as in CI) is
+// declaredSecretIsMasked: a value the workspace declares secret (a .env name, here shadowed by the shell, as in CI) is
 // masked in everything a run leaves: the client's stream, the details transcript, the record and
 // the results file.
-func TestDeclaredSecretIsMasked(t *testing.T) {
+func declaredSecretIsMasked(t *testing.T, e *env) {
 	const secret = "s3cr3tvalue123"
-	e := newEnv(t)
 	dir := fixture(t, "tiny")
 	write(t, filepath.Join(dir, ".env"), "FOO_TOKEN=placeholder-value\n")
 	write(t, filepath.Join(dir, "calc", "token_test.go"), `package calc

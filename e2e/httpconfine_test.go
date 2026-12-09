@@ -16,7 +16,23 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 )
 
-// The dashboard's routes that take a directory or a path (`?dir=`, a body's `dir` and file
+// The routes that take a path, in one home and daemon serving a workspace per subtest (each a
+// fresh copy of the tiny fixture under a directory of its own).
+func TestHTTPConfinement(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		name string
+		run  func(*testing.T, *env)
+	}{
+		{"history record by id", httpHistoryRecordByID},
+		{"job pack sections confined", httpJobPackSectionsConfined},
+		{"routes confined to served workspaces", httpRoutesConfinedToServedWorkspaces},
+	} {
+		t.Run(c.name, func(t *testing.T) { c.run(t, e.sub(t)) })
+	}
+}
+
+// httpRoutesConfinedToServedWorkspaces: the dashboard's routes that take a directory or a path (`?dir=`, a body's `dir` and file
 // fields, a history id's workspace) stay inside the workspaces jkd serves: those it has built or
 // opened for the operator, and `[agent] roots`. A sibling (one whose name the workspace's is a
 // prefix of), `..`, an absolute path elsewhere and a link inside the workspace that points out are
@@ -28,8 +44,7 @@ import (
 // on C:): 400. The drive's root, another drive, a share (\\host\share, refused without being
 // opened) and the sibling's 8.3 short name are outside: 403. The workspace by its short name and by
 // its long name is the workspace (the runner's TEMP is C:\Users\RUNNER~1\...).
-func TestHTTPRoutesConfinedToServedWorkspaces(t *testing.T) {
-	e := newEnv(t)
+func httpRoutesConfinedToServedWorkspaces(t *testing.T, e *env) {
 	parent := t.TempDir()
 	ws := filepath.Join(parent, "ws")
 	sib := filepath.Join(parent, "wsx") // ws is a prefix of its name: a text comparison lets it in

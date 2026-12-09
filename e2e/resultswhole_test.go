@@ -9,22 +9,21 @@ import (
 	"time"
 )
 
-// A build's jk-results.md is whole the moment jk build returns: its stale-anchor section is in
+// resultsWholeWhenTheBuildReturns: a build's jk-results.md is whole the moment jk build returns: its stale-anchor section is in
 // the file as the run settled, read at once, build after build, and a jk clean straight after a
 // build removes the output tree (no writer holds it, none makes it again). In a graph-active
 // workspace the section says the check is running and names jk-anchors.md, which then appears
 // whole for a build nobody cleaned after (and in jk results), and never in a tree a clean
 // removed.
-func TestResultsAreWholeWhenTheBuildReturns(t *testing.T) {
-	e := newEnv(t)
-	trace := filepath.Join(t.TempDir(), "phases")
-	e.vars = append(e.vars, "JK_PHASES="+trace)
+func resultsWholeWhenTheBuildReturns(t *testing.T, e *env, trace traceSince) {
 	dir := fixture(t, "anchors")
-	if r := e.jk(dir, "daemon", "start"); r.code != 0 {
-		t.Fatalf("daemon start: %s", r)
-	}
 	results, anchors := e.out(dir, "jk-results.md"), e.out(dir, "jk-anchors.md")
-	n := 20
+	// A soak: four builds of each kind by default, twenty under -tags slow, or as
+	// JK_E2E_WHOLE_RUNS says (even: every second build is cleaned after, the last among them).
+	n := 4
+	if slowTests {
+		n = 20
+	}
 	if s := os.Getenv("JK_E2E_WHOLE_RUNS"); s != "" {
 		n, _ = strconv.Atoi(s)
 	}
@@ -53,10 +52,7 @@ func TestResultsAreWholeWhenTheBuildReturns(t *testing.T) {
 	if r := e.jk(dir, "code", "find", "main"); r.code != 0 {
 		t.Fatalf("code find: %s", r)
 	}
-	written := func() int {
-		b, _ := os.ReadFile(trace)
-		return strings.Count(string(b), " afterJob.anchors ")
-	}
+	written := func() int { return trace.count("afterJob.anchors") }
 	for i := range n {
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Fatalf("active build %d: %s", i, r)

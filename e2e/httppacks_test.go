@@ -11,14 +11,13 @@ import (
 	"time"
 )
 
-// A job's build.packs is each pack's own section, opaque to the core. Over HTTP a key in it is
+// httpJobPackSectionsConfined: a job's build.packs is each pack's own section, opaque to the core. Over HTTP a key in it is
 // taken only when the pack declares it (its descriptor's requestKeys): a path key is held to the
 // served workspaces like every other path a route takes, and an undeclared key is refused with a
 // 400 naming it before anything runs. The Go pack's testFlags (go test's own flags, among them
 // -coverprofile, -outputdir and -exec, which write or run where they say) is declared by nobody:
 // on main before this, `-coverprofile=<outside>` wrote the profile outside every workspace.
-func TestHTTPJobPackSectionsConfined(t *testing.T) {
-	e := newEnv(t)
+func httpJobPackSectionsConfined(t *testing.T, e *env) {
 	parent := t.TempDir()
 	ws := filepath.Join(parent, "ws")
 	copyTree(t, filepath.Join("testdata", "tiny"), ws)
@@ -76,12 +75,11 @@ func TestHTTPJobPackSectionsConfined(t *testing.T) {
 	}
 }
 
-// GET /api/history/{id} and /details take the id GET /api/history gives each record,
+// httpHistoryRecordByID: GET /api/history/{id} and /details take the id GET /api/history gives each record,
 // "<build>@<workspace>" (the page escapes it with encodeURIComponent, so the workspace's
 // separators arrive as %2F), and keep the workspace inside it confined: another workspace is 403,
 // a malformed id 400.
-func TestHTTPHistoryRecordByID(t *testing.T) {
-	e := newEnv(t)
+func httpHistoryRecordByID(t *testing.T, e *env) {
 	parent := t.TempDir()
 	ws := filepath.Join(parent, "ws")
 	copyTree(t, filepath.Join("testdata", "tiny"), ws)

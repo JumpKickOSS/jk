@@ -159,14 +159,33 @@ func TestTinyBuild(t *testing.T) {
 	metric(t, "go.tiny.first-build.go-alone.wall", alone.Seconds(), "s")
 }
 
-// Tests: per-test results, a failing test exits 4 and lands in target/jk-results.md.
+// The tiny fixture's test verbs in one home, each subtest on a fresh copy of the fixture (its own
+// workspace, journal and output tree).
 func TestTinyTest(t *testing.T) {
 	e := newEnv(t)
+	for _, c := range []struct {
+		name string
+		run  func(*testing.T, *env)
+	}{
+		{"results", tinyTestResults},
+		{"journal verbs", journalVerbs},
+		{"selection and profile", testSelectionAndProfile},
+		{"declared secret masked", declaredSecretIsMasked},
+		{"job secrets stay out of tests", jobSecretsStayOutOfTests},
+	} {
+		t.Run(c.name, func(t *testing.T) { c.run(t, e.sub(t)) })
+	}
+}
+
+// Tests: per-test results, every -O jsonl line a job event the protocol's schemas accept, a
+// failing test exits 4 and lands in target/jk-results.md.
+func tinyTestResults(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	r := e.jk(dir, "-O", "jsonl", "test")
 	if r.code != 0 {
 		t.Fatalf("jk test: %s", r)
 	}
+	jsonlValidates(t, r.stdout)
 	cases := map[string]string{}
 	for _, ev := range events(t, r.stdout) {
 		if ev["type"] != "test-case" {
@@ -409,21 +428,18 @@ func slowestShape(ev map[string]any) bool {
 	return true
 }
 
-// Every -O jsonl line is a job event the protocol's schemas accept (with the client's schema and
-// ts fields taken off), but the client's own slowest-tests ranking, which is checked by shape.
-func TestJSONLValidates(t *testing.T) {
-	e := newEnv(t)
-	dir := fixture(t, "tiny")
+// jsonlValidates checks that every line of a -O jsonl test run is a job event the protocol's
+// schemas accept (with the client's schema and ts fields taken off), but the client's own
+// slowest-tests ranking, which is checked by shape, and that each kind of event a test run makes
+// is there.
+func jsonlValidates(t *testing.T, stdout string) {
+	t.Helper()
 	v, err := validate.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := e.jk(dir, "-O", "jsonl", "test")
-	if r.code != 0 {
-		t.Fatalf("%s", r)
-	}
 	types := map[string]int{}
-	for _, ev := range events(t, r.stdout) {
+	for _, ev := range events(t, stdout) {
 		delete(ev, "schema")
 		delete(ev, "ts")
 		b, _ := json.Marshal(ev)
@@ -502,7 +518,15 @@ func TestCancelMidBuild(t *testing.T) {
 		_ = cmd.Process.Kill()
 		t.Fatalf("the test step never started:\n%s", text())
 	}
-	time.Sleep(500 * time.Millisecond)
+	// The interrupt comes while the test binary runs (its sleeping TestSlow).
+	if runtime.GOOS == "linux" {
+		if testProcess(e) == 0 {
+			_ = cmd.Process.Kill()
+			t.Fatalf("no test process under jkd:\n%s", text())
+		}
+	} else {
+		time.Sleep(500 * time.Millisecond) // no /proc to see it by
+	}
 	t0 := time.Now()
 	_ = cmd.Process.Signal(syscall.SIGINT)
 	<-readDone
@@ -533,11 +557,32 @@ func TestBrokenStdoutLetsTheBuildFinish(t *testing.T) {
 	}
 	e := newEnv(t)
 	dir := fixture(t, "tiny")
-	write(t, filepath.Join(dir, "calc", "fail_test.go"), "package calc\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n"+
-		"func TestBroken(t *testing.T) {\n\ttime.Sleep(2 * time.Second)\n\tt.Fatal(\"broken on purpose\")\n}\n")
+	// The failing test runs until this test, having closed jk's stdout, tells it to go on (the
+	// file named by JK_E2E_GO_ON appears), so jk has events to write into the broken pipe.
+	goOn := filepath.Join(t.TempDir(), "go-on")
+	write(t, filepath.Join(dir, "calc", "fail_test.go"), `package calc
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestBroken(t *testing.T) {
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(os.Getenv("JK_E2E_GO_ON")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("never told to go on")
+		}
+	}
+	t.Fatal("broken on purpose")
+}
+`)
 	cmd := exec.Command(filepath.Join(bin, exe("jk")), "-O", "jsonl", "test")
 	cmd.Dir = dir
-	cmd.Env = append([]string{}, e.vars...)
+	cmd.Env = append(append([]string{}, e.vars...), "JK_E2E_GO_ON="+goOn)
 	if err := e.checkEnv(cmd.Env); err != nil {
 		t.Fatal(err)
 	}
@@ -569,6 +614,7 @@ func TestBrokenStdoutLetsTheBuildFinish(t *testing.T) {
 		_ = cmd.Process.Kill()
 		t.Fatal("the test step never started")
 	}
+	write(t, goOn, "")
 	err = cmd.Wait()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {

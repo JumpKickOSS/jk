@@ -98,9 +98,22 @@ func (h *httpClient) do(method, path string, body any, auth bool) (*http.Respons
 }
 
 // The daemon serves HTTP: identity without a token, status with it (and 401 without), a build
-// submitted over HTTP whose SSE stream runs to job-finished, and the dashboard's files.
+// submitted over HTTP whose SSE stream runs to job-finished, and the dashboard's files. Then, in
+// the same home, a daemon started with --no-http serves nothing beside the socket and says why.
 func TestHTTPSurface(t *testing.T) {
 	e := newEnv(t)
+	t.Run("served", func(t *testing.T) { httpSurface(t, e.sub(t)) })
+	t.Run("disabled", func(t *testing.T) {
+		e := e.sub(t)
+		e.stopDaemon()
+		st := e.startDaemon(t.TempDir(), "--no-http")
+		if st.HTTP == nil || st.HTTP.URL != "" || !strings.Contains(st.HTTP.Error, "disabled") {
+			t.Errorf("http %+v", st.HTTP)
+		}
+	})
+}
+
+func httpSurface(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	st := e.startDaemon(dir)
 	if st.MCP == nil || !strings.HasSuffix(st.MCP.URL, "/mcp") {
@@ -224,15 +237,6 @@ func TestHTTPSurface(t *testing.T) {
 	}
 	if r := e.jk(dir, "decide", "nope"); r.code != 1 || !strings.Contains(r.stderr, "no decision nope") {
 		t.Errorf("jk decide nope: %s", r)
-	}
-}
-
-// --no-http serves nothing beside the socket and says why.
-func TestHTTPDisabled(t *testing.T) {
-	e := newEnv(t)
-	st := e.startDaemon(t.TempDir(), "--no-http")
-	if st.HTTP == nil || st.HTTP.URL != "" || !strings.Contains(st.HTTP.Error, "disabled") {
-		t.Errorf("http %+v", st.HTTP)
 	}
 }
 

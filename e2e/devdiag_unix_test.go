@@ -19,7 +19,7 @@ import (
 	"jumpkick.build/jk/internal/transport"
 )
 
-// devDiagEnv is what a dev session under TestDevStopsWithoutItsClient adds to jk's environment:
+// devDiagEnv is what a dev session under TestDev adds to jk's environment:
 // jkd (spawned by that jk, so it inherits it through the minimal environment) serves its
 // goroutines on a loopback port of its choosing, to a request carrying the home's HTTP token.
 const devDiagEnv = "JKD_PPROF=127.0.0.1:0"

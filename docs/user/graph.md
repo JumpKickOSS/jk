@@ -82,7 +82,7 @@ bound, runs the edited members' tests, and lists uses no compiler saw as `c1, c2
 
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename
-(`TestGoRefactor`, `TestGoRefactorSHAChain`); delete for Go is not tested end to end; Go's rules
+(`TestGoRefactor`); delete for Go is not tested end to end; Go's rules
 declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not available for Go.
 
 ## What is missing

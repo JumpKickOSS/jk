@@ -226,19 +226,26 @@ func TestJavaRefactorThroughALink(t *testing.T) {
 	}
 }
 
-// The rename tool on a Go module: a function used across packages, and an interface method with
-// its implementation and the call through it, from the Go pack's exact facts.
+// The rename tool on Go modules in one home, each subtest a fresh copy of the tiny fixture and an
+// MCP session of its own.
 func TestGoRefactor(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short")
 	}
 	e := newEnv(t)
+	t.Run("across packages and through an interface", func(t *testing.T) { goRename(t, e.sub(t)) })
+	t.Run("safe-edit tokens chain", func(t *testing.T) { goRefactorSHAChain(t, e.sub(t)) })
+}
+
+// goRename: the rename tool on a Go module: a function used across packages, and an interface
+// method with its implementation and the call through it, from the Go pack's exact facts.
+func goRename(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	write(t, filepath.Join(dir, "calc", "shape.go"), "package calc\n\n// Shape has an area.\ntype Shape interface{ Area() int }\n\n// Sq is a square.\ntype Sq struct{ S int }\n\n// Area is the square's.\nfunc (q Sq) Area() int { return q.S * q.S }\n\n// Total is s's area.\nfunc Total(s Shape) int { return s.Area() }\n")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
-	c := e.mcp(dir)
+	c := e.mcpFor(t, dir)
 	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")
@@ -272,19 +279,15 @@ func TestGoRefactor(t *testing.T) {
 	}
 }
 
-// Safe-edit tokens on a real rename: read ends with the file's sha; a rename given a sha the
+// goRefactorSHAChain: safe-edit tokens on a real rename: read ends with the file's sha; a rename given a sha the
 // file no longer has refuses and edits nothing; one given the current sha renames and ends with
 // new_sha, which the next rename takes as its base with no read between.
-func TestGoRefactorSHAChain(t *testing.T) {
-	if testing.Short() {
-		t.Skip("-short")
-	}
-	e := newEnv(t)
+func goRefactorSHAChain(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
-	c := e.mcp(dir)
+	c := e.mcpFor(t, dir)
 	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")

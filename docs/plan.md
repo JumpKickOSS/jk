@@ -990,7 +990,7 @@ die with jkd). A killed client's session sometimes ran on (CI, twice, JK-AMXFZ):
 and stopped the `AfterFunc` meant to cancel its job before the cancel came. The Conn now cancels
 first (`TestHandlerSeesItsContextEndedWhenDoneCloses`), a submit cancels any job still running
 when it returns, and a closed connection cancels every job it submitted and did not detach, for
-every verb (`TestSubmitWhoseConnectionClosesFirstCancelsItsJob`, `TestSessionEndCancelsItsJobs`). TestDev's one CI failure after the fix (run 47546075834, JK-CM5XW) was the test's own: it picked the app's port by binding port 0 and closing, and a jkd's dashboard listener was handed that port before the app bound it; the app exited on `address already in use` and the dashboard answered the readiness probe. The e2e port picker now takes ports below the ephemeral range (`e2e/port_test.go`). The product half (JK-PJGHB, branch `dev-ready`): ready now means the session's program serves. Before each start the port of its `ready` URL (or the one its last run printed) is checked; a holder is said with its pid and command (`internal/devloop/holder*.go`: `/proc/net/tcp*` and `/proc/<pid>/fd` after a refused-or-not connection, `lsof` on macOS, `GetExtendedTcpTable` on Windows), and the probe counts only once the listeners on the port are no longer just the holder's; an exited program is never ready, and an exit before ready quotes its last lines (`TestAppPortTakenIsNotReady`, `TestAppReadyBesideTheHolder`, e2e `TestDevPortTaken`). hotel-reservations' session starts PostgreSQL and holds the program for it; the
+every verb (`TestSubmitWhoseConnectionClosesFirstCancelsItsJob`, `TestSessionEndCancelsItsJobs`). TestDev's one CI failure after the fix (run 47546075834, JK-CM5XW) was the test's own: it picked the app's port by binding port 0 and closing, and a jkd's dashboard listener was handed that port before the app bound it; the app exited on `address already in use` and the dashboard answered the readiness probe. The e2e port picker now takes ports below the ephemeral range (`e2e/port_test.go`). The product half (JK-PJGHB, branch `dev-ready`): ready now means the session's program serves. Before each start the port of its `ready` URL (or the one its last run printed) is checked; a holder is said with its pid and command (`internal/devloop/holder*.go`: `/proc/net/tcp*` and `/proc/<pid>/fd` after a refused-or-not connection, `lsof` on macOS, `GetExtendedTcpTable` on Windows), and the probe counts only once the listeners on the port are no longer just the holder's; an exited program is never ready, and an exit before ready quotes its last lines (`TestAppPortTakenIsNotReady`, `TestAppReadyBesideTheHolder`, e2e `TestDev/port_taken`). hotel-reservations' session starts PostgreSQL and holds the program for it; the
 program then fails because the Java pack leaves `service`'s runtime dependency `postgresql` out
 of `rest`'s Boot jar (it passes the smoke with that one dependency declared in `rest`).
 
@@ -2904,7 +2904,7 @@ the merge itself changed, each with a test:
   MCP's own test), else 403 naming the reason. On 0.70.1 a token holder could read another
   project's model, run a sibling's tests (`POST /api/jobs` test), have the Java pack's audit write
   its VEX document anywhere, and cancel every job (`POST /api/cancel {"dir":"/"}`)
-  (`TestHTTPRoutesConfinedToServedWorkspaces`, `TestConfinedRoutes`, `TestConfinedShortNames` on
+  (`TestHTTPConfinement/routes_confined_to_served_workspaces`, `TestConfinedRoutes`, `TestConfinedShortNames` on
   Windows, unrun). Claude Code 2.1.335 matches the rules as meant, checked in the real CLI against a
   fake Messages API on loopback (`TestClaudeCodeMatchesJkRules`, JK_E2E_CLAUDE=1): every allowed
   verb runs bare and with arguments; other verbs, chained, piped, substituted, redirected,
@@ -2916,17 +2916,17 @@ the merge itself changed, each with a test:
   lists it in `requestKeys`, as a value or as a path (then confined like the rest); anything else
   is a 400 naming the key. Only the Go pack reads a section (`race`, `short`, `testFlags`); it
   declares `race` and `short`. On main before it, `testFlags: ["-coverprofile=<outside>"]` over
-  HTTP wrote the profile outside every workspace (`TestHTTPJobPackSectionsConfined`,
+  HTTP wrote the profile outside every workspace (`TestHTTPConfinement/job_pack_sections_confined`,
   `TestConfinedPackSections`). MCP's tools take no pack section and the CLI sends none.
   `GET /api/history/{id}` and `/details` take the ids `GET /api/history` gives (`<n>@<absolute
   workspace>`, `/` escaped as `%2F`; every real id was a 400 before) with the workspace still
-  confined (`TestHTTPHistoryRecordByID`, `TestRoutes`).
+  confined (`TestHTTPConfinement/history_record_by_id`, `TestRoutes`).
 - *Security, the pre-release review's holes* (`secfix`, 2026-12-01): every output path, removal,
   state directory, test ledger and the results file is judged as the kernel walks it from the
   workspace root (`osfile.LinkOnTheWay`, shared with MCP's path check and `jk clean`); a link or
   junction on the way is refused before anything is cleared or written, unless it leads into a
   directory the user names (`[build] output-links-into`, `JK_OUTPUT_LINKS_INTO`)
-  (`TestOutputsNeverThroughALink`, `TestBuildRefusesALinkedOutputTree`). A cache restore lays down
+  (`TestOutputsNeverThroughALink`, `TestLinkedOutputTreeRefused/build`). A cache restore lays down
   no link out of its tree, nothing through a link, no two entries one path on a case- or
   normalization-insensitive file system (`action.FoldCollision`), no hard link or special file
   (`TestRestoredTreesStayInside`, `TestRestoredLinkListsStayInside`). A wrapper's Gradle or Maven

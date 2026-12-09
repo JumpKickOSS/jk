@@ -8,22 +8,68 @@ import (
 	"time"
 )
 
-// A build of a workspace that is not graph-active does no graph work, on CI or off it: the run's
+// The graph work a build does, in one home and daemon (started with jk's own environment, which
+// has no CI, and tracing its phases to one file), each subtest a fresh copy of the anchors fixture:
+// none until the workspace is graph-active, and results whole when jk build returns. Each subtest
+// reads only the trace lines written after it began.
+func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
+	e := newEnv(t)
+	trace := filepath.Join(t.TempDir(), "phases")
+	e.vars = append(e.vars, "JK_PHASES="+trace)
+	if r := e.jk(t.TempDir(), "daemon", "start"); r.code != 0 { // jkd's own environment has no CI
+		t.Fatalf("daemon start: %s", r)
+	}
+	// The first, which asserts the home holds no graph before its question, runs before the
+	// second makes one.
+	t.Run("only when graph-active", func(t *testing.T) { graphWorkOnlyWhenActive(t, e.sub(t), newTraceSince(trace)) })
+	t.Run("results whole when the build returns", func(t *testing.T) { resultsWholeWhenTheBuildReturns(t, e.sub(t), newTraceSince(trace)) })
+}
+
+// traceSince reads a phase trace's lines written after it was made.
+type traceSince struct {
+	path string
+	skip int
+}
+
+func newTraceSince(path string) traceSince {
+	return traceSince{path: path, skip: len(traceLines(path))}
+}
+
+func traceLines(path string) []string {
+	b, _ := os.ReadFile(path)
+	return strings.SplitAfter(string(b), "\n")
+}
+
+// lines are the trace's complete lines written since.
+func (s traceSince) lines() []string {
+	all := traceLines(s.path)
+	if len(all) <= s.skip {
+		return nil
+	}
+	return all[s.skip-1 : len(all)-1] // the line being written at the start is counted whole; the last is incomplete
+}
+
+// count is how many lines since name the phase.
+func (s traceSince) count(phase string) int {
+	n := 0
+	for _, l := range s.lines() {
+		if strings.Contains(l, " "+phase+" ") {
+			n++
+		}
+	}
+	return n
+}
+
+// graphWorkOnlyWhenActive: a build of a workspace that is not graph-active does no graph work, on CI or off it: the run's
 // settle decided none (jkd's settle.anchors work=none), no graph is on disk, its jk-results.md
 // says no stale-anchor check ran and what starts one, and status says the workspace is not
 // active; all of it holds the moment jk build returns. A graph question makes it active; from then
 // on a build (here on CI) refreshes the graph: its results say at once that the check is running
 // and where its result goes, and that file names what an edit left under an old name.
-func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
-	e := newEnv(t)
-	trace := filepath.Join(t.TempDir(), "phases")
-	e.vars = append(e.vars, "JK_PHASES="+trace)
+func graphWorkOnlyWhenActive(t *testing.T, e *env, trace traceSince) {
 	jk := filepath.Join(bin, exe("jk"))
 	ci := []string{"CI=true"}
 	ciDir := fixture(t, "anchors")
-	if r := e.jk(ciDir, "daemon", "start"); r.code != 0 { // jkd's own environment has no CI
-		t.Fatalf("daemon start: %s", r)
-	}
 	graphDirs := func() []os.DirEntry {
 		ents, _ := os.ReadDir(filepath.Join(e.home, "graph"))
 		return ents
@@ -31,9 +77,8 @@ func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
 	// graphWork is the work each run got after it, in order (jkd's settle.anchors phase, marked
 	// as the run settles, before jk build returns).
 	graphWork := func() []string {
-		b, _ := os.ReadFile(trace)
 		var w []string
-		for _, line := range strings.Split(string(b), "\n") {
+		for _, line := range trace.lines() {
 			if strings.Contains(line, " settle.anchors ") {
 				_, v, _ := strings.Cut(line, " work=")
 				w = append(w, strings.TrimSpace(v))
@@ -94,5 +139,12 @@ func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
 			t.Fatalf("a CI build after a graph question did not name what the rename left:\n%s", b)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	// Its check is marked done (after the file is written), so the next subtest's trace starts
+	// past it.
+	for deadline := time.Now().Add(time.Minute); trace.count("afterJob.anchors") != 1; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d checks marked done after the CI build that followed a question, want 1", trace.count("afterJob.anchors"))
+		}
 	}
 }

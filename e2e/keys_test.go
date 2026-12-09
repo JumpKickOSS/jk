@@ -11,11 +11,10 @@ import (
 	"jumpkick.build/jk/internal/transport"
 )
 
-// An edit that keeps a file's size and puts its old modification time back (cp -p, rsync -a,
+// sameSizeEditWithRestoredMtime: an edit that keeps a file's size and puts its old modification time back (cp -p, rsync -a,
 // tar, an editor preserving timestamps) is seen: the job is not "up to date", the link is not a
 // hit under the old key, and jk run starts the new program (review C1).
-func TestSameSizeEditWithRestoredMtime(t *testing.T) {
-	e := newEnv(t)
+func sameSizeEditWithRestoredMtime(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	src := filepath.Join(dir, "calc", "calc.go")
 	old := time.Now().Add(-time.Hour)
@@ -58,13 +57,12 @@ func lastLine(s string) string {
 	return s
 }
 
-// The client's environment is the job's: GOFLAGS=-tags=foo builds the tagged file in (the
+// clientEnvironmentIsTheJobs: the client's environment is the job's: GOFLAGS=-tags=foo builds the tagged file in (the
 // program panics, as go run's would). The daemon was spawned by that same client, yet a later
 // client without the flag gets a build without the tag, not one stored under its "unset" key
 // with the tag in. jkd itself keeps nothing of the spawning shell beyond its minimal environment
 // (review C3).
-func TestClientEnvironmentIsTheJobs(t *testing.T) {
-	e := newEnv(t)
+func clientEnvironmentIsTheJobs(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	write(t, filepath.Join(dir, "cmd", "tiny", "foo.go"), "//go:build foo\n\npackage main\n\nfunc init() { panic(\"built with foo\") }\n")
 	tagged := []string{"GOFLAGS=-tags=foo", "E2E_SECRET_TOKEN=hunter2"}

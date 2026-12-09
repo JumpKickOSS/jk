@@ -301,6 +301,16 @@ func (e *env) coldGoCache() {
 	}
 }
 
+// sub is e for subtest t: the same home and daemon, its runs failing t (a subtest must not fail
+// its parent from its own goroutine), and a copy of the environment, so what the subtest adds to
+// its vars stays its own.
+func (e *env) sub(t *testing.T) *env {
+	c := *e
+	c.t = t
+	c.vars = slices.Clone(e.vars)
+	return &c
+}
+
 // Tests run in parallel: each top-level test that makes an env (a private home, its own daemon)
 // runs beside the others from its first newEnv or javaEnv call on, holding one slot of a pool
 // until it ends. A test that starts JVMs takes a slot of the JVM pool instead (a pack host and a

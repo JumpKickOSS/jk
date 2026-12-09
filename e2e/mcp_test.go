@@ -158,12 +158,20 @@ func (c *mcpClient) tool(name string, args map[string]any) (string, bool) {
 	return sb.String(), isErr
 }
 
-// An agent's loop over `jk mcp`: initialize, the tool list, a passing build (OK), a broken edit
-// (FAIL with the located diagnostic and its source line), diagnostics, details, history, status.
+// `jk mcp` sessions on the tiny fixture in one home, each subtest a session of its own on a fresh
+// copy.
 func TestMCPOverStdio(t *testing.T) {
 	e := newEnv(t)
+	t.Run("an agent's loop", func(t *testing.T) { mcpAgentLoop(t, e.sub(t)) })
+	t.Run("reaches off-list tools", func(t *testing.T) { mcpReachesOffListTools(t, e.sub(t)) })
+}
+
+// mcpAgentLoop: an agent's loop over `jk mcp`: initialize, the tool list, a passing build (OK), a
+// broken edit (FAIL with the located diagnostic and its source line), diagnostics, details,
+// history, status.
+func mcpAgentLoop(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
-	c := e.mcp(dir)
+	c := e.mcpFor(t, dir)
 
 	init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
@@ -335,13 +343,12 @@ func TestOverlapsAcrossSessions(t *testing.T) {
 	}
 }
 
-// The in-band route through a real `jk mcp` session: a host lets the model call only the tools
+// mcpReachesOffListTools: the in-band route through a real `jk mcp` session: a host lets the model call only the tools
 // tools/list returned, so the instructions name skill(tool=…), which answers an off-list tool's
 // card and, given args, calls it on the same session.
-func TestMCPReachesOffListTools(t *testing.T) {
-	e := newEnv(t)
+func mcpReachesOffListTools(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
-	c := e.mcp(dir)
+	c := e.mcpFor(t, dir)
 	init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	instr, _ := init["instructions"].(string)

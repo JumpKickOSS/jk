@@ -521,13 +521,22 @@ func dotnetRoot(exe string) string {
 	return root
 }
 
-// A repository can commit `target` as a link out of the workspace: `jk clean -m <member>` once
-// removed <wherever it pointed>/<member>. It refuses to clean through the link and removes nothing.
-func TestCleanRefusesALinkedOutputTree(t *testing.T) {
+// An output tree committed as a link out of the workspace, in one home, each subtest a fresh copy
+// of the duo fixture: clean refuses it, then build does (the build's subtest is last: it names a
+// directory in the home's config.toml and restarts the daemon).
+func TestLinkedOutputTreeRefused(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("links need privileges on Windows")
 	}
 	e := newEnv(t)
+	t.Run("clean", func(t *testing.T) { cleanRefusesALinkedOutputTree(t, e.sub(t)) })
+	t.Run("build", func(t *testing.T) { buildRefusesALinkedOutputTree(t, e.sub(t)) })
+}
+
+// cleanRefusesALinkedOutputTree: a repository can commit `target` as a link out of the workspace:
+// `jk clean -m <member>` once removed <wherever it pointed>/<member>. It refuses to clean through
+// the link and removes nothing.
+func cleanRefusesALinkedOutputTree(t *testing.T, e *env) {
 	dir := fixture(t, "duo")
 	victim := t.TempDir()
 	precious := filepath.Join(victim, "app", "precious.txt")
@@ -549,8 +558,7 @@ func TestCleanRefusesALinkedOutputTree(t *testing.T) {
 
 // Tests get the caller's environment, but not the two jk secrets SECURITY.md keeps from them: the
 // remote cache's token (jkd's own) and the signing key's passphrase (a publish's).
-func TestJobSecretsStayOutOfTests(t *testing.T) {
-	e := newEnv(t)
+func jobSecretsStayOutOfTests(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	write(t, filepath.Join(dir, "calc", "secrets_test.go"), `package calc
 
@@ -577,17 +585,13 @@ func TestTheSecretsAreNotHere(t *testing.T) {
 	}
 }
 
-// The review's shape: a repository commits its output directory as a link out of the workspace,
-// and its members are named like directories there. A plain `jk build` (of a Go workspace, which
-// otherwise runs no project code) once cleared and rewrote <where it pointed>/<member>. It refuses
-// before anything is cleared or written, naming the link, and touches nothing outside; the
-// results file is not written through the link either. A link into a directory the user names
-// in their own config.toml ([build] output-links-into) is honoured.
-func TestBuildRefusesALinkedOutputTree(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("links need privileges on Windows")
-	}
-	e := newEnv(t)
+// buildRefusesALinkedOutputTree, the review's shape: a repository commits its output directory as
+// a link out of the workspace, and its members are named like directories there. A plain `jk
+// build` (of a Go workspace, which otherwise runs no project code) once cleared and rewrote <where
+// it pointed>/<member>. It refuses before anything is cleared or written, naming the link, and
+// touches nothing outside; the results file is not written through the link either. A link into a
+// directory the user names in their own config.toml ([build] output-links-into) is honoured.
+func buildRefusesALinkedOutputTree(t *testing.T, e *env) {
 	dir := fixture(t, "duo")
 	victim := t.TempDir()
 	var precious []string
