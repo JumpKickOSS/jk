@@ -494,6 +494,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
+		x.layPrevious(ctx, pa, o, abs)
 	}
 	ev := &stepEvents{sink: x.opts.Sink, step: step, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}}
 	var watch *testWatch
@@ -1148,6 +1149,7 @@ func (x *Executor) clearOutputs(pa *PlannedAction) error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
+		x.layPrevious(context.Background(), pa, o, abs)
 	}
 	return nil
 }

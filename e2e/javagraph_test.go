@@ -34,9 +34,7 @@ func TestJavaExactGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the compile kept no graph report: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "target", "impl", "compile-graph.jsonl")); !os.IsNotExist(err) {
-		t.Errorf("the graph report is in the output tree: %v", err)
-	}
+	noFactsUnder(t, filepath.Join(dir, "target"))
 	if n := strings.Count(string(report), "\n"); n != 3 {
 		t.Errorf("impl's report has %d fragments, want 3 (one per source):\n%s", n, report)
 	}
@@ -151,6 +149,7 @@ func TestJavaGraphReportStable(t *testing.T) {
 		t.Fatalf("impl was not compiled again: %v", st)
 	}
 	after := read()
+	noFactsUnder(t, filepath.Join(dir, "target"))
 	for l := range after {
 		if !before[l] {
 			t.Errorf("a line changed though its source did not:\n%s", l)
@@ -296,4 +295,19 @@ func (e *env) graphReports() map[string][]byte {
 		out[task] = b
 	}
 	return out
+}
+
+// noFactsUnder fails when a graph report or a copy of one is under dir (a project's target/): the
+// facts live once, in the home's cache.
+func noFactsUnder(t *testing.T, dir string) {
+	t.Helper()
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n := d.Name()
+			if strings.Contains(n, "-graph.jsonl") || n == "graph-facts.jsonl" {
+				t.Errorf("graph facts under the output tree: %s", p)
+			}
+		}
+		return nil
+	})
 }

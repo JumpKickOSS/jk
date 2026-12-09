@@ -101,6 +101,46 @@ func (x *Executor) keepReports(ctx context.Context, pa *PlannedAction, kept map[
 	}
 }
 
+// layPrevious lays at abs, before a run of stateful action pa, the graph report output o its last
+// run stored, when o is one and this disk holds it: an incremental compile keeps from it the facts
+// of the sources it does not compile again, and compiles in full without it. A forced run, which
+// starts from no state, gets none.
+func (x *Executor) layPrevious(ctx context.Context, pa *PlannedAction, o protocol.OutputDecl, abs string) {
+	c := x.m.cfg.Cache
+	if c == nil || !pa.State || x.opts.Force || o.Kind != "file" || !pa.detached(o.Name) {
+		return
+	}
+	k, ok, err := c.PointerOf(ReportTask(pa.ID, o.Name))
+	if err != nil || !ok {
+		return
+	}
+	r, ok := c.Fetch(ctx, k, action.Want{LocalOnly: true})
+	if !ok || len(r.Outputs) != 1 {
+		return
+	}
+	for _, out := range r.Outputs {
+		if !out.IsBlob() {
+			return
+		}
+		rc, err := c.OpenBlob(out.Blob)
+		if err != nil {
+			return
+		}
+		f, err := os.Create(abs)
+		if err == nil {
+			_, err = io.Copy(f, rc)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}
+		_ = rc.Close()
+		if err != nil {
+			x.m.logf("action %s: its last report %s not laid down: %v", pa.ID, o.Name, err)
+			_ = os.Remove(abs)
+		}
+	}
+}
+
 // OpenReport opens the graph report output the record key holds (ReportKey), fetching it from the
 // remote tier when remote and this disk lacks it, and says when it was made.
 func OpenReport(ctx context.Context, c *action.Cache, key action.Key, remote bool) (io.ReadCloser, time.Time, error) {

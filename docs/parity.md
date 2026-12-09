@@ -93,7 +93,8 @@ housekeeping verbs are partial (branch `verbs`); templates, `jk new` and a Maven
 (branch `lifecycle`); guard is partial and audit and deny the same (branch `quality`).
 
 The agent surface is behind where it matters most:
-- Java has exact graph facts from the compile (report `jk:graph`, branch `java-facts`). Under
+- Java has exact graph facts from the compile (report `jk:graph`, branch `java-facts`), kept in a
+  cache record apart from the compile's since branch `lazy-facts` (a hit fetches none). Under
   `build -S` the tests are compiled in the background after the first graph question (branch
   `refactor`): about 35 s later on jk's tree they are exact.
 - Four of the five refactorings exist: rename and safe delete (branch `refactor`), a static move

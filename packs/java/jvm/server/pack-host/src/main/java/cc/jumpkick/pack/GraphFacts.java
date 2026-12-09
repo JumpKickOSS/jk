@@ -251,10 +251,10 @@ final class GraphFacts implements References.NamesFactory {
 
     /**
      * Writes the facts of every current source to {@code output}: this compile's for the sources it
-     * compiled, the last compile's (kept in {@code stateFile}) for those it did not, each only while
-     * it describes the source as it is. Returns how many sources have facts.
+     * compiled, the last compile's ({@code previous}, the report jkd handed it) for those it did not,
+     * each only while it describes the source as it is. Returns how many sources have facts.
      */
-    static int write(Collected c, List<Path> sources, @Nullable Path stateFile, Path output) throws IOException {
+    static int write(Collected c, List<Path> sources, @Nullable Path previous, Path output) throws IOException {
         // Streamed in source order, a fragment at a time: one report held whole (a builder inflated
         // to UTF-16 by any non-Latin-1 character, its string, its bytes) was most of what the facts
         // allocated, and a peak of several hundred MiB in the compiler when large members ended
@@ -264,15 +264,15 @@ final class GraphFacts implements References.NamesFactory {
             Path abs = s.toAbsolutePath().normalize();
             byRel.put(relative(c.memberDir, abs), abs);
         }
-        Map<String, String> previous = new HashMap<>();
-        if (stateFile != null && Files.isRegularFile(stateFile)) {
+        Map<String, String> kept = new HashMap<>();
+        if (previous != null && Files.isRegularFile(previous)) {
             // Only the lines of sources this compile did not read: the others are written afresh.
-            try (BufferedReader r = Files.newBufferedReader(stateFile, StandardCharsets.UTF_8)) {
+            try (BufferedReader r = Files.newBufferedReader(previous, StandardCharsets.UTF_8)) {
                 for (String line; (line = r.readLine()) != null; ) {
                     String[] h = head(line);
                     if (h == null || !VERSION.equals(h[1])) continue;
                     Path abs = byRel.get(h[0]);
-                    if (abs != null && !c.files.containsKey(abs)) previous.put(h[0], line);
+                    if (abs != null && !c.files.containsKey(abs)) kept.put(h[0], line);
                 }
             }
         }
@@ -300,7 +300,7 @@ final class GraphFacts implements References.NamesFactory {
                     written++;
                     continue;
                 }
-                String old = previous.get(rel);
+                String old = kept.get(rel);
                 String[] h = old == null ? null : head(old);
                 if (h != null && h[2].equals(digest)) {
                     out.write(old);
@@ -310,10 +310,6 @@ final class GraphFacts implements References.NamesFactory {
             }
         }
         Files.move(tmp, output, StandardCopyOption.REPLACE_EXISTING);
-        if (stateFile != null) {
-            if (stateFile.getParent() != null) Files.createDirectories(stateFile.getParent());
-            Files.copy(output, stateFile, StandardCopyOption.REPLACE_EXISTING);
-        }
         return written;
     }
 
@@ -394,8 +390,25 @@ final class GraphFacts implements References.NamesFactory {
     static final boolean OFF =
             !EnvValues.parseBool(ProcessEnv.get("JK_GRAPH_FACTS")).orElse(true);
 
-    /** Where a compile keeps the facts of the sources it did not compile again: in its state. */
-    static final String STATE_FILE = "graph-facts.jsonl";
+    /**
+     * Takes the report jkd laid at the {@code graph} output before an incremental compile (its last
+     * run's, kept in jk's cache) out of the output's path, so this run's report is only what it
+     * writes: moved beside it when {@code incremental}, removed otherwise. Returns where it went
+     * (absent when jkd laid none), or null when the action wants no facts or the compile is not
+     * incremental. The caller deletes it when the compile ends.
+     */
+    static @Nullable Path takePrevious(PackWorkerMain.Exec x, boolean incremental) throws IOException {
+        Path output = x.optionalOutput("graph");
+        if (output == null) return null;
+        Path previous = output.resolveSibling(output.getFileName() + ".previous");
+        Files.deleteIfExists(previous);
+        if (incremental && Files.isRegularFile(output)) {
+            Files.move(output, previous, StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            Files.deleteIfExists(output);
+        }
+        return incremental ? previous : null;
+    }
 
     /**
      * One compile's facts, for the worker: opened before the compile when the action declares a
@@ -404,23 +417,24 @@ final class GraphFacts implements References.NamesFactory {
     static final class Session implements AutoCloseable {
         private final Path work;
         private final Collected collected;
-        private final @Nullable Path stateFile;
+        private final @Nullable Path previous;
         private final Path output;
 
-        private Session(Path work, Collected collected, @Nullable Path stateFile, Path output) {
+        private Session(Path work, Collected collected, @Nullable Path previous, Path output) {
             this.work = work;
             this.collected = collected;
-            this.stateFile = stateFile;
+            this.previous = previous;
             this.output = output;
         }
 
         /**
          * Starts collecting for a compile into {@code work}; null when the action wants no facts.
-         * An incremental compile whose kept facts are missing or of another version is made full
-         * (its Zinc state {@code zincDir} removed): it would leave the sources it skips without
-         * facts.
+         * An incremental compile whose last report ({@code previous}, from {@link #takePrevious})
+         * is missing or of another version is made full (its Zinc state {@code zincDir} removed): it
+         * would leave the sources it skips without facts.
          */
-        static @Nullable Session open(PackWorkerMain.Exec x, Path work, @Nullable Path state, @Nullable Path zincDir)
+        static @Nullable Session open(
+                PackWorkerMain.Exec x, Path work, @Nullable Path previous, @Nullable Path zincDir)
                 throws IOException {
             Path output = x.optionalOutput("graph");
             if (output == null) return null;
@@ -430,8 +444,7 @@ final class GraphFacts implements References.NamesFactory {
                 Files.write(output, new byte[0]);
                 return null;
             }
-            Path stateFile = state == null ? null : state.resolve(STATE_FILE);
-            if (zincDir != null && Files.isDirectory(zincDir) && !covers(stateFile)) {
+            if (zincDir != null && Files.isDirectory(zincDir) && !covers(previous)) {
                 PathUtil.deleteRecursively(zincDir);
             }
             List<Path> libraries = new ArrayList<>();
@@ -441,7 +454,7 @@ final class GraphFacts implements References.NamesFactory {
                     libraries.add(Path.of(J.str(in, "path", "")));
                 }
             }
-            return new Session(work, begin(work, x.cwd(), libraries), stateFile, output);
+            return new Session(work, begin(work, x.cwd(), libraries), previous, output);
         }
 
         /** A compile with nothing to describe (no sources) still leaves its declared facts output, empty. */
@@ -455,7 +468,7 @@ final class GraphFacts implements References.NamesFactory {
         /** The compile passed: writes the facts of {@code sources}. A failure loses the facts, not the compile. */
         void passed(List<Path> sources) {
             try {
-                write(collected, sources, stateFile, output);
+                write(collected, sources, previous, output);
             } catch (IOException | RuntimeException e) {
                 Log.warn("pack-host: the graph facts were not written: " + e);
             }
@@ -467,11 +480,15 @@ final class GraphFacts implements References.NamesFactory {
         }
     }
 
-    /** Whether the kept facts file is there and every line of this writer's version. */
-    static boolean covers(@Nullable Path stateFile) {
-        if (stateFile == null || !Files.isRegularFile(stateFile)) return false;
-        try {
-            for (String line : Files.readAllLines(stateFile, StandardCharsets.UTF_8)) {
+    /**
+     * Whether the last report is there and its every line of this writer is of its version (the
+     * lines of the other languages' facts, appended after them, are not this writer's).
+     */
+    static boolean covers(@Nullable Path previous) {
+        if (previous == null || !Files.isRegularFile(previous)) return false;
+        try (BufferedReader r = Files.newBufferedReader(previous, StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null; ) {
+                if (!line.contains("\"extractor\":\"" + EXTRACTOR + "\"")) continue;
                 String[] h = head(line);
                 if (h == null || !VERSION.equals(h[1])) return false;
             }

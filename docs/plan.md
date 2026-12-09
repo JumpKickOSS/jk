@@ -1978,14 +1978,29 @@ graph facts"). Done:
   listener (`References`, the old engine's rename index, now public with a `Names` reader hook)
   tells the pack host's `GraphFacts` every name it attributes. Each compile action (main, test,
   fixtures) writes one exact fragment per source to an output with the neutral report format
-  `jk:graph` (`protocol.ReportGraph`), cached with the action and restored on a hit. An
-  incremental compile keeps the facts of the sources it skipped (in its state); a compile whose
-  kept facts are missing or of another version is made full.
+  `jk:graph` (`protocol.ReportGraph`). jkd takes that file out of the output tree after the run
+  and keeps it in a cache record of its own, `pack.ReportKey(compile key, output)` with the task
+  `pack.ReportTask` (`internal/pack/detached.go`, branch `lazy-facts`, JK-DCG89): the compile's
+  record names no report, so it is the same with facts or without, and a hit, a restore and a
+  remote cache's download carry none. An incremental compile gets its last run's report laid at
+  the output's path by jkd (`layPrevious`, from the report task's pointer) and keeps from it the
+  facts of the sources it skipped; one handed none, or one of another version, is made full
+  (`GraphFacts.covers`). The state copy `graph-facts.jsonl` and the report under `target/` are
+  gone. A report record is never heavy in the cache's retention (`HeavyPolicy.Light`), and the
+  retention pass counts the graph's marked fragments live (`graphsvc.MarkedBlobs`, JK-FC1C5).
 - jkd reads the reports itself, with no pack round trip and no JVM: the pipeline lists every
-  plan's graph reports (`graphsvc.Workspace.Reports`). Each refresh stats them, streams the
-  changed ones, and decodes only lines whose digest changed. Each source's facts are laid in
-  only while the file holds the content they were read from. Reports persist in the table, so a
-  later daemon keeps them, and a report a failed compile removed leaves the facts that still fit.
+  plan's graph reports (`graphsvc.Workspace.Reports`) and names the record of each one's last
+  build (`Workspace.ReportKey`: the key this process last settled the compile under, else the
+  compile task's pointer, which moves on a run and on a restore). Each refresh opens the records
+  that changed (`Workspace.OpenReport`), streams them, and decodes only lines whose digest
+  changed. A refresh may fetch a record from a remote cache only when it answers a question or
+  the workspace already has a graph (`Service.Indexed`'s test, as the CI rule's): the background
+  index after a build on a workspace with none reads only what this host holds. Each source's
+  facts are laid in only while the file holds the content they were read from. The table keeps
+  the record each report was read from, so a later daemon keeps the facts, and a report it cannot
+  open (a failed compile, an evicted or remote-only record) leaves the facts that still fit.
+  Expiry of graph state and the graph-active mark are not built (owner's call on triggers and
+  window: `docs/spikes/lazy-graph-facts.md`, steps 5 and 6).
 - A file with current exact facts is not parsed by the code extractors (`syntactic.ReadsCode`).
 - Members with reports count as having an exact tier. The view names the files that changed
   since their member's build.

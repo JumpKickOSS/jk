@@ -1108,8 +1108,10 @@ const ReportJSONL = "jk:jsonl"
 // output tree after the run and caches it in a record of its own, which a cache hit of the action
 // neither fetches nor lays down; the graph service reads the report of an action's last build
 // from there when it changes (from a remote cache only for a question, or a workspace that has a
-// graph). A file whose content differs from the digest its fragment records keeps its syntactic
-// facts.
+// graph). Before a run of an action with state (Action.State), jkd lays the report of its last
+// run at the output's path when it still holds it, so an incremental compile can keep the facts
+// of the sources it does not compile again; a run that finds none there should compile in full.
+// A file whose content differs from the digest its fragment records keeps its syntactic facts.
 const ReportGraph = "jk:graph"
 
 // ReportLine is one line of a jk:jsonl report: a worker/event payload without its exec token.

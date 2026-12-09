@@ -43,8 +43,9 @@ class GraphFactsTest {
                     List.of());
             ZincJavaCompiler.Result r = ZincJavaCompiler.compileJava(job);
             assertThat(r.success()).as("%s", r.diagnostics()).isTrue();
+            // The last report, as jkd lays it at the output before an incremental compile.
             Path out = dir.resolve("out/compile-graph.jsonl");
-            GraphFacts.write(c, sources, state.resolve(GraphFacts.STATE_FILE), out);
+            GraphFacts.write(c, sources, out, out);
             return Files.readAllLines(out, StandardCharsets.UTF_8);
         } finally {
             GraphFacts.end(classes);
@@ -219,8 +220,28 @@ class GraphFactsTest {
         assertThat(second).hasSize(2);
         assertThat(second.get(0)).isEqualTo(first.get(0)); // A: not compiled again, its facts kept
         assertThat(second.get(1)).isNotEqualTo(first.get(1));
-        assertThat(GraphFacts.covers(state.resolve(GraphFacts.STATE_FILE))).isTrue();
+        assertThat(GraphFacts.covers(dir.resolve("out/compile-graph.jsonl"))).isTrue();
         assertThat(second.stream().map(l -> GraphFacts.head(l)[0]).collect(Collectors.toList()))
                 .containsExactly("src/a/A.java", "src/a/B.java");
+    }
+
+    /**
+     * The last report's lines of other languages' facts (appended after javac's) leave an
+     * incremental compile incremental; a missing report, or a javac line of another version, makes
+     * it full.
+     */
+    @Test
+    void coversReadsOnlyItsOwnLines() throws IOException {
+        Path r = dir.resolve("previous.jsonl");
+        assertThat(GraphFacts.covers(r)).isFalse();
+        Files.writeString(
+                r,
+                "{\"unit\":\"src/K.kt\",\"tier\":\"exact\",\"extractor\":\"jvm-classes\",\"version\":\"9\",\"files\":[]}\n");
+        assertThat(GraphFacts.covers(r)).isTrue();
+        Files.writeString(
+                r,
+                GraphFacts.head(GraphFacts.EXTRACTOR, "0", "src/A.java", "sha256:00").finish() + "\n",
+                java.nio.file.StandardOpenOption.APPEND);
+        assertThat(GraphFacts.covers(r)).isFalse();
     }
 }

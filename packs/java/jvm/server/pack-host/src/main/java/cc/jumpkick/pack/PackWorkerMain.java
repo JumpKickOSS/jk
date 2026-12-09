@@ -350,6 +350,16 @@ public final class PackWorkerMain {
      * replay.
      */
     private Outcome compile(Exec x, Map<String, Object> spec) throws IOException {
+        // The report jkd laid at the facts output (the last run's), out of this run's way.
+        Path previous = GraphFacts.takePrevious(x, x.stateDir() != null);
+        try {
+            return compile(x, spec, previous);
+        } finally {
+            if (previous != null) Files.deleteIfExists(previous);
+        }
+    }
+
+    private Outcome compile(Exec x, Map<String, Object> spec, @Nullable Path previous) throws IOException {
         List<Path> sources = compileSources(x, spec);
         List<Path> classpath = PluginProvided.compileClasspath(x, spec);
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
@@ -393,7 +403,7 @@ public final class PackWorkerMain {
                 generated = scratch.resolve("generated");
             }
             boolean ok = false;
-            GraphFacts.Session facts = GraphFacts.Session.open(x, work, state, state == null ? null : workdir);
+            GraphFacts.Session facts = GraphFacts.Session.open(x, work, previous, state == null ? null : workdir);
             try {
                 JavaCompileJob job = producerAnalyses(
                         x,

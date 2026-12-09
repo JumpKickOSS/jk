@@ -13,6 +13,7 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/sched"
 )
 
 const graphStep = "lib:toy:compile"
@@ -153,5 +154,81 @@ func TestRemoteHitFetchesNoGraphReport(t *testing.T) {
 	}
 	if !store.Has(blob) {
 		t.Error("the fetched report is not kept")
+	}
+}
+
+// A stateful action finds its last run's graph report at the output's path when it runs again
+// (and keeps from it the facts of what it did not compile again); a forced run, which starts
+// from no state, finds none, and neither does a run whose last report this disk no longer holds.
+func TestAStatefulRunGetsItsLastReport(t *testing.T) {
+	ctx := context.Background()
+	w := newWS(t, []string{"toy"})
+	lib := w.member("lib", "toy", `{"graph":true,"stateHint":true}`, map[string]string{"src/a.txt": "pub fn a\n", "src/b.txt": "fn b\n"})
+	p := w.plan(lib)
+	facts := func() string {
+		t.Helper()
+		k, ok, err := w.cache.PointerOf(ReportTask(graphStep, "graph"))
+		if err != nil || !ok {
+			t.Fatalf("no report: %v", err)
+		}
+		b, err := readReport(t, w.cache, k, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	from := func(b, src string) string {
+		for _, l := range strings.Split(b, "\n") {
+			if strings.Contains(l, `"path":"`+src+`"`) {
+				_, f, _ := strings.Cut(l, `"from":"`)
+				return strings.TrimSuffix(f, `"}`)
+			}
+		}
+		return "none"
+	}
+	if r := w.run(ctx, p); !r.Success {
+		t.Fatalf("build: %v", statuses(r))
+	}
+	if b := facts(); from(b, "src/a.txt") != "compile" || from(b, "src/b.txt") != "compile" {
+		t.Fatalf("first run: %s", b)
+	}
+	w.write("lib", "src/a.txt", "pub fn a2\n")
+	if r := w.run(ctx, p); !r.Success || statuses(r)[graphStep] != "succeeded" {
+		t.Fatalf("after an edit: %v", statuses(r))
+	}
+	if b := facts(); from(b, "src/a.txt") != "compile" || from(b, "src/b.txt") != "kept" {
+		t.Errorf("an incremental run did not keep the last report's facts: %s", b)
+	}
+	if _, err := os.Stat(filepath.Join(w.root, "ws", "target", "lib", "compile-graph.jsonl")); !os.IsNotExist(err) {
+		t.Errorf("the report is left in the output tree: %v", err)
+	}
+
+	w.write("lib", "src/a.txt", "pub fn a3\n")
+	x := w.m.Executor(p, RunOptions{Sink: w, Force: true})
+	if r, err := w.s.Run(ctx, sched.Job{ID: "job", Graph: p.Graph, Runner: x, Cache: x, Mode: sched.KeepGoing}); err != nil || !r.Success {
+		t.Fatalf("forced: %v %v", r, err)
+	}
+	if b := facts(); from(b, "src/b.txt") != "compile" {
+		t.Errorf("a forced run was handed the last report: %s", b)
+	}
+
+	// The last report's record is gone: the next run is handed nothing.
+	k, _, _ := w.cache.PointerOf(ReportTask(graphStep, "graph"))
+	rr, _ := w.cache.Lookup(ctx, k, action.Want{LocalOnly: true})
+	store, err := cas.Open(filepath.Join(w.root, ".cache", "cas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range rr.Outputs {
+		if err := store.Delete(o.Blob); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.write("lib", "src/a.txt", "pub fn a4\n")
+	if r := w.run(ctx, p); !r.Success {
+		t.Fatalf("after the report went: %v", statuses(r))
+	}
+	if b := facts(); from(b, "src/b.txt") != "compile" {
+		t.Errorf("a run was handed a report this disk lacks: %s", b)
 	}
 }
