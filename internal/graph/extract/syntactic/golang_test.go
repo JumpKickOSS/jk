@@ -122,12 +122,20 @@ func TestGoBrokenLargeFile(t *testing.T) {
 	// The same file whole, extracted first under the same conditions: the broken one is held to
 	// a multiple of it, so a loaded machine (CI's four vCPUs beside a nested e2e suite: 2.7 and
 	// 4.2 s against 0.15 s here) slows both alike, and an error recovery gone superlinear still
-	// fails.
+	// fails. Under the race detector, which slows the parser tenfold and unevenly, only what is
+	// read from a smaller file is checked: the timing is the run without it.
+	n := 3000
+	if raceEnabled {
+		n = 300
+	}
+	var whole time.Duration
+	if !raceEnabled {
+		start := time.Now()
+		extract(t, Options{Deadline: 20 * time.Millisecond}, "big/big.go", wholeGo(n))
+		whole = time.Since(start)
+	}
+	src := brokenGo(n)
 	start := time.Now()
-	extract(t, Options{Deadline: 20 * time.Millisecond}, "big/big.go", wholeGo(3000))
-	whole := time.Since(start)
-	src := brokenGo(3000)
-	start = time.Now()
 	f := extract(t, Options{Deadline: 20 * time.Millisecond}, "big/big.go", src)
 	took := time.Since(start)
 	if !f.Files[0].Partial {
@@ -142,14 +150,10 @@ func TestGoBrokenLargeFile(t *testing.T) {
 			methods++
 		}
 	}
-	if types != 3000 || methods != 3000 {
-		t.Errorf("%d types and %d methods read from the trees, want 3000 each", types, methods)
+	if types != n || methods != n {
+		t.Errorf("%d types and %d methods read from the trees, want %d each", types, methods, n)
 	}
-	bound := max(2*time.Second, 4*whole)
-	if raceEnabled {
-		bound = max(20*time.Second, 4*whole)
-	}
-	if took > bound {
+	if bound := max(2*time.Second, 4*whole); !raceEnabled && took > bound {
 		t.Errorf("extract took %v, bound %v (the whole file %v)", took, bound, whole)
 	}
 	t.Logf("%d bytes: %v (the whole file %v), %d declarations", len(src), took, whole, len(f.Decls))
