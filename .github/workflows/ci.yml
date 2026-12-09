@@ -2,10 +2,11 @@
 # (format, vet for all three platforms, race tests in short mode, notices, installers) and the
 # pinned Java jk's guard over the Java tree in packs/java/jvm (house rules, KeyContract tokens, size
 # caps, formatting). Everything slower runs once a day and on request, and never blocks a push: the
-# checks on macOS and Windows, the end-to-end suite on all three, the Java pack's Go suites and its
-# own Java suite, the plugin batteries, the slow and network-gated tests, the self-host build and
-# the performance gate. Run any of it on a workstation with the scripts in scripts/ci
-# (scripts/ci/gate.sh runs the merge gate's stages, the same ones these jobs run).
+# checks on macOS and Windows, the end-to-end suite on all three, the unit tests without -short,
+# the Java pack's Go suites and its own Java suite, the plugin batteries, the slow and
+# network-gated tests, the self-host build and the performance gate. Run any of it on a
+# workstation with the scripts in scripts/ci (scripts/ci/gate.sh runs the merge gate's stages, the
+# same ones these jobs run, and with --tier batch the batch of merges' run).
 #
 # The pinned Java jk's private build home (packs/java/build-home.sh: the jk itself, its store with
 # every package the tree and the fixtures resolved, its action cache) is kept with actions/cache,
@@ -306,6 +307,26 @@ jobs:
       - name: End-to-end suite with the slow tests
         shell: bash
         run: scripts/ci/e2e.sh --slow -v
+
+  # The unit packages in full (scripts/ci/units.sh: no -short, no race detector), which no push
+  # runs: the whole-tree graph tests, the syntactic tier's recall on this repository, the long
+  # overlay and mapped-base runs, the real package CAS. 78 s on the workstation.
+  units:
+    name: unit tests in full (ubuntu)
+    needs: checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Unit tests without -short
+        shell: bash
+        run: scripts/ci/units.sh
 
   # jk's plugins through jkd against their real frameworks (Quarkus, Spring Boot, Hibernate,
   # JavaFX, the lint tools, a third-party plugin, Grails, every TestJavaPlugin*), which come from
