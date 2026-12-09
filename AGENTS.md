@@ -116,9 +116,10 @@ stderr around it. A remedy in an error stays whole; a lecture is cut to a hint o
 
 Tests hold this: `cmd/jk`'s `TestNoRawHumanOutput` fails on a write to a stream past the console
 (a payload a script reads is listed in `rawWrites` with its reason), `TestHumanCopyFitsAHint`
-measures every hint, result note and `…Note`/`…Hint` constant, and the e2e goldens
-(`e2e/testdata/golden`, changed only with `-update-output-goldens`) and `TestJavaQuietPassingBuild`
-pin real output in the three modes.
+measures every hint, result note and `…Note`/`…Hint` constant, the e2e goldens
+(`e2e/testdata/golden`, changed only with `-update-output-goldens`) pin what a person sees (ANSI,
+plain, quiet) with the `-O jsonl` records of the same runs asserted field by field beside them,
+and `TestJavaQuietPassingBuild` pins a real build in the three modes.
 
 ## Layout
 
