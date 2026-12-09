@@ -27,10 +27,13 @@ func TestWatchBuild(t *testing.T) {
 	if err := e.checkEnv(cmd.Env); err != nil {
 		t.Fatal(err)
 	}
+	// One writer for both streams: exec gives the child one pipe, so the text is in the order jk
+	// wrote it. Two writers are two pipes and two copiers, and the stderr note that follows the
+	// settle line can reach the text before the settle line does.
 	var mu sync.Mutex
 	var out strings.Builder
-	cmd.Stdout = &lockedWriter{mu: &mu, b: &out}
-	cmd.Stderr = &lockedWriter{mu: &mu, b: &out}
+	w := &lockedWriter{mu: &mu, b: &out}
+	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

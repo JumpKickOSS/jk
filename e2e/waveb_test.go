@@ -352,8 +352,21 @@ class TaggedTest {
 		}
 		return jobs
 	}
+	// The watch note is on stderr and the events on stdout: two pipes, read by two copiers, so the
+	// note can arrive before the run's last events. Wait for the events too.
+	waitRuns := func(n int) []map[string]string {
+		t.Helper()
+		deadline := time.Now().Add(time.Minute)
+		for {
+			j := runs()
+			if len(j) >= n || time.Now().After(deadline) {
+				return j
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	waitFor("watching:", 1)
-	if j := runs(); len(j) != 1 || j[0]["outcome"] != "succeeded" {
+	if j := waitRuns(1); len(j) != 1 || j[0]["outcome"] != "succeeded" {
 		so, se := text()
 		t.Fatalf("the first watch run under -I fast: %v\n%s\n%s", j, se, so)
 	}
@@ -364,7 +377,7 @@ class TaggedTest {
 	if n := strings.Count(se, "changed: running test"); n != 1 {
 		t.Fatalf("a grammar edit ran %d test runs:\n%s", n, se)
 	}
-	j := runs()
+	j := waitRuns(2)
 	if len(j) != 2 {
 		t.Fatalf("%d runs after the grammar edit: %v", len(j), j)
 	}
