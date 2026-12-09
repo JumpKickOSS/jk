@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
+	"jumpkick.build/jk/internal/graphsvc"
 )
 
 // The retention pass runs (review C10): it keeps every blob another user of the shared store
@@ -162,5 +163,60 @@ func TestMaintainRemovesOutputTreesOfGoneRepositories(t *testing.T) {
 	}
 	if _, err := os.Stat(workspace.OutputDir(home, live)); err != nil {
 		t.Errorf("the live repository's tree went: %v", err)
+	}
+}
+
+// graphDirSource is a workspace of Go files at root, for the graph service in a retention test.
+type graphDirSource struct{ root string }
+
+func (s graphDirSource) Workspace(ctx context.Context, dir string) (graphsvc.Workspace, error) {
+	return graphsvc.Workspace{Root: s.root, Members: []graphsvc.Member{{Dir: ".", Packs: []string{"go"}}}}, nil
+}
+
+// The retention pass keeps the fragments the graph service stored in the shared store while a
+// workspace's table names them, however old (JK-FC1C5: one pass swept every one); the graph's
+// own sweep takes them once no table does.
+func TestMaintainKeepsTheGraphsFragments(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	p, err := New(Config{Home: home, Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	root := filepath.Join(t.TempDir(), "ws")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"a.go", "b.go"} {
+		if err := os.WriteFile(filepath.Join(root, f), []byte("package p\n\nfunc F"+strings.TrimSuffix(f, ".go")+"() {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := graphsvc.New(graphsvc.Config{StateDir: home, Store: p.store, SweepEvery: -1}, graphDirSource{root})
+	defer svc.Close()
+	if _, err := svc.Graph(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	var marked []cas.Digest
+	if err := graphsvc.MarkedBlobs(context.Background(), home, func(d cas.Digest) { marked = append(marked, d) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(marked) == 0 {
+		t.Fatal("the graph stored no fragment in the shared store")
+	}
+	old := time.Now().Add(-40 * 24 * time.Hour)
+	_ = filepath.WalkDir(p.store.Root(), func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			_ = os.Chtimes(path, old, old)
+		}
+		return nil
+	})
+	if _, err := p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range marked {
+		if !p.store.Has(d) {
+			t.Errorf("fragment %s was swept by the retention pass", d)
+		}
 	}
 }

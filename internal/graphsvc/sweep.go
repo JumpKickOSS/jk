@@ -181,3 +181,37 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 	}
 	return rep, ctx.Err()
 }
+
+// MarkedBlobs tells retain each fragment blob the service whose Config.StateDir is stateDir
+// stored in a shared CAS (Config.Store) and still marks as its own. The shared store's retention
+// pass counts them live: they are this service's to keep while a table names them and to delete
+// when none does (Sweep), never another user's sweep's.
+func MarkedBlobs(ctx context.Context, stateDir string, retain func(cas.Digest)) error {
+	owned := filepath.Join(stateDir, "graph", "owned")
+	err := filepath.WalkDir(owned, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(owned, p)
+		if err != nil {
+			return nil
+		}
+		if dg, err := cas.ParseDigest(strings.ReplaceAll(filepath.ToSlash(rel), "/", "")); err == nil {
+			retain(dg)
+		}
+		return nil
+	})
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}

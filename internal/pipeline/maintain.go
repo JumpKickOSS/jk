@@ -14,13 +14,14 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
+	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/workspace"
 )
 
 // The cache's retention, as the reference engine runs it: at an idle boundary, on a cadence, a
 // pass the next job makes yield. Every user of the shared CAS names what it still holds (the
-// action records, the gocacheprog index, the laid-down package files; the graph service marks
-// and sweeps its own fragments), and everything else past the grace is swept.
+// action records, the gocacheprog index, the laid-down package files, the graph service's marked
+// fragments, which it sweeps itself), and everything else past the grace is swept.
 const (
 	// PruneEvery is the cadence of the retention pass.
 	PruneEvery = 24 * time.Hour
@@ -103,6 +104,10 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, stamp string) (
 			var err error
 			rep.Packages, err = p.packagesLive(ctx, retain)
 			return err
+		},
+		// The graph service's fragments (its state is under the home: cmd/jkd's front StateDir).
+		func(ctx context.Context, retain func(cas.Digest)) error {
+			return graphsvc.MarkedBlobs(ctx, p.cfg.Home, retain)
 		},
 	}
 	if !pol.DryRun {
