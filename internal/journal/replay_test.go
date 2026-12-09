@@ -14,6 +14,7 @@ import (
 // written again (it was rewritten whole, a line per test, on every replay); a run with an
 // outcome of its own still marks it.
 func TestReplayLeavesTheHistoryAlone(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	cases := func(replayed int64) []protocol.TestResult {
@@ -59,6 +60,7 @@ func TestReplayLeavesTheHistoryAlone(t *testing.T) {
 // the job's path (the sync ran before the client heard the job finish: 4–13 ms a job, 65 ms after a
 // large build); the settled record is readable at once, and Synced waits for the sync.
 func TestSettleDoesNotWaitForTheSync(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	synced := make(chan string, 4)
 	j, _, tmp := openTest(t, Options{})

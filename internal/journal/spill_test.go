@@ -126,6 +126,7 @@ func testsLines(t *testing.T, path string) (cases []caseLine, containers []strin
 // results file, every case once in tests.jsonl with its last outcome, the same history; and its
 // details transcript and its memory hold no passed case.
 func TestSpilledRunSettlesAsAHeldOne(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	events := spillStream(7)
@@ -255,6 +256,7 @@ func runEvents(t *testing.T, j *Journal, clk *fakeClock, meta Meta, events []pro
 
 // A daemon that dies mid-run leaves its spill: recovery counts the passed cases it holds.
 func TestRecoveryCountsTheSpilledCases(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	r, err := j.Begin(meta)
@@ -332,6 +334,7 @@ func TestSpilledCasesCostBytesEach(t *testing.T) {
 // A spill line's member and test are sliced out as written, escapes and nesting included; any
 // other shape is left to a decode.
 func TestSpillIdentity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		line, member, test string
 		ok                 bool
@@ -361,6 +364,7 @@ func TestSpillIdentity(t *testing.T) {
 // class run apart) is a rerun as much as one the job saw fail first: counted in the totals, kept
 // in the report, said in the results file, whether the run spills its passed cases or holds them.
 func TestLaterAttemptPassIsARerun(t *testing.T) {
+	t.Parallel()
 	var events []protocol.JobEvent
 	seq := int64(0)
 	add := func(e protocol.JobEvent) {

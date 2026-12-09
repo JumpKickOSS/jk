@@ -7,6 +7,7 @@ import (
 // Memory samples are kept per workspace and key, newest first, at most MemorySamplesKept, and
 // forgotten past MemoryMaxAge; a reopened journal reads them back.
 func TestMemorySamples(t *testing.T) {
+	t.Parallel()
 	clk := &fakeClock{t: 1_700_000_000_000}
 	j, err := Open(t.TempDir(), Options{Now: clk.Now})
 	if err != nil {
@@ -47,6 +48,7 @@ func TestMemorySamples(t *testing.T) {
 // The daemon's book (a process every workspace shares: a pack host, a worker) is one, apart from
 // every workspace's, kept and aged alike, and read back by a reopened journal.
 func TestProcessMemorySamples(t *testing.T) {
+	t.Parallel()
 	clk := &fakeClock{t: 1_700_000_000_000}
 	j, err := Open(t.TempDir(), Options{Now: clk.Now})
 	if err != nil {

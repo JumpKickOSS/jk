@@ -90,6 +90,7 @@ func simple(job int64, status protocol.JobStatus) streamSpec {
 }
 
 func TestBuildNumbersListAndFilters(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	a, b := testMeta(tmp), testMeta(tmp)
 	b.Workspace = "/other/ws"
@@ -166,6 +167,7 @@ func TestBuildNumbersListAndFilters(t *testing.T) {
 }
 
 func TestCrashRecoveryRebuildsAnIncompleteRecord(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	r, err := j.Begin(meta)
@@ -235,6 +237,7 @@ func TestCrashRecoveryRebuildsAnIncompleteRecord(t *testing.T) {
 }
 
 func TestRecoveryOfARunWhoseFinishReachedTheTranscript(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	r, _ := j.Begin(meta)
@@ -257,6 +260,7 @@ func TestRecoveryOfARunWhoseFinishReachedTheTranscript(t *testing.T) {
 }
 
 func TestCloseWithoutFinishIsIncomplete(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	r, _ := j.Begin(meta)
@@ -279,6 +283,7 @@ func TestCloseWithoutFinishIsIncomplete(t *testing.T) {
 // it reads it as running while the predecessor lives, sees it finish, and recovers it only once
 // the predecessor is gone (review C9).
 func TestSuccessorFollowsALivePredecessorsRun(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	r, _ := j.Begin(meta)
@@ -337,6 +342,7 @@ func TestSuccessorFollowsALivePredecessorsRun(t *testing.T) {
 // Two daemons recording runs of one workspace at once (a successor and a draining predecessor)
 // must not lose each other's history rows (review C9).
 func TestTwoJournalsShareOneWorkspacesHistory(t *testing.T) {
+	t.Parallel()
 	j1, _, tmp := openTest(t, Options{})
 	j2, err := Open(j1.Root(), Options{OwnerAlive: func(Owner) bool { return true }})
 	if err != nil {
@@ -369,6 +375,7 @@ func TestTwoJournalsShareOneWorkspacesHistory(t *testing.T) {
 }
 
 func TestRetentionKeepsTheNewestAndDropsNoopsFirst(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{MaxRuns: 3, MaxAge: 48 * time.Hour})
 	meta := testMeta(tmp)
 	specs := []streamSpec{
@@ -404,6 +411,7 @@ func TestRetentionKeepsTheNewestAndDropsNoopsFirst(t *testing.T) {
 }
 
 func TestConcurrentRecorders(t *testing.T) {
+	t.Parallel()
 	j, _, tmp := openTest(t, Options{FlushInterval: time.Millisecond})
 	const workers, perWorker = 8, 6
 	var wg sync.WaitGroup
@@ -474,6 +482,7 @@ func TestConcurrentRecorders(t *testing.T) {
 }
 
 func TestDetailsPaging(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	r, _ := j.Begin(meta)
@@ -524,6 +533,7 @@ func TestDetailsPaging(t *testing.T) {
 }
 
 func TestDetailsAreWrittenLiveAndCapped(t *testing.T) {
+	t.Parallel()
 	j, _, tmp := openTest(t, Options{FlushInterval: 5 * time.Millisecond, MaxDetailsBytes: 4096})
 	meta := testMeta(tmp)
 	r, _ := j.Begin(meta)
@@ -556,6 +566,7 @@ func TestDetailsAreWrittenLiveAndCapped(t *testing.T) {
 }
 
 func TestFlakyAndSlowestTests(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	outcomes := []struct{ x, y protocol.TestOutcome }{
@@ -599,6 +610,7 @@ func TestFlakyAndSlowestTests(t *testing.T) {
 }
 
 func TestStepHistoryForTheEtaModel(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{StepHistoryRuns: 3})
 	meta := testMeta(tmp)
 	for i := 0; i < 8; i++ {
@@ -635,6 +647,7 @@ func TestStepHistoryForTheEtaModel(t *testing.T) {
 }
 
 func TestHoldAndSuspensionAreChargedToStepsInFlight(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	r, _ := j.Begin(meta)
@@ -669,6 +682,7 @@ func TestHoldAndSuspensionAreChargedToStepsInFlight(t *testing.T) {
 }
 
 func TestWorkspaceKey(t *testing.T) {
+	t.Parallel()
 	a, b := WorkspaceKey("/home/u/src/app"), WorkspaceKey("/home/u/other/app")
 	if a == b || !strings.HasPrefix(a, "app-") || WorkspaceKey("/home/u/src/app/") != a {
 		t.Errorf("%s %s", a, b)
@@ -679,6 +693,7 @@ func TestWorkspaceKey(t *testing.T) {
 }
 
 func TestShapeOf(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		req  *protocol.BuildRequest
 		want string
@@ -697,6 +712,7 @@ func TestShapeOf(t *testing.T) {
 // A step-history line torn by a crash must not swallow the next run's line, and a test-history
 // line too long to scan must not truncate the history when it is next rewritten (review C11).
 func TestHistoriesSurviveATornOrOverlongLine(t *testing.T) {
+	t.Parallel()
 	j, _, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	meta.LatestResults = "-"
@@ -738,6 +754,7 @@ func TestHistoriesSurviveATornOrOverlongLine(t *testing.T) {
 // record and results copy, but leaves the latest results file to the run that did something. A
 // cancelled run in which a step finished replaces it as any run does.
 func TestCancelledRunThatRanNothingKeepsTheLatestResults(t *testing.T) {
+	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
 	failing := simple(1, protocol.JobFailed)
@@ -779,6 +796,7 @@ func TestCancelledRunThatRanNothingKeepsTheLatestResults(t *testing.T) {
 // A settled recorder lets its cases go once the run is on disk: the daemon keeps settled jobs
 // (and their recorders) for late attachers, and each held every case of its run before.
 func TestASettledRecorderHoldsNoCases(t *testing.T) {
+	t.Parallel()
 	j, _, tmp := openTest(t, Options{})
 	var cases []protocol.TestResult
 	for i := 0; i < 50; i++ {
@@ -801,6 +819,7 @@ func TestASettledRecorderHoldsNoCases(t *testing.T) {
 // recorder's job-finished event returns; the tail is told the run and both paths, and a run it
 // has nothing for keeps the file as rendered.
 func TestResultsTailEndsTheFileAtSettle(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		status protocol.JobStatus

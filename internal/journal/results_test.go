@@ -68,6 +68,7 @@ func tc(container, name string, outcome protocol.TestOutcome, ms int64) protocol
 }
 
 func TestSuccessIsShortAndPointsAtDetails(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobSucceeded, []MemberRecord{member(".", "succeeded", 200, step("compile", "compile", "succeeded", 200))}, nil)
 	md := Render(r, nil, RenderOptions{DetailsPath: "/state/runs/3/details.jsonl", ResultsPath: "/ws/target/jk-results.md"})
 	if !strings.HasPrefix(md, "# jk results — OK") {
@@ -78,6 +79,7 @@ func TestSuccessIsShortAndPointsAtDetails(t *testing.T) {
 }
 
 func TestHeaderNamesCheckoutTriggerAndSession(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobSucceeded, nil, nil)
 	mustContain(t, render(r, nil), "\ncheckout: /ws · trigger: cli · jk 9.9\n")
 	r.Trigger, r.Session = "mcp", "claude-code 3f9a"
@@ -90,6 +92,7 @@ func TestHeaderNamesCheckoutTriggerAndSession(t *testing.T) {
 }
 
 func TestCompileErrorSurfacesFileLineAndSnippet(t *testing.T) {
+	t.Parallel()
 	d := diag(protocol.SeverityError, "core", "compile", "compile", "cannot find symbol")
 	d.Diagnostic.Location = &protocol.Location{File: "/ws/core/Foo.java", Line: 12, Col: 5}
 	d.Diagnostic.Snippet = &protocol.Snippet{Start: 11, Lines: []string{"    missing();", "    ^"}}
@@ -123,6 +126,7 @@ func whyOf(md string) string {
 }
 
 func TestVerbatimWhyLineCarriesTheWholeExplanation(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobFailed, []MemberRecord{member("app", "failed", 300, step("resolve", "resolve", "failed", 300))},
 		[]DiagRecord{diag(protocol.SeverityError, "app", "resolve", "verbatim", resolveExplanation)})
 	why := whyOf(render(r, nil))
@@ -135,6 +139,7 @@ func TestVerbatimWhyLineCarriesTheWholeExplanation(t *testing.T) {
 }
 
 func TestLongExplanationLineWrapsUnderItsRail(t *testing.T) {
+	t.Parallel()
 	chain := "  \u2502 " + strings.Repeat("org.example.group:an-artifact-with-a-long-name 1.0.0 depends on ", 3) + "org.example:leaf [1.0,2.0)"
 	r := record(protocol.JobFailed, nil, []DiagRecord{diag(protocol.SeverityError, "app", "resolve", "verbatim", "\u203c Cannot resolve dependencies:\n"+chain+"\n")})
 	why := whyOf(render(r, nil))
@@ -152,6 +157,7 @@ func TestLongExplanationLineWrapsUnderItsRail(t *testing.T) {
 }
 
 func TestUnbreakableTokenInWrappedRemainderIsWrittenWhole(t *testing.T) {
+	t.Parallel()
 	url := "https://repo.example.org/maven2/" + strings.Repeat("segment/", 20) + "artifact-1.0.0.pom"
 	line := "  \u2502 Resolution budget exceeded: no decision advanced for 120 s while reading the dependencies of" +
 		" org.slf4j:slf4j-api:jar:@2.0.18 (after 113 completed); waiting on " + url + " (120 s)"
@@ -175,6 +181,7 @@ func TestUnbreakableTokenInWrappedRemainderIsWrittenWhole(t *testing.T) {
 }
 
 func TestLauncherFailureIsAFailedStepNotARedTest(t *testing.T) {
+	t.Parallel()
 	msg := "test discovery exited 70 before any test ran — the test engine failed to discover tests\n" +
 		"engine: junit-jupiter\n\nFix: `jk why org.junit.jupiter:junit-jupiter-api` names who asked for each version"
 	d := diag(protocol.SeverityError, "app", "test", "test-launcher", msg)
@@ -187,6 +194,7 @@ func TestLauncherFailureIsAFailedStepNotARedTest(t *testing.T) {
 }
 
 func TestTestFailureUsesIdentityAndStack(t *testing.T) {
+	t.Parallel()
 	d := diag(protocol.SeverityError, "core", "test", "test-failure", "expected: <1> but was: <2>")
 	d.Diagnostic.Exception = "org.opentest4j.AssertionFailedError"
 	d.Diagnostic.Test = &protocol.TestID{Container: []string{"com.acme.FooTest"}, Case: "bar"}
@@ -200,6 +208,7 @@ func TestTestFailureUsesIdentityAndStack(t *testing.T) {
 }
 
 func TestTestStepFarLongerThanItsTestsShowsBesideTheirTime(t *testing.T) {
+	t.Parallel()
 	tr := cases("app", "test", tc("com.acme.WebTest", "a()", protocol.TestPassed, 1000), tc("com.acme.DbTest", "b()", protocol.TestPassed, 1600))
 	slow := StepRecord{Step: "test", Status: "succeeded", DurationMs: 27300, Tests: true}
 	fast := StepRecord{Step: "test", Status: "succeeded", DurationMs: 3100, Tests: true}
@@ -210,6 +219,7 @@ func TestTestStepFarLongerThanItsTestsShowsBesideTheirTime(t *testing.T) {
 }
 
 func TestTestDetailsFoldContainerTableAndSkipDiagDuplicate(t *testing.T) {
+	t.Parallel()
 	fail := tc("com.acme.FooTest", "bar()", protocol.TestFailed, 12)
 	fail.Message, fail.Stack = "expected: <1> but was: <2>", "at com.acme.FooTest.bar(FooTest.java:9)"
 	tr := cases("core", "test", fail, tc("com.acme.FooTest", "ok()", protocol.TestPassed, 4), tc("com.acme.other.BarTest", "pending()", protocol.TestSkipped, 0))
@@ -223,6 +233,7 @@ func TestTestDetailsFoldContainerTableAndSkipDiagDuplicate(t *testing.T) {
 }
 
 func TestMemoryWaitAndHeapRetryNamedOncePerStep(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobSucceeded, nil, []DiagRecord{
 		diag(protocol.SeverityWarning, "", "test", "memory-wait", "waited 12s for memory"),
 		diag(protocol.SeverityWarning, "", "test", "memory-wait", "waited 1s for memory"),
@@ -237,6 +248,7 @@ func TestMemoryWaitAndHeapRetryNamedOncePerStep(t *testing.T) {
 }
 
 func TestWarningsAndCancelledShowUp(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobCancelled, nil, []DiagRecord{diag(protocol.SeverityWarning, "", "compile", "compile", "deprecated API")})
 	r.Job, r.Commit = 7, "abc123"
 	md := render(r, nil)
@@ -248,6 +260,7 @@ func TestWarningsAndCancelledShowUp(t *testing.T) {
 }
 
 func TestLockNotesHaveTheirOwnSectionApartFromTheWarningsCap(t *testing.T) {
+	t.Parallel()
 	var ds []DiagRecord
 	for i := 0; i < maxWarnings+5; i++ {
 		ds = append(ds, diag(protocol.SeverityWarning, ".", "resolve", "lock-override", fmt.Sprintf("com.foo:m%d 1.0: tests use the main version", i)))
@@ -262,6 +275,7 @@ func TestLockNotesHaveTheirOwnSectionApartFromTheWarningsCap(t *testing.T) {
 }
 
 func TestLongWarningIsCappedOnOneLine(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("org.example:bom-a:1.0 wins over org.example:bom-b:1.0 on 9 members:")
 	for i := 0; i < 9; i++ {
@@ -282,6 +296,7 @@ func TestLongWarningIsCappedOnOneLine(t *testing.T) {
 }
 
 func TestExtraErrorsAreCapped(t *testing.T) {
+	t.Parallel()
 	var ds []DiagRecord
 	for i := 0; i < 50; i++ {
 		ds = append(ds, diag(protocol.SeverityError, "", "compile", "compile", fmt.Sprintf("e%d", i)))
@@ -294,6 +309,7 @@ func TestExtraErrorsAreCapped(t *testing.T) {
 }
 
 func TestSingleFailureInLargeSuiteIsNotAHundredPercent(t *testing.T) {
+	t.Parallel()
 	rs := []protocol.TestResult{tc("com.acme.FooTest", "boom()", protocol.TestFailed, 1)}
 	for i := 0; i < 200; i++ {
 		rs = append(rs, tc("com.acme.FooTest", fmt.Sprintf("ok%d()", i), protocol.TestPassed, 1))
@@ -305,6 +321,7 @@ func TestSingleFailureInLargeSuiteIsNotAHundredPercent(t *testing.T) {
 }
 
 func TestTestStepCrashIsNotACleanHundredPercent(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobFailed, []MemberRecord{member("web", "failed", 80, StepRecord{Step: "test", Status: "failed", DurationMs: 44, Tests: true})},
 		[]DiagRecord{diag(protocol.SeverityError, "web", "test", "exception", `Illegal char <:> at index 24: C:\a\bin C:\b\bin`)})
 	md := render(r, cases("web", "test", tc("com.acme.FooTest", "ok()", protocol.TestPassed, 4)))
@@ -316,6 +333,7 @@ func TestTestStepCrashIsNotACleanHundredPercent(t *testing.T) {
 }
 
 func TestWorkspaceFailedMemberIsListed(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobFailed, []MemberRecord{
 		member("core", "failed", 80, step("compile", "compile", "failed", 80)),
 		member("app", "succeeded", 20, step("compile", "compile", "succeeded", 20)),
@@ -325,12 +343,14 @@ func TestWorkspaceFailedMemberIsListed(t *testing.T) {
 }
 
 func TestFailedRunWithNoStepsStillNamesTheExit(t *testing.T) {
+	t.Parallel()
 	md := render(record(protocol.JobFailed, nil, nil), nil)
 	mustContain(t, md, "**exit 1**", "- failed (exit 1)")
 	mustNotContain(t, md, "**100%**", "## Failed steps")
 }
 
 func TestFailedRunWithNoFailedStepNamesItsRunLevelErrorElseItsWarning(t *testing.T) {
+	t.Parallel()
 	wait := diag(protocol.SeverityWarning, ".", "test", "memory-wait", "waited 1s")
 	dropped := diag(protocol.SeverityWarning, ".", "test", "tag-excluded", "dropped")
 	verdict := diag(protocol.SeverityError, "", "", "run-error", "no test containers matched")
@@ -345,6 +365,7 @@ func TestFailedRunWithNoFailedStepNamesItsRunLevelErrorElseItsWarning(t *testing
 }
 
 func TestCachedStepsDoNotBuryAFailedStep(t *testing.T) {
+	t.Parallel()
 	var steps []StepRecord
 	for i := 0; i < 45; i++ {
 		steps = append(steps, step(fmt.Sprintf("compile-%d", i), "compile", "cached", 0))
@@ -356,6 +377,7 @@ func TestCachedStepsDoNotBuryAFailedStep(t *testing.T) {
 }
 
 func TestPassingTestsDoNotGreenAFailedCompile(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobFailed, []MemberRecord{member("core", "failed", 80, step("compile", "compile", "failed", 80))}, nil)
 	md := render(r, cases("core", "test", tc("com.acme.FooTest", "ok()", protocol.TestPassed, 4)))
 	mustContain(t, md, "**exit 1**", "- `core` `compile` failed", "Recorded tests passed", "Tests: 1 passed (1 total)")
@@ -363,6 +385,7 @@ func TestPassingTestsDoNotGreenAFailedCompile(t *testing.T) {
 }
 
 func TestStoppedStepsAndMembersInAFailedRun(t *testing.T) {
+	t.Parallel()
 	r := record(protocol.JobFailed, []MemberRecord{
 		member("a", "failed", 80, step("compile", "compile", "failed", 80)),
 		member("b", "cancelled", 70, step("test", "test", "cancelled", 70)),
@@ -376,6 +399,7 @@ func TestStoppedStepsAndMembersInAFailedRun(t *testing.T) {
 }
 
 func TestGuardsSection(t *testing.T) {
+	t.Parallel()
 	clean := record(protocol.JobSucceeded, []MemberRecord{member(".", "succeeded", 1, step("guard", "", "succeeded", 1), step("guard-docs", "", "cached", 0))}, nil)
 	mustContain(t, render(clean, nil), "## Guards\n\nGuards: clean · 2 checks (1 cached)\n")
 	g := diag(protocol.SeverityError, ".", "guard", "no-sleep", "src/A.java: Thread.sleep in a test\n  Why: sleeps make tests slow\n  Instead: use a clock")
@@ -387,6 +411,7 @@ func TestGuardsSection(t *testing.T) {
 }
 
 func TestIncompleteRecord(t *testing.T) {
+	t.Parallel()
 	r := record("", []MemberRecord{member("lib", "", 0, StepRecord{Step: "compile", Status: StatusInterrupted, DurationMs: 0})}, nil)
 	r.State, r.IncompleteReason = StateIncomplete, "the daemon stopped before the job finished"
 	md := render(r, nil)
@@ -400,6 +425,7 @@ func TestIncompleteRecord(t *testing.T) {
 }
 
 func TestTokensLineSizesTheWholeFile(t *testing.T) {
+	t.Parallel()
 	md := render(record(protocol.JobSucceeded, nil, nil), nil)
 	i := strings.Index(md, tokensLabel)
 	var n int
@@ -410,6 +436,7 @@ func TestTokensLineSizesTheWholeFile(t *testing.T) {
 }
 
 func TestByteBudgetCutsHonestly(t *testing.T) {
+	t.Parallel()
 	var ds []DiagRecord
 	for i := 0; i < 200; i++ {
 		d := diag(protocol.SeverityError, "core", "compile", "compile", fmt.Sprintf("error %d: %s", i, strings.Repeat("x", 1500)))
@@ -438,6 +465,7 @@ func TestByteBudgetCutsHonestly(t *testing.T) {
 }
 
 func TestFmtDuration(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		ms   int64
 		want string
@@ -449,6 +477,7 @@ func TestFmtDuration(t *testing.T) {
 }
 
 func TestClipStackKeepsTheTestFrame(t *testing.T) {
+	t.Parallel()
 	var lines []string
 	lines = append(lines, "AssertionError: boom")
 	for i := 0; i < 40; i++ {
@@ -465,6 +494,7 @@ func TestClipStackKeepsTheTestFrame(t *testing.T) {
 // What a person sees only under -v (notes, notice and info diagnostics) an agent reads in the
 // results file whatever the flags: the human gate never thins the agent channel.
 func TestNotesSectionKeepsWhatHumansSeeOnlyUnderVerbose(t *testing.T) {
+	t.Parallel()
 	ds := []DiagRecord{
 		diag(protocol.SeverityInfo, ".", "test", "test-runtime", "tests run on runtime-25: app"),
 		diag(protocol.SeverityNotice, ".", "guard", "guards", "3 rules, all clean\nsecond line"),

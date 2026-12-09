@@ -155,6 +155,7 @@ func golden(t *testing.T, name string, got string) {
 }
 
 func TestGoldenStreams(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, stream string
 		meta         func(*Meta)

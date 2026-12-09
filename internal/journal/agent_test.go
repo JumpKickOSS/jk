@@ -15,6 +15,7 @@ func diagAt(member, step, file string, line, col int, msg string) DiagRecord {
 }
 
 func TestAgentVerdict(t *testing.T) {
+	t.Parallel()
 	ws := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(ws, "calc"), 0o755); err != nil {
 		t.Fatal(err)
@@ -128,6 +129,7 @@ func TestAgentVerdict(t *testing.T) {
 }
 
 func TestAgentProblems(t *testing.T) {
+	t.Parallel()
 	r := &Record{Workspace: "/w", Verb: "build", State: StateFinished, Status: protocol.JobFailed}
 	if got := AgentProblems(r, nil, "", 0); got != "0 diagnostics\n" {
 		t.Errorf("clean run: %q", got)
@@ -153,6 +155,7 @@ func TestAgentProblems(t *testing.T) {
 }
 
 func TestFrameLocus(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"at app.Main.run(Main.java:12)":           "Main.java:12",
 		"/home/u/w/calc/calc_test.go:17 +0x1d":    "/home/u/w/calc/calc_test.go:17",
