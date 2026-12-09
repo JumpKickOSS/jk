@@ -321,13 +321,16 @@ func (c *client) cmdTemplateList(ctx context.Context, inv *args.Invocation) int 
 		w = max(w, len(t.ID))
 	}
 	// A description is cut to the line (-O jsonl carries it whole).
-	cols, more := c.textWidth(d), tui.GlyphEllipsis
+	cols, room := c.textWidth(d), c.textWidth(d)
 	if !con.OutTheme().ANSI {
-		more = "..."
+		room -= 2 // plain output spells the ellipsis "..."
 	}
 	for _, t := range r.Templates {
 		line := fmt.Sprintf("  %s  %-8s %s", padRight(t.ID, w), t.Language, t.Description)
-		con.Out(term.Truncate(line, cols, more))
+		if term.Columns(line) > cols {
+			line = term.Truncate(line, room, tui.GlyphEllipsis)
+		}
+		con.Out(line)
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Templates", fmt.Sprintf("%d templates (jk new -t <id>)", len(r.Templates))))
 	return tui.ExitOK
