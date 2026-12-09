@@ -20,9 +20,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,19 +32,32 @@ import org.junit.jupiter.api.io.TempDir;
 class CasPrewriterTest {
 
     /**
+     * What the watch does for a file event naming {@code path}, driven by hand: the event, then the
+     * two ticks after which a file that held still is hashed and its blob copied into the CAS. The
+     * process's one watcher thread serves every compile in the test JVM, so how soon it gets to a
+     * real event depends on the machine's load; driving the event makes the ingest a precondition
+     * the test asserts rather than a race it waits on. The real watch may handle the same event as
+     * well, which does no harm: the steps are synchronized and idempotent.
+     */
+    private static void ingest(CasPrewriter prewriter, Path path) {
+        prewriter.observeForTest(path);
+        prewriter.settleForTest();
+        prewriter.settleForTest();
+    }
+
+    /**
      * The watcher's only externally observable effect: a file that held still for a tick is hashed
      * and its blob copied into the CAS. Two tests ({@code finish_uses_latest_content_...}, {@code
      * finish_rehashes_when_content_changes_...}) exercise a rewrite <em>after</em> pre-processing
      * and would pass unchanged if pre-processing never happened, because {@code finish}
-     * content-hashes regardless; waiting on the blob makes the precondition an assertion.
+     * content-hashes regardless; checking the blob makes the precondition an assertion.
      */
-    private static void awaitPreprocessed(Cas cas, String... contents) throws InterruptedException {
+    private static void assertIngested(Cas cas, String... contents) {
         for (String content : contents) {
             String hex = Hashing.sha256Hex(content.getBytes());
-            Await.until(
-                    Duration.ofSeconds(15),
-                    () -> Files.exists(cas.pathFor(hex)),
-                    () -> "the prewriter never ingested " + content + " (sha " + hex + ")");
+            assertThat(cas.pathFor(hex))
+                    .as("the prewriter ingested " + content + " before finish")
+                    .exists();
         }
     }
 
@@ -79,9 +94,9 @@ class CasPrewriterTest {
 
         CasPrewriter prewriter = CasPrewriter.watching(cas, classes);
         try {
-            Files.writeString(classes.resolve("A.class"), "AAAAAA");
-            Files.writeString(classes.resolve("B.class"), "BBBBBB");
-            awaitPreprocessed(cas, "AAAAAA", "BBBBBB");
+            ingest(prewriter, Files.writeString(classes.resolve("A.class"), "AAAAAA"));
+            ingest(prewriter, Files.writeString(classes.resolve("B.class"), "BBBBBB"));
+            assertIngested(cas, "AAAAAA", "BBBBBB");
         } finally {
             Map<String, String> outputs = prewriter.finish();
             assertThat(outputs).containsKeys("A.class", "B.class");
@@ -121,8 +136,8 @@ class CasPrewriterTest {
         CasPrewriter prewriter = CasPrewriter.watching(cas, classes);
         try {
             Path file = classes.resolve("Mut.class");
-            Files.writeString(file, "first-version");
-            awaitPreprocessed(cas, "first-version");
+            ingest(prewriter, Files.writeString(file, "first-version"));
+            assertIngested(cas, "first-version");
             // Now mutate the file — the recorded snapshot will mismatch
             // current state, so finish should re-hash.
             Files.writeString(file, "second-version-longer");
@@ -222,15 +237,24 @@ class CasPrewriterTest {
         CasPrewriter prewriter = CasPrewriter.watching(cas, classes);
         Map<String, String> outputs;
         try {
+            assertThat(prewriter.watchedForTest())
+                    .as("the directories the start walk watches")
+                    .contains(classes.toAbsolutePath(), classes.resolve("pkg").toAbsolutePath());
             // Each file is ingested before the next is written, so the compile spans many ticks.
             for (int i = 0; i < 5; i++) {
-                Files.writeString(classes.resolve("pkg/C" + i + ".class"), "class " + i);
-                awaitPreprocessed(cas, "class " + i);
+                ingest(prewriter, Files.writeString(classes.resolve("pkg/C" + i + ".class"), "class " + i));
+                assertIngested(cas, "class " + i);
             }
-            // A package directory the compiler creates mid-compile is watched too.
-            Files.createDirectories(classes.resolve("fresh/sub"));
-            Files.writeString(classes.resolve("fresh/sub/D.class"), "class D");
-            awaitPreprocessed(cas, "class D");
+            // A package directory the compiler creates mid-compile, nested and already holding a
+            // file when its event arrives: the directory is watched, its subtree read.
+            Path fresh = classes.resolve("fresh");
+            Files.createDirectories(fresh.resolve("sub"));
+            Files.writeString(fresh.resolve("sub/D.class"), "class D");
+            ingest(prewriter, fresh);
+            assertThat(prewriter.watchedForTest())
+                    .as("the directories watched once the new package's event is handled")
+                    .contains(fresh.toAbsolutePath(), fresh.resolve("sub").toAbsolutePath());
+            assertIngested(cas, "class D");
         } finally {
             outputs = prewriter.finish();
         }
@@ -241,8 +265,14 @@ class CasPrewriterTest {
                 .isEqualTo(2);
     }
 
-    /** Compiles in flight at once share one watcher thread rather than starting one each. */
+    /**
+     * Compiles in flight at once share one watcher thread rather than starting one each, and that
+     * thread ingests for all of them from real file events. The one thread serves every compile in
+     * the test JVM, so on a loaded machine it can be tens of seconds behind; what is asserted is
+     * that it gets there, not how soon, so the wait is generous and the method's limit above it.
+     */
     @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
     void compiles_in_flight_share_one_thread(@TempDir Path tempDir) throws Exception {
         Cas cas = new Cas(tempDir.resolve("cas"));
         List<CasPrewriter> open = new ArrayList<>();
@@ -252,7 +282,13 @@ class CasPrewriterTest {
                 open.add(CasPrewriter.watching(cas, classes));
                 Files.writeString(classes.resolve("A.class"), "module " + i);
             }
-            awaitPreprocessed(cas, "module 0", "module 1", "module 2");
+            for (String content : List.of("module 0", "module 1", "module 2")) {
+                String hex = Hashing.sha256Hex(content.getBytes());
+                Await.until(
+                        Duration.ofMinutes(2),
+                        () -> Files.exists(cas.pathFor(hex)),
+                        () -> "the watcher thread never ingested " + content + " (sha " + hex + ")");
+            }
             long threads = Thread.getAllStackTraces().keySet().stream()
                     .filter(t -> t.isAlive() && CasPrewriter.THREAD_NAME.equals(t.getName()))
                     .count();

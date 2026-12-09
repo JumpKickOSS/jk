@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -22,6 +23,10 @@ import org.junit.jupiter.api.io.TempDir;
  * them. Successive generations of a compile key name the same per-file outputs, so a real cache
  * makes tens of references per blob; here a quarter million references to a thousand blobs are
  * pruned inside a 24 MiB heap, where a string per reference would need well over that.
+ *
+ * <p>The heap is the property, not the time: a forked JVM reads 22 MB of key records, which takes
+ * seconds alone and has taken half a minute on a loaded machine. The fork's wait and the method's
+ * limit are minutes, set well above that, so only a fork that hangs fails on time.
  */
 class ActionCachePruneHeapTest {
 
@@ -29,6 +34,7 @@ class ActionCachePruneHeapTest {
     private static final int KEYS = 250;
 
     @Test
+    @Timeout(value = 5, unit = TimeUnit.MINUTES)
     void a_quarter_million_output_references_are_pruned_inside_a_24_mib_heap(@TempDir Path root) throws Exception {
         seed(root);
         Path log = root.resolve("fork.log");
@@ -44,7 +50,7 @@ class ActionCachePruneHeapTest {
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile())
                 .start();
-        boolean done = fork.waitFor(2, TimeUnit.MINUTES);
+        boolean done = fork.waitFor(4, TimeUnit.MINUTES);
         if (!done) fork.destroyForcibly();
         String out = Files.readString(log, StandardCharsets.UTF_8);
         assertThat(done).as("fork finished: " + out).isTrue();

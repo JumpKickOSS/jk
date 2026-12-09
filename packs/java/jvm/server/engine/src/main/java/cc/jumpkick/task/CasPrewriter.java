@@ -17,6 +17,7 @@ import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -140,9 +141,21 @@ public final class CasPrewriter implements AutoCloseable {
         keys.clear();
     }
 
-    /** Test seam: what a file event naming {@code file} does, without a watch service. */
-    synchronized void observeForTest(Path file) {
-        PathUtil.stat(file).ifPresent(attrs -> offer(file, attrs));
+    /**
+     * Test seam: what a create or modify event naming {@code path} does, without waiting on the watch
+     * service: a file is queued, a directory is watched and its subtree read.
+     */
+    void observeForTest(Path path) {
+        changed(path);
+    }
+
+    /** Test seam: the directories this prewriter watches. */
+    Set<Path> watchedForTest() {
+        Set<Path> dirs = new HashSet<>();
+        for (WatchKey key : keys) {
+            if (key.watchable() instanceof Path dir) dirs.add(dir);
+        }
+        return dirs;
     }
 
     /** Test seam: one settle tick; a file seen by two ticks in a row is hashed. */
@@ -157,7 +170,7 @@ public final class CasPrewriter implements AutoCloseable {
 
     // --- on the watcher thread --------------------------------------------
 
-    /** A file event under {@code dir}: queue the file, or watch and scan a directory that appeared. */
+    /** A file event under {@code dir}: a delete forgets the path, any other event is a change to it. */
     private synchronized void onEvent(Path dir, WatchEvent<?> event) {
         if (!running || event.kind() == StandardWatchEventKinds.OVERFLOW) return;
         if (!(event.context() instanceof Path name)) return;
@@ -167,6 +180,12 @@ public final class CasPrewriter implements AutoCloseable {
             processed.remove(child);
             return;
         }
+        changed(child);
+    }
+
+    /** {@code child} was created or written: queue a file, or watch and scan a directory that appeared. */
+    private synchronized void changed(Path child) {
+        if (!running) return;
         Optional<BasicFileAttributes> attrs = PathUtil.stat(child);
         if (attrs.isEmpty()) return;
         if (attrs.get().isDirectory()) {
