@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -136,6 +137,152 @@ func TestListingTestsAreCachedOnTheNamesAndTheValuesRead(t *testing.T) {
 	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=2", "JKD_LISTED_MORE=x")
 	did, _ = b.build()
 	expect(t, "a variable newly set (the names moved)", did, map[string]string{"test": "ran"})
+}
+
+const enumeratingTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class EnumeratingTest {
+    @Test
+    void readsEveryVariable() {
+        StringBuilder all = new StringBuilder();
+        for (Map.Entry<String, String> e : System.getenv().entrySet()) all.append(e.getKey()).append(e.getValue());
+        assertNotEquals(0, all.length());
+    }
+}
+`
+
+// programTest is a suite that starts prog (an absolute path, or one relative to the directory the
+// tests run in) and sh (a bare name, found on the PATH), as IntelliJ's IDE starts /sbin/ldconfig.
+func programTest(prog string) string {
+	return `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class ProgramTest {
+    @Test
+    void startsAProgramByItsPath() throws Exception {
+        assertEquals(0, new ProcessBuilder("` + prog + `").inheritIO().start().waitFor());
+    }
+
+    @Test
+    void startsAProgramByName() throws Exception {
+        assertEquals(0, new ProcessBuilder("sh", "-c", "exit 0").inheritIO().start().waitFor());
+    }
+}
+`
+}
+
+// TestTestResultsKeyTheWholeEnvironmentWhenTheyMust (JK-8BWDB): the suites whose key is the whole
+// environment or a program they start, each a row of builds on one builder. A suite that reads
+// every variable's name and value replays while the environment is unchanged and runs again when
+// any variable is set, unset or changes value; the first environment back replays the first
+// result. A suite whose tests start programs is keyed on each program's file (by content; a bare
+// name by the PATH search that found it) and on the whole environment the program saw, and says
+// nothing about not being cached. A suite that starts a program by a path relative to the directory
+// it ran in, which jk cannot tell apart from another of that name, is never cached, and each run
+// says why once.
+func TestTestResultsKeyTheWholeEnvironmentWhenTheyMust(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the programs are shell scripts")
+	}
+	f := setup(t)
+	type step struct {
+		what string
+		env  []string
+		// before runs ahead of the build (dir is the member's).
+		before func(t *testing.T, dir string)
+		want   string // what the test action did: ran, cached or failed
+	}
+	prog := filepath.Join(t.TempDir(), "tool")
+	writeProg := func(path, body string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(dir, path)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rows := []struct {
+		name, class, source string
+		steps               []step
+		// uncacheable: every run says once that the results are not cached, and why (this text);
+		// otherwise no run says it.
+		uncacheable string
+	}{
+		{name: "every variable read", class: "EnumeratingTest", source: enumeratingTest, steps: []step{
+			{what: "first", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "ran"},
+			{what: "unchanged", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "cached"},
+			{what: "a value moved", env: []string{"JKD_E_A=1", "JKD_E_B=2"}, want: "ran"},
+			{what: "unchanged again", env: []string{"JKD_E_A=1", "JKD_E_B=2"}, want: "cached"},
+			{what: "a variable newly set", env: []string{"JKD_E_A=1", "JKD_E_B=2", "JKD_E_C=x"}, want: "ran"},
+			{what: "a variable unset", env: []string{"JKD_E_A=1", "JKD_E_C=x"}, want: "ran"},
+			{what: "the first environment back", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "cached"},
+		}},
+		{name: "programs started", class: "ProgramTest", source: programTest(prog), steps: []step{
+			{what: "first", env: []string{"JKD_E_A=1"}, before: writeProg(prog, "#!/bin/sh\nexit 0\n"), want: "ran"},
+			{what: "unchanged", env: []string{"JKD_E_A=1"}, want: "cached"},
+			{what: "a variable the program could see newly set", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "ran"},
+			{what: "unchanged again", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "cached"},
+			{what: "the program's file changed", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, before: writeProg(prog, "#!/bin/sh\n# another program\nexit 0\n"), want: "ran"},
+			{what: "unchanged after the change", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "cached"},
+		}},
+		{name: "a program jk cannot identify", class: "ProgramTest", source: programTest("bin/tool"), uncacheable: "which jk cannot identify", steps: []step{
+			{what: "first", env: []string{"JKD_E_A=1"}, before: writeProg("bin/tool", "#!/bin/sh\nexit 0\n"), want: "ran"},
+			{what: "unchanged", env: []string{"JKD_E_A=1"}, want: "ran"},
+			{what: "unchanged again", env: []string{"JKD_E_A=1"}, want: "ran"},
+		}},
+	}
+	// One member and one builder, like a resident jkd: each row replaces the last one's test class.
+	dir := fixture(t)
+	b := newBuilder(t, f, dir)
+	base := []string{}
+	for _, kv := range f.env() {
+		if !strings.HasPrefix(kv, "JKD_") {
+			base = append(base, kv)
+		}
+	}
+	last := ""
+	for _, row := range rows {
+		if last != "" {
+			if err := os.Remove(filepath.Join(dir, "src/test/java/com/example/"+last+".java")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		last = row.class
+		write(t, filepath.Join(dir, "src/test/java/com/example/"+row.class+".java"), row.source)
+		for i, s := range row.steps {
+			if s.before != nil {
+				s.before(t, dir)
+			}
+			b.jobEnv = append(slices.Clone(base), s.env...)
+			did, _ := b.build()
+			expect(t, fmt.Sprintf("%s, build %d, %s (%v)", row.name, i+1, s.what, s.env), did, map[string]string{"test": s.want})
+			var said []string
+			for _, dg := range b.diagnostics() {
+				if dg.Code == "java:test-not-cached" {
+					said = append(said, dg.Message)
+				}
+			}
+			switch {
+			case row.uncacheable == "" && len(said) > 0:
+				t.Errorf("%s, build %d, %s: says the results are not cached: %q", row.name, i+1, s.what, said)
+			case row.uncacheable != "" && (len(said) != 1 || !strings.Contains(said[0], row.uncacheable)):
+				t.Errorf("%s, build %d, %s: says %q, want once that the results are not cached, %q", row.name, i+1, s.what, said, row.uncacheable)
+			}
+		}
+	}
 }
 
 const jdkTest = `package com.example;
