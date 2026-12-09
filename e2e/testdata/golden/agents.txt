@@ -2,32 +2,36 @@
 exit 0
 -- stdout
 
-jk: + Agents > Wired claude, cursor, agy, codex, copilot (10 files)
+jk: + Agents > Wired claude, cursor, vscode, gemini, opencode, agy, codex, copilot, windsurf, zed, cline, kilo, continue, kiro (22 files)
   note: Agents ignore AGENTS.md and .mcp.json until you trust this folder
   note: Claude Code may run jk's read, build, test and code verbs unasked
   note: Codex reads .codex/ once trusted; review a new hook in /hooks
   note: Copilot CLI keeps MCP servers in your home: jk agents -g registers jk
+  note: Windsurf keeps MCP servers in your home: jk agents -g registers jk
+  note: Cline keeps MCP servers in your home: jk agents -g registers jk
 
 == ansi: jk agents
 exit 0
 -- stdout
 
-\e[38;2;255;255;255;48;2;0;125;73m ✓ Agents  \e[0m Already wired: claude, cursor, agy, codex, copilot
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Agents  \e[0m Already wired: claude, cursor, vscode, gemini, opencode, agy, codex, copilot, windsurf, zed, cline, kilo, continue, kiro
   \e[38;2;84;110;122mnote: \e[0mAgents ignore AGENTS.md and .mcp.json until you trust this folder
   \e[38;2;84;110;122mnote: \e[0mClaude Code may run jk's read, build, test and code verbs unasked
   \e[38;2;84;110;122mnote: \e[0mCodex reads .codex/ once trusted; review a new hook in /hooks
   \e[38;2;84;110;122mnote: \e[0mCopilot CLI keeps MCP servers in your home: jk agents -g registers jk
+  \e[38;2;84;110;122mnote: \e[0mWindsurf keeps MCP servers in your home: jk agents -g registers jk
+  \e[38;2;84;110;122mnote: \e[0mCline keeps MCP servers in your home: jk agents -g registers jk
 
 == plain -q: jk agents --no-ansi -q
 exit 0
 -- stdout
 
-jk: + Agents > Already wired: claude, cursor, agy, codex, copilot
+jk: + Agents > Already wired: claude, cursor, vscode, gemini, opencode, agy, codex, copilot, windsurf, zed, cline, kilo, continue, kiro
 
 == jsonl: jk agents -O jsonl
 exit 0
 -- stdout
-{"notes":["Agents ignore AGENTS.md and .mcp.json until you trust this folder","Claude Code may run jk's read, build, test and code verbs unasked","Codex reads .codex/ once trusted; review a new hook in /hooks","Copilot CLI keeps MCP servers in your home: jk agents -g registers jk"],"root":"<DIR>","schema":1,"type":"agents","wired":["claude","cursor","agy","codex","copilot"]}
+{"notes":["Agents ignore AGENTS.md and .mcp.json until you trust this folder","Claude Code may run jk's read, build, test and code verbs unasked","Codex reads .codex/ once trusted; review a new hook in /hooks","Copilot CLI keeps MCP servers in your home: jk agents -g registers jk","Windsurf keeps MCP servers in your home: jk agents -g registers jk","Cline keeps MCP servers in your home: jk agents -g registers jk"],"root":"<DIR>","schema":1,"type":"agents","wired":["claude","cursor","vscode","gemini","opencode","agy","codex","copilot","windsurf","zed","cline","kilo","continue","kiro"]}
 == plain: jk wrapper --no-ansi
 exit 0
 -- stdout

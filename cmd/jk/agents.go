@@ -94,6 +94,14 @@ func (c *client) present() []string {
 	return out
 }
 
+// fileCount is n files in words: "1 file", "10 files".
+func fileCount(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
+}
+
 // onPath reports whether name is a runnable file in a directory of path.
 func onPath(name, path, pathext string) bool { return lookPath(name, path, pathext) != "" }
 
@@ -174,7 +182,7 @@ func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
 	if wired == "" {
 		wired = "AGENTS.md only"
 	}
-	files := fmt.Sprintf(" (%d files)", len(r.Changes))
+	files := " (" + fileCount(len(r.Changes)) + ")"
 	msg := ""
 	switch {
 	case remove && len(r.Changes) == 0:

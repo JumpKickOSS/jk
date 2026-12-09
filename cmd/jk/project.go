@@ -228,7 +228,7 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 		}
 		return tui.ExitOK
 	}
-	msg := fmt.Sprintf("Applied template %s (%d files) → %s", r.Template, len(r.Files), rel)
+	msg := fmt.Sprintf("Applied template %s (%s) → %s", r.Template, fileCount(len(r.Files)), rel)
 	chip := "New Project"
 	if r.Workspace != "" {
 		chip = "New Member"
@@ -253,7 +253,7 @@ func wiredSummary(t tui.Theme, w *protocol.AgentsSetupResult, verbose bool) []st
 	if who == "" {
 		who = "AGENTS.md only"
 	}
-	out := []string{fmt.Sprintf("  agents: %s %s", who, t.Dim(fmt.Sprintf("(%d files)", len(w.Changes))))}
+	out := []string{fmt.Sprintf("  agents: %s %s", who, t.Dim("("+fileCount(len(w.Changes))+")"))}
 	if verbose {
 		for _, ch := range w.Changes {
 			out = append(out, t.Dim(fmt.Sprintf("    %s %s", ch.Change, ch.File)))
