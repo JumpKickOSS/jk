@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graphask"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol/graphwire"
@@ -136,6 +137,55 @@ func TestTestsCompileDuringTheFirstIndex(t *testing.T) {
 	}
 	if n := len(jobs.submits()); n != 1 {
 		t.Errorf("%d builds, want 1", n)
+	}
+}
+
+// The compile a first question starts during its first index builds the members the question
+// touches first, as a compile a later question starts does (TestTestCompilesQuestionMembersFirst):
+// m's test spells run, the question's name; n (no build planned it) follows in a second build.
+// The view adopts the early run with the question's members before it is released.
+func TestTestsCompileEarlyQuestionMembersFirst(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		indexed bool // the graph indexed before the question: the run starts from the view
+	}{
+		{"first index", false},
+		{"indexed", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := builtWorkspace(t, map[string]string{
+				"m/src/test/AT.java": "package p;\nclass AT {\n  void t() { new A().run(); }\n}\n",
+				"n/src/N.java":       "package q;\nclass N {}\n",
+			})
+			jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+			var log syncBuffer
+			g, tc := earlyGraphs(t, src, jobs, &log)
+			if c.indexed {
+				g.tests = nil
+				if _, err := g.view(context.Background(), src.root, nil); err != nil {
+					t.Fatal(err)
+				}
+				g.tests = tc
+			}
+			ctx := graphask.With(context.Background(), graphask.Ask{Names: []string{"run"}})
+			if _, err := g.view(ctx, src.root, nil); err != nil {
+				t.Fatal(err)
+			}
+			if !c.indexed && !strings.Contains(log.String(), "started during the first index") {
+				t.Fatalf("the compile did not start during the index; log:\n%s", log.String())
+			}
+			for i, want := range [][]string{{"m"}, {"m", "n"}} {
+				waitFor(t, "a build", func() bool { return len(jobs.submits()) == i+1 })
+				if got := jobs.submits()[i].Members; !slices.Equal(got, want) {
+					t.Errorf("build %d: members %v, want %v", i+1, got, want)
+				}
+				jobs.settle(int64(i + 1))
+			}
+			waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs[src.root].ended.IsZero() })
+			if n := len(jobs.submits()); n != 2 {
+				t.Errorf("%d builds, want 2", n)
+			}
+		})
 	}
 }
 

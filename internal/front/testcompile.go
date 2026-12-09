@@ -32,8 +32,8 @@ import (
 // answer. On jk's tree two javac actions beside the index kept the pack host's JVM at 5 cores,
 // two thirds of them its JIT compiler threads, and the index on 12 cores took 10.3 s, was 8.3;
 // its plan alone beside it cost the index 0.15 s (e2e/BENCH.md, "Branch test-exact"). The view
-// the index makes first names the files (ensureFor adopts the run) or, naming none, cancels it
-// (drop).
+// the index makes first names the files (ensureFor adopts the run, the question's members first)
+// or, naming none, cancels it (drop).
 type testCompiles struct {
 	jobs      tools.Jobs
 	journal   tools.Journal // nil: outcomes name the job only
@@ -207,6 +207,8 @@ func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][
 				}
 			}
 			slices.Sort(r.members)
+			// The question's members first, as a run of its own builds them.
+			r.first = firstOf(touched, r.members)
 			return startedLine(what, files) // the answer that started it says so, as below
 		}
 		r = nil // it settled before a view named its files: a run of their own judges them
@@ -235,14 +237,22 @@ func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][
 		return fmt.Sprintf("jkd's background compile of these tests did not make them exact (%s); a build that compiles the tests (jk build without -S) does.", r.outcome)
 	}
 	r = &testRun{key: key, members: members, what: what, files: files, set: set, started: time.Now()}
-	if touched != nil {
-		if first := touched(); len(first) < len(members) {
-			r.first = slices.Sorted(slices.Values(first))
-		}
-	}
+	r.first = firstOf(touched, members)
 	t.runs[root] = r
 	go t.run(root, r)
 	return startedLine(what, files)
+}
+
+// firstOf is the members the question touches (touched, asked once), sorted, when they are fewer
+// than members: those a run builds first. nil when touched is nil or touches every member.
+func firstOf(touched func() []string, members []string) []string {
+	if touched == nil {
+		return nil
+	}
+	if first := touched(); len(first) < len(members) {
+		return slices.Sorted(slices.Values(first))
+	}
+	return nil
 }
 
 // startedLine is what the answer that started a background compile says of it.
@@ -378,7 +388,9 @@ func (t *testCompiles) run(root string, r *testRun) {
 			return
 		}
 	}
-	first := r.first // the question's members, then every one
+	t.mu.Lock()
+	first := r.first // the question's members, then every one (an early run's view sets it before release)
+	t.mu.Unlock()
 	for {
 		ok := t.waitIdle(0, deadline, idleFor)
 		idleFor = t.idleFor
