@@ -84,13 +84,10 @@ func newOldJk(t *testing.T, src string) *oldJk {
 	} {
 		p := filepath.Join(tree, ed.file)
 		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(b), ed.from) {
-			// The tree no longer holds it (the client's native image is built by jk native only
-			// since the cutover; clients/intellij left the workspace): nothing to undo.
-			t.Logf("%s holds no %q: left as it is", ed.file, ed.from)
+		if err != nil || !strings.Contains(string(b), ed.from) {
+			// The tree no longer holds it (packs/java/jvm has no Java client and no
+			// clients/intellij): nothing to undo.
+			t.Logf("%s holds no %q (%v): left as it is", ed.file, ed.from, err)
 			continue
 		}
 		write(t, p, strings.Replace(string(b), ed.from, ed.to, 1))

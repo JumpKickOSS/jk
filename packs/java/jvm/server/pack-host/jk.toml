@@ -30,8 +30,6 @@ jk-formatter.workspace = true
 jk-publisher.workspace = true
 jk-auditor.workspace = true
 jk-ide.workspace = true
-# The BSP answers jk's own server gives (cc.jumpkick.cli.bsp.BspAnswers), for jkd's BSP server.
-jk-cli.workspace = true
 # Kotlin and Groovy graph facts read their compiled classes (LangFacts).
 asm = "9.11.1"
 asm-tree = "9.11.1"

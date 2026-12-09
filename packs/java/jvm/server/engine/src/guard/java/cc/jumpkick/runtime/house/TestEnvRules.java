@@ -77,8 +77,6 @@ final class TestEnvRules {
      * take; those names are judged like a literal. An entry no read uses is red.
      */
     private static final Map<String, Set<String>> COMPUTED = Map.of(
-            "clients/cli/src/test/java/cc/jumpkick/cli/api/ClientEnvForwardTest.java | e.getKey()",
-            Set.copyOf(BuildEnv.MACHINE),
             "server/engine/src/test/java/cc/jumpkick/runtime/TrainAotCacheE2eTest.java | env",
             Set.of("GRAALVM_HOME", "JAVA_HOME", "USERPROFILE", "HOME"),
             // The store lookup masks JK_HOME and JK_STORE_DIR, the only names a store root asks for.

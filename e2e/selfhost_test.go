@@ -177,7 +177,6 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	for _, want := range []string{
 		"target/server/engine/jk-engine-*-all.jar",                             // [application] assembly
-		"target/clients/cli/jk-cli-*-all.jar",                                  // [application] assembly
 		"target/server/pack-host/jk-pack-host.jar",                             // [application] lib-dir
 		"target/server/pack-host/lib/jk-core-*.jar",                            // a sibling in the lib dir
 		"target/plugins/avro/classes/jk-plugin.toml",                           // a plugin manifest at the module root

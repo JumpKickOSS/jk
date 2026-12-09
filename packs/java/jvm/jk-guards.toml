@@ -222,15 +222,6 @@ owner      = "cc.jumpkick.host.PathUtil"
 instead    = "cc.jumpkick.host.PathUtil.forEachRegularFile(root, (file, attrs) -> …)"
 why        = "re-resolving each path to ask again is the dominant cost of walking a large tree"
 
-# G46. Removing a JDK is minutes of download and may be pinned by an IDE, a shell or another
-# project's lockfile: it happens only when the user asked for it, in an explicit jk jdk verb.
-[guards.jdk-removal-confined]
-kind       = "forbid"
-signatures = ["cc.jumpkick.jdk.JdkGarbage"]
-owner      = "cc.jumpkick.command.toolchain.JdkUpdateCommand"
-instead    = "provisioning installs; only `jk jdk update` queues a superseded install and drains it, after asking"
-why        = "an ordinary build once deleted the JDK it was running on, twice in one afternoon"
-
 # G12. A step name typed as a literal is a producer/consumer contract with no compiler behind it:
 # a typo becomes a missing dependency edge, not a build error. Hyphenated names only — the
 # single-word values (train, install, select) are ordinary English in paths and help text.
@@ -283,20 +274,8 @@ instead = "BuildLayout.TARGET, or BuildLayout.moduleTargetDir(mod)"
 why     = "the output directory is named once; renaming it must not miss a spelling"
 
 [[guards.target-dir.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/toolchain/ToolInstallCommand.java"
-reason = "a CLI parameter named target (a coordinate, a file, a directory or a git URL)"
-
-[[guards.target-dir.allow]]
 in     = "server/toolchain/src/main/java/cc/jumpkick/mvn/JooqPlugin.java"
 reason = "jooq-codegen-maven's <generator><target> element: the POM block naming the generated package and directory"
-
-[[guards.target-dir.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/toolchain/ToolRunCommand.java"
-reason = "a CLI parameter named target (a coordinate, a file, a directory or a git URL)"
-
-[[guards.target-dir.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/cli/bsp/BspServer.java"
-reason = "the target field of a BSP request, in someone else's protocol"
 
 [[guards.target-dir.allow]]
 in     = "plugins/groovy-compiler/src/main/java/cc/jumpkick/groovy/compiler/GroovyCompiler.java"
@@ -590,14 +569,6 @@ in     = "shared/core/src/test/java/cc/jumpkick/config/TerminalFontsRealTest.jav
 reason = "fixtures for the terminal config files TerminalFonts reads under another program's data directory"
 
 [[guards.single-home-root.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/cli/engine/EngineScope.java"
-reason = "the systemd user bus is $XDG_RUNTIME_DIR/bus; that directory is not a jk layout root"
-
-[[guards.single-home-root.allow]]
-in     = "clients/cli/src/test/java/cc/jumpkick/cli/engine/EngineScopeTest.java"
-reason = "fixtures for the systemd user bus check"
-
-[[guards.single-home-root.allow]]
 in     = "shared/client-io/src/main/java/cc/jumpkick/secret/HostSession.java"
 reason = "the D-Bus session bus is $XDG_RUNTIME_DIR/bus when no address is set; that directory is not a jk layout root"
 
@@ -644,10 +615,6 @@ reason = "names the desktop session and Windows profile variables (XDG_*, APPDAT
 [[guards.single-home-root.allow]]
 in     = "shared/host/src/test/java/cc/jumpkick/host/JkDirsTest.java"
 reason = "asserts that the retired XDG / AppData variables are ignored"
-
-[[guards.single-home-root.allow]]
-in     = "clients/cli/src/test/java/cc/jumpkick/command/WrapperTemplateTest.java"
-reason = "asserts the wrapper template does not contain the retired variables"
 
 # G50. A ticket id names a tracker this repository's readers do not have. Extension-blind on
 # purpose: every scope this rule was given by extension is where it was missed next. An id is the
@@ -1084,7 +1051,7 @@ why        = "suites resolved apart from the stamp's derivation are suites a gre
 kind    = "annotate"
 require = "org.jspecify.annotations.NullMarked"
 on      = "package"
-scope   = ["shared/*", "server/**", "clients/cli", "clients/cli-terminal", "plugins/*"]
+scope   = ["shared/*", "server/**", "plugins/*"]
 instead = "a package-info.java in the package carrying @NullMarked"
 why     = "NullAway checks a package only where it says @NullMarked; an unmarked package is one where every nullness finding is off"
 
@@ -1133,28 +1100,6 @@ reason = "image configuration and repository credentials are public model types"
 in     = "plugins/minified -> shared/dynamic-surface"
 reason = "R8 keep rules and native reachability share one model"
 
-# G73. The native client's runtime is the native image: a test framework, an analysis library or a
-# resolver-side Maven helper on its classpath is a mis-scoped dependency the image would carry and
-# GraalVM would fail to see through, caught here rather than merely absent.
-[guards.cli-runtime-classpath]
-kind    = "depend"
-scope   = ["clients/cli"]
-scopes  = ["dependencies", "runtime-dependencies", "provided-dependencies"]
-ban     = ["org.junit.jupiter:*", "org.junit.platform:*", "org.assertj:*", "org.opentest4j:*", "org.apiguardian:*", "com.tngtech.archunit:*", "org.apache.maven:maven-artifact", "org.codehaus.plexus:plexus-utils", "org.jline:*"]
-instead = "test-dependencies; Maven helpers stay engine-side"
-why     = "the CLI runtime is the native image; a test or build-time library there is a mis-scoped dependency"
-
-# G74. The CLI links the client-side modules only: plugin-sdk, the guard engine and the resolver
-# are engine-side, and a workspace edge to one of them puts engine code in the native image.
-[guards.cli-runtime-modules]
-kind   = "layers"
-scope  = ["clients/cli"]
-layers = { cli = "clients/cli", client = ["shared/jk-api", "shared/core", "shared/client-io", "shared/toolchain-jdk", "shared/wire", "shared/ide", "shared/host", "clients/cli-terminal"] }
-access = { cli = ["client"] }
-closed = true
-why    = "a CLI edge to an engine-side module puts engine code in the native image; shared/ide is client-side by construction (the IDE file generators the CLI and the engine both link)"
-
-
 # G19. Every sidecar POM jk packages names a coordinate this build publishes: no `unspecified`, no
 # fallback group, and no dependency on a cc.jumpkick artifact the workspace does not package.
 [guards.published-poms]
@@ -1176,7 +1121,7 @@ why             = "attribution trailers are noise in blame"
 # generated source, not this file's contract.
 [guards.named-exit-codes]
 kind     = "text"
-files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+files    = ["server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
 blank    = "comments+strings"
 patterns = ['System\.exit\(-?\d+\)', '\.halt\(-?\d+\)']
 hit      = "System.exit(2);"
@@ -1228,7 +1173,7 @@ why      = "a path from the working directory differs between a module-rooted te
 # files behind" reads like a missing one.
 [guards.one-recursive-delete]
 kind     = "text"
-files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+files    = ["server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
 patterns = ['(?<!NO)FOLLOW_LINKS', 'reverseOrder.{0,600}?(?:\.delete\(|deleteIfExists\()']
 hit      = "walk.sorted(Comparator.reverseOrder()).forEach(p -> Files.delete(p));"
 miss     = "PathUtil.deleteRecursivelyOrThrow(dir);"
@@ -1239,8 +1184,7 @@ why      = "a hand-rolled tree delete decides the follow-links question again, a
 # possibly days earlier, not from the jk command being served: a guard froze under CI because the
 # engine had not been started on the runner, and which JDK a module compiled against depended on
 # how the engine happened to be started. Every read goes through the facade, which says which of
-# the two environments it means. `clients/` is out of scope by shape: the native CLI is a one-shot
-# process in the caller's own shell, so there System.getenv IS the request.
+# the two environments it means.
 [guards.one-env-surface]
 kind       = "forbid"
 scope      = ["server/*", "shared/*", "plugins/*"]
@@ -1289,24 +1233,11 @@ owner      = "cc.jumpkick.host.ChildEnv"
 instead    = "ChildEnv.start(pb); JobWorkers.start(pb) for a job's child, Processes.capture(pb) for a captured one"
 why        = "a process started from the engine's own environment is handed the cache key seed and the credentials the shell that started the engine exported"
 
-# G118. A build's JDK and GraalVM install in the engine, inside the run: the ensure-jdk steps install
-# a missing pin, the build verb a GraalVM the client decided on (after its consent prompt), and the
-# download shows on the run's board with the others. The client installs a JDK only where no engine
-# can or where the install is the command itself: the engine's own JDK before an engine exists, and
-# `jk jdk`.
-[guards.jdk-installs-in-engine]
-kind       = "forbid"
-scope      = ["clients/*"]
-signatures = ["cc.jumpkick.jdk.JdkEnsure#ensure(**)", "cc.jumpkick.jdk.JdkEnsure#install(**)", "cc.jumpkick.jdk.JdkInstaller#<init>(**)"]
-owner      = ["cc.jumpkick.cli.engine.EngineSpawn", "cc.jumpkick.command.toolchain.JdkEnsureCommand", "cc.jumpkick.command.toolchain.JdkUpdateCommand", "cc.jumpkick.command.toolchain.JdkInstallCommand", "cc.jumpkick.command.toolchain.JdkInstallWizard"]
-instead    = "nothing on the client: the engine's ensure-jdk step installs the pin as part of the run"
-why        = "a JDK the client installs before the request downloads outside the run: its own progress UI, and no place in the run's download display, timing or record"
-
 # G42. The mirror of G37 for the write direction: every hand-rolled tree copy shared the same three
 # defects (createDirectories per file, no byte-identity check, walk attributes discarded).
 [guards.tree-copy-owner]
 kind     = "text"
-files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+files    = ["server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
 pattern  = 'relativize\(.{0,400}?Files\.copy\('
 hit      = "Path to = target.resolve(from.relativize(p).toString()); Files.copy(p, to);"
 miss     = "PathUtil.copyTree(from, to);"
@@ -1318,7 +1249,7 @@ why      = "a hand-rolled tree copy is the shape twelve callers got wrong the sa
 # ~18,000 write(2) calls where a 64 KB sink gives ~143.
 [guards.archive-stream-owner]
 kind     = "text"
-files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+files    = ["server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
 blank    = "comments+strings"
 pattern  = 'new (?:Zip|Jar)OutputStream\(Files\.newOutputStream'
 hit      = "try (var out = new JarOutputStream(Files.newOutputStream(jar))) {}"
@@ -1867,44 +1798,8 @@ instead  = "ManifestPaths.manifestIn(dir); a writer or a boundary probe is an al
 why      = "a directory built from its pom.xml has no jk.toml; manifestIn is what answers its shadow"
 
 [[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/cli/PluginCommandDispatch.java"
-reason = "a plugin-declared command is offered only where a written jk.toml declares plugins; the probe is the cwd's file"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/interop/ImportCommand.java"
-reason = "names the jk.toml the import writes"
-
-[[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/config/WorkspaceGroup.java"
 reason = "a group root is only ever a written jk.toml: it lists members and has no pom.xml to shadow"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/project/GroupJoin.java"
-reason = "probes written jk.toml files as tree boundaries while climbing to the group root"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/JkEnv.java"
-reason = "the toolchain env walks up to the nearest written jk.toml and scans its jdk keys; a shadow carries none"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/pipeline/AotCachePackage.java"
-reason = "its MANIFEST is the AOT cache's own aot-cache.toml, not the module manifest"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/project/AddCommand.java"
-reason = "edits the written jk.toml and refuses a shadowed directory"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/project/NewCommand.java"
-reason = "asks whether a written jk.toml already occupies the directory it is about to scaffold"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/project/RemoveCommand.java"
-reason = "edits the written jk.toml and refuses a shadowed directory"
-
-[[guards.manifest-reader-owner.allow]]
-in     = "clients/cli/src/main/java/cc/jumpkick/command/project/UpdateCommand.java"
-reason = "rewrites the written jk.toml's pins and refuses a shadowed directory"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/engine/http/WorkspaceFileAccess.java"
@@ -2014,9 +1909,6 @@ owner      = [
 source-set = "main"
 instead    = "plan through ModulePipeline; a goal's work past PACKAGE is a Tail that extend()s the plan (ModulePipeline's javadoc)"
 why        = "a second planner is how build verbs drifted apart in which phases they ran"
-
-
-
 
 # G129. A static field the engine can reach that holds mutable state lives as long as the resident
 # engine, days, so "this cannot change while a build runs" is no reason to keep it. It is a bounded
@@ -2694,7 +2586,6 @@ reason = "the id of the guard method running on this test thread, set and cleare
 in     = "cc.jumpkick.host.ChildEnv"
 reason = "who hears of the processes a plugin run in the pack host starts (InHostPlugins), inherited by the threads the plugin's code starts: set and closed around one run; jk-host is release 17, and a ScopedValue reaches no thread the plugin starts itself"
 
-
 # G132. Every carried value is registered by the class that owns it, once, in its static
 # initializer. A registration anywhere else is a value carried by someone who does not own its
 # lifetime, and the snapshot every pool task takes grows by one more binding.
@@ -2934,19 +2825,6 @@ reason = "the progress interpolation timer eases step bars forward and reads no 
 [[guards.executors-through-jkthreads.allow]]
 in     = "cc.jumpkick.winhost.WindowsHostCheck"
 reason = "the host probes read the machine, never a request; the pool is shut down with the call so a hung probe is interrupted"
-
-# A command's failure is the failure wedge on stderr (CommandWedge.printFail), its warning the bang
-# chip (printChipErr) and its usage error the parser's: a hand-typed `error:`, `usage:` or `jk <verb>:`
-# prefix is a second failure style with no chip, no colour rule and no stream rule behind it.
-[guards.one-failure-style]
-kind     = "text"
-files    = ["clients/cli/src/main/java/cc/jumpkick/command/**/*.java"]
-blank    = "comments"
-patterns = ['(?:CliOutput\.(?:err|out)|\.println|\.print)\(\s*"(?:(?:[Ee]rror|[Uu]sage): |jk [a-z][a-z-]*(?: [a-z][a-z-]*)?: )']
-hit      = 'CliOutput.err("error: " + e.getMessage());'
-miss     = 'CommandWedge.printFail("Auth", e.getMessage());'
-instead  = "CommandWedge.printFail(<Command>, message), printChipErr(Glyphs.BANG, …) for a warning, or a required parameter the parser enforces"
-why      = "a hand-typed error prefix is a second failure style: no wedge, no stream rule, no colour rule"
 
 # G160. The places a hand edit left under an old name ride an MCP `build` verdict and nothing else: an
 # agent finishing its work reads them there, while a person at the CLI asked for a build, not a review

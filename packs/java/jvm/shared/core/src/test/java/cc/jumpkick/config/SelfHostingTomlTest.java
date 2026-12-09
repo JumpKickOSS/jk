@@ -8,19 +8,14 @@ import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.LockManifestDigest;
 import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
-import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.testing.RepoRoot;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -78,8 +73,6 @@ class SelfHostingTomlTest {
                         "server/test-orchestrator",
                         "server/engine",
                         "server/pack-host",
-                        "clients/cli",
-                        "clients/cli-terminal",
                         "clients/web",
                         "plugins/test-runner",
                         "plugins/java-compiler",
@@ -118,7 +111,6 @@ class SelfHostingTomlTest {
         // set a per-manifest pin — the registry and the bundled floor resolve them.
         for (String rel : List.of(
                 "jk.toml",
-                "clients/cli/jk.toml",
                 "plugins/formatter/jk.toml",
                 "plugins/groovy-compiler/jk.toml",
                 "plugins/kotlin-compiler/jk.toml")) {
@@ -278,104 +270,5 @@ class SelfHostingTomlTest {
                     .as(module + " must not set assembly (thin workers)")
                     .isFalse();
         }
-    }
-
-    @Test
-    void the_cli_suite_runs_without_the_engine() throws Exception {
-        // An engine edit that leaves the wire alone must re-run no CLI suite: neither a test edge
-        // onto the engine nor a worker jar may reach the CLI's test steps.
-        JkBuild cli = JkBuildParser.parse(REPO.resolve("clients/cli/jk.toml"));
-        assertThat(cli.dependencies().of(Scope.TEST))
-                .extracting(d -> d.library())
-                .doesNotContain("jk-engine");
-        assertThat(cli.build().testPluginJars()).isEmpty();
-    }
-
-    @Test
-    void no_edge_reaches_the_engine_or_a_worker_from_the_cli_suite() throws Exception {
-        // The direct edges above are not enough: a sibling the CLI tests use that gained an engine
-        // edge of its own would bring every engine change back into the CLI suite's key.
-        JkBuild root = JkBuildParser.parse(REPO.resolve("jk.toml"));
-        Map<String, JkBuild> byName = new HashMap<>();
-        Set<String> workers = new TreeSet<>();
-        for (String module : workspaceOf(root).modules()) {
-            JkBuild member = JkBuildParser.parse(REPO.resolve(module).resolve("jk.toml"));
-            byName.put(member.project().name(), member);
-            if (module.startsWith("plugins/")) workers.add(member.project().name());
-        }
-
-        Set<String> cone = new TreeSet<>();
-        ArrayDeque<Dependency> pending = new ArrayDeque<>();
-        JkBuild cli = JkBuildParser.parse(REPO.resolve("clients/cli/jk.toml"));
-        pending.addAll(cli.dependencies().of(Scope.TEST));
-        pending.addAll(runtimeEdges(cli));
-        while (!pending.isEmpty()) {
-            Dependency edge = pending.pop();
-            JkBuild sibling = byName.get(edge.library());
-            if (sibling == null || !cone.add(edge.library())) continue;
-            pending.addAll(runtimeEdges(sibling));
-            // A sibling's fixtures compile against its own test classpath.
-            if (edge.fixtures()) pending.addAll(sibling.dependencies().of(Scope.TEST));
-        }
-
-        assertThat(cone).contains("jk-engine-api").doesNotContain("jk-engine", "jk-cli-e2e");
-        assertThat(cone).doesNotContainAnyElementsOf(workers);
-    }
-
-    private static List<Dependency> runtimeEdges(JkBuild build) {
-        List<Dependency> edges = new ArrayList<>();
-        for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED, Scope.RUNTIME)) {
-            edges.addAll(build.dependencies().of(scope));
-        }
-        return edges;
-    }
-
-    @Test
-    void cli_module_declares_a_main_class_and_image_main_class() throws Exception {
-        JkBuild cli = JkBuildParser.parse(REPO.resolve("clients/cli/jk.toml"));
-        assertThat(cli.mainClass()).isEqualTo("cc.jumpkick.cli.Jk");
-        assertThat(cli.isRunnable()).isTrue();
-
-        // The project's jk.toml files declare sibling coordinates
-        // explicitly (no `.workspace = true` shorthand) so module builds
-        // can resolve lock-time + classpath without needing the parser
-        // to apply WorkspaceMerge.
-        List<String> mainModules =
-                cli.dependencies().of(Scope.MAIN).stream().map(d -> d.module()).toList();
-        // The slim client (Stage 5): the wire contract + the :host leaf, never the engine itself
-        // and never the plugin SPI.
-        assertThat(mainModules)
-                .contains(
-                        "cc.jumpkick:jk-core",
-                        "cc.jumpkick:jk-engine-api",
-                        "cc.jumpkick:jk-host",
-                        "cc.jumpkick:jk-cli-terminal");
-        assertThat(mainModules)
-                .doesNotContain(
-                        "cc.jumpkick:jk-engine",
-                        "cc.jumpkick:jk-io",
-                        "cc.jumpkick:jk-resolver",
-                        "cc.jumpkick:jk-toolchain",
-                        "cc.jumpkick:jk-plugin-sdk");
-
-        // Engine module hosts EngineMain / shadow jar — never links :cli.
-        JkBuild engine = JkBuildParser.parse(REPO.resolve("server/engine/jk.toml"));
-        List<String> engineMain = engine.dependencies().of(Scope.MAIN).stream()
-                .map(d -> d.module())
-                .toList();
-        assertThat(engineMain).doesNotContain("cc.jumpkick:jk-cli");
-        assertThat(engine.mainClass()).isEqualTo("cc.jumpkick.engine.EngineMain");
-
-        // Confirm the workspace-root merge still rewrites/dedupes the
-        // module coords cleanly when invoked from the root.
-        JkBuild root = JkBuildParser.parse(REPO.resolve("jk.toml"));
-        JkBuild merged = WorkspaceMerge.merge(
-                root, WorkspaceLoader.loadModules(REPO, root).values());
-        List<String> mergedRootMain = merged.dependencies().of(Scope.MAIN).stream()
-                .map(d -> d.module())
-                .toList();
-        // :cli's last external dep was JLine; after it is gone. Workspace
-        // merge still has other externals (zinc, jgit, …) — just not JLine.
-        assertThat(mergedRootMain).doesNotContain("org.jline:jline-terminal-ffm");
     }
 }
