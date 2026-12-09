@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/proc"
@@ -29,7 +28,7 @@ func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) 
 	}
 	base := pack.JobEnvOf(ctx)["JK_RELEASES_URL"]
 	if base == "" {
-		base = os.Getenv("JK_RELEASES_URL")
+		base = p.getenv("JK_RELEASES_URL")
 	}
 	rep := newFetchReport(ctx, d.Pack+"-"+pl.Version, d.Pack+" pack "+pl.Version)
 	dir, err := release.InstallPackPayload(ctx, release.PackFetch{

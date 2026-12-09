@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -70,7 +69,7 @@ func (p *Pipeline) downloadsOff(ctx context.Context) (bool, string) {
 		if v, ok := job[k]; ok {
 			return v, true
 		}
-		return os.LookupEnv(k)
+		return p.cfg.LookupEnv(k)
 	}
 	cfg, err := workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(p.cfg.Home, "config.toml"), Env: lookup})
 	if err != nil {

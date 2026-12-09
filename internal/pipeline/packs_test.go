@@ -135,7 +135,7 @@ func TestPackageFetcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
-	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(root, "home", "toolchains"),
+	p.tools, err = toolchain.New(toolchain.Config{Sync: noSync, Root: filepath.Join(root, "home", "toolchains"),
 		Retry: toolchain.RetryPolicy{Attempts: 3, Base: 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestPackageFetcherMirrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
-	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(root, "home", "toolchains"),
+	p.tools, err = toolchain.New(toolchain.Config{Sync: noSync, Root: filepath.Join(root, "home", "toolchains"),
 		Retry: toolchain.RetryPolicy{Attempts: 1, Base: 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -396,7 +396,7 @@ func TestPackageFetcherDigestsAndCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
-	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(home, "toolchains"), Retry: toolchain.RetryPolicy{Attempts: 1, Base: 1}})
+	p.tools, err = toolchain.New(toolchain.Config{Sync: noSync, Root: filepath.Join(home, "toolchains"), Retry: toolchain.RetryPolicy{Attempts: 1, Base: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -676,7 +676,7 @@ func TestFetchedBodyServesPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
-	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(root, "home", "toolchains"),
+	p.tools, err = toolchain.New(toolchain.Config{Sync: noSync, Root: filepath.Join(root, "home", "toolchains"),
 		Retry: toolchain.RetryPolicy{Attempts: 1, Base: 1}})
 	if err != nil {
 		t.Fatal(err)

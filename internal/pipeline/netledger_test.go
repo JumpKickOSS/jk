@@ -142,7 +142,7 @@ func TestPackageDownloadHonoursTheCooldown(t *testing.T) {
 	}))
 	defer mirror.Close()
 	var slept []time.Duration
-	tools, err := toolchain.New(toolchain.Config{Root: filepath.Join(t.TempDir(), "tc"),
+	tools, err := toolchain.New(toolchain.Config{Sync: noSync, Root: filepath.Join(t.TempDir(), "tc"),
 		Sleep: func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }})
 	if err != nil {
 		t.Fatal(err)

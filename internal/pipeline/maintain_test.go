@@ -256,7 +256,7 @@ func TestMaintainNeverTakesAGraphReportAsHeavy(t *testing.T) {
 		}
 		return nil
 	})
-	pol := cachePolicy()
+	pol := cachePolicy(p.getenv)
 	pol.Heavy.Bytes = 1024 // the 32 MiB rule, lowered
 	if _, err := p.maintainWith(ctx, pol); err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestMaintainRunsWhatOnRetentionAdded(t *testing.T) {
 	if _, err := p.Maintain(context.Background(), true); err != nil || n != 1 {
 		t.Fatalf("forced pass: %d runs, %v", n, err)
 	}
-	pol := cachePolicy()
+	pol := cachePolicy(p.getenv)
 	pol.DryRun = true
 	if _, err := p.maintainWith(context.Background(), pol); err != nil || n != 1 {
 		t.Errorf("dry run: %d runs, %v", n, err)

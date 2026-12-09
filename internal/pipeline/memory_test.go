@@ -90,10 +90,16 @@ func TestMachineAdmissionIsWired(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer p.Close(context.Background())
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			// A wait ends when it says so: the note is the sign it waits, the cancel ends it.
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			var notes []string
-			_, err = p.machine.Wait(ctx, p.shedIdle, func(s string) { notes = append(notes, s) })
+			_, err = p.machine.Wait(ctx, p.shedIdle, func(s string) {
+				notes = append(notes, s)
+				if strings.Contains(s, "waiting for memory") {
+					cancel()
+				}
+			})
 			if waited := err != nil; waited != c.waits {
 				t.Fatalf("waited %v (notes %q), want %v", waited, notes, c.waits)
 			}

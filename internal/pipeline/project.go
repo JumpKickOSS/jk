@@ -133,7 +133,7 @@ func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams)
 	}
 	root := ""
 	if !in.NoMember {
-		root = joinedRoot(target)
+		root = joinedRoot(target, p.getenv)
 	}
 	in.Standalone = root == ""
 	var mgr *pack.Manager
@@ -228,9 +228,9 @@ func langNote(lang string) string {
 // as a member, or "": the climb stops after a directory holding .git (a repository's top), at the
 // home directory and at the JK_CEILING_DIRECTORIES; a group root ([workspaces]) takes no member
 // this way.
-func joinedRoot(target string) string {
+func joinedRoot(target string, getenv func(string) string) string {
 	home, _ := os.UserHomeDir()
-	ceilings := workspace.Ceilings(os.Getenv("JK_CEILING_DIRECTORIES"))
+	ceilings := workspace.Ceilings(getenv("JK_CEILING_DIRECTORIES"))
 	for dir := filepath.Dir(target); ; {
 		if slices.Contains(ceilings, dir) {
 			return ""

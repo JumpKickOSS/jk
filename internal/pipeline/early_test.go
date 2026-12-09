@@ -22,8 +22,8 @@ func TestRunsEarlyOnlyOnlineAndNotSwitchedOff(t *testing.T) {
 		{"switched off", 24, protocol.BuildRequest{}, "0", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(EarlyEnv, tc.env)
-			p := &Pipeline{cfg: Config{Slots: tc.slots}}
+			env := map[string]string{EarlyEnv: tc.env}
+			p := &Pipeline{cfg: Config{Slots: tc.slots, LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}}
 			if got := p.runsEarly(tc.req); got != tc.want {
 				t.Fatalf("runsEarly = %v, want %v", got, tc.want)
 			}

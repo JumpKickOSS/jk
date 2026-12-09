@@ -523,10 +523,10 @@ func (b *binder) installed(ctx context.Context, h *pack.Host, kind string, hints
 		if v := hints.Get(e); filepath.IsAbs(v) {
 			add(v)
 		}
-		add(os.Getenv(e))
+		add(b.p.getenv(e))
 	}
 	for _, name := range disc.OnPath {
-		for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		for _, d := range filepath.SplitList(b.p.getenv("PATH")) {
 			if exe := filepath.Join(d, exeName(name)); isFile(exe) {
 				if r, err := filepath.EvalSymlinks(exe); err == nil {
 					exe = r

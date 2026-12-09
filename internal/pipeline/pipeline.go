@@ -69,9 +69,12 @@ type Config struct {
 	// default.
 	Memory proc.MemoryReader
 	// Packs are the directories holding out-of-process packs (<dir>/<pack>/pack.json), earlier
-	// first; default PackDirs(Home, os.Getenv). A Go-only workspace never starts any of their
+	// first; default PackDirs(Home, LookupEnv). A Go-only workspace never starts any of their
 	// hosts: they start on a member's first use.
 	Packs []string
+	// LookupEnv reads jkd's own environment: its settings variables, the toolchain store's
+	// discovery, mirrors and download switches. Default os.LookupEnv.
+	LookupEnv func(string) (string, bool)
 }
 
 // Pipeline runs build-shaped jobs for the daemon: it is the daemon's JobRunner, ProjectReader and
@@ -178,11 +181,15 @@ func New(cfg Config) (*Pipeline, error) {
 		minimal := minenv.ForChildren(os.Environ())
 		cfg.Env = func() []string { return minimal }
 	}
+	if cfg.LookupEnv == nil {
+		cfg.LookupEnv = os.LookupEnv
+	}
+	getenv := func(k string) string { v, _ := cfg.LookupEnv(k); return v }
 	if cfg.Packs == nil {
-		cfg.Packs = PackDirs(cfg.Home, os.Getenv)
+		cfg.Packs = PackDirs(cfg.Home, getenv)
 	}
 	simulated := false
-	if v := os.Getenv(MemoryBudgetEnv); v != "" && cfg.MemoryBudget <= 0 {
+	if v := getenv(MemoryBudgetEnv); v != "" && cfg.MemoryBudget <= 0 {
 		if b, err := pack.ParseSize(v); err == nil {
 			cfg.MemoryBudget, simulated = b, true
 		}
@@ -221,7 +228,7 @@ func New(cfg Config) (*Pipeline, error) {
 	}
 	p.pressure = &proc.CachedPressure{Source: cfg.Pressure}
 	p.pools = pack.NewPools()
-	p.hosts = pack.NewHostSet(idleHosts())
+	p.hosts = pack.NewHostSet(idleHosts(cfg.LookupEnv))
 	p.machine = &proc.MachineGate{Pressure: p.pressure, Memory: cfg.Memory}
 	// Leases are charged at the larger of the lease and a worker's resident set (sampled every
 	// 2 s), and may go past the budget only while the host has room and pressure is normal.
@@ -237,7 +244,7 @@ func New(cfg Config) (*Pipeline, error) {
 	sctx, stop := context.WithCancel(context.Background())
 	p.stopSampler = stop
 	go p.leases.RunSampler(sctx, 2*time.Second)
-	if f := os.Getenv(LeaseTraceEnv); f != "" {
+	if f := getenv(LeaseTraceEnv); f != "" {
 		go traceLeases(sctx, p.leases, f)
 	}
 	if cfg.HeapLimit > 0 {
@@ -252,14 +259,14 @@ func New(cfg Config) (*Pipeline, error) {
 	if p.store, err = cas.Open(filepath.Join(cfg.Home, "cache", "cas")); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
-	if p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(cfg.Home, "toolchains")}); err != nil {
+	if p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(cfg.Home, "toolchains"), Getenv: getenv}); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
 	if p.journal, err = journal.Open(filepath.Join(cfg.Home, "journal"), journalOptions()); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
 	// What a host or worker process held is the daemon's: one process serves every workspace.
-	if os.Getenv(MemoryLearnEnv) != "0" {
+	if getenv(MemoryLearnEnv) != "0" {
 		if b := newProcessBook(p.journal); b != nil {
 			p.hosts.SetMemory(b)
 		}
@@ -273,7 +280,7 @@ func New(cfg Config) (*Pipeline, error) {
 	// The action cache, and its remote tier when the user configured one (remote.go): every
 	// pack's step kinds are known by now, so its records may be uploaded.
 	cacheOpts := append([]action.Option{action.WithLogger(func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) })},
-		remoteOptions(cfg.Home, cfg.Version, p.descs, log)...)
+		remoteOptions(cfg.Home, cfg.Version, p.descs, log, getenv)...)
 	if p.cache, err = action.New(filepath.Join(cfg.Home, "cache", "actions"), p.store, cacheOpts...); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
@@ -398,7 +405,7 @@ const MemoryLearnEnv = "JK_MEMORY_LEARN"
 // memoryBook is root's remembered memory figures, nil without a journal (a nil *memoryBook must
 // not become a non-nil interface).
 func (p *Pipeline) memoryBook(root string) pack.MemoryBook {
-	if os.Getenv(MemoryLearnEnv) == "0" {
+	if p.getenv(MemoryLearnEnv) == "0" {
 		return nil
 	}
 	if b := newMemoryBook(p.journal, root); b != nil {
@@ -490,7 +497,7 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		}
 	}
 	w, loc, err := workspace.Open(dir, workspace.LocateOptions{Load: workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers},
-		Ceilings: workspace.Ceilings(os.Getenv("JK_CEILING_DIRECTORIES"))})
+		Ceilings: workspace.Ceilings(p.getenv("JK_CEILING_DIRECTORIES"))})
 	if err != nil {
 		return nil, loc, err
 	}
@@ -631,7 +638,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
 		Pressure: p.pressure, Pools: p.sharedPools(), Hosts: p.hosts, Memory: p.memoryBook(root),
 		Fetch: registry.fetch, Put: registry.put, Login: registry.login,
-		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(), NoPlanCache: os.Getenv(PlanCacheEnv) == "0",
+		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(p.getenv), NoPlanCache: p.getenv(PlanCacheEnv) == "0",
 		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
 		PackDir: p.packDir,
 	})
@@ -679,10 +686,16 @@ func (p *Pipeline) shedIdle() int {
 const PoolsPerWorkspaceEnv = "JK_POOLS_PER_WORKSPACE"
 
 func (p *Pipeline) sharedPools() *pack.Pools {
-	if os.Getenv(PoolsPerWorkspaceEnv) == "1" {
+	if p.getenv(PoolsPerWorkspaceEnv) == "1" {
 		return nil
 	}
 	return p.pools
+}
+
+// getenv reads jkd's environment through Config.LookupEnv.
+func (p *Pipeline) getenv(k string) string {
+	v, _ := p.cfg.LookupEnv(k)
+	return v
 }
 
 func (e *wsEntry) current() (*workspace.Workspace, *pack.Manager) {
@@ -702,8 +715,8 @@ const HostIdleEnv = "JK_PACK_HOST_IDLE_MS"
 // before the bound): for measuring what the bound costs and saves.
 const IdleHostsEnv = "JK_PACK_IDLE_HOSTS"
 
-func idleHosts() int {
-	v, ok := os.LookupEnv(IdleHostsEnv)
+func idleHosts(lookup func(string) (string, bool)) int {
+	v, ok := lookup(IdleHostsEnv)
 	if !ok {
 		return pack.DefaultIdleHosts
 	}
@@ -727,11 +740,11 @@ const EarlyEnv = "JK_EARLY"
 // runs on 1, 2, 4, 6, 8 and 24 CPUs alike (e2e/BENCH.md, branch early-build), its resolve waiting
 // on the network, not the cores.
 func (p *Pipeline) runsEarly(req protocol.BuildRequest) bool {
-	return !req.Offline && os.Getenv(EarlyEnv) != "0"
+	return !req.Offline && p.getenv(EarlyEnv) != "0"
 }
 
-func hostIdleOverride() time.Duration {
-	n, err := strconv.ParseInt(os.Getenv(HostIdleEnv), 10, 64)
+func hostIdleOverride(getenv func(string) string) time.Duration {
+	n, err := strconv.ParseInt(getenv(HostIdleEnv), 10, 64)
 	if err != nil || n <= 0 {
 		return 0
 	}

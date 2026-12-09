@@ -34,7 +34,7 @@ func (p *Pipeline) outputDir(root string) string { return workspace.OutputDir(p.
 // accepted (an output tree kept on a fast disk on purpose); every other link is refused
 // (pack.JudgeOutputPath). Never read from a project: a repository cannot name where its build
 // writes outside it.
-func (p *Pipeline) outputLinksInto() []string { return ReadOutputLinksInto(p.cfg.Home, os.Getenv) }
+func (p *Pipeline) outputLinksInto() []string { return ReadOutputLinksInto(p.cfg.Home, p.getenv) }
 
 // ReadOutputLinksInto reads [Pipeline.outputLinksInto]'s settings; relative entries are dropped.
 func ReadOutputLinksInto(home string, getenv func(string) string) []string {
@@ -240,7 +240,7 @@ func storageParts(home string) []string {
 
 // StorageUsage measures every part of the jk home.
 func (p *Pipeline) StorageUsage(ctx context.Context, in protocol.StorageParams) (protocol.StorageResult, error) {
-	res := protocol.StorageResult{Home: p.cfg.Home, BudgetBytes: CacheBudget(os.Getenv)}
+	res := protocol.StorageResult{Home: p.cfg.Home, BudgetBytes: CacheBudget(p.getenv)}
 	if fi, err := os.Stat(filepath.Join(p.cfg.Home, "cache", lastPrunedFile)); err == nil {
 		res.LastPrunedAt = fi.ModTime().UnixMilli()
 	}
@@ -270,7 +270,7 @@ func (p *Pipeline) cacheBytes() int64 {
 func (p *Pipeline) StorageClean(ctx context.Context, in protocol.StorageCleanParams) (protocol.StorageCleanResult, error) {
 	res := protocol.StorageCleanResult{Before: p.cacheBytes()}
 	if in.DryRun || in.OlderThanDays > 0 {
-		pol := cachePolicy()
+		pol := cachePolicy(p.getenv)
 		pol.DryRun = in.DryRun
 		if in.OlderThanDays > 0 {
 			pol.ActionWindow = time.Duration(in.OlderThanDays) * 24 * time.Hour

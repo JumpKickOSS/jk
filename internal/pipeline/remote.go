@@ -116,8 +116,8 @@ func pullRequest(getenv func(string) string) bool {
 
 // remoteOptions are the action cache's options for the configured remote tier: the backend and
 // its uploads (the step kinds of every pack's namespaces may leave the machine).
-func remoteOptions(home, version string, descs []protocol.Descriptor, log *slog.Logger) []action.Option {
-	s, err := ReadRemote(home, os.Getenv)
+func remoteOptions(home, version string, descs []protocol.Descriptor, log *slog.Logger, getenv func(string) string) []action.Option {
+	s, err := ReadRemote(home, getenv)
 	if err != nil {
 		log.Warn("remote cache settings", "err", err)
 	}
@@ -131,7 +131,7 @@ func remoteOptions(home, version string, descs []protocol.Descriptor, log *slog.
 		log.Warn("remote cache credential", "err", err)
 	}
 	if auth == "" {
-		if tok := strings.TrimSpace(os.Getenv("JK_CACHE_REMOTE_TOKEN")); tok != "" {
+		if tok := strings.TrimSpace(getenv("JK_CACHE_REMOTE_TOKEN")); tok != "" {
 			auth = "Bearer " + tok
 		}
 	}

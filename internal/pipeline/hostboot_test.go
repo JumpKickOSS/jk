@@ -62,6 +62,10 @@ func fakeRuntime(t *testing.T, format, version string) []byte {
 
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
+// noSync stands in for the store's syncfs, which flushes the whole filesystem: seconds per install
+// under a loaded test run, and internal/toolchain's to prove.
+func noSync(string) error { return nil }
+
 // bootFixture is a pipeline whose one pack's host runs on kind acmert 3, nothing of which is
 // installed, and whose host.toolchainDownloads lists the given entries under the server's base
 // (the mirror variable points there; baseUrl is a host that does not answer).
@@ -73,6 +77,22 @@ type bootFixture struct {
 	files map[string][]byte                                      // path -> bytes
 	serve func(w http.ResponseWriter, r *http.Request, b []byte) // default http.ServeContent
 	srv   *httptest.Server
+	env   map[string]string // jkd's environment, all of it: the tests run in parallel
+}
+
+func (f *bootFixture) lookupEnv(k string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v, ok := f.env[k]
+	return v, ok
+}
+
+func (f *bootFixture) getenv(k string) string { v, _ := f.lookupEnv(k); return v }
+
+func (f *bootFixture) setenv(k, v string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.env[k] = v
 }
 
 func newBootFixture(t *testing.T, entries []protocol.ToolchainCatalogEntry, files map[string][]byte) *bootFixture {
@@ -95,10 +115,7 @@ func newBootFixture(t *testing.T, entries []protocol.ToolchainCatalogEntry, file
 		http.ServeContent(w, r, "a", time.Unix(0, 0), bytes.NewReader(b))
 	}))
 	t.Cleanup(f.srv.Close)
-	t.Setenv("JK_TEST_ACME_MIRROR", f.srv.URL+"/mirror/")
-	for _, k := range []string{"JK_OFFLINE", "JK_TOOLCHAIN_DOWNLOAD", toolchain.DiscoverEnv} {
-		t.Setenv(k, "")
-	}
+	f.env = map[string]string{"JK_TEST_ACME_MIRROR": f.srv.URL + "/mirror/"}
 	d := staticDescriptor(t, filepath.Join(f.root, "no-runtimes"))
 	desc, _ := json.Marshal(d)
 	hd, _ := json.Marshal(pack.HostDownloads{Source: "Acme Builds", BaseURL: "https://acme.invalid/dl/", BaseURLEnv: "JK_TEST_ACME_MIRROR", Entries: entries})
@@ -108,20 +125,28 @@ func newBootFixture(t *testing.T, entries []protocol.ToolchainCatalogEntry, file
 		"describe.json": string(desc),
 		"runtime.json":  string(hd),
 	})
-	p, err := New(Config{Home: filepath.Join(f.root, "home"), Packs: []string{packs}})
+	p, err := New(Config{Home: filepath.Join(f.root, "home"), Packs: []string{packs}, LookupEnv: f.lookupEnv})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { p.Close(context.Background()) })
+	f.p = p
 	// The same store with quick retries and a short stall, so the failure cases end in
 	// milliseconds.
-	if p.tools, err = toolchain.New(toolchain.Config{Root: p.tools.Root(), Retry: toolchain.RetryPolicy{Attempts: 3, Base: time.Millisecond},
-		StallTimeout: 300 * time.Millisecond}); err != nil {
+	f.retool(t, 300*time.Millisecond)
+	return f
+}
+
+// retool gives the fixture's pipeline a store over the same root whose download attempts end
+// after stall without a byte.
+func (f *bootFixture) retool(t *testing.T, stall time.Duration) {
+	t.Helper()
+	var err error
+	if f.p.tools, err = toolchain.New(toolchain.Config{Sync: noSync, Root: f.p.tools.Root(), Retry: toolchain.RetryPolicy{Attempts: 3, Base: time.Millisecond},
+		StallTimeout: stall, Getenv: f.getenv}); err != nil {
 		t.Fatal(err)
 	}
-	p.registerToolchains()
-	f.p = p
-	return f
+	f.p.registerToolchains()
 }
 
 func entryFor(format, version, rel string, b []byte) protocol.ToolchainCatalogEntry {
@@ -161,6 +186,7 @@ func (c *jobCapture) ctx(base context.Context) context.Context {
 // job is told what, from where, how large, with live progress. Each archive format's unpacking
 // is internal/toolchain's (TestExtractGood).
 func TestHostToolchainBootstrap(t *testing.T) {
+	t.Parallel()
 	b := fakeRuntime(t, "tar.gz", "3.4.1")
 	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "v3.4.1/acme.tar.gz", b)},
 		map[string][]byte{"v3.4.1/acme.tar.gz": b})
@@ -209,6 +235,7 @@ func TestHostToolchainBootstrap(t *testing.T) {
 
 // Every way the download can go wrong leaves nothing in the store and says what to run.
 func TestHostToolchainBootstrapRefusals(t *testing.T) {
+	t.Parallel()
 	good := fakeRuntime(t, "tar.gz", "3.4.1")
 	tests := []struct {
 		name    string
@@ -217,6 +244,7 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 		serve   func(w http.ResponseWriter, r *http.Request, b []byte)
 		ctx     func(context.Context) context.Context
 		home    map[string]string // files under the jk home
+		stall   time.Duration     // the store's stall bound, when not the fixture's
 		want    []string
 		fetches bool
 	}{
@@ -241,7 +269,7 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 				case <-r.Context().Done():
 				case <-time.After(5 * time.Second):
 				}
-			}, want: []string{"nothing received for", "nothing was installed"}, fetches: true},
+			}, stall: 30 * time.Millisecond, want: []string{"nothing received for", "nothing was installed"}, fetches: true},
 		{name: "offline job", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
 			ctx: pack.WithOffline, want: []string{"the build is offline", "jk toolchain install acmert 3"}},
 		{name: "downloads off in the job's environment", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
@@ -259,8 +287,12 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			f := newBootFixture(t, []protocol.ToolchainCatalogEntry{tt.entry}, map[string][]byte{"a.tar.gz": tt.body})
 			f.serve = tt.serve
+			if tt.stall > 0 {
+				f.retool(t, tt.stall)
+			}
 			writeFiles(t, f.p.cfg.Home, tt.home)
 			ctx := context.Background()
 			if tt.ctx != nil {
@@ -293,6 +325,7 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 
 // A host that does not answer fails at once, with nothing left behind.
 func TestHostToolchainBootstrapUnreachable(t *testing.T) {
+	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -319,6 +352,7 @@ func TestHostToolchainBootstrapUnreachable(t *testing.T) {
 // its job and in jkd's log; the others wait on the install lock and say nothing (JK-71W0D: 43
 // "host toolchain download" lines and 43 jobs told "downloading" for one request).
 func TestHostToolchainBootstrapConcurrent(t *testing.T) {
+	t.Parallel()
 	good := fakeRuntime(t, "tar.gz", "3.4.1")
 	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "a.tar.gz", good)}, map[string][]byte{"a.tar.gz": good})
 	f.serve = func(w http.ResponseWriter, r *http.Request, b []byte) {
@@ -393,9 +427,10 @@ func (s *syncBuffer) String() string {
 // list is the kind's inline catalog), and is not refused by the automatic downloads setting: the
 // user asked for it.
 func TestToolchainInstallFromHostDownloads(t *testing.T) {
+	t.Parallel()
 	good := fakeRuntime(t, "zip", "3.4.1")
 	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("zip", "3.4.1", "a.zip", good)}, map[string][]byte{"a.zip": good})
-	t.Setenv("JK_TOOLCHAIN_DOWNLOAD", "false")
+	f.setenv("JK_TOOLCHAIN_DOWNLOAD", "false")
 	res, err := f.p.toolchainInstall(context.Background(), protocol.ToolchainsParams{Kind: "acmert", Request: "3"})
 	if err != nil {
 		t.Fatal(err)
@@ -418,6 +453,7 @@ func TestToolchainInstallFromHostDownloads(t *testing.T) {
 // Outside a job (jk new, jk toolchain install) the host's runtime download is the request's
 // progress: from the URL and size to done with the install's home, and no note anywhere.
 func TestHostToolchainBootstrapProgress(t *testing.T) {
+	t.Parallel()
 	b := fakeRuntime(t, "tar.gz", "3.4.1")
 	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "v3.4.1/acme.tar.gz", b)},
 		map[string][]byte{"v3.4.1/acme.tar.gz": b})
