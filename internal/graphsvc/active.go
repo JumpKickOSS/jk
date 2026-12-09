@@ -2,8 +2,11 @@ package graphsvc
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,8 +95,12 @@ type ExpireReport struct {
 
 // Expire deletes the saved state of every workspace that is not graph-active (never activated,
 // last activated longer than Config.ActiveWindow ago) or whose root is gone, and drops it from
-// memory; a workspace with an exact pass running is left for the next one. The fragments only
-// those graphs named go at the next Sweep.
+// memory; a workspace with an exact pass or a write running is left for the next one. A root it
+// cannot stat for a reason other than its absence (a permission, a delete still pending) is not
+// gone: an active graph there is kept, with a log line, and judged again at the next pass. A
+// state directory it cannot delete (Windows: a file in it is open) keeps its marks (removeState)
+// and is tried again at the next pass. The fragments only those graphs named go at the next
+// Sweep.
 func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 	var rep ExpireReport
 	base := filepath.Join(s.cfg.StateDir, "graph")
@@ -119,18 +126,25 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 			if fi, err := os.Stat(filepath.Join(dir, activeFile)); err == nil && now.Sub(fi.ModTime()) < s.activeWindow() {
 				unused = false
 			}
-			if _, err := os.Stat(root); os.IsNotExist(err) {
+			if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 				gone = true
+			} else if err != nil && !unused {
+				// Never deleted because of a permission or a pending delete: the next pass
+				// sees the root gone, or there again.
+				s.log.Info("graph: cannot tell whether a root is gone; its graph is kept until the next pass", "root", root, "err", err)
+				continue
 			}
 		}
 		if !gone && !unused {
 			continue
 		}
 		if root != "" && !s.forget(root) {
-			continue // a pass runs: the next expiry
+			s.log.Info("graph: an unused graph is kept while a pass writes it; the next expiry takes it", "root", root, "gone", gone)
+			continue
 		}
 		n, _ := dirBytes(dir)
-		if err := os.RemoveAll(dir); err != nil {
+		if err := removeState(dir); err != nil {
+			s.log.Warn("graph: an unused graph's state could not be deleted; tried again at the next pass", "root", root, "dir", dir, "err", err)
 			continue
 		}
 		rep.Bytes += n
@@ -144,10 +158,40 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 	return rep, nil
 }
 
+// removeState deletes a workspace's state directory, its marks (isStateDir) last: a removal
+// that fails part way (Windows refuses to delete a file that is open without sharing delete)
+// leaves a directory the next Expire still recognises and finishes, never an anonymous one no
+// pass would take.
+func removeState(dir string) error {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var first error
+	for _, e := range ents {
+		if slices.Contains(stateMarks, e.Name()) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil && first == nil {
+			first = err
+		}
+	}
+	if first != nil {
+		return first
+	}
+	return os.RemoveAll(dir)
+}
+
+// stateMarks are the files that make a directory under graph/ a workspace's saved state.
+var stateMarks = []string{"table.json", activeFile}
+
 // isStateDir reports whether dir is a workspace's saved state (not the fragment index, the blob
 // directory or the owned marks).
 func isStateDir(dir string) bool {
-	for _, f := range []string{"table.json", activeFile} {
+	for _, f := range stateMarks {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
 			return true
 		}

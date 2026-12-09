@@ -20,6 +20,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - At a group root the build right after the first is 1.7 s, no longer 4.5 s: refreshing `AGENTS.md` after a build and `project/info` start no pack host for what the workspace and the plan cache already know (JK-XHNTM), and only the job that downloads a pack host's runtime says "downloading" (JK-71W0D).
 
 **Fixed.**
+- The cache cleanup that deletes unused graphs finishes a deletion an open file interrupted (Windows) at its next run, where it left a graph's state behind for good, and keeps a graph whose project directory it cannot read for another reason than its absence, saying so in jkd's log (JK-7YMHE).
 - On Windows, jkd no longer runs as Administrator when jk starts it from an elevated terminal or an administrator's OpenSSH session: it runs with your unelevated token, its files are yours, and an unelevated jk uses the same daemon. A jkd you start elevated yourself is refused to unelevated jk (stop it from an elevated terminal with `jk daemon stop`). A home where an earlier elevated jk left files owned by Administrators is refused as such: stop jkd and delete `%USERPROFILE%\.jk\daemon` (or the whole `.jk`).
 - A Java test JVM that runs out of heap is run again on a larger one even when closing its command channel fails of the same heap: it died of "Self-suppression not permitted", which jk did not read as a heap death (JK-GPVYB).
 

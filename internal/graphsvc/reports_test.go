@@ -6,9 +6,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -267,49 +270,40 @@ func TestOnlyAGraphActiveWorkspaceIsRefreshedAfterABuild(t *testing.T) {
 	}
 }
 
-// A graph unused for the window is deleted at the next expiry, as is one whose root is gone; an
-// active one stays, and so does the state of one a pass is still writing.
+// A graph unused for the window is deleted at the next expiry, as is one whose root is gone,
+// while all three are loaded in the one service (one jkd has one): their mapped snapshots,
+// deltas and frozen linkers do not keep their state, nor the deleted root (Windows); an active
+// one stays.
 func TestExpireDeletesUnusedAndOrphanedGraphs(t *testing.T) {
 	ctx := context.Background()
 	state := t.TempDir()
 	now := time.Now()
 	clock := func() time.Time { return now }
-	mk := func(name string) (string, *reportSource) {
+	srcs := rootSources{}
+	var roots []string
+	for _, name := range []string{"used", "unused", "gone"} {
 		root := filepath.Join(t.TempDir(), name)
 		writeFile(t, root, "m/src/A.java", srcA)
 		report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
 		writeReport(t, report, map[string]string{"src/A.java": srcA})
-		return root, &reportSource{root: root, report: report, listed: true}
+		srcs[root] = &reportSource{root: root, report: report, listed: true}
+		roots = append(roots, root)
 	}
-	type ws struct {
-		root string
-		svc  *Service
-	}
-	var all []ws
-	for _, name := range []string{"used", "unused", "gone"} {
-		root, src := mk(name)
-		s := New(Config{StateDir: state, Now: clock, SweepEvery: -1}, src)
-		t.Cleanup(func() { s.Close() })
+	s := New(Config{StateDir: state, Now: clock, SweepEvery: -1}, srcs)
+	t.Cleanup(func() { s.Close() })
+	for _, root := range roots {
 		if _, err := s.Graph(ctx, root); err != nil {
 			t.Fatal(err)
 		}
-		waitOnDisk(t, s, root)
-		all = append(all, ws{root, s})
+		waitWritten(t, s, root)
 	}
 	// 15 days later: "used" was asked about yesterday, "unused" 15 days ago, "gone" was deleted.
 	now = now.Add(15 * 24 * time.Hour)
-	if err := all[0].svc.Activate(ctx, all[0].root); err != nil {
-		t.Fatal(err)
+	mustActivate(t, s, roots[0])
+	if err := os.RemoveAll(roots[2]); err != nil {
+		t.Fatalf("a root whose graph is loaded: %v", err)
 	}
-	// One jkd has one service: the other two here stand for earlier runs of it, and are closed so
-	// nothing of theirs holds a root or its state open (Windows keeps a held directory).
-	_ = all[1].svc.Close()
-	_ = all[2].svc.Close()
-	if err := os.RemoveAll(all[2].root); err != nil {
-		t.Fatal(err)
-	}
-	s := all[0].svc
-	if s.Active(all[1].root) {
+	if s.Active(roots[1]) {
 		t.Fatal("a graph unused for 15 days is still active")
 	}
 	rep, err := s.Expire(ctx)
@@ -319,15 +313,179 @@ func TestExpireDeletesUnusedAndOrphanedGraphs(t *testing.T) {
 	if rep.Unused != 1 || rep.Gone != 1 || rep.Bytes == 0 {
 		t.Errorf("expiry: %+v, want one unused and one gone", rep)
 	}
-	for i, w := range all {
-		_, err := os.Stat(s.stateDirOf(w.root))
+	for i, root := range roots {
+		_, err := os.Stat(s.stateDirOf(root))
 		if kept := err == nil; kept != (i == 0) {
-			t.Errorf("%s: state kept %v", filepath.Base(w.root), kept)
+			t.Errorf("%s: state kept %v", filepath.Base(root), kept)
 		}
 	}
-	if !s.Active(all[0].root) {
+	if !s.Active(roots[0]) {
 		t.Error("the used graph is no longer active")
 	}
+	// A question about the unused one indexes it again.
+	if _, err := s.Graph(ctx, roots[1]); err != nil {
+		t.Fatalf("a question after expiry: %v", err)
+	}
+	if !s.Active(roots[1]) {
+		t.Error("a question after expiry did not make the graph active again")
+	}
+}
+
+// rootSources is a Source over several workspaces, by root.
+type rootSources map[string]*reportSource
+
+func (r rootSources) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	for root, src := range r {
+		if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
+			return src.Workspace(ctx, dir)
+		}
+	}
+	return Workspace{}, fmt.Errorf("%s: no workspace", dir)
+}
+
+// Expire judges each state directory by its mark and its root: a root gone deletes the graph, one
+// it cannot stat for another reason keeps an active graph (with a log line) and never deletes it
+// for that, an unused graph goes whatever its root, and a state directory with a file held open
+// (Windows refuses to delete it) keeps its marks so that the next pass, once the file is closed,
+// finishes it.
+func TestExpireJudgesEachRoot(t *testing.T) {
+	now := time.Now()
+	day := 24 * time.Hour
+	cases := []struct {
+		name string
+		// root is the root the mark names, under a fresh directory (it is made unless gone).
+		root     func(t *testing.T, dir string) string
+		age      time.Duration // since the last activation
+		held     bool          // a file of the state is open during the first pass
+		first    expirePass
+		kept     bool       // the state survives the first pass
+		logged   string     // a line the first pass logs
+		second   expirePass // a second pass, after the held file is closed
+		keptLast bool
+	}{
+		{name: "active, root there", root: madeRoot, age: day, kept: true, keptLast: true},
+		{name: "active, root gone", root: goneRoot, age: day, first: expirePass{gone: 1}},
+		{name: "unused, root there", root: madeRoot, age: 15 * day, first: expirePass{unused: 1}},
+		{name: "unused, root gone", root: goneRoot, age: 15 * day, first: expirePass{gone: 1}},
+		{name: "active, root unreadable", root: badRoot, age: day, kept: true, keptLast: true,
+			logged: "cannot tell whether a root is gone"},
+		{name: "unused, root unreadable", root: badRoot, age: 15 * day, first: expirePass{unused: 1}},
+		{name: "root gone, a state file held", root: goneRoot, age: day, held: true,
+			first: heldPass(expirePass{gone: 1}), kept: runtime.GOOS == "windows",
+			logged: heldLog(), second: heldPass2(expirePass{gone: 1})},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			state := t.TempDir()
+			var log strings.Builder
+			var mu sync.Mutex
+			s := New(Config{StateDir: state, Now: func() time.Time { return now }, SweepEvery: -1,
+				Logger: slog.New(slog.NewTextHandler(lockedWriter{&mu, &log}, nil))}, rootSources{})
+			t.Cleanup(func() { s.Close() })
+			root := tc.root(t, t.TempDir())
+			dir := s.stateDirOf(root)
+			for name, body := range map[string]string{activeFile: root + "\n", "table.json": "{}", "snapshot-1.bin": "snap", "linker-1.frozen": "frozen"} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			at := now.Add(-tc.age)
+			if err := os.Chtimes(filepath.Join(dir, activeFile), at, at); err != nil {
+				t.Fatal(err)
+			}
+			var held *os.File
+			if tc.held {
+				f, err := os.Open(filepath.Join(dir, "snapshot-1.bin")) // shares no delete on Windows
+				if err != nil {
+					t.Fatal(err)
+				}
+				held = f
+				t.Cleanup(func() { held.Close() })
+			}
+			check := func(when string, want expirePass, kept bool) {
+				t.Helper()
+				rep, err := s.Expire(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if rep.Unused != want.unused || rep.Gone != want.gone {
+					t.Errorf("%s pass: %+v, want %+v", when, rep, want)
+				}
+				if _, err := os.Stat(dir); (err == nil) != kept {
+					t.Errorf("%s pass: state kept %v, want %v (%v)", when, err == nil, kept, err)
+				}
+				if kept && !isStateDir(dir) {
+					t.Errorf("%s pass: the state kept lost its marks; no later pass would take it", when)
+				}
+			}
+			check("first", tc.first, tc.kept)
+			mu.Lock()
+			got := log.String()
+			mu.Unlock()
+			if tc.logged != "" && !strings.Contains(got, tc.logged) {
+				t.Errorf("the first pass did not log %q:\n%s", tc.logged, got)
+			}
+			if held != nil {
+				held.Close()
+			}
+			check("second", tc.second, tc.keptLast)
+		})
+	}
+}
+
+// expirePass is what one Expire deleted.
+type expirePass struct{ unused, gone int }
+
+// heldPass is the first pass over a state with a file held open: Windows cannot delete it, so
+// nothing is; elsewhere an open file is no obstacle.
+func heldPass(p expirePass) expirePass {
+	if runtime.GOOS == "windows" {
+		return expirePass{}
+	}
+	return p
+}
+
+// heldPass2 is the second pass, after the file is closed: it deletes on Windows what the first
+// could not; elsewhere the first already did.
+func heldPass2(p expirePass) expirePass {
+	if runtime.GOOS == "windows" {
+		return p
+	}
+	return expirePass{}
+}
+
+func heldLog() string {
+	if runtime.GOOS == "windows" {
+		return "could not be deleted; tried again at the next pass"
+	}
+	return ""
+}
+
+func madeRoot(t *testing.T, dir string) string {
+	root := filepath.Join(dir, "ws")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func goneRoot(_ *testing.T, dir string) string { return filepath.Join(dir, "ws") }
+
+// badRoot is a root no stat answers with not-exist: a name the file system refuses.
+func badRoot(_ *testing.T, dir string) string { return filepath.Join(dir, "ws\x00") }
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	b  *strings.Builder
+}
+
+func (w lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
 }
 
 // mustActivate marks root graph-active, as an agent's MCP session's first call does.

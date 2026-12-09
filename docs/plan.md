@@ -2017,8 +2017,14 @@ graph facts"). Done:
   gets no graph work at all, CI or not, and its `jk-results.md` says "Stale anchors not checked"
   and what starts a graph; `jk code status` has an `Active` row. A graph unused for 14 days, or
   whose root is gone, is deleted at the next cache retention pass (`Service.Expire`, run through
-  `Pipeline.OnRetention`, then `Sweep` for what only it named). No setting. The dashboard has no
-  graph view today; any graph method it calls activates as a question does.
+  `Pipeline.OnRetention`, then `Sweep` for what only it named). A root that cannot be stat'ed
+  for another reason than its absence keeps an active graph (logged, judged again next pass); a
+  state directory is deleted with its marks last, so one a held file interrupted (Windows) is
+  finished at the next pass, and one with an exact pass or write running waits for it. Checked
+  with a real jkd on Windows 11 (JK-7YMHE): nothing of jkd's keeps a project from being deleted;
+  while an exact pass runs its toolchain process (`go list`, working directory the root) holds
+  the folder, as a build's would. No setting. The dashboard has no graph view today; any graph
+  method it calls activates as a question does.
 - A file with current exact facts is not parsed by the code extractors (`syntactic.ReadsCode`).
 - Members with reports count as having an exact tier. The view names the files that changed
   since their member's build.
