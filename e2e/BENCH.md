@@ -10404,7 +10404,10 @@ graph on fix2 (two runs): peak 260 / 262 MiB, 2.4 / 2.8 s over 200, idle after t
 **Still at risk: the peak.** Over all thirteen tests-exact runs the peak reads 313-391 MiB on both
 sides of the change, six of them over 350 (three at load 4-6); the bar holds in the median, not in
 every run. Its causes are as `scoreboard3` found them (a base rebuilt in four segments, a refresh's
-parse, the reports' facts at the default GC goal).
+parse, the reports' facts at the default GC goal). So `graph.tests-exact.jkd-peak` in
+`e2e/perf-budgets.toml` is a tripwire at 400 MiB, not the bar: the owner's bar is 350 MiB, missed in
+about half the runs before and after this branch, and JK-GAK9C stays open on it. Every other budget
+stays at the bar.
 
 The graph-mode self-host steps now record `selfhost.graph.<step>` with budgets of their own
 (`e2e/perf-budgets.toml`); the no-graph `selfhost.*` entries are the perf job's alone.
