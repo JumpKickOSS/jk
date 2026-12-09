@@ -179,7 +179,11 @@ func TestSelfHostJavaTree(t *testing.T) {
 			time.Sleep(15 * time.Second)
 		}
 	}
+	var graphMem *jkdMemSampler // jkd's own process from the first question to the end (JK-GAK9C)
+	graphRecorded := map[string]float64{}
+	jkdPID := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	if graphMode {
+		graphMem = sampleJkdMem(jkdPID)
 		rss = sampleTree(e.home)
 		r = e.jk(tree, "code", "usages", "Hashing")
 		if r.code != 0 {
@@ -314,6 +318,12 @@ func TestSelfHostJavaTree(t *testing.T) {
 				_ = os.WriteFile(out, []byte(r.stdout), 0o644)
 			}
 		}
+	}
+	if graphMode {
+		t.Logf("with the graph, from the first question: %s", graphMem.done(t, "selfhost.graph", graphRecorded))
+		// The last build's refresh ran in its 15 s (afterBuild): the graph is loaded, its cold linker dropped.
+		t.Logf("with the graph loaded, the last build: %s", jkdIdle(t, jkdPID, "selfhost.graph", time.Now(), 0, 10*time.Second, graphRecorded))
+		graphMemGate(t, graphRecorded)
 	}
 	stopAndWait(t, e)
 	if keep := os.Getenv("JK_E2E_SELFHOST_LOG"); keep != "" {

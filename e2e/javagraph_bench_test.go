@@ -202,22 +202,6 @@ func firstLines(s string, n int) string {
 	return strings.Join(lines, " / ")
 }
 
-// rssOf is a process's resident size in bytes (Linux; 0 elsewhere or when gone).
-func rssOf(pid int) int64 {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
-	if err != nil {
-		return 0
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(l, "VmRSS:") {
-			var kb int64
-			fmt.Sscan(strings.TrimSpace(strings.TrimPrefix(l, "VmRSS:")), &kb)
-			return kb << 10
-		}
-	}
-	return 0
-}
-
 // errorLines are the lines of -O jsonl output that carry an error, else its tail.
 func errorLines(out string) string {
 	var keep []string
@@ -230,26 +214,6 @@ func errorLines(out string) string {
 		return tail(out, 30)
 	}
 	return strings.Join(keep, "\n")
-}
-
-// rssSplit is a process's anonymous and file-backed resident sizes in bytes (Linux).
-func rssSplit(pid int) (anon, file int64) {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
-	if err != nil {
-		return 0, 0
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		var kb int64
-		switch {
-		case strings.HasPrefix(l, "RssAnon:"):
-			fmt.Sscan(strings.TrimSpace(strings.TrimPrefix(l, "RssAnon:")), &kb)
-			anon = kb << 10
-		case strings.HasPrefix(l, "RssFile:"):
-			fmt.Sscan(strings.TrimSpace(strings.TrimPrefix(l, "RssFile:")), &kb)
-			file = kb << 10
-		}
-	}
-	return anon, file
 }
 
 // ranSteps is the steps a -O jsonl build ran (not cached), with their status.
@@ -324,6 +288,8 @@ func TestJavaTestsExactCost(t *testing.T) {
 		t.Logf("probe %q: exit %d, %.1f s: %s", probe, r.code, r.wall.Seconds(), firstLines(errorLines(r.stdout+r.stderr), 6))
 	}
 	s := newRTSampler(root, classify)
+	mem := sampleJkdMem(root)
+	recorded := map[string]float64{}
 	start := time.Now()
 	ask := func() (map[string]any, result) {
 		r := e.jk(tree, "-O", "jsonl", "code", "usages", "Hashing.sha256Hex(Path)")
@@ -371,7 +337,13 @@ wait:
 		}
 	}
 	peak, cpu, _, classes := s.done()
+	lastAsked := time.Now()
 	t.Logf("exact after %.0f s: tier %v complete %v; daemon tree CPU %.0f s, peak %d MiB (%s); load %s", time.Since(start).Seconds(), sum["tier"], sum["complete"], cpu.Seconds(), peak>>20, classes, strings.Fields(loadAvg())[0])
+	t.Logf("while the tests turn exact: %s", mem.done(t, "graph.tests-exact", recorded))
+	// Idle with the graph loaded: past the quiet drop (15 s after the last question), before the
+	// idle unload (2 minutes), the linker held.
+	t.Logf("with the graph loaded, the last question: %s", jkdIdle(t, root, "graph.tests-exact", lastAsked, 20*time.Second, 90*time.Second, recorded))
+	graphMemGate(t, recorded)
 	t.Logf("last answer: %s; note: %s", firstLines(r.stdout, 2), firstLines(fmt.Sprint(sum["note"]), 4))
 	if h := e.jk(tree, "history", "-n", "8"); h.code == 0 {
 		t.Logf("history:\n%s", h.stdout)
@@ -441,12 +413,17 @@ func TestJavaRenameOnTree(t *testing.T) {
 		t.Logf("output: %s", tail(r.stdout+r.stderr, 6))
 	}
 	gitShortstat(t, tree, e.vars)
+	recorded := map[string]float64{}
 	c := e.mcp(tree)
 	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")
 	for _, step := range renameSteps {
 		s := newRTSampler(root, classify)
+		var mem *jkdMemSampler
+		if step == renameSteps[0] {
+			mem = sampleJkdMem(root)
+		}
 		load := strings.Fields(loadAvg())[0]
 		start := time.Now()
 		out, isErr := c.tool("rename", map[string]any{"address": step.address, "to": step.to, "dir": tree, "check": false})
@@ -459,6 +436,12 @@ func TestJavaRenameOnTree(t *testing.T) {
 		}
 		if step == renameSteps[0] && !isErr {
 			metric(t, "rename.wide.wall", wall.Seconds(), "s") // e2e/perf-budgets.toml
+			// The rename's refresh after its check build lands in the seconds after it returns.
+			time.Sleep(5 * time.Second)
+			t.Logf("the wide rename and 5 s after it: %s", mem.done(t, "rename.wide", recorded))
+			t.Logf("with the graph loaded, the rename: %s", jkdIdle(t, root, "rename.wide", start.Add(wall), 20*time.Second, 90*time.Second, recorded))
+		} else if mem != nil {
+			mem.abandon()
 		}
 		for i, l := range strings.Split(strings.TrimSpace(out), "\n") {
 			if i >= 8 && (strings.Contains(l, "Checked by") || strings.HasPrefix(l, "Not done")) {
@@ -473,6 +456,7 @@ func TestJavaRenameOnTree(t *testing.T) {
 	if r.code != 0 {
 		t.Errorf("the tree does not build after the renames: %s", errorLines(r.stdout+r.stderr))
 	}
+	graphMemGate(t, recorded)
 	stopAndWait(t, e)
 	if out := os.Getenv("JK_E2E_RENAME_LOG"); out != "" { // jkd's log, for what each rename built
 		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {

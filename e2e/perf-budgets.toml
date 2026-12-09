@@ -31,6 +31,67 @@ max = 46.0
 reference = 37.1
 unit = "s"
 
+# jkd's own process with a graph loaded (JK-GAK9C, the owner's bar of 2026-12-08): idle under
+# 150 MiB; a burst above 200 MiB lasts under 15 s (jkd-over-200: the seconds above 200 MiB in the
+# bench's window, which holds one burst of a few peaks close together) and stays under 350 MiB.
+# Sampled at 5 Hz by the graph benches themselves (e2e/graphburst_test.go), which fail over these
+# maxes as the perf gate does. All opt-in. Read on 2026-12-08 (branch `restate` on c84aff4f, the
+# workstation, load 4-7; e2e/BENCH.md, "Branch `restate`"):
+#   tests-exact (TestJavaTestsExactCost, ALONE): peak 340/326/327 MiB, over 200 MiB 11.6/11.6/12.0 s
+#     (a fourth run at load 14-21: 377 MiB, 16.2 s); idle 20-110 s after the last question
+#     176-184 MiB (145-146 in its first 10 s): anon grows ~1 MiB/s for 50 s with no job (to file).
+#   rename (TestJavaRenameOnTree): peak 305/309 MiB, over 200 MiB 8.0/7.6 s; idle 157 (20-30 s),
+#     214 (20-110 s).
+#   self-host with a graph (TestSelfHostJavaTree, JK_E2E_SELFHOST_GRAPH): peak 256/258 MiB, over
+#     200 MiB 2.4/2.4 s of the whole run; idle after the last build's refresh 105/104 MiB.
+# The peaks and bursts are held at the owner's bar where the reading is near it, tighter where it is
+# well under; the idle maxes are the bar itself, which the tests-exact and rename benches miss
+# today: they fail on jkd-idle until the idle growth is fixed.
+[[budget]]
+metric = "graph.tests-exact.jkd-peak"
+max = 350
+unit = "MiB"
+
+[[budget]]
+metric = "graph.tests-exact.jkd-over-200"
+max = 15
+unit = "s"
+
+[[budget]]
+metric = "graph.tests-exact.jkd-idle"
+max = 150
+unit = "MiB"
+
+[[budget]]
+metric = "rename.wide.jkd-peak"
+max = 350
+unit = "MiB"
+
+[[budget]]
+metric = "rename.wide.jkd-over-200"
+max = 12
+unit = "s"
+
+[[budget]]
+metric = "rename.wide.jkd-idle"
+max = 150
+unit = "MiB"
+
+[[budget]]
+metric = "selfhost.graph.jkd-peak"
+max = 300
+unit = "MiB"
+
+[[budget]]
+metric = "selfhost.graph.jkd-over-200"
+max = 5
+unit = "s"
+
+[[budget]]
+metric = "selfhost.graph.jkd-idle"
+max = 150
+unit = "MiB"
+
 # jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST).
 [[budget]]
 metric = "selfhost.cold.wall"
