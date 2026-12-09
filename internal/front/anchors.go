@@ -188,7 +188,8 @@ func (a *anchorPush) forRun(rec *journal.Record, env map[string]string) string {
 // notActive is what a passing build's results say when its workspace is not graph-active: no
 // stale-anchor check ran, and why.
 const notActive = "Stale anchors not checked:\n" +
-	"this workspace has no active graph: a graph question (jk code), a refactoring or an agent's MCP session starts one, and it is kept 14 days after its last use\n"
+	"no active graph: a graph question (jk code) or an agent session starts one\n" +
+	"an unused graph is deleted after 14 days\n"
 
 func (a *anchorPush) compute(rec *journal.Record, env map[string]string) string {
 	ws := rec.Workspace
