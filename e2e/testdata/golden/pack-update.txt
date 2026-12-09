@@ -1,0 +1,37 @@
+== pipe: jk pack install fakep
+exit 0
+-- stdout
+
+jk: * Download > fakep pack 2.0.0: <SIZE> from 127.0.0.1:<PORT>
+jk: + Pack > the fakep pack 2.0.0 is installed
+
+== pipe: jk self update
+exit 0
+-- stdout
+
+jk: * Download > jk 2.0.1: <SIZE> from 127.0.0.1:<PORT>
+jk: * Download > fakep pack 2.0.1: <SIZE> from 127.0.0.1:<PORT>
+jk: + Download > fakep pack 2.0.1 <SIZE> - took <T>
+jk: + Update > Updated jk 2.0.0 -> 2.0.1
+
+== plain: jk pack list --no-ansi
+exit 0
+-- stdout
+
+ fakep......: installed 2.0.1
+
+== jsonl: jk pack list -O jsonl
+exit 0
+-- stdout
+{"dir":"<JK_HOME>/pack-payloads/fakep/2.0.1","pack":"fakep","schema":1,"state":"installed 2.0.1","type":"pack"}
+== pipe: jk self update -v
+exit 0
+-- stdout
+
+jk: * Download > jk 2.0.2: <SIZE> from 127.0.0.1:<PORT>
+jk: * Download > fakep pack 2.0.2: <SIZE> from 127.0.0.1:<PORT>
+jk: + Download > fakep pack 2.0.2 <SIZE> - took <T>
+  installed in <JK_HOME>/pack-payloads/fakep/2.0.2
+removed the pack payload fakep 2.0.0
+jk: + Update > Updated jk 2.0.1 -> 2.0.2
+

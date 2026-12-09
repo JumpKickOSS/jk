@@ -1,0 +1,221 @@
+== ansi: jk build
+exit 0
+-- stdout
+
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Build up to date \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --no-ansi
+exit 0
+-- stdout
+
+jk: + Build > Build successful. Build up to date - took <T>
+
+== jsonl: jk build -O jsonl
+exit 0
+-- stdout
+{"buildNumber":5,"detailsPath":"<JK_HOME>/journal/workspaces/tiny-<HEX>/runs/5/details.jsonl","dir":"<DIR>","schema":1,"type":"job-started","verb":"build"}
+{"label":"2 actions in <T>","phase":"plan","schema":1,"status":"finished","type":"phase"}
+{"members":[{"member":".","name":"example.com/tiny","packs":["go"],"steps":[{"kind":"go:build","label":"build","stage":"compile","step":"go:build"},{"kind":"go:test","label":"test example.com/tiny/calc","stage":"test","step":"go:test"}]}],"schema":1,"type":"plan"}
+{"member":".","schema":1,"type":"member-started"}
+{"member":".","schema":1,"status":"cached","step":"go:build","type":"step-finished"}
+{"member":".","result":{"outcome":"passed","output":"=== RUN   TestAdd\n--- PASS: TestAdd (<T>)","test":{"case":"TestAdd","container":["example.com/tiny/calc"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"outcome":"passed","output":"=== RUN   TestMul/small\n--- PASS: TestMul/small (<T>)","test":{"case":"small","container":["example.com/tiny/calc","TestMul"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"outcome":"passed","output":"=== RUN   TestMul/zero\n--- PASS: TestMul/zero (<T>)","test":{"case":"zero","container":["example.com/tiny/calc","TestMul"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"location":{"file":"calc_test.go","line":31},"message":"JK_E2E_SLOW not set","outcome":"skipped","output":"=== RUN   TestSlow\n    calc_test.go:31: JK_E2E_SLOW not set\n--- SKIP: TestSlow (<T>)","test":{"case":"TestSlow","container":["example.com/tiny/calc"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"container":["example.com/tiny/calc","TestMul"],"failed":0,"skipped":0,"tests":2},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","result":{"container":["example.com/tiny/calc"],"failed":0,"skipped":1,"tests":4,"tier":"cached"},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","result":{"container":["example.com/tiny/cmd/other"],"failed":0,"skipped":0,"tests":0},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","result":{"container":["example.com/tiny/cmd/tiny"],"failed":0,"skipped":0,"tests":0},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","schema":1,"status":"cached","step":"go:test","type":"step-finished"}
+{"member":".","schema":1,"status":"succeeded","type":"member-finished"}
+{"outcome":{"buildNumber":5,"detailsPath":"<JK_HOME>/journal/workspaces/tiny-<HEX>/runs/5/details.jsonl","exitCode":0,"noop":"up to date","resultsPath":"<JK_HOME>/out/tiny-<HEX>/jk-results.md","status":"succeeded"},"schema":1,"type":"job-finished"}
+== ansi: jk test
+exit 0
+-- stdout
+
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Test  \e[0m Tests passed, served from cache; 1 test skipped \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk test --no-ansi
+exit 0
+-- stdout
+
+jk: + Test > Tests passed, served from cache; 1 test skipped - took <T>
+
+== jsonl: jk test -O jsonl
+exit 0
+-- stdout
+{"buildNumber":8,"detailsPath":"<JK_HOME>/journal/workspaces/tiny-<HEX>/runs/8/details.jsonl","dir":"<DIR>","schema":1,"type":"job-started","verb":"test"}
+{"label":"1 action in <T>","phase":"plan","schema":1,"status":"finished","type":"phase"}
+{"members":[{"member":".","name":"example.com/tiny","packs":["go"],"steps":[{"kind":"go:test","label":"test example.com/tiny/calc","stage":"test","step":"go:test"}]}],"schema":1,"type":"plan"}
+{"member":".","result":{"outcome":"passed","output":"=== RUN   TestAdd\n--- PASS: TestAdd (<T>)","test":{"case":"TestAdd","container":["example.com/tiny/calc"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"outcome":"passed","output":"=== RUN   TestMul/small\n--- PASS: TestMul/small (<T>)","test":{"case":"small","container":["example.com/tiny/calc","TestMul"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"outcome":"passed","output":"=== RUN   TestMul/zero\n--- PASS: TestMul/zero (<T>)","test":{"case":"zero","container":["example.com/tiny/calc","TestMul"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"location":{"file":"calc_test.go","line":31},"message":"JK_E2E_SLOW not set","outcome":"skipped","output":"=== RUN   TestSlow\n    calc_test.go:31: JK_E2E_SLOW not set\n--- SKIP: TestSlow (<T>)","test":{"case":"TestSlow","container":["example.com/tiny/calc"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":".","result":{"container":["example.com/tiny/calc","TestMul"],"failed":0,"skipped":0,"tests":2},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","result":{"container":["example.com/tiny/calc"],"failed":0,"skipped":1,"tests":4,"tier":"cached"},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","result":{"container":["example.com/tiny/cmd/other"],"failed":0,"skipped":0,"tests":0},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","result":{"container":["example.com/tiny/cmd/tiny"],"failed":0,"skipped":0,"tests":0},"schema":1,"step":"go:test","type":"test-container"}
+{"member":".","schema":1,"type":"member-started"}
+{"member":".","schema":1,"status":"cached","step":"go:test","type":"step-finished"}
+{"member":".","schema":1,"status":"succeeded","type":"member-finished"}
+{"outcome":{"buildNumber":8,"detailsPath":"<JK_HOME>/journal/workspaces/tiny-<HEX>/runs/8/details.jsonl","exitCode":0,"noop":"up to date","resultsPath":"<JK_HOME>/out/tiny-<HEX>/jk-results.md","status":"succeeded"},"schema":1,"type":"job-finished"}
+== plain -q: jk test --no-ansi -q
+exit 0
+-- stdout
+
+jk: + Test > Tests passed, served from cache; 1 test skipped - took <T>
+
+== ansi: jk tasks
+exit 0
+-- stdout
+
+\e[38;2;255;255;255;48;2;15;71;134m ≡ Steps (run 9, test)  \e[0m\e[38;2;84;110;122m─────────────────────────────────────────╮\e[0m
+\e[38;2;84;110;122m├────────┬─────────┬───────┬────────────────────────────┬────────┤\e[0m
+\e[38;2;84;110;122m│\e[0m \e[3mMember\e[0m \e[38;2;84;110;122m│\e[0m \e[3mStep\e[0m    \e[38;2;84;110;122m│\e[0m \e[3mStage\e[0m \e[38;2;84;110;122m│\e[0m \e[3mLabel\e[0m                      \e[38;2;84;110;122m│\e[0m \e[3mLast\e[0m   \e[38;2;84;110;122m│\e[0m
+\e[38;2;84;110;122m├────────┼─────────┼───────┼────────────────────────────┼────────┤\e[0m
+\e[38;2;84;110;122m│\e[0m .      \e[38;2;84;110;122m│\e[0m go:test \e[38;2;84;110;122m│\e[0m test  \e[38;2;84;110;122m│\e[0m test example.com/tiny/calc \e[38;2;84;110;122m│\e[0m cached \e[38;2;84;110;122m│\e[0m
+\e[38;2;84;110;122m╰────────┴─────────┴───────┴────────────────────────────┴────────╯\e[0m
+  \e[38;2;84;110;122mnote: \e[0m`jk tasks inspect <step>` says why a step ran
+
+== plain: jk tasks --no-ansi
+exit 0
+-- stdout
+
+jk: = Steps (run 9, test) >
++--------+---------+-------+----------------------------+--------+
+| Member | Step    | Stage | Label                      | Last   |
++--------+---------+-------+----------------------------+--------+
+| .      | go:test | test  | test example.com/tiny/calc | cached |
++--------+---------+-------+----------------------------+--------+
+  note: `jk tasks inspect <step>` says why a step ran
+
+== jsonl: jk tasks -O jsonl
+exit 0
+-- stdout
+{"kind":"go:test","label":"test example.com/tiny/calc","member":".","schema":1,"stage":"test","status":"cached","step":"go:test","type":"task"}
+== plain: jk code usages Add --no-ansi
+exit 0
+-- stdout
+
+Usages of example.com/tiny/calc.Add(): 2 sites in 2 files (all verified); 2 holders: 1 in main sources, 1 in tests.
+  example.com/tiny/calc.TestAdd()  calc/calc_test.go:10
+  example.com/tiny/cmd/tiny.main()  cmd/tiny/main.go:10
+  note: tier exact: type-checked facts
+
+== plain -q: jk code usages Add --no-ansi -q
+exit 0
+-- stdout
+
+Usages of example.com/tiny/calc.Add(): 2 sites in 2 files (all verified); 2 holders: 1 in main sources, 1 in tests.
+  example.com/tiny/calc.TestAdd()  calc/calc_test.go:10
+  example.com/tiny/cmd/tiny.main()  cmd/tiny/main.go:10
+
+== plain: jk code usages Add -v --no-ansi
+exit 0
+-- stdout
+
+Usages of example.com/tiny/calc.Add(): 2 sites in 2 files (all verified); 2 holders: 1 in main sources, 1 in tests.
+Complete: a type checker read every file that could use it, and every edge counted is bound or declared. 1 file no graph extractor reads was not searched (1 .mod).
+  example.com/tiny/calc.TestAdd()  calc/calc_test.go:10
+  example.com/tiny/cmd/tiny.main()  cmd/tiny/main.go:10
+  note: tier exact: type-checked facts
+
+== plain: jk code status --no-ansi
+exit 0
+-- stdout
+
+jk: = Graph > <DIR>
+  Files     4 (4 with exact facts, 0 syntactic only, 0 partial)
+  Graph     37 nodes, 61 edges
+  Tier      exact
+  Indexed   <T> <T> ago
+  Refreshed <T> <T> ago
+  Member    .: exact (4 of 4 files exact)
+  note: this daemon parsed 4 files and read 0 from the cache
+
+== plain -q: jk code status --no-ansi -q
+exit 0
+-- stdout
+
+jk: = Graph > <DIR>
+  Files     4 (4 with exact facts, 0 syntactic only, 0 partial)
+  Graph     37 nodes, 61 edges
+  Tier      exact
+  Indexed   <T> <T> ago
+  Refreshed <T> <T> ago
+  Member    .: exact (4 of 4 files exact)
+
+== plain: jk doctor --no-ansi
+exit 0
+-- stdout
+
+jk: = Doctor >
+ok:      config -- no config file
+ok:      client -- 0.0.0-dev - commit <HEX> - <PLATFORM>
+ok:      terminal -- stdout plain - stderr plain - colour none
+ok:      nerd-font -- no private-use glyphs
+           auto: no terminal identified; glyphs stay off (unknown-terminal)
+ok:      home -- <JK_HOME>
+ok:      daemon -- 0.0.0-dev - commit unknown - pid <PID> - answered in <T>
+ok:      http -- http://127.0.0.1:<PORT>/
+ok:      mcp -- http://127.0.0.1:<PORT>/mcp
+skip:    hook claude -- not wired in <DIR>
+skip:    hook codex -- not wired in <DIR>
+skip:    hook copilot -- not wired in <DIR>
+---
+8 ok
+
+== plain: jk build --nosuchflag --no-ansi
+exit 64
+-- stderr
+error: unrecognized option '--nosuchflag'
+
+Usage: jk build [OPTIONS]
+
+For more information, try '--help'
+== jsonl: jk build --nosuchflag -O jsonl
+exit 64
+-- stdout
+{"message":"unrecognized option '--nosuchflag'","schema":1,"title":"Usage","type":"error"}
+== plain: jk nosuchverb --no-ansi
+exit 64
+-- stderr
+error: unrecognized command 'nosuchverb'
+
+Usage: jk <COMMAND> [OPTIONS]
+
+For more information, try '--help'
+== jsonl: jk nosuchverb -O jsonl
+exit 64
+-- stdout
+{"message":"unrecognized command 'nosuchverb'","schema":1,"title":"Usage","type":"error"}
+== ansi: jk build
+exit 1
+-- stdout
+
+\e[38;2;255;255;255;48;2;255;51;102m Go:build \e[0m \e[38;2;160;160;160mFailure\e[0m\e[38;2;160;160;160m in \e[0m\e[1;38;2;0;240;255mexample.com/tiny\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212mcalc/broken.go:3:28\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mcannot use "x" (untyped string constant) as int value in return statement\e[0m
+ \e[38;2;255;51;102m┗━\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m ✘ Build  \e[0m \e[38;2;255;51;102mFailed\e[0m to build example.com/tiny \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --no-ansi
+exit 1
+-- stdout
+
+calc/broken.go:3:28: error: cannot use "x" (untyped string constant) as int value in return statement
+jk: ! Build > Failed to build example.com/tiny - took <T>
+
+== jsonl: jk build -O jsonl
+exit 1
+-- stdout
+{"buildNumber":12,"detailsPath":"<JK_HOME>/journal/workspaces/tiny-<HEX>/runs/12/details.jsonl","dir":"<DIR>","schema":1,"type":"job-started","verb":"build"}
+{"label":"2 actions in <T>","phase":"plan","schema":1,"status":"finished","type":"phase"}
+{"members":[{"member":".","name":"example.com/tiny","packs":["go"],"steps":[{"kind":"go:build","label":"build","stage":"compile","step":"go:build"},{"kind":"go:test","label":"test example.com/tiny/calc","stage":"test","step":"go:test"}]}],"schema":1,"type":"plan"}
+{"member":".","schema":1,"type":"member-started"}
+{"kind":"go:build","member":".","schema":1,"step":"go:build","type":"step-started"}
+{"diagnostic":{"location":{"col":28,"file":"calc/broken.go","line":3},"message":"cannot use \"x\" (untyped string constant) as int value in return statement","severity":"error"},"member":".","schema":1,"step":"go:build","type":"diagnostic"}
+{"label":".:go:build exited with code 1: cannot use \"x\" (untyped string constant) as int value in return statement","member":".","schema":1,"status":"failed","step":"go:build","type":"step-finished"}
+{"label":"stopped after .:go:build failed","member":".","schema":1,"status":"skipped","step":"go:test","type":"step-finished"}
+{"member":".","schema":1,"status":"failed","type":"member-finished"}
+{"outcome":{"buildNumber":12,"detailsPath":"<JK_HOME>/journal/workspaces/tiny-<HEX>/runs/12/details.jsonl","errors":1,"exitCode":1,"resultsPath":"<JK_HOME>/out/tiny-<HEX>/jk-results.md","status":"failed"},"schema":1,"type":"job-finished"}

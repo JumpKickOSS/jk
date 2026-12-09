@@ -1,0 +1,38 @@
+== ansi: jk build
+exit 0
+-- stdout
+
+\e[38;2;0;0;0;48;2;255;184;0m Core:unclaimed \e[0m \e[38;2;160;160;160mWarning\e[0m
+ \e[38;2;255;184;0m┃\e[0m \e[38;2;160;160;160mmember docs: no pack claims it, so it is not built (pack = "<id>" in its jk.toml names one)\e[0m
+ \e[38;2;255;184;0m┗━\e[0m
+\e[1;38;2;0;179;104m✓\e[0m \e[38;2;84;110;122m[\e[0m1 of 1\e[38;2;84;110;122m]\e[0m \e[1;9;38;2;0;179;104mexample.com/tiny\e[0m \e[38;2;160;160;160mno tests run (6 replayed)\e[0m \e[3;38;2;84;110;122mtook <T>\e[0m
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Build up to date (\e[1;38;2;236;239;241m1\e[0m member checked) \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --no-ansi
+exit 0
+-- stdout
+
+warning: Core:unclaimed: member docs: no pack claims it, so it is not built (pack = "<id>" in its jk.toml names one)
++ [1 of 1] example.com/tiny no tests run (6 replayed) - took <T>
+jk: + Build > Build successful. Build up to date (1 member checked) - took <T>
+
+== jsonl: jk build -O jsonl
+exit 0
+-- stdout
+{"buildNumber":5,"detailsPath":"<JK_HOME>/journal/workspaces/ws-<HEX>/runs/5/details.jsonl","dir":"<DIR>","schema":1,"type":"job-started","verb":"build"}
+{"diagnostic":{"code":"core:unclaimed","message":"member docs: no pack claims it, so it is not built (pack = \"\u003cid\u003e\" in its jk.toml names one)","severity":"warning"},"schema":1,"type":"diagnostic"}
+{"label":"2 actions in <T>","phase":"plan","schema":1,"status":"finished","type":"phase"}
+{"members":[{"member":"tiny","name":"example.com/tiny","packs":["go"],"steps":[{"kind":"go:build","label":"build","stage":"compile","step":"go:build"},{"kind":"go:test","label":"test example.com/tiny/calc","stage":"test","step":"go:test"}]}],"schema":1,"type":"plan"}
+{"member":"tiny","schema":1,"type":"member-started"}
+{"member":"tiny","schema":1,"status":"cached","step":"go:build","type":"step-finished"}
+{"member":"tiny","result":{"outcome":"passed","output":"=== RUN   TestAdd\n--- PASS: TestAdd (<T>)","test":{"case":"TestAdd","container":["example.com/tiny/calc"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":"tiny","result":{"outcome":"passed","output":"=== RUN   TestMul/small\n--- PASS: TestMul/small (<T>)","test":{"case":"small","container":["example.com/tiny/calc","TestMul"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":"tiny","result":{"outcome":"passed","output":"=== RUN   TestMul/zero\n--- PASS: TestMul/zero (<T>)","test":{"case":"zero","container":["example.com/tiny/calc","TestMul"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":"tiny","result":{"location":{"file":"tiny/calc_test.go","line":31},"message":"JK_E2E_SLOW not set","outcome":"skipped","output":"=== RUN   TestSlow\n    calc_test.go:31: JK_E2E_SLOW not set\n--- SKIP: TestSlow (<T>)","test":{"case":"TestSlow","container":["example.com/tiny/calc"]}},"schema":1,"step":"go:test","type":"test-case"}
+{"member":"tiny","result":{"container":["example.com/tiny/calc","TestMul"],"failed":0,"skipped":0,"tests":2},"schema":1,"step":"go:test","type":"test-container"}
+{"member":"tiny","result":{"container":["example.com/tiny/calc"],"failed":0,"skipped":1,"tests":4,"tier":"cached"},"schema":1,"step":"go:test","type":"test-container"}
+{"member":"tiny","result":{"container":["example.com/tiny/cmd/other"],"failed":0,"skipped":0,"tests":0},"schema":1,"step":"go:test","type":"test-container"}
+{"member":"tiny","result":{"container":["example.com/tiny/cmd/tiny"],"failed":0,"skipped":0,"tests":0},"schema":1,"step":"go:test","type":"test-container"}
+{"member":"tiny","schema":1,"status":"cached","step":"go:test","type":"step-finished"}
+{"member":"tiny","schema":1,"status":"succeeded","type":"member-finished"}
+{"outcome":{"buildNumber":5,"detailsPath":"<JK_HOME>/journal/workspaces/ws-<HEX>/runs/5/details.jsonl","exitCode":0,"noop":"up to date","resultsPath":"<DIR>/target/jk-results.md","status":"succeeded"},"schema":1,"type":"job-finished"}

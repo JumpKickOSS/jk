@@ -471,26 +471,33 @@ func TestSelfUpdateCarriesAUsedPack(t *testing.T) {
 	}
 	jk := filepath.Join(e.home, "bin", "jk")
 	payload := func(v string) string { return filepath.Join(e.home, "pack-payloads", "fakep", v, "lib", "a.txt") }
-	if r := e.run(t.TempDir(), good, jk, "pack", "install", "fakep"); r.code != 0 || !fileExists(payload("2.0.0")) {
+	// What a person reads of a pack install and an update, piped (plain): one settled line per
+	// download and the verb's own (testdata/golden/pack-update.txt).
+	g := newGolden(t, e, "pack-update", "SITE="+srv.URL)
+	g.jk, g.extra = jk, good
+	cwd := t.TempDir()
+	g.sub(cwd, "<CWD>")
+	if r := g.run(cwd, []outMode{modePipe}, "pack", "install", "fakep"); r.code != 0 || !fileExists(payload("2.0.0")) {
 		t.Fatalf("jk pack install fakep: %s", r)
 	}
 
 	release1("2.0.1", t0.Add(time.Minute))
-	r := e.run(t.TempDir(), good, jk, "self", "update")
+	r := g.run(cwd, []outMode{modePipe}, "self", "update")
 	if r.code != 0 || !strings.Contains(r.stdout, "jk: + Update > Updated jk 2.0.0 -> 2.0.1") || !strings.Contains(r.stdout, "jk: + Download > fakep pack 2.0.1 ") {
 		t.Fatalf("jk self update 2.0.0 → 2.0.1: %s", r)
 	}
 	if !fileExists(payload("2.0.1")) || !fileExists(payload("2.0.0")) {
 		t.Errorf("after the update the home should hold the 2.0.1 payload and keep 2.0.0's for rollback: %s", r)
 	}
-	if r := e.run(t.TempDir(), good, jk, "pack", "list"); r.code != 0 || !strings.Contains(r.stdout, "installed 2.0.1") {
+	if r := g.run(cwd, []outMode{modePlain, modeJSONL}, "pack", "list"); r.code != 0 || !strings.Contains(r.stdout, "installed 2.0.1") {
 		t.Errorf("jk pack list after the update: %s", r)
 	}
 
 	release1("2.0.2", t0.Add(2*time.Minute))
-	r = e.run(t.TempDir(), good, jk, "self", "update", "-v")
+	r = g.run(cwd, []outMode{modePipe}, "self", "update", "-v")
 	if r.code != 0 || !fileExists(payload("2.0.2")) || !fileExists(payload("2.0.1")) || fileExists(payload("2.0.0")) ||
 		!strings.Contains(r.stderr+r.stdout, "removed the pack payload") {
 		t.Errorf("jk self update 2.0.1 → 2.0.2: 2.0.2 fetched, 2.0.1 kept, 2.0.0 removed: %s", r)
 	}
+	g.check()
 }
