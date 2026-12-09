@@ -130,6 +130,10 @@ fast-method-budget = "5s"
 # their verdict (docs/contributors/per-class-tests.md). The pinned bootstrap release refuses the
 # value, so CI builds the tree with the bridge .jk/ci/ci-bootstrap-reader names.
 cache = "cone"
+# jk quarantines no class on its own: a class that fails and then passes on a re-run would
+# otherwise be written to .jk/test/quarantine.toml, a tracked-tree change in every checkout that
+# builds this tree (the merge gate's included). A flaky class is fixed, not parked.
+quarantine = false
 
 # The merge queue runs all of it before main moves; a pull request runs the curated lane
 # (curated-integration.txt). Walled off from the release site: a test that
