@@ -14,15 +14,7 @@ import (
 // workspace's lock may be held) is done, so it cannot stop a pass started after it.
 func startJob(t *testing.T, s *Service, dir string) {
 	t.Helper()
-	done := make(chan struct{})
-	setHook := func(f func()) {
-		s.busyMu.Lock()
-		s.jobStopped = f
-		s.busyMu.Unlock()
-	}
-	setHook(func() { close(done) })
-	defer setHook(nil)
-	s.JobStarted(dir)
+	done := s.jobStarted(dir)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):

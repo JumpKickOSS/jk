@@ -22,8 +22,12 @@ import (
 // JobStarted notes a build-shaped job running in dir and stops the background passes of the
 // workspaces holding it. It does not block: the daemon calls it on a job's event path, in order
 // with JobFinished.
-func (s *Service) JobStarted(dir string) {
+func (s *Service) JobStarted(dir string) { s.jobStarted(dir) }
+
+// jobStarted is JobStarted, returning a channel closed once its stop of running passes is done.
+func (s *Service) jobStarted(dir string) <-chan struct{} {
 	dir = filepath.Clean(dir)
+	done := make(chan struct{})
 	s.busyMu.Lock()
 	if s.busy == nil {
 		s.busy = map[string]int{}
@@ -31,6 +35,7 @@ func (s *Service) JobStarted(dir string) {
 	s.busy[dir]++
 	s.busyMu.Unlock()
 	go func() { // a workspace's lock may be held by a refresh: not on the job's event path
+		defer close(done)
 		for _, st := range s.statesHolding(dir) {
 			st.mu.Lock()
 			// Only while a job still runs there: this stop may come after the job ended, and
@@ -40,13 +45,8 @@ func (s *Service) JobStarted(dir string) {
 			}
 			st.mu.Unlock()
 		}
-		s.busyMu.Lock()
-		stopped := s.jobStopped
-		s.busyMu.Unlock()
-		if stopped != nil {
-			stopped()
-		}
 	}()
+	return done
 }
 
 // JobFinished notes the end of a job JobStarted noted, and starts the passes left pending for it.

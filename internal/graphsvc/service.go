@@ -494,10 +494,8 @@ type Service struct {
 	ws     map[string]*wsState
 
 	busyMu sync.Mutex
-	busy   map[string]int // directories build-shaped jobs run in (yield.go)
-	// jobStopped, in tests, is called when a JobStarted's stop of running passes is done.
-	jobStopped func()
-	passed     map[string]time.Time // when a build-shaped job last passed, by its directory (yield.go)
+	busy   map[string]int       // directories build-shaped jobs run in (yield.go)
+	passed map[string]time.Time // when a build-shaped job last passed, by its directory (yield.go)
 
 	freeMu    sync.Mutex
 	freeTimer *time.Timer // the debounced FreeOSMemory
