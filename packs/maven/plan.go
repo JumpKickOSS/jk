@@ -176,7 +176,13 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	for _, f := range settingsFiles(tool, env, plat) {
 		a.Key.Material = append(a.Key.Material, value(f.name, f.digest))
 	}
-	var diags []protocol.Diagnostic
+	// What runs, for the agent channels (info: a person sees it under -v).
+	what := "Maven " + tool.Version + " (" + tool.Exe + ")"
+	if tool.Wrapper {
+		what = "the Maven wrapper (" + tool.Exe + ")"
+	}
+	diags := []protocol.Diagnostic{{Severity: protocol.SeverityInfo, Code: "maven:tool",
+		Message: fmt.Sprintf("%s: %s with %s on %s", m.label, label, what, strings.TrimPrefix(tok, "toolchain:"))}}
 	if why := m.reactor.uncacheable(); why != "" {
 		no := false
 		a.Cacheable = &no

@@ -298,6 +298,15 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**Unmodified Maven builds, branch `native-builds` (2026-12-09, JK-MFTXC).** `packs/maven`, hosted in
+jkd: a `pom.xml` with no `jk.toml` (the new native file role `build`) is a member, built and tested by
+its wrapper or the installed Maven on the JDK the project asks for, as one keyed action per reactor
+(`docs/design/native-builds.md`). Surefire's reports become jk's results; `jk test -S` selects
+through `-Dtest` and `-pl -am`; compile errors are located through the new `Exec.problems`. No-op
+under 0.05 s against plain mvn's 1.35 s (fixture) and 7.0 s (xxl-job); cold and edit builds cost
+0.0–0.4 s more than plain mvn (`TestMavenReactor`). Not built: Gradle, Failsafe, a Maven toolchain
+kind, the reactor root from a module directory, `jk run`, located mojo failures.
+
 **The wide rename, branch `wide-rename` (2026-12-05, JK-9A06T).** On main it was refused on jk's
 tree ("HouseRules.java has no exact facts"): since the graph service lists a file outside every
 source root of its member (a guard source) as no build compiles it, the refactorings'

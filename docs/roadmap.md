@@ -271,6 +271,10 @@ through a SCIP index or the language-server oracle, and a pack when its phase co
 Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `docs/plan.md` Status,
 `docs/parity.md`.
 
+- Unmodified Maven builds (branch `native-builds`, 2026-12-09, JK-MFTXC): a `pom.xml` with no
+  `jk.toml` builds and tests through `jk build`/`jk test` with its own Maven, one keyed action per
+  reactor; the no-op is under 0.05 s against plain mvn's 1.35–7.1 s, cold and edit builds 0.0–0.4 s
+  slower. Gradle is designed, not built (`docs/design/native-builds.md`).
 - Graph facts (branch `lazy-facts`, 2026-12-09, JK-DCG89, JK-8W9X2): a compile's graph report is a
   cache record of its own, once on disk (jk's tree 292 → 97 MiB; nothing under `target/`); the
   compile's record and a remote hit carry none; a graph is kept only for a graph-active workspace

@@ -37,6 +37,11 @@ list it. A `jk.toml` in the same directory that is a project or workspace of its
 `jk.toml` workspace may
 list members that have only native files (a Java project beside a Go module with no manifest).
 
+A native file of role `build` is another tool's build file that a delegate pack drives unmodified
+(`pom.xml`, the maven pack's: `docs/design/native-builds.md`). With no `jk.toml` in its directory it
+makes a member of that pack, as a marker does. Beside any `jk.toml` it makes nothing: the project
+chose jk's manifest, and the file is what `jk import` read.
+
 Nothing is written into such a repository: its output tree (`target/` beside a `jk.toml`) is
 `<jk home>/out/<directory name>-<hash of its path>` instead, results file included
 (`workspace.OutputDir`). Only `jk agents` writes into it, and only the files it reports.
@@ -85,7 +90,8 @@ The descriptor says only two things about it (`protocol.ManifestUse`):
 - `keys`: the keys of the pack's table, for did-you-mean only. They claim nothing.
 
 A member is a pack's when its `jk.toml` writes the pack's table (or one of its subtrees), when it
-holds a native file of role truth or marker (`go.mod`), or when it says `pack = "<id>"`; failing
+holds a native file of role truth or marker (`go.mod`), or of role build with no `jk.toml` beside
+it (`pom.xml`), or when it says `pack = "<id>"`; failing
 those, a member with a `jk.toml` takes the workspace root's pack. The core holds no list of a
 pack's top-level names, and names no language: `java` reaches it only as a pack id from a
 descriptor.
