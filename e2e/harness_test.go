@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -303,13 +304,58 @@ func (e *env) coldGoCache() {
 
 // sub is e for subtest t: the same home and daemon, its runs failing t (a subtest must not fail
 // its parent from its own goroutine), and a copy of the environment, so what the subtest adds to
-// its vars stays its own.
+// its vars stays its own. The daemon outlives t, so before t's temp directory goes, t waits for
+// what jkd writes there after a build returned (lateWritesDone).
 func (e *env) sub(t *testing.T) *env {
+	// t's temp directory is made now, so its removal is registered before the wait and runs
+	// after it.
+	root := filepath.Dir(t.TempDir())
+	t.Cleanup(func() { lateWritesDone(t, root) })
 	c := *e
 	c.t = t
 	c.vars = slices.Clone(e.vars)
 	return &c
 }
+
+// lateWritesDone waits until every stale-anchor file a results file under root promises is
+// written. A passing build in a graph-active workspace returns with its results file whole; the
+// file says the check is running and names its anchors file, which jkd writes once the workspace
+// has been quiet and the graph refreshed (internal/front anchors.go). A test whose directory
+// outlives its daemon never sees it; one removed under a live daemon (a subtest's) raced it: the
+// removal failed with the output directory not empty. The file not written within a minute
+// fails t: the results promised it.
+func lateWritesDone(t *testing.T, root string) {
+	t.Helper()
+	var promised []string
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "jk-results.md" {
+			return nil
+		}
+		b, _ := os.ReadFile(p)
+		if _, after, ok := strings.Cut(string(b), "## Stale anchors being checked\n"); ok {
+			if m := anchorsPromise.FindStringSubmatch(after); m != nil {
+				promised = append(promised, m[1])
+			} else {
+				t.Errorf("%s says the stale-anchor check is running and names no file:\n%s", p, b)
+			}
+		}
+		return nil
+	})
+	for _, p := range promised {
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(50 * time.Millisecond) {
+			if _, err := os.Stat(p); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("%s, which the results promised, was not written within a minute", p)
+				break
+			}
+		}
+	}
+}
+
+// anchorsPromise finds the anchors file in a results file's "Stale anchors being checked" section.
+var anchorsPromise = regexp.MustCompile("its result will be in `([^`]+)`")
 
 // Tests run in parallel: each top-level test that makes an env (a private home, its own daemon)
 // runs beside the others from its first newEnv or javaEnv call on, holding one slot of a pool

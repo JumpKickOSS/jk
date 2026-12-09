@@ -18,6 +18,7 @@ func TestJavaRefactor(t *testing.T) {
 	e := javaEnv(t)
 	start := func(t *testing.T) (string, *mcpClient) {
 		t.Helper()
+		e := e.sub(t)
 		dir := fixture(t, "javagraph")
 		if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
 			t.Fatalf("build: %s", r)
