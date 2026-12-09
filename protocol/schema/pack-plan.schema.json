@@ -723,6 +723,13 @@
         },
         "outOfMemory": {
           "$ref": "common.schema.json#/$defs/OutOfMemory"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProblemPattern"
+          },
+          "description": "Turn lines of the process's output into located diagnostics: the first pattern a line matches makes one; the line is still output."
         }
       },
       "required": [
@@ -730,6 +737,27 @@
       ],
       "additionalProperties": false,
       "description": "Run the action as a plain process. A stream written to a declared output (stdout, stderr) goes only to that file; the other streams reach the client as output lines."
+    },
+    "ProblemPattern": {
+      "type": "object",
+      "properties": {
+        "regexp": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An RE2 regular expression over one output line. Its named groups file (absolute, or relative to the exec's directory), line, col and message (default: the whole line) make the diagnostic."
+        },
+        "severity": {
+          "$ref": "common.schema.json#/$defs/Severity"
+        },
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "regexp"
+      ],
+      "additionalProperties": false,
+      "description": "How a line of an exec's output becomes a located diagnostic, where the tool locates it."
     },
     "Cost": {
       "type": "object",

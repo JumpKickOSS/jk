@@ -435,7 +435,7 @@ func init() {
 	register(sPlan, (*PlanParams)(nil), "PlanParams", (*PlanInput)(nil), "PlanMember", (*BoundToolchain)(nil), "BoundToolchain",
 		(*UpstreamOutput)(nil), "UpstreamOutput", (*PlanResult)(nil), "PlanResult", (*Action)(nil), "Action", (*Program)(nil), "Program",
 		(*Input)(nil), "Input", (*OutputDecl)(nil), "OutputDecl", (*InterfaceDecl)(nil), "InterfaceDecl",
-		(*KeyMaterial)(nil), "KeyMaterial", (*KeyItem)(nil), "KeyItem", (*Run)(nil), "Run", (*Exec)(nil), "Exec",
+		(*KeyMaterial)(nil), "KeyMaterial", (*KeyItem)(nil), "KeyItem", (*Run)(nil), "Run", (*Exec)(nil), "Exec", (*ProblemPattern)(nil), "ProblemPattern",
 		(*Cost)(nil), "Cost", (*Report)(nil), "Report", (*TestReporting)(nil), "TestReporting", (*LoginRef)(nil), "LoginRef")
 	typeSchemas[reflect.TypeOf(WorkerRun{})] = sPlan + "#/$defs/Run/properties/worker"
 	register(sTest, (*CollectParams)(nil), "CollectParams", (*CollectResult)(nil), "CollectResult")

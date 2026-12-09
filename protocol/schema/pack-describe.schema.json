@@ -229,9 +229,10 @@
             "lock",
             "import",
             "marker",
+            "build",
             "workspace"
           ],
-          "description": "truth: the native manifest is authoritative (intercept). lock: a native lock file. import: jk import can translate it. marker: its presence makes a directory a member of this pack. workspace: a native workspace file that lists modules (go.work, a package.json with workspaces); it does not by itself make its directory a member, and the pack reads it when that directory is one."
+          "description": "truth: the native manifest is authoritative (intercept). lock: a native lock file. import: jk import can translate it. marker: its presence makes a directory a member of this pack. build: another build tool's build file a delegate-depth pack drives unmodified (pom.xml); it makes a directory with no jk.toml a member of this pack, and beside a jk.toml it makes nothing. workspace: a native workspace file that lists modules (go.work, a package.json with workspaces); it does not by itself make its directory a member, and the pack reads it when that directory is one."
         }
       },
       "required": [

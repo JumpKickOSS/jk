@@ -183,6 +183,15 @@ func TestPrimaryPackRule(t *testing.T) {
 		{"a native member under a JVM root keeps its own pack",
 			map[string]string{"jk.toml": "name = \"ws\"\n[workspace]\nmembers = [\"cli\"]\n[java]\nversion = 25\n", "cli/go.mod": "module cli\n"},
 			"cli", "go", []string{"go"}},
+		{"a build file alone makes its pack's member",
+			map[string]string{"pom.xml": "<project/>"},
+			".", "maven", []string{"maven"}},
+		{"beside a jk.toml a build file makes nothing (the project chose jk)",
+			map[string]string{"jk.toml": "name = \"x\"\n[java]\nversion = 25\n", "pom.xml": "<project/>"},
+			".", "java", []string{"java"}},
+		{"a member's jk.toml with nothing of its own takes the root's pack, not its build file's",
+			map[string]string{"jk.toml": "name = \"ws\"\n[workspace]\nmembers = [\"core\"]\n[java]\nversion = 25\n", "core/jk.toml": "name = \"core\"\n", "core/pom.xml": "<project/>"},
+			"core", "java", []string{"java"}},
 		{"lock files never confer membership",
 			map[string]string{"go.mod": "module x\n", "package-lock.json": "{}"},
 			".", "go", []string{"go"}},
@@ -191,7 +200,11 @@ func TestPrimaryPackRule(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeTree(t, root, c.files)
-			m := load(t, root).Member(c.member)
+			w, err := Load(root, LoadOptions{Claims: buildToolClaims(t)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := w.Member(c.member)
 			if m == nil {
 				t.Fatalf("no member %s", c.member)
 			}
@@ -200,6 +213,17 @@ func TestPrimaryPackRule(t *testing.T) {
 			}
 		})
 	}
+}
+
+// buildToolClaims is testClaims's packs and a delegate pack (maven) that drives the pom.xml the
+// JVM pack imports, unmodified.
+func buildToolClaims(t *testing.T) *Claims {
+	t.Helper()
+	c, err := NewClaims([]string{"lint"}, append(testClaims(t).Packs(), PackClaim{Pack: "maven", NativeFiles: []NativeFile{{Pattern: "pom.xml", Role: RoleBuild}}})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 func TestInheritanceAndMemberRead(t *testing.T) {

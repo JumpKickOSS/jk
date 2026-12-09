@@ -200,7 +200,7 @@ type ManifestUse struct {
 // NativeFile is a native file a pack recognises.
 type NativeFile struct {
 	Pattern string `json:"pattern"`
-	Role    string `json:"role"` // truth, lock, import, marker, workspace
+	Role    string `json:"role"` // truth, lock, import, marker, build, workspace
 }
 
 // ToolchainKindDecl is a toolchain kind a pack provides, described completely as data: how a
@@ -1250,6 +1250,19 @@ type Exec struct {
 	// OutOfMemory says how the process dies of memory: jkd then runs it again with twice the
 	// memory (${memoryBytes}), a bounded number of times, each a warning on the step.
 	OutOfMemory *OutOfMemory `json:"outOfMemory,omitempty"`
+	// Problems turn lines of the process's output into located diagnostics, where the tool
+	// locates them (a compiler's "file:[line,col] message"): the first pattern a line matches
+	// makes one. The line is still output.
+	Problems []ProblemPattern `json:"problems,omitempty"`
+}
+
+// ProblemPattern is a regular expression (RE2) over one output line, whose named groups make a
+// diagnostic: file (absolute, or relative to the exec's directory), line, col and message (the
+// whole line when absent). Severity is the diagnostic's (default error), Code its code.
+type ProblemPattern struct {
+	Regexp   string   `json:"regexp"`
+	Severity Severity `json:"severity,omitempty"`
+	Code     string   `json:"code,omitempty"`
 }
 
 // Cost is what an action is expected to take.

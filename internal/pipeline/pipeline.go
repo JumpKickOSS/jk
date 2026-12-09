@@ -762,12 +762,12 @@ func isPlannable(verb string) bool { return slices.Contains(plannable, verb) }
 func since(t time.Time) int64 { return time.Since(t).Milliseconds() }
 
 // recognised is ", such as <a>, <b>" naming the files the loaded packs mark a member by (their
-// truth and marker native files), for an error; "" when none.
+// truth, marker and build native files), for an error; "" when none.
 func (p *Pipeline) recognised() string {
 	var names []string
 	for _, d := range p.descs {
 		for _, f := range d.NativeFiles {
-			if (f.Role == "truth" || f.Role == "marker") && !slices.Contains(names, f.Pattern) {
+			if (f.Role == workspace.RoleTruth || f.Role == workspace.RoleMarker || f.Role == workspace.RoleBuild) && !slices.Contains(names, f.Pattern) {
 				names = append(names, f.Pattern)
 			}
 		}

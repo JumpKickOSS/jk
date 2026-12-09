@@ -202,15 +202,7 @@ func (l *loader) readFile(file string) ([]byte, error) {
 // isProject reports whether dir holds a jk.toml or a file that makes it a pack's member.
 func (l *loader) isProject(dir string) bool {
 	names := l.lister.names(dir)
-	if slices.Contains(names, ManifestName) {
-		return true
-	}
-	for _, m := range l.claims.matchNative(names) {
-		if m.Role == RoleMarker || m.Role == RoleTruth {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(names, ManifestName) || hasMarker(l.claims, names)
 }
 
 func (l *loader) manifest(dir string) (*Manifest, error) {
@@ -480,7 +472,10 @@ func (l *loader) decide(man *Manifest, native []nativeMatch, inherit, dir string
 			if !slices.Contains(truth, n.Pack) {
 				truth = append(truth, n.Pack)
 			}
-		case RoleMarker:
+		case RoleMarker, RoleBuild:
+			if n.Role == RoleBuild && man != nil {
+				continue // beside a jk.toml a build file makes nothing (RoleBuild)
+			}
 			if !slices.Contains(marker, n.Pack) {
 				marker = append(marker, n.Pack)
 			}
@@ -524,7 +519,7 @@ func (l *loader) decide(man *Manifest, native []nativeMatch, inherit, dir string
 		if len(level) > 1 {
 			var files []string
 			for _, n := range native {
-				if n.Role == role {
+				if n.Role == role || (role == RoleMarker && n.Role == RoleBuild) {
 					files = append(files, n.File+" ("+n.Pack+")")
 				}
 			}

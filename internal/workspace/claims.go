@@ -17,6 +17,11 @@ const (
 	RoleLock   = "lock"   // a native lock file
 	RoleImport = "import" // jk import can translate it
 	RoleMarker = "marker" // its presence makes a directory a member of the pack
+	// RoleBuild is another build tool's build file (a pom.xml) that a delegate-depth pack drives
+	// unmodified: it makes a directory with no jk.toml a member of the pack, as a marker does. Beside
+	// a jk.toml it makes nothing: the project chose jk's manifest, and the file is what jk import
+	// read.
+	RoleBuild = "build"
 	// RoleWorkspace is a native workspace file listing modules (go.work, a package.json with
 	// workspaces); it does not make its directory a member by itself.
 	RoleWorkspace = "workspace"
@@ -124,7 +129,7 @@ func NewClaims(lanes []string, packs ...PackClaim) (*Claims, error) {
 				return nil, fmt.Errorf("pack %s: native file %q: %v", p.Pack, nf.Pattern, err)
 			}
 			switch nf.Role {
-			case RoleTruth, RoleLock, RoleImport, RoleMarker, RoleWorkspace:
+			case RoleTruth, RoleLock, RoleImport, RoleMarker, RoleBuild, RoleWorkspace:
 			default:
 				return nil, fmt.Errorf("pack %s: native file %q: unknown role %q", p.Pack, nf.Pattern, nf.Role)
 			}

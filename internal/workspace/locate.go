@@ -198,9 +198,12 @@ func within(dir, base string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
+// hasMarker reports whether names (one directory's entries) hold a file that makes the directory
+// a pack's member: a truth or marker file, or a build file where no jk.toml is.
 func hasMarker(c *Claims, names []string) bool {
+	manifest := slices.Contains(names, ManifestName)
 	for _, m := range c.matchNative(names) {
-		if m.Role == RoleMarker || m.Role == RoleTruth {
+		if m.Role == RoleMarker || m.Role == RoleTruth || (m.Role == RoleBuild && !manifest) {
 			return true
 		}
 	}

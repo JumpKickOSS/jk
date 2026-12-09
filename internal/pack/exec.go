@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -960,6 +961,62 @@ type stepEvents struct {
 	mu     sync.Mutex
 	errors []string
 	tail   []string
+	// problems turn output lines into diagnostics (protocol.Exec.Problems), relative files
+	// against problemDir.
+	problems   []problemMatcher
+	problemDir string
+	seen       map[string]bool // problems already made: a tool that repeats one in its summary makes one
+}
+
+// problemMatcher is a compiled protocol.ProblemPattern.
+type problemMatcher struct {
+	re *regexp.Regexp
+	p  protocol.ProblemPattern
+}
+
+// compileProblems compiles an exec's problem patterns; validation refused a bad one already.
+func compileProblems(ps []protocol.ProblemPattern) []problemMatcher {
+	var out []problemMatcher
+	for _, p := range ps {
+		if re, err := regexp.Compile(p.Regexp); err == nil {
+			out = append(out, problemMatcher{re: re, p: p})
+		}
+	}
+	return out
+}
+
+// problem is the diagnostic the first matching pattern makes of line, or nil.
+func (s *stepEvents) problem(line string) *protocol.Diagnostic {
+	for _, m := range s.problems {
+		g := m.re.FindStringSubmatch(line)
+		if g == nil {
+			continue
+		}
+		group := func(name string) string {
+			if i := m.re.SubexpIndex(name); i > 0 {
+				return strings.TrimSpace(g[i])
+			}
+			return ""
+		}
+		d := &protocol.Diagnostic{Severity: m.p.Severity, Code: m.p.Code, Message: group("message")}
+		if d.Severity == "" {
+			d.Severity = protocol.SeverityError
+		}
+		if d.Message == "" {
+			d.Message = strings.TrimSpace(line)
+		}
+		if f := group("file"); f != "" {
+			if !filepath.IsAbs(f) && s.problemDir != "" {
+				f = filepath.Join(s.problemDir, filepath.FromSlash(f))
+			}
+			loc := &protocol.Location{File: f}
+			loc.Line, _ = strconv.Atoi(group("line"))
+			loc.Col, _ = strconv.Atoi(group("col"))
+			d.Location = loc
+		}
+		return d
+	}
+	return nil
 }
 
 func (s *stepEvents) worker(ev protocol.WorkerEvent) {
@@ -1001,6 +1058,26 @@ func (s *stepEvents) worker(ev protocol.WorkerEvent) {
 func (s *stepEvents) output(stream, line string) {
 	s.remember(line)
 	s.sink.Event(&protocol.Output{Member: s.ref.Member, Step: s.ref.Step, Stream: stream, Line: line})
+	if d := s.problem(line); d != nil {
+		k := string(d.Severity) + "\x00" + d.Message
+		if d.Location != nil {
+			k += fmt.Sprintf("\x00%s:%d:%d", d.Location.File, d.Location.Line, d.Location.Col)
+		}
+		s.mu.Lock()
+		dup := s.seen[k]
+		if s.seen == nil {
+			s.seen = map[string]bool{}
+		}
+		s.seen[k] = true
+		if !dup && d.Severity == protocol.SeverityError {
+			s.errors = append(s.errors, d.Message)
+		}
+		s.mu.Unlock()
+		if dup {
+			return
+		}
+		s.sink.Event(&protocol.DiagnosticEvent{Member: s.ref.Member, Step: s.ref.Step, Diagnostic: *d})
+	}
 }
 
 // remember keeps line among the last five the action wrote, for why. A line captured to a report
@@ -1578,6 +1655,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		return nil, 0, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
 	}
 	defer g.Release()
+	ev.problems, ev.problemDir = compileProblems(e.Problems), dir
 	stdout := func(l string) { ev.output("stdout", l) }
 	stderr := func(l string) { ev.output("stderr", l) }
 	captures := map[string]*capture{}

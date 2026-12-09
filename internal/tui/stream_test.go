@@ -98,7 +98,9 @@ func feed(r Renderer, events []protocol.JobEvent, clock *fakeClock, step time.Du
 }
 
 // The build-stream transcript on a pipe: each member's block and completion line as it
-// finishes, then the settle line (the run's note is for -v and the agent channels).
+// finishes, then the settle line (the run's note is for -v and the agent channels). A tool's
+// own output (the test run's "connected to …") is shown only when the tool failed, or under -v,
+// as on a terminal.
 func TestBuildStreamPlainPipe(t *testing.T) {
 	events, outcome := conformanceEvents(t, "build-stream.jsonl")
 	var out, errb bytes.Buffer
@@ -112,7 +114,6 @@ func TestBuildStreamPlainPipe(t *testing.T) {
 		"",
 		"lib/src/main/java/lib/Util.java:12:9: warning: [deprecation] Thread.stop() has been deprecated",
 		"+ [1 of 2] lib - took 631ms",
-		"connected to jdbc:h2:mem:t",
 		"Test Failure in app > 1 test failed",
 		" |",
 		" | FAILED MainTest.fails()",

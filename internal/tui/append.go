@@ -92,7 +92,9 @@ func (a *appendRenderer) Event(e protocol.JobEvent) {
 				return
 			}
 			a.println(ev.Line)
-		case !a.cadence || a.o.Verbose:
+		case a.o.Verbose:
+			// A tool's own output is shown under -v; otherwise only a failed tool's (memberFinished).
+			// The details transcript and -O jsonl keep every line.
 			a.blocks.output(ev.Member, ev.Line)
 		}
 	case *protocol.Note:
@@ -148,11 +150,11 @@ func (a *appendRenderer) memberFinished(ev *protocol.MemberFinished) {
 	m := a.run.members[ev.Member]
 	name := a.run.memberName(ev.Member)
 	block := a.blocks.take(a.t, name, ev.Member)
+	if m.status == "failed" && a.run.toolFailures > 0 && !a.o.Verbose {
+		// No peek pane in plain mode: a failed tool's output is its only evidence.
+		block = append(append([]string(nil), m.output...), block...)
+	}
 	if a.cadence {
-		if a.run.members[ev.Member].status == "failed" && a.run.toolFailures > 0 && !a.o.Verbose {
-			// No peek pane in plain mode: a failed tool's output is its only evidence.
-			block = append(append([]string(nil), m.output...), block...)
-		}
 		a.deferred = append(a.deferred, block...)
 		return
 	}

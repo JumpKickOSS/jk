@@ -292,6 +292,11 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		if len(a.Run.Exec.Argv) == 0 || a.Run.Exec.Argv[0] == "" {
 			v.bad(a.ID, "exec argv is empty")
 		}
+		for _, pp := range a.Run.Exec.Problems {
+			if _, err := regexp.Compile(pp.Regexp); err != nil || pp.Regexp == "" {
+				v.bad(a.ID, "problem pattern %q: %v", pp.Regexp, err)
+			}
+		}
 		if a.Run.Exec.Cwd != "" && !action.IsSafeRelative(a.Run.Exec.Cwd) {
 			v.bad(a.ID, "exec cwd %q must be relative to the member", a.Run.Exec.Cwd)
 		}
