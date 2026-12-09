@@ -616,31 +616,6 @@ class JdkInstallerTest {
     }
 
     @Test
-    void installing_does_not_collect_a_superseded_jdk(@TempDir Path tempDir) throws Exception {
-        // install provisions only; it does not drain JdkGarbage. Collecting belongs to the update verb.
-        Path jdksRoot = Files.createDirectories(tempDir.resolve("jdks"));
-        Path older = fakeJdk(jdksRoot, "temurin-21.0.4", "21.0.4");
-        JdkOwnership.mark(older); // ours, and therefore collectable — by the update verb, not here
-        Path current = fakeJdk(jdksRoot, "temurin-21.0.5", "21.0.5");
-        JdkOwnership.mark(current);
-        Path queue = jdksRoot.resolve(".to-be-removed");
-        Files.writeString(queue, older.toRealPath() + System.lineSeparator());
-
-        // The entry resolves to temurin-21.0.5, which is already on disk: no network, no download.
-        JdkInstaller installer = new JdkInstaller(new Http(), new JdkRegistry(jdksRoot));
-        InstalledJdk got =
-                installer.install(entry("linux", "x64", "", URI.create("https://example.invalid/x.tar.gz"), null));
-
-        assertThat(got.identifier()).isEqualTo("temurin-21.0.5");
-        assertThat(JdkFingerprint.java(older))
-                .as("the superseded install is untouched by a provisioning call")
-                .exists();
-        assertThat(queue)
-                .as("and its queue row is left for `jk jdk update`, which asked the user")
-                .exists();
-    }
-
-    @Test
     @DisabledOnOs(OS.WINDOWS)
     void a_link_that_leaves_the_lifted_root_refuses_the_install(@TempDir Path tempDir) throws Exception {
         // jdk/bin/x -> ../../other stays inside the staging directory while jdk/ wraps the tree;

@@ -7,8 +7,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Resolved tool: primary coord, launcher name, main class, and CAS classpath paths. For
- * {@link ToolLauncher} install/exec.
+ * Resolved tool: primary coord, launcher name, main class, and CAS classpath paths.
  */
 public record ToolEnv(String binName, Coordinate primary, String mainClass, List<Path> classpath) {
 

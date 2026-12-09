@@ -150,11 +150,9 @@ public final class JdkInstaller {
      */
     public InstalledJdk install(JdkCatalog.Entry entry, LongConsumer onBytesRead)
             throws IOException, InterruptedException {
-        // Deliberately does NOT drain JdkGarbage. Installing is not collecting, and this method is
-        // on the automatic provisioning path: the queue is a file that outlives the process, so a
-        // row left by an earlier update fired here during an ordinary build and deleted the JDK the
-        // build was running on. Draining belongs to the explicit `jk jdk` verb that
-        // queued the row, where the user has been asked.
+        // Deliberately deletes no other JDK. Installing is not collecting, and this method is on
+        // the automatic provisioning path: a collection here once deleted, during an ordinary
+        // build, the JDK the build was running on.
         InstalledJdk already = alreadyInstalled(entry);
         if (already != null) return already;
         DownloadedArchive dl = download(entry, onBytesRead);

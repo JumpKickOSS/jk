@@ -215,8 +215,7 @@ public final class ManifestTables {
             throw new JkBuildParseException("[install] product-lib must be \"jk-engine\"");
         }
         // The PATH client's name is not configurable either: EngineInstall writes `jk` (and its
-        // `jkx` twin) under <home>/bin, and that is the one name LauncherName refuses to every
-        // other install.
+        // `jkx` twin) under <home>/bin.
         if (productBin != null && !productBin.equals("jk")) {
             throw new JkBuildParseException("[install] product-bin must be \"jk\"");
         }
