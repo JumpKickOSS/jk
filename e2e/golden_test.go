@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -13,10 +12,13 @@ import (
 	"testing"
 )
 
-// Golden tests of what jk prints, through the real jk and jkd, in the three audiences' modes
-// (AGENTS.md, "Output: three audiences"): ANSI (a terminal's colour and chrome, forced with
-// JK_FORCE_ANSI since the harness has no terminal; no live region), plain (--no-ansi) and -O jsonl.
-// Each golden is something a person would be annoyed to see regress. The output is scrubbed of
+// Golden tests of what jk prints for a person, through the real jk and jkd (AGENTS.md, "Output:
+// three audiences"): ANSI (a terminal's colour and chrome, forced with JK_FORCE_ANSI since the
+// harness has no terminal; no live region), plain (--no-ansi) and quiet (-q). Each golden is
+// something a person would be annoyed to see regress. The agents' channel (-O jsonl) is not pinned
+// byte for byte (every added field would churn it): the records' facts are asserted by field
+// beside each golden (jsonlRecords), its contract by TestOutputFlags and the schema check of
+// TestTinyTest. The output is scrubbed of
 // what differs between machines and runs (times, sizes, paths, ports, hashes, process ids,
 // dates) by scrubOutput alone, so a golden is the same on every machine.
 //
@@ -39,6 +41,8 @@ var (
 	modeJSONL = outMode{name: "jsonl", args: []string{"-O", "jsonl"}}
 	modePipe  = outMode{name: "pipe"} // no flag: a pipe is plain
 	allModes  = []outMode{modeANSI, modePlain, modeJSONL}
+	// humanModes are the modes a golden pins: a person's, at a terminal and in plain output.
+	humanModes = []outMode{modeANSI, modePlain}
 )
 
 // golden collects one golden file's runs: each a command in a mode, scrubbed.
@@ -100,9 +104,6 @@ func (g *golden) run(dir string, modes []outMode, args ...string) result {
 				continue
 			}
 			text := s[1]
-			if m.name == modeJSONL.name && s[0] == "stdout" {
-				text = scrubRecords(text)
-			}
 			fmt.Fprintf(&g.b, "-- %s\n%s", s[0], scrubOutput(text, g.subs))
 			if !strings.HasSuffix(text, "\n") {
 				g.b.WriteString("\n")
@@ -221,53 +222,6 @@ func scrubText(s string) string {
 	return s
 }
 
-// volatileRecords are the -O jsonl record types whose number and values follow the machine's
-// speed (estimates and progress), left out of a golden.
-var volatileRecords = map[string]bool{"eta": true, "progress": true}
-
-// volatileKeys are fields that differ on every run (clocks, sequence numbers, measured times,
-// learned weights), dropped from a golden's records wherever they nest.
-var volatileKeys = map[string]bool{"ts": true, "seq": true, "job": true, "origin": true, "durationMs": true, "waitMs": true,
-	"remainingMs": true, "replayedFrom": true, "weight": true, "key": true, "wallMs": true, "startedAt": true, "endedAt": true}
-
-// scrubRecords is a -O jsonl stream with its volatile records and fields removed, each record
-// written again with its keys sorted; a line that is no record stays as it is.
-func scrubRecords(s string) string {
-	var b strings.Builder
-	for _, l := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
-		var rec map[string]any
-		if json.Unmarshal([]byte(l), &rec) != nil {
-			b.WriteString(l + "\n")
-			continue
-		}
-		if t, _ := rec["type"].(string); volatileRecords[t] {
-			continue
-		}
-		dropKeys(rec)
-		out, _ := json.Marshal(rec)
-		b.Write(out)
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-func dropKeys(v any) {
-	switch x := v.(type) {
-	case map[string]any:
-		for k, c := range x {
-			if volatileKeys[k] {
-				delete(x, k)
-				continue
-			}
-			dropKeys(c)
-		}
-	case []any:
-		for _, c := range x {
-			dropKeys(c)
-		}
-	}
-}
-
 // The scrub turns each machine- or run-dependent value into its placeholder, and leaves the
 // words around it.
 func TestScrubOutput(t *testing.T) {
@@ -292,26 +246,34 @@ func TestScrubOutput(t *testing.T) {
 			t.Errorf("scrubOutput(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
-	in := `{"schema":1,"ts":1,"type":"eta","remainingMs":4}` + "\n" +
-		`{"schema":1,"ts":2,"seq":3,"type":"step-finished","status":"cached","key":"ab","durationMs":0,"result":{"replayedFrom":5,"outcome":"passed"}}` + "\n"
-	if got, want := scrubRecords(in), `{"result":{"outcome":"passed"},"schema":1,"status":"cached","type":"step-finished"}`+"\n"; got != want {
-		t.Errorf("scrubRecords = %q, want %q", got, want)
+}
+
+// The Go goldens in one home, each subtest on a fresh copy of its fixture.
+func TestGoldenGoVerbs(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		name string
+		run  func(*testing.T, *env)
+	}{
+		{"go verbs", goldenGoVerbs},
+		{"agents", goldenAgents},
+		{"workspace warning", goldenWorkspaceWarning},
+	} {
+		t.Run(c.name, func(t *testing.T) { c.run(t, e.sub(t)) })
 	}
 }
 
-// The Go fixture through the verbs a person runs most, in the three modes: a build that is up to
-// date, one that fails to compile, a workspace build with a warning, the cached test run, jk
-// agents, the steps' table, the code graph's answer and status, the wrapper, the doctor's report
-// and a usage error.
-func TestGoldenGoVerbs(t *testing.T) {
-	e := newEnv(t)
+// goldenGoVerbs: the Go fixture through the verbs a person runs most: a build that is up to date,
+// one that fails to compile, the cached test run, the steps' table, the code graph's answer and
+// status, the doctor's report and a usage error; and the same facts in -O jsonl's records.
+func goldenGoVerbs(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	g := newGolden(t, e, "go-verbs", "DIR="+dir)
 	g.warm(dir, "build")
-	g.run(dir, allModes, "build")
-	g.run(dir, allModes, "test")
+	g.run(dir, humanModes, "build")
+	g.run(dir, humanModes, "test")
 	g.run(dir, []outMode{modeQuiet}, "test")
-	g.run(dir, allModes, "tasks")
+	g.run(dir, humanModes, "tasks")
 	// The first question may wait for the type-checked pass and say so; the goldens are the
 	// answer once the graph is exact.
 	if r := e.jk(dir, "code", "usages", "Add"); r.code != 0 {
@@ -321,45 +283,196 @@ func TestGoldenGoVerbs(t *testing.T) {
 	g.run(dir, []outMode{modePlain}, "code", "usages", "Add", "-v")
 	g.run(dir, []outMode{modePlain, modeQuiet}, "code", "status")
 	g.run(dir, []outMode{modePlain}, "doctor")
-	g.run(dir, []outMode{modePlain, modeJSONL}, "build", "--nosuchflag")
-	g.run(dir, []outMode{modePlain, modeJSONL}, "nosuchverb")
+	g.run(dir, []outMode{modePlain}, "build", "--nosuchflag")
+	g.run(dir, []outMode{modePlain}, "nosuchverb")
+
+	// The agents' channel: a build that is up to date, by its records' fields.
+	r, recs := jsonlRecords(t, e, dir, 0, "build")
+	started, finished := oneRecord(t, recs, "job-started"), oneRecord(t, recs, "job-finished")
+	if started["verb"] != "build" || started["dir"] == "" || started["detailsPath"] == "" || jnum(started["buildNumber"]) < 1 {
+		t.Errorf("job-started: %v", started)
+	}
+	if o := jobj(finished["outcome"]); o["status"] != "succeeded" || jnum(o["exitCode"]) != 0 || o["noop"] != "up to date" ||
+		jnum(o["buildNumber"]) != jnum(started["buildNumber"]) || o["detailsPath"] != started["detailsPath"] ||
+		!strings.HasSuffix(fmt.Sprint(o["resultsPath"]), "jk-results.md") {
+		t.Errorf("job-finished: %v", finished)
+	}
+	if p := oneRecord(t, recs, "phase"); p["phase"] != "plan" || p["status"] != "finished" || !regexp.MustCompile(`^\d+ actions? in `).MatchString(fmt.Sprint(p["label"])) {
+		t.Errorf("the plan phase: %v", p)
+	}
+	steps := map[string]map[string]any{}
+	for _, m := range jlist(oneRecord(t, recs, "plan")["members"]) {
+		if jobj(m)["member"] != "." || jobj(m)["name"] != "example.com/tiny" || fmt.Sprint(jobj(m)["packs"]) != "[go]" {
+			t.Errorf("the plan's member: %v", m)
+		}
+		for _, st := range jlist(jobj(m)["steps"]) {
+			steps[fmt.Sprint(jobj(st)["step"])] = jobj(st)
+		}
+	}
+	if b, tst := steps["go:build"], steps["go:test"]; b["kind"] != "go:build" || b["stage"] != "compile" || b["label"] != "build" ||
+		tst["kind"] != "go:test" || tst["stage"] != "test" || tst["label"] != "test example.com/tiny/calc" {
+		t.Errorf("the plan's steps: %v", steps)
+	}
+	if st := stepStatuses(t, r.stdout); st[". go:build"] != "cached" || st[". go:test"] != "cached" {
+		t.Errorf("step-finished: %v", st)
+	}
+	if oneRecord(t, recs, "member-started")["member"] != "." || oneRecord(t, recs, "member-finished")["status"] != "succeeded" {
+		t.Errorf("the member's records: %v %v", oneRecord(t, recs, "member-started"), oneRecord(t, recs, "member-finished"))
+	}
+	for _, c := range recordsOf(recs, "test-case") {
+		res := jobj(c["result"])
+		switch jobj(res["test"])["case"] {
+		case "TestAdd":
+			if res["outcome"] != "passed" || !strings.Contains(fmt.Sprint(res["output"]), "--- PASS: TestAdd") {
+				t.Errorf("TestAdd: %v", res)
+			}
+		case "TestSlow":
+			if loc := jobj(res["location"]); res["outcome"] != "skipped" || res["message"] != "JK_E2E_SLOW not set" || loc["file"] != "calc_test.go" || jnum(loc["line"]) < 1 {
+				t.Errorf("TestSlow: %v", res)
+			}
+		}
+	}
+	var calc map[string]any
+	for _, c := range recordsOf(recs, "test-container") {
+		if fmt.Sprint(jobj(c["result"])["container"]) == "[example.com/tiny/calc]" {
+			calc = jobj(c["result"])
+		}
+	}
+	if calc["tier"] != "cached" || jnum(calc["tests"]) != 4 || jnum(calc["skipped"]) != 1 || jnum(calc["failed"]) != 0 {
+		t.Errorf("the calc container: %v", calc)
+	}
+	// The steps' table and the usage errors.
+	_, recs = jsonlRecords(t, e, dir, 0, "tasks")
+	tasks := map[string]map[string]any{}
+	for _, task := range recordsOf(recs, "task") {
+		tasks[fmt.Sprint(task["step"])] = task
+	}
+	if task := tasks["go:test"]; task["kind"] != "go:test" || task["member"] != "." || task["stage"] != "test" ||
+		task["status"] != "cached" || task["label"] != "test example.com/tiny/calc" {
+		t.Errorf("tasks: %v", recs)
+	}
+	for args, msg := range map[string]string{"build --nosuchflag": "unrecognized option '--nosuchflag'", "nosuchverb": "unrecognized command 'nosuchverb'"} {
+		if _, recs := jsonlRecords(t, e, dir, 64, strings.Fields(args)...); len(recs) != 1 || recs[0]["type"] != "error" || recs[0]["title"] != "Usage" || recs[0]["message"] != msg {
+			t.Errorf("jk %s -O jsonl: %v", args, recs)
+		}
+	}
 
 	// A compile error: the error in the compiler's shape, the failure chip, nothing else.
 	write(t, filepath.Join(dir, "calc", "broken.go"), "package calc\n\nfunc Broken() int { return \"x\" }\n")
-	g.run(dir, allModes, "build")
+	g.run(dir, humanModes, "build")
+	_, recs = jsonlRecords(t, e, dir, 1, "build")
+	if s := oneRecord(t, recs, "step-started"); s["step"] != "go:build" || s["kind"] != "go:build" {
+		t.Errorf("step-started: %v", s)
+	}
+	d := jobj(oneRecord(t, recs, "diagnostic")["diagnostic"])
+	if loc := jobj(d["location"]); loc["file"] != "calc/broken.go" || jnum(loc["line"]) != 3 || jnum(loc["col"]) < 1 || d["severity"] != "error" ||
+		!strings.Contains(fmt.Sprint(d["message"]), "cannot use \"x\"") {
+		t.Errorf("diagnostic: %v", d)
+	}
+	for _, f := range recordsOf(recs, "step-finished") {
+		if f["step"] == "go:build" && (f["status"] != "failed" || !strings.Contains(fmt.Sprint(f["label"]), "exited with code 1")) ||
+			f["step"] == "go:test" && (f["status"] != "skipped" || f["label"] != "stopped after .:go:build failed") {
+			t.Errorf("step-finished: %v", f)
+		}
+	}
+	if o := jobj(oneRecord(t, recs, "job-finished")["outcome"]); oneRecord(t, recs, "member-finished")["status"] != "failed" || o["status"] != "failed" ||
+		jnum(o["exitCode"]) != 1 || jnum(o["errors"]) != 1 {
+		t.Errorf("the failed build's end: %v", o)
+	}
 	if err := os.Remove(filepath.Join(dir, "calc", "broken.go")); err != nil {
 		t.Fatal(err)
 	}
 	g.check()
 }
 
-// jk agents and the files it leaves: what it wired, its two hints, and -q's one line.
-func TestGoldenAgents(t *testing.T) {
-	e := newEnv(t)
+// goldenAgents: jk agents and the files it leaves: what it wired, its two hints, and -q's one line;
+// and what it wired in -O jsonl's record.
+func goldenAgents(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	g := newGolden(t, e, "agents", "DIR="+dir)
 	g.run(dir, []outMode{modePlain}, "agents")
-	g.run(dir, []outMode{modeANSI, modeQuiet, modeJSONL}, "agents")
+	g.run(dir, []outMode{modeANSI, modeQuiet}, "agents")
 	g.run(dir, []outMode{modePlain, modeQuiet}, "wrapper")
 	g.check()
+	_, recs := jsonlRecords(t, e, dir, 0, "agents")
+	a := oneRecord(t, recs, "agents")
+	if wired := fmt.Sprint(a["wired"]); a["root"] != dir || !strings.Contains(wired, "claude") || !strings.Contains(wired, "codex") ||
+		!strings.Contains(fmt.Sprint(a["notes"]), "Agents ignore AGENTS.md") {
+		t.Errorf("agents: %v", a)
+	}
 }
 
-// A workspace whose member no pack claims: the warning a person must act on, in each mode, and
-// the member that did build.
-func TestGoldenWorkspaceWarning(t *testing.T) {
-	e := newEnv(t)
+// goldenWorkspaceWarning: a workspace whose member no pack claims: the warning a person must act
+// on, in each mode, and the member that did build; the warning in -O jsonl's records.
+func goldenWorkspaceWarning(t *testing.T, e *env) {
 	ws := filepath.Join(t.TempDir(), "ws")
 	copyTree(t, filepath.Join("testdata", "tiny"), filepath.Join(ws, "tiny"))
 	writeAll(t, filepath.Join(ws, "docs", "jk.toml"), "name = \"docs\"\n")
 	writeAll(t, filepath.Join(ws, "jk.toml"), "name = \"ws\"\n\n[workspace]\nmembers = [\"tiny\", \"docs\"]\n")
 	g := newGolden(t, e, "workspace-warning", "DIR="+ws)
 	g.warm(ws, "build")
-	g.run(ws, allModes, "build")
+	g.run(ws, humanModes, "build")
 	g.check()
+	_, recs := jsonlRecords(t, e, ws, 0, "build")
+	if d := jobj(oneRecord(t, recs, "diagnostic")["diagnostic"]); d["code"] != "core:unclaimed" || d["severity"] != "warning" || !strings.Contains(fmt.Sprint(d["message"]), "member docs: no pack claims it") {
+		t.Errorf("the unclaimed member's diagnostic: %v", d)
+	}
+	if o := jobj(oneRecord(t, recs, "job-finished")["outcome"]); o["status"] != "succeeded" || o["resultsPath"] != filepath.Join(ws, "target", "jk-results.md") {
+		t.Errorf("job-finished: %v", o)
+	}
 }
 
-// jk new from the Java pack's template and jk pack's list, in the three modes: what was made and
-// wired, in one settled line and its hints; the packs this jk runs.
+// jsonlRecords runs jk args -O jsonl in dir, wanting exit code, nothing on stderr and a record on
+// every line of stdout; it returns the run and its records.
+func jsonlRecords(t *testing.T, e *env, dir string, code int, args ...string) (result, []map[string]any) {
+	t.Helper()
+	r := e.jk(dir, append(append([]string{}, args...), "-O", "jsonl")...)
+	if r.code != code || strings.TrimSpace(r.stderr) != "" {
+		t.Fatalf("jk %s -O jsonl: want exit %d and nothing on stderr: %s", strings.Join(args, " "), code, r)
+	}
+	recs := events(t, r.stdout)
+	for _, rec := range recs {
+		if rec["type"] == nil || jnum(rec["schema"]) != 1 {
+			t.Errorf("jk %s -O jsonl: a line that is no record: %v", strings.Join(args, " "), rec)
+		}
+	}
+	return r, recs
+}
+
+// recordsOf are the records of typ.
+func recordsOf(recs []map[string]any, typ string) []map[string]any {
+	var out []map[string]any
+	for _, r := range recs {
+		if r["type"] == typ {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// oneRecord is the one record of typ (empty, failing t, when there is none or more).
+func oneRecord(t *testing.T, recs []map[string]any, typ string) map[string]any {
+	t.Helper()
+	if rs := recordsOf(recs, typ); len(rs) == 1 {
+		return rs[0]
+	}
+	t.Errorf("not one %s record in %v", typ, recs)
+	return map[string]any{}
+}
+
+func jobj(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	return map[string]any{}
+}
+
+func jlist(v any) []any { l, _ := v.([]any); return l }
+
+func jnum(v any) float64 { f, _ := v.(float64); return f }
+
+// jk new from the Java pack's template and jk pack's list, in a person's modes: what was made and
+// wired, in one settled line and its hints; the packs this jk runs; and both in -O jsonl's records.
 func TestGoldenJavaNewAndPacks(t *testing.T) {
 	e := javaEnv(t)
 	top := t.TempDir()
@@ -371,12 +484,23 @@ func TestGoldenJavaNewAndPacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := newGolden(t, e, "java-new-packs", "TOP="+top, "PACKS="+filepath.Join(root, "packs"))
-	for _, m := range allModes {
+	for _, m := range humanModes {
 		name := "demo-" + strings.ReplaceAll(m.name, " ", "")
 		if r := g.run(top, []outMode{m}, "new", "-t", "library", "-U", "com.acme", name); r.code != 0 {
 			t.Fatalf("jk new (%s): %s", m.name, r)
 		}
 	}
-	g.run(top, allModes, "pack", "list")
+	g.run(top, humanModes, "pack", "list")
 	g.check()
+	_, recs := jsonlRecords(t, e, top, 0, "new", "-t", "library", "-U", "com.acme", "demo-jsonl")
+	n := oneRecord(t, recs, "new")
+	if files := fmt.Sprint(n["files"]); n["pack"] != "java" || n["template"] != "library" || n["dir"] != filepath.Join(top, "demo-jsonl") ||
+		!strings.Contains(files, "jk.toml") || !strings.Contains(files, "src/test/java/com/acme/GreeterTest.java") ||
+		!strings.Contains(fmt.Sprint(jobj(n["agents"])["wired"]), "claude") || len(jlist(jobj(n["agents"])["changes"])) == 0 {
+		t.Errorf("new: %v", n)
+	}
+	_, recs = jsonlRecords(t, e, top, 0, "pack", "list")
+	if p := oneRecord(t, recs, "pack"); p["pack"] != "java" || p["state"] != "complete" || p["dir"] != filepath.Join(root, "packs", "java") {
+		t.Errorf("pack: %v", p)
+	}
 }

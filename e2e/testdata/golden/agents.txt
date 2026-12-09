@@ -28,10 +28,6 @@ exit 0
 
 jk: + Agents > Already wired: claude, cursor, vscode, gemini, opencode, agy, codex, copilot, windsurf, zed, cline, kilo, continue, kiro
 
-== jsonl: jk agents -O jsonl
-exit 0
--- stdout
-{"notes":["Agents ignore AGENTS.md and .mcp.json until you trust this folder","Claude Code may run jk's read, build, test and code verbs unasked","Codex reads .codex/ once trusted; review a new hook in /hooks","Copilot CLI keeps MCP servers in your home: jk agents -g registers jk","Windsurf keeps MCP servers in your home: jk agents -g registers jk","Cline keeps MCP servers in your home: jk agents -g registers jk"],"root":"<DIR>","schema":1,"type":"agents","wired":["claude","cursor","vscode","gemini","opencode","agy","codex","copilot","windsurf","zed","cline","kilo","continue","kiro"]}
 == plain: jk wrapper --no-ansi
 exit 0
 -- stdout
