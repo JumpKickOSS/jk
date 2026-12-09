@@ -345,7 +345,9 @@ func head(s string, n int) string {
 // pack's test driver, which spools each case to disk rather than holding it (held, commons-lang's
 // ran the driver out of heap) and reports them in a jk:jsonl file jkd reads as the run ends
 // (guava's 1.7 million took jkd to 10 GiB). jkd's resident set may grow by a few dozen bytes per
-// case; the client shows the failure, and the run's record holds every case.
+// case; the client shows the failure, and the run's record holds every case. The driver's heap,
+// sized from what jkd offers, holds 100,000 cases easily: that the spool holds none is the pack
+// host's CaseSpoolTest.
 //
 // JK_E2E_JAVA_CASES sizes the suite (default 100,000).
 func TestJavaManyCasesCostJkdLittle(t *testing.T) {

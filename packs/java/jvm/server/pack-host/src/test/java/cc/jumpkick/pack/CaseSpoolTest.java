@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +14,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class CaseSpoolTest {
 
@@ -24,6 +27,66 @@ class CaseSpoolTest {
                 outcome,
                 "durationMs",
                 ms);
+    }
+
+    /** How the spool is driven while the cases arrive, as a test run drives it. */
+    enum Drive {
+        /** No live report: every case waits for the results file. */
+        SPOOLED,
+        /** A live report: the classes that pass are published as they end, a failed one is held. */
+        PUBLISHED,
+        /** A rerun of a failed class: its cases that pass now are reported at attempt 2. */
+        RERUN
+    }
+
+    /**
+     * The spool holds no reported case: neither its map, nor the maps inside it, nor its name stay
+     * reachable once {@code add} returns, whatever happens to them after (a suite of 85,000 cases
+     * held as maps ran the driver out of heap). The driver's heap in a real run is sized from what
+     * jkd offers and holds 100,000 maps easily, so no run of the driver shows it: what the spool
+     * still reaches is counted here, through weak references a collection clears.
+     */
+    @ParameterizedTest
+    @EnumSource(Drive.class)
+    void holdsNoReportedCase(Drive drive, @TempDir Path tmp) throws Exception {
+        int n = 2_000;
+        List<WeakReference<Object>> reported = new ArrayList<>();
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".results.cases"))) {
+            if (drive == Drive.PUBLISHED) spool.liveTo(tmp.resolve("results.live.jsonl"), true);
+            if (drive == Drive.RERUN) {
+                spool.add(c("a.Class0Test", "case 0 of a long name", "failed", 1));
+                spool.retryFrom();
+            }
+            for (int i = 0; i < n; i++) {
+                String cls = "a.Class" + (i % 10) + "Test";
+                Map<String, Object> c = c(cls, "case " + i + " of a long name", i == 7 ? "failed" : "passed", 1);
+                Object test = c.get("test");
+                reported.add(new WeakReference<>(c));
+                reported.add(new WeakReference<>(test));
+                reported.add(new WeakReference<>(J.map(c, "test").get("case")));
+                spool.add(c);
+                if (drive == Drive.PUBLISHED && i % 500 == 499) spool.published(cls);
+            }
+            long held = stillReachable(reported);
+            assertThat(held)
+                    .as("objects of %d reported cases the spool still reaches", n)
+                    .isZero();
+            spool.writeTo(tmp.resolve("cases.jsonl"));
+            assertThat(stillReachable(reported))
+                    .as("after the results are written")
+                    .isZero();
+        }
+    }
+
+    /** How many of {@code refs} a collection leaves set: asked for again a few times while any are. */
+    private static long stillReachable(List<WeakReference<Object>> refs) throws InterruptedException {
+        long held = refs.size();
+        for (int attempt = 0; attempt < 20 && held > 0; attempt++) {
+            System.gc();
+            Thread.sleep(attempt * 5L);
+            held = refs.stream().filter(r -> r.get() != null).count();
+        }
+        return held;
     }
 
     /**
