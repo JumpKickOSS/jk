@@ -374,6 +374,12 @@ final class HouseRules {
                     "a plugin module is one worker speaking one protocol, or a jk-plugin.toml with no [code] and no worker: its family (SPI plugin with a jk-plugin.toml, or forked worker) must agree with its wire-prefix wiring, and an SPI plugin reads only keys its [schema] declares",
             instead =
                     "declare the prefix in jk-plugin.toml [code].protocol-prefix and never in server/*, or fork the worker from the engine and ship no descriptor; declare every config key under [schema]")
+    @Allow(
+            in = "plugins/auditor/jk.toml",
+            reason = "the pack host audits in process with this jar's OsvAuditor; the engine that forked its worker went (2026-12-09)")
+    @Allow(
+            in = "plugins/publisher/jk.toml",
+            reason = "the pack host publishes in process with this jar's signer; the engine that forked its worker went (2026-12-09)")
     void pluginFamily(Model model, Text text, Violations v) {
         List<String> engine = text.files("server/*/src/main/java/**/*.java");
         if (engine.size() < 350)
