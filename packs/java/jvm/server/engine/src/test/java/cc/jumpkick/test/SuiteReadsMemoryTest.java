@@ -20,11 +20,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Reading a suite's recordings holds what it keeps, never the recording: two million file reads in
- * a hundred chunks, the last carrying 32,768 distinct stack traces from an in-process recording,
- * are read inside a 48 MiB heap. The JDK's own parser resolves every constant pool of a chunk
+ * Reading a suite's recordings holds what it keeps, never the recording: half a million file reads
+ * in a hundred chunks, the last carrying 32,768 distinct stack traces from an in-process recording,
+ * are read inside a 10 MiB heap. The JDK's own parser resolves every constant pool of a chunk
  * first, and one such chunk took 160 MB of the engine's 256 MiB heap and ended it; on that parser
- * the same recording does not fit 48 MiB. No number of files costs a run its replay: a run that
+ * the same recording does not fit 10 MiB. No number of files costs a run its replay: a run that
  * reads and writes 200,000 files in its own sandbox is read whole in a 48 MiB heap, holding only
  * its few real inputs, and what it keeps is exactly what the whole set would have given.
  *
@@ -33,11 +33,22 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class SuiteReadsMemoryTest {
 
-    private static final int READS = 2_000_000;
-    private static final int PER_CHUNK = 20_000;
-    private static final int DEEP = 100_000;
+    /**
+     * Held whole, as the reader that ran the engine out of heap held them (about 39 bytes a read:
+     * 240 MB for 6.2 million), these reads take nearly twice {@link #HEAP}; the reader that holds
+     * what it keeps reads them in under {@link #HEAP} times 0.6.
+     */
+    private static final int READS = 500_000;
 
-    /** A file read as the JDK's own event names it, committed here so millions take seconds. */
+    private static final int PER_CHUNK = 5_000;
+
+    /** The last reads, each from one of 32,768 distinct stacks, all of them in the last chunk. */
+    private static final int DEEP = 40_000;
+
+    /** The heap the recording is read in. */
+    private static final String HEAP = "-Xmx10m";
+
+    /** A file read as the JDK's own event names it, committed here so a million take a second. */
     @Name("jdk.FileRead")
     static final class Read extends Event {
         @Nullable
@@ -93,14 +104,14 @@ class SuiteReadsMemoryTest {
 
     @Test
     @Timeout(300)
-    void millions_of_reads_in_many_chunks_with_stack_traces_read_in_a_small_heap(@TempDir Path tmp) throws Exception {
+    void many_reads_in_many_chunks_with_stack_traces_read_in_a_small_heap(@TempDir Path tmp) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         int files = 32;
         for (int i = 0; i < files; i++) Files.writeString(ws.resolve("d" + i), "x");
         Path recordings = Files.createDirectories(tmp.resolve("rec"));
         assertThat(child(tmp, "-Xmx256m", "deep", recordings, ws)).contains("exit=0", "made");
 
-        String out = child(tmp, "-Xmx48m", "collect", recordings, ws);
+        String out = child(tmp, HEAP, "collect", recordings, ws);
         assertThat(out).contains("exit=0", "complete=true files=" + files);
     }
 

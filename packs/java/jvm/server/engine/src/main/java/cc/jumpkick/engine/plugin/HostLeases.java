@@ -147,6 +147,9 @@ final class HostLeases {
     /** Lines of engines that were gone, whose leases or workers this engine reclaimed. */
     private long reclaims;
 
+    /** Lines {@link #publish} offered that the file did not take. */
+    private long refused;
+
     /**
      * {@code self}'s line in {@code dir}'s file. {@code alive} decides which other lines still
      * count; {@code stop} is handed the workers of a line that does not and answers how many it
@@ -229,7 +232,18 @@ final class HostLeases {
                 warned = true;
             }
         }
-        return recordedSeq() >= seq;
+        synchronized (state) {
+            if (publishedSeq >= seq) return true;
+            refused++;
+            return false;
+        }
+    }
+
+    /** Test seam: how many lines {@link #publish} offered that the file did not take. */
+    long refused() {
+        synchronized (state) {
+            return refused;
+        }
     }
 
     /** The number of the newest line the file is known to hold; {@code -1} before any. */

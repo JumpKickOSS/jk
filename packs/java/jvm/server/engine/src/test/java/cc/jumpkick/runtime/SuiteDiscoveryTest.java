@@ -7,9 +7,13 @@ import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.test.SuiteReads;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.Set;
-import org.junit.jupiter.api.Tag;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -45,25 +49,23 @@ class SuiteDiscoveryTest {
                 .isTrue();
     }
 
-    @Tag("slow")
     @Test
     void a_program_whose_path_holds_a_space_that_held_still_moved_nothing(@TempDir Path tmp) throws Exception {
         Path tool = Files.writeString(
                 Files.createDirectories(tmp.resolve("Program Files").resolve("bin"))
                         .resolve("tool"),
                 "#!/bin/sh\n");
-        long started = startAfterWrites();
+        long started = startAfterWrites(tmp);
 
         assertThat(SuiteDiscovery.moved(Set.of(), Set.of(tool.toString()), Set.of(), tmp, started))
                 .as("the recorded program is read whole, not cut at its space")
                 .isNull();
     }
 
-    @Tag("slow")
     @Test
     void a_hard_link_the_build_makes_is_not_a_write(@TempDir Path tmp) throws Exception {
         Path read = Files.writeString(tmp.resolve("worker.pom"), "<project/>");
-        long started = startAfterWrites();
+        long started = startAfterWrites(tmp);
         Files.createLink(tmp.resolve("linked.pom"), read);
 
         assertThat(SuiteDiscovery.moved(Set.of(read), Set.of(), Set.of(tmp), tmp, started))
@@ -71,34 +73,31 @@ class SuiteDiscoveryTest {
                 .isNull();
     }
 
-    @Tag("slow")
     @Test
     void an_entry_made_and_removed_during_the_run_leaves_the_listing_as_it_was(@TempDir Path tmp) throws Exception {
         Path read = Files.writeString(tmp.resolve(".gitconfig"), "[user]\n");
-        long started = startAfterWrites();
+        long started = startAfterWrites(tmp);
         Files.delete(Files.writeString(tmp.resolve(".lock"), "x"));
 
         assertThat(SuiteDiscovery.moved(Set.of(read), Set.of(), Set.of(), tmp, started))
                 .isNull();
     }
 
-    @Tag("slow")
     @Test
     void an_entry_added_during_the_run_moves_the_listing(@TempDir Path tmp) throws Exception {
         Path read = Files.writeString(tmp.resolve("a.txt"), "a");
-        long started = startAfterWrites();
+        long started = startAfterWrites(tmp);
         Path added = Files.writeString(tmp.resolve("b.txt"), "b");
 
         assertThat(SuiteDiscovery.moved(Set.of(read), Set.of(), Set.of(), tmp, started))
                 .isEqualTo(added);
     }
 
-    @Tag("slow")
     @Test
     void a_modules_build_output_appearing_is_not_a_listing_change(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("web"));
         Path read = Files.writeString(module.resolve("jk.toml"), "name = \"web\"\n");
-        long started = startAfterWrites();
+        long started = startAfterWrites(tmp);
         Files.createDirectories(module.resolve("target"));
 
         assertThat(SuiteDiscovery.moved(Set.of(read), Set.of(), Set.of(), tmp, started))
@@ -119,14 +118,13 @@ class SuiteDiscoveryTest {
         assertThat(SuiteReads.keysListing(outside, ws)).isFalse();
     }
 
-    @Tag("slow")
     @Test
     void git_swapping_its_index_while_a_suite_runs_moves_nothing_it_is_keyed_on(@TempDir Path tmp) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Path git = Files.createDirectories(ws.resolve(".git"));
         Path head = Files.writeString(git.resolve("HEAD"), "ref: refs/heads/main\n");
         Files.writeString(git.resolve("index"), "one");
-        long started = startAfterWrites();
+        long started = startAfterWrites(tmp);
         Path lock = Files.writeString(git.resolve("index.lock"), "two");
         AtomicWrites.moveInto(lock, git.resolve("index"));
 
@@ -148,9 +146,33 @@ class SuiteDiscoveryTest {
                 .isEqualTo("an input of run-tests changed while it ran; the next build runs it again");
     }
 
-    /** A start time every file written so far precedes, on any clock grain. */
-    private static long startAfterWrites() throws InterruptedException {
-        Thread.sleep(1_100);
+    /**
+     * A start time every entry under {@code tmp} so far precedes on any clock grain: the first
+     * reading of the clock past each entry's latest creation and modification time, a whole-second
+     * stamp counted to the end of its second, by more than the slack the checks allow. Waited for in
+     * steps of a few milliseconds, so a file system with fine stamps costs a few of them, not a
+     * second.
+     */
+    private static long startAfterWrites(Path tmp) throws Exception {
+        long latest = 0;
+        try (Stream<Path> all = Files.walk(tmp)) {
+            for (Path p : (Iterable<Path>) all::iterator) {
+                BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                latest = Math.max(latest, latestMillis(a.creationTime()));
+                latest = Math.max(latest, latestMillis(a.lastModifiedTime()));
+            }
+        }
+        long after = latest + SLACK_MILLIS;
+        while (Clock.SYSTEM.millis() <= after) Thread.sleep(5);
         return Clock.SYSTEM.millis();
+    }
+
+    /** More than the birth check's slack (20 ms); a whole-second stamp's own second is counted apart. */
+    private static final long SLACK_MILLIS = 50;
+
+    /** The last millisecond {@code t} may stand for: the end of its second when the stamp is whole seconds. */
+    private static long latestMillis(FileTime t) {
+        boolean wholeSecond = t.to(TimeUnit.NANOSECONDS) % 1_000_000_000L == 0;
+        return t.toMillis() + (wholeSecond ? 1_000 : 0);
     }
 }

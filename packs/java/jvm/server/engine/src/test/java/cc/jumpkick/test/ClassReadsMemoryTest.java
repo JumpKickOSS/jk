@@ -22,11 +22,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Attributing a suite's recordings holds what it keeps, never the events it reads: a recording of
- * two million file reads in a hundred chunks, the last chunk carrying 32,768 distinct stack traces,
- * is attributed inside a 48 MiB heap. Holding every event of a recording before joining it ran the
- * engine out of heap on jk-cli's suite (6.2 million reads, 240 MB of the engine's heap) in a release
- * gate; the JDK's own parser, which builds every constant pool of a chunk, does not fit 48 MiB here
- * either.
+ * half a million file reads in a hundred chunks, the last chunk carrying 32,768 distinct stack
+ * traces, is attributed inside a 10 MiB heap. Holding every event of a recording before joining it
+ * ran the engine out of heap on jk-cli's suite (6.2 million reads, 240 MB of the engine's heap) in a
+ * release gate; the JDK's own parser, which builds every constant pool of a chunk, does not fit
+ * 10 MiB here either.
  *
  * <p>The recording is made in a child JVM, never in this one: an event this JVM committed would also
  * land in its own suite recording, which the engine running this suite reads when it ends. What the
@@ -35,9 +35,20 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ClassReadsMemoryTest {
 
-    private static final int READS = 2_000_000;
-    private static final int PER_CHUNK = 20_000;
-    private static final int DEEP = 100_000;
+    /**
+     * Held whole, as the reader that ran the engine out of heap held them (about 39 bytes a read:
+     * 240 MB for 6.2 million), these reads take nearly twice {@link #HEAP}; the reader that holds
+     * what it keeps reads them in under {@link #HEAP} times 0.6.
+     */
+    private static final int READS = 500_000;
+
+    private static final int PER_CHUNK = 5_000;
+
+    /** The last reads, each from one of 32,768 distinct stacks, all of them in the last chunk. */
+    private static final int DEEP = 40_000;
+
+    /** The heap the recording is read in. */
+    private static final String HEAP = "-Xmx10m";
 
     /** The test runner's window event, as the recording names it. */
     @Name(ClassReads.WINDOW_EVENT)
@@ -47,7 +58,7 @@ class ClassReadsMemoryTest {
         String testClass;
     }
 
-    /** A file read as the JDK's own event names it, committed here so millions take seconds. */
+    /** A file read as the JDK's own event names it, committed here so a million take a second. */
     @Name("jdk.FileRead")
     static final class Read extends Event {
         @Nullable
@@ -83,14 +94,14 @@ class ClassReadsMemoryTest {
 
     @Test
     @Timeout(300)
-    void a_recording_of_millions_of_reads_is_attributed_in_a_small_heap(@TempDir Path tmp) throws Exception {
+    void a_recording_of_many_reads_is_attributed_in_a_small_heap(@TempDir Path tmp) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         int files = 16;
         for (int i = 0; i < files; i++) Files.writeString(ws.resolve("data-" + i + ".txt"), "x");
         Path recordings = Files.createDirectories(tmp.resolve("rec"));
         assertThat(child(tmp, "-Xmx256m", "make", recordings, ws)).contains("exit=0", "made");
 
-        String out = child(tmp, "-Xmx48m", "attribute", recordings, ws);
+        String out = child(tmp, HEAP, "attribute", recordings, ws);
         assertThat(out).contains("exit=0", "complete=true", "classes=1", "reads=" + ClassReads.READS_KEPT, "more=true");
         long events = Long.parseLong(out.replaceAll("(?s).*events=(\\d+).*", "$1"));
         assertThat(events).as("every read joined").isGreaterThanOrEqualTo(READS);

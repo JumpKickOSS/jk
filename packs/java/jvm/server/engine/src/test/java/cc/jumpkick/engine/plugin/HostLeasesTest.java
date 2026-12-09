@@ -373,10 +373,13 @@ class HostLeasesTest {
         }
     }
 
-    @Tag("slow")
     @Test
     void a_release_the_shared_file_could_not_take_is_recorded_once_it_can() throws Exception {
-        WorkerLeases.Ledger ledger = engine(1001, BUDGET, 8, owner -> true);
+        HostLeases share = new HostLeases(engineDir, new HostLeases.Owner(1001, 0), owner -> true, workers -> 0);
+        WorkerLeases.Ledger ledger =
+                track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, id -> false, OverbookSignals.off())
+                        .waitAtMost(Duration.ofSeconds(10))
+                        .shareHost(share));
         Path file = engineDir.resolve(HostLeases.FILE);
         WorkerLeases.Grant held = ledger.acquireBytes(GIB, true, 3L);
         String holding = "1001 0 " + BUDGET + " 8 " + GIB + " 1 0\n";
@@ -384,9 +387,10 @@ class HostLeasesTest {
         // A directory where the file was: every read and write of it fails until it is put back.
         Files.delete(file);
         Files.createDirectory(file);
+        long refusedBefore = share.refused();
         held.close();
-        // Long enough for the release's first attempt, and Windows' own retries of a denied read, to fail.
-        Thread.sleep(1_500);
+        // The release's first offer, and Windows' own retries of a denied read inside it, have failed.
+        awaitRefused(share, refusedBefore + 1);
         Files.delete(file);
         Files.writeString(file, holding);
         awaitFile("1001 0 " + BUDGET + " 8 0 0 0\n");
@@ -663,6 +667,15 @@ class HostLeasesTest {
             if (System.nanoTime() > deadline)
                 throw new AssertionError("other engines waiting: " + ledger.otherEnginesWaiting());
             Thread.sleep(20);
+        }
+    }
+
+    private static void awaitRefused(HostLeases share, long refused) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (share.refused() < refused) {
+            if (System.nanoTime() > deadline)
+                throw new AssertionError("lines the file did not take: " + share.refused());
+            Thread.sleep(5);
         }
     }
 

@@ -8,6 +8,8 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jdk.SupportedJdk;
 import java.io.IOException;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,6 +19,9 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import javax.tools.JavaCompiler;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordingFile;
 import org.jspecify.annotations.Nullable;
@@ -25,14 +30,15 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The streaming reader reads what every test JDK jk supports writes. For each JDK major from
- * {@link SupportedJdk#MIN_MAJOR} installed beside the test JDK or under {@link JkDirs#jdks()} (one build per
- * major), a JVM
- * of that JDK runs with jk's own suite recording flag ({@link SuiteReads#prepare}) and reads, writes,
- * starts a process and talks over a socket; the reader must give, event for event and field for
- * field, what the engine JDK's own parser gives. A JDK the fast reader cannot follow fails here, in
- * jk's gate, rather than turning into suites that never replay on a user's machine (the fallback
- * reads it, but at the cost of a child JVM per suite). jk refuses test JDKs below 17 anywhere.
+ * The streaming reader reads what every test JDK jk supports writes. For the oldest and the newest
+ * JDK major from {@link SupportedJdk#MIN_MAJOR} installed beside the test JDK or under {@link
+ * JkDirs#jdks()} (one build per major), a JVM of that JDK runs with jk's own suite recording flag
+ * ({@link SuiteReads#prepare}) and reads, writes, starts a process and talks over a socket; the
+ * reader must give, event for event and field for field, what the engine JDK's own parser gives. A
+ * JDK the fast reader cannot follow fails here, in jk's gate, rather than turning into suites that
+ * never replay on a user's machine (the fallback reads it, but at the cost of a child JVM per
+ * suite). jk refuses test JDKs below 17 anywhere. The program is compiled once, for 17, and every
+ * JDK runs the same classes.
  */
 class RecordingCompatTest {
 
@@ -44,7 +50,7 @@ class RecordingCompatTest {
             "jdk.SocketRead", List.of("host", "address", "port", "bytesRead", "endOfStream", "eventThread"),
             "jdk.SocketWrite", List.of("host", "address", "port", "bytesWritten", "eventThread"));
 
-    /** The program each JDK runs, from source so one file serves every major. */
+    /** The program each JDK runs, compiled once for the oldest major so one build serves every one. */
     private static final String PROGRAM = """
             import java.io.*;
             import java.net.*;
@@ -90,9 +96,9 @@ class RecordingCompatTest {
     @Test
     @Timeout(600)
     void every_installed_test_jdk_writes_what_the_fast_reader_reads(@TempDir Path tmp) throws Exception {
-        Map<Integer, Path> jdks = installedByMajor();
+        Map<Integer, Path> jdks = oldestAndNewest(installedByMajor());
         assumeTrue(!jdks.isEmpty(), "no JDK installed under " + JkDirs.jdks());
-        Path program = Files.writeString(tmp.resolve("Spread.java"), PROGRAM);
+        Path classes = compiled(tmp);
         List<String> checked = new ArrayList<>();
         for (Map.Entry<Integer, Path> jdk : jdks.entrySet()) {
             Path dir = Files.createDirectories(tmp.resolve("jdk-" + jdk.getKey()));
@@ -100,7 +106,12 @@ class RecordingCompatTest {
             String flag = SuiteReads.prepare(recordings);
             Path log = dir.resolve("run.log");
             Process p = new ProcessBuilder(
-                            JdkFingerprint.java(jdk.getValue()).toString(), flag, program.toString(), dir.toString())
+                            JdkFingerprint.java(jdk.getValue()).toString(),
+                            flag,
+                            "-cp",
+                            classes.toString(),
+                            "Spread",
+                            dir.toString())
                     .redirectErrorStream(true)
                     .redirectOutput(log.toFile())
                     .start();
@@ -136,6 +147,39 @@ class RecordingCompatTest {
         assertThat(checked).as("checked " + checked).isNotEmpty();
     }
 
+    /** {@link #PROGRAM} compiled by this JVM's compiler for {@link SupportedJdk#MIN_MAJOR}; the class directory. */
+    private static Path compiled(Path tmp) throws IOException {
+        Path source =
+                Files.writeString(Files.createDirectories(tmp.resolve("src")).resolve("Spread.java"), PROGRAM);
+        Path classes = Files.createDirectories(tmp.resolve("classes"));
+        JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+        StringWriter out = new StringWriter();
+        try (StandardJavaFileManager files = javac.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
+            boolean ok = javac.getTask(
+                            out,
+                            files,
+                            null,
+                            List.of("--release", String.valueOf(SupportedJdk.MIN_MAJOR), "-d", classes.toString()),
+                            null,
+                            files.getJavaFileObjects(source))
+                    .call();
+            assertThat(ok).as("Spread compiles: %s", out).isTrue();
+        }
+        return classes;
+    }
+
+    /**
+     * The first and the last of {@code byMajor}: a recording format change a middle major makes
+     * stays in the newest, and the oldest is the one furthest from the engine JDK.
+     */
+    private static Map<Integer, Path> oldestAndNewest(TreeMap<Integer, Path> byMajor) {
+        Map<Integer, Path> out = new TreeMap<>();
+        if (byMajor.isEmpty()) return out;
+        out.put(byMajor.firstKey(), byMajor.firstEntry().getValue());
+        out.put(byMajor.lastKey(), byMajor.lastEntry().getValue());
+        return out;
+    }
+
     /** What the engine JDK's own parser takes from {@code jfr}, rendered as the fast reader renders. */
     private static List<String> baseline(Path jfr) throws IOException {
         List<String> out = new ArrayList<>();
@@ -163,8 +207,8 @@ class RecordingCompatTest {
      * the JDK root jk installs into and the directory holding this test JVM's own JDK (a test home
      * has a JDK root of its own, usually empty).
      */
-    private static Map<Integer, Path> installedByMajor() throws IOException {
-        Map<Integer, Path> out = new TreeMap<>();
+    private static TreeMap<Integer, Path> installedByMajor() throws IOException {
+        TreeMap<Integer, Path> out = new TreeMap<>();
         List<Path> homes = new ArrayList<>();
         Path own = Path.of(System.getProperty("java.home")).toAbsolutePath().getParent();
         for (Path root : own == null ? List.of(JkDirs.jdks()) : List.of(JkDirs.jdks(), own)) {
