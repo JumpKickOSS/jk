@@ -293,7 +293,7 @@ any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) run
 lanes side by side: `guard` (the build home's engine stopped first; `build-home.sh --stop` returns
 once it has exited) then `packtests`, which share that engine; `checks`; `suites`
 (`go test ./e2e ./packs/java/...`); `longtmp` (the tests about temp-path length, `cmd/jk`,
-`internal/tui`, `internal/transport` and the e2e output goldens, under a long `TMPDIR` as on a
+`internal/tui` and the e2e output goldens, under a long `TMPDIR` as on a
 hosted runner); then `selfhost` alone (`TestSelfHostJavaTree`, network on, under
 `flock $JK_GATE_SELFHOST_LOCK` when set), whose cold and ABI-edit walls the gate prints. `suites`
 and `longtmp` run in a CI runner's environment: `PATH` only the Go and JDK directories, Node's

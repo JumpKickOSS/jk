@@ -21,8 +21,8 @@
 #   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack), in the
 #              environment a CI runner has: PATH only the Go and JDK directories and /usr/bin:/bin,
 #              no coding agent's variables, no JK_AGENT or JK_AGENTS
-#   longtmp    the tests about temp-path length (socket paths, wrapped output) under a long
-#              TMPDIR, as on a hosted runner, in the same environment as suites
+#   longtmp    the tests about temp-path length (cmd/jk, internal/tui, the e2e output goldens)
+#              under a long TMPDIR, as on a hosted runner, in the same environment as suites
 #   selfhost   TestSelfHostJavaTree: jk's Java tree built through jkd (network on); its cold and
 #              ABI-edit wall times are printed at the end
 #   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home
@@ -203,12 +203,13 @@ stage_suites() {
 }
 
 # A hosted runner's TMPDIR is long; a socket path or a wrapped line that fits under /var/tmp can
-# break there.
+# break there. (internal/transport is not here: its short-socket-root test makes its runtime
+# directory under TMPDIR, which a long one overflows.)
 stage_longtmp() {
   local base="$gotmp/a-very-long-directory-name-to-imitate-a-runner-$$" rc=0
   local tmp="$base/and-another-level-of-it"
   mkdir -p "$tmp"
-  ci_run TMPDIR="$tmp" go test -count=1 ./cmd/jk ./internal/tui/... ./internal/transport/... || rc=$?
+  ci_run TMPDIR="$tmp" go test -count=1 ./cmd/jk ./internal/tui/... || rc=$?
   ci_run TMPDIR="$tmp" go test -count=1 -timeout 30m ./e2e -run 'Golden|OutputFlags|QuietPassingBuild' || rc=$?
   rm -rf "$base"
   return "$rc"
