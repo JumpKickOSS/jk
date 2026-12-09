@@ -35,7 +35,6 @@ func TestListCache(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
 	// A directory embed, in this copy only.
 	if err := os.MkdirAll(filepath.Join(mod, "lib", "tmpl"), 0o755); err != nil {
 		t.Fatal(err)
@@ -145,7 +144,6 @@ func TestListCacheSeesPackagesComeAndGo(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
 	write := func(t *testing.T, p, body string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -306,7 +304,6 @@ func TestListCacheChecksRacyStamps(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
 	for _, racy := range []bool{true, false} {
 		mod := filepath.Join(t.TempDir(), "m")
 		copyTree(t, "testdata/planmod", mod)

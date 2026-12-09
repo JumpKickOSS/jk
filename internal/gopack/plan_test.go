@@ -462,7 +462,6 @@ func TestPlanRealGoList(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOCACHE", filepath.Join(dir, "gocache"))
 	home := filepath.Dir(filepath.Dir(goBin))
 	if r, err := filepath.EvalSymlinks(goBin); err == nil {
 		home = filepath.Dir(filepath.Dir(r))
@@ -652,7 +651,6 @@ func TestPlanBuildNeedsNoTestOnlyModule(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
 	for _, tests := range []bool{false, true} {
 		pkgs, err := golist.List(context.Background(), golist.ExecRunner{}, goBin, mod, golist.GoEnv(true), tests)
 		if err != nil {
