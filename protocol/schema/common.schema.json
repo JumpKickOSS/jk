@@ -116,7 +116,7 @@
       "additionalProperties": false
     },
     "Severity": {
-      "description": "error fails the step; warning is shown; notice is something left out of what the step built that the user must act on, shown on every verdict; info is detail. A reader treats a severity it does not know as warning.",
+      "description": "error fails the step; warning is a problem the person should act on, shown; notice is the answer of the verb the person ran (a lane's one-line account, the text an explain asked for), shown and never a problem; info is context for agents and a verbose terminal. A reader treats a severity it does not know as warning.",
       "type": "string",
       "enum": [
         "error",

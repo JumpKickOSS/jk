@@ -78,8 +78,9 @@ func afterFormat(check bool, out protocol.JobOutcome, err error, verb func() (pr
 }
 
 // runVerb plans and runs verb for job's workspace with req. The registry traffic jkd sent meanwhile
-// is the outcome's Network, and a host that rate-limited this machine is said once, as a note the
-// run record keeps: a measurement then tells the job's own time from waiting on a registry.
+// is the outcome's Network, and a host that rate-limited this machine is said once, as a network
+// note the run record keeps (a person's terminal shows it when the run failed): a measurement then
+// tells the job's own time from waiting on a registry.
 func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
 	if p.net == nil {
 		return p.runVerbOnce(ctx, job, verb, req, emit)
@@ -87,11 +88,34 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 	mark := p.net.mark()
 	out, err := p.runVerbOnce(ctx, job, verb, req, emit)
 	traffic := p.net.since(mark)
-	for _, line := range trafficNotes(traffic) {
-		emit(&protocol.Note{Text: line})
+	for _, n := range networkNotes(traffic) {
+		emit(n)
 	}
 	out.Network = append(out.Network, traffic...)
 	return out, err
+}
+
+// networkNotes are trafficNotes as the job's network notes.
+func networkNotes(ts []protocol.HostTraffic) []*protocol.Note {
+	var out []*protocol.Note
+	for _, line := range trafficNotes(ts) {
+		out = append(out, &protocol.Note{Text: line, Kind: protocol.NoteNetwork})
+	}
+	return out
+}
+
+// lockNote says the lock was written, or (wrote false) that it was up to date. Under jk lock it is
+// the verb's answer (a result note, which a person's terminal shows); a lock another verb wrote on
+// its way is operational, for agents and -v.
+func lockNote(verb string, wrote bool) *protocol.Note {
+	n := &protocol.Note{Text: workspace.LockName + " is up to date"}
+	if wrote {
+		n.Text = "wrote " + workspace.LockName
+	}
+	if verb == "lock" {
+		n.Kind = protocol.NoteResult
+	}
+	return n
 }
 
 // runVerbOnce is runVerb's work.
@@ -306,7 +330,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
 	} else if wrote {
 		wroteLock = true
-		emit(&protocol.Note{Text: "wrote " + workspace.LockName})
+		emit(lockNote(verb, true))
 	}
 	e.noteReports(plan)
 	e.noteDependsOn(plan)
@@ -317,7 +341,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		// jk lock: the members resolved and the lock written, nothing built.
 		emit(&protocol.Phase{Phase: "plan", Status: "finished", Label: fmt.Sprintf("resolved %d members in %d ms", len(plan.Members), since(planStart))})
 		if !wroteLock && ls.foreign == nil {
-			emit(&protocol.Note{Text: workspace.LockName + " is up to date"})
+			emit(lockNote(verb, false))
 		}
 		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
 	}
@@ -415,7 +439,10 @@ func packMembers(w *workspace.Workspace, ids []string, emit func(protocol.JobEve
 			continue
 		}
 		if m.Primary == "" {
-			emit(&protocol.Note{Text: fmt.Sprintf("member %s: no pack claims it; skipped", id)})
+			// The verb asked for a member it does not build: a warning at the job's level (the
+			// member never starts), with what to write.
+			emit(&protocol.DiagnosticEvent{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:unclaimed",
+				Message: fmt.Sprintf("member %s: no pack claims it, so it is not built (pack = \"<id>\" in its %s names one)", id, workspace.ManifestName)}})
 			continue
 		}
 		mr, err := w.MemberRead(id, m.Primary)

@@ -200,29 +200,30 @@ func (l *hostLedger) since(m ledgerMark) []protocol.HostTraffic {
 }
 
 // trafficNotes are the lines a run keeps about hosts that rate-limited it: once per host, in
-// plain words, with what it cost.
+// plain words, with what it cost and how long the host is left alone. They are network notes
+// (protocol.NoteNetwork): every agent's channel keeps them; a person's terminal shows them when the
+// run failed, where they explain a slow or failed resolve.
 func trafficNotes(ts []protocol.HostTraffic) []string {
 	var out []string
 	for _, t := range ts {
 		if t.RateLimited == 0 && t.Refused == 0 {
 			continue
 		}
-		s := t.Host + " is rate-limiting this network (HTTP 429)"
-		if t.CoolingUntil > 0 {
-			s += "; jkd sends it nothing until " + time.UnixMilli(t.CoolingUntil).Format(time.TimeOnly) +
-				" and a pack asks its mirror meanwhile, where it has one"
-		}
 		var parts []string
 		if t.RateLimited > 0 {
 			parts = append(parts, countOf(t.RateLimited, "refusal"))
 		}
 		if t.Refused > 0 {
-			parts = append(parts, countOf(t.Refused, "request")+" not sent while it cooled down")
+			parts = append(parts, countOf(t.Refused, "request")+" not sent")
 		}
 		if t.WaitedMs > 0 {
 			parts = append(parts, (time.Duration(t.WaitedMs)*time.Millisecond).Round(100*time.Millisecond).String()+" waited")
 		}
-		out = append(out, s+" ("+strings.Join(parts, ", ")+")")
+		s := t.Host + " is rate-limiting this network (HTTP 429: " + strings.Join(parts, ", ") + ")"
+		if t.CoolingUntil > 0 {
+			s += "; jkd sends it nothing until " + time.UnixMilli(t.CoolingUntil).Format(time.TimeOnly) + ", and a pack with a mirror asks that"
+		}
+		out = append(out, s)
 	}
 	return out
 }

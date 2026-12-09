@@ -66,8 +66,8 @@ func TestRegistryFetchCooldownIsDaemonWide(t *testing.T) {
 		t.Fatalf("traffic %+v, want one request, one 429, one not sent, cooling", got)
 	}
 	notes := trafficNotes(got)
-	if len(notes) != 1 || !strings.Contains(notes[0], host+" is rate-limiting this network (HTTP 429)") ||
-		!strings.Contains(notes[0], "jkd sends it nothing until") || !strings.Contains(notes[0], "1 request not sent") {
+	if len(notes) != 1 || !strings.Contains(notes[0], host+" is rate-limiting this network (HTTP 429: 1 refusal, 1 request not sent") ||
+		!strings.Contains(notes[0], "jkd sends it nothing until") || !strings.Contains(notes[0], "a pack with a mirror asks that") {
 		t.Errorf("notes %q", notes)
 	}
 }

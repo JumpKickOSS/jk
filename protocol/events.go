@@ -95,11 +95,23 @@ type Phase struct {
 	Label  string `json:"label,omitempty"`
 }
 
-// Note is a run-level fact the user keeps.
+// Note is a run-level fact the user keeps. Kind says who reads it: "" is operational (what jkd
+// did on the job's behalf: a lock written, a download, a wait), for agents and a verbose
+// terminal; NoteNetwork is a registry's traffic (rate limits, cooldowns, a mirror asked), which a
+// person's terminal shows when the run failed; NoteResult is the answer of the verb the person
+// ran (jk lock's "up to date"), which it always shows. Every channel for agents carries every
+// note whatever its kind.
 type Note struct {
 	EventHeader
 	Text string `json:"text"`
+	Kind string `json:"kind,omitempty"`
 }
+
+// Kinds of a Note.
+const (
+	NoteNetwork = "network"
+	NoteResult  = "result"
+)
 
 // Plan is the whole plan, once, before the first step.
 type Plan struct {

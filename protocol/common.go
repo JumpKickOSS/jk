@@ -26,6 +26,12 @@ type Location struct {
 }
 
 // Severity of a diagnostic. A reader treats one it does not know as SeverityWarning.
+//
+// SeverityError fails the step. SeverityWarning is a problem the person should act on, relevant
+// to the verb they ran (never a nag about another verb's feature); a person's terminal shows it.
+// SeverityNotice is the answer of the verb the person ran (a lane's one-line account, the text an
+// explain asked for): shown, never a problem. SeverityInfo is context (the JDK the tests ran on,
+// why a result was not cached) for agents and a verbose terminal. Agents' channels carry all four.
 type Severity string
 
 // Severities.

@@ -7,6 +7,8 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/protocol"
 )
 
 // packDir is the pack managers' Config.PackDir: a release's pack whose payload (its
@@ -30,16 +32,9 @@ func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) 
 		base = os.Getenv("JK_RELEASES_URL")
 	}
 	note := pack.NotesOf(ctx)
-	step := int64(-1)
 	dir, err := release.InstallPackPayload(ctx, release.PackFetch{
 		Home: p.cfg.Home, Stub: d.Dir, Payload: pl, Base: base, Offline: pack.OfflineOf(ctx), Note: note,
-		Progress: func(done, total int64) {
-			// A note a quarter of the way: a job's notes are kept, not a progress bar.
-			if s := done * 4 / total; s != step {
-				step = s
-				note(fmt.Sprintf("%s: %d%% of %.0f MB", pl.Archive, done*100/total, float64(total)/1e6))
-			}
-		},
+		Progress: payloadProgress(pack.EventsOf(ctx), note, pl.Archive),
 	})
 	if err != nil {
 		p.log.Warn("pack payload", "pack", d.Pack, "err", err)
@@ -48,4 +43,29 @@ func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) 
 	p.log.Info("pack payload installed", "pack", d.Pack, "version", pl.Version, "dir", dir)
 	note(fmt.Sprintf("the %s pack %s is installed in %s", d.Pack, pl.Version, dir))
 	return dir, nil
+}
+
+// payloadProgress is a payload download's progress: in a job, its live Downloads row (a person's
+// terminal draws it as a bar); outside one (jk new's request, which has notes only), a note a
+// quarter of the way.
+func payloadProgress(emit func(protocol.JobEvent), note func(string), archive string) func(done, total int64) {
+	if emit != nil {
+		row := downloadProgress(emit, archive)
+		return func(done, total int64) {
+			row(toolchain.Progress{Phase: "download", Done: done, Total: total})
+			if total > 0 && done >= total {
+				row(toolchain.Progress{Phase: "done"})
+			}
+		}
+	}
+	step := int64(-1)
+	return func(done, total int64) {
+		if total <= 0 {
+			return
+		}
+		if s := done * 4 / total; s != step {
+			step = s
+			note(fmt.Sprintf("%s: %d%% of %.0f MB", archive, done*100/total, float64(total)/1e6))
+		}
+	}
 }

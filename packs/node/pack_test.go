@@ -307,6 +307,35 @@ func TestPlan(t *testing.T) {
 	}
 }
 
+// A package without the default build script is plain JavaScript: said as context (info, off a
+// person's terminal). A script the member's [node] build names that package.json lacks is a
+// mistake: a warning.
+func TestMissingBuildScriptSeverity(t *testing.T) {
+	cases := []struct {
+		name, tables string
+		want         protocol.Severity
+	}{
+		{"default script absent", "", protocol.SeverityInfo},
+		{"named script absent", `{"node":{"build":"bundle"}}`, protocol.SeverityWarning},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, map[string]string{"package.json": `{}`, "package-lock.json": "{}"})
+			res := readAndPlan(t, dir, c.tables, "build", nil, nil)
+			var got []protocol.Diagnostic
+			for _, d := range res.Diagnostics {
+				if d.Code == "node:build" {
+					got = append(got, d)
+				}
+			}
+			if len(got) != 1 || got[0].Severity != c.want {
+				t.Fatalf("node:build diagnostics %+v, want one %s", got, c.want)
+			}
+		})
+	}
+}
+
 // The source a build and its tests read leaves out what the framework's build writes beside the
 // sources: next build's next-env.d.ts.
 func TestSourceInputsLeaveOutWhatTheBuildWrites(t *testing.T) {

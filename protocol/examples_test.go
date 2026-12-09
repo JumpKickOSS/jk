@@ -432,6 +432,7 @@ var exampleEvents = []JobEvent{
 	&JobFinished{Outcome: exOutcome},
 	&Phase{Phase: "lock", Status: "finished", Label: "3 dirty members"},
 	&Note{Text: "the lock follows the running jk"},
+	&Note{Text: "repo.example is rate-limiting this network (HTTP 429)", Kind: NoteNetwork},
 	&Plan{Weight: 120, Members: []PlanMember{{Member: "app", Name: "app", Packs: []string{"java"}, Weight: 120, Cached: false,
 		Steps: []PlanStep{{Step: "compile", Kind: "java:compile", Label: "compile", Stage: "compile"}}}}},
 	&MemberStarted{Member: "app"},

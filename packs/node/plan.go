@@ -205,7 +205,13 @@ func memberActions(m *member, tok string, plat protocol.Platform, verb string, w
 			acts = append(acts, *stage)
 		}
 	} else if w.build && verb != "test" {
-		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:build",
+		// A package with no build script is plain JavaScript: context (info). A script the
+		// member's [node] build names that package.json lacks is a mistake to fix: a warning.
+		sev := protocol.SeverityInfo
+		if m.cfg.Build != "" {
+			sev = protocol.SeverityWarning
+		}
+		diags = append(diags, protocol.Diagnostic{Severity: sev, Code: "node:build",
 			Message: fmt.Sprintf("%s: package.json has no %q script: nothing is built", m.label, script)})
 	}
 	if w.tests {

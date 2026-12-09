@@ -324,6 +324,13 @@
         },
         "text": {
           "type": "string"
+        },
+        "kind": {
+          "description": "Who reads it. Absent: operational (what jkd did on the job's behalf), for agents and a verbose terminal. network: a registry's traffic, which a person's terminal shows when the run failed. result: the answer of the verb the person ran, always shown. Agents' channels carry every note.",
+          "enum": [
+            "network",
+            "result"
+          ]
         }
       },
       "required": [
