@@ -11,43 +11,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/release"
 )
 
-// buildVersion builds jk, jkd and jk-gocacheprog stamped with version into a directory.
-func buildVersion(t *testing.T, version string) map[string][]byte {
-	t.Helper()
-	root, err := repoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	out := map[string][]byte{}
-	for _, c := range release.Executables {
-		p := filepath.Join(dir, exe(c))
-		cmd := exec.Command("go", "build", "-ldflags", "-X main.version="+version, "-o", p, "./cmd/"+c)
-		cmd.Dir = root
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("building %s %s: %v\n%s", c, version, err, b)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out[c] = b
-	}
-	return out
-}
-
-// TestSelfUpdate publishes two releases to a local site (signed with a key made here), installs
-// the first with install.sh (install.ps1 on Windows), updates to the latest with jk self update (the daemon it starts is
-// the new one), rolls back, and refuses a tampered archive and an untrusted key.
+// TestSelfUpdate takes one home through the shared release (install.sh, install.ps1 on Windows):
+// 2.0.0 installed through LATEST and a payload pack installed; jk self update to 2.0.1 replaces the
+// daemon (the next build starts 2.0.1's) and fetches the pack's 2.0.1 payload, keeping 2.0.0's for
+// rollback; the update to 2.0.2 removes 2.0.0's payload, neither current nor the rollback target;
+// a rollback; then a tampered archive and an untrusted key are refused and change nothing. Last,
+// in a home with no jk, ./jk (jk wrapper) installs the latest through install.sh and runs it. What
+// a person reads of the pack install and the updates, piped, is testdata/golden/pack-update.txt.
 func TestSelfUpdate(t *testing.T) {
-	parallel(t, generalSlots) // the releases are built beside the other tests, not before them
+	parallel(t, generalSlots) // the release is built beside the other tests, not before them
 	tools := []string{"sh", "tar"}
 	if runtime.GOOS == "windows" {
 		tools = []string{"powershell"}
@@ -57,21 +34,10 @@ func TestSelfUpdate(t *testing.T) {
 			t.Skip("no " + tool)
 		}
 	}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	site := t.TempDir()
-	for i, v := range []string{"1.0.0", "1.1.0"} {
-		name := release.ArchiveName(v, runtime.GOOS, runtime.GOARCH)
-		if err := release.Layout(site, v, priv, map[string][]release.Entry{name: entriesOf(t, v)}, i == 1, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	rel := sharedRelease(t)
+	site := rel.site(t)
+	rel.latest(t, site, "2.0.0", 0)
 	root, _ := repoRoot()
-	if b, err := os.ReadFile(filepath.Join(root, "install.sh")); err == nil {
-		_ = os.WriteFile(filepath.Join(site, "install.sh"), b, 0o644)
-	}
 	// install runs the platform's installer with extra environment.
 	install := func(e *env, extra []string) result {
 		if runtime.GOOS == "windows" {
@@ -84,60 +50,103 @@ func TestSelfUpdate(t *testing.T) {
 	defer srv.Close()
 
 	e := newEnv(t)
-	key := base64.StdEncoding.EncodeToString(pub)
-	env := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + key}
-	r := install(e, append(env, "JK_VERSION=1.0.0"))
-	if r.code != 0 {
+	env := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + rel.key}
+	if r := install(e, env); r.code != 0 {
 		t.Fatalf("installer: %s", r)
 	}
 	jk := filepath.Join(e.home, "bin", exe("jk"))
 	// The installed jk starts the installed jkd.
 	env = append(env, "JK_DAEMON_EXE="+filepath.Join(e.home, "bin", exe("jkd")))
-	if r := e.run(t.TempDir(), env, jk, "--version"); r.code != 0 || strings.TrimSpace(r.stdout) != "jk 1.0.0" {
+	if r := e.run(t.TempDir(), env, jk, "--version"); r.code != 0 || strings.TrimSpace(r.stdout) != "jk 2.0.0" {
 		t.Fatalf("installed jk --version: %s", r)
 	}
-	if r := e.run(t.TempDir(), env, jk, "self", "update", "--check"); r.code != 0 || !strings.Contains(r.stdout, "jk 1.1.0 is available") {
+
+	// The piped runs a person reads, pinned (the goldens are Unix output; on Windows they only
+	// run): one settled line per download and the verb's own.
+	payload := func(v string) string { return filepath.Join(e.home, "pack-payloads", "fakep", v, "lib", "a.txt") }
+	cwd := t.TempDir()
+	var g *golden
+	if runtime.GOOS != "windows" {
+		g = newGolden(t, e, "pack-update", "SITE="+srv.URL)
+		g.jk, g.extra = jk, env
+		g.sub(cwd, "<CWD>")
+	}
+	run := func(modes []outMode, args ...string) result {
+		t.Helper()
+		if g != nil {
+			return g.run(cwd, modes, args...)
+		}
+		return e.run(cwd, env, jk, append(args, modes[len(modes)-1].args...)...)
+	}
+	if r := run([]outMode{modePipe}, "pack", "install", "fakep"); r.code != 0 || !fileExists(payload("2.0.0")) {
+		t.Fatalf("jk pack install fakep: %s", r)
+	}
+
+	rel.latest(t, site, "2.0.1", 0)
+	if r := e.run(t.TempDir(), env, jk, "self", "update", "--check"); r.code != 0 || !strings.Contains(r.stdout, "jk 2.0.1 is available") {
 		t.Fatalf("self update --check: %s", r)
 	}
 	dir := fixture(t, "duo")
 	if r := e.run(dir, env, jk, "build", "-S"); r.code != 0 {
-		t.Fatalf("build with 1.0.0: %s", r)
+		t.Fatalf("build with 2.0.0: %s", r)
 	}
-	if r := e.run(t.TempDir(), env, jk, "self", "update"); r.code != 0 || !strings.Contains(strings.ReplaceAll(r.stdout, "->", "→"), "Updated jk 1.0.0 → 1.1.0") {
-		t.Fatalf("self update: %s", r)
+	r := run([]outMode{modePipe}, "self", "update")
+	if r.code != 0 || !strings.Contains(r.stdout, "jk: + Update > Updated jk 2.0.0 -> 2.0.1") || !strings.Contains(r.stdout, "jk: + Download > fakep pack 2.0.1 ") {
+		t.Fatalf("jk self update 2.0.0 → 2.0.1: %s", r)
 	}
-	if r := e.run(t.TempDir(), env, jk, "--version", "-v"); r.code != 0 || !strings.Contains(r.stdout, "jk 1.1.0") || strings.Contains(r.stdout, "daemon  1.0.0") {
+	if !fileExists(payload("2.0.1")) || !fileExists(payload("2.0.0")) {
+		t.Errorf("after the update the home should hold the 2.0.1 payload and keep 2.0.0's for rollback: %s", r)
+	}
+	if r := e.run(t.TempDir(), env, jk, "--version", "-v"); r.code != 0 || !strings.Contains(r.stdout, "jk 2.0.1") || strings.Contains(r.stdout, "daemon  2.0.0") {
 		t.Fatalf("after the update: %s", r)
 	}
-	// The old daemon was stopped: the next build starts 1.1.0's.
+	// The old daemon was stopped: the next build starts 2.0.1's.
 	if r := e.run(dir, env, jk, "build", "-S"); r.code != 0 {
-		t.Fatalf("build with 1.1.0: %s", r)
+		t.Fatalf("build with 2.0.1: %s", r)
 	}
-	if r := e.run(t.TempDir(), env, jk, "--version", "-v"); !strings.Contains(r.stdout, "daemon  1.1.0") {
-		t.Fatalf("the daemon is not 1.1.0's: %s", r)
+	if r := e.run(t.TempDir(), env, jk, "--version", "-v"); !strings.Contains(r.stdout, "daemon  2.0.1") {
+		t.Fatalf("the daemon is not 2.0.1's: %s", r)
 	}
-	st := release.State(e.home)
-	if st.Current != "1.1.0" || st.Previous != "1.0.0" {
+	if st := release.State(e.home); st.Current != "2.0.1" || st.Previous != "2.0.0" {
 		t.Fatalf("state %+v", st)
 	}
-	if r := e.run(t.TempDir(), env, jk, "self", "rollback"); r.code != 0 || !strings.Contains(strings.ReplaceAll(r.stdout, "->", "→"), "1.1.0 → 1.0.0") {
+	if r := run([]outMode{modePlain}, "pack", "list"); r.code != 0 || !strings.Contains(r.stdout, "installed 2.0.1") {
+		t.Errorf("jk pack list after the update: %s", r)
+	}
+	if r := e.run(cwd, env, jk, "pack", "list", "-O", "jsonl"); r.code != 0 || r.stderr != "" ||
+		!strings.Contains(r.stdout, `"pack":"fakep"`) || !strings.Contains(r.stdout, `"state":"installed 2.0.1"`) ||
+		!strings.Contains(r.stdout, mustJSON(filepath.Join(e.home, "pack-payloads", "fakep", "2.0.1"))) {
+		t.Errorf("jk pack list -O jsonl after the update: %s", r)
+	}
+
+	rel.latest(t, site, "2.0.2", 0)
+	r = run([]outMode{modePipe}, "self", "update", "-v")
+	if r.code != 0 || !fileExists(payload("2.0.2")) || !fileExists(payload("2.0.1")) || fileExists(payload("2.0.0")) ||
+		!strings.Contains(r.stderr+r.stdout, "removed the pack payload") {
+		t.Errorf("jk self update 2.0.1 → 2.0.2: 2.0.2 fetched, 2.0.1 kept, 2.0.0 removed: %s", r)
+	}
+	if g != nil {
+		g.check()
+	}
+
+	if r := e.run(t.TempDir(), env, jk, "self", "rollback"); r.code != 0 || !strings.Contains(strings.ReplaceAll(r.stdout, "->", "→"), "2.0.2 → 2.0.1") {
 		t.Fatalf("self rollback: %s", r)
 	}
-	if r := e.run(t.TempDir(), env, jk, "--version"); strings.TrimSpace(r.stdout) != "jk 1.0.0" {
+	if r := e.run(t.TempDir(), env, jk, "--version"); strings.TrimSpace(r.stdout) != "jk 2.0.1" {
 		t.Fatalf("after rollback: %s", r)
 	}
 
 	// A tampered archive and an untrusted key are refused, and nothing changes.
-	name := release.ArchiveName("1.1.0", runtime.GOOS, runtime.GOARCH)
-	if err := os.RemoveAll(filepath.Join(e.home, "versions", "1.1.0")); err != nil {
+	name := release.ArchiveName("2.0.2", runtime.GOOS, runtime.GOARCH)
+	if err := os.RemoveAll(filepath.Join(e.home, "versions", "2.0.2")); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.OpenFile(filepath.Join(site, "1.1.0", name), os.O_APPEND|os.O_WRONLY, 0)
+	archive := filepath.Join(site, "2.0.2", name)
+	good, err := os.ReadFile(archive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = f.Write([]byte("x"))
-	f.Close()
+	write(t, archive, string(good)+"x")
 	if r := e.run(t.TempDir(), env, jk, "self", "update"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "SHA256SUMS says") {
 		t.Fatalf("a tampered archive: %s", r)
 	}
@@ -146,10 +155,10 @@ func TestSelfUpdate(t *testing.T) {
 	if r := e.run(t.TempDir(), bad, jk, "self", "update"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "no trusted release key") {
 		t.Fatalf("an untrusted key: %s", r)
 	}
-	if r := install(e, append(bad, "JK_VERSION=1.1.0")); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "no trusted release key") {
+	if r := install(e, append(bad, "JK_VERSION=2.0.2")); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "no trusted release key") {
 		t.Fatalf("the installer with an untrusted key: %s", r)
 	}
-	if r := e.run(t.TempDir(), env, jk, "--version"); strings.TrimSpace(r.stdout) != "jk 1.0.0" {
+	if r := e.run(t.TempDir(), env, jk, "--version"); strings.TrimSpace(r.stdout) != "jk 2.0.1" {
 		t.Fatalf("a refused update changed the install: %s", r)
 	}
 
@@ -157,45 +166,18 @@ func TestSelfUpdate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return // the wrapper is a POSIX shell script
 	}
-	if err := os.WriteFile(filepath.Join(site, "1.1.0", name), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := release.Layout(site, "1.1.0", priv, map[string][]release.Entry{name: entriesOf(t, "1.1.0")}, true, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	write(t, archive, string(good))
 	fresh := newEnv(t)
 	proj := fixture(t, "duo")
 	if r := fresh.jk(proj, "wrapper"); r.code != 0 || !strings.Contains(r.stdout, "Wrote") {
 		t.Fatalf("jk wrapper: %s", r)
 	}
-	r = fresh.run(proj, []string{"PATH=/usr/bin:/bin", "JK_INSTALL_URL=" + srv.URL + "/install.sh", "JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + key},
+	r = fresh.run(proj, []string{"PATH=/usr/bin:/bin", "JK_INSTALL_URL=" + srv.URL + "/install.sh", "JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + rel.key},
 		"./jk", "--version")
-	if r.code != 0 || strings.TrimSpace(r.stdout) != "jk 1.1.0" {
+	if r.code != 0 || strings.TrimSpace(r.stdout) != "jk 2.0.2" {
 		t.Fatalf("./jk --version in a home with no jk: %s", r)
 	}
-	if !dirExists(filepath.Join(fresh.home, "versions", "1.1.0")) {
+	if !dirExists(filepath.Join(fresh.home, "versions", "2.0.2")) {
 		t.Fatalf("the wrapper did not install into the home")
 	}
-}
-
-var (
-	built   = map[string][]release.Entry{}
-	builtMu sync.Mutex
-)
-
-// entriesOf is a version's archive entries, built once per test binary.
-func entriesOf(t *testing.T, v string) []release.Entry {
-	t.Helper()
-	builtMu.Lock()
-	defer builtMu.Unlock()
-	if es, ok := built[v]; ok {
-		return es
-	}
-	bins := buildVersion(t, v)
-	var es []release.Entry
-	for _, c := range release.Executables {
-		es = append(es, release.Entry{Path: "bin/" + exe(c), Data: bins[c], Mode: 0o755})
-	}
-	built[v] = es
-	return es
 }

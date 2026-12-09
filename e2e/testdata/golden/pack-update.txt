@@ -18,12 +18,9 @@ jk: + Update > Updated jk 2.0.0 -> 2.0.1
 exit 0
 -- stdout
 
+ fake.......: complete
  fakep......: installed 2.0.1
 
-== jsonl: jk pack list -O jsonl
-exit 0
--- stdout
-{"dir":"<JK_HOME>/pack-payloads/fakep/2.0.1","pack":"fakep","schema":1,"state":"installed 2.0.1","type":"pack"}
 == pipe: jk self update -v
 exit 0
 -- stdout

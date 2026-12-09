@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,21 +50,10 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
-// fakePack is a pack directory with a dist.toml, as a release ships one.
-func fakePack(t *testing.T) string {
-	t.Helper()
-	return writePack(t, "fake", "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\n")
-}
-
-// fakePayloadPack is a pack whose lib/ is its payload: fetched on first use, not in the archives.
-func fakePayloadPack(t *testing.T) string {
-	t.Helper()
-	return writePack(t, "fakep", "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\npayload = [\"lib/*.txt\"]\n")
-}
-
-func writePack(t *testing.T, name, distToml string) string {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), name)
+// writePack writes a pack directory named name under dir, with a dist.toml, as a release ships
+// one, and returns it.
+func writePack(dir, name, distToml string) (string, error) {
+	pack := filepath.Join(dir, name)
 	for f, body := range map[string]string{
 		"dist.toml":              distToml,
 		"pack.json":              `{"pack":"` + name + `"}`,
@@ -70,22 +61,151 @@ func writePack(t *testing.T, name, distToml string) string {
 		"NOTICES.md":             "# none\n",
 		"build-only/not-shipped": "x",
 	} {
-		p := filepath.Join(dir, filepath.FromSlash(f))
+		p := filepath.Join(pack, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
+			return "", err
 		}
-		write(t, p, body)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			return "", err
+		}
 	}
+	return pack, nil
+}
+
+// releaseSite is the release the install and update tests share, built once per test binary
+// (sharedRelease): versions 2.0.0, 2.0.1 and 2.0.2 of this platform, signed by a key made here,
+// each carrying a plain pack (fake) and a payload pack (fakep, whose lib/ is an archive of its
+// own, fetched on first use); and a jk 2.0.0 with the key built in. Under -tags slow, 2.0.0 is
+// also built for windows/amd64 (TestReleasePipeline's install.ps1 legs). LATEST is no version's:
+// a test copies the site (site) and signs the LATEST it needs (latest).
+type releaseSite struct {
+	dir     string // the versions, each signed; never served or changed
+	pub     ed25519.PublicKey
+	priv    ed25519.PrivateKey
+	key     string      // pub, base64
+	stamped string      // jk 2.0.0 with key built in
+	plats   [][2]string // 2.0.0's platforms
+	t0      time.Time   // 2.0.0's issue time; each later version a minute after the one before
+}
+
+var releaseVersions = []string{"2.0.0", "2.0.1", "2.0.2"}
+
+var (
+	releaseOnce  sync.Once
+	releaseBuilt *releaseSite
+	releaseErr   error
+)
+
+// sharedRelease is the release site, built on the first call (the release links, about 10 s on a
+// warm cache, are paid once rather than by each test).
+func sharedRelease(t *testing.T) *releaseSite {
+	t.Helper()
+	releaseOnce.Do(func() {
+		t0 := time.Now()
+		releaseBuilt, releaseErr = buildRelease()
+		if releaseErr == nil {
+			t.Logf("built the shared release (%v) in %v", releaseBuilt.plats, time.Since(t0).Round(time.Millisecond))
+		}
+	})
+	if releaseErr != nil {
+		t.Fatalf("the shared release: %v", releaseErr)
+	}
+	return releaseBuilt
+}
+
+func buildRelease() (*releaseSite, error) {
+	root, err := repoRoot()
+	if err != nil {
+		return nil, err
+	}
+	// Under the binaries' directory, so whatever removes that removes it.
+	base := filepath.Join(bin, "release")
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	s := &releaseSite{dir: filepath.Join(base, "site"), pub: pub, priv: priv, key: base64.StdEncoding.EncodeToString(pub),
+		stamped: filepath.Join(base, exe("jk-stamped")), t0: time.Now().Add(-time.Hour)}
+	host := [2]string{runtime.GOOS, runtime.GOARCH}
+	s.plats = [][2]string{host}
+	if slowTests && host != [2]string{"windows", "amd64"} {
+		s.plats = append(s.plats, [2]string{"windows", "amd64"})
+	}
+	fake, err := writePack(filepath.Join(base, "packs"), "fake", "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\n")
+	if err != nil {
+		return nil, err
+	}
+	fakep, err := writePack(filepath.Join(base, "packs"), "fakep", "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\npayload = [\"lib/*.txt\"]\n")
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range releaseVersions {
+		plats := [][2]string{host}
+		if i == 0 {
+			plats = s.plats
+		}
+		if _, err := dist.Build(context.Background(), dist.Options{Root: root, Version: v, Out: s.dir, Platforms: plats,
+			Packs: []string{fake, fakep}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)}); err != nil {
+			return nil, err
+		}
+		if err := dist.Sign(s.dir, v, priv, false, time.Time{}); err != nil {
+			return nil, err
+		}
+	}
+	// install.sh beside the versions, as the release site serves it (the wrapper fetches it).
+	b, err := os.ReadFile(filepath.Join(root, "install.sh"))
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "install.sh"), b, 0o644); err != nil {
+		return nil, err
+	}
+	// The keys a release build stamps in are trusted with no JK_RELEASE_KEYS.
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", dist.LDFlags("2.0.0", []string{s.key}), "-o", s.stamped, "./cmd/jk")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("building a stamped jk: %v\n%s", err, out)
+	}
+	return s, nil
+}
+
+// issued is version v's issue time.
+func (s *releaseSite) issued(v string) time.Time {
+	return s.t0.Add(time.Duration(slices.Index(releaseVersions, v)) * time.Minute)
+}
+
+// site is a copy of the release for t to serve and change: versions (every one when none is
+// named) and install.sh, with no LATEST.
+func (s *releaseSite) site(t *testing.T, versions ...string) string {
+	t.Helper()
+	if len(versions) == 0 {
+		versions = releaseVersions
+	}
+	dir := t.TempDir()
+	for _, v := range versions {
+		copyTree(t, filepath.Join(s.dir, v), filepath.Join(dir, v))
+	}
+	copyTree(t, filepath.Join(s.dir, "install.sh"), filepath.Join(dir, "install.sh"))
 	return dir
 }
 
-// TestReleasePipeline makes a release the way CI does (jk-dist build, sign, manifests, verify),
-// serves it from a local file server, and installs it with install.sh and with install.ps1
-// (PowerShell 7, both the .tar.gz of this platform and the Windows .zip), then refuses a release
-// whose signature does not match.
+// latest signs site's LATEST naming v, issued at v's issue time plus by.
+func (s *releaseSite) latest(t *testing.T, site, v string, by time.Duration) {
+	t.Helper()
+	if err := dist.Sign(site, v, s.priv, true, s.issued(v).Add(by)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestReleasePipeline serves the shared release (jk-dist build and sign, as CI makes it), verifies
+// it, and installs it with install.sh through LATEST (and with a payload pack asked for), then
+// refuses a replayed LATEST and a tampered archive; a jk with the release key built in trusts it
+// with no JK_RELEASE_KEYS. Under -tags slow it also installs with install.ps1 (PowerShell 7, both
+// this platform's .tar.gz and the Windows .zip), which the Windows job runs natively in
+// TestSelfUpdate.
 func TestReleasePipeline(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("install.sh is for Linux and macOS; install.ps1 runs under pwsh here")
+		t.Skip("install.sh is for Linux and macOS; install.ps1 runs natively in TestSelfUpdate")
 	}
 	parallel(t, generalSlots) // the release is built beside the other tests, not before them
 	for _, tool := range []string{"sh", "ssh-keygen", "tar", "git"} {
@@ -97,31 +217,17 @@ func TestReleasePipeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	key := base64.StdEncoding.EncodeToString(pub)
-	site := t.TempDir()
+	rel := sharedRelease(t)
+	site := rel.site(t, "2.0.0")
+	rel.latest(t, site, "2.0.0", 0)
 	host := [2]string{runtime.GOOS, runtime.GOARCH}
-	plats := [][2]string{host}
-	if host != [2]string{"windows", "amd64"} {
-		plats = append(plats, [2]string{"windows", "amd64"})
-	}
 	ctx := context.Background()
-	t0 := time.Now()
-	arts, err := dist.Build(ctx, dist.Options{Root: root, Version: "2.0.0", Out: site, Platforms: plats,
-		Packs: []string{fakePack(t), fakePayloadPack(t)}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("built %d artifacts for %v in %v", len(arts), plats, time.Since(t0).Round(time.Millisecond))
-	if err := dist.Sign(site, "2.0.0", priv, true, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if c, err := dist.Verify(ctx, dist.SiteFetcher(site, nil), "", release.Keys{pub}, plats); err != nil || c.Version != "2.0.0" {
+	if c, err := dist.Verify(ctx, dist.SiteFetcher(site, nil), "", release.Keys{rel.pub}, rel.plats); err != nil || c.Version != "2.0.0" {
 		t.Fatalf("verify: %+v %v", c, err)
 	}
 	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
 	defer srv.Close()
-	good := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + key}
+	good := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + rel.key}
 
 	installed := func(e *env, exeName string, run bool) {
 		t.Helper()
@@ -178,27 +284,24 @@ func TestReleasePipeline(t *testing.T) {
 	}
 
 	// The keys a release build stamps in are trusted with no JK_RELEASE_KEYS; without them, none is.
-	stamped := filepath.Join(t.TempDir(), exe("jk"))
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", dist.LDFlags("2.0.0", []string{key}), "-o", stamped, "./cmd/jk")
-	cmd.Dir = root
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("building a stamped jk: %v\n%s", err, out)
-	}
 	urlOnly := []string{"JK_RELEASES_URL=" + srv.URL}
-	if r := sh.run(t.TempDir(), urlOnly, stamped, "self", "update", "--check"); r.code != 0 || !strings.Contains(r.stdout, "2.0.0 is the latest") {
+	if r := sh.run(t.TempDir(), urlOnly, rel.stamped, "self", "update", "--check"); r.code != 0 || !strings.Contains(r.stdout, "2.0.0 is the latest") {
 		t.Errorf("a jk with the release key built in: %s", r)
 	}
 	if r := sh.run(t.TempDir(), urlOnly, filepath.Join(sh.home, "bin", "jk"), "self", "update", "--check"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "no release key is trusted") {
 		t.Errorf("a jk with no key built in: %s", r)
 	}
 
+	// install.ps1 under PowerShell 7: the slow tier (the Windows job runs it natively).
 	var psHome *env // the home install.ps1 installed into through LATEST
-	ps, psEnv := func() (string, []string) {
-		if p, err := exec.LookPath("pwsh"); err == nil && p != "" {
-			return pwsh(t)
-		}
-		return "", nil
-	}()
+	ps, psEnv := "", []string(nil)
+	if !slowTests {
+		t.Log("install.ps1 not run: go test -tags slow runs it under pwsh")
+	} else if p, err := exec.LookPath("pwsh"); err == nil && p != "" {
+		ps, psEnv = pwsh(t)
+	} else {
+		t.Log("no pwsh: install.ps1 not run")
+	}
 	if ps != "" {
 		script := filepath.Join(root, "install.ps1")
 		// install.ps1 for this platform's .tar.gz (pwsh on Linux and macOS), through LATEST.
@@ -245,15 +348,11 @@ func TestReleasePipeline(t *testing.T) {
 		if fileExists(filepath.Join(x.home, "bin")) {
 			t.Error("a refused install.ps1 wrote the home's bin")
 		}
-	} else {
-		t.Log("no pwsh: install.ps1 not run")
 	}
 
 	// A replayed LATEST, validly signed but issued before the one a home accepted, is refused by
 	// both installers and by jk self update; a version asked for by name still installs.
-	if err := dist.Sign(site, "2.0.0", priv, true, time.Now().Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	rel.latest(t, site, "2.0.0", -time.Minute)
 	if r := sh.run(t.TempDir(), good, "sh", filepath.Join(root, "install.sh")); r.code == 0 || !strings.Contains(r.stderr, "stale or replayed") {
 		t.Errorf("install.sh of a replayed LATEST: %s", r)
 	}
@@ -278,7 +377,7 @@ func TestReleasePipeline(t *testing.T) {
 	}
 	_, _ = f.Write([]byte("x"))
 	f.Close()
-	if _, err := dist.Verify(ctx, dist.SiteFetcher(srv.URL, nil), "", release.Keys{pub}, plats); err == nil || !strings.Contains(err.Error(), "SHA256SUMS says") {
+	if _, err := dist.Verify(ctx, dist.SiteFetcher(srv.URL, nil), "", release.Keys{rel.pub}, rel.plats); err == nil || !strings.Contains(err.Error(), "SHA256SUMS says") {
 		t.Errorf("verify of a tampered archive: %v", err)
 	}
 	y := newEnv(t)
@@ -427,79 +526,4 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if r := e.run(fixture(t, "javaapp"), brew, filepath.Join(prefix, "jk"), "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build from the package manager's layout: %s", r)
 	}
-}
-
-// TestSelfUpdateCarriesAUsedPack is what a home that has used a payload pack (a 0.70.0 home that
-// built Java) meets on jk self update: the new version's payload is fetched with the update, the
-// one it replaces stays for rollback, and the next update removes the one neither current nor the
-// rollback target. A home that never used the pack fetches nothing (TestReleasePipeline,
-// rehearse.sh).
-func TestSelfUpdateCarriesAUsedPack(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("install.sh is for Linux and macOS")
-	}
-	parallel(t, generalSlots) // the release is built beside the other tests, not before them
-	for _, tool := range []string{"sh", "ssh-keygen", "tar", "git"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip("no " + tool)
-		}
-	}
-	root, err := repoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	site := t.TempDir()
-	plats := [][2]string{{runtime.GOOS, runtime.GOARCH}}
-	pack := fakePayloadPack(t)
-	release1 := func(v string, issued time.Time) {
-		t.Helper()
-		if _, err := dist.Build(context.Background(), dist.Options{Root: root, Version: v, Out: site, Platforms: plats,
-			Packs: []string{pack}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)}); err != nil {
-			t.Fatal(err)
-		}
-		if err := dist.Sign(site, v, priv, true, issued); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t0 := time.Now().Add(-time.Hour)
-	release1("2.0.0", t0)
-	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
-	defer srv.Close()
-	good := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(pub)}
-	e := newEnv(t)
-	if r := e.run(t.TempDir(), good, "sh", filepath.Join(root, "install.sh")); r.code != 0 {
-		t.Fatalf("install.sh: %s", r)
-	}
-	jk := filepath.Join(e.home, "bin", "jk")
-	payload := func(v string) string { return filepath.Join(e.home, "pack-payloads", "fakep", v, "lib", "a.txt") }
-	// What a person reads of a pack install and an update, piped (plain): one settled line per
-	// download and the verb's own (testdata/golden/pack-update.txt).
-	g := newGolden(t, e, "pack-update", "SITE="+srv.URL)
-	g.jk, g.extra = jk, good
-	cwd := t.TempDir()
-	g.sub(cwd, "<CWD>")
-	if r := g.run(cwd, []outMode{modePipe}, "pack", "install", "fakep"); r.code != 0 || !fileExists(payload("2.0.0")) {
-		t.Fatalf("jk pack install fakep: %s", r)
-	}
-
-	release1("2.0.1", t0.Add(time.Minute))
-	r := g.run(cwd, []outMode{modePipe}, "self", "update")
-	if r.code != 0 || !strings.Contains(r.stdout, "jk: + Update > Updated jk 2.0.0 -> 2.0.1") || !strings.Contains(r.stdout, "jk: + Download > fakep pack 2.0.1 ") {
-		t.Fatalf("jk self update 2.0.0 → 2.0.1: %s", r)
-	}
-	if !fileExists(payload("2.0.1")) || !fileExists(payload("2.0.0")) {
-		t.Errorf("after the update the home should hold the 2.0.1 payload and keep 2.0.0's for rollback: %s", r)
-	}
-	if r := g.run(cwd, []outMode{modePlain, modeJSONL}, "pack", "list"); r.code != 0 || !strings.Contains(r.stdout, "installed 2.0.1") {
-		t.Errorf("jk pack list after the update: %s", r)
-	}
-
-	release1("2.0.2", t0.Add(2*time.Minute))
-	r = g.run(cwd, []outMode{modePipe}, "self", "update", "-v")
-	if r.code != 0 || !fileExists(payload("2.0.2")) || !fileExists(payload("2.0.1")) || fileExists(payload("2.0.0")) ||
-		!strings.Contains(r.stderr+r.stdout, "removed the pack payload") {
-		t.Errorf("jk self update 2.0.1 → 2.0.2: 2.0.2 fetched, 2.0.1 kept, 2.0.0 removed: %s", r)
-	}
-	g.check()
 }
