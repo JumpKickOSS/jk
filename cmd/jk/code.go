@@ -9,6 +9,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -353,7 +354,15 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 	}
 	t := con.OutTheme()
 	lines := []string{tui.MenuWedge("Graph", r.Workspace).Line(t, 0)}
-	row := func(k, v string) { lines = append(lines, "  "+padRight(k, 10)+v) }
+	width := c.textWidth(d)
+	row := func(k, v string) { // a long value wraps under itself
+		for i, l := range term.Wrap(v, max(20, width-12)) {
+			if i > 0 {
+				k = ""
+			}
+			lines = append(lines, "  "+padRight(k, 10)+l)
+		}
+	}
 	if r.State == "none" {
 		row("State", "not indexed yet: --refresh or any graph question indexes it")
 	} else {

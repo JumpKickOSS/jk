@@ -477,7 +477,7 @@ func TestSelfUpdateCarriesAUsedPack(t *testing.T) {
 
 	release1("2.0.1", t0.Add(time.Minute))
 	r := e.run(t.TempDir(), good, jk, "self", "update")
-	if r.code != 0 || !strings.Contains(r.stdout, "jk: + Download > jk 2.0.1 ") || !strings.Contains(r.stdout, "jk: + Download > fakep pack 2.0.1 ") {
+	if r.code != 0 || !strings.Contains(r.stdout, "jk: + Update > Updated jk 2.0.0 -> 2.0.1") || !strings.Contains(r.stdout, "jk: + Download > fakep pack 2.0.1 ") {
 		t.Fatalf("jk self update 2.0.0 → 2.0.1: %s", r)
 	}
 	if !fileExists(payload("2.0.1")) || !fileExists(payload("2.0.0")) {

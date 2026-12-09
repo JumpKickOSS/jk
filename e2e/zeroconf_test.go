@@ -80,7 +80,7 @@ func TestZeroConfigGoModule(t *testing.T) {
 	}
 	unchanged(t, dir, before, "jk mcp")
 
-	r := e.jk(dir, "agents")
+	r := e.jk(dir, "agents", "-v") // the files it wrote are listed under -v
 	if r.code != 0 {
 		t.Fatalf("agents: %s", r)
 	}
@@ -179,7 +179,7 @@ func TestZeroConfigGoModuleNoHarnessWords(t *testing.T) {
 	e := javaEnv(t)
 	dir := fixture(t, "tiny")
 	before := allFiles(t, dir)
-	r := e.jk(dir, "agents")
+	r := e.jk(dir, "agents", "-v") // the files it wrote are listed under -v
 	if r.code != 0 {
 		t.Fatalf("agents: %s", r)
 	}

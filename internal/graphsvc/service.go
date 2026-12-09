@@ -379,9 +379,9 @@ func (p PassProgress) String() string {
 	case p.Expected > 0 && p.Elapsed < p.Expected:
 		return fmt.Sprintf("running %s of about %s", roundDur(p.Elapsed), roundDur(p.Expected))
 	case p.Expected > 0:
-		return fmt.Sprintf("running %s, longer than the %s it took last time", roundDur(p.Elapsed), roundDur(p.Expected))
+		return fmt.Sprintf("running %s, over the %s it took last time", roundDur(p.Elapsed), roundDur(p.Expected))
 	default:
-		return fmt.Sprintf("running %s (no earlier pass to estimate from)", roundDur(p.Elapsed))
+		return fmt.Sprintf("running %s, the first time", roundDur(p.Elapsed))
 	}
 }
 

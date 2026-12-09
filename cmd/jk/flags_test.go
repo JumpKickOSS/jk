@@ -38,8 +38,9 @@ var flagAnswers = map[string]any{
 	"project/templates": protocol.TemplatesResult{Templates: []protocol.TemplateInfo{
 		{ID: "java/spring-boot/webmvc-security-actuator-jpa-h2", Language: "java", Description: "Spring Boot API + Vite/React SPA: a node web module JumpKick builds and the app serves"},
 		{ID: "go/cli", Language: "go", Description: "short"}}},
-	"graph/status": protocol.GraphStatusResult{Workspace: "/contract/ws", State: "none", Note: "a graph note"},
-	"graph/find":   protocol.GraphFindResult{Pattern: "Add", Text: "1 match\n" + protocol.GraphCompleteLine + "every file read.", Complete: true, Note: "tier exact"},
+	"graph/status": protocol.GraphStatusResult{Workspace: "/contract/ws", State: "ready", Note: "a graph note", Files: 1,
+		Members: []protocol.GraphMemberStatus{{Member: "services/billing-gateway", Note: "exact pass running 20ms, over the 10ms it took last time; the rest waits for a question"}}},
+	"graph/find": protocol.GraphFindResult{Pattern: "Add", Text: "1 match\n" + protocol.GraphCompleteLine + "every file read.", Complete: true, Note: "tier exact"},
 }
 
 // Every verb under each global output flag: -O jsonl prints only JSON lines on stdout and nothing
