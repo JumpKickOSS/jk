@@ -170,26 +170,37 @@ func (a *agentsService) AgentsSkill(_ context.Context, p protocol.AgentsSkillPar
 	return out, nil
 }
 
-// refresh rewrites jk's section of the workspace's AGENTS.md after a build, where the file has
-// one (as the earlier client did after every build), so it follows the tools and packs. The packs
-// come from the workspace itself: no pack host is asked.
-func (a *agentsService) refresh(dir string) {
+// refresh rewrites jk's section of the workspace's AGENTS.md after a build job, where the file
+// has one (as the earlier client did after every build), so it follows the tools and packs. The
+// packs come from the workspace itself: no pack host is asked. It ends with one line in jkd's log,
+// whatever it did (RefreshEnded), so a reader can tell the refresh after a job is over.
+func (a *agentsService) refresh(job int64, dir string) {
 	mp, ok := a.f.cfg.Pipeline.(memberPacks)
 	if !ok || a.f.cfg.Pipeline == nil {
 		return
 	}
+	result, root := a.refreshGuide(mp, dir)
+	a.f.log.Info(RefreshEnded, "job", job, "dir", dir, "root", root, "result", result)
+}
+
+// RefreshEnded is the message of the jkd log line that ends the AGENTS.md refresh after a build
+// job; its result is updated, unchanged, no section, no workspace or an error's text.
+const RefreshEnded = "AGENTS.md refresh ended"
+
+func (a *agentsService) refreshGuide(mp memberPacks, dir string) (result, root string) {
 	// A workspace that does not load (the build just refused it) is not written into: the section
 	// would be written for packs the workspace does not name.
 	root, used, err := mp.MemberPacks(dir)
 	if err != nil || root == "" {
-		return
+		return "no workspace", root
 	}
 	b, err := os.ReadFile(filepath.Join(root, agents.GuideFile))
 	if err != nil || !strings.Contains(string(b), agents.Begin) {
-		return
+		return "no section", root
 	}
 	c, err := agents.RefreshGuide(root, agents.Section(a.caps(), a.workspacePacks(used)))
-	if err == nil && c == agents.Updated {
-		a.f.log.Info("updated JumpKick's section of AGENTS.md", "root", root)
+	if err != nil {
+		return err.Error(), root
 	}
+	return string(c), root
 }

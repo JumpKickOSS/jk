@@ -532,7 +532,7 @@ func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 		go f.afterJob(j.ID, j.Request.Env)
 	}
 	if eventType == "job-finished" && f.agents != nil && slices.Contains(buildVerbs, j.Verb) && j.Dir != "" {
-		go f.agents.refresh(j.Dir)
+		go f.agents.refresh(j.ID, j.Dir)
 	}
 	if f.srv != nil {
 		f.srv.Publish(eventType, raw)

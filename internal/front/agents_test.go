@@ -1,7 +1,9 @@
 package front
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -57,11 +59,12 @@ func TestAgentsRefreshAsksNoPackHost(t *testing.T) {
 		packs     []string
 		err       error
 		want, not []string
+		results   string // what the log lines that end two refreshes in a row say
 	}{
-		{name: "one pack", file: marked, packs: []string{"alpha"}, want: []string{"## JumpKick", "alpha's line"}, not: []string{"beta's line"}},
-		{name: "both packs", file: marked, packs: []string{"beta", "alpha"}, want: []string{"alpha's line", "beta's line"}},
-		{name: "no markers", file: "# notes\n", packs: []string{"alpha"}, not: []string{"## JumpKick"}},
-		{name: "a workspace that does not load", file: marked, packs: []string{"alpha"}, err: errors.New("bad jk.toml"), not: []string{"## JumpKick"}},
+		{name: "one pack", file: marked, packs: []string{"alpha"}, want: []string{"## JumpKick", "alpha's line"}, not: []string{"beta's line"}, results: "updated unchanged"},
+		{name: "both packs", file: marked, packs: []string{"beta", "alpha"}, want: []string{"alpha's line", "beta's line"}, results: "updated unchanged"},
+		{name: "no markers", file: "# notes\n", packs: []string{"alpha"}, not: []string{"## JumpKick"}, results: "no section no section"},
+		{name: "a workspace that does not load", file: marked, packs: []string{"alpha"}, err: errors.New("bad jk.toml"), not: []string{"## JumpKick"}, results: "no workspace no workspace"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -71,14 +74,32 @@ func TestAgentsRefreshAsksNoPackHost(t *testing.T) {
 			}
 			pl := &packsOnly{root: root, packs: tc.packs, err: tc.err,
 				dirs: map[string]string{"alpha": filepath.Join(sections, "alpha"), "beta": filepath.Join(sections, "beta")}}
-			f := &Front{cfg: Config{Pipeline: pl}, log: slog.New(slog.DiscardHandler)}
+			var logged bytes.Buffer
+			f := &Front{cfg: Config{Pipeline: pl}, log: slog.New(slog.NewJSONHandler(&logged, nil))}
 			f.agents = &agentsService{f: f}
 			f.agents.set = tools.New(f.mcpBackends())
-			f.agents.refresh(filepath.Join(root, "sub"))
+			f.agents.refresh(7, filepath.Join(root, "sub"))
 			if pl.asked != 1 {
 				t.Errorf("the workspace's packs were asked %d times, want 1", pl.asked)
 			}
 			b, _ := os.ReadFile(guide)
+			f.agents.refresh(8, filepath.Join(root, "sub"))
+			// Each refresh ends with one line naming its job and what it did, so a reader can tell
+			// it is over.
+			var results []string
+			for i, l := range strings.Split(strings.TrimSpace(logged.String()), "\n") {
+				var line struct {
+					Msg, Result string
+					Job         int64
+				}
+				if err := json.Unmarshal([]byte(l), &line); err != nil || line.Msg != RefreshEnded || line.Job != int64(7+i) {
+					t.Errorf("log line %d: %s", i, l)
+				}
+				results = append(results, line.Result)
+			}
+			if got := strings.Join(results, " "); got != tc.results {
+				t.Errorf("refreshes ended %q, want %q", got, tc.results)
+			}
 			for _, w := range tc.want {
 				if !strings.Contains(string(b), w) {
 					t.Errorf("AGENTS.md lacks %q:\n%s", w, b)
