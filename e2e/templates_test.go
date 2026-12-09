@@ -22,6 +22,10 @@ import (
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
+// defaultTemplates are the templates the default offline run makes: the Java and the Kotlin
+// application, which the fixtures' packages seed. go test -tags slow and the network job make all.
+var defaultTemplates = []string{"java/app", "kotlin/app"}
+
 // Every template this tree holds (a .jk-template.toml anywhere under packs/: the trees a pack
 // ships, the Java pack's in its engine jar and its plugins' jars) is offered by jk template list,
 // and every one is made with jk new in a private home and must then: pass jk test with at least
@@ -42,6 +46,8 @@ import (
 // JK_E2E_TEMPLATES_SEED=none starts from empty stores (a new user's first run, with the network),
 // =fixtures from the fixtures' packages only, =all from copies of this machine's stores either way. JK_E2E_TEMPLATES=1 adds jk run (a server stopped a
 // minute after it said it started), the day-one audit. JK_E2E_TEMPLATES_ONLY=<id,…> narrows it.
+// Without the network and without -tags slow only defaultTemplates are made (the list and the tree
+// are still compared whole).
 func TestJavaNewEveryTemplate(t *testing.T) {
 	root, err := repoRoot()
 	if err != nil {
@@ -111,6 +117,12 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 	}
 	if only := os.Getenv("JK_E2E_TEMPLATES_ONLY"); only != "" {
 		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(strings.Split(only, ","), id) })
+	} else if !network && !slowTests {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(defaultTemplates, id) })
+		if len(ids) != len(defaultTemplates) {
+			t.Errorf("the default run's templates %v are not all in the tree (it has %v)", defaultTemplates, ids)
+		}
+		t.Logf("templates: %v (go test -tags slow or JK_E2E_NETWORK=1 makes every one)", ids)
 	}
 	audit := os.Getenv("JK_E2E_TEMPLATES") == "1"
 	seed := readTemplateSeed(t)
