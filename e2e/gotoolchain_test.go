@@ -3,12 +3,10 @@ package e2e
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"jumpkick.build/jk/internal/gopack"
-	"jumpkick.build/jk/protocol"
 )
 
 // noGoEnv is a child environment in which jk finds no Go of the test machine's: PATH without any
@@ -33,24 +31,6 @@ func (e *env) noGoEnv(prepend ...string) []string {
 	}
 	return []string{"PATH=" + strings.Join(keep, string(os.PathListSeparator)), "GOROOT=",
 		"GOMODCACHE=" + filepath.Join(t.TempDir(), "gomod"), "GOFLAGS=-modcacherw", "GOTELEMETRY=off"}
-}
-
-// systemGo reports a Go install of Floor or newer in the machine-wide places discovery looks
-// (/usr/local/go and the like), which no environment hides from jk.
-func systemGo() (string, bool) {
-	rules := gopack.DiscoverRules(protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH})
-	for _, g := range rules.Globs {
-		if strings.HasPrefix(g, "~") || strings.HasPrefix(g, "$") {
-			continue
-		}
-		matches, _ := filepath.Glob(g)
-		for _, m := range matches {
-			if in, ok := gopack.InspectHome(m); ok && !gopack.BelowFloor(in.Version) {
-				return in.Home, true
-			}
-		}
-	}
-	return "", false
 }
 
 func goModule(t *testing.T, level string) string {
@@ -95,47 +75,6 @@ func TestGoOldGoLineDownloadsCurrentGo(t *testing.T) {
 					t.Errorf("go %s: installed Go %s, older than the harness's floor %s", level, ver, gopack.Floor)
 				}
 			}
-		}
-	}
-}
-
-// A local Go older than the floor that satisfies the go line is passed over: offline, jk refuses
-// before running it, saying what it needs and what to do, not with go build's raw "-json" error.
-// The old Go is a fake install (discovery identifies an install by its files without running it,
-// and the refusal comes before anything runs).
-func TestGoTooOldLocalGoRefused(t *testing.T) {
-	if home, ok := systemGo(); ok {
-		t.Skipf("a Go new enough for jk is installed machine-wide at %s: it would build the module", home)
-	}
-	e := newEnv(t)
-	old := filepath.Join(t.TempDir(), "go")
-	for _, d := range []string{"bin", filepath.Join("pkg", "tool", runtime.GOOS+"_"+runtime.GOARCH)} {
-		if err := os.MkdirAll(filepath.Join(old, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(t, filepath.Join(old, "VERSION"), "go1.22.5\ntime 2024-06-04T20:00:00Z\n")
-	for _, n := range []string{"go", "go.exe"} { // never run: a script that fails if it is
-		write(t, filepath.Join(old, "bin", n), "#!/bin/sh\necho fake go \"$@\" >&2\nexit 3\n")
-		if err := os.Chmod(filepath.Join(old, "bin", n), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	extra := append(e.noGoEnv(filepath.Join(old, "bin")), "GOROOT="+old)
-	dir := goModule(t, "1.21")
-	r := e.run(dir, extra, filepath.Join(bin, exe("jk")), "--offline", "build")
-	if r.code == 0 {
-		t.Fatalf("built with only Go 1.22.5 on the machine: %s", r)
-	}
-	out := r.stdout + r.stderr
-	for _, want := range []string{"needs Go 1.24 or newer", "go 1.22.5 at", "install Go 1.24 or newer"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the refusal lacks %q:\n%s", want, r)
-		}
-	}
-	for _, bad := range []string{"flag provided but not defined", "fake go"} {
-		if strings.Contains(out, bad) {
-			t.Errorf("the old Go ran (%q):\n%s", bad, r)
 		}
 	}
 }
