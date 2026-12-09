@@ -24,7 +24,8 @@ import (
 // the client's live output names the failures, the results file counts every case, tests.jsonl
 // holds every case, and the test history remembers each.
 //
-// JK_E2E_CASES sizes the run (default 1,000,000).
+// JK_E2E_CASES sizes the run: by default 50,000 (the bound is per case, and holds at that size
+// too), a million under -tags slow.
 func TestManyTestCases(t *testing.T) {
 	e := newEnv(t)
 	tmp := t.TempDir()
@@ -44,7 +45,9 @@ func TestManyTestCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(packDir, "describe.json"), string(desc))
-	e.vars = append(e.vars, "JK_PACKS="+filepath.Join(tmp, "packs"))
+	// jkd's idle pass (the heap returned to the system, which each -O jsonl leg waits for) half a
+	// second after a job, not ten.
+	e.vars = append(e.vars, "JK_PACKS="+filepath.Join(tmp, "packs"), "JKD_MAINTAIN_AFTER=500ms")
 	t.Cleanup(func() {
 		if t.Failed() {
 			if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
@@ -53,9 +56,9 @@ func TestManyTestCases(t *testing.T) {
 		}
 	})
 
-	n := 1_000_000
-	if testing.Short() {
-		n = 50_000 // checks.sh runs -short -race: the counts and consumers, not the bounds
+	n := 50_000 // under -short (checks.sh's -race run) the counts and consumers, not the bounds
+	if slowTests {
+		n = 1_000_000
 	}
 	if v, err := strconv.Atoi(os.Getenv("JK_E2E_CASES")); err == nil && v > 0 {
 		n = v
@@ -148,7 +151,7 @@ func TestManyTestCases(t *testing.T) {
 	// -O jsonl: the client prints every case, more slowly than jkd reads a report; the run waits
 	// for it rather than jkd holding what it has not sent (at most maxJobOutputBytes, 8 MiB, of
 	// passed cases at once; jkd logs the most a job held). Measured against the same cases run
-	// without it, each from a heap jkd has returned to the system (its idle pass, ten seconds
+	// without it, each from a heap jkd has returned to the system (its idle pass, half a second
 	// after a job): a base read before that pass is the last run's peak still mapped, after it
 	// the heap the runtime keeps, so growth from "whatever the base was" passed or failed by
 	// whether the runner was slow enough for the pass to land (CI's loaded runners: 46 and 54
@@ -196,10 +199,10 @@ func TestManyTestCases(t *testing.T) {
 }
 
 // heapReturned waits, up to half a minute, until the home's jkd has returned its free heap to the
-// system since its last job finished: its idle pass after a job (cmd/jkd returnFreed). The pass
-// may have run before this is called (a slow runner spends longer than the pass's ten seconds
-// reading the last run's files), so the log is read for one after the last "job finished" line,
-// not for one after the call.
+// system since its last job finished: its idle pass after a job (cmd/jkd returnFreed,
+// JKD_MAINTAIN_AFTER after it). The pass may have run before this is called (a slow runner spends
+// longer than the pass's quiet reading the last run's files), so the log is read for one after the
+// last "job finished" line, not for one after the call.
 func heapReturned(t *testing.T, home string) {
 	t.Helper()
 	returned := func() bool {

@@ -4160,7 +4160,7 @@ JK-DJ9N1, JK-ABQ0W. guava's tests are 1.7 million cases; with its test JVMs at t
 - `TestManyTestCases`: a toy pack (`e2e/casepack`) whose workers report a generated suite as fast
   as they can, half as worker events, half in a `jk:jsonl` report jkd reads when the run ends (the
   Java pack's test driver reports so), through the real `jk` and `jkd`; jkd's resident growth and
-  CPU, the client's CPU and the wall per case. 1,000,000 cases by default (50,000 under `-short`).
+  CPU, the client's CPU and the wall per case. 50,000 cases by default and under `-short`, 1,000,000 under `-tags slow`.
 - `TestJavaManyCasesCostJkdLittle`: a generated JUnit suite of 300,000 parameterized cases in three
   classes, one failing, through the Java pack (its size from a test resource, so a warm-up run of
   three cases a class has indexed the sources first: the graph's parse is not counted).
