@@ -9,8 +9,21 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sync/atomic"
 	"unsafe"
 )
+
+// fileSync, when set, replaces (*os.File).Sync for every file the package makes durable before
+// it takes its name (tests: a no-op, or a recorder).
+var fileSync atomic.Pointer[func(*os.File) error]
+
+// syncFile makes f durable.
+func syncFile(f *os.File) error {
+	if s := fileSync.Load(); s != nil {
+		return (*s)(f)
+	}
+	return f.Sync()
+}
 
 // The snapshot is a built graph in the form a read maps straight back: every
 // section is an array of little-endian uint32 the Graph uses as is, so loading
@@ -119,7 +132,7 @@ func WriteSnapshotFile(path string, g *Graph) error {
 	}
 	g.DropResident()
 	if err == nil {
-		err = tmp.Sync() // renamed only once on disk: a crash leaves the old file or this whole one
+		err = syncFile(tmp) // renamed only once on disk: a crash leaves the old file or this whole one
 	}
 	if err != nil {
 		tmp.Close()

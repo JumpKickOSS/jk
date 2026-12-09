@@ -65,7 +65,7 @@ func WriteDeltaFile(path string, g *Graph) error {
 		err = bw.Flush()
 	}
 	if err == nil {
-		err = tmp.Sync()
+		err = syncFile(tmp)
 	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr

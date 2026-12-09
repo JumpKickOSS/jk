@@ -120,7 +120,7 @@ func (g *blobGen) sync() error {
 	if g.err != nil {
 		return g.err
 	}
-	return g.f.Sync()
+	return syncFile(g.f)
 }
 
 // discard closes and removes a named generation's file (a freeze that failed).

@@ -329,7 +329,7 @@ func (l *Linker) writeFrozen(path string, files map[uint32]*fileState) error {
 		_, err = f.WriteAt(head, 0)
 	}
 	if err == nil {
-		err = f.Sync()
+		err = syncFile(f)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
