@@ -20,7 +20,7 @@ type langSource struct{ root, report string }
 func (r *langSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
 	return Workspace{Root: r.root, Members: []Member{{Dir: "m", Packs: []string{"java"}}},
 		Unextracted: map[string]protocol.UnextractedSources{"java": {Suffixes: []string{".kt"}, Schemes: []string{"java"}}},
-		Reports:     []Report{{Action: "m:java:compile", Member: "m", Dir: filepath.Join(r.root, "m"), Pack: "java", Path: r.report}}}, nil
+		Reports:     []Report{fileReport("m:java:compile", filepath.Join(r.root, "m"))}, ReportKey: fileReportKey(r.report), OpenReport: openFileReport}, nil
 }
 
 const srcK = "package p\n\nfun go() = A().run()\n"

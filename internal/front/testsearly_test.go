@@ -3,6 +3,7 @@ package front
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,9 +25,19 @@ import (
 type builtSource struct{ root string }
 
 func (b builtSource) Workspace(context.Context, string) (graphsvc.Workspace, error) {
+	report := filepath.Join(b.root, "m", "target", "compile.jsonl")
 	return graphsvc.Workspace{Root: b.root, Members: []graphsvc.Member{{Dir: "m", Packs: []string{"java"}}, {Dir: "n", Packs: []string{"java"}}},
-		Reports: []graphsvc.Report{{Action: "m:java:compile", Member: "m", Dir: filepath.Join(b.root, "m"), Pack: "java",
-			Path: filepath.Join(b.root, "m", "target", "compile.jsonl")}}}, nil
+		Reports: []graphsvc.Report{{Action: "m:java:compile", Member: "m", Dir: filepath.Join(b.root, "m"), Pack: "java", Output: "graph"}},
+		// The build's record of the report: here the file the test wrote.
+		ReportKey: func(string, string) string { return "built" },
+		OpenReport: func(context.Context, string, bool) (io.ReadCloser, time.Time, error) {
+			fi, err := os.Stat(report)
+			if err != nil {
+				return nil, time.Time{}, err
+			}
+			f, err := os.Open(report)
+			return f, fi.ModTime(), err
+		}}, nil
 }
 
 // builtWorkspace writes builtSource's tree: m/src/A.java and its report, and files (path: text),

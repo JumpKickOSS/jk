@@ -795,7 +795,7 @@
       "additionalProperties": false
     },
     "Report": {
-      "description": "A declared output holding a report. jkd reads it after the action ends, passed or failed, and again on a cache hit: format jk:jsonl itself (one worker-event payload per line without exec, live while an exec runs), jk:graph in the graph service (one exact graph fragment per line, paths relative to the member), any other through the pack's test/collect, grouped by format.",
+      "description": "A declared output holding a report. jkd reads it after the action ends, passed or failed, and again on a cache hit: format jk:jsonl itself (one worker-event payload per line without exec, live while an exec runs), jk:graph in the graph service (one exact graph fragment per line, paths relative to the member; taken out of the output tree and cached apart from the action's record, so a hit does not restore it), any other through the pack's test/collect, grouped by format.",
       "type": "object",
       "properties": {
         "output": {

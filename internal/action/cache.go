@@ -176,20 +176,36 @@ func (c *Cache) Lookup(ctx context.Context, key Key, want Want) (*Record, error)
 // is a miss. The forecast and every step's check ask this one question, so a prediction never
 // calls a hit the restore then refuses.
 func (c *Cache) Restorable(ctx context.Context, key Key, want Want) (*Record, bool) {
+	r, ok := c.restorable(ctx, key, want)
+	if ok {
+		c.hits.Add(1)
+	} else {
+		c.misses.Add(1)
+	}
+	return r, ok
+}
+
+// Fetch returns the record for key with every blob it names on this disk, fetched from the remote
+// tier when want allows: for a reader that is not a build step, so it counts no hit or miss.
+func (c *Cache) Fetch(ctx context.Context, key Key, want Want) (*Record, bool) {
+	r, ok := c.restorable(ctx, key, want)
+	if !ok || !c.fetchMissing(ctx, r) {
+		return nil, false
+	}
+	return r, true
+}
+
+func (c *Cache) restorable(ctx context.Context, key Key, want Want) (*Record, bool) {
 	r, err := c.lookupLocal(key, want)
 	if err == nil && r != nil && len(c.local.missing(r)) == 0 {
-		c.hits.Add(1)
 		return r, true
 	}
 	if want.LocalOnly {
-		c.misses.Add(1)
 		return nil, false
 	}
 	if r := c.lookupRemote(ctx, key, want); r != nil {
-		c.hits.Add(1)
 		return r, true
 	}
-	c.misses.Add(1)
 	return nil, false
 }
 
@@ -422,15 +438,24 @@ func (c *Cache) fetchMissing(ctx context.Context, r *Record) bool {
 
 // LastFor returns the record task's pointer names, or nil.
 func (c *Cache) LastFor(ctx context.Context, task string) (*Record, error) {
-	data, err := readFile(c.local.TaskPath(task))
-	if err != nil || data == nil {
+	key, ok, err := c.PointerOf(task)
+	if err != nil || !ok {
 		return nil, err
 	}
-	key, err := ParseKey(strings.TrimSpace(string(data)))
-	if err != nil {
-		return nil, nil // a torn or blank pointer is a miss
-	}
 	return c.Lookup(ctx, key, Want{})
+}
+
+// PointerOf returns the key task's pointer names, reading no record; ok false when it names none.
+func (c *Cache) PointerOf(task string) (key Key, ok bool, err error) {
+	data, err := readFile(c.local.TaskPath(task))
+	if err != nil || data == nil {
+		return Key{}, false, err
+	}
+	key, err = ParseKey(strings.TrimSpace(string(data)))
+	if err != nil {
+		return Key{}, false, nil // a torn or blank pointer is a miss
+	}
+	return key, true, nil
 }
 
 // PointAt points r's task at r: after a restore laid its outputs down, LastFor names what is on

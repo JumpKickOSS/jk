@@ -232,29 +232,26 @@ func (st *wsState) leftOutIndex() map[string]time.Time {
 	}
 	idx := map[string]time.Time{}
 	for _, r := range st.reports {
-		if len(r.Lines) == 0 || r.Stamp == 0 {
+		if len(r.Lines) == 0 || !r.read() || r.Written.IsZero() {
 			continue
 		}
-		fi, err := os.Stat(r.Path)
-		if err != nil {
-			continue
-		}
+		written := r.Written
 		for q := range r.Lines {
 			d := memberOf(st.ws.Members, q)
 			if d == "" {
 				continue
 			}
 			if root := st.rootOf(d, q); root != "" {
-				if k := d + "\x01" + root; idx[k].Before(fi.ModTime()) {
-					idx[k] = fi.ModTime()
+				if k := d + "\x01" + root; idx[k].Before(written) {
+					idx[k] = written
 				}
 			}
 			for dir := path.Dir(q); ; dir = path.Dir(dir) {
 				k := d + "\x00" + dir
-				if t, ok := idx[k]; ok && !t.Before(fi.ModTime()) {
+				if t, ok := idx[k]; ok && !t.Before(written) {
 					break // this directory and those above it are done
 				}
-				idx[k] = fi.ModTime()
+				idx[k] = written
 				if dir == d || dir == "." || dir == "/" {
 					break
 				}

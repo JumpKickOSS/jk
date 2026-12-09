@@ -102,13 +102,10 @@ func factsCostRun(t *testing.T, src, mode string) {
 	}
 	var size int64
 	var reports int
-	_ = filepath.Walk(filepath.Join(tree, "target"), func(p string, fi os.FileInfo, err error) error {
-		if err == nil && !fi.IsDir() && strings.HasSuffix(p, "-graph.jsonl") {
-			size += fi.Size()
-			reports++
-		}
-		return nil
-	})
+	for _, b := range e.graphReports() {
+		size += int64(len(b))
+		reports++
+	}
 	t.Logf("%s: %d graph reports, %d MiB", mode, reports, size>>20)
 	r := step("first graph question (index)", "code", "usages", "Hashing.sha256Hex")
 	if r.code != 0 {
@@ -136,29 +133,21 @@ func factsCostRun(t *testing.T, src, mode string) {
 		sum := sha256.Sum256(now)
 		t.Logf("%s: Hashing.java is sha256:%x", mode, sum)
 	}
-	_ = filepath.Walk(filepath.Join(tree, "target"), func(p string, fi os.FileInfo, err error) error {
-		if err == nil && !fi.IsDir() && strings.HasSuffix(p, "-graph.jsonl") {
-			b, _ := os.ReadFile(p)
-			for _, l := range strings.Split(string(b), "\n") {
-				if strings.Contains(l, "host/Hashing.java\"") {
-					i := max(0, strings.Index(l, `"digest":"`))
-					t.Logf("%s: report %s holds Hashing.java at %.80s", mode, strings.TrimPrefix(p, tree), l[i:])
-				}
+	for task, b := range e.graphReports() {
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, "host/Hashing.java\"") {
+				i := max(0, strings.Index(l, `"digest":"`))
+				t.Logf("%s: report %s holds Hashing.java at %.80s", mode, task, l[i:])
 			}
 		}
-		return nil
-	})
+	}
 	reportLines := func() map[string]bool {
 		out := map[string]bool{}
-		_ = filepath.Walk(filepath.Join(tree, "target"), func(p string, fi os.FileInfo, err error) error {
-			if err == nil && !fi.IsDir() && strings.HasSuffix(p, "-graph.jsonl") {
-				b, _ := os.ReadFile(p)
-				for _, l := range strings.Split(string(b), "\n") {
-					out[l] = true
-				}
+		for _, b := range e.graphReports() {
+			for _, l := range strings.Split(string(b), "\n") {
+				out[l] = true
 			}
-			return nil
-		})
+		}
 		return out
 	}
 	before := reportLines()

@@ -140,8 +140,11 @@ type wsEntry struct {
 	mgr    *pack.Manager
 	inproc map[string]InProcessHost // this workspace's in-process hosts, by pack
 	// reports are the graph-fact reports (protocol.ReportGraph) of every action the workspace's
-	// plans have declared, by action id: the graph service reads them (graphsvc.Report).
+	// plans have declared, by action id and output: the graph service reads them (graphsvc.Report).
 	reports map[string]graphsvc.Report
+	// reportKeys are the keys the actions with graph reports last ran or were restored under in
+	// this process, by action id (the records holding their reports: pack.ReportKey).
+	reportKeys map[string]action.Key
 	// dependsOn is the member edges the packs reported in their last plans (member/read's
 	// dependsOn: a go.mod replace of a sibling), beside the manifests' [uses]: build/affected
 	// widens a change over both.

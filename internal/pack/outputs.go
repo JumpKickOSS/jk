@@ -182,6 +182,9 @@ func (pa *PlannedAction) placer(only map[string]bool) func(rel string) string {
 func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Record, outs map[string]OutputInfo) (restored, ok bool, err error) {
 	stale := map[string]bool{}
 	for _, o := range pa.Outputs {
+		if pa.detached(o.Name) {
+			continue
+		}
 		if !currentOne(outs[o.Name]) {
 			if o.Store == protocol.StoreDigest {
 				return false, false, nil
@@ -338,6 +341,9 @@ func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.
 		reported[p.Name] = p
 	}
 	for _, o := range pa.Outputs {
+		if pa.detached(o.Name) {
+			continue // kept apart (detached.go)
+		}
 		info := outs[o.Name]
 		fi, err := os.Stat(info.Path)
 		missing := err != nil || (o.Kind == "dir" && fi.IsDir() && emptyDir(info.Path) && reported[o.Name].Absent)
@@ -524,18 +530,14 @@ func applyActivation(environ []string, a *protocol.EnvActivation) []string {
 	return toolchain.Env{PathPrepend: a.Path, Set: a.Set, Unset: a.Unset}.Apply(environ, runtime.GOOS)
 }
 
-// GraphReports are the absolute paths of the action's outputs that hold a report in
-// protocol.ReportGraph (exact graph facts), in declaration order.
+// GraphReports are the names of the action's outputs that hold a report in protocol.ReportGraph
+// (exact graph facts), in declaration order. They are kept apart from the action's record
+// (detached.go).
 func (pa *PlannedAction) GraphReports() []string {
 	var out []string
-	for _, r := range pa.Reports {
-		if r.Format != protocol.ReportGraph {
-			continue
-		}
-		for _, o := range pa.Outputs {
-			if o.Name == r.Output {
-				out = append(out, pa.outputPath(o))
-			}
+	for _, o := range pa.Outputs {
+		if pa.detached(o.Name) {
+			out = append(out, o.Name)
 		}
 	}
 	return out

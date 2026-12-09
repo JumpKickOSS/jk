@@ -39,6 +39,7 @@
 //	                   real plan's): another keys them otherwise
 //	JK_TOY_RESOLVE_ERROR a member whose resolve fails (an error diagnostic, after the wait)
 //	JK_TOY_DESCRIBE_GATE a file the host's pack/describe waits for (10 s at most) before it answers
+//	JK_TOY_NO_FACTS    1: a compile of a member with graph facts writes none (its output is optional)
 package toypack
 
 import (
@@ -152,6 +153,12 @@ type memberCfg struct {
 	LoginsOut string              `json:"loginsOut"`
 	// Soft marks the compile toolchainSoft.
 	Soft bool `json:"soft"`
+	// Graph declares the compile's graph report (protocol.ReportGraph, optional output "graph"):
+	// one line per source, {"path":…,"digest":…,"from":"compile"}. A stateful compile (StateHint)
+	// finds its last run's report at the output's path and keeps the line of each source whose
+	// digest it still holds ("from":"kept"), as an incremental compile keeps the facts of what it
+	// did not compile again.
+	Graph bool `json:"graph"`
 	// EnvToolchain and EnvTools name the env action's toolchain and further tools (their
 	// activation reaches what it shows); Tools the compile's tools.
 	EnvToolchain string   `json:"envToolchain"`
@@ -583,6 +590,10 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 		}
 	}
 	compile.State = c.StateHint
+	if c.Graph {
+		compile.Outputs = append(compile.Outputs, protocol.OutputDecl{Name: "graph", Path: "compile-graph.jsonl", Kind: "file", Optional: true})
+		compile.Reports = append(compile.Reports, protocol.Report{Output: "graph", Format: protocol.ReportGraph})
+	}
 	if c.ChildMiB > 0 {
 		compile.Cost.ChildBytes = c.ChildMiB << 20
 		compile.Cost.ChildReserveBytes = c.ChildReserveMiB << 20
@@ -1043,9 +1054,50 @@ func compile(p protocol.ExecuteParams, hello protocol.WorkerHelloParams, op stri
 			return err
 		}
 	}
+	if g := outs["graph"]; g != "" && os.Getenv("JK_TOY_NO_FACTS") != "1" {
+		if err := writeFacts(g, sources, p.StateDir != ""); err != nil {
+			return err
+		}
+	}
 	zero := 0
 	res.ExitCode = &zero
 	return nil
+}
+
+// factLine is one line of the toy's graph report.
+type factLine struct {
+	Path   string `json:"path"`
+	Digest string `json:"digest"`
+	From   string `json:"from"`
+}
+
+// writeFacts writes the graph report at path: a line per source; with keep, a source whose line in
+// the report already at path names its digest keeps that line, marked kept.
+func writeFacts(path string, sources []protocol.MaterialInput, keep bool) error {
+	prev := map[string]string{}
+	if b, err := os.ReadFile(path); err == nil && keep {
+		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			var f factLine
+			if json.Unmarshal([]byte(l), &f) == nil {
+				prev[f.Path] = f.Digest
+			}
+		}
+	}
+	var b strings.Builder
+	for _, s := range sources {
+		body, err := os.ReadFile(s.Path)
+		if err != nil {
+			return err
+		}
+		f := factLine{Path: "src/" + filepath.Base(s.Path), Digest: fmt.Sprintf("%x", sha256.Sum256(body)), From: "compile"}
+		if prev[f.Path] == f.Digest {
+			f.From = "kept"
+		}
+		line, _ := json.Marshal(f)
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
 // lint is the lint role: JK_TOY_LINT's lines, warnings to stdout and errors to stderr, then the

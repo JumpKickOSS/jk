@@ -1,12 +1,17 @@
 package graphsvc
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
@@ -18,14 +23,63 @@ type reportSource struct {
 	root   string
 	report string
 	listed bool // Workspace lists the report (a plan declared it)
+	// remote, when set, is told whether each read of the report may fetch it from a remote cache;
+	// local, when set, is a read that may not finds nothing (the record is remote only).
+	remote func(bool)
+	local  bool
 }
 
 func (r *reportSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
 	w := Workspace{Root: r.root, Members: []Member{{Dir: "m", Packs: []string{"java"}}}}
 	if r.listed {
-		w.Reports = []Report{{Action: "m:java:compile", Member: "m", Dir: filepath.Join(r.root, "m"), Pack: "java", Path: r.report}}
+		w.Reports = []Report{fileReport("m:java:compile", filepath.Join(r.root, "m"))}
+	}
+	w.ReportKey, w.OpenReport = fileReportKey(r.report), openFileReport
+	if r.remote != nil {
+		w.OpenReport = func(ctx context.Context, key string, remote bool) (io.ReadCloser, time.Time, error) {
+			r.remote(remote)
+			if r.local && !remote {
+				return nil, time.Time{}, os.ErrNotExist
+			}
+			return openFileReport(ctx, key, remote)
+		}
 	}
 	return w, nil
+}
+
+// fileReport is the report of action as a pipeline lists it.
+func fileReport(action, dir string) Report {
+	return Report{Action: action, Member: filepath.Base(dir), Dir: dir, Pack: "java", Output: "graph"}
+}
+
+// fileReportKey is Workspace.ReportKey for one report file: a key naming the file and its content
+// (as a cache record's key changes with what the compile wrote), "" while it is not there.
+func fileReportKey(path string) func(action, output string) string {
+	return func(action, output string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return ""
+		}
+		return fmt.Sprintf("%s\x00%x", path, sha256.Sum256(b))
+	}
+}
+
+// openFileReport is Workspace.OpenReport for fileReport's keys: the file, while it holds that
+// content, and its modification time.
+func openFileReport(_ context.Context, key string, _ bool) (io.ReadCloser, time.Time, error) {
+	path, sum, _ := strings.Cut(key, "\x00")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(b)) != sum {
+		return nil, time.Time{}, os.ErrNotExist
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return io.NopCloser(bytes.NewReader(b)), fi.ModTime(), nil
 }
 
 const (
@@ -163,17 +217,50 @@ func TestReportFacts(t *testing.T) {
 	}
 }
 
+// A first index no question asked for (Background after a build) reads only the reports this host
+// holds; a question, or a refresh of a workspace that has a graph, may fetch them from a remote
+// cache. Here the report is remote only: the background index has no facts, the question does.
+func TestReportsFromARemoteCacheOnlyWhenWanted(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", srcB)
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+	var reads []bool
+	src := &reportSource{root: root, report: report, listed: true, local: true, remote: func(r bool) { reads = append(reads, r) }}
+	s := New(Config{StateDir: state, BackgroundFiles: -1}, src)
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+	if _, ran, err := s.Background(ctx, root); err != nil || !ran {
+		t.Fatalf("background: ran %v, %v", ran, err)
+	}
+	if !slices.Equal(reads, []bool{false}) {
+		t.Fatalf("the background index read the report %v, want once and local only", reads)
+	}
+	if st, _ := s.Status(ctx, root); st.Extracted != 2 {
+		t.Errorf("%d files parsed by the background index, want 2 (no facts)", st.Extracted)
+	}
+	reads = nil
+	v, err := s.Graph(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reads) == 0 || !reads[0] {
+		t.Fatalf("the question read the report %v, want a read that may fetch", reads)
+	}
+	if r := query.Usages(v.Graph, "A.run()"); !r.Complete {
+		t.Errorf("the question's answer is not exact: %+v", r.Coverage)
+	}
+}
+
 // streamLines hashes and hands over lines longer than its buffer, holds back surrounding white
 // space, skips empty lines, and materialises only the lines asked for.
 func TestStreamLines(t *testing.T) {
 	long := `{"unit":"x","symbols":[` + strings.Repeat(`"a",`, 100_000) + `"b"]}`
 	body := "  first \r\n\n" + long + "\nlast"
-	p := filepath.Join(t.TempDir(), "r.jsonl")
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(body)), nil }
 	var got []string
-	err := streamLines(p, func(i int) bool { return i != 0 }, func(i int, head []byte, sum [32]byte, full []byte) error {
+	err := streamLines(open, func(i int) bool { return i != 0 }, func(i int, head []byte, sum [32]byte, full []byte) error {
 		want := []string{"first", long, "last"}[i]
 		if sha256.Sum256([]byte(want)) != sum {
 			t.Errorf("line %d: digest of another text", i)

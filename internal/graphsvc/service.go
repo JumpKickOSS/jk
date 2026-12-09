@@ -65,6 +65,12 @@ type Workspace struct {
 	// Reports are the build reports of exact graph facts (protocol.ReportGraph) the workspace's
 	// actions declare: a pack whose compile emits its facts needs no exact pass (reports.go).
 	Reports []Report
+	// ReportKey names the cache record holding the report output of action's last build, "" when
+	// none is known.
+	ReportKey func(action, output string) string
+	// OpenReport opens the report the cache record key holds and says when it was made; remote
+	// lets it fetch a record this host lacks (from a remote cache). An error: not available.
+	OpenReport func(ctx context.Context, key string, remote bool) (io.ReadCloser, time.Time, error)
 	// SkipDirs are, by pack, the directory names a pack's descriptor says hold no member
 	// sources (graph.skipDirs): not walked inside the members that pack builds.
 	SkipDirs map[string][]string
@@ -236,11 +242,11 @@ type View struct {
 	// reports no build wrote (the compile failed, or has not run): named in the note.
 	Unwritten map[string][]string
 
-	reports   map[string][]string // the report files each member's plans declare (FreshFor)
-	exactTier bool                // some member has a pack that offers the exact tier
-	st        *wsState            // the workspace it is of (Search)
-	rest      bool                // every pending pass is the rest of a quick answer (memberRec.Rest)
-	notes     []string            // the note's lines after the tier line
+	reports   map[string][]time.Time // when each report member's plans declare was made, zero when none was read (FreshFor)
+	exactTier bool                   // some member has a pack that offers the exact tier
+	st        *wsState               // the workspace it is of (Search)
+	rest      bool                   // every pending pass is the rest of a quick answer (memberRec.Rest)
+	notes     []string               // the note's lines after the tier line
 }
 
 // For is the view as one answer says it: Tier from the coverage of the files the answer rests
@@ -309,10 +315,10 @@ func (v View) FreshFor(members []string, noBuild func(p string) bool) bool {
 	return true
 }
 
-// reportsWritten reports whether every report member d's plans declare exists.
+// reportsWritten reports whether every report member d's plans declare was read from a build.
 func (v View) reportsWritten(d string) bool {
-	for _, r := range v.reports[d] {
-		if _, err := os.Stat(r); err != nil {
+	for _, at := range v.reports[d] {
+		if at.IsZero() {
 			return false
 		}
 	}
@@ -324,13 +330,12 @@ func (v View) reportsWritten(d string) bool {
 // build of the member ran after it was written and still gave it no facts (fixtures, templates, sources of another tool).
 func (v View) noBuildCompiles(d string, ps []string, noBuild func(string) bool) bool {
 	var newest time.Time
-	for _, r := range v.reports[d] {
-		fi, err := os.Stat(r)
-		if err != nil {
+	for _, at := range v.reports[d] {
+		if at.IsZero() {
 			return false // an action of the member that reports facts has not run (tests under -S)
 		}
-		if fi.ModTime().After(newest) {
-			newest = fi.ModTime()
+		if at.After(newest) {
+			newest = at
 		}
 	}
 	for _, p := range ps {
@@ -935,6 +940,9 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 	}
 	// A refresh after a build runs beside the next one, off any answer's path: a lower heap goal
 	// keeps the relink's garbage from doubling jkd's heap for a few percent of CPU.
+	if !st.hasGraph() {
+		ctx = withLocalReports(ctx) // nobody asked about it: no facts from a remote cache
+	}
 	restore := lowGC(exactGOGC)
 	err = st.refresh(ctx, w)
 	restore()

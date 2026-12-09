@@ -1,14 +1,21 @@
 package e2e
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/pack"
 )
 
 // Java's exact graph facts come from the compile the build runs (report jk:graph): after a
@@ -23,9 +30,12 @@ func TestJavaExactGraph(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
-	report, err := os.ReadFile(filepath.Join(dir, "target", "impl", "compile-graph.jsonl"))
+	report, err := e.graphReport("impl:java:compile")
 	if err != nil {
-		t.Fatalf("the compile wrote no graph report: %v", err)
+		t.Fatalf("the compile kept no graph report: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "target", "impl", "compile-graph.jsonl")); !os.IsNotExist(err) {
+		t.Errorf("the graph report is in the output tree: %v", err)
 	}
 	if n := strings.Count(string(report), "\n"); n != 3 {
 		t.Errorf("impl's report has %d fragments, want 3 (one per source):\n%s", n, report)
@@ -65,7 +75,7 @@ func TestJavaExactGraph(t *testing.T) {
 	if strings.Contains(strings.Join(sites, "\n"), "Gallery.java:13") {
 		t.Errorf("Area.of(Shape) lists the call of Area.of(Shape, Shape):\n%s", strings.Join(sites, "\n"))
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "target", "impl", "compile-fixtures-graph.jsonl")); err != nil || !strings.Contains(string(b), "src/fixtures/java/shapes/impl/Shapes.java") {
+	if b, err := e.graphReport("impl:java:compile-fixtures"); err != nil || !strings.Contains(string(b), "src/fixtures/java/shapes/impl/Shapes.java") {
 		t.Errorf("no fixtures report with Shapes.java (%v):\n%s", err, b)
 	}
 	if r := e.jk(dir, "-O", "jsonl", "code", "outline", "impl/src/fixtures/java/shapes/impl/Shapes.java"); !strings.Contains(r.stdout, `"tier":"exact"`) {
@@ -118,7 +128,7 @@ func TestJavaGraphReportStable(t *testing.T) {
 		t.Fatalf("build: %s", r)
 	}
 	read := func() map[string]bool {
-		b, err := os.ReadFile(filepath.Join(dir, "target", "impl", "compile-graph.jsonl"))
+		b, err := e.graphReport("impl:java:compile")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +181,7 @@ func TestJavaGraphBodyEditKeepsFactsCurrent(t *testing.T) {
 		t.Fatalf("body edit: %s", r)
 	}
 	t.Logf("steps: %v", stepStatuses(t, r.stdout))
-	report, err := os.ReadFile(filepath.Join(dir, "target", "api", "compile-graph.jsonl"))
+	report, err := e.graphReport("api:java:compile")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,4 +238,62 @@ func TestJavaGraphCompilesTestsInBackground(t *testing.T) {
 		t.Fatalf("build -S beside the background compile: %s", r)
 	}
 	t.Logf("a no-op build -S beside the background compile took %v", time.Since(start).Round(time.Millisecond))
+}
+
+// graphReport is the graph report (output "graph") of action id's last build, as the home's cache
+// keeps it: in the record pack.ReportKey names for the key the action's task points at.
+func (e *env) graphReport(id string) ([]byte, error) {
+	e.t.Helper()
+	store, err := cas.Open(filepath.Join(e.home, "cache", "cas"))
+	if err != nil {
+		return nil, err
+	}
+	c, err := action.New(filepath.Join(e.home, "cache", "actions"), store)
+	if err != nil {
+		return nil, err
+	}
+	k, ok, err := c.PointerOf(id)
+	if err != nil || !ok {
+		return nil, fmt.Errorf("no record of %s: %v", id, err)
+	}
+	rc, _, err := pack.OpenReport(context.Background(), c, pack.ReportKey(k, "graph"), false)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(rc)
+}
+
+// graphReports are the graph reports the home's cache keeps, by task (pack.ReportTask), each the
+// last one its action's runs stored.
+func (e *env) graphReports() map[string][]byte {
+	e.t.Helper()
+	out := map[string][]byte{}
+	store, err := cas.Open(filepath.Join(e.home, "cache", "cas"))
+	if err != nil {
+		return out
+	}
+	c, err := action.New(filepath.Join(e.home, "cache", "actions"), store)
+	if err != nil {
+		return out
+	}
+	ents, _ := os.ReadDir(filepath.Join(e.home, "cache", "actions", "tasks"))
+	for _, ent := range ents {
+		task, err := url.PathUnescape(ent.Name())
+		if err != nil || !pack.IsReportTask(task) {
+			continue
+		}
+		k, ok, err := c.PointerOf(task)
+		if err != nil || !ok {
+			continue
+		}
+		rc, _, err := pack.OpenReport(context.Background(), c, k, false)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		out[task] = b
+	}
+	return out
 }

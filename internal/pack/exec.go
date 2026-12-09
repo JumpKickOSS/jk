@@ -347,6 +347,9 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	}
 	outs := map[string]OutputInfo{}
 	for _, o := range pa.Outputs {
+		if pa.detached(o.Name) {
+			continue // kept apart (detached.go): not this record's
+		}
 		info := OutputInfo{Path: pa.outputPath(o), Kind: o.Kind,
 			Content: r.Derived["content:"+o.Name], Interface: r.Derived["interface:"+o.Name]}
 		if info.Content == "" || (o.Interface != nil && info.Interface == "") {
@@ -520,6 +523,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		produced, err = x.runWorker(ctx, pa, p, mats, outs, step, ev)
 	} else {
 		err = x.runExec(ctx, pa, p, outs, step, ev)
+	}
+	if kept := x.detachReports(pa, outs, err == nil && ctx.Err() == nil); len(kept) > 0 {
+		defer x.keepReports(ctx, pa, kept)
 	}
 	if ctx.Err() == nil {
 		// A failed action's reports matter most; a pack may say from them that the run must not be

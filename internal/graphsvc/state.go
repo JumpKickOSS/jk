@@ -357,7 +357,7 @@ func (st *wsState) load() {
 	}
 	st.reports = map[string]*reportRec{}
 	for _, r := range t.Reports {
-		st.reports[r.Action+"\x00"+r.Path] = r
+		st.reports[r.Action+"\x00"+r.Output] = r
 	}
 	st.roots, st.filters, st.noBuildFiles, st.leftDirs = t.SourceRoots, t.SourceFilters, nil, nil
 	st.graph = g
@@ -562,7 +562,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	}
 	slices.Sort(deleted)
 	// Exact facts from build reports: the files they cover are not parsed for code (reports.go).
-	pending, exactFor := st.scanReports(w)
+	pending, exactFor := st.scanReports(ctx, w, !localReports(ctx))
 	if early := uncompiledHook(ctx); early != nil && first {
 		early(st.root, st.earlyUncompiled(all, exactFor))
 	}
@@ -1678,9 +1678,13 @@ func (st *wsState) view() View {
 		}
 		{
 			if v.reports == nil {
-				v.reports = map[string][]string{}
+				v.reports = map[string][]time.Time{}
 			}
-			v.reports[r.Dir] = append(v.reports[r.Dir], r.Path)
+			var at time.Time
+			if r.read() {
+				at = r.Written
+			}
+			v.reports[r.Dir] = append(v.reports[r.Dir], at)
 		}
 	}
 	slices.Sort(v.Unbuilt)

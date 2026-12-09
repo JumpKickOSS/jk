@@ -1104,9 +1104,12 @@ const ReportJSONL = "jk:jsonl"
 // (no test/collect): one graph fragment per line (graph-fragment.schema.json), tier exact, each
 // file path relative to the member's directory (a fragment's unit is ignored). A build tool that
 // type-checks emits it from the compile the build already runs, so the facts cost no second
-// pass and are cached with the action. jkd's graph service reads the report of an action's last
-// plan when it changes; a file whose content differs from the digest its fragment records keeps
-// its syntactic facts.
+// pass. jkd keeps the report apart from the action's other outputs: it takes the file out of the
+// output tree after the run and caches it in a record of its own, which a cache hit of the action
+// neither fetches nor lays down; the graph service reads the report of an action's last build
+// from there when it changes (from a remote cache only for a question, or a workspace that has a
+// graph). A file whose content differs from the digest its fragment records keeps its syntactic
+// facts.
 const ReportGraph = "jk:graph"
 
 // ReportLine is one line of a jk:jsonl report: a worker/event payload without its exec token.

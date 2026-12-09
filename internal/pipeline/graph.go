@@ -3,8 +3,12 @@ package pipeline
 import (
 	"cmp"
 	"context"
+	"io"
 	"maps"
 	"slices"
+	"time"
+
+	"jumpkick.build/jk/internal/action"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graphsvc"
@@ -31,7 +35,8 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	inproc := e.inproc
 	roots, filters := maps.Clone(e.sourceRoots), maps.Clone(e.sourceFilters)
 	e.mu.Unlock()
-	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports()}
+	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports(), OpenReport: g.p.openReport,
+		ReportKey: func(id, output string) string { return g.p.reportKey(e, id, output) }}
 	envNames := map[string][]string{}
 	for _, m := range w.Members() {
 		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID], SourceFilters: filters[m.ID]})
@@ -112,8 +117,6 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 // Store is jkd's content-addressed store (the graph service caches fragments in it).
 func (p *Pipeline) Store() *cas.Store { return p.store }
 
-// noteReports records the graph-fact reports a plan declares (protocol.ReportGraph), keeping
-// those of actions an earlier plan of another selection declared.
 // noteDependsOn keeps the member edges the plan's packs reported (member/read's dependsOn), and
 // the source roots they named (sourceRoots).
 func (e *wsEntry) noteDependsOn(plan *pack.Plan) {
@@ -144,16 +147,38 @@ func (e *wsEntry) noteDependsOn(plan *pack.Plan) {
 	}
 }
 
+// noteReports records the graph-fact reports a plan declares (protocol.ReportGraph), keeping
+// those of actions an earlier plan of another selection declared.
 func (e *wsEntry) noteReports(plan *pack.Plan) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, pa := range plan.Actions {
-		for _, path := range pa.GraphReports() {
+		for _, name := range pa.GraphReports() {
 			if e.reports == nil {
 				e.reports = map[string]graphsvc.Report{}
 			}
-			e.reports[id+"\x00"+path] = graphsvc.Report{Action: id, Member: pa.Member, Dir: pa.Dir, Pack: pa.Pack, Path: path}
+			e.reports[id+"\x00"+name] = graphsvc.Report{Action: id, Member: pa.Member, Dir: pa.Dir, Pack: pa.Pack, Output: name}
 		}
+	}
+}
+
+// noteReportKeys records the key each action of the plan with a graph report settled under in
+// this job (key: the executor's Key), so the graph reads that run's report.
+func (e *wsEntry) noteReportKeys(plan *pack.Plan, key func(id string) string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, pa := range plan.Actions {
+		if len(pa.GraphReports()) == 0 {
+			continue
+		}
+		k, err := action.ParseKey(key(id))
+		if err != nil {
+			continue // not settled in this job (skipped, failed before it was keyed)
+		}
+		if e.reportKeys == nil {
+			e.reportKeys = map[string]action.Key{}
+		}
+		e.reportKeys[id] = k
 	}
 }
 
@@ -165,6 +190,31 @@ func (e *wsEntry) graphReports() []graphsvc.Report {
 	for _, r := range e.reports {
 		out = append(out, r)
 	}
-	slices.SortFunc(out, func(a, b graphsvc.Report) int { return cmp.Compare(a.Action+"\x00"+a.Path, b.Action+"\x00"+b.Path) })
+	slices.SortFunc(out, func(a, b graphsvc.Report) int { return cmp.Compare(a.Action+"\x00"+a.Output, b.Action+"\x00"+b.Output) })
 	return out
+}
+
+// reportKey names the record holding output of action's last build (graphsvc.Workspace.ReportKey):
+// under the key this process last settled the action under, else the one its task's pointer names
+// (a build of an earlier daemon: the pointer moves on a run and on a restore).
+func (p *Pipeline) reportKey(e *wsEntry, id, output string) string {
+	e.mu.Lock()
+	k, ok := e.reportKeys[id]
+	e.mu.Unlock()
+	if !ok {
+		var err error
+		if k, ok, err = p.cache.PointerOf(id); err != nil || !ok {
+			return ""
+		}
+	}
+	return pack.ReportKey(k, output).String()
+}
+
+// openReport opens the report the record key holds (graphsvc.Workspace.OpenReport).
+func (p *Pipeline) openReport(ctx context.Context, key string, remote bool) (io.ReadCloser, time.Time, error) {
+	k, err := action.ParseKey(key)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return pack.OpenReport(ctx, p.cache, k, remote)
 }

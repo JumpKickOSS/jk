@@ -10,13 +10,11 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/protocol/graphwire"
@@ -26,17 +24,22 @@ import (
 //
 // A pack whose compiler type-checks can emit the exact facts of what it compiled as an output of
 // the compile itself (report format protocol.ReportGraph): one fragment per source, paths
-// relative to the member's directory. They cost the build nothing beyond the compile, are cached
-// with the action and restored on a hit, so the graph's exact tier for that pack needs no pass of
-// its own. The pipeline lists the reports of its plans' actions (Workspace.Reports); every refresh
-// stats them, reads the ones whose file changed, and lays the facts of each source whose content
-// is the one the facts were read from into the linker as that pack's exact unit for the file.
+// relative to the member's directory. They cost the build little beyond the compile and are kept
+// in a cache record of their own beside the action's (internal/pack: never laid into the output
+// tree, never fetched with the action's outputs), so the graph's exact tier for that pack needs no
+// pass of its own. The pipeline lists the reports of its plans' actions (Workspace.Reports) and
+// names the record holding each one's last build (Workspace.ReportKey); every refresh reads the
+// ones whose record changed through Workspace.OpenReport, which may fetch it from a remote cache only when the refresh is
+// for a question or a workspace that has a graph (not the first index after a build), and lays the
+// facts of each source whose content is the one the facts were read from into the linker as that
+// pack's exact unit for the file.
 //
 // A source with such facts for its current content is not parsed by the syntactic extractors
 // that read code (syntactic.ReadsCode): the exact facts supersede everything they would give.
 // When the facts go (the source changed, or a later report no longer covers it), the next
-// refresh parses it. A report that disappears (a failed compile removed its output) leaves its
-// facts in place: each still applies only while its file holds the content it was read from.
+// refresh parses it. A report that cannot be opened (a failed compile wrote none, the record was
+// evicted, or it is remote and the refresh may not fetch) leaves the facts read before in place:
+// each still applies only while its file holds the content it was read from.
 //
 // What no report covers is said, never waited for in silence. A member no plan declared a report
 // for, whose pack reports for a sibling (left out of every build's selection), is unplanned
@@ -54,8 +57,8 @@ type Report struct {
 	Member, Dir string
 	// Pack is the pack that planned the action: the facts are that pack's exact tier.
 	Pack string
-	// Path is the report file (absolute).
-	Path string
+	// Output is the name of the action's output holding the report.
+	Output string
 }
 
 // reportRec is a report as the service last read it (persisted in the table).
@@ -63,12 +66,17 @@ type reportRec struct {
 	Action string `json:"action"`
 	Pack   string `json:"pack"`
 	Dir    string `json:"dir"`
-	Path   string `json:"path"`
-	// Stamp is the report file's stat stamp folded (fstamp) when it was read; 0 reads it again.
-	Stamp int64 `json:"stamp,omitempty"`
+	Output string `json:"output"`
+	// Key is the record the facts were read from ("" reads the report again).
+	Key string `json:"key,omitempty"`
+	// Written is when the record read was made (its compile ran).
+	Written time.Time `json:"written,omitempty"`
 	// Lines are the workspace paths its fragments cover, each with the digest of its line.
 	Lines map[string]string `json:"lines,omitempty"`
 }
+
+// read reports whether facts of a build were read from the report.
+func (r *reportRec) read() bool { return r.Key != "" }
 
 // reportLine is one fragment of a report, as far as a refresh reads it before applying it.
 type reportLine struct {
@@ -78,21 +86,23 @@ type reportLine struct {
 	sum    string // the line's digest
 }
 
-// pendingReport is a report whose file changed since it was read: its lines, read in full again
+// pendingReport is a report whose record changed since it was read: its lines, read in full again
 // when they are applied.
 type pendingReport struct {
-	rec   *reportRec
-	stamp int64
-	lines []reportLine // every line, by index
-	apply []bool       // by index: a line whose facts the linker does not hold yet
+	rec     *reportRec
+	key     string // the record read
+	written time.Time
+	open    func() (io.ReadCloser, error)
+	lines   []reportLine // every line, by index
+	apply   []bool       // by index: a line whose facts the linker does not hold yet
 }
 
-// scanReports stats every report the workspace lists or the service kept, and reads the heads of
-// those whose file changed (the path and digest of each fragment). It returns them, with the
-// files they will hold exact facts for (path → digest), which the refresh then does not parse.
-// Files that lose their facts are dropped from the linker here and marked for a parse. Caller
-// holds st.mu.
-func (st *wsState) scanReports(w Workspace) (pending []pendingReport, exactFor map[string]string) {
+// scanReports opens every report the workspace lists or the service kept (one a later daemon was
+// not told of again) whose record changed since it was read, and reads the heads of its lines (the path and digest of each fragment);
+// remote lets OpenReport fetch a record this host lacks. It returns them, with the files they will
+// hold exact facts for (path → digest), which the refresh then does not parse. Files that lose
+// their facts are dropped from the linker here and marked for a parse. Caller holds st.mu.
+func (st *wsState) scanReports(ctx context.Context, w Workspace, remote bool) (pending []pendingReport, exactFor map[string]string) {
 	if st.reports == nil {
 		st.reports = map[string]*reportRec{}
 	}
@@ -101,10 +111,10 @@ func (st *wsState) scanReports(w Workspace) (pending []pendingReport, exactFor m
 		if !ok {
 			continue
 		}
-		key := r.Action + "\x00" + r.Path
+		key := r.Action + "\x00" + r.Output
 		rec := st.reports[key]
 		if rec == nil {
-			rec = &reportRec{Action: r.Action, Path: r.Path}
+			rec = &reportRec{Action: r.Action, Output: r.Output}
 			st.reports[key] = rec
 		}
 		rec.Pack, rec.Dir = r.Pack, dir
@@ -117,21 +127,28 @@ func (st *wsState) scanReports(w Workspace) (pending []pendingReport, exactFor m
 	slices.Sort(keys)
 	for _, k := range keys {
 		rec := st.reports[k]
-		info, err := os.Stat(rec.Path)
-		if err != nil {
-			continue // gone (a failed compile): its facts stay while their files do not change
-		}
-		stamp := fstamp.Of(rec.Path, info).Fold()
-		if stamp == rec.Stamp && rec.Stamp != 0 {
+		if w.ReportKey == nil || w.OpenReport == nil {
 			continue
 		}
-		lines, err := readReportHeads(rec.Path, rec.Dir)
+		want := w.ReportKey(rec.Action, rec.Output)
+		if want == "" || want == rec.Key {
+			continue
+		}
+		var written time.Time
+		open := func() (io.ReadCloser, error) {
+			rc, at, err := w.OpenReport(ctx, want, remote)
+			written = at
+			return rc, err
+		}
+		lines, err := readReportHeads(open, rec.Dir)
 		if err != nil {
-			st.svc.log.Warn("graph: reading a fact report", "path", rec.Path, "err", err)
+			// Not here (a failed compile wrote none, the record went, or it is remote and this
+			// refresh may not fetch): the facts read before stay while their files do not change.
+			st.svc.log.Debug("graph: a fact report not read", "action", rec.Action, "key", want, "err", err)
 			continue
 		}
 		covered := map[string]bool{}
-		pr := pendingReport{rec: rec, stamp: stamp, lines: lines, apply: make([]bool, len(lines))}
+		pr := pendingReport{rec: rec, key: want, written: written, open: open, lines: lines, apply: make([]bool, len(lines))}
 		any := false
 		for i, l := range lines {
 			covered[l.path] = true
@@ -149,13 +166,12 @@ func (st *wsState) scanReports(w Workspace) (pending []pendingReport, exactFor m
 			}
 		}
 		if len(gone) > 0 {
-			// A source left the member's compile, or the report is caught half rewritten (a
-			// refresh while its action runs): what decides a fact that went missing (JK-KYAHT).
+			// A source left the member's compile (JK-KYAHT).
 			slices.Sort(gone)
-			st.svc.log.Info("graph: a fact report no longer covers files", "report", rec.Path, "files", len(gone), "first", gone[0], "lines", len(lines))
+			st.svc.log.Info("graph: a fact report no longer covers files", "action", rec.Action, "files", len(gone), "first", gone[0], "lines", len(lines))
 		}
 		if !any {
-			rec.Stamp = stamp // the same facts (an action that ran again and wrote the same)
+			rec.Key, rec.Written = want, written // the same facts (an action that ran again and wrote the same)
 			continue
 		}
 		pending = append(pending, pr)
@@ -186,11 +202,11 @@ func joinMember(dir, p string) (string, bool) {
 	return full, true
 }
 
-// readReportHeads reads the path and digest of every fragment of the report at path (member dir
-// dir, workspace-relative), and each line's digest, holding no more than a line's head.
-func readReportHeads(path, dir string) ([]reportLine, error) {
+// readReportHeads reads the path and digest of every fragment of the report open opens (member
+// dir dir, workspace-relative), and each line's digest, holding no more than a line's head.
+func readReportHeads(open func() (io.ReadCloser, error), dir string) ([]reportLine, error) {
 	var out []reportLine
-	err := streamLines(path, nil, func(i int, head []byte, sum [32]byte, _ []byte) error {
+	err := streamLines(open, nil, func(i int, head []byte, sum [32]byte, _ []byte) error {
 		var h struct {
 			Files []struct {
 				Path   string `json:"path"`
@@ -223,12 +239,13 @@ func headOf(head []byte, into any) error {
 	return json.Unmarshal(append(head[:i:i], '}'), into)
 }
 
-// streamLines reads the file at path line by line without holding a line whole unless want(i)
+// streamLines reads what open opens line by line without holding a line whole unless want(i)
 // asks for it: f gets each non-empty line's index, its head (at most headMax bytes), its
 // sha256, and the whole line when wanted (nil otherwise). A line ends at '\n'; a trailing '\r'
-// and surrounding spaces are not part of it.
-func streamLines(path string, want func(i int) bool, f func(i int, head []byte, sum [32]byte, full []byte) error) error {
-	file, err := os.Open(path)
+// and surrounding spaces are not part of it. A read that ends in error is an error (a blob that
+// does not verify).
+func streamLines(open func() (io.ReadCloser, error), want func(i int) bool, f func(i int, head []byte, sum [32]byte, full []byte) error) error {
+	file, err := open()
 	if err != nil {
 		return err
 	}
@@ -353,13 +370,13 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 			err  error
 		}
 		err := pipeOrdered(readWindow(), func(emit func(func() decoded)) error {
-			return streamLines(rec.Path, func(i int) bool { _, ok := byIndex[i]; return ok }, func(i int, _ []byte, sum [32]byte, line []byte) error {
+			return streamLines(pr.open, func(i int) bool { _, ok := byIndex[i]; return ok }, func(i int, _ []byte, sum [32]byte, line []byte) error {
 				l, ok := byIndex[i]
 				if !ok {
 					return nil
 				}
 				if hex.EncodeToString(sum[:]) != l.sum {
-					stale = true // rewritten since the scan: read again next time
+					stale = true // not what the scan read: read again next time
 					return nil
 				}
 				line = slices.Clone(line)
@@ -390,7 +407,7 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 			}
 			lines++
 			if d.err != nil {
-				st.svc.log.Warn("graph: a fact report's fragment", "report", rec.Path, "path", l.path, "err", d.err)
+				st.svc.log.Warn("graph: a fact report's fragment", "action", rec.Action, "path", l.path, "err", d.err)
 			} else if st.putReportFrag(rec, f, l, d.frag, d.blob) {
 				changed = true
 				put++
@@ -400,12 +417,12 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 			}
 		})
 		if err != nil {
-			st.svc.log.Warn("graph: reading a fact report", "path", rec.Path, "err", err)
+			st.svc.log.Warn("graph: reading a fact report", "action", rec.Action, "key", pr.key, "err", err)
 			continue
 		}
-		rec.Lines, rec.Stamp = next, pr.stamp
+		rec.Lines, rec.Key, rec.Written = next, pr.key, pr.written
 		if stale {
-			rec.Stamp = 0
+			rec.Key = ""
 		}
 	}
 	return changed
@@ -536,7 +553,7 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 			if _, seen := empty[r.Dir]; !seen {
 				empty[r.Dir] = true
 			}
-			empty[r.Dir] = empty[r.Dir] && r.Stamp != 0
+			empty[r.Dir] = empty[r.Dir] && r.read()
 		}
 	}
 	if len(built) == 0 && !slices.Contains(slices.Collect(maps.Values(empty)), true) {
@@ -574,6 +591,20 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 	return built, stale, never
 }
 
+type localReportsKey struct{}
+
+// withLocalReports marks a refresh that may read only the fact reports this host holds: the first
+// index of a workspace no question was asked about (Background). Facts come from a remote cache
+// only for a question, or for a workspace that has a graph.
+func withLocalReports(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localReportsKey{}, true)
+}
+
+func localReports(ctx context.Context) bool {
+	v, _ := ctx.Value(localReportsKey{}).(bool)
+	return v
+}
+
 // WithUncompiled has a first index on ctx (a refresh of a workspace with no graph yet) call
 // early, as soon as it has read the workspace's fact reports and before it parses or links
 // anything, with the members whose code files it expects View.Uncompiled to name (earlyUncompiled):
@@ -605,7 +636,7 @@ func (st *wsState) earlyUncompiled(all map[string]entry, covered map[string]stri
 	}
 	read := map[string]bool{} // members with a report on disk: built
 	for _, r := range st.reports {
-		if r.Stamp != 0 || len(r.Lines) > 0 {
+		if r.read() || len(r.Lines) > 0 {
 			read[r.Dir] = true
 		}
 	}
@@ -687,7 +718,7 @@ func (st *wsState) unwritten() map[string][]string {
 	declared := map[string]bool{}
 	for _, r := range st.reports {
 		declared[r.Dir] = true
-		if r.Stamp != 0 || len(r.Lines) > 0 {
+		if r.read() || len(r.Lines) > 0 {
 			written[r.Dir] = true
 		}
 	}

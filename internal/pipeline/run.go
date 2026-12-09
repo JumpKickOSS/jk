@@ -399,6 +399,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		return protocol.JobOutcome{}, err
 	}
 	phases.Mark("sched", schedStart)
+	e.noteReportKeys(plan, x.Key)
 	r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
 	out := r.outcome(ctx, res)
 	if verb == "run" && out.Status == protocol.JobSucceeded {

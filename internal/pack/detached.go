@@ -1,0 +1,122 @@
+package pack
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/protocol"
+)
+
+// An action's graph reports (outputs a report in protocol.ReportGraph names: exact facts of what
+// a compile read) are kept apart from its record. Only the graph reads them, and only when asked;
+// a build never does. So the action's record names none of them: a hit restores, fetches and
+// uploads none, and is the same whether the run wrote facts or not. Each is kept in a record of
+// its own under ReportKey of the key the action ran under, with the task ReportTask, and the file
+// the run wrote is removed from the output tree. A stateful action finds its last run's report at
+// the output's path when it runs again (an incremental compile keeps the facts of what it does
+// not compile again).
+
+// reportTaskMark separates an action's id from a detached report's output name in its task.
+const reportTaskMark = "#report:"
+
+// ReportTask is the task of the records holding output name of action id, a graph report: its
+// pointer names the last one a run stored.
+func ReportTask(id, name string) string { return id + reportTaskMark + name }
+
+// IsReportTask reports whether task is a ReportTask.
+func IsReportTask(task string) bool { return strings.Contains(task, reportTaskMark) }
+
+// ReportKey is the key of the record holding output name, a graph report, of the action run (or
+// restored) under key k.
+func ReportKey(k action.Key, name string) action.Key {
+	return action.Key(sha256.Sum256([]byte("jk detached report\x00" + k.String() + "\x00" + name)))
+}
+
+// detached reports whether pa's output name is a graph report.
+func (pa *PlannedAction) detached(name string) bool {
+	for _, r := range pa.Reports {
+		if r.Format == protocol.ReportGraph && r.Output == name {
+			return true
+		}
+	}
+	return false
+}
+
+// detachReports takes pa's graph reports out of the run's outputs: each one a successful run
+// wrote is put in the CAS, by name; the files are removed either way.
+func (x *Executor) detachReports(pa *PlannedAction, outs map[string]OutputInfo, ok bool) map[string]cas.Digest {
+	var kept map[string]cas.Digest
+	for _, o := range pa.Outputs {
+		if !pa.detached(o.Name) {
+			continue
+		}
+		path := outs[o.Name].Path
+		delete(outs, o.Name)
+		if c := x.m.cfg.Cache; ok && c != nil && o.Kind == "file" {
+			if f, err := os.Open(path); err == nil {
+				d, _, err := c.PutBlob(f)
+				_ = f.Close()
+				if err != nil {
+					x.m.logf("action %s: report %s not kept: %v", pa.ID, o.Name, err)
+				} else {
+					if kept == nil {
+						kept = map[string]cas.Digest{}
+					}
+					kept[o.Name] = d
+				}
+			}
+		}
+		_ = os.RemoveAll(path)
+	}
+	return kept
+}
+
+// keepReports stores the reports detachReports kept, each in its record, under the key the action
+// is known by now (Key): the one its result was stored under, or would have been.
+func (x *Executor) keepReports(ctx context.Context, pa *PlannedAction, kept map[string]cas.Digest) {
+	c := x.m.cfg.Cache
+	x.mu.Lock()
+	p := x.prepared[pa.ID]
+	var spec action.Spec
+	if p != nil {
+		spec = p.spec
+	}
+	x.mu.Unlock()
+	if c == nil || spec.Key.IsZero() || ctx.Err() != nil {
+		return
+	}
+	for name, d := range kept {
+		rs := action.Spec{Key: ReportKey(spec.Key, name), Task: ReportTask(pa.ID, name), Kind: spec.Kind,
+			Producer: spec.Producer, Toolchains: spec.Toolchains, Target: spec.Target, HostOnly: spec.HostOnly}
+		if _, err := c.StoreOutputs(ctx, rs, map[string]cas.Digest{name: d}, nil); err != nil {
+			x.m.logf("action %s: report %s not cached: %v", pa.ID, name, err)
+		}
+	}
+}
+
+// OpenReport opens the graph report output the record key holds (ReportKey), fetching it from the
+// remote tier when remote and this disk lacks it, and says when it was made.
+func OpenReport(ctx context.Context, c *action.Cache, key action.Key, remote bool) (io.ReadCloser, time.Time, error) {
+	if c == nil {
+		return nil, time.Time{}, errors.New("no cache")
+	}
+	r, ok := c.Fetch(ctx, key, action.Want{LocalOnly: !remote})
+	if !ok || len(r.Outputs) != 1 {
+		return nil, time.Time{}, os.ErrNotExist
+	}
+	for _, o := range r.Outputs {
+		if !o.IsBlob() {
+			return nil, time.Time{}, os.ErrNotExist
+		}
+		rc, err := c.OpenBlob(o.Blob)
+		return rc, r.Created, err
+	}
+	return nil, time.Time{}, os.ErrNotExist
+}
