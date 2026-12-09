@@ -5,7 +5,14 @@
 # as it ends, its output goes to a log of its own, the failing tests are listed, and the script
 # fails when any stage failed (every selected stage still runs).
 #
-#   scripts/ci/gate.sh [--tier merge|batch] [stage...]     default: the tier's stages
+#   scripts/ci/gate.sh [--tier merge|batch] [--all] [stage...]     default: the tier's stages
+#
+# The merge tier runs only the stages the change reaches (scripts/ci/affected.sh over the files
+# that differ from the merge base with JK_GATE_BASE, default origin/main, committed or not); --all
+# runs every one. It prints which it chose and why, and lists every stage it skipped, with the
+# reason, at the end. It also says how many merges landed on JK_GATE_BASE since the last passing
+# batch run, and warns past 5: the batch tier runs every stage, always, and is what proves what the
+# merge tier skipped. A passing batch run of the whole tier records its tip in JK_GATE_STATE.
 #
 # Two tiers. merge (the default) is what every merge passes: assemble, guard, checks, suites,
 # longtmp, windows (its unit lane), selfhost, packtests. batch runs once per batch of merges and
@@ -71,6 +78,11 @@
 #                            modules are otherwise replayed from the build home's cache; the batch
 #                            tier's default is --rerun)
 #   JK_SELFHOST_PERF_DIR, JK_PERF_SCALE   passed on to selfhost-perf.sh (perf)
+#   JK_GATE_BASE             the merge tier's base (default origin/main): the change is what differs
+#                            from its merge base with HEAD
+#   JK_GATE_STATE            where the gate keeps what outlives a run: last-batch, the tip of the
+#                            last passing batch run (default $RUNNER_TEMP/jk-gate-state, else
+#                            /var/tmp/jk-gate-state)
 #   JK_REMOTE_WINDOWS, JK_REMOTE_WINDOWS_SSH   the Windows machine's ssh destination and more ssh
 #                            options, passed on to remote-windows.sh (windows)
 #   JK_WORKER_BUDGET_MB      passed on to the pinned jk's engine: the memory its workers and test
@@ -97,10 +109,14 @@ case "$home" in
 esac
 
 tier=merge
-if [ "${1:-}" = --tier ]; then
-  tier=${2:-}
-  shift 2 || shift
-fi
+everything=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --tier) tier=${2:-}; shift 2 || shift ;;
+  --all) everything=1; shift ;;
+  *) break ;;
+  esac
+done
 all=(assemble guard checks units suites longtmp windows selfhost packtests starved perf)
 case "$tier" in
 merge) tier_stages=(assemble guard checks suites longtmp windows selfhost packtests) ;;
@@ -108,7 +124,8 @@ batch) tier_stages=(assemble guard checks units suites longtmp windows packtests
 *) echo "gate.sh: unknown tier '$tier' (tiers: merge batch)" >&2; exit 2 ;;
 esac
 stages=("$@")
-[ ${#stages[@]} -gt 0 ] || stages=("${tier_stages[@]}")
+named=${#stages[@]}
+[ "$named" -gt 0 ] || stages=("${tier_stages[@]}")
 for s in "${stages[@]}"; do
   case " ${all[*]} " in
   *" $s "*) ;;
@@ -130,6 +147,30 @@ if [ -n "$unfinished$unmerged$markers" ]; then
   [ -z "$unmerged" ] || printf '%s\n' "$unmerged" | sed 's/^/  unmerged: /' >&2
   [ -z "$markers" ] || printf '%s\n' "$markers" | sed 's/^/  conflict marker in: /' >&2
   exit 2
+fi
+
+state="${JK_GATE_STATE:-${RUNNER_TEMP:-/var/tmp}/jk-gate-state}"
+base_ref="${JK_GATE_BASE:-origin/main}"
+
+# The merge tier's stages a change reaches: what affected.sh does not name is skipped with its
+# reason. Not with --all, nor for stages named on the command line, nor in the batch tier.
+declare -A unreached=()
+affected_note=""
+if [ "$tier" = merge ] && [ "$everything" = 0 ] && [ "$named" = 0 ]; then
+  if base=$(git merge-base "$base_ref" HEAD 2>/dev/null); then
+    changed=$( { git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | sort -u)
+    chosen=$(printf '%s\n' "$changed" | scripts/ci/affected.sh --files) || chosen=""
+    n=$(printf '%s' "$changed" | grep -c .)
+    affected_note="the change: $n files since $(git rev-parse --short "$base") ($base_ref's merge base)"
+    if [ -n "$chosen" ]; then
+      for s in "${stages[@]}"; do
+        printf '%s\n' "$chosen" | cut -f1 | grep -qx "$s" ||
+          unreached[$s]="not reached by the change ($n files since $(git rev-parse --short "$base"); scripts/ci/affected.sh; --all runs it)"
+      done
+    fi
+  else
+    affected_note="no merge base with $base_ref: every stage runs"
+  fi
 fi
 
 mkdir -p "$home" "$logs" "$gotmp"
@@ -302,10 +343,15 @@ run() {
 
 # skip_reason <stage>: why a selected stage does not run here ("" when it runs).
 skip_reason() {
+  if [ -n "${unreached[$1]:-}" ]; then
+    echo "${unreached[$1]}"
+    return
+  fi
   case "$1" in
   windows) [ -n "${JK_REMOTE_WINDOWS:-}" ] || echo "not configured (JK_REMOTE_WINDOWS names no Windows machine)" ;;
   esac
 }
+will_run() { selected "$1" && [ -z "$(skip_reason "$1")" ]; }
 
 # skip <name> <reason>: the stage is recorded as skipped, with its reason, and said at once.
 skip() {
@@ -330,9 +376,13 @@ gate_start=$(date +%s)
 tree_before=$(tree_state)
 echo "gate: tip $(git rev-parse --short HEAD), load $(load), $(date +%T), $tier tier, stages: ${stages[*]}"
 echo "gate: build home $home, logs $logs"
+if [ -n "$affected_note" ]; then
+  echo "gate: $affected_note"
+  [ -z "${chosen:-}" ] || printf '%s\n' "$chosen" | awk -F'\t' '{ printf "gate:   %-9s needed for %s\n", $1, $2 }'
+fi
 for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
 lane assemble
-if { selected suites || selected longtmp || selected selfhost || selected perf; }; then
+if will_run suites || will_run longtmp || will_run selfhost || will_run perf; then
   run seed make_seed
   stop_engine
 fi
@@ -433,8 +483,32 @@ if [ ${#skipped[@]} -gt 0 ]; then
   echo "gate: skipped stages (not proven by this run):"
   printf '  %s\n' "${skipped[@]}"
 fi
+# landings <range>: the merges in <range>, counted as runs of commits committed within a minute of
+# one another (a branch rebased and fast-forwarded onto the base lands as one such run).
+landings() { git log --format=%ct "$1" | awk 'NR == 1 || prev - $1 > 60 { n++ } { prev = $1 } END { print n + 0 }'; }
+# How far the merge tier has run ahead of the proof of everything it skips: the merges on the base
+# since the last passing batch run.
+if [ "$tier" = merge ] && git rev-parse -q --verify "$base_ref^{commit}" >/dev/null; then
+  last=$(cat "$state/last-batch" 2>/dev/null)
+  if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
+    from=$(git merge-base "$last" "$base_ref" 2>/dev/null || echo "$last")
+    msg="$(landings "$from..$base_ref") merges ($(git rev-list --count "$from..$base_ref") commits) on $base_ref since the last passing batch run ($(git rev-parse --short "$last"))"
+    if [ "$(landings "$from..$base_ref")" -gt 5 ]; then
+      echo "gate: WARNING: $msg: run scripts/ci/gate.sh --tier batch; what merge gates skipped is unproven until it passes"
+    else
+      echo "gate: $msg"
+    fi
+  else
+    echo "gate: WARNING: no passing batch run recorded in $state/last-batch: run scripts/ci/gate.sh --tier batch"
+  fi
+fi
 if [ ${#failed[@]} -gt 0 ]; then
   echo "gate: FAILED: ${failed[*]}, $total s (logs in $logs)"
   exit 1
+fi
+# A batch run of the whole tier that passed is the proof the merge tier counts from.
+if [ "$tier" = batch ] && [ "$named" = 0 ] && mkdir -p "$state"; then
+  git rev-parse HEAD >"$state/last-batch"
+  echo "gate: recorded $(git rev-parse --short HEAD) as the last passing batch run ($state/last-batch)"
 fi
 echo "gate: all passed, $total s, $(date +%T) (logs in $logs)"

@@ -3,7 +3,8 @@
 # Windows (CI's checks and platforms jobs):
 # format, vet (on Linux also for the other two platforms), race tests in short mode (every package
 # but the end-to-end one), the third-party notices up to date, the release scripts' fixture tests,
-# the installers' syntax and the dashboard's node suites (where node is on PATH).
+# the merge gate's path map (scripts/ci/affected-test.sh), the installers' syntax and the
+# dashboard's node suites (where node is on PATH).
 # The race tests run in the foreground; the other steps run beside them, and each one's output is
 # printed whole, in a fixed order, once the tests are done. The script fails when any step failed
 # and names each failed step.
@@ -49,6 +50,16 @@ step_notices() {
 # channels.sh (the tap's formula and the bucket's manifest from a release) on a fixture release.
 step_release_scripts() { scripts/release/channels-test.sh; }
 
+# The merge gate's path map (scripts/ci/affected.sh) over its recorded changes, against what the
+# stages' tests reach. On Linux only: it reads go list's directories as this shell's paths.
+step_affected() {
+  if [ "$(go env GOOS)" = linux ]; then
+    scripts/ci/affected-test.sh
+  else
+    echo "not on Linux: the merge gate's path map not tested here"
+  fi
+}
+
 step_installers() {
   sh -n install.sh || return 1
   if command -v shellcheck >/dev/null 2>&1; then
@@ -79,7 +90,7 @@ step_web() {
 }
 
 # Every step but the tests, in the order their output is printed.
-steps=(gofmt vet notices release_scripts installers web)
+steps=(gofmt vet notices release_scripts affected installers web)
 pids=()
 for s in "${steps[@]}"; do
   "step_$s" >"$out/$s.log" 2>&1 </dev/null &
