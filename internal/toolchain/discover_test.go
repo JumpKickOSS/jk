@@ -124,13 +124,14 @@ func TestDiscoverJDKLike(t *testing.T) {
 }
 
 // probeDescriptor is a kind identified by running argv0; extract's expressions (its path unused)
-// are the probe's.
+// are the probe's. The probe's environment is only its Env, so GORACE is set here: a race-built
+// helper otherwise sleeps a second at exit.
 func probeDescriptor(argv0 string, extract Extract, stream string, timeoutMs int64) Descriptor {
 	return Descriptor{
 		Kind:     "rt",
 		Discover: Discovery{Env: []string{"RT_HOME"}},
 		Inspect: Inspection{Probe: &Probe{Argv: []string{argv0, "--version"}, Stream: stream,
-			Env: map[string]string{"JK_TC_PROBE": "1"}, TimeoutMs: timeoutMs,
+			Env: map[string]string{"JK_TC_PROBE": "1", "GORACE": "atexit_sleep_ms=0"}, TimeoutMs: timeoutMs,
 			Version: extract.Version, Vendor: extract.Vendor, JSON: extract.JSON}},
 	}
 }

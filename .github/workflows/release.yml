@@ -88,13 +88,9 @@ jobs:
       - name: Assemble the Java pack
         shell: bash
         run: scripts/ci/java-pack.sh
-      # Without the end-to-end package: under -race with the pack assembled it outruns go test's ten
-      # minutes on this runner (the first v0.70.0 build stopped there). The e2e suite on three OSes
-      # is the pre-tag checklist's "CI green on the commit".
+      # The e2e suite on three OSes is the pre-tag checklist's "CI green on the commit".
       - name: Checks
         shell: bash
-        env:
-          JK_CHECKS_SKIP_E2E: "1"
         run: scripts/ci/checks.sh
       # The plugin SDK the pack's build made (jk-host, jk-plugin-sdk at the tag's version, refused
       # when the build was a snapshot), laid out for jumpkick.build/repo; its file list joins the

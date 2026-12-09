@@ -49,8 +49,6 @@ jobs:
     name: checks (linux)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      JK_CHECKS_SKIP_E2E: "1" # the end-to-end package runs in the daily e2e job
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,7 +97,6 @@ jobs:
         shell: bash
         env:
           JK_GATE_LOGS: ${{ runner.temp }}/gate-logs
-          JK_GATE_GUARD_WAIT: "0" # a fresh runner has no engine to wait for
         run: scripts/ci/gate.sh guard
       - name: Memory
         if: always()
@@ -136,11 +133,6 @@ jobs:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # The end-to-end package runs in the e2e job on each of these, without -race: under -race
-    # (which checks the test binary, not the jk and jkd it starts) it outran go test's ten minutes
-    # on both hosted runners.
-    env:
-      JK_CHECKS_SKIP_E2E: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

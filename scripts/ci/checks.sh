@@ -1,78 +1,122 @@
 #!/usr/bin/env bash
 # The checks every push and pull request runs on Linux, and the daily run also on macOS and
 # Windows (CI's checks and platforms jobs):
-# format, vet (on Linux also for the other two platforms), race tests in short mode, the
-# third-party notices up to date, the release scripts' fixture tests, and the installers' syntax.
+# format, vet (on Linux also for the other two platforms), race tests in short mode (every package
+# but the end-to-end one), the third-party notices up to date, the release scripts' fixture tests,
+# the installers' syntax and the dashboard's node suites (where node is on PATH).
+# The race tests run in the foreground; the other steps run beside them, and each one's output is
+# printed whole, in a fixed order, once the tests are done. The script fails when any step failed
+# and names each failed step.
 # Run it from the repository root; it runs the same on a workstation.
-set -euo pipefail
-cd "$(dirname "$0")/../.."
+set -uo pipefail
+cd "$(dirname "$0")/../.." || exit 2
 
-step() { printf '\n== %s\n' "$*"; }
+out=$(mktemp -d "${TMPDIR:-/var/tmp}/jk-checks.XXXXXX") || exit 2
+trap 'rm -rf "$out"' EXIT
 
-step gofmt
-unformatted=$(gofmt -l .)
-if [ -n "$unformatted" ]; then
-  printf 'not gofmt-ed:\n%s\n' "$unformatted" >&2
+step_gofmt() {
+  local unformatted
+  unformatted=$(gofmt -l .) || return 1
+  if [ -n "$unformatted" ]; then
+    printf 'not gofmt-ed:\n%s\n' "$unformatted"
+    return 1
+  fi
+}
+
+step_vet() {
+  go vet ./... || return 1
+  if [ "$(go env GOOS)" = linux ]; then
+    GOOS=windows go vet ./... || return 1
+    GOOS=darwin go vet ./... || return 1
+  fi
+}
+
+step_notices() {
+  go run ./internal/release/cmd/jk-dist notices -check || return 1
+  # A tracked file carrying the Apache Software Foundation's licence header, outside the vendored
+  # directories whose notices the line above checks, is named by its file name in NOTICE.
+  local f missing=0
+  while IFS= read -r f; do
+    if ! grep -qF "$(basename "$f")" NOTICE; then
+      echo "NOTICE does not name $f, which carries the Apache Software Foundation's licence header"
+      missing=1
+    fi
+  done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/static/vendor' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
+  [ "$missing" = 0 ]
+}
+
+# channels.sh (the tap's formula and the bucket's manifest from a release) on a fixture release.
+step_release_scripts() { scripts/release/channels-test.sh; }
+
+step_installers() {
+  sh -n install.sh || return 1
+  if command -v shellcheck >/dev/null 2>&1; then
+    shellcheck -s sh install.sh || return 1
+    shellcheck scripts/ci/*.sh scripts/release/*.sh || return 1
+  else
+    echo "no shellcheck: install.sh checked for syntax only"
+  fi
+  if command -v pwsh >/dev/null 2>&1 && pwsh -NoProfile -NonInteractive -Command exit >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # PowerShell's own $variables
+    pwsh -NoProfile -NonInteractive -Command '
+      $errs = $null
+      [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$null, [ref]$errs) | Out-Null
+      if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+      "install.ps1 parses"' || return 1
+  else
+    echo "no pwsh that starts: install.ps1 not parsed"
+  fi
+}
+
+# The dashboard's own suites (web/test): its JavaScript logic, which no Go test reaches.
+step_web() {
+  if command -v node >/dev/null 2>&1; then
+    node --test web/test/*.test.mjs
+  else
+    echo "no node: the dashboard's suites (web/test) not run"
+  fi
+}
+
+# Every step but the tests, in the order their output is printed.
+steps=(gofmt vet notices release_scripts installers web)
+pids=()
+for s in "${steps[@]}"; do
+  "step_$s" >"$out/$s.log" 2>&1 </dev/null &
+  pids+=($!)
+done
+
+failed=()
+
+printf '== go test -race -short\n'
+# A race-built process sleeps a second when it exits; every helper a test binary starts as itself
+# (pack hosts, workers, probes) paid it.
+export GORACE="${GORACE:-atexit_sleep_ms=0}"
+# The end-to-end package (not its helper packages) is not here: the race detector checks the test
+# binary only, and the jk, jkd and jk-gocacheprog it starts are built without it
+# (e2e/harness_test.go's TestMain). It runs in the merge gate's suites stage and CI's e2e job.
+pkgs=$(go list ./... | grep -v '/e2e$') || { echo "go list failed" >&2; failed+=("go list"); }
+# -race needs cgo; a runner without a C compiler runs the tests without it, and says so.
+race=(-race)
+if ! { CGO_ENABLED=1 go env CC >/dev/null 2>&1 && command -v "$(CGO_ENABLED=1 go env CC | cut -d' ' -f1)" >/dev/null 2>&1; }; then
+  echo "no C compiler for -race: running without it" >&2
+  race=()
+fi
+if [ -n "${pkgs:-}" ]; then
+  # shellcheck disable=SC2086
+  go test "${race[@]}" -short $pkgs || failed+=("go test")
+fi
+
+for i in "${!steps[@]}"; do
+  s=${steps[$i]}
+  rc=0
+  wait "${pids[$i]}" || rc=$?
+  printf '\n== %s (rc=%d)\n' "${s//_/ }" "$rc"
+  cat "$out/$s.log"
+  [ "$rc" -eq 0 ] || failed+=("${s//_/ }")
+done
+
+if [ ${#failed[@]} -gt 0 ]; then
+  printf '\nchecks: FAILED: %s\n' "$(IFS=,; echo "${failed[*]}")" >&2
   exit 1
 fi
-
-step go vet
-go vet ./...
-if [ "$(go env GOOS)" = linux ]; then
-  GOOS=windows go vet ./...
-  GOOS=darwin go vet ./...
-fi
-
-step "go test -race -short"
-# JK_CHECKS_SKIP_E2E=1 (CI's push-time job) leaves the end-to-end package out: it starts real
-# daemons and took ten minutes on a hosted runner. The daily jobs and a workstation run it.
-pkgs=./...
-if [ "${JK_CHECKS_SKIP_E2E:-}" = 1 ]; then
-  # shellcheck disable=SC2046 # one package per word is wanted
-  pkgs=$(go list ./... | grep -v '/e2e$' | grep -v '/e2e/')
-fi
-# -race needs cgo; a runner without a C compiler runs the tests without it, and says so.
-if CGO_ENABLED=1 go env CC >/dev/null 2>&1 && command -v "$(CGO_ENABLED=1 go env CC | cut -d' ' -f1)" >/dev/null 2>&1; then
-  # shellcheck disable=SC2086
-  go test -race -short $pkgs
-else
-  echo "no C compiler for -race: running without it" >&2
-  # shellcheck disable=SC2086
-  go test -short $pkgs
-fi
-
-step "third-party notices"
-go run ./internal/release/cmd/jk-dist notices -check
-# A tracked file carrying the Apache Software Foundation's licence header, outside the vendored
-# directories whose notices the line above checks, is named by its file name in NOTICE.
-missing=0
-while IFS= read -r f; do
-  if ! grep -qF "$(basename "$f")" NOTICE; then
-    echo "NOTICE does not name $f, which carries the Apache Software Foundation's licence header" >&2
-    missing=1
-  fi
-done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/static/vendor' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
-[ "$missing" = 0 ]
-
-step "release scripts"
-# channels.sh (the tap's formula and the bucket's manifest from a release) on a fixture release.
-scripts/release/channels-test.sh
-
-step installers
-sh -n install.sh
-if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck -s sh install.sh
-  shellcheck scripts/ci/*.sh scripts/release/*.sh
-else
-  echo "no shellcheck: install.sh checked for syntax only" >&2
-fi
-if command -v pwsh >/dev/null 2>&1 && pwsh -NoProfile -NonInteractive -Command exit >/dev/null 2>&1; then
-  # shellcheck disable=SC2016 # PowerShell's own $variables
-  pwsh -NoProfile -NonInteractive -Command '
-    $errs = $null
-    [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$null, [ref]$errs) | Out-Null
-    if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
-    "install.ps1 parses"'
-else
-  echo "no pwsh that starts: install.ps1 not parsed" >&2
-fi
+printf '\nchecks: all passed\n'
