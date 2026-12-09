@@ -271,6 +271,10 @@ through a SCIP index or the language-server oracle, and a pack when its phase co
 Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `docs/plan.md` Status,
 `docs/parity.md`.
 
+- Graph facts (branch `lazy-facts`, 2026-12-09, JK-DCG89, JK-8W9X2): a compile's graph report is a
+  cache record of its own, once on disk (jk's tree 292 → 97 MiB; nothing under `target/`); the
+  compile's record and a remote hit carry none; a graph is kept only for a graph-active workspace
+  and deleted 14 days after its last use. No step slower (`e2e/BENCH.md`).
 - **Scoreboard: partly.** On a quiet machine, two runs each, jkd wins the cold build, no-op, body
   edit, test suite, guard, install, idle restarts, every graph row but one, Kotlin, and the first
   `format --check` with the same findings (branch `format-check`: the bench had left jkd's tools

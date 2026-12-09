@@ -10,6 +10,11 @@ compile's by-product, stored as their own blob apart from the compile's result, 
 shared cache only when a workspace is graph-active; the graph index is built only on a question
 or an agent session, never as a side effect of a build; facts and graph state both expire.
 
+**Built (branch `lazy-facts`, 2026-12-09, JK-DCG89 and JK-8W9X2):** every step of section 9,
+in the order 1, 7, 2, 3, 4, 5, 6; plan Status ("Java exact facts", "Graph-active workspaces") and
+`e2e/BENCH.md` ("Graph facts apart from the compile") say what exists. Sections 1 to 8 describe the
+tree before it.
+
 ## 1. How facts are stored and fetched today
 
 | Where | What |

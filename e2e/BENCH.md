@@ -10411,3 +10411,56 @@ stays at the bar.
 
 The graph-mode self-host steps now record `selfhost.graph.<step>` with budgets of their own
 (`e2e/perf-budgets.toml`); the no-graph `selfhost.*` entries are the perf job's alone.
+
+## Branch `lazy-facts`: graph facts apart from the compile, once on disk; graphs only for graph-active workspaces (2026-12-09, JK-DCG89, JK-8W9X2)
+
+`TestLazyFactsMeasure` (`e2e/lazyfacts_measure_test.go`, `JK_E2E_LAZYMEASURE=<dir>
+JK_E2E_NETWORK=1 JK_E2E_SELFHOST=1`), the same file on both arms: base is the spike `687eb099` on
+`91caa52b`, new is the branch tip `9f9f02fe`; alternated base, new, new, base from fresh homes, each
+under the heavy and self-host locks, success checked (`"status":"succeeded"`). Per project: a cold
+`jk build -S`, the bytes under the home and under `target/` after it, the first graph question (`jk
+code usages`: `Hashing.sha256Hex` on jk's tree, `ImmutableList.of` on guava), the graph service's
+fragment blobs, an ABI edit's build (a public method added to `Hashing.java` / `Strings.java`) and
+the question after it. Workstation: 24 threads, 30 GiB, other workers beside it; the one-minute
+load in brackets.
+
+| project | arm | cold build | first question | ABI edit build | question after | target/ after the build | fact bytes under target/ | home cache |
+|---|---|---|---|---|---|---|---|---|
+| jk | base | 30.3 s (2.8) | 6.8 s (3.6) | 8.2 s (3.5) | 0.6 s | 434.0 MiB | 194.6 MiB (reports 97.3, state copies 97.3) | 551.4 MiB |
+| jk | new | 29.8 s (4.5) | 6.8 s (4.7) | 8.6 s (4.7) | 0.6 s | 239.4 MiB | 0 | 551.4 MiB |
+| jk | new | 29.2 s (4.5) | 6.8 s (5.7) | 8.2 s (5.7) | 0.6 s | 239.4 MiB | 0 | 551.4 MiB |
+| jk | base | 31.9 s (4.6) | 8.2 s (6.8) | 9.2 s (6.8) | 0.6 s | 434.0 MiB | 194.6 MiB | 551.4 MiB |
+| guava | base | 26.0 s (3.7) | 6.1 s (4.6) | 8.7 s (4.4) | 0.3 s | 89.8 MiB | 47.8 MiB (23.9 + 23.9) | 84.2 MiB |
+| guava | new | 26.7 s (4.2) | 6.2 s (3.9) | 7.9 s (3.8) | 0.3 s | 42.1 MiB | 0 | 84.2 MiB |
+| guava | new | 26.2 s (5.4) | 6.1 s (4.8) | 7.6 s (4.5) | 0.3 s | 42.1 MiB | 0 | 84.2 MiB |
+| guava | base | 32.4 s (6.9) | 6.1 s (16.0) | 9.6 s (16.2) | 0.3 s | 89.8 MiB | 47.8 MiB | 84.2 MiB |
+
+- **Facts exist once.** On jk's tree the facts were three copies (97.3 MiB in the compile's cache
+  record, the report under `target/`, the state copy `graph-facts.jsonl` under `target/`: 292 MiB);
+  now one, the report's own cache record (97.3 MiB, the home cache's size is unchanged because the
+  bytes moved from the compile's record to their own). No fact byte under any `target/` after a
+  build, the ABI edit's incremental build, or a test compile (asserted: `noFactsUnder` in
+  `e2e/javagraph_test.go`).
+- **Nothing slower.** Cold build, first question (cold index in both arms: neither tree is under
+  the old 2,000-file bound for an unasked first index, and the new arm has none at all), the ABI
+  edit and the question after it are within the run-to-run spread.
+- **The graph's second copy.** A graph-active workspace still keeps the graph service's own
+  per-file fragment blobs in the shared CAS (marked under `<home>/graph/owned`), converted from the
+  report: jk's tree 6,851 blobs, 71.5 MiB beside the 97.3 MiB facts record; guava 3,249 blobs, 37.0
+  MiB beside 23.9. `<home>/graph` itself (tables, snapshot, frozen linker) is 246.5 MiB on jk's tree
+  in both arms; guava 76.6 (base) and 93.4–94.2 MiB (new), not explained yet. Only a graph-active
+  workspace has either, and both go 14 days after its last use.
+
+**Tests exact** (`TestJavaTestsExactCost`, `JK_E2E_TESTSEXACT=1`, jk's tree, alternated the same
+way): the first question, then the background test compile until the answer is exact.
+
+| arm | first question | exact after | daemon tree CPU | tree peak | load |
+|---|---|---|---|---|---|
+| base | 6.7 s | 36.9 s | 178 s | 2,383 MiB | 3.8 |
+| new | 6.8 s | 39.7 s | 225 s | 2,467 MiB | 6.9 |
+| new | 6.8 s | 36.9 s | 190 s | 2,388 MiB | 6.5 |
+| base | 6.7 s | 36.5 s | 176 s | 2,347 MiB | 5.0 |
+
+The wall is unchanged. The new arm's tree CPU is 12–49 s higher at a higher load (its JIT time
+76 and 48 s against 42 and 39), within what load moves it by but not shown to be noise: a follow-up
+measures it at equal load.
