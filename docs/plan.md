@@ -3422,12 +3422,14 @@ output prints `!` for a failure and a warning alike.
 
 **Output guardrails (JK-J3GSP, branch `out-guard`, 2026-12-09).** Goldens of real output through
 the real binaries in ANSI (`JK_FORCE_ANSI`: chrome and colour, no live region, since the harness
-has no terminal), plain and `-O jsonl` (`e2e/golden_test.go`, `e2e/testdata/golden`): the Go
+has no terminal), plain and quiet (`e2e/golden_test.go`, `e2e/testdata/golden`): the Go
 fixture's up-to-date, failing and warning builds, `jk test`, `jk tasks`, `jk code usages` and
 `status`, `jk doctor`, `jk agents`, `jk wrapper`, usage errors; `jk new` and `jk pack list` with the
-Java pack; `jk pack install`, `jk self update` and `-v`. One scrub (`scrubOutput`, `scrubRecords`)
-removes times, sizes, paths, ports, hashes, pids, dates and the volatile record fields; a golden
-changes only with `-update-output-goldens`, a run that always fails and is refused under CI.
+Java pack; `jk pack install`, `jk self update` and `-v`. The same runs' `-O jsonl` records are
+asserted by field beside each golden (`jsonlRecords`), not pinned byte for byte (every added field
+churned them). One scrub (`scrubOutput`) removes times, sizes, paths, ports, hashes, pids and
+dates; a golden changes only with `-update-output-goldens`, a run that always fails and is refused
+under CI.
 `TestJavaQuietPassingBuild` builds a Java project with `[java.image]`, a test JDK, a lock written
 and a loopback registry answering 429 with a one-second Retry-After that jkd waits out: ANSI and
 plain print the Build line alone (beside the JVM's `Picked up JAVA_TOOL_OPTIONS` line, JK-JC8XN), `jk-results.md` and `-O jsonl` name the `java:test-jdk` diagnostic, the lock note and the
