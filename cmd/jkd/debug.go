@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/front"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
-	"jumpkick.build/jk/internal/httpapi"
 	"jumpkick.build/jk/internal/transport"
 )
 
@@ -78,7 +78,7 @@ func servePprof(addr, home string, log *slog.Logger) error {
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return fmt.Errorf("not a loopback address")
 	}
-	token, err := httpapi.LoadOrMintToken(transport.Paths(home).HTTPToken, transport.WriteOwnerOnly)
+	token, _, err := front.LoadHTTPToken(transport.Paths(home).HTTPToken)
 	if err != nil {
 		return err
 	}

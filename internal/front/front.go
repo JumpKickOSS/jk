@@ -260,7 +260,7 @@ func Start(cfg Config) (*Front, error) {
 	}
 	paths := transport.Paths(cfg.Home)
 	f.tokenPath = paths.HTTPToken
-	token, ephemeral, err := loadHTTPToken(paths.HTTPToken)
+	token, ephemeral, err := LoadHTTPToken(paths.HTTPToken)
 	if err != nil {
 		f.err = err.Error()
 		return f, nil
@@ -455,13 +455,20 @@ func (f *Front) Close(ctx context.Context) error {
 	return err
 }
 
-// loadHTTPToken loads or mints the HTTP/MCP bearer token. On Windows when jkd runs elevated, it
-// never reuses a Medium-readable token on disk: it mints an ephemeral token labeled High
-// NO_READ_UP so an unelevated process of the same user cannot escalate through HTTP or MCP. When
-// an unelevated jkd finds a stale High-labeled token left by a crashed elevated jkd, it removes
-// and re-mints it.
-func loadHTTPToken(path string) (token string, ephemeral bool, err error) {
+// LoadHTTPToken is the bearer token of the daemon's HTTP surface (REST, event streams, MCP, and
+// jkd's pprof when asked for) at path. A daemon that runs elevated on Windows never takes a token
+// on disk, which the user's unelevated processes may have read: it mints one for its own life,
+// labeled High NO_READ_UP like its transport token (transport.WriteDaemonSecret), the same on
+// every call, and ephemeral is true: the front removes it on Close. An unelevated daemon that may
+// not read the token finds one a dead elevated jkd left (it holds the election, so none is alive),
+// removes it and mints its own.
+func LoadHTTPToken(path string) (token string, ephemeral bool, err error) {
 	if osfile.IsElevated() {
+		elevatedToken.Lock()
+		defer elevatedToken.Unlock()
+		if tok, ok := elevatedToken.byPath[path]; ok {
+			return tok, true, nil
+		}
 		tok, err := httpapi.NewToken()
 		if err != nil {
 			return "", false, err
@@ -469,16 +476,21 @@ func loadHTTPToken(path string) (token string, ephemeral bool, err error) {
 		if err := transport.WriteDaemonSecret(path, []byte(tok+"\n")); err != nil {
 			return "", false, fmt.Errorf("httpapi: persist token: %w", err)
 		}
+		elevatedToken.byPath[path] = tok
 		return tok, true, nil
 	}
 	tok, err := httpapi.LoadOrMintToken(path, transport.WriteOwnerOnly)
-	if err != nil && errors.Is(err, fs.ErrPermission) {
-		if os.Remove(path) == nil {
-			tok, err = httpapi.LoadOrMintToken(path, transport.WriteOwnerOnly)
-		}
+	if errors.Is(err, fs.ErrPermission) && os.Remove(path) == nil {
+		tok, err = httpapi.LoadOrMintToken(path, transport.WriteOwnerOnly)
 	}
 	return tok, false, err
 }
+
+// elevatedToken is the token an elevated daemon minted for each path this process.
+var elevatedToken = struct {
+	sync.Mutex
+	byPath map[string]string
+}{byPath: map[string]string{}}
 
 // observe hears every job event (under the job's lock: it must not block): the dashboard stream
 // gets it, and the job tracker folds it into the progress an MCP call reports.
