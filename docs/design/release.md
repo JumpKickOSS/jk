@@ -240,8 +240,11 @@ for `LATEST` and every GitHub release; it is enabled and has passed for 0.70.0 a
 
 `.github/workflows/ci.yml`. Every push and pull request runs two Linux jobs side by side, so a push
 is never held up by slow runners:
-- `checks`: `scripts/ci/checks.sh`: gofmt, vet (all three GOOS on Linux), `go test -race -short ./...`
-  without the e2e package, the notices check, shellcheck, and an `install.ps1` parse.
+- `checks`: `scripts/ci/checks.sh`: `go test -race -short` of every package but e2e (whose jk and
+  jkd are not race-built, so the detector would check only the test binary) with
+  `GORACE=atexit_sleep_ms=0` (a race-built helper otherwise sleeps a second at exit), and beside it
+  gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse and
+  the dashboard's node suites (`web/test`).
 - `guard`: `scripts/ci/gate.sh guard`: the pinned Java jk's `jk guard` over `packs/java/jvm` (house
   rules, `KeyContract` tokens, size caps; with `CI` set an unformatted file fails it).
 
@@ -283,12 +286,19 @@ reads contents only, no job of `ci.yml` reads a secret, and every action is pinn
 ### The merge gate
 
 `scripts/ci/gate.sh [stage...]` is what a branch passes before it lands on `main`; CI runs single
-stages of it. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
-`target/gate/logs`) are reported, and the gate fails when any stage or the working tree changed.
-The stages, in order: `assemble` (`packs/java/assemble.sh`), `guard` (the build home's engine
-stopped first and given `JK_GATE_GUARD_WAIT` seconds, 20 by default), `checks`, `suites`
-(`go test ./e2e ./packs/java/...`), `selfhost` (`TestSelfHostJavaTree`, network on, under
-`flock $JK_GATE_SELFHOST_LOCK` when set) and `packtests`. The pinned jk runs only in the private
+stages of it. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
+conflict marker. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
+`target/gate/logs`) are reported as it ends, the failing tests are listed, and the gate fails when
+any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) runs first; then four
+lanes side by side: `guard` (the build home's engine stopped first; `build-home.sh --stop` returns
+once it has exited) then `packtests`, which share that engine; `checks`; `suites`
+(`go test ./e2e ./packs/java/...`); `longtmp` (the tests about temp-path length, `cmd/jk`,
+`internal/tui`, `internal/transport` and the e2e output goldens, under a long `TMPDIR` as on a
+hosted runner); then `selfhost` alone (`TestSelfHostJavaTree`, network on, under
+`flock $JK_GATE_SELFHOST_LOCK` when set), whose cold and ABI-edit walls the gate prints. `suites`
+and `longtmp` run in a CI runner's environment: `PATH` only the Go and JDK directories, Node's
+`node`, `npm` and `npx`, and `/usr/bin:/bin`; no coding agent's marking variables, no `JK_AGENT`
+or `JK_AGENTS`. The pinned jk runs only in the private
 build home (`JK_PACK_BUILD_HOME`, default `$RUNNER_TEMP/jk-pack-build`, else
 `/var/tmp/jk-pack-build`), never from PATH (`~/.jk/bin` is taken out of it). That home must be short
 and outside any git checkout: the pack's own tests put Unix sockets under its private `HOME`

@@ -5,7 +5,8 @@
 #
 #   build-home.sh <dir>          makes <dir> once (later calls only print), then prints the
 #                                environment the Java jk runs under, one VAR=value per line
-#   build-home.sh <dir> --stop   stops the private engine that builds left running there
+#   build-home.sh <dir> --stop   stops the private engine that builds left running there and
+#                                returns once it has exited
 #
 # The jk is the Java-only release that jvm/.jk/ci/ci-bootstrap-version names, downloaded from
 # $JK_BOOTSTRAP_URL/<version>/ (default https://storage.googleapis.com/jumpkick/bootstrap: copies
@@ -91,16 +92,30 @@ if [ "${2:-}" = --stop ]; then
         if [ -x "$h/bin/jk.exe" ]; then env $(env_lines) "$h/bin/jk.exe" engine stop >/dev/null 2>&1 || true; fi
         exit 0
     fi
+    stopped=
     for f in "$h"/state/engine/*.pid; do
         [ -f "$f" ] || continue
         pid=$(tr -dc 0-9 < "$f")
         [ -n "$pid" ] || continue
         # Only a process whose environment names this home is ours to stop.
         if [ -r "/proc/$pid/environ" ] && tr '\0' ' ' < "/proc/$pid/environ" | grep -q "JK_HOME=$h "; then
-            kill "$pid" 2>/dev/null || true
+            kill "$pid" 2>/dev/null && stopped="$stopped $pid"
         elif [ ! -d /proc ] && ps -E -p "$pid" -o command= 2>/dev/null | grep -q "JK_HOME=$h "; then
-            kill "$pid" 2>/dev/null || true
+            kill "$pid" 2>/dev/null && stopped="$stopped $pid"
         fi
+    done
+    # Returns once each signalled engine is gone, so the next build in this home starts a fresh
+    # one: 0.1 s polls, at most 30 s.
+    for pid in $stopped; do
+        n=0
+        while kill -0 "$pid" 2>/dev/null; do
+            if [ "$n" -ge 300 ]; then
+                echo "build-home.sh: the engine $pid of $h is still running 30 s after it was told to stop" >&2
+                exit 1
+            fi
+            sleep 0.1
+            n=$((n + 1))
+        done
     done
     exit 0
 fi

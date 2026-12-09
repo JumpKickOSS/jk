@@ -3068,10 +3068,12 @@ JK-6AB2S; `docs/design/leases.md` section 13, `e2e/BENCH.md` "Branch `stepcost`"
 **The merge gate in the tree; the guard on every push** (branch `ciguard`, 2026-12-01; tickets
 JK-CW7TG, JK-VWP0P, JK-BHPS8; `docs/design/release.md`, "CI" and "The merge gate").
 - `scripts/ci/gate.sh [stage...]`: the orchestrator's gate cleaned up, stages `assemble guard checks
-  suites selfhost packtests`, each with its rc, wall and log; non-zero when any stage failed or the
-  working tree changed. The pinned jk only in a private build home (short, outside the checkout,
-  refused inside it), its engine stopped and waited for before the guard; the Go suites with the
-  real `HOME` and no `JK_HOME`.
+  suites longtmp selfhost packtests` (`assemble`, then the lanes guard+packtests, checks, suites
+  and longtmp side by side, then `selfhost` alone), each with its rc, wall and log; failing tests
+  listed, the self-host walls printed; refuses an unfinished rebase or a conflict marker; non-zero
+  when any stage failed or the working tree changed. The pinned jk only in a private build home
+  (short, outside the checkout, refused inside it), its engine stopped and waited for before the
+  guard; the Go suites with the real `HOME`, no `JK_HOME`, and a CI runner's `PATH`.
 - CI, per push: `guard (java tree)` beside `checks`: `jk guard` over `packs/java/jvm` with `CI` set
   (a stale `KeyContract` token, a size cap, an unformatted file fail it).
 - CI, daily: the pack's own Java suite (`--rerun`, `JK_WORKER_BUDGET_MB=6144`) and the plugin

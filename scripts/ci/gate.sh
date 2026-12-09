@@ -1,20 +1,30 @@
 #!/usr/bin/env bash
 # The merge gate: every check a branch passes before it lands on main, the same on a workstation and
-# in CI (ci.yml runs single stages of it). Each stage's exit status and wall time are printed, its
-# output goes to a log of its own, and the script fails when any stage failed (every selected stage
-# still runs).
+# in CI (ci.yml runs single stages of it). It refuses a tree with an unfinished rebase, merge or
+# cherry-pick or a conflict marker. Each stage's exit status and wall time are printed on one line
+# as it ends, its output goes to a log of its own, the failing tests are listed, and the script
+# fails when any stage failed (every selected stage still runs).
 #
-#   scripts/ci/gate.sh [stage...]       default: every stage, in this order
+#   scripts/ci/gate.sh [stage...]       default: every stage
+#
+# The stages run in three phases: assemble; then four lanes side by side (guard then packtests,
+# which share the build home's engine; checks; suites; longtmp); then selfhost alone, its timings
+# wanting a quiet machine.
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              Java jk that packs/java/jvm/.jk/ci pins, in the private build home
 #   guard      that jk's `jk guard` over packs/java/jvm (house rules, KeyContract tokens, size
-#              caps, formatting), its engine stopped first and given time to exit; under CI=true
-#              an unformatted file fails it, on a workstation the guard formats the file and the
-#              stage fails because packs/java/jvm changed
-#   checks     scripts/ci/checks.sh (gofmt, vet, race tests, notices, shellcheck)
-#   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack)
-#   selfhost   TestSelfHostJavaTree: jk's Java tree built through jkd (network on)
+#              caps, formatting), its engine stopped first; under CI=true an unformatted file fails
+#              it, on a workstation the guard formats the file and the stage fails because
+#              packs/java/jvm changed
+#   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck, node)
+#   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack), in the
+#              environment a CI runner has: PATH only the Go and JDK directories and /usr/bin:/bin,
+#              no coding agent's variables, no JK_AGENT or JK_AGENTS
+#   longtmp    the tests about temp-path length (socket paths, wrapped output) under a long
+#              TMPDIR, as on a hosted runner, in the same environment as suites
+#   selfhost   TestSelfHostJavaTree: jk's Java tree built through jkd (network on); its cold and
+#              ABI-edit wall times are printed at the end
 #   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home
 #
 # The variables (each optional):
@@ -26,17 +36,19 @@
 #                            assert that their temp directory is in no repository
 #   JK_GATE_LOGS             where each stage's log goes (default <repo>/target/gate/logs)
 #   JK_GATE_TMP              TMPDIR for the Go suites (default $RUNNER_TEMP/jk-gate-tmp, else
-#                            /var/tmp/jk-gate-tmp: socket paths under it must stay short)
-#   JK_GATE_GUARD_WAIT       seconds between stopping the build home's engine and the guard
-#                            (default 20)
+#                            /var/tmp/jk-gate-tmp: socket paths under it must stay short; longtmp
+#                            makes its long one under it)
 #   JK_GATE_SELFHOST_LOCK    a file the self-host stage holds with flock (a machine that runs
 #                            several gates sets one); unset, no lock
 #   JK_GATE_SEED_SUITES=1    the Go suites copy the fixtures' packages from the build home's store
 #                            and what the shipped templates resolve (packs/java/test-seed.sh
-#                            --templates), for a machine with no ~/.m2 and jk store
-#                            (a fresh CI runner); otherwise they run with the real HOME and no
-#                            JK_HOME, JK_STORE_DIR or JK_M2_LOCAL, and each test makes its own
-#                            private home seeded read-only from the account's stores
+#                            --templates, run once before the lanes start), for a machine with no
+#                            ~/.m2 and jk store (a fresh CI runner); otherwise they run with the
+#                            real HOME and no JK_HOME, JK_STORE_DIR or JK_M2_LOCAL, and each test
+#                            makes its own private home seeded read-only from the account's stores
+#   JK_E2E_MAVEN_HOME        the Maven the Maven tests drive; default the one `mvn` on the
+#                            caller's PATH resolves to (the suites' PATH holds no Maven).
+#                            JK_E2E_MAVEN_REPO, a seeded Maven repository, is passed on as it is
 #   JK_GATE_PACKTESTS_FLAGS  extra `jk test` flags for packtests, e.g. --rerun (results of unchanged
 #                            modules are otherwise replayed from the build home's cache)
 #   JK_WORKER_BUDGET_MB      passed on to the pinned jk's engine: the memory its workers and test
@@ -51,7 +63,6 @@ root=$(pwd)
 home="${JK_PACK_BUILD_HOME:-${RUNNER_TEMP:-/var/tmp}/jk-pack-build}"
 logs="${JK_GATE_LOGS:-$root/target/gate/logs}"
 gotmp="${JK_GATE_TMP:-${RUNNER_TEMP:-/var/tmp}/jk-gate-tmp}"
-wait_s="${JK_GATE_GUARD_WAIT:-20}"
 for d in "$home" "$logs" "$gotmp"; do
   case "$d" in
   /*) ;;
@@ -62,15 +73,8 @@ case "$home" in
 "$HOME" | "$HOME"/.jk* | "$HOME"/.m2* | "$HOME"/.gradle*) echo "gate.sh: $home is the owner's home" >&2; exit 2 ;;
 "$root" | "$root"/*) echo "gate.sh: the build home $home is inside the checkout; the pack's tests need it outside any repository" >&2; exit 2 ;;
 esac
-mkdir -p "$home" "$logs" "$gotmp"
-export JK_PACK_BUILD_HOME="$home" JK_FORGE_CLI=0
-PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v "^$HOME/\.jk" | paste -sd: -)
-export PATH
-# A jk home inherited from the caller would reach the Go suites (and through them every daemon
-# they start); the suites make their own.
-unset JK_HOME JK_STORE_DIR JK_M2_LOCAL
 
-all=(assemble guard checks suites selfhost packtests)
+all=(assemble guard checks suites longtmp selfhost packtests)
 stages=("$@")
 [ ${#stages[@]} -gt 0 ] || stages=("${all[@]}")
 for s in "${stages[@]}"; do
@@ -79,6 +83,35 @@ for s in "${stages[@]}"; do
   *) echo "gate.sh: unknown stage $s (stages: ${all[*]})" >&2; exit 2 ;;
   esac
 done
+selected() { case " ${stages[*]} " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# A tree in the middle of a rebase, merge or cherry-pick, or holding a conflict marker, is not the
+# branch that would land.
+unfinished=""
+for f in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+  [ -e "$(git rev-parse --git-path "$f")" ] && unfinished="$unfinished $f"
+done
+unmerged=$(git diff --name-only --diff-filter=U)
+markers=$(git grep -lE '^(<{7}|>{7}) ' -- . || true)
+if [ -n "$unfinished$unmerged$markers" ]; then
+  echo "gate: REFUSED: an unfinished rebase, merge or conflict:${unfinished}" >&2
+  [ -z "$unmerged" ] || printf '%s\n' "$unmerged" | sed 's/^/  unmerged: /' >&2
+  [ -z "$markers" ] || printf '%s\n' "$markers" | sed 's/^/  conflict marker in: /' >&2
+  exit 2
+fi
+
+mkdir -p "$home" "$logs" "$gotmp"
+export JK_PACK_BUILD_HOME="$home" JK_FORGE_CLI=0
+# The Maven the Maven tests drive, found before PATH is narrowed for the suites.
+if [ -z "${JK_E2E_MAVEN_HOME:-}" ] && mvn=$(command -v mvn 2>/dev/null); then
+  JK_E2E_MAVEN_HOME=$(dirname "$(dirname "$(readlink -f "$mvn" 2>/dev/null || echo "$mvn")")")
+  export JK_E2E_MAVEN_HOME
+fi
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v "^$HOME/\.jk" | paste -sd: -)
+export PATH
+# A jk home inherited from the caller would reach the Go suites (and through them every daemon
+# they start); the suites make their own.
+unset JK_HOME JK_STORE_DIR JK_M2_LOCAL
 
 load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || uptime 2>/dev/null || true; }
 stop_engine() { packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true; }
@@ -109,8 +142,8 @@ stage_guard() {
   jkbin=$(printf '%s\n' "$benv" | sed -n 's/^JK_HOME=//p')/bin/jk
   [ -x "$jkbin" ] || { echo "no pinned jk at $jkbin"; return 1; }
   # A fresh engine: one left from an earlier stage holds memory and its own view of the tree.
+  # build-home.sh --stop returns once it has exited.
   stop_engine
-  sleep "$wait_s"
   before=$(git status --porcelain -- packs/java/jvm)
   # shellcheck disable=SC2086 # one VAR=value per word is wanted
   (cd packs/java/jvm && env $benv "$jkbin" guard) || rc=$?
@@ -127,27 +160,65 @@ stage_guard() {
 
 stage_checks() { scripts/ci/checks.sh; }
 
-# The Go suites' environment: TMPDIR, and the seed's JK_HOME etc. only when asked for.
-suite_env() {
-  printf 'TMPDIR=%s\n' "$gotmp"
-  if [ "${JK_GATE_SEED_SUITES:-}" = 1 ]; then
-    packs/java/test-seed.sh "$home" --templates
+# The seed's variables (JK_GATE_SEED_SUITES=1), made once before the lanes start: test-seed.sh
+# builds in the build home, whose engine the guard lane then uses.
+seedenv="$logs/seed.env"
+: >"$seedenv"
+make_seed() {
+  packs/java/test-seed.sh "$home" --templates >"$seedenv.new" || return 1
+  mv "$seedenv.new" "$seedenv"
+}
+
+# The suites' PATH, as a CI runner has it: the Go and JDK directories, Node's node, npm and npx
+# (a runner has them; their directory here may also hold coding agents' CLIs, so only these three
+# are linked into a directory of the gate's own), and /usr/bin:/bin.
+cibin="$gotmp/gate-bin-$$"
+cipath() {
+  local java t p
+  mkdir -p "$cibin"
+  for t in node npm npx; do
+    p=$(command -v "$t" 2>/dev/null) && ln -sf "$p" "$cibin/$t"
+  done
+  p="$cibin:$(dirname "$(command -v go)")"
+  if java=$(command -v java 2>/dev/null); then
+    p="$p:$(dirname "$(readlink -f "$java" 2>/dev/null || echo "$java")")"
   fi
+  echo "$p:/usr/bin:/bin"
+}
+ci_path=$(cipath)
+
+# ci_run [VAR=value...] <command...>: the command in the Go suites' environment, TMPDIR and the
+# seed's variables, as a CI runner has it: PATH as above, none of the variables by which a coding
+# agent marks the processes it starts (internal/cli/output's SpawnedVars), no JK_AGENT or
+# JK_AGENTS. A leading VAR=value overrides the same variable.
+ci_run() {
+  # shellcheck disable=SC2046 # one VAR=value per word is wanted
+  env -u GROK_AGENT -u CLAUDECODE -u AI_AGENT -u CURSOR_AGENT -u CODEX_THREAD_ID -u CODEX_SANDBOX \
+    -u GEMINI_CLI -u JK_AGENT -u JK_AGENTS \
+    $(cat "$seedenv") TMPDIR="$gotmp" PATH="$ci_path" "$@"
 }
 
 stage_suites() {
-  local senv
-  senv=$(suite_env) || return 1
-  # shellcheck disable=SC2086
-  env $senv go test -count=1 -timeout 40m ./e2e ./packs/java/...
+  ci_run go test -count=1 -timeout 40m ./e2e ./packs/java/...
+}
+
+# A hosted runner's TMPDIR is long; a socket path or a wrapped line that fits under /var/tmp can
+# break there.
+stage_longtmp() {
+  local base="$gotmp/a-very-long-directory-name-to-imitate-a-runner-$$" rc=0
+  local tmp="$base/and-another-level-of-it"
+  mkdir -p "$tmp"
+  ci_run TMPDIR="$tmp" go test -count=1 ./cmd/jk ./internal/tui/... ./internal/transport/... || rc=$?
+  ci_run TMPDIR="$tmp" go test -count=1 -timeout 30m ./e2e -run 'Golden|OutputFlags|QuietPassingBuild' || rc=$?
+  rm -rf "$base"
+  return "$rc"
 }
 
 stage_selfhost() {
-  local senv lock=()
-  senv=$(suite_env) || return 1
+  local lock=()
   if [ -n "${JK_GATE_SELFHOST_LOCK:-}" ]; then lock=(flock "$JK_GATE_SELFHOST_LOCK"); fi
-  # shellcheck disable=SC2086
-  env $senv JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 "${lock[@]}" \
+  # shellcheck disable=SC2046 # one VAR=value per word is wanted
+  env $(cat "$seedenv") TMPDIR="$gotmp" JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 "${lock[@]}" \
     go test ./e2e -count=1 -run 'TestSelfHostJavaTree$' -v -timeout 40m
 }
 
@@ -156,33 +227,71 @@ stage_packtests() {
   JK_PACK_TEST_LOG="$logs/packtests-jk.log" scripts/ci/java-pack-tests.sh ${JK_GATE_PACKTESTS_FLAGS:-}
 }
 
+# run <name> <command...>: the command's output to <logs>/<name>.log, its exit status and wall time
+# to <logs>/<name>.status, and one line on stdout when it ends.
+run() {
+  local name=$1 start rc=0 wall extra
+  shift
+  start=$(date +%s)
+  "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$?
+  wall=$(($(date +%s) - start))
+  echo "$rc $wall" >"$logs/$name.status"
+  extra=$(grep -hE '^(guard|java-pack-tests): ' "$logs/$name.log" | tr '\n' ' ')
+  printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$name" "$rc" "$wall" "$(load)" "$extra"
+}
+
+lane() { local s; for s in "$@"; do selected "$s" && run "$s" "stage_$s"; done; return 0; }
+
+gate_start=$(date +%s)
 tree_before=$(git status --porcelain)
 echo "gate: tip $(git rev-parse --short HEAD), load $(load), $(date +%T), stages: ${stages[*]}"
 echo "gate: build home $home, logs $logs"
-failed=()
-for s in "${stages[@]}"; do
-  start=$(date +%s)
-  rc=0
-  "stage_$s" >"$logs/$s.log" 2>&1 </dev/null || rc=$?
-  extra=$(grep -hE '^(guard|java-pack-tests): ' "$logs/$s.log" | tr '\n' ' ')
-  printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$s" "$rc" "$(($(date +%s) - start))" "$(load)" "$extra"
-  if [ "$rc" -ne 0 ]; then
-    failed+=("$s")
-    # The log's tail, long enough to hold every failing test the pack suite names
-    # (java-pack-tests.sh), so a CI log names them without the runner's files.
-    n=$(sed -n '/^java-pack-tests: [0-9]* failing tests/,$p' "$logs/$s.log" | wc -l)
-    tail -n "$((n > 30 ? n : 30))" "$logs/$s.log" | sed "s/^/  $s| /"
-  fi
-done
+for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
+lane assemble
+if [ "${JK_GATE_SEED_SUITES:-}" = 1 ] && { selected suites || selected longtmp || selected selfhost; }; then
+  run seed make_seed
+  stop_engine
+fi
+lane guard packtests &
+lane checks &
+lane suites &
+lane longtmp &
+wait
+lane selfhost
 stop_engine
+rm -rf "$cibin"
+
+failed=()
+for s in seed "${all[@]}"; do
+  [ -f "$logs/$s.status" ] || continue
+  read -r rc _ <"$logs/$s.status"
+  [ "$rc" -eq 0 ] && continue
+  failed+=("$s")
+  # The log's tail, long enough to hold every failing test the pack suite names
+  # (java-pack-tests.sh), so a CI log names them without the runner's files.
+  n=$(sed -n '/^java-pack-tests: [0-9]* failing tests/,$p' "$logs/$s.log" | wc -l)
+  tail -n "$((n > 30 ? n : 30))" "$logs/$s.log" | sed "s/^/  $s| /"
+done
+# Every failing Go test and package, by stage.
+fails=$(for s in checks suites longtmp selfhost; do
+  [ -f "$logs/$s.log" ] && grep -hE '^[[:space:]]*--- FAIL: |^FAIL[[:space:]]' "$logs/$s.log" | sed "s/^[[:space:]]*/$s: /"
+done)
+if [ -n "$fails" ]; then
+  echo "gate: failing tests:"
+  printf '%s\n' "$fails" | awk '!seen[$0]++' | sed 's/^/  /'
+fi
+if [ -f "$logs/selfhost.log" ]; then
+  grep -hoE 'metric selfhost\.(cold|abi-edit)\.wall = .*' "$logs/selfhost.log" | sed 's/^/gate: /'
+fi
 tree_after=$(git status --porcelain)
 if [ "$tree_before" != "$tree_after" ]; then
   echo "gate: the gate changed the working tree:"
   git status --short | head -20
   failed+=(tree)
 fi
+total=$(($(date +%s) - gate_start))
 if [ ${#failed[@]} -gt 0 ]; then
-  echo "gate: FAILED: ${failed[*]} (logs in $logs)"
+  echo "gate: FAILED: ${failed[*]}, $total s (logs in $logs)"
   exit 1
 fi
-echo "gate: all passed, $(date +%T)"
+echo "gate: all passed, $total s, $(date +%T) (logs in $logs)"
