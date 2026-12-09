@@ -138,7 +138,7 @@ func (v *ProgressView) begin(p protocol.ProgressParams) {
 	switch v.mode {
 	case ProgressLive:
 		v.con.Begin()
-		v.region = term.NewRegion(consoleRaw{v.con}, term.ParkBelow, true).WithSize(v.size)
+		v.region = term.NewRegion(consoleRaw{v.con}, term.ParkInRow, true).WithSize(v.size)
 		v.con.Raw(term.HideCursor)
 	case ProgressPlain:
 		msg := p.Title

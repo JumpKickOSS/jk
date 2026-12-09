@@ -8,6 +8,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/term/vtscreen"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -107,6 +108,20 @@ func TestProgressViewModes(t *testing.T) {
 					}
 				}
 				v.Update(s)
+				if tc.mode == ProgressLive {
+					// The row stays on its one line, within the 60-column terminal, with the
+					// cursor on it: nothing wraps, and no empty line hangs under it.
+					vt := vtscreen.New(20, 60)
+					vt.MustWrite(strings.ReplaceAll(out.String(), "\n", "\r\n"))
+					for r := 2; r < 20; r++ {
+						if txt := strings.TrimSpace(vt.Text(r)); txt != "" {
+							t.Errorf("step %d: row %d shows %q:\n%s", i, r, txt, vt)
+						}
+					}
+					if s.Phase != protocol.PhaseDone && s.Phase != protocol.PhaseFailed && vt.Row != 1 {
+						t.Errorf("step %d: the cursor rests on row %d, not the progress row:\n%s", i, vt.Row, vt)
+					}
+				}
 			}
 			v.Close()
 			con.Close()
@@ -137,16 +152,6 @@ func TestProgressViewModes(t *testing.T) {
 			}
 			if tc.mode == ProgressSilent && got != "" {
 				t.Errorf("silent printed %q", got)
-			}
-			if tc.mode == ProgressLive {
-				// Every painted row fits the 60-column terminal.
-				for _, frame := range strings.Split(got, "\n") {
-					for _, row := range strings.Split(frame, "\r") {
-						if c := term.Columns(term.StripANSI(row)); c > 60 {
-							t.Errorf("a row of %d columns: %q", c, row)
-						}
-					}
-				}
 			}
 		})
 	}
