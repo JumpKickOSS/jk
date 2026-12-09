@@ -307,9 +307,15 @@ guard rules that guard nothing shipped (schema freeze, retired keys, coverage ba
 ratchets) and their baselines. 49 modules to 46, 7,282 tracked files to 4,813, 1.16M lines to 0.76M
 (main Java 601k to 396k). The pack's suite (`gate.sh packtests --rerun`): 17,872 tests in 104 s to
 11,333 in 63–64 s. `TestSelfHostJavaTree` on the workstation: cold 29.5 s to 23.0–23.5 s, ABI edit
-7.4 s to 6.2–6.9 s; no budget moved. `shared/toolchain-jdk` stays whole until the pack is shown
-never to install a JDK, and `RetiredKeys` stays (the parser refuses through it). The guards'
-population floors over the modules that shrank are recorded again at the measured sizes.
+7.4 s to 6.2–6.9 s; no budget moved. The guards' population floors over the modules that shrank
+are recorded again at the measured sizes. Follow-ups (branch `tk-java-tree`): `shared/toolchain-jdk`
+stays, since the pack host can install a JDK through it (`jk import` of a Gradle build no found JDK
+can run: `GradleModelQuery.installJdk` → `JdkEnsure.install`), but loses the 16 classes nothing
+reaches; `RetiredKeys` goes (a key an earlier jk read is an unknown key); the auditor's and
+publisher's plugin mains go (the pack host audits and publishes in process), with the plugin SDK's
+publish extension; the `file-size` and `method-size` rules go; the pinned jk quarantines nothing
+(`[test] quarantine = false`). 4,813 tracked files to 4,771, main Java 396k lines to 393k; the
+pack's suite 11,333 tests to 11,234 (68 s forced).
 
 **The gate's batch tier and the daily unit run, branch `tk-ci-scripts` (2026-12-09, JK-XS6Z7,
 JK-H988W, JK-84K1E).** `scripts/ci/gate.sh --tier batch` (once per batch of merges, quiet machine):
