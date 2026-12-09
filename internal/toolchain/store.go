@@ -51,7 +51,8 @@ type store struct {
 	root string
 	now  func() time.Time
 	sync func(dir string) error
-	// waiting, when set, is called as a caller of lock starts to wait for another holder.
+	// waiting, when set, is called as a caller of lock starts to wait for another holder
+	// (Config.Waiting).
 	waiting func()
 }
 

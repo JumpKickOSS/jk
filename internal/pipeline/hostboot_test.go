@@ -139,11 +139,15 @@ func newBootFixture(t *testing.T, entries []protocol.ToolchainCatalogEntry, file
 
 // retool gives the fixture's pipeline a store over the same root whose download attempts end
 // after stall without a byte.
-func (f *bootFixture) retool(t *testing.T, stall time.Duration) {
+func (f *bootFixture) retool(t *testing.T, stall time.Duration, edits ...func(*toolchain.Config)) {
 	t.Helper()
+	cfg := toolchain.Config{Sync: noSync, Root: f.p.tools.Root(), Retry: toolchain.RetryPolicy{Attempts: 3, Base: time.Millisecond},
+		StallTimeout: stall, Getenv: f.getenv}
+	for _, e := range edits {
+		e(&cfg)
+	}
 	var err error
-	if f.p.tools, err = toolchain.New(toolchain.Config{Sync: noSync, Root: f.p.tools.Root(), Retry: toolchain.RetryPolicy{Attempts: 3, Base: time.Millisecond},
-		StallTimeout: stall, Getenv: f.getenv}); err != nil {
+	if f.p.tools, err = toolchain.New(cfg); err != nil {
 		t.Fatal(err)
 	}
 	f.p.registerToolchains()
@@ -355,8 +359,18 @@ func TestHostToolchainBootstrapConcurrent(t *testing.T) {
 	t.Parallel()
 	good := fakeRuntime(t, "tar.gz", "3.4.1")
 	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "a.tar.gz", good)}, map[string][]byte{"a.tar.gz": good})
+	// The download goes on once another caller waits on the install lock: the others arrive while
+	// this one downloads.
+	waiting := make(chan struct{}, 64)
+	f.retool(t, time.Minute, func(c *toolchain.Config) {
+		c.Waiting = func() { waiting <- struct{}{} }
+	})
 	f.serve = func(w http.ResponseWriter, r *http.Request, b []byte) {
-		time.Sleep(200 * time.Millisecond) // the others arrive while this one downloads
+		select {
+		case <-waiting:
+		case <-time.After(10 * time.Second):
+			t.Error("no other caller waited on the install lock during the download")
+		}
 		http.ServeContent(w, r, "a", time.Unix(0, 0), bytes.NewReader(b))
 	}
 	var logged syncBuffer

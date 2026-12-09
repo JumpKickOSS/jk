@@ -50,6 +50,8 @@ type Config struct {
 	// Sync makes a finished tree durable before it is renamed into its install name. Default
 	// cas.SyncTree.
 	Sync func(dir string) error
+	// Waiting, when set, is told when an install finds its lock held and begins to wait (tests).
+	Waiting func()
 }
 
 // Progress is one step of an install.
@@ -133,7 +135,7 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.store = store{root: root, now: s.now, sync: cfg.Sync}
+	s.store = store{root: root, now: s.now, sync: cfg.Sync, waiting: cfg.Waiting}
 	if s.store.sync == nil {
 		s.store.sync = cas.SyncTree
 	}
