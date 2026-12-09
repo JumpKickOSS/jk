@@ -289,15 +289,15 @@ reads contents only, no job of `ci.yml` reads a secret, and every action is pinn
 stages of it. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
 conflict marker. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
 `target/gate/logs`) are reported as it ends, the failing tests are listed, and the gate fails when
-any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) runs first; then five
+any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) runs first; then four
 lanes side by side: `guard` (the build home's engine stopped first; `build-home.sh --stop` returns
 once it has exited); `checks`; `suites`
 (`go test ./e2e ./packs/java/...`); `longtmp` (the tests about temp-path length, `cmd/jk`,
 `internal/tui` and the e2e output goldens, under a long `TMPDIR` as on a
-hosted runner); `selfhost` (`TestSelfHostJavaTree`'s correctness legs, network on, under
+hosted runner). After the lanes, each alone: `packtests`, in the guard's engine (its tests carry their
+own time limits); then `selfhost` (`TestSelfHostJavaTree`'s correctness legs, network on, under
 `flock $JK_GATE_SELFHOST_LOCK` when set: the cold build, a no-op from the plan cache, a body edit
-compiling one member, an ABI edit compiling its dependents). `packtests` runs after the lanes,
-alone, in the guard's engine: its tests carry their own time limits. The gate judges no timing: run beside
+compiling one member, an ABI edit compiling its dependents). The gate judges no timing: run beside
 other work, a wall says nothing. The self-host walls and memory peaks are
 `scripts/ci/selfhost-perf.sh`'s, run once per batch of merges and before a release on a quiet
 machine: `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_PERF=1` (also the settled no-op and the no-op

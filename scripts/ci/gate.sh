@@ -7,11 +7,12 @@
 #
 #   scripts/ci/gate.sh [stage...]       default: every stage
 #
-# The stages run in three phases: assemble; then five lanes side by side (guard, checks, suites,
-# longtmp, selfhost); then packtests alone: the pack's Java suite holds tests with their own time
-# limits, which the suites' JVMs beside them ran out. No stage measures anything: the self-host
-# walls and memory, judged against e2e/perf-budgets.toml, want a quiet machine and are
-# scripts/ci/selfhost-perf.sh's, run once per batch of merges.
+# The stages run in three phases: assemble; then four lanes side by side (guard, checks, suites,
+# longtmp); then packtests and selfhost, each alone. The pack's Java suite holds tests with their
+# own time limits, which the suites' JVMs beside them ran out; selfhost builds the whole Java tree,
+# and beside the suites took 237 s for its 51 s and held them back by 100 s. No stage measures
+# anything: the self-host walls and memory, judged against e2e/perf-budgets.toml, want a quiet
+# machine and are scripts/ci/selfhost-perf.sh's, run once per batch of merges.
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              Java jk that packs/java/jvm/.jk/ci pins, in the private build home
@@ -260,9 +261,8 @@ lane guard &
 lane checks &
 lane suites &
 lane longtmp &
-lane selfhost &
 wait
-lane packtests
+lane packtests selfhost
 stop_engine
 rm -rf "$cibin"
 
