@@ -133,7 +133,7 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.store = store{root: root, now: s.now, sleep: sleepCtx, sync: cfg.Sync} // lock polling waits in real time
+	s.store = store{root: root, now: s.now, sync: cfg.Sync}
 	if s.store.sync == nil {
 		s.store.sync = cas.SyncTree
 	}

@@ -163,6 +163,69 @@ func TestInstallLockWaitHonoursContext(t *testing.T) {
 	}
 }
 
+// A waiter that gives up leaves nothing held: once the holder lets go, the lock is free again.
+func TestLockWaitGivenUpReleases(t *testing.T) {
+	s, _ := newSvc(t, linuxAMD, nil)
+	release, err := s.store.lock(context.Background(), "tool", "9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.store.waiting = cancel
+	if _, err := s.store.lock(ctx, "tool", "9"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	release()
+	time.Sleep(200 * time.Millisecond) // the abandoned wait takes the lock now, ahead of the check
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if r, ok := s.store.tryLockNow("tool", "9"); ok {
+			r()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the abandoned wait still holds the lock")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A waiter takes the lock as soon as the holder lets go, not at its next poll: the best of three
+// tries, each releasing 400 ms into the wait, wakes within 100 ms (a poll backing off to 250 ms
+// would wake about 160 ms late every time).
+func TestLockWaiterWakesOnRelease(t *testing.T) {
+	t.Parallel()
+	s, _ := newSvc(t, linuxAMD, nil)
+	best := time.Hour
+	for range 3 {
+		release, err := s.store.lock(context.Background(), "tool", "w")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waiting := make(chan struct{})
+		s.store.waiting = func() { close(waiting) }
+		got := make(chan time.Time, 1)
+		go func() {
+			r, err := s.store.lock(context.Background(), "tool", "w")
+			if err != nil {
+				t.Error(err)
+				got <- time.Time{}
+				return
+			}
+			got <- time.Now()
+			r()
+		}()
+		<-waiting
+		time.Sleep(400 * time.Millisecond)
+		released := time.Now()
+		release()
+		best = min(best, (<-got).Sub(released))
+	}
+	if best > 100*time.Millisecond {
+		t.Errorf("the waiter took the lock %s after its release", best)
+	}
+}
+
 func TestDownloadResumesWithinOneInstall(t *testing.T) {
 	srv := newServer(t)
 	data := toolArchive(t, "3.0.0")

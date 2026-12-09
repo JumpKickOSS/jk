@@ -25,4 +25,14 @@ func tryLock(f *os.File) (ok bool, err error) {
 	return err == nil, err
 }
 
+// lockWait takes an exclusive advisory lock on f, blocking until it is free.
+func lockWait(f *os.File) error {
+	for {
+		err := unix.Flock(int(f.Fd()), unix.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+}
+
 func unlock(f *os.File) { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN) }

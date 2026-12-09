@@ -48,10 +48,11 @@ type Marker struct {
 
 // store is the on-disk layout under the root; see the package doc.
 type store struct {
-	root  string
-	now   func() time.Time
-	sleep func(context.Context, time.Duration) error
-	sync  func(dir string) error
+	root string
+	now  func() time.Time
+	sync func(dir string) error
+	// waiting, when set, is called as a caller of lock starts to wait for another holder.
+	waiting func()
 }
 
 func (st *store) dir(kind, id string) string      { return filepath.Join(st.root, kind, id) }
@@ -73,8 +74,9 @@ func (st *store) mkdir(parts ...string) (string, error) {
 	return p, os.MkdirAll(p, 0o700)
 }
 
-// lock takes the cross-process lock of one install, waiting (polling, so ctx can end the wait)
-// while another process or goroutine holds it.
+// lock takes the cross-process lock of one install, blocking while another process or goroutine
+// holds it. The blocking call cannot be interrupted, so it runs on its own goroutine: when ctx
+// ends first, lock returns and that goroutine lets go of the lock as soon as it gets it.
 func (st *store) lock(ctx context.Context, kind, id string) (func(), error) {
 	dir, err := st.mkdir(locksDir, kind)
 	if err != nil {
@@ -84,21 +86,35 @@ func (st *store) lock(ctx context.Context, kind, id string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	wait := 10 * time.Millisecond
-	for {
-		ok, err := tryLock(f)
+	release := func() { unlock(f); f.Close() }
+	ok, err := tryLock(f)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if ok {
+		return release, nil
+	}
+	if st.waiting != nil {
+		st.waiting()
+	}
+	done := make(chan error, 1)
+	go func() { done <- lockWait(f) }()
+	select {
+	case err := <-done:
 		if err != nil {
 			f.Close()
 			return nil, err
 		}
-		if ok {
-			return func() { unlock(f); f.Close() }, nil
-		}
-		if err := st.sleep(ctx, wait); err != nil {
+		return release, nil
+	case <-ctx.Done():
+		go func() {
+			if <-done == nil {
+				unlock(f)
+			}
 			f.Close()
-			return nil, err
-		}
-		wait = min(wait*2, 250*time.Millisecond)
+		}()
+		return nil, ctx.Err()
 	}
 }
 

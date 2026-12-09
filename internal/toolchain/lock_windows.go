@@ -19,6 +19,11 @@ func tryLock(f *os.File) (bool, error) {
 	return err == nil, err
 }
 
+// lockWait takes an exclusive lock on f, blocking until it is free.
+func lockWait(f *os.File) error {
+	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, new(windows.Overlapped))
+}
+
 func unlock(f *os.File) {
 	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, new(windows.Overlapped))
 }
