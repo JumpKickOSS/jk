@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -479,28 +480,46 @@ func TestPlanCacheDigestInputsNeedReads(t *testing.T) {
 }
 
 // Stamps taken too close to the files' writes are re-read on every check until a check finds them
-// out of the window; then they are stamped afresh and checked by stat alone.
+// out of the window; then they are stamped afresh and checked by stat alone. The window is an hour
+// and the check's clock is moved past it: the files' change times are real and nothing waits.
 func TestStampSetRenewsRacyStamps(t *testing.T) {
-	defer setRacyWindow(200 * time.Millisecond)()
+	defer setRacyWindow(time.Hour)()
 	root := t.TempDir()
 	f := filepath.Join(root, "jk.toml")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st := newStampSet(time.Now(), "")
+	taken := time.Now()
+	st := newStampSet(taken, "")
 	if !st.addFile(f) || !st.addTree(root) {
 		t.Fatal("not stamped")
 	}
 	if !st.dirs[root].listed {
 		t.Fatal("a just-written directory is not listed")
 	}
+	clock := taken.Add(time.Hour - time.Second)
+	st.now = func() time.Time { return clock }
 	if ok, fresh := st.check(); !ok || fresh != nil {
 		t.Fatalf("inside the window: ok %v, renewed %v", ok, fresh != nil)
 	}
-	time.Sleep(300 * time.Millisecond)
+	// Written again with the same bytes: its stamp moves, its content vouches for it.
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now, _, err := fstamp.Stat(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock = taken.Add(time.Hour + time.Second)
 	ok, fresh := st.check()
 	if !ok || fresh == nil {
 		t.Fatalf("past the window: ok %v, renewed %v", ok, fresh != nil)
+	}
+	if fresh.files[f].stamp != now {
+		t.Fatal("the renewed set keeps the file's old stamp")
+	}
+	if !fresh.taken.Equal(clock) {
+		t.Fatalf("renewed set taken %v, want the check's clock %v", fresh.taken, clock)
 	}
 	if fresh.dirs[root].listed || fresh.files[f].stamp.Racy(fresh.taken, racyWin()) {
 		t.Fatal("the renewed set still re-reads")
@@ -516,34 +535,59 @@ func TestStampSetRenewsRacyStamps(t *testing.T) {
 // An answer stored with inputs written just before the plan read them (a tree copied or checked
 // out right before the build) is settled in the background once they leave the racy window, so the
 // next build's check is one stat per input and reads no content or listing again; an input that
-// moved meanwhile is not settled, and the next lookup misses.
+// moved meanwhile is not settled, and the next lookup misses. The settle runs when the test fires
+// its countdown, on a clock past the window.
 func TestPlanCacheSettlesRacyInputs(t *testing.T) {
-	defer setRacyWindow(150 * time.Millisecond)()
+	const win = time.Hour
+	defer setRacyWindow(win)()
 	root := t.TempDir()
 	f := filepath.Join(root, "jk.toml")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	past := func() time.Time { return time.Now().Add(win + time.Second) }
 	stamp := func() *stampSet {
 		st := newStampSet(time.Now(), "")
 		if !st.addFile(f) || !st.addTree(root) || !st.racy() {
 			t.Fatal("just-written inputs are not stamped as racy")
 		}
+		st.now = past
 		return st
 	}
-	pm := newPlanMemo()
-	pm.put("k", []byte("{}"), stamp(), time.Now())
-	settled := func() bool {
-		pm.mu.Lock()
-		defer pm.mu.Unlock()
-		return pm.stats.Settled > 0
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !settled() {
-		if time.Now().After(deadline) {
-			t.Fatal("the racy entry was never settled")
+	// memo is a plan memo whose settle countdowns are kept for the test to fire.
+	memo := func() (*planMemo, func() []func()) {
+		pm := newPlanMemo()
+		var mu sync.Mutex
+		var due []func()
+		pm.after = func(d time.Duration, f func()) *time.Timer {
+			if d < win {
+				t.Errorf("settle due after %s, inside the %s window", d, win)
+			}
+			mu.Lock()
+			due = append(due, f)
+			mu.Unlock()
+			return nil
 		}
-		time.Sleep(20 * time.Millisecond)
+		return pm, func() []func() {
+			mu.Lock()
+			defer mu.Unlock()
+			fs := due
+			due = nil
+			return fs
+		}
+	}
+	pm, taken := memo()
+	pm.put("k", []byte("{}"), stamp(), time.Now())
+	settles := taken()
+	if len(settles) != 1 {
+		t.Fatalf("%d settles due, want 1", len(settles))
+	}
+	settles[0]()
+	if pm.stats.Settled != 1 {
+		t.Fatal("the racy entry was not settled")
+	}
+	if more := taken(); len(more) != 0 {
+		t.Fatalf("a settled entry is settled again (%d due)", len(more))
 	}
 	pm.mu.Lock()
 	st := pm.entries["k"].stamps
@@ -562,12 +606,14 @@ func TestPlanCacheSettlesRacyInputs(t *testing.T) {
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pm2 := newPlanMemo()
+	pm2, taken2 := memo()
 	pm2.put("k", []byte("{}"), stamp(), time.Now())
 	if err := os.WriteFile(f, []byte("y"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(400 * time.Millisecond)
+	for _, settle := range taken2() {
+		settle()
+	}
 	pm2.mu.Lock()
 	n := pm2.stats.Settled
 	pm2.mu.Unlock()

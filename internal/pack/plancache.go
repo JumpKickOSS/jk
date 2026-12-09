@@ -70,6 +70,8 @@ type planMemo struct {
 	entries map[string]*memoEntry
 	stats   PlanCacheStats
 	idents  map[string]string // pack -> its identity as the last plan took it (test/collect's keys)
+	// after starts a settle's countdown; time.AfterFunc. Tests run the settle when they choose.
+	after func(time.Duration, func()) *time.Timer
 }
 
 type memoEntry struct {
@@ -79,7 +81,7 @@ type memoEntry struct {
 }
 
 func newPlanMemo() *planMemo {
-	return &planMemo{entries: map[string]*memoEntry{}, idents: map[string]string{}}
+	return &planMemo{entries: map[string]*memoEntry{}, idents: map[string]string{}, after: time.AfterFunc}
 }
 
 // get returns the stored answer under key when its stamps still hold; a stale entry is dropped.
@@ -160,7 +162,7 @@ const settleTries = 3
 // build's path, instead of by that build. An input that moved is left for get to find.
 func (pm *planMemo) settleLater(key string, e *memoEntry, tries int) {
 	w := e.stamps.settleAfter()
-	time.AfterFunc(w+w/8+10*time.Millisecond, func() {
+	pm.after(w+w/8+10*time.Millisecond, func() {
 		pm.mu.Lock()
 		st := e.stamps
 		live := pm.entries[key] == e
@@ -648,6 +650,9 @@ type stampSet struct {
 	copies map[string]copyStamp
 	// listed are the directories stamped as a listing alone: a tree over one still walks below it.
 	listed map[string]bool
+	// now is the clock a check compares the entries' change times with; time.Now. Tests move it
+	// past the racy window instead of waiting it out.
+	now func() time.Time
 }
 
 type copyStamp struct {
@@ -708,7 +713,7 @@ func (s *stampSet) settleAfter() time.Duration {
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
-	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, listed: map[string]bool{}}
+	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, listed: map[string]bool{}, now: time.Now}
 }
 
 // addDecl stamps the declared files and trees for every directory; false when one cannot be.
@@ -1041,11 +1046,11 @@ func (s *stampSet) holds() bool {
 // that entry has since left the racy window, a fresh set stamped from what it just verified, so
 // the next check is one stat per entry again. The fresh set is nil when nothing was re-read.
 func (s *stampSet) check() (bool, *stampSet) {
-	now := time.Now()
+	now := s.now()
 	var fresh *stampSet
 	renew := func() *stampSet {
 		if fresh == nil {
-			fresh = &stampSet{taken: now, window: s.window, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), copies: maps.Clone(s.copies)}
+			fresh = &stampSet{taken: now, window: s.window, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), copies: maps.Clone(s.copies), now: s.now}
 		}
 		return fresh
 	}
