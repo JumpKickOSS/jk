@@ -671,12 +671,44 @@ func TestSilentStartIsNotQuiet(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := h.config(Spec{})
-	c.quiet = 200 * time.Millisecond
+	c.quiet = 5 * time.Second
+	// The session's clock is the test's: it stands still until the app has started, then jumps
+	// past the quiet time (short of SilentFactor times it and of the ready timeout). Each reading is
+	// counted, so the test knows the readiness check has judged the silent app at the later time.
+	var clock struct {
+		sync.Mutex
+		at    time.Time
+		reads int
+	}
+	clock.at = time.Now()
+	c.now = func() time.Time {
+		clock.Lock()
+		defer clock.Unlock()
+		clock.reads++
+		return clock.at
+	}
+	reads := func() int {
+		clock.Lock()
+		defer clock.Unlock()
+		return clock.reads
+	}
 	done := run(h, ctx, c)
 	<-h.built
 	h.builds <- BuildResult{Program: program()}
 	h.waitFor("the app", func() bool { return h.proc("the app", 0) != nil })
-	time.Sleep(2 * c.quiet)
+	h.waitFor("the app's start time", func() bool { return reads() >= 1 }) // its first reading
+	clock.Lock()
+	clock.at = clock.at.Add(2 * c.quiet)
+	from := clock.reads
+	clock.Unlock()
+	// Three readings at the later time: one of the first two judged the app (the check reads the
+	// clock once or twice a round) and a round followed it, so that judgement was "not started".
+	h.waitFor("the readiness check at the later time", func() bool {
+		return reads() >= from+3 || h.count(protocol.EvDevReady) > 0
+	})
+	if h.count(protocol.EvDevReady) != 0 {
+		t.Fatal("a silent app past the quiet time was read as started")
+	}
 	h.proc("the app", 0).say(fmt.Sprintf("listening on 127.0.0.1:%d", port))
 	h.waitFor("dev-ready", func() bool { return h.count(protocol.EvDevReady) == 1 })
 	h.mu.Lock()

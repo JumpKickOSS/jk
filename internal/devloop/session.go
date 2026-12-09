@@ -117,6 +117,7 @@ type Config struct {
 	AppGrace, SidecarGrace time.Duration
 	// Clock hooks for tests.
 	after      func(time.Duration) <-chan time.Time
+	now        func() time.Time                                // time.Now: a process's start and lines, its readiness
 	quiet      time.Duration                                   // QuietReady
 	lookup     func(port int, owners bool) ([]listener, error) // listeners
 	every      time.Duration                                   // probeEvery
@@ -164,6 +165,7 @@ type running struct {
 	release func()
 	pattern *regexp.Regexp
 	matched chan struct{}
+	now     func() time.Time // the session's clock
 
 	mu    sync.Mutex
 	lines []string
@@ -178,7 +180,7 @@ func (r *running) line(l string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lines = append(r.lines, l)
-	r.last = time.Now()
+	r.last = r.now()
 	if p := LoggedPort([]string{l}); p > 0 {
 		r.port = p
 	}
@@ -232,6 +234,9 @@ func Run(ctx context.Context, c Config) error {
 	}
 	if c.after == nil {
 		c.after = time.After
+	}
+	if c.now == nil {
+		c.now = time.Now
 	}
 	if c.quiet <= 0 {
 		c.quiet = QuietReady
