@@ -10477,3 +10477,29 @@ takes 36.1 s on average against 35.1 (+1.0 s, 3 %) and 180 s of tree CPU against
 overlapping (34.0–36.8 against 35.1–36.6). A small cost, not noise-proof either way; the
 likely place is the graph reading each test compile's report from the cache record instead of a
 file under `target/`.
+
+## Branch `gate-selfhost`: self-host correctness in the merge gate, its timings once per batch (2026-12-09, gate plan item 12)
+
+`TestSelfHostJavaTree` has two modes. By default (`JK_E2E_SELFHOST=1`, the gate's `selfhost`
+stage, now a lane beside the others) it runs the correctness legs and records no metric: the
+translator's rewrite, the lock, the cold build `-S` with its outputs and no tests' JDK, the warm
+no-op from the plan cache, the body edit compiling `shared/host` alone, the ABI edit compiling at
+least 40 members. With `JK_E2E_SELFHOST_PERF=1` (`scripts/ci/selfhost-perf.sh`, and CI's self-host
+job) it also runs the settled no-op (3 s later), the forced 15 s host idle-out, the no-op and body
+edit after it, and records every step's wall and peaks for `e2e/perfgate`. The plan cache after an
+idle-out stays proven per merge by `TestJavaPlanCacheAfterIdleOut` in the suites.
+
+The stage alone, `scripts/ci/gate.sh selfhost` on the workstation, one run each, back to back
+under the heavy lock: before (origin/main's test and gate) 74 s at load 6.3; after 51 s at load
+5.3; the mutated run below 45 s. Inside the merge gate it now runs beside the suites, off the
+critical path.
+
+The performance run on `64a8c6a7` (`selfhost-perf.sh origin/main~6`, load 5.7 at its start, 68 s;
+every budget ok against the real budgets file): cold 30.45 s and 2,207 MiB tree peak, no-op
+0.13 s, body edit 0.22 s, body edit after the idle-out 1.37 s, ABI edit 8.18 s and 1,453 MiB.
+
+Proofs. The interface token of an action input made constant (`internal/pack/exec.go`, `token =
+"interface:"`): the gate's stage fails, "an ABI edit in shared/host recompiled 1 members, want most
+of the tree". `selfhost.noop.wall`'s max lowered to 0.01 s in a copy of the budgets
+(`JK_PERF_BUDGETS`): the batch run fails "over budget by 1172.3%" and ends "FAILED over
+275a1141..64a8c6a7, 8 commits: the regression is among these commits".
