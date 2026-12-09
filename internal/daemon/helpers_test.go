@@ -213,3 +213,132 @@ func checkStream(t *testing.T, evs []protocol.JobEvent, origin string) {
 		t.Fatalf("last event is %s", evs[len(evs)-1].Header().Type)
 	}
 }
+
+// fakeClock stands in for the daemon's countdowns (Config.afterFunc): nothing fires until the test
+// fires it, and every countdown started is sent on armed.
+type fakeClock struct {
+	mu     sync.Mutex
+	timers []*fakeTimer
+	armed  chan *fakeTimer
+}
+
+type fakeTimer struct {
+	c       *fakeClock
+	d       time.Duration
+	f       func()
+	stopped bool
+	fired   bool
+}
+
+func newFakeClock() *fakeClock { return &fakeClock{armed: make(chan *fakeTimer, 64)} }
+
+func (c *fakeClock) afterFunc(d time.Duration, f func()) stopper {
+	t := &fakeTimer{c: c, d: d, f: f}
+	c.mu.Lock()
+	c.timers = append(c.timers, t)
+	c.mu.Unlock()
+	c.armed <- t
+	return t
+}
+
+func (t *fakeTimer) Stop() bool {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	was := !t.stopped && !t.fired
+	t.stopped = true
+	return was
+}
+
+// live reports whether the countdown is neither stopped nor fired.
+func (t *fakeTimer) live() bool {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	return !t.stopped && !t.fired
+}
+
+// fire runs the countdown's function now, as a timer whose Stop came too late would.
+func (t *fakeTimer) fire() {
+	t.c.mu.Lock()
+	t.fired = true
+	t.c.mu.Unlock()
+	t.f()
+}
+
+// fireAll fires every countdown started so far, stopped ones included: what each guards against a
+// stale firing is then proven.
+func (c *fakeClock) fireAll() {
+	c.mu.Lock()
+	ts := append([]*fakeTimer(nil), c.timers...)
+	c.mu.Unlock()
+	for _, t := range ts {
+		t.fire()
+	}
+}
+
+// anyLive reports whether a countdown is running.
+func (c *fakeClock) anyLive() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, t := range c.timers {
+		if !t.stopped && !t.fired {
+			return true
+		}
+	}
+	return false
+}
+
+// nextArmed waits for the next countdown the daemon starts.
+func (c *fakeClock) nextArmed(t *testing.T) *fakeTimer {
+	t.Helper()
+	select {
+	case ft := <-c.armed:
+		return ft
+	case <-time.After(5 * time.Second):
+		t.Fatal("no countdown started")
+		return nil
+	}
+}
+
+// sessions counts the daemon's connections.
+func (h *harness) sessions() int {
+	h.d.mu.Lock()
+	defer h.d.mu.Unlock()
+	return len(h.d.sessions)
+}
+
+// waitSessions waits until the daemon holds n connections.
+func (h *harness) waitSessions(n int) {
+	h.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); h.sessions() != n; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			h.t.Fatalf("sessions = %d, want %d", h.sessions(), n)
+		}
+	}
+}
+
+// blockingRunner runs every job until release is closed or the job is cancelled; started gets
+// each job as it begins.
+func blockingRunner(started chan<- int64, release <-chan struct{}) JobRunner {
+	return RunnerFunc(func(ctx context.Context, j *Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+		started <- j.ID
+		select {
+		case <-release:
+			return protocol.JobOutcome{}, nil
+		case <-ctx.Done():
+			return protocol.JobOutcome{Status: protocol.JobCancelled}, nil
+		}
+	})
+}
+
+// recv takes one value from ch, failing the test after five seconds.
+func recv[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no %s", what)
+		var zero T
+		return zero
+	}
+}

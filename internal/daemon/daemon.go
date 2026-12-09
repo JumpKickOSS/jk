@@ -100,7 +100,16 @@ type Config struct {
 	LogPath string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+
+	// afterFunc starts the idle countdown and a drain's deadline; nil means time.AfterFunc.
+	// Tests pass a clock they drive.
+	afterFunc func(time.Duration, func()) stopper
 }
+
+// stopper is a countdown afterFunc started; *time.Timer is one.
+type stopper interface{ Stop() bool }
+
+func realAfterFunc(d time.Duration, f func()) stopper { return time.AfterFunc(d, f) }
 
 // Daemon serves the client contract on one listener.
 type Daemon struct {
@@ -118,7 +127,7 @@ type Daemon struct {
 	settledBytes int64   // what the settled jobs kept hold (Job.heldBytes)
 	nextJob      int64
 	liveJobs     int
-	idleTimer    *time.Timer
+	idleTimer    stopper
 	idleGen      int64
 
 	maintTimer  *time.Timer
@@ -168,6 +177,9 @@ func New(cfg Config) (*Daemon, error) {
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.afterFunc == nil {
+		cfg.afterFunc = realAfterFunc
 	}
 	log := cfg.Logger
 	if log == nil {
@@ -295,15 +307,11 @@ func (d *Daemon) drain(deadline time.Duration) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
-		var dl <-chan time.Time
 		if deadline > 0 {
-			t := time.NewTimer(deadline)
+			t := d.cfg.afterFunc(deadline, d.force)
 			defer t.Stop()
-			dl = t.C
 		}
 		select {
-		case <-dl:
-			d.force()
 		case <-d.forced:
 		case <-ctx.Done():
 			return
@@ -364,7 +372,7 @@ func (d *Daemon) armIdleLocked() {
 	if d.idleTimer != nil {
 		d.idleTimer.Stop()
 	}
-	d.idleTimer = time.AfterFunc(d.cfg.IdleTimeout, func() {
+	d.idleTimer = d.cfg.afterFunc(d.cfg.IdleTimeout, func() {
 		d.mu.Lock()
 		still := gen == d.idleGen && len(d.sessions) == 0 && d.liveJobs == 0
 		d.mu.Unlock()

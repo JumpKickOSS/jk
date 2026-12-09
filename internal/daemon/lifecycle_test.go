@@ -194,6 +194,8 @@ func TestDrainLetsJobsFinishAndFreesTheHome(t *testing.T) {
 	}
 }
 
+// The countdowns run on a clock the test drives, and the jobs run until the test releases them:
+// nothing here waits on real time.
 func TestShutdownWaitAndForce(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -206,29 +208,59 @@ func TestShutdownWaitAndForce(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := startDaemon(t, nil)
+			clock := newFakeClock()
+			started := make(chan int64, 1)
+			release := make(chan struct{})
+			h := startDaemon(t, func(c *Config) {
+				c.afterFunc = clock.afterFunc
+				c.Runner = blockingRunner(started, release)
+			})
 			c := h.dial()
-			args := SelftestArgs{Steps: 1, Block: true}
-			if tt.want == protocol.JobSucceeded {
-				args = SelftestArgs{Steps: 1, StepMs: 200}
-			}
 			watch := h.dial()
-			job := call[protocol.JobOutcome](t, c, "job/submit", selftest("f", args, true)).Job
+			job := call[protocol.JobOutcome](t, c, "job/submit", protocol.SubmitParams{Origin: "f", Verb: "build", Dir: "/work/app", Detach: true}).Job
 			attached := make(chan protocol.JobOutcome, 1)
 			go func() {
 				var o protocol.JobOutcome
 				_ = watch.conn.Call(context.Background(), "job/attach", protocol.AttachParams{Job: job}, &o)
 				attached <- o
 			}()
-			watch.waitEvent(t, job, ofType(protocol.EvStepStarted))
-			res := call[protocol.ShutdownResult](t, c, "daemon/shutdown", tt.params)
+			recv(t, started, "job start")
+			// The attach waiting for the outcome has reached the daemon: it streams the job's events.
+			watch.waitEvent(t, job, ofType(protocol.EvJobStarted))
+			shut := make(chan protocol.ShutdownResult, 1)
+			go func() {
+				res, err := rpc.CallResult[protocol.ShutdownResult](context.Background(), c.conn, "daemon/shutdown", tt.params)
+				if err != nil {
+					t.Errorf("daemon/shutdown: %v", err)
+				}
+				shut <- res
+			}()
+			switch {
+			case tt.params.DeadlineMs > 0:
+				dl := clock.nextArmed(t)
+				if dl.d != time.Duration(tt.params.DeadlineMs)*time.Millisecond {
+					t.Fatalf("drain deadline %s, want %dms", dl.d, tt.params.DeadlineMs)
+				}
+				dl.fire()
+			case tt.want == protocol.JobSucceeded:
+				// The waited drain holds its answer while the job runs: release the job once the stop
+				// has begun.
+				recv(t, h.d.Stopping(), "stop")
+				select {
+				case res := <-shut:
+					t.Fatalf("waited shutdown answered %+v before its job settled", res)
+				default:
+				}
+				close(release)
+			}
+			res := recv(t, shut, "shutdown answer")
 			if !res.Draining {
 				t.Fatalf("shutdown %+v", res)
 			}
 			if tt.params.Wait && res.Jobs != 0 {
 				t.Fatalf("waited shutdown reports %d jobs", res.Jobs)
 			}
-			if out := <-attached; out.Status != tt.want {
+			if out := recv(t, attached, "job outcome"); out.Status != tt.want {
 				t.Fatalf("job outcome %+v, want %s", out, tt.want)
 			}
 			h.waitDone(5 * time.Second)
@@ -248,13 +280,27 @@ func TestBadShutdownMode(t *testing.T) {
 	}
 }
 
+// A running job keeps the daemon alive with no client connected; the countdown starts when it
+// settles. The clock is the test's.
 func TestIdleExit(t *testing.T) {
-	h := startDaemon(t, func(c *Config) { c.IdleTimeout = 150 * time.Millisecond })
+	clock := newFakeClock()
+	started := make(chan int64, 1)
+	release := make(chan struct{})
+	h := startDaemon(t, func(c *Config) {
+		c.IdleTimeout = time.Hour
+		c.afterFunc = clock.afterFunc
+		c.Runner = blockingRunner(started, release)
+	})
 	c := h.dial()
-	// A connected client keeps it alive past the timeout, and so does a running job.
-	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("i", SelftestArgs{Steps: 1, StepMs: 400}, true)).Job
+	job := call[protocol.JobOutcome](t, c, "job/submit", protocol.SubmitParams{Origin: "i", Verb: "build", Dir: "/work/app", Detach: true}).Job
+	recv(t, started, "job start")
 	c.conn.Close()
-	time.Sleep(300 * time.Millisecond)
+	h.waitSessions(0)
+	if clock.anyLive() {
+		t.Fatal("an idle countdown runs while a job does")
+	}
+	// Every countdown started so far fires, as stale timers would: none may stop the daemon.
+	clock.fireAll()
 	select {
 	case <-h.d.Stopping():
 		t.Fatal("stopped while a job ran")
@@ -263,22 +309,46 @@ func TestIdleExit(t *testing.T) {
 	if _, done := h.d.job(job).Outcome(); done {
 		t.Fatal("job finished too early for this test")
 	}
+	// Drain what was armed before the job (the countdown at start).
+	for len(clock.armed) > 0 {
+		<-clock.armed
+	}
+	close(release)
+	idle := clock.nextArmed(t)
+	if idle.d != time.Hour {
+		t.Fatalf("idle countdown %s, want 1h", idle.d)
+	}
+	idle.fire()
 	h.waitDone(3 * time.Second)
 }
 
+// A connection stops the countdown and its close starts a fresh one; a countdown that fires after
+// it was stopped changes nothing.
 func TestIdleTimerRearms(t *testing.T) {
-	h := startDaemon(t, func(c *Config) { c.IdleTimeout = 200 * time.Millisecond })
+	clock := newFakeClock()
+	h := startDaemon(t, func(c *Config) {
+		c.IdleTimeout = time.Hour
+		c.afterFunc = clock.afterFunc
+	})
+	armed := clock.nextArmed(t) // at start: nothing connected
 	for range 3 {
 		c := h.dial()
-		time.Sleep(250 * time.Millisecond)
+		if armed.live() {
+			t.Fatal("a connection left the idle countdown running")
+		}
+		clock.fireAll()
 		select {
 		case <-h.d.Stopping():
 			t.Fatal("stopped while a client was connected")
 		default:
 		}
 		c.conn.Close()
-		time.Sleep(50 * time.Millisecond)
+		armed = clock.nextArmed(t)
+		if armed.d != time.Hour {
+			t.Fatalf("idle countdown %s, want 1h", armed.d)
+		}
 	}
+	armed.fire()
 	h.waitDone(3 * time.Second)
 }
 
