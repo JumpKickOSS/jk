@@ -298,6 +298,20 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**The merge tier runs what a change reaches, branch `gate-affected` (2026-12-09).**
+`scripts/ci/affected.sh` maps a change's paths to the gate's stages (unknown path, `go.mod` or the
+gate itself: everything); `gate.sh`'s merge tier runs only those unless `--all`, prints its choice
+and every skipped stage with the reason, and says how many merges landed since the last passing
+batch run (recorded in `JK_GATE_STATE`; a warning past five). `scripts/ci/affected-test.sh`, a
+`checks.sh` step, holds the map to the last 20 merges and seven made-up changes and to what each
+stage's tests reach (`go list -deps -test`); it found that `web/` reaches the Windows unit lane
+(the packages embedding the dashboard). Of the last 20 merges: 1 needed `checks` alone, 8 all but
+`guard` and `packtests`, 4 all but `windows`, 7 everything (the gate's own scripts or `go.mod`).
+Merge-tier walls at load 36–44: docs-only 80 s (`checks` alone), web-only 64 s (`checks` 21 s,
+`windows` 63 s); every stage takes 5.5–6.5 min in today's gates (assemble and seed about 30 s, the
+lanes as long as `suites`, 230–260 s, then `packtests` 13–75 s and `selfhost` 40–53 s), so a Go
+change saves only `packtests`' replay and a Java-tree change nothing. Proof: dropping `suites` from `internal/pack`'s rule fails the table and the reach check.
+
 **The Go suites in a runner-shaped sandbox, branch `gate-sandbox` (2026-12-09).** `gate.sh`'s
 `suites` and `longtmp` run inside `scripts/ci/sandbox.sh` (bubblewrap: host name `runner-x1`, an
 empty `HOME` and `XDG_RUNTIME_DIR`, only the checkout, Go, the JDK, Node, Maven and the build home

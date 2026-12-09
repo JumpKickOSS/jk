@@ -290,8 +290,24 @@ reads contents only, no job of `ci.yml` reads a secret, and every action is pinn
 
 ### The merge gate
 
-`scripts/ci/gate.sh [--tier merge|batch] [stage...]` is what a branch passes before it lands on
-`main` (the merge tier, the default); CI runs single stages of it. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
+`scripts/ci/gate.sh [--tier merge|batch] [--all] [stage...]` is what a branch passes before it
+lands on `main` (the merge tier, the default); CI runs single stages of it. The merge tier runs
+only the stages the change reaches: `scripts/ci/affected.sh` maps the files that differ from the
+merge base with `JK_GATE_BASE` (default `origin/main`), committed or not, to stages by path
+(documents → `checks`, whose unit tests replay from Go's test cache but for those that read the
+changed file; `web/` → `checks` and `windows`; the Java tree → everything but `windows`; Go code
+under `internal/`, `cmd/`, `protocol/` and the hosted packs → everything but `guard` and
+`packtests`; `e2e/` → everything but those and `windows`; a path the map does not name, `go.mod`,
+or the gate itself → everything; a stage that runs against the pack brings `assemble`). The gate
+prints what it chose and for which file, and lists every stage it skipped with its reason at the
+end; `--all` runs every stage. `scripts/ci/affected-test.sh` (a step of `checks.sh`) holds the
+map to a table of the last twenty merges and a few made-up changes, and checks that each choice
+includes every stage whose tests reach one of the change's files (`go list -deps -test`: the
+files compiled or embedded, and the tested packages' `testdata`). This is the one place the gate
+trades proof for time; the batch tier runs every stage, always, and a passing batch run of the
+whole tier records its tip in `JK_GATE_STATE` (`last-batch`); every merge-tier run then says how
+many merges (runs of commits landed within a minute of each other) reached `JK_GATE_BASE` since,
+and warns past five. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
 conflict marker. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
 `target/gate/logs`) are reported as it ends, the failing tests are listed, and the gate fails when
 any stage or the working tree changed; a selected stage that could not run is listed with its

@@ -27,7 +27,8 @@ scripts/ci/checks.sh     # gofmt, vet (also GOOS=windows and darwin), go test -r
                          # dashboard's node suites
 scripts/ci/units.sh      # every package but e2e without -short and without the race detector
 scripts/ci/gate.sh       # the merge gate: the Java pack, its guard and suites, checks.sh, the e2e
-                         # suite, the Windows unit lane, the self-host build's correctness legs
+                         # suite, the Windows unit lane, the self-host build's correctness legs;
+                         # only those the change reaches (scripts/ci/affected.sh), --all for all
 scripts/ci/gate.sh --tier batch  # once per batch of merges, on a quiet machine: also units.sh, the
                          # slow tests, the Windows e2e lane, the pack's suite with --rerun,
                          # starved.sh, and selfhost-perf.sh in place of the self-host stage
