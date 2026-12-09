@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -25,8 +26,13 @@ func TestOpen(t *testing.T) {
 	})
 	// The climb stops above the fixture: a manifest above the temporary directory (a Windows test host's
 	// C:\Users\<user>\package.json) made "examples" and "." members of a project there (JK-JX8T4).
-	opts := LocateOptions{Load: LoadOptions{Claims: testClaims(t)}, Ceilings: []string{filepath.Dir(top)}}
 	if err := os.WriteFile(filepath.Join(filepath.Dir(top), "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// testClaims has a glob that places a project (*.csproj), so the climb lists each directory;
+	// without it the climb stats plain names.
+	plain, err := NewClaims([]string{"lint"}, slices.DeleteFunc(testClaims(t).Packs(), func(p PackClaim) bool { return p.Pack == "dotnet" })...)
+	if err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -44,23 +50,29 @@ func TestOpen(t *testing.T) {
 		{"examples", "", "", ".", false},
 		{".", "", "", ".", false},
 	}
-	for _, c := range cases {
-		t.Run(c.start, func(t *testing.T) {
-			w, loc, err := Open(filepath.Join(top, c.start), opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			rel := func(p string) string {
-				if p == "" {
-					return ""
+	for _, claims := range []struct {
+		name string
+		c    *Claims
+	}{{"listing", testClaims(t)}, {"stats", plain}} {
+		opts := LocateOptions{Load: LoadOptions{Claims: claims.c}, Ceilings: []string{filepath.Dir(top)}}
+		for _, c := range cases {
+			t.Run(claims.name+"/"+c.start, func(t *testing.T) {
+				w, loc, err := Open(filepath.Join(top, c.start), opts)
+				if err != nil {
+					t.Fatal(err)
 				}
-				r, _ := filepath.Rel(top, p)
-				return filepath.ToSlash(r)
-			}
-			if rel(loc.Root) != c.root || loc.Member != c.member || rel(loc.Group) != c.group || (w != nil) != c.wantWorkspace {
-				t.Fatalf("got root %q member %q group %q ws %v; want %q %q %q %v", rel(loc.Root), loc.Member, rel(loc.Group), w != nil, c.root, c.member, c.group, c.wantWorkspace)
-			}
-		})
+				rel := func(p string) string {
+					if p == "" {
+						return ""
+					}
+					r, _ := filepath.Rel(top, p)
+					return filepath.ToSlash(r)
+				}
+				if rel(loc.Root) != c.root || loc.Member != c.member || rel(loc.Group) != c.group || (w != nil) != c.wantWorkspace {
+					t.Fatalf("got root %q member %q group %q ws %v; want %q %q %q %v", rel(loc.Root), loc.Member, rel(loc.Group), w != nil, c.root, c.member, c.group, c.wantWorkspace)
+				}
+			})
+		}
 	}
 }
 

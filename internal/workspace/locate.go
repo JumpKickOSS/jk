@@ -87,10 +87,10 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 	// go.work) and every group root.
 	var project, wsRoot, nativeRoot string
 	var groups []string
-	lister := newDirLister()
+	probe := newClimbProbe(claims)
 	ask := opts.Load.NativeMembers != nil
 	for dir := abs; dir != ""; dir = above(dir, opts.Ceilings) {
-		names := lister.names(dir)
+		names := probe.names(dir)
 		hasManifest := slices.Contains(names, ManifestName)
 		kind := ""
 		if hasManifest {
@@ -200,6 +200,53 @@ func within(dir, base string) bool {
 
 // hasMarker reports whether names (one directory's entries) hold a file that makes the directory
 // a pack's member: a truth or marker file, or a build file where no jk.toml is.
+// climbProbe finds the names in a directory that Open's climb asks about: the manifest and the
+// native files whose roles place a project or a native workspace root. When every one is a plain
+// name it stats them, so an ancestor with thousands of entries costs a few stats, not a listing;
+// a glob among them makes it list the directory.
+type climbProbe struct {
+	literal []string
+	list    bool
+}
+
+func newClimbProbe(c *Claims) climbProbe {
+	p := climbProbe{literal: []string{ManifestName}}
+	for _, pk := range c.packs {
+		for _, nf := range pk.NativeFiles {
+			switch nf.Role {
+			case RoleMarker, RoleTruth, RoleBuild, RoleWorkspace:
+			default:
+				continue
+			}
+			if strings.ContainsAny(nf.Pattern, `*?[\`) {
+				p.list = true
+			} else if !slices.Contains(p.literal, nf.Pattern) {
+				p.literal = append(p.literal, nf.Pattern)
+			}
+		}
+	}
+	return p
+}
+
+// names is those of dir's entries the climb asks about (all of them when it lists).
+func (p climbProbe) names(dir string) []string {
+	if p.list {
+		es, _ := os.ReadDir(dir)
+		out := make([]string, len(es))
+		for i, e := range es {
+			out[i] = e.Name()
+		}
+		return out
+	}
+	var out []string
+	for _, n := range p.literal {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func hasMarker(c *Claims, names []string) bool {
 	manifest := slices.Contains(names, ManifestName)
 	for _, m := range c.matchNative(names) {
