@@ -654,7 +654,7 @@ templates are written in jkd's format and the importer renders it (branch `rewri
 login|logout|list` write jkd's credential store (`creds.Record`, owner-only, the secret on stdin);
 `TestJavaShip` publishes with a login stored that way. Measured (load 8, one series each): a warm
 `jk new -t app` 0.25–0.29 s against the Java jk's 0.44 s; 0.8 s from no daemon. Tests:
-`TestJavaNew`, `TestJavaImport`, `TestRepoLogin`. Not done: no interactive form (flags and the
+`TestJavaNew`, `TestJavaImport`, `TestRepoVerbs`. Not done: no interactive form (flags and the
 template's defaults answer, as the old client without a terminal), no `--frontend` or Node
 projects; an import's pins are not raised against a solve (a Gradle import runs since branch `ide-imp`, its Gradle
 download through jkd's fetch since branch `solid`); `repo login <id>` needs `--url` unless the id is a host; no device-flow `jk
@@ -1090,10 +1090,7 @@ worker C4, 2026-11-28).** Done, each with tests that failed before, run through 
   `ide`, `GET /api/project/model?dir=&view=` (the pack's `jdt` view, jk's `ProjectModelJson`, for the
   VS Code extension) and `jk bsp` (`internal/bsp`: a neutral BSP 2.1 server relaying the answers jk's
   own BSP builders make, `BspAnswers`; compile and test are jkd jobs whose diagnostics it publishes
-  and clears). On `javatrio` the model matches the Java-only jk's field by field
-  (`TestJavaIdeMatchesOldModel`, the old model checked in), and the IntelliJ plugin's own
-  `JkProjectGraph` builds the same project from both (`TestJavaIdeIntellijGraph`, opt-in) except two
-  lombok rows the old one's workspace-wide lock adds to modules that do not declare it. The IDE's
+  and clears). `TestJavaIde` holds the model the IDE plugins read. The IDE's
   SDKs point at the JDKs jkd bound through pointers in the pack's directory, not `~/.jdks`. The pack's
   lib directory grew from 57 to 60 MB (jk-ide, jk-cli and its terminal for `BspAnswers`). Not done:
   provided jars of batteries, Scala, `kind = "tests"` sibling upgrades, declared test suites in jkd's
@@ -2820,8 +2817,8 @@ resolve a Maven coordinate through `tool/resolve` (client and pack method), whic
 answers with jk's own `ToolResolver` (`TestJavaToolRun`, with `JK_E2E_NETWORK=1`; a warm `jkx` is
 0.30 s). `jk trust add|remove|list` keeps the Java engine's allowlist file and gates a URL tool
 (`internal/trust`, the old test cases). `jk auth login --with-token|logout|status|token` keeps forge
-tokens by host in the Java engine's layout and finds them in its order (`TestForgeAuth`); the e2e
-harness sets `JK_FORGE_CLI=0` so no test asks `gh` for the user's real token. Not done: `package.json`
+tokens by host in the Java engine's layout and finds them in its order (`TestAuthVerbs`,
+`internal/creds`); every test sets `JK_FORGE_CLI=0` so none asks `gh` for the user's real token. Not done: `package.json`
 and `Cargo.toml` workspaces (the mechanism takes them; no pack declares them); a Java project
 without a `jk.toml`; URL, script, catalog and git tools; `trust plugin` and `trust import`; the OAuth
 device flow and keychains; and nothing in jkd uses a forge token yet (git dependencies are absent).

@@ -280,7 +280,7 @@ classes names that plugin's modules in `libraries` too.
 On the old jk's own Java tree (65 members, about 6,000 sources), `jk build -S` compiles and packages
 64 members; the next run is a no-op in 0.6–1.6 s (`e2e/BENCH.md`; `TestSelfHostJavaTree`). One
 shared `javac` JVM holds about 2–2.7 GiB where a JVM per compile held 10–15 GiB. Kotlin, Scala and
-Groovy members beat the Java-only jk on cold builds and edits in `TestBenchLangs*`, except Scala's
+Groovy members beat the Java-only jk on cold builds and edits (`e2e/BENCH.md`), except Scala's
 resident memory.
 
 ## What is missing
