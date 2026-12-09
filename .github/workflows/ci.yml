@@ -518,7 +518,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/selfhost-old"
           uptime
-          TMPDIR="$RUNNER_TEMP/selfhost-old" go test ./e2e -run 'TestSelfHostJavaOnly$' -timeout 60m -v
+          TMPDIR="$RUNNER_TEMP/selfhost-old" go test -tags bench ./e2e -run 'TestSelfHostJavaOnly$' -timeout 60m -v
           uptime
       # The newest earlier daily run whose self-host job passed, and the commit it measured; none
       # (the first run, or history this checkout does not hold) covers this commit alone.

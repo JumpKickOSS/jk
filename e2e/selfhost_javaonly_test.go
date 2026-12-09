@@ -1,4 +1,4 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 
@@ -26,7 +26,7 @@ import (
 // idled out (the Java-only jk's own compiler idle-out is 15 minutes): it also pays the engine's
 // start, so it errs in jkd's favour.
 //
-//	JK_E2E_SELFHOST_OLD=<build home> go test ./e2e -run 'TestSelfHostJavaOnly$' -v -timeout 60m
+//	JK_E2E_SELFHOST_OLD=<build home> go test -tags bench ./e2e -run 'TestSelfHostJavaOnly$' -v -timeout 60m
 //
 // The build home is copied, never written; CI's selfhost job hands it the one it restored.
 func TestSelfHostJavaOnly(t *testing.T) {

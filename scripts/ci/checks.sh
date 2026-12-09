@@ -28,6 +28,7 @@ step_vet() {
   if [ "$(go env GOOS)" = linux ]; then
     GOOS=windows go vet ./... || return 1
     GOOS=darwin go vet ./... || return 1
+    go vet -tags bench ./e2e || return 1 # the measurements behind //go:build bench keep compiling
   fi
 }
 

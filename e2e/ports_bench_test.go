@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 import (
@@ -8,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -19,7 +22,7 @@ import (
 // pass, and, with the Java pack assembled and a JDK 25+, a Java fixture's cold and warm builds.
 // Each line it logs starts with "bench:"; e2e/BENCH.md records them per host.
 //
-//	JK_E2E_PORTSBENCH=1 go test ./e2e -run TestPortsBench -v
+//	JK_E2E_PORTSBENCH=1 go test -tags bench ./e2e -run TestPortsBench -v
 func TestPortsBench(t *testing.T) {
 	if os.Getenv("JK_E2E_PORTSBENCH") != "1" || os.Getenv(nestedEnv) != "" {
 		t.Skip("set JK_E2E_PORTSBENCH=1")
@@ -115,4 +118,45 @@ func medianWall(t *testing.T, e *env, dir string, args ...string) time.Duration 
 	}
 	slices.Sort(walls)
 	return walls[len(walls)/2].Round(100 * time.Microsecond)
+}
+
+// rssSampler records the daemon's resident set while it runs (Linux: /proc; elsewhere nothing).
+type rssSampler struct {
+	home string
+	stop chan struct{}
+	done sync.WaitGroup
+	mu   sync.Mutex
+	peak int64
+}
+
+func sampleRSS(home string) *rssSampler {
+	s := &rssSampler{home: home, stop: make(chan struct{})}
+	s.done.Add(1)
+	go func() {
+		defer s.done.Done()
+		tk := time.NewTicker(50 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			if v := daemonRSS(home); v > 0 {
+				s.mu.Lock()
+				s.peak = max(s.peak, v)
+				s.mu.Unlock()
+			}
+			select {
+			case <-s.stop:
+				return
+			case <-tk.C:
+			}
+		}
+	}()
+	return s
+}
+
+// Peak stops the sampler and returns the largest resident set seen, in bytes.
+func (s *rssSampler) Peak() int64 {
+	close(s.stop)
+	s.done.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.peak
 }

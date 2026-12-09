@@ -1,10 +1,13 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
 )
@@ -20,7 +26,7 @@ import (
 // TestJavaFactsCost measures what the exact graph facts the compile emits (report jk:graph) cost
 // the build, and what they save the graph: jk's tree built through jkd, the same sequence with
 // the facts on and off (JK_GRAPH_FACTS=0: every report empty, the compile as before), each in a
-// fresh home. Run it under the self-host lock (flock -o /var/tmp/jkd-selfhost.lock go test …). Per step the wall, the daemon tree's CPU and its peak by
+// fresh home. Run it under the self-host lock (flock -o /var/tmp/jkd-selfhost.lock go test -tags bench …). Per step the wall, the daemon tree's CPU and its peak by
 // class (the rtSampler of the runtime-hosts bench). After the cold build, the first graph question
 // (the index: with the facts the code parse of every compiled file is skipped), then the jkd
 // process settled; after the ABI edit, the refresh a question makes.
@@ -221,7 +227,7 @@ func ranSteps(t *testing.T, out string) string {
 // build -S, the first graph question (which starts it), a build -S asked for while it runs (it
 // must not wait for it), and how long until the graph is exact, with jkd's and the tree's peaks.
 // Opt-in: JK_E2E_TESTSEXACT=1 (the tree as for TestSelfHostJavaTree); run it under the self-host
-// lock (flock -o /var/tmp/jkd-selfhost.lock go test …).
+// lock (flock -o /var/tmp/jkd-selfhost.lock go test -tags bench …).
 func TestJavaTestsExactCost(t *testing.T) {
 	if os.Getenv("JK_E2E_TESTSEXACT") != "1" {
 		t.Skip("measurement: set JK_E2E_TESTSEXACT=1")
@@ -452,4 +458,38 @@ func TestJavaRenameOnTree(t *testing.T) {
 			_ = os.WriteFile(out, b, 0o644)
 		}
 	}
+}
+
+// graphReports are the graph reports the home's cache keeps, by task (pack.ReportTask), each the
+// last one its action's runs stored.
+func (e *env) graphReports() map[string][]byte {
+	e.t.Helper()
+	out := map[string][]byte{}
+	store, err := cas.Open(filepath.Join(e.home, "cache", "cas"))
+	if err != nil {
+		return out
+	}
+	c, err := action.New(filepath.Join(e.home, "cache", "actions"), store)
+	if err != nil {
+		return out
+	}
+	ents, _ := os.ReadDir(filepath.Join(e.home, "cache", "actions", "tasks"))
+	for _, ent := range ents {
+		task, err := url.PathUnescape(ent.Name())
+		if err != nil || !pack.IsReportTask(task) {
+			continue
+		}
+		k, ok, err := c.PointerOf(task)
+		if err != nil || !ok {
+			continue
+		}
+		rc, _, err := pack.OpenReport(context.Background(), c, k, false)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		out[task] = b
+	}
+	return out
 }

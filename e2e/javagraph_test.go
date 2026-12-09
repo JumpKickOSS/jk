@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -261,40 +260,6 @@ func (e *env) graphReport(id string) ([]byte, error) {
 	}
 	defer rc.Close()
 	return io.ReadAll(rc)
-}
-
-// graphReports are the graph reports the home's cache keeps, by task (pack.ReportTask), each the
-// last one its action's runs stored.
-func (e *env) graphReports() map[string][]byte {
-	e.t.Helper()
-	out := map[string][]byte{}
-	store, err := cas.Open(filepath.Join(e.home, "cache", "cas"))
-	if err != nil {
-		return out
-	}
-	c, err := action.New(filepath.Join(e.home, "cache", "actions"), store)
-	if err != nil {
-		return out
-	}
-	ents, _ := os.ReadDir(filepath.Join(e.home, "cache", "actions", "tasks"))
-	for _, ent := range ents {
-		task, err := url.PathUnescape(ent.Name())
-		if err != nil || !pack.IsReportTask(task) {
-			continue
-		}
-		k, ok, err := c.PointerOf(task)
-		if err != nil || !ok {
-			continue
-		}
-		rc, _, err := pack.OpenReport(context.Background(), c, k, false)
-		if err != nil {
-			continue
-		}
-		b, _ := io.ReadAll(rc)
-		rc.Close()
-		out[task] = b
-	}
-	return out
 }
 
 // noFactsUnder fails when a graph report or a copy of one is under dir (a project's target/): the

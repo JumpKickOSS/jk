@@ -135,3 +135,37 @@ func jdkMajorOf(home string) int {
 	n, _ := strconv.Atoi(string(m[1]))
 	return n
 }
+
+// sbLinkJDKs gives the Go jk's private user home the machine's JDKs in its ~/.jdks, linked: the
+// ones in ~/.jdks, which the Java-only jk finds there whatever HOME says (its JVM's user.home is
+// the account's), and the reference tools' ($JK_E2E_JDKS). A JDK either jk would download is
+// then a JDK neither has to: the same work.
+func sbLinkJDKs(t *testing.T, user string) {
+	t.Helper()
+	dirs := []string{os.Getenv("JK_E2E_JDKS")}
+	if u, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(u, ".jdks"))
+	}
+	to := filepath.Join(user, ".jdks")
+	if err := os.MkdirAll(to, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		hs, _ := filepath.Glob(filepath.Join(d, "*"))
+		for _, h := range hs {
+			if _, err := os.Stat(filepath.Join(h, "release")); err != nil {
+				continue
+			}
+			link := filepath.Join(to, filepath.Base(h))
+			if _, err := os.Lstat(link); err == nil {
+				continue
+			}
+			if err := os.Symlink(h, link); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

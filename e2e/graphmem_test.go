@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 import (
@@ -14,7 +16,7 @@ import (
 // linker drop (two minutes), and an edit and its question then (the linker thawed). jkd's process
 // tree is sampled four times a second ("jkd" is the daemon alone).
 //
-//	JK_E2E_GRAPHMEM=repo|<jk checkout> [JK_E2E_GRAPHMEM_QUERY=<name>] [JK_E2E_GRAPHMEM_EDIT=<rel path>] go test ./e2e -run TestBenchGraphMemory -v -timeout 30m
+//	JK_E2E_GRAPHMEM=repo|<jk checkout> [JK_E2E_GRAPHMEM_QUERY=<name>] [JK_E2E_GRAPHMEM_EDIT=<rel path>] go test -tags bench ./e2e -run TestBenchGraphMemory -v -timeout 30m
 //
 // A jk checkout is copied and its manifests rewritten to jkd's format, as TestSelfHostJavaTree does.
 func TestBenchGraphMemory(t *testing.T) {

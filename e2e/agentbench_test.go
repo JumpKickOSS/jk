@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 import (
@@ -32,7 +34,7 @@ import (
 // from ~/.jk's bin, lib and its plugins' part of the store, a copied JDK, its own HTTP port) and jkd (this tree's jk, jkd and Java
 // pack, the e2e harness's private home). Walls are measured per step.
 //
-//	JK_E2E_AGENTBENCH=1 TMPDIR=/var/tmp/x go test ./e2e -run TestAgentBenchTier0 -v
+//	JK_E2E_AGENTBENCH=1 TMPDIR=/var/tmp/x go test -tags bench ./e2e -run TestAgentBenchTier0 -v
 //
 // JK_AGENTBENCH_REPO names the frozen Java-only repository (default ~/src/oss/jk-java); it is read,
 // never written.

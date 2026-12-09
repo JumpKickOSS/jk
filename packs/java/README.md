@@ -30,7 +30,7 @@ JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome ./assemble.sh   # the way to build
 go test ./packs/java/                 # skips without lib/ or a JDK 25+ (JAVA_HOME, ~/.jdks); JK_PACK_JAVA_PARALLEL tests at once
 JK_PACK_JAVA_NETWORK=1 go test ./packs/java/   # let resolution reach Maven Central
 go test ./e2e -run 'Java|Mixed|GoOnly'         # the real jk and jkd on Java fixtures
-JK_E2E_BENCH=1 go test ./e2e -run TestBenchJava -v   # walls against the installed Java jk
+JK_E2E_BENCH=1 go test -tags bench ./e2e -run TestBenchJava -v   # walls against the installed Java jk
 JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test ./e2e -run TestSelfHostJavaTree -v   # jvm/, built through jkd
 ```
 

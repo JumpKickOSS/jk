@@ -52,6 +52,10 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
   once (default 6, fewer on a smaller machine), and those that measure memory or judge a timeout
   one at a time beside them.
 - **A test that takes minutes** calls `slowTest(t)`; CI runs those on a schedule.
+- **A measurement no gate runs** (a bench, the scoreboard, the session series) sits in an e2e
+  file behind `//go:build bench` and skips unless its `JK_E2E_*` variable is set: run it with
+  `go test -tags bench ./e2e -run <name>`. A helper an ordinary test also calls lives in an
+  untagged file. `scripts/ci/checks.sh` vets the tagged files on Linux.
 - **A test that measures something** the scoreboard tracks records it with
   `metric(t, name, value, unit)`. A budget for it goes in `e2e/perf-budgets.toml`, with the
   Java-only jk's figure beside it.

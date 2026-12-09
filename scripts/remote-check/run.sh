@@ -76,7 +76,7 @@ for s in ${stages//,/ }; do
 		;;
 	bench)
 		pack
-		JK_E2E_PORTSBENCH=1 step bench go test -count=1 -timeout 30m -run TestPortsBench -v ./e2e
+		JK_E2E_PORTSBENCH=1 step bench go test -tags bench -count=1 -timeout 30m -run TestPortsBench -v ./e2e
 		;;
 	*) echo "unknown stage $s" >>"$summary" ;;
 	esac

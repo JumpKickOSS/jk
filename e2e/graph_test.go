@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -201,47 +200,6 @@ func waitExact(t *testing.T, e *env, dir string, limit time.Duration) time.Durat
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-// rssSampler records the daemon's resident set while it runs (Linux: /proc; elsewhere nothing).
-type rssSampler struct {
-	home string
-	stop chan struct{}
-	done sync.WaitGroup
-	mu   sync.Mutex
-	peak int64
-}
-
-func sampleRSS(home string) *rssSampler {
-	s := &rssSampler{home: home, stop: make(chan struct{})}
-	s.done.Add(1)
-	go func() {
-		defer s.done.Done()
-		tk := time.NewTicker(50 * time.Millisecond)
-		defer tk.Stop()
-		for {
-			if v := daemonRSS(home); v > 0 {
-				s.mu.Lock()
-				s.peak = max(s.peak, v)
-				s.mu.Unlock()
-			}
-			select {
-			case <-s.stop:
-				return
-			case <-tk.C:
-			}
-		}
-	}()
-	return s
-}
-
-// Peak stops the sampler and returns the largest resident set seen, in bytes.
-func (s *rssSampler) Peak() int64 {
-	close(s.stop)
-	s.done.Wait()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.peak
 }
 
 // daemonRSS is the home's jkd's resident set in bytes (pidRSS); 0 when unknown.

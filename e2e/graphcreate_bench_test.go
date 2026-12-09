@@ -1,4 +1,4 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 

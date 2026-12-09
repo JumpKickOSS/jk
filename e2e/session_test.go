@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 import (
@@ -42,7 +44,7 @@ import (
 // project is imported once, not every session. Daemons (jkd, the Gradle and Kotlin daemons) stay
 // up between steps; after the last, what is still running is the arm's memory at rest.
 //
-//	JK_E2E_SESSION=<work dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v \
+//	JK_E2E_SESSION=<work dir> JK_E2E_NETWORK=1 go test -tags bench ./e2e -count=1 -timeout 0 -v \
 //	    -run 'TestSessionSeries$'            (or 'TestSessionSeries/(commons-text|gson)$')
 //	JK_E2E_SESSION_ARMS=jk|ref     one arm only (default both, alternating which goes first per project)
 //	JK_E2E_SESSION_REDO=1          run again the arms the results already hold for this tip
@@ -53,7 +55,7 @@ import (
 //	JK_E2E_MAVEN, JK_E2E_JDKS, JK_E2E_SCOREBOARD_REF_MIRROR as for TestRealProjects
 //	JK_E2E_SESSION_JK_ENV="A=1;B=2" variables for every command of the jk arm (jkd and its hosts inherit them)
 //	JK_E2E_SCOREBOARD_TRACE=1      every step's process tree over time, <logs>/<arm>-<step>.trace (as TestRealProjects)
-//	JK_E2E_SESSION=<work dir> go test ./e2e -run 'TestSessionSeriesTable$' -v   (the tables, from the results)
+//	JK_E2E_SESSION=<work dir> go test -tags bench ./e2e -run 'TestSessionSeriesTable$' -v   (the tables, from the results)
 //
 // Results: <work>/session/results/<project>.json (per arm: every step's exit, wall, CPU, peak,
 // what held the peak, test counts, what ran, the load), logs under <work>/session/logs/<project>/.

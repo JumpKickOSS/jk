@@ -1,4 +1,4 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 
@@ -21,7 +21,7 @@ import (
 // file runs unchanged on the commit before the change, so the two alternate.
 //
 //	JK_E2E_LAZYMEASURE=<work dir> JK_E2E_NETWORK=1 JK_E2E_SELFHOST=1 \
-//	  flock /var/tmp/jkd-selfhost.lock go test ./e2e -run TestLazyFactsMeasure -v -timeout 120m
+//	  flock /var/tmp/jkd-selfhost.lock go test -tags bench ./e2e -run TestLazyFactsMeasure -v -timeout 120m
 //	JK_E2E_LAZYMEASURE_PROJECTS=jk,guava   which projects (default both)
 func TestLazyFactsMeasure(t *testing.T) {
 	work := os.Getenv("JK_E2E_LAZYMEASURE")

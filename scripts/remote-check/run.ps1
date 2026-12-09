@@ -110,7 +110,7 @@ foreach ($s in $Stages.Split(",")) {
         "bench" {
             Pack | Out-Null
             $env:JK_E2E_PORTSBENCH = "1"
-            Step bench "go test -count=1 -timeout 30m -run TestPortsBench -v ./e2e"
+            Step bench "go test -tags bench -count=1 -timeout 30m -run TestPortsBench -v ./e2e"
             Remove-Item Env:JK_E2E_PORTSBENCH
         }
         default { "unknown stage $s" | Out-File -Append -Encoding ascii $summary }

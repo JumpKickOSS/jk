@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 import (
@@ -17,7 +19,7 @@ import (
 // (posix_fadvise DONTNEED, which needs no privilege: pages still mapped stay), each question in
 // turn, then each again warm. jkd's RSS is logged beside each.
 //
-//	JK_E2E_GRAPHCOLD=<jk checkout> go test ./e2e -run TestBenchGraphCold -v -timeout 30m
+//	JK_E2E_GRAPHCOLD=<jk checkout> go test -tags bench ./e2e -run TestBenchGraphCold -v -timeout 30m
 func TestBenchGraphCold(t *testing.T) {
 	src := os.Getenv("JK_E2E_GRAPHCOLD")
 	if src == "" {

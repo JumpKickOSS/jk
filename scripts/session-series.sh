@@ -74,7 +74,7 @@ fetch)
 	rsync -a -e "ssh ${sshopts[*]}" --exclude '*.events.jsonl' "$host:$work/session/" "$out/session/"
 	rsync -a -e "ssh ${sshopts[*]}" "$host:$scratch/run-*.log" "$out/" || true
 	echo "results in $out"
-	(cd "$root" && JK_E2E_SESSION="$out" go test ./e2e -count=1 -run 'TestSessionSeriesTable$' >/dev/null) || true
+	(cd "$root" && JK_E2E_SESSION="$out" go test -tags bench ./e2e -count=1 -run 'TestSessionSeriesTable$' >/dev/null) || true
 	echo "tables in $out/session/tables.md"
 	exit 0 ;;
 esac
@@ -139,7 +139,7 @@ unset JK_HOME JK_STORE_DIR
 export TMPDIR=$scratch/tmp
 mkdir -p \$TMPDIR
 mkdir -p \$JK_E2E_SESSION
-go test . -count=1 -timeout 0 -v -run 'TestSessionSeries/${run:-.*}\$'
+go test -tags bench . -count=1 -timeout 0 -v -run 'TestSessionSeries/${run:-.*}\$'
 echo "SESSION SERIES DONE exit \$?"
 RUN
 chmod +x runner.sh

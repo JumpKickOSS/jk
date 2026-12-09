@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 import (
@@ -34,7 +36,7 @@ import (
 // system started (summed, sampled every 250 ms; Linux only) and test counts go to
 // <work>/results/<project>.json and a table row in the log.
 //
-//	JK_E2E_SCOREBOARD=<work dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v \
+//	JK_E2E_SCOREBOARD=<work dir> JK_E2E_NETWORK=1 go test -tags bench ./e2e -count=1 -timeout 0 -v \
 //	    -run 'TestRealProjects$'            (or 'TestRealProjects/commons-text$')
 //	JK_E2E_SCOREBOARD_REF=1   also the project's own tool (JK_E2E_MAVEN=<a Maven home>, else mvn on PATH)
 //	JK_E2E_SCOREBOARD_OLD=1   also the Java-only jk 0.60.0 (Maven and Gradle projects)
@@ -651,40 +653,6 @@ func sbBuildOnly() bool { return os.Getenv("JK_E2E_SCOREBOARD_UNTIL") == "build"
 // (JK_E2E_SCOREBOARD_WARM=1).
 func sbWarm() bool { return os.Getenv("JK_E2E_SCOREBOARD_WARM") == "1" }
 
-// sbLinkJDKs gives the Go jk's private user home the machine's JDKs in its ~/.jdks, linked: the
-// ones in ~/.jdks, which the Java-only jk finds there whatever HOME says (its JVM's user.home is
-// the account's), and the reference tools' ($JK_E2E_JDKS). A JDK either jk would download is
-// then a JDK neither has to: the same work.
-func sbLinkJDKs(t *testing.T, user string) {
-	t.Helper()
-	dirs := []string{os.Getenv("JK_E2E_JDKS")}
-	if u, err := os.UserHomeDir(); err == nil {
-		dirs = append(dirs, filepath.Join(u, ".jdks"))
-	}
-	to := filepath.Join(user, ".jdks")
-	if err := os.MkdirAll(to, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range dirs {
-		if d == "" {
-			continue
-		}
-		hs, _ := filepath.Glob(filepath.Join(d, "*"))
-		for _, h := range hs {
-			if _, err := os.Stat(filepath.Join(h, "release")); err != nil {
-				continue
-			}
-			link := filepath.Join(to, filepath.Base(h))
-			if _, err := os.Lstat(link); err == nil {
-				continue
-			}
-			if err := os.Symlink(h, link); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
 // lintFailed reports whether a jk -O jsonl build failed in a lint step of the pack's lint plugin
 // bridge (a step "<member>:java:plugin:lint-<tool>").
 func lintFailed(out string) bool {
@@ -836,7 +804,6 @@ func setJavadocLenient(t *testing.T, dir string) int {
 	return n
 }
 
-// jkCases counts the test-case events of a jk -O jsonl run by outcome.
 // jkCasesFile is jkCases and testRuntimes over a file of events, read line by line.
 func jkCasesFile(path string) (passed, failed, skipped int, jdks []string) {
 	f, err := os.Open(path)
@@ -902,24 +869,6 @@ func firstErrorFile(path string, r result) string {
 		return firstError(r)
 	}
 	return firstError(result{stdout: diag + "\n" + failed + "\n", stderr: r.stderr})
-}
-
-func jkCases(out string) (passed, failed, skipped int) {
-	for _, ev := range looseEvents(out) {
-		res, ok := ev["result"].(map[string]any)
-		if !ok || ev["type"] != "test-case" {
-			continue
-		}
-		switch res["outcome"] {
-		case "passed":
-			passed++
-		case "failed", "error":
-			failed++
-		case "skipped", "ignored", "aborted":
-			skipped++
-		}
-	}
-	return
 }
 
 // askUsages asks the usages question, and again every 5 s for up to two minutes while the answer

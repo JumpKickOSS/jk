@@ -1,4 +1,4 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 
@@ -41,7 +41,7 @@ import (
 // from the built tree, so the tasks have no order.
 //
 //	JK_E2E_LAZYFACTS=<work dir> JK_E2E_NETWORK=1 JK_E2E_SELFHOST=1 \
-//	    go test ./e2e -count=1 -timeout 0 -v -run 'TestLazyFactsSpike$'
+//	    go test -tags bench ./e2e -count=1 -timeout 0 -v -run 'TestLazyFactsSpike$'
 //	JK_E2E_LAZYFACTS_PROJECTS=jk,guava   which projects (default both)
 //	JK_E2E_LAZYFACTS_MODES=...           the alternation (default bare,full,rebuild,analyze,full,bare,analyze,rebuild)
 //
@@ -545,7 +545,7 @@ func lazySetup(t *testing.T, work, name string) (e *env, tree string, build []st
 // old (past every window).
 //
 //	JK_E2E_LAZYFACTS=<work dir> JK_E2E_NETWORK=1 JK_E2E_SELFHOST=1 \
-//	    go test ./e2e -count=1 -timeout 0 -v -run 'TestLazyFactsRetention$'
+//	    go test -tags bench ./e2e -count=1 -timeout 0 -v -run 'TestLazyFactsRetention$'
 func TestLazyFactsRetention(t *testing.T) {
 	work := os.Getenv("JK_E2E_LAZYFACTS")
 	if work == "" {

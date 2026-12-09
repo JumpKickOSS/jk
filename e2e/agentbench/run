@@ -21,7 +21,7 @@ grading, is the earlier repository's.
 
 --preflight prepares each smoke task's sandbox and runs the harness's preflight, then stops: it calls no
 model and checks the adaptation. The tier-0 measurement without a model is TestAgentBenchTier0
-(JK_E2E_AGENTBENCH=1 go test ./e2e -run TestAgentBenchTier0 -v).
+(JK_E2E_AGENTBENCH=1 go test -tags bench ./e2e -run TestAgentBenchTier0 -v).
 
 Private base: $JKD_AGENTBENCH_BASE/<system> (default /var/tmp/jkd-agentbench/<system>): JK_HOME,
 AGENT_LOOP_HOME (rows, sandboxes, the prepared cache). The corpus of tiers 1 and 2 is

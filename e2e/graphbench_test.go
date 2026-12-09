@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 import (
@@ -25,7 +27,7 @@ import (
 // view=headline). No model is called. Arms as in TestAgentBenchTier0; jkd's store is seeded from
 // the repository's lock (javatest.SeedLock).
 //
-//	JK_E2E_AGENTBENCH=1 TMPDIR=/var/tmp/x go test ./e2e -run TestGraphRetrievalBench -v
+//	JK_E2E_AGENTBENCH=1 TMPDIR=/var/tmp/x go test -tags bench ./e2e -run TestGraphRetrievalBench -v
 //
 // JK_GR_REPOS picks the repositories (comma-separated; default commons-cli).
 func TestGraphRetrievalBench(t *testing.T) {

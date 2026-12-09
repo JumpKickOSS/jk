@@ -1,4 +1,4 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 
@@ -10,8 +10,8 @@ package e2e
 // memory one and fifteen minutes after the last command, and a no-op and a body edit after that
 // idle (what an idle-out costs the next command).
 //
-//	JK_E2E_RTBENCH=jkd JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test ./e2e -run TestRuntimeHostsJkd -v -timeout 2h
-//	JK_E2E_RTBENCH=old JK_E2E_SELFHOST=1 go test ./e2e -run TestRuntimeHostsOldJk -v -timeout 2h
+//	JK_E2E_RTBENCH=jkd JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test -tags bench ./e2e -run TestRuntimeHostsJkd -v -timeout 2h
+//	JK_E2E_RTBENCH=old JK_E2E_SELFHOST=1 go test -tags bench ./e2e -run TestRuntimeHostsOldJk -v -timeout 2h
 //
 // JK_E2E_RTBENCH_OUT=<dir> keeps each command's output and a summary there. Each test takes
 // /var/tmp/jkd-selfhost.lock itself (close-on-exec, so no daemon inherits it) for its commands

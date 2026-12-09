@@ -1,3 +1,5 @@
+//go:build bench
+
 package e2e
 
 // The session series' edits (docs/scoreboard.md, "Session series"): per scoreboard project, in

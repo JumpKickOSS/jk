@@ -59,3 +59,22 @@ class ModuleTest {
 		t.Fatalf("jk test -m jpms: %d passed, %d failed, want 3 and 0: %s", passed, failed, r)
 	}
 }
+
+// jkCases counts the test-case events of a jk -O jsonl run by outcome.
+func jkCases(out string) (passed, failed, skipped int) {
+	for _, ev := range looseEvents(out) {
+		res, ok := ev["result"].(map[string]any)
+		if !ok || ev["type"] != "test-case" {
+			continue
+		}
+		switch res["outcome"] {
+		case "passed":
+			passed++
+		case "failed", "error":
+			failed++
+		case "skipped", "ignored", "aborted":
+			skipped++
+		}
+	}
+	return
+}

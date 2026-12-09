@@ -1,4 +1,4 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 
@@ -87,7 +87,8 @@ func contendBurn(n int) {
 // set amount of memory (or busy threads take CPU), in alternated arms that differ only in jkd's
 // environment (a JK_* switch under test; the lease budget cut under pressure, JK-1TG12, was
 // measured on it and dropped: docs/design/leases.md section 20). Run the whole test binary inside one
-// memory-limited scope, so the squeeze is the scope's and nothing else on the machine is touched:
+// memory-limited scope, so the squeeze is the scope's and nothing else on the machine is touched
+// (the binary from go test -c -tags bench ./e2e):
 //
 //	systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 ./e2e.test -test.run 'TestContention$' ...
 //

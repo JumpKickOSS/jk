@@ -1,4 +1,4 @@
-//go:build linux
+//go:build bench && linux
 
 package e2e
 
@@ -7,7 +7,7 @@ package e2e
 // e2e/jvmtree (role, launch line, lifetime, RSS, the Java heap from the JVM's own counters), one
 // sample file per step and a report beside it.
 //
-//	JK_E2E_JVMTREE=jkd JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> go test ./e2e -run 'TestJVMTree$' -v -timeout 90m
+//	JK_E2E_JVMTREE=jkd JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> go test -tags bench ./e2e -run 'TestJVMTree$' -v -timeout 90m
 //	JK_E2E_JVMTREE=old JK_JVMTREE_OLD=<build-home.sh dir> JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> ...
 //
 // JK_JVMTREE_JDKS=<home>[:<home>...] gives jkd's private user home those JDKs in ~/.jdks, as the
