@@ -452,14 +452,6 @@ reason = "the manifest came over alone at the 2026-11-29 cut (a test JVM's Plugi
 in     = "plugins/jenkins-test/jk-plugin.toml"
 reason = "the manifest came over alone at the 2026-11-29 cut (a test JVM's PluginTableRegistry reads all 24); the plugin's source, the other end of its prefix, stayed in jk-java"
 
-[[guards.wire-prefix-pairs.allow]]
-in     = "plugins/auditor/src/main/java/cc/jumpkick/plugin/audit/Auditor.java"
-reason = "the reader, the old engine's AuditPlans, went with it (2026-12-09); the pack host audits in process with this jar's classes, and the plugin's main is not run"
-
-[[guards.wire-prefix-pairs.allow]]
-in     = "plugins/publisher/src/main/java/cc/jumpkick/plugin/publish/Publisher.java"
-reason = "the reader, the old engine's PublishPlans, went with it (2026-12-09); the pack host publishes in process with this jar's classes, and the plugin's main is not run"
-
 # G48. An inline Javadoc tag needs a space before its payload: {@code .asc}, not the glued form,
 # which renders as literal garbage and can block FQCN shortening for the whole file.
 [guards.no-glued-inline-tag]

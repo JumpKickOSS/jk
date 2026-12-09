@@ -4,25 +4,14 @@ package cc.jumpkick.plugin.publish;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compile.CycloneDxSbom;
-import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.WorkspaceResolve;
-import cc.jumpkick.host.SlsaProvenance;
-import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
-import cc.jumpkick.model.Scope;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class SbomTest {
-
-    private static final String CENTRAL = "central+https://repo.maven.apache.org/maven2/";
 
     private static final JkBuild PROJECT =
             new JkBuild(new Project("com.example", "widget", "1.0.0", 21), JkBuild.Dependencies.empty());
@@ -128,77 +117,5 @@ class SbomTest {
     @Test
     void spdx_renders_the_same_bytes_every_time_so_a_publish_rerun_matches_what_it_uploaded() {
         assertThat(Sbom.spdx(PROJECT, A_THEN_B)).isEqualTo(Sbom.spdx(PROJECT, A_THEN_B));
-    }
-
-    /**
-     * A member publishes from the workspace lock as it reads it: its own dependencies and what the
-     * siblings it depends on pass on, not the rows another member put in the lock.
-     */
-    @Test
-    void a_members_sidecars_name_its_own_closure_and_not_its_siblings(@TempDir Path tmp) throws Exception {
-        Path root = Files.createDirectories(tmp.resolve("ws"));
-        Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
-                name = "ws"
-                version = "1.0"
-
-                [workspace]
-                modules = ["core", "other", "app"]
-                """);
-        module(root, "core", """
-                [dependencies]
-                riding = { group = "com.foo", name = "riding", version = "1.0" }
-                """);
-        module(root, "other", """
-                [dependencies]
-                elsewhere = { group = "com.foo", name = "elsewhere", version = "1.0" }
-                """);
-        Path app = module(root, "app", """
-                [dependencies]
-                core = { workspace = true }
-                own = { group = "com.foo", name = "own", version = "1.0" }
-                """);
-        LockfileWriter.write(
-                new Lockfile(
-                        Lockfile.CURRENT_VERSION,
-                        "jk test",
-                        Lockfile.RESOLUTION_ALGORITHM,
-                        List.of(
-                                row("com.foo:riding", "aaaa"),
-                                row("com.foo:elsewhere", "bbbb"),
-                                row("com.foo:own", "cccc"))),
-                root.resolve("jk-lock.toml"));
-        JkBuild project = WorkspaceResolve.applyWorkspace(app, JkBuildParser.parse(app.resolve("jk.toml")));
-
-        CycloneDxSbom.Closure closure = Publisher.runtimeClosure(app, project);
-
-        String cdx = new String(Sbom.cyclonedx(project, closure), StandardCharsets.UTF_8);
-        String spdx = new String(Sbom.spdx(project, closure), StandardCharsets.UTF_8);
-        assertThat(cdx)
-                .contains("pkg:maven/com.foo/own@1.0", "pkg:maven/com.foo/riding@1.0")
-                .doesNotContain("elsewhere");
-        assertThat(spdx)
-                .contains("pkg:maven/com.foo/own@1.0", "pkg:maven/com.foo/riding@1.0")
-                .doesNotContain("elsewhere");
-        assertThat(Publisher.resolvedDependencies(closure))
-                .containsExactly(
-                        new SlsaProvenance.Dependency("pkg:maven/com.foo/own@1.0", "cccc"),
-                        new SlsaProvenance.Dependency("pkg:maven/com.foo/riding@1.0", "aaaa"));
-    }
-
-    private static Lockfile.Artifact row(String module, String sha) {
-        return new Lockfile.Artifact(
-                module + ":jar:", "1.0", CENTRAL, "sha256:" + sha, null, List.of(Scope.MAIN), List.of());
-    }
-
-    private static Path module(Path root, String name, String tables) throws Exception {
-        Path dir = Files.createDirectories(root.resolve(name));
-        Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
-                name = "%s"
-                version = "1.0"
-
-                %s""".formatted(name, tables));
-        return dir;
     }
 }

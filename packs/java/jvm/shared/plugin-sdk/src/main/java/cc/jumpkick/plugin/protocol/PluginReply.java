@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Builds {@link PluginProtocol} reply lines (plugin→engine) as JSONL strings. A plugin emits them
- * through its {@link ProtocolWriter} ({@code out.emit(PluginReply.finding(...))}), so no plugin
+ * through its {@link ProtocolWriter} ({@code out.emit(PluginReply.diagnostic(...))}), so no plugin
  * hand-writes the wire JSON. Value types are serialized by shape: {@link String} quoted, numbers
  * and booleans raw, {@link List} as a JSON string array.
  */
@@ -61,30 +61,6 @@ public final class PluginReply {
                 .string("t", "provenance")
                 .string("gen", generated)
                 .array("src", sources)
-                .finish();
-    }
-
-    /**
-     * An audit vulnerability finding; {@code fixedIn} rides only when the feed named a fixed version,
-     * {@code aliases} only when the advisory has other ids.
-     */
-    public static String finding(
-            String module,
-            String version,
-            String id,
-            String severity,
-            String summary,
-            @Nullable String fixedIn,
-            List<String> aliases) {
-        return JsonFields.object()
-                .string("t", "finding")
-                .string("module", module)
-                .string("version", version)
-                .string("id", id)
-                .string("severity", severity)
-                .string("summary", summary)
-                .optionalString("fixedIn", fixedIn)
-                .optionalArray("aliases", aliases)
                 .finish();
     }
 

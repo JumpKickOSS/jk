@@ -10,10 +10,10 @@ import java.util.Optional;
 
 /**
  * The shared read surface behind the terminal-goal capabilities ({@link RunExtension}, {@link
- * ImageExtension}, {@link PublishExtension}): a terminal goal consumes the finished module — the
+ * ImageExtension}): a terminal goal consumes the finished module — the
  * built main artifact and the runtime closure — rather than contributing a step to the build.
  *
- * <p>Terminal-goal <em>execution</em> (the {@code run}/{@code image}/{@code publish} DAG nodes and
+ * <p>Terminal-goal <em>execution</em> (the {@code run}/{@code image} DAG nodes and
  * their worker ops) is wired in the extension-remodel plan's Stream 6; today these interfaces pin
  * the authoring contract so the full phase surface is visible and third-party plugins can compile
  * against it.

@@ -24,15 +24,6 @@ class WireLineBytesTest {
     }
 
     @Test
-    void aFindingCarriesFixedInAndAliasesOnlyWhenKnown() {
-        assertThat(PluginReply.finding("g:a", "1", "CVE-1", "HIGH", "s", null, List.of()))
-                .isEqualTo("{\"t\":\"finding\",\"module\":\"g:a\",\"version\":\"1\",\"id\":\"CVE-1\","
-                        + "\"severity\":\"HIGH\",\"summary\":\"s\"}");
-        assertThat(PluginReply.finding("g:a", "1", "CVE-1", "HIGH", "s", "2", List.of("GHSA-1")))
-                .endsWith(",\"summary\":\"s\",\"fixedIn\":\"2\",\"aliases\":[\"GHSA-1\"]}");
-    }
-
-    @Test
     void aResultSerializesEachValueByShape() {
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("ok", true);

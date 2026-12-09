@@ -111,7 +111,6 @@ public final class PluginProtocol {
     public static final String STEP = "step"; // describe declaration
     public static final String PACKAGER = "packager"; // describe declaration
     public static final String COMMAND = "command"; // describe declaration
-    public static final String FINDING = "finding"; // audit vulnerability
     public static final String FILE = "file"; // format per-file outcome
     public static final String WROTE = "wrote"; // compat import wrote a file
     public static final String RESULT = "result"; // terminal typed payload

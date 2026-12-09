@@ -231,6 +231,12 @@ class SelfHostingTomlTest {
         assertThat(host.project().javaRelease()).isEqualTo(17);
     }
 
+    /**
+     * The plugin modules whose classes the pack host runs in its own JVM and which have no worker
+     * entry: the audit (OsvAuditor) and the publish (MavenPublisher, CentralPortal, Sbom).
+     */
+    private static final Set<String> IN_HOST_LIBRARIES = Set.of("plugins/auditor", "plugins/publisher");
+
     @Test
     void all_first_party_plugin_modules_are_thin_plugin_main_workers() throws Exception {
         JkBuild root = JkBuildParser.parse(REPO.resolve("jk.toml"));
@@ -241,9 +247,10 @@ class SelfHostingTomlTest {
                     .as(module + " must not declare [application]")
                     .isFalse();
             assertThat(p.mainClass()).as(module).isNull();
+            boolean library = IN_HOST_LIBRARIES.contains(module);
             assertThat(PluginModule.isWorker(REPO.resolve(module)))
-                    .as(module + " is a plugin worker")
-                    .isTrue();
+                    .as(module + (library ? " is no plugin worker" : " is a plugin worker"))
+                    .isEqualTo(!library);
             assertThat(p.assembly())
                     .as(module + " must not set assembly (thin workers)")
                     .isFalse();
