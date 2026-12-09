@@ -55,7 +55,7 @@ required = true
 		t.Errorf("scaled: %+v %+v", vs[0], vs[1])
 	}
 	var out strings.Builder
-	if n := render(&out, judge(bs, ms, 1, true)); n != 2 || !strings.Contains(out.String(), "LOSS to the Java-only jk") {
+	if n := render(&out, judge(bs, ms, 1, true), false); n != 2 || !strings.Contains(out.String(), "LOSS to the Java-only jk") {
 		t.Errorf("render: %d failed\n%s", n, out.String())
 	}
 }
@@ -140,5 +140,64 @@ func TestBudgetsFile(t *testing.T) {
 	}
 	if _, err := readBudgets(strings.NewReader("[[budget]]\nmetric = \"x\"\n")); err == nil {
 		t.Error("a budget without max was accepted")
+	}
+}
+
+// -measured: the rows of measured budgets and failing ones, the rest counted in one line.
+func TestRenderMeasured(t *testing.T) {
+	bs, err := readBudgets(strings.NewReader(`
+[[budget]]
+metric = "measured.wall"
+max = 10.0
+unit = "s"
+
+[[budget]]
+metric = "idle.wall"
+max = 10.0
+unit = "s"
+
+[[budget]]
+metric = "idle.peak"
+max = 100
+unit = "MiB"
+
+[[budget]]
+metric = "missing.wall"
+max = 1.0
+unit = "s"
+required = true
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := readMetrics(strings.NewReader(`{"metric":"measured.wall","value":3,"unit":"s","load":2}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name     string
+		measured bool
+		want     []string
+		absent   []string
+	}{
+		{"every row", false, []string{"| measured.wall |", "| idle.wall |", "| idle.peak |", "| missing.wall |"}, []string{"other budgets"}},
+		{"measured only", true, []string{"| measured.wall |", "| missing.wall |", "FAIL: not measured", "2 other budgets were not measured"}, []string{"| idle.wall |", "| idle.peak |"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var out strings.Builder
+			if n := render(&out, judge(bs, ms, 1, true), tt.measured); n != 1 {
+				t.Errorf("%d failed, want 1", n)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(out.String(), w) {
+					t.Errorf("no %q in\n%s", w, out.String())
+				}
+			}
+			for _, a := range tt.absent {
+				if strings.Contains(out.String(), a) {
+					t.Errorf("%q in\n%s", a, out.String())
+				}
+			}
+		})
 	}
 }
