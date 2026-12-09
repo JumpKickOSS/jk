@@ -13,15 +13,20 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol/validate"
 )
 
+// sharedValidator is the package's one validator: loading every schema is the costly part, and a
+// Validator only memoizes what it compiled.
+var sharedValidator = sync.OnceValues(validate.New)
+
 func newValidator(t *testing.T) *validate.Validator {
 	t.Helper()
-	v, err := validate.New()
+	v, err := sharedValidator()
 	if err != nil {
 		t.Fatal(err)
 	}
