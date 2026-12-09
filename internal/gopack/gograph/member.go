@@ -57,7 +57,7 @@ import (
 // cgo sources are checked in the host pass through the files cgo writes for them (their //line
 // directives give the sources' positions), where cgo runs; elsewhere with import "C" opaque.
 //
-// Facts: as [Extractor]'s, except implements to interfaces of packages of the run that the type's
+// Facts: as the package documentation says, except implements to interfaces of packages of the run that the type's
 // package does not import, which are computed from per-package method-set summaries (exported
 // methods, by signature) so a package checked earlier keeps its share without being checked
 // again. Platform and tag passes relate to their packages' own and imported interfaces only.
@@ -487,7 +487,7 @@ func (m *Member) list(ctx context.Context, dir string, mode packages.LoadMode, e
 	return roots, err
 }
 
-// targetsOf picks the packages to check among roots (as [Extractor] does) and indexes every
+// targetsOf picks the packages to check among roots and indexes every
 // package of the load by import path (plain packages preferred over test variants).
 func targetsOf(roots []*packages.Package) ([]target, map[string]*packages.Package) {
 	byPath := map[string]*packages.Package{}
@@ -694,7 +694,7 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 	envKey := strings.Join(append(slices.Clone(m.Env), m.BuildFlags...), "\x00")
 	if listed != nil {
 		built := map[string]bool{}
-		rs := &runState{x: &Extractor{Root: m.Root}}
+		rs := &runState{root: m.Root}
 		for _, t := range targets {
 			// Every source the listing selected is checked here, a cgo source through the file
 			// cgo wrote for it (ownFiles).
@@ -769,8 +769,8 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 			if cp == nil {
 				return
 			}
-			rs := &runState{x: &Extractor{Root: m.Root}, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
-			j.frag, j.sum, j.err = rs.emitWith(cp, nil, true)
+			rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
+			j.frag, j.sum, j.err = rs.emit(cp, nil, true)
 		})
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -889,7 +889,7 @@ func parallel(ctx context.Context, n int, f func(i int)) {
 // (another platform's listing reports what the type checker does again, as compile errors).
 func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.Sizes, pass string) (*checkedPkg, []protocol.Diagnostic) {
 	var diags []protocol.Diagnostic
-	rs := &runState{x: &Extractor{Root: m.Root}}
+	rs := &runState{root: m.Root}
 	key := "go:types:" + t.pkg.PkgPath + pass
 	for _, e := range t.pkg.Errors {
 		if pass != "" {
@@ -951,7 +951,7 @@ func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, 
 	for _, f := range t.pkg.GoFiles {
 		own[f] = true
 	}
-	rs := &runState{x: &Extractor{Root: root}}
+	rs := &runState{root: root}
 	cp := &checkedPkg{t: t, types: tp, info: info}
 	for i, f := range files {
 		tf := fset.File(f.Pos())
@@ -1214,7 +1214,7 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 			return
 		}
 		targets, _ := targetsOf(p.roots)
-		rs := &runState{x: &Extractor{Root: m.Root}}
+		rs := &runState{root: m.Root}
 		for _, t := range targets {
 			for _, fn := range t.pkg.GoFiles {
 				if r := rs.rel(fn); unread[r] {
@@ -1278,7 +1278,7 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 	start := time.Now()
 	stat := PassStat{Module: relSlash(m.Root, mod), Pass: p.name, List: p.list}
 	targets, byPath := targetsOf(p.roots)
-	rs0 := &runState{x: &Extractor{Root: m.Root}}
+	rs0 := &runState{root: m.Root}
 	envKey := strings.Join(append(append(slices.Clone(m.Env), p.env...), p.flags...), "\x00")
 	type job struct {
 		t      target
@@ -1401,8 +1401,8 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 				if cp == nil {
 					return
 				}
-				rs := &runState{x: &Extractor{Root: m.Root}, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
-				j.frag, _, j.err = rs.emitWith(cp, nil, false)
+				rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
+				j.frag, _, j.err = rs.emit(cp, nil, false)
 			}()
 		}
 		wg.Wait()
@@ -1524,7 +1524,7 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 		}
 	}
 	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
-	rs := &runState{x: &Extractor{Root: root}}
+	rs := &runState{root: root}
 	key := "go:types:" + t.pkg.PkgPath + " " + pass
 	var diags []protocol.Diagnostic
 	// cgo does not run for a pass checked from source: import "C" is an opaque package, whose

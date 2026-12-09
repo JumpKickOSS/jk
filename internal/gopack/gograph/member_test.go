@@ -89,44 +89,25 @@ func byFile(t *testing.T, frags []*graph.Fragment) map[string][]byte {
 	return out
 }
 
-func TestMemberMatchesExtractor(t *testing.T) {
+// TestMemberPasses: a Member answers every file of the member, the other platform's and the
+// tagged one through their passes, the never-built fixture as such, the implements edge to an
+// interface of a package the type's does not import; and later calls check again only what an
+// edit changed, answering as a fresh Member does.
+func TestMemberPasses(t *testing.T) {
 	goBin := needGo(t)
 	root, files := memberTree(t)
 	ctx := context.Background()
-
-	// The legacy way: the host load, then the other platform and the tag, per file left.
-	x := &Extractor{GoBin: goBin, Env: offlineEnv, Root: root}
-	host, err := x.Extract(ctx, root, "./...")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := byFile(t, host.Fragments)
 	other := "windows"
 	if runtime.GOOS == "windows" {
 		other = "linux"
 	}
-	for _, pass := range []*Extractor{
-		{GoBin: goBin, Env: append(slices.Clone(offlineEnv), "GOOS="+other, "CGO_ENABLED=0"), Root: root},
-		{GoBin: goBin, Env: offlineEnv, BuildFlags: []string{"-tags=integration"}, Root: root},
-	} {
-		r, err := pass.Extract(ctx, root, "./disc")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for p, b := range byFile(t, r.Fragments) {
-			if want[p] == nil {
-				want[p] = b
-			}
-		}
-	}
-	if want["disc/plat_"+other+".go"] == nil || want["disc/tagged.go"] == nil {
-		t.Fatalf("the legacy passes missed files: %v", keys2(want))
-	}
-
 	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root, Platforms: []string{other}}
 	res, err := m.Extract(ctx, files)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, d := range res.Diagnostics {
+		t.Errorf("diagnostic: %+v", d)
 	}
 	got := byFile(t, res.Fragments)
 	nb := got["disc/testdata/fixture.go"]
@@ -134,13 +115,22 @@ func TestMemberMatchesExtractor(t *testing.T) {
 	if nb == nil {
 		t.Error("the testdata fixture is not reported as never built")
 	}
-	if !slices.Equal(keys2(got), keys2(want)) {
-		t.Fatalf("files: got %v, want %v", keys2(got), keys2(want))
+	want := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return f == "disc/testdata/fixture.go" })
+	if !slices.Equal(keys2(got), want) {
+		t.Fatalf("files: got %v, want %v", keys2(got), want)
 	}
-	for p := range want {
-		if !bytes.Equal(got[p], want[p]) {
-			t.Errorf("%s: facts differ from the legacy extractor's", p)
-			diffFacts(t, p, got[p], want[p])
+	// The other platform's file and the tagged one carry their facts.
+	disc := "go gomod example.com/geo . `example.com/geo/disc`/"
+	for _, want := range []struct{ from, to string }{
+		{disc + "PlatOnly().", disc + "Disc#Area()."},
+		{disc + "Tagged().", disc + "Disc#Name()."},
+	} {
+		calls := 0
+		for _, f := range res.Fragments {
+			calls += countRefs(f, want.from, want.to, graph.RelCall)
+		}
+		if calls != 1 {
+			t.Errorf("%d calls %s -> %s, want 1", calls, want.from, want.to)
 		}
 	}
 	// The cross-package implements edge came from the summaries.
@@ -253,35 +243,6 @@ func keys2(m map[string][]byte) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-func diffFacts(t *testing.T, p string, got, want []byte) {
-	t.Helper()
-	var g, w graph.Fragment
-	if g.UnmarshalBinary(got) != nil || w.UnmarshalBinary(want) != nil {
-		return
-	}
-	set := func(f *graph.Fragment) map[string]bool {
-		out := map[string]bool{}
-		for _, d := range f.Decls {
-			out["decl "+d.Symbol+" "+d.Signature] = true
-		}
-		for _, r := range f.Refs {
-			out["ref "+r.From+" "+r.Rel+" "+r.To+" "+r.Span.String()] = true
-		}
-		return out
-	}
-	gs, ws := set(&g), set(&w)
-	for k := range gs {
-		if !ws[k] {
-			t.Logf("  %s: extra %s", p, k)
-		}
-	}
-	for k := range ws {
-		if !gs[k] {
-			t.Logf("  %s: missing %s", p, k)
-		}
-	}
 }
 
 func TestModuleOfAndBuildTags(t *testing.T) {

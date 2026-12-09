@@ -2,15 +2,15 @@ package gograph
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -38,12 +38,32 @@ func needGo(t *testing.T) string {
 
 var offlineEnv = []string{"GOPROXY=off", "GOFLAGS=-mod=mod", "GOWORK=off"}
 
+// goFiles is every .go file under dir, relative to root and slash-separated, sorted.
+func goFiles(root, dir string) []string {
+	var files []string
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".go") {
+			rel, _ := filepath.Rel(root, p)
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	slices.Sort(files)
+	return files
+}
+
+// fixture is the fixture module's facts, extracted once for the tests that read them: the host
+// pass of a Member, the pack's entry point (every file of the fixture builds here).
+var fixture = sync.OnceValues(func() (*Result, error) {
+	root, _ := filepath.Abs("testdata")
+	m := &Member{Env: offlineEnv, Root: root, Dir: filepath.Join(root, "mod"), Platforms: []string{}}
+	return m.Extract(context.Background(), goFiles(root, filepath.Join(root, "mod")))
+})
+
 func extractFixture(t *testing.T) (*Result, map[string]*graph.Fragment) {
 	t.Helper()
-	goBin := needGo(t)
-	root, _ := filepath.Abs("testdata")
-	x := &Extractor{GoBin: goBin, Env: offlineEnv, Root: root}
-	res, err := x.Extract(context.Background(), filepath.Join(root, "mod"), "./...")
+	needGo(t)
+	res, err := fixture()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,8 +266,8 @@ func TestRealPackageCAS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := &Extractor{GoBin: goBin, Env: []string{"GOPROXY=off", "GOFLAGS=-mod=mod"}, Root: repo}
-	res, err := x.Extract(context.Background(), repo, "./internal/cas")
+	m := &Member{GoBin: goBin, Env: []string{"GOPROXY=off", "GOFLAGS=-mod=mod"}, Root: repo, Dir: repo, Platforms: []string{}}
+	res, err := m.Extract(context.Background(), goFiles(repo, filepath.Join(repo, "internal", "cas")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,43 +321,6 @@ func TestRealPackageCAS(t *testing.T) {
 	t.Logf("internal/cas: %d files, %d decls, %d refs; ParseDigest called %d times", len(cas.Files), len(cas.Decls), len(cas.Refs), calls)
 }
 
-// TestExtractRepository times extraction of this whole repository (reported in BENCH.md):
-// JK_GOGRAPH_REPO=1 for the checkout, or the path of a copy.
-func TestExtractRepository(t *testing.T) {
-	goBin := needGo(t)
-	if testing.Short() || os.Getenv("JK_GOGRAPH_REPO") == "" {
-		t.Skip("set JK_GOGRAPH_REPO=1 to time extraction of the repository")
-	}
-	repo, _ := filepath.Abs("../../..")
-	if v := os.Getenv("JK_GOGRAPH_REPO"); v != "1" {
-		repo = v // a copy of the tree, for a stable measurement
-	}
-	x := &Extractor{GoBin: goBin, Env: []string{"GOPROXY=off", "GOFLAGS=-mod=mod"}, Root: repo}
-	// The first run is cold (TestMain's GOCACHE is empty), the second warm.
-	for _, run := range []string{"cold", "warm"} {
-		start := time.Now()
-		res, err := x.Extract(context.Background(), repo, "./...")
-		if err != nil {
-			t.Fatal(err)
-		}
-		wall := time.Since(start)
-		var files, decls, refs int
-		sum := sha256.New()
-		for _, f := range res.Fragments {
-			b, _ := json.Marshal(f)
-			sum.Write(b)
-			files += len(f.Files)
-			decls += len(f.Decls)
-			refs += len(f.Refs)
-			if err := f.Validate(); err != nil {
-				t.Errorf("%s: %v", f.Unit, err)
-			}
-		}
-		t.Logf("repository, %s: %d packages, %d files, %d decls, %d refs, %d diagnostics in %v (GOMAXPROCS %d); fragments sha256 %x",
-			run, len(res.Fragments), files, decls, refs, len(res.Diagnostics), wall, runtime.GOMAXPROCS(0), sum.Sum(nil)[:8])
-	}
-}
-
 func keys(m map[string]*graph.Fragment) []string {
 	var out []string
 	for k := range m {
@@ -347,7 +330,7 @@ func keys(m map[string]*graph.Fragment) []string {
 }
 
 func TestLocation(t *testing.T) {
-	rs := &runState{x: &Extractor{Root: filepath.FromSlash("/ws")}}
+	rs := &runState{root: filepath.FromSlash("/ws")}
 	abs := filepath.FromSlash("/ws/mod/a.go")
 	tests := []struct {
 		pos       string
@@ -399,8 +382,8 @@ func TestGoBinNotOnPath(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	root, _ := filepath.Abs("testdata")
-	x := &Extractor{GoBin: goBin, Env: offlineEnv, Root: root}
-	res, err := x.Extract(context.Background(), filepath.Join(root, "mod"), "./shapes")
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: filepath.Join(root, "mod"), Platforms: []string{}}
+	res, err := m.Extract(context.Background(), goFiles(root, filepath.Join(root, "mod", "shapes")))
 	if err != nil {
 		t.Fatal(err)
 	}

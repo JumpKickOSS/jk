@@ -61,7 +61,7 @@ func equalOnTree(t *testing.T, root string, exact bool) {
 	mergeMin = 1 << 10
 	t.Cleanup(func() { mergeMin = oldMin })
 	state := t.TempDir()
-	src := &dirSource{root: root, exact: exact, t: t}
+	src := &dirSource{root: root, exact: exact}
 	cfg := Config{StateDir: state, IdleUnload: -1, LinkerIdle: -1, SweepEvery: -1, QuietDrop: -1}
 	s := New(cfg, src)
 	ask := func(s *Service) *graph.Graph {

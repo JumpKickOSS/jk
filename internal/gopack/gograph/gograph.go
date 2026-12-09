@@ -9,7 +9,7 @@
 // toolchain needs an x/tools update, not a jkd built by that toolchain. A dependency without
 // export data (it does not compile) is type-checked from source instead.
 //
-// go/packages starts the go command by name. When Extractor.GoBin is not the go found on this
+// go/packages starts the go command by name. When Member.GoBin is not the go found on this
 // process's PATH, its directory is put first on PATH for the duration of the load (os/exec
 // resolves a bare name against the process's PATH, not the child's environment), under a lock
 // that serializes such loads. GoBin's file must be named go (go.exe on Windows).
@@ -17,11 +17,11 @@
 // Files of a package that use cgo are not emitted: go/packages type-checks the files cgo
 // generates instead of them. The syntactic tier still covers them.
 //
-// [Member] is what the pack's graph/extract should run: one per workspace member, kept for the
+// [Member] is the extractor the pack's graph/extract runs: one per workspace member, kept for the
 // pack's life, it covers every platform and build tag that has files, checks nested modules in
 // their own module, re-checks only packages whose files or imported export data changed, and
 // type-checks the files only other platforms build from source (no export data compiled for
-// those platforms). [Extractor] is the one-shot form for one go/packages load.
+// those platforms).
 //
 // # Symbols (scheme "go")
 //
@@ -61,10 +61,8 @@
 package gograph
 
 import (
-	"context"
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
@@ -89,72 +87,12 @@ const (
 	Version = "1"
 )
 
-// Extractor extracts exact facts for packages of one module.
-type Extractor struct {
-	GoBin string   // "": "go" on PATH; otherwise a file named go (go.exe)
-	Env   []string // added to the go command's environment
-	// BuildFlags are passed to the go command (-tags=…).
-	BuildFlags []string
-	// Root is the workspace root; fragment file paths are relative to it, slash-separated.
-	Root string
-}
-
 // Result is what one extraction produced.
 type Result struct {
 	Fragments   []*graph.Fragment
 	Diagnostics []protocol.Diagnostic
 	// Partial: files were left for passes this call did not run ([Member.ExtractHost]).
 	Partial bool
-}
-
-// loadMode is what go/packages computes: matched packages parsed and type-checked from source,
-// the metadata (module) of every dependency, dependencies' types from export data.
-const loadMode = packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
-	packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo |
-	packages.NeedModule | packages.NeedForTest
-
-// Extract loads patterns in dir (a module directory), type-checks every matched package (its
-// test variant when it has tests, and its external test package) and returns one fragment per
-// package. Package errors (list, parse, type) become warnings; the fragment then holds what was
-// checked.
-func (x *Extractor) Extract(ctx context.Context, dir string, patterns ...string) (*Result, error) {
-	if len(patterns) == 0 {
-		patterns = []string{"./..."}
-	}
-	fset := token.NewFileSet()
-	cfg := &packages.Config{
-		Context:    ctx,
-		Mode:       loadMode,
-		Dir:        dir,
-		Env:        x.env(),
-		BuildFlags: x.BuildFlags,
-		Tests:      true,
-		Fset:       fset,
-		ParseFile: func(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
-			return parser.ParseFile(fset, filename, src, parser.ParseComments|parser.SkipObjectResolution)
-		},
-	}
-	var roots []*packages.Package
-	err := onPath(x.GoBin, func() error {
-		var err error
-		roots, err = packages.Load(cfg, patterns...)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return x.extract(ctx, fset, roots)
-}
-
-// env is the go command's whole environment (go/packages takes a complete one): this process's,
-// the bound toolchain only, the caller's additions, and GoBin's directory first on PATH.
-func (x *Extractor) env() []string {
-	env := append(os.Environ(), "GOTOOLCHAIN=local")
-	env = append(env, x.Env...)
-	if dir := goBinDir(x.GoBin); dir != "" {
-		env = append(env, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	}
-	return env
 }
 
 // goBinDir is the directory of an explicit go binary, "" for none or a bare name.
@@ -211,69 +149,9 @@ func isTestMain(p *packages.Package) bool {
 	return p.Name == "main" && strings.HasSuffix(p.PkgPath, ".test") && p.ForTest == ""
 }
 
-func (x *Extractor) extract(ctx context.Context, fset *token.FileSet, roots []*packages.Package) (*Result, error) {
-	// Module metadata of every package of the load, by import path, preferring the plain package
-	// over test variants.
-	byPath := map[string]*packages.Package{}
-	packages.Visit(roots, nil, func(p *packages.Package) {
-		if prev := byPath[p.PkgPath]; prev == nil || !strings.Contains(p.ID, " ") {
-			byPath[p.PkgPath] = p
-		}
-	})
-	ids := map[string]bool{}
-	for _, p := range roots {
-		ids[p.ID] = true
-	}
-	// Targets: matched packages, preferring the test variant (a superset of the files), plus
-	// external test packages of matched packages.
-	var targets []target
-	for _, p := range roots {
-		if isTestMain(p) || p.Module == nil && isStd(p.PkgPath) {
-			continue
-		}
-		switch {
-		case p.ForTest == "" && p.ID == p.PkgPath:
-			if ids[p.PkgPath+" ["+p.PkgPath+".test]"] {
-				continue
-			}
-		case p.ForTest != "" && (p.PkgPath == p.ForTest || p.PkgPath == p.ForTest+"_test"):
-		default:
-			continue // a dependency recompiled for some test
-		}
-		targets = append(targets, target{pkg: p, unit: p.PkgPath})
-	}
-	slices.SortFunc(targets, func(a, b target) int { return strings.Compare(a.unit, b.unit) })
-
-	res := &Result{}
-	run := &runState{x: x, byPath: byPath, fset: fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
-	var checked []*checkedPkg
-	for _, t := range targets {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		cp, diags := run.check(t)
-		res.Diagnostics = append(res.Diagnostics, diags...)
-		if cp != nil {
-			checked = append(checked, cp)
-		}
-	}
-	// Interfaces of every package of the run are candidates for implements.
-	var runIfaces []*types.TypeName
-	for _, cp := range checked {
-		runIfaces = append(runIfaces, interfacesOf(cp.types)...)
-	}
-	for _, cp := range checked {
-		f, err := run.emit(cp, runIfaces)
-		if err != nil {
-			return nil, err
-		}
-		res.Fragments = append(res.Fragments, f)
-	}
-	return res, nil
-}
-
+// runState is one type-check's state for emitting facts.
 type runState struct {
-	x          *Extractor
+	root       string                       // the workspace root: fact paths are relative to it
 	byPath     map[string]*packages.Package // by import path, test variants included
 	fset       *token.FileSet
 	fieldOwner map[*types.Var]*types.TypeName
@@ -291,42 +169,6 @@ type checkedPkg struct {
 	// cgo are the files of the check that cgo generated beside the sources it rewrote (by name):
 	// their declarations are the C names' Go side, not facts.
 	cgo map[string]bool
-}
-
-// check collects what go/packages parsed and type-checked for one target: the files that are
-// the package's own sources (not cgo output), their bytes, and its errors as warnings.
-func (rs *runState) check(t target) (*checkedPkg, []protocol.Diagnostic) {
-	var diags []protocol.Diagnostic
-	p := t.pkg
-	for _, e := range p.Errors {
-		diags = append(diags, warn(e.Msg, rs.location(e.Pos)))
-	}
-	for i := range diags {
-		diags[i].Key = "go:types:" + p.PkgPath
-	}
-	own := map[string]bool{}
-	for _, f := range p.GoFiles {
-		own[f] = true
-	}
-	cp := &checkedPkg{t: t, types: p.Types, info: p.TypesInfo}
-	for _, f := range p.Syntax {
-		tf := rs.fset.File(f.Pos())
-		if tf == nil || !own[tf.Name()] {
-			continue
-		}
-		src, err := os.ReadFile(tf.Name())
-		if err != nil {
-			diags = append(diags, warn(fmt.Sprintf("read %s: %v", tf.Name(), err), nil))
-			continue
-		}
-		cp.files = append(cp.files, f)
-		cp.srcs = append(cp.srcs, src)
-		cp.paths = append(cp.paths, rs.rel(tf.Name()))
-	}
-	if len(cp.files) == 0 || cp.types == nil || cp.info == nil {
-		return nil, diags
-	}
-	return cp, diags
 }
 
 // location parses a go/packages error position ("file:line:col", "file:line", "file" or "").
@@ -355,8 +197,8 @@ func warn(msg string, loc *protocol.Location) protocol.Diagnostic {
 }
 
 func (rs *runState) rel(fn string) string {
-	if rs.x.Root != "" {
-		if r, err := filepath.Rel(rs.x.Root, fn); err == nil {
+	if rs.root != "" {
+		if r, err := filepath.Rel(rs.root, fn); err == nil {
 			return filepath.ToSlash(r)
 		}
 	}
@@ -559,14 +401,9 @@ type emitter struct {
 	fileAt map[types.Object]int
 }
 
-func (rs *runState) emit(cp *checkedPkg, runIfaces []*types.TypeName) (*graph.Fragment, error) {
-	f, _, err := rs.emitWith(cp, runIfaces, false)
-	return f, err
-}
-
-// emitWith is emit, and with summarize the package's method-set summary (cross-package
-// implements, see member.go).
-func (rs *runState) emitWith(cp *checkedPkg, runIfaces []*types.TypeName, summarize bool) (*graph.Fragment, *summary, error) {
+// emit is the fragment of a checked package, and with summarize its method-set summary
+// (cross-package implements, see member.go).
+func (rs *runState) emit(cp *checkedPkg, runIfaces []*types.TypeName, summarize bool) (*graph.Fragment, *summary, error) {
 	e := &emitter{rs: rs, cp: cp, fileOf: map[*token.File]int{}, declAt: map[types.Object]graph.Span{}, fileAt: map[types.Object]int{}}
 	e.frag = &graph.Fragment{Unit: cp.t.unit, Tier: graph.Exact, Extractor: Name, Version: Version}
 	for i, f := range cp.files {

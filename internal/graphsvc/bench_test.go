@@ -24,14 +24,11 @@ import (
 )
 
 // dirSource is one directory as a single-member workspace. With exact, the member's exact tier
-// is the Go pack's extractor run in-process: gograph.Member (what the pack's graph/extract runs
-// once it delegates to it), or with legacy the pack's passes as of 41a5898 (legacyExtract).
+// is the Go pack's extractor run in-process: gograph.Member, what the pack's graph/extract runs.
 type dirSource struct {
-	root   string
-	exact  bool
-	legacy bool
-	env    []string
-	t      *testing.T
+	root  string
+	exact bool
+	env   []string
 
 	once sync.Once
 	m    *gograph.Member
@@ -57,10 +54,6 @@ func (d *dirSource) goEnv() []string {
 }
 
 func (d *dirSource) extract(ctx context.Context, pack string, p protocol.ExtractParams) (protocol.ExtractResult, error) {
-	if d.legacy {
-		frags, _ := legacyExtract(d.t, ctx, d.root, d.goEnv(), p.Files)
-		return graphwire.Result(frags, nil)
-	}
 	d.once.Do(func() { d.m = &gograph.Member{Env: d.goEnv(), Root: d.root, Dir: d.root} })
 	t0 := time.Now()
 	r, err := d.m.Extract(ctx, p.Files)
@@ -126,7 +119,7 @@ func peakRSS(stop <-chan struct{}) <-chan int {
 
 // TestIndexDirectory measures the service on a directory (reported in BENCH.md):
 //
-//	JK_GRAPHSVC_DIR=<dir> [JK_GRAPHSVC_EXACT=1|legacy] [JK_GOCACHE=<dir>] go test ./internal/graphsvc -run TestIndexDirectory -v
+//	JK_GRAPHSVC_DIR=<dir> [JK_GRAPHSVC_EXACT=1] [JK_GOCACHE=<dir>] go test ./internal/graphsvc -run TestIndexDirectory -v
 //
 // The directory is edited (lines appended to JK_GRAPHSVC_EDIT, default internal/graph/linker.go,
 // and to JK_GRAPHSVC_LEAF, default cmd/jk-gocacheprog/main.go), so point it at a copy. State goes
@@ -137,7 +130,7 @@ func TestIndexDirectory(t *testing.T) {
 		t.Skip("set JK_GRAPHSVC_DIR to a copy of a tree to measure")
 	}
 	mode := os.Getenv("JK_GRAPHSVC_EXACT")
-	exact := mode == "1" || mode == "legacy"
+	exact := mode == "1"
 	if exact {
 		if _, err := exec.LookPath("go"); err != nil {
 			t.Skip("no go on PATH")
@@ -161,7 +154,7 @@ func TestIndexDirectory(t *testing.T) {
 	} else if err := os.MkdirAll(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	src := &dirSource{root: dir, exact: exact, legacy: mode == "legacy", t: t}
+	src := &dirSource{root: dir, exact: exact}
 	if c := os.Getenv("JK_GOCACHE"); c != "" {
 		src.env = append(src.env, "GOCACHE="+c)
 	}
@@ -359,7 +352,7 @@ func TestRestartFootprint(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.WriteFile(leafFn, orig, 0o644) })
-	src := &dirSource{root: dir, exact: mode == "1", t: t}
+	src := &dirSource{root: dir, exact: mode == "1"}
 	if c := os.Getenv("JK_GOCACHE"); c != "" {
 		src.env = append(src.env, "GOCACHE="+c)
 	}

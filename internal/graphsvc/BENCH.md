@@ -13,7 +13,7 @@ re-measured (see "What is not in these numbers").
 The exact tier in these runs is `gograph.Member` (internal/gopack/gograph) called in-process the
 way the Go pack's graph/extract would call it once it delegates to it, with the fragments going
 through the same JSON wire form (protocol/graphwire) as the pack contract. "Legacy" is the pack's
-graph/extract as of `41a5898` (`legacyExtract` in exact_bench_test.go, a copy of its pass loop).
+graph/extract as of `41a5898` (measured with a copy of its pass loop, since deleted).
 
 ## Reproduce
 
@@ -24,7 +24,7 @@ JK_GRAPHSVC_DIR=<copy> JK_GRAPHSVC_EXACT=1 JK_GOCACHE=<dir> JK_GRAPHSVC_STATE=<d
 # a daemon restart in a fresh process, from the state the run above left
 JK_GRAPHSVC_DIR=<copy> JK_GRAPHSVC_EXACT=1 JK_GOCACHE=<dir> JK_GRAPHSVC_STATE=<dir> \
   go test ./internal/graphsvc -run TestRestartFootprint -v
-# one exact pass, legacy and Member, per pass; JK_GOCACHE=cold gives each arm an empty cache
+# one exact pass through Member, then again unchanged; JK_GOCACHE=cold gives it an empty cache
 JK_GRAPHSVC_DIR=<copy> JK_GOCACHE=<dir|cold> go test ./internal/graphsvc -run TestExactPassProfile -v
 # syntactic recall and precision against the exact tier (also runs in the normal suite)
 JK_RECALL_DIR=<copy> go test ./internal/graphsvc -run TestSyntacticRecallOnRepository -v

@@ -35,7 +35,7 @@ func TestMemoryPhases(t *testing.T) {
 	exact := os.Getenv("JK_GRAPHSVC_EXACT") == "1"
 	edit := os.Getenv("JK_GRAPHSVC_EDIT")
 	q := envOr("JK_GRAPHSVC_QUERY", "Store.PutBytes")
-	src := &dirSource{root: dir, exact: exact, t: t}
+	src := &dirSource{root: dir, exact: exact}
 	if c := os.Getenv("JK_GOCACHE"); c != "" {
 		src.env = append(src.env, "GOCACHE="+c)
 	}

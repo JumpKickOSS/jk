@@ -115,8 +115,13 @@ func TestSyntacticRecallOnRepository(t *testing.T) {
 		t.Skip("not in the repository")
 	}
 	ctx := context.Background()
-	x := &gograph.Extractor{Env: []string{"GOTOOLCHAIN=local", "GOPROXY=off", "GOFLAGS=-mod=mod"}, Root: root}
-	res, err := x.Extract(ctx, root, "./...")
+	// The module's own packages on this platform, as go list ./... sees them: no fixture under
+	// testdata, no other platform's pass.
+	files := slices.DeleteFunc(trackedGo(t, root), func(p string) bool {
+		return strings.HasPrefix(p, "testdata/") || strings.Contains(p, "/testdata/")
+	})
+	x := &gograph.Member{Env: []string{"GOTOOLCHAIN=local", "GOPROXY=off", "GOFLAGS=-mod=mod"}, Root: root, Dir: root, Platforms: []string{}}
+	res, err := x.Extract(ctx, files)
 	if err != nil {
 		t.Skipf("exact tier unavailable: %v", err)
 	}
