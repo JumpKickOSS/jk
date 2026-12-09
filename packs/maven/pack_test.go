@@ -201,10 +201,12 @@ func TestFindTool(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && c.name == "a wrapper without its executable bit runs through sh" {
+			if runtime.GOOS == "windows" && (c.name == "a wrapper without its executable bit runs through sh" || c.name == "the wrapper first") {
 				t.Skip("no executable bit")
 			}
-			root, home := t.TempDir(), t.TempDir()
+			// The tool is named by its real path: the temp directory may be a link (macOS) or a
+			// short name (Windows).
+			root, home := realDir(t), realDir(t)
 			env := c.setup(t, root, home)
 			got, ok := findTool(root, env, c.plat)
 			if ok != c.found {
@@ -215,6 +217,16 @@ func TestFindTool(t *testing.T) {
 			}
 		})
 	}
+}
+
+// realDir is a new temp directory by its real path.
+func realDir(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 func TestSelectTests(t *testing.T) {
