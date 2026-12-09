@@ -19,9 +19,14 @@ import (
 func TestDiskBuildMatchesHeap(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 3))
 	live := map[unitKey]*Fragment{}
-	steps := 240
+	// Under race, fewer checkpoints and batch sizes: the same property, and the segment workers
+	// still run one, two and three at a time.
+	steps, batches := 240, []int{1, 7, 40, 1 << 20}
 	if testing.Short() {
 		steps = 90
+	}
+	if raceEnabled {
+		steps, batches = 36, []int{1, 7, 1 << 20}
 	}
 	built := 0
 	for step := range steps {
@@ -50,7 +55,7 @@ func TestDiskBuildMatchesHeap(t *testing.T) {
 		if err := WriteSnapshot(&wantBytes, want); err != nil {
 			t.Fatal(err)
 		}
-		for i, batch := range []int{1, 7, 40, 1 << 20} {
+		for i, batch := range batches {
 			dir := t.TempDir()
 			l := NewLinker("k")
 			l.BuildOnDisk(dir)

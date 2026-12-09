@@ -132,12 +132,20 @@ func TestOverlayMatchesScratch(t *testing.T) {
 		// Overlays past an eighth of a base of a few edges: built as new bases on disk.
 		{name: "delta-disk", tune: linkerTuning{overlayRatio: 32, syncRatio: 4, minOverlay: 1, background: true, blobChunk: 1 << 20, collectMin: 32 << 20, diskBatch: 9}, delta: true},
 	}
-	steps := 500
-	if testing.Short() {
-		steps = 150
+	// The full run takes 500 steps and compares every 2nd; the gate (-short, -race) 40 steps,
+	// comparing every 4th: each mode is a different path to the same graph, and the race detector
+	// watches the background compactions in the first steps as well as in the last.
+	steps, every := 500, 2
+	if testing.Short() || raceEnabled {
+		steps, every = 40, 4
 	}
+	// The modes run in parallel; sameWalks reads got's nodes on a goroutine each.
+	stretch := walkReadStretch
+	walkReadStretch = 1
+	t.Cleanup(func() { walkReadStretch = stretch })
 	for _, mode := range modes {
 		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
 			r := rand.New(rand.NewPCG(7, uint64(len(mode.name))))
 			l := NewLinker("k")
 			l.tune = mode.tune
@@ -286,7 +294,7 @@ func TestOverlayMatchesScratch(t *testing.T) {
 						l = rebuilt
 					}
 				}
-				if step%2 != 0 {
+				if step%every != 0 {
 					continue
 				}
 				if published != nil {

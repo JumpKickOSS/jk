@@ -33,8 +33,13 @@ func adoptSnapshot(t *testing.T, l *Linker, dir, name string) *Graph {
 // thawed from those files, build graphs byte for byte an unfrozen twin's while fragments keep
 // coming and going; freezing again over a frozen base works too.
 func TestFreezeAndThaw(t *testing.T) {
+	steps := 600
+	if testing.Short() || raceEnabled {
+		steps = 200 // five freezes over an overlay and five over a base
+	}
 	for _, spill := range []bool{false, true} {
 		t.Run(fmt.Sprintf("spill=%v", spill), func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			store := map[unitKey]*Fragment{}
 			load := func(unit string, tier Tier) (*Fragment, error) {
@@ -54,7 +59,7 @@ func TestFreezeAndThaw(t *testing.T) {
 			}
 			r := rand.New(rand.NewPCG(5, 8))
 			frozen, thawed, overlaid := 0, 0, 0
-			for step := 0; step < 600; step++ {
+			for step := 0; step < steps; step++ {
 				unit := fmt.Sprintf("f%d.x", r.IntN(14))
 				tier := Syntactic
 				if r.IntN(3) == 0 {

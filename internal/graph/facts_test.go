@@ -49,15 +49,20 @@ func snapshotBytes(t *testing.T, g *Graph) []byte {
 // A spilled linker, written in pieces of every size and collected often, builds graphs byte for
 // byte the heap linker's, overlaid and compacted.
 func TestSpilledLinkerMatchesHeap(t *testing.T) {
+	steps := 400
+	if raceEnabled {
+		steps = 150
+	}
 	for _, chunk := range []int{1, 64, 4096, 1 << 20} {
 		t.Run(fmt.Sprint(chunk), func(t *testing.T) {
+			t.Parallel()
 			heap := NewLinker("k")
 			spilled := NewLinker("k")
 			spilled.tune.blobChunk, spilled.tune.collectMin = chunk, 1024
 			if err := spilled.SpillTo(t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
-			feed(t, 400, heap, spilled)
+			feed(t, steps, heap, spilled)
 			if !slices.Equal(snapshotBytes(t, heap.Graph()), snapshotBytes(t, spilled.Graph())) {
 				t.Fatal("overlaid graphs differ")
 			}

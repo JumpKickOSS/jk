@@ -123,11 +123,15 @@ func sameWalks(t *testing.T, what string, got, want *Graph, ids []string) {
 	for _, seeds := range seedSets {
 		for _, opt := range opts {
 			w := walkLines(want.Walk(seeds, opt), nil)
-			// got's nodes read on a goroutine each.
+			// got's nodes read on a goroutine each (a parallel caller set it for all of them).
 			stretch := walkReadStretch
-			walkReadStretch = 1
+			if stretch != 1 {
+				walkReadStretch = 1
+			}
 			gw := got.Walk(seeds, opt)
-			walkReadStretch = stretch
+			if stretch != 1 {
+				walkReadStretch = stretch
+			}
 			if g := walkLines(gw, nil); !slices.Equal(g, w) {
 				t.Fatalf("%s: Walk(%d seeds, %+v):\n%s\nwant\n%s", what, len(seeds), opt, strings.Join(g, "\n"), strings.Join(w, "\n"))
 			}
