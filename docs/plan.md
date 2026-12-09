@@ -3355,6 +3355,20 @@ so the pack's first use and the host JDK's download come from the same steps (`p
 `TestSessionProgressFollowsTheCommandsFlags`). `jk pack install`, `jk self update` and
 `jk toolchain install` show their downloads through the same view.
 
+**Every verb by audience (JK-94Y0M, branch `out-sweep`, 2026-12-08).** The verbs that run no job
+print through their `tui.Console`: `Hint` (one `  note:` form, 78 columns, dropped by `-q`),
+`Warn`, `Fail`, `Diagnostic` (the human gate a job's diagnostics pass), and under `-O jsonl` each
+is a record on stdout (`message`, `hint`, `warning`, `error`, `diagnostic`) with stderr empty; a
+usage error under `-O jsonl` is one `error` record (`args.App.UsageRecord`). Copy over 78 columns
+was cut verb by verb (`AGENTS.md`, "Output: three audiences"); file lists of `jk agents` and
+`jk import` and a complete graph answer's completeness line are `-v` only (agents keep them in
+`-O jsonl` and MCP); `jk self update` and `jk pack install` end with their own line. Held by
+`TestFlagDiscipline` (37 verbs under ten flag sets, in process), `TestFlagDisciplineHintsShow`,
+`TestConsoleAudiences`, `TestUsageErrorRecord`, `TestRefusingDaemon`, `TestReleaseProgressSettles`
+and e2e `TestOutputFlags` (15 verbs through the real binaries). Not done: the JVM's "Picked up
+JAVA_TOOL_OPTIONS" line (JK-JC8XN: it needs the pack to mark the line, not the renderer); plain
+output prints `!` for a failure and a warning alike.
+
 **What holds a test step's peak over Maven's; check steps one at a time beside the tests** (branch
 `test-heap`, worker w-heap, 2026-12-03; tickets JK-47RXW, JK-EGXNS; `docs/design/leases.md` section 17,
 `e2e/BENCH.md` "Branch `test-heap`"). The session series' test peaks over Maven's read again as

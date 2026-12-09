@@ -108,6 +108,12 @@ A `Note` is operational (`-v` only) unless its kind says otherwise: `result`, th
 act on is a warning diagnostic instead. The gate is `internal/tui` (`humanSees`, `heldNotes`);
 emitters choose the severity and kind, never the renderer's mode.
 
+A verb that runs no job prints through its `tui.Console`: `Out` for its answer, `Hint` for a note
+(one `  note:` line within 78 columns, `tui.HintFits`; `-q` drops it), `Warn` for what the person
+must act on, `Fail` for the failure, `Diagnostic` for a diagnostic (the same gate). Under `-O
+jsonl` the console turns each into a record on stdout and stderr stays empty; never write to
+stderr around it. A remedy in an error stays whole; a lecture is cut to a hint or to the docs.
+
 ## Layout
 
 | Path | What |

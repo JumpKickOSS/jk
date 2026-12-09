@@ -145,6 +145,23 @@ it on every change ([dev.md](dev.md)). `jk history`, `results`, `details`, `slow
 journal. `jk clean`, `cache`, `storage`, `jobs`, `cancel`, `selective`, `tasks`, `toolchain` and
 `wrapper` handle the rest. Run `jk <verb> --help` for flags.
 
+A few facts their short notes leave out:
+
+- A verb runs the steps of its stages: `jk build` compile through package, `jk test` adds the
+  tests. `jk tasks` lists a run's steps; `jk tasks inspect <step>` says why one ran.
+- `jk clean` removes the outputs and keeps the caches, so the next build restores what is still
+  current. The action cache is pruned to `JK_MAX_CACHE_SIZE_GB` (`jk cache usage` shows the budget
+  and the last prune); `jk cache clean` prunes now, `jk cache nuke` empties it.
+- `jk stats` prices a step served from the cache at the median wall of the same step's runs that
+  did the work; a cached step that never ran uncached in the period is not priced.
+- `jk wrapper` writes `./jk` and `./jk.bat` to commit: they run jk, installing it first where
+  there is none.
+
+Output follows `AGENTS.md`'s three audiences: `-q` keeps a verb's answer, its warnings and errors
+and drops its notes; `-v` adds the operational detail; `-O jsonl` prints only JSON records on
+stdout (`error`, `warning`, `hint`, `diagnostic`, `message` beside each verb's own) and nothing on
+stderr.
+
 ## What is missing
 
 - Only Go and the JVM have harnesses. TypeScript/JavaScript and SQL are the next phase; Python
