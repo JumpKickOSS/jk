@@ -1671,7 +1671,9 @@ pass); a plan from the cache keeps every action's state inputs and graph reports
 merged tree, same session as the Java-only jk (`e2e/BENCH.md`, "After wave Z, integrated"): jkd
 wins every row but `format --check` (10.6 s against 8.9 s) and the processes at the test peak (20
 against 17); the first no-op after an idle-out is 0.2 s against 1.9 s; the graph facts cost the
-cold build 4.4 s and 450 MiB of `javac` peak (2.7 GiB tree with them, 2.3 without). Not seen
+cold build 4.4 s and 450 MiB of `javac` peak (2.7 GiB tree with them, 2.3 without). Re-measured
+2026-12-08 (`e2e/BENCH.md`, branch `ci-graph`): 1–7 % cold wall, about 5 % CPU, the pack host's
+peak +320 MiB on average inside overlapping ranges; no setting yet (JK-XVXM4). Not seen
 here: Z3's jkd near 1 GiB during an ABI-edit build with a graph in memory (the self-host test
 holds no graph; jkd stayed at 56–80 MiB on builds, 154 MiB during the format check); Z1's cold
 plan (8–9 s) was not re-measured.

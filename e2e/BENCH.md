@@ -10268,3 +10268,52 @@ between the arms. The tree's peak while the tests turn exact 2,137–2,791 MiB a
 cold `build -S` at 1,880–2,560 (JK-SFS3G). For the 10 s item (JK-HZ4AQ): the question `usages
 Hashing.sha256Hex(Path)` touches `server/engine`, whose test compile alone is 18.9–19.2 s on this
 machine, so no grading of the answer's coverage brings its members to exact within 10 s.
+
+## Branch `ci-graph`: what Java graph facts cost a compile, re-measured (2026-12-08, JK-XVXM4)
+
+The compile's `jk:graph` report against none (`JK_GRAPH_FACTS=0` in jkd's environment writes every
+report empty; a measurement aid, unkeyed), on tip `2bbdc786`, as alternated runs from fresh homes,
+every run under the heavy lock (and the self-host lock for jk's tree), success checked (exit 0 and
+the steps' `ok`). The workstation (24 threads, 30 GiB) had other workers beside it: the one-minute
+load is beside every row. The compile now runs in the pack host (`PackHostMain`), so its peak is the
+"javac" figure of 2026-11-28.
+
+**jk's own tree** (`TestJavaFactsCost`, `JK_E2E_FACTSBENCH_MODES=on,off,on,off` then
+`off,on,off,on`; `build -S`, 49 reports, 97 MiB with facts). The ABI edit follows a graph question
+(the test asks one), so with facts jkd also refreshes the graph from the reports during it.
+
+| run | facts | cold wall | cold tree CPU | cold pack host CPU, peak | load | ABI edit wall | ABI pack host CPU | ABI jkd CPU | load |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | on | 30.6 s | 149 s | 145 s, 2,363 MiB | 1.5 | 9.5 s | 57 s | 14 s | 4.2 |
+| 2 | off | 28.8 s | 139 s | 135 s, 1,889 MiB | 4.6 | 8.9 s | 57 s | 3 s | 6.1 |
+| 3 | on | 30.4 s | 149 s | 146 s, 1,885 MiB | 4.8 | 8.9 s | 48 s | 13 s | 7.0 |
+| 4 | off | 42.8 s | 168 s | 164 s, 1,971 MiB | 7.0 | 9.1 s | 46 s | 3 s | 11.6 |
+| 5 | off | 30.8 s | 134 s | 130 s, 2,048 MiB | 5.6 | 7.4 s | 41 s | 3 s | 5.2 |
+| 6 | on | 29.5 s | 138 s | 135 s, 2,600 MiB | 6.4 | 10.8 s | 78 s | 13 s | 5.7 |
+| 7 | off | 27.7 s | 136 s | 133 s, 1,792 MiB | 5.9 | 7.2 s | 39 s | 3 s | 5.6 |
+| 8 | on | 28.9 s | 137 s | 133 s, 2,146 MiB | 5.0 | 8.1 s | 39 s | 13 s | 5.0 |
+
+**guava** (`TestSessionSeries/guava`, jk arm, `JK_E2E_SESSION_JK_ENV=JK_GRAPH_FACTS=0` for off;
+cold build after a warm-up, so no download; the tree's peak is the pack host and a javadoc worker):
+
+| run | facts | cold wall | cold tree CPU | cold tree peak | load | signature edit wall | CPU | load |
+|---|---|---|---|---|---|---|---|---|
+| 1 | on | 26.7 s | 122 s | 1,380 MiB | 4.1 | 8.00 s | 47 s | 4.0 |
+| 2 | off | 25.4 s | 116 s | 1,484 MiB | 2.4 | 7.37 s | 45 s | 3.4 |
+| 3 | on | 27.9 s | 121 s | 1,473 MiB | 3.6 | 9.02 s | 47 s | 5.0 |
+| 4 | off | 25.6 s | 116 s | 1,417 MiB | 2.8 | 7.64 s | 48 s | 3.5 |
+
+**Reading.** Facts cost a cold build 1–7 % wall and about 5 % CPU today. On jk's tree the median
+cold build is 30.0 s with facts and 29.8 s without (28.8 s with run 4, at load 7, left out), and the
+pack host's CPU is 140 s against 133 s (+5 %). guava takes 27.3 s against 25.5 s (+7 %) and 121.5 s
+of CPU against 116 (+5 %); its runs with facts also had the higher loads. Memory: the pack host's
+cold peak on jk's tree averages 2,249 MiB against 1,925 (+320 MiB), but the ranges overlap
+(1,885–2,600 against 1,792–2,048) and guava's tree peak does not move. So a few hundred MiB is the
+upper end, below the +450 MiB of 2026-11-28. An edit looks dearer: jk's ABI edit takes 9.3 s
+against 8.2 s (+14 %), but with facts jkd also refreshes the graph from the reports during it
+(13–14 s of jkd CPU against 3), because a question had been asked. guava's signature edit, with no
+graph, takes 8.5 s against 7.5 s at the higher loads, and its CPU does not move (47 s against
+46.5). Against 2026-11-28 (+6–11 % cold wall, +8 % CPU) the cost is the same or a little lower,
+and the memory cost is within this machine's noise. No setting was built: the ticket decides one
+on these figures. With this branch, CI no longer pays for the after-build refresh on a workspace
+nobody asked about.
