@@ -12,6 +12,7 @@ import (
 // A child started in a directory reached through a symbolic link (every path under macOS's
 // /var/tmp is) sees that directory as named, not resolved: its PWD is Dir.
 func TestChildSeesDirAsNamed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	real := filepath.Join(root, "real")
 	if err := os.Mkdir(real, 0o755); err != nil {

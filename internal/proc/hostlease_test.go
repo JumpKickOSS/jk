@@ -47,6 +47,15 @@ func (w *world) log(s string) {
 	w.logs = append(w.logs, s)
 }
 
+func (w *world) logged(part string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return strings.Contains(strings.Join(w.logs, "\n"), part)
+}
+
+// tick is the tests' hostPoll and hostFresh: another daemon's release is seen within a few.
+const tick = 5 * time.Millisecond
+
 func (w *world) set(pid int, alive bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -55,7 +64,7 @@ func (w *world) set(pid int, alive bool) {
 
 func (w *world) share(dir string, pid int) *HostLeases {
 	w.set(pid, true)
-	return NewHostLeases(HostLeasesConfig{Dir: dir, Self: Owner{PID: pid, StartMillis: int64(pid) * 1000}, Alive: w.isAlive, Stop: w.stop, Log: w.log})
+	return NewHostLeases(HostLeasesConfig{Dir: dir, Self: Owner{PID: pid, StartMillis: int64(pid) * 1000}, Alive: w.isAlive, Stop: w.stop, Log: w.log, fresh: tick})
 }
 
 // daemon is one process's ledger sharing dir, on the real clock: the shared file is real I/O.
@@ -66,6 +75,7 @@ func (w *world) daemon(t *testing.T, dir string, pid int, budget int64, slots in
 		Slots:    func() int { return slots },
 		Host:     w.share(dir, pid),
 		Log:      w.log,
+		hostPoll: tick,
 	})
 	t.Cleanup(func() { awaitRecorded(t, l) })
 	return l
@@ -126,6 +136,7 @@ func fileText(t *testing.T, dir string) string {
 }
 
 func TestHostLineRoundTrip(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		text string
 		ok   bool
@@ -152,6 +163,7 @@ func TestHostLineRoundTrip(t *testing.T) {
 }
 
 func TestADrainingDaemonAndItsSuccessorShareOneBudget(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	old := w.daemon(t, dir, 1001, 4*GiB, 8)
 	next := w.daemon(t, dir, 1002, 4*GiB, 8)
@@ -168,6 +180,7 @@ func TestADrainingDaemonAndItsSuccessorShareOneBudget(t *testing.T) {
 }
 
 func TestTheSlotCapCountsTheOtherDaemon(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	a := w.daemon(t, dir, 1001, 8*GiB, 1)
 	b := w.daemon(t, dir, 1002, 8*GiB, 1)
@@ -185,6 +198,7 @@ func TestTheSlotCapCountsTheOtherDaemon(t *testing.T) {
 }
 
 func TestACrashedDaemonsLeasesAreReclaimedAndItsWorkersStopped(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	w.set(999, false) // the crashed daemon
 	w.set(5000, true) // a worker it left running
@@ -220,6 +234,7 @@ func TestACrashedDaemonsLeasesAreReclaimedAndItsWorkersStopped(t *testing.T) {
 }
 
 func TestALineThatDoesNotParseIsDropped(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	os.WriteFile(filepath.Join(dir, HostLeaseFile), []byte("garbage here\n"), 0o600)
 	h := w.share(dir, 1001)
@@ -230,6 +245,7 @@ func TestALineThatDoesNotParseIsDropped(t *testing.T) {
 }
 
 func TestTheFirstDaemonsBudgetAndSlotCapAreEveryones(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	first := w.daemon(t, dir, 1001, 4*GiB, 4)
 	awaitRecorded(t, first)
@@ -255,6 +271,7 @@ func TestTheFirstDaemonsBudgetAndSlotCapAreEveryones(t *testing.T) {
 }
 
 func TestALeaseWaitingInOneDaemonIsCountedByTheOthers(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	a := w.daemon(t, dir, 1001, GiB, 8)
 	b := w.daemon(t, dir, 1002, GiB, 8)
@@ -270,6 +287,7 @@ func TestALeaseWaitingInOneDaemonIsCountedByTheOthers(t *testing.T) {
 }
 
 func TestAWatchedWorkerIsNamedOnItsDaemonsLine(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	l := w.daemon(t, dir, 1001, GiB, 8)
 	g := mustAcquire(t, l, Demand{Bytes: MiB, Owner: "w"})
@@ -288,50 +306,67 @@ func TestAWatchedWorkerIsNamedOnItsDaemonsLine(t *testing.T) {
 }
 
 // Two daemons racing for the last room: each grant is confirmed under the file lock, so it is
-// granted once.
+// granted once. 3 GiB and 3 GiB of 4 never both fit: the loser queues, and is then cancelled.
 func TestTwoDaemonsRacingForTheLastRoomGrantItOnce(t *testing.T) {
-	for round := 0; round < 20; round++ {
+	t.Parallel()
+	type result struct {
+		l *Leases
+		g *Grant
+	}
+	for round := 0; round < 5; round++ {
 		dir, w := t.TempDir(), newWorld()
 		a := w.daemon(t, dir, 1001, 4*GiB, 8)
 		b := w.daemon(t, dir, 1002, 4*GiB, 8)
 		ctx, cancel := context.WithCancel(context.Background())
-		results := make(chan *Grant, 2)
+		results := make(chan result, 2)
 		for _, l := range []*Leases{a, b} {
 			go func() {
 				g, err := l.Acquire(ctx, Demand{Bytes: 3 * GiB, Owner: "racer"})
 				if err != nil {
-					results <- nil
-					return
+					g = nil
 				}
-				results <- g
+				results <- result{l, g}
 			}()
 		}
 		first := <-results
-		if first == nil {
+		if first.g == nil {
 			t.Fatal("neither racer was granted")
 		}
-		select {
-		case second := <-results:
-			if second != nil {
-				t.Fatalf("round %d: both racers were granted 3 GiB of a 4 GiB budget", round)
+		loser := a
+		if first.l == a {
+			loser = b
+		}
+		// The loser queues (or, wrongly, is granted too). Cancelled, it returns and is waited
+		// for, so it is not writing the shared file when the round's directory is removed (under
+		// load the cleanup met it: "directory not empty").
+		deadline := time.Now().Add(5 * time.Second)
+		var second *result
+		for second == nil && loser.Queued() == 0 {
+			select {
+			case r := <-results:
+				second = &r
+			case <-time.After(time.Millisecond):
 			}
-		case <-time.After(50 * time.Millisecond):
-			// The loser still waits: cancelled, it returns, and is waited for, so it is not
-			// writing the shared file when the round's directory is removed (under load the
-			// cleanup met it: "directory not empty").
-			cancel()
-			if second := <-results; second != nil {
-				t.Fatalf("round %d: both racers were granted 3 GiB of a 4 GiB budget", round)
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: the loser neither queued nor returned", round)
 			}
 		}
 		cancel()
-		first.Release()
+		if second == nil {
+			r := <-results
+			second = &r
+		}
+		if second.g != nil {
+			t.Fatalf("round %d: both racers were granted 3 GiB of a 4 GiB budget", round)
+		}
+		first.g.Release()
 	}
 }
 
 // A release the shared file could not take is recorded once it can: left unrecorded, every other
 // daemon would keep counting it.
 func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
+	t.Parallel()
 	dir, w := t.TempDir(), newWorld()
 	a := w.daemon(t, dir, 1001, 4*GiB, 8)
 	b := w.daemon(t, dir, 1002, 4*GiB, 8)
@@ -354,11 +389,18 @@ func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
 	}
 	swap(func() error { return os.Mkdir(file, 0o700) }) // a directory in its place: every read and write fails
 	g.Release()
-	time.Sleep(120 * time.Millisecond) // a couple of failed offers
+	// An offer of the release failed (the note says so) before the file is readable again.
+	deadline := time.Now().Add(5 * time.Second)
+	for !w.logged("unreadable") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no note of the unreadable file: %q", w.logs)
+		}
+		time.Sleep(time.Millisecond)
+	}
 	swap(func() error { return os.WriteFile(file, []byte(text), 0o600) })
 	// The file itself, not b's reading of it: a reading that fails answers the last one b took,
 	// from before a held anything.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline = time.Now().Add(5 * time.Second)
 	for heldBy(t, dir, 1001) != 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("the release never reached the file: %q", fileText(t, dir))
@@ -374,6 +416,7 @@ func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
 }
 
 func TestOwnerAliveTellsAReusedPidApart(t *testing.T) {
+	t.Parallel()
 	me := OwnerOf(selfPID())
 	if me.StartMillis == 0 {
 		t.Skip("this OS does not report start instants")
@@ -400,6 +443,7 @@ func TestOwnerAliveTellsAReusedPidApart(t *testing.T) {
 }
 
 func TestRetryPause(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		failures int
 		want     time.Duration

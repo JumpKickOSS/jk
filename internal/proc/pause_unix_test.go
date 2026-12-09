@@ -11,6 +11,7 @@ import (
 
 // Pause stops a child's whole group (here a shell and the sleeps it starts); Continue resumes it.
 func TestPauseAndContinue(t *testing.T) {
+	t.Parallel()
 	var lines atomic.Int64
 	p, err := Start(context.Background(), Spec{Argv: []string{"sh", "-c", "while :; do echo tick; sleep 0.02; done"},
 		Stdout: func(string) { lines.Add(1) }})
@@ -32,9 +33,20 @@ func TestPauseAndContinue(t *testing.T) {
 	if err := Pause(p.PID()); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(150 * time.Millisecond) // lines already in the pipe drain
+	// Lines already in the pipe drain: the count stands still for 50 ms.
 	n := lines.Load()
-	time.Sleep(300 * time.Millisecond)
+	for i := 0; ; i++ {
+		time.Sleep(50 * time.Millisecond)
+		m := lines.Load()
+		if m == n {
+			break
+		}
+		if i == 40 {
+			t.Fatalf("the paused child still writes: %d lines in the last 50 ms", m-n)
+		}
+		n = m
+	}
+	time.Sleep(100 * time.Millisecond) // five turns of the child's loop
 	if got := lines.Load(); got != n {
 		t.Errorf("paused child wrote %d lines", got-n)
 	}

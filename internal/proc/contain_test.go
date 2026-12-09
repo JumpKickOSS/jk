@@ -54,6 +54,7 @@ func (f *fixture) read(t *testing.T, rel string) string {
 func (f *fixture) plan() ContainPlan { return PlanContainment(f.root, true, selfInFixture) }
 
 func TestWorkersBudgetReservesTheLargerOfTwoGiBAndTenPercent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name           string
 		memTotal, encl int64
@@ -76,6 +77,7 @@ func TestWorkersBudgetReservesTheLargerOfTwoGiBAndTenPercent(t *testing.T) {
 }
 
 func TestWorkerCap(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ lease, budget, want int64 }{
 		{GiB, 8 * GiB, 6 * GiB},        // three quarters
 		{7 * GiB, 8 * GiB, 7 * GiB},    // never below the lease
@@ -91,6 +93,7 @@ func TestWorkerCap(t *testing.T) {
 }
 
 func TestPlanContainment(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		setup  func(t *testing.T, f *fixture)
@@ -172,6 +175,7 @@ func TestPlanContainment(t *testing.T) {
 }
 
 func TestAnUnwritableCgroupCannotTakeAChild(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root writes anywhere")
 	}
@@ -195,6 +199,7 @@ func alivePids(pids ...int) func(int) bool {
 }
 
 func TestInstallArrangesGroupsAndAWorkerJoinsItsOwnCappedGroup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "proc/77/oom_score_adj", "0")
 	alive := map[int]bool{77: true}
@@ -256,6 +261,7 @@ func TestInstallArrangesGroupsAndAWorkerJoinsItsOwnCappedGroup(t *testing.T) {
 }
 
 func TestASigkillIsAMemoryKillWhenTheGroupCountedOneOrIsAtItsMax(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		events string
@@ -289,6 +295,7 @@ func TestASigkillIsAMemoryKillWhenTheGroupCountedOneOrIsAtItsMax(t *testing.T) {
 }
 
 func TestScoreOnlyCountsOOMKillsInItsOwnGroupElseTheHost(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, f *fixture)
@@ -327,6 +334,7 @@ func TestScoreOnlyCountsOOMKillsInItsOwnGroupElseTheHost(t *testing.T) {
 }
 
 func TestContainmentReportPhrases(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		r    ContainReport
 		want string
@@ -347,6 +355,7 @@ func TestContainmentReportPhrases(t *testing.T) {
 }
 
 func TestNoContainmentDoesNothing(t *testing.T) {
+	t.Parallel()
 	c := NoContainment()
 	c.Contain(1, GiB, "x")
 	c.Sweep()
@@ -356,6 +365,7 @@ func TestNoContainmentDoesNothing(t *testing.T) {
 }
 
 func TestHostMemoryIsLoweredToTheTightestCgroup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if m := linuxHostMemory(f.root); m.Total != 32*GiB || m.Available != 20*GiB {
 		t.Fatalf("plain host %+v", m)

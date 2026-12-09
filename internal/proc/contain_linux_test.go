@@ -10,6 +10,7 @@ import (
 
 // On the real host: a contained child gets the raised OOM score and this process does not.
 func TestAContainedChildGetsTheRaisedOOMScoreAndThisProcessDoesNot(t *testing.T) {
+	t.Parallel()
 	read := func(pid int) string {
 		b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/oom_score_adj")
 		if err != nil {
@@ -41,6 +42,7 @@ func TestAContainedChildGetsTheRaisedOOMScoreAndThisProcessDoesNot(t *testing.T)
 }
 
 func TestLiveRSSReadsAProcessTree(t *testing.T) {
+	t.Parallel()
 	rss, err := LiveRSS{}.TreeRSS(os.Getpid())
 	if err != nil || rss <= 0 {
 		t.Fatalf("rss %d, err %v", rss, err)

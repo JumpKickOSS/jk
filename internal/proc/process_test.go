@@ -54,6 +54,7 @@ func (c *collector) await(t *testing.T, want string) {
 }
 
 func TestRunCapturesLinesAndExit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		helper     string
@@ -110,6 +111,7 @@ func TestRunCapturesLinesAndExit(t *testing.T) {
 }
 
 func TestLongLineArrivesInPieces(t *testing.T) {
+	t.Parallel()
 	argv, env := helper("longline", "2500")
 	out := newCollector()
 	if _, err := Run(context.Background(), Spec{Argv: argv, Env: env, Stdout: out.add, MaxLine: 1000}); err != nil {
@@ -126,6 +128,7 @@ func TestLongLineArrivesInPieces(t *testing.T) {
 }
 
 func TestStdinIsClosedUnlessGiven(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		stdin string
@@ -155,24 +158,26 @@ func TestStdinIsClosedUnlessGiven(t *testing.T) {
 }
 
 func TestCancelStopsSoftlyThenKills(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		helper     string
 		wantCode   int
 		wantSignal string
 		wantOut    []string
+		grace      time.Duration // room to answer for the one that does, the wait for the one that does not
 	}{
 		{name: "a child that answers the soft signal exits on its own terms", helper: "trap",
-			wantCode: 3, wantOut: []string{"ready", "bye"}},
+			wantCode: 3, wantOut: []string{"ready", "bye"}, grace: 200 * time.Millisecond},
 		{name: "a child that ignores it is killed after the grace", helper: "deaf",
-			wantCode: -1, wantSignal: "killed", wantOut: []string{"ready"}},
+			wantCode: -1, wantSignal: "killed", wantOut: []string{"ready"}, grace: 50 * time.Millisecond},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			argv, env := helper(tt.helper)
 			out := newCollector()
 			ctx, cancel := context.WithCancel(context.Background())
-			p, err := Start(ctx, Spec{Argv: argv, Env: env, Stdout: out.add, StopGrace: 200 * time.Millisecond})
+			p, err := Start(ctx, Spec{Argv: argv, Env: env, Stdout: out.add, StopGrace: tt.grace})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,8 +198,9 @@ func TestCancelStopsSoftlyThenKills(t *testing.T) {
 }
 
 func TestIdleTimeoutKillsASilentChild(t *testing.T) {
+	t.Parallel()
 	argv, env := helper("quiet")
-	e, err := Run(context.Background(), Spec{Argv: argv, Env: env, Stdout: func(string) {}, IdleTimeout: 200 * time.Millisecond})
+	e, err := Run(context.Background(), Spec{Argv: argv, Env: env, Stdout: func(string) {}, IdleTimeout: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +215,7 @@ func TestIdleTimeoutKillsASilentChild(t *testing.T) {
 // A grandchild that holds the output open after its parent exits is stopped, and the wait does
 // not last as long as the grandchild would.
 func TestStragglersAreStoppedWhenTheChildExits(t *testing.T) {
+	t.Parallel()
 	argv, env := helper("orphan")
 	out := newCollector()
 	start := time.Now()
@@ -241,6 +248,7 @@ func TestStragglersAreStoppedWhenTheChildExits(t *testing.T) {
 }
 
 func TestKeepDescendantsLeavesThemRunning(t *testing.T) {
+	t.Parallel()
 	argv, env := helper("orphan")
 	out := newCollector()
 	e, err := Run(context.Background(), Spec{Argv: argv, Env: env, Stdout: out.add, KeepDescendants: true, DrainGrace: 200 * time.Millisecond})
@@ -263,6 +271,7 @@ func TestKeepDescendantsLeavesThemRunning(t *testing.T) {
 }
 
 func TestStopAndKill(t *testing.T) {
+	t.Parallel()
 	for _, hard := range []bool{false, true} {
 		t.Run(map[bool]string{false: "stop", true: "kill"}[hard], func(t *testing.T) {
 			argv, env := helper("sleep")
@@ -289,6 +298,7 @@ func TestStopAndKill(t *testing.T) {
 }
 
 func TestPeakRSSAndOnStart(t *testing.T) {
+	t.Parallel()
 	argv, env := helper("alloc", "64")
 	var started int
 	e, err := Run(context.Background(), Spec{Argv: argv, Env: env, Stdout: func(string) {}, OnStart: func(pid int) { started = pid }})
@@ -307,6 +317,7 @@ func TestPeakRSSAndOnStart(t *testing.T) {
 }
 
 func TestStartErrors(t *testing.T) {
+	t.Parallel()
 	if _, err := Start(context.Background(), Spec{}); err == nil {
 		t.Error("empty argv started")
 	}

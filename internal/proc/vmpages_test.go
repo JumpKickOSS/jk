@@ -3,6 +3,7 @@ package proc
 import "testing"
 
 func TestMachPagesAvailable(t *testing.T) {
+	t.Parallel()
 	const page = 16384
 	tests := []struct {
 		name  string

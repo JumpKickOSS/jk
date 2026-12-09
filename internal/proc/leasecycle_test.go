@@ -57,6 +57,7 @@ func (h *toyHost) done() {
 // waited for good. Every case here fits the budget one host and its largest child at a time;
 // every lease must be granted.
 func TestABuildWhoseHostsWaitForTheirExecutionsChildrenAlwaysMovesOn(t *testing.T) {
+	t.Parallel()
 	type host struct {
 		name     string
 		children []int64 // the leases its executions ask for, one execution each; none: idle

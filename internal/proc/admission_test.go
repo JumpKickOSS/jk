@@ -95,6 +95,7 @@ func noVerdict(t *testing.T, c <-chan Verdict) {
 }
 
 func TestTwoJobsFitTheThirdQueuesAndIsAdmittedWhenOneFinishes(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, _, _ := newAdmission(heap, AdmissionTiming{})
 	if v := a.Admit(context.Background(), Job{ID: 1, Kind: "build", Estimate: 200 * MiB}, nil, nil); v != Admitted {
@@ -116,6 +117,7 @@ func TestTwoJobsFitTheThirdQueuesAndIsAdmittedWhenOneFinishes(t *testing.T) {
 }
 
 func TestAJobLargerThanTheWholeBudgetIsRefusedAtOnce(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB}
 	a, _, _ := newAdmission(heap, AdmissionTiming{})
 	tests := []struct {
@@ -137,6 +139,7 @@ func TestAJobLargerThanTheWholeBudgetIsRefusedAtOnce(t *testing.T) {
 // A committed heap past the estimates holds the door; when it is mostly garbage, one collection
 // measures the live set and the job is judged by that.
 func TestACommittedHeapOfGarbageIsCollectedAndJudgedByWhatIsLive(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, _, _ := newAdmission(heap, AdmissionTiming{})
 	a.Admit(context.Background(), Job{ID: 1, Estimate: 100 * MiB}, nil, nil)
@@ -151,6 +154,7 @@ func TestACommittedHeapOfGarbageIsCollectedAndJudgedByWhatIsLive(t *testing.T) {
 }
 
 func TestCommittedHeapThatIsLiveHoldsTheDoorUntilItShrinks(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, clock, _ := newAdmission(heap, AdmissionTiming{})
 	a.Admit(context.Background(), Job{ID: 1, Estimate: 100 * MiB}, nil, nil)
@@ -168,6 +172,7 @@ func TestCommittedHeapThatIsLiveHoldsTheDoorUntilItShrinks(t *testing.T) {
 }
 
 func TestAQueuedJobIsCancelledByIDByDirOrByItsContext(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, _, _ := newAdmission(heap, AdmissionTiming{})
 	a.Admit(context.Background(), Job{ID: 1, Estimate: 400 * MiB}, nil, nil)
@@ -205,6 +210,7 @@ func TestAQueuedJobIsCancelledByIDByDirOrByItsContext(t *testing.T) {
 }
 
 func TestTheQueueIsReadAndCancelledWhileACollectionRuns(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, _, _ := newAdmission(heap, AdmissionTiming{})
 	a.Admit(context.Background(), Job{ID: 1, Estimate: 100 * MiB}, nil, nil)
@@ -230,6 +236,7 @@ func TestTheQueueIsReadAndCancelledWhileACollectionRuns(t *testing.T) {
 }
 
 func TestADrainEndsTheWait(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, clock, _ := newAdmission(heap, AdmissionTiming{})
 	a.Admit(context.Background(), Job{ID: 1, Estimate: 400 * MiB}, nil, nil)
@@ -245,6 +252,7 @@ func TestADrainEndsTheWait(t *testing.T) {
 }
 
 func TestTheQueueIsFirstComeFirstServedEvenWhenALaterSmallJobWouldFit(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, _, _ := newAdmission(heap, AdmissionTiming{})
 	a.Admit(context.Background(), Job{ID: 1, Kind: "build", Estimate: 300 * MiB}, nil, nil)
@@ -263,6 +271,7 @@ func TestTheQueueIsFirstComeFirstServedEvenWhenALaterSmallJobWouldFit(t *testing
 }
 
 func TestABriefJobRunsBesideALongJobWhoseCommittedHeapWouldRefuseIt(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 400 * MiB}
 	a, _, host := newAdmission(heap, AdmissionTiming{})
 	a.Admit(context.Background(), Job{ID: 1, Kind: "build", Estimate: 100 * MiB}, nil, nil)
@@ -284,6 +293,7 @@ func TestABriefJobRunsBesideALongJobWhoseCommittedHeapWouldRefuseIt(t *testing.T
 }
 
 func TestTheHeadIsJudgedByTheEstimatesAloneAfterTheFairWait(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		avail int64
@@ -323,6 +333,7 @@ func TestTheHeadIsJudgedByTheEstimatesAloneAfterTheFairWait(t *testing.T) {
 }
 
 func TestAJobThatWaitsTheQueueWaitGivesUpAndLeavesTheQueue(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, clock, _ := newAdmission(heap, AdmissionTiming{QueueWait: 3 * time.Second})
 	a.Admit(context.Background(), Job{ID: 1, Estimate: 400 * MiB}, nil, nil)
@@ -341,6 +352,7 @@ func TestAJobThatWaitsTheQueueWaitGivesUpAndLeavesTheQueue(t *testing.T) {
 }
 
 func TestAWaitingJobHearsItsPositionEveryReportInterval(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 512 * MiB, committed: 64 * MiB, live: 64 * MiB}
 	a, clock, _ := newAdmission(heap, AdmissionTiming{Report: 2 * time.Second})
 	a.Admit(context.Background(), Job{ID: 1, Estimate: 400 * MiB}, nil, nil)
@@ -371,6 +383,7 @@ func TestAWaitingJobHearsItsPositionEveryReportInterval(t *testing.T) {
 
 // Many small jobs for a small budget queue and never overfill it: the degradation is queueing.
 func TestManyConcurrentSmallJobsNeverOverfillASmallBudget(t *testing.T) {
+	t.Parallel()
 	heap := &fakeHeap{max: 256 * MiB, committed: 32 * MiB, live: 32 * MiB}
 	a, _, _ := newAdmission(heap, AdmissionTiming{})
 	var running, peak atomic.Int64

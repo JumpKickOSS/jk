@@ -180,6 +180,8 @@ type LeaseConfig struct {
 	// Host, when set, shares the budget with the other processes of its file.
 	Host *HostLeases
 	Log  func(string)
+	// hostPoll, for tests: how often a waiter looks again with no wake (default hostPoll).
+	hostPoll time.Duration
 }
 
 // Snapshot is the ledger as a status line reads it.
@@ -240,6 +242,9 @@ func NewLeases(cfg LeaseConfig) *Leases {
 	}
 	if cfg.Log == nil {
 		cfg.Log = func(string) {}
+	}
+	if cfg.hostPoll <= 0 {
+		cfg.hostPoll = hostPoll
 	}
 	l := &Leases{cfg: cfg, wake: make(chan struct{})}
 	if cfg.Host != nil {
@@ -776,7 +781,7 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 		}
 		// Capacity, the slot cap and the other processes' file can change with no wake: look
 		// again at least every hostPoll.
-		poll := min(left, hostPoll)
+		poll := min(left, l.cfg.hostPoll)
 		timer, stop := clock.Timer(poll)
 		select {
 		case <-ctx.Done():

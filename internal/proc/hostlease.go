@@ -93,6 +93,7 @@ type HostLeases struct {
 	alive          func(Owner) bool
 	stop           func([]Owner) int
 	log            func(string)
+	fresh          time.Duration
 
 	mu           sync.Mutex
 	published    *HostLine
@@ -120,6 +121,8 @@ type HostLeasesConfig struct {
 	Stop func([]Owner) int
 	// Log receives the one-line notes (reclaims, unreadable file, another budget in force).
 	Log func(string)
+	// fresh, for tests: how long Recent reuses a reading (default hostFresh).
+	fresh time.Duration
 }
 
 // NewHostLeases returns this process's share of cfg.Dir's file. It touches no file.
@@ -131,7 +134,11 @@ func NewHostLeases(cfg HostLeasesConfig) *HostLeases {
 		alive:        cfg.Alive,
 		stop:         cfg.Stop,
 		log:          cfg.Log,
+		fresh:        cfg.fresh,
 		publishedSeq: -1,
+	}
+	if h.fresh <= 0 {
+		h.fresh = hostFresh
 	}
 	if h.self.PID == 0 {
 		h.self = CurrentOwner()
@@ -224,10 +231,10 @@ func (h *HostLeases) Fresh() HostReading {
 	return h.Exchange(func(HostReading) *Publication { return nil })
 }
 
-// Recent reads the other processes again when the last reading is more than 250 ms old.
+// Recent reads the other processes again when the last reading is older than hostFresh.
 func (h *HostLeases) Recent() HostReading {
 	h.mu.Lock()
-	if h.read && time.Since(h.readAt) < hostFresh {
+	if h.read && time.Since(h.readAt) < h.fresh {
 		r := h.last
 		h.mu.Unlock()
 		return r

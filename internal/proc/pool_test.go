@@ -92,6 +92,7 @@ func (p *Pool[W]) reserved() int {
 }
 
 func TestTakeSharedStartsOneWorkerPerSlotsWorth(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name               string
 		runs, slots, accpt int
@@ -131,6 +132,7 @@ func TestTakeSharedStartsOneWorkerPerSlotsWorth(t *testing.T) {
 }
 
 func TestTakeSharedJoinsTheBusiestWorker(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	s := &gatedStarter{accept: 4}
 	ctx := context.Background()
@@ -158,6 +160,7 @@ func TestTakeSharedJoinsTheBusiestWorker(t *testing.T) {
 }
 
 func TestSharedWorkerGivenBackUnkeptClosesAfterItsLastRun(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	s := &gatedStarter{accept: 4}
 	ctx := context.Background()
@@ -180,6 +183,7 @@ func TestSharedWorkerGivenBackUnkeptClosesAfterItsLastRun(t *testing.T) {
 }
 
 func TestTakeSharedWhileTheWorkerStarts(t *testing.T) {
+	t.Parallel()
 	t.Run("a start that fails fails every run waiting for it", func(t *testing.T) {
 		p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 		boom := errors.New("no room")
@@ -269,6 +273,7 @@ func TestTakeSharedWhileTheWorkerStarts(t *testing.T) {
 }
 
 func TestNegativeLingerGivesEveryRunItsOwnWorker(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch), Linger: -1})
 	s := &gatedStarter{accept: 4}
 	a, _ := p.TakeShared(context.Background(), "a", GiB, offer(4), s.start)
@@ -284,6 +289,7 @@ func TestNegativeLingerGivesEveryRunItsOwnWorker(t *testing.T) {
 }
 
 func TestResidentOfASharedWorker(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	s := &gatedStarter{accept: 4}
 	a, _ := p.TakeShared(context.Background(), "a", GiB, offer(4), s.start)
@@ -310,6 +316,7 @@ func offer(slots int) func(int64) (Offer, bool) {
 }
 
 func TestTakeSharedWaitsForRoomWhenTheOfferHasNone(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	s := &gatedStarter{accept: 2}
 	budget := int64(GiB) // room for one 1 GiB worker
@@ -346,6 +353,7 @@ func TestTakeSharedWaitsForRoomWhenTheOfferHasNone(t *testing.T) {
 }
 
 func TestAYieldWhileTheWorkerStartsRetiresItOnceUp(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	w := &slottedWorker{fakeWorker: fakeWorker{id: 1}, accept: 4}
 	start := func(context.Context) (*slottedWorker, error) {

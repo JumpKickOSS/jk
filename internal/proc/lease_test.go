@@ -109,6 +109,7 @@ func mustAcquire(t *testing.T, l *Leases, d Demand) *Grant {
 }
 
 func TestHeapLeaseIsTheLargerOfTheFloorAndTwelvePercent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		heap, want int64
 	}{
@@ -126,6 +127,7 @@ func TestHeapLeaseIsTheLargerOfTheFloorAndTwelvePercent(t *testing.T) {
 }
 
 func TestCeilingAndHeadroom(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		budget       int64
 		cautious     bool
@@ -147,6 +149,7 @@ func TestCeilingAndHeadroom(t *testing.T) {
 }
 
 func TestFarOverLease(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		lease, rss int64
 		want       bool
@@ -165,6 +168,7 @@ func TestFarOverLease(t *testing.T) {
 }
 
 func TestALeaseLargerThanTheBudgetIsClampedAndRunsAlone(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(GiB, 8)
 	g := mustAcquire(t, l, Demand{Bytes: 3 * GiB / 2, Ceiling: 3 * GiB / 2, Owner: "big"})
 	if g.Bytes() != GiB || !g.Clamped() {
@@ -177,6 +181,7 @@ func TestALeaseLargerThanTheBudgetIsClampedAndRunsAlone(t *testing.T) {
 }
 
 func TestACeilingPastTwiceTheBudgetIsRefusedAtOnce(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(GiB, 8)
 	_, err := l.Acquire(context.Background(), Demand{Bytes: GiB, Ceiling: 4 * GiB, Owner: "job #7"})
 	var r *RefusedError
@@ -194,6 +199,7 @@ func TestACeilingPastTwiceTheBudgetIsRefusedAtOnce(t *testing.T) {
 }
 
 func TestAQueuedLeaseIsRefusedOnceTheBudgetFallsBelowHalfOfIt(t *testing.T) {
+	t.Parallel()
 	var budget atomic.Int64
 	budget.Store(4 * GiB)
 	clock := NewFakeClock(epoch)
@@ -212,6 +218,7 @@ func TestAQueuedLeaseIsRefusedOnceTheBudgetFallsBelowHalfOfIt(t *testing.T) {
 }
 
 func TestWaitersAreGrantedInArrivalOrder(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(GiB, 8)
 	held := mustAcquire(t, l, job(1, GiB))
 	var order []string
@@ -241,6 +248,7 @@ func TestWaitersAreGrantedInArrivalOrder(t *testing.T) {
 
 // A small lease that would fit does not jump a larger one waiting ahead of it.
 func TestASmallLeaseDoesNotJumpTheQueue(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(GiB, 8)
 	held := mustAcquire(t, l, Demand{Bytes: GiB / 2, Owner: "holder"})
 	big := acquireAsync(l, Demand{Bytes: GiB, Owner: "big"})
@@ -256,6 +264,7 @@ func TestASmallLeaseDoesNotJumpTheQueue(t *testing.T) {
 }
 
 func TestCancellingAGroupDropsItsQueuedLease(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(GiB, 8)
 	held := mustAcquire(t, l, job(1, GiB))
 	defer held.Release()
@@ -273,6 +282,7 @@ func TestCancellingAGroupDropsItsQueuedLease(t *testing.T) {
 }
 
 func TestALeaseWhoseContextEndsLeavesTheQueueAndTheNextIsGranted(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(GiB, 8)
 	held := mustAcquire(t, l, job(1, GiB/2))
 	defer held.Release()
@@ -293,6 +303,7 @@ func TestALeaseWhoseContextEndsLeavesTheQueueAndTheNextIsGranted(t *testing.T) {
 }
 
 func TestASlottedLeaseWaitsForASlotEvenWhenMemoryIsFree(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(8*GiB, 1)
 	held := mustAcquire(t, l, job(1, MiB))
 	var waits []Wait
@@ -314,6 +325,7 @@ func TestASlottedLeaseWaitsForASlotEvenWhenMemoryIsFree(t *testing.T) {
 }
 
 func TestAMemoryWaitIsReportedAsMemory(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(GiB, 8)
 	held := mustAcquire(t, l, job(1, GiB))
 	reasons := make(chan HoldReason, 4)
@@ -349,6 +361,7 @@ func (r *fakeResident) Yield() {
 }
 
 func TestAResidentLeasesMemoryButLeavesTheSlotToRunningWork(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(4*GiB, 1)
 	res := mustAcquire(t, l, Demand{Bytes: GiB, Slot: true, Owner: "script host", Resident: newResident(true)})
 	defer res.Release()
@@ -357,6 +370,7 @@ func TestAResidentLeasesMemoryButLeavesTheSlotToRunningWork(t *testing.T) {
 }
 
 func TestAWholeBudgetHeadMakesAnIdleResidentLetGoAndTheQueueDrains(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(4*GiB, 8)
 	r := newResident(true)
 	var res *Grant
@@ -373,6 +387,7 @@ func TestAWholeBudgetHeadMakesAnIdleResidentLetGoAndTheQueueDrains(t *testing.T)
 }
 
 func TestAResidentIsNotAskedToExitWhileWorkingLeasesHoldTheMemory(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(4*GiB, 8)
 	r := newResident(true)
 	res := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "script host", Resident: r})
@@ -393,6 +408,7 @@ func TestAResidentIsNotAskedToExitWhileWorkingLeasesHoldTheMemory(t *testing.T) 
 }
 
 func TestAResizedLeaseChargesWhatTheWorkerReportsAndAShrinkLetsAWaiterIn(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(4*GiB, 8)
 	g := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "compiler"})
 	g.Resize(4 * GiB)
@@ -413,6 +429,7 @@ func TestAResizedLeaseChargesWhatTheWorkerReportsAndAShrinkLetsAWaiterIn(t *test
 // Deadline cases, on a clock the test advances.
 
 func TestALeaseThatFitsButStaysBlockedFailsAtItsDeadlineNamingTheMemory(t *testing.T) {
+	t.Parallel()
 	l, clock := newLedger(4*GiB, 8, waitAtMost(300*time.Millisecond))
 	held := mustAcquire(t, l, job(3, 3*GiB))
 	waiting := acquireAsync(l, job(7, 2*GiB))
@@ -440,6 +457,7 @@ func TestALeaseThatFitsButStaysBlockedFailsAtItsDeadlineNamingTheMemory(t *testi
 
 // The deadline counts from the line's last grant: a long wait in a moving line is not a stall.
 func TestALeaseInALineThatKeepsMovingOutlastsTheDeadline(t *testing.T) {
+	t.Parallel()
 	l, clock := newLedger(4*GiB, 8, waitAtMost(400*time.Millisecond))
 	held := mustAcquire(t, l, job(3, 3*GiB))
 	first := acquireAsync(l, job(4, 3*GiB))
@@ -465,6 +483,7 @@ func TestALeaseInALineThatKeepsMovingOutlastsTheDeadline(t *testing.T) {
 }
 
 func TestALeaseThatGivesUpAfterTheLineMovedSaysHowLongItStoodStill(t *testing.T) {
+	t.Parallel()
 	l, clock := newLedger(4*GiB, 8, waitAtMost(400*time.Millisecond))
 	held := mustAcquire(t, l, job(3, 3*GiB))
 	first := acquireAsync(l, job(4, 3*GiB))
@@ -491,6 +510,7 @@ func TestALeaseThatGivesUpAfterTheLineMovedSaysHowLongItStoodStill(t *testing.T)
 // A lease whose own group's working lease holds the room it needs waits past the deadline: that
 // holder frees it as it ends, and giving up would only fail the request that holds the memory.
 func TestALeaseBehindItsOwnGroupOutlastsTheDeadline(t *testing.T) {
+	t.Parallel()
 	l, clock := newLedger(4*GiB, 8, waitAtMost(200*time.Millisecond))
 	sibling := mustAcquire(t, l, job(7, 3*GiB))
 	waiting := acquireAsync(l, job(7, 2*GiB))
@@ -506,6 +526,7 @@ func TestALeaseBehindItsOwnGroupOutlastsTheDeadline(t *testing.T) {
 }
 
 func TestALeaseItsOwnGroupCannotMakeRoomForStillFailsAtItsDeadline(t *testing.T) {
+	t.Parallel()
 	l, clock := newLedger(4*GiB, 8, waitAtMost(300*time.Millisecond))
 	other := mustAcquire(t, l, job(3, 3*GiB))
 	defer other.Release()
@@ -522,6 +543,7 @@ func TestALeaseItsOwnGroupCannotMakeRoomForStillFailsAtItsDeadline(t *testing.T)
 }
 
 func TestALeaseGrantedBeforeItsDeadlineIsNotFailed(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(4*GiB, 8, waitAtMost(30*time.Second))
 	held := mustAcquire(t, l, job(3, 3*GiB))
 	waiting := acquireAsync(l, job(7, 2*GiB))
@@ -553,6 +575,7 @@ type fakeOverbook struct{ r OverbookReading }
 func (f fakeOverbook) Read() OverbookReading { return f.r }
 
 func TestAWorkerOverItsLeaseIsChargedItsResidentSet(t *testing.T) {
+	t.Parallel()
 	rss := &fakeRSS{rss: map[int]int64{}}
 	var logs []string
 	var mu sync.Mutex
@@ -584,6 +607,7 @@ func TestAWorkerOverItsLeaseIsChargedItsResidentSet(t *testing.T) {
 }
 
 func TestOverbookGrantsPastTheBudgetWhileTheHostHasRoomButNeverPastTwiceIt(t *testing.T) {
+	t.Parallel()
 	roomy := fakeOverbook{OverbookReading{Enabled: true, FreeBytes: 32 * GiB, PressureLow: true}}
 	tests := []struct {
 		name    string
@@ -638,6 +662,7 @@ func TestOverbookGrantsPastTheBudgetWhileTheHostHasRoomButNeverPastTwiceIt(t *te
 
 // Two grants on one cached sample cannot both count the same free memory.
 func TestOverbookedGrantsSpendTheSample(t *testing.T) {
+	t.Parallel()
 	src := fakeOverbook{OverbookReading{Enabled: true, FreeBytes: 4 * GiB, PressureLow: true}}
 	l, _ := newLedger(4*GiB, 8, func(c *LeaseConfig) { c.Overbook = src })
 	a := mustAcquire(t, l, Demand{Bytes: 4 * GiB, Owner: "a"})
@@ -653,6 +678,7 @@ func TestOverbookedGrantsSpendTheSample(t *testing.T) {
 // job that asked) is not reachable from the grant. A warm worker holds its grant for its whole
 // life, and through OnWait it held the job that started it, every action that job prepared.
 func TestGrantDropsOnWait(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(1<<30, 4)
 	type jobState struct{ prepared [1 << 16]byte }
 	freed := make(chan struct{})
@@ -682,6 +708,7 @@ func TestGrantDropsOnWait(t *testing.T) {
 // and the worker's tree reading, which holds the children, is charged less what they lease: the
 // ledger counts each byte once, and the worker's own overrun still shows.
 func TestAChildLeaseIsNotChargedTwiceThroughItsParentsTree(t *testing.T) {
+	t.Parallel()
 	rss := &fakeRSS{rss: map[int]int64{}}
 	l, _ := newLedger(8*GiB, 8, func(c *LeaseConfig) { c.RSS = rss })
 	worker := mustAcquire(t, l, Demand{Bytes: 256 * MiB, Owner: "driver"})
@@ -723,6 +750,7 @@ func TestAChildLeaseIsNotChargedTwiceThroughItsParentsTree(t *testing.T) {
 // room for other work, and the reservation follows the resident set up while the process runs.
 // Peak is the process's own, less what its children lease.
 func TestAReservationBelowItsCeiling(t *testing.T) {
+	t.Parallel()
 	rss := &fakeRSS{rss: map[int]int64{}}
 	l, _ := newLedger(8*GiB, 8, func(c *LeaseConfig) { c.RSS = rss })
 	worker := mustAcquire(t, l, Demand{Bytes: GiB, Ceiling: 5 * GiB, Owner: "compiler"})
@@ -762,6 +790,7 @@ func TestAReservationBelowItsCeiling(t *testing.T) {
 // last until the give-up. One that fits is not clamped; room another holder takes is still waited
 // for.
 func TestAChildLeaseIsClampedToTheRoomItsParentLeaves(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(3*GiB, 8)
 	host := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "host"})
 	tests := mustAcquire(t, l, Demand{Bytes: 2*GiB + 700*MiB, Ceiling: 2*GiB + 700*MiB, Owner: "test JVMs", Parent: host})
@@ -790,6 +819,7 @@ func TestAChildLeaseIsClampedToTheRoomItsParentLeaves(t *testing.T) {
 // the room those and its ancestors leave, and granted at once: they go only once it is answered.
 // Room another holder takes is still waited for.
 func TestALeaseNeverWaitsForWhatItsRequesterHolds(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(3*GiB, 8)
 	worker := mustAcquire(t, l, Demand{Bytes: 512 * MiB, Owner: "worker"})
 	children := mustAcquire(t, l, Demand{Bytes: 2 * GiB, Owner: "test JVMs", Parent: worker})
@@ -816,6 +846,7 @@ func TestALeaseNeverWaitsForWhatItsRequesterHolds(t *testing.T) {
 // when nothing else is held: nothing could free room for it, and its parent waits for it. While
 // another holder holds room, it waits for that holder.
 func TestAChildOfAParentPastTheBudgetIsGrantedWhenNothingElseHolds(t *testing.T) {
+	t.Parallel()
 	rss := &fakeRSS{rss: map[int]int64{}}
 	l, _ := newLedger(2*GiB, 8, func(c *LeaseConfig) { c.RSS = rss })
 	host := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "host"})
@@ -848,6 +879,7 @@ func TestAChildOfAParentPastTheBudgetIsGrantedWhenNothingElseHolds(t *testing.T)
 // which serves it, is never asked to exit for it: before, its ceiling was clamped to no less than
 // its bytes and the line stood still until the give-up, asking the host to exit.
 func TestAChildBesideAParentCeilingIsGrantedAndTheParentNotAskedToExit(t *testing.T) {
+	t.Parallel()
 	l, _ := newLedger(1280*MiB, 8, waitAtMost(time.Second))
 	host := newResident(false)
 	parent := mustAcquire(t, l, Demand{Bytes: GiB, Ceiling: 2*GiB + 300*MiB, Owner: "host", Resident: host})

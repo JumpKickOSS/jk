@@ -8,6 +8,7 @@ import (
 // A process its parent reaps between ProcessAlive's two probes (the signal answers, then the stat
 // is gone) is gone, not alive; one that still answers stays alive, and a zombie is gone.
 func TestProcessAliveWhenReapedBetweenProbes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		signals []error // what each signal probe answers, in order

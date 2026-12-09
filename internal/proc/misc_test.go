@@ -14,6 +14,7 @@ import (
 )
 
 func TestReadLines(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   string
@@ -52,6 +53,7 @@ func TestReadLines(t *testing.T) {
 }
 
 func TestMeminfoAndCgroupParsing(t *testing.T) {
+	t.Parallel()
 	info := "MemTotal:       16384 kB\nMemFree: 1 kB\nMemAvailable:    8192 kB\nHugePages_Total: 0\n"
 	tests := []struct {
 		key  string
@@ -85,6 +87,7 @@ func TestMeminfoAndCgroupParsing(t *testing.T) {
 }
 
 func TestPressureLevels(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		text string
 		want PressureLevel
@@ -108,6 +111,7 @@ func TestPressureLevels(t *testing.T) {
 }
 
 func TestFormatBytes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		b    int64
 		want string
@@ -120,6 +124,7 @@ func TestFormatBytes(t *testing.T) {
 }
 
 func TestFakeClock(t *testing.T) {
+	t.Parallel()
 	c := NewFakeClock(epoch)
 	at, stop := c.Timer(time.Second)
 	never, stopNever := c.Timer(time.Hour)
@@ -176,6 +181,7 @@ func (s *starter) start(context.Context) (*fakeWorker, error) {
 }
 
 func TestPoolReusesAnIdleWorkerOfTheSameIdentityThatFits(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		firstSize int64
@@ -209,6 +215,7 @@ func TestPoolReusesAnIdleWorkerOfTheSameIdentityThatFits(t *testing.T) {
 }
 
 func TestPoolSettlesOnTheLargestSizeAndDropsCoveredSiblings(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*fakeWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	s := &starter{}
 	small, _ := p.Take(context.Background(), "a", GiB, s.start)
@@ -221,6 +228,7 @@ func TestPoolSettlesOnTheLargestSizeAndDropsCoveredSiblings(t *testing.T) {
 }
 
 func TestPoolEndsWorkersThatMustNotServeAgain(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		keep   bool
@@ -252,6 +260,7 @@ func TestPoolEndsWorkersThatMustNotServeAgain(t *testing.T) {
 }
 
 func TestPoolLingerMaxIdleAndPressure(t *testing.T) {
+	t.Parallel()
 	clock := NewFakeClock(epoch)
 	p := NewPool[*fakeWorker](PoolConfig{Clock: clock, Linger: 10 * time.Minute, MaxIdle: 2})
 	s := &starter{}
@@ -281,6 +290,7 @@ func TestPoolLingerMaxIdleAndPressure(t *testing.T) {
 }
 
 func TestPoolRunReapsOnTheLinger(t *testing.T) {
+	t.Parallel()
 	clock := NewFakeClock(epoch)
 	p := NewPool[*fakeWorker](PoolConfig{Clock: clock, Linger: time.Minute})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -312,6 +322,7 @@ func TestPoolRunReapsOnTheLinger(t *testing.T) {
 }
 
 func TestPoolAsALeaseResident(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*fakeWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	s := &starter{}
 	l, _ := p.Take(context.Background(), "a", GiB, s.start)
@@ -339,6 +350,7 @@ func TestPoolAsALeaseResident(t *testing.T) {
 }
 
 func TestPoolShutdown(t *testing.T) {
+	t.Parallel()
 	p := NewPool[*fakeWorker](PoolConfig{Clock: NewFakeClock(epoch)})
 	s := &starter{}
 	idle, _ := p.Take(context.Background(), "a", -1, s.start)

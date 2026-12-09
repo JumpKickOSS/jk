@@ -21,6 +21,7 @@ func (f *fakeMemory) Read() HostMemory {
 }
 
 func TestMachineGate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		level     PressureLevel
@@ -92,6 +93,7 @@ func TestMachineGate(t *testing.T) {
 }
 
 func TestMachineGateCancel(t *testing.T) {
+	t.Parallel()
 	p := &fakePressure{}
 	p.set(PressureCritical)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -103,6 +105,7 @@ func TestMachineGateCancel(t *testing.T) {
 }
 
 func TestHostOverbookAndCachedPressure(t *testing.T) {
+	t.Parallel()
 	p, m := &fakePressure{}, &fakeMemory{}
 	m.avail.Store(4 * GiB)
 	clock := NewFakeClock(time.Unix(1000, 0))
