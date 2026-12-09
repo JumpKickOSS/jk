@@ -207,14 +207,25 @@ func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, erro
 		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
 	// An endpoint and token another user wrote would let them answer this client (and its
-	// env/ask questions).
-	for _, f := range []string{p.Dir, p.Endpoint, p.Token} {
+	// env/ask questions). Check the directory and endpoint first; on Windows an elevated jkd
+	// labels its token High NO_READ_UP, which denies both owner query and read to an unelevated
+	// client so it cannot escalate through the daemon.
+	for _, f := range []string{p.Dir, p.Endpoint} {
 		if err := ownedByMe(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("transport: %w", err)
 		}
 	}
+	if err := ownedByMe(p.Token); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if e := elevatedDaemonError(p, err); e != nil {
+			return nil, e
+		}
+		return nil, fmt.Errorf("transport: %w", err)
+	}
 	tokB, err := os.ReadFile(p.Token)
 	if err != nil {
+		if e := elevatedDaemonError(p, err); e != nil {
+			return nil, e
+		}
 		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
 	addr, token := strings.TrimSpace(string(addrB)), strings.TrimSpace(string(tokB))

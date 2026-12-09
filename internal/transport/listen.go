@@ -143,7 +143,7 @@ func (l *listener) bind() error {
 		l.ln = ln
 		l.token = NewToken()
 		// The token before the endpoint: a client that sees the endpoint finds the token.
-		if err := writeFileAtomic(p.Token, []byte(l.token+"\n")); err != nil {
+		if err := writeFileAtomicWith(p.Token, []byte(l.token+"\n"), restrictDaemonSecret); err != nil {
 			ln.Close()
 			return fmt.Errorf("transport: token: %w", err)
 		}
@@ -247,8 +247,8 @@ func (l *listener) Paths() DaemonPaths { return l.paths }
 
 // WriteOwnerOnly writes a secret to path so only the current user can read it: through a
 // temporary file beside it and a rename. On POSIX the file is 0600; on Windows, where mode bits
-// mean nothing, the file gets a protected DACL granting the current user alone full access
-// (inheriting nothing) before any byte is written.
+// mean nothing, the file is owned by the current user and gets a protected DACL granting the
+// current user alone full access (inheriting nothing) before any byte is written.
 func WriteOwnerOnly(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -256,15 +256,30 @@ func WriteOwnerOnly(path string, data []byte) error {
 	return writeFileAtomic(path, data)
 }
 
+// WriteDaemonSecret writes a daemon authentication secret (e.g., jkd.http-token) owner-only, and
+// on Windows when the daemon itself runs elevated also adds a High Mandatory Integrity Label with
+// NO_READ_UP so unelevated processes of the same user cannot read the secret and escalate through
+// the daemon.
+func WriteDaemonSecret(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return writeFileAtomicWith(path, data, restrictDaemonSecret)
+}
+
 // writeFileAtomic writes data owner-only beside path and renames it into place.
 func writeFileAtomic(path string, data []byte) error {
+	return writeFileAtomicWith(path, data, restrictFile)
+}
+
+func writeFileAtomicWith(path string, data []byte, restrict func(string) error) error {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
 	if err != nil {
 		return err
 	}
 	tmp := f.Name()
 	_ = f.Chmod(0o600)
-	if err := restrictFile(tmp); err != nil {
+	if err := restrict(tmp); err != nil {
 		f.Close()
 		os.Remove(tmp)
 		return err

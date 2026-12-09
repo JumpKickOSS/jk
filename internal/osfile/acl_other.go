@@ -45,6 +45,9 @@ func modeOpenToOthers(fi os.FileInfo, path string, mask uint32) error {
 	return nil
 }
 
+// IsElevated is false outside Windows: POSIX has no split-token UAC elevation.
+func IsElevated() bool { return false }
+
 // MkdirPrivate makes dir (and parents) 0700 (the umask may only take more away). On Windows it
 // also gives a directory this user owns a protected owner-only DACL.
 func MkdirPrivate(dir string) error { return os.MkdirAll(dir, 0o700) }

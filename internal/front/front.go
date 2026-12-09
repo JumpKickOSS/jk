@@ -35,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -55,6 +56,7 @@ import (
 	"jumpkick.build/jk/internal/httpapi"
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/transport"
@@ -203,9 +205,10 @@ type Front struct {
 	agents *agentsService
 	apps   *apps // the run tool's apps, stopped with the front
 
-	url       string // the dashboard URL, "" when not serving
-	tokenPath string
-	err       string // why it is not serving
+	url            string // the dashboard URL, "" when not serving
+	tokenPath      string
+	ephemeralToken bool   // elevated Windows daemon: remove tokenPath on Close
+	err            string // why it is not serving
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -257,11 +260,12 @@ func Start(cfg Config) (*Front, error) {
 	}
 	paths := transport.Paths(cfg.Home)
 	f.tokenPath = paths.HTTPToken
-	token, err := httpapi.LoadOrMintToken(paths.HTTPToken, transport.WriteOwnerOnly)
+	token, ephemeral, err := loadHTTPToken(paths.HTTPToken)
 	if err != nil {
 		f.err = err.Error()
 		return f, nil
 	}
+	f.ephemeralToken = ephemeral
 	ln, err := f.listen(paths)
 	if err != nil {
 		f.err = err.Error()
@@ -445,7 +449,35 @@ func (f *Front) Close(ctx context.Context) error {
 	if f.graphs != nil {
 		_ = f.graphs.svc.Close()
 	}
+	if f.ephemeralToken && f.tokenPath != "" {
+		_ = os.Remove(f.tokenPath)
+	}
 	return err
+}
+
+// loadHTTPToken loads or mints the HTTP/MCP bearer token. On Windows when jkd runs elevated, it
+// never reuses a Medium-readable token on disk: it mints an ephemeral token labeled High
+// NO_READ_UP so an unelevated process of the same user cannot escalate through HTTP or MCP. When
+// an unelevated jkd finds a stale High-labeled token left by a crashed elevated jkd, it removes
+// and re-mints it.
+func loadHTTPToken(path string) (token string, ephemeral bool, err error) {
+	if osfile.IsElevated() {
+		tok, err := httpapi.NewToken()
+		if err != nil {
+			return "", false, err
+		}
+		if err := transport.WriteDaemonSecret(path, []byte(tok+"\n")); err != nil {
+			return "", false, fmt.Errorf("httpapi: persist token: %w", err)
+		}
+		return tok, true, nil
+	}
+	tok, err := httpapi.LoadOrMintToken(path, transport.WriteOwnerOnly)
+	if err != nil && errors.Is(err, fs.ErrPermission) {
+		if os.Remove(path) == nil {
+			tok, err = httpapi.LoadOrMintToken(path, transport.WriteOwnerOnly)
+		}
+	}
+	return tok, false, err
 }
 
 // observe hears every job event (under the job's lock: it must not block): the dashboard stream

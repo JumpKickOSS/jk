@@ -49,7 +49,10 @@ func OwnedByMe(path string) error {
 	if def, err := tokenDefaultOwner(); err == nil && windows.EqualSid(owner, def) {
 		return nil
 	}
-	return fmt.Errorf("%s belongs to another user (%s); if that is S-1-5-32-544, the Administrators group, an elevated jk made it: run jk once from an elevated terminal to give it back, or remove the directory", path, owner)
+	if owner.String() == "S-1-5-32-544" {
+		return fmt.Errorf("%s belongs to BUILTIN\\Administrators (S-1-5-32-544), left by an elevated process; stop any elevated jkd from an elevated terminal (jk daemon stop) and remove the file or directory", path)
+	}
+	return fmt.Errorf("%s belongs to another user (%s)", path, owner)
 }
 
 // MakeOwnerOnly makes this user path's owner and gives it a protected DACL granting this user,
@@ -75,20 +78,98 @@ func MakeOwnerOnly(path string, dir bool) error {
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, sid, nil, acl, nil)
 }
 
-// RestrictFile gives path a protected DACL that grants the current user, and no one else, full
-// access, so a secret written into it next is owner-only whatever its directory inherits. The
-// owner is left as it is.
-func RestrictFile(path string) error {
-	sid, err := currentUserSID()
+// IsElevated reports whether this process runs with an elevated Windows token (e.g., an elevated
+// terminal, an administrator's OpenSSH session, or a CI runner).
+func IsElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+const (
+	labelSecurityInformation = 0x00000010
+	luaToken                 = 0x4
+)
+
+var (
+	modadvapi32             = windows.NewLazySystemDLL("advapi32.dll")
+	procCreateRestrictedTok = modadvapi32.NewProc("CreateRestrictedToken")
+)
+
+// RestrictToElevated makes path owner-only ([MakeOwnerOnly]) and adds a High Mandatory Integrity
+// Label with NO_READ_UP (S:(ML;;NR;;;HI)) so the Windows kernel blocks any unelevated
+// (Medium-integrity) process of this user from reading it or its security descriptor, while still
+// letting High-integrity processes of this user read it and an unelevated successor delete a stale
+// copy after a crash.
+func RestrictToElevated(path string) error {
+	if err := MakeOwnerOnly(path, false); err != nil {
+		return err
+	}
+	sd, err := windows.SecurityDescriptorFromString("S:(ML;;NR;;;HI)")
 	if err != nil {
 		return err
 	}
-	acl, err := ownerOnlyACL(sid, windows.NO_INHERITANCE)
+	sacl, _, err := sd.SACL()
 	if err != nil {
 		return err
 	}
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+		labelSecurityInformation, nil, nil, nil, sacl)
+}
+
+// DeElevatedToken returns a Medium-integrity, unelevated primary token for this user when this
+// process is running elevated (and is not SYSTEM), or 0 when already unelevated. The caller must
+// Close a non-zero token once it has started its child process.
+func DeElevatedToken() (windows.Token, error) {
+	if !IsElevated() {
+		return 0, nil
+	}
+	me, err := currentUserSID()
+	if err != nil {
+		return 0, err
+	}
+	if me.String() == "S-1-5-18" {
+		// SYSTEM cannot meaningfully be de-elevated to a normal user.
+		return 0, nil
+	}
+	var cur windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(),
+		windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_ADJUST_DEFAULT, &cur); err != nil {
+		return 0, err
+	}
+	defer cur.Close()
+
+	var lua windows.Token
+	r1, _, e1 := procCreateRestrictedTok.Call(
+		uintptr(cur),
+		uintptr(luaToken),
+		0, 0,
+		0, 0,
+		0, 0,
+		uintptr(unsafe.Pointer(&lua)),
+	)
+	if r1 == 0 {
+		return 0, e1
+	}
+	med, err := windows.StringToSid("S-1-16-8192")
+	if err != nil {
+		lua.Close()
+		return 0, err
+	}
+	tml := windows.Tokenmandatorylabel{
+		Label: windows.SIDAndAttributes{
+			Sid:        med,
+			Attributes: windows.SE_GROUP_INTEGRITY,
+		},
+	}
+	if err := windows.SetTokenInformation(lua, windows.TokenIntegrityLevel,
+		(*byte)(unsafe.Pointer(&tml)), uint32(unsafe.Sizeof(tml))+windows.GetLengthSid(med)); err != nil {
+		lua.Close()
+		return 0, err
+	}
+	to := tokenOwner{Owner: me}
+	if err := windows.SetTokenInformation(lua, windows.TokenOwner,
+		(*byte)(unsafe.Pointer(&to)), uint32(unsafe.Sizeof(to))); err != nil {
+		lua.Close()
+		return 0, err
+	}
+	return lua, nil
 }
 
 // OpenToOthers is what the POSIX checks of a mode's group and other bits are on Windows: nil when

@@ -2,13 +2,44 @@ package osfile
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"golang.org/x/sys/windows"
 )
+
+const testChildEnv = "JK_OSFILE_TEST_CHILD"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(testChildEnv) != "probe" {
+		os.Exit(m.Run())
+	}
+	if IsElevated() {
+		fmt.Fprintln(os.Stderr, "child is still elevated")
+		os.Exit(2)
+	}
+	secret := os.Getenv("JK_OSFILE_TEST_SECRET")
+	outFile := os.Getenv("JK_OSFILE_TEST_OUT")
+	if _, err := os.ReadFile(secret); !errors.Is(err, fs.ErrPermission) {
+		fmt.Fprintf(os.Stderr, "ReadFile(%s) = %v, want permission error\n", secret, err)
+		os.Exit(3)
+	}
+	if err := os.Remove(secret); err != nil {
+		fmt.Fprintf(os.Stderr, "Remove(%s) = %v, want nil\n", secret, err)
+		os.Exit(4)
+	}
+	if err := os.WriteFile(outFile, []byte("ok\n"), 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "WriteFile(%s) = %v\n", outFile, err)
+		os.Exit(5)
+	}
+	os.Exit(0)
+}
 
 // grant gives path a protected DACL: this user full access, and sid the access and inheritance
 // flags given.
@@ -137,5 +168,67 @@ func TestMkdirPrivate(t *testing.T) {
 	}
 	if adv := OwnerOnlyAdvice(state); !strings.Contains(adv, "icacls") || !strings.Contains(adv, "(OI)(CI)F") {
 		t.Errorf("advice %q", adv)
+	}
+}
+
+// When running elevated (an administrator's OpenSSH session, elevated terminal or CI runner),
+// RestrictToElevated keeps ownership on the user SID while blocking Medium-integrity reads via
+// High NO_READ_UP (yet still allowing stale cleanup), and DeElevatedToken spawns a Medium-integrity
+// child whose new files belong to the user rather than BUILTIN\Administrators.
+func TestDeElevatedTokenAndHighLabel(t *testing.T) {
+	if !IsElevated() {
+		t.Skip("requires an elevated Windows session")
+	}
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "secret")
+	if err := os.WriteFile(secret, []byte("top-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestrictToElevated(secret); err != nil {
+		t.Fatal(err)
+	}
+	me, err := currentUserSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.GetNamedSecurityInfo(secret, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || !windows.EqualSid(owner, me) {
+		t.Fatalf("secret owner %v (%v), want user %v", owner, err, me)
+	}
+	if b, err := os.ReadFile(secret); err != nil || string(b) != "top-secret\n" {
+		t.Fatalf("elevated parent ReadFile: %q %v", b, err)
+	}
+
+	tok, err := DeElevatedToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok == 0 {
+		t.Fatal("DeElevatedToken returned 0 while elevated")
+	}
+	defer tok.Close()
+
+	outFile := filepath.Join(dir, "child.txt")
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(),
+		testChildEnv+"=probe",
+		"JK_OSFILE_TEST_SECRET="+secret,
+		"JK_OSFILE_TEST_OUT="+outFile,
+	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok)}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("de-elevated child failed: %v\n%s", err, out)
+	}
+	sd2, err := windows.GetNamedSecurityInfo(outFile, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	childOwner, _, err := sd2.Owner()
+	if err != nil || !windows.EqualSid(childOwner, me) {
+		t.Fatalf("child file owner %v (%v), want user %v", childOwner, err, me)
 	}
 }

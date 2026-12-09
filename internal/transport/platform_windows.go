@@ -5,6 +5,7 @@ package transport
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"syscall"
@@ -32,6 +33,9 @@ func tryLock(path string) (f *os.File, ok bool, err error) {
 			return nil, false, nil
 		}
 		return nil, false, err
+	}
+	if osfile.IsElevated() {
+		_ = osfile.MakeOwnerOnly(path, false)
 	}
 	return f, true, nil
 }
@@ -94,9 +98,22 @@ const (
 )
 
 // detach starts the daemon without a console and in its own process group, so Ctrl-C in the
-// spawning console does not reach it.
-func detach(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup, HideWindow: true}
+// spawning console does not reach it. When an elevated client spawns jkd (an administrator's
+// elevated terminal or OpenSSH session), it passes a Medium-integrity LUA token so jkd runs
+// unprivileged for this user instead of inheriting Administrator rights. The returned cleanup
+// closes that token handle once cmd.Start has returned.
+func detach(cmd *exec.Cmd) func() {
+	attr := &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup, HideWindow: true}
+	var cleanup func()
+	if tok, err := osfile.DeElevatedToken(); err == nil && tok != 0 {
+		attr.Token = syscall.Token(tok)
+		cleanup = func() { _ = tok.Close() }
+	}
+	cmd.SysProcAttr = attr
+	if cleanup == nil {
+		return func() {}
+	}
+	return cleanup
 }
 
 func isRefused(err error) bool {
@@ -104,6 +121,34 @@ func isRefused(err error) bool {
 		errors.Is(err, os.ErrNotExist)
 }
 
-// restrictFile gives path a protected DACL that grants the current user, and no one else, full
-// access, so a secret written into it next is owner-only whatever its directory inherits.
-func restrictFile(path string) error { return osfile.RestrictFile(path) }
+// restrictFile makes path owner-only: owned by the current user (not BUILTIN\Administrators when
+// an elevated process writes it) with a protected DACL granting the current user alone full access.
+func restrictFile(path string) error { return osfile.MakeOwnerOnly(path, false) }
+
+// restrictDaemonSecret restricts a daemon authentication secret (jkd.token, jkd.http-token): when
+// jkd itself runs elevated, a High Mandatory Integrity Label with NO_READ_UP blocks unelevated
+// processes of the same user from reading the secret and escalating through jkd.
+func restrictDaemonSecret(path string) error {
+	if osfile.IsElevated() {
+		return osfile.RestrictToElevated(path)
+	}
+	return osfile.MakeOwnerOnly(path, false)
+}
+
+// elevatedDaemonError interprets a permission error reading p.Token from an unelevated client:
+// when the election lock is free the token is stale from a dead elevated jkd (return errNoAnswer
+// so Dial spawns an unelevated replacement); when a live elevated jkd holds the lock, refuse
+// Medium->High escalation with an actionable message.
+func elevatedDaemonError(p DaemonPaths, err error) error {
+	if osfile.IsElevated() || !errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
+	if f, ok, lerr := tryLock(p.Lock); lerr == nil && ok {
+		unlock(f)
+		return fmt.Errorf("%w: stale elevated daemon token: %w", errNoAnswer, err)
+	}
+	if pid := ReadPID(p); pid > 0 {
+		return fmt.Errorf("transport: jkd (pid %d) is running elevated; an unelevated jk will not connect to it — stop it from an elevated terminal (jk daemon stop), or install the user service (jk daemon install-service)", pid)
+	}
+	return fmt.Errorf("transport: jkd is running elevated; an unelevated jk will not connect to it — stop it from an elevated terminal (jk daemon stop), or install the user service (jk daemon install-service)")
+}
