@@ -105,8 +105,12 @@ func TestFlagDiscipline(t *testing.T) {
 					if located.MatchString(l) {
 						continue // a compiler's own words at a file and line: never cut
 					}
-					// A path is data and as long as the machine makes it (a runner's temp directory):
-					// the budget is for jk's words, so a deep absolute path counts as a short one.
+					// The budget is for jk's words. A path is data and as long as the machine makes it
+					// (a runner's temp directory), so a deep absolute path counts as a short one; a
+					// failure's line carries the system's own words (an OS error's text), never cut.
+					if strings.HasPrefix(l, "jk: ! ") {
+						continue
+					}
 					if c := term.Columns(deepPath.ReplaceAllString(l, "/p")); c > tui.PlainBudget {
 						t.Errorf("%s: a line of %d columns: %q", name, c, l)
 					}

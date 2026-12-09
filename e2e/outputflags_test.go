@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ var located = regexp.MustCompile(`^\S+:\d+:\d+: (error|warning|notice|info): `)
 // line over 80 columns, and so does -q.
 func TestOutputFlags(t *testing.T) {
 	e := newEnv(t)
+	host, _ := os.Hostname()
 	dir := fixture(t, "tiny")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("jk build: %s", r)
@@ -50,8 +52,16 @@ func TestOutputFlags(t *testing.T) {
 				t.Errorf("%s: an escape:\n%s", name, all)
 			}
 			for _, l := range strings.Split(all, "\n") {
-				// A path is as long as the machine makes it: a deep absolute path counts as a short one.
-				if n := utf8.RuneCountInString(deepPath.ReplaceAllString(l, "/p")); n > 80 && !located.MatchString(l) {
+				// The budget is for jk's words: a deep absolute path and this machine's name are as
+				// long as the machine makes them, and a failure's line carries the system's words.
+				if strings.HasPrefix(l, "jk: ! ") {
+					continue
+				}
+				own := deepPath.ReplaceAllString(l, "/p")
+				if host != "" {
+					own = strings.ReplaceAll(own, host, "host")
+				}
+				if n := utf8.RuneCountInString(own); n > 80 && !located.MatchString(l) {
 					t.Errorf("%s: a line of %d columns: %q", name, n, l)
 				}
 			}
