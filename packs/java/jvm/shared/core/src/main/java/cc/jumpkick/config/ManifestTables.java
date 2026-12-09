@@ -900,8 +900,7 @@ public final class ManifestTables {
      *
      * <p>Scalars only. {@code [native]}, {@code [config]} and plugin tables like {@code [assembly]}
      * are legitimate top-level <em>tables</em> with their own meanings; it is the bare
-     * {@code key = value} form that can only be a misplacement. Same shape as the {@code [m2]}
-     * guard, which rejects the flattened {@code m2integration} by name.
+     * {@code key = value} form that can only be a misplacement.
      */
     static void rejectFlattenedApplicationKeys(TomlTable root) {
         for (String key : APPLICATION_KEYS) {

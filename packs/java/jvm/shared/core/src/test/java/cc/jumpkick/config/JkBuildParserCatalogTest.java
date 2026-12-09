@@ -21,21 +21,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 class JkBuildParserCatalogTest {
 
+    /** Short names live in jk-libs.toml; a [libraries] table here is one no plugin reads. */
     @Test
-    void catalog_key_is_rejected() {
-        assertThatThrownBy(() -> JkBuildParser.parse("catalog = \"bundled\"\n" + PROJECT))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("`catalog` was retired in JumpKick 0.12.0");
-    }
-
-    @Test
-    void libraries_table_in_jk_toml_is_rejected() {
+    void a_libraries_table_is_refused_as_a_table_no_plugin_reads() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
                 [libraries]
                 picocli = "io.fork:picocli"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("jk-libs.toml");
+                .hasMessageStartingWith("[libraries]: no installed plugin reads this table");
     }
 
     @Test

@@ -364,8 +364,8 @@ public final class ManifestProject {
      * each optional; {@code version} is a major ({@code "21"}), an exact build ({@code "25.0.4.1"})
      * or a floor within one major ({@code ">=25.0.5"}); {@code required} (default false) makes the
      * table binding for which JDK builds the project and which cached results serve it, where by
-     * default it is a suggestion. The string forms ({@code "temurin-25"}, {@code "=temurin-25.0.4"})
-     * are retired, with the table to write in their place. Absent → {@link ToolchainSpec#NONE}.
+     * default it is a suggestion; any other value is refused, naming the table to write. Absent →
+     * {@link ToolchainSpec#NONE}.
      * {@code javaLevel} is the module's {@code java}, which a {@code jdk} of a lower major contradicts.
      */
     static ToolchainSpec parseJdkToolchain(TomlTable root) {
@@ -375,7 +375,6 @@ public final class ManifestProject {
     static ToolchainSpec parseJdkToolchain(TomlTable root, int javaLevel) {
         if (!root.contains("jdk")) return ToolchainSpec.NONE;
         if (!root.isTable("jdk")) {
-            RetiredKeys.refuse(root); // the string forms are retired, with the table to write
             throw JkBuildParseException.at(
                     root, "jdk", "jdk must be a table: jdk = { vendor = \"…\", version = \"…\" }");
         }

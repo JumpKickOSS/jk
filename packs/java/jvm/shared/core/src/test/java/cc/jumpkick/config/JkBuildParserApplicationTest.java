@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class JkBuildParserApplicationTest {
 
-    // --- application / native / m2integration -----------------------------------
+    // --- application / native / m2 -----------------------------------
 
     @Test
     void application_absent_means_not_an_application() {
@@ -61,7 +61,7 @@ class JkBuildParserApplicationTest {
     }
 
     @Test
-    void java_opts_is_refused_naming_jvm_args() {
+    void an_unknown_application_key_is_refused_naming_the_keys_it_takes() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
                         [application]
@@ -69,8 +69,8 @@ class JkBuildParserApplicationTest {
                         java-opts = ["-Xmx1g"]
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageStartingWith("[application] java-opts was retired in JumpKick 0.51.1")
-                .hasMessageContaining("jvm-args = [...]");
+                .hasMessageStartingWith("[application] unknown key `java-opts` — expected one of: ")
+                .hasMessageContaining("jvm-args");
     }
 
     @Test
@@ -362,12 +362,5 @@ class JkBuildParserApplicationTest {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[m2]\ninstall = false\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("[m2] unknown key `install`");
-    }
-
-    @Test
-    void flat_m2integration_key_is_rejected() {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "m2integration = false\n"))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[m2]");
     }
 }

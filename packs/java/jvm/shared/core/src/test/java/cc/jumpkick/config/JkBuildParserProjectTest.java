@@ -366,8 +366,7 @@ class JkBuildParserProjectTest {
                         test-workers = 1
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build] test-workers was retired")
-                .hasMessageContaining("[test] workers = N");
+                .hasMessageStartingWith("[build] unknown key `test-workers` — expected one of: ");
     }
 
     /**
@@ -750,7 +749,7 @@ class JkBuildParserProjectTest {
     }
 
     @Test
-    void rejects_legacy_project_table() {
+    void identity_keys_under_a_table_are_refused_as_stranded() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
                 [project]
                 group    = "com.example"
@@ -758,7 +757,8 @@ class JkBuildParserProjectTest {
                 version  = "1.0.0"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[project] was retired in JumpKick 0.13.0");
+                .hasMessageContaining(
+                        "missing required key `name`; found it under [project], move it above the first table");
     }
 
     /**

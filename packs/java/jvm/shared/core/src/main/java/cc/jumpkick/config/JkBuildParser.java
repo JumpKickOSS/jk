@@ -512,7 +512,6 @@ public final class JkBuildParser {
         // A group root has no project in it: every reader of a project is told where one is.
         JkBuildParseException groupRoot = WorkspaceGroup.asProject(result);
         if (groupRoot != null) throw groupRoot;
-        RetiredKeys.refuse(result);
         ManifestTables.rejectLibrary(result);
         // Workspace roots keep concrete project defaults; members may omit fields and inherit.
         boolean workspaceRoot = hasWorkspaceModules(result);

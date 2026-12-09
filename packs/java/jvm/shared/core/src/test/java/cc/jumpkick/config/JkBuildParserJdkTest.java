@@ -73,18 +73,21 @@ class JkBuildParserJdkTest {
     }
 
     @Test
-    void the_refusal_of_a_retired_spelling_names_the_file_and_line(@TempDir Path dir) throws Exception {
+    void a_jdk_that_is_not_a_table_is_refused_at_its_line(@TempDir Path dir) throws Exception {
         Path manifest = dir.resolve("jk.toml");
         Files.writeString(
                 manifest, "group = \"com.example\"\nname = \"widget\"\nversion = \"1.0.0\"\njdk = \"=corretto-21\"\n");
         assertThatThrownBy(() -> JkBuildParser.parse(manifest))
                 .isInstanceOfSatisfying(JkBuildParseException.class, e -> {
                     assertThat(e.getMessage())
-                            .contains("jdk = { vendor = \"corretto\", version = \"21\", required = true }");
+                            .contains("jdk must be a table: jdk = { vendor = \"…\", version = \"…\" }");
                     var at = Objects.requireNonNull(e.location());
                     assertThat(at.file()).endsWith("jk.toml");
                     assertThat(at.line()).isEqualTo(4);
                 });
+        assertThatThrownBy(() -> parse("jdk = 25"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("jdk must be a table");
     }
 
     @Test
@@ -132,24 +135,6 @@ class JkBuildParserJdkTest {
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("plain integer")
                 .hasMessageContaining("jdk = {");
-    }
-
-    @Test
-    void the_string_forms_are_retired_with_the_table_to_write() {
-        assertThatThrownBy(() -> parse("jdk = \"temurin-25\""))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("retired")
-                .hasMessageContaining("jdk = { vendor = \"temurin\", version = \"25\" }");
-        assertThatThrownBy(() -> parse("jdk = \"=temurin-25.0.4\""))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("jdk = { vendor = \"temurin\", version = \"25.0.4\", required = true }");
-        assertThatThrownBy(() -> parse("jdk = 25"))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("jdk = { version = \"25\" }");
-        assertThatThrownBy(() -> parse("jdk-vendor = \"corretto\""))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("jdk-vendor")
-                .hasMessageContaining("retired");
     }
 
     @Test
