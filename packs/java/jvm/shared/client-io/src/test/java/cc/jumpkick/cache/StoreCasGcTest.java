@@ -108,10 +108,9 @@ class StoreCasGcTest {
     }
 
     @Test
-    void a_retired_installs_engine_and_worker_jars_go_once_the_minimum_age_passes(@TempDir Path root) throws Exception {
+    void a_retired_installs_worker_jars_go_once_the_minimum_age_passes(@TempDir Path root) throws Exception {
         Cas cas = new Cas(root);
         double hour = 1.0 / 24;
-        String engine = put(cas, jar("cc.jumpkick.engine.EngineMain", "cc/jumpkick/engine/EngineMain.class"), 2 * hour);
         String worker = put(
                 cas, jar("cc.jumpkick.plugin.process.PluginMain", "cc/jumpkick/testrunner/TestRunner.class"), 2 * hour);
         String thirdParty = put(
@@ -121,21 +120,19 @@ class StoreCasGcTest {
                         "cc/jumpkick/plugin/process/PluginMain.class",
                         "com/acme/AcmePlugin.class"),
                 2 * hour);
-        String keptEngine = put(cas, jar("cc.jumpkick.engine.EngineMain", "cc/jumpkick/engine/A.class"), 2 * hour);
-        String justShelved = put(cas, jar("cc.jumpkick.engine.EngineMain", "cc/jumpkick/engine/B.class"), 0.2 * hour);
+        String kept = put(cas, jar("cc.jumpkick.plugin.process.PluginMain", "cc/jumpkick/java/compiler/A.class"), 2 * hour);
+        String justShelved =
+                put(cas, jar("cc.jumpkick.plugin.process.PluginMain", "cc/jumpkick/java/compiler/B.class"), 0.2 * hour);
 
-        StoreCasGc.run(cas, Set.of(keptEngine), Map.of(), StoreCasGc.Policy.defaults(1.0), NOW, false);
+        StoreCasGc.run(cas, Set.of(kept), Map.of(), StoreCasGc.Policy.defaults(1.0), NOW, false);
 
-        assertThat(cas.contains(engine)).as("a retired install's engine jar").isFalse();
         assertThat(cas.contains(worker))
                 .as("a retired install's first-party worker jar")
                 .isFalse();
         assertThat(cas.contains(thirdParty))
                 .as("a third-party plugin under the same host keeps the ordinary jar window")
                 .isTrue();
-        assertThat(cas.contains(keptEngine))
-                .as("pinned by the current or previous install")
-                .isTrue();
+        assertThat(cas.contains(kept)).as("pinned by the current or previous install").isTrue();
         assertThat(cas.contains(justShelved)).as("younger than the minimum age").isTrue();
     }
 

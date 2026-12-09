@@ -59,9 +59,9 @@ public final class StoreCasGc {
         /** An executable: Mach-O, ELF or PE. */
         NATIVE,
         /**
-         * A jar an install shelved: an engine jar ({@code Main-Class} {@code EngineMain}) or a
-         * first-party worker jar ({@code PluginMain}, every class under {@code cc/jumpkick/}). A
-         * third-party plugin runs under the same host but keeps its classes in its own package.
+         * A jar an install shelved: a first-party worker jar ({@code Main-Class} {@code PluginMain},
+         * every class under {@code cc/jumpkick/}). A third-party plugin runs under the same host but
+         * keeps its classes in its own package.
          */
         INSTALLED_JAR,
         /** A zip over {@link Policy#largeBytes}. */
@@ -214,7 +214,6 @@ public final class StoreCasGc {
         return Kind.OTHER;
     }
 
-    private static final String ENGINE_MAIN = "cc.jumpkick.engine.EngineMain";
     private static final String WORKER_MAIN = "cc.jumpkick.plugin.process.PluginMain";
 
     /** True when {@code blob} is a jar an install shelved: see {@link Kind#INSTALLED_JAR}. */
@@ -222,7 +221,6 @@ public final class StoreCasGc {
         try (ZipFile zip = new ZipFile(blob.toFile())) {
             Manifest manifest = manifestOf(zip);
             String main = manifest == null ? null : manifest.getMainAttributes().getValue("Main-Class");
-            if (ENGINE_MAIN.equals(main)) return true;
             if (!WORKER_MAIN.equals(main)) return false;
             boolean anyClass = false;
             for (var entries = zip.entries(); entries.hasMoreElements(); ) {
