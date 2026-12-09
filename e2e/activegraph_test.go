@@ -68,8 +68,16 @@ func TestABuildDoesGraphWorkOnlyWhenGraphActive(t *testing.T) {
 		if g := graphDirs(); len(g) != 0 {
 			t.Errorf("a %s nobody asked a graph question about left a graph: %v", run.name, g)
 		}
-		if b, _ := os.ReadFile(e.out(ciDir, "jk-results.md")); !strings.Contains(string(b), "Stale anchors not checked") {
-			t.Errorf("the results of a %s do not say no stale-anchor check ran:\n%s", run.name, b)
+		// The phase is marked when the lines are known; they reach the file a moment later.
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			b, err := os.ReadFile(e.out(ciDir, "jk-results.md"))
+			if strings.Contains(string(b), "Stale anchors not checked") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("the results of a %s do not say no stale-anchor check ran (read: %v):\n%s", run.name, err, b)
+				break
+			}
 		}
 	}
 	if r := e.run(ciDir, ci, jk, "code", "status"); r.code != 0 || !strings.Contains(r.stdout, "not indexed") || !strings.Contains(r.stdout, "Active    no") {
