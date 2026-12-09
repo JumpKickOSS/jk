@@ -174,6 +174,14 @@ func TestSelfHostJavaTree(t *testing.T) {
 	// so every later build's stale-anchor refresh starts from no linker in memory; each build's
 	// figure then includes the 15 s after it, when that refresh runs.
 	graphMode := os.Getenv("JK_E2E_SELFHOST_GRAPH") == "1"
+	// The steps after the graph question are measured with a graph in jkd: their own metrics
+	// (selfhost.graph.<step>), not the no-graph run's the perf job holds.
+	step := func(name string) string {
+		if graphMode {
+			return "selfhost.graph." + name
+		}
+		return "selfhost." + name
+	}
 	afterBuild := func() {
 		if graphMode {
 			time.Sleep(15 * time.Second)
@@ -213,7 +221,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 		// change the next job's planning inputs.
 		t.Errorf("the warm no-op was planned again (%q), not answered from the plan cache", planLabel(t, r.stdout))
 	}
-	rss.record(t, "selfhost.noop", r.wall)
+	rss.record(t, step("noop"), r.wall)
 	// The same no-op once the cold build's last writes are well past any racy window: the steady
 	// state a developer's next build meets.
 	time.Sleep(3 * time.Second)
@@ -223,7 +231,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 		t.Fatalf("the settled no-op is not a no-op:\n%s", tail(r.stdout, 20))
 	}
 	t.Logf("settled no-op (3 s later): %v, plan %q; %s", r.wall, planLabel(t, r.stdout), rss.done())
-	rss.record(t, "selfhost.noop-settled", r.wall)
+	rss.record(t, step("noop-settled"), r.wall)
 
 	hashing := filepath.Join(tree, "shared/host/src/main/java/cc/jumpkick/host/Hashing.java")
 	b, err := os.ReadFile(hashing)
@@ -238,7 +246,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	afterBuild()
 	t.Logf("body edit in shared/host: %v; %s", r.wall, rss.done())
-	rss.record(t, "selfhost.body-edit", r.wall)
+	rss.record(t, step("body-edit"), r.wall)
 	if compiled := compiledMembers(t, r.stdout); len(compiled) != 1 || compiled[0] != "shared/host" {
 		t.Errorf("a body edit in shared/host compiled %v, want [shared/host] (every other compile reads it by interface)", compiled)
 	}
@@ -254,7 +262,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 	compiled := compiledMembers(t, r.stdout)
 	afterBuild()
 	t.Logf("ABI edit in shared/host (%d compiles): %v; %s", len(compiled), r.wall, rss.done())
-	rss.record(t, "selfhost.abi-edit", r.wall)
+	rss.record(t, step("abi-edit"), r.wall)
 	if len(compiled) < 40 {
 		t.Errorf("an ABI edit in shared/host recompiled %d members, want most of the tree", len(compiled))
 	}
@@ -267,7 +275,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 		time.Sleep(40 * time.Second)
 		if h := javaHostQuiet(e); h > 0 {
 			t.Logf("host settled 40 s after the ABI edit: %d MiB resident, %d MiB of heap committed", hostRSS(h)>>20, heapCommitted(h)>>20)
-			metric(t, "selfhost.host-settled", float64(hostRSS(h)>>20), "MiB")
+			metric(t, step("host-settled"), float64(hostRSS(h)>>20), "MiB")
 			if memSnap {
 				hostSnapshot(t, memOut, "selfhost-settled-rest", h)
 			}
@@ -280,7 +288,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 			t.Fatalf("build after a body edit on the settled host: %s", r)
 		}
 		t.Logf("body edit on the settled host: %v; %s", r.wall, rss.done())
-		rss.record(t, "selfhost.body-edit-settled", r.wall)
+		rss.record(t, step("body-edit-settled"), r.wall)
 	}
 	if !keepHost {
 		selfHostNoopAfterIdle(t, e, tree, afterBuild)
@@ -293,7 +301,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 		}
 		afterBuild()
 		t.Logf("body edit after the host idled out: %v; %s", r.wall, rss.done())
-		rss.record(t, "selfhost.body-edit-after-idle", r.wall)
+		rss.record(t, step("body-edit-after-idle"), r.wall)
 		if compiled := compiledMembers(t, r.stdout); len(compiled) != 1 || compiled[0] != "shared/host" {
 			t.Errorf("a body edit after the idle-out compiled %v, want [shared/host]", compiled)
 		}
