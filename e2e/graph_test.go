@@ -33,7 +33,7 @@ var graphCopyLeaves = []string{"packs/java/jvm/"}
 // The code graph on this repository: the first `jk code usages` answers within the budget from
 // what is ready and says which tier answered; once the exact pass lands the same question is
 // exact and complete; an edit is reflected by the next answer, and the snapshot survives a daemon
-// restart. Timings go to the log (e2e/BENCH.md records them, from TestBenchCodeGraph).
+// restart. Timings go to the log.
 func TestCodeGraphOnRepository(t *testing.T) {
 	slowTest(t)
 	if os.Getenv(nestedEnv) != "" {
@@ -265,4 +265,17 @@ func haveCCompiler() bool {
 	}
 	_, err = exec.LookPath(f[0])
 	return err == nil
+}
+
+// passLog copies the daemon log's graph lines (index and exact pass timings) to the test log.
+func passLog(t *testing.T, home string) {
+	b, err := os.ReadFile(transport.Paths(home).Log)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.Contains(line, `"graph: `) || strings.Contains(line, "soft memory limit") {
+			t.Logf("  log: %s", line)
+		}
+	}
 }

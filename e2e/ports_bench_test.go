@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,4 +100,19 @@ func loadNow() string {
 		}
 	}
 	return "unknown"
+}
+
+// medianWall runs jk with args 7 times and returns the median client wall.
+func medianWall(t *testing.T, e *env, dir string, args ...string) time.Duration {
+	t.Helper()
+	var walls []time.Duration
+	for range 7 {
+		r := e.jk(dir, args...)
+		if r.code != 0 {
+			t.Fatalf("jk %v: %s", args, r)
+		}
+		walls = append(walls, r.wall)
+	}
+	slices.Sort(walls)
+	return walls[len(walls)/2].Round(100 * time.Microsecond)
 }
