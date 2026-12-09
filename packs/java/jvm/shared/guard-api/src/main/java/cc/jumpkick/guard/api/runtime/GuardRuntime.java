@@ -8,7 +8,6 @@ import cc.jumpkick.guard.api.Text;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.FactsFormat;
 import cc.jumpkick.guard.facts.FactsIndex;
-import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.OutputDirs;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -47,7 +46,7 @@ public final class GuardRuntime {
                 ? null
                 : ReadLedger.open(
                         config.report(),
-                        ReadLedger.stamp(Classpaths.ofThisJvm(), scope(config)),
+                        ReadLedger.stamp(ClasspathCode.ofThisJvm(), scope(config)),
                         config.model(),
                         textView);
     }

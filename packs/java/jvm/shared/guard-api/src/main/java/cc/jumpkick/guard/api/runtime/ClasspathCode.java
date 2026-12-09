@@ -2,6 +2,7 @@
 package cc.jumpkick.guard.api.runtime;
 
 import cc.jumpkick.host.BuildStamps;
+import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import java.io.ByteArrayInputStream;
@@ -28,6 +29,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The code a class path gives the JVM, for {@link ReadLedger#stamp}: every file of every entry but
@@ -51,10 +53,34 @@ final class ClasspathCode {
      */
     private static final Pattern NAME = Pattern.compile("[A-Za-z_$][\\w$]*(?:[./][A-Za-z_$][\\w$]*)+");
 
+    /** {@link #ofThisJvm}, once read. */
+    private static @Nullable String thisJvm;
+
     private ClasspathCode() {}
 
+    /**
+     * The {@link #digest} of this JVM's own class path, read once per JVM: the code it runs is the
+     * code it loaded, which a later write to an entry does not change, so a second runtime in the
+     * same JVM does not hash every jar of the class path again.
+     */
+    static synchronized String ofThisJvm() throws IOException {
+        String code = thisJvm;
+        if (code == null) {
+            code = digest(Classpaths.ofThisJvm());
+            thisJvm = code;
+        }
+        return code;
+    }
+
+    /** The SHA-256 (hex) of the code of {@code classpath}, read now. */
+    static String digest(List<Path> classpath) throws IOException {
+        MessageDigest md = Hashing.newSha256();
+        feed(md, classpath);
+        return Hashing.hex(md.digest());
+    }
+
     /** Feed the code of {@code classpath}, in order, to {@code md}. */
-    static void feed(MessageDigest md, List<Path> classpath) throws IOException {
+    private static void feed(MessageDigest md, List<Path> classpath) throws IOException {
         Set<String> defined = new HashSet<>();
         for (Path entry : classpath) {
             Path abs = entry.toAbsolutePath().normalize();

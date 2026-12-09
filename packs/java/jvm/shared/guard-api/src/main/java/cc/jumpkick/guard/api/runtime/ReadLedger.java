@@ -111,11 +111,16 @@ final class ReadLedger implements TextView.Recorder {
      * version, the operating system and {@code scope}, which names what the run judges.
      */
     static String stamp(List<Path> classpath, String scope) throws IOException {
+        return stamp(ClasspathCode.digest(classpath), scope);
+    }
+
+    /** As {@link #stamp(List, String)}, of a class path whose {@link ClasspathCode#digest} is {@code code}. */
+    static String stamp(String code, String scope) {
         MessageDigest md = Hashing.newSha256();
         feed(md, "scope", scope);
         feed(md, "java", Runtime.version().toString());
         feed(md, "os", Os.name());
-        ClasspathCode.feed(md, classpath);
+        feed(md, "code", code);
         return Hashing.hex(md.digest());
     }
 
