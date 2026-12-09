@@ -24,16 +24,19 @@ of work.
 scripts/ci/checks.sh     # gofmt, vet (also GOOS=windows and darwin), go test -race -short of every
                          # package but e2e, the third-party notices, the installers' syntax, the
                          # dashboard's node suites
+scripts/ci/units.sh      # every package but e2e without -short and without the race detector
 scripts/ci/gate.sh       # the merge gate: the Java pack, its guard and suites, checks.sh, the e2e
                          # suite, the self-host build's correctness legs
-scripts/ci/selfhost-perf.sh  # once per batch of merges, on a quiet machine: the self-host build's
-                         # walls and memory held to e2e/perf-budgets.toml, naming the commits
-                         # it covers
+scripts/ci/gate.sh --tier batch  # once per batch of merges, on a quiet machine: also units.sh, the
+                         # slow tests, the pack's suite with --rerun, and selfhost-perf.sh in
+                         # place of the self-host stage
+scripts/ci/selfhost-perf.sh  # the self-host build's walls and memory held to
+                         # e2e/perf-budgets.toml, naming the commits it covers
 scripts/ci/e2e.sh        # the end-to-end suite and the pack suites, then the performance gate
 scripts/ci/e2e.sh --slow # also the slow tests (go test -tags slow ./e2e)
 ```
 
-CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the rest (macOS, Windows, the end-to-end and pack suites, the slow jobs) once a day and on request (`.github/workflows/ci.yml`).
+CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the rest (macOS, Windows, the unit tests without -short, the end-to-end and pack suites, the slow jobs) once a day and on request (`.github/workflows/ci.yml`).
 
 - **Scratch** goes to `/var/tmp` or the project folder, never `/tmp`: it is RAM on most Linux
   machines. Use `TMPDIR=/var/tmp/<dir> go test ./e2e`.

@@ -155,6 +155,8 @@ unit = "MiB"
 # jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST=1 JK_E2E_SELFHOST_PERF=1:
 # scripts/ci/selfhost-perf.sh on a quiet machine once per batch of merges, and CI's self-host job;
 # the merge gate runs the correctness legs alone and records none of these).
+# jkd's floor on the 24-thread workstation after the Java tree's cut to 46 modules (2026-12-09):
+# cold 23.0–23.5 s, ABI edit 6.2–6.9 s (e2e/BENCH.md). The budgets were not moved with it.
 [[budget]]
 metric = "selfhost.cold.wall"
 max = 48.0

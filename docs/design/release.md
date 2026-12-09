@@ -250,6 +250,9 @@ is never held up by slow runners:
 
 Once a day and on request it runs everything else:
 - the checks on macOS and Windows;
+- `scripts/ci/units.sh`: every package but e2e without `-short` and without the race detector (the
+  whole-tree graph tests, the syntactic tier's recall on this repository, the long overlay and
+  mapped-base runs);
 - `scripts/ci/e2e.sh`: the e2e suite on all three, then `e2e/perfgate` over the metrics it recorded;
 - the Java job: assembles the pack (`scripts/ci/java-pack.sh`), runs the e2e and pack Go suites with
   it, and passes the pack on as an artifact;
@@ -260,7 +263,9 @@ Once a day and on request it runs everything else:
   `TestJavaHibernate`, `TestJavaJavaFX`, `TestJavaLint`, `TestJavaThirdPartyPlugin`,
   `TestJavaGrails` and `TestJavaPlugin*`, chosen by that pattern);
 - the slow tests (`-tags slow`) and the other network-gated tests;
-- the self-host build of jk's tree with the performance gate. Its budgets are in
+- the self-host build of jk's tree with the performance gate (`scripts/ci/selfhost-perf.sh`, given
+  the commit the newest earlier daily run whose self-host job passed measured, found in the
+  workflow's own run history, so the run names the commits it covers). Its budgets are in
   `e2e/perf-budgets.toml`, with the Java-only jk's figures beside them, taken on the 24-core
   workstation: there (`scripts/ci/selfhost-perf.sh`, or any quiet box) the gate proves the absolute
   walls. A 4-vCPU hosted runner cannot: the job first builds the same tree with the Java-only jk
@@ -285,8 +290,8 @@ reads contents only, no job of `ci.yml` reads a secret, and every action is pinn
 
 ### The merge gate
 
-`scripts/ci/gate.sh [stage...]` is what a branch passes before it lands on `main`; CI runs single
-stages of it. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
+`scripts/ci/gate.sh [--tier merge|batch] [stage...]` is what a branch passes before it lands on
+`main` (the merge tier, the default); CI runs single stages of it. It refuses a tree in the middle of a rebase, merge or cherry-pick or holding a
 conflict marker. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
 `target/gate/logs`) are reported as it ends, the failing tests are listed, and the gate fails when
 any stage or the working tree changed. `assemble` (`packs/java/assemble.sh`) runs first; then four
@@ -303,7 +308,13 @@ other work, a wall says nothing. The self-host walls and memory peaks are
 machine: `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_PERF=1` (also the settled no-op and the no-op
 and body edit after the host idled out), `e2e/perfgate` over its metrics; it names the commits it
 covers (from the last passing run's tip, kept in `JK_SELFHOST_PERF_DIR`, or the commit given), so
-a regression is among a short list, and the recorded tip moves only on a pass. `suites`
+a regression is among a short list, and the recorded tip moves only on a pass; perfgate prints the
+measured rows and the failing ones (`-measured`). `gate.sh --tier batch` is the batch run: `units`
+(`scripts/ci/units.sh`) after `checks` in its lane, `suites` with `-tags slow`, `packtests` with
+`--rerun`, and `perf` (`selfhost-perf.sh`) alone at the end in place of `selfhost`. When a class of
+the pack's Java suite failed and passed on a re-run often enough, the pinned jk writes
+`packs/java/jvm/.jk/test/quarantine.toml`; `java-pack-tests.sh` names its classes and removes it
+(and one left before its run), and the tree check leaves that path to it. `suites`
 and `longtmp` run in a CI runner's environment: `PATH` only the Go and JDK directories, Node's
 `node`, `npm` and `npx`, and `/usr/bin:/bin`; no coding agent's marking variables, no `JK_AGENT`
 or `JK_AGENTS`. The pinned jk runs only in the private

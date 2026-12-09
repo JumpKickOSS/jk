@@ -311,6 +311,16 @@ ratchets) and their baselines. 49 modules to 46, 7,282 tracked files to 4,813, 1
 never to install a JDK, and `RetiredKeys` stays (the parser refuses through it). The guards'
 population floors over the modules that shrank are recorded again at the measured sizes.
 
+**The gate's batch tier and the daily unit run, branch `tk-ci-scripts` (2026-12-09, JK-XS6Z7,
+JK-H988W, JK-84K1E).** `scripts/ci/gate.sh --tier batch` (once per batch of merges, quiet machine):
+the merge stages plus `units` (`scripts/ci/units.sh`, every package but e2e without `-short` or
+race), the suites with `-tags slow`, `packtests --rerun`, and `perf` (`scripts/ci/selfhost-perf.sh`)
+in place of `selfhost`. CI's daily run gains a `units` job; its self-host job runs
+`selfhost-perf.sh` given the commit the last passing daily self-host job measured (the workflow's
+run history). `perfgate -measured` prints only the measured and failing rows. The pinned jk's
+`packs/java/jvm/.jk/test/quarantine.toml` is named with its classes and removed by
+`java-pack-tests.sh` instead of failing the gate as an anonymous tree change.
+
 **Unmodified Maven builds, branch `native-builds` (2026-12-09, JK-MFTXC).** `packs/maven`, hosted in
 jkd: a `pom.xml` with no `jk.toml` (the new native file role `build`) is a member, built and tested by
 its wrapper or the installed Maven on the JDK the project asks for, as one keyed action per reactor
