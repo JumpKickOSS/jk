@@ -2033,9 +2033,11 @@ graph facts"). Done:
   `jk-anchors.md` beside it, which the refresh after the build writes whole (staged and renamed,
   `cas.WriteFileAtomicExisting`: never into an output tree a `jk clean` removed, never beside a
   later run's results) beside both copies; `jk results` prints it after the results. The MCP
-  verdict still waits for the lines (at most 10 s). Waiting for the refresh before the build
-  settles was measured and refused (see the branch's report: the refresh waits for the
-  workspace to be quiet and costs a large tree's relink on the answer's path).
+  verdict still waits for the lines (at most 10 s). Settling the build after the refresh was
+  measured and refused: on jk's own tree (9,318 files, graph-active, linker in memory) the refresh
+  took 75–78 ms after an 18–20 ms no-op build (once 645 ms) and 113–323 ms after a 3.0 s
+  exported-function edit; on the `anchors` fixture 0–1 ms. A no-op would have become four times
+  slower, and a cold refresh (no linker in memory) relinks the tree on the answer's path.
 - A file with current exact facts is not parsed by the code extractors (`syntactic.ReadsCode`).
 - Members with reports count as having an exact tier. The view names the files that changed
   since their member's build.
