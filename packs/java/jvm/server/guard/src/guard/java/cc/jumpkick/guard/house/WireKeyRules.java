@@ -63,9 +63,6 @@ final class WireKeyRules {
      * are also this guard's floor: a scan that misses the tree reads none of them and fails.
      */
     static final Map<String, String> EXEMPT = Map.ofEntries(
-            // jbang-catalog.json is somebody else's document format. jk reads it and never writes one.
-            Map.entry("java-options", "foreign format: jbang-catalog.json"),
-            Map.entry("script-ref", "foreign format: jbang-catalog.json"),
             // jk-import-model.init.gradle writes the xjc and schema-registry plugins' settings, in Groovy.
             Map.entry("xsdDir", GROOVY),
             Map.entry("defaultPackage", GROOVY),

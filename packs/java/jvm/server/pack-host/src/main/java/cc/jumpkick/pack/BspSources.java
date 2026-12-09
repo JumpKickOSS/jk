@@ -32,9 +32,7 @@ final class BspSources {
                     .bool("generated", root.generated())
                     .finish());
         }
-        return BspJson.itemFor(tid)
-                .token("sources", BspJson.arrayOf(sources))
-                .finish();
+        return BspJson.itemFor(tid).token("sources", BspJson.arrayOf(sources)).finish();
     }
 
     /** {@code ResourcesItem}: the resource directories of the module at {@code mod} that exist, main and test. */
