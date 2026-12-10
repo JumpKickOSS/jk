@@ -125,6 +125,41 @@ func gradleFixture(t *testing.T, seed string) string {
 	return dir
 }
 
+// replayedCases is casesIn, sorted, with " replayed" after a case whose result is an earlier run's.
+func replayedCases(t *testing.T, out string) []string {
+	t.Helper()
+	var got []string
+	for _, ev := range events(t, out) {
+		if ev["type"] != "test-case" {
+			continue
+		}
+		res := jobj(ev["result"])
+		id := jobj(res["test"])
+		var parts []string
+		for _, c := range jlist(id["container"]) {
+			parts = append(parts, fmt.Sprint(c))
+		}
+		line := strings.Join(append(parts, fmt.Sprint(id["case"]), fmt.Sprint(res["outcome"])), " ")
+		if jnum(res["replayedFrom"]) > 0 {
+			line += " replayed"
+		}
+		got = append(got, line)
+	}
+	slices.Sort(got)
+	return got
+}
+
+// outputHas says whether a -O jsonl run's output records hold line.
+func outputHas(t *testing.T, out, line string) bool {
+	t.Helper()
+	for _, ev := range events(t, out) {
+		if ev["type"] == "output" && strings.TrimRight(fmt.Sprint(ev["line"]), "\r") == line {
+			return true
+		}
+	}
+	return false
+}
+
 // gradleProjectFiles is every file of dir outside Gradle's own directories (each project's build,
 // the build's .gradle), relative.
 func gradleProjectFiles(t *testing.T, dir string) []string {
@@ -245,16 +280,44 @@ func TestGradleBuild(t *testing.T) {
 	if r := e.jk(dir, "test", "--offline", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". gradle:build"] != "cached" {
 		t.Errorf("jk test after jk build ran again:\n%s", r)
 	}
-	// An edit to app alone: Gradle runs app's tests, and every project's results are the run's
-	// (core's reports were cleared, so Gradle runs its tests again too: the cost of never reading
-	// an earlier run's report as this one's).
+	// A comment edit in core: Gradle compiles core to the same classes and keeps every test task
+	// up to date, as it does alone; jk keeps the reports Gradle kept, so the run reports every
+	// project's results, replayed from when Gradle wrote them, in every channel.
+	appendTo(t, greeter, "// a comment\n")
+	r = e.jk(dir, "test", "--offline", "-O", "jsonl")
+	if r.code != 0 || stepStatuses(t, r.stdout)[". gradle:build"] != "succeeded" {
+		t.Errorf("the test after a comment edit in core did not run Gradle:\n%s", r)
+	}
+	for _, task := range []string{":core:test", ":app:test"} {
+		if !outputHas(t, r.stdout, "> Task "+task+" UP-TO-DATE") {
+			t.Errorf("after a comment edit Gradle ran %s again:\n%s", task, r.stdout)
+		}
+	}
+	if got := replayedCases(t, r.stdout); !slices.Equal(got, []string{"app com.acme.app.MainTest printsTheGreeting passed replayed",
+		"core com.acme.core.GreeterTest greetsByName passed replayed", "core com.acme.core.GreeterTest greetsTheWorld passed replayed"}) {
+		t.Errorf("after a comment edit the run reports %v", got)
+	}
+	if md := read(t, results); !strings.Contains(md, "**OK** · test") || !strings.Contains(md, "3 passed (3 total)") {
+		t.Errorf("jk-results.md after a comment edit:\n%s", md)
+	}
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, isErr := c.tool("history", map[string]any{"limit": 1}); isErr || !strings.Contains(text, `"kind":"test"`) ||
+		!strings.Contains(text, `"success":true`) || !strings.Contains(text, `"passed":3`) {
+		t.Errorf("MCP history after a comment edit: %s", text)
+	}
+	// An edit to app alone: Gradle runs app's tests and keeps core's up to date; every project's
+	// results are reported, core's replayed.
 	write(t, main, strings.Replace(read(t, main), "    private Main() {}", "    private Main() {}\n    static int edits() { return 1; }", 1))
 	r = e.jk(dir, "build", "--offline", "-O", "jsonl")
 	if r.code != 0 || stepStatuses(t, r.stdout)[". gradle:build"] != "succeeded" {
 		t.Errorf("the build after an edit to app did not run Gradle:\n%s", r)
 	}
-	if n := casesIn(t, r.stdout); len(n) != 3 {
-		t.Errorf("after an edit to app alone the run reports %d test cases, want 3: %v", len(n), n)
+	if got := replayedCases(t, r.stdout); !slices.Equal(got, []string{"app com.acme.app.MainTest printsTheGreeting passed",
+		"core com.acme.core.GreeterTest greetsByName passed replayed", "core com.acme.core.GreeterTest greetsTheWorld passed replayed"}) {
+		t.Errorf("after an edit to app alone the run reports %v", got)
 	}
 	// A deleted build directory runs Gradle again (it is kept by digest).
 	if err := os.RemoveAll(filepath.Join(dir, "app", "build")); err != nil {
@@ -306,10 +369,34 @@ func TestGradleBuild(t *testing.T) {
 	if failed != 1 {
 		t.Errorf("%d failed cases, want 1", failed)
 	}
+	// A compile error under the failing test: Gradle runs no test task, and the failing report the
+	// last run left is never read as this run's, in any channel, nor left behind.
+	broken := filepath.Join(dir, "core", "src", "main", "java", "com", "acme", "core", "Broken.java")
+	writeAll(t, broken, "package com.acme.core;\n\nclass Broken { int x = ; }\n")
+	r = e.jk(dir, "test", "--offline", "-O", "jsonl")
+	if r.code == 0 {
+		t.Fatalf("a test with a compile error passed: %s", r)
+	}
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] == "test-case" || ev["type"] == "test-container" {
+			t.Errorf("a compile error reports an earlier run's result: %v", ev)
+		}
+	}
+	if md := read(t, results); strings.Contains(md, "greetsByName") || strings.Contains(md, "Tests:") {
+		t.Errorf("jk-results.md after a compile error names tests:\n%s", md)
+	}
+	if text, isErr := c.tool("diagnostics", map[string]any{}); isErr || !strings.Contains(text, "illegal start of expression") || strings.Contains(text, "greetsByName") {
+		t.Errorf("MCP diagnostics after a compile error: %s", text)
+	}
+	if ms, _ := filepath.Glob(filepath.Join(dir, "core", "build", "test-results", "test", "TEST-*.xml")); len(ms) > 0 {
+		t.Errorf("an earlier run's reports are left after a compile error: %v", ms)
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
 	write(t, test, good)
 
 	// A compile error, located where javac locates it, once, for a person and for agents.
-	broken := filepath.Join(dir, "core", "src", "main", "java", "com", "acme", "core", "Broken.java")
 	writeAll(t, broken, "package com.acme.core;\n\nclass Broken { int x = ; }\n")
 	g.run(dir, humanModes, "build", "--offline")
 	_, recs = jsonlRecords(t, e, dir, 1, "build", "--offline")

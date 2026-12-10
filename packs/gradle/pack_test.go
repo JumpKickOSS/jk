@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -394,10 +395,29 @@ func TestMemberAction(t *testing.T) {
 			if (a.Tests != nil) != c.tests || (len(a.Reports) > 0) != c.tests {
 				t.Errorf("tests %v reports %d, want tests %v", a.Tests, len(a.Reports), c.tests)
 			}
+			for _, r := range a.Reports {
+				// Each report stays in place; it is current as a whole when Gradle says its
+				// project's test task is, and only then (another project's word is not its own).
+				project := strings.TrimPrefix(r.Output, "test-results-")
+				task := map[string]string{"root": ":test", "core": ":core:test", "app": ":app:test"}[project]
+				if r.Kept == nil {
+					t.Fatalf("report %s is not kept in place", r.Output)
+				}
+				re := regexp.MustCompile(r.Kept.Current)
+				for line, want := range map[string]bool{
+					"> Task " + task + " UP-TO-DATE": true, "> Task " + task + " FROM-CACHE": true, "> Task " + task + " UP-TO-DATE\r": true,
+					"> Task " + task: false, "> Task " + task + " FAILED": false, "> Task " + task + " SKIPPED": false,
+					"> Task :other" + task + " UP-TO-DATE": false, "> Task " + task + "Classes UP-TO-DATE": false,
+				} {
+					if re.MatchString(line) != want {
+						t.Errorf("report %s: %q says it is current: %v, want %v", r.Output, line, !want, want)
+					}
+				}
+			}
 			for _, o := range a.Outputs {
 				// Gradle's outputs are updated in place, kept by digest; the reports are kept as
-				// files and cleared before each run, so no report of an earlier run is read as
-				// this one's (a test task a failed compile kept from running leaves its last).
+				// files, left in place before each run (their report says how jkd tells a report
+				// of an earlier run from this one's).
 				want := protocol.StoreDigest
 				if strings.HasPrefix(o.Name, "test-results-") {
 					want = protocol.StoreFiles

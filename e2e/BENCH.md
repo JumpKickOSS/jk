@@ -10822,3 +10822,33 @@ there (0.43–0.47 s). **The cold build loses 0.13–0.26 s** (1.25–1.38 s aga
 install now walks, hashes and stores the 1,129 files and their shape in the CAS (73 MB, once per
 jk home; a second lock shares the unchanged files). The no-op is 6 ms faster: a current marker is
 one file's digest. The cache holds the tree once (73 MB beside the 73 MB `node_modules`).
+
+## Branch `tk-delegate-reports`: Gradle's test reports kept in place (2026-12-10, JK-QRDJS)
+
+The project and homes are those of the `tk-gradle` section above (`e2e/testdata/gradlebuild`,
+Gradle 9.7.1 wrapper, offline, JDK temurin-25.0.4.1, every home private under `/var/tmp`, `PATH`
+`/usr/bin:/bin`), on the workstation. Three arms, each with its own copy of the project, one
+Gradle daemon and user home shared: plain `./gradlew --offline --console=plain test`; `jk test
+--offline` built from the branch's base `36eb4050`; and the branch. Each arm warmed by two runs,
+then five alternated triples (Gradle, base, branch) per scenario, each run's exit status checked
+before its time was kept, each triple started at a one-minute load under 2, under `flock
+/var/tmp/jkd-heavy.lock` (`uptime` before: 1.82; during 1.84–1.99). Script:
+`/var/tmp/orch/tk-delegate-reports/bench.sh` (not committed).
+
+- **Comment edit:** a comment appended to `core/src/main/java/com/acme/core/Greeter.java`.
+- **Body edit:** the greeting's body switched between `+` and `concat` (the class file changes).
+- **No-op:** nothing changed.
+
+| | comment edit | body edit | no-op |
+|---|---|---|---|
+| Gradle | 0.471, 0.381, 0.387, 0.376, 0.376 s | 0.965, 0.945, 0.930, 0.935, 0.940 s | 0.352, 0.355, 0.351, 0.354, 0.356 s |
+| jk, base | 0.997, 0.937, 0.937, 0.950, 0.937 s | 0.964, 1.032, 0.951, 0.976, 0.954 s | 0.009–0.010 s |
+| jk, branch | 0.402, 0.394, 0.398, 0.385, 0.386 s | 0.970, 0.948, 0.954, 0.955, 0.944 s | 0.010 s |
+
+**Reading.** Where the 0.6 s went (one traced run of the base under `-v`): Gradle ran `:core:test`
+and `:app:test` again, because jkd had cleared `build/test-results/test` (store `files`) before
+the run; Gradle alone keeps both up to date after a comment edit. The pack's own work (key, plan,
+the reports' parse and storing) was about 0.05 s of the run. With the reports kept in place the
+comment edit is even with Gradle (0.39–0.40 against 0.38–0.47 s, within 0.02 s of Gradle's median),
+the body edit and the no-op are unchanged. After a compile error the reports Gradle left are
+removed and no test case is reported (`TestGradleBuild`).

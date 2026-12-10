@@ -310,6 +310,15 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**Kept reports, branch `tk-delegate-reports` (2026-12-10, JK-QRDJS).** An exec's report may be
+kept in place (`Report.kept` with a `current` pattern over its output lines, `internal/pack/
+keptreports.go`): jkd does not clear it before the run, then keeps what the run wrote, or all of
+it when the tool said it found it current (results replayed from when the tool wrote them), and
+removes the rest. The Gradle pack keeps `build/test-results/test` with Gradle's `UP-TO-DATE` line,
+so a comment edit costs what Gradle alone does (0.39–0.40 s against 0.38–0.47 s, was 0.94–1.00 s)
+and a compile error never reports an earlier run's cases (`TestKeptReports`, `TestGradleBuild`).
+Maven's Surefire keeps no up-to-date state, so its reports stay cleared.
+
 **The daemon stays while it holds something (2026-12-10).** jkd's idle-out is ten minutes (three
 hours before), counted from when it last had a client, a job, an HTTP request, or anything in hand
 that a successor could not read back from disk (`daemon.Config.Holds`): a pack host or pooled
@@ -469,8 +478,8 @@ before Gradle starts: a build that can publish a build scan (unless `JK_GRADLE_B
 Android, other verbs. New neutral native-file role `wrapper`: between build files of several tools
 the one with its wrapper wins, both or neither refused naming the files. Shared, moved out of the
 Maven pack: `packsdk/junit`, `packs/jvmtool`. Against plain Gradle 9.7.1 on the fixture: no-op 0.01
-against 0.40 s, cold and code edit even, a comment edit 0.6 s slower (the cleared test reports make
-Gradle rerun up-to-date test tasks, JK-QRDJS) (`TestGradleBuild`, `TestGradleRefusals`). Not built:
+against 0.40 s, cold and code edit even, a comment edit even since the reports are kept in place
+(it was 0.6 s slower, JK-QRDJS) (`TestGradleBuild`, `TestGradleRefusals`). Not built:
 a Gradle toolchain kind, the build root from a project directory, `jk run`.
 
 **The wide rename, branch `wide-rename` (2026-12-05, JK-9A06T).** On main it was refused on jk's
@@ -2631,7 +2640,9 @@ s). macOS and Windows not run.
   (`base: workspace`, keyed `//<path>`), glob `exclude`; outputs in the source tree (`base:
   member|workspace`) for packs at intercept, delegate or observe depth, owned by jkd (cleared before
   a run, restored on a hit, checked to resolve inside their base, never walked by a glob), no two
-  overlapping across the plan, none under the output root.
+  overlapping across the plan, none under the output root. A kept report (`Report.kept`, an exec's)
+  is left in place before the run and settled after it: what the run wrote, or all of it when the
+  tool's output says it found it current; the rest removed (JK-QRDJS).
 - *Store modes (K4, K5).* `files` (default; links recorded in a list beside the files and made on
   restore), `packed` (one tar blob), `digest` (only the digest; a stale one is a miss and the tool
   updates it in place, never cleared), `marked` (an installer's tree, `node_modules`: kept file by

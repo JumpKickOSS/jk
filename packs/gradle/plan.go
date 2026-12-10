@@ -242,11 +242,15 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 			a.Outputs = append(a.Outputs, out("libs", "libs", protocol.StoreDigest), out("distributions", "distributions", protocol.StoreDigest))
 		}
 		if tests && (tested == nil || len(tested) == 0 || tested[pr.Path]) {
-			// The reports are kept and cleared before each run, so no report of an earlier run is
-			// read as this one's (Gradle then runs that project's tests again).
+			// The reports stay in place, so Gradle keeps a test task whose inputs did not move up
+			// to date, as it does alone (a comment edit recompiles to the same classes). jkd keeps
+			// of them what this run wrote, or all of them when Gradle says the task is up to date;
+			// a report an earlier run left (a compile error kept the task from running) is removed,
+			// never read as this run's.
 			o := out("test-results", "test-results/test", protocol.StoreFiles)
 			a.Outputs = append(a.Outputs, o)
-			a.Reports = append(a.Reports, protocol.Report{Output: o.Name, Format: ReportJUnit})
+			a.Reports = append(a.Reports, protocol.Report{Output: o.Name, Format: ReportJUnit,
+				Kept: &protocol.KeptReport{Current: upToDate(pr.Path)}})
 		}
 	}
 	if tests {
@@ -257,6 +261,12 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		applied = sel.applied
 	}
 	return a, diags, applied
+}
+
+// upToDate is the line Gradle's plain console prints when the test task of the project at path
+// (":" for the root) is up to date, or its outputs came from the build cache.
+func upToDate(path string) string {
+	return `^> Task ` + regexp.QuoteMeta(strings.TrimSuffix(path, ":")+":test") + ` (?:UP-TO-DATE|FROM-CACHE)\s*$`
 }
 
 // selectTests turns jk test's selection into Gradle's test tasks and filters. Containers are

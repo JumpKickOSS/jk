@@ -84,7 +84,9 @@ Outputs per module:
   needs them on disk as the pass left them, and jkd never clears them, so Maven updates them in
   place.
 - `target/surefire-reports`: store `files`. They are cleared before each run, so no stale report
-  is read as the current run's, and they are restored on a hit.
+  is read as the current run's, and they are restored on a hit. Surefire keeps no up-to-date state
+  (it runs every test it reaches), so clearing costs Maven nothing; Gradle's reports are kept in
+  place instead (below).
 
 Measured on two projects, offline, warm local repository, JDK temurin-25.0.4.1, Maven 3.9.15,
 three alternated pairs each:
@@ -230,8 +232,13 @@ of `.java-version`, `.sdkmanrc` or `.tool-versions`, else the highest level the 
   `build/distributions` kept by digest, which jkd never clears, so Gradle's own up-to-date checks
   and build cache work as they would; not the whole `build/`, whose `tmp/` and reports change on
   every run and would make every pass look tampered with. `build/test-results/test` holds the
-  reports, store `files`: cleared before each run, so a report of an earlier run is never read as
-  this one's (a compile error leaves the test task unrun and its old reports in place).
+  reports, store `files`, kept in place (`Report.kept`, JK-QRDJS): jkd does not clear them before
+  a run, so Gradle keeps a test task whose inputs did not move up to date, as it does alone. After
+  the run jkd keeps what the run wrote, or all of a project's reports when Gradle printed `> Task
+  :<project>:test UP-TO-DATE` (or `FROM-CACHE`); those results are reported as replayed from when
+  Gradle wrote them. Every other report there is removed before it is read or stored, so a report
+  of an earlier run is never this one's (a compile error leaves the test task unrun and its old
+  reports in place). `jk test --rerun` and `jk build --force` clear them, so Gradle runs the tests.
 - **Uncacheable** (each build runs Gradle, with an info diagnostic saying why): a dynamic version
   (`+`, `latest.*`, a range, a SNAPSHOT) in a script or in `gradle/libs.versions.toml`, a plugin
   that reads the Git repository (`com.palantir.git-version`, grgit, reckon, axion-release,
@@ -267,16 +274,23 @@ under `flock /var/tmp/jkd-heavy.lock` at load 0.7–2.4 (`uptime` 0.68 before):
 | `./gradlew --offline --console=plain build` | 3.61–3.76 s | 0.40–0.44 s | 0.40–0.41 s | 0.98–0.99 s |
 | `jk build --offline` | 3.64–3.77 s | 0.01 s | 1.00–1.02 s | 0.99–1.01 s |
 
+With the reports kept in place (2026-12-10, JK-QRDJS; `./gradlew --offline --console=plain test`
+against `jk test --offline`, five alternated triples with the branch's base, load 1.8–2.0, `e2e/BENCH.md`):
+
+| | no-op | comment edit in `core` | body edit in `core` |
+|---|---|---|---|
+| `./gradlew … test` | 0.35–0.36 s | 0.38–0.47 s | 0.93–0.97 s |
+| `jk test --offline`, before | 0.01 s | 0.94–1.00 s | 0.95–1.03 s |
+| `jk test --offline`, kept reports | 0.01 s | 0.39–0.40 s | 0.94–0.97 s |
+
 - **No-op:** jk wins, 0.01 s against Gradle's 0.40 s: Gradle's daemon is warm in both arms, and
   Gradle still configures the build and checks every task.
 - **Cold** and a **code edit** are even (within 0.05 s).
-- **A comment edit is a loss of 0.6 s.** The source changed, so jk runs Gradle. Gradle recompiles
-  `core`, finds its class files unchanged and keeps every test task up to date; under jk the test
-  reports were cleared before the run, so Gradle runs both projects' tests again. Its cause is the
-  clearing that keeps stale reports from being read; keeping the reports by digest instead reads a
-  report a failed compile left behind as the current run's, so the fix needs jkd to tell a report
-  the run wrote from one it found (JK-QRDJS). An edit that changes a class runs the tests in both
-  arms.
+- **A comment edit is even** (0.39–0.40 s against Gradle's 0.38–0.47 s; it was a loss of 0.6 s).
+  The source changed, so jk runs Gradle; Gradle recompiles `core`, finds its class files unchanged
+  and keeps every test task up to date, and jk reads the reports Gradle kept. Before, jk cleared
+  the reports before the run, so Gradle ran both projects' tests again. An edit that changes a
+  class runs the tests in both arms.
 
 **Not built:** a `gradle` toolchain kind (a machine with neither wrapper nor Gradle fails naming
 where jk looked and `gradle wrapper`); climbing from a project directory to the build's root
