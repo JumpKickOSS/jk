@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
@@ -130,13 +131,17 @@ type Config struct {
 	// It still does not wait for a pass expected to take longer. 0 is [DefaultBuildWait];
 	// negative: AnswerWait.
 	BuildWait time.Duration
-	// IdleUnload drops a workspace's graph from memory after this long without a question (the
-	// next one maps the snapshot and its delta again, milliseconds): 0 is [DefaultIdleUnload],
-	// negative never.
+	// IdleUnload is the TTL of a loaded graph: unused this long (no question, and no refresh or
+	// exact pass that updated it), it is dropped from memory (the next question maps the snapshot
+	// and its delta again, milliseconds): 0 is [DefaultIdleUnload], negative never.
 	IdleUnload time.Duration
-	// MaxLoaded is how many workspaces' graphs may be in memory at once: loading one more
-	// unloads the least recently asked about (whose state is on disk) first. 0 is
-	// [DefaultMaxLoaded], negative no bound.
+	// MemoryBudget is the bytes the loaded graphs may hold together (each workspace's [Tally]):
+	// loading or growing one past it unloads the least recently used others first, and heavy
+	// refreshes take turns under it (memory.go, heavy.go). 0: no budget.
+	MemoryBudget int64
+	// MaxLoaded caps how many workspaces' graphs are in memory at once, the least recently used
+	// unloaded first; 0 is no cap (the budget and the TTL bound them); [PerRequest] keeps none
+	// loaded between requests.
 	MaxLoaded int
 	// QuietDrop is how long after its last question a loaded graph's mapped pages (the
 	// snapshot, the delta, the frozen linker) leave the process's resident set: they stay in
@@ -180,7 +185,6 @@ const (
 	DefaultAnswerWait = time.Second
 	DefaultBuildWait  = 20 * time.Second
 	DefaultIdleUnload = 2 * time.Minute
-	DefaultMaxLoaded  = 2
 	DefaultQuietDrop  = 15 * time.Second
 	DefaultLinkerIdle = 2 * time.Minute
 	DefaultSweepEvery = 6 * time.Hour
@@ -244,6 +248,9 @@ type View struct {
 	// Unwritten are, by member, the code files without exact facts of members whose planned
 	// reports no build wrote (the compile failed, or has not run): named in the note.
 	Unwritten map[string][]string
+	// MemoryWait is how long the refresh waited for its turn under the memory budget: another
+	// workspace's heavy refresh or pass held it (heavy.go); 0 when it did not wait.
+	MemoryWait time.Duration
 
 	reports   map[string][]time.Time // when each report member's plans declare was made, zero when none was read (FreshFor)
 	exactTier bool                   // some member has a pack that offers the exact tier
@@ -499,6 +506,8 @@ type Service struct {
 	wg        sync.WaitGroup
 	// register, in tests, adds extractors after the built-in ones.
 	register func(r *graph.Registry) error
+	// tallyHook, in tests, is a loaded workspace's tally in place of measuring it.
+	tallyHook atomic.Pointer[func(st *wsState) Tally]
 
 	mu     sync.Mutex
 	closed bool
@@ -507,6 +516,8 @@ type Service struct {
 	busyMu sync.Mutex
 	busy   map[string]int       // directories build-shaped jobs run in (yield.go)
 	passed map[string]time.Time // when a build-shaped job last passed, by its directory (yield.go)
+
+	heavy heavyGate // heavy refreshes and passes taking turns under the memory budget (heavy.go)
 
 	freeMu    sync.Mutex
 	freeTimer *time.Timer // the debounced FreeOSMemory
@@ -540,13 +551,6 @@ func (s *Service) idleUnload() time.Duration {
 		return DefaultIdleUnload
 	}
 	return s.cfg.IdleUnload
-}
-
-func (s *Service) maxLoaded() int {
-	if s.cfg.MaxLoaded == 0 {
-		return DefaultMaxLoaded
-	}
-	return s.cfg.MaxLoaded
 }
 
 func (s *Service) quietDrop() time.Duration {
@@ -611,22 +615,15 @@ func (s *Service) janitor() {
 	}
 }
 
-// unloadIdle drops from memory the graphs of workspaces not asked about for idle, once their
-// state is on disk and no exact pass runs.
+// unloadIdle drops from memory the graphs of workspaces unused for idle (the TTL), once their
+// state is on disk, no exact pass runs and no request uses them.
 func (s *Service) unloadIdle(now time.Time, idle time.Duration) {
-	s.mu.Lock()
-	states := make([]*wsState, 0, len(s.ws))
-	for _, st := range s.ws {
-		states = append(states, st)
-	}
-	s.mu.Unlock()
 	freed := false
-	for _, st := range states {
+	for _, st := range s.states() {
 		st.mu.Lock()
-		if st.loaded && (st.graph != nil || st.linker != nil) && !st.working && now.Sub(st.used) >= idle && st.onDisk() {
-			st.unload()
+		if st.isLoaded() && !st.working && st.inUse == 0 && now.Sub(st.touched) >= idle && st.onDisk() {
+			st.unload("idle")
 			freed = true
-			s.log.Debug("graph: unloaded an idle workspace", "root", st.root)
 		}
 		st.mu.Unlock()
 	}
@@ -656,57 +653,6 @@ func (s *Service) dropQuiet(now time.Time, quiet time.Duration) {
 			st.dropped = now
 		}
 		st.mu.Unlock()
-	}
-}
-
-// makeRoom unloads the least recently asked about workspaces (other than keep) whose state is
-// on disk until fewer than Config.MaxLoaded graphs are in memory.
-func (s *Service) makeRoom(keep *wsState) {
-	limit := s.maxLoaded()
-	if limit <= 0 {
-		return
-	}
-	s.mu.Lock()
-	states := make([]*wsState, 0, len(s.ws))
-	for _, st := range s.ws {
-		if st != keep {
-			states = append(states, st)
-		}
-	}
-	s.mu.Unlock()
-	type cand struct {
-		st   *wsState
-		used time.Time
-	}
-	var loaded []cand
-	for _, st := range states {
-		st.mu.Lock()
-		if st.loaded && (st.graph != nil || st.linker != nil) {
-			loaded = append(loaded, cand{st, st.used})
-		}
-		st.mu.Unlock()
-	}
-	if len(loaded) < limit {
-		return
-	}
-	slices.SortFunc(loaded, func(a, b cand) int { return a.used.Compare(b.used) })
-	freed := false
-	for _, c := range loaded {
-		if len(loaded) < limit {
-			break
-		}
-		st := c.st
-		st.mu.Lock()
-		if st.loaded && !st.working && st.onDisk() {
-			st.unload()
-			freed = true
-			loaded = loaded[1:]
-			s.log.Debug("graph: unloaded to make room", "root", st.root)
-		}
-		st.mu.Unlock()
-	}
-	if freed {
-		s.freeMemory(true)
 	}
 }
 
@@ -772,9 +718,11 @@ const freeDelay = 2 * time.Second
 // background snapshot write adopted in its place between the two.
 func (s *Service) Graph(ctx context.Context, dir string) (View, error) {
 	var v View
-	if _, err := s.refresh(ctx, dir, func(st *wsState) { v = st.view() }); err != nil {
+	_, release, err := s.refresh(ctx, dir, func(st *wsState) { v = st.view() })
+	if err != nil {
 		return View{}, err
 	}
+	release()
 	return v, nil
 }
 
@@ -787,10 +735,11 @@ func (s *Service) Graph(ctx context.Context, dir string) (View, error) {
 // immediate, so asking again is cheap: the refresh is a walk and a stat per file.
 func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 	graph.Nudge() // a question reads the mapped graph after this returns
-	st, err := s.refresh(ctx, dir, nil)
+	st, release, err := s.refresh(ctx, dir, nil)
 	if err != nil {
 		return View{}, err
 	}
+	defer release()
 	wait := s.cfg.AnswerWait
 	if wait == 0 {
 		wait = DefaultAnswerWait
@@ -873,10 +822,11 @@ func slowerThan(passes []PassProgress, left time.Duration) bool {
 // Settled is Graph, then waits until no exact pass of the workspace is pending; the view is
 // the graph after the last one. ctx ending returns the latest view with ctx's error.
 func (s *Service) Settled(ctx context.Context, dir string) (View, error) {
-	st, err := s.refresh(ctx, dir, nil)
+	st, release, err := s.refresh(ctx, dir, nil)
 	if err != nil {
 		return View{}, err
 	}
+	defer release()
 	for {
 		st.mu.Lock()
 		if !st.working {
@@ -898,21 +848,28 @@ func (s *Service) Settled(ctx context.Context, dir string) (View, error) {
 }
 
 // refresh brings the workspace holding dir up to date and starts its pending exact passes;
-// then, still under the lock, it calls then (when not nil).
-func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) (*wsState, error) {
+// then, still under the lock, it calls then (when not nil). The workspace is in use (by this
+// request) until release is called. A question is a use: the graph's TTL starts again.
+func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) (*wsState, func(), error) {
 	w, st, err := s.resolve(ctx, dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	release := s.use(st)
 	s.makeRoom(st)
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	st.used = time.Now()
+	st.touch()
 	if err := st.activate(); err != nil { // a question makes the workspace graph-active
 		s.log.Warn("graph: marking the workspace active", "root", st.root, "err", err)
 	}
-	if err := st.refresh(ctx, w); err != nil {
-		return nil, err
+	st.asked = true
+	err = st.refresh(ctx, w)
+	st.asked = false
+	if err != nil {
+		st.mu.Unlock()
+		release()
+		return nil, nil, err
 	}
 	st.bg, st.loopBg = false, false // a question's pass does not yield to jobs
 	for _, m := range st.members {
@@ -922,17 +879,21 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 		}
 	}
 	st.kick()
+	st.measure()
 	if then != nil {
 		then(st)
 	}
-	return st, nil
+	st.mu.Unlock()
+	s.makeRoom(st) // the refresh may have grown it past the budget beside the others
+	return st, release, nil
 }
 
 // Background is a refresh for a caller that is not asking a question (the stale-anchor record
 // after a passing build): it brings the graph of a graph-active workspace (active.go) up to date
 // and returns it, ran true, and does nothing (ran false, no error) for any other workspace: a
-// build never indexes a workspace nobody asked about. It does not count as a question (the idle
-// unloads keep their clocks, the mark its time) and starts the pending exact passes of a
+// build never indexes a workspace nobody asked about. It does not count as a question (the linker
+// keeps its clock, the mark its time), though a refresh that changed the graph is a use that
+// starts its TTL (Config.IdleUnload) again, and starts the pending exact passes of a
 // workspace whose linker is in memory or that is small (backgroundPassFiles). Without a linker in memory it thaws the linker frozen with
 // the snapshot (else rebuilds it from the fragment cache over the snapshot: no parsing, no base
 // build) and drops it again once the result is on disk and no pass runs, unless a question came
@@ -945,10 +906,14 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 	if !s.Active(st.root) {
 		return View{}, false, nil
 	}
+	release := s.use(st)
+	defer release()
 	s.makeRoom(st)
+	defer s.makeRoom(st) // after the lock below is let go: it may have grown
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	warm := st.loaded && st.linker != nil
+	gen := st.gen
 	// A refresh after a build runs beside the next one, off any answer's path: a lower heap goal
 	// keeps the relink's garbage from doubling jkd's heap for a few percent of CPU.
 	restore := lowGC(exactGOGC)
@@ -959,6 +924,9 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 	}
 	if !warm && st.linker != nil {
 		st.coldLinker = true
+	}
+	if st.gen != gen {
+		st.touch() // it updated the graph: a use, though no question
 	}
 	if warm || st.size() <= s.passFiles {
 		if !st.working {
@@ -977,6 +945,8 @@ func (s *Service) Status(ctx context.Context, dir string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	release := s.use(st)
+	defer release()
 	s.makeRoom(st)
 	st.mu.Lock()
 	defer st.mu.Unlock()

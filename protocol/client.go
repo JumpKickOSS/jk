@@ -114,6 +114,41 @@ type StatusResult struct {
 	// Background is work jkd runs or has queued that no job holds: the code graph's exact passes
 	// (after a passing build, the refresh the anchors and the first question read).
 	Background []BackgroundWork `json:"background,omitempty"`
+	// Graphs is the code graphs' memory: their budget and settings, and what each loaded
+	// workspace's graph holds.
+	Graphs *GraphsMemory `json:"graphs,omitempty"`
+}
+
+// GraphsMemory is daemon/status's figures of the code graphs held in memory.
+type GraphsMemory struct {
+	// BudgetBytes is what the loaded graphs may hold together (0: no budget); HeldBytes what they
+	// hold now.
+	BudgetBytes int64 `json:"budgetBytes"`
+	HeldBytes   int64 `json:"heldBytes"`
+	// MaxLoaded caps how many are loaded at once: absent for no cap, -1 for none kept loaded
+	// between requests.
+	MaxLoaded int `json:"maxLoaded,omitempty"`
+	// TTLMs is how long an unused graph stays loaded; absent: forever.
+	TTLMs int64 `json:"ttlMs,omitempty"`
+	// Loaded are the loaded workspaces' graphs, the most recently used first.
+	Loaded []GraphMemory `json:"loaded,omitempty"`
+}
+
+// GraphMemory is one loaded workspace's graph in memory.
+type GraphMemory struct {
+	Dir string `json:"dir"`
+	// HeapBytes is the heap it owns; MappedBytes the resident pages of its mapped files (read on
+	// Linux only).
+	HeapBytes   int64 `json:"heapBytes"`
+	MappedBytes int64 `json:"mappedBytes"`
+	// UsedAt is its last use (Unix milliseconds): a question, or a refresh or pass that updated it.
+	UsedAt int64 `json:"usedAt,omitempty"`
+	// Loads is how many times the daemon loaded it from disk.
+	Loads int `json:"loads,omitempty"`
+	// Working: an exact pass runs. Waiting: a heavy refresh or pass of it waits for its turn
+	// under the budget.
+	Working bool `json:"working,omitempty"`
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // BackgroundWork is one piece of daemon/status's background work.
@@ -123,8 +158,9 @@ type BackgroundWork struct {
 	Kind   string `json:"kind"`
 	Dir    string `json:"dir"`
 	Member string `json:"member,omitempty"`
-	// State is "running" or "queued" (waiting for the workspace's jobs to end, or for another
-	// member's pass).
+	// State is "running", "queued" (waiting for the workspace's jobs to end, or for another
+	// member's pass) or "waiting" (for its turn under the graphs' memory budget: another
+	// workspace's heavy refresh or pass holds it).
 	State string `json:"state"`
 	// Since is when it started running (Unix milliseconds; 0 when queued).
 	Since int64 `json:"since,omitempty"`

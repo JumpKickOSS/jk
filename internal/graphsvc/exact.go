@@ -160,6 +160,7 @@ func (st *wsState) stopWorking() {
 	clear(st.running)
 	clear(st.started)
 	close(st.idle)
+	st.svc.releaseIfDone(st)
 }
 
 // exactLoop runs pending members' exact passes until none is pending.
@@ -179,6 +180,8 @@ func (st *wsState) exactLoop(ctx context.Context) {
 		}
 		st.mu.Unlock()
 		for i, j := range jobs {
+			// A pass takes its turn under the memory budget (heavy.go); a question's goes first.
+			endTurn, _, turnErr := st.svc.turn(ctx, st, heavyExact+j.dir, len(j.files), !j.bg)
 			// The Go pack type-checks in this process: a smaller heap goal while it does.
 			restoreGC := lowGC(exactGOGC)
 			start := time.Now()
@@ -189,7 +192,7 @@ func (st *wsState) exactLoop(ctx context.Context) {
 			var inPack, decoding time.Duration
 			for _, pack := range j.packs {
 				pr := packResult{pack: pack}
-				if len(j.files) > 0 {
+				if len(j.files) > 0 && turnErr == nil {
 					params := protocol.ExtractParams{Tier: "exact", Member: j.dir, Files: j.files, Env: j.env[pack], Quick: j.quick[pack], Background: j.bg}
 					t0 := time.Now()
 					typed := false
@@ -226,16 +229,21 @@ func (st *wsState) exactLoop(ctx context.Context) {
 				st.stopWorking()
 				st.mu.Unlock()
 				restoreGC()
+				endTurn()
 				return
 			}
 			t2 := time.Now()
 			st.applyExact(j, res, time.Since(start))
+			st.touch() // the pass updated the graph: a use
+			st.measure()
 			if m := st.members[j.dir]; m != nil && m.Err == "" {
 				st.svc.log.Info("graph: exact pass", "root", st.root, "member", j.dir, "files", len(j.files), "diagnostics", m.Diagnostics,
 					"wall", time.Since(start), "pack", inPack, "take", decoding, "apply", time.Since(t2))
 			}
 			st.mu.Unlock()
 			restoreGC()
+			endTurn()
+			st.svc.makeRoom(st) // the pass may have grown it past the budget beside the others
 			// The pack's type-checking (in this process for the Go pack) left its garbage
 			// behind: give it back to the operating system shortly.
 			st.svc.freeMemory(false)

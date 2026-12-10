@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
+	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -29,6 +31,18 @@ func TestReadSettings(t *testing.T) {
 		{name: "the agent table", file: "[agent]\nconfine = false\nconfirm-outward = false\nhttp-verbs = [\"build\", \"install\"]\nroots = [\"/w/shared\"]\n",
 			want: Settings{Agent: AgentPolicy{Unconfined: true, Unconfirmed: true, JobVerbs: []string{"build", "install"}, Roots: []string{abs("/w/shared")}}}},
 		{name: "the agent table's defaults", file: "[agent]\nconfine = true\n", want: Settings{}},
+		{name: "graph settings in the file", file: "[daemon]\ngraph-memory = \"512MiB\"\ngraph-ttl = \"5m\"\ngraph-max-loaded = 3\n",
+			want: Settings{Graph: GraphSettings{MemoryBytes: 512 << 20, TTL: 5 * time.Minute, MaxLoaded: 3, MaxSet: true}}},
+		{name: "graph memory as a share, bytes as a number", file: "[daemon]\ngraph-memory = \"25%\"\n",
+			want: Settings{Graph: GraphSettings{MemoryShare: 0.25}}},
+		{name: "graph memory in bytes", file: "[daemon]\ngraph-memory = 268435456\n", want: Settings{Graph: GraphSettings{MemoryBytes: 256 << 20}}},
+		{name: "graph memory off, ttl off, none kept", file: "[daemon]\ngraph-memory = \"off\"\ngraph-ttl = \"off\"\ngraph-max-loaded = 0\n",
+			want: Settings{Graph: GraphSettings{MemoryOff: true, TTL: -1, MaxSet: true}}},
+		{name: "the variables override the file", file: "[daemon]\ngraph-memory = \"512MiB\"\ngraph-ttl = \"5m\"\n",
+			env:  map[string]string{GraphMemoryEnv: "40%", GraphTTLEnv: "30s", GraphMaxLoadedEnv: "2"},
+			want: Settings{Graph: GraphSettings{MemoryShare: 0.4, TTL: 30 * time.Second, MaxLoaded: 2, MaxSet: true}}},
+		{name: "a bad graph value is reported and ignored", file: "[daemon]\ngraph-memory = \"lots\"\ngraph-max-loaded = -1\n", bad: true, want: Settings{}},
+		{name: "a bad graph variable is reported and ignored", env: map[string]string{GraphTTLEnv: "soon", GraphMemoryEnv: "150%"}, bad: true, want: Settings{}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,6 +58,37 @@ func TestReadSettings(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The graph settings become the service's budget, cap and TTL: a size as is, a share (default
+// half) of the daemon's memory limit, off; a count, 0 for none kept between requests, unset none.
+func TestGraphServiceConfig(t *testing.T) {
+	const limit = 2 << 30
+	for _, tc := range []struct {
+		name      string
+		g         GraphSettings
+		limit     int64
+		budget    int64
+		maxLoaded int
+		ttl       time.Duration
+	}{
+		{"defaults: half the limit, no count", GraphSettings{}, limit, limit / 2, 0, 0},
+		{"a share", GraphSettings{MemoryShare: 0.25}, limit, limit / 4, 0, 0},
+		{"a size wins over the limit", GraphSettings{MemoryBytes: 300 << 20}, limit, 300 << 20, 0, 0},
+		{"off", GraphSettings{MemoryOff: true}, limit, 0, 0, 0},
+		{"no limit known: no budget", GraphSettings{}, 0, 0, 0, 0},
+		{"a size with no limit known", GraphSettings{MemoryBytes: 300 << 20}, 0, 300 << 20, 0, 0},
+		{"a count", GraphSettings{MaxLoaded: 3, MaxSet: true}, limit, limit / 2, 3, 0},
+		{"0: none between requests", GraphSettings{MaxSet: true}, limit, limit / 2, graphsvc.PerRequest, 0},
+		{"a ttl", GraphSettings{TTL: time.Minute}, limit, limit / 2, 0, time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, m, ttl := tc.g.ServiceConfig(tc.limit)
+			if b != tc.budget || m != tc.maxLoaded || ttl != tc.ttl {
+				t.Errorf("budget %d, max %d, ttl %v; want %d, %d, %v", b, m, ttl, tc.budget, tc.maxLoaded, tc.ttl)
 			}
 		})
 	}

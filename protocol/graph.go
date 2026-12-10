@@ -84,6 +84,9 @@ type GraphAnswerTier struct {
 	// AskAgainMs is when asking again should give the type-checked answer (every pending pass
 	// expected to have landed); absent when no pass is pending or one has no estimate.
 	AskAgainMs int64 `json:"askAgainMs,omitempty"`
+	// MemoryWaitMs is how long the question's refresh waited for its turn under the graphs'
+	// memory budget (another workspace's heavy refresh or pass held it); absent when it did not.
+	MemoryWaitMs int64 `json:"memoryWaitMs,omitempty"`
 }
 
 // GraphUsagesParams: graph/usages (client → jkd).

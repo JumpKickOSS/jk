@@ -144,6 +144,7 @@ func run(args []string, version string, stderr io.Writer) int {
 	if limit > 0 {
 		debug.SetMemoryLimit(limit)
 	}
+	graphBase := graphMemoryBase(limit, proc.ReadHostMemory().Total)
 	var pl *pipeline.Pipeline
 	err = daemon.Main(context.Background(), daemon.Options{
 		Home: h, Version: version, BuildID: buildID(), IdleTimeout: *idle, MaintainAfter: maintainAfter,
@@ -214,7 +215,7 @@ func run(args []string, version string, stderr io.Writer) int {
 			if *httpAddr != "" {
 				st.Addr = *httpAddr
 			}
-			cfg := front.Config{Home: h, Daemon: d, Settings: st, Logger: log, StateDir: h, GraphExtractors: graphExtractors(h)}
+			cfg := front.Config{Home: h, Daemon: d, Settings: st, Logger: log, StateDir: h, GraphExtractors: graphExtractors(h), MemoryLimit: graphBase}
 			if exe, err := os.Executable(); err == nil {
 				cfg.GraphParse = []string{exe, transport.DaemonCommand, transport.DaemonGraphParse, h}
 			}

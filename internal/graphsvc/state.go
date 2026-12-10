@@ -254,8 +254,24 @@ type wsState struct {
 	idle       chan struct{}        // closed while the worker is not running
 	// settled is when the worker last stopped with no member pending: every pass had landed.
 	settled time.Time
-	used    time.Time // the last question (idle unload)
+	used    time.Time // the last question (the linker's idle drop, the quiet drop)
 	dropped time.Time // when its mapped pages last left the resident set (dropQuiet)
+	// touched is the last use: a question, or a refresh or exact pass that updated the graph (the
+	// TTL, Config.IdleUnload, and the order makeRoom unloads in; memory.go).
+	touched time.Time
+	// inUse counts the requests using the workspace now (never unloaded under them); loads the
+	// times this process loaded its graph from disk.
+	inUse, loads int
+	// asked: the refresh running now is a question's (its heavy work goes first, heavy.go);
+	// memWait how long it waited for its turn under the memory budget (View.MemoryWait).
+	asked   bool
+	memWait time.Duration
+	// foot is the last measured tally; heldHeap and heldMapped the same, read without st.mu;
+	// lastTally what it held when it was last unloaded (what a reload is expected to hold);
+	// overSaid: the log said it does not fit the budget alone (memory.go).
+	foot                            footprint
+	heldHeap, heldMapped, lastTally atomic.Int64
+	overSaid                        atomic.Bool
 	// walked is how many files the last walk found (-1 before one); size counts them once.
 	walked int
 	// unread is what the last walk left out that an extractor would read, and the walked files no
@@ -361,10 +377,16 @@ func unitTier(unit string) graph.Tier {
 // load reads the table and snapshot of an earlier process, if any.
 func (st *wsState) load() {
 	st.loaded = true
+	t0 := time.Now()
 	b, err := os.ReadFile(filepath.Join(st.dir, "table.json"))
 	if err != nil {
 		return
 	}
+	defer func() {
+		st.loads++
+		t := st.measure()
+		st.svc.log.Info("graph: loaded", "root", st.root, "files", len(st.files), "wall", time.Since(t0), "heapMiB", t.Heap>>20, "mappedMiB", t.Mapped>>20)
+	}()
 	var t table
 	if err := json.Unmarshal(b, &t); err != nil || t.Root != st.root {
 		st.svc.log.Warn("graph: ignoring unreadable table", "root", st.root, "err", err)
@@ -444,7 +466,10 @@ func (st *wsState) onDisk() bool {
 
 // unload drops the graph, linker and file table; the next call loads them from disk again.
 // Caller holds st.mu; the state is on disk (onDisk).
-func (st *wsState) unload() {
+func (st *wsState) unload(reason string) {
+	t := st.measure()
+	st.lastTally.Store(t.Bytes())
+	st.svc.log.Info("graph: unloaded", "root", st.root, "reason", reason, "heapMiB", t.Heap>>20, "mappedMiB", t.Mapped>>20)
 	st.loaded = false
 	st.files = map[string]*fileRec{}
 	st.members = map[string]*memberRec{}
@@ -453,6 +478,9 @@ func (st *wsState) unload() {
 	st.reg, st.regKey = nil, ""
 	st.ahead, st.untold = false, nil
 	clear(st.rawSeen)
+	st.sniffed, st.partialAt, st.leftDirs, st.noBuildFiles, st.unread = nil, nil, nil, nil, nil
+	st.reports = nil
+	st.measure()
 }
 
 // size is the workspace's file count as far as it is known without loading its graph: the
@@ -565,6 +593,7 @@ type result struct {
 func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	start := time.Now()
 	graph.Nudge()
+	st.memWait = 0
 	st.ws = w
 	st.noteRoots(w)
 	st.noBuildFiles, st.leftDirs = nil, nil
@@ -647,6 +676,19 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 		}
 	}
 	slices.SortFunc(jobs, func(a, b job) int { return strings.Compare(a.path, b.path) })
+	// A refresh that reads or applies many files takes its turn under the memory budget (heavy.go).
+	heavyFiles := len(jobs)
+	for _, p := range pending {
+		heavyFiles += len(p.lines)
+	}
+	if first || heavyFiles >= bulkRead {
+		done, waited, err := st.svc.turn(ctx, st, heavyRefresh, heavyFiles, st.asked)
+		st.memWait = waited
+		if err != nil {
+			return err
+		}
+		defer done()
+	}
 	bulk := len(jobs) >= bulkRead
 	if bulk {
 		gc := bulkGOGC
@@ -1255,7 +1297,10 @@ func (st *wsState) thaw() *graph.Linker {
 
 // dropLinker drops the linker (its frozen files, if any, stay for the next to thaw). Caller
 // holds st.mu.
-func (st *wsState) dropLinker() { st.linker = nil }
+func (st *wsState) dropLinker() {
+	st.linker = nil
+	st.measure()
+}
 
 // linked is the linker's graph now, with the unread files. A linker that could not read its
 // own facts back is dropped (the next refresh rebuilds one from the cache) and its graph not
@@ -1458,6 +1503,8 @@ func (st *wsState) adoptDelta(g *graph.Graph, gen uint64, path string) *graph.Gr
 		st.warmLater()
 	}
 	st.dropColdLinker()
+	st.measure()
+	st.svc.releaseIfDone(st) // on disk now
 	return mapped
 }
 
@@ -1486,6 +1533,8 @@ func (st *wsState) adoptSnapshot(g *graph.Graph, gen uint64, snap string) {
 	// what it reads.
 	g.DropResident()
 	st.dropColdLinker()
+	st.measure()
+	st.svc.releaseIfDone(st) // on disk now
 }
 
 // mergeRatio: an overlay with more edges than its base's 1/mergeRatio (and at least mergeMin)
@@ -1672,7 +1721,7 @@ func (st *wsState) view() View {
 	}) {
 		st.graph = st.graph.WithUnread(st.unread) // what the walk skipped changed, no file did
 	}
-	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor, st: st}
+	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor, MemoryWait: st.memWait, st: st}
 	if v.Graph == nil {
 		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
 	}

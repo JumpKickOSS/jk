@@ -17,6 +17,20 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
 - Besides its socket, jkd serves HTTP on loopback: a dashboard (`jk web`), a REST API and MCP at
   `/mcp`. `[daemon] http = false` in `<home>/config.toml`, `jk daemon run --no-http` or `JK_HTTP=0` turn it
   off.
+- Code graphs of several workspaces share a memory budget. The graphs stay loaded while they fit;
+  the least recently used are unloaded to make room, and come back from disk in milliseconds when
+  asked about. Large refreshes in several workspaces at once take turns under the budget: the
+  workspace asked about goes first. `jk daemon status` ("Graphs") shows each loaded graph's share.
+  Set these in the `[daemon]` table of `<home>/config.toml`, or with the variable, which wins:
+
+  | Setting | Variable | Default | Values |
+  |---|---|---|---|
+  | `graph-memory` | `JK_GRAPH_MEMORY` | half the daemon's memory limit | a size (`"800MiB"`, bytes), a share of the limit (`"25%"`), or `"off"` |
+  | `graph-ttl` | `JK_GRAPH_TTL` | `"2m"` | how long an unused graph stays loaded (`"30s"`, `"off"`); a question, a refresh that changed it or an exact pass counts as a use |
+  | `graph-max-loaded` | `JK_GRAPH_MAX_LOADED` | no limit | at most this many loaded; `0` loads one per request and unloads it when answered |
+
+  The daemon's memory limit is `--memory-limit`, `GOMEMLIMIT`, else a sixteenth of the machine's
+  memory within 768 MiB..2 GiB.
 
 ## The verify loop
 

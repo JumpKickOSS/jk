@@ -291,6 +291,10 @@
         "askAgainMs": {
           "$ref": "common.schema.json#/$defs/Millis",
           "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        },
+        "memoryWaitMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long the question's refresh waited for its turn under the graphs' memory budget (another workspace's heavy refresh or pass held it); absent when it did not."
         }
       },
       "required": [
@@ -399,6 +403,10 @@
         "askAgainMs": {
           "$ref": "common.schema.json#/$defs/Millis",
           "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        },
+        "memoryWaitMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long the question's refresh waited for its turn under the graphs' memory budget (another workspace's heavy refresh or pass held it); absent when it did not."
         }
       },
       "required": [
@@ -521,6 +529,10 @@
         "askAgainMs": {
           "$ref": "common.schema.json#/$defs/Millis",
           "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        },
+        "memoryWaitMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long the question's refresh waited for its turn under the graphs' memory budget (another workspace's heavy refresh or pass held it); absent when it did not."
         }
       },
       "required": [
@@ -667,6 +679,10 @@
         "askAgainMs": {
           "$ref": "common.schema.json#/$defs/Millis",
           "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        },
+        "memoryWaitMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long the question's refresh waited for its turn under the graphs' memory budget (another workspace's heavy refresh or pass held it); absent when it did not."
         }
       },
       "required": [

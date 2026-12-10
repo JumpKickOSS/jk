@@ -357,6 +357,12 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 	for _, b := range s.Background {
 		row("Background", backgroundLine(b, now))
 	}
+	if g := s.Graphs; g != nil && (len(g.Loaded) > 0 || g.BudgetBytes > 0) {
+		row("Graphs", graphsLine(g))
+		for _, x := range g.Loaded {
+			lines = append(lines, graphMemLine(t, x, now))
+		}
+	}
 	if s.Log != nil {
 		logv := tui.Size(s.Log.Bytes)
 		if s.Log.Path != "" {
@@ -415,6 +421,9 @@ func backgroundLine(b protocol.BackgroundWork, now time.Time) string {
 		what += " (member " + b.Member + ")"
 	}
 	state := b.State
+	if b.State == "waiting" {
+		state = "waiting for graph memory"
+	}
 	if b.State == "running" && b.Since > 0 {
 		state += " " + time.Duration(max(0, now.UnixMilli()-b.Since)*int64(time.Millisecond)).Round(100*time.Millisecond).String()
 	}
@@ -422,6 +431,52 @@ func backgroundLine(b protocol.BackgroundWork, now time.Time) string {
 		state += ", unasked: yields to builds"
 	}
 	return what + ", " + state
+}
+
+// graphsLine is the graphs' memory: "2 loaded, 180 MiB of 1.0 GiB budget, unloaded after 2m0s
+// unused".
+func graphsLine(g *protocol.GraphsMemory) string {
+	s := fmt.Sprintf("%d loaded, %s", len(g.Loaded), memSize(g.HeldBytes))
+	if g.BudgetBytes > 0 {
+		s += " of " + memSize(g.BudgetBytes) + " budget"
+	} else {
+		s += ", no budget"
+	}
+	switch {
+	case g.MaxLoaded > 0:
+		s += fmt.Sprintf(", at most %d", g.MaxLoaded)
+	case g.MaxLoaded < 0:
+		s += ", none kept between requests"
+	}
+	if g.TTLMs > 0 {
+		s += ", unloaded after " + (time.Duration(g.TTLMs) * time.Millisecond).String() + " unused"
+	}
+	return s
+}
+
+// graphMemLine is one loaded graph: "   /w 120 MiB (30 MiB mapped), used 12s ago, loaded 3 times".
+func graphMemLine(t tui.Theme, g protocol.GraphMemory, now time.Time) string {
+	s := "   " + g.Dir + " " + memSize(g.HeapBytes+g.MappedBytes)
+	if g.MappedBytes > 0 {
+		s += " (" + memSize(g.MappedBytes) + " mapped)"
+	}
+	var more []string
+	if g.UsedAt > 0 {
+		more = append(more, "used "+tui.OmitZero(now.UnixMilli()-g.UsedAt)+" ago")
+	}
+	if g.Loads > 1 {
+		more = append(more, fmt.Sprintf("loaded %d times", g.Loads))
+	}
+	if g.Working {
+		more = append(more, "exact pass running")
+	}
+	if g.Waiting {
+		more = append(more, "waiting for graph memory")
+	}
+	if len(more) > 0 {
+		s += t.Dim(", " + strings.Join(more, ", "))
+	}
+	return s
 }
 
 func endpoint(e *protocol.Endpoint) string {

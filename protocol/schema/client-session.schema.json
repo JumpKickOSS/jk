@@ -241,6 +241,10 @@
             "$ref": "#/$defs/BackgroundWork"
           },
           "description": "Work jkd runs or has queued that no job holds: the code graph's exact passes (after a passing build, the refresh the anchors and the first question read)."
+        },
+        "graphs": {
+          "$ref": "#/$defs/GraphsMemory",
+          "description": "The code graphs' memory: their budget and settings, and what each loaded workspace's graph holds."
         }
       },
       "required": [
@@ -322,6 +326,81 @@
         "dir",
         "state",
         "since"
+      ],
+      "additionalProperties": false
+    },
+    "GraphsMemory": {
+      "description": "daemon/status's figures of the code graphs held in memory.",
+      "type": "object",
+      "properties": {
+        "budgetBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What the loaded graphs may hold together; 0: no budget."
+        },
+        "heldBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What they hold now."
+        },
+        "maxLoaded": {
+          "type": "integer",
+          "minimum": -1,
+          "description": "How many may be loaded at once: absent for no cap, -1 for none kept loaded between requests."
+        },
+        "ttlMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long an unused graph stays loaded; absent: forever."
+        },
+        "loaded": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphMemory"
+          },
+          "description": "The loaded workspaces' graphs, the most recently used first."
+        }
+      },
+      "required": [
+        "budgetBytes",
+        "heldBytes"
+      ],
+      "additionalProperties": false
+    },
+    "GraphMemory": {
+      "description": "One loaded workspace's graph in memory.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "heapBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "The heap it owns."
+        },
+        "mappedBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "The resident pages of its mapped files (read on Linux only)."
+        },
+        "usedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "Its last use (Unix milliseconds): a question, or a refresh or pass that updated it."
+        },
+        "loads": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many times the daemon loaded it from disk."
+        },
+        "working": {
+          "type": "boolean",
+          "description": "An exact pass runs."
+        },
+        "waiting": {
+          "type": "boolean",
+          "description": "A heavy refresh or pass of it waits for its turn under the budget."
+        }
+      },
+      "required": [
+        "dir",
+        "heapBytes",
+        "mappedBytes"
       ],
       "additionalProperties": false
     },
@@ -508,8 +587,8 @@
         },
         "state": {
           "type": "string",
-          "enum": ["running", "queued"],
-          "description": "queued: waiting for the workspace's jobs to end, or for another member's pass."
+          "enum": ["running", "queued", "waiting"],
+          "description": "queued: waiting for the workspace's jobs to end, or for another member's pass; waiting: for its turn under the graphs' memory budget (another workspace's heavy refresh or pass holds it)."
         },
         "since": {
           "type": "integer",

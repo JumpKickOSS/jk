@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -154,8 +155,14 @@ func (c *client) codeCall(ctx context.Context, inv *args.Invocation, title, meth
 // printAnswer is the person's view: the rendered answer, then the note as a hint. A complete
 // answer's completeness line is left out but under -v: a person needs to hear when an answer is
 // not complete, not each time it is (agents read it in the answer's text).
-func (c *client) printAnswer(con *tui.Console, inv *args.Invocation, text, note string) {
+func (c *client) printAnswer(con *tui.Console, inv *args.Invocation, text, note string, tier protocol.GraphAnswerTier) {
 	verbose := c.boolSetting(inv, "verbose")
+	if tier.MemoryWaitMs > 0 {
+		// Operational: a person sees it under -v; -O jsonl carries memoryWaitMs.
+		con.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "core:graph-memory-wait",
+			Message: fmt.Sprintf("the graph waited %s for memory: another workspace's heavy refresh held the budget",
+				(time.Duration(tier.MemoryWaitMs) * time.Millisecond).Round(100*time.Millisecond))}, verbose)
+	}
 	var lines []string
 	for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
 		if !verbose && strings.HasPrefix(l, protocol.GraphCompleteLine) {
@@ -216,7 +223,7 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 	} else if ans.IsError {
 		con.Err(strings.Split(strings.TrimRight(ans.Text, "\n"), "\n")...)
 	} else {
-		c.printAnswer(con, inv, ans.Text, "")
+		c.printAnswer(con, inv, ans.Text, "", protocol.GraphAnswerTier{})
 	}
 	if ans.IsError {
 		return tui.ExitFailure
@@ -256,7 +263,7 @@ func (c *client) cmdCodeUsages(ctx context.Context, inv *args.Invocation) int {
 		}{r.Query, r.Targets, len(r.Sites), r.Tally, r.Coverage, r.Complete, r.Completeness, r.Note, r.GraphAnswerTier})
 		return tui.ExitOK
 	}
-	c.printAnswer(con, inv, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)
 	return tui.ExitOK
 }
 
@@ -284,7 +291,7 @@ func (c *client) cmdCodeFind(ctx context.Context, inv *args.Invocation) int {
 		_ = p.EmitObject("graph-find", withTier(map[string]any{"pattern": r.Pattern, "decls": len(r.Decls), "anchors": len(r.Anchors), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
-	c.printAnswer(con, inv, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)
 	return tui.ExitOK
 }
 
@@ -315,7 +322,7 @@ func (c *client) cmdCodeOutline(ctx context.Context, inv *args.Invocation) int {
 	if !r.Found {
 		return c.fail(con, "Outline", "no such file in the graph: "+r.File)
 	}
-	c.printAnswer(con, inv, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)
 	return tui.ExitOK
 }
 
@@ -336,7 +343,7 @@ func (c *client) cmdCodeImpact(ctx context.Context, inv *args.Invocation) int {
 		_ = p.EmitObject("graph-impact", withTier(map[string]any{"seeds": r.Seeds, "dependents": len(r.Dependents), "cut": r.Cut, "tally": r.Tally, "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
-	c.printAnswer(con, inv, r.Text, r.Note)
+	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)
 	return tui.ExitOK
 }
 
@@ -414,6 +421,9 @@ func withTier(m map[string]any, note string, t protocol.GraphAnswerTier) map[str
 	}
 	if t.AskAgainMs > 0 {
 		m["askAgainMs"] = t.AskAgainMs
+	}
+	if t.MemoryWaitMs > 0 {
+		m["memoryWaitMs"] = t.MemoryWaitMs
 	}
 	return m
 }

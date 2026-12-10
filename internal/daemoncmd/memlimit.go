@@ -7,8 +7,9 @@ import (
 	"math"
 	"runtime/debug"
 	"runtime/metrics"
-	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/internal/proc"
 )
 
 // The daemon's soft memory limit (runtime/debug.SetMemoryLimit). Most of jkd's memory is the code
@@ -44,7 +45,7 @@ func memoryLimit(getenv func(string) string, flagValue string, hostTotal int64) 
 		return -1, "off (--memory-limit)", nil
 	case "", "auto":
 	default:
-		n, err := parseSize(v)
+		n, err := proc.ParseMemorySize(v)
 		if err != nil {
 			return -1, "", fmt.Errorf("--memory-limit %q: %w", flagValue, err)
 		}
@@ -56,31 +57,18 @@ func memoryLimit(getenv func(string) string, flagValue string, hostTotal int64) 
 	return min(max(hostTotal/16, minAutoLimit), maxAutoLimit), fmt.Sprintf("a sixteenth of %d MiB, within 768 MiB..2 GiB", hostTotal>>20), nil
 }
 
-// parseSize reads "1073741824", "800MiB", "1.5GiB", "2GB".
-func parseSize(s string) (int64, error) {
-	s = strings.TrimSpace(strings.ToLower(s))
-	mult := float64(1)
-	for _, u := range []struct {
-		suffix string
-		mult   float64
-	}{{"kib", 1 << 10}, {"mib", 1 << 20}, {"gib", 1 << 30}, {"kb", 1e3}, {"mb", 1e6}, {"gb", 1e9}, {"b", 1}} {
-		if num, ok := strings.CutSuffix(s, u.suffix); ok {
-			s, mult = strings.TrimSpace(num), u.mult
-			break
-		}
+// graphMemoryBase is the memory limit the graphs' budget is a share of (front.GraphSettings): the
+// soft limit set (limit), else the one GOMEMLIMIT gave the runtime, else, with the limit off, what
+// auto would have set.
+func graphMemoryBase(limit, hostTotal int64) int64 {
+	if limit > 0 {
+		return limit
 	}
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil || f <= 0 || math.IsInf(f, 0) || math.IsNaN(f) {
-		return 0, fmt.Errorf("not a size (bytes, or KiB, MiB, GiB, KB, MB, GB)")
+	if l := debug.SetMemoryLimit(-1); l > 0 && l < math.MaxInt64 {
+		return l
 	}
-	n := f * mult
-	if n < 64<<20 {
-		return 0, fmt.Errorf("below 64 MiB")
-	}
-	if n > math.MaxInt64/2 {
-		return 0, fmt.Errorf("too large")
-	}
-	return int64(n), nil
+	auto, _, _ := memoryLimit(func(string) string { return "" }, "auto", hostTotal)
+	return auto
 }
 
 // returnFreed gives the heap's free pages back to the operating system once the daemon is idle

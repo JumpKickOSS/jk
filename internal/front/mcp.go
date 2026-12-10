@@ -538,6 +538,9 @@ func (m *mcpBackends) Vitals(context.Context) (map[string]any, error) {
 	if st.HTTP != nil && st.HTTP.URL != "" {
 		v["web"] = st.HTTP.URL
 	}
+	if g := st.Graphs; g != nil {
+		v["graphs"] = g
+	}
 	return v, nil
 }
 

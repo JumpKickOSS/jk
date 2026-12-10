@@ -2645,8 +2645,13 @@ byte for byte the heap build: `TestDiskBuildMatchesHeap`), up to four segments b
 through its own fact reader, written and loaded one at a time (branch `tests-exact`), so no whole
 graph is built in the heap;
 a refresh of 256 files or more has a helper process parse them into the fragment cache
-(`graphsvc.Config.ParseCommand`, `jkd graph-parse`, `TestParseHelper`); at most two graphs loaded
-(`MaxLoaded`, LRU), idle unload after 2 minutes, mapped pages released 15 s after the last
+(`graphsvc.Config.ParseCommand`, `jkd graph-parse`, `TestParseHelper`); graphs across workspaces
+held to a memory budget (half jkd's memory limit, `[daemon] graph-memory`; each workspace's tally of
+resident mapped pages and owned heap, `graph.Footprint`, shown in `jk daemon status`; the least
+recently used unloaded first, no count unless `graph-max-loaded` sets one, `0` for none between
+requests; heavy refreshes taking turns under it, the asked-about first, branch `tk-graph-budget`,
+`TestMakeRoom`, `TestHeavyTurns`, `TestCountModes`), unload after a TTL of 2 minutes unused (a
+question, a refresh that changed the graph or a landed pass is a use, `TestTTLResets`), mapped pages released 15 s after the last
 question (`QuietDrop`), and while the graph is worked on at most 24 MiB of them resident (`graph.MappedBudget`,
 Linux, branch `graph-mem`); a rename's scoped build starts while the graph indexes
 (`refactor.exactViewOverlapped`, `graphsvc.Service.Files`). Every query equals the heap-linked

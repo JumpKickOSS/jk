@@ -151,11 +151,26 @@
 // and the nodes they name, a few words per edge. An overlay past an eighth of its base is built
 // as a new base on disk the same way instead.
 //
-// Memory is a cache of the disk, bounded across workspaces: at most Config.MaxLoaded graphs
-// (default 2) are loaded, the least recently asked about unloaded first; a workspace not asked
-// about for Config.LinkerIdle (default 2 minutes) drops its linker, and after Config.IdleUnload
-// (default 2 minutes), with its state on disk and no exact pass running, it is dropped from
-// memory (graph, linker, file table) and the next question maps the snapshot and delta again
+// Memory is a cache of the disk, bounded across workspaces by bytes, not by a count
+// (memory.go). Each loaded workspace keeps a tally of what it holds ([Tally], [Service.Memory]):
+// the resident pages of its mapped snapshot, delta and frozen linker (read from the page table,
+// Linux; 0 elsewhere) and the heap it owns (file table, linker, overlay, the answers' memos),
+// estimated from lengths and capacities by [graph.Footprint]. Against the process, loading and
+// unloading jk's own tree moved RSS and live heap by what the tally said, within 5% with a
+// linker (17 MiB) and a few MiB without one (e2e/BENCH.md). Graphs stay loaded while the tallies
+// fit Config.MemoryBudget; before a graph is loaded or refreshed, and after it grew, the least
+// recently used others are unloaded until it fits. The one asked about or refreshed is never
+// unloaded for room, nor one that is locked, runs an exact pass, is in use by a request, or is
+// not on disk yet; one that alone passes the budget still loads, and the log says so once.
+// The budget defaults to half the daemon's memory limit (internal/front, the [daemon] settings).
+// Config.MaxLoaded optionally caps the count as well: 0 (unset) no cap, N at most N, PerRequest
+// none between requests: a graph is unloaded when its last request returns and no pass runs,
+// written first. A graph not used for Config.IdleUnload (the TTL, default 2 minutes) is unloaded;
+// a use is a question (Answer, Graph, Settled), a refresh after a build that changed the graph
+// ([Service.Background]) and an exact pass that landed; a status is not. A workspace not asked
+// about for Config.LinkerIdle (default 2 minutes) drops its linker; with its state on disk and no
+// exact pass running, an unload drops graph, linker and file table, and the next question maps
+// the snapshot and delta again
 // (milliseconds). A loaded graph not asked about for Config.QuietDrop (default 15 s) lets the
 // pages of its mapped snapshot, delta and frozen linker leave the resident set (madvise: they
 // stay in the page cache; a question faults back in what it reads), so the resident set is what
@@ -173,11 +188,24 @@
 //
 // [Service.Background] is for work nobody asked for (the stale-anchor record after a passing
 // build): it refreshes only a graph-active workspace (active.go: a question, a refactoring or an
-// MCP session used it within 14 days), does not count as a question, and starts no exact pass on
+// MCP session used it within 14 days), does not count as a question (though one that changed the
+// graph starts its TTL again), and starts no exact pass on
 // a large workspace whose linker is not in memory. There it rebuilds the linker from the fragment
 // cache with the snapshot as its base (graph.Linker.AssumeBase: no parsing, no base build) and
 // drops it again once the result is on disk. A workspace no client asks about is never indexed
-// or kept in memory by builds, and its graph is deleted 14 days after its last use (Expire). jkd runs with a soft memory limit (internal/daemoncmd: GOMEMLIMIT, --memory-limit, else
+// or kept in memory by builds, and its graph is deleted 14 days after its last use (Expire).
+//
+// Refreshes and exact passes of many files are bursts: 300-400 MiB for a moment on a large tree,
+// which several workspaces refreshing at once (a build across worktrees) stack past the
+// machine. Under a budget they take turns (heavy.go): one starts at once when nothing else runs,
+// or when the tallies, the bursts running and its own expected burst fit the budget; else it
+// waits in a queue, a question's work first, then in order of arrival, only the head starting.
+// A burst is learned per workspace and kind from the process's peak over its base (sampled at 50
+// ms), first guessed from the file count. A waiting refresh is "waiting" in the status's
+// background work and graphs, an answer that waited says how long (memoryWaitMs; an MCP note
+// line; an info line in jk code under -v), and the log has it. Alone, nothing waits.
+//
+// jkd runs with a soft memory limit (internal/daemoncmd: GOMEMLIMIT, --memory-limit, else
 // a sixteenth of the host's memory within 768 MiB..2 GiB) so the collector works harder before
 // the heap grows during a large pass.
 //

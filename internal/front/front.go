@@ -61,6 +61,7 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 	"jumpkick.build/jk/web"
@@ -74,6 +75,106 @@ type Settings struct {
 	Addr string
 	// Agent is how the agent channel (MCP, the HTTP API) is held: the [agent] table.
 	Agent AgentPolicy
+	// Graph is how the code graphs of the workspaces are held in memory.
+	Graph GraphSettings
+}
+
+// GraphSettings are the [daemon] table's graph-memory, graph-ttl and graph-max-loaded, each
+// overridden by its variable (JK_GRAPH_MEMORY, JK_GRAPH_TTL, JK_GRAPH_MAX_LOADED).
+type GraphSettings struct {
+	// MemoryBytes, when set, is the budget the loaded graphs hold together; else MemoryShare of the
+	// daemon's soft memory limit (0: graphsvc.DefaultMemoryShare). MemoryOff: no budget.
+	MemoryBytes int64
+	MemoryShare float64
+	MemoryOff   bool
+	// TTL is how long an unused graph stays loaded: 0 is graphsvc's default, negative forever.
+	TTL time.Duration
+	// MaxLoaded caps the graphs loaded at once when MaxSet; 0 then keeps none loaded between
+	// requests (graphsvc.PerRequest). Unset: no cap.
+	MaxLoaded int
+	MaxSet    bool
+}
+
+// ServiceConfig is the graph service's budget, cap and TTL, the share taken of limit (the
+// daemon's soft memory limit; 0 unknown: no budget unless a size is set).
+func (g GraphSettings) ServiceConfig(limit int64) (budget int64, maxLoaded int, ttl time.Duration) {
+	switch {
+	case g.MemoryOff:
+	case g.MemoryBytes > 0:
+		budget = g.MemoryBytes
+	case limit > 0:
+		share := g.MemoryShare
+		if share <= 0 {
+			share = graphsvc.DefaultMemoryShare
+		}
+		budget = int64(float64(limit) * share)
+	}
+	if g.MaxSet {
+		maxLoaded = g.MaxLoaded
+		if maxLoaded == 0 {
+			maxLoaded = graphsvc.PerRequest
+		}
+	}
+	return budget, maxLoaded, g.TTL
+}
+
+// Graph settings' variables, which override [daemon] graph-memory, graph-ttl and graph-max-loaded.
+const (
+	GraphMemoryEnv    = "JK_GRAPH_MEMORY"
+	GraphTTLEnv       = "JK_GRAPH_TTL"
+	GraphMaxLoadedEnv = "JK_GRAPH_MAX_LOADED"
+)
+
+// setGraphMemory reads a graph-memory value: a size (proc.ParseMemorySize), a share of the
+// daemon's memory limit ("40%"), or off.
+func (g *GraphSettings) setGraphMemory(v string) error {
+	v = strings.TrimSpace(strings.ToLower(v))
+	switch v {
+	case "off", "none", "0":
+		*g = GraphSettings{MemoryOff: true, TTL: g.TTL, MaxLoaded: g.MaxLoaded, MaxSet: g.MaxSet}
+		return nil
+	}
+	if p, ok := strings.CutSuffix(v, "%"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+		if err != nil || f <= 0 || f > 100 {
+			return fmt.Errorf("%q: a share is a percentage above 0 and at most 100", v)
+		}
+		g.MemoryOff, g.MemoryBytes, g.MemoryShare = false, 0, f/100
+		return nil
+	}
+	n, err := proc.ParseMemorySize(v)
+	if err != nil {
+		return fmt.Errorf("%q: %v, a share such as 50%%, or off", v, err)
+	}
+	g.MemoryOff, g.MemoryBytes, g.MemoryShare = false, n, 0
+	return nil
+}
+
+// setGraphTTL reads a graph-ttl value: a duration ("2m", "90s"), or off (never unloaded for
+// being unused).
+func (g *GraphSettings) setGraphTTL(v string) error {
+	v = strings.TrimSpace(strings.ToLower(v))
+	switch v {
+	case "off", "never", "0":
+		g.TTL = -1
+		return nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return fmt.Errorf("%q: want a duration such as 2m, or off", v)
+	}
+	g.TTL = d
+	return nil
+}
+
+// setGraphMaxLoaded reads a graph-max-loaded value: a count, 0 for none kept between requests.
+func (g *GraphSettings) setGraphMaxLoaded(v string) error {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 0 {
+		return fmt.Errorf("%q: want a count (0: none kept loaded between requests)", v)
+	}
+	g.MaxLoaded, g.MaxSet = n, true
+	return nil
 }
 
 // AgentPolicy is the [agent] table of <home>/config.toml, the operator's settings: a project's
@@ -115,9 +216,12 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 	if b, err := os.ReadFile(filepath.Join(home, "config.toml")); err == nil {
 		var doc struct {
 			Daemon struct {
-				HTTP     *bool  `toml:"http"`
-				HTTPPort int    `toml:"http-port"`
-				HTTPHost string `toml:"http-host"`
+				HTTP           *bool  `toml:"http"`
+				HTTPPort       int    `toml:"http-port"`
+				HTTPHost       string `toml:"http-host"`
+				GraphMemory    any    `toml:"graph-memory"`
+				GraphTTL       any    `toml:"graph-ttl"`
+				GraphMaxLoaded any    `toml:"graph-max-loaded"`
 			} `toml:"daemon"`
 			Agent struct {
 				Confine        *bool    `toml:"confine"`
@@ -153,6 +257,19 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 				}
 				s.Addr = net.JoinHostPort(doc.Daemon.HTTPHost, port)
 			}
+			for _, k := range []struct {
+				key string
+				v   any
+				set func(string) error
+			}{{"graph-memory", doc.Daemon.GraphMemory, s.Graph.setGraphMemory}, {"graph-ttl", doc.Daemon.GraphTTL, s.Graph.setGraphTTL},
+				{"graph-max-loaded", doc.Daemon.GraphMaxLoaded, s.Graph.setGraphMaxLoaded}} {
+				if k.v == nil {
+					continue
+				}
+				if err := k.set(fmt.Sprint(k.v)); err != nil {
+					problem = errors.Join(problem, fmt.Errorf("config.toml: [daemon] %s = %v: %v; ignored", k.key, k.v, err))
+				}
+			}
 		}
 	}
 	if getenv != nil {
@@ -164,6 +281,16 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 		}
 		if a := strings.TrimSpace(getenv("JK_HTTP_ADDR")); a != "" {
 			s.Addr = a
+		}
+		for _, k := range []struct {
+			name string
+			set  func(string) error
+		}{{GraphMemoryEnv, s.Graph.setGraphMemory}, {GraphTTLEnv, s.Graph.setGraphTTL}, {GraphMaxLoadedEnv, s.Graph.setGraphMaxLoaded}} {
+			if v := strings.TrimSpace(getenv(k.name)); v != "" {
+				if err := k.set(v); err != nil {
+					problem = errors.Join(problem, fmt.Errorf("%s=%s: %v; ignored", k.name, v, err))
+				}
+			}
 		}
 	}
 	return s, problem
@@ -191,6 +318,9 @@ type Config struct {
 	StateDir        string
 	// StatusEvery is how often a dashboard that is watching gets a status frame (default 2s).
 	StatusEvery time.Duration
+	// MemoryLimit is the daemon's soft memory limit, of which Settings.Graph's share is the graphs'
+	// memory budget (0: unknown).
+	MemoryLimit int64
 }
 
 // Front is the running HTTP surface and MCP server.
@@ -239,8 +369,11 @@ func Start(cfg Config) (*Front, error) {
 		if transport.Paths(cfg.Home).Elevated {
 			key = "elevated" // its own graph state beside the unelevated daemon's of the home
 		}
+		budget, maxLoaded, ttl := cfg.Settings.Graph.ServiceConfig(cfg.MemoryLimit)
+		log.Info("graph memory", "budgetMiB", budget>>20, "maxLoaded", maxLoaded, "ttl", ttl)
 		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, StateKey: key, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
-			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors}, cfg.GraphSource)
+			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors, MemoryBudget: budget, MaxLoaded: maxLoaded, IdleUnload: ttl},
+			cfg.GraphSource)
 		f.graphs = &graphs{svc: svc, stale: func(_ context.Context, root, file string) string { return as.ForFile(root, file) }}
 		if rp, ok := cfg.Pipeline.(interface{ OnRetention(func(context.Context)) }); ok {
 			// The cache's retention pass deletes the graphs no longer graph-active (unused for 14
@@ -433,8 +566,12 @@ func (f *Front) Status(r *protocol.StatusResult) {
 			case w.Running:
 				b.State, b.Since = "running", w.Started.UnixMilli()
 			}
+			if w.Waiting {
+				b.State, b.Since = "waiting", 0
+			}
 			r.Background = append(r.Background, b)
 		}
+		r.Graphs = graphsMemory(f.graphs.svc.Memory())
 	}
 	if f.url == "" {
 		why := f.err
@@ -447,6 +584,16 @@ func (f *Front) Status(r *protocol.StatusResult) {
 	}
 	r.HTTP = &protocol.Endpoint{URL: f.url, TokenPath: f.tokenPath}
 	r.MCP = &protocol.Endpoint{URL: f.url + "mcp", TokenPath: f.tokenPath}
+}
+
+// graphsMemory is the graphs' memory in wire form.
+func graphsMemory(m graphsvc.Memory) *protocol.GraphsMemory {
+	g := &protocol.GraphsMemory{BudgetBytes: m.Budget, HeldBytes: m.Held, MaxLoaded: m.MaxLoaded, TTLMs: m.TTL.Milliseconds()}
+	for _, x := range m.Graphs {
+		g.Loaded = append(g.Loaded, protocol.GraphMemory{Dir: x.Root, HeapBytes: x.Heap, MappedBytes: x.Mapped, UsedAt: ms(x.Used),
+			Loads: x.Loads, Working: x.Working, Waiting: x.Waiting})
+	}
+	return g
 }
 
 // Holds names what the front keeps that an idle daemon should not stop under: a request or

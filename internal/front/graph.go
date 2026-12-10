@@ -75,9 +75,21 @@ func (g *graphs) settled(ctx context.Context, dir string, env map[string]string)
 	return v, nil
 }
 
+// memoryWaitLine says how long a question's refresh waited for its turn under the graphs' memory
+// budget; "" under memoryWaitSaid.
+func memoryWaitLine(d time.Duration) string {
+	if d < memoryWaitSaid {
+		return ""
+	}
+	return fmt.Sprintf("waited %s for graph memory: another workspace's heavy refresh held the budget", d.Round(100*time.Millisecond))
+}
+
+// memoryWaitSaid: a shorter wait goes unsaid.
+const memoryWaitSaid = 100 * time.Millisecond
+
 // answerTier is the view's tier in wire form.
 func answerTier(v graphsvc.View) protocol.GraphAnswerTier {
-	t := protocol.GraphAnswerTier{Tier: v.Tier, AskAgainMs: v.AskAgain.Milliseconds()}
+	t := protocol.GraphAnswerTier{Tier: v.Tier, AskAgainMs: v.AskAgain.Milliseconds(), MemoryWaitMs: v.MemoryWait.Milliseconds()}
 	for _, p := range v.Passes {
 		t.Passes = append(t.Passes, wirePass(p))
 	}
@@ -115,6 +127,8 @@ func (g *graphs) Graph(ctx context.Context, dir string) (tools.GraphView, error)
 		}
 		return tools.GraphView{}, err
 	}
+	// The agent's only channel: what jk code carries as memoryWaitMs is said in the note.
+	v.AddNote(memoryWaitLine(v.MemoryWait))
 	aliases, err := workspace.GraphAliases(v.Root)
 	if err != nil {
 		return tools.GraphView{}, err

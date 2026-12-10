@@ -146,6 +146,9 @@ type Work struct {
 	Background bool
 	// Refreshing: the workspace's lock is held (a walk, a relink): its passes are not known now.
 	Refreshing bool
+	// Waiting: it waits for its turn under the graphs' memory budget (heavy.go): a refresh when
+	// Refreshing, else the member's pass.
+	Waiting bool
 }
 
 // Work lists the exact passes running or queued in the loaded workspaces. It never blocks on a
@@ -159,15 +162,20 @@ func (s *Service) Work() []Work {
 	s.mu.Unlock()
 	var out []Work
 	for _, st := range states {
+		waits := s.heavy.waitingKinds(st)
 		if !st.mu.TryLock() {
-			out = append(out, Work{Root: st.root, Refreshing: true})
+			out = append(out, Work{Root: st.root, Refreshing: true, Waiting: slices.Contains(waits, heavyRefresh)})
 			continue
 		}
 		for d, m := range st.members {
 			if !m.Pending && !st.running[d] {
 				continue
 			}
-			w := Work{Root: st.root, Member: d, Running: st.running[d], Background: st.loopBg && st.working || !st.working && st.bg}
+			w := Work{Root: st.root, Member: d, Running: st.running[d], Background: st.loopBg && st.working || !st.working && st.bg,
+				Waiting: slices.Contains(waits, heavyExact+d)}
+			if w.Waiting {
+				w.Running = false
+			}
 			if w.Running {
 				w.Started = st.started[d]
 			}
