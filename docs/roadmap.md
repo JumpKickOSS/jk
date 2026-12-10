@@ -244,7 +244,11 @@ Acceptance is the fork ticket's list, now a release list:
   - Other dialects: pure-Go parsers or what Smaq learned; no Python runtime (which rules out
     sqlglot itself, though not its ideas). Smaq's design and tests are the reference; its code is
     Java and is not ported line by line.
-- **Outline tier** for the file types in decision 6, with a parse byte budget.
+- **Outline tier** for the file types in decision 6, with a parse byte budget. Built (branch
+  `tk-outline`, JK-Q28EA): hand-written scanners for every type but SQL, which `packs/sql`
+  reads (`docs/spikes/outline.md` measured them against tree-sitter's grammars); images, ports,
+  services, CI jobs and Helm values as anchors; a file no extractor reads, or one over a bound, is
+  counted in every answer by why. Answers that rest on such a file say tier `outline`.
 - **Ranked text search** over names, paths, signatures and doc comments.
 - **Interoperation**: SCIP import and export; the daemon speaks LSP outward.
 

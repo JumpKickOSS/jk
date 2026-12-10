@@ -18,8 +18,8 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 \* off the default MCP tool list; `skill(tool=…)` is its card and says how to run it.
 
 Addresses: `Type.method` (`pkg.Type.method` when two packages declare it), `Type.field`, `Type`,
-`a.pkg`, a symbol id, `file:<path>` for the anchors a file names, or an anchor such as `env:NAME`
-or `config:key`.
+`a.pkg`, a symbol id, `file:<path>` for the anchors a file names, or an anchor such as `env:NAME`,
+`config:key`, `image:ghcr.io/acme/shop`, `port:8080`, `service:db` or `job:build`.
 
 ## Tiers
 
@@ -31,8 +31,18 @@ Every fact has a tier:
 - **exact**: from the language's own type checker, when the code compiles. For a file it replaces
   the syntactic facts. Go's come from `go/packages`; Java's from the compile the build already
   runs.
+- **outline**: below syntactic, for the files every repository has that are no code. A file
+  format's scanner (`internal/graph/extract/outline`) records declarations and structure with
+  their line ranges, and no references. It reads YAML and JSON (as Kubernetes manifests, compose
+  files, Helm charts, values and templates, OpenAPI documents, GitHub Actions and GitLab CI
+  workflows and forge templates when they are one; any other file by its keys), container build
+  files, shell scripts, Makefiles, Markdown, protobuf, Terraform/HCL, CODEOWNERS, TOML and
+  properties. The environment and configuration scanners are of this tier too. A scanner reads
+  the first 1 MiB of a file, 2,000 declarations and 200 at one level; past those the rest is a gap
+  and the file is not read whole. The walk enters `.github` and `.gitlab` for them, and no other
+  hidden directory. SQL is the SQL harness's ([sql.md](sql.md)).
 
-Each answer says its tier: `exact`, `syntactic` or `mixed`, from the files it rests on. An answer
+Each answer says its tier: `exact`, `syntactic`, `outline` or `mixed`, from the files it rests on. An answer
 never waits more than about a second for the exact tier; it says which passes are still running
 and when to ask again.
 
@@ -57,16 +67,29 @@ as Java's calls are.
 
 An answer's second line says whether it is complete. It says `Complete` only when a type checker
 read every file that could hold a use and every edge counted is bound or declared. Otherwise it
-says why not: files not read (and why), files with only syntactic facts, files not read whole (a
-parse stopped early, or the type checker reported problems), name-matched lines. A complete answer
-is final: there is no need to grep to check it.
+says why not: files not read (and why), files with only syntactic or only outline facts, files not
+read whole (a parse stopped early, or the type checker reported problems), name-matched lines. A
+complete answer is final: there is no need to grep to check it.
+
+Every answer also counts the text files no answer searched, by why: no extractor reads their kind,
+they are over the size bound, or (for a question about uses) only the outline tier read them,
+which records no references. These do not withhold complete from an answer about code. The
+outline, anchors or read of a file the graph did not read says so ("Not complete: … was not read
+by the graph (why)") rather than answering as if it were empty.
 
 Answers about anchors are never complete: anchors match by literal name.
 
 ## Anchors
 
-An anchor is a name that code and files share but no compiler checks. Today the graph extracts
-environment variables and configuration keys (`internal/graph/extract/envconfig`). After a hand
+An anchor is a name that code and files share but no compiler checks. The graph extracts
+environment variables and configuration keys (`internal/graph/extract/envconfig`), and from the
+outline tier's files container images (`image:`, by repository: every tag and digest of one is one
+anchor), ports, services (compose services, Kubernetes Services, an Ingress's backends), CI jobs
+(defined by a workflow, used by `needs`, `extends`, `dependencies`), Helm values (`config:`, used
+by a template's `.Values.a.b`) and a Terraform variable's `TF_VAR_` name. Code reads an
+environment variable by a literal name with `os.Getenv`, `os.LookupEnv` (Go) and `process.env.NAME`
+(TypeScript, JavaScript), so `jk code usages env:SHOP_DB_URL` lists the manifest that sets it and
+the code that reads it. The files a step, a script or a recipe runs by path are linked too. After a hand
 edit renames or removes one, the next passing build lists the places that still use the old name
 (at most five files, then `+N more`). A use a compiler bound is never listed; prose files are kept
 in the record but not listed. A file's `usages` lead with its stale anchors. A CI run (`CI` set in
@@ -95,8 +118,10 @@ declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not av
   wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another
   member's compile does not write is still graded `inferred` unless it is `final`: the other
   compiles' facts are not checked for writes of it.
-- **Anchors**: only `env` and `config` are extracted. Routes, tables, columns, ports, JSON and
-  bean properties are not (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown
+- **Anchors**: routes come only from OpenAPI documents, tables and columns only from SQL files
+  (`packs/sql`), ports only from manifests, compose files and container build files; code-side
+  uses of a route, a port or an image are not extracted, nor JSON and bean properties
+  (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown
   in its usages.
 - Affected tests for Java from exact facts and test-read records are not done; `build/affected`
   answers from the graph's impact.

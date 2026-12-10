@@ -2060,6 +2060,42 @@ deleting the `jk-graph` worker (Java side). The
 exact pass after an edit to a package most of the repository imports takes about 2 s in jkd (more
 than the 0.4–0.7 s measured in-process for narrower edits; not profiled).
 
+**Outline tier** (branch `tk-outline`, JK-Q28EA; `docs/spikes/outline.md`, `e2e/BENCH.md`
+"The outline tier"). Done: a tier below syntactic (`graph.Outline`), for the file types every
+repository has that are no code. One extractor per format (`internal/graph/extract/outline`, one
+file each behind one `format`). Every format is a hand-written scanner. The spike measured each
+against its tree-sitter grammar: the scanners run at 29–149 MB/s from bytes to fragment, and hold
+the facts only, where the grammars parse at 1–56 MB/s, hold 4–90 MB of trees, and put errors into
+valid Makefiles, Dockerfiles, protobuf and TOML. No grammar is linked, so a format costs nothing in
+a repository without its files. The formats:
+- YAML and JSON, read as Kubernetes manifests (workloads' containers with their images, ports,
+  environment names and sources, commands; Services, ConfigMaps, Ingresses), compose files,
+  Helm charts, values and templates, OpenAPI documents, GitHub Actions and GitLab CI workflows
+  (jobs, steps, each command line), and forge templates; any other file is outlined by its keys
+  to depth two;
+- container build files (stages, instructions);
+- shell (functions, sourced and run scripts);
+- Makefiles (variables, targets, recipe lines, includes, variables taken from the environment);
+- Markdown (nested sections, local links);
+- protobuf (package, messages, enums, services, RPCs, fields);
+- Terraform/HCL (blocks by address, attributes);
+- CODEOWNERS (rules, sections), TOML (tables, keys) and properties (keys, grouped).
+
+The anchors the formats add are kinds `image` (by repository, tag and digest dropped), `service`
+and `job`, with ports, Helm values as `config` and a Terraform variable's `TF_VAR_` name. Code-side
+reads of an environment variable by a literal name (`os.Getenv`, `os.LookupEnv`, `os.Setenv`;
+`process.env.NAME`) are declared anchors of the syntactic tier, so a manifest's environment name
+reaches the code that reads it. The env and config scanners are of the outline tier. The files a
+step, script or recipe runs by path are file mentions. The budgets are the first `MaxBytes`
+(1 MiB) of a file, 2,000 declarations and 200 at one level; past any of them the rest is a gap
+and the file is not read whole. The walk enters `.github` and `.gitlab`, and no other hidden
+directory.
+
+Answers say tier `outline` (or `mixed`). An answer about uses counts an outline file as not
+searched ("read at the outline tier only, which records no references"). The fragment and
+frozen-state formats changed in place: delete `~/.jk/graph`. Not done: code-side uses of a route,
+a port or an image; GitLab `include:` files and `!reference` tags; YAML anchors and aliases.
+
 **Java exact facts** (branch `java-facts`, Java side `wip/pack-graph`; `e2e/BENCH.md`, "Java exact
 graph facts"). Done:
 - The facts come from the compile the build already runs, not a second pass. jk's javac

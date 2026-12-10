@@ -425,6 +425,56 @@ for a large tree someone asks about (1.5–1.9 GiB on jk's). macOS and Windows w
 "after" Java column ran with worker A's line-reader fix; this branch without it was not measured
 separately.
 
+# The outline tier (2026-12-10, branch `tk-outline`)
+
+This compares the tip of `tk-outline` with its base (`origin/main` at `16672451`, no outline tier)
+on one host, an AMD Ryzen 9 7900X with 24 threads, shared with other agents. Each run took
+`flock /var/tmp/jkd-heavy.lock`. `uptime` at the start of the runs gave a load of 17.0 (5 min
+27.7), and at the end 6.0. Walls under that load are good to about ±10 %.
+
+Binary size uses `CGO_ENABLED=0 go build -trimpath`, then the same with `-ldflags='-s -w'`:
+
+| | base | tip | change |
+|---|---|---|---|
+| `jkd` | 73,239,795 B | 73,557,983 B | +318,188 B (+0.43 %) |
+| `jkd` stripped | 58,056,864 B | 58,269,856 B | +212,992 B (+0.37 %) |
+| `jk` | 15,303,315 B | 15,304,843 B | +1,528 B |
+| `jk` stripped | 10,518,688 B | 10,518,688 B | 0 |
+
+Indexing time and peak memory come from the first question (the whole index) of `TestMemoryPhases`
+(`internal/graphsvc/mem_bench_test.go`, syntactic tier, no exact pass). It ran in process, on
+copies under `/var/tmp`, with a private state directory, and base and tip alternated, two runs
+each. The trees:
+- **This repository**, at the tip: 6,951 files, 523 of them of an outline format.
+- **A larger mixed tree**: the Java-only jk's checkout at its `HEAD`, read only. It has 8,726
+  files: 7,106 Java, and 870 of an outline format (314 TOML, 262 Markdown, 113 shell, 75 YAML,
+  64 properties, 42 JSON).
+
+| | base | tip |
+|---|---|---|
+| this repository: first question, wall | 6.93 / 7.21 s | 7.28 / 6.96 s |
+| …peak RSS / peak heap | 650 / 625, 615 / 608 MiB | 648 / 628, 634 / 618 MiB |
+| …nodes / edges | 324,820 / 1,534,378 | 336,082 / 1,545,802 (+3.5 % / +0.7 %) |
+| …settled, linker dropped | 80–82 MiB | 83–85 MiB |
+| larger mixed tree: first question, wall | 9.26 / 9.68 s | 9.51 / 9.88 s |
+| …peak RSS / peak heap | 669 / 654, 588 / 601 MiB | 674 / 649, 621 / 695 MiB |
+| …nodes / edges | 333,067 / 1,544,045 | 355,308 / 1,567,438 (+6.7 % / +1.5 %) |
+| …settled, linker dropped | 68–70 MiB | 69–70 MiB |
+
+## Reading
+
+- **Index wall:** the same within noise on this repository (−3 % to +5 %), and +2–3 % on the
+  larger tree. That is the cost of reading 870 more files, at 29–149 MB/s
+  (`docs/spikes/outline.md`).
+- **Peak heap: a regression, +2 % to +16 %.** On the larger tree it was +33 and +94 MiB, the
+  second run's 695 MiB being the highest figure, while peak RSS did not move (649–674 MiB both
+  ways). The cause is the outline facts held until the linker compacts them: 22,000 more nodes
+  and 23,000 more edges on that tree, from its 870 outline files (which formats give most of them
+  was not measured). On this repository peak heap rose 3 % for 11,000 more nodes.
+- **Settled memory** is the same, or within 3 MiB higher.
+- **Binary:** jkd grows by 0.4 %. That is the scanners' code; no grammar is linked.
+- Not measured: through the real binaries, macOS, Windows.
+
 # The graph's memory (2026-11-27, branch `graph-disk`)
 
 In-process, through the graph service as jkd runs it (`TestMemoryPhases`,

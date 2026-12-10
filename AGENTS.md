@@ -144,7 +144,7 @@ and `TestJavaQuietPassingBuild` pins a real build in the three modes.
 | `internal/sched`, `internal/proc` | Action DAG scheduler; process launch, leases, containment, admission |
 | `internal/toolchain` | Toolchain store: discover, pin, download, verify, install |
 | `internal/workspace` | `jk.toml` (format: `docs/manifest.md`), workspace and member discovery, configuration layers |
-| `internal/graph` | Code graph: ids, spans, nodes, edges, grades, fragments, linker, snapshot; `query` (usages, find, outline, impact), `extract/syntactic` (tree-sitter), `extract/envconfig` (env and config anchors) |
+| `internal/graph` | Code graph: ids, spans, nodes, edges, grades, fragments, linker, snapshot; `query` (usages, find, outline, impact), `extract/syntactic` (tree-sitter), `extract/envconfig` (env and config anchors), `extract/outline` (the outline tier: the file formats' scanners) |
 | `internal/graphsvc` | The graph per workspace in jkd: walk, CAS-cached fragments, exact passes through the packs, snapshot, incremental refresh |
 | `internal/graphapi` | The `graph/*` client methods over a graph (query results in wire form) |
 | `internal/anchors` | What a hand edit left under an old name: the stale record and the lines a passing verdict ends with |
