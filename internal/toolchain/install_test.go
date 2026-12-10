@@ -190,39 +190,55 @@ func TestLockWaitGivenUpReleases(t *testing.T) {
 	}
 }
 
-// A waiter takes the lock as soon as the holder lets go, not at its next poll: the best of three
-// tries, each releasing 400 ms into the wait, wakes within 100 ms (a poll backing off to 250 ms
-// would wake about 160 ms late every time).
+// A waiter takes the lock when the holder lets go, not at a poll of its own: it sits blocked in
+// the kernel on the lock while the holder has it (Linux lists it as a queued waiter), so the
+// release is what wakes it. No wall-clock bound: a starved machine only makes it slower. Off Linux
+// the queue is not observable and the test proves only that the waiter gets the lock after the
+// release.
 func TestLockWaiterWakesOnRelease(t *testing.T) {
 	t.Parallel()
 	s, _ := newSvc(t, linuxAMD, nil)
-	best := time.Hour
-	for range 3 {
-		release, err := s.store.lock(context.Background(), "tool", "w")
-		if err != nil {
-			t.Fatal(err)
-		}
-		waiting := make(chan struct{})
-		s.store.waiting = func() { close(waiting) }
-		got := make(chan time.Time, 1)
-		go func() {
-			r, err := s.store.lock(context.Background(), "tool", "w")
-			if err != nil {
-				t.Error(err)
-				got <- time.Time{}
-				return
-			}
-			got <- time.Now()
-			r()
-		}()
-		<-waiting
-		time.Sleep(400 * time.Millisecond)
-		released := time.Now()
-		release()
-		best = min(best, (<-got).Sub(released))
+	release, err := s.store.lock(context.Background(), "tool", "w")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if best > 100*time.Millisecond {
-		t.Errorf("the waiter took the lock %s after its release", best)
+	waiting := make(chan struct{})
+	s.store.waiting = func() { close(waiting) }
+	got := make(chan error, 1)
+	go func() {
+		r, err := s.store.lock(context.Background(), "tool", "w")
+		if err == nil {
+			r()
+		}
+		got <- err
+	}()
+	<-waiting
+	path := filepath.Join(s.Root(), locksDir, "tool", "w.lock")
+	if _, known := queuedOnLock(t, path); known {
+		// The waiter reaches the kernel's queue on its own goroutine soon after it says it waits;
+		// a poller never does. The minute is a liveness bound only, for a mutation to end on.
+		never := time.After(time.Minute)
+		for {
+			if queued, _ := queuedOnLock(t, path); queued {
+				break
+			}
+			select {
+			case err := <-got:
+				t.Fatalf("the waiter returned (%v) while the lock was held", err)
+			case <-never:
+				t.Fatal("the waiter never blocked on the lock")
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	select {
+	case err := <-got:
+		t.Fatalf("the waiter returned (%v) while the lock was held", err)
+	default:
+	}
+	release()
+	if err := <-got; err != nil {
+		t.Fatal(err)
 	}
 }
 
