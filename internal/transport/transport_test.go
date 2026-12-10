@@ -20,6 +20,14 @@ import (
 
 func TestPaths(t *testing.T) {
 	short := t.TempDir()
+	if len(short) > 40 { // a runner's long temp directory: a home whose own socket path fits
+		d, err := os.MkdirTemp("/tmp", "jk-paths-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(d) })
+		short = d
+	}
 	long := filepath.Join(short, strings.Repeat("deep-directory-name/", 6))
 	t.Setenv(EnvHome, short)
 	tests := []struct {
