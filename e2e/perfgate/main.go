@@ -1,55 +1,67 @@
 // Command perfgate holds the e2e suite's metrics to e2e/perf-budgets.toml: it reads the JSON
-// lines the suite wrote to $JK_E2E_METRICS and prints one row per budget (the measurement, the
-// budget, the Java-only jk's reference, the load it was taken at), and exits 1 when a measurement
-// is over its budget or a required one is missing.
+// lines the suite wrote to $JK_E2E_METRICS and prints one row per budget (the measurement, its
+// limit and what set it, the other arm's figure where the run measured one, the room left, the
+// load it was taken at), then a summary line, and exits 1 when a measurement is over its limit or
+// a required one is missing.
 //
 //	go run ./e2e/perfgate [-budgets e2e/perf-budgets.toml] [-scale 1] [-required=false] [-measured] METRICS.jsonl...
+//	go run ./e2e/perfgate -moves <base> [-budgets e2e/perf-budgets.toml]
+//
+// The limit. A budget with `against` and `ratio` whose other arm the run measured (the same work
+// done by the Java-only jk, or by go alone, on the same machine in the same job) is judged by
+// ratio × that figure: a slow runner is anchored to its own arm. Otherwise the limit is `max`,
+// for a wall multiplied by JK_PERF_SCALE (or -scale), for a runner slower than the machine the
+// budgets were set on. The verdict names the one it judged by. A metric measured more than once is
+// judged by its smallest value (noise only ever adds). A measurement at or above 90% of its limit
+// is marked near (not a failure), and the summary line counts those.
 //
 // -measured prints only the rows of budgets the run measured, and those that fail (a required
 // budget not measured), and counts the others in one line: one run measures a few of the file's
 // budgets.
 //
-// JK_PERF_SCALE (or -scale) multiplies the walls' budgets and references, for a runner slower
-// than the machine the budgets were set on. A metric measured more than once is judged by its
-// smallest value (noise only ever adds).
-//
-// A budget with a tolerance holds the measurement to the Java-only jk's figure as well: above
-// reference × (1 + tolerance) the gate fails ("over the Java-only jk"), not only reports a LOSS.
-// The jvmtree.* budgets (TestJVMTree) are so: jkd's JVM tree may not use more memory than the
-// Java-only jk's did for the same work.
-//
-// A budget with `against` and `ratio` is judged by the slower machine's own figures as well: the
-// limit is the larger of max and ratio × the `against` metric when that was measured (a first Go
-// build against go's own compile from the same cold cache, on the same runner).
+// -moves holds the file to how a limit moves: against <base> (the merge base with HEAD is taken),
+// a budget whose max, ratio or against differs while its `set` reason does not fails, and so does a
+// commit since the base that moves a limit (or adds or removes a budget) and changes any file but
+// the budgets file and e2e/BENCH.md. Run from the repository root.
 package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 )
 
 type budget struct {
-	Metric    string  `toml:"metric"`
-	Max       float64 `toml:"max"`
-	Reference float64 `toml:"reference"`
-	Unit      string  `toml:"unit"`
-	Required  bool    `toml:"required"`
-	// Tolerance: the share over Reference that fails the gate (0: a measurement over Reference is
-	// only reported as a loss).
-	Tolerance float64 `toml:"tolerance"`
-	// Against and Ratio: when the metric Against was measured, the limit is at least Ratio times
-	// its value (the same work done without jk, on the same machine).
+	Metric   string  `toml:"metric"`
+	Max      float64 `toml:"max"`
+	Unit     string  `toml:"unit"`
+	Required bool    `toml:"required"`
+	// Against and Ratio: when the metric Against was measured, the limit is Ratio times its value
+	// (the same work done without jkd, on the same machine) instead of Max.
 	Against string  `toml:"against"`
 	Ratio   float64 `toml:"ratio"`
+	// Set is the limit's dated reason: "YYYY-MM-DD: " and the basis (a series' worst value, or the
+	// feature a raise pays for and its measured cost).
+	Set string `toml:"set"`
 }
+
+// near is the share of its limit at which a measurement is marked near it.
+const near = 0.9
+
+var setDate = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}): \S`)
 
 type measurement struct {
 	Metric string  `json:"metric"`
@@ -63,17 +75,25 @@ type measurement struct {
 type verdict struct {
 	b     budget
 	m     *measurement
-	fail  string // why the gate fails on this row ("" when it does not)
-	loss  bool   // above the Java-only jk's reference
+	arm   *measurement // the against metric, when the run measured it
 	limit float64
-	ref   float64
+	by    string // what set the limit: "max", "max × scale 2", "ratio 1 × <metric>"
+	fail  string // why the gate fails on this row ("" when it does not)
+	near  bool   // at or above near × limit, not over it
 }
 
+// readBudgets reads the budgets file as it stands: every field known, every budget whole.
 func readBudgets(r io.Reader) ([]budget, error) {
 	var f struct {
 		Budget []budget `toml:"budget"`
 	}
-	if err := toml.NewDecoder(r).Decode(&f); err != nil {
+	d := toml.NewDecoder(r)
+	d.DisallowUnknownFields()
+	if err := d.Decode(&f); err != nil {
+		var sm *toml.StrictMissingError
+		if errors.As(err, &sm) {
+			return nil, fmt.Errorf("a field perfgate does not know: %s", sm.String())
+		}
 		return nil, err
 	}
 	seen := map[string]bool{}
@@ -81,11 +101,15 @@ func readBudgets(r io.Reader) ([]budget, error) {
 		if b.Metric == "" || b.Max <= 0 || b.Unit == "" {
 			return nil, fmt.Errorf("budget %q: metric, max and unit are required", b.Metric)
 		}
-		if b.Tolerance < 0 || (b.Tolerance > 0 && b.Reference <= 0) {
-			return nil, fmt.Errorf("budget %q: a tolerance needs a reference and must not be negative", b.Metric)
-		}
 		if (b.Against == "") != (b.Ratio == 0) || b.Ratio < 0 {
 			return nil, fmt.Errorf("budget %q: against and a positive ratio go together", b.Metric)
+		}
+		m := setDate.FindStringSubmatch(b.Set)
+		if m == nil {
+			return nil, fmt.Errorf("budget %q: set must read \"YYYY-MM-DD: \" and the limit's basis, not %q", b.Metric, b.Set)
+		}
+		if _, err := time.Parse("2006-01-02", m[1]); err != nil {
+			return nil, fmt.Errorf("budget %q: set's date %s: %v", b.Metric, m[1], err)
 		}
 		if seen[b.Metric] {
 			return nil, fmt.Errorf("budget %q twice", b.Metric)
@@ -93,6 +117,22 @@ func readBudgets(r io.Reader) ([]budget, error) {
 		seen[b.Metric] = true
 	}
 	return f.Budget, nil
+}
+
+// readLimits reads a budgets file from history for its limits only: an earlier file may hold
+// fields this one does not, and lack the reasons.
+func readLimits(b []byte) (map[string]budget, error) {
+	var f struct {
+		Budget []budget `toml:"budget"`
+	}
+	if err := toml.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	out := map[string]budget{}
+	for _, b := range f.Budget {
+		out[b.Metric] = b
+	}
+	return out, nil
 }
 
 func readMetrics(r io.Reader) ([]measurement, error) {
@@ -123,13 +163,14 @@ func judge(bs []budget, ms []measurement, scale float64, required bool) []verdic
 	}
 	var out []verdict
 	for _, b := range bs {
-		v := verdict{b: b, m: best[b.Metric], limit: b.Max, ref: b.Reference}
-		if b.Unit == "s" {
-			v.limit *= scale
-			v.ref *= scale
-		}
+		v := verdict{b: b, m: best[b.Metric], limit: b.Max, by: "max"}
 		if a := best[b.Against]; b.Against != "" && a != nil && a.Unit == b.Unit {
-			v.limit = max(v.limit, b.Ratio*a.Value)
+			v.arm = a
+			v.limit = b.Ratio * a.Value
+			v.by = "ratio " + strconv.FormatFloat(b.Ratio, 'f', -1, 64) + " × " + b.Against
+		} else if b.Unit == "s" && scale != 1 {
+			v.limit *= scale
+			v.by = "max × scale " + strconv.FormatFloat(scale, 'f', -1, 64)
 		}
 		switch {
 		case v.m == nil && b.Required && required:
@@ -138,53 +179,57 @@ func judge(bs []budget, ms []measurement, scale float64, required bool) []verdic
 		case v.m.Unit != b.Unit:
 			v.fail = fmt.Sprintf("measured in %s, budgeted in %s", v.m.Unit, b.Unit)
 		case v.m.Value > v.limit:
-			v.fail = fmt.Sprintf("over budget by %.1f%%", 100*(v.m.Value-v.limit)/v.limit)
-		case b.Tolerance > 0 && v.m.Value > v.ref*(1+b.Tolerance):
-			v.fail = fmt.Sprintf("over the Java-only jk's figure by %.1f%% (tolerance %.0f%%)", 100*(v.m.Value-v.ref)/v.ref, 100*b.Tolerance)
+			v.fail = fmt.Sprintf("over the limit by %.1f%%", 100*(v.m.Value-v.limit)/v.limit)
+		case v.m.Value >= near*v.limit:
+			v.near = true
 		}
-		v.loss = v.m != nil && v.ref > 0 && v.m.Value > v.ref
 		out = append(out, v)
 	}
 	return out
 }
 
-// render prints one row per verdict and answers how many failed. measured leaves out the rows of
-// budgets nothing measured that do not fail (a run measures a few of the file's budgets), counted
-// in one line under the table.
+// render prints one row per verdict and a summary line, and answers how many failed. measured
+// leaves out the rows of budgets nothing measured that do not fail (a run measures a few of the
+// file's budgets), counted in one line under the table.
 func render(w io.Writer, vs []verdict, measured bool) (failed int) {
-	fmt.Fprintln(w, "| metric | measured | budget | Java-only jk | load | verdict |")
-	fmt.Fprintln(w, "|---|---|---|---|---|---|")
+	fmt.Fprintln(w, "| metric | measured | limit | judged by | other arm | room | load | verdict |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|")
 	num := func(x float64, unit string) string {
-		if x == 0 {
-			return "—"
-		}
-		return strconv.FormatFloat(x, 'f', -1, 64) + " " + unit
+		return strconv.FormatFloat(round(x), 'f', -1, 64) + " " + unit
 	}
-	unmeasured := 0
+	unmeasured, nmeasured, nnear := 0, 0, 0
 	for _, v := range vs {
 		if measured && v.m == nil && v.fail == "" {
 			unmeasured++
 			continue
 		}
-		value, load, what := "—", "—", "ok"
+		value, load, room, what := "—", "—", "—", "ok"
 		if v.m != nil {
-			value = num(round(v.m.Value), v.b.Unit)
+			nmeasured++
+			value = num(v.m.Value, v.m.Unit)
 			load = strconv.FormatFloat(round(v.m.Load), 'f', 1, 64)
+			room = strconv.FormatFloat(100*(v.limit-v.m.Value)/v.limit, 'f', 0, 64) + "%"
 		} else {
 			what = "not measured"
 		}
-		if v.loss {
-			what = "LOSS to the Java-only jk"
+		arm := "—"
+		if v.arm != nil {
+			arm = num(v.arm.Value, v.arm.Unit)
+		}
+		if v.near {
+			nnear++
+			what = fmt.Sprintf("NEAR: %.0f%% of the limit", 100*v.m.Value/v.limit)
 		}
 		if v.fail != "" {
 			what = "FAIL: " + v.fail
 			failed++
 		}
-		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s |\n", v.b.Metric, value, num(round(v.limit), v.b.Unit), num(round(v.ref), v.b.Unit), load, what)
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s | %s |\n", v.b.Metric, value, num(v.limit, v.b.Unit), v.by, arm, room, load, what)
 	}
 	if unmeasured > 0 {
 		fmt.Fprintf(w, "\n%d other budgets were not measured by this run (perfgate without -measured lists them).\n", unmeasured)
 	}
+	fmt.Fprintf(w, "\nperfgate: %d measured, %d near the limit (%.0f%% or more), %d failed\n", nmeasured, nnear, 100*near, failed)
 	return failed
 }
 
@@ -193,11 +238,181 @@ func round(x float64) float64 {
 	return f
 }
 
+// limitMoves compares two budgets files' limits: moved names every budget whose max, ratio or
+// against differs, and every budget added or removed; quiet names those of moved present in both
+// whose set reason is the same.
+func limitMoves(old, cur map[string]budget) (moved, quiet []string) {
+	for m, o := range old {
+		c, ok := cur[m]
+		switch {
+		case !ok:
+			moved = append(moved, m+" (removed)")
+		case o.Max != c.Max || o.Ratio != c.Ratio || o.Against != c.Against:
+			moved = append(moved, m)
+			if o.Set == c.Set {
+				quiet = append(quiet, m)
+			}
+		}
+	}
+	for m := range cur {
+		if _, ok := old[m]; !ok {
+			moved = append(moved, m+" (added)")
+		}
+	}
+	sort.Strings(moved)
+	sort.Strings(quiet)
+	return moved, quiet
+}
+
+// commitRule answers what is wrong with one commit that moved limits: it may change only the
+// budgets file and e2e/BENCH.md.
+func commitRule(budgetsPath string, moved, files []string) string {
+	if len(moved) == 0 {
+		return ""
+	}
+	var other []string
+	for _, f := range files {
+		if f != budgetsPath && f != "e2e/BENCH.md" {
+			other = append(other, f)
+		}
+	}
+	if len(other) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("moves the limits of %s and also changes %s: a raise or a tightening is its own commit, touching only %s and e2e/BENCH.md",
+		strings.Join(moved, ", "), strings.Join(other, ", "), budgetsPath)
+}
+
+// quietRule answers what is wrong with limits that moved under an unchanged reason.
+func quietRule(quiet []string) string {
+	if len(quiet) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the limits of %s moved and their set reason did not: a moved limit says when, on what series or for what feature and cost", strings.Join(quiet, ", "))
+}
+
+// history is what -moves reads from git.
+type history interface {
+	show(rev, path string) ([]byte, bool, error) // the file at rev (false: not there)
+	commits(base string) ([]string, error)       // base..HEAD, oldest first
+	files(commit string) ([]string, error)       // the files a commit changes
+}
+
+// checkMoves holds the budgets file, as it stands (cur), to its history since base.
+func checkMoves(h history, base, path string, cur []byte) []string {
+	var problems []string
+	oldb, ok, err := h.show(base, path)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	if !ok {
+		oldb = nil
+	}
+	old, err := readLimits(oldb)
+	if err != nil {
+		return []string{fmt.Sprintf("%s at %s: %v", path, base, err)}
+	}
+	now, err := readLimits(cur)
+	if err != nil {
+		return []string{fmt.Sprintf("%s: %v", path, err)}
+	}
+	_, quiet := limitMoves(old, now)
+	if p := quietRule(quiet); p != "" {
+		problems = append(problems, "since "+short(base)+": "+p)
+	}
+	cs, err := h.commits(base)
+	if err != nil {
+		return append(problems, err.Error())
+	}
+	for _, c := range cs {
+		fs, err := h.files(c)
+		if err != nil {
+			return append(problems, err.Error())
+		}
+		touched := false
+		for _, f := range fs {
+			touched = touched || f == path
+		}
+		if !touched {
+			continue
+		}
+		before, ok, err := h.show(c+"^", path)
+		if err != nil {
+			return append(problems, err.Error())
+		}
+		if !ok {
+			before = nil
+		}
+		after, _, err := h.show(c, path)
+		if err != nil {
+			return append(problems, err.Error())
+		}
+		bl, err1 := readLimits(before)
+		al, err2 := readLimits(after)
+		if err := errors.Join(err1, err2); err != nil {
+			return append(problems, fmt.Sprintf("commit %s: %v", short(c), err))
+		}
+		moved, quiet := limitMoves(bl, al)
+		if p := commitRule(path, moved, fs); p != "" {
+			problems = append(problems, "commit "+short(c)+" "+p)
+		}
+		if p := quietRule(quiet); p != "" {
+			problems = append(problems, "commit "+short(c)+": "+p)
+		}
+	}
+	return problems
+}
+
+func short(rev string) string {
+	if len(rev) > 12 {
+		return rev[:12]
+	}
+	return rev
+}
+
+type gitHistory struct{}
+
+func git(args ...string) ([]byte, error) {
+	var stderr bytes.Buffer
+	cmd := exec.Command("git", args...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+func (gitHistory) show(rev, path string) ([]byte, bool, error) {
+	if _, err := git("cat-file", "-e", rev+":"+path); err != nil {
+		return nil, false, nil // not in that commit, or a root commit's parent
+	}
+	b, err := git("show", rev+":"+path)
+	return b, err == nil, err
+}
+
+func (gitHistory) commits(base string) ([]string, error) {
+	out, err := git("rev-list", "--reverse", base+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(out)), nil
+}
+
+func (gitHistory) files(commit string) ([]string, error) {
+	out, err := git("diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "--root", commit)
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(out)), nil
+}
+
 func main() {
 	budgets := flag.String("budgets", "e2e/perf-budgets.toml", "the budgets file")
-	scale := flag.Float64("scale", 0, "multiply the walls' budgets (default $JK_PERF_SCALE, else 1)")
+	scale := flag.Float64("scale", 0, "multiply the walls' max (default $JK_PERF_SCALE, else 1)")
 	required := flag.Bool("required", true, "fail on a required metric that was not measured (false: judge what was measured)")
 	measured := flag.Bool("measured", false, "print only the measured rows and the failing ones, and count the rest")
+	moves := flag.String("moves", "", "check the budgets file's limit moves since the merge base of this revision and HEAD")
 	flag.Parse()
 	if *scale == 0 {
 		*scale = 1
@@ -205,16 +420,31 @@ func main() {
 			*scale = s
 		}
 	}
-	f, err := os.Open(*budgets)
+	cur, err := os.ReadFile(*budgets)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "perfgate:", err)
 		os.Exit(2)
 	}
-	bs, err := readBudgets(f)
-	f.Close()
+	bs, err := readBudgets(bytes.NewReader(cur))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "perfgate:", *budgets+":", err)
 		os.Exit(2)
+	}
+	if *moves != "" {
+		mb, err := git("merge-base", *moves, "HEAD")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "perfgate:", err)
+			os.Exit(2)
+		}
+		base := strings.TrimSpace(string(mb))
+		if ps := checkMoves(gitHistory{}, base, *budgets, cur); len(ps) > 0 {
+			for _, p := range ps {
+				fmt.Fprintln(os.Stderr, "perfgate:", p)
+			}
+			os.Exit(1)
+		}
+		fmt.Printf("perfgate: %s's limits since %s moved only in commits of their own, each with its reason\n", *budgets, short(base))
+		return
 	}
 	var ms []measurement
 	for _, p := range flag.Args() {

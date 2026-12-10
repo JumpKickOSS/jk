@@ -3,8 +3,8 @@
 # Windows (CI's checks and platforms jobs):
 # format, vet (on Linux also for the other two platforms), race tests in short mode (every package
 # but the end-to-end one), the third-party notices up to date, the release scripts' fixture tests,
-# the merge gate's path map (scripts/ci/affected-test.sh), the installers' syntax and the
-# dashboard's node suites (where node is on PATH).
+# the merge gate's path map (scripts/ci/affected-test.sh), the performance budgets' limit moves
+# (perfgate -moves), the installers' syntax and the dashboard's node suites (where node is on PATH).
 # The race tests run in the foreground; the other steps run beside them, and each one's output is
 # printed whole, in a fixed order, once the tests are done. The script fails when any step failed
 # and names each failed step.
@@ -60,6 +60,19 @@ step_affected() {
   fi
 }
 
+# A performance limit moves only in a commit of its own, touching only e2e/perf-budgets.toml and
+# e2e/BENCH.md, with a new dated reason (AGENTS.md, "Performance budgets"): perfgate -moves over
+# the commits since the merge base with JK_GATE_BASE (default origin/main). A clone without that
+# history (CI's shallow checkout) says so and checks nothing.
+step_budgets() {
+  local base=${JK_GATE_BASE:-origin/main}
+  if ! git merge-base "$base" HEAD >/dev/null 2>&1; then
+    echo "no merge base with $base: the budgets' limit moves not checked here"
+    return 0
+  fi
+  go run ./e2e/perfgate -moves "$base"
+}
+
 step_installers() {
   sh -n install.sh || return 1
   if command -v shellcheck >/dev/null 2>&1; then
@@ -90,7 +103,7 @@ step_web() {
 }
 
 # Every step but the tests, in the order their output is printed.
-steps=(gofmt vet notices release_scripts affected installers web)
+steps=(gofmt vet notices release_scripts affected budgets installers web)
 pids=()
 for s in "${steps[@]}"; do
   "step_$s" >"$out/$s.log" 2>&1 </dev/null &

@@ -33,7 +33,6 @@
 metric = "rename.wide.wall"
 max = 46.0
 unit = "s"
-reference = 37.1
 set = "2026-12-08: jkd's 38.3-40.0 s on the workstation (e2e/BENCH.md, branch scoreboard3) with room for a loaded machine"
 
 # jkd's own process with a graph loaded (JK-GAK9C, the owner's bar of 2026-12-08): idle under
@@ -183,7 +182,6 @@ set = "2026-12-09: the burst line; two runs read 155-156 MiB"
 metric = "selfhost.cold.wall"
 max = 33.0
 unit = "s"
-reference = 58.6
 required = true
 against = "selfhost.cold.java-only.wall"
 ratio = 1.0
@@ -193,7 +191,6 @@ set = "2026-12-10: the series' worst 26.32 s × 1.25; ratio 1.0 (the Java-only j
 metric = "selfhost.cold.tree-peak"
 max = 2800
 unit = "MiB"
-reference = 3748
 required = true
 set = "2026-12-10: the series' worst 2,223 MiB × 1.25"
 
@@ -208,7 +205,6 @@ set = "2026-12-10: the series' worst 83 MiB × 1.25, up to the next 50 MiB"
 metric = "selfhost.noop.wall"
 max = 0.2
 unit = "s"
-reference = 0.6
 required = true
 set = "2026-12-10: the series' worst 0.121 s × 1.25"
 
@@ -222,7 +218,6 @@ set = "2026-12-10: the series' worst 84 MiB × 1.25, up to the next 50 MiB"
 metric = "selfhost.body-edit.wall"
 max = 0.4
 unit = "s"
-reference = 1.6
 required = true
 set = "2026-12-10: the series' worst 0.276 s × 1.25"
 
@@ -232,7 +227,6 @@ set = "2026-12-10: the series' worst 0.276 s × 1.25"
 metric = "selfhost.body-edit-after-idle.wall"
 max = 1.9
 unit = "s"
-reference = 2.8
 against = "selfhost.body-edit-after-idle.java-only.wall"
 ratio = 0.5
 set = "2026-12-10: the series' worst 1.482 s × 1.25, pair 4's 2.735 s excluded (another agent's burst took the load to 12.7 during the step); ratio 0.5 (the Java-only jk's restart 3.83-4.07 s, jkd's worst pair 0.38 of it)"
@@ -241,7 +235,6 @@ set = "2026-12-10: the series' worst 1.482 s × 1.25, pair 4's 2.735 s excluded 
 metric = "selfhost.abi-edit.wall"
 max = 10.0
 unit = "s"
-reference = 9.8
 required = true
 against = "selfhost.abi-edit.java-only.wall"
 ratio = 1.0
@@ -251,7 +244,6 @@ set = "2026-12-10: the series' worst 7.644 s × 1.25; ratio 1.0 (the Java-only j
 metric = "selfhost.abi-edit.tree-peak"
 max = 2150
 unit = "MiB"
-reference = 3689
 set = "2026-12-10: the series' worst 1,685 MiB × 1.25"
 
 # The default suite's small builds: every CI job that runs scripts/ci/e2e.sh measures them, in a
@@ -295,80 +287,60 @@ set = "2026-11-29: a first build of one Java module in a fresh home, with room f
 metric = "jvmtree.self.cold.jvm-peak"
 max = 3381
 unit = "MiB"
-reference = 3073
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 3,073 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.self.resident-1m.jvms"
 max = 941
 unit = "MiB"
-reference = 855
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 855 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.self.resident-5m.jvms"
 max = 905
 unit = "MiB"
-reference = 822
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 822 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.self.test3.jvm-peak"
 max = 4370
 unit = "MiB"
-reference = 3972
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 3,972 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.self.test3-resident-1m.jvms"
 max = 1102
 unit = "MiB"
-reference = 1001
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 1,001 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.cl.test.jvm-peak"
 max = 3008
 unit = "MiB"
-reference = 2734
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 2,734 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.cl.test-cold.jvm-peak"
 max = 3126
 unit = "MiB"
-reference = 2841
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 2,841 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.cl.cold.jvm-peak"
 max = 1565
 unit = "MiB"
-reference = 1422
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 1,422 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.cl.resident-1m.jvms"
 max = 476
 unit = "MiB"
-reference = 432
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 432 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.cl.test-resident-1m.jvms"
 max = 558
 unit = "MiB"
-reference = 507
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 507 MiB × 1.1"
 
 # Two workspaces at once (case two: jk's tree copied twice, both builds, then both tests, started
@@ -377,32 +349,24 @@ set = "2026-12-10: the Java-only jk's 507 MiB × 1.1"
 metric = "jvmtree.two.cold.jvm-peak"
 max = 5112
 unit = "MiB"
-reference = 4647
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 4,647 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.two.resident-1m.jvms"
 max = 1076
 unit = "MiB"
-reference = 978
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 978 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.two.test3.jvm-peak"
 max = 5417
 unit = "MiB"
-reference = 4924
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 4,924 MiB × 1.1"
 
 [[budget]]
 metric = "jvmtree.two.test3-resident-1m.jvms"
 max = 1206
 unit = "MiB"
-reference = 1096
-tolerance = 0.10
 set = "2026-12-10: the Java-only jk's 1,096 MiB × 1.1"
 
 # The same runs' walls: a ceiling only (the self-host walls are the ones held tight).
@@ -410,40 +374,34 @@ set = "2026-12-10: the Java-only jk's 1,096 MiB × 1.1"
 metric = "jvmtree.self.cold.wall"
 max = 60.0
 unit = "s"
-reference = 37.7
 set = "2026-11-29: a ceiling for the bench's cold build of jk's tree (the Java-only jk's 37.7 s then)"
 
 [[budget]]
 metric = "jvmtree.self.test3.wall"
 max = 30.0
 unit = "s"
-reference = 18.8
 set = "2026-11-29: a ceiling for the bench's test of three members (the Java-only jk's 18.8 s then)"
 
 [[budget]]
 metric = "jvmtree.two.cold.wall"
 max = 90.0
 unit = "s"
-reference = 47.3
 set = "2026-12-08: a ceiling for the bench's two cold builds at once (the Java-only jk's 47.3 s then)"
 
 [[budget]]
 metric = "jvmtree.two.test3.wall"
 max = 50.0
 unit = "s"
-reference = 27.6
 set = "2026-12-08: a ceiling for the bench's two tests at once (the Java-only jk's 27.6 s then)"
 
 [[budget]]
 metric = "jvmtree.cl.test.wall"
 max = 150.0
 unit = "s"
-reference = 89.4
 set = "2026-11-29: a ceiling for the bench's full commons-lang test (the Java-only jk's 89.4 s then)"
 
 [[budget]]
 metric = "jvmtree.cl.test-cold.wall"
 max = 150.0
 unit = "s"
-reference = 91.2
 set = "2026-11-29: a ceiling for the bench's commons-lang test on a cold daemon (the Java-only jk's 91.2 s then)"

@@ -20,8 +20,9 @@ package e2e
 // Java-only jk's import wrote: a cold build, the minute after, the full test, the minute after,
 // then the full test again on a cold daemon). The old jk is the released one build-home.sh pins
 // (packs/java/jvm/.jk/ci), in its own private home; its store is primed by an unmeasured `jk
-// sync`. The jkd side is the scoreboard's gate: a figure over the Java-only jk's recorded one
-// (e2e/perf-budgets.toml, the jvmtree.* budgets' reference, with their tolerance) fails the test.
+// sync`. The jkd side is the scoreboard's gate: a figure over its jvmtree.* budget's max in
+// e2e/perf-budgets.toml (the Java-only jk's recorded figure and that system's own spread) fails the
+// test.
 // The whole test runs under /var/tmp/jkd-selfhost.lock (rtLock).
 
 import (
@@ -302,9 +303,9 @@ func jtReport(t *testing.T, sampler, file string, at time.Duration) jtSummary {
 	return s
 }
 
-// jvmTreeGate fails the test when a jvmtree metric this run recorded is over the Java-only jk's
-// figure (the budget's reference) by more than the budget's tolerance: the JVM tree may not use
-// more memory than the Java-only jk's for the same work.
+// jvmTreeGate fails the test when a jvmtree metric this run recorded is over its budget's max: the
+// Java-only jk's figure for the same work with that system's own spread between runs, so the JVM
+// tree may not use more memory than the Java-only jk's.
 func jvmTreeGate(t *testing.T, recorded map[string]float64, figures string) {
 	t.Helper()
 	root, err := repoRoot()
@@ -317,24 +318,24 @@ func jvmTreeGate(t *testing.T, recorded map[string]float64, figures string) {
 	}
 	var f struct {
 		Budget []struct {
-			Metric    string  `toml:"metric"`
-			Reference float64 `toml:"reference"`
-			Tolerance float64 `toml:"tolerance"`
+			Metric string  `toml:"metric"`
+			Max    float64 `toml:"max"`
+			Unit   string  `toml:"unit"`
 		} `toml:"budget"`
 	}
 	if err := toml.Unmarshal(b, &f); err != nil {
 		t.Fatal(err)
 	}
 	for _, bu := range f.Budget {
-		if !strings.HasPrefix(bu.Metric, "jvmtree.") || bu.Tolerance <= 0 || bu.Reference <= 0 {
+		if !strings.HasPrefix(bu.Metric, "jvmtree.") || bu.Unit != "MiB" {
 			continue
 		}
 		v, ok := recorded[bu.Metric]
 		if !ok {
 			continue
 		}
-		if limit := bu.Reference * (1 + bu.Tolerance); v > limit {
-			t.Errorf("%s = %.0f, over the Java-only jk's %.0f by more than %.0f%% (%s)", bu.Metric, v, bu.Reference, 100*bu.Tolerance, figures)
+		if v > bu.Max {
+			t.Errorf("%s = %.0f MiB, over its limit %.0f MiB, the Java-only jk's figure with its spread (%s)", bu.Metric, v, bu.Max, figures)
 		}
 	}
 }

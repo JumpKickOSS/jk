@@ -3,9 +3,11 @@
 # performance mode (cold build, warm and settled no-ops, body and ABI edits, the no-op and body
 # edit after the host idled out), each step's wall and memory peaks held to e2e/perf-budgets.toml
 # by e2e/perfgate. The merge gate (gate.sh's selfhost stage) runs the same tree's correctness legs
-# beside its other lanes and judges no timing; this runs once per batch of merges (gate.sh --tier
-# batch, its perf stage), and before a release, on a quiet machine (nothing else building), with
-# the Java pack assembled in packs/java, and in CI's daily self-host job.
+# and judges no timing; this runs as the gate's perf stage, last and alone, for a merge whose change
+# is on the build's hot path (scripts/ci/affected.sh) and once per batch of merges (gate.sh --tier
+# batch), and before a release, on a quiet machine (nothing else building), with the Java pack
+# assembled in packs/java, and in CI's daily self-host job. It is also how an agent sees the
+# table on its branch (AGENTS.md, "Performance budgets").
 #
 #   scripts/ci/selfhost-perf.sh [<since>]
 #
@@ -14,7 +16,8 @@
 # run covers HEAD alone and says no earlier run is recorded. A failure says a regression is among
 # those commits; the recorded tip moves only on a pass, so the next run still covers them. CI keeps
 # no run directory between runs and passes <since>: the commit its last passing daily run measured.
-# perfgate prints the measured rows and the failing ones (-measured).
+# perfgate prints the measured rows and the failing ones (-measured): each row's limit and what set
+# it, the room left, NEAR at 90% of the limit or more, and a summary line.
 #
 # The variables (each optional):
 #   JK_SELFHOST_PERF_DIR    where the runs are kept: last-tip, and runs/<time>-<tip>/ with the
@@ -24,8 +27,9 @@
 #   JK_PERF_SCALE           multiplies the walls' budgets (a machine slower than the workstation
 #                           they were set on)
 #   JK_PERF_METRICS         more metrics files, space-separated, judged with the run's own: the
-#                           Java-only jk's figures on the same machine (TestSelfHostJavaOnly), which
-#                           the budgets' `against` ratios hold the walls to
+#                           Java-only jk's figures on the same machine (TestSelfHostJavaOnly); a
+#                           budget with `against` is then judged by its ratio × that figure, not
+#                           its max
 #   JK_GATE_SELFHOST_LOCK   a file the run holds with flock (a machine that runs several gates)
 #
 # No installed jk is ever run: ~/.jk/bin is taken out of PATH, the test gives every jk and jkd a

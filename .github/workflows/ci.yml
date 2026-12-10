@@ -451,8 +451,8 @@ jobs:
   # metrics held to e2e/perf-budgets.toml by scripts/ci/selfhost-perf.sh, as on a quiet
   # workstation. A hosted runner is not the workstation the budgets were set on: the same tree is
   # built first by the Java-only jk the build home pins (TestSelfHostJavaOnly), and the cold,
-  # ABI-edit and after-idle walls are held to those figures by the workstation budgets' ratios, so
-  # the gate compares like with like; the absolute seconds are the workstation gate's.
+  # ABI-edit and after-idle walls are judged by their budgets' ratios (1.0, 1.0, 0.5) × those figures, printed
+  # beside ours, so the gate compares like with like; the absolute seconds are the workstation's.
   # JK_PERF_SCALE (a repository variable) scales the other walls, and the variable JK_PERF_RUNNER
   # names a self-hosted runner label to use instead.
   # The run names the commits it covers: those since the commit the last daily run whose self-host
@@ -509,7 +509,7 @@ jobs:
         shell: bash
         run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" | tee -a "$GITHUB_ENV"
       # The same steps through the Java-only jk the build home pins, on this runner: the gate holds
-      # jkd's self-host walls to these by the workstation budgets' ratios (e2e/perf-budgets.toml).
+      # jkd's self-host walls to these by their budgets' ratios (e2e/perf-budgets.toml).
       - name: Self-host build of jk's Java tree by the Java-only jk
         shell: bash
         env:
