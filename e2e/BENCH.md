@@ -10649,3 +10649,9 @@ module graph for it takes 0.36 s against 0.31 s for this fixture's eight one-lin
 (measured apart, three runs each: `npm test` with jk's reporters 0.31 s, the related run 0.36–0.37
 s). The selection pays where tests cost more than the walk: on nest it ran 53 of 364 files in
 5.6 s against 22–23 s (`docs/design/typescript.md` section 5).
+
+Re-measured after the tests were made to follow the build as a declared edge (the same day, same
+recipe, load 7.9–9.3 falling from other work): cold jk 1.18–1.21 s against npm 1.08–1.10 s, no-op
+0.02 against 0.54–0.56 s, edit 0.63–0.65 s against 0.58–0.60 s (one npm outlier, 0.70 s). Unchanged
+within the noise: the member's directory lock already ran the two one after the other, and the build
+was first in most runs; the edge only fixes that order.
