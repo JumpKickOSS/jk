@@ -154,6 +154,10 @@ func TestNodeWorkspace(t *testing.T) {
 		}
 	} else {
 		g := newGolden(t, e, "node-workspace", "DIR="+dir)
+		// web builds and tests on lib's build, not its tests: either settles first (lib's test
+		// beside web's build and test; a busy runner settled web first). mono, the install
+		// both wait for, settles first always.
+		g.anyOrder("@mono/lib", "web")
 		for i, mode := range []outMode{modeANSI, modePlain, modeQuiet} {
 			if i > 0 {
 				appendTo(t, greet, fmt.Sprintf("// edit %d\n", i))

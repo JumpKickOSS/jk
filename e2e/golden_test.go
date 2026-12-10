@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -20,7 +21,10 @@ import (
 // beside each golden (jsonlRecords), its contract by TestOutputFlags and the schema check of
 // TestTinyTest. The output is scrubbed of
 // what differs between machines and runs (times, sizes, paths, ports, hashes, process ids,
-// dates) by scrubOutput alone, so a golden is the same on every machine.
+// dates) by scrubOutput alone, so a golden is the same on every machine. Members' settle lines
+// print as each member finishes, so where the product fixes no order between members (neither
+// depends on the other's last step) a golden names them with anyOrder and holds their lines as a
+// set: their counters still in order, their names sorted.
 //
 // To change one on purpose: go test ./e2e -run 'Golden' -update-output-goldens, read the diff,
 // and run again without the flag. An update run always fails, so it never passes a gate, and it
@@ -56,6 +60,8 @@ type golden struct {
 	// adds before its mode's.
 	jk    string
 	extra []string
+	// unordered are the members whose settle lines may come in any order among themselves.
+	unordered []string
 }
 
 // newGolden starts testdata/golden/<name>.txt; paths are the directories to name in it, each
@@ -87,6 +93,10 @@ func (g *golden) sub(path, placeholder string) {
 	}
 }
 
+// anyOrder says that the settle lines of these members may come in any order among themselves:
+// each finishes when its own last step does, and none waits for another's.
+func (g *golden) anyOrder(members ...string) { g.unordered = append(g.unordered, members...) }
+
 // run runs jk in dir with args in each mode, records each and returns the last result.
 func (g *golden) run(dir string, modes []outMode, args ...string) result {
 	g.t.Helper()
@@ -104,7 +114,7 @@ func (g *golden) run(dir string, modes []outMode, args ...string) result {
 				continue
 			}
 			text := s[1]
-			fmt.Fprintf(&g.b, "-- %s\n%s", s[0], scrubOutput(text, g.subs))
+			fmt.Fprintf(&g.b, "-- %s\n%s", s[0], settleAsSet(scrubOutput(text, g.subs), g.unordered))
 			if !strings.HasSuffix(text, "\n") {
 				g.b.WriteString("\n")
 			}
@@ -220,6 +230,80 @@ func scrubText(s string) string {
 		s = sc.re.ReplaceAllString(s, sc.with)
 	}
 	return s
+}
+
+// settleLine reads a member's settle line ("+ [2 of 3] web - took <T>", or its ANSI form with
+// each escape written \e): its counter's text and the member's name.
+var settleLine = regexp.MustCompile(`^\S+ \[(\d+ of \d+)\] (\S+)`)
+
+var (
+	sgr     = regexp.MustCompile(`\\e\[[0-9;]*m`)
+	counter = regexp.MustCompile(`\d+ of \d+`)
+)
+
+// settleAsSet is the scrubbed text s with each run of consecutive settle lines of the members in
+// set sorted by name, each line keeping the counter of the place it moves to: the lines a run
+// of such members prints are the same whichever of them finished first.
+func settleAsSet(s string, set []string) string {
+	if len(set) == 0 {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	name := func(l string) string {
+		if m := settleLine.FindStringSubmatch(sgr.ReplaceAllString(l, "")); m != nil && slices.Contains(set, m[2]) {
+			return m[2]
+		}
+		return ""
+	}
+	for i := 0; i < len(lines); {
+		j := i
+		for j < len(lines) && name(lines[j]) != "" {
+			j++
+		}
+		if j-i > 1 {
+			run := slices.Clone(lines[i:j])
+			slices.SortStableFunc(run, func(a, b string) int { return strings.Compare(name(a), name(b)) })
+			for k := range run {
+				at := counter.FindStringIndex(run[k])
+				run[k] = run[k][:at[0]] + counter.FindString(lines[i+k]) + run[k][at[1]:]
+			}
+			copy(lines[i:j], run)
+		}
+		i = max(j, i+1)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The settle lines of members in no fixed order are held as a set: the same text whichever
+// finished first, in plain and ANSI output; other lines, other members' and a run broken by
+// another line keep their order.
+func TestSettleAsSet(t *testing.T) {
+	ansi := func(n, name string) string {
+		return `\e[1;38;2;0;179;104m✓\e[0m \e[38;2;84;110;122m[\e[0m` + n + `\e[38;2;84;110;122m]\e[0m \e[1;9;38;2;0;179;104m` + name + `\e[0m \e[3;38;2;84;110;122mtook <T>\e[0m`
+	}
+	set := []string{"@mono/lib", "web"}
+	for _, c := range []struct{ in, want string }{
+		{"+ [1 of 3] mono - took <T>\n+ [2 of 3] web - took <T>\n+ [3 of 3] @mono/lib - took <T>\njk: + Build",
+			"+ [1 of 3] mono - took <T>\n+ [2 of 3] @mono/lib - took <T>\n+ [3 of 3] web - took <T>\njk: + Build"},
+		{"+ [1 of 3] mono - took <T>\n+ [2 of 3] @mono/lib - took <T>\n+ [3 of 3] web - took <T>\n",
+			"+ [1 of 3] mono - took <T>\n+ [2 of 3] @mono/lib - took <T>\n+ [3 of 3] web - took <T>\n"},
+		{ansi("1 of 3", "mono") + "\n" + ansi("2 of 3", "web") + "\n" + ansi("3 of 3", "@mono/lib"),
+			ansi("1 of 3", "mono") + "\n" + ansi("2 of 3", "@mono/lib") + "\n" + ansi("3 of 3", "web")},
+		// mono is not in the set: its place is pinned.
+		{"+ [1 of 3] web - took <T>\n+ [2 of 3] mono - took <T>\n+ [3 of 3] @mono/lib - took <T>",
+			"+ [1 of 3] web - took <T>\n+ [2 of 3] mono - took <T>\n+ [3 of 3] @mono/lib - took <T>"},
+		// A line between them ends the run.
+		{"x [2 of 3] web - failed\n  error: boom\nx [3 of 3] @mono/lib - failed",
+			"x [2 of 3] web - failed\n  error: boom\nx [3 of 3] @mono/lib - failed"},
+		{"web is not a settle line\n@mono/lib neither", "web is not a settle line\n@mono/lib neither"},
+	} {
+		if got := settleAsSet(c.in, set); got != c.want {
+			t.Errorf("settleAsSet(%q)\n got %q\nwant %q", c.in, got, c.want)
+		}
+	}
+	if in := "+ [2 of 3] web - took <T>\n+ [3 of 3] @mono/lib - took <T>"; settleAsSet(in, nil) != in {
+		t.Error("with no set the lines keep their order")
+	}
 }
 
 // The scrub turns each machine- or run-dependent value into its placeholder, and leaves the

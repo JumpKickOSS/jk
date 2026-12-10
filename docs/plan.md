@@ -3705,7 +3705,9 @@ Java pack; `jk pack install`, `jk self update` and `-v`. The same runs' `-O json
 asserted by field beside each golden (`jsonlRecords`), not pinned byte for byte (every added field
 churned them). One scrub (`scrubOutput`) removes times, sizes, paths, ports, hashes, pids and
 dates; a golden changes only with `-update-output-goldens`, a run that always fails and is refused
-under CI.
+under CI. Members' settle lines print in the order they finish, so a golden names the members the
+product fixes no order between (`anyOrder`: web builds and tests on lib's build, not lib's tests)
+and holds their lines as a set, counters in place and names sorted.
 `TestJavaQuietPassingBuild` builds a Java project with `[java.image]`, a test JDK, a lock written
 and a loopback registry answering 429 with a one-second Retry-After that jkd waits out: ANSI and
 plain print the Build line alone (beside the JVM's `Picked up JAVA_TOOL_OPTIONS` line, JK-JC8XN), `jk-results.md` and `-O jsonl` name the `java:test-jdk` diagnostic, the lock note and the
