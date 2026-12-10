@@ -394,8 +394,10 @@ PC: OpenSSH's server enforces Windows' redirection trust and every process of an
 it, the unelevated jkd an elevated jk starts there included, which may then follow only the
 junctions an administrator made, so its own npm's workspace links fail it; a desktop terminal's
 processes, elevated or not, do not enforce it, and a jkd started from one serves the ssh login's
-builds. What an elevated process makes belongs to BUILTIN\Administrators, which git refuses to an
-unelevated process. Neither cause can go without making jkd elevated, switching the mitigation off
+builds. What an elevated terminal or ssh login of a UAC desktop makes belongs to
+BUILTIN\Administrators, its token's default owner, which git refuses to an unelevated process; a
+hosted runner's elevated token makes what it makes the user's, which git reads (the tests give a
+repository to Administrators there to hold the refusal in every elevated shape). Neither cause can go without making jkd elevated, switching the mitigation off
 in it or trusting Administrators' repositories where git and jk's transport do not, so jk says
 why: a failed step whose input trees hold a junction jkd may not follow gets a
 `core:untrusted-junction` warning (remedy: `jk daemon stop`, then jk from a desktop terminal), also

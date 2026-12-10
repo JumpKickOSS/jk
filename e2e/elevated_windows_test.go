@@ -4,11 +4,14 @@ package e2e
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -74,15 +77,18 @@ func TestElevatedSSHJunctionWarning(t *testing.T) {
 	}
 }
 
-// TestElevatedRepositoryRefusal: a repository an elevated terminal made belongs to
-// BUILTIN\Administrators, and git refuses it to the unelevated jkd an elevated jk starts
-// ("detected dubious ownership"). jk selective resolve --since and MCP's affected_tests then say
-// so with the remedy whole (icacls /setowner from an elevated terminal), not "no git repository";
-// after that remedy the change is read. Skips unelevated (a hosted runner), where the repository
-// is the user's: TestHousekeepingVerbs holds it.
+// TestElevatedRepositoryRefusal: a repository an elevated terminal of a UAC desktop (or an
+// elevated ssh login) made belongs to BUILTIN\Administrators, its token's default owner, and git
+// refuses it to the unelevated jkd an elevated jk starts ("detected dubious ownership"). jk
+// selective resolve --since and MCP's affected_tests then say so with the remedy whole (icacls
+// /setowner from an elevated terminal), not "no git repository"; after that remedy the change is
+// read. Where this elevated process's default owner is the user (a hosted runner) the repository
+// it makes is the user's, which jkd reads as it is; the test then gives it to Administrators, as
+// such a terminal would have made it, and goes on. Skips unelevated, where nothing is made as an
+// administrator: TestHousekeepingVerbs holds that repository.
 func TestElevatedRepositoryRefusal(t *testing.T) {
 	if !osfile.IsElevated() {
-		t.Skip("needs an elevated session: what it makes belongs to BUILTIN\\Administrators")
+		t.Skip("needs an elevated session: an unelevated one makes nothing as an administrator")
 	}
 	gitExe, err := exec.LookPath("git")
 	if err != nil {
@@ -105,6 +111,13 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 	git("add", ".")
 	git("commit", "-q", "-m", "base")
 	writeFile(t, filepath.Join(dir, "a.txt"), "b\n")
+	if !ownedByAdministrators(t, dir) {
+		if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) {
+			t.Fatalf("a repository this elevated process made as the user: %s", r)
+		}
+		t.Log("this elevated process makes what is the user's; the repository is given to BUILTIN\\Administrators as a UAC elevated terminal makes it")
+		giveToAdministrators(t, dir)
+	}
 
 	want := []string{"dubious ownership", dir + ` belongs to BUILTIN\Administrators`, "jkd runs unelevated",
 		`make it yours from an elevated terminal: icacls "` + dir + `" /setowner "`, "/t /c /q; or name the changed files with --files"}
@@ -133,6 +146,38 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 	}
 	if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) {
 		t.Errorf("after the remedy: %s", r)
+	}
+}
+
+// ownedByAdministrators reports whether path belongs to BUILTIN\Administrators.
+func ownedByAdministrators(t *testing.T, path string) bool {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return owner.IsWellKnown(windows.WinBuiltinAdministratorsSid)
+}
+
+// giveToAdministrators makes BUILTIN\Administrators the owner of root and everything under it.
+func giveToAdministrators(t *testing.T, root string) {
+	t.Helper()
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, admins, nil, nil, nil)
+	})
+	if err != nil {
+		t.Fatalf("give %s to BUILTIN\\Administrators: %v", root, err)
 	}
 }
 
