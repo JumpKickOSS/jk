@@ -3130,7 +3130,7 @@ want checks
 
 case the dashboard only
 file web/static/app.js
-want checks windows
+want assemble checks longtmp windows
 
 case the Java tree only
 file packs/java/jvm/server/pack-host/src/main/java/build/jumpkick/pack/host/Main.java

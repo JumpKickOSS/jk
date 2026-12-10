@@ -15,8 +15,9 @@
 #   docs/**, a *.md at the top          checks (its unit tests replay from Go's test cache but for
 #                                       those that read the changed file, CHANGELOG.md's version
 #                                       test among them; the tracked-paths and notices checks)
-#   web/**                              checks windows (the dashboard's node suites; the packages that
-#                                       embed it: web, internal/httpapi, internal/front)
+#   web/**                              assemble checks longtmp windows (the dashboard's node suites; the
+#                                       packages that embed it: web, internal/httpapi, internal/front,
+#                                       and through the daemon cmd/jk, which longtmp tests)
 #   packs/java/jvm/**                   assemble guard checks suites longtmp selfhost packtests
 #   packs/java/javatest/*.go            assemble checks suites longtmp windows (as below, and its
 #                                       tests run on Windows)
@@ -44,7 +45,7 @@
 # the gate runs it in place of selfhost, whose legs it runs too) is also needed by a change to the
 # product code on the self-host build's hot path, matched before the map above. What the timed
 # steps run, from a jk command to the compiled classes:
-#   cmd/jk, cmd/jkd                      the client every step starts, the daemon
+#   cmd/jk, internal/daemoncmd           the client every step starts, the daemon
 #   internal/rpc, internal/transport     the socket between them, and the pack host's wire
 #   internal/daemon                      sessions, the job and its events
 #   internal/pipeline, internal/workspace  the workspace, members and plan, the plan cache (no-op)
@@ -78,7 +79,7 @@ why() { local v=why_$1; printf '%s' "${!v:-}"; }
 hot() {
   case "$1" in
   */testdata/* | *_test.go | packs/java/jvm/*/src/test/*) return 1 ;;
-  cmd/jk/* | cmd/jkd/* | internal/rpc/* | internal/transport/* | internal/daemon/* | internal/pipeline/* | \
+  cmd/jk/* | internal/daemoncmd/* | internal/rpc/* | internal/transport/* | internal/daemon/* | internal/pipeline/* | \
     internal/workspace/* | internal/pack/* | internal/sched/* | internal/proc/* | internal/action/* | \
     internal/cas/* | internal/fstamp/* | internal/journal/*) [[ $1 == *.go ]] ;;
   packs/java/jvm/server/pack-host/src/main/* | packs/java/jvm/server/engine/src/main/* | \
@@ -109,7 +110,7 @@ while IFS= read -r path; do
     continue
   fi
   case "$path" in
-  web/*) need checks windows ;;
+  web/*) need assemble checks longtmp windows ;;
   packs/java/jvm/*) need assemble guard checks suites longtmp selfhost packtests ;;
   packs/java/javatest/*.go) need assemble checks suites longtmp windows ;;
   packs/java/*.go) need assemble checks suites longtmp ;;

@@ -303,7 +303,7 @@ changed file; `web/` → `checks` and `windows`; the Java tree → everything bu
 under `internal/`, `cmd/`, `protocol/` and the hosted packs → everything but `guard` and
 `packtests`; `e2e/` → everything but those and `windows`; a path the map does not name, `go.mod`,
 or the gate itself → everything; a stage that runs against the pack brings `assemble`). Product
-code on the self-host build's hot path (`cmd/jk`, `cmd/jkd`, the daemon, pipeline, workspace, pack,
+code on the self-host build's hot path (`cmd/jk`, `internal/daemoncmd`, the daemon, pipeline, workspace, pack,
 scheduler, process, action, store, file-stamp, journal, rpc and transport packages, the Java pack
 host and the modules it compiles with, and the tree's `jk.toml` and lock; not their tests; the list
 and why in `affected.sh`) also brings `perf`, which runs in place of `selfhost`. The gate
