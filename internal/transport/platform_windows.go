@@ -19,6 +19,9 @@ import (
 
 const defaultTransport = transportTCP
 
+// lastSocketBase is empty: Windows has no short fixed directory for the (opt-in) unix transport.
+const lastSocketBase = ""
+
 // tryLock takes an exclusive lock on path without blocking. ok is false when another process
 // holds it.
 func tryLock(path string) (f *os.File, ok bool, err error) {

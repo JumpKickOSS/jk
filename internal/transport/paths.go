@@ -3,6 +3,7 @@ package transport
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,27 +64,65 @@ func Paths(home string) DaemonPaths {
 
 		HTTPToken: filepath.Join(dir, "jkd.http-token"),
 	}
-	if len(p.Socket) > socketPathLimit() {
-		p.Socket = filepath.Join(shortSocketRoot(), shortName(dir)+".sock")
+	if limit := socketPathLimit(runtime.GOOS); len(p.Socket) > limit {
+		p.Socket = shortSocket(dir, os.Getenv("XDG_RUNTIME_DIR"), os.TempDir(), lastSocketBase, limit)
 	}
 	return p
 }
 
-// socketPathLimit is the longest socket path the OS binds, in bytes, without the trailing NUL.
-func socketPathLimit() int {
-	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+// socketPathLimit is the longest socket path goos binds, in bytes: sun_path less its trailing NUL
+// (108 bytes on Linux, 104 on macOS and the BSDs).
+func socketPathLimit(goos string) int {
+	switch goos {
+	case "darwin", "ios", "freebsd", "netbsd", "openbsd", "dragonfly":
 		return 103
 	}
 	return 107
 }
 
-// shortSocketRoot is <runtime>/jk-<uid>: $XDG_RUNTIME_DIR when set, else the temp directory.
-func shortSocketRoot() string {
-	base := os.Getenv("XDG_RUNTIME_DIR")
-	if base == "" {
-		base = os.TempDir()
+// shortSocket is where the socket of the daemon directory dir goes when <dir>/jkd.sock is over
+// limit: jk-<uid>/<hash of dir>.sock under the first of runtimeDir ($XDG_RUNTIME_DIR), tempDir
+// (the temp directory) and last (/tmp on Unix) under which it fits. It reads only its arguments,
+// so the daemon and a client that see the same environment pick the same path. When none fits it
+// returns <dir>/jkd.sock, which Listen and Dial refuse with checkSocketPath's error.
+func shortSocket(dir, runtimeDir, tempDir, last string, limit int) string {
+	name := filepath.Join("jk-"+userTag(), shortName(dir)+".sock")
+	for _, base := range []string{runtimeDir, tempDir, last} {
+		if base == "" {
+			continue
+		}
+		if s := filepath.Join(base, name); len(s) <= limit {
+			return s
+		}
 	}
-	return filepath.Join(base, "jk-"+userTag())
+	return filepath.Join(dir, "jkd.sock")
+}
+
+// socketRemedy is how a person gets a socket path that fits and a socket directory only they own.
+const socketRemedy = "set XDG_RUNTIME_DIR to a short directory only you can write, " +
+	"or use a shorter JK_HOME"
+
+// checkSocketPath fails, naming the path, the limit and the remedy, when p's socket is too long
+// to bind or connect to.
+func checkSocketPath(p DaemonPaths) error {
+	limit := socketPathLimit(runtime.GOOS)
+	if len(p.Socket) <= limit {
+		return nil
+	}
+	where := "$XDG_RUNTIME_DIR or the temp directory"
+	if lastSocketBase != "" {
+		where = "$XDG_RUNTIME_DIR, the temp directory or " + lastSocketBase
+	}
+	return fmt.Errorf("transport: the socket path %s is %d bytes, over this system's limit of %d, "+
+		"and none fits under %s either: %s", p.Socket, len(p.Socket), limit, where, socketRemedy)
+}
+
+// socketDirError is the failure of p's short socket directory, where the socket moved
+// because the home's own path is too long.
+func socketDirError(p DaemonPaths, err error) error {
+	return fmt.Errorf("transport: socket directory: %w (the socket is there because %s is over this "+
+		"system's limit of %d bytes for a socket path): %s",
+		err, filepath.Join(p.Dir, "jkd.sock"), socketPathLimit(runtime.GOOS), socketRemedy)
 }
 
 func userTag() string {

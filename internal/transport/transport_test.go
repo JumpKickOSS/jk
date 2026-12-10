@@ -47,7 +47,7 @@ func TestPaths(t *testing.T) {
 			if got := filepath.Dir(p.Socket) == p.Dir; got != tt.wantInHome {
 				t.Fatalf("socket %s, in daemon dir = %v", p.Socket, got)
 			}
-			if len(p.Socket) > socketPathLimit() {
+			if len(p.Socket) > socketPathLimit(runtime.GOOS) {
 				t.Fatalf("socket path %d bytes", len(p.Socket))
 			}
 			if Paths(tt.home) != p {
@@ -57,6 +57,101 @@ func TestPaths(t *testing.T) {
 	}
 	if Paths(long).Socket == Paths(long+"x").Socket {
 		t.Fatal("two homes share a short socket")
+	}
+}
+
+// The short socket's place is a pure function of the daemon directory and the environment: the
+// first of $XDG_RUNTIME_DIR, the temp directory and /tmp under which jk-<uid>/<hash>.sock fits the
+// OS limit (107 bytes on Linux, 103 on macOS), else the home's own path, which Listen and Dial
+// refuse.
+func TestShortSocket(t *testing.T) {
+	dir := "/home/someone/" + strings.Repeat("d", 100) + "/daemon"
+	tail := filepath.Join("jk-"+userTag(), shortName(dir)+".sock")
+	// base returns a directory whose socket path is exactly limit+over bytes long.
+	base := func(limit, over int) string {
+		n := limit + over - len(tail) - 1 - len("/r")
+		return "/r" + strings.Repeat("x", n)
+	}
+	const linux, darwin = 107, 103
+	tests := []struct {
+		name                      string
+		runtimeDir, tempDir, last string
+		limit                     int
+		want                      string // the base the socket goes under; "" for the home's own path
+	}{
+		{"runtime directory first", "/run/user/1000", "/var/tmp/t", "/tmp", linux, "/run/user/1000"},
+		{"no runtime directory: the temp directory", "", "/var/tmp/t", "/tmp", linux, "/var/tmp/t"},
+		{"runtime directory exactly at the limit", base(linux, 0), "/var/tmp/t", "/tmp", linux, base(linux, 0)},
+		{"runtime directory one byte over: the temp directory", base(linux, 1), "/var/tmp/t", "/tmp", linux, "/var/tmp/t"},
+		{"long temp directory, no runtime directory: /tmp", "", base(linux, 1), "/tmp", linux, "/tmp"},
+		{"long temp directory and runtime directory: /tmp", base(linux, 1), base(linux, 20), "/tmp", linux, "/tmp"},
+		{"temp directory exactly at the limit", "", base(linux, 0), "/tmp", linux, base(linux, 0)},
+		{"macOS: fits Linux, not macOS's 103", "", base(linux, 0), "/tmp", darwin, "/tmp"},
+		{"macOS: temp directory exactly at 103", "", base(darwin, 0), "/tmp", darwin, base(darwin, 0)},
+		{"macOS: runtime directory one byte over", base(darwin, 1), "/private/var/folders/t", "/tmp", darwin, "/private/var/folders/t"},
+		{"nothing fits and no last resort", "", base(linux, 1), "", linux, ""},
+		{"nothing fits at all", base(darwin, 5), base(darwin, 1), base(darwin, 2), darwin, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := shortSocket(dir, tt.runtimeDir, tt.tempDir, tt.last, tt.limit)
+			want := filepath.Join(dir, "jkd.sock")
+			if tt.want != "" {
+				want = filepath.Join(tt.want, tail)
+				if len(want) > tt.limit {
+					t.Fatalf("case is wrong: %s is %d bytes, over %d", want, len(want), tt.limit)
+				}
+			}
+			if got != want {
+				t.Fatalf("got %s (%d bytes), want %s", got, len(got), want)
+			}
+			if again := shortSocket(dir, tt.runtimeDir, tt.tempDir, tt.last, tt.limit); again != got {
+				t.Fatalf("not deterministic: %s then %s", got, again)
+			}
+			if tt.want != "" && shortSocket(dir+"x", tt.runtimeDir, tt.tempDir, tt.last, tt.limit) == got {
+				t.Fatal("two daemon directories share a short socket")
+			}
+		})
+	}
+}
+
+func TestSocketPathLimit(t *testing.T) {
+	for goos, want := range map[string]int{"linux": 107, "darwin": 103, "ios": 103, "freebsd": 103, "windows": 107} {
+		if got := socketPathLimit(goos); got != want {
+			t.Errorf("%s: %d, want %d", goos, got, want)
+		}
+	}
+}
+
+// With no place short enough, Listen and Dial refuse the socket in one error that names the path,
+// the limit and the remedy.
+func TestSocketTooLong(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix socket transport on Windows")
+	}
+	home := filepath.Join(t.TempDir(), strings.Repeat("h", 110))
+	p := Paths(home)
+	if err := checkSocketPath(p); err != nil {
+		t.Fatalf("Paths chose a socket that does not fit: %v", err)
+	}
+	p.Socket = filepath.Join(p.Dir, "jkd.sock")
+	err := checkSocketPath(p)
+	if err == nil {
+		t.Fatal("a socket path over the limit passed")
+	}
+	limit := strconv.Itoa(socketPathLimit(runtime.GOOS))
+	wants := []string{p.Socket, strconv.Itoa(len(p.Socket)) + " bytes", "limit of " + limit, "XDG_RUNTIME_DIR", "JK_HOME"}
+	for _, want := range wants {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+	l := &listener{paths: p, kind: transportUnix}
+	if berr := l.bind(); berr == nil || berr.Error() != err.Error() {
+		t.Errorf("bind: %v", berr)
+	}
+	if _, cerr := rawConnect(context.Background(), p, transportUnix); cerr == nil || cerr.Error() != err.Error() {
+		t.Errorf("connect: %v", cerr)
 	}
 }
 
@@ -159,25 +254,23 @@ func TestStaleSocketRecovery(t *testing.T) {
 	}
 }
 
-// A long home's socket lies under $XDG_RUNTIME_DIR (or the temp directory) in jk-<uid>, which
-// another user could have made first and listen in: the client refuses that directory when it is
-// open to others, before it connects (and so before it sends its environment).
+// A long home's socket lies in jk-<uid> under $XDG_RUNTIME_DIR (or the temp directory, or /tmp),
+// which another user could have made first and listen in: the client refuses that directory when
+// it is open to others, before it connects (and so before it sends its environment), and says how
+// to get one of its own. The runtime directory is short whatever TMPDIR is (shortTempDir).
 func TestDialRefusesAnOpenShortSocketDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no Unix socket transport on Windows")
 	}
-	runtimeDir, err := os.MkdirTemp("", "jkrt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(runtimeDir) })
+	runtimeDir := shortTempDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	home := filepath.Join(t.TempDir(), strings.Repeat("h", 110))
 	p := Paths(home)
-	if filepath.Dir(p.Socket) == p.Dir {
-		t.Fatalf("socket %s not moved to the short root", p.Socket)
-	}
 	short := filepath.Dir(p.Socket)
+	// The directory opened below must be this test's own, never a shared jk-<uid>.
+	if filepath.Dir(short) != runtimeDir {
+		t.Fatalf("socket %s not under the runtime directory %s", p.Socket, runtimeDir)
+	}
 	// Someone else's stand-in: the directory open to all, a listener answering on the socket.
 	if err := os.MkdirAll(short, 0o700); err != nil {
 		t.Fatal(err)
@@ -200,7 +293,8 @@ func TestDialRefusesAnOpenShortSocketDir(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_, err = Connect(ctx, home, transportUnix)
-	if err == nil || !strings.Contains(err.Error(), "open to other users") {
+	if err == nil || !strings.Contains(err.Error(), "open to other users") ||
+		!strings.Contains(err.Error(), socketRemedy) {
 		t.Fatalf("connect through an open socket directory: %v", err)
 	}
 	select {
@@ -217,6 +311,22 @@ func TestDialRefusesAnOpenShortSocketDir(t *testing.T) {
 		t.Fatalf("connect through a private socket directory: %v", err)
 	}
 	c.Close()
+}
+
+// shortTempDir is a new directory short enough to hold a socket two levels down whatever TMPDIR is:
+// under the temp directory when that is short, else under /tmp. It is removed when the test ends.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	base := ""
+	if len(os.TempDir()) > 40 {
+		base = "/tmp"
+	}
+	dir, err := os.MkdirTemp(base, "jkrt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
 }
 
 func TestListenRefusesNonSocket(t *testing.T) {

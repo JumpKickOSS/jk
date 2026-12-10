@@ -7,9 +7,12 @@
 // election lock, the pid file, the log, and on the TCP transport the endpoint file (the bound
 // loopback address) and the token. The home is $JK_HOME, else ~/.jk. When the socket's path would
 // exceed the OS limit on sun_path (107 bytes on Linux, 103 on macOS), it moves to
-// <runtime>/jk-<uid>/<hash>.sock, where runtime is $XDG_RUNTIME_DIR or the system temp directory and
-// hash names the daemon directory; both sides compute the same path, and the parent is checked to
-// be this user's 0700 directory before use.
+// <base>/jk-<uid>/<hash>.sock, where hash names the daemon directory and base is the first of
+// $XDG_RUNTIME_DIR, the system temp directory and /tmp under which that path fits. The choice reads
+// only the environment, so both sides compute the same path; the parent is made (by the daemon) or
+// checked (by the client) to be this user's 0700 directory, and refused when another user owns it
+// or can open it. When no base fits, Listen and Dial fail naming the path, the limit and the
+// remedy.
 //
 // # Transports
 //

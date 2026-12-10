@@ -116,9 +116,12 @@ func (l *listener) bind() error {
 	}
 	switch l.kind {
 	case transportUnix:
+		if err := checkSocketPath(p); err != nil {
+			return err
+		}
 		if filepath.Dir(p.Socket) != p.Dir {
 			if err := ensurePrivateDir(filepath.Dir(p.Socket)); err != nil {
-				return fmt.Errorf("transport: socket directory: %w", err)
+				return socketDirError(p, err)
 			}
 		}
 		if fi, err := os.Lstat(p.Socket); err == nil {

@@ -192,13 +192,16 @@ func Connect(ctx context.Context, home, transport string) (net.Conn, error) {
 func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, error) {
 	var d net.Dialer
 	if kind == transportUnix {
-		// A socket outside the home (a long home's short link under $XDG_RUNTIME_DIR or the temp
-		// directory) lies in a directory another user may have made first: answering this client
-		// would hand them its environment and its questions. The daemon refuses such a directory
-		// when it binds; the client refuses it before it connects.
+		if err := checkSocketPath(p); err != nil {
+			return nil, err
+		}
+		// A socket outside the home (a long home's short link under $XDG_RUNTIME_DIR, the temp
+		// directory or /tmp) lies in a directory another user may have made first: answering this
+		// client would hand them its environment and its questions. The daemon refuses such a
+		// directory when it binds; the client refuses it before it connects.
 		if dir := filepath.Dir(p.Socket); dir != p.Dir {
 			if err := checkPrivateDir(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, fmt.Errorf("transport: socket directory: %w", err)
+				return nil, socketDirError(p, err)
 			}
 			if err := ownedByMe(p.Socket); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return nil, fmt.Errorf("transport: socket: %w", err)

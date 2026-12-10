@@ -14,6 +14,11 @@ import (
 
 const defaultTransport = transportUnix
 
+// lastSocketBase is the short directory a socket goes under when $XDG_RUNTIME_DIR and the temp
+// directory are missing or too long: jk-<uid> in it is made owner-only and refused if another user
+// has it.
+const lastSocketBase = "/tmp"
+
 // tryLock takes an exclusive advisory lock on path without blocking. ok is false when another
 // process (or another open file in this one) holds it.
 func tryLock(path string) (f *os.File, ok bool, err error) {

@@ -6,6 +6,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- A jk home too long for its own daemon socket no longer breaks jk on a machine with a long temp directory and no `$XDG_RUNTIME_DIR` (a container, a CI runner): the socket goes in `jk-<uid>` under the first of `$XDG_RUNTIME_DIR`, the temp directory and `/tmp` where its path fits the OS limit (107 bytes on Linux, 103 on macOS), where jk said "connect: invalid argument". When nothing fits, or that directory is someone else's or open to others, the error names the path, the limit and the remedy (JK-XMR42).
 - A toolchain install of 16 files or fewer makes its tree durable file by file (about 40 ms) rather than flushing the whole filesystem with syncfs (30 to 580 ms on a busy machine, and a flush of every process's pending writes); larger trees keep the one syncfs on Linux. A caller waiting for another's install of the same toolchain takes over the moment it is done (a blocking file lock), no longer up to 250 ms later at its next poll.
 - Finding the workspace from a directory stats the few names it asks about in each ancestor instead of listing it: under `/var/tmp` (15,000 entries) that took 16 ms, now 0.04 ms. When a pack places projects by a glob, the ancestors are still listed.
 - jkd's log ends the `AGENTS.md` refresh after each build job with one `AGENTS.md refresh ended` line naming the job and what it did (updated, unchanged, no section, no workspace).
