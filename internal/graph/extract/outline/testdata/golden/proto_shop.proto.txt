@@ -1,0 +1,19 @@
+schema
+decl package acme.shop.v1 2-2
+decl message Order 7-18
+decl field Order/id 8-8
+decl field Order/items 9-9
+decl field Order/labels 10-10
+decl message Order/Item 11-13
+decl field Order/Item/sku 12-12
+decl oneof Order/payment 14-17
+decl field Order/payment/card 15-15
+decl field Order/payment/iban 16-16
+decl enum Status 20-23
+decl value Status/STATUS_UNSPECIFIED 21-21
+decl value Status/STATUS_OPEN 22-22
+decl service Orders 25-30
+decl rpc Orders/GetOrder 26-26
+decl rpc Orders/Watch 27-29
+file /google/protobuf/timestamp.proto 3:9 from file
+file /acme/common.proto 4:9 from file

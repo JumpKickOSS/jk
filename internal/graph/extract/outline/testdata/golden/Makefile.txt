@@ -1,0 +1,16 @@
+build
+decl variable GO 1-1
+decl variable VERSION 2-2
+decl target all 6-6
+decl target build 8-10
+decl command build/$(GO) build -o bin/shop ./cmd/shop 9-9
+decl command build/./scripts/stamp.sh $(VERSION) $(SHOP_TOKEN) 10-10
+decl target test 12-13
+decl command test/$(GO) test ./... 13-13
+decl target lint 15-16
+decl target fmt 15-16
+decl command lint/golangci-lint run 16-16
+file common.mk 3:9 from file
+file cmd/shop 9:25 from build/$(GO) build -o bin/shop ./cmd/shop
+file scripts/stamp.sh 10:1 from build/./scripts/stamp.sh $(VERSION) $(SHOP_TOKEN)
+env? SHOP_TOKEN 10 from build

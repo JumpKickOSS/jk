@@ -36,6 +36,14 @@ const (
 	reasonTooBig  = "over the size bound"
 )
 
+// forgeDirs are the hidden directories a walk enters: a forge's workflows, templates and owners
+// live there, and the outline tier reads them.
+var forgeDirs = map[string]bool{".github": true, ".gitlab": true}
+
+// hidden reports whether a walk leaves the directory named name out: a dot directory but a
+// forge's.
+func hidden(name string) bool { return strings.HasPrefix(name, ".") && !forgeDirs[name] }
+
 // walkOpts are what a walk leaves out besides hidden directories and .gitignore'd paths.
 type walkOpts struct {
 	// state is an absolute directory never walked (the state directory when it lies inside the
@@ -47,7 +55,7 @@ type walkOpts struct {
 }
 
 // walk lists the regular files under root (workspace-relative slash paths) that the ignore
-// rules keep: no hidden directory, not the root's OutputDir, no directory a pack names
+// rules keep: no hidden directory (but a forge's, forgeDirs), not the root's OutputDir, no directory a pack names
 // (o.packSkip), nothing a .gitignore names (the root's, .git/info/exclude, and every nested
 // one, each relative to its directory, deeper files and later lines overriding, negations
 // included), no symbolic link, nothing over MaxFileBytes, nothing under o.state. It also returns
@@ -83,7 +91,7 @@ func walk(root string, o walkOpts) (map[string]entry, []skipped, error) {
 				}
 				return nil
 			}
-			if strings.HasPrefix(name, ".") || p == o.state || rel == OutputDir || o.packSkip != nil && o.packSkip(rel, name) {
+			if hidden(name) || p == o.state || rel == OutputDir || o.packSkip != nil && o.packSkip(rel, name) {
 				return filepath.SkipDir
 			}
 			if ign.match(rel, true) {
@@ -164,7 +172,7 @@ func unreadOf(root string, left []skipped, claimed func(string) bool, scan func(
 			}
 			rel := filepath.ToSlash(r)
 			if d.IsDir() {
-				if rel != sk.path && (strings.HasPrefix(d.Name(), ".") || p == o.state || o.packSkip != nil && o.packSkip(rel, d.Name())) {
+				if rel != sk.path && (hidden(d.Name()) || p == o.state || o.packSkip != nil && o.packSkip(rel, d.Name())) {
 					return filepath.SkipDir
 				}
 				return nil

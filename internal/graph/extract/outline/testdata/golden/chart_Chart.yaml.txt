@@ -1,0 +1,3 @@
+chart
+decl chart shop 1-8
+decl dependency shop/postgresql 6-8

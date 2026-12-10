@@ -28,6 +28,13 @@ func TestAnchorKeys(t *testing.T) {
 		{"port", "08080/tcp", "port:8080"},
 		{"port", "0", "port:0"},
 		{"ci.job", "  build  ", "ci.job:build"},
+		{"image", "nginx:1.25", "image:nginx"},
+		{"image", "docker.io/library/nginx@sha256:abc", "image:nginx"},
+		{"image", "ghcr.io/Acme/shop:2.0", "image:ghcr.io/acme/shop"},
+		{"image", "localhost:5000/shop", "image:localhost:5000/shop"},
+		{"image", "localhost:5000/shop:1", "image:localhost:5000/shop"},
+		{"service", "Postgres", "service:postgres"},
+		{"job", " build ", "job:build"},
 	}
 	for _, tt := range tests {
 		got, err := AnchorID(tt.kind, tt.name)

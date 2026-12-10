@@ -1,0 +1,6 @@
+config
+decl group shop 2-5
+decl key shop/name 2-2
+decl key shop/max-items 3-3
+decl key shop/greeting 4-5
+decl key timeout 6-6

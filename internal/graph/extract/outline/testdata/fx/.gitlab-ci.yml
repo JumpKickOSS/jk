@@ -1,0 +1,17 @@
+stages: [build, test]
+image: golang:1.24
+.base:
+  before_script:
+    - go version
+build:
+  stage: build
+  extends: .base
+  script:
+    - make all
+    - ./scripts/package.sh
+test:
+  stage: test
+  needs: ["build"]
+  services:
+    - name: postgres:16
+  script: go test ./...

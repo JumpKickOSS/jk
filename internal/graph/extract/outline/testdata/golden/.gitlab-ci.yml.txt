@@ -1,0 +1,19 @@
+workflow
+decl stages stages 1-1
+decl image golang:1.24 2-2
+decl template .base 3-5
+decl command .base/go version 5-5
+decl job build 6-11
+decl command build/make all 10-10
+decl command build/./scripts/package.sh 11-11
+decl job test 12-17
+decl image test/postgres:16 16-16
+decl command test/go test ./... 17-17
+anchor image uses golang:1.24 2:8 from golang:1.24
+anchor job defines .base 3:1 from .base
+anchor job defines build 6:1 from build
+anchor job uses .base 8:12 from build
+anchor job defines test 12:1 from test
+anchor job uses build 14:12 from test
+anchor image uses postgres:16 16:13 from test/postgres:16
+file /scripts/package.sh 11:7 from build/./scripts/package.sh

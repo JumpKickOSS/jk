@@ -1,0 +1,8 @@
+# Owners
+*       @acme/core
+/docs/  @acme/docs
+Makefile @acme/build
+
+[Infra]
+/infra/main.tf @acme/ops
+*.tf @acme/ops

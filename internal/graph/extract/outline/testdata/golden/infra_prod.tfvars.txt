@@ -1,0 +1,3 @@
+infrastructure
+decl attribute region 1-1
+decl attribute replicas 2-2

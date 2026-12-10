@@ -39,6 +39,8 @@ func TestParseHelper(t *testing.T) {
 	t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "1")
 	files := deltaTree(400)
 	files["conf/app.yml"] = "port: 8080\n"
+	// fragments counts conf/app.yml twice: the env and config scanner reads it, and the outline.
+	fragments := int64(len(files) + 1)
 	for _, withStore := range []bool{false, true} {
 		t.Run(fmt.Sprintf("store=%v", withStore), func(t *testing.T) {
 			root := t.TempDir()
@@ -55,8 +57,8 @@ func TestParseHelper(t *testing.T) {
 			t.Cleanup(func() { s.Close() })
 			v := mustGraph(t, s, root)
 			st := mustStatus(t, s, root)
-			if st.Extracted != 0 || st.CacheHits != int64(st.Files) || st.Files != len(files) {
-				t.Errorf("with the helper: %d parsed here, %d from the cache, %d files (want 0, all, %d)", st.Extracted, st.CacheHits, st.Files, len(files))
+			if st.Extracted != 0 || st.CacheHits != fragments || st.Files != len(files) {
+				t.Errorf("with the helper: %d parsed here, %d from the cache, %d files (want 0, %d, %d)", st.Extracted, st.CacheHits, st.Files, fragments, len(files))
 			}
 			if !sameContents(v.Graph, want) {
 				t.Fatal("the graph linked from the helper's fragments differs")
@@ -91,8 +93,8 @@ func TestParseHelper(t *testing.T) {
 		t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "0") // the binary runs no test and exits at once
 		t.Cleanup(func() { s.Close() })
 		v := mustGraph(t, s, root)
-		if st := mustStatus(t, s, root); st.Extracted != int64(len(files)) {
-			t.Errorf("after a failed helper this process parsed %d files, want %d", st.Extracted, len(files))
+		if st := mustStatus(t, s, root); st.Extracted != fragments {
+			t.Errorf("after a failed helper this process parsed %d fragments, want %d", st.Extracted, fragments)
 		}
 		if !sameContents(v.Graph, want) {
 			t.Fatal("the graph after a failed helper differs")

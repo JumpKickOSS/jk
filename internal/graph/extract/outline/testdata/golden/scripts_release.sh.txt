@@ -1,0 +1,9 @@
+shell
+decl function build 6-12
+decl function publish 14-16
+file scripts/lib.sh 3:3 from file
+file /scripts/lib.sh 3:3 from file
+file cmd/shop 8:44 from build
+file /cmd/shop 8:44 from build
+file scripts/upload.sh 15:3 from publish
+file /scripts/upload.sh 15:3 from publish

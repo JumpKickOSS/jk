@@ -1,0 +1,7 @@
+forge
+decl key name 1-1
+decl key description 2-2
+decl key labels 3-3
+decl key body 4-10
+decl item body/what 5-8
+decl item body/version 9-10

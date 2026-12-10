@@ -1744,7 +1744,7 @@ func (r AnchorsResult) Text(budget int) string {
 		return fmt.Sprintf("No file %s in the graph.", r.Path)
 	}
 	if len(r.Rows) == 0 {
-		return fmt.Sprintf("No anchor in %s: no route, SQL table or column, config key or environment variable is named there.", r.Path)
+		return fmt.Sprintf("No anchor in %s: no route, SQL table or column, config key, environment variable, port, image, service or CI job is named there.", r.Path)
 	}
 	lines := []string{fmt.Sprintf("%s: %s, each with the other places that name it:", r.Path, count(len(r.Rows), "anchor"))}
 	for _, row := range r.Rows {

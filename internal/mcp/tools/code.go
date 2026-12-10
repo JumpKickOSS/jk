@@ -109,7 +109,7 @@ func withNote(text string, v GraphView, c *graph.Coverage) mcp.Result {
 
 const usagesDescription = "Who calls Type.method or uses a field, type or anchor, at file:line, and if that is complete. transitive=true: all that reach it. Call it before any search."
 
-const addressDescription = "Type.method, Type.field, Type, a symbol id, file:<path> (the anchors it names), or an anchor, whose answer adds the uses no compiler checks (scripts, SQL, YAML, front end): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key; route:* lists a kind's."
+const addressDescription = "Type.method, Type.field, Type, a symbol id, file:<path> (the anchors it names), or an anchor, adding the uses no compiler checks (scripts, SQL, YAML, CI): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key, image:repo, port:N, job:j; route:* lists a kind's."
 
 func (s *Set) usagesTool() mcp.Tool {
 	spec := mcp.Spec{Name: "usages", Description: usagesDescription, ReadOnly: true,

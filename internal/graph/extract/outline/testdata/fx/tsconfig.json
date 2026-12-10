@@ -1,0 +1,8 @@
+{
+  // compiler settings
+  "compilerOptions": {
+    "target": "es2022", /* modern */
+    "paths": {"@/*": ["src/*"]}
+  },
+  "include": ["src"]
+}

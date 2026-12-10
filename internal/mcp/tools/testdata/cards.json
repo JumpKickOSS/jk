@@ -592,7 +592,7 @@
         "properties": {
           "address": {
             "type": "string",
-            "description": "Type.method, Type.field, Type, a symbol id, file:<path> (the anchors it names), or an anchor, whose answer adds the uses no compiler checks (scripts, SQL, YAML, front end): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key; route:* lists a kind's."
+            "description": "Type.method, Type.field, Type, a symbol id, file:<path> (the anchors it names), or an anchor, adding the uses no compiler checks (scripts, SQL, YAML, CI): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key, image:repo, port:N, job:j; route:* lists a kind's."
           },
           "transitive": {
             "type": "boolean"

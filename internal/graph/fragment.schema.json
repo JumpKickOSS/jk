@@ -74,7 +74,7 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9.-]*$",
       "not": { "const": "file" },
-      "description": "Open. Keyed kinds: config, env, route, table, column, port, json, bean."
+      "description": "Open. Keyed kinds: config, env, route, table, column, port, json, bean, image, service, job."
     },
     "Decl": {
       "type": "object",

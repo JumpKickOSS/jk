@@ -1,0 +1,15 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Shop API", "version": "1"},
+  "paths": {
+    "/orders/{id}": {
+      "get": {"operationId": "getOrder", "summary": "One order"},
+      "delete": {"operationId": "deleteOrder"}
+    }
+  },
+  "components": {
+    "schemas": {
+      "Order": {"type": "object"}
+    }
+  }
+}

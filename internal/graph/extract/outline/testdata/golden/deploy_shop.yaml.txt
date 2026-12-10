@@ -1,0 +1,25 @@
+config
+decl deployment Deployment/shop 1-32
+decl init container Deployment/shop/migrate 11-13
+decl image Deployment/shop/migrate/ghcr.io/acme/shop-migrate:1.4 12-12
+decl command Deployment/shop/migrate/./migrate.sh --up 13-13
+decl container Deployment/shop/web 15-32
+decl image Deployment/shop/web/ghcr.io/acme/shop:2.0 16-16
+decl port Deployment/shop/web/8080 18-18
+decl port Deployment/shop/web/9090 20-20
+decl env Deployment/shop/web/SHOP_DB_URL 23-27
+decl env Deployment/shop/web/SHOP_MODE 28-29
+decl env from Deployment/shop/web/shop-config 32-32
+decl service Service/shop 34-42
+decl port Service/shop/80 40-40
+decl configmap ConfigMap/shop-config 44-50
+decl key ConfigMap/shop-config/SHOP_REGION 49-49
+decl key ConfigMap/shop-config/log.level 50-50
+anchor image uses ghcr.io/acme/shop-migrate:1.4 12:18 from Deployment/shop/migrate/ghcr.io/acme/shop-migrate:1.4
+anchor image uses ghcr.io/acme/shop:2.0 16:16 from Deployment/shop/web/ghcr.io/acme/shop:2.0
+anchor port defines 8080 18:28 from Deployment/shop/web/8080
+anchor port defines 9090 20:28 from Deployment/shop/web/9090
+anchor service defines shop 37:9 from Service/shop
+anchor port defines 80 40:11 from Service/shop/80
+anchor port uses 8080 41:17 from Service/shop
+anchor env defines SHOP_REGION 49:3 from ConfigMap/shop-config/SHOP_REGION

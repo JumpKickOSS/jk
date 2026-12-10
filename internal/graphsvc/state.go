@@ -21,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/envconfig"
+	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/protocol"
@@ -491,6 +492,9 @@ func (st *wsState) syncRegistry(w Workspace, all map[string]entry) error {
 		return err
 	}
 	if err := envconfig.Register(r); err != nil {
+		return err
+	}
+	if err := outline.Register(r); err != nil {
 		return err
 	}
 	sfx := compiledOnlySuffixes(w)

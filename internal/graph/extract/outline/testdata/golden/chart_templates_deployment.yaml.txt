@@ -1,0 +1,7 @@
+config
+decl deployment Deployment/{{ .Release.Name }} 1-11
+decl container Deployment/{{ .Release.Name }}/shop 10-11
+decl image Deployment/{{ .Release.Name }}/shop/{{ .Values.image.repository }}:{{ .Values.image.tag }} 11-11
+anchor config uses replicas 6:24 from file
+anchor config uses image.repository 11:30 from file
+anchor config uses image.tag 11:61 from file

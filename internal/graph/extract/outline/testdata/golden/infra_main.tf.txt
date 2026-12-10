@@ -1,0 +1,25 @@
+infrastructure
+decl terraform terraform 1-3
+decl attribute terraform/required_version 2-2
+decl variable var.region 5-8
+decl attribute var.region/type 6-6
+decl attribute var.region/default 7-7
+decl resource aws_s3_bucket.logs 11-16
+decl attribute aws_s3_bucket.logs/bucket 12-12
+decl attribute aws_s3_bucket.logs/tags 13-13
+decl module module.net 18-21
+decl attribute module.net/source 19-19
+decl attribute module.net/cidr 20-20
+decl resource kubernetes_deployment.shop 23-33
+decl spec kubernetes_deployment.shop/spec 24-32
+decl template kubernetes_deployment.shop/spec/template 25-31
+decl spec kubernetes_deployment.shop/spec/template/spec 26-30
+decl container kubernetes_deployment.shop/spec/template/spec/container 27-29
+decl locals locals 35-40
+decl attribute locals/policy 36-36
+decl attribute locals/name 39-39
+decl output output.bucket 42-44
+decl attribute output.bucket/value 43-43
+anchor env uses TF_VAR_region 5:11 from var.region
+anchor image uses ghcr.io/acme/shop:2.0 28:20 from kubernetes_deployment.shop/spec/template/spec/container
+file ./modules/net 19:13 from module.net

@@ -1,0 +1,11 @@
+config
+decl key title 1-1
+decl table server 3-8
+decl key server/port 4-4
+decl key server/hosts 5-8
+decl table server/tls 10-13
+decl key server/tls/cert 11-13
+decl array of tables plugins 15-16
+decl key plugins/name 16-16
+decl array of tables plugins 18-19
+decl key plugins/name 19-19

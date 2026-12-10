@@ -1,0 +1,23 @@
+container
+decl stage build 2-9
+decl arg build/VERSION 3-3
+decl run build/go build -o /out/shop ./cmd/shop && ./scripts/strip.sh /out/shop 7-8
+decl stage gcr.io/distroless/static 10-17
+decl env gcr.io/distroless/static/SHOP_PORT 13-13
+decl env gcr.io/distroless/static/SHOP_MODE 13-13
+decl port gcr.io/distroless/static/8080 14-14
+decl port gcr.io/distroless/static/9090 14-14
+decl healthcheck gcr.io/distroless/static/CMD ["/shop", "health"] 15-15
+decl entrypoint gcr.io/distroless/static/["/shop"] 16-16
+decl stage test 18-19
+decl run test/go test ./... 19-19
+anchor image uses golang:1.24 2:6 from build
+anchor image uses gcr.io/distroless/static 10:6 from gcr.io/distroless/static
+anchor image uses busybox:1.36 12:13 from gcr.io/distroless/static
+anchor port defines 8080 14:8 from gcr.io/distroless/static/8080
+anchor port defines 9090 14:17 from gcr.io/distroless/static/9090
+file go.mod 5:6 from build
+file go.sum 5:13 from build
+file cmd 6:6 from build
+file /scripts/strip.sh 7:0 from build/go build -o /out/shop ./cmd/shop && ./scripts/strip.sh /out/shop
+file /cmd/shop 7:27 from build/go build -o /out/shop ./cmd/shop && ./scripts/strip.sh /out/shop

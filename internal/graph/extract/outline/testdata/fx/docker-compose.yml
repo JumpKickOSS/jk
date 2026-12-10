@@ -1,0 +1,22 @@
+services:
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile.dev
+    image: acme/web:dev
+    ports:
+      - "8080:80"
+      - target: 9000
+        published: 9001
+    command: ["./bin/serve.sh", "--port", "80"]
+    depends_on:
+      - db
+  db:
+    image: postgres:16
+    depends_on:
+      cache:
+        condition: service_started
+  cache:
+    image: redis
+volumes:
+  pgdata: {}

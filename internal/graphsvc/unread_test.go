@@ -46,7 +46,7 @@ func TestSkippedFilesAreUnread(t *testing.T) {
 		got = append(got, u.Path+" ("+u.Reason+")")
 	}
 	// Every walked text file no extractor reads is counted too (binary files are not).
-	if want := []string{".gitignore", "README.md", "go.mod"}; !slices.Equal(noext, want) {
+	if want := []string{".gitignore", "NOTES.txt", "go.mod"}; !slices.Equal(noext, want) {
 		t.Errorf("no extractor: %v, want %v", noext, want)
 	}
 	want := []string{"big.go (over the size bound)", "gen/skip.go (ignored by .gitignore)",

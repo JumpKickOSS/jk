@@ -1,0 +1,19 @@
+title = "shop"
+
+[server]
+port = 8080
+hosts = [
+  "a",
+  "b",
+]
+
+[server.tls]
+cert = """
+multi
+"""
+
+[[plugins]]
+name = "x"
+
+[[plugins]]
+name = "y"

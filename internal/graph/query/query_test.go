@@ -203,7 +203,7 @@ func TestFileAnchors(t *testing.T) {
   L1 env:TOKEN (defined here): a/Cart.x:7 (inferred)`)
 	check(t, "uses", FileAnchors(g, "a/Cart.x").Text(0), `a/Cart.x: 1 anchor, each with the other places that name it:
   L7 env:TOKEN: app.env:1`)
-	check(t, "none", FileAnchors(g, "a/Shop.x").Text(0), "No anchor in a/Shop.x: no route, SQL table or column, config key or environment variable is named there.")
+	check(t, "none", FileAnchors(g, "a/Shop.x").Text(0), "No anchor in a/Shop.x: no route, SQL table or column, config key, environment variable, port, image, service or CI job is named there.")
 }
 
 func TestImpact(t *testing.T) {

@@ -1,0 +1,28 @@
+compose
+decl key services 1-20
+decl service services/web 2-13
+decl build services/web/build 3-5
+decl image services/web/acme/web:dev 6-6
+decl port services/web/80 8-8
+decl port services/web/9000 9-9
+decl command services/web/./bin/serve.sh --port 80 11-11
+decl service services/db 14-18
+decl image services/db/postgres:16 15-15
+decl service services/cache 19-20
+decl image services/cache/redis 20-20
+decl key volumes 21-22
+decl volume volumes/pgdata 22-22
+anchor service defines web 2:3 from services/web
+anchor image uses acme/web:dev 6:12 from services/web/acme/web:dev
+anchor port defines 8080 8:10 from services/web
+anchor port defines 80 8:15 from services/web/80
+anchor port defines 9000 9:17 from services/web/9000
+anchor port defines 9001 10:20 from services/web
+anchor service uses db 13:9 from services/web
+anchor service defines db 14:3 from services/db
+anchor image uses postgres:16 15:12 from services/db/postgres:16
+anchor service uses cache 17:7 from services/db
+anchor service defines cache 19:3 from services/cache
+anchor image uses redis 20:12 from services/cache/redis
+file web/Dockerfile.dev 3:0 from services/web
+file /bin/serve.sh 11:16 from services/web/./bin/serve.sh --port 80

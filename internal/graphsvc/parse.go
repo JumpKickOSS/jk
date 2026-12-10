@@ -20,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/envconfig"
+	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 )
 
@@ -66,6 +67,9 @@ func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) 
 		return err
 	}
 	if err := envconfig.Register(r); err != nil {
+		return err
+	}
+	if err := outline.Register(r); err != nil {
 		return err
 	}
 	if err := registerCompiledOnly(r, req.CompiledOnly); err != nil {

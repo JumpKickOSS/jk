@@ -27,12 +27,20 @@ const (
 	AnchorPort   = "port"
 	AnchorJSON   = "json" // json:<Type>.<property>
 	AnchorBean   = "bean" // bean:<Type>.<property>
+	// AnchorImage is a container image by its repository: image:ghcr.io/acme/shop names every
+	// tag and digest of it, and docker.io/library/nginx is nginx.
+	AnchorImage = "image"
+	// AnchorService is a service by name: a compose service, a Kubernetes Service.
+	AnchorService = "service"
+	// AnchorJob is a CI job by its id: a GitHub Actions or GitLab CI job, used by needs.
+	AnchorJob = "job"
 )
 
 // AnchorKinds are the kinds [ParseAnchor] accepts.
 var AnchorKinds = map[string]bool{
 	AnchorConfig: true, AnchorEnv: true, AnchorRoute: true, AnchorTable: true,
 	AnchorColumn: true, AnchorPort: true, AnchorJSON: true, AnchorBean: true,
+	AnchorImage: true, AnchorService: true, AnchorJob: true,
 }
 
 var (
@@ -74,6 +82,10 @@ func AnchorKey(kind, name string) string {
 		return sqlName(n)
 	case AnchorPort:
 		return portKey(n)
+	case AnchorImage:
+		return imageKey(n)
+	case AnchorService:
+		return strings.ToLower(n)
 	}
 	return n
 }
@@ -186,6 +198,22 @@ func sqlName(name string) string {
 		parts = parts[1:]
 	}
 	return strings.Join(parts, ".")
+}
+
+// imageKey is an image reference's repository: lower case, its tag and digest dropped, and the
+// default registry's prefixes (docker.io/, index.docker.io/, library/) too.
+func imageKey(ref string) string {
+	r := strings.ToLower(ref)
+	if i := strings.IndexByte(r, '@'); i >= 0 {
+		r = r[:i]
+	}
+	if i := strings.LastIndexByte(r, ':'); i > strings.LastIndexByte(r, '/') {
+		r = r[:i]
+	}
+	for _, p := range []string{"docker.io/", "index.docker.io/", "library/"} {
+		r = strings.TrimPrefix(r, p)
+	}
+	return r
 }
 
 // portKey drops a port's protocol and leading zeros: 08080/tcp is 8080.

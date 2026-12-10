@@ -211,7 +211,7 @@ var fixture = map[string]string{
 	"a.go":       "package m\n\n// Hello greets.\nfunc Hello() string { return World() }\n",
 	"b.go":       "package m\n\nfunc World() string { return \"world\" }\n",
 	"config.yml": "server:\n  port: 8080\n",
-	"README.md":  "# not extracted\n",
+	"NOTES.txt":  "not extracted\n",
 	// Ignored:
 	".hidden/x.go":       "package hidden\n\nfunc Hidden() {}\n",
 	"node_modules/y.js":  "function nm() {}\n",
@@ -222,8 +222,13 @@ var fixture = map[string]string{
 	"target/out/Main.go": "package out\n\nfunc Built() {}\n",
 }
 
-// trackedFixture is how many fixture files the extractors read: a.go, b.go, config.yml.
-const trackedFixture = 3
+// trackedFixture is how many fixture files the extractors read: a.go, b.go, config.yml;
+// fixtureFragments how many fragments they make (config.yml's env and config scanner, and its
+// outline).
+const (
+	trackedFixture   = 3
+	fixtureFragments = 4
+)
 
 func writeTree(t *testing.T, root string, files map[string]string) {
 	t.Helper()
@@ -321,7 +326,7 @@ func TestIndexCacheAndSnapshot(t *testing.T) {
 				t.Errorf("view root %q note %q exact %v", v.Root, v.Note, v.Exact)
 			}
 			st := mustStatus(t, s1, root)
-			if st.Files != trackedFixture || st.Extracted != trackedFixture || st.CacheHits != 0 || st.Nodes == 0 || st.IndexWall <= 0 {
+			if st.Files != trackedFixture || st.Extracted != fixtureFragments || st.CacheHits != 0 || st.Nodes == 0 || st.IndexWall <= 0 {
 				t.Errorf("first index status %+v", st)
 			}
 			if len(st.Members) != 1 || st.Members[0].Dir != "." || st.Members[0].Files != trackedFixture || !slices.Equal(st.Members[0].Tiers, []string{"syntactic"}) {
@@ -329,7 +334,7 @@ func TestIndexCacheAndSnapshot(t *testing.T) {
 			}
 			// A second Graph with nothing changed parses nothing.
 			mustGraph(t, s1, root)
-			if st := mustStatus(t, s1, root); st.Extracted != trackedFixture {
+			if st := mustStatus(t, s1, root); st.Extracted != fixtureFragments {
 				t.Errorf("an unchanged refresh parsed: %+v", st)
 			}
 			nodes, edges := v.Graph.Size()
@@ -355,7 +360,7 @@ func TestIndexCacheAndSnapshot(t *testing.T) {
 			writeTree(t, root2, fixture)
 			s3 := newService(t, state, &fakeSource{root: root2}, store)
 			v3 := mustGraph(t, s3, root2)
-			if st := mustStatus(t, s3, root2); st.Extracted != 0 || st.CacheHits != trackedFixture {
+			if st := mustStatus(t, s3, root2); st.Extracted != 0 || st.CacheHits != fixtureFragments {
 				t.Errorf("second checkout: %+v", st)
 			}
 			if n, e := v3.Graph.Size(); n != nodes || e != edges {
@@ -457,8 +462,8 @@ func TestLostBlobsAreExtractedAgain(t *testing.T) {
 			t.Errorf("no %s", n)
 		}
 	}
-	if st := mustStatus(t, s2, root); st.Extracted != trackedFixture {
-		t.Errorf("parsed %d, want every file (%d)", st.Extracted, trackedFixture)
+	if st := mustStatus(t, s2, root); st.Extracted != fixtureFragments {
+		t.Errorf("parsed %d, want every fragment (%d)", st.Extracted, fixtureFragments)
 	}
 }
 
@@ -1152,8 +1157,8 @@ func TestDropIdleLinker(t *testing.T) {
 	if _, ok := findDecl(t, v.Graph, "Hello"); !ok {
 		t.Error("Hello lost after relinking")
 	}
-	if st := mustStatus(t, s, root); st.Extracted != 4 {
-		t.Errorf("relinking parsed again: %d extracted, want the 3 of the index and the edit", st.Extracted)
+	if st := mustStatus(t, s, root); st.Extracted != fixtureFragments+1 {
+		t.Errorf("relinking parsed again: %d extracted, want the %d of the index and the edit", st.Extracted, fixtureFragments)
 	}
 	// The relinked linker took the snapshot as its base and laid the edit over it: the graph is
 	// the one a fresh index of the tree builds.

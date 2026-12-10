@@ -1,0 +1,8 @@
+document
+decl section Shop 1-21
+decl section Shop/Install 5-15
+decl section Shop/Install/From source 12-15
+decl section Shop/Usage 16-20
+decl section Shop/License 21-21
+file ../api/openapi.json 3:22 from file
+file CONTRIBUTING.md 14:21 from file

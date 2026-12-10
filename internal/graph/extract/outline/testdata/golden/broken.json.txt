@@ -1,0 +1,6 @@
+config
+decl key a 2-2
+decl key b 3-4
+decl item b/1 3-3
+decl item b/2 3-3
+gap 4 a syntax error: the rest is not outlined

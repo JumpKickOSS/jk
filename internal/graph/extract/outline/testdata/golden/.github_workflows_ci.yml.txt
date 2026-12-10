@@ -1,0 +1,23 @@
+workflow
+decl workflow CI 1-26
+decl trigger CI/on 2-5
+decl job CI/build 7-20
+decl image CI/build/golang:1.24 10-10
+decl image CI/build/postgres:16 13-13
+decl step CI/build/actions/checkout@v4 15-15
+decl step CI/build/Test 16-19
+decl command CI/build/Test/go vet ./... 18-18
+decl command CI/build/Test/./scripts/ci/test.sh --race 19-19
+decl step CI/build/make lint 20-20
+decl command CI/build/make lint/make lint 20-20
+decl job CI/release 21-26
+decl step CI/release/docker://alpine:3.20 25-25
+decl step CI/release/./.github/actions/sign 26-26
+anchor job defines build 7:3 from CI/build
+anchor image uses golang:1.24 10:16 from CI/build/golang:1.24
+anchor image uses postgres:16 13:16 from CI/build/postgres:16
+anchor job defines release 21:3 from CI/release
+anchor job uses build 22:13 from CI/release
+anchor image uses alpine:3.20 25:24 from CI/release/docker://alpine:3.20
+file /scripts/ci/test.sh 19:11 from CI/build/Test/./scripts/ci/test.sh --race
+file /.github/actions/sign 26:15 from CI/release/./.github/actions/sign

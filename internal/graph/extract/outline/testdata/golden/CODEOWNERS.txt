@@ -1,0 +1,10 @@
+forge
+decl rule * 2-2
+decl rule /docs/ 3-3
+decl rule Makefile 4-4
+decl section Infra 6-8
+decl rule Infra//infra/main.tf 7-7
+decl rule Infra/*.tf 8-8
+file /docs 3:1 from /docs/
+file /Makefile 4:1 from Makefile
+file /infra/main.tf 7:1 from Infra//infra/main.tf

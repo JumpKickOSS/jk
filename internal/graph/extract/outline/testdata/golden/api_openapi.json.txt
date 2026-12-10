@@ -1,0 +1,7 @@
+config
+decl api Shop API 2-14
+decl operation Shop API/GET /orders/{id} 6-6
+decl operation Shop API/DELETE /orders/{id} 7-7
+decl schema Shop API/Order 12-12
+anchor route defines GET /orders/{id} 6:8 from Shop API/GET /orders/{id}
+anchor route defines DELETE /orders/{id} 7:8 from Shop API/DELETE /orders/{id}
