@@ -222,6 +222,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		inputs = append(inputs, protocol.Input{Role: "upstream", Name: "upstream-" + u, Action: u + ":node:build", Output: um.out.Name()})
 	}
 	script := m.buildScript()
+	var compiled []string // the member's build and type-check, which its tests follow
 	if m.root && m.cfg.Build == "" {
 		if _, ok := m.pj.Scripts[script]; ok && w.build && pc.verb != "test" {
 			diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:build",
@@ -253,6 +254,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			}
 		}
 		acts = append(acts, build)
+		compiled = append(compiled, build.ID)
 		if stage != nil {
 			acts = append(acts, *stage)
 		}
@@ -267,6 +269,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			Message: fmt.Sprintf("%s: package.json has no %q script: nothing is built", m.label, script)})
 	}
 	if tc := m.typeCheckScript(); tc != "" && w.build && !m.root {
+		compiled = append(compiled, prefix+"check")
 		acts = append(acts, protocol.Action{
 			ID: prefix + "check", Member: m.id, Kind: KindCheck, Label: pmLabel(m.manager, tc), Stage: "compile",
 			Toolchain: tok, Inputs: inputs,
@@ -281,6 +284,11 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		t, tdiags, app := p.testAction(m, pc, pm, prefix, inputs, env)
 		diags = append(diags, tdiags...)
 		if t != nil {
+			// Compile errors first, as every pack: the tests start after the member's build and
+			// type-check passed, and do not run when one failed. A runner that transforms the
+			// sources itself (Vitest) does not need the build's files, so this is an order, not
+			// an input: it keys nothing.
+			t.Deps = compiled
 			t.Cost = dirLock(m)
 			acts = append(acts, *t)
 			if t.Tests != nil {

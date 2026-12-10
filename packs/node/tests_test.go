@@ -300,3 +300,36 @@ func TestTypeCheckAction(t *testing.T) {
 }
 
 func regexpMatch(re, s string) bool { return regexp.MustCompile(re).MatchString(s) }
+
+// Compile errors first: a member's tests follow its build and type-check as declared edges (not
+// the scheduler's luck), so a type error stops them; an order, never a key.
+func TestTestsFollowCompile(t *testing.T) {
+	cases := []struct {
+		scripts string
+		deps    []string
+	}{
+		{`{"build":"tsc","test":"vitest run"}`, []string{"web:node:build"}},
+		{`{"build":"vite build","typecheck":"tsc --noEmit","test":"vitest run"}`, []string{"web:node:build", "web:node:check"}},
+		{`{"typecheck":"tsc --noEmit","test":"node --test"}`, []string{"web:node:check"}},
+		{`{"test":"node --test"}`, nil},
+	}
+	for _, c := range cases {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"package.json": `{"scripts":` + c.scripts + `}`, "package-lock.json": "{}"})
+		for _, verb := range []string{"build", "test"} {
+			res := readAndPlan(t, dir, "", verb, nil, nil)
+			test := action(res, "web:node:test")
+			if test == nil {
+				t.Fatalf("%s: no test action", c.scripts)
+			}
+			if !slices.Equal(test.Deps, c.deps) {
+				t.Errorf("%s (%s): the tests follow %v, want %v", c.scripts, verb, test.Deps, c.deps)
+			}
+			for _, in := range test.Inputs {
+				if slices.Contains(c.deps, in.Action) {
+					t.Errorf("%s: the tests are keyed on %s", c.scripts, in.Action)
+				}
+			}
+		}
+	}
+}

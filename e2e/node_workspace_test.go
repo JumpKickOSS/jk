@@ -349,6 +349,7 @@ func TestNodeTypeScript(t *testing.T) {
 	}
 
 	// A type error: the build fails with tsc's error at its place.
+	// The tests follow the build: they do not run at all, compile errors first.
 	math := filepath.Join(dir, "src/math.ts")
 	writeFile(t, math, "export const add = (a: number, b: number): number => \"no\";\n")
 	r = e.jk(dir, "build", "-O", "jsonl")
@@ -360,8 +361,8 @@ func TestNodeTypeScript(t *testing.T) {
 			located = true
 		}
 	}
-	if r.code == 0 || !located {
-		t.Errorf("a type error: exit %d, located %v\n%s", r.code, located, r.stdout)
+	if st := stepStatuses(t, r.stdout); r.code == 0 || !located || st[". node:build"] != "failed" || st[". node:test"] != "skipped" {
+		t.Errorf("a type error: exit %d, located %v, steps %v\n%s", r.code, located, st, r.stdout)
 	}
 
 	// Fixed and passing; then an edit to math alone runs math's tests alone.
