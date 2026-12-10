@@ -171,7 +171,6 @@ func TestJavaSingleModule(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
-	metric(t, "java.single-module.first-build.wall", r.wall.Seconds(), "s")
 	for _, f := range []string{"target/classes/com/example/Greeter.class", "target/test-classes/com/example/GreeterTest.class",
 		"target/app-0.1.0-SNAPSHOT.jar", "target/jk-results.md", "jk-lock.toml"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {

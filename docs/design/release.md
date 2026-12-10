@@ -253,7 +253,9 @@ Once a day and on request it runs everything else:
 - `scripts/ci/units.sh`: every package but e2e without `-short` and without the race detector (the
   whole-tree graph tests, the syntactic tier's recall on this repository, the long overlay and
   mapped-base runs);
-- `scripts/ci/e2e.sh`: the e2e suite on all three, then `e2e/perfgate` over the metrics it recorded;
+- `scripts/ci/e2e.sh`: the budgeted walls of the small builds in a step of their own, every test
+  alone (`JK_E2E_PERF=1`, `e2e/walls_test.go`), then the e2e suite in parallel on all three, then
+  `e2e/perfgate` over the metrics both recorded;
 - the Java job: assembles the pack (`scripts/ci/java-pack.sh`), runs the e2e and pack Go suites with
   it, and passes the pack on as an artifact;
 - the pack's own Java suite (`scripts/ci/gate.sh packtests`, `scripts/ci/java-pack-tests.sh`) under
@@ -273,7 +275,7 @@ Once a day and on request it runs everything else:
   are held to those figures by the same ratio each workstation budget allows over the workstation's
   Java-only figure (`against`, `ratio`). On CI the gate proves jkd keeps its standing against the
   Java-only jk on that machine, not the workstation's seconds. The first Go build in the e2e jobs is
-  held the same way to go alone on the runner. `JK_PERF_SCALE` scales the other wall budgets and
+  held the same way to go alone on the runner, measured right after it while nothing else runs. `JK_PERF_SCALE` scales the other wall budgets and
   `JK_PERF_RUNNER` names a quieter runner.
 
 The jk that builds `packs/java/jvm` is the released Java jk that `packs/java/jvm/.jk/ci/` pins by

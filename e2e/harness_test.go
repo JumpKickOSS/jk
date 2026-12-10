@@ -292,7 +292,7 @@ func newEnv(t *testing.T) *env {
 }
 
 // coldGoCache gives this env's children a Go build cache of their own, empty: for a test that
-// measures a first build (TestTinyBuild's budgeted go.tiny.first-build.wall), or one whose proof
+// measures a first build (TestWallGoTiny's budgeted go.tiny.first-build.wall), or one whose proof
 // needs the compiles a warm cache would answer (TestGoNothingCompilesAfterTheVerbReturns). Called
 // right after newEnv, before anything starts a daemon (which keeps the environment it started
 // with).
@@ -372,10 +372,11 @@ var anchorsPromise = regexp.MustCompile("its result will be in `([^`]+)`")
 // until it ends. A test that starts JVMs takes a slot of the JVM pool instead (a pack host and a
 // compile worker are about 1.5 GiB together, with room for a test's own JVMs), so the run's memory
 // stays bounded on a shared machine. The pools are sized from the machine when the run starts
-// (generalSlotsFor, jvmSlotsFor); JK_E2E_PARALLEL and JK_E2E_JAVA_PARALLEL override them, and
-// JK_E2E_SERIAL=1 runs every test alone. A subtest is never made parallel here (a table's rows
-// often share their parent's directory in order): its top-level test is. A test that set the
-// process environment (t.Setenv) stays serial: Go refuses both.
+// (generalSlotsFor, jvmSlotsFor); JK_E2E_PARALLEL and JK_E2E_JAVA_PARALLEL override them.
+// JK_E2E_SERIAL=1 runs every test alone, and so does JK_E2E_PERF=1 (it measures the budgeted
+// walls: walls_test.go). A subtest is never made parallel here (a table's rows often share their
+// parent's directory in order): its top-level test is. A test that set the process environment
+// (t.Setenv) stays serial: Go refuses both.
 var (
 	generalSlots = make(chan struct{}, slotCount("JK_E2E_PARALLEL", generalSlotsFor(runtime.NumCPU())))
 	jvmSlots     = make(chan struct{}, slotCount("JK_E2E_JAVA_PARALLEL", jvmSlotsFor(proc.ReadHostMemory().Available, runtime.NumCPU())))
@@ -451,7 +452,7 @@ func parallel(t *testing.T, pool chan struct{}) {
 	if _, done := parallelized.LoadOrStore(t, true); done {
 		return
 	}
-	if os.Getenv("JK_E2E_SERIAL") == "1" {
+	if os.Getenv("JK_E2E_SERIAL") == "1" || perfRun {
 		return
 	}
 	if top, _, sub := strings.Cut(t.Name(), "/"); sub {

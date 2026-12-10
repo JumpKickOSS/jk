@@ -226,13 +226,18 @@ max = 2500
 reference = 3689
 unit = "MiB"
 
-# The default suite's small builds (every CI run measures these).
+# The default suite's small builds: every CI job that runs scripts/ci/e2e.sh measures them, in a
+# step of their own before the parallel suite (e2e/walls_test.go, JK_E2E_PERF=1: every test alone),
+# so nothing else runs beside them. Taken inside the parallel suite on a four-CPU runner at a load
+# of 30, jk's first build and go alone each got what the tests beside them left, and the ratio was
+# the load's: 36.7 s against 24.3, then 52.2 against 50.2 on the same commit (e2e/BENCH.md, branch
+# tk-perf-budget).
 # The first build compiles the standard library into a cold cache: on a slow runner that is go's
-# own time, so it may also take 1.5 times go alone doing the same work there (go install, which
-# links the main packages as jk's build does, then go test, a cold cache of its own; the
-# workstation: 2.8 s against 2.6, 7.8 against 5.7 at a load of 17, 14.7 against 14.7 on four busy
-# CPUs; a Windows 11 box on four CPUs 14.8 against 14.2). CI's Windows runner is the exception:
-# 66 s against go build and go test's 16 (e2e/BENCH.md, branch cired3), unexplained so far.
+# own time, so it may also take 1.5 times go alone doing the same work there, measured right after
+# it (go install, which links the main packages as jk's build does, then go test, a cold cache of
+# its own; the workstation: 3.2 s against 3.1; on four of its CPUs 3.9-4.1 against 3.8-4.7; a
+# Windows 11 box on four CPUs 14.8 against 14.2). CI's Windows runner is the exception: 66 s
+# against go build and go test's 16 (e2e/BENCH.md, branch cired3), unexplained so far.
 [[budget]]
 metric = "go.tiny.first-build.wall"
 max = 30.0

@@ -55,7 +55,9 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
   and `JK_E2E_JAVA_PARALLEL` size them, and `JK_E2E_SERIAL=1` runs one test at a time. A test
   calls `newEnv` (or `javaEnv`, `parallel`) first: work before it runs alone and holds back the
   whole package, and a test that does more than a second of it fails. The tests share one Go
-  build cache; one that needs a cold one calls `coldGoCache`.
+  build cache; one that needs a cold one calls `coldGoCache`. The budgeted walls of the small
+  builds (`e2e/walls_test.go`) are measured only with `JK_E2E_PERF=1`, which runs every test
+  alone; `scripts/ci/e2e.sh` runs them so before the parallel suite.
 - **The Java pack's own tests** (`packs/java`) run side by side too, `JK_PACK_JAVA_PARALLEL` at
   once (default 6, fewer on a smaller machine), and those that measure memory or judge a timeout
   one at a time beside them.
@@ -66,7 +68,8 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
   untagged file. `scripts/ci/checks.sh` vets the tagged files on Linux.
 - **A test that measures something** the scoreboard tracks records it with
   `metric(t, name, value, unit)`. A budget for it goes in `e2e/perf-budgets.toml`, with the
-  Java-only jk's figure beside it.
+  Java-only jk's figure beside it. A budgeted wall is measured where nothing runs beside it: a
+  wall taken inside the parallel suite is the load's (`e2e/walls_test.go`).
 
 ## Rules that reviews hold you to
 

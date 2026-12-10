@@ -10655,3 +10655,52 @@ recipe, load 7.9–9.3 falling from other work): cold jk 1.18–1.21 s against n
 0.02 against 0.54–0.56 s, edit 0.63–0.65 s against 0.58–0.60 s (one npm outlier, 0.70 s). Unchanged
 within the noise: the member's directory lock already ran the two one after the other, and the build
 was first in most runs; the edge only fixes that order.
+
+## Branch `tk-perf-budget`: the small builds' walls measured alone (2026-12-10, JK-RJZX4)
+
+**Cause.** `go.tiny.first-build.wall` (max 30 s, or 1.5 × `go.tiny.first-build.go-alone.wall`)
+was taken by `TestTinyBuild` inside the parallel suite. On CI's four-CPU runners (the network and
+java jobs, every test passing) jk's first build ran first, then three short builds (about 6 s),
+then go alone, each window getting the share of the CPUs the tests beside it left:
+
+| run, job | jk | go alone | limit | load at each | verdict |
+|---|---|---|---|---|---|
+| 48452584166, network | 36.7 s | 24.3 s | 36.48 s | 31.6 / 29.1 | red by 0.6% |
+| 48467905100, network, no relevant change | 52.2 s | 50.2 s | 75.4 s | 28.3 / 30.1 | ok |
+| 48506277481, java pack | 62.8 s | 40.2 s | 60.37 s | 32.0 / 28.8 | red by 4.0% |
+
+The test had waited 7.6, 2.4 and 11.2 minutes for its slot, so it ran in the thick of the suite.
+The same suite measured `go.tiny.second-build.wall` and `java.single-module.first-build.wall`
+(30.3 s at load 29 against 60). No other budget with a wall is measured in a CI job's parallel
+suite: `rename.wide.wall`, `jvmtree.*.wall` and `selfhost.graph.*` are opt-in benches, and the
+self-host walls run alone in `scripts/ci/selfhost-perf.sh`.
+
+**Fix.** The three are measured by `e2e/walls_test.go` (`TestWallGoTiny`: the first build, go alone
+right after it, the second build; `TestWallJavaSingleModule`), which runs only with
+`JK_E2E_PERF=1`, and that runs every test of the package alone. `scripts/ci/e2e.sh` runs them as a
+step of their own before the parallel suite; `TestTinyBuild` and `TestJavaSingleModule` keep the
+behaviour, and `TestTinyBuild` no longer takes a cold Go cache of its own nor runs go alone (0.7 to
+1.1 s here with the suite's cache warm, about 8 s before).
+
+**Reproduction** on the workstation, everything under `taskset -c 0-3`, under the heavy lock;
+beside: `go test ./e2e ./packs/java/...` in a loop (pack assembled, stores seeded), the measured
+runs started 90 s into it and the four arms interleaved run by run. A run is red when jk is over
+1.5 × go alone: the ratio is what decides on a runner where go alone takes over 20 s; here go alone
+took 4 to 23 s, so the 30-s floor would hide it (`perfgate -scale 0.1` gives the same verdicts).
+"Second pass" is the mutation: jk's `go:build` action first does the same `go install` into a
+throwaway cache (a patch to `internal/gopack/plan.go`, not committed).
+
+| arm | runs | red | jk / go alone |
+|---|---|---|---|
+| main's `TestTinyBuild`, beside the suite | 24 | 0 | 0.36-1.29 |
+| main's `TestTinyBuild`, second pass, beside | 12 | 10 | 0.85-2.73 |
+| `TestWallGoTiny` (back to back), beside | 12 | 1 | 0.79-1.50 |
+| `TestWallGoTiny`, second pass, beside | 12 | 8 | 1.39-2.29 |
+| `TestWallGoTiny`, alone | 12 | 0 | 0.86-1.08 |
+| `TestWallGoTiny`, second pass, alone | 10 | 10 | 1.57-1.61 |
+| main's `TestTinyBuild`, alone | 6 | 0 | 1.01-1.04 |
+
+Beside the suite the measure flips both ways: a clean build red once in 12 even back to back, a
+build doing a second pass green in a third of the runs. Alone it holds a clean build at 0.86-1.08
+(jk 3.86-4.11 s, go alone 3.75-4.72 s, load 5-11 from other work) and fails every second pass.
+Unproven until CI: ten runs of the jobs without a budget failure.

@@ -3,13 +3,10 @@ package e2e
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,52 +22,21 @@ import (
 // edit that re-runs only what it touches, a compile error with a located diagnostic.
 func TestTinyBuild(t *testing.T) {
 	e := newEnv(t)
-	e.coldGoCache() // the first build's wall is a budgeted metric: from nothing, as on a fresh machine
 	dir := fixture(t, "tiny")
 
-	// The first build traces its phases (internal/phases; the jkd it starts inherits the file).
-	trace := filepath.Join(t.TempDir(), "phases.txt")
-	r := e.run(dir, []string{"JK_PHASES=" + trace}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "build")
+	r := e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
-	metric(t, "go.tiny.first-build.wall", r.wall.Seconds(), "s")
-	// Where the first build's wall went, for a runner where it is slow: the job's own duration
-	// (the rest is the client and jkd starting), its plan and each step, its notes, and the
-	// plan's parts from jkd's trace (the toolchain bound, go env, go list).
-	first := []string{"wall " + r.wall.Round(time.Millisecond).String()}
 	for _, ev := range events(t, r.stdout) {
-		switch ev["type"] {
-		case "note":
-			first = append(first, fmt.Sprintf("note %q", ev["text"]))
-			// The go on PATH (the one running this test, or TestMain's copy of it when it lies in
-			// the owner's jk home: childGo) satisfies the fixture's go line: a first build that
-			// installs a Go of its own did not see it. On the hosted Windows runners it is reached
-			// through a junction, which discovery skipped: 40 s of a 54 s first build.
-			if s, _ := ev["text"].(string); strings.HasPrefix(s, "installing toolchain:go") {
-				t.Errorf("first build: %s, though the go on PATH satisfies go.mod", s)
-			}
-		case "phase":
-			first = append(first, fmt.Sprintf("%v %v", ev["phase"], ev["label"]))
-		case "step-finished":
-			first = append(first, fmt.Sprintf("%v %v ms", ev["step"], ev["durationMs"]))
-		case "job-finished":
-			if o, ok := ev["outcome"].(map[string]any); ok {
-				first = append(first, fmt.Sprintf("job %v ms", o["durationMs"]))
-			}
+		// The go on PATH (the one running this test, or TestMain's copy of it when it lies in the
+		// owner's jk home: childGo) satisfies the fixture's go line: a first build that installs a
+		// Go of its own did not see it. On the hosted Windows runners it is reached through a
+		// junction, which discovery skipped: 40 s of a 54 s first build.
+		if s, _ := ev["text"].(string); ev["type"] == "note" && strings.HasPrefix(s, "installing toolchain:go") {
+			t.Errorf("first build: %s, though the go on PATH satisfies go.mod", s)
 		}
 	}
-	if b, err := os.ReadFile(trace); err == nil {
-		for _, line := range strings.Split(string(b), "\n") {
-			// "jkd <pid> <start µs> <duration µs> <phase> k=v ...": the plan's parts.
-			f := strings.Fields(line)
-			if len(f) >= 5 && f[0] == "jkd" && slices.Contains([]string{"bind", "go.env", "go.list", "plan"}, f[4]) {
-				us, _ := strconv.ParseInt(f[3], 10, 64)
-				first = append(first, fmt.Sprintf("%s %d ms %s", f[4], us/1000, strings.Join(f[5:], " ")))
-			}
-		}
-	}
-	t.Logf("first build: %s", strings.Join(first, "; "))
 	// A repository with a go.mod and no jk.toml gets nothing written into it: its outputs live
 	// under jk's home.
 	for _, f := range []string{"go/bin/" + runtime.GOOS + "-" + runtime.GOARCH + "/" + exe("tiny"), "jk-results.md"} {
@@ -79,8 +45,7 @@ func TestTinyBuild(t *testing.T) {
 		}
 	}
 
-	// The same environment as the first (JK_PHASES too: the test step keys every variable).
-	r = e.run(dir, []string{"JK_PHASES=" + trace}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "build")
+	r = e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("second build: %s", r)
 	}
@@ -92,7 +57,6 @@ func TestTinyBuild(t *testing.T) {
 			t.Errorf("second build: %s is %q, want cached (%v)", step, st[". "+step], st)
 		}
 	}
-	metric(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s")
 
 	// Touch calc: build (which links the binaries) and the tests run again.
 	write(t, filepath.Join(dir, "calc", "calc.go"), "// Package calc is the e2e fixture's library.\npackage calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return b + a }\n\n// Mul returns a * b.\nfunc Mul(a, b int) int { return a * b }\n")
@@ -135,28 +99,6 @@ func TestTinyBuild(t *testing.T) {
 	if o := outcomeOf(t, rj.stdout); o["exitCode"] != float64(1) {
 		t.Errorf("outcome %v", o)
 	}
-
-	// go alone, the first build's work from a cold build cache of its own: go install, which links
-	// every main package as jk's go:build step does (go build ./... links none), then go test.
-	// What jk's first build is made of: CI's Windows runner took 44 to 66 s for jk's against 16 to
-	// 19 s for go alone (Linux 11 against 12, macOS 13), 40 s of it in the plan: discovery did not
-	// see the go on PATH through the tool cache's junction, and jk downloaded and installed a Go
-	// 1.25 of its own (the note the first build now refuses).
-	ref := fixture(t, "tiny")
-	tmp := t.TempDir()
-	cold := []string{"GOCACHE=" + filepath.Join(tmp, "gocache"), "GOBIN=" + filepath.Join(tmp, "bin")}
-	var alone time.Duration
-	var parts []string
-	for _, args := range [][]string{{"install", "./..."}, {"test", "./..."}} {
-		r := e.run(ref, cold, "go", args...)
-		if r.code != 0 {
-			t.Fatalf("go %v: %s", args, r)
-		}
-		alone += r.wall
-		parts = append(parts, fmt.Sprintf("go %s %v", args[0], r.wall.Round(time.Millisecond)))
-	}
-	t.Logf("go alone: %s", strings.Join(parts, "; "))
-	metric(t, "go.tiny.first-build.go-alone.wall", alone.Seconds(), "s")
 }
 
 // The tiny fixture's test verbs in one home, each subtest on a fresh copy of the fixture (its own
