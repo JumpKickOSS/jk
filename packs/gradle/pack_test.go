@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -288,8 +289,19 @@ func gradleHome(t *testing.T, dir, version string) string {
 	return dir
 }
 
+// realDir is a new temp directory by its real path: the temp directory may be a link (macOS) or a
+// short name (Windows), and an installed tool found on PATH is named by its real path.
+func realDir(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
 func TestGradleTool(t *testing.T) {
-	root, home := t.TempDir(), t.TempDir()
+	root, home := t.TempDir(), realDir(t)
 	write(t, root, map[string]string{"gradlew.bat": "", "gradlew": ""})
 	win := protocol.Platform{OS: "windows", Arch: "amd64"}
 	if got, ok := gradleTool.Find(root, nil, win); !ok || got.Exe != filepath.Join(root, "gradlew.bat") || !got.Wrapper || got.Identity() != "wrapper" {
@@ -311,7 +323,7 @@ func TestMemberAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := gradleHome(t, t.TempDir(), "9.7.1")
+	g := gradleHome(t, realDir(t), "9.7.1")
 	user := t.TempDir()
 	env := map[string]string{"PATH": filepath.Join(g, "bin"), "HOME": user}
 	plat := protocol.Platform{OS: "linux", Arch: "amd64"}
@@ -452,7 +464,13 @@ func TestMemberAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, diags, _ = memberAction(&member{id: ".", dir: sub, label: "core", build: sb}, tok, plat, "build", nil, env)
-	if a == nil || a.Run.Exec.Argv[0] != filepath.Join(root, "gradlew") || a.Cacheable == nil || !strings.Contains(diags[len(diags)-1].Message, "the build's root is") {
+	// The job is a Unix one's; a Windows host keeps no executable bit, so there the wrapper runs
+	// through sh, as a checkout that lost the bit does.
+	wrapper := []string{filepath.Join(root, "gradlew")}
+	if runtime.GOOS == "windows" {
+		wrapper = []string{"sh", wrapper[0]}
+	}
+	if a == nil || !slices.Equal(a.Run.Exec.Argv[:len(wrapper)], wrapper) || a.Cacheable == nil || !strings.Contains(diags[len(diags)-1].Message, "the build's root is") {
 		t.Errorf("a project directory: action %+v diagnostics %+v", a, diags)
 	} else if outs := a.Outputs; len(outs) == 0 || outs[0].Path != "build/classes" {
 		t.Errorf("a project directory's outputs: %+v", outs)

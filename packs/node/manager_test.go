@@ -104,7 +104,9 @@ func TestManagerInstalls(t *testing.T) {
 				if bin != "" {
 					s = strings.ReplaceAll(s, bin, "BIN")
 				}
-				return strings.ReplaceAll(s, dir, "DIR")
+				// The job is a Unix one's; on a Windows host the paths the pack joins take its
+				// separator.
+				return filepath.ToSlash(strings.ReplaceAll(s, dir, "DIR"))
 			}
 			install, build := res.Actions[0], res.Actions[1]
 			if got := norm(install.Run.Exec.Argv); got != c.argv {
@@ -133,7 +135,7 @@ func TestLookManager(t *testing.T) {
 	fakeExe(t, filepath.Join(home, ".bun"), "bun")
 	bin := fakeExe(t, tools, "pnpm")
 	plat := protocol.Platform{OS: "linux", Arch: "amd64"}
-	if got := lookManager("pnpm", map[string]string{"PATH": "relative/dir:" + bin}, plat); got != filepath.Join(bin, "pnpm") {
+	if got := lookManager("pnpm", map[string]string{"PATH": "relative/dir" + string(filepath.ListSeparator) + bin}, plat); got != filepath.Join(bin, "pnpm") {
 		t.Errorf("pnpm: %q", got)
 	}
 	if got := lookManager("bun", map[string]string{"PATH": bin, "HOME": home}, plat); got != filepath.Join(home, ".bun", "bin", "bun") {
@@ -144,6 +146,11 @@ func TestLookManager(t *testing.T) {
 	}
 	if got := lookManager("yarn", map[string]string{"PATH": bin}, plat); got != "" {
 		t.Errorf("yarn: %q", got)
+	}
+	// Windows: the launcher npm installs beside a manager (pnpm.cmd), after an .exe.
+	winBin := fakeExe(t, t.TempDir(), "pnpm.cmd", "pnpm")
+	if got := lookManager("pnpm", map[string]string{"PATH": winBin}, protocol.Platform{OS: "windows", Arch: "amd64"}); got != filepath.Join(winBin, "pnpm.cmd") {
+		t.Errorf("pnpm.cmd on Windows: %q", got)
 	}
 	asked := 0
 	c := versionCache{run: func(string, map[string]string) string { asked++; return "pnpm 12.28.0\n" }}
