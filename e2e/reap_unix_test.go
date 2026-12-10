@@ -3,12 +3,15 @@
 package e2e
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"jumpkick.build/jk/internal/proc"
 )
@@ -46,4 +49,38 @@ func servesHome(pid int, home string) bool {
 	}
 	line := strings.TrimSpace(string(out)) + " "
 	return strings.Contains(line, " --home "+home+" ") || strings.Contains(line, " --home="+home+" ")
+}
+
+// lockRun takes an exclusive lock on f, a run's lock file, without waiting; unlock drops it and
+// closes f. The kernel drops it too when the process ends, however it ends.
+func lockRun(f *os.File) (unlock func(), err error) {
+	if err := flock(f, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return nil, err
+	}
+	return func() { _ = flock(f, unix.LOCK_UN); f.Close() }, nil
+}
+
+// lockHeld reports whether a run holds the lock file at path. A missing file is not held; a file
+// that cannot be tried is taken for held, so a run is never reaped on a doubt.
+func lockHeld(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	defer f.Close()
+	err = flock(f, unix.LOCK_EX|unix.LOCK_NB)
+	if err == nil {
+		_ = flock(f, unix.LOCK_UN)
+		return false
+	}
+	return true
+}
+
+func flock(f *os.File, how int) error {
+	for {
+		err := unix.Flock(int(f.Fd()), how)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
 }

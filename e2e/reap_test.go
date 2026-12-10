@@ -6,7 +6,8 @@ package e2e
 // hours before it exits on its own, so nothing ties one to the test that caused it except its home.
 // The harness therefore tracks homes, not processes. Each run of the test binary lists the homes
 // its tests made (and the daemons seen serving them) in a registry file under
-// <tmp>/jk-e2e-reap, and stops each home's daemon:
+// <tmp>/jk-e2e-reap, holds a lock on a file beside it for as long as it runs, and stops each
+// home's daemon:
 //
 //   - in the test's t.Cleanup (stopDaemon), as before, with a kill when the daemon does not stop;
 //   - at the end of TestMain, for whatever a cleanup missed;
@@ -14,8 +15,14 @@ package e2e
 //   - from a reaper: a copy of the test binary, in a session of its own and deaf to signals, that
 //     waits for its parent to close a pipe. It sees end-of-file however the parent ends, including
 //     SIGKILL and the -timeout panic, neither of which runs a cleanup;
-//   - at the start of the next run, for the registry of any earlier run whose process is gone
-//     (a reaper that was killed with it).
+//   - at the start of the next run, for the registry of any earlier run whose lock is free: the
+//     run is gone, and its reaper was killed with it.
+//
+// A run is known alive by its lock, not by its pid. A pid names a process only in one PID
+// namespace, and runs in different ones share a temporary directory: a gate's suites in a sandbox
+// (scripts/ci/sandbox.sh, bwrap --unshare-pid) beside a run outside it. Judged by pid, each took
+// the other's registry for a dead run's and stopped every daemon its tests had running. A lock is
+// the kernel's, seen alike from every namespace, and is released however its holder ends.
 //
 // A process is signalled only when it is known to serve one of those homes: it answered daemon
 // hello on the home's endpoint, or the harness recorded it from the home's PID file (with its
@@ -62,15 +69,16 @@ var stopping atomic.Bool
 // jk still running (one started just before the reap, or orphaned with its test binary).
 const respawnWait = 2 * time.Second
 
-// registry is one run's file of jk homes and the daemons seen serving them. Its first line names
-// the run's process ("run <pid> <start-ms>"); then "home <path>" and "daemon <pid> <start-ms>
-// <path>" lines follow, appended as tests make homes and run jk.
+// registry is one run's file of jk homes and the daemons seen serving them, run-<id>.homes: "home
+// <path>" and "daemon <pid> <start-ms> <path>" lines, appended as tests make homes and run jk. The
+// run holds lock-<id> beside it (lockOf) while it runs.
 type registry struct {
-	path string
-	mu   sync.Mutex
-	f    *os.File
-	seen map[string][]proc.Owner // home -> daemons recorded for it
-	pipe *os.File                // the reaper's stdin; closing it (or dying) starts the reaper
+	path    string
+	release func() // drops the run's lock and removes its file
+	mu      sync.Mutex
+	f       *os.File
+	seen    map[string][]proc.Owner // home -> daemons recorded for it
+	pipe    *os.File                // the reaper's stdin; closing it (or dying) starts the reaper
 }
 
 func registryDir() string { return filepath.Join(os.TempDir(), "jk-e2e-reap") }
@@ -83,14 +91,15 @@ func startReaping(onSignal func()) (stop func(), err error) {
 		return nil, err
 	}
 	sweep(dir)
-	f, path, err := createRegistry(dir)
+	f, path, release, err := createRegistry(dir)
 	if err != nil {
 		return nil, err
 	}
-	r := &registry{path: path, f: f, seen: map[string][]proc.Owner{}}
+	r := &registry{path: path, release: release, f: f, seen: map[string][]proc.Owner{}}
 	if err := r.startReaper(); err != nil {
 		f.Close()
 		os.Remove(r.path)
+		release()
 		return nil, fmt.Errorf("e2e: starting the daemon reaper: %w", err)
 	}
 	reg = r
@@ -109,6 +118,7 @@ func startReaping(onSignal func()) (stop func(), err error) {
 			r.f.Close()
 			r.mu.Unlock()
 			os.Remove(r.path)
+			r.release()
 			r.pipe.Close() // the reaper reads end-of-file, finds no registry and exits
 		})
 	}
@@ -128,38 +138,37 @@ func startReaping(onSignal func()) (stop func(), err error) {
 	return stop, nil
 }
 
-// createRegistry makes this run's registry in dir, its run line already written. It is written
-// under a name a sweep does not look at and only then linked to its run-*.homes name: a run that
-// starts beside this one (another test binary, or this package's own child test binaries, which
-// start several at once) sweeps the directory, and a registry it read before its run line was
-// written would name no live run and be swept as a dead one's, leaving this run's reaper nothing
-// to reap.
-func createRegistry(dir string) (*os.File, string, error) {
-	f, err := os.CreateTemp(dir, "new-*")
+// createRegistry makes this run's registry in dir and takes its lock, which release drops. The
+// lock file is made and locked first, under the name a sweep leaves alone for an hour, and only
+// then the registry: a run that starts beside this one (another test binary, or this package's
+// own child test binaries, which start several at once) sweeps the directory, and never finds this
+// run's registry with its lock free.
+func createRegistry(dir string) (f *os.File, path string, release func(), err error) {
+	lf, err := os.CreateTemp(dir, "lock-*")
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	me := proc.CurrentOwner()
-	_, err = fmt.Fprintf(f, "run %d %d\n", me.PID, me.StartMillis)
-	if cerr := f.Close(); err == nil { // closed before the link and the remove (Windows)
-		err = cerr
-	}
+	unlock, err := lockRun(lf)
 	if err != nil {
-		return nil, "", err
+		lf.Close()
+		os.Remove(lf.Name())
+		return nil, "", nil, err
 	}
-	// The temporary name is unique, so the run name made from it is too; a link never replaces
-	// an existing file.
-	path := filepath.Join(dir, "run-"+strings.TrimPrefix(filepath.Base(tmp), "new-")+".homes")
-	if err := os.Link(tmp, path); err != nil {
-		return nil, "", err
+	lock := lf.Name()
+	release = func() { unlock(); os.Remove(lock) }
+	// The lock file's name is unique, so the registry's made from it is too.
+	path = filepath.Join(dir, "run-"+strings.TrimPrefix(filepath.Base(lock), "lock-")+".homes")
+	if f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
+		release()
+		return nil, "", nil, err
 	}
-	if f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0); err != nil {
-		os.Remove(path)
-		return nil, "", err
-	}
-	return f, path, nil
+	return f, path, release, nil
+}
+
+// lockOf is the lock file of the registry at path: run-<id>.homes is locked by lock-<id>.
+func lockOf(path string) string {
+	id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "run-"), ".homes")
+	return filepath.Join(filepath.Dir(path), "lock-"+id)
 }
 
 // startReaper starts this binary as the registry's reaper, holding the write end of its stdin.
@@ -198,26 +207,32 @@ func reaperMain(path string) int {
 	time.Sleep(respawnWait)
 	reapFile(path, nil, func(string, ...any) {})
 	os.Remove(path)
+	os.Remove(lockOf(path)) // the parent's lock went with it
 	return 0
 }
 
-// sweep reaps the registries in dir whose run is gone: a run killed along with its reaper.
+// sweep reaps the registries in dir whose run is gone (its lock is free): a run killed along with
+// its reaper.
 func sweep(dir string) {
 	files, _ := filepath.Glob(filepath.Join(dir, "run-*.homes"))
 	for _, f := range files {
-		run, _, _ := readRegistry(f)
-		if run.PID > 0 && run.Alive() {
-			continue // a live run (maybe another checkout's) reaps its own
+		if lockHeld(lockOf(f)) {
+			continue // a live run (maybe another checkout's, or another namespace's) reaps its own
 		}
 		reapFile(f, nil, func(string, ...any) {})
 		os.Remove(f)
+		os.Remove(lockOf(f))
 	}
-	// A registry its run never linked (the run died in between) is an hour old before it is
-	// taken for debris.
-	partial, _ := filepath.Glob(filepath.Join(dir, "new-*"))
-	for _, f := range partial {
-		if fi, err := os.Stat(f); err == nil && time.Since(fi.ModTime()) > time.Hour {
-			os.Remove(f)
+	// A lock file with no registry is a run starting this instant, or one that died before it
+	// made its registry: an hour old and free, it is taken for debris.
+	locks, _ := filepath.Glob(filepath.Join(dir, "lock-*"))
+	for _, l := range locks {
+		reg := filepath.Join(dir, "run-"+strings.TrimPrefix(filepath.Base(l), "lock-")+".homes")
+		if _, err := os.Stat(reg); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if fi, err := os.Stat(l); err == nil && time.Since(fi.ModTime()) > time.Hour && !lockHeld(l) {
+			os.Remove(l)
 		}
 	}
 }
@@ -279,11 +294,11 @@ func (r *registry) daemonsOf(home string) []proc.Owner {
 	return append([]proc.Owner(nil), r.seen[home]...)
 }
 
-// readRegistry parses a registry file: its run, and each home with the daemons recorded for it.
-func readRegistry(path string) (run proc.Owner, homes map[string][]proc.Owner, err error) {
+// readRegistry parses a registry file: each home with the daemons recorded for it.
+func readRegistry(path string) (homes map[string][]proc.Owner, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return run, nil, err
+		return nil, err
 	}
 	defer f.Close()
 	homes = map[string][]proc.Owner{}
@@ -292,10 +307,6 @@ func readRegistry(path string) (run proc.Owner, homes map[string][]proc.Owner, e
 	for sc.Scan() {
 		kind, rest, _ := strings.Cut(sc.Text(), " ")
 		switch kind {
-		case "run":
-			a, b, _ := strings.Cut(rest, " ")
-			run.PID, _ = strconv.Atoi(a)
-			run.StartMillis, _ = strconv.ParseInt(b, 10, 64)
 		case "home":
 			if _, ok := homes[rest]; !ok {
 				homes[rest] = nil
@@ -312,13 +323,13 @@ func readRegistry(path string) (run proc.Owner, homes map[string][]proc.Owner, e
 			}
 		}
 	}
-	return run, homes, sc.Err()
+	return homes, sc.Err()
 }
 
 // reapFile stops the daemon of every home a registry lists, all at once, merging extra (this
 // process's own records) in.
 func reapFile(path string, extra map[string][]proc.Owner, logf func(string, ...any)) {
-	_, homes, _ := readRegistry(path)
+	homes, _ := readRegistry(path)
 	if homes == nil {
 		homes = map[string][]proc.Owner{}
 	}

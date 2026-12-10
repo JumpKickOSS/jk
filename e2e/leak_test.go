@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -119,5 +120,42 @@ func TestDaemonReapedWhenTestBinaryDies(t *testing.T) {
 				t.Errorf("jkd (pid %d) for %s outlived its test binary by 30s\n%s", daemon.PID, home, out.String())
 			}
 		})
+	}
+}
+
+// A sweep judges an earlier run by its lock, never by a pid: a pid read in another PID namespace (a
+// sandboxed gate's suites beside a run outside it) names some other process or none, and the live
+// run's daemons were all stopped. A registry whose lock is held is left alone; one whose lock is
+// free or gone is reaped and removed with its lock.
+func TestSweepJudgesARunByItsLock(t *testing.T) {
+	dir := t.TempDir()
+	_, live, release, err := createRegistry(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	_, gone, releaseGone, err := createRegistry(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseGone() // its lock file removed: a run that ended
+	_, free, releaseFree, err := createRegistry(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseFree()
+	write(t, lockOf(free), "") // its lock file kept but free: a run that was killed
+
+	sweep(dir)
+	if _, err := os.Stat(live); err != nil {
+		t.Errorf("the sweep removed a live run's registry: %v", err)
+	}
+	if _, err := os.Stat(lockOf(live)); err != nil {
+		t.Errorf("the sweep removed a live run's lock: %v", err)
+	}
+	for _, p := range []string{gone, free, lockOf(free)} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the sweep left %s of a run that is gone (%v)", filepath.Base(p), err)
+		}
 	}
 }
