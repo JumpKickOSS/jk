@@ -9,10 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"golang.org/x/sys/windows"
 
+	"jumpkick.build/jk/internal/minenv"
 	"jumpkick.build/jk/internal/osfile"
 )
 
@@ -84,8 +86,15 @@ func TestElevatedSSHJunctionWarning(t *testing.T) {
 // /setowner from an elevated terminal), not "no git repository"; after that remedy the change is
 // read. Where this elevated process's default owner is the user (a hosted runner) the repository
 // it makes is the user's, which jkd reads as it is; the test then gives it to Administrators, as
-// such a terminal would have made it, and goes on. Skips unelevated, where nothing is made as an
-// administrator: TestHousekeepingVerbs holds that repository.
+// such a terminal would have made it, and goes on.
+//
+// Whether git refuses it is git's to say, not only the token's: a machine whose system git
+// configuration trusts every directory (safe.directory=*, which a hosted Windows runner's image
+// sets) lets jkd's git read it too, and jkd's environment does not carry GIT_CONFIG_NOSYSTEM. So
+// the test asks git first, run as jkd runs it (osfile.DeElevatedToken, jkd's environment): where
+// git refuses, jk names the refusal and the remedy; where git reads it, jk reads the change and
+// says nothing of Administrators, and the test logs why. Skips unelevated, where nothing is made
+// as an administrator: TestHousekeepingVerbs holds that repository.
 func TestElevatedRepositoryRefusal(t *testing.T) {
 	if !osfile.IsElevated() {
 		t.Skip("needs an elevated session: an unelevated one makes nothing as an administrator")
@@ -119,6 +128,15 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 		giveToAdministrators(t, dir)
 	}
 
+	if why, refused := gitAsJkd(t, gitExe, dir, e.vars); !refused {
+		t.Logf("git run as jkd reads a repository of BUILTIN\\Administrators here (%s); jk must read its change too", why)
+		if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) ||
+			strings.Contains(r.stdout+r.stderr, "BUILTIN\\Administrators") {
+			t.Fatalf("selective resolve where jkd's git reads the repository: %s", r)
+		}
+		return
+	}
+
 	want := []string{"dubious ownership", dir + ` belongs to BUILTIN\Administrators`, "jkd runs unelevated",
 		`make it yours from an elevated terminal: icacls "` + dir + `" /setowner "`, "/t /c /q; or name the changed files with --files"}
 	r := e.jk(dir, "selective", "resolve", "--since", "main", "--no-ansi")
@@ -147,6 +165,41 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 	if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) {
 		t.Errorf("after the remedy: %s", r)
 	}
+}
+
+// gitAsJkd asks git about the repository at dir as jkd would run it: with the token an elevated
+// jk starts jkd with and the environment a spawned jkd keeps of vars. It reports whether git
+// refuses the repository for its ownership, and else why it reads it: the safe.directory entries of
+// git's configuration (a hosted runner's system one). A read that no such entry explains fails t: the token would be an
+// administrator's.
+func gitAsJkd(t *testing.T, gitExe, dir string, vars []string) (string, bool) {
+	t.Helper()
+	tok, err := osfile.DeElevatedToken()
+	if err != nil || tok == 0 {
+		t.Fatalf("DeElevatedToken: %v %v", tok, err)
+	}
+	defer tok.Close()
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command(gitExe, args...)
+		cmd.Dir, cmd.Env = dir, minenv.Of(vars)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok)}
+		out, err := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	out, err := run("rev-parse", "--show-toplevel")
+	if strings.Contains(out, "dubious ownership") {
+		return "", true
+	}
+	if err != nil {
+		t.Fatalf("git rev-parse as jkd: %v\n%s", err, out)
+	}
+	safe, _ := run("config", "--show-origin", "--get-all", "safe.directory")
+	if safe == "" {
+		// Nothing but the token can make git take it as its own: jkd's would still be an
+		// administrator's (its Administrators group enabled).
+		t.Fatalf("git run with the de-elevated token reads a repository of BUILTIN\\Administrators that no safe.directory names: the token jkd runs with is an administrator's (%s)", out)
+	}
+	return "git's configuration names safe.directory: " + strings.ReplaceAll(safe, "\n", "; "), false
 }
 
 // ownedByAdministrators reports whether path belongs to BUILTIN\Administrators.
