@@ -462,6 +462,23 @@ func readText(v GraphView, address, view string, budget int) string {
 		}
 		return out.Text(budget)
 	}
+	if _, ok := g.UnreadOf(file); ok {
+		// A file of the tree the graph did not read: its lines when asked for, after the line
+		// that says no declaration of it is known.
+		out := query.FileOutline(g, file).Text(budget)
+		if from == 0 && view != "content" {
+			return out
+		}
+		lines, err := sourceLines(v.Root, file, max(from, 1), to)
+		if err != nil {
+			return out + "\n" + err.Error()
+		}
+		head := file
+		if from > 0 {
+			head = fmt.Sprintf("%s:%d-%d", file, from, to)
+		}
+		return graph.CutLines(append([]string{out, head}, lines...), budget, "Ask for fewer lines, or #line=N,M.")
+	}
 	if owner, ok := strings.CutSuffix(address, ".*"); ok {
 		nodes, closest := query.Resolve(g, owner)
 		if len(nodes) == 0 {

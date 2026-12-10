@@ -74,7 +74,7 @@ exit 0
 -- stdout
 
 Usages of example.com/tiny/calc.Add(): 2 sites in 2 files (all verified); 2 holders: 1 in main sources, 1 in tests.
-Complete: a type checker read every file that could use it, and every edge counted is bound or declared. 1 file no graph extractor reads was not searched (1 .mod).
+Complete: a type checker read every file that could use it, and every edge counted is bound or declared. 1 file was not searched: go.mod (no graph extractor reads its kind).
   example.com/tiny/calc.TestAdd()  calc/calc_test.go:10
   example.com/tiny/cmd/tiny.main()  cmd/tiny/main.go:10
   note: tier exact: type-checked facts

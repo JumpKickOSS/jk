@@ -102,10 +102,10 @@
           "minimum": 0,
           "description": "Could hold the answer's edges, but nothing read them (the walk left them out); counted in files."
         },
-        "unextracted": {
+        "unsearched": {
           "type": "integer",
           "minimum": 0,
-          "description": "Text files of the tree no graph extractor reads: no answer searched them. Not counted in files."
+          "description": "Text files of the tree the answer did not search, which are no code: no graph extractor reads their kind, or they are over the size bound. Not counted in files."
         },
         "noBuild": {
           "type": "integer",

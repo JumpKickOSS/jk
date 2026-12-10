@@ -98,17 +98,18 @@ func (t Tally) Grounded() bool { return t[Inferred] == 0 && t[Ambiguous] == 0 }
 // files that could hold an edge it counts had no exact-tier facts (only a
 // parser read them), how many an extractor did not finish or a type checker
 // reported problems in ([File.Partial]), and how many nothing read at all
-// because the walk skipped them ([Graph.Unread]; counted in Files too). Unextracted counts the
-// files of the tree no extractor reads at all (no graph extractor claims their kind:
-// [UnreadFile.NoExtractor]): not in Files and not against [Coverage.Exact], since no type
-// checker reads them either, but every answer says how many were not searched.
+// because the walk skipped them ([Graph.Unread]; counted in Files too). Unsearched counts the
+// files of the tree the answer did not search that are no code ([UnreadFile.Unsearched]: no
+// graph extractor claims their kind, or they are over the size bound): not in Files and not
+// against [Coverage.Exact], since no type checker reads them either, but every answer says how
+// many were not searched and why.
 //
 // NoBuild counts the code files no build compiles ([Graph.NoBuild]: outside every source root
 // their member's pack named, a resource that is source text): in Files, read by a parser only,
 // and final, so not in Syntactic or Partial and not against [Coverage.Exact].
 type Coverage struct {
 	Files, Syntactic, Partial, Unread int
-	Unextracted                       int
+	Unsearched                        int
 	NoBuild                           int
 }
 

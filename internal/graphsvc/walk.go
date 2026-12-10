@@ -123,16 +123,21 @@ func walk(root string, o walkOpts) (map[string]entry, []skipped, error) {
 const ignoredScanBudget = 20_000
 
 // unreadOf is what answers must count as unread: the skipped files claimed reads (an extractor
-// would read them), and the claimed files inside skipped directories that scan says to look in
-// (members whose answers can be complete), found within ignoredScanBudget entries. Hidden and
-// pack-skipped directories inside them are not entered. Sorted by path.
+// of code would read them), every other text file over the size bound (unsearched: no answer
+// about code rests on it, but none searched it), and the claimed files inside skipped
+// directories that scan says to look in (members whose answers can be complete), found within
+// ignoredScanBudget entries. Hidden and pack-skipped directories inside them are not entered.
+// Sorted by path.
 func unreadOf(root string, left []skipped, claimed func(string) bool, scan func(dir string) bool, o walkOpts) []graph.UnreadFile {
 	var out []graph.UnreadFile
 	budget := ignoredScanBudget
 	for _, sk := range left {
 		if !sk.dir {
-			if claimed(sk.path) {
+			switch {
+			case claimed(sk.path):
 				out = append(out, graph.UnreadFile{Path: sk.path, Reason: sk.reason})
+			case sk.reason == reasonTooBig && !binaryFile(filepath.Join(root, filepath.FromSlash(sk.path))):
+				out = append(out, graph.UnreadFile{Path: sk.path, Reason: sk.reason, Unsearched: true})
 			}
 			continue
 		}
@@ -428,9 +433,22 @@ type sniffed struct {
 	binary bool
 }
 
+// binaryFile reports whether the file at p reads as binary: a NUL in its first 512 bytes (an
+// image, an archive). A file that cannot be read is not.
+func binaryFile(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var buf [512]byte
+	n, _ := f.Read(buf[:])
+	return slices.Contains(buf[:n], 0)
+}
+
 // noExtractorOf is every walked text file that no extractor claims and that no pack named as
 // compiled (named): no answer searches them, and every answer counts them
-// ([graph.UnreadFile.NoExtractor]). A file whose first 512 bytes hold a NUL is binary (an image,
+// ([graph.UnreadFile.Unsearched]). A file whose first 512 bytes hold a NUL is binary (an image,
 // an archive) and not counted. cache keeps each file's verdict by its stat, so a refresh reads
 // only files that are new or changed; it is pruned to the walk. Sorted by path.
 func noExtractorOf(root string, all map[string]entry, claimed func(string) bool, named map[string]bool, cache map[string]sniffed) []graph.UnreadFile {
@@ -440,7 +458,6 @@ func noExtractorOf(root string, all map[string]entry, claimed func(string) bool,
 		}
 	}
 	var out []graph.UnreadFile
-	var buf [512]byte
 	for p, e := range all {
 		if named[p] || claimed(p) {
 			delete(cache, p)
@@ -448,16 +465,11 @@ func noExtractorOf(root string, all map[string]entry, claimed func(string) bool,
 		}
 		s, ok := cache[p]
 		if !ok || s.e != e {
-			s = sniffed{e: e}
-			if f, err := os.Open(filepath.Join(root, filepath.FromSlash(p))); err == nil {
-				n, _ := f.Read(buf[:])
-				f.Close()
-				s.binary = slices.Contains(buf[:n], 0)
-			}
+			s = sniffed{e: e, binary: binaryFile(filepath.Join(root, filepath.FromSlash(p)))}
 			cache[p] = s
 		}
 		if !s.binary {
-			out = append(out, graph.UnreadFile{Path: p, Reason: reasonNoExtractor, NoExtractor: true})
+			out = append(out, graph.UnreadFile{Path: p, Reason: reasonNoExtractor, Unsearched: true})
 		}
 	}
 	slices.SortFunc(out, func(a, b graph.UnreadFile) int { return strings.Compare(a.Path, b.Path) })

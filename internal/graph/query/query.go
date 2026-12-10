@@ -46,8 +46,8 @@ type gaps struct {
 	// dispatch: the answer is about a method, and calls through an interface or supertype reach
 	// it only in type-checked facts.
 	dispatch bool
-	// noext counts the files no extractor reads by extension (the name when it has none).
-	noext map[string]int
+	// unsearched are the files the answer did not search, by why ([graph.UnreadFile.Reason]).
+	unsearched map[string][]string
 	// noBuild is a sample of the files no build compiles.
 	noBuild []string
 	// dynamic counts, by the context a pack gave them ("dynamic Groovy"), the marked sites of
@@ -167,23 +167,23 @@ func (gp *gaps) dynamicLines() []string {
 	return out
 }
 
-// addUnextracted counts every file of the tree no extractor reads ([graph.UnreadFile.NoExtractor]):
-// no answer searched them, and each says so.
-func (gp *gaps) addUnextracted(c *graph.Coverage, g *graph.Graph) {
+// addUnsearched counts every file of the tree the answer did not search that is no code
+// ([graph.UnreadFile.Unsearched]: no extractor reads its kind, or it is over the size bound):
+// each answer says how many, and why.
+func (gp *gaps) addUnsearched(c *graph.Coverage, g *graph.Graph) {
 	for _, u := range g.Unread() {
-		if !u.NoExtractor {
-			continue
+		if u.Unsearched {
+			gp.unsearchedFile(c, u.Path, u.Reason)
 		}
-		c.Unextracted++
-		if gp.noext == nil {
-			gp.noext = map[string]int{}
-		}
-		kind := path.Ext(u.Path)
-		if kind == "" {
-			kind = path.Base(u.Path) // Makefile, Dockerfile
-		}
-		gp.noext[kind]++
 	}
+}
+
+func (gp *gaps) unsearchedFile(c *graph.Coverage, p, why string) {
+	c.Unsearched++
+	if gp.unsearched == nil {
+		gp.unsearched = map[string][]string{}
+	}
+	gp.unsearched[why] = append(gp.unsearched[why], p)
 }
 
 // noBuildLine says how many of the files counted no build compiles, with a sample: read by a
@@ -201,26 +201,46 @@ func (gp *gaps) noBuildLine(c graph.Coverage) string {
 	return s
 }
 
-// unextractedLine says how many files no extractor reads, by their commonest extensions.
-func (gp *gaps) unextractedLine(c graph.Coverage) string {
-	if c.Unextracted == 0 {
+// unsearchedLine says how many files the answer did not search and why: by reason, the
+// commonest first, each with its files when there are at most two, else their commonest
+// extensions (the base name when a file has none: Makefile, Dockerfile).
+func (gp *gaps) unsearchedLine(c graph.Coverage) string {
+	if c.Unsearched == 0 {
 		return ""
 	}
-	exts := make([]string, 0, len(gp.noext))
-	for e := range gp.noext {
-		exts = append(exts, e)
-	}
-	slices.SortFunc(exts, func(a, b string) int { return cmp.Or(cmp.Compare(gp.noext[b], gp.noext[a]), strings.Compare(a, b)) })
-	var parts []string
-	for i, e := range exts {
-		if i == 4 {
-			parts = append(parts, "…")
-			break
+	whys := slices.Collect(maps.Keys(gp.unsearched))
+	slices.SortFunc(whys, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(gp.unsearched[b]), len(gp.unsearched[a])), strings.Compare(a, b))
+	})
+	var groups []string
+	for _, why := range whys {
+		files := gp.unsearched[why]
+		if len(files) <= 2 {
+			groups = append(groups, strings.Join(compact(files), ", ")+" ("+why+")")
+			continue
 		}
-		parts = append(parts, fmt.Sprintf("%d %s", gp.noext[e], e))
+		kinds := map[string]int{}
+		for _, f := range files {
+			k := path.Ext(f)
+			if k == "" {
+				k = path.Base(f)
+			}
+			kinds[k]++
+		}
+		exts := slices.Collect(maps.Keys(kinds))
+		slices.SortFunc(exts, func(a, b string) int { return cmp.Or(cmp.Compare(kinds[b], kinds[a]), strings.Compare(a, b)) })
+		var parts []string
+		for i, e := range exts {
+			if i == 4 {
+				parts = append(parts, "…")
+				break
+			}
+			parts = append(parts, fmt.Sprintf("%d %s", kinds[e], e))
+		}
+		groups = append(groups, strings.Join(parts, ", ")+" ("+why+")")
 	}
-	return fmt.Sprintf("%s no graph extractor reads %s not searched (%s)", count(c.Unextracted, "file"),
-		map[bool]string{true: "was", false: "were"}[c.Unextracted == 1], strings.Join(parts, ", "))
+	return fmt.Sprintf("%s %s not searched: %s", count(c.Unsearched, "file"),
+		map[bool]string{true: "was", false: "were"}[c.Unsearched == 1], strings.Join(groups, ", "))
 }
 
 const sample = 5
@@ -252,7 +272,7 @@ func (gp *gaps) count(c *graph.Coverage, g *graph.Graph, path string, tier graph
 // schemes, and every directory the walk did not look inside (any file may be there).
 func (gp *gaps) addUnread(c *graph.Coverage, g *graph.Graph, exts map[string]bool, schemes []string) {
 	for _, u := range g.Unread() {
-		if u.NoExtractor {
+		if u.Unsearched {
 			continue
 		}
 		if exts != nil && !strings.HasSuffix(u.Path, "/") && !exts[path.Ext(u.Path)] &&
@@ -293,7 +313,7 @@ func scopedCoverage(g *graph.Graph, targets []graph.Node, schemes ...string) (gr
 			return true
 		})
 		gp.addUnread(&c, g, nil, nil)
-		gp.addUnextracted(&c, g)
+		gp.addUnsearched(&c, g)
 		return c, gp
 	}
 	files := codeFilesOf(g)
@@ -331,7 +351,7 @@ func scopedCoverage(g *graph.Graph, targets []graph.Node, schemes ...string) (gr
 		exts[path.Ext(f.path)] = true
 	}
 	gp.addUnread(&c, g, exts, schemes)
-	gp.addUnextracted(&c, g)
+	gp.addUnsearched(&c, g)
 	return c, gp
 }
 
@@ -443,13 +463,36 @@ func coverageOf(g *graph.Graph, paths []string) (graph.Coverage, gaps) {
 		gp.count(&c, g, p, n.Tier, n.Partial)
 	}
 	for _, u := range g.Unread() {
-		if _, ok := slices.BinarySearch(paths, u.Path); ok && !u.NoExtractor {
+		if _, ok := slices.BinarySearch(paths, u.Path); ok && !u.Unsearched {
 			c.Files++
 			c.Unread++
 			gp.unread = append(gp.unread, u)
 		}
 	}
 	return c, gp
+}
+
+// notRead is why the graph holds no facts for the file at p, a file of the tree the walk left
+// unread, counting it in c: "" when the graph knows no such file.
+func notRead(g *graph.Graph, p string, c *graph.Coverage, gp *gaps) string {
+	u, ok := g.UnreadOf(p)
+	if !ok {
+		return ""
+	}
+	if u.Unsearched {
+		gp.unsearchedFile(c, u.Path, u.Reason)
+		return u.Reason
+	}
+	c.Files++
+	c.Unread++
+	gp.unread = append(gp.unread, u)
+	return u.Reason
+}
+
+// notReadText says a file's facts of a kind (declarations, anchors) are unknown because the
+// graph did not read it.
+func notReadText(p, why, what string) string {
+	return fmt.Sprintf("Not complete: %s was not read by the graph (%s), so its %s are unknown; read the file itself.", p, why, what)
 }
 
 func compact(s []string) []string {
@@ -465,7 +508,7 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		if c.NoBuild == 0 {
 			s = protocol.GraphCompleteLine + "a type checker read every file that could " + what + ", and every edge counted is bound or declared."
 		}
-		for _, l := range []string{gp.noBuildLine(c), gp.unextractedLine(c)} {
+		for _, l := range []string{gp.noBuildLine(c), gp.unsearchedLine(c)} {
 			if l != "" {
 				s += " " + strings.ToUpper(l[:1]) + l[1:] + "."
 			}
@@ -515,7 +558,7 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 	if l := gp.noBuildLine(c); l != "" {
 		why = append(why, l)
 	}
-	if l := gp.unextractedLine(c); l != "" {
+	if l := gp.unsearchedLine(c); l != "" {
 		why = append(why, l)
 	}
 	return "Not complete: " + strings.Join(why, "; ") + "."
@@ -891,7 +934,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		}
 		r.Coverage, r.gaps = coverageOf(g, files)
 		r.gaps.anchors = true
-		r.gaps.addUnextracted(&r.Coverage, g)
+		r.gaps.addUnsearched(&r.Coverage, g)
 		r.hist = historyOf(g, r.Targets[0].ID)
 		r.gaps.unfollowed = unfollowedOf(g, files)
 		for _, f := range r.gaps.unfollowed {
@@ -1473,8 +1516,11 @@ type OutlineRow struct {
 
 // OutlineResult is a file's declarations, nested.
 type OutlineResult struct {
-	Path     string
-	Found    bool // the file is in the graph
+	Path  string
+	Found bool // the file is in the graph
+	// NotRead is why the graph holds no facts for a file of the tree it did not read ("" when
+	// it read it, or there is no such file): the answer is then not complete, not empty.
+	NotRead  string
 	Rows     []OutlineRow
 	Tally    graph.Tally
 	Coverage graph.Coverage
@@ -1487,6 +1533,7 @@ type OutlineResult struct {
 func FileOutline(g *graph.Graph, p string) OutlineResult {
 	r := OutlineResult{Path: p}
 	if _, ok := g.Node(graph.FileID(p)); !ok {
+		r.NotRead = notRead(g, p, &r.Coverage, &r.gaps)
 		return r
 	}
 	r.Found = true
@@ -1528,6 +1575,9 @@ func FileOutline(g *graph.Graph, p string) OutlineResult {
 // Text renders the outline under a budget of tokens: numbered declaration
 // headers, nested by indentation, the top-level ones with their range.
 func (r OutlineResult) Text(budget int) string {
+	if r.NotRead != "" {
+		return notReadText(r.Path, r.NotRead, "declarations")
+	}
 	if !r.Found {
 		return fmt.Sprintf("No file %s in the graph.", r.Path)
 	}
@@ -1568,6 +1618,7 @@ type AnchorRow struct {
 type AnchorsResult struct {
 	Path     string
 	Found    bool
+	NotRead  string      // as [OutlineResult.NotRead]
 	Rows     []AnchorRow // by first line
 	Tally    graph.Tally // the grades of the file's anchor edges and of the other places
 	Coverage graph.Coverage
@@ -1580,6 +1631,7 @@ type AnchorsResult struct {
 func FileAnchors(g *graph.Graph, p string) AnchorsResult {
 	r := AnchorsResult{Path: p}
 	if _, ok := g.Node(graph.FileID(p)); !ok {
+		r.NotRead = notRead(g, p, &r.Coverage, &r.gaps)
 		return r
 	}
 	r.Found = true
@@ -1612,12 +1664,16 @@ func FileAnchors(g *graph.Graph, p string) AnchorsResult {
 	slices.SortStableFunc(r.Rows, func(a, b AnchorRow) int { return cmp.Compare(a.Line, b.Line) })
 	r.Coverage, r.gaps = coverageOf(g, files)
 	r.gaps.anchors = true
-	r.Complete = false // anchors are matched by literal names (gaps.anchors)
+	r.gaps.addUnsearched(&r.Coverage, g) // another place may name an anchor in a file not searched
+	r.Complete = false                   // anchors are matched by literal names (gaps.anchors)
 	return r
 }
 
 // Text renders the anchors under a budget of tokens.
 func (r AnchorsResult) Text(budget int) string {
+	if r.NotRead != "" {
+		return notReadText(r.Path, r.NotRead, "anchors")
+	}
 	if !r.Found {
 		return fmt.Sprintf("No file %s in the graph.", r.Path)
 	}

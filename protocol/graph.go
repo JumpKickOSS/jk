@@ -36,9 +36,9 @@ type GraphCoverage struct {
 	// Unread files could hold an answer's edges but nothing read them: the graph's walk left them
 	// out (a .gitignore names them, they are over the size bound). Counted in Files.
 	Unread int `json:"unread,omitempty"`
-	// Unextracted text files of the tree no graph extractor reads: no answer searched them. Not
-	// counted in Files.
-	Unextracted int `json:"unextracted,omitempty"`
+	// Unsearched text files of the tree the answer did not search, which are no code: no graph
+	// extractor reads their kind, or they are over the size bound. Not counted in Files.
+	Unsearched int `json:"unsearched,omitempty"`
 	// NoBuild files are code no build compiles (outside every source root their member's pack
 	// named: resources that are source text), read by a parser only and never to be exact.
 	// Counted in Files, not in Syntactic: they do not keep an answer from being complete.

@@ -2939,10 +2939,13 @@ Branch `fresh` (worker D2; `e2e/BENCH.md` "Fresh facts on ask", shared machine, 
   never-compiled file one no build compiles); the wide rename 31.8 s at load 46 (55.0 s), proven.
   Members of tests alone (an empty report) now count their files as uncompiled, so the background
   test compile covers them.
-- *Unread files.* Every walked text file no extractor claims counts in each answer's coverage
-  (`coverage.unextracted`) and is named by kind in its completeness line; it does not withhold
-  complete from an answer about code (no type checker reads it either); binary files are not
-  counted.
+- *Unread files.* Every walked text file no extractor claims, and every text file over the size
+  bound that no code extractor would read, counts in each answer's coverage
+  (`coverage.unsearched`) and is named by why in its completeness line (by kind, or by path when
+  there are two at most); it does not withhold complete from an answer about code (no type
+  checker reads it either); binary files are not counted. The outline, anchors and read of such a
+  file say it was not read ("Not complete: … was not read by the graph (why)") rather than answer
+  as if it were empty or absent.
 - *Usages* count sites verified (bound or declared) beside unverified (matched by name only).
 - *Not met:* jkd under 200 MiB with a graph (514–584 MiB in the first question and test compile
   window, 297–382 MiB while answering); the batched on-disk merge of a large refresh is not built.

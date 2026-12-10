@@ -147,9 +147,21 @@ type UnreadFile struct {
 	// extension (a source of another language compiled with them): an answer about a symbol of
 	// one of them counts the file as unread.
 	Schemes []string
-	// NoExtractor: no extractor claims the file's kind, so no answer searched it (a text file of
-	// a kind the graph has no extractor for). Counted as [Coverage.Unextracted], not Unread.
-	NoExtractor bool
+	// Unsearched: no answer searched the file, and no code extractor would read it, so it does
+	// not count against an answer's completeness about code: a text file of a kind no extractor
+	// claims, or one over the size bound that only a file-format extractor would read. Counted as
+	// [Coverage.Unsearched], not Unread.
+	Unsearched bool
+}
+
+// UnreadOf is the unread entry of the file at p, if the walk left it unread.
+func (g *Graph) UnreadOf(p string) (UnreadFile, bool) {
+	for _, u := range g.unread {
+		if u.Path == p {
+			return u, true
+		}
+	}
+	return UnreadFile{}, false
 }
 
 // WithUnread is g with files that were skipped, sharing g's indices: answers count them against

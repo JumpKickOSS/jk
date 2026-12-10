@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -143,5 +145,27 @@ func TestReadTypeOmitsItsOwnConstructor(t *testing.T) {
 	text := readText(GraphView{Graph: l.Graph(), Root: t.TempDir()}, "Desk", "structure", 1500)
 	if n := strings.Count(text, "Desk()"); n != 1 {
 		t.Errorf("the constructor %d times in\n%s", n, text)
+	}
+}
+
+// Reading a file the graph did not read says so instead of "no node matching", and still shows
+// its lines when they are asked for.
+func TestReadFileTheGraphDidNotRead(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("one\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := graph.NewLinker("read-unread")
+	g := l.Graph().WithUnread([]graph.UnreadFile{{Path: "notes.txt", Reason: "no graph extractor reads its kind", Unsearched: true}})
+	v := GraphView{Graph: g, Root: root}
+	const lead = "Not complete: notes.txt was not read by the graph (no graph extractor reads its kind), so its declarations are unknown"
+	if text := readText(v, "notes.txt", "", 1500); !strings.HasPrefix(text, lead) {
+		t.Errorf("structure:\n%s", text)
+	}
+	if text := readText(v, "notes.txt#line=2,3", "", 1500); !strings.HasPrefix(text, lead) || !strings.Contains(text, "notes.txt:2-3\n2| two\n3| three") {
+		t.Errorf("a range:\n%s", text)
+	}
+	if text := readText(v, "file:notes.txt", "content", 1500); !strings.Contains(text, "notes.txt\n  1| one\n  2| two\n  3| three") {
+		t.Errorf("content:\n%s", text)
 	}
 }

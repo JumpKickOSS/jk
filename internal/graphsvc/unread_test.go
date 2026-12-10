@@ -39,7 +39,7 @@ func TestSkippedFilesAreUnread(t *testing.T) {
 	}
 	var got, noext []string
 	for _, u := range v.Graph.Unread() {
-		if u.NoExtractor {
+		if u.Unsearched {
 			noext = append(noext, u.Path)
 			continue
 		}
