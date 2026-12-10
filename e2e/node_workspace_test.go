@@ -96,11 +96,12 @@ func lockWith(t *testing.T, e *env, dir string, argv ...string) {
 	}
 }
 
-// pathOf is the last PATH in vars.
+// pathOf is the last PATH in vars (Windows' names ignore case: its own is Path).
 func pathOf(vars []string) string {
 	p := ""
 	for _, kv := range vars {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+		k, v, _ := strings.Cut(kv, "=")
+		if k == "PATH" || (runtime.GOOS == "windows" && strings.EqualFold(k, "PATH")) {
 			p = v
 		}
 	}
@@ -135,16 +136,28 @@ func TestNodeWorkspace(t *testing.T) {
 	dir := nodeMono(t, "1.0.0", false)
 	lockWith(t, e, dir, "npm", "install", "--offline", "--no-audit", "--no-fund")
 	greet := filepath.Join(dir, "packages/lib/src/greet.js")
-	g := newGolden(t, e, "node-workspace", "DIR="+dir)
-	for i, mode := range []outMode{modeANSI, modePlain, modeQuiet} {
-		if i > 0 {
-			appendTo(t, greet, fmt.Sprintf("// edit %d\n", i))
+	if runtime.GOOS == "windows" {
+		// The goldens are Unix output; the same three builds run, and the records below hold.
+		for i := range 3 {
+			if i > 0 {
+				appendTo(t, greet, fmt.Sprintf("// edit %d\n", i))
+			}
+			if r := e.jk(dir, "build"); r.code != 0 {
+				t.Fatalf("jk build: %s", r)
+			}
 		}
-		if r := g.run(dir, []outMode{mode}, "build"); r.code != 0 {
-			t.Fatalf("jk build (%s): %s", mode.name, r)
+	} else {
+		g := newGolden(t, e, "node-workspace", "DIR="+dir)
+		for i, mode := range []outMode{modeANSI, modePlain, modeQuiet} {
+			if i > 0 {
+				appendTo(t, greet, fmt.Sprintf("// edit %d\n", i))
+			}
+			if r := g.run(dir, []outMode{mode}, "build"); r.code != 0 {
+				t.Fatalf("jk build (%s): %s", mode.name, r)
+			}
 		}
+		g.check()
 	}
-	g.check()
 	if b, err := os.ReadFile(filepath.Join(dir, "packages/web/dist/index.html")); err != nil || !strings.Contains(string(b), "hello web") {
 		t.Fatalf("web's page was not built from lib: %q %v", b, err)
 	}
@@ -444,7 +457,7 @@ func TestNodeRefusals(t *testing.T) {
 	needNode(t)
 	node, _ := exec.LookPath("node")
 	nodeBin := filepath.Dir(node)
-	if fileExists(filepath.Join(nodeBin, "pnpm")) {
+	if lookIn(nodeBin, "pnpm") != "" {
 		t.Skip("pnpm sits beside node: the refusal cannot be shown")
 	}
 	e := newEnv(t)
@@ -458,7 +471,10 @@ func TestNodeRefusals(t *testing.T) {
 	writeFile(t, filepath.Join(unlisted, "front/package.json"), `{ "name": "front", "private": true, "workspaces": ["app"] }`+"\n")
 	writeFile(t, filepath.Join(unlisted, "front/package-lock.json"), "{}\n")
 	writeFile(t, filepath.Join(unlisted, "front/app/package.json"), `{ "name": "app", "version": "1.0.0", "scripts": { "build": "node -e 0" } }`+"\n")
-	g := newGolden(t, e, "node-refusals", "ROOT="+root)
+	var g *golden // the goldens are Unix output; on Windows the records alone are asserted
+	if runtime.GOOS != "windows" {
+		g = newGolden(t, e, "node-refusals", "ROOT="+root)
+	}
 	for _, c := range []struct {
 		dir  string
 		want string
@@ -466,7 +482,12 @@ func TestNodeRefusals(t *testing.T) {
 		{pnpm, `app: pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm (https://pnpm.io/installation), or pin it in package.json ("packageManager": "pnpm@<version>") for Node's corepack to fetch`},
 		{unlisted, `app: its packages are installed at ` + filepath.Join(unlisted, "front") + ` (the workspace's install root), which is no member of the workspace; list "front" in the root jk.toml's [workspace] members`},
 	} {
-		r := g.run(c.dir, humanModes, "build")
+		var r result
+		if g != nil {
+			r = g.run(c.dir, humanModes, "build")
+		} else {
+			r = e.jk(c.dir, "build")
+		}
 		if r.code == 0 {
 			t.Errorf("jk build in %s passed: %s", filepath.Base(c.dir), r)
 		}
@@ -481,7 +502,9 @@ func TestNodeRefusals(t *testing.T) {
 			t.Errorf("%s: -O jsonl's error lacks %q:\n%s", filepath.Base(c.dir), c.want, all)
 		}
 	}
-	g.check()
+	if g != nil {
+		g.check()
+	}
 }
 
 func sorted(s []string) []string {
