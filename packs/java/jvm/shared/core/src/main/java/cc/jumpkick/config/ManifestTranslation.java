@@ -2,12 +2,17 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Scope;
+import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.run.TaskNames;
+import cc.jumpkick.util.Suggest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +34,10 @@ import org.tomlj.TomlTable;
  * [java.publish]} merge into {@code [test]} and {@code [publish]}; {@code [workspace.java]} and
  * {@code [profiles.<name>.java]} lose their {@code java} segment; and, for a workspace jk's engine
  * reads as its own (one with a jk-format lock), {@code [workspace] members} becomes {@code modules}.
- * A key written in both halves of a split table is an error.
+ * A key written in both halves of a split table is an error, and so is a key {@code [java]},
+ * {@code [java.test]} or {@code [workspace.java]} does not take ({@link #checkPackKeys}): the core
+ * hands the pack its table unjudged, and jk's model reads no scalar at its top level it does not
+ * know, so a misspelt one would otherwise be dropped in silence.
  *
  * <p>The text is re-encoded: comments go, the order of keys within each table stays (dependency
  * order is classpath order), and positions in a message from jk's model refer to the read text,
@@ -43,6 +51,71 @@ public final class ManifestTranslation {
     public static final String PACK = "java";
 
     /**
+     * The keys of the pack's table, {@code [java]}, as jkd's format spells them: {@code version}
+     * (the Java level, the member's toolchain request), the keys and tables of jk's model that no
+     * core table holds (docs/manifest.md, "The Java table"), the pack's halves of the split tables
+     * ({@code test}, {@code publish}, {@code format}), and the table of every plugin jk ships. The
+     * descriptor lists them for jkd's suggestions (a top-level {@code [dependencies]} is refused
+     * with "did you mean [java.dependencies]?"); {@link #checkPackKeys} refuses any other. A
+     * third-party plugin's table, which only the plugin names, is judged by jk's model, which knows
+     * the plugins a module declares. Made on each call (a few dozen names): nothing of it is held
+     * for the process's life.
+     */
+    public static List<String> packKeys() {
+        List<String> t = new ArrayList<>(List.of(
+                "version",
+                "group",
+                "jdk",
+                "layout",
+                "sources",
+                "javadoc",
+                "kotlin",
+                "groovy",
+                "scala",
+                ManifestTables.MULTI_RELEASE,
+                ManifestNode.TABLE,
+                "repositories",
+                "javac",
+                "application",
+                "install",
+                "native",
+                "build",
+                TaskNames.BUILD_INFO,
+                ManifestResources.TABLE,
+                ManifestJar.TABLE,
+                "jvm",
+                ManifestJlink.TABLE,
+                "image",
+                "train",
+                ManifestNullness.TABLE,
+                "manifest",
+                ManifestTables.WAR,
+                "plugins",
+                "variants",
+                "features",
+                "resolve",
+                "deny",
+                "cache",
+                "m2",
+                "forge",
+                "dokka",
+                "kotlin-plugins",
+                "test",
+                "publish",
+                "format"));
+        for (Scope scope : Scope.values()) t.add(scope.tomlSection());
+        for (String table : PluginTableRegistry.builtInTables().values()) {
+            if (!t.contains(table)) t.add(table);
+        }
+        return List.copyOf(t);
+    }
+
+    /** The keys of {@code [workspace.java]}: jk's {@code [workspace]} but its member list, the core's. */
+    static final List<String> WORKSPACE_PACK_KEYS = ManifestTables.WORKSPACE_KEYS.stream()
+            .filter(k -> !k.equals("modules"))
+            .toList();
+
+    /**
      * {@code text} (jkd's format) as jk's flat format. {@code modules}: write {@code [workspace]
      * members} as {@code modules}, so jk's own workspace locator finds the root. Text that is not
      * valid TOML comes back unchanged, for jk's parser to report at its own position.
@@ -50,11 +123,52 @@ public final class ManifestTranslation {
     public static String toFlat(String text, boolean modules) {
         TomlParseResult doc = Toml.parse(text);
         if (doc.hasErrors()) return text;
+        checkPackKeys(doc);
         Map<String, Object> out = new LinkedHashMap<>();
         walk(doc, new ArrayList<>(), out, modules);
         StringBuilder b = new StringBuilder();
         emit(b, List.of(), out);
         return b.toString();
+    }
+
+    /**
+     * Refuses, located at the key, the first key of {@code [java]}, {@code [java.test]} or {@code
+     * [workspace.java]} the table does not take, naming the table, the nearest key it takes and
+     * every key it takes, as jk's model refuses an unknown key inside one of its own tables.
+     * Scalars, arrays and tables alike; a table or array of {@code [java]} is left to jk's model
+     * when the module declares third-party plugins ({@code [java.plugins]}), one of which may own it.
+     */
+    static void checkPackKeys(TomlTable doc) {
+        if (doc.get(List.of(PACK)) instanceof TomlTable pack) {
+            boolean thirdParty = pack.get(List.of("plugins")) instanceof TomlTable plugins && !plugins.isEmpty();
+            List<String> known = packKeys();
+            for (String key : pack.keySet()) {
+                if (known.contains(key)) continue;
+                Object v = pack.get(List.of(key));
+                if (thirdParty && (v instanceof TomlTable || v instanceof TomlArray)) continue;
+                throw unknownKey(pack, key, "[" + PACK + "]", known);
+            }
+            if (pack.get(List.of("test")) instanceof TomlTable test) {
+                rejectUnknown(test, "[" + PACK + ".test]", ManifestBuildTable.TEST_KEYS);
+            }
+        }
+        if (doc.get(List.of("workspace", PACK)) instanceof TomlTable ws) {
+            rejectUnknown(ws, "[workspace." + PACK + "]", WORKSPACE_PACK_KEYS);
+        }
+    }
+
+    private static void rejectUnknown(TomlTable table, String where, Collection<String> known) {
+        for (String key : table.keySet()) {
+            if (!known.contains(key)) throw unknownKey(table, key, where, known);
+        }
+    }
+
+    private static JkBuildParseException unknownKey(TomlTable table, String key, String where, Collection<String> known) {
+        String near = Suggest.closest(key, known)
+                .map(k -> " (did you mean `" + k + "`?)")
+                .orElse("");
+        return JkBuildParseException.at(
+                table, key, where + " unknown key `" + key + "`" + near + " — expected one of: " + String.join(", ", known));
     }
 
     /**

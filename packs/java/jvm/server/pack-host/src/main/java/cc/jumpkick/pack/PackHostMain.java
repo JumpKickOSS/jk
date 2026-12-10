@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.JdkCompilerAccess;
@@ -9,8 +10,6 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.command.Exit;
-import cc.jumpkick.plugin.manifest.PluginTableRegistry;
-import cc.jumpkick.run.TaskNames;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -151,71 +150,6 @@ public final class PackHostMain {
      * at a lower level is compiled with {@code --release} by a worker on this level.
      */
     static final String RUNTIME_LEVEL = "25";
-
-    /**
-     * The keys of the pack's table, {@code [java]}, as the descriptor lists them for jkd's
-     * suggestions (a top-level {@code [dependencies]} is refused with "did you mean
-     * [java.dependencies]?"): jk's jk.toml vocabulary (docs/user/jk.toml.schema.json) other than
-     * what jkd's core owns, with {@code version} for the toolchain request and the tables of jk's
-     * built-in plugins. They claim nothing: the table is the pack's because it is named for it.
-     */
-    static final List<String> KEYS = keys();
-
-    private static List<String> keys() {
-        List<String> t = new ArrayList<>(List.of(
-                "version",
-                "group",
-                "application",
-                "build",
-                TaskNames.BUILD_INFO,
-                "cache",
-                "deny",
-                "dependencies",
-                "dev-dependencies",
-                "dokka",
-                "export-dependencies",
-                "features",
-                "forge",
-                "groovy",
-                "image",
-                "install",
-                "javac",
-                "javadoc",
-                "jdk",
-                "jlink",
-                "jvm",
-                "kotlin",
-                "kotlin-plugins",
-                "layout",
-                "m2",
-                "managed-dependencies",
-                "manifest",
-                "multi-release",
-                "native",
-                "node",
-                "nullness",
-                "platform-dependencies",
-                "plugin-dependencies",
-                "plugins",
-                "processor-dependencies",
-                "provided-dependencies",
-                "repositories",
-                "resolve",
-                "resources",
-                "runtime-dependencies",
-                "scala",
-                "sources",
-                "test-dependencies",
-                "test-dev-dependencies",
-                "test-processor-dependencies",
-                "train",
-                "variants",
-                "war"));
-        for (String table : PluginTableRegistry.builtInTables().values()) {
-            if (!t.contains(table)) t.add(table);
-        }
-        return List.copyOf(t);
-    }
 
     private PackHostMain() {}
 
@@ -527,7 +461,7 @@ public final class PackHostMain {
                     "depth",
                     "own",
                     "manifest",
-                    J.obj("toolchain", JdkToolchain.KIND, "keys", new ArrayList<Object>(KEYS)),
+                    J.obj("toolchain", JdkToolchain.KIND, "keys", new ArrayList<Object>(ManifestTranslation.packKeys())),
                     "nativeFiles",
                     J.list(
                             J.obj("pattern", "pom.xml", "role", "import"),

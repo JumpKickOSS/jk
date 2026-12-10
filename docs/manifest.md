@@ -86,7 +86,11 @@ core tables that take them (`[workspace.<pack>]`, `[profiles.<name>.<pack>]`). T
 to the pack in `member/read` (`tables`, keyed by dotted name: `java`, `workspace.java`,
 `profiles.ci.java`, with the neutral `test` and `publish` beside them, and the root's same tables
 as `rootTables` for inheritance). What a pack's table holds is the pack's to judge: an unknown key
-inside `[java]` is the Java pack's error, not the core's.
+inside `[java]` is the Java pack's error, not the core's. The Java pack refuses a key `[java]`,
+`[java.test]` or `[workspace.java]` does not take, scalar, array or table, at its line, naming the
+table, the nearest key it takes and all of them (``[java] unknown key `gruop` (did you mean
+`group`?) — expected one of: …``); a table under `[java]` that may be a declared third-party
+plugin's is left to the plugin check.
 
 The descriptor says only two things about it (`protocol.ManifestUse`):
 

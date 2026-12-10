@@ -14,6 +14,7 @@ import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.run.SourceLocation;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -340,6 +341,22 @@ final class Members {
         }
     }
 
+    /**
+     * Where a refused read points: the manifest, line and column a parse failure names (the root's,
+     * for a key of the root's refused while a member was read), else {@code toml}.
+     */
+    private static Map<String, Object> location(Exception e, Path toml) {
+        if (e instanceof JkBuildParseException pe
+                && pe.location() instanceof SourceLocation at
+                && !at.file().isEmpty()) {
+            Map<String, Object> loc = J.obj("file", at.file());
+            if (at.line() > 0) loc.put("line", at.line());
+            if (at.column() > 0) loc.put("col", at.column());
+            return loc;
+        }
+        return J.obj("file", toml.toString());
+    }
+
     /** Whether {@code m}'s layout reads now as it did when {@code m} was read. */
     private static boolean sameLayout(Member m) {
         return SourceLayout.isSimpleLayout(m.project(), m.dir()) == m.simpleLayout();
@@ -415,7 +432,7 @@ final class Members {
                                             ? String.valueOf(e.getMessage())
                                             : J.str(p, "name", fallbackName) + ": not built: " + battery.message(),
                                     "location",
-                                    J.obj("file", toml.toString()))));
+                                    location(e, toml))));
         }
         noteFrontEnds(p);
         Edges edges = edges(id, p, local);

@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.IoLedger;
+import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.ManifestOverlay;
 import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.Request;
@@ -171,12 +172,16 @@ final class Manifests {
 
     /**
      * The flat text of {@code toml} as the request reads it: the bound overlay's, else translated
-     * from the file now (an error in the translation is thrown).
+     * from the file now (an error in the translation is thrown, located in {@code toml}).
      */
     static String flatText(Path toml) throws IOException {
         String overlaid = ManifestOverlay.text(toml);
         if (overlaid != null) return overlaid;
-        return ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), false);
+        try {
+            return ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), false);
+        } catch (JkBuildParseException e) {
+            throw e.locatedIn(toml); // a refused key of the root's, read for a member, names the root's file
+        }
     }
 
     /**
