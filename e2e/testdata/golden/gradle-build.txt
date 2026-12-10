@@ -1,0 +1,50 @@
+== ansi: jk build --offline
+exit 0
+-- stdout
+
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Built project \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --offline --no-ansi
+exit 0
+-- stdout
+
+jk: + Build > Build successful. Built project - took <T>
+
+== plain -q: jk build --offline --no-ansi -q
+exit 0
+-- stdout
+
+jk: + Build > Build successful. Built project - took <T>
+
+== plain: jk test --offline --no-ansi
+exit 4
+-- stdout
+
+Test Failure in greeter > 1 test failed
+ |
+ | FAILED GreeterTest.greetsByName
+ |
+ | org.opentest4j.AssertionFailedError: expected: <Hello, Bob!> but was: <Hello, Ada!>
+ |
+ |     core/src/test/java/com/acme/core/GreeterTest.java:10
+ |     AssertionFailedError thrown at line 10
+ +--
+jk: ! Test > Failed to test greeter -- failed - took <T>
+
+== ansi: jk build --offline
+exit 1
+-- stdout
+
+\e[38;2;255;255;255;48;2;255;51;102m Gradle:build \e[0m \e[38;2;160;160;160mFailure\e[0m\e[38;2;160;160;160m in \e[0m\e[1;38;2;0;240;255mgreeter\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212mcore/src/main/java/com/acme/core/Broken.java:3\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160millegal start of expression\e[0m
+ \e[38;2;255;51;102m┗━\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m ✘ Build  \e[0m \e[38;2;255;51;102mFailed\e[0m to build greeter \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --offline --no-ansi
+exit 1
+-- stdout
+
+core/src/main/java/com/acme/core/Broken.java:3: error: illegal start of expression
+jk: ! Build > Failed to build greeter - took <T>
+
