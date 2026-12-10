@@ -10704,3 +10704,52 @@ Beside the suite the measure flips both ways: a clean build red once in 12 even 
 build doing a second pass green in a third of the runs. Alone it holds a clean build at 0.86-1.08
 (jk 3.86-4.11 s, go alone 3.75-4.72 s, load 5-11 from other work) and fails every second pass.
 Unproven until CI: ten runs of the jobs without a budget failure.
+
+## Branch `tk-budget-policy`: the budgets as limits, set from a series (2026-12-10, JK-QPT8Q)
+
+**The series.** Five alternated pairs on the 24-thread workstation, on `f3aee7e0`, each arm under
+the heavy lock and started only at a 1-minute load under 2: `scripts/ci/selfhost-perf.sh` (jkd,
+`TestSelfHostJavaTree` in its performance mode), then `TestSelfHostJavaOnly` (the Java-only jk
+0.60.0 the build home pins, the same tree and steps). Figures per pair, p1 to p5 (load at the step):
+
+| metric | p1 | p2 | p3 | p4 | p5 | worst |
+|---|---|---|---|---|---|---|
+| `selfhost.cold.wall` | 23.84 (5.0) | 24.22 (2.8) | 26.32 (6.1) | 24.69 (2.7) | 25.81 (3.3) | 26.32 s |
+| Java-only cold | 35.25 | 32.92 | 35.10 | 32.57 | 32.08 | 35.25 s |
+| `selfhost.cold.tree-peak` | 2,223 | 1,760 | 1,911 | 1,949 | 1,775 | 2,223 MiB |
+| `selfhost.cold.jkd-peak` | 83 | 81 | 82 | 82 | 81 | 83 MiB |
+| `selfhost.noop.wall` | 0.101 | 0.103 | 0.103 | 0.121 | 0.118 | 0.121 s |
+| `selfhost.noop.jkd-peak` | 84 | 82 | 82 | 83 | 83 | 84 MiB |
+| `selfhost.body-edit.wall` | 0.207 | 0.191 | 0.203 | 0.192 | 0.276 | 0.276 s |
+| `selfhost.body-edit-after-idle.wall` | 1.311 | 1.341 | 1.482 | 2.735 (12.7) | 1.335 | 2.735 s |
+| Java-only body edit, engine restarted | 4.01 | 3.88 | 3.94 | 4.07 | 3.83 | 4.07 s |
+| `selfhost.abi-edit.wall` | 7.49 | 6.56 | 7.64 | 6.72 | 7.09 | 7.64 s |
+| Java-only ABI edit | 7.83 | 7.88 | 8.31 | 7.87 | 7.59 | 8.31 s |
+| `selfhost.abi-edit.tree-peak` | 1,633 | 1,517 | 1,177 | 1,301 | 1,685 | 1,685 MiB |
+
+**The limits** (the owner's policy of 2026-12-10): the worst × 1.25, walls up to 0.1 s under 5 s and
+0.5 s above, memory up to the next 50 MiB (the series' own proposal on the ticket rounded finer:
+105 MiB, 0.15 s, 0.35 s, 9.6 s, 2,100 MiB).
+
+| budget | old limit | series worst | new limit |
+|---|---|---|---|
+| `selfhost.cold.wall` | 48.0 s (ratio 1.25) | 26.32 s | 33.0 s (ratio 1.0) |
+| `selfhost.cold.tree-peak` | 2,900 MiB | 2,223 MiB | 2,800 MiB |
+| `selfhost.cold.jkd-peak` | 110 MiB | 83 MiB | 150 MiB |
+| `selfhost.noop.wall` | 1.0 s | 0.121 s | 0.2 s |
+| `selfhost.noop.jkd-peak` | 110 MiB | 84 MiB | 150 MiB |
+| `selfhost.body-edit.wall` | 1.5 s | 0.276 s | 0.4 s |
+| `selfhost.body-edit-after-idle.wall` | 3.0 s (ratio 0.75) | 1.482 s (pair 4 excluded) | 1.9 s (ratio 0.5) |
+| `selfhost.abi-edit.wall` | 14.0 s (ratio 1.5) | 7.644 s | 10.0 s (ratio 1.0) |
+| `selfhost.abi-edit.tree-peak` | 2,500 MiB | 1,685 MiB | 2,150 MiB |
+
+Two move up by the rule: the jkd peaks (110 → 150 MiB: 83 × 1.25 is 104, and the next 50 MiB is
+150). The body edit after the idle-out leaves out pair 4's 2.74 s: the run started quiet (load
+1.77) but another agent's burst took the load to 12.7 during that step; the other four read
+1.31-1.48 s. The ratios, judged only where a job measured the Java-only arm (CI's daily self-host
+job): cold 1.0 (jkd's worst pair 0.82 of the Java-only jk), ABI edit 1.0 (worst pair 0.96: about
+4% of room, and on four CPUs on 2026-12-02 jkd lost 11.0 s to 10.8 s, so this row may go red on a
+hosted runner), after the idle-out 0.5 (worst pair 0.38). On the workstation the Java-only arm is
+not measured and never fails the gate. The series ran no graph legs: the `selfhost.graph.*` limits stay as set on
+2026-12-09. The `jvmtree.*` memory maxes are now the Java-only jk's recorded figure × 1.1 (what the
+static `reference` and `tolerance` held), the same verdicts with the fields gone.
