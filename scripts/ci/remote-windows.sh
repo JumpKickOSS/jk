@@ -6,7 +6,8 @@
 # tracked files (so testdata and the files a test reads by relative path are where it looks), and
 # jk.exe, jkd.exe, jk-gocacheprog.exe and e2e.test.exe, which run with JK_E2E_BIN naming the
 # binaries (the harness then builds nothing). It all goes in one directory under the remote user's
-# temp directory, runs in one ssh session, and the directory is removed at the end, also on
+# temp directory, each lane runs in an ssh session of its own (see below), and the directory is
+# removed at the end, also on
 # failure or interrupt; what the run started and left is stopped by PID first (a process whose
 # executable is inside that directory), never by name.
 #
@@ -139,9 +140,20 @@ echo "remote-windows: copied in $(($(date +%s) - send)) s to $dest"
 
 log="$logs/remote-windows.log"
 rs=$(date +%s)
-rsh "tar.exe -xzf '$remote\\payload.tgz' -C '$remote'; if (\$LASTEXITCODE -ne 0) { Write-Output 'unpacking failed'; exit 1 }; Remove-Item '$remote\\payload.tgz'
-  powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '$remote\\run.ps1' -Dir '$remote' -Lanes '${lanes[*]}' -E2ERun '$e2erun' -E2ESkip '$e2eskip' -E2EParallel '$e2epar'" >"$log" 2>&1
+rsh "tar.exe -xzf '$remote\\payload.tgz' -C '$remote'; if (\$LASTEXITCODE -ne 0) { Write-Output 'unpacking failed'; exit 1 }; Remove-Item '$remote\\payload.tgz'" >"$log" 2>&1
 rrc=$?
+# A lane per ssh session. The processes of one session share its desktop heap, and the units lane
+# (two dozen test binaries at once, each starting processes of its own) left the end-to-end lane
+# after it, in the same session, failing to start a process now and then with 0xC0000142
+# (STATUS_DLL_INIT_FAILED: jk.exe, asm.exe, vet.exe, a different test each time) in three runs of
+# three; the end-to-end lane alone (three runs, one at twice the slots) and the lanes in sessions
+# of their own (two runs) never did.
+unpacked=$rrc
+for l in "${lanes[@]}"; do
+  [ "$unpacked" = 0 ] || break # each lane then reports that it did not finish
+  rsh "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '$remote\\run.ps1' -Dir '$remote' -Lanes '$l' -E2ERun '$e2erun' -E2ESkip '$e2eskip' -E2EParallel '$e2epar'" >>"$log" 2>&1
+  rrc=$?
+done
 tr -d '\r' <"$log" >"$log.tmp" && mv "$log.tmp" "$log"
 echo "remote-windows: ran in $(($(date +%s) - rs)) s (log $log)"
 
