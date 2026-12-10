@@ -2612,7 +2612,19 @@ skip `TestNodeFrontEnd` (no Java pack there) and pass `TestNodeModulesAfterNewHo
 download; with binaries cross-compiled on Linux, `TestNodeFrontEnd`, `TestNodeModulesAfterNewHome`,
 `TestJavaGuardWholeWorkspace` and `TestNodeDownloaded` (an exact pin, so the release is downloaded from nodejs.org
 whatever Node the machine has, its digest compared with `SHASUMS256.txt` by the test) pass on Windows 11 x64
-(two hosts, the win-x64 zip) and macOS arm64 (the darwin-arm64 tar.xz). Not done: pnpm, yarn and bun (refused loudly), `node_modules`
+(two hosts, the win-x64 zip) and macOS arm64 (the darwin-arm64 tar.xz). Then (branch `tk-ts-build`,
+2026-12-10, JK-WJTE3): a Node workspace (`workspaces` in `package.json`, `pnpm-workspace.yaml`) is a jk
+workspace with no `jk.toml`, found by a new `contains` condition on a native workspace file (jkd reads
+the file before asking the pack); its root installs once and its packages build in dependency order
+on the root's tree, each keyed on the packages it uses; npm, pnpm, Yarn 1, Yarn 2+ (Plug'n'Play and
+`node_modules`) and Bun install frozen, found on `PATH`, `yarnPath` or by corepack, refused with the
+remedy otherwise; `tsc` errors are located and its `outDir` is the output; a `typecheck` script is a
+`node:check` step; Jest's JSON results join Vitest's and `node --test`'s JUnit (node's top-level cases
+now grouped by file); `jk test -S` is passed to the runner; a run after a passing one hands the
+changed files to `vitest related` or `jest --findRelatedTests` and says so; a jk.toml workspace mixes
+Node and Go members in one plan (`TestNodeWorkspace`, `TestNodeManagers`, `TestNodeTypeScript`,
+`TestNodeGoWorkspace`, `TestNodeRefusals`; the managers and TypeScript from `JK_E2E_NODE_SEED`,
+`packs/node/test-seed.sh`). Not done: `node_modules`
 restored into a fresh tree (the design's question 5), `jk dev` Node servers, the Node host and
 everything of the graph (section B below), `jk image` of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
@@ -2621,7 +2633,7 @@ TypeScript 7.1 API in bulk (nest, 1,841 files: 8.0–8.2 s, 2.4 GiB peak; the 6.
 2.0 GiB; the same bindings on all 146,864 references), not a language server (tsserver 12–12.5 min for
 3,000 positions) nor SCIP (no incremental, 97.0% agreement); install, build and test through the
 package manager's scripts as keyed actions; plain JavaScript compiler-inferred plus runtime answers.
-Nothing of it is built.
+Of it, the install, build and test through the package managers is built (above); the facts are not.
 
 **Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/3`) but not
 frozen.

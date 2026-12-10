@@ -876,8 +876,10 @@ Section B, started:
   is not needed. Proposed for the owner: the dependencies, where the harness lives, live mode's
   allow rule.
 
-Phase B, TypeScript/JavaScript (worker Q5, branch `tsdecide`, 2026-11-29): **decided on paper,
-nothing built.** Measured on ky, nest and express (`docs/design/typescript.md` section 2): bulk facts
+Phase B, TypeScript/JavaScript (worker Q5, branch `tsdecide`, 2026-11-29): **decided on paper;
+build and test built since** (branch `tk-ts-build`, 2026-12-10, JK-WJTE3: workspaces with no `jk.toml`,
+npm, pnpm, Yarn and Bun, `tsc` diagnostics, Vitest, Jest and `node --test` results, related-mode
+selection; not the tree's restore into a fresh worktree; `docs/design/typescript.md` section 5). Measured on ky, nest and express (`docs/design/typescript.md` section 2): bulk facts
 from TypeScript 7.1's API take 1.3 s and 8.0–8.2 s (6.0's JS API 2.9 s and 11.9–12.2 s) and bind the
 same declarations on every reference; position-by-position language servers and a SCIP index lose
 on time, incremental cost or overloads. Open for the owner: the beta API, Node or Go as its client,

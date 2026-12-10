@@ -291,6 +291,29 @@ for `node --test` and Mocha, jk passes the test files whose import closure (from
 the changed files. Selection is never claimed for a runner jk cannot ask; the answer says the whole
 suite ran.
 
+**Built** (branch `tk-ts-build`, 2026-12-10): workspaces with no `jk.toml` from `workspaces` and
+`pnpm-workspace.yaml` (each package a member; the root installs, its packages use its tree and
+build after the packages they depend on); npm, pnpm, Yarn 1, Yarn 2+ (Plug'n'Play and
+`node_modules`) and Bun, each with its frozen install, found on `PATH` (or `yarnPath`, or corepack
+when `packageManager` pins it), refused with the remedy otherwise; the build's `tsc` errors as
+located diagnostics and its `outDir` as the output; a `typecheck` script as its own step; Vitest,
+Jest (`--json`), `node --test` and Mocha (exit status only) detected; `jk test -S` mapped to each
+runner's files and names; after a passing run, the files changed since it handed to `vitest related`
+or `jest --findRelatedTests`, the answer saying so. Not built: the tree restored from the cache in a
+fresh worktree (each worktree runs its own install), selection by import closure for `node --test`
+and Mocha, Mocha's reports. Measured on a TypeScript package (8 sources, 8 Vitest files, TypeScript
+7.0.2, Vitest 5.1.2, npm 11.13.0, Node 24.15.0, offline; five alternated pairs, `e2e/BENCH.md`):
+
+| | `npm ci && npm run build && npm test` (cold) / `npm run build && npm test` | `jk test` |
+|---|---|---|
+| cold | 1.07–1.10 s | 1.17–1.20 s |
+| no-op | 0.54–0.55 s | 0.02 s |
+| one-file edit | 0.56–0.59 s | 0.62–0.63 s |
+
+The cold run loses 0.1 s (jkd's start, the tree's digest, storing the outputs) and the edit 0.05 s:
+`vitest related` walks the module graph for longer (0.36 s) than this fixture's eight one-line test
+files take to run whole (0.31 s); on nest it ran 53 of 364 files in a quarter of the suite's time.
+
 **Not owned by jk:** the resolver, the lockfile, the bundler's graph. jk writes its own installer
 only after a scoreboard shows it winning (D9).
 
@@ -361,7 +384,8 @@ Each step ends with the checks green and a row in `e2e/BENCH.md`.
 installer); of step 2, members from `package.json` with no `jk.toml`; of step 5, the install, build
 and test actions with the keys of section 5 (npm only; no restore of `node_modules` into a fresh
 tree; no related-mode selection). The planning runs in Go inside jkd (`packs/node`); the Node host
-of section 4, the facts and everything after step 2 are not started.
+of section 4, the facts and everything after step 2 are not started. Then (branch `tk-ts-build`,
+2026-12-10) step 2's workspaces and step 5 but the tree's restore, as section 5's "Built" says.
 
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,

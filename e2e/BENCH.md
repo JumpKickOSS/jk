@@ -10617,3 +10617,35 @@ loss of 0.6 s**, every pair: Gradle recompiles `core`, finds the class file unch
 test tasks up to date, while under jk the test reports (store `files`) were cleared before the run,
 so Gradle runs both projects' tests again (1.0 s, the same as a code edit). Keeping the reports by
 digest wins it back but would read a report a failed compile left behind as the run's; JK-QRDJS.
+
+## Branch `tk-ts-build`: a TypeScript package, jk against npm's own commands (2026-12-10, JK-WJTE3)
+
+The project is a TypeScript package of 8 sources and 8 Vitest files (one test each), built by its
+own `tsc -p tsconfig.json` into `lib/` and tested by `vitest run`, with the lock of
+`packs/node/test-seed.sh`'s seed (TypeScript 7.0.2, Vitest 5.1.2), on Node 24.15.0 and npm 11.13.0,
+offline (`npm_config_offline=true`, each arm a private copy of the seed's npm cache), on the
+workstation, binaries of the branch's base `16672451` plus the branch's work tree. Each arm has its
+own copy of the project; `HOME`, `XDG_*`, `TMPDIR`, the npm cache and the jk home are private
+directories under `/var/tmp`, and `PATH` holds only the bench's `jk`, Node's directory and
+`/usr/bin:/bin`. Five alternated pairs (jk, npm, jk, npm …), each run's exit status checked and jk's
+`Tests passed` line before its time was kept, under `flock /var/tmp/jkd-heavy.lock`; `uptime`
+before: load 1.73, during 1.5–2.3. npm's arm is what a person runs: `npm ci && npm run build &&
+npm test` cold, `npm run build && npm test` after it; jk's is `jk test --no-ansi` (install, build,
+tests).
+
+- **Cold:** no `node_modules`, no `lib/`, a new jk home (jkd stopped and its home deleted).
+- **No-op:** the next run, nothing changed.
+- **Edit:** a comment appended to `src/m3.ts`, twice (two rows each pair).
+
+| | cold | no-op | edit | second edit |
+|---|---|---|---|---|
+| npm | 1.07, 1.08, 1.08, 1.10, 1.08 s | 0.54, 0.54, 0.54, 0.54, 0.55 s | 0.59, 0.58, 0.56, 0.56, 0.58 s | 0.58, 0.57, 0.58, 0.58, 0.58 s |
+| jk | 1.20, 1.17, 1.17, 1.19, 1.19 s | 0.02 s each | 0.63, 0.62, 0.63, 0.62, 0.63 s | 0.62, 0.62, 0.62, 0.63, 0.62 s |
+
+**Reading.** jk wins the no-op (0.02 against 0.54 s: npm runs `tsc` and Vitest again). **Cold is a
+loss of 0.1 s** (jkd's start, the tree's digest, storing `lib/` and the report) and **the edit a
+loss of 0.05 s**: jk runs `vitest related src/m3.ts` (1 of 8 files), and Vitest's walk of the
+module graph for it takes 0.36 s against 0.31 s for this fixture's eight one-line files run whole
+(measured apart, three runs each: `npm test` with jk's reporters 0.31 s, the related run 0.36–0.37
+s). The selection pays where tests cost more than the walk: on nest it ran 53 of 364 files in
+5.6 s against 22–23 s (`docs/design/typescript.md` section 5).
