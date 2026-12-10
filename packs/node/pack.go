@@ -25,19 +25,37 @@ const (
 	KindBuild   = "node:build"
 	KindTest    = "node:test"
 	KindStage   = "node:stage"
+	KindCheck   = "node:check"
 )
 
 // StepKinds are the kinds the pack's plans use.
 var StepKinds = []protocol.StepKindDecl{
 	{Kind: KindInstall, Label: "install", Stage: "resolve"},
 	{Kind: KindBuild, Label: "build", Stage: "compile"},
+	{Kind: KindCheck, Label: "type-check", Stage: "compile"},
 	{Kind: KindTest, Label: "test", Stage: "test"},
 	{Kind: KindStage, Label: "stage", Stage: "package"},
 }
 
-// PlanEnv are the variables a front end's build bakes into what it writes (the frameworks'
+// BakedEnv are the variables a front end's build bakes into what it writes (the frameworks'
 // public prefixes, NODE_ENV): the plan keys the build on the ones the job's environment sets.
-var PlanEnv = []string{"NODE_ENV", "VITE_*", "NEXT_PUBLIC_*", "NUXT_PUBLIC_*", "PUBLIC_*"}
+var BakedEnv = []string{"NODE_ENV", "VITE_*", "NEXT_PUBLIC_*", "NUXT_PUBLIC_*", "PUBLIC_*"}
+
+// toolEnv are the variables the plan reads to find the package manager the person's shell runs.
+var toolEnv = []string{"PATH", "HOME", "USERPROFILE", "PNPM_HOME", "BUN_INSTALL"}
+
+// PlanEnv is what plan/actions receives of the job's environment: BakedEnv and toolEnv.
+var PlanEnv = append(append([]string{}, BakedEnv...), toolEnv...)
+
+// baked reports whether the variable is one of BakedEnv.
+func baked(name string) bool {
+	for _, p := range BakedEnv {
+		if p == name || (strings.HasSuffix(p, "*") && strings.HasPrefix(name, strings.TrimSuffix(p, "*"))) {
+			return true
+		}
+	}
+	return false
+}
 
 // Options configure the pack.
 type Options struct {
@@ -56,8 +74,15 @@ type Pack struct {
 	mu       sync.Mutex
 	platform protocol.Platform
 	offline  bool
-	members  map[string]*member
+	cacheDir string             // the pack's own directory under jkd's caches; "" when none
+	members  map[string]*member // by root and member id (memberKey)
+	// pending are the source snapshots of test actions planned and not yet collected, by root
+	// and action id: a run that passes records its snapshot as the member's last pass.
+	pending  map[string]pendingPass
+	versions versionCache
 }
+
+func memberKey(root, id string) string { return root + "\x00" + id }
 
 // member is what member/read learned of a member, for plan/actions.
 type member struct {
@@ -69,6 +94,18 @@ type member struct {
 	out     Output
 	warn    []string
 	nested  []string // member-relative directories of other members inside this one
+	// installer is the member whose install the member's packages come from: its own id, or the
+	// workspace root's (npm, Yarn and Bun workspaces, pnpm's) that holds the lock file.
+	installer string
+	// installs are the member-relative directories of the packages an install root installs
+	// besides its own (their package.json files are the install's inputs).
+	installs []string
+	// uses are the workspace members the package's dependencies name: their builds come first,
+	// and their outputs are the build's and the tests' inputs.
+	uses []string
+	// root: the member is the install root of other members; its own build and test scripts,
+	// which build those members, are not run unless [node] names them.
+	root bool
 	// guardTier: jk test -g runs this member's tests, which are the default tier's: the workspace
 	// root's [test] guard-suites (else the member's own) names "default", or names nothing.
 	guardTier bool
@@ -82,7 +119,7 @@ func New(opts Options) *Pack {
 	if opts.Index == nil {
 		opts.Index = HTTPIndex{}
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, members: map[string]*member{}, pending: map[string]pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc (the daemon's in-process host registration).
@@ -99,29 +136,18 @@ func (p *Pack) Host() packsdk.Host {
 				p.platform = in.Platform
 			}
 			p.offline = in.Offline
+			if in.Cache != nil {
+				p.cacheDir = in.Cache.Dir
+			}
 			p.mu.Unlock()
 			return p.Descriptor(), nil
 		},
 		ReadMember: p.memberRead,
+		Members:    workspaceMembers,
 		Plan: func(ctx context.Context, _ *packsdk.Progress, in protocol.PlanParams) (protocol.PlanResult, error) {
 			return p.plan(in)
 		},
-		Collect: func(_ context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
-			if in.Format != ReportJUnit {
-				return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the node pack's", in.Format)
-			}
-			p.mu.Lock()
-			label := in.Member
-			if m := p.members[in.Member]; m != nil {
-				label = m.label
-			}
-			p.mu.Unlock()
-			res, err := collectJUnit(label, in.Reports)
-			if err != nil {
-				return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
-			}
-			return res, nil
-		},
+		Collect: p.collect,
 		Catalog: func(ctx context.Context, in protocol.CatalogParams) (protocol.CatalogResult, error) {
 			if in.Kind != Kind {
 				return protocol.CatalogResult{}, rpc.Errorf(rpc.CodeInvalidParams, "toolchain kind %q is not the node pack's", in.Kind)
@@ -155,17 +181,20 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		Manifest: protocol.ManifestUse{Toolchain: Kind, Keys: []string{"version", "out", "build", "test", "package-manager"}},
 		NativeFiles: []protocol.NativeFile{
 			{Pattern: "package.json", Role: "marker"},
+			{Pattern: "package.json", Role: "workspace", Contains: `"workspaces"`},
+			{Pattern: fileWorkspacePnpm, Role: "workspace"},
 			{Pattern: "package-lock.json", Role: "lock"},
 			{Pattern: "npm-shrinkwrap.json", Role: "lock"},
 			{Pattern: "pnpm-lock.yaml", Role: "lock"},
 			{Pattern: "yarn.lock", Role: "lock"},
 			{Pattern: "bun.lock", Role: "lock"},
+			{Pattern: "bun.lockb", Role: "lock"},
 		},
 		Toolchains: []protocol.ToolchainKindDecl{KindDecl(p.describedPlatform())},
 		Resolution: "none",
 		PlanEnv:    PlanEnv,
 		StepKinds:  StepKinds,
-		Methods:    []string{"toolchain/catalog", "test/collect"},
+		Methods:    []string{"toolchain/catalog", "test/collect", "workspace/members"},
 	}
 }
 
@@ -220,7 +249,6 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 			m.nested = append(m.nested, filepath.ToSlash(rel))
 		}
 	}
-	m.manager = detectManager(in.Dir, pj, cfg)
 	m.out = detectOutput(in.Dir, pj, cfg)
 	m.label = in.Name
 	if m.label == "" {
@@ -228,6 +256,23 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	}
 	if m.label == "" {
 		m.label = filepath.Base(in.Dir)
+	}
+	deps, wsDiag := placeInWorkspace(m, in)
+	if wsDiag != nil {
+		res.Diagnostics = append(res.Diagnostics, *wsDiag)
+	}
+	res.DependsOn = deps
+	m.root = len(m.installs) > 0
+	m.manager = detectManager(in.Dir, pj, cfg)
+	if m.installer != m.id {
+		// The install root's manager: its lock file and packageManager decide.
+		for _, w := range in.Workspace {
+			if w.Member == m.installer {
+				if rpj, err := readPackageJSON(w.Dir); err == nil {
+					m.manager = detectManager(w.Dir, rpj, cfg)
+				}
+			}
+		}
 	}
 	req := requestString(cfg.Version)
 	if req == "" {
@@ -242,9 +287,9 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	for _, w := range warn {
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: w, Code: "node:unsupported", ManifestKey: PackName})
 	}
-	res.Section = mustJSON(map[string]any{"manager": m.manager.Name, "lock": m.manager.Lock, "framework": m.out.Framework, "out": m.out.Dir})
+	res.Section = mustJSON(map[string]any{"manager": m.manager.Name, "lock": m.manager.Lock, "framework": m.out.Framework, "out": m.out.Dir, "installer": m.installer})
 	p.mu.Lock()
-	p.members[in.Member] = m
+	p.members[memberKey(in.Root, in.Member)] = m
 	p.mu.Unlock()
 	return res, nil
 }

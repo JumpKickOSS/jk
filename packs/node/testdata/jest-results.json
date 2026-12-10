@@ -1,0 +1,162 @@
+{
+ "numFailedTestSuites": 2,
+ "numFailedTests": 1,
+ "numPassedTestSuites": 1,
+ "numPassedTests": 3,
+ "numPendingTestSuites": 0,
+ "numPendingTests": 1,
+ "numRuntimeErrorTestSuites": 1,
+ "numTodoTests": 0,
+ "numTotalTestSuites": 3,
+ "numTotalTests": 5,
+ "openHandles": [],
+ "snapshot": {
+  "added": 0,
+  "didUpdate": false,
+  "failure": false,
+  "filesAdded": 0,
+  "filesRemoved": 0,
+  "filesRemovedList": [],
+  "filesUnmatched": 0,
+  "filesUpdated": 0,
+  "matched": 0,
+  "total": 0,
+  "unchecked": 0,
+  "uncheckedKeysByFile": [],
+  "unmatched": 0,
+  "updated": 0
+ },
+ "startTime": 1796879100269,
+ "success": false,
+ "testResults": [
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "math"
+     ],
+     "duration": 1,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [],
+     "fullName": "math adds",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 1,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "adds",
+     "startAt": 1796879100366
+    },
+    {
+     "ancestorTitles": [
+      "math"
+     ],
+     "duration": 0,
+     "failing": false,
+     "failureDetails": [
+      {
+       "matcherResult": {
+        "actual": 6,
+        "expected": 7,
+        "message": "expect(received).toBe(expected) // Object.is equality\n\nExpected: 7\nReceived: 6",
+        "name": "toBe",
+        "pass": false
+       }
+      }
+     ],
+     "failureMessages": [
+      "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 7\nReceived: 6\n    at Object.toBe (/project/test/math.test.js:2:114)\n    at Promise.finally.completed (/project/node_modules/jest-circus/build/jestAdapterInit.js:1834:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/project/node_modules/jest-circus/build/jestAdapterInit.js:1774:10)\n    at _callCircusTest (/project/node_modules/jest-circus/build/jestAdapterInit.js:1167:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTestInContext (/project/node_modules/jest-circus/build/jestAdapterInit.js:1103:3)\n    at runTestWithContext (/project/node_modules/jest-circus/build/jestAdapterInit.js:996:5)\n    at _runTestsForDescribeBlockOnce (/project/node_modules/jest-circus/build/jestAdapterInit.js:1008:11)\n    at _runTestsForDescribeBlock (/project/node_modules/jest-circus/build/jestAdapterInit.js:824:5)\n    at _runTestsForDescribeBlockOnce (/project/node_modules/jest-circus/build/jestAdapterInit.js:1003:11)\n    at _runTestsForDescribeBlock (/project/node_modules/jest-circus/build/jestAdapterInit.js:824:5)\n    at run (/project/node_modules/jest-circus/build/jestAdapterInit.js:789:3)\n    at runAndTransformResultsToJestFormat (/project/node_modules/jest-circus/build/jestAdapterInit.js:2300:21)\n    at jestAdapter (/project/node_modules/jest-circus/build/runner.js:111:19)\n    at runTestInternal (/project/node_modules/jest-runner/build/index.js:247:16)\n    at runTest (/project/node_modules/jest-runner/build/index.js:315:7)"
+     ],
+     "fullName": "math multiplies",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "failed",
+     "title": "multiplies",
+     "startAt": 1796879100368
+    },
+    {
+     "ancestorTitles": [
+      "math"
+     ],
+     "duration": null,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [],
+     "fullName": "math later",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "pending",
+     "title": "later",
+     "startAt": 1796879100372
+    },
+    {
+     "ancestorTitles": [],
+     "duration": 0,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [],
+     "fullName": "top level",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 1,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "top level",
+     "startAt": 1796879100372
+    }
+   ],
+   "endTime": 1796879100378,
+   "message": "  \u25cf math \u203a multiplies\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 7\n    Received: 6\n\n      1 | const {add,mul}=require('../src/math');\n    > 2 | describe('math', () => { test('adds', () => expect(add(1,2)).toBe(3)); test('multiplies', () => expect(mul(2,3)).toBe(7)); test.skip('later', ()=>{}); });\n        |                                                                                                                  ^\n      3 | test('top level', () => expect(1).toBe(1));\n      4 |\n\n      at Object.toBe (test/math.test.js:2:114)\n",
+   "name": "/project/test/math.test.js",
+   "startTime": 1796879100326,
+   "status": "failed",
+   "summary": ""
+  },
+  {
+   "assertionResults": [],
+   "coverage": {},
+   "endTime": 1796879100479,
+   "message": "  \u25cf Test suite failed to run\n\n    Jest encountered an unexpected token\n\n    Jest failed to parse a file. This happens e.g. when your code or its dependencies use non-standard JavaScript syntax, or when Jest is not configured to support such syntax.\n\n    Out of the box Jest supports Babel, which will be used to transform your files into valid JS based on your Babel configuration.\n\n    By default \"node_modules\" folder is ignored by transformers.\n\n    Here's what you can do:\n     \u2022 If you are trying to use TypeScript, see https://jestjs.io/docs/getting-started#using-typescript\n     \u2022 To have some of your \"node_modules\" files transformed, you can specify a custom \"transformIgnorePatterns\" in your config.\n     \u2022 If you need a custom transformation, specify a \"transform\" option in your config.\n     \u2022 If you simply want to mock your non-JS modules (e.g. binary assets) you can stub them out with the \"moduleNameMapper\" config option.\n\n    You'll find more details and examples of these config options in the docs:\n    https://jestjs.io/docs/configuration\n    For information about custom transformations, see:\n    https://jestjs.io/docs/code-transformation\n\n    Details:\n\n    SyntaxError: /project/test/broken.test.js: Unexpected token (2:0)\n\n      1 | test(\"x\", () => { expect(1).toBe(1) \n    > 2 |\n        | ^\n\n      at constructor (node_modules/@babel/parser/src/parse-error.ts:96:45)\n          at parser.next (<anonymous>)\n          at normalizeFile.next (<anonymous>)\n          at run.next (<anonymous>)\n          at transform.next (<anonymous>)\n",
+   "name": "/project/test/broken.test.js",
+   "startTime": 1796879100479,
+   "status": "failed",
+   "summary": ""
+  },
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [],
+     "duration": 0,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [],
+     "fullName": "other",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 1,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "other",
+     "startAt": 1796879100470
+    }
+   ],
+   "endTime": 1796879100470,
+   "message": "",
+   "name": "/project/test/other.test.js",
+   "startTime": 1796879100463,
+   "status": "passed",
+   "summary": ""
+  }
+ ],
+ "wasInterrupted": false
+}

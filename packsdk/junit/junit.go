@@ -47,7 +47,8 @@ type Problem struct {
 	Body    string `xml:",chardata"`
 }
 
-// Parse reads one report: a <testsuites> document or a lone <testsuite>.
+// Parse reads one report: a <testsuites> document or a lone <testsuite>. Cases straight under
+// <testsuites> are grouped into a suite per file attribute, named by it.
 func Parse(b []byte) ([]Suite, error) {
 	d := xml.NewDecoder(bytes.NewReader(b))
 	for {
@@ -71,12 +72,26 @@ func Parse(b []byte) ([]Suite, error) {
 			return []Suite{s}, nil
 		case "testsuites":
 			var doc struct {
+				Cases  []Case  `xml:"testcase"`
 				Suites []Suite `xml:"testsuite"`
 			}
 			if err := d.DecodeElement(&doc, &start); err != nil {
 				return nil, err
 			}
-			return doc.Suites, nil
+			// Cases straight under <testsuites> (node --test's tests outside any describe) make
+			// one suite per file they name, in the order the files first appear.
+			var top []Suite
+			at := map[string]int{}
+			for _, c := range doc.Cases {
+				i, ok := at[c.File]
+				if !ok {
+					i = len(top)
+					at[c.File] = i
+					top = append(top, Suite{Name: c.File})
+				}
+				top[i].Cases = append(top[i].Cases, c)
+			}
+			return append(top, doc.Suites...), nil
 		default:
 			return nil, fmt.Errorf("root element <%s> is not <testsuite> or <testsuites>", start.Name.Local)
 		}

@@ -1,0 +1,483 @@
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// needNode skips t before any work when Node or npm is not on PATH: the node pack discovers Node
+// there (it would download one otherwise).
+func needNode(t *testing.T) {
+	t.Helper()
+	for _, tool := range []string{"node", "npm"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s on PATH: the node pack discovers Node there (it would download one otherwise)", tool)
+		}
+	}
+}
+
+// nodeSeed is the seed packs/node/test-seed.sh made (JK_E2E_NODE_SEED), or a skip.
+func nodeSeed(t *testing.T) string {
+	t.Helper()
+	seed := os.Getenv("JK_E2E_NODE_SEED")
+	if seed == "" || !fileExists(filepath.Join(seed, "fixtures", "ts", "package-lock.json")) {
+		t.Skip("no Node seed: JK_E2E_NODE_SEED (packs/node/test-seed.sh)")
+	}
+	return seed
+}
+
+// nodeMono writes a Node workspace with no jk.toml: the root's package.json names packages/*
+// (or pnpm's file does, for pnpm), lib builds dist/ from src/ and web builds a page from lib (a
+// dependency on the workspace's own package, so the install needs no registry); each tests with
+// node --test. dep is how web names lib ("1.0.0" for npm and Yarn 1, "workspace:*" for the rest).
+func nodeMono(t *testing.T, dep string, pnpmFile bool) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "mono")
+	ws := `, "workspaces": ["packages/*"]`
+	if pnpmFile {
+		ws = ""
+		writeFile(t, filepath.Join(dir, "pnpm-workspace.yaml"), "packages:\n  - \"packages/*\"\n")
+	}
+	writeFile(t, filepath.Join(dir, "package.json"), `{ "name": "mono", "version": "1.0.0", "private": true`+ws+`,
+  "scripts": { "build": "npm run build --workspaces", "test": "npm test --workspaces" } }
+`)
+	writeFile(t, filepath.Join(dir, "packages/lib/package.json"), `{ "name": "@mono/lib", "version": "1.0.0", "main": "dist/index.js",
+  "scripts": { "build": "node build.mjs", "test": "node --test" } }
+`)
+	writeFile(t, filepath.Join(dir, "packages/lib/build.mjs"), `import fs from "node:fs";
+fs.mkdirSync("dist", { recursive: true });
+fs.writeFileSync("dist/index.js", fs.readFileSync("src/greet.js", "utf8"));
+`)
+	writeFile(t, filepath.Join(dir, "packages/lib/src/greet.js"), "exports.greet = (n) => \"hello \" + n;\n")
+	writeFile(t, filepath.Join(dir, "packages/lib/test/greet.test.mjs"), `import test from "node:test";
+import assert from "node:assert";
+import { createRequire } from "node:module";
+const { greet } = createRequire(import.meta.url)("../src/greet.js");
+test("greets by name", () => assert.equal(greet("ann"), "hello ann"));
+`)
+	writeFile(t, filepath.Join(dir, "packages/web/package.json"), `{ "name": "web", "version": "1.0.0", "dependencies": { "@mono/lib": "`+dep+`" },
+  "scripts": { "build": "node build.mjs", "test": "node --test" } }
+`)
+	writeFile(t, filepath.Join(dir, "packages/web/build.mjs"), `import fs from "node:fs";
+import { createRequire } from "node:module";
+const { greet } = createRequire(import.meta.url)("@mono/lib");
+fs.mkdirSync("dist", { recursive: true });
+fs.writeFileSync("dist/index.html", "<p>" + greet("web") + "</p>\n");
+`)
+	writeFile(t, filepath.Join(dir, "packages/web/test/page.test.mjs"), `import test from "node:test";
+import assert from "node:assert";
+import { createRequire } from "node:module";
+const { greet } = createRequire(import.meta.url)("@mono/lib");
+test("the page greets", () => assert.match(greet("x"), /hello/));
+test("the page is short", () => assert.ok(greet("x").length < 40));
+`)
+	return dir
+}
+
+// lockWith runs the package manager's own install once, as a person would before committing the
+// lock, then removes what it installed: jk's install starts from the lock alone.
+func lockWith(t *testing.T, e *env, dir string, argv ...string) {
+	t.Helper()
+	exe := lookIn(pathOf(e.vars), argv[0])
+	if exe == "" {
+		t.Fatalf("no %s on the test's PATH", argv[0])
+	}
+	if r := e.run(dir, nil, exe, argv[1:]...); r.code != 0 {
+		t.Fatalf("%s: %s", strings.Join(argv, " "), r)
+	}
+	for _, p := range []string{"node_modules", "packages/lib/node_modules", "packages/web/node_modules", ".pnp.cjs", ".pnp.loader.mjs", ".yarn/install-state.gz"} {
+		_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(p)))
+	}
+}
+
+// pathOf is the last PATH in vars.
+func pathOf(vars []string) string {
+	p := ""
+	for _, kv := range vars {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			p = v
+		}
+	}
+	return p
+}
+
+func lookIn(path, name string) string {
+	for _, d := range filepath.SplitList(path) {
+		if f := filepath.Join(d, name); fileExists(f) {
+			return f
+		}
+	}
+	return ""
+}
+
+// TestNodeWorkspace: an npm workspace with no jk.toml is a jk workspace of its packages; one
+// install at the root (npm ci), each package's build and node --test tests as actions; the output
+// contract in a person's three modes (each run doing work, pinned by a golden) with the -O jsonl
+// records of a fourth asserted by field; a no-op runs nothing; an edit to lib rebuilds lib and the
+// package using it, not the install; jk build in a package builds what it needs; jk test -S
+// selects files and names; a deleted node_modules runs the install alone again; a failing test
+// fails the verb with its message. No registry, no network.
+func TestNodeWorkspace(t *testing.T) {
+	needNode(t)
+	e := newEnv(t)
+	dir := nodeMono(t, "1.0.0", false)
+	lockWith(t, e, dir, "npm", "install", "--offline", "--no-audit", "--no-fund")
+	greet := filepath.Join(dir, "packages/lib/src/greet.js")
+	g := newGolden(t, e, "node-workspace", "DIR="+dir)
+	for i, mode := range []outMode{modeANSI, modePlain, modeQuiet} {
+		if i > 0 {
+			appendTo(t, greet, fmt.Sprintf("// edit %d\n", i))
+		}
+		if r := g.run(dir, []outMode{mode}, "build"); r.code != 0 {
+			t.Fatalf("jk build (%s): %s", mode.name, r)
+		}
+	}
+	g.check()
+	if b, err := os.ReadFile(filepath.Join(dir, "packages/web/dist/index.html")); err != nil || !strings.Contains(string(b), "hello web") {
+		t.Fatalf("web's page was not built from lib: %q %v", b, err)
+	}
+
+	// The agents' channel: an edit to lib rebuilds lib and web, the install stays.
+	appendTo(t, greet, "// edit 3\n")
+	r, recs := jsonlRecords(t, e, dir, 0, "build")
+	st := stepStatuses(t, r.stdout)
+	for step, want := range map[string]string{". node:install": "cached", "packages/lib node:build": "succeeded", "packages/web node:build": "succeeded", "packages/lib node:test": "succeeded"} {
+		if st[step] != want {
+			t.Errorf("%s: %q, want %q (all %v)", step, st[step], want, st)
+		}
+	}
+	var members []string
+	for _, m := range jlist(oneRecord(t, recs, "plan")["members"]) {
+		mm := jobj(m)
+		members = append(members, fmt.Sprint(mm["member"], " ", mm["packs"]))
+		if mm["member"] == "packages/web" {
+			var steps []string
+			for _, s := range jlist(mm["steps"]) {
+				steps = append(steps, fmt.Sprint(jobj(s)["step"], " ", jobj(s)["kind"], " ", jobj(s)["label"]))
+			}
+			if !slices.Equal(steps, []string{"node:build node:build npm run build", "node:test node:test npm run test"}) {
+				t.Errorf("web's steps %v", steps)
+			}
+		}
+	}
+	if !slices.Equal(members, []string{". [node]", "packages/lib [node]", "packages/web [node]"}) {
+		t.Errorf("the plan's members %v", members)
+	}
+	rootNote := false
+	for _, rec := range recordsOf(recs, "diagnostic") {
+		d := jobj(rec["diagnostic"])
+		if d["code"] == "node:build" && d["severity"] == "info" && strings.Contains(fmt.Sprint(d["message"]), `mono: the workspace root's "build" script is not run`) {
+			rootNote = true
+		}
+	}
+	if !rootNote {
+		t.Errorf("-O jsonl lacks the info that the root's build script is not run:\n%s", r.stdout)
+	}
+	if got := casesIn(t, r.stdout); !slices.Equal(sorted(got), []string{"@mono/lib test/greet.test.mjs greets by name passed",
+		"web test/page.test.mjs the page greets passed", "web test/page.test.mjs the page is short passed"}) {
+		t.Errorf("test cases %v", got)
+	}
+
+	// A no-op runs nothing.
+	r = e.jk(dir, "build", "-O", "jsonl")
+	for step, s := range stepStatuses(t, r.stdout) {
+		if s != "cached" {
+			t.Errorf("the no-op ran %s (%s)", step, s)
+		}
+	}
+
+	// jk build in a package: its install root and the package it uses are planned with it.
+	if err := os.RemoveAll(filepath.Join(dir, "packages/web/dist")); err != nil {
+		t.Fatal(err)
+	}
+	r = e.jk(filepath.Join(dir, "packages/web"), "build", "-O", "jsonl")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "cached" || st["packages/lib node:build"] != "cached" || !fileExists(filepath.Join(dir, "packages/web/dist/index.html")) {
+		t.Errorf("jk build in packages/web: %v\n%s", st, r)
+	}
+
+	// jk test -S: a file and a name of one package; the other package's tests do not run.
+	r = e.jk(dir, "test", "-S", "packages/web/test/page.test.mjs#the page is short", "-O", "jsonl")
+	if got := casesIn(t, r.stdout); r.code != 0 || !slices.Equal(got, []string{"web test/page.test.mjs the page is short passed"}) {
+		t.Errorf("jk test -S selected %v:\n%s", got, r)
+	}
+
+	// node_modules deleted: the install runs again, alone (its marker's digest is what it was).
+	if err := os.RemoveAll(filepath.Join(dir, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	r = e.jk(dir, "build", "-O", "jsonl")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "succeeded" || st["packages/web node:build"] != "cached" {
+		t.Errorf("after node_modules was deleted: %v\n%s", st, r)
+	}
+	if !fileExists(filepath.Join(dir, "node_modules", ".package-lock.json")) {
+		t.Errorf("npm ci left no node_modules")
+	}
+
+	// A failing test fails jk test, in the runner's words.
+	writeFile(t, filepath.Join(dir, "packages/web/test/page.test.mjs"), `import test from "node:test";
+import assert from "node:assert";
+test("the page greets", () => assert.equal("hello", "bye"));
+`)
+	r = e.jk(dir, "test", "-O", "jsonl")
+	if r.code == 0 || !slices.Contains(casesIn(t, r.stdout), "web test/page.test.mjs the page greets failed") {
+		t.Errorf("a failing test: %s", r)
+	}
+}
+
+// TestNodeManagers: pnpm, Yarn 1, Yarn 4 (Plug'n'Play and node_modules) and Bun workspaces build
+// and test through jk with the manager's own frozen install, each found on PATH; a no-op runs
+// nothing; the manager's installed tree deleted runs its install again. The managers come from the
+// seed (JK_E2E_NODE_SEED); no registry, no network.
+func TestNodeManagers(t *testing.T) {
+	needNode(t)
+	seed := nodeSeed(t)
+	cases := []struct {
+		name, bin, dep string
+		pnpmFile       bool
+		yarnrc         string
+		lock           []string
+		install, tree  string
+	}{
+		{"pnpm", "tools/bin", "workspace:*", true, "", []string{"pnpm", "install", "--offline"}, "pnpm install --frozen-lockfile --prefer-offline", "node_modules"},
+		{"yarn1", "tools/bin", "1.0.0", false, "", []string{"yarn", "install", "--offline"}, "yarn install --frozen-lockfile --prefer-offline --non-interactive", "node_modules"},
+		{"berry-pnp", "berry/bin", "workspace:*", false, "enableTelemetry: false\n", []string{"yarn", "install"}, "yarn install --immutable", ".pnp.cjs"},
+		{"berry-node-modules", "berry/bin", "workspace:*", false, "enableTelemetry: false\nnodeLinker: node-modules\n", []string{"yarn", "install"}, "yarn install --immutable", "node_modules"},
+		{"bun", "bun/bin", "workspace:*", false, "", []string{"bun", "install"}, "bun install --frozen-lockfile", "node_modules"},
+	}
+	top := newEnv(t)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// One daemon; each job's environment (its PATH) finds the manager.
+			e := top.sub(t)
+			e.vars = append(e.vars, "PATH="+filepath.Join(seed, filepath.FromSlash(c.bin))+string(os.PathListSeparator)+pathOf(e.vars))
+			dir := nodeMono(t, c.dep, c.pnpmFile)
+			if c.yarnrc != "" {
+				writeFile(t, filepath.Join(dir, ".yarnrc.yml"), c.yarnrc)
+				writeFile(t, filepath.Join(dir, "yarn.lock"), "")
+			}
+			lockWith(t, e, dir, c.lock...)
+			r := e.jk(dir, "build", "-O", "jsonl")
+			if r.code != 0 {
+				t.Fatalf("jk build: %s", r)
+			}
+			label := ""
+			for _, rec := range recordsOf(events(t, r.stdout), "plan") {
+				for _, m := range jlist(rec["members"]) {
+					for _, s := range jlist(jobj(m)["steps"]) {
+						if jobj(s)["step"] == "node:install" {
+							label = fmt.Sprint(jobj(s)["label"])
+						}
+					}
+				}
+			}
+			if label != c.install {
+				t.Errorf("the install is %q, want %q", label, c.install)
+			}
+			if got := sorted(casesIn(t, r.stdout)); len(got) != 3 {
+				t.Errorf("test cases %v", got)
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, "packages/web/dist/index.html")); err != nil || !strings.Contains(string(b), "hello web") {
+				t.Errorf("web's page: %q %v", b, err)
+			}
+			r = e.jk(dir, "build", "-O", "jsonl")
+			for step, s := range stepStatuses(t, r.stdout) {
+				if s != "cached" {
+					t.Errorf("the no-op ran %s (%s)", step, s)
+				}
+			}
+			if err := os.RemoveAll(filepath.Join(dir, c.tree)); err != nil {
+				t.Fatal(err)
+			}
+			r = e.jk(dir, "build", "-O", "jsonl")
+			if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "succeeded" {
+				t.Errorf("after %s was deleted the install did not run: %v\n%s", c.tree, st, r)
+			}
+		})
+	}
+}
+
+// tsProject is a TypeScript package of the seed's (TypeScript and Vitest): tsc builds lib/ from
+// src/, Vitest tests two modules each through its own test file.
+func tsProject(t *testing.T, seed string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "ts")
+	lock := read(t, filepath.Join(seed, "fixtures", "ts", "package-lock.json"))
+	pj := read(t, filepath.Join(seed, "fixtures", "ts", "package.json"))
+	writeFile(t, filepath.Join(dir, "package-lock.json"), lock)
+	writeFile(t, filepath.Join(dir, "package.json"), strings.Replace(pj, `"private": true,`, `"private": true,
+  "scripts": { "build": "tsc -p tsconfig.json", "test": "vitest run" },`, 1))
+	writeFile(t, filepath.Join(dir, "tsconfig.json"), `{
+  // tsc writes lib/
+  "compilerOptions": { "outDir": "lib", "rootDir": "src", "module": "nodenext", "target": "es2022", "strict": true, },
+  "include": ["src"],
+}
+`)
+	writeFile(t, filepath.Join(dir, "src/math.ts"), "export const add = (a: number, b: number): number => a + b;\n")
+	writeFile(t, filepath.Join(dir, "src/text.ts"), "export const shout = (s: string): string => s.toUpperCase();\n")
+	writeFile(t, filepath.Join(dir, "test/math.test.ts"), "import { test, expect } from \"vitest\";\nimport { add } from \"../src/math\";\ntest(\"adds\", () => expect(add(1, 2)).toBe(3));\n")
+	writeFile(t, filepath.Join(dir, "test/text.test.ts"), "import { test, expect } from \"vitest\";\nimport { shout } from \"../src/text\";\ntest(\"shouts\", () => expect(shout(\"a\")).toBe(\"A\"));\n")
+	return dir
+}
+
+// TestNodeTypeScript: a TypeScript package builds with its own tsc into the outDir its tsconfig
+// names (comments and all), a type error fails the build as a located error, Vitest's results are
+// the verdict, and after a pass an edit runs only the tests Vitest relates to the changed file,
+// saying so; --rerun runs them all. npm installs offline from the seed's cache.
+func TestNodeTypeScript(t *testing.T) {
+	needNode(t)
+	seed := nodeSeed(t)
+	e := newEnv(t)
+	cache := filepath.Join(t.TempDir(), "npm-cache")
+	copyTree(t, filepath.Join(seed, "npm-cache"), cache)
+	e.vars = append(e.vars, "npm_config_cache="+cache, "npm_config_offline=true")
+	dir := tsProject(t, seed)
+
+	r := e.jk(dir, "build", "-O", "jsonl")
+	if r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
+	if !fileExists(filepath.Join(dir, "lib", "math.js")) {
+		t.Errorf("tsc wrote no lib/math.js")
+	}
+	if got := sorted(casesIn(t, r.stdout)); !slices.Equal(got, []string{"ts-fixture test/math.test.ts adds passed", "ts-fixture test/text.test.ts shouts passed"}) {
+		t.Errorf("test cases %v", got)
+	}
+
+	// A type error: the build fails with tsc's error at its place.
+	math := filepath.Join(dir, "src/math.ts")
+	writeFile(t, math, "export const add = (a: number, b: number): number => \"no\";\n")
+	r = e.jk(dir, "build", "-O", "jsonl")
+	located := false
+	for _, rec := range recordsOf(events(t, r.stdout), "diagnostic") {
+		d := jobj(rec["diagnostic"])
+		loc := jobj(d["location"])
+		if d["severity"] == "error" && d["code"] == "tsc" && strings.HasSuffix(fmt.Sprint(loc["file"]), "src/math.ts") && jnum(loc["line"]) == 1 {
+			located = true
+		}
+	}
+	if r.code == 0 || !located {
+		t.Errorf("a type error: exit %d, located %v\n%s", r.code, located, r.stdout)
+	}
+
+	// Fixed and passing; then an edit to math alone runs math's tests alone.
+	writeFile(t, math, "export const add = (a: number, b: number): number => a + b;\n")
+	if r = e.jk(dir, "test", "-O", "jsonl"); r.code != 0 {
+		t.Fatalf("jk test: %s", r)
+	}
+	writeFile(t, math, "export const add = (a: number, b: number): number => b + a;\n")
+	r = e.jk(dir, "test", "-O", "jsonl")
+	said := false
+	for _, rec := range recordsOf(events(t, r.stdout), "diagnostic") {
+		if d := jobj(rec["diagnostic"]); d["code"] == "node:related" && strings.Contains(fmt.Sprint(d["message"]), "vitest ran the tests related to 1 file(s) changed since the last passing run (src/math.ts)") {
+			said = true
+		}
+	}
+	if got := casesIn(t, r.stdout); r.code != 0 || !said || !slices.Equal(got, []string{"ts-fixture test/math.test.ts adds passed"}) {
+		t.Errorf("after an edit to math: said %v, cases %v\n%s", said, got, r)
+	}
+	writeFile(t, math, "export const add = (a: number, b: number): number => a + b + 0;\n")
+	if r = e.jk(dir, "test", "--rerun", "-O", "jsonl"); len(casesIn(t, r.stdout)) != 2 {
+		t.Errorf("--rerun ran %v", casesIn(t, r.stdout))
+	}
+}
+
+// TestNodeGoWorkspace: a jk.toml workspace of a Go module and a Node package with no manifest of
+// its own builds and tests in one job, one plan, each language's results in it; an edit to the
+// Node package leaves the Go module's steps cached.
+func TestNodeGoWorkspace(t *testing.T) {
+	needNode(t)
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "duo")
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"duo\"\nversion = \"1.0.0\"\n\n[workspace]\nmembers = [\"api\", \"web\"]\n")
+	writeFile(t, filepath.Join(dir, "api/go.mod"), "module example.com/api\n\ngo 1.24\n")
+	writeFile(t, filepath.Join(dir, "api/api.go"), "package api\n\n// Greeting is the API's answer.\nfunc Greeting() string { return \"hello\" }\n")
+	writeFile(t, filepath.Join(dir, "api/api_test.go"), "package api\n\nimport \"testing\"\n\nfunc TestGreeting(t *testing.T) {\n\tif Greeting() != \"hello\" {\n\t\tt.Fatal(Greeting())\n\t}\n}\n")
+	writeFile(t, filepath.Join(dir, "web/package.json"), `{ "name": "web", "version": "1.0.0", "private": true, "scripts": { "build": "node build.mjs", "test": "node --test" } }
+`)
+	writeFile(t, filepath.Join(dir, "web/package-lock.json"), `{ "name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "web", "version": "1.0.0" } } }
+`)
+	writeFile(t, filepath.Join(dir, "web/build.mjs"), "import fs from \"node:fs\";\nfs.mkdirSync(\"dist\", { recursive: true });\nfs.copyFileSync(\"index.html\", \"dist/index.html\");\n")
+	writeFile(t, filepath.Join(dir, "web/index.html"), "<p>hello</p>\n")
+	writeFile(t, filepath.Join(dir, "web/test/page.test.mjs"), "import test from \"node:test\";\nimport assert from \"node:assert\";\nimport fs from \"node:fs\";\ntest(\"the page greets\", () => assert.match(fs.readFileSync(\"index.html\", \"utf8\"), /hello/));\n")
+
+	r, recs := jsonlRecords(t, e, dir, 0, "test")
+	var packs []string
+	for _, m := range jlist(oneRecord(t, recs, "plan")["members"]) {
+		packs = append(packs, fmt.Sprint(jobj(m)["member"], " ", jobj(m)["packs"]))
+	}
+	if !slices.Equal(packs, []string{"api [go]", "web [node]"}) {
+		t.Errorf("the plan's members %v", packs)
+	}
+	got := strings.Join(casesIn(t, r.stdout), "\n")
+	if !strings.Contains(got, "TestGreeting passed") || !strings.Contains(got, "web test/page.test.mjs the page greets passed") {
+		t.Errorf("one job's results lack a language's: %s", got)
+	}
+	appendTo(t, filepath.Join(dir, "web/index.html"), "<p>more</p>\n")
+	r = e.jk(dir, "test", "-O", "jsonl")
+	for step, s := range stepStatuses(t, r.stdout) {
+		if strings.HasPrefix(step, "api ") && s != "cached" {
+			t.Errorf("an edit to web ran %s (%s)", step, s)
+		}
+	}
+	if st := stepStatuses(t, r.stdout); st["web node:build"] != "succeeded" {
+		t.Errorf("an edit to web did not build it: %v", st)
+	}
+}
+
+// TestNodeRefusals: what the node pack refuses to plan, each in a person's two modes with its
+// remedy whole (a golden) and as one error record in -O jsonl: a pnpm lock with no pnpm on PATH
+// and no pin for corepack, and a package installed by a workspace root that no member holds.
+func TestNodeRefusals(t *testing.T) {
+	needNode(t)
+	node, _ := exec.LookPath("node")
+	nodeBin := filepath.Dir(node)
+	if fileExists(filepath.Join(nodeBin, "pnpm")) {
+		t.Skip("pnpm sits beside node: the refusal cannot be shown")
+	}
+	e := newEnv(t)
+	e.vars = append(e.vars, "PATH="+nodeBin)
+	root := t.TempDir()
+	pnpm := filepath.Join(root, "pnpm")
+	writeFile(t, filepath.Join(pnpm, "package.json"), `{ "name": "app", "version": "1.0.0", "scripts": { "build": "node -e 0" } }`+"\n")
+	writeFile(t, filepath.Join(pnpm, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")
+	unlisted := filepath.Join(root, "unlisted")
+	writeFile(t, filepath.Join(unlisted, "jk.toml"), "name = \"front\"\n\n[workspace]\nmembers = [\"front/app\"]\n")
+	writeFile(t, filepath.Join(unlisted, "front/package.json"), `{ "name": "front", "private": true, "workspaces": ["app"] }`+"\n")
+	writeFile(t, filepath.Join(unlisted, "front/package-lock.json"), "{}\n")
+	writeFile(t, filepath.Join(unlisted, "front/app/package.json"), `{ "name": "app", "version": "1.0.0", "scripts": { "build": "node -e 0" } }`+"\n")
+	g := newGolden(t, e, "node-refusals", "ROOT="+root)
+	for _, c := range []struct {
+		dir  string
+		want string
+	}{
+		{pnpm, `app: pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm (https://pnpm.io/installation), or pin it in package.json ("packageManager": "pnpm@<version>") for Node's corepack to fetch`},
+		{unlisted, `app: its packages are installed at ` + filepath.Join(unlisted, "front") + ` (the workspace's install root), which is no member of the workspace; list "front" in the root jk.toml's [workspace] members`},
+	} {
+		r := g.run(c.dir, humanModes, "build")
+		if r.code == 0 {
+			t.Errorf("jk build in %s passed: %s", filepath.Base(c.dir), r)
+		}
+		_, recs := jsonlRecords(t, e, c.dir, r.code, "build")
+		var msgs []string
+		for _, rec := range recs {
+			if rec["type"] == "error" || (rec["type"] == "diagnostic" && jobj(rec["diagnostic"])["severity"] == "error") {
+				msgs = append(msgs, fmt.Sprint(rec["message"], jobj(rec["diagnostic"])["message"]))
+			}
+		}
+		if all := strings.Join(msgs, "\n"); !strings.Contains(all, c.want) {
+			t.Errorf("%s: -O jsonl's error lacks %q:\n%s", filepath.Base(c.dir), c.want, all)
+		}
+	}
+	g.check()
+}
+
+func sorted(s []string) []string {
+	out := slices.Clone(s)
+	slices.Sort(out)
+	return out
+}

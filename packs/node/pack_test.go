@@ -101,27 +101,34 @@ func TestVersionRequest(t *testing.T) {
 
 func TestDetectManager(t *testing.T) {
 	cases := []struct {
+		name  string
 		files map[string]string
+		pm    string // package.json's packageManager
 		cfg   Config
 		want  Manager
 	}{
-		{map[string]string{"package-lock.json": "{}"}, Config{}, Manager{"npm", "package-lock.json"}},
-		{map[string]string{"pnpm-lock.yaml": "", "package-lock.json": "{}"}, Config{}, Manager{"pnpm", "pnpm-lock.yaml"}},
-		{map[string]string{"yarn.lock": ""}, Config{}, Manager{"yarn", "yarn.lock"}},
-		{map[string]string{"bun.lock": ""}, Config{}, Manager{"bun", "bun.lock"}},
-		{map[string]string{}, Config{}, Manager{"npm", ""}},
-		{map[string]string{}, Config{PackageManager: "pnpm"}, Manager{"pnpm", ""}},
+		{"npm's lock", map[string]string{"package-lock.json": "{}"}, "", Config{}, Manager{Name: "npm", Lock: "package-lock.json"}},
+		{"pnpm's lock wins over npm's", map[string]string{"pnpm-lock.yaml": "", "package-lock.json": "{}"}, "", Config{}, Manager{Name: "pnpm", Lock: "pnpm-lock.yaml"}},
+		{"yarn 1", map[string]string{"yarn.lock": "# yarn lockfile v1\n"}, "", Config{}, Manager{Name: "yarn", Lock: "yarn.lock"}},
+		{"yarn berry, pnp by default", map[string]string{"yarn.lock": "# This file is generated\n\n__metadata:\n  version: 8\n"}, "yarn@4.19.0", Config{},
+			Manager{Name: "yarn", Lock: "yarn.lock", Berry: true, Linker: "pnp", Pin: "4.19.0"}},
+		{"yarn berry's node-modules linker and release", map[string]string{"yarn.lock": "__metadata:\n", ".yarnrc.yml": "nodeLinker: node-modules\nyarnPath: .yarn/releases/yarn-4.19.0.cjs\n"}, "", Config{},
+			Manager{Name: "yarn", Lock: "yarn.lock", Berry: true, Linker: "node-modules", YarnPath: ".yarn/releases/yarn-4.19.0.cjs"}},
+		{"bun's text lock", map[string]string{"bun.lock": ""}, "", Config{}, Manager{Name: "bun", Lock: "bun.lock"}},
+		{"no lock is npm", map[string]string{}, "", Config{}, Manager{Name: "npm"}},
+		{"no lock, [node] names pnpm", map[string]string{}, "", Config{PackageManager: "pnpm"}, Manager{Name: "pnpm"}},
+		{"no lock, packageManager pins pnpm", map[string]string{}, "pnpm@12.28.0+sha512.abc", Config{}, Manager{Name: "pnpm", Pin: "12.28.0"}},
+		{"a pin of another manager is not this one's", map[string]string{"package-lock.json": "{}"}, "pnpm@12.28.0", Config{}, Manager{Name: "npm", Lock: "package-lock.json"}},
 	}
 	for _, c := range cases {
-		dir := t.TempDir()
-		write(t, dir, c.files)
-		pj := &PackageJSON{}
-		if got := detectManager(dir, pj, c.cfg); got != c.want {
-			t.Errorf("%v: got %+v, want %+v", c.files, got, c.want)
-		}
-	}
-	if got := detectManager(t.TempDir(), &PackageJSON{PackageManager: "yarn@4.1.0+sha256.x"}, Config{}); got.Name != "yarn" {
-		t.Errorf("packageManager: got %+v", got)
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, c.files)
+			c.want.Dir = dir
+			if got := detectManager(dir, &PackageJSON{PackageManager: c.pm}, c.cfg); got != c.want {
+				t.Errorf("got %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 
@@ -200,10 +207,11 @@ func TestCollectJUnit(t *testing.T) {
 	<testsuite name="math" time="0.001" tests="1" failures="0" skipped="0">
 		<testcase name="adds" time="0.0005" classname="test"/>
 	</testsuite>
-	<testcase name="top" time="0.0002" classname="test"/>
+	<testcase name="top" time="0.0002" classname="test" file="DIR/test/top.test.mjs"/>
 </testsuites>`
+	nodeTest = strings.ReplaceAll(nodeTest, "DIR", dir)
 	write(t, dir, map[string]string{"v.xml": vitest, "n.xml": nodeTest})
-	res, err := collectJUnit("web", []string{filepath.Join(dir, "v.xml"), filepath.Join(dir, "n.xml"), filepath.Join(dir, "missing.xml")})
+	res, err := collectJUnit("web", dir, []string{filepath.Join(dir, "v.xml"), filepath.Join(dir, "n.xml"), filepath.Join(dir, "missing.xml")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,14 +219,14 @@ func TestCollectJUnit(t *testing.T) {
 	for _, c := range res.Cases {
 		outcomes = append(outcomes, strings.Join(c.Test.Container, "/")+"#"+c.Test.Case+"="+string(c.Outcome))
 	}
-	want := []string{"web/src/api.test.ts#greets=passed", "web/src/api.test.ts#fails=failed", "web/src/api.test.ts#later=skipped", "web/math#adds=passed"}
+	want := []string{"web/src/api.test.ts#greets=passed", "web/src/api.test.ts#fails=failed", "web/src/api.test.ts#later=skipped", "web/test/top.test.mjs#top=passed", "web/math#adds=passed"}
 	if !slices.Equal(outcomes, want) {
 		t.Fatalf("got %v\nwant %v", outcomes, want)
 	}
 	if res.Cases[1].Message != "expected 1 to be 2" || !strings.Contains(res.Cases[1].Stack, "api.test.ts:9") || res.Cases[0].DurationMs != 2 {
 		t.Fatalf("case detail %+v", res.Cases[1])
 	}
-	if len(res.Containers) != 2 || res.Containers[0].Tests != 3 || res.Containers[0].Failed != 1 || res.Containers[0].Skipped != 1 {
+	if len(res.Containers) != 3 || res.Containers[0].Tests != 3 || res.Containers[0].Failed != 1 || res.Containers[0].Skipped != 1 {
 		t.Fatalf("containers %+v", res.Containers)
 	}
 }
@@ -276,7 +284,7 @@ func TestPlan(t *testing.T) {
 		{"a named suite is not the Node tests'", vite, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{Suites: []string{"e2e"}}}, []string{"install", "build"}, nil, ""},
 		{"run of a static site says there is no server", vite, "run", nil, []string{"install", "build"}, nil, "no server to start"},
 		{"no lock fails loudly", map[string]string{"package.json": `{"scripts":{"build":"x"}}`}, "build", nil, nil, nil, "no package-lock.json"},
-		{"pnpm fails loudly", map[string]string{"package.json": `{}`, "pnpm-lock.yaml": ""}, "build", nil, nil, nil, "pnpm package manager is not supported"},
+		{"pnpm not on PATH fails with the remedy", map[string]string{"package.json": `{}`, "pnpm-lock.yaml": ""}, "build", nil, nil, nil, "pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm"},
 		{"no build script is said", map[string]string{"package.json": `{}`, "package-lock.json": "{}"}, "build", nil, []string{"install"}, nil, `no "build" script`},
 		{"npm's placeholder test is none", map[string]string{"package.json": `{"scripts":{"build":"b","test":"echo \"Error: no test specified\" && exit 1"}}`, "package-lock.json": "{}"}, "build", nil, []string{"install", "build"}, nil, ""},
 		{"angular's vitest builder reports junit", map[string]string{"package.json": `{"scripts":{"build":"ng build","test":"ng test"}}`, "package-lock.json": "{}", "angular.json": `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:unit-test"}}}}}`}, "build", nil, []string{"install", "build", "test"}, nil, ""},
@@ -381,7 +389,7 @@ func TestPlanActionShapes(t *testing.T) {
 	}
 	res, err := p.plan(protocol.PlanParams{Verb: "build", Platform: protocol.Platform{OS: "windows", Arch: "amd64"},
 		Members:    []protocol.PlanInput{{Member: "web", Dir: dir}},
-		Toolchains: []protocol.BoundToolchain{{Member: "web", Toolchain: "toolchain:node:24.21.0"}}, Env: map[string]string{"VITE_API": "x"}})
+		Toolchains: []protocol.BoundToolchain{{Member: "web", Toolchain: "toolchain:node:24.21.0"}}, Env: map[string]string{"VITE_API": "x", "PATH": "/usr/bin", "HOME": "/h"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,13 +404,17 @@ func TestPlanActionShapes(t *testing.T) {
 		t.Errorf("build output %+v", o)
 	}
 	src := build.Inputs[0]
-	for _, want := range []string{"node_modules/**", "dist/**", "inner/**", "jk-results.md", ".angular/**"} {
+	for _, want := range []string{"node_modules/**", "dist/**", "inner/**", "jk-results.md", ".angular/**", "*.tsbuildinfo", "**/*.tsbuildinfo"} {
 		if !slices.Contains(src.Exclude, want) {
 			t.Errorf("build source excludes %v, missing %s", src.Exclude, want)
 		}
 	}
 	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Env == "VITE_API" }) {
 		t.Errorf("build is not keyed on VITE_API: %+v", build.Inputs)
+	}
+	// PATH and HOME find the package manager; they key nothing.
+	if slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Env == "PATH" || in.Env == "HOME" }) {
+		t.Errorf("build is keyed on the tool environment: %+v", build.Inputs)
 	}
 	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Action == install.ID }) {
 		t.Errorf("build does not take the install: %+v", build.Inputs)
@@ -473,6 +485,15 @@ func TestDescriptor(t *testing.T) {
 	}
 	if !slices.ContainsFunc(d.NativeFiles, func(n protocol.NativeFile) bool { return n.Pattern == "package.json" && n.Role == "marker" }) {
 		t.Fatalf("native files %+v", d.NativeFiles)
+	}
+	// Workspaces: a package.json naming them, and pnpm's own file; workspace/members answers.
+	if !slices.ContainsFunc(d.NativeFiles, func(n protocol.NativeFile) bool {
+		return n.Pattern == "package.json" && n.Role == "workspace" && n.Contains == `"workspaces"`
+	}) || !slices.ContainsFunc(d.NativeFiles, func(n protocol.NativeFile) bool {
+		return n.Pattern == "pnpm-workspace.yaml" && n.Role == "workspace" && n.Contains == ""
+	}) ||
+		!slices.Contains(d.Methods, "workspace/members") {
+		t.Fatalf("workspace files %+v, methods %v", d.NativeFiles, d.Methods)
 	}
 	if !d.Toolchains[0].Catalog.FromPack || !slices.Contains(d.Methods, "toolchain/catalog") {
 		t.Fatalf("catalog %+v %v", d.Toolchains[0].Catalog, d.Methods)

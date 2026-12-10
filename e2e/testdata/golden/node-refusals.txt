@@ -1,0 +1,34 @@
+== ansi: jk build
+exit 1
+-- stdout
+
+\e[38;2;255;255;255;48;2;255;51;102m Node:plan \e[0m \e[38;2;160;160;160mFailure\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212mpackage.json\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mapp: pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm (https://pnpm.io/installation), or pin it in package.json ("packageManager": "pnpm@<version>") for Node's corepack to fetch\e[0m
+ \e[38;2;255;51;102m┗━\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m ✘ Build  \e[0m \e[38;2;255;51;102mFailed\e[0m to build build \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --no-ansi
+exit 1
+-- stdout
+
+package.json: error: app: pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm (https://pnpm.io/installation), or pin it in package.json ("packageManager": "pnpm@<version>") for Node's corepack to fetch
+jk: ! Build > Failed to build build - took <T>
+
+== ansi: jk build
+exit 1
+-- stdout
+
+\e[38;2;255;255;255;48;2;255;51;102m Node:workspace \e[0m \e[38;2;160;160;160mFailure\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212mfront/package.json\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mapp: its packages are installed at <ROOT>/unlisted/front (the workspace's install root), which is no member of the workspace; list "front" in the root jk.toml's [workspace] members\e[0m
+ \e[38;2;255;51;102m┗━\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m ✘ Build  \e[0m \e[38;2;255;51;102mFailed\e[0m to build build \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --no-ansi
+exit 1
+-- stdout
+
+front/package.json: error: app: its packages are installed at <ROOT>/unlisted/front (the workspace's install root), which is no member of the workspace; list "front" in the root jk.toml's [workspace] members
+jk: ! Build > Failed to build build - took <T>
+

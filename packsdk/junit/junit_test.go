@@ -18,6 +18,8 @@ func TestParse(t *testing.T) {
 		{"a lone testsuite (Surefire, Gradle)", `<?xml version="1.0"?><testsuite name="a.BTest"><testcase name="x"/></testsuite>`, []string{"a.BTest"}, ""},
 		{"testsuites (Vitest)", `<testsuites><testsuite name="one"/><testsuite name="two"/></testsuites>`, []string{"one", "two"}, ""},
 		{"nested (node --test)", `<testsuites><testsuite name="file"><testsuite name="describe"/></testsuite></testsuites>`, []string{"file", "file/describe"}, ""},
+		{"cases outside any suite, grouped by file (node --test)", `<testsuites><testcase name="a" file="/p/x.test.mjs"/><testsuite name="describe"><testcase name="c"/></testsuite><testcase name="b" file="/p/y.test.mjs"/><testcase name="d" file="/p/x.test.mjs"/></testsuites>`,
+			[]string{"/p/x.test.mjs", "/p/y.test.mjs", "describe"}, ""},
 		{"another root", `<report/>`, nil, "root element <report>"},
 		{"empty", ``, nil, "no <testsuite>"},
 		{"malformed", `<testsuite name="x"><testcase>`, nil, "XML syntax error"},

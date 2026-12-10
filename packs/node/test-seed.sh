@@ -1,0 +1,60 @@
+#!/bin/sh
+# Seeds what the node pack's e2e tests need offline beyond Node and npm, then prints the variable
+# the tests take it from (JK_E2E_NODE_SEED=<dir>). The seed holds:
+#
+#   <dir>/tools/bin    pnpm and Yarn 1 (classic), installed by npm
+#   <dir>/berry/bin    Yarn 4 (berry), installed by npm from @yarnpkg/cli-dist
+#   <dir>/bun/bin      Bun, from its GitHub release, checked against the release's SHASUMS256.txt
+#   <dir>/npm-cache    npm's cache after installing the fixture below (the tests copy it
+#                      into each test's private cache and install with --offline)
+#   <dir>/fixtures/ts  package.json and package-lock.json of a project depending on TypeScript and
+#                      Vitest alone (the tests lay their sources beside a copy)
+#
+#   test-seed.sh <seed dir>
+#
+#   env $(packs/node/test-seed.sh /var/tmp/me/node-seed) go test ./e2e -run TestNode
+#
+# npm (the one on PATH) runs with a private HOME and cache under the seed's parent (never ~/.npm,
+# ~/.cache or ~/.config), from the npm registry and GitHub. Without the seed the tests that need
+# it skip. Versions are pinned below; the seed is about 200 MB, most of it Bun (100 MB) and pnpm (66 MB).
+set -eu
+seed=${1:?usage: test-seed.sh <seed dir>}
+command -v npm >/dev/null || { echo "test-seed.sh: no npm on PATH" >&2; exit 2; }
+pnpm_v=12.28.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.4.5 vitest_v=5.1.2 typescript_v=7.0.2
+mkdir -p "$seed"
+seed=$(cd "$seed" && pwd)
+work=$(dirname "$seed")/node-seed-work.$$
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/home"
+export HOME="$work/home" npm_config_cache="$seed/npm-cache" npm_config_update_notifier=false \
+    npm_config_fund=false npm_config_audit=false JK_FORGE_CLI=0 XDG_CONFIG_HOME="$work/home/.config" \
+    XDG_CACHE_HOME="$work/home/.cache"
+rm -rf "$seed/tools" "$seed/berry" "$seed/bun" "$seed/fixtures" "$seed/npm-cache"
+npm_config_cache="$work/cache" npm install -g --prefix "$seed/tools" "pnpm@$pnpm_v" "yarn@$yarn1_v" >"$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
+npm_config_cache="$work/cache" npm install -g --prefix "$seed/berry" "@yarnpkg/cli-dist@$berry_v" >"$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
+
+case "$(uname -s)-$(uname -m)" in
+Linux-x86_64) bunzip=bun-linux-x64 ;;
+Linux-aarch64) bunzip=bun-linux-aarch64 ;;
+Darwin-arm64) bunzip=bun-darwin-aarch64 ;;
+Darwin-x86_64) bunzip=bun-darwin-x64 ;;
+*) echo "test-seed.sh: no Bun build for $(uname -s)-$(uname -m)" >&2; exit 2 ;;
+esac
+base=https://github.com/oven-sh/bun/releases/download/bun-v$bun_v
+curl -fsSL -o "$work/$bunzip.zip" "$base/$bunzip.zip"
+curl -fsSL -o "$work/SHASUMS256.txt" "$base/SHASUMS256.txt"
+(cd "$work" && grep " $bunzip.zip\$" SHASUMS256.txt | sha256sum -c - >/dev/null) || { echo "test-seed.sh: $bunzip.zip does not match SHASUMS256.txt" >&2; exit 1; }
+(cd "$work" && unzip -q "$bunzip.zip")
+mkdir -p "$seed/bun/bin"
+mv "$work/$bunzip/bun" "$seed/bun/bin/bun"
+
+d="$seed/fixtures/ts"
+mkdir -p "$d"
+printf '{\n  "name": "ts-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s", "vitest": "%s" }\n}\n' "$typescript_v" "$vitest_v" >"$d/package.json"
+# The lock from a throwaway cache, then the seed's cache from npm ci alone: the tarballs the lock
+# names, without the registry's package documents (most of a cache's size).
+(cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
+    rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
+rm -rf "$d/node_modules"
+rm -rf "$seed/npm-cache/_logs" "$seed/npm-cache/_update-notifier-last-checked"
+echo "JK_E2E_NODE_SEED=$seed"

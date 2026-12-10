@@ -18,8 +18,11 @@ type PackageJSON struct {
 	Scripts         map[string]string `json:"scripts"`
 	Dependencies    map[string]string `json:"dependencies"`
 	DevDependencies map[string]string `json:"devDependencies"`
-	PackageManager  string            `json:"packageManager"`
-	Engines         struct {
+	// PeerDependencies and OptionalDependencies name workspace siblings too.
+	PeerDependencies     map[string]string `json:"peerDependencies"`
+	OptionalDependencies map[string]string `json:"optionalDependencies"`
+	PackageManager       string            `json:"packageManager"`
+	Engines              struct {
 		Node string `json:"node"`
 	} `json:"engines"`
 	Workspaces json.RawMessage `json:"workspaces"`
@@ -113,40 +116,6 @@ func safeRel(p string) bool {
 	return c != "." && c != ".." && !strings.HasPrefix(c, "../") && !path.IsAbs(c) && !filepath.IsAbs(p)
 }
 
-// Manager is a package manager and the lock file that chose it.
-type Manager struct {
-	Name string // npm, pnpm, yarn, bun
-	Lock string // the lock file's name; "" when there is none
-}
-
-// lockFiles are the lock files by manager, in the order a directory is searched.
-var lockFiles = []struct{ file, manager string }{
-	{"pnpm-lock.yaml", "pnpm"},
-	{"yarn.lock", "yarn"},
-	{"bun.lock", "bun"},
-	{"bun.lockb", "bun"},
-	{"package-lock.json", "npm"},
-	{"npm-shrinkwrap.json", "npm"},
-}
-
-// detectManager is the member's package manager: the lock file's, else packageManager's name,
-// else [node] package-manager, else npm.
-func detectManager(dir string, pj *PackageJSON, cfg Config) Manager {
-	for _, l := range lockFiles {
-		if isFile(filepath.Join(dir, l.file)) {
-			return Manager{Name: l.manager, Lock: l.file}
-		}
-	}
-	name := cfg.PackageManager
-	if name == "" && pj.PackageManager != "" {
-		name, _, _ = strings.Cut(pj.PackageManager, "@")
-	}
-	if name == "" {
-		name = "npm"
-	}
-	return Manager{Name: name}
-}
-
 // Output says what a member's build writes and how it is used.
 type Output struct {
 	// Dir is the directory the build writes, relative to the member.
@@ -220,7 +189,82 @@ func frameworkOutput(dir string, pj *PackageJSON) Output {
 	case has("vite.config.*") != "" || pj.depends("vite"):
 		return Output{Dir: "dist", Static: true, Framework: "vite"}
 	}
+	if scriptRuns(pj.Scripts["build"], "tsc") {
+		if out := tsconfigOutDir(dir); out != "" {
+			return Output{Dir: out, Static: true, Framework: "tsc"}
+		}
+	}
 	return Output{Dir: "dist", Static: true, Framework: "plain"}
+}
+
+// tsconfigOutDir is tsconfig.json's compilerOptions.outDir, member-relative and clean; "" when
+// it names none (or one outside the member).
+func tsconfigOutDir(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "tsconfig.json"))
+	if err != nil {
+		return ""
+	}
+	var tc struct {
+		CompilerOptions struct {
+			OutDir string `json:"outDir"`
+		} `json:"compilerOptions"`
+	}
+	if json.Unmarshal(stripJSONC(b), &tc) != nil || tc.CompilerOptions.OutDir == "" || !safeRel(tc.CompilerOptions.OutDir) {
+		return ""
+	}
+	return path.Clean(filepath.ToSlash(tc.CompilerOptions.OutDir))
+}
+
+// stripJSONC turns JSON with comments and trailing commas (a tsconfig.json) into JSON: comments
+// go first, then a comma before a closing bracket.
+func stripJSONC(b []byte) []byte {
+	return jsoncPass(jsoncPass(b, true), false)
+}
+
+// jsoncPass copies b without its comments (comments) or without its trailing commas, leaving
+// strings as they are.
+func jsoncPass(b []byte, comments bool) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case c == '"':
+			j := i + 1
+			for ; j < len(b) && b[j] != '"'; j++ {
+				if b[j] == '\\' {
+					j++
+				}
+			}
+			j = min(j, len(b)-1)
+			out = append(out, b[i:j+1]...)
+			i = j
+		case comments && c == '/' && i+1 < len(b) && b[i+1] == '/':
+			for i < len(b) && b[i] != '\n' {
+				i++
+			}
+			if i < len(b) {
+				out = append(out, '\n')
+			}
+		case comments && c == '/' && i+1 < len(b) && b[i+1] == '*':
+			i += 2
+			for i+1 < len(b) && (b[i] != '*' || b[i+1] != '/') {
+				i++
+			}
+			i++
+		case !comments && c == ',':
+			j := i + 1
+			for j < len(b) && (b[j] == ' ' || b[j] == '\t' || b[j] == '\n' || b[j] == '\r') {
+				j++
+			}
+			if j < len(b) && (b[j] == '}' || b[j] == ']') {
+				continue
+			}
+			out = append(out, c)
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 var outputMode = regexp.MustCompile(`output\s*:\s*["'\x60]([a-z]+)["'\x60]`)

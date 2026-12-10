@@ -1,0 +1,367 @@
+package nodepack
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// Manager is a package manager and the lock file that chose it, as one install root uses it.
+type Manager struct {
+	Name string // npm, pnpm, yarn, bun
+	Lock string // the lock file's name; "" when there is none
+	// Berry: Yarn 2 or later (its lock file starts with __metadata), whose install flags and
+	// layout differ from Yarn 1's.
+	Berry bool
+	// Linker is Berry's nodeLinker (.yarnrc.yml): "pnp" (its default), "node-modules" or "pnpm".
+	Linker string
+	// YarnPath is Berry's yarnPath (.yarnrc.yml): the project's own committed release of Yarn,
+	// run with Node, which the person's yarn would run too.
+	YarnPath string
+	// Pin is the version package.json's packageManager names for this manager ("" when it
+	// names none or another manager).
+	Pin string
+	// Dir is the install root's directory.
+	Dir string
+}
+
+// lockFiles are the lock files by manager, in the order a directory is searched.
+var lockFiles = []struct{ file, manager string }{
+	{"pnpm-lock.yaml", "pnpm"},
+	{"yarn.lock", "yarn"},
+	{"bun.lock", "bun"},
+	{"bun.lockb", "bun"},
+	{"package-lock.json", "npm"},
+	{"npm-shrinkwrap.json", "npm"},
+}
+
+// managers are the package managers the pack drives.
+var managers = []string{"npm", "pnpm", "yarn", "bun"}
+
+// detectManager is the package manager of the install root dir: the lock file's, else
+// packageManager's name, else [node] package-manager, else npm.
+func detectManager(dir string, pj *PackageJSON, cfg Config) Manager {
+	m := Manager{Dir: dir}
+	for _, l := range lockFiles {
+		if isFile(filepath.Join(dir, l.file)) {
+			m.Name, m.Lock = l.manager, l.file
+			break
+		}
+	}
+	pinName, pinVersion := "", ""
+	if pj.PackageManager != "" {
+		pinName, pinVersion, _ = strings.Cut(pj.PackageManager, "@")
+		pinVersion, _, _ = strings.Cut(pinVersion, "+") // the integrity hash corepack checks
+	}
+	if m.Name == "" {
+		m.Name = cfg.PackageManager
+		if m.Name == "" {
+			m.Name = pinName
+		}
+		if m.Name == "" {
+			m.Name = "npm"
+		}
+	}
+	if pinName == m.Name {
+		m.Pin = pinVersion
+	}
+	if m.Name == "yarn" {
+		m.Berry = berryLock(filepath.Join(dir, "yarn.lock")) || (m.Lock == "" && m.Pin != "" && !strings.HasPrefix(m.Pin, "1."))
+		if m.Berry {
+			rc := readYarnrc(filepath.Join(dir, ".yarnrc.yml"))
+			m.Linker, m.YarnPath = rc["nodeLinker"], rc["yarnPath"]
+			if m.Linker == "" {
+				m.Linker = "pnp"
+			}
+		}
+	}
+	return m
+}
+
+// berryLock reports whether a yarn.lock is Yarn 2 or later's (its __metadata block).
+func berryLock(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	s := bufio.NewScanner(f)
+	for i := 0; i < 20 && s.Scan(); i++ {
+		if strings.HasPrefix(s.Text(), "__metadata:") {
+			return true
+		}
+	}
+	return false
+}
+
+// readYarnrc reads the top-level scalar keys of a .yarnrc.yml (key: value), unquoted.
+func readYarnrc(p string) map[string]string {
+	out := map[string]string{}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return out
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if l == "" || l[0] == ' ' || l[0] == '\t' || l[0] == '#' {
+			continue
+		}
+		k, v, ok := strings.Cut(l, ":")
+		if !ok {
+			continue
+		}
+		out[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
+	}
+	return out
+}
+
+// installMarker is the file the manager's install writes that says what it installed, relative
+// to the install root: jkd keeps only its digest (store digest), so a deleted or replaced install
+// is a miss and the install runs, while the builds' own writes below node_modules (a
+// tsbuildinfo, a bundler's cache) leave it current. Bun writes none of its own: jk's wrapper
+// writes one after a good install (bunInstallScript).
+func (m Manager) installMarker() string {
+	switch m.Name {
+	case "pnpm":
+		return "node_modules/.modules.yaml"
+	case "yarn":
+		switch {
+		case !m.Berry:
+			return "node_modules/.yarn-integrity"
+		case m.Linker == "pnp":
+			return ".pnp.cjs"
+		default:
+			return "node_modules/.yarn-state.yml"
+		}
+	case "bun":
+		return "node_modules/.jk-bun-install"
+	}
+	return "node_modules/.package-lock.json"
+}
+
+// installArgs are the manager's install of exactly what the lock file names.
+func (m Manager) installArgs() []string {
+	switch m.Name {
+	case "pnpm":
+		return []string{"install", "--frozen-lockfile", "--prefer-offline"}
+	case "yarn":
+		if m.Berry {
+			return []string{"install", "--immutable"}
+		}
+		return []string{"install", "--frozen-lockfile", "--prefer-offline", "--non-interactive"}
+	case "bun":
+		return []string{"install", "--frozen-lockfile"}
+	}
+	return []string{"ci", "--no-audit", "--no-fund", "--prefer-offline"}
+}
+
+// installConfig are the files beside the lock that change what an install writes: the
+// managers' settings, pnpm's workspace file and hooks, patches.
+var installConfig = []string{".npmrc", ".yarnrc", ".yarnrc.yml", "pnpm-workspace.yaml", ".pnpmfile.cjs", "bunfig.toml", "patches/**", ".yarn/patches/**", ".yarn/releases/**", ".yarn/plugins/**"}
+
+// pmTool is how the manager is started: its command's first words, what it adds to the
+// environment, and its identity in action keys.
+type pmTool struct {
+	argv     []string
+	env      map[string]string
+	identity string
+	viaNode  bool // argv starts with the bound Node (a yarnPath release, corepack, Bun's wrapper)
+}
+
+// toolError is why a manager cannot be started, with the whole remedy.
+type toolError struct{ msg string }
+
+func (e *toolError) Error() string { return e.msg }
+
+// findTool is how the install root's manager is started: npm from the bound Node; Yarn from the
+// project's yarnPath release; else the manager the person's shell runs (PATH, then the
+// managers' own install directories); else, when packageManager pins it and the bound Node has
+// corepack, through corepack. nodeHome is the bound Node's home.
+func findTool(m Manager, env map[string]string, plat protocol.Platform, nodeHome string, versions *versionCache) (pmTool, error) {
+	if m.Name == "npm" {
+		return pmTool{argv: []string{tool(plat, "npm")}, identity: "npm"}, nil
+	}
+	if m.YarnPath != "" {
+		release := m.YarnPath
+		if !filepath.IsAbs(release) {
+			release = filepath.Join(m.Dir, filepath.FromSlash(release))
+		}
+		return pmTool{argv: []string{tool(plat, "node"), release}, identity: "yarnPath " + m.YarnPath, viaNode: true}, nil
+	}
+	if exe := lookManager(m.Name, env, plat); exe != "" {
+		v := versions.version(exe, env)
+		if v == "" {
+			return pmTool{}, &toolError{fmt.Sprintf("%s --version did not answer a version; reinstall %s, or pin it in package.json (\"packageManager\": \"%s@<version>\") for Node's corepack to run", exe, m.Name, m.Name)}
+		}
+		return pmTool{argv: []string{exe}, identity: m.Name + " " + v}, nil
+	}
+	if m.Pin != "" && m.Name != "bun" && corepack(nodeHome, plat) {
+		cp := "${toolchain}/bin/corepack"
+		if plat.OS == "windows" {
+			cp = "${toolchain}/corepack.cmd"
+		}
+		return pmTool{argv: []string{cp, m.Name}, identity: m.Name + " " + m.Pin,
+			env: map[string]string{"COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_STRICT": "0"}}, nil
+	}
+	install := map[string]string{
+		"pnpm": "install pnpm (https://pnpm.io/installation)",
+		"yarn": "install Yarn (https://yarnpkg.com/getting-started/install)",
+		"bun":  "install Bun (https://bun.sh)",
+	}[m.Name]
+	why := m.Name + " is named by package.json's packageManager"
+	if m.Lock != "" {
+		why = m.Lock + " names " + m.Name
+	}
+	if m.Name == "bun" {
+		return pmTool{}, &toolError{fmt.Sprintf("%s, which is not on PATH: %s and run jk again", why, install)}
+	}
+	return pmTool{}, &toolError{fmt.Sprintf("%s, which is not on PATH: %s, or pin it in package.json (\"packageManager\": \"%s@<version>\") for Node's corepack to fetch", why, install, m.Name)}
+}
+
+// lookManager is the manager's executable the person's shell runs: the first on PATH, else in
+// the manager's own install directory (PNPM_HOME, BUN_INSTALL, ~/.bun/bin); "" when none.
+func lookManager(name string, env map[string]string, plat protocol.Platform) string {
+	exts := []string{""}
+	if plat.OS == "windows" {
+		exts = []string{".exe", ".cmd"}
+	}
+	dirs := filepath.SplitList(env["PATH"])
+	home := env["HOME"]
+	if plat.OS == "windows" && env["USERPROFILE"] != "" {
+		home = env["USERPROFILE"]
+	}
+	switch name {
+	case "pnpm":
+		dirs = append(dirs, env["PNPM_HOME"])
+	case "bun":
+		if env["BUN_INSTALL"] != "" {
+			dirs = append(dirs, filepath.Join(env["BUN_INSTALL"], "bin"))
+		}
+		if home != "" {
+			dirs = append(dirs, filepath.Join(home, ".bun", "bin"))
+		}
+	}
+	for _, d := range dirs {
+		if d == "" || !filepath.IsAbs(d) {
+			continue
+		}
+		for _, x := range exts {
+			if p := filepath.Join(d, name+x); isFile(p) {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+// corepack reports whether the Node at home ships corepack.
+func corepack(home string, plat protocol.Platform) bool {
+	if home == "" {
+		return false
+	}
+	if plat.OS == "windows" {
+		return isFile(filepath.Join(home, "corepack.cmd"))
+	}
+	return isFile(filepath.Join(home, "bin", "corepack"))
+}
+
+// versionCache remembers what an executable's --version answered, by its path, size and time.
+type versionCache struct {
+	mu   sync.Mutex
+	seen map[string]string
+	// run answers exe --version (nil: runs it).
+	run func(exe string, env map[string]string) string
+}
+
+var versionWordRE = regexp.MustCompile(`\d+\.\d+\.\d+[0-9A-Za-z.+-]*`)
+
+func (c *versionCache) version(exe string, env map[string]string) string {
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+	key := fmt.Sprintf("%s\x00%d\x00%d", exe, fi.Size(), fi.ModTime().UnixNano())
+	c.mu.Lock()
+	v, ok := c.seen[key]
+	c.mu.Unlock()
+	if ok {
+		return v
+	}
+	run := c.run
+	if run == nil {
+		run = runVersion
+	}
+	v = versionWordRE.FindString(run(exe, env))
+	c.mu.Lock()
+	if c.seen == nil {
+		c.seen = map[string]string{}
+	}
+	c.seen[key] = v
+	c.mu.Unlock()
+	return v
+}
+
+// runVersion runs exe --version in the job's environment (PATH, so a manager that is a Node
+// script finds Node) in an empty directory, so no project's packageManager redirects it.
+func runVersion(exe string, env map[string]string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "jk-node-version-")
+	if err != nil {
+		return ""
+	}
+	defer os.RemoveAll(dir)
+	cmd := exec.CommandContext(ctx, exe, "--version")
+	cmd.Dir = dir
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	cmd.Env = append(cmd.Env, "COREPACK_ENABLE_STRICT=0", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if cmd.Run() != nil {
+		return ""
+	}
+	return out.String()
+}
+
+// runArgs runs a package.json script with extra arguments, as the manager takes them.
+func (m Manager) runArgs(script string, extra []string) []string {
+	argv := []string{"run", script}
+	if len(extra) == 0 {
+		return argv
+	}
+	if m.Name == "npm" {
+		argv = append(argv, "--")
+	}
+	return append(argv, extra...)
+}
+
+// execArgs runs an installed package's executable (node_modules/.bin, or Yarn's PnP map).
+func (m Manager) execArgs(bin string, args []string) []string {
+	switch m.Name {
+	case "npm":
+		return append([]string{"exec", "--no", "--", bin}, args...)
+	case "pnpm":
+		return append([]string{"exec", bin}, args...)
+	}
+	return append([]string{"run", bin}, args...)
+}
+
+// bunInstallScript runs Bun's install and, when it succeeds, writes the install marker Bun does
+// not write itself: a fresh value each install, so another tree in its place is a miss.
+const bunInstallScript = `const cp = require("child_process"), fs = require("fs");
+const [marker, bun, ...args] = process.argv.slice(1);
+const r = cp.spawnSync(bun, args, { stdio: "inherit" });
+if (r.error) { console.error(r.error.message); process.exit(1); }
+if (r.status === 0) { fs.mkdirSync(require("path").dirname(marker), { recursive: true }); fs.writeFileSync(marker, Date.now() + " " + process.pid + "\n"); }
+process.exit(r.status === null ? 1 : r.status);`

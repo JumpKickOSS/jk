@@ -1,0 +1,181 @@
+package nodepack
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// fakeExe writes an executable file name under dir/bin and returns the bin directory.
+func fakeExe(t *testing.T, dir string, names ...string) string {
+	t.Helper()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin
+}
+
+// Each manager's install: the command that installs exactly what its lock names, the marker it
+// leaves (jk's own for Bun, through its wrapper), the identity that keys it, and the way its
+// scripts are run.
+func TestManagerInstalls(t *testing.T) {
+	berryLock := "__metadata:\n  version: 8\n"
+	cases := []struct {
+		name     string
+		files    map[string]string
+		path     bool   // the manager is on PATH
+		home     bool   // the bound Node has corepack
+		argv     string // the install's command, words joined
+		marker   string
+		identity string
+		run      string // the build script's command
+		err      string
+	}{
+		{"npm", map[string]string{"package-lock.json": "{}"}, false, false,
+			"${toolchain}/bin/npm ci --no-audit --no-fund --prefer-offline", "node_modules/.package-lock.json", "npm", "${toolchain}/bin/npm run build", ""},
+		{"pnpm on PATH", map[string]string{"pnpm-lock.yaml": ""}, true, false,
+			"BIN/pnpm install --frozen-lockfile --prefer-offline", "node_modules/.modules.yaml", "pnpm 12.28.0", "BIN/pnpm run build", ""},
+		{"yarn 1", map[string]string{"yarn.lock": "# yarn lockfile v1\n"}, true, false,
+			"BIN/yarn install --frozen-lockfile --prefer-offline --non-interactive", "node_modules/.yarn-integrity", "yarn 12.28.0", "BIN/yarn run build", ""},
+		{"yarn berry with pnp", map[string]string{"yarn.lock": berryLock}, true, false,
+			"BIN/yarn install --immutable", ".pnp.cjs", "yarn 12.28.0", "BIN/yarn run build", ""},
+		{"yarn berry's committed release", map[string]string{"yarn.lock": berryLock, ".yarnrc.yml": "nodeLinker: node-modules\nyarnPath: .yarn/releases/yarn-4.19.0.cjs\n"}, false, false,
+			"${toolchain}/bin/node DIR/.yarn/releases/yarn-4.19.0.cjs install --immutable", "node_modules/.yarn-state.yml", "yarnPath .yarn/releases/yarn-4.19.0.cjs", "${toolchain}/bin/node DIR/.yarn/releases/yarn-4.19.0.cjs run build", ""},
+		{"bun through jk's wrapper", map[string]string{"bun.lock": ""}, true, false,
+			"${toolchain}/bin/node -e SCRIPT node_modules/.jk-bun-install BIN/bun install --frozen-lockfile", "node_modules/.jk-bun-install", "bun 12.28.0", "BIN/bun run build", ""},
+		{"pnpm pinned, through corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.28.0","scripts":{"build":"b"}}`}, false, true,
+			"${toolchain}/bin/corepack pnpm install --frozen-lockfile --prefer-offline", "node_modules/.modules.yaml", "pnpm 12.28.0", "${toolchain}/bin/corepack pnpm run build", ""},
+		{"pnpm pinned, no corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.28.0","scripts":{"build":"b"}}`}, false, false,
+			"", "", "", "", `pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm (https://pnpm.io/installation), or pin it in package.json ("packageManager": "pnpm@<version>") for Node's corepack to fetch`},
+		{"bun absent", map[string]string{"bun.lock": ""}, false, true,
+			"", "", "", "", "bun.lock names bun, which is not on PATH: install Bun (https://bun.sh) and run jk again"},
+		{"no lock", map[string]string{"package.json": `{"packageManager":"yarn@1.22.22","scripts":{"build":"b"}}`}, true, false,
+			"", "", "", "", "no yarn.lock: run yarn install once and commit the lock"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, tools := t.TempDir(), t.TempDir()
+			files := map[string]string{"package.json": `{"scripts":{"build":"b"}}`}
+			for k, v := range c.files {
+				files[k] = v
+			}
+			write(t, dir, files)
+			env := map[string]string{"PATH": t.TempDir()}
+			bin := ""
+			if c.path {
+				bin = fakeExe(t, tools, "pnpm", "yarn", "bun")
+				env["PATH"] = bin
+			}
+			home := t.TempDir()
+			if c.home {
+				fakeExe(t, home, "corepack")
+			}
+			p := New(Options{})
+			p.versions.run = func(string, map[string]string) string { return "12.28.0\n" }
+			if _, err := p.memberRead(context.Background(), protocol.MemberReadParams{Member: "web", Dir: dir}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := p.plan(protocol.PlanParams{Verb: "build", Platform: protocol.Platform{OS: "linux", Arch: "amd64"}, Env: env,
+				Members:    []protocol.PlanInput{{Member: "web", Dir: dir}},
+				Toolchains: []protocol.BoundToolchain{{Member: "web", Toolchain: "toolchain:node:24.21.0", Home: home}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.err != "" {
+				if len(res.Actions) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityError || !strings.Contains(res.Diagnostics[0].Message, c.err) {
+					t.Fatalf("want the error %q: actions %d, diags %+v", c.err, len(res.Actions), res.Diagnostics)
+				}
+				return
+			}
+			norm := func(argv []string) string {
+				s := strings.Join(argv, " ")
+				s = strings.ReplaceAll(s, bunInstallScript, "SCRIPT")
+				if bin != "" {
+					s = strings.ReplaceAll(s, bin, "BIN")
+				}
+				return strings.ReplaceAll(s, dir, "DIR")
+			}
+			install, build := res.Actions[0], res.Actions[1]
+			if got := norm(install.Run.Exec.Argv); got != c.argv {
+				t.Errorf("install %q, want %q", got, c.argv)
+			}
+			if o := install.Outputs[0]; o.Path != c.marker || o.Store != protocol.StoreDigest || !o.Optional {
+				t.Errorf("install output %+v, want the marker %s", o, c.marker)
+			}
+			if !slices.ContainsFunc(install.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "manager" && *k.Value == c.identity }) {
+				t.Errorf("install key %+v, want manager %q", install.Key.Material, c.identity)
+			}
+			if got := norm(build.Run.Exec.Argv); got != c.run {
+				t.Errorf("build %q, want %q", got, c.run)
+			}
+			if !slices.ContainsFunc(build.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "manager" && *k.Value == c.identity }) {
+				t.Errorf("build key %+v, want manager %q", build.Key.Material, c.identity)
+			}
+		})
+	}
+}
+
+// The manager the person's shell runs: PATH first, then the managers' own install directories;
+// its --version is asked once per executable.
+func TestLookManager(t *testing.T) {
+	home, tools := t.TempDir(), t.TempDir()
+	fakeExe(t, filepath.Join(home, ".bun"), "bun")
+	bin := fakeExe(t, tools, "pnpm")
+	plat := protocol.Platform{OS: "linux", Arch: "amd64"}
+	if got := lookManager("pnpm", map[string]string{"PATH": "relative/dir:" + bin}, plat); got != filepath.Join(bin, "pnpm") {
+		t.Errorf("pnpm: %q", got)
+	}
+	if got := lookManager("bun", map[string]string{"PATH": bin, "HOME": home}, plat); got != filepath.Join(home, ".bun", "bin", "bun") {
+		t.Errorf("bun from ~/.bun/bin: %q", got)
+	}
+	if got := lookManager("pnpm", map[string]string{"PNPM_HOME": bin}, plat); got != filepath.Join(bin, "pnpm") {
+		t.Errorf("pnpm from PNPM_HOME: %q", got)
+	}
+	if got := lookManager("yarn", map[string]string{"PATH": bin}, plat); got != "" {
+		t.Errorf("yarn: %q", got)
+	}
+	asked := 0
+	c := versionCache{run: func(string, map[string]string) string { asked++; return "pnpm 12.28.0\n" }}
+	for range 3 {
+		if v := c.version(filepath.Join(bin, "pnpm"), nil); v != "12.28.0" {
+			t.Fatalf("version %q", v)
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("--version asked %d times", asked)
+	}
+}
+
+func TestRunAndExecArgs(t *testing.T) {
+	cases := []struct {
+		m         Manager
+		run, exec string
+	}{
+		{Manager{Name: "npm"}, "run test -- -t x", "exec --no -- vitest related a.ts"},
+		{Manager{Name: "pnpm"}, "run test -t x", "exec vitest related a.ts"},
+		{Manager{Name: "yarn", Berry: true}, "run test -t x", "run vitest related a.ts"},
+		{Manager{Name: "bun"}, "run test -t x", "run vitest related a.ts"},
+	}
+	for _, c := range cases {
+		if got := strings.Join(c.m.runArgs("test", []string{"-t", "x"}), " "); got != c.run {
+			t.Errorf("%s run: %q, want %q", c.m.Name, got, c.run)
+		}
+		if got := strings.Join(c.m.execArgs("vitest", []string{"related", "a.ts"}), " "); got != c.exec {
+			t.Errorf("%s exec: %q, want %q", c.m.Name, got, c.exec)
+		}
+	}
+	if got := strings.Join((Manager{Name: "npm"}).runArgs("build", nil), " "); got != "run build" {
+		t.Errorf("no extra arguments: %q", got)
+	}
+}

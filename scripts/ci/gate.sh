@@ -77,6 +77,8 @@
 #   JK_E2E_GRADLE_HOME       the Gradle the Gradle tests put in place of the wrapper's download;
 #                            default the one `gradle` on the caller's PATH resolves to.
 #                            JK_E2E_GRADLE_SEED (packs/gradle/test-seed.sh) is passed on as it is
+#   JK_E2E_NODE_SEED         pnpm, Yarn, Bun and the npm packages the Node tests install offline
+#                            (packs/node/test-seed.sh), passed on as it is
 #   JK_GATE_PACKTESTS_FLAGS  extra `jk test` flags for packtests, e.g. --rerun (results of unchanged
 #                            modules are otherwise replayed from the build home's cache; the batch
 #                            tier's default is --rerun)
