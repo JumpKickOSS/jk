@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 )
 
@@ -66,7 +67,8 @@ func (s *Service) OnRefresh(root string, before, after *graph.Graph, changed []s
 	}
 	if b, err := r.Marshal(); err == nil {
 		if os.MkdirAll(s.dir, 0o700) == nil {
-			_ = os.WriteFile(s.path(root), b, 0o600)
+			// Whole or not at all: another daemon of the home may write the same record.
+			_ = cas.WriteFileAtomic(s.path(root), b, 0o600)
 		}
 	}
 }

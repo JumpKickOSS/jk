@@ -100,6 +100,11 @@ type Member struct {
 type Config struct {
 	// StateDir holds the snapshots, tables and fragment key index (under graph/).
 	StateDir string
+	// StateKey, when set, is part of each workspace's state directory name: two daemons of one
+	// home (an elevated jk's and an unelevated one's, on Windows) each rewrite and delete the
+	// files of the state they serve, and keep apart what they would otherwise both rewrite. The
+	// fragments, the key index and the blobs they share are content-addressed.
+	StateKey string
 	// Store holds fragment blobs; nil keeps them under StateDir/graph/blobs.
 	Store *cas.Store
 	// Logger receives index and refresh timings (debug) and failures (warn); nil discards.
@@ -1068,7 +1073,11 @@ func (s *Service) Close() error {
 
 // stateDirOf is the per-workspace state directory.
 func (s *Service) stateDirOf(root string) string {
-	sum := sha256.Sum256([]byte(root))
+	key := root
+	if s.cfg.StateKey != "" {
+		key = s.cfg.StateKey + "\x00" + root
+	}
+	sum := sha256.Sum256([]byte(key))
 	return filepath.Join(s.cfg.StateDir, "graph", hex.EncodeToString(sum[:8]))
 }
 

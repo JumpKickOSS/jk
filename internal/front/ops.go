@@ -139,11 +139,13 @@ func (o mcpOps) Doctor(ctx context.Context, dir string) (map[string]any, error) 
 	st := o.m.d().Status()
 	row("daemon", "ok", "jkd "+st.Version+", pid "+itoa(st.PID)+", "+mib(st.Memory.RSSBytes)+" resident")
 	if home := o.m.f.cfg.Home; home != "" {
-		probe := filepath.Join(home, "daemon", ".doctor-probe")
-		if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+		// A name of its own: another daemon of the home (Windows: an elevated jk's beside the
+		// unelevated one's) may probe at the same moment.
+		if f, err := os.CreateTemp(filepath.Join(home, "daemon"), ".doctor-probe-*"); err != nil {
 			row("home", "fail", home+" is not writable: "+err.Error())
 		} else {
-			_ = os.Remove(probe)
+			f.Close()
+			_ = os.Remove(f.Name())
 			row("home", "ok", home)
 		}
 	}
