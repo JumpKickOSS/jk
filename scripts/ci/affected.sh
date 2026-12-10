@@ -18,6 +18,8 @@
 #   web/**                              checks windows (the dashboard's node suites; the packages that
 #                                       embed it: web, internal/httpapi, internal/front)
 #   packs/java/jvm/**                   assemble guard checks suites longtmp selfhost packtests
+#   packs/java/javatest/*.go            assemble checks suites longtmp windows (as below, and its
+#                                       tests run on Windows)
 #   packs/java/**/*.go                  assemble checks suites longtmp (the pack's Go tests and the
 #                                       Java e2e tests)
 #   packs/java/**/*.md                  checks (its documents)
@@ -71,6 +73,7 @@ while IFS= read -r path; do
   case "$path" in
   web/*) need checks windows ;;
   packs/java/jvm/*) need assemble guard checks suites longtmp selfhost packtests ;;
+  packs/java/javatest/*.go) need assemble checks suites longtmp windows ;;
   packs/java/*.go) need assemble checks suites longtmp ;;
   packs/java/*.md) need checks ;;
   internal/* | cmd/* | protocol/* | packs/node/* | packs/sql/* | packs/maven/*) need assemble checks suites longtmp windows selfhost ;;

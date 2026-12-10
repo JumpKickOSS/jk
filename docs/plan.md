@@ -337,6 +337,17 @@ and the gate's summary lists it as not proven. The e2e harness takes prebuilt bi
 without delete sharing turned the lane red (`TestSyncHandleLetsTheFileGo`, the sharing violation)
 while Linux stayed green.
 
+**The packs' tests on Windows and macOS, branch `fix-win-npm` (2026-12-10).** The Gradle and
+node packs' unit tests, run only on Linux, failed on CI's macOS and Windows checks: they expected
+the temp directory's own name where the Gradle pack names an installed Gradle by its real path
+(`/private/var`, a short name's long form), a Unix job's wrapper on a Windows host (no executable
+bit) to run without `sh`, and joined paths with `/`; the products were right. The Windows unit
+lane now runs the packs' tests (10 packages, about 5 s more), and the Node e2e tests find npm by
+Windows' own `Path`; `TestNodeRefusals` asserts its records on Windows (the goldens stay Unix
+output), and `TestNodeWorkspace` there runs its builds and records, but not on the Mini PC's
+elevated ssh login, where npm's workspace junction made by the de-elevated daemon cannot be
+traversed (an untrusted mount point).
+
 **The Java tree cut to what the pack host reaches, branches `gate-java-10a`–`10c` (2026-12-09).**
 `packs/java/jvm` lost the Java CLI and its terminal layer (the BSP answers moved into
 `server/pack-host`), the engine dashboard, and the 737 main classes no path from the pack host, a

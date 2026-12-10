@@ -51,18 +51,25 @@ for l in "${lanes[@]}"; do
 done
 want() { case " ${lanes[*]} " in *" $1 "*) return 0 ;; esac; return 1; }
 
-# The packages with a _windows.go file, or whose tests are about paths, files and processes.
+# The packages with a _windows.go file, or whose tests are about paths, files and processes; and
+# the packs' (each finds tools and joins paths for the job's platform, and their tests broke on
+# Windows and macOS unseen when only Linux ran them), but packs/java's own, whose tests read the
+# Java tree (not copied) or start JVMs.
 units=(cmd/jk cmd/jk/internal/nerdfont internal/action internal/cas internal/creds internal/daemon
   internal/devloop internal/front internal/fstamp internal/fswatch internal/graph internal/httpapi
   internal/journal internal/mcp internal/osfile internal/pack internal/proc internal/service
-  internal/term internal/toolchain internal/transport internal/trust internal/workspace)
+  internal/term internal/toolchain internal/transport internal/trust internal/workspace
+  packs/gradle packs/java/javatest packs/jvmtool packs/maven packs/node packs/sql
+  packs/sql/catalog packs/sql/pgwasm packsdk packsdk/junit)
 # The end-to-end tests: every one, but the Java tests skip there (no assembled pack is copied) and
 # a test that runs a Go build skips or fails without a Go on that machine's PATH. Left out: the
 # tests that fail only because an ssh login on Windows is elevated: what the elevated test
 # writes is owned by the Administrators group, and the daemon, which jk starts de-elevated, then
-# finds git refusing the repository (safe.directory) and npm's links unreadable.
+# finds git refusing the repository (safe.directory) and npm's links unreadable (a workspace
+# package's junction that the daemon's npm made: "The path cannot be traversed because it contains
+# an untrusted mount point", for the daemon's next step too).
 e2erun=${JK_REMOTE_WINDOWS_E2E_RUN:-.}
-e2eskip='^(TestHousekeepingVerbs|TestMCPHousekeepingTools|TestNodeModulesAfterNewHome)$'
+e2eskip='^(TestHousekeepingVerbs|TestMCPHousekeepingTools|TestNodeModulesAfterNewHome|TestNodeWorkspace)$'
 e2epar=${JK_REMOTE_WINDOWS_E2E_PARALLEL:-3}
 
 logs=${JK_REMOTE_WINDOWS_LOGS:-${TMPDIR:-/var/tmp}/jk-remote-windows}
