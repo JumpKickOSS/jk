@@ -161,6 +161,32 @@ func TestInPlaceOutputJudgedByKind(t *testing.T) {
 	}
 }
 
+// A kept report is not cleared before a run, so its tool writes it in place and jkd removes what
+// is stale in it after: a report directory that is a link is refused, as a store-digest output's.
+func TestKeptReportJudgedInPlace(t *testing.T) {
+	ws := t.TempDir()
+	proj := filepath.Join(ws, "core")
+	if err := os.MkdirAll(filepath.Join(proj, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{cfg: Config{WorkspaceRoot: ws}}
+	out := protocol.OutputDecl{Name: "results", Path: "build/test-results", Kind: "dir", Base: protocol.BaseMember}
+	pa := &PlannedAction{Dir: proj, Root: ws}
+	pa.ID, pa.Outputs = "core:test", []protocol.OutputDecl{out}
+	pa.Run.Exec = &protocol.Exec{Argv: []string{"tool"}}
+	pa.Reports = []protocol.Report{{Output: "results", Format: "junit", Kept: &protocol.KeptReport{}}}
+	if err := os.Symlink(t.TempDir(), filepath.Join(proj, "build", "test-results")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if err := m.judgeOutput(pa, out); err == nil {
+		t.Fatal("a kept report directory that is a link passed")
+	}
+	pa.Reports[0].Kept = nil // cleared before a run: the link itself is removed, not followed
+	if err := m.judgeOutput(pa, out); err != nil {
+		t.Fatalf("a cleared report directory that is a link: %v", err)
+	}
+}
+
 // JudgeOutputPath anchors at the first root that holds the path: the workspace for its own
 // output tree, the output tree itself when it lies under jk's home.
 func TestJudgeOutputPathAnchors(t *testing.T) {

@@ -84,8 +84,9 @@ func recordPrefix(o protocol.OutputDecl) string {
 
 // judgeOutput refuses output o of pa when its path, walked from the workspace root as the kernel
 // walks it, passes a link (or a Windows junction, or anything but a directory) before it, and
-// when it is itself a link and its tool updates it in place (store digest, never cleared): a
-// directory output must then be a directory, a file output a regular file (the install marker
+// when it is itself a link and its tool updates it in place (store digest or marked, or a kept
+// report: not cleared before a run): a directory output must then be a directory, a file output a
+// regular file (the install marker
 // node_modules/.package-lock.json an earlier install left, under this home or another, is one
 // and passes). A repository could otherwise commit its output directory, or a directory on the
 // way to a member's outputs, as a link, and a build would clear and write wherever it points. A
@@ -95,7 +96,7 @@ func (m *Manager) judgeOutput(pa *PlannedAction, o protocol.OutputDecl) error {
 		return fmt.Errorf("%s: output %s is relative to the workspace root, and jkd has none", pa.ID, o.Name)
 	}
 	what, p := pa.ID+": output "+o.Name, pa.outputPath(o)
-	kept := inPlace(o)
+	kept := inPlace(o) || pa.keptReport(o.Name) != nil
 	if err := m.JudgePath(what, p, kept && o.Kind == "dir"); err != nil || !kept || o.Kind == "dir" {
 		return err
 	}

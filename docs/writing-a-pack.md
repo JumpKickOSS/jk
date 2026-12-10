@@ -226,7 +226,12 @@ the member that installs it. Choose how the cache keeps each output:
 `diagnostic`, without `exec`; `packsdk.ReportWriter` writes it) to a file output and declare it
 `{"output": "report", "format": "jk:jsonl"}`. jkd reads it itself, live while an exec runs, and
 replays it on a cache hit. A tool's own format (JUnit XML, TRX) needs `test/collect` instead.
-Test identity: the container path holds every parent, the case is the leaf.
+Test identity: the container path holds every parent, the case is the leaf. A delegate tool that
+keeps its own reports current (a Gradle test task it finds up to date writes nothing) declares the
+report `"kept": {"current": "<a pattern over its output lines>"}`: jkd does not clear it before an
+exec runs, and after the run keeps what the run wrote, or all of it when a line matched (the
+tool's word that the report is current; its results replay from when the tool wrote them), and
+removes the rest, so a report an earlier run left is never this run's (`packs/gradle`).
 
 **State.** `"state": true` gives an action a directory kept across runs (`${state}`, or
 `stateDir` for a worker), never keyed or restored: an incremental compiler's analysis.

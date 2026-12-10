@@ -210,6 +210,27 @@ func TestValidateDepthAndBases(t *testing.T) {
 			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "r/m"}}
 			a.Reports = []protocol.Report{{Output: "r", Format: protocol.ReportJSONL}}
 		}), "cannot be marked"},
+		{"a kept report", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "build/reports", Kind: "dir", Base: protocol.BaseMember}}
+			a.Reports = []protocol.Report{{Output: "r", Format: "junit", Kept: &protocol.KeptReport{Current: `^> Task :test UP-TO-DATE$`}}}
+		}), ""},
+		{"a kept report on a worker action", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Run = protocol.Run{Worker: &protocol.WorkerRun{Pool: "p", Spec: []byte(`{}`)}}
+			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r", Kind: "dir"}}
+			a.Reports = []protocol.Report{{Output: "r", Format: "junit", Kept: &protocol.KeptReport{}}}
+		}), "kept needs an exec action"},
+		{"a kept graph report", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r.jsonl", Kind: "file"}}
+			a.Reports = []protocol.Report{{Output: "r", Format: protocol.ReportGraph, Kept: &protocol.KeptReport{}}}
+		}), "kept apart"},
+		{"a kept report cannot be marked", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "r/m"}}
+			a.Reports = []protocol.Report{{Output: "r", Format: "junit", Kept: &protocol.KeptReport{}}}
+		}), "cannot be marked"},
+		{"a kept report's bad pattern", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r", Kind: "dir"}}
+			a.Reports = []protocol.Report{{Output: "r", Format: "junit", Kept: &protocol.KeptReport{Current: `(`}}}
+		}), "kept current pattern"},
 		{"an out path may not start with @", protocol.DepthOwn, act(func(a *protocol.Action) {
 			a.Outputs = []protocol.OutputDecl{{Name: "o", Path: "@member/x", Kind: "file"}}
 		}), `may not start with "@"`},
@@ -266,6 +287,26 @@ func TestTreeOutputsOverlap(t *testing.T) {
 	got := strings.Join(probs, "\n")
 	if len(probs) != 2 || !strings.Contains(got, "a/o") || !strings.Contains(got, "b/o") || !strings.Contains(got, "jkd's output directory") {
 		t.Errorf("problems:\n%s", got)
+	}
+}
+
+// A kept report under a marked tree is refused as any two in-tree outputs where one lies under
+// the other: the tree's restore would lay down, and its marker judge, a report jkd settles apart.
+func TestKeptReportUnderAMarkedTree(t *testing.T) {
+	root := "/ws"
+	if runtime.GOOS == "windows" {
+		root = `C:\ws`
+	}
+	pa := &PlannedAction{Action: protocol.Action{ID: "web:install", Member: "web",
+		Outputs: []protocol.OutputDecl{
+			{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/.package-lock.json"},
+			{Name: "r", Path: "node_modules/.reports", Kind: "dir", Base: protocol.BaseMember}},
+		Run:     protocol.Run{Exec: &protocol.Exec{Argv: []string{"npm"}}},
+		Reports: []protocol.Report{{Output: "r", Format: "junit", Kept: &protocol.KeptReport{}}}},
+		Root: root, Dir: filepath.Join(root, "web"), OutDir: filepath.Join(root, "target", "web")}
+	_, probs := checkTreeOutputs(map[string]*PlannedAction{pa.ID: pa}, filepath.Join(root, "target"))
+	if got := strings.Join(probs, "\n"); len(probs) != 1 || !strings.Contains(got, "web:install/r") || !strings.Contains(got, "web:install/nm") {
+		t.Errorf("a kept report under a marked tree: %q", got)
 	}
 }
 

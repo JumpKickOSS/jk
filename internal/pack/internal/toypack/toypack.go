@@ -116,6 +116,8 @@ func Main() {
 		err = count()
 	case "env":
 		err = showEnv()
+	case "kept":
+		err = keptTests()
 	default:
 		err = errors.New("JK_TOY_ROLE: want host, worker or exec")
 	}
@@ -142,6 +144,9 @@ type memberCfg struct {
 	// Count adds an exec action with persistent state: it counts its runs in its state directory
 	// and writes the count to its output.
 	Count bool `json:"count"`
+	// Kept adds an exec test action whose tool keeps its own report current (keptTests), its
+	// report declared kept (protocol.KeptReport).
+	Kept bool `json:"kept"`
 	// read is what member/read found in JK_TOY_MEMBER_READS.
 	read string
 	// EnvKeyed adds an exec action taking these variables as env inputs that writes what it
@@ -656,6 +661,20 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 			}},
 		})
 	}
+	if c.Kept {
+		acts = append(acts, protocol.Action{
+			ID: member + ":" + pack + ":kept", Member: member, Kind: pack + ":test",
+			Inputs:  []protocol.Input{{Role: "source", Glob: "src/*.txt"}},
+			Outputs: []protocol.OutputDecl{{Name: "reports", Path: "build/reports", Kind: "dir", Base: protocol.BaseMember, Optional: true}},
+			Key:     protocol.KeyMaterial{Version: "toy-1"},
+			Run: protocol.Run{Exec: &protocol.Exec{
+				Argv: []string{exe},
+				Env:  map[string]string{"JK_TOY_ROLE": "kept", "JK_TOY_OUT": "${output:reports}"},
+			}},
+			Reports: []protocol.Report{{Output: "reports", Format: "toy", Kept: &protocol.KeptReport{Current: `^toy: tests up to date$`}}},
+			Tests:   &protocol.TestReporting{Results: "native"},
+		})
+	}
 	if len(c.EnvShown) > 0 {
 		var in []protocol.Input
 		for _, n := range c.EnvKeyed {
@@ -1122,6 +1141,48 @@ func lint() error {
 		os.Exit(1)
 	}
 	return nil
+}
+
+// keptTests is the kept role, a tool that keeps its own test report current, as a build tool's
+// up-to-date test task does: a source line holding "error" fails the compile (exit 1, nothing
+// written). Otherwise, when src/tests.txt is what its last run tested (the file .toolstate in its
+// directory) and its report is still there, it says "toy: tests up to date" and writes nothing;
+// else it writes the report ($JK_TOY_OUT/report.txt: src/tests.txt's lines), says "toy: tests
+// ran", and fails when a line is a fail (remembering the run only when it passed).
+func keptTests() error {
+	srcs, _ := filepath.Glob(filepath.Join("src", "*.txt"))
+	for _, f := range srcs {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(b), "error") {
+			fmt.Println("error: " + f + " does not compile")
+			os.Exit(1)
+		}
+	}
+	tests, err := os.ReadFile(filepath.Join("src", "tests.txt"))
+	if err != nil {
+		return err
+	}
+	report := filepath.Join(os.Getenv("JK_TOY_OUT"), "report.txt")
+	if last, err := os.ReadFile(".toolstate"); err == nil && string(last) == string(tests) {
+		if _, err := os.Stat(report); err == nil {
+			fmt.Println("toy: tests up to date")
+			return nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(report), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(report, tests, 0o644); err != nil {
+		return err
+	}
+	fmt.Println("toy: tests ran")
+	if strings.Contains(string(tests), "fail ") {
+		os.Exit(1) // a failed run is never up to date
+	}
+	return os.WriteFile(".toolstate", tests, 0o644)
 }
 
 // count is the count role: the number in $JK_TOY_STATE/n plus one, written back and to

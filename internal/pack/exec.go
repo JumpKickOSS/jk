@@ -389,7 +389,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 			ev.sink = seen
 		}
 		countsOnly := pa.Tests != nil && x.opts.ReplayCounts
-		x.collectReportsAs(ctx, pa, outs, ev, from, nil, countsOnly)
+		x.collectReportsAs(ctx, pa, outs, ev, func(string) int64 { return from }, nil, countsOnly)
 		tReports = time.Now()
 		if seen != nil {
 			// A green run that left settled containers out was stored without them: they are in
@@ -493,8 +493,10 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		if err := x.m.judgeOutput(pa, o); err != nil {
 			return err
 		}
-		if !inPlace(o) {
-			_ = os.RemoveAll(abs) // the tool that owns a digest-only or marked output updates it in place
+		if !inPlace(o) && !x.keepsReport(pa, o) {
+			// The tool that owns a digest-only or marked output updates it in place; a kept
+			// report is settled after the run (keptreports.go).
+			_ = os.RemoveAll(abs)
 		}
 		dir := filepath.Dir(abs)
 		if o.Kind == "dir" {
@@ -505,7 +507,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 		x.layPrevious(ctx, pa, o, abs)
 	}
-	ev := &stepEvents{sink: x.opts.Sink, step: step, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}}
+	ev := &stepEvents{sink: x.opts.Sink, step: step, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}, kept: x.snapKept(pa, outs)}
 	var watch *testWatch
 	var prev ledger
 	key := ""
@@ -534,13 +536,15 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	} else {
 		err = x.runExec(ctx, pa, p, outs, step, ev)
 	}
+	// What of a kept report is not this run's goes before anything reads or stores it.
+	keptFrom := ev.kept.settle()
 	if kept := x.detachReports(pa, outs, err == nil && ctx.Err() == nil); len(kept) > 0 {
 		defer x.keepReports(ctx, pa, kept)
 	}
 	if ctx.Err() == nil {
 		// A failed action's reports matter most; a pack may say from them that the run must not be
 		// stored (CollectResult.Uncacheable).
-		if why := x.collectReports(ctx, pa, outs, ev, 0, p.tail); why != "" && p.uncacheable == "" {
+		if why := x.collectReports(ctx, pa, outs, ev, keptFrom, p.tail); why != "" && p.uncacheable == "" {
 			p.uncacheable = why
 		}
 	}
@@ -983,6 +987,8 @@ type stepEvents struct {
 	problems   []problemMatcher
 	problemDir string
 	seen       map[string]bool // problems already made: a tool that repeats one in its summary makes one
+	// kept are the run's kept report outputs, which a line may say the tool found current.
+	kept *keptReports
 }
 
 // problemMatcher is a compiled protocol.ProblemPattern.
@@ -1074,6 +1080,7 @@ func (s *stepEvents) worker(ev protocol.WorkerEvent) {
 
 func (s *stepEvents) output(stream, line string) {
 	s.remember(line)
+	s.kept.line(line)
 	s.sink.Event(&protocol.Output{Member: s.ref.Member, Step: s.ref.Step, Stream: stream, Line: line})
 	if d := s.problem(line); d != nil {
 		k := string(d.Severity) + "\x00" + d.Message
@@ -1234,7 +1241,7 @@ func (x *Executor) clearOutputs(pa *PlannedAction) error {
 			return err
 		}
 		if !inPlace(o) {
-			_ = os.RemoveAll(abs)
+			_ = os.RemoveAll(abs) // a kept report too: a run that is run again must not find its own
 		}
 		dir := filepath.Dir(abs)
 		if o.Kind == "dir" {
@@ -1947,23 +1954,29 @@ func (p *prepared) inputPaths(name string) []string {
 }
 
 // collectReports hands an action's declared reports to its pack (test/collect, once per format)
-// and forwards the neutral results: test cases and containers, and diagnostics. It runs after the
-// action ends, success or failure, and on a cache hit with the restored reports (replayedFrom is
-// then the record's creation, stamped on the results). Best effort: a pack that cannot read them
-// is logged.
-func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail) (uncacheable string) {
-	return x.collectReportsAs(ctx, pa, outs, ev, replayedFrom, tail, false)
+// and forwards the neutral results: test cases and containers, and diagnostics, after the action
+// ends, success or failure. A kept report the tool found current and the run did not write
+// replays from when the tool wrote it (keptFrom, by output name). Best effort: a pack that cannot
+// read them is logged.
+func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, keptFrom map[string]int64, tail *reportTail) (uncacheable string) {
+	return x.collectReportsAs(ctx, pa, outs, ev, func(name string) int64 { return keptFrom[name] }, tail, false)
 }
 
-// collectReportsAs is collectReports; countsOnly (a replay for RunOptions.ReplayCounts) leaves
-// out the cases that passed or were skipped. It returns the first reason a pack gave why the run
-// must not be stored (CollectResult.Uncacheable), "" for none.
-func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail, countsOnly bool) (uncacheable string) {
+// collectReportsAs is collectReports with the time each report output's results are replayed
+// from (0: this run's; on a cache hit, the record's creation); countsOnly (a replay for
+// RunOptions.ReplayCounts) leaves out the cases that passed or were skipped. It returns the first
+// reason a pack gave why the run must not be stored (CollectResult.Uncacheable), "" for none.
+func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom func(output string) int64, tail *reportTail, countsOnly bool) (uncacheable string) {
 	if len(pa.Reports) == 0 {
 		return ""
 	}
-	byFormat := map[string][]string{}
-	var formats []string
+	// One test/collect per format and replay time: a replay's results are stamped as such.
+	type batch struct {
+		format string
+		from   int64
+	}
+	byFormat := map[batch][]string{}
+	var formats []batch
 	for _, r := range pa.Reports {
 		o, ok := outs[r.Output]
 		if !ok || o.Content == absent {
@@ -1975,16 +1988,18 @@ func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs
 		if r.Format == protocol.ReportGraph {
 			continue // read by the graph service (GraphReports), not a test or diagnostic report
 		}
+		from := replayedFrom(r.Output)
 		if r.Format == protocol.ReportJSONL {
 			if !tail.followed(o.Path) {
-				readJSONLReportAs(o.Path, replayedFrom, ev.worker, countsOnly)
+				readJSONLReportAs(o.Path, from, ev.worker, countsOnly)
 			}
 			continue
 		}
-		if _, seen := byFormat[r.Format]; !seen {
-			formats = append(formats, r.Format)
+		b := batch{r.Format, from}
+		if _, seen := byFormat[b]; !seen {
+			formats = append(formats, b)
 		}
-		byFormat[r.Format] = append(byFormat[r.Format], o.Path)
+		byFormat[b] = append(byFormat[b], o.Path)
 	}
 	if len(formats) == 0 {
 		return
@@ -1993,9 +2008,10 @@ func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs
 	if err != nil {
 		return
 	}
-	for _, f := range formats {
+	for _, b := range formats {
+		f, replayedFrom := b.format, b.from
 		var r protocol.CollectResult
-		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[f]}, &r); err != nil {
+		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[b]}, &r); err != nil {
 			x.m.logf("action %s: test/collect %s: %v", pa.ID, f, err)
 			if uncacheable == "" {
 				uncacheable = "its " + f + " report could not be read"

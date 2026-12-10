@@ -840,12 +840,27 @@
           "type": "string",
           "minLength": 1,
           "description": "The report format, in the pack's spelling (junit-xml, go-test-json, go-vet-json)."
+        },
+        "kept": {
+          "$ref": "#/$defs/KeptReport"
         }
       },
       "required": [
         "output",
         "format"
       ],
+      "additionalProperties": false
+    },
+    "KeptReport": {
+      "description": "On an exec action: the report's output is left in place before a run, for a tool that keeps its own reports current between runs. After the run a file of it is the run's when the run wrote it (new, or its size or modification time moved); the whole output is when a line of the exec's output matches current, the tool's word that it found the report current, and its results are stamped replayed from when the tool wrote them. Every other file is removed before the report is read or stored. A forced run, or a test action under a rerun of the tests, clears the output as for any other report.",
+      "type": "object",
+      "properties": {
+        "current": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An RE2 regular expression over one line of the exec's output."
+        }
+      },
       "additionalProperties": false
     }
   }

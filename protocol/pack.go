@@ -1130,6 +1130,23 @@ type ReportLine = WorkerEvent
 type Report struct {
 	Output string `json:"output"`
 	Format string `json:"format"`
+	// Kept, on an exec action, leaves the report's output in place before a run, for a tool
+	// that keeps its own reports current between runs: a test task it finds up to date runs
+	// nothing and keeps the report it wrote before (KeptReport).
+	Kept *KeptReport `json:"kept,omitempty"`
+}
+
+// KeptReport is how jkd tells, after a run, a kept report the run wrote, or one the tool found
+// current, from one an earlier run left behind (a compile error stopped the run before its
+// tests). A file of the output is the run's when the run wrote it: it is new, or its size or
+// modification time moved. The whole output is the run's when a line of the exec's output
+// matches Current, the tool's word that it found the report current; its results are then
+// stamped replayed from when the tool wrote them, as an earlier run's. Every other file there is
+// removed before the report is read or stored. A forced run, or a test action under jk test
+// --rerun, clears the output as for any other report, so the tool runs again.
+type KeptReport struct {
+	// Current is an RE2 regular expression over one line of the exec's output.
+	Current string `json:"current,omitempty"`
 }
 
 // Bases a path or glob input, or an output, is relative to.

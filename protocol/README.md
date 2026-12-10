@@ -308,7 +308,15 @@ through `test/collect`.
 non-zero exit included, jkd hands them to `test/collect` (once per format) and forwards the
 diagnostics and test results; the failed action stays failed and is not cached. A cache hit
 restores the reports with the other outputs and collects them again, so their diagnostics and
-results replay (`replayedFrom` set on test results and diagnostics). Test-running actions say whether their worker
+results replay (`replayedFrom` set on test results and diagnostics). An exec's report may be
+**kept** (`kept`, with an optional `current` pattern over the exec's output lines): jkd leaves its
+output in place before the run, for a tool that keeps its own reports current between runs (a
+build tool's up-to-date test task writes nothing). After the run jkd keeps of it what the run
+wrote (a file new or whose stat stamp moved), or all of it when a line matched `current` (the
+tool's word that it found the report current: its results are then stamped `replayedFrom` the
+time the tool wrote them); it removes every other file, so a report a run that stopped early left
+behind is never read or stored as this run's. A forced run, or a test action under a rerun of the
+tests, clears it first. Test-running actions say whether their worker
 streams neutral results (`tests.results: neutral`) or their reports carry them (`native`). An action
 may ask for **state** (`state: true`): a directory jkd keeps per member and action across runs (an
 incremental compiler's analysis), never keyed, cached or restored and untouched by a cache hit,

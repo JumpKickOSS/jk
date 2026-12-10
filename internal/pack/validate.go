@@ -358,6 +358,20 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		if r.Format == "" {
 			v.bad(a.ID, "report %s has no format", r.Output)
 		}
+		if r.Kept == nil {
+			continue
+		}
+		switch {
+		case a.Run.Exec == nil:
+			v.bad(a.ID, "report %s: kept needs an exec action (its output lines say what the tool found current)", r.Output)
+		case r.Format == protocol.ReportGraph:
+			v.bad(a.ID, "report %s: a %s report is kept apart from the outputs, not in place", r.Output, protocol.ReportGraph)
+		}
+		if r.Kept.Current != "" {
+			if _, err := regexp.Compile(r.Kept.Current); err != nil {
+				v.bad(a.ID, "report %s: kept current pattern %q: %v", r.Output, r.Kept.Current, err)
+			}
+		}
 	}
 	// toolchain, target, key
 	if a.Toolchain != "" {
