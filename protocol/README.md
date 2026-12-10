@@ -280,7 +280,14 @@ the output on disk still to have it, else the action runs; jkd never clears such
 tool that owns it, an installer or an incremental compiler, updates it in place, whatever earlier
 run, under this jk home or another, left it there (refused only when it is a link, or not a
 directory for a `dir` output, not a regular file for a `file` one); for a delegate
-tool that owns its incrementality, this is the mode between "store everything" and "always run").
+tool that owns its incrementality, this is the mode between "store everything" and "always run"),
+or `marked` (an installer's directory, `node_modules`: kept file by file with its links, Windows
+junctions and empty directories, and judged by one `marker` file in it, a path relative to the
+output's base; a hit whose marker has its stored digest leaves the tree as it is, the builds' own
+caches under it included; any other hit removes it and lays the stored tree down, copied or
+cloned and never hard-linked, the marker last, so another checkout gets the tree its tool made
+without running the tool; a link may leave the tree but not its base; never cleared before a run;
+outputs naming one marker are judged and restored together).
 An action names its toolchain and, in `tools`, further toolchains (node beside a JDK, dotnet beside
 node), each keyed by its exact identity; each, the toolchain first, contributes its kind's
 activation (PATH entries, variables) to the action's processes: an exec's environment, and

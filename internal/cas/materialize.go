@@ -95,6 +95,37 @@ func (s *Store) Materialize(d Digest, dst string, opt MaterializeOptions) (Metho
 	return method, nil
 }
 
+// MaterializeNew lays blob d down at dst, which must not exist (its directory must), without
+// staging it beside dst: for a tree laid down where nothing is, which nobody reads until it is
+// whole (a marker laid last says when). It saves Materialize's staging file and rename, most of
+// the cost of a small file. The file is a copy, or a clone at CloneMinBytes and over, never a
+// hard link whatever opt.Mode says: the tree's tools may write it in place. On an error nothing
+// is left at dst; a corrupt blob is deleted, as Materialize does.
+func (s *Store) MaterializeNew(d Digest, dst string, opt MaterializeOptions) (Method, error) {
+	info, err := s.Stat(d)
+	if err != nil {
+		return Copied, err
+	}
+	perm := os.FileMode(0o644)
+	if opt.Executable {
+		perm = 0o755
+	}
+	opt.Mode = CloneOrCopy
+	method, err := s.layDown(d, s.Path(d), info.Size, dst, perm, opt)
+	if err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			os.Remove(dst)
+		}
+		if errors.Is(err, ErrCorrupt) {
+			s.Delete(d)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return method, ErrNotFound
+		}
+	}
+	return method, err
+}
+
 func (s *Store) layDown(d Digest, blob string, size int64, tmp string, perm os.FileMode, opt MaterializeOptions) (Method, error) {
 	if opt.Mode == CloneLinkOrCopy && !opt.Executable && linksAllowed {
 		if err := os.Link(blob, tmp); err == nil {

@@ -1172,8 +1172,8 @@ type Input struct {
 
 // How an output is kept in the cache (OutputDecl.Store).
 const (
-	// StoreFiles: every file is a blob of its own (the default). A tree holding symbolic links
-	// is stored packed, since a file-by-file record cannot hold a link.
+	// StoreFiles: every file is a blob of its own (the default), and a tree's symbolic links a
+	// list beside them, made after the files on restore.
 	StoreFiles = "files"
 	// StorePacked: the whole tree is one archive blob (files, links, executable bits), restored
 	// in one piece: what a tree of many small files restores fastest from.
@@ -1182,6 +1182,15 @@ const (
 	// it still; otherwise the action runs. jkd never clears such an output before a run, so the
 	// tool that owns it updates it in place (an installer, an incremental compiler).
 	StoreDigest = "digest"
+	// StoreMarked: a directory kept file by file, with its links, directory junctions and empty
+	// directories, and judged by one marker file (OutputDecl.Marker) rather than by its whole
+	// content. A hit whose marker is on disk with the digest it had when stored leaves the tree as
+	// it is (the tools' own later writes under it stay); a hit without it, or with another one,
+	// removes the tree and lays the stored one down, the marker last, so a restore cut short is
+	// never taken for a whole tree. Files are copied or cloned, never hard-linked: a write in the
+	// tree never reaches the cache. A link may lead out of the tree, not out of its base. jkd never
+	// clears it before a run: the tool that owns it (an installer) updates it in place.
+	StoreMarked = "marked"
 )
 
 // OutputDecl is one declared action output.
@@ -1194,8 +1203,13 @@ type OutputDecl struct {
 	// ecosystem puts in the source tree: node_modules, dist, obj). No two outputs of a plan may
 	// be, or lie under, the same path, and an in-tree output may not lie under jkd's output root.
 	Base string `json:"base,omitempty"`
-	// Store is how the cache keeps it: "files" (default), "packed" or "digest" (StoreFiles…).
-	Store     string         `json:"store,omitempty"`
+	// Store is how the cache keeps it: "files" (default), "packed", "digest" or "marked"
+	// (StoreFiles…).
+	Store string `json:"store,omitempty"`
+	// Marker is store marked's marker file, relative to the output's base as Path is; it lies in
+	// one marked output of the action. Outputs naming one marker are judged, cleared and restored
+	// together.
+	Marker    string         `json:"marker,omitempty"`
 	Optional  bool           `json:"optional,omitempty"`
 	Interface *InterfaceDecl `json:"interface,omitempty"`
 	// KeepTimes: a restore lays the output's files down with the modification times they had

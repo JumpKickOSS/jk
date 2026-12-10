@@ -3,9 +3,11 @@ package cas
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -131,4 +133,77 @@ func TestDefaultMaterializeNeverSharesTheBlobsInode(t *testing.T) {
 	if err := s.Verify(info.Digest); err != nil {
 		t.Fatalf("an in-place rewrite of a restored file reached the blob: %v", err)
 	}
+}
+
+// MaterializeNew creates the file where nothing is, without staging: a copy (or a clone at
+// CloneMinBytes and over), never a hard link even when the mode asks for one, with the
+// executable bit asked for; it refuses a place already taken and leaves it alone; a corrupt blob
+// leaves nothing behind and is dropped.
+func TestMaterializeNew(t *testing.T) {
+	small := []byte("node_modules/x/index.js")
+	large := bytes.Repeat([]byte{0xcd}, CloneMinBytes+3)
+	cases := []struct {
+		name string
+		data []byte
+		opt  MaterializeOptions
+		want []Method
+	}{
+		{"small is copied", small, MaterializeOptions{}, []Method{Copied}},
+		{"large is cloned where it can be", large, MaterializeOptions{Verify: true}, []Method{Cloned, Copied}},
+		{"link mode still copies", small, MaterializeOptions{Mode: CloneLinkOrCopy}, []Method{Copied}},
+		{"executable", small, MaterializeOptions{Executable: true}, []Method{Copied}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStore(t)
+			info, err := s.PutBytes(c.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dst := filepath.Join(t.TempDir(), "f")
+			m, err := s.MaterializeNew(info.Digest, dst, c.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(c.want, m) {
+				t.Errorf("laid down %v, want one of %v", m, c.want)
+			}
+			if got, err := os.ReadFile(dst); err != nil || !bytes.Equal(got, c.data) {
+				t.Fatalf("content %d bytes, %v", len(got), err)
+			}
+			fi, _ := os.Stat(dst)
+			bi, _ := os.Stat(s.Path(info.Digest))
+			if os.SameFile(fi, bi) {
+				t.Error("the file is the blob itself")
+			}
+			if runtime.GOOS != "windows" && (fi.Mode().Perm()&0o111 != 0) != c.opt.Executable {
+				t.Errorf("mode %v, executable %v", fi.Mode(), c.opt.Executable)
+			}
+			if _, err := s.MaterializeNew(info.Digest, dst, c.opt); !errors.Is(err, fs.ErrExist) {
+				t.Errorf("a second lay-down over it: %v, want it refused", err)
+			}
+			if got, _ := os.ReadFile(dst); !bytes.Equal(got, c.data) {
+				t.Error("a refused lay-down touched the file there")
+			}
+		})
+	}
+	t.Run("corrupt", func(t *testing.T) {
+		s := newStore(t)
+		info, _ := s.PutBytes(small)
+		p := s.Path(info.Digest)
+		_ = os.Chmod(p, 0o600)
+		if err := os.WriteFile(p, []byte("rotted"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dst := filepath.Join(t.TempDir(), "f")
+		if _, err := s.MaterializeNew(info.Digest, dst, MaterializeOptions{}); !errors.Is(err, ErrCorrupt) {
+			t.Fatalf("err %v, want ErrCorrupt", err)
+		}
+		if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a corrupt lay-down left %s (%v)", dst, err)
+		}
+		if _, err := os.Stat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the corrupt blob was kept (%v)", err)
+		}
+	})
 }

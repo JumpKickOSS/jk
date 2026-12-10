@@ -967,6 +967,52 @@ func (c *Cache) RestoreMapped(ctx context.Context, r *Record, place func(rel str
 	return true, nil
 }
 
+// RestoreNew is RestoreMapped for a tree laid down where nothing is: every path place gives must
+// not exist. Each directory is made once, then each file is created in place (cas.MaterializeNew:
+// no staging file, no rename), copied or cloned and never hard-linked, whatever the cache's
+// materialize mode: a tree its tools write in place must not share bytes with the cache. It
+// returns false, with none of the files it laid left behind, when a blob is missing or corrupt
+// or a file cannot be written.
+func (c *Cache) RestoreNew(ctx context.Context, r *Record, place func(rel string) string) (bool, error) {
+	if !c.restorableShape(r) {
+		return false, nil
+	}
+	if !c.fetchMissing(ctx, r) {
+		return false, nil
+	}
+	var rels, targets []string
+	dirs := map[string]bool{}
+	for _, rel := range sortedKeys(r.Outputs) {
+		if t := place(rel); t != "" {
+			rels, targets = append(rels, rel), append(targets, t)
+			dirs[filepath.Dir(t)] = true
+		}
+	}
+	for _, d := range sortedKeys(dirs) {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return false, err
+		}
+	}
+	err := parallel(ctx, len(rels), c.lanes, func(i int) error {
+		d := r.Outputs[rels[i]].Blob
+		s, _, ok := c.local.blobInfo(d)
+		if !ok {
+			return fmt.Errorf("%w: %s", cas.ErrNotFound, d)
+		}
+		_, err := s.MaterializeNew(d, targets[i], cas.MaterializeOptions{Executable: r.IsExec(rels[i]), Verify: true})
+		return err
+	})
+	if err != nil {
+		c.logf("jk: action-cache restore cut short: key=%s cause=%v", r.Key, err)
+		for _, t := range targets {
+			os.Remove(t)
+		}
+		return false, nil
+	}
+	c.restored.Add(1)
+	return true, nil
+}
+
 // OpenBlob opens blob d from the cache's store or an extra store, verifying it as it is read
 // (the reader's last Read fails on a mismatch).
 func (c *Cache) OpenBlob(d cas.Digest) (io.ReadCloser, error) {

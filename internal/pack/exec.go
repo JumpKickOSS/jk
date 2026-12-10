@@ -106,6 +106,8 @@ type OutputInfo struct {
 	Content string
 	// Interface is its interface digest, when it declares one.
 	Interface string
+	// Marker is a marked output's marker digest (or absent) as stored (protocol.StoreMarked).
+	Marker string
 }
 
 const absent = "absent"
@@ -286,7 +288,7 @@ func cacheable(pa *PlannedAction) bool { return pa.Cacheable == nil || *pa.Cache
 const outputDeclRole = "output-decl"
 
 // outputDeclToken is the part of an output's declaration that decides where and how its files
-// are kept: its path, what that is relative to, its kind and its store.
+// are kept: its path, what that is relative to, its kind, its store and its marker.
 func outputDeclToken(o protocol.OutputDecl) string {
 	base := o.Base
 	if base == "" {
@@ -295,6 +297,9 @@ func outputDeclToken(o protocol.OutputDecl) string {
 	store := o.Store
 	if store == "" {
 		store = protocol.StoreFiles
+	}
+	if o.Marker != "" {
+		store += "|" + o.Marker
 	}
 	return base + "/" + o.Path + "|" + o.Kind + "|" + store
 }
@@ -353,7 +358,10 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		}
 		info := OutputInfo{Path: pa.outputPath(o), Kind: o.Kind,
 			Content: r.Derived["content:"+o.Name], Interface: r.Derived["interface:"+o.Name]}
-		if info.Content == "" || (o.Interface != nil && info.Interface == "") {
+		if o.Store == protocol.StoreMarked {
+			info.Marker = r.Derived["marker:"+o.Name]
+		}
+		if info.Content == "" || (o.Interface != nil && info.Interface == "") || (o.Store == protocol.StoreMarked && info.Marker == "") {
 			return false, nil // a record this scheme did not write
 		}
 		outs[o.Name] = info
@@ -485,8 +493,8 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		if err := x.m.judgeOutput(pa, o); err != nil {
 			return err
 		}
-		if o.Store != protocol.StoreDigest {
-			_ = os.RemoveAll(abs) // the tool that owns a digest-only output updates it in place
+		if !inPlace(o) {
+			_ = os.RemoveAll(abs) // the tool that owns a digest-only or marked output updates it in place
 		}
 		dir := filepath.Dir(abs)
 		if o.Kind == "dir" {
@@ -582,6 +590,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if err != nil {
 		return err
 	}
+	if st.unrestorable != "" && p.uncacheable == "" {
+		p.uncacheable = st.unrestorable
+	}
 	x.setResults(pa.ID, outs)
 	if quarantined {
 		x.m.logf("action %s: not cached: its quarantined tests failed", pa.ID)
@@ -616,6 +627,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			spec.Derived["content:"+name] = o.Content
 			if o.Interface != "" {
 				spec.Derived["interface:"+name] = o.Interface
+			}
+			if o.Marker != "" {
+				spec.Derived["marker:"+name] = o.Marker
 			}
 		}
 		if err := x.store(ctx, pa, spec, outs, st); err != nil {
@@ -1211,15 +1225,15 @@ const staleRetries = 3
 // afterWorkerLease, set by tests, runs once an execution holds its worker.
 var afterWorkerLease func(*worker)
 
-// clearOutputs empties pa's outputs before a run, as Run does, but a store-digest one, which the
-// tool that owns it updates in place.
+// clearOutputs empties pa's outputs before a run, as Run does, but a store-digest or marked one,
+// which the tool that owns it updates in place.
 func (x *Executor) clearOutputs(pa *PlannedAction) error {
 	for _, o := range pa.Outputs {
 		abs := pa.outputPath(o)
 		if err := x.m.judgeOutput(pa, o); err != nil {
 			return err
 		}
-		if o.Store != protocol.StoreDigest {
+		if !inPlace(o) {
 			_ = os.RemoveAll(abs)
 		}
 		dir := filepath.Dir(abs)

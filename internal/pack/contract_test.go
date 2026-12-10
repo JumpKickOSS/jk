@@ -180,6 +180,36 @@ func TestValidateDepthAndBases(t *testing.T) {
 			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r.jsonl", Kind: "file", Store: protocol.StoreDigest}}
 			a.Reports = []protocol.Report{{Output: "r", Format: protocol.ReportJSONL}}
 		}), "cannot be digest"},
+		{"marked", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/.package-lock.json"},
+				{Name: "nm2", Path: "packages/a/node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/.package-lock.json"}}
+		}), ""},
+		{"marked without a marker", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked}}
+		}), "store marked needs a marker"},
+		{"a marker outside every marked output", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "package-lock.json"}}
+		}), "store marked needs a marker"},
+		{"a marker under another base", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseWorkspace, Store: protocol.StoreMarked, Marker: "web/node_modules/.m"},
+				{Name: "w", Path: "web/node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "web/node_modules/.m"}}
+		}), "store marked needs a marker"},
+		{"marked file", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "x", Kind: "file", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "x/m"}}
+		}), "kind dir, base member or workspace"},
+		{"marked under the output directory", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "nm", Kind: "dir", Store: protocol.StoreMarked, Marker: "nm/m"}}
+		}), "kind dir, base member or workspace"},
+		{"observe keeps no marked tree", protocol.DepthObserve, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/m"}}
+		}), "observe keeps only digests"},
+		{"a marker without store marked", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Marker: "node_modules/m"}}
+		}), "a marker is store marked's"},
+		{"a report cannot be marked", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "r/m"}}
+			a.Reports = []protocol.Report{{Output: "r", Format: protocol.ReportJSONL}}
+		}), "cannot be marked"},
 		{"an out path may not start with @", protocol.DepthOwn, act(func(a *protocol.Action) {
 			a.Outputs = []protocol.OutputDecl{{Name: "o", Path: "@member/x", Kind: "file"}}
 		}), `may not start with "@"`},

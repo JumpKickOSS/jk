@@ -95,14 +95,20 @@ func (m *Manager) judgeOutput(pa *PlannedAction, o protocol.OutputDecl) error {
 		return fmt.Errorf("%s: output %s is relative to the workspace root, and jkd has none", pa.ID, o.Name)
 	}
 	what, p := pa.ID+": output "+o.Name, pa.outputPath(o)
-	inPlace := o.Store == protocol.StoreDigest
-	if err := m.JudgePath(what, p, inPlace && o.Kind == "dir"); err != nil || !inPlace || o.Kind == "dir" {
+	kept := inPlace(o)
+	if err := m.JudgePath(what, p, kept && o.Kind == "dir"); err != nil || !kept || o.Kind == "dir" {
 		return err
 	}
 	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
 		return fmt.Errorf("%s: %s is a link (or not a regular file); jk does not let a tool write an output through a link (remove %s; the next build makes it again)", what, p, p)
 	}
 	return nil
+}
+
+// inPlace reports whether output o is updated in place by its tool, never cleared by jkd before a
+// run (store digest and store marked).
+func inPlace(o protocol.OutputDecl) bool {
+	return o.Store == protocol.StoreDigest || o.Store == protocol.StoreMarked
 }
 
 // JudgePath is [JudgeOutputPath] over the manager's workspace, output and state roots and the
@@ -142,6 +148,9 @@ type storedOutputs struct {
 	links  map[string][]string
 	// plain: every file is under the member's output directory (StoreFiles' fast path).
 	plain bool
+	// unrestorable says why a marked output could not be laid down as it is in another checkout:
+	// the run is then not stored ("" when every one could).
+	unrestorable string
 }
 
 // placer maps a record's names back to paths on disk, for the outputs named in only.
@@ -181,8 +190,9 @@ func (pa *PlannedAction) placer(only map[string]bool) func(rel string) string {
 // runs and its tool brings the output up to date).
 func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Record, outs map[string]OutputInfo) (restored, ok bool, err error) {
 	stale := map[string]bool{}
+	marked := staleMarked(pa, outs)
 	for _, o := range pa.Outputs {
-		if pa.detached(o.Name) {
+		if pa.detached(o.Name) || o.Store == protocol.StoreMarked {
 			continue
 		}
 		if !currentOne(outs[o.Name]) {
@@ -192,8 +202,16 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 			stale[o.Name] = true
 		}
 	}
-	if len(stale) == 0 {
+	if len(stale)+len(marked) == 0 {
 		return false, true, nil
+	}
+	if len(marked) > 0 {
+		if ok, err := x.restoreMarked(ctx, pa, r, outs, marked); err != nil || !ok {
+			return false, false, err
+		}
+		if len(stale) == 0 {
+			return true, true, nil
+		}
 	}
 	for _, o := range pa.Outputs {
 		if !stale[o.Name] {
@@ -256,25 +274,30 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 // made only where nothing is (no file laid down there, under any case), with no link or file on
 // its way from root (osfile.LinkOnTheWay): nothing is written through one.
 func (x *Executor) makeLinks(d cas.Digest, root string) error {
-	rd, err := x.m.cfg.Cache.OpenBlob(d)
-	if err != nil {
-		return err
-	}
-	b, err := io.ReadAll(rd)
-	if cerr := rd.Close(); err == nil {
-		err = cerr
-	}
+	b, err := readBlob(x.m.cfg.Cache, d)
 	if err != nil {
 		return err
 	}
 	return makeLinksFrom(b, root)
 }
 
+// readBlob is the whole of blob d.
+func readBlob(c *action.Cache, d cas.Digest) ([]byte, error) {
+	rd, err := c.OpenBlob(d)
+	if err != nil {
+		return nil, err
+	}
+	b, err := io.ReadAll(rd)
+	if cerr := rd.Close(); err == nil {
+		err = cerr
+	}
+	return b, err
+}
+
 // makeLinksFrom is makeLinks over the blob's bytes b.
 func makeLinksFrom(b []byte, root string) error {
 	links := map[string]string{}
-	var order []string
-	var names action.FoldSet
+	var lines []string
 	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
 		if line == "" {
 			continue
@@ -283,20 +306,40 @@ func makeLinksFrom(b []byte, root string) error {
 		if !ok || !action.IsSafeRelative(rel) || target == "" {
 			return fmt.Errorf("bad link line %q", line)
 		}
-		if prev, ok := names.Add(rel, false); !ok {
-			return fmt.Errorf("links %q and %q are one path on a case-insensitive file system, or one lies under the other", prev, rel)
-		}
 		links[rel] = target
-		order = append(order, rel)
+		lines = append(lines, line)
 	}
 	if err := linksStayInside(links); err != nil {
 		return err
 	}
+	return makeLinksAs(lines, root)
+}
+
+// makeLinksAs makes the links of lines ("<rel>\x00<target>", or with "\x00junction" a Windows
+// directory junction, its target relative to the link) under root, in order, once checked: a
+// link's path must be a safe relative path that is no other link's on a case-insensitive file
+// system, and each is made only where nothing is (no file laid down there, under any case), with
+// no link or file on its way from root (osfile.LinkOnTheWay): nothing is written through one.
+func makeLinksAs(lines []string, root string) error {
+	var names action.FoldSet
+	type link struct{ rel, target, kind string }
+	order := make([]link, 0, len(lines))
+	for _, line := range lines {
+		rel, rest, _ := strings.Cut(line, "\x00")
+		target, kind, _ := strings.Cut(rest, "\x00")
+		if !action.IsSafeRelative(rel) || target == "" || (kind != "" && kind != shapeJunction) {
+			return fmt.Errorf("bad link line %q", line)
+		}
+		if prev, ok := names.Add(rel, false); !ok {
+			return fmt.Errorf("links %q and %q are one path on a case-insensitive file system, or one lies under the other", prev, rel)
+		}
+		order = append(order, link{rel, target, kind})
+	}
 	dirs := map[string]map[string]string{} // a directory's entries by folded name, as links are made
-	for _, rel := range order {
-		p := filepath.Join(root, filepath.FromSlash(rel))
+	for _, l := range order {
+		p := filepath.Join(root, filepath.FromSlash(l.rel))
 		if way := osfile.LinkOnTheWay(root, p, true, nil); way != "" {
-			return fmt.Errorf("link %s: %s is already there, or a link or file is on its way", rel, way)
+			return fmt.Errorf("link %s: %s is already there, or a link or file is on its way", l.rel, way)
 		}
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
@@ -313,9 +356,15 @@ func makeLinksFrom(b []byte, root string) error {
 		}
 		base := action.FoldName(filepath.Base(p))
 		if other, ok := here[base]; ok {
-			return fmt.Errorf("link %s: %s is already there", rel, other)
+			return fmt.Errorf("link %s: %s is already there", l.rel, other)
 		}
-		if err := os.Symlink(filepath.FromSlash(links[rel]), p); err != nil {
+		var err error
+		if l.kind == shapeJunction && runtime.GOOS == "windows" {
+			err = osfile.MakeJunction(filepath.Join(parent, filepath.FromSlash(l.target)), p)
+		} else {
+			err = os.Symlink(filepath.FromSlash(l.target), p)
+		}
+		if err != nil {
 			return err
 		}
 		here[base] = filepath.Base(p)
@@ -351,15 +400,25 @@ func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.
 			if !o.Optional {
 				return st, fmt.Errorf("%s did not write its output %s (%s)", pa.ID, o.Name, o.Path)
 			}
-			if o.Store != protocol.StoreDigest {
+			if !inPlace(o) {
 				_ = os.RemoveAll(info.Path)
 			}
 			info.Content = absent
+			if o.Store == protocol.StoreMarked {
+				info.Marker = markerDigest(pa.markerPath(o))
+			}
 			outs[o.Name] = info
 			continue
 		}
 		if fi.IsDir() != (o.Kind == "dir") {
 			return st, fmt.Errorf("%s: output %s is declared a %s", pa.ID, o.Name, o.Kind)
+		}
+		if o.Store == protocol.StoreMarked {
+			if err := collectMarked(pa, o, &info, &st); err != nil {
+				return st, err
+			}
+			outs[o.Name] = info
+			continue
 		}
 		d, files, links, err := digestTree(info.Path)
 		if err != nil {

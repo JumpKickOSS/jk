@@ -152,16 +152,28 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 				v.bad(a.ID, "output %s: a pack at depth observe keeps only digests (store digest)", o.Name)
 			}
 		case protocol.StoreDigest:
+		case protocol.StoreMarked:
+			switch {
+			case v.desc.Depth == protocol.DepthObserve:
+				v.bad(a.ID, "output %s: a pack at depth observe keeps only digests (store digest)", o.Name)
+			case o.Kind != "dir" || (o.Base != protocol.BaseMember && o.Base != protocol.BaseWorkspace):
+				v.bad(a.ID, "output %s: store marked keeps a directory in the source tree (kind dir, base member or workspace)", o.Name)
+			case !action.IsSafeRelative(o.Marker) || !markerInside(a.Outputs, o):
+				v.bad(a.ID, "output %s: store marked needs a marker, a file inside one marked output of the action (its path relative to the same base)", o.Name)
+			}
 		default:
-			v.bad(a.ID, "output %s: store %q (files, packed or digest)", o.Name, o.Store)
+			v.bad(a.ID, "output %s: store %q (files, packed, digest or marked)", o.Name, o.Store)
+		}
+		if o.Marker != "" && o.Store != protocol.StoreMarked {
+			v.bad(a.ID, "output %s: a marker is store marked's", o.Name)
 		}
 		if o.KeepTimes && o.Store != protocol.StorePacked {
 			v.bad(a.ID, "output %s: keepTimes needs store packed (the archive holds the times)", o.Name)
 		}
 	}
 	for _, r := range a.Reports {
-		if o, ok := outs[r.Output]; ok && o.Store == protocol.StoreDigest {
-			v.bad(a.ID, "report %s: a report output is kept and replayed, so its store cannot be digest", r.Output)
+		if o, ok := outs[r.Output]; ok && inPlace(o) {
+			v.bad(a.ID, "report %s: a report output is kept and replayed, so its store cannot be %s", r.Output, o.Store)
 		}
 	}
 	for _, o := range a.Outputs {
@@ -503,4 +515,15 @@ func (v *validator) planned(id string, mine map[string]*protocol.Action) *protoc
 		return &pa.Action
 	}
 	return nil
+}
+
+// markerInside reports whether marked output o's marker lies strictly inside one marked output of
+// outs with o's base.
+func markerInside(outs []protocol.OutputDecl, o protocol.OutputDecl) bool {
+	for _, m := range outs {
+		if m.Store == protocol.StoreMarked && m.Base == o.Base && strings.HasPrefix(o.Marker, m.Path+"/") {
+			return true
+		}
+	}
+	return false
 }
