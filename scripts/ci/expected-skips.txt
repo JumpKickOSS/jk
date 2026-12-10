@@ -41,6 +41,8 @@ batch suites e2e TestRemoveHeldOutlastsAHolder
 batch suites e2e TestSelfHostJavaTests
 batch suites e2e TestSelfHostJavaTree
 batch suites e2e TestShellHookPowerShell
+batch suites e2e TestWallGoTiny
+batch suites e2e TestWallJavaSingleModule
 batch suites packs/java TestFormat
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/grails
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint
@@ -48,9 +50,9 @@ batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_guard
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_run-on_build
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
-batch suites packs/java TestTestsRunOnTheirOwnLine
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
+batch suites packs/java TestTestsRunOnTheirOwnLine
 merge suites e2e TestBenchRepository
 merge suites e2e TestCodeGraphOnRepository
 merge suites e2e TestGoOldGoLineDownloadsCurrentGo
@@ -89,6 +91,8 @@ merge suites e2e TestRepository
 merge suites e2e TestSelfHostJavaTests
 merge suites e2e TestSelfHostJavaTree
 merge suites e2e TestShellHookPowerShell
+merge suites e2e TestWallGoTiny
+merge suites e2e TestWallJavaSingleModule
 merge suites packs/java TestFormat
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/grails
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint
@@ -96,6 +100,6 @@ merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_guard
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_run-on_build
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
-merge suites packs/java TestTestsRunOnTheirOwnLine
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
+merge suites packs/java TestTestsRunOnTheirOwnLine
