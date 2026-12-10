@@ -407,33 +407,38 @@ func slotCount(key string, def int) int {
 	return def
 }
 
-// serialBudget is how long a test may run alone before it goes parallel. Go runs every top-level
-// test up to its t.Parallel alone, one after another, and no parallel test resumes until all have
-// paused or ended: work before newEnv (a release built, a child test binary waited for, a table
-// whose rows make the envs) held back the whole package, 35 s of each run and 200 s under -race.
+// serialBudget is how much CPU a test may spend alone before it goes parallel. Go runs every
+// top-level test up to its t.Parallel alone, one after another, and no parallel test resumes until
+// all have paused or ended: work before newEnv (a release built, a child test binary waited for, a
+// table whose rows make the envs) held back the whole package, 35 s of each run and 200 s under
+// -race. The budget is CPU, this process's and its finished children's, not wall time: a few
+// skipping tests took 4.3 s of wall inside TestRepository's build beside the gate's other suites,
+// no test at fault, and a machine's load must not fail a test.
 const serialBudget = time.Second
 
 // serialPhase times the tests that run alone. Top-level tests run alone one after another, so
-// the time since the last hand-off (the run's start, a test going parallel, a test that ran alone
-// ending, the end of a parallel test: a -count run's next round starts after the last) is the
-// time the test now calling parallel has run alone, with any test before it that never calls
+// the CPU spent since the last hand-off (the run's start, a test going parallel, a test that ran
+// alone ending, the end of a parallel test: a -count run's next round starts after the last) is
+// what the test now calling parallel has spent alone, with any test before it that never calls
 // newEnv.
 var serialPhase serialClock
 
 type serialClock struct {
 	sync.Mutex
-	mark time.Time
-	tops map[string]bool // top-level tests whose own run called parallel
+	mark    time.Time
+	markCPU time.Duration
+	tops    map[string]bool // top-level tests whose own run called parallel
 }
 
-// handOff marks a hand-off now and returns the time since the previous one.
-func (s *serialClock) handOff() time.Duration {
+// handOff marks a hand-off now and returns the CPU (processCPU) and the wall time since the
+// previous one.
+func (s *serialClock) handOff() (cpu, wall time.Duration) {
 	s.Lock()
 	defer s.Unlock()
-	now := time.Now()
-	since := now.Sub(s.mark)
-	s.mark = now
-	return since
+	now, c := time.Now(), processCPU()
+	cpu, wall = c-s.markCPU, now.Sub(s.mark)
+	s.mark, s.markCPU = now, c
+	return cpu, wall
 }
 
 // parallel makes t a parallel test holding a slot of pool, once per test; later calls (a second
@@ -458,7 +463,7 @@ func parallel(t *testing.T, pool chan struct{}) {
 		}
 		return
 	}
-	alone := serialPhase.handOff()
+	alone, aloneWall := serialPhase.handOff()
 	serialPhase.Lock()
 	if serialPhase.tops == nil {
 		serialPhase.tops = map[string]bool{}
@@ -466,15 +471,15 @@ func parallel(t *testing.T, pool chan struct{}) {
 	serialPhase.tops[t.Name()] = true
 	serialPhase.Unlock()
 	if alone > serialBudget {
-		t.Errorf("work before newEnv runs alone (%v here, or in a test before this one that never calls newEnv), holding back every other test: call newEnv (or javaEnv, parallel) first",
-			alone.Round(time.Millisecond))
+		t.Errorf("work before newEnv runs alone (%v of CPU in %v here, or in a test before this one that never calls newEnv), holding back every other test: call newEnv (or javaEnv, parallel) first",
+			alone.Round(time.Millisecond), aloneWall.Round(time.Millisecond))
 	}
 	if !tryParallel(t) {
-		start := time.Now().Add(-alone)
+		start, startWall := processCPU()-alone, time.Now().Add(-aloneWall)
 		t.Cleanup(func() {
-			if d := time.Since(start); d > serialBudget {
-				t.Errorf("ran alone for %v, holding back every other test: it set the process environment (t.Setenv, t.Chdir); give its children the variable through the env's vars instead",
-					d.Round(time.Millisecond))
+			if d := processCPU() - start; d > serialBudget {
+				t.Errorf("ran alone for %v of CPU in %v, holding back every other test: it set the process environment (t.Setenv, t.Chdir); give its children the variable through the env's vars instead",
+					d.Round(time.Millisecond), time.Since(startWall).Round(time.Millisecond))
 			}
 			serialPhase.handOff()
 		})
