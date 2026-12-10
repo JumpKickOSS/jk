@@ -142,7 +142,7 @@ public final class PluginProcess {
                 idleTimeoutMs,
                 (p, heap) -> JobWorkers.start(p, heap, heaps),
                 ORPHAN_DRAIN_GRACE_MS,
-                process -> null);
+                stopper -> null);
     }
 
     /**
@@ -335,7 +335,7 @@ public final class PluginProcess {
                     0L,
                     starter,
                     ORPHAN_DRAIN_GRACE_MS,
-                    process -> readFrames(commands, process, onFrame, frameError));
+                    stopper -> readFrames(commands, stopper, onFrame, frameError));
             RuntimeException handler = frameError.get();
             if (handler != null) throw new HandlerFailure(handler);
             return exit;
@@ -351,9 +351,10 @@ public final class PluginProcess {
      */
     private static Thread readFrames(
             WorkerCommands commands,
-            Process process,
+            Stopper stopper,
             Consumer<String> onFrame,
             AtomicReference<RuntimeException> error) {
+        Process process = stopper.process;
         return SessionContext.startPlatform("jk-worker-frames", () -> {
             try {
                 BufferedReader frames = commands.input();
@@ -366,16 +367,16 @@ public final class PluginProcess {
                 // The channel closed or never opened: the process's own end says why.
             } catch (RuntimeException e) {
                 error.set(e);
-                forceStop(process);
+                stopper.stop();
                 return;
             }
             // Nobody hears the worker any more. One that does not exit on its own is stopped, so
             // whatever it was running is reported as its death instead of waiting forever.
             try {
-                if (!process.waitFor(2, TimeUnit.SECONDS)) forceStop(process);
+                if (!process.waitFor(2, TimeUnit.SECONDS)) stopper.stop();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                forceStop(process);
+                stopper.stop();
             }
         });
     }
@@ -411,7 +412,7 @@ public final class PluginProcess {
                     idleTimeoutMs,
                     starter,
                     orphanDrainGraceMs,
-                    process -> null);
+                    stopper -> null);
         } finally {
             commands.close();
         }
@@ -431,7 +432,7 @@ public final class PluginProcess {
             long idleTimeoutMs,
             Starter starter,
             long orphanDrainGraceMs,
-            Function<Process, @Nullable Thread> onStarted)
+            Function<Stopper, @Nullable Thread> onStarted)
             throws IOException, InterruptedException {
         // Every worker forks through here, so this is where it loses the engine's terminal.
         pb.command(WorkerSession.detached(pb.command()));
@@ -447,6 +448,7 @@ public final class PluginProcess {
             argfile.delete();
             throw e;
         }
+        Stopper stopper = new Stopper(process);
         final AtomicLong lastLineAt = new AtomicLong(Clock.SYSTEM.millis());
         @Nullable Thread sideReader = null;
         @Nullable Thread watchdog = null;
@@ -473,11 +475,11 @@ public final class PluginProcess {
         CountDownLatch pumpDone = new CountDownLatch(1);
         // From here on the process is running: whatever throws, the finally stops and untracks it.
         try (commands) {
-            sideReader = onStarted.apply(process);
+            sideReader = onStarted.apply(stopper);
             // Commands, if any, travel on their own channel: code the worker runs that reads System.in,
             // and every child that inherits it, reads end-of-input instead of hanging on an open pipe.
             closeStdin(process);
-            if (idleTimeoutMs > 0) watchdog = startWatchdog(process, lastLineAt, idleTimeoutMs);
+            if (idleTimeoutMs > 0) watchdog = startWatchdog(stopper, lastLineAt, idleTimeoutMs);
             Thread pump = SessionContext.startPlatform("jk-worker-pump", () -> {
                 try {
                     while (true) {
@@ -534,9 +536,12 @@ public final class PluginProcess {
             }
             IOException e = pumpError.get();
             if (e != null && !abandoned.get()) {
-                // Worker died or pipe closed mid-stream: bare "closed"). Prefer a
-                // waitFor exit code over an opaque IOException when the process is already gone.
-                if (isPipeClosed(e) && !process.isAlive()) {
+                // The pipe closed mid-stream. When the worker is already gone, or we stopped it
+                // ourselves (the watchdog, a channel nobody hears), its exit is the outcome: a stop
+                // closes our end of its stdout, and the pump may see that close before the kill is
+                // known to have ended the worker. Whichever side notices first, a stop we asked for
+                // is reported as the worker's exit, never as a failed pipe.
+                if (isPipeClosed(e) && (stopper.asked() || !process.isAlive())) {
                     return new WorkerExit(process.pid(), process.waitFor());
                 }
                 if (isPipeClosed(e)) {
@@ -639,14 +644,15 @@ public final class PluginProcess {
      * fires however busy the virtual-thread scheduler is — a plan spinning on every carrier would
      * otherwise delay it for as long as the spin lasts. Interrupting it ends the watch.
      */
-    static Thread startWatchdog(Process process, AtomicLong lastLineAt, long idleTimeoutMs) {
+    static Thread startWatchdog(Stopper stopper, AtomicLong lastLineAt, long idleTimeoutMs) {
+        Process process = stopper.process;
         Suspensions watch = Suspensions.system();
         long cursor = watch.cursor();
         return SessionContext.startPlatform("jk-worker-watchdog", () -> {
             while (process.isAlive() || hasLiveDescendant(process)) {
                 long idle = idleMillis(Clock.SYSTEM.millis(), lastLineAt.get(), watch, cursor);
                 if (idle >= idleTimeoutMs) {
-                    forceStop(process);
+                    stopper.stop();
                     return;
                 }
                 try {
@@ -665,6 +671,30 @@ public final class PluginProcess {
      */
     static long idleMillis(long now, long lastLineAt, Suspensions watch, long cursor) {
         return now - Math.max(lastLineAt, watch.resumedAt(cursor));
+    }
+
+    /**
+     * Stops one worker on the parent's account ({@link #forceStop}) and remembers that it did, so the
+     * close of the worker's stdout that the stop makes is not taken for a failed pipe.
+     */
+    static final class Stopper {
+        final Process process;
+        private final AtomicBoolean asked = new AtomicBoolean();
+
+        Stopper(Process process) {
+            this.process = process;
+        }
+
+        /** Kill the worker and its descendants and close the parent's end of its stdout. */
+        void stop() {
+            // Set before the close, so a pump that sees the close also sees why.
+            asked.set(true);
+            forceStop(process);
+        }
+
+        boolean asked() {
+            return asked.get();
+        }
     }
 
     /**
