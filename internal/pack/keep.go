@@ -1,12 +1,13 @@
 package pack
 
 import (
-	"bytes"
+	"bufio"
 	"crypto/sha256"
 	"encoding/gob"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -35,11 +36,11 @@ import (
 // its root and output root) and one for every other path (<DigestDir>/shared).
 //
 // A file is read once per daemon, when its workspace first plans, and only whole: it starts with
-// a word naming its kind and the SHA-256 of the rest, so one cut short, damaged or of another kind
-// is ignored (and replaced at the next write). Its header names the daemon that wrote it (the
-// binary's path and stamp, so two development builds of one version differ; the version; the
-// platform; the environment hosts start in) and the workspace: a file any of them differs from is
-// ignored too. An entry read from it is trusted as far as it was in memory: its stamps are checked
+// a word naming its kind and ends with the SHA-256 of what comes before, so one cut short, damaged
+// or of another kind is ignored (and replaced at the next write). Its header names the daemon
+// that wrote it (the binary's path and stamp, so two development builds of one version differ;
+// the version; the platform; the environment hosts start in) and the workspace: a file any of
+// them differs from is ignored too. An entry read from it is trusted as far as it was in memory: its stamps are checked
 // as before every reuse, under the racy window its device had when it was written.
 //
 // Writes are behind the builds: a change arms a write keepDelay after the last change (a build
@@ -106,50 +107,75 @@ func keepName(root, out string) string {
 	return hex.EncodeToString(hs[:16])
 }
 
-// frame is a kept file: magic, the SHA-256 of the body, the body (each part gob-encoded in turn).
-func frame(magic string, parts ...any) ([]byte, error) {
-	var body bytes.Buffer
-	enc := gob.NewEncoder(&body)
-	for _, p := range parts {
-		if err := enc.Encode(p); err != nil {
-			return nil, err
+// A kept file is its magic word, a body of gob values, and the SHA-256 of the magic and the body.
+// The body is written and read a value at a time, the plan cache's entries one by one and the
+// digest memo's in chunks: a write holds neither the file nor a copy of every entry in the file's
+// form in memory (for jk's own Java tree that was three times the file's 4 MiB in garbage, made
+// while the build the write ran behind was at its peak). A file is read twice, for its sum and
+// then, when that holds, for its values: nothing is decoded from a file cut short or damaged.
+
+// keepChunk is how many digests the digest memo's file holds in one gob value.
+const keepChunk = 512
+
+// writeKept writes the file at path (owner only, through a rename, not synced): magic, the values
+// body encodes, and the sum. An error from body leaves the old file in place.
+func writeKept(path, magic string, body func(*gob.Encoder) error) error {
+	return transport.WriteOwnerOnlyFunc(path, func(w io.Writer) error {
+		hs := sha256.New()
+		bw := bufio.NewWriterSize(io.MultiWriter(w, hs), 32<<10)
+		if _, err := bw.WriteString(magic); err != nil {
+			return err
 		}
-	}
-	sum := sha256.Sum256(body.Bytes())
-	out := make([]byte, 0, len(magic)+len(sum)+body.Len())
-	out = append(out, magic...)
-	out = append(out, sum[:]...)
-	return append(out, body.Bytes()...), nil
+		if err := body(gob.NewEncoder(bw)); err != nil {
+			return err
+		}
+		if err := bw.Flush(); err != nil {
+			return err
+		}
+		_, err := w.Write(hs.Sum(nil))
+		return err
+	})
 }
 
-// unframe is a decoder of the body of a file frame wrote with magic; nil for anything else (a
-// file of another kind, damaged or cut short).
-func unframe(magic string, b []byte) *gob.Decoder {
-	n := len(magic) + sha256.Size
-	if len(b) < n || string(b[:len(magic)]) != magic {
-		return nil
-	}
-	if sha256.Sum256(b[n:]) != [sha256.Size]byte(b[len(magic):n]) {
-		return nil
-	}
-	return gob.NewDecoder(bytes.NewReader(b[n:]))
-}
-
-// readKept reads the file at path written under want. present says whether a file was there.
-func readKept[H comparable](path, magic string, want H, body any) (ok, present bool) {
-	b, err := os.ReadFile(path)
+// readKept reads the file at path written with magic under want: body decodes the values after
+// the header. ok is false for a file absent, of another kind or header, damaged or cut short, or
+// whose values body could not decode; present says whether a file was there.
+func readKept[H comparable](path, magic string, want H, body func(*gob.Decoder) error) (ok, present bool) {
+	f, err := os.Open(path)
 	if err != nil {
 		return false, !errors.Is(err, fs.ErrNotExist)
 	}
-	dec := unframe(magic, b)
-	if dec == nil {
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
 		return false, true
 	}
+	size := fi.Size() - sha256.Size
+	if size < int64(len(magic)) {
+		return false, true
+	}
+	head := make([]byte, len(magic))
+	if _, err := io.ReadFull(f, head); err != nil || string(head) != magic {
+		return false, true
+	}
+	hs := sha256.New()
+	hs.Write(head)
+	if _, err := io.CopyN(hs, f, size-int64(len(magic))); err != nil {
+		return false, true
+	}
+	var sum [sha256.Size]byte
+	if _, err := io.ReadFull(f, sum[:]); err != nil || [sha256.Size]byte(hs.Sum(nil)) != sum {
+		return false, true
+	}
+	if _, err := f.Seek(int64(len(magic)), io.SeekStart); err != nil {
+		return false, true
+	}
+	dec := gob.NewDecoder(bufio.NewReaderSize(io.LimitReader(f, size-int64(len(magic))), 32<<10))
 	var h H
 	if dec.Decode(&h) != nil || h != want {
 		return false, true
 	}
-	return dec.Decode(body) == nil, true
+	return body(dec) == nil, true
 }
 
 // DaemonBuild names the running binary (its path and the stamp of its file): what a file kept
@@ -159,17 +185,18 @@ func DaemonBuild() string { return daemonBuild() }
 // WriteKept writes body to path as a file kept across daemons (owner only, through a rename, not
 // synced), under header: the magic word names its kind.
 func WriteKept(path, magic, header string, body any) error {
-	b, err := frame(magic, header, body)
-	if err != nil {
-		return err
-	}
-	return transport.WriteOwnerOnly(path, b)
+	return writeKept(path, magic, func(enc *gob.Encoder) error {
+		if err := enc.Encode(header); err != nil {
+			return err
+		}
+		return enc.Encode(body)
+	})
 }
 
 // ReadKept reads into body the file WriteKept wrote to path with magic under header; ok is false
 // for a file absent, of another kind or header, damaged or cut short (present: a file was there).
 func ReadKept(path, magic, header string, body any) (ok, present bool) {
-	return readKept(path, magic, header, body)
+	return readKept(path, magic, header, func(dec *gob.Decoder) error { return dec.Decode(body) })
 }
 
 // ---- the plan cache's file ----
@@ -191,11 +218,6 @@ type memoKeep struct {
 	delay  time.Duration
 	write  sync.Mutex
 	writes int // files written (tests)
-}
-
-type keptPlan struct {
-	Descs   []keptDesc
-	Entries []keptEntry
 }
 
 type keptDesc struct {
@@ -262,8 +284,9 @@ func (pm *planMemo) load() {
 		return
 	}
 	k.once.Do(func() {
-		var kp keptPlan
-		ok, present := readKept(k.path, planKeepMagic, k.header, &kp)
+		descs := map[string]keptDesc{}
+		var kept []keptEntry // whole or not at all
+		ok, present := readPlans(k.path, k.header, func(d keptDesc) { descs[d.Pack] = d }, func(e keptEntry) { kept = append(kept, e) })
 		pm.mu.Lock()
 		defer pm.mu.Unlock()
 		k.loaded = true
@@ -273,17 +296,62 @@ func (pm *planMemo) load() {
 			}
 			return
 		}
-		k.descs = map[string]keptDesc{}
-		for _, d := range kp.Descs {
-			k.descs[d.Pack] = d
-		}
-		for _, ke := range kp.Entries {
+		k.descs = descs
+		for _, ke := range kept {
 			if _, have := pm.entries[ke.Key]; have || len(pm.entries) >= planMemoMax {
 				continue
 			}
 			pm.entries[ke.Key] = &memoEntry{result: ke.Result, stamps: ke.Stamps.set(), used: time.Unix(0, ke.Used)}
 			pm.stats.Loaded++
 		}
+	})
+}
+
+// writePlans writes the plan cache's file at path: the header, the descriptors, the number of
+// entries, then each entry (entry(i), made as it is written).
+func writePlans(path string, h keepHeader, descs []keptDesc, n int, entry func(i int) keptEntry) error {
+	return writeKept(path, planKeepMagic, func(enc *gob.Encoder) error {
+		if err := enc.Encode(h); err != nil {
+			return err
+		}
+		if err := enc.Encode(descs); err != nil {
+			return err
+		}
+		if err := enc.Encode(n); err != nil {
+			return err
+		}
+		for i := range n {
+			if err := enc.Encode(entry(i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// readPlans reads the plan cache's file writePlans wrote at path under h, giving each descriptor
+// and entry in turn.
+func readPlans(path string, h keepHeader, desc func(keptDesc), entry func(keptEntry)) (ok, present bool) {
+	return readKept(path, planKeepMagic, h, func(dec *gob.Decoder) error {
+		var descs []keptDesc
+		if err := dec.Decode(&descs); err != nil {
+			return err
+		}
+		for _, d := range descs {
+			desc(d)
+		}
+		var n int
+		if err := dec.Decode(&n); err != nil {
+			return err
+		}
+		for range n {
+			var e keptEntry
+			if err := dec.Decode(&e); err != nil {
+				return err
+			}
+			entry(e)
+		}
+		return nil
 	})
 }
 
@@ -350,21 +418,22 @@ func (pm *planMemo) flush() error {
 		descs[d.Pack] = d
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].e.used.After(all[j].e.used) })
-	var kp keptPlan
+	kd := make([]keptDesc, 0, len(descs))
 	for _, p := range slices.Sorted(maps.Keys(descs)) {
-		kp.Descs = append(kp.Descs, descs[p])
+		kd = append(kd, descs[p])
 	}
-	size := 0
+	n, size := 0, 0
 	for _, s := range all {
 		if size += len(s.e.result); size > keepMaxBytes {
 			break
 		}
-		kp.Entries = append(kp.Entries, keptEntry{Key: s.key, Result: s.e.result, Used: s.e.used.UnixNano(), Stamps: keptStampsOf(s.e.stamps)})
+		n++
 	}
-	b, err := frame(planKeepMagic, k.header, kp)
-	if err == nil {
-		err = transport.WriteOwnerOnly(k.path, b)
-	}
+	// Each entry's stamps take the file's form only as it is written.
+	err := writePlans(k.path, k.header, kd, n, func(i int) keptEntry {
+		s := all[i]
+		return keptEntry{Key: s.key, Result: s.e.result, Used: s.e.used.UnixNano(), Stamps: keptStampsOf(s.e.stamps)}
+	})
 	if err != nil {
 		pm.mu.Lock()
 		k.dirty = true

@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"encoding/gob"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
-	"jumpkick.build/jk/internal/transport"
 )
 
 // The digest memo's files (keep.go): one per workspace and output root, holding the remembered
@@ -122,27 +122,37 @@ func (m *Manager) loadDigests() {
 // hashed wins), up to its bound.
 func (s *digestShard) load() {
 	s.once.Do(func() {
-		var entries []keptDigest
-		ok, present := readKept(s.path, digestKeepMagic, s.header, &entries)
+		n := int64(0)
+		// Each chunk goes into the memo as it is read: an entry is trusted only while its stamp
+		// holds, so one taken from a file whose later chunks do not read is as good as any.
+		ok, present := readKept(s.path, digestKeepMagic, s.header, func(dec *gob.Decoder) error {
+			for {
+				// A new slice each time: gob leaves a zero field of an element it decodes into
+				// as it was, so a reused one would keep the last chunk's values.
+				var chunk []keptDigest
+				if err := dec.Decode(&chunk); err != nil {
+					return err
+				}
+				if len(chunk) == 0 {
+					return nil
+				}
+				for _, e := range chunk {
+					if remembered.Load() >= maxRemembered.Load() {
+						break
+					}
+					if _, had := digests.LoadOrStore(e.Path, stampedDigest{stamp: e.Stamp, digest: e.Digest}); !had {
+						remembered.Add(1)
+						n++
+					}
+				}
+			}
+		})
+		digestKeep.loaded.Add(n)
 		s.loaded.Store(true)
 		digestKeep.on.Store(true)
-		if !ok {
-			if present {
-				digestsChanged() // replaced at the next write
-			}
-			return
+		if !ok && present {
+			digestsChanged() // replaced at the next write
 		}
-		n := int64(0)
-		for _, e := range entries {
-			if remembered.Load() >= maxRemembered.Load() {
-				break
-			}
-			if _, had := digests.LoadOrStore(e.Path, stampedDigest{stamp: e.Stamp, digest: e.Digest}); !had {
-				remembered.Add(1)
-				n++
-			}
-		}
-		digestKeep.loaded.Add(n)
 	})
 }
 
@@ -195,9 +205,9 @@ func flushDigests() error {
 		}
 	}
 	digestKeep.mu.Unlock()
-	out := make(map[*digestShard][]keptDigest, len(shards)+1)
-	digests.Range(func(k, v any) bool {
-		p, sd := k.(string), v.(stampedDigest)
+	// shardOf is the shard that keeps path p: the workspace shard whose root or output root
+	// holds it (the deepest), else the shared one (nil without one).
+	shardOf := func(p string) *digestShard {
 		var best *digestShard
 		depth := -1
 		for _, s := range shards {
@@ -208,22 +218,45 @@ func flushDigests() error {
 			}
 		}
 		if best == nil {
-			if best = shared; best == nil || len(out[shared]) >= sharedDigestMax {
-				return true
-			}
+			return shared
 		}
-		out[best] = append(out[best], keptDigest{Path: p, Stamp: sd.stamp, Digest: sd.digest})
-		return true
-	})
+		return best
+	}
 	var first error
 	if shared != nil {
 		shards = append(shards, shared)
 	}
 	for _, s := range shards {
-		b, err := frame(digestKeepMagic, s.header, out[s])
-		if err == nil {
-			err = transport.WriteOwnerOnly(s.path, b)
-		}
+		// One pass over the memo per file, its entries encoded a chunk at a time.
+		err := writeKept(s.path, digestKeepMagic, func(enc *gob.Encoder) error {
+			if err := enc.Encode(s.header); err != nil {
+				return err
+			}
+			chunk := make([]keptDigest, 0, keepChunk)
+			var err error
+			n := 0
+			digests.Range(func(k, v any) bool {
+				p, sd := k.(string), v.(stampedDigest)
+				if shardOf(p) != s || (s == shared && n >= sharedDigestMax) {
+					return true
+				}
+				n++
+				if chunk = append(chunk, keptDigest{Path: p, Stamp: sd.stamp, Digest: sd.digest}); len(chunk) == keepChunk {
+					err = enc.Encode(chunk)
+					chunk = chunk[:0]
+				}
+				return err == nil
+			})
+			if err != nil {
+				return err
+			}
+			if len(chunk) > 0 {
+				if err := enc.Encode(chunk); err != nil {
+					return err
+				}
+			}
+			return enc.Encode([]keptDigest{}) // the end
+		})
 		if err != nil {
 			digestKeep.dirty.Store(true)
 			if first == nil {

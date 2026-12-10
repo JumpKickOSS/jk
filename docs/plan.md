@@ -2079,7 +2079,7 @@ stamps of the pack's files); the digest memo is one file per workspace under `<h
 and one for the paths outside every workspace; the binder's memo is `<home>/cache/plan/bindings`,
 each binding with a digest of the installs of its kind it was chosen among. A file is read whole,
 once per daemon, when its workspace first plans (the bindings at the first bind); it starts with a
-word naming its kind and the SHA-256 of the rest, and its header names the daemon (the binary's
+word naming its kind and ends with the SHA-256 of what comes before, and its header names the daemon (the binary's
 path and file stamp, so two development builds of 0.0.0-dev differ; the version, the platform, a
 digest of the environment hosts start in) and the workspace: anything else, cut short or damaged is
 ignored and written again. An entry read back is trusted as far as one in memory: stamps checked
@@ -2091,7 +2091,9 @@ install through jk). A planning answer that holds the value of a secret of the r
 environment (a name that reads as a credential, one of jk's own, or one a `.env` declares; Java's
 `planEnv` is `*`) stays in memory only. Writes are behind the builds: 2 s after the last change, and
 at the drain, through a temporary file renamed over the old (owner only, not synced: a `kill -9`
-loses at most the last changes). On `javatrio` a no-op right after `jk daemon stop` takes 24 ms
+loses at most the last changes), streamed a value at a time: built whole in memory, the write of
+jk's own tree's 4 MiB of plan cache and digests raised the daemon's peak in the self-host run from
+80–82 MiB to 96–105 MiB; streamed, 84–87 MiB (JK-DW8SZ). On `javatrio` a no-op right after `jk daemon stop` takes 24 ms
 (median of 10, the daemon's start included) against 526 ms before, which started the Java host to
 describe and bind; warm no-op 9 ms either way; 80 KiB kept. On the Go `tiny` fixture 41 ms against
 49 ms, and the no-op hashes no file again (7 before; `TestGoNoOpAfterRestartReadsNothingAgain`).

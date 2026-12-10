@@ -152,7 +152,7 @@ func (l *listener) bind() error {
 		l.ln = ln
 		l.token = NewToken()
 		// The token before the endpoint: a client that sees the endpoint finds the token.
-		if err := writeFileAtomicWith(p.Token, []byte(l.token+"\n"), restrictDaemonSecret); err != nil {
+		if err := writeFileAtomicWith(p.Token, bytesOf([]byte(l.token+"\n")), restrictDaemonSecret); err != nil {
 			ln.Close()
 			return fmt.Errorf("transport: token: %w", err)
 		}
@@ -259,10 +259,16 @@ func (l *listener) Paths() DaemonPaths { return l.paths }
 // mean nothing, the file is owned by the current user and gets a protected DACL granting the
 // current user alone full access (inheriting nothing) before any byte is written.
 func WriteOwnerOnly(path string, data []byte) error {
+	return WriteOwnerOnlyFunc(path, bytesOf(data))
+}
+
+// WriteOwnerOnlyFunc is WriteOwnerOnly of what write writes, streamed to the file: a large file
+// is never held whole in memory. An error from write leaves the old file in place.
+func WriteOwnerOnlyFunc(path string, write func(io.Writer) error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data)
+	return writeFileAtomicWith(path, write, restrictFile)
 }
 
 // WriteDaemonSecret writes a daemon authentication secret (e.g., jkd.http-token) owner-only, and
@@ -273,15 +279,23 @@ func WriteDaemonSecret(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return writeFileAtomicWith(path, data, restrictDaemonSecret)
+	return writeFileAtomicWith(path, bytesOf(data), restrictDaemonSecret)
 }
 
 // writeFileAtomic writes data owner-only beside path and renames it into place.
 func writeFileAtomic(path string, data []byte) error {
-	return writeFileAtomicWith(path, data, restrictFile)
+	return writeFileAtomicWith(path, bytesOf(data), restrictFile)
 }
 
-func writeFileAtomicWith(path string, data []byte, restrict func(string) error) error {
+// bytesOf is a write of data, for writeFileAtomicWith.
+func bytesOf(data []byte) func(io.Writer) error {
+	return func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}
+}
+
+func writeFileAtomicWith(path string, write func(io.Writer) error, restrict func(string) error) error {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
 	if err != nil {
 		return err
@@ -293,7 +307,7 @@ func writeFileAtomicWith(path string, data []byte, restrict func(string) error) 
 		os.Remove(tmp)
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
+	if err := write(f); err != nil {
 		f.Close()
 		os.Remove(tmp)
 		return err

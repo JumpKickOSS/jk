@@ -3,6 +3,8 @@ package pack
 import (
 	"bytes"
 	"context"
+	"encoding/gob"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -170,24 +172,30 @@ func TestPlanCacheKeptAcrossDaemons(t *testing.T) {
 // rewriteHeader rewrites the header of the plan cache file at path through edit.
 func rewriteHeader(t *testing.T, path string, edit func(*keepHeader)) {
 	t.Helper()
+	var descs []keptDesc
+	var entries []keptEntry
+	h := readHeader(t, path)
+	if ok, _ := readPlans(path, h, func(d keptDesc) { descs = append(descs, d) }, func(e keptEntry) { entries = append(entries, e) }); !ok {
+		t.Fatal("the kept file does not read")
+	}
+	edit(&h)
+	if err := writePlans(path, h, descs, len(entries), func(i int) keptEntry { return entries[i] }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readHeader is the header of the kept file at path.
+func readHeader(t *testing.T, path string) keepHeader {
+	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var h keepHeader
-	var kp keptPlan
-	dec := unframe(planKeepMagic, b)
-	if dec == nil || dec.Decode(&h) != nil || dec.Decode(&kp) != nil {
-		t.Fatal("the kept file does not read")
+	if gob.NewDecoder(bytes.NewReader(b[len(planKeepMagic):])).Decode(&h) != nil {
+		t.Fatal("the kept file's header does not read")
 	}
-	edit(&h)
-	fb, err := frame(planKeepMagic, h, kp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, fb, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	return h
 }
 
 // An answer that holds a secret of the request's environment is reused in memory and never
@@ -261,16 +269,12 @@ func TestKeptStampsRoundTrip(t *testing.T) {
 		t.Fatal("not stamped")
 	}
 	ks := keptStampsOf(s)
-	var buf bytes.Buffer
-	b, err := frame("t\n", keepHeader{}, ks)
-	if err != nil {
+	path := filepath.Join(t.TempDir(), "kept")
+	if err := writePlans(path, keepHeader{}, nil, 1, func(int) keptEntry { return keptEntry{Key: "k", Stamps: ks} }); err != nil {
 		t.Fatal(err)
 	}
-	buf.Write(b)
-	dec := unframe("t\n", buf.Bytes())
-	var h keepHeader
 	var back keptStamps
-	if dec == nil || dec.Decode(&h) != nil || dec.Decode(&back) != nil {
+	if ok, _ := readPlans(path, keepHeader{}, func(keptDesc) {}, func(e keptEntry) { back = *e.Stamps }); !ok {
 		t.Fatal("does not read back")
 	}
 	got := back.set()
@@ -402,5 +406,142 @@ func TestDigestMemoKeptAcrossDaemons(t *testing.T) {
 				t.Fatalf("digest %s, the file's content is %s", got, real)
 			}
 		})
+	}
+}
+
+// A kept file is read only whole: one cut short, damaged anywhere, of another kind or under
+// another header gives nothing, and says a file was there.
+func TestKeptFileReadOnlyWhole(t *testing.T) {
+	h := keepHeader{Build: "b", Version: "v", Root: "/w"}
+	entry := func(i int) keptEntry {
+		return keptEntry{Key: fmt.Sprint("k", i), Result: []byte(`{"a":1}`), Used: int64(i)}
+	}
+	cases := []struct {
+		name    string
+		damage  func(b []byte) []byte
+		want    keepHeader
+		ok      bool
+		present bool
+	}{
+		{"whole", func(b []byte) []byte { return b }, h, true, true},
+		{"no file", nil, h, false, false},
+		{"empty", func([]byte) []byte { return nil }, h, false, true},
+		{"cut short by a byte", func(b []byte) []byte { return b[:len(b)-1] }, h, false, true},
+		{"cut short to its magic", func(b []byte) []byte { return b[:len(planKeepMagic)] }, h, false, true},
+		{"a byte of the body flipped", func(b []byte) []byte { b[len(planKeepMagic)+10] ^= 1; return b }, h, false, true},
+		{"a byte of the sum flipped", func(b []byte) []byte { b[len(b)-1] ^= 1; return b }, h, false, true},
+		{"another kind", func(b []byte) []byte { copy(b, "jk digest memo\n"); return b }, h, false, true},
+		{"another header", func(b []byte) []byte { return b }, keepHeader{Build: "other"}, false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "kept")
+			if c.damage != nil {
+				if err := writePlans(path, h, []keptDesc{{Pack: "toy", Key: "d"}}, 3, entry); err != nil {
+					t.Fatal(err)
+				}
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, c.damage(b), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var descs []keptDesc
+			var got []keptEntry
+			ok, present := readPlans(path, c.want, func(d keptDesc) { descs = append(descs, d) }, func(e keptEntry) { got = append(got, e) })
+			if ok != c.ok || present != c.present {
+				t.Fatalf("ok %v present %v, want %v %v", ok, present, c.ok, c.present)
+			}
+			if !c.ok && (len(descs) > 0 || len(got) > 0) {
+				t.Fatalf("a file not read whole gave %d descriptors and %d entries", len(descs), len(got))
+			}
+			if c.ok && (len(descs) != 1 || len(got) != 3 || got[2].Key != "k2" || got[2].Used != 2) {
+				t.Fatalf("read back %+v %+v", descs, got)
+			}
+		})
+	}
+}
+
+// The plan cache's write behind streams its entries to the file: it allocates a fraction of what
+// it writes, where encoding the file whole in memory and then writing it took three times its
+// size, garbage the daemon's heap carried at the peak of the build the write ran under.
+func TestPlanCacheWriteStreams(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plans")
+	pm := newPlanMemo()
+	pm.keep = &memoKeep{path: path, live: func() []keptDesc { return nil }, after: time.AfterFunc, delay: time.Hour, loaded: true, dirty: true}
+	result := bytes.Repeat([]byte("x"), 64<<10)
+	for i := range 256 {
+		pm.entries[fmt.Sprint("key", i)] = &memoEntry{result: result, used: time.Unix(int64(i), 0)}
+	}
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if err := pm.flush(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Size() < 256*64<<10 {
+		t.Fatalf("the file holds %d bytes, want every entry's", fi.Size())
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > uint64(fi.Size())/4 {
+		t.Fatalf("writing a %d KiB file allocated %d KiB, want under a quarter of it", fi.Size()>>10, alloc>>10)
+	}
+	n := 0
+	if ok, _ := readPlans(path, keepHeader{}, func(keptDesc) {}, func(e keptEntry) {
+		if bytes.Equal(e.Result, result) {
+			n++
+		}
+	}); !ok || n != 256 {
+		t.Fatalf("read back %d entries (ok %v), want 256", n, ok)
+	}
+}
+
+// The digest memo's files are written and read a chunk at a time: every digest of a memo that
+// spans many chunks comes back, each under the workspace that holds its path, the rest shared.
+func TestDigestFileChunks(t *testing.T) {
+	forgetDigestMemo()
+	t.Cleanup(forgetDigestMemo)
+	dir := t.TempDir()
+	h := keepHeader{Build: "b", Root: filepath.Join(dir, "w"), Out: filepath.Join(dir, "out")}
+	shared := keepHeader{Build: "b"}
+	ws, sh := filepath.Join(dir, "ws"), filepath.Join(dir, "shared")
+	cases := []struct {
+		root string
+		n    int
+	}{{h.Root, keepChunk*2 + 7}, {h.Out, keepChunk}, {filepath.Join(dir, "elsewhere"), 3}}
+	for _, c := range cases {
+		for i := range c.n {
+			p := filepath.Join(c.root, fmt.Sprint(i))
+			digests.Store(p, stampedDigest{stamp: fstamp.Stamp{Size: int64(i)}, digest: "d" + p})
+		}
+	}
+	for _, s := range []*digestShard{shardFor(ws, h), shardFor(sh, shared)} {
+		s.loaded.Store(true)
+	}
+	digestKeep.dirty.Store(true)
+	if err := flushDigests(); err != nil {
+		t.Fatal(err)
+	}
+	forgetDigestMemo()
+	for _, s := range []*digestShard{shardFor(ws, h), shardFor(sh, shared)} {
+		s.load()
+	}
+	for _, c := range cases {
+		for i := range c.n {
+			p := filepath.Join(c.root, fmt.Sprint(i))
+			v, ok := digests.Load(p)
+			if !ok || v.(stampedDigest).digest != "d"+p || v.(stampedDigest).stamp.Size != int64(i) {
+				t.Fatalf("%s: read back %v %v", p, v, ok)
+			}
+		}
+	}
+	if got, want := remembered.Load(), int64(keepChunk*3+10); got != want {
+		t.Fatalf("remembered %d, want %d", got, want)
 	}
 }
