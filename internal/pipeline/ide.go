@@ -43,7 +43,9 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 	if err != nil {
 		return nil, err
 	}
-	e.run.Lock()
+	if err := e.run.Lock(ctx, nil); err != nil {
+		return nil, err
+	}
 	defer e.run.Unlock()
 	w, mgr := e.current()
 	members, requests, err := packMembers(w, w.IDs(), func(protocol.JobEvent) {})

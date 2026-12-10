@@ -46,7 +46,7 @@ func (p *Pipeline) managerFor(dir string) (*pack.Manager, error) {
 	p.mu.Lock()
 	e = p.workspaces[dir]
 	if e == nil {
-		e = &wsEntry{root: dir}
+		e = p.newEntry(dir)
 		p.workspaces[dir] = e
 	}
 	p.mu.Unlock()

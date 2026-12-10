@@ -172,7 +172,7 @@ func (p *Pipeline) machineEntry() (*wsEntry, error) {
 	p.mu.Lock()
 	e := p.workspaces[root]
 	if e == nil {
-		e = &wsEntry{root: root}
+		e = p.newEntry(root)
 		p.workspaces[root] = e
 	}
 	p.mu.Unlock()

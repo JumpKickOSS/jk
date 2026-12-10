@@ -138,7 +138,7 @@ type Pipeline struct {
 // fingerprint changes), its pack manager, and the lock that serialises jobs on it.
 type wsEntry struct {
 	root string
-	run  sync.Mutex // one job at a time per workspace: they share the output tree
+	run  wsRun // one job at a time per workspace: they share the output tree
 
 	mu     sync.Mutex
 	w      *workspace.Workspace
@@ -512,7 +512,7 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 	p.mu.Lock()
 	e = p.workspaces[loc.Root]
 	if e == nil {
-		e = &wsEntry{root: loc.Root}
+		e = p.newEntry(loc.Root)
 		p.workspaces[loc.Root] = e
 	}
 	p.dirRoots[dir] = loc.Root
@@ -549,7 +549,7 @@ func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
 	// the old manager used is stopped with it.
 	p.log.Info("the workspace's output tree moved; its pack manager is replaced", "workspace", e.root, "was", old.OutputRoot())
 	go func() {
-		e.run.Lock()
+		_ = e.run.Lock(context.Background(), nil)
 		defer e.run.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -597,7 +597,7 @@ func (p *Pipeline) managerAt(root string) (*pack.Manager, error) {
 	}
 	e := p.workspaces[root]
 	if e == nil {
-		e = &wsEntry{root: root}
+		e = p.newEntry(root)
 		p.workspaces[root] = e
 	}
 	p.mu.Unlock()

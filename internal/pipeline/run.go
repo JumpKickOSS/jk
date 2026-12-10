@@ -152,7 +152,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if _, err := p.machine.Wait(ctx, p.shedIdle, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
 		return protocol.JobOutcome{}, err
 	}
-	e.run.Lock()
+	if err := e.run.Lock(ctx, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
+		return protocol.JobOutcome{}, err
+	}
 	defer e.run.Unlock()
 	w, mgr := e.current()
 
