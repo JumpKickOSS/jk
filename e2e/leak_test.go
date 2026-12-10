@@ -166,3 +166,38 @@ func TestSweepJudgesARunByItsLock(t *testing.T) {
 		}
 	}
 }
+
+// A subtest's directory under its parent's daemon is removed though a process jkd started still
+// holds it open for longer than t.TempDir's own retries last (two seconds): on Windows a directory
+// a handle holds open without FILE_SHARE_DELETE (as Go opens every file and directory) cannot be
+// deleted, and a background graph pass's go list, reading the project, was caught holding a
+// subtest's project when the subtest ended. Here this process holds it for three seconds.
+func TestRemoveHeldOutlastsAHolder(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows refuses to delete a directory a handle holds open")
+	}
+	parallel(t, generalSlots) // the hold lasts three seconds
+	root := t.TempDir()
+	project := filepath.Join(root, "tiny")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h, err := os.Open(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	go func() { time.Sleep(3 * time.Second); h.Close(); close(released) }()
+	defer func() { <-released }()
+
+	start := time.Now()
+	if err := removeHeld(t, root); err != nil {
+		t.Fatalf("removing a directory held open for three seconds: %v", err)
+	}
+	if d := time.Since(start); d < 2*time.Second {
+		t.Fatalf("removed in %v, while it was held open: the hold proves nothing", d)
+	}
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s is still there: %v", root, err)
+	}
+}

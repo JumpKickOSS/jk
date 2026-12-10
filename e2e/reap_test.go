@@ -45,6 +45,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"testing"
 	"time"
 
 	"jumpkick.build/jk/internal/proc"
@@ -428,10 +429,7 @@ func reapHome(home string, recorded []proc.Owner, logf func(string, ...any)) {
 
 // removeHome deletes the env's home mid-test, as a user who replaces it would: its daemon is
 // stopped first and must be gone (a daemon serving a deleted home is not what such a test means),
-// then the tree is removed. Windows refuses to delete a file a process still has open, and a
-// process can read as exited (its exit code set) before the kernel has closed its handles; a
-// scanner may also open a file just written. So a sharing violation or a denied access is retried
-// for up to stopGrace there; any other error, or one that outlasts that, fails the test.
+// then the tree is removed (removeHeld).
 func (e *env) removeHome() {
 	e.t.Helper()
 	e.stopDaemon()
@@ -444,17 +442,30 @@ func (e *env) removeHome() {
 			e.t.Fatalf("jkd (pid %d) for %s still runs after the daemon was stopped: the home cannot be removed under it", o.PID, e.home)
 		}
 	}
+	if err := removeHeld(e.t, e.home); err != nil {
+		e.t.Fatalf("removing the home after its daemon stopped: %v", err)
+	}
+}
+
+// removeHeld removes the tree at path. Windows refuses to delete a file or directory a handle
+// holds open without FILE_SHARE_DELETE (as Go opens every one), and a process can read as exited
+// (its exit code set) before the kernel has closed its handles; a scanner may also open a file
+// just written; and a daemon that outlives a subtest may still be running a child that reads the
+// subtest's project (a background graph pass's go list) when the subtest ends. So a sharing violation or a
+// denied access is retried for up to stopGrace there, longer than t.TempDir's own two seconds;
+// any other error, or one that outlasts that, is returned.
+func removeHeld(t testing.TB, path string) error {
 	start := time.Now()
 	for {
-		err := os.RemoveAll(e.home)
+		err := os.RemoveAll(path)
 		if err == nil {
 			if d := time.Since(start); d > time.Second {
-				e.t.Logf("removed %s %v after its daemon stopped", e.home, d.Round(time.Millisecond))
+				t.Logf("removed %s %v after the first try: a process held it", path, d.Round(time.Millisecond))
 			}
-			return
+			return nil
 		}
 		if !heldOpen(err) || time.Since(start) > stopGrace {
-			e.t.Fatalf("removing the home after its daemon stopped: %v", err)
+			return err
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

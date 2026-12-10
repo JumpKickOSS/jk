@@ -309,11 +309,17 @@ func (e *env) coldGoCache() {
 // sub is e for subtest t: the same home and daemon, its runs failing t (a subtest must not fail
 // its parent from its own goroutine), and a copy of the environment, so what the subtest adds to
 // its vars stays its own. The daemon outlives t, so before t's temp directory goes, t waits for
-// what jkd writes there after a build returned (lateWritesDone).
+// what jkd writes there after a build returned (lateWritesDone), then removes it, waiting out on
+// Windows a child jkd still runs in it (removeHeld).
 func (e *env) sub(t *testing.T) *env {
-	// t's temp directory is made now, so its removal is registered before the wait and runs
-	// after it.
+	// t's temp directory is made now, so testing's removal of it is registered before these and
+	// runs after them, finding nothing left.
 	root := filepath.Dir(t.TempDir())
+	t.Cleanup(func() {
+		if err := removeHeld(t, root); err != nil {
+			t.Errorf("removing the subtest's directory under its parent's daemon: %v", err)
+		}
+	})
 	t.Cleanup(func() { lateWritesDone(t, root) })
 	c := *e
 	c.t = t
