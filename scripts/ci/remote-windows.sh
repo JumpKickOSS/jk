@@ -17,9 +17,12 @@
 #                              unset, the script prints "remote-windows: not configured" and exits 0
 #   JK_REMOTE_WINDOWS_SSH      more ssh options, one per word (e.g. -o HostName=<address>)
 #   JK_REMOTE_WINDOWS_E2E_RUN  the end-to-end tests' -run pattern (default: every test)
-#   JK_REMOTE_WINDOWS_E2E_PARALLEL  their JK_E2E_PARALLEL (default 3: an ssh session's processes share
-#                              one small desktop heap, and past it a process fails to start with
-#                              0xC0000142, STATUS_DLL_INIT_FAILED)
+#   JK_REMOTE_WINDOWS_E2E_PARALLEL  their JK_E2E_PARALLEL (default 3). An ssh session's processes
+#                              share one small desktop heap (the non-interactive one, 768 KiB by
+#                              default) and past it a process fails to start with 0xC0000142,
+#                              STATUS_DLL_INIT_FAILED; measured on a 20-thread machine it holds about
+#                              135 consoles, and the whole machine had at most 16 during the
+#                              end-to-end set at 6 slots: the slot count is not near that bound
 #   JK_REMOTE_WINDOWS_LOGS     where the run's logs go (default ${TMPDIR:-/var/tmp}/jk-remote-windows)
 #
 # The remote shell is Windows PowerShell (OpenSSH's default on Windows). Every test process gets a
