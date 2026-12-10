@@ -195,6 +195,18 @@ func TestPrimaryPackRule(t *testing.T) {
 		{"a member's jk.toml with nothing of its own takes the root's pack, not its build file's",
 			map[string]string{"jk.toml": "name = \"ws\"\n[workspace]\nmembers = [\"core\"]\n[java]\nversion = 25\n", "core/jk.toml": "name = \"core\"\n", "core/pom.xml": "<project/>"},
 			"core", "java", []string{"java"}},
+		{"a jk.toml choosing a build file's pack needs no name",
+			map[string]string{"jk.toml": "pack = \"maven\"\n", "pom.xml": "<project/>", "settings.gradle": ""},
+			".", "maven", []string{"maven"}},
+		{"build files of two tools: the one with its wrapper wins",
+			map[string]string{"pom.xml": "<project/>", "build.gradle": "", "gradlew": ""},
+			".", "gradle", []string{"gradle"}},
+		{"build files of two tools: the other wrapper wins too",
+			map[string]string{"pom.xml": "<project/>", "settings.gradle.kts": "", "mvnw.cmd": ""},
+			".", "maven", []string{"maven"}},
+		{"a wrapper alone makes nothing",
+			map[string]string{"go.mod": "module x\n", "gradlew": ""},
+			".", "go", []string{"go"}},
 		{"lock files never confer membership",
 			map[string]string{"go.mod": "module x\n", "package-lock.json": "{}"},
 			".", "go", []string{"go"}},
@@ -218,15 +230,47 @@ func TestPrimaryPackRule(t *testing.T) {
 	}
 }
 
-// buildToolClaims is testClaims's packs and a delegate pack (maven) that drives the pom.xml the
-// JVM pack imports, unmodified.
+// buildToolClaims is testClaims's packs and two delegate packs (maven, gradle) that drive the
+// build files the JVM pack imports, unmodified, each with its wrapper.
 func buildToolClaims(t *testing.T) *Claims {
 	t.Helper()
-	c, err := NewClaims([]string{"lint"}, append(testClaims(t).Packs(), PackClaim{Pack: "maven", NativeFiles: []NativeFile{{Pattern: "pom.xml", Role: RoleBuild}}})...)
+	c, err := NewClaims([]string{"lint"}, append(testClaims(t).Packs(),
+		PackClaim{Pack: "maven", NativeFiles: []NativeFile{{Pattern: "pom.xml", Role: RoleBuild}, {Pattern: "mvnw", Role: RoleWrapper}, {Pattern: "mvnw.cmd", Role: RoleWrapper}}},
+		PackClaim{Pack: "gradle", NativeFiles: []NativeFile{{Pattern: "settings.gradle*", Role: RoleBuild}, {Pattern: "build.gradle*", Role: RoleBuild}, {Pattern: "gradlew", Role: RoleWrapper}, {Pattern: "gradlew.bat", Role: RoleWrapper}}})...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// TestBuildToolsRefused: build files of two tools with both wrappers or neither are refused, the
+// error naming both files and how to choose.
+func TestBuildToolsRefused(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"neither wrapper", map[string]string{"pom.xml": "<project/>", "settings.gradle": ""},
+			[]string{"no wrapper of any", "pom.xml (maven)", "settings.gradle (gradle)", `pack = "gradle" (or "maven")`, "add that tool's wrapper"}},
+		{"both wrappers", map[string]string{"pom.xml": "<project/>", "build.gradle.kts": "", "mvnw": "", "gradlew": ""},
+			[]string{"each with its wrapper", "pom.xml (maven)", "build.gradle.kts (gradle)", "gradlew", "mvnw", `pack = "gradle" (or "maven")`}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTree(t, root, c.files)
+			_, err := Load(root, LoadOptions{Claims: buildToolClaims(t)})
+			if err == nil {
+				t.Fatal("loaded")
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q lacks %q", err, w)
+				}
+			}
+		})
+	}
 }
 
 func TestInheritanceAndMemberRead(t *testing.T) {

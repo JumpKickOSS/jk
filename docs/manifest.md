@@ -38,9 +38,15 @@ list it. A `jk.toml` in the same directory that is a project or workspace of its
 list members that have only native files (a Java project beside a Go module with no manifest).
 
 A native file of role `build` is another tool's build file that a delegate pack drives unmodified
-(`pom.xml`, the maven pack's: `docs/design/native-builds.md`). With no `jk.toml` in its directory it
-makes a member of that pack, as a marker does. Beside any `jk.toml` it makes nothing: the project
-chose jk's manifest, and the file is what `jk import` read.
+(`pom.xml`, the maven pack's; `settings.gradle[.kts]` and `build.gradle[.kts]`, the gradle pack's:
+`docs/design/native-builds.md`). With no `jk.toml` in its directory it makes a member of that pack,
+as a marker does. Beside any `jk.toml` it makes nothing: the project chose jk's manifest, and the
+file is what `jk import` read; a `jk.toml` that says `pack = "<id>"` of a build file's pack needs no
+`name`. A native file of role `wrapper` is the project's own launcher of a build tool (`mvnw`,
+`gradlew`, and their `.cmd` and `.bat`). It makes nothing a member. Where build files of several
+packs share a directory, the one pack whose wrapper is there takes it and the others take no part;
+with every tool's wrapper or none, loading fails naming the files and the `pack = "<id>"` that
+chooses.
 
 Nothing is written into such a repository: its output tree (`target/` beside a `jk.toml`) is
 `<jk home>/out/<directory name>-<hash of its path>` instead, results file included

@@ -60,7 +60,10 @@
 //  1. pack = "<id>" in the member's jk.toml;
 //  2. the packs whose table (or a subtree of it) the member's own jk.toml writes;
 //  3. the packs whose truth file is in the directory (go.mod, *.csproj);
-//  4. the packs whose marker file is in the directory;
+//  4. the packs whose marker file is in the directory, or with no jk.toml, whose build file is;
+//     where only build files of several packs are there, the one pack whose wrapper (role
+//     wrapper) is in the directory, the others taking no part in the member, and with every
+//     pack's wrapper or none an error naming the files and how to choose;
 //  5. for a member with a jk.toml, the workspace root's primary pack, when the root's own jk.toml
 //     writes exactly one pack's table (a root with [java] and [go] names no default).
 //

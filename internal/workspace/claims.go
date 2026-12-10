@@ -22,6 +22,10 @@ const (
 	// a jk.toml it makes nothing: the project chose jk's manifest, and the file is what jk import
 	// read.
 	RoleBuild = "build"
+	// RoleWrapper is the project's own launcher of a build tool, committed beside its build file
+	// (mvnw, gradlew). It makes nothing a member; where build files of several packs share a
+	// directory, the one pack whose wrapper is there takes it.
+	RoleWrapper = "wrapper"
 	// RoleWorkspace is a native workspace file listing modules (go.work, a package.json with
 	// workspaces); it does not make its directory a member by itself.
 	RoleWorkspace = "workspace"
@@ -129,7 +133,7 @@ func NewClaims(lanes []string, packs ...PackClaim) (*Claims, error) {
 				return nil, fmt.Errorf("pack %s: native file %q: %v", p.Pack, nf.Pattern, err)
 			}
 			switch nf.Role {
-			case RoleTruth, RoleLock, RoleImport, RoleMarker, RoleBuild, RoleWorkspace:
+			case RoleTruth, RoleLock, RoleImport, RoleMarker, RoleBuild, RoleWrapper, RoleWorkspace:
 			default:
 				return nil, fmt.Errorf("pack %s: native file %q: unknown role %q", p.Pack, nf.Pattern, nf.Role)
 			}

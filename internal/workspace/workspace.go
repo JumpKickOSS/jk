@@ -428,7 +428,8 @@ func (l *loader) member(id string, rootMan *Manifest, rootPrimary string) (*Memb
 		m.Name, m.Version = man.Name, man.Version
 		hasNative := false
 		for _, n := range native {
-			if n.Role == RoleTruth || n.Role == RoleMarker {
+			// A build file names the member too where the jk.toml chose its pack (pack = "…").
+			if n.Role == RoleTruth || n.Role == RoleMarker || (n.Role == RoleBuild && man.Pack == n.Pack) {
 				hasNative = true
 			}
 		}
@@ -516,6 +517,20 @@ func (l *loader) decide(man *Manifest, native []nativeMatch, inherit, dir string
 		if len(level) == 0 {
 			level, role = marker, RoleMarker
 		}
+		if len(level) > 1 && role == RoleMarker && buildFilesOnly(native) {
+			// Build files of several tools: the one whose wrapper is there takes the directory.
+			// The others' build files are not the member's: the project builds with that tool.
+			p, err := byWrapper(native, level, dir)
+			if err != nil {
+				return "", nil, err
+			}
+			for _, o := range level {
+				if o != p {
+					delete(all, o)
+				}
+			}
+			level = []string{p}
+		}
 		if len(level) > 1 {
 			var files []string
 			for _, n := range native {
@@ -539,6 +554,51 @@ func (l *loader) decide(man *Manifest, native []nativeMatch, inherit, dir string
 	}
 	sort.Strings(rest)
 	return primary, append([]string{primary}, rest...), nil
+}
+
+// buildFilesOnly reports whether the member-making files among native are all build files (no
+// marker): the case the wrapper rule decides.
+func buildFilesOnly(native []nativeMatch) bool {
+	for _, n := range native {
+		if n.Role == RoleMarker {
+			return false
+		}
+	}
+	return true
+}
+
+// byWrapper is the one pack of cands (packs whose build files share dir) whose wrapper is in the
+// directory. Both tools' wrappers, or neither's, is an error that names the build files, the
+// wrappers and how to choose.
+func byWrapper(native []nativeMatch, cands []string, dir string) (string, error) {
+	var with, files, wrappers []string
+	for _, n := range native {
+		switch {
+		case n.Role == RoleBuild && slices.Contains(cands, n.Pack):
+			files = append(files, n.File+" ("+n.Pack+")")
+		case n.Role == RoleWrapper && slices.Contains(cands, n.Pack):
+			if !slices.Contains(with, n.Pack) {
+				with = append(with, n.Pack)
+			}
+			wrappers = append(wrappers, n.File)
+		}
+	}
+	if len(with) == 1 {
+		return with[0], nil
+	}
+	choose := fmt.Sprintf("add a %s with pack = %q (or %s) to choose the one that builds it", ManifestName, cands[0], quoteAll(cands[1:]))
+	if len(with) == 0 {
+		return "", &Error{Pos: Pos{File: dir}, Msg: fmt.Sprintf("build files of several tools and no wrapper of any: %s; %s, or add that tool's wrapper", strings.Join(files, ", "), choose)}
+	}
+	return "", &Error{Pos: Pos{File: dir}, Msg: fmt.Sprintf("build files of several tools, each with its wrapper: %s, wrappers %s; %s", strings.Join(files, ", "), strings.Join(wrappers, ", "), choose)}
+}
+
+func quoteAll(xs []string) string {
+	q := make([]string, len(xs))
+	for i, x := range xs {
+		q[i] = fmt.Sprintf("%q", x)
+	}
+	return strings.Join(q, ", ")
 }
 
 // resolveUses turns each [uses] target (a path or a name) into a member id.

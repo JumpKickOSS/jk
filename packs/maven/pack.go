@@ -119,7 +119,7 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		Pack:        PackName,
 		Version:     p.opts.Version,
 		Depth:       protocol.DepthDelegate,
-		NativeFiles: []protocol.NativeFile{{Pattern: "pom.xml", Role: "build"}},
+		NativeFiles: []protocol.NativeFile{{Pattern: "pom.xml", Role: "build"}, {Pattern: mavenTool.Wrapper, Role: "wrapper"}, {Pattern: mavenTool.Wrapper + mavenTool.WinExt, Role: "wrapper"}},
 		Resolution:  "none",
 		PlanEnv:     PlanEnv,
 		StepKinds:   StepKinds,

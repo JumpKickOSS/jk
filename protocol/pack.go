@@ -200,7 +200,7 @@ type ManifestUse struct {
 // NativeFile is a native file a pack recognises.
 type NativeFile struct {
 	Pattern string `json:"pattern"`
-	Role    string `json:"role"` // truth, lock, import, marker, build, workspace
+	Role    string `json:"role"` // truth, lock, import, marker, build, wrapper, workspace
 }
 
 // ToolchainKindDecl is a toolchain kind a pack provides, described completely as data: how a
