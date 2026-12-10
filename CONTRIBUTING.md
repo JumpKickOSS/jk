@@ -67,8 +67,8 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
   `go test -tags bench ./e2e -run <name>`. A helper an ordinary test also calls lives in an
   untagged file. `scripts/ci/checks.sh` vets the tagged files on Linux.
 - **A test that measures something** the scoreboard tracks records it with
-  `metric(t, name, value, unit)`. A budget for it goes in `e2e/perf-budgets.toml`, with the
-  Java-only jk's figure beside it. A budgeted wall is measured where nothing runs beside it: a
+  `metric(t, name, value, unit)`. A budget for it goes in `e2e/perf-budgets.toml`, with its
+  dated reason (`set`), in a commit of its own (`AGENTS.md`, "Performance budgets"). A budgeted wall is measured where nothing runs beside it: a
   wall taken inside the parallel suite is the load's (`e2e/walls_test.go`).
 
 ## Rules that reviews hold you to

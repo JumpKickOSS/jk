@@ -268,15 +268,17 @@ Once a day and on request it runs everything else:
 - the self-host build of jk's tree with the performance gate (`scripts/ci/selfhost-perf.sh`, given
   the commit the newest earlier daily run whose self-host job passed measured, found in the
   workflow's own run history, so the run names the commits it covers). Its budgets are in
-  `e2e/perf-budgets.toml`, with the Java-only jk's figures beside them, taken on the 24-core
-  workstation: there (`scripts/ci/selfhost-perf.sh`, or any quiet box) the gate proves the absolute
-  walls. A 4-vCPU hosted runner cannot: the job first builds the same tree with the Java-only jk
-  0.60.0 the build home pins (`TestSelfHostJavaOnly`), and the cold, ABI-edit and after-idle walls
-  are held to those figures by the same ratio each workstation budget allows over the workstation's
-  Java-only figure (`against`, `ratio`). On CI the gate proves jkd keeps its standing against the
-  Java-only jk on that machine, not the workstation's seconds. The first Go build in the e2e jobs is
-  held the same way to go alone on the runner, measured right after it while nothing else runs. `JK_PERF_SCALE` scales the other wall budgets and
-  `JK_PERF_RUNNER` names a quieter runner.
+  `e2e/perf-budgets.toml`, each with its dated reason (`set`), set from a series on the 24-thread
+  workstation: there (`scripts/ci/selfhost-perf.sh`, or any quiet box) every row is judged by its
+  absolute `max`. A 4-vCPU hosted runner cannot hold the workstation's seconds: the job first
+  builds the same tree with the Java-only jk 0.60.0 the build home pins (`TestSelfHostJavaOnly`),
+  and the cold, ABI-edit and after-idle walls are judged by `ratio` (1.0, 1.0, 0.5) × that arm's figure on
+  the same runner (`against`), printed beside ours; `max` is not consulted for a row whose arm was
+  measured. On CI the gate proves jkd is no slower than the Java-only jk on that machine. The first
+  Go build in the e2e jobs is held the same way to 1.5 × go alone on the runner, measured right
+  after it while nothing else runs. `JK_PERF_SCALE` scales the other wall budgets and
+  `JK_PERF_RUNNER` names a quieter runner. perfgate names the limit each row was judged by, marks
+  a row at 90% of its limit or more NEAR (not a failure) and counts those in its summary line.
 
 The jk that builds `packs/java/jvm` is the released Java jk that `packs/java/jvm/.jk/ci/` pins by
 version and SHA-256, downloaded into a private build home by `packs/java/build-home.sh`; no job
@@ -300,7 +302,11 @@ merge base with `JK_GATE_BASE` (default `origin/main`), committed or not, to sta
 changed file; `web/` → `checks` and `windows`; the Java tree → everything but `windows`; Go code
 under `internal/`, `cmd/`, `protocol/` and the hosted packs → everything but `guard` and
 `packtests`; `e2e/` → everything but those and `windows`; a path the map does not name, `go.mod`,
-or the gate itself → everything; a stage that runs against the pack brings `assemble`). The gate
+or the gate itself → everything; a stage that runs against the pack brings `assemble`). Product
+code on the self-host build's hot path (`cmd/jk`, `cmd/jkd`, the daemon, pipeline, workspace, pack,
+scheduler, process, action, store, file-stamp, journal, rpc and transport packages, the Java pack
+host and the modules it compiles with, and the tree's `jk.toml` and lock; not their tests; the list
+and why in `affected.sh`) also brings `perf`, which runs in place of `selfhost`. The gate
 prints what it chose and for which file, and lists every stage it skipped with its reason at the
 end; `--all` runs every stage. `scripts/ci/affected-test.sh` (a step of `checks.sh`) holds the
 map to a table of the last twenty merges and a few made-up changes, and checks that each choice
@@ -321,14 +327,17 @@ once it has exited); `checks`; `suites`
 hosted runner); `windows` (below). After the lanes, each alone: `packtests`, in the guard's engine (its tests carry their
 own time limits); then `selfhost` (`TestSelfHostJavaTree`'s correctness legs, network on, under
 `flock $JK_GATE_SELFHOST_LOCK` when set: the cold build, a no-op from the plan cache, a body edit
-compiling one member, an ABI edit compiling its dependents). The gate judges no timing: run beside
-other work, a wall says nothing. The self-host walls and memory peaks are
-`scripts/ci/selfhost-perf.sh`'s, run once per batch of merges and before a release on a quiet
-machine: `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_PERF=1` (also the settled no-op and the no-op
+compiling one member, an ABI edit compiling its dependents). Those stages judge no timing: run
+beside other work, a wall says nothing. The self-host walls and memory peaks are
+`scripts/ci/selfhost-perf.sh`'s (the `perf` stage, last and alone: for a merge on the hot path, and
+once per batch of merges and before a release, on a quiet machine): `TestSelfHostJavaTree` with `JK_E2E_SELFHOST_PERF=1` (also the settled no-op and the no-op
 and body edit after the host idled out), `e2e/perfgate` over its metrics; it names the commits it
 covers (from the last passing run's tip, kept in `JK_SELFHOST_PERF_DIR`, or the commit given), so
 a regression is among a short list, and the recorded tip moves only on a pass; perfgate prints the
-measured rows and the failing ones (`-measured`). `gate.sh --tier batch` is the batch run: `units`
+measured rows and the failing ones (`-measured`). A limit moves only in a commit of its own
+(`AGENTS.md`, "Performance budgets"); `perfgate -moves`, a step of `checks.sh`, fails a moved
+`max`, `ratio` or `against` whose reason did not change, and a commit that moves one and touches
+any file but the budgets file and `e2e/BENCH.md`. `gate.sh --tier batch` is the batch run: `units`
 (`scripts/ci/units.sh`) after `checks` in its lane, `suites` with `-tags slow`, `packtests` with
 `--rerun`, and `perf` (`selfhost-perf.sh`) alone at the end in place of `selfhost`. The `windows`
 lane (`scripts/ci/remote-windows.sh`) runs Windows' tests before a merge rather than in the daily

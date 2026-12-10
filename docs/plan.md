@@ -418,6 +418,23 @@ run history). `perfgate -measured` prints only the measured and failing rows. Th
 `packs/java/jvm/.jk/test/quarantine.toml` is named with its classes and removed by
 `java-pack-tests.sh` instead of failing the gate as an anonymous tree change.
 
+**Performance budgets as limits, branch `tk-budget-policy` (2026-12-10, JK-QPT8Q; the owner's policy
+of the same day).** The self-host limits are a series' worst × 1.25: five alternated pairs of
+`TestSelfHostJavaTree` and `TestSelfHostJavaOnly` on the workstation (cold 23.8–26.3 s against the
+Java-only jk's 32.1–35.2 s, ABI edit 6.6–7.6 s against 7.6–8.3 s): cold 48 → 33 s, ABI edit 14 → 10
+s, no-op 1.0 → 0.2 s, body edit 1.5 → 0.4 s, after the idle-out 3.0 → 1.9 s (one sample at load 12.7
+left out), tree peaks 2,900 → 2,800 and 2,500 → 2,150 MiB, jkd's peaks 110 → 150 MiB
+(`e2e/BENCH.md`). Each budget carries `set`, its dated reason; the static `reference` and
+`tolerance` are gone (the `jvmtree.*` memory maxes are now the Java-only jk's figure × 1.1, which
+`TestJVMTree` holds itself). perfgate judges a row with a measured other arm by `ratio` × that arm,
+otherwise by `max` (the ratios: cold and ABI edit 1.0, after the idle-out 0.5; on the workstation
+the arm is not measured and never fails), names which, prints the arm beside ours, marks a row at
+90% of its limit NEAR, and counts those. `perfgate -moves` (in `checks.sh`) fails a limit moved
+under an unchanged reason or in a commit touching more than the budgets file and `BENCH.md`.
+`affected.sh` sends a change to product code on the self-host build's hot path to the `perf` stage
+at the merge tier, run last and alone in place of `selfhost`. `AGENTS.md` states the rule
+("Performance budgets").
+
 **Unmodified Maven builds, branch `native-builds` (2026-12-09, JK-MFTXC).** `packs/maven`, hosted in
 jkd: a `pom.xml` with no `jk.toml` (the new native file role `build`) is a member, built and tested by
 its wrapper or the installed Maven on the JDK the project asks for, as one keyed action per reactor
@@ -2864,7 +2881,8 @@ Done, each run here:
   - checks and e2e on three OSes;
   - Java pack, slow, network and self-host jobs;
   - the performance gate: `e2e/perfgate` over the suite's `metric` lines, against
-    `e2e/perf-budgets.toml`, which carries the Java-only jk's figures.
+    `e2e/perf-budgets.toml`, each limit with its dated reason; where a job measured the Java-only
+    jk's arm, it is printed beside ours and the `against` ratio judges.
 - **The dashboard offline.** Every CDN asset is vendored with its licence, and the CSP names no
   other origin (`web/static/vendor`; a browser session made no request off loopback).
   - **Cost: jkd is 21.7 MB larger.**

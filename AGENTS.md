@@ -121,6 +121,21 @@ measures every hint, result note and `…Note`/`…Hint` constant, the e2e golde
 plain, quiet) with the `-O jsonl` records of the same runs asserted field by field beside them,
 and `TestJavaQuietPassingBuild` pins a real build in the three modes.
 
+## Performance budgets
+
+The budgets in `e2e/perf-budgets.toml` are limits. Staying inside them is part of done for any
+change on the build path (`scripts/ci/affected.sh` names the paths; the merge gate's `perf` stage
+runs for them). To see the table on a branch: `scripts/ci/selfhost-perf.sh` on a quiet machine,
+the tree committed.
+
+An agent over a limit first gets back under it. If the feature is worth the cost, it argues for a
+raise on its ticket: alternated before/after measurements, what it tried, and the limit it
+proposes. Only the owner approves a raise, and the agent never merges one itself. A raise or a
+tightening is its own commit touching only the budgets file (and `e2e/BENCH.md`), its `set` reason
+dated and naming the feature and its measured cost, or the series; `perfgate -moves` in
+`checks.sh` holds this. Limits are tightened when a series shows 15% or more of room. Windows and
+macOS have no performance limits yet.
+
 ## Layout
 
 | Path | What |
