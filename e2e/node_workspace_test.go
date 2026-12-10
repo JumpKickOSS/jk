@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -107,9 +108,15 @@ func pathOf(vars []string) string {
 }
 
 func lookIn(path, name string) string {
+	exts := []string{""}
+	if runtime.GOOS == "windows" { // npm is npm.cmd there
+		exts = []string{".exe", ".cmd", ".bat"}
+	}
 	for _, d := range filepath.SplitList(path) {
-		if f := filepath.Join(d, name); fileExists(f) {
-			return f
+		for _, ext := range exts {
+			if f := filepath.Join(d, name+ext); fileExists(f) {
+				return f
+			}
 		}
 	}
 	return ""
