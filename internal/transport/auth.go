@@ -65,12 +65,17 @@ func clientHandshake(c net.Conn, token string, timeout time.Duration) error {
 	defer c.SetDeadline(time.Time{})
 	cn := randomB64(32)
 	if err := writeAuth(c, authLine{Type: "auth", Nonce: cn}); err != nil {
+		if isReset(err) {
+			return fmt.Errorf("%w: closed during the handshake: %w", errNotDaemon, err)
+		}
 		return err
 	}
 	ack, err := readAuth(c)
 	if err != nil {
-		if errors.Is(err, io.EOF) {
-			return fmt.Errorf("%w: closed during the handshake", errNotDaemon)
+		// A daemon closing its listener drops what it accepted and had not served: a close the
+		// client reads as the end of the stream, or (Windows, always) as a reset.
+		if errors.Is(err, io.EOF) || isReset(err) {
+			return fmt.Errorf("%w: closed during the handshake: %w", errNotDaemon, err)
 		}
 		return err
 	}

@@ -96,6 +96,12 @@ func checkPrivateDir(dir string) error {
 // ownedByMe fails unless path's owner is this user (osfile.OwnedByMe).
 func ownedByMe(path string) error { return osfile.OwnedByMe(path) }
 
+// openDaemonFile opens a daemon file for reading, sharing delete (osfile.Open).
+func openDaemonFile(path string) (*os.File, error) { return osfile.Open(path) }
+
+// openedByMe fails unless the owner of the file f is open on is this user (osfile.OpenedByMe).
+func openedByMe(f *os.File) error { return osfile.OpenedByMe(f) }
+
 func restrictSocket(string) error { return nil }
 
 const (
@@ -123,6 +129,17 @@ func detach(cmd *exec.Cmd) (func(), error) {
 	}
 	attr.Token = syscall.Token(tok)
 	return func() { _ = tok.Close() }, nil
+}
+
+// deleting reports whether err may be a file in the middle of its deletion: until the last
+// handle to it closes (another reader's, an antivirus scan's), its name stays and every open of
+// it is denied.
+func deleting(err error) bool { return errors.Is(err, windows.ERROR_ACCESS_DENIED) }
+
+// isReset reports whether err is the peer resetting (or aborting) the connection.
+func isReset(err error) bool {
+	return errors.Is(err, windows.WSAECONNRESET) || errors.Is(err, windows.WSAECONNABORTED) ||
+		errors.Is(err, syscall.ECONNRESET)
 }
 
 func isRefused(err error) bool {

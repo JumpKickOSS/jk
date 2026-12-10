@@ -33,6 +33,20 @@ func OwnedByMe(path string) error {
 	if err != nil {
 		return err
 	}
+	return ownerIsMe(sd, path)
+}
+
+// OpenedByMe is [OwnedByMe] of the file f is open on, read through its handle: what was checked is
+// what f reads, whatever is renamed over or deleted from its path meanwhile.
+func OpenedByMe(f *os.File) error {
+	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	return ownerIsMe(sd, f.Name())
+}
+
+func ownerIsMe(sd *windows.SECURITY_DESCRIPTOR, path string) error {
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return err

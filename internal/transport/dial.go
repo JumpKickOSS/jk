@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -216,28 +217,26 @@ func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, erro
 		}
 		return c, nil
 	}
-	addrB, err := os.ReadFile(p.Endpoint)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
-	}
 	// An endpoint and token another user wrote would let them answer this client (and its
-	// env/ask questions). Check the directory and endpoint first; on Windows an elevated jkd
-	// labels its token High NO_READ_UP, which denies both owner query and read to an unelevated
-	// client so it cannot escalate through the daemon.
-	for _, f := range []string{p.Dir, p.Endpoint} {
-		if err := ownedByMe(f); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("transport: %w", err)
-		}
-	}
-	addr := strings.TrimSpace(string(addrB))
-	if err := ownedByMe(p.Token); err != nil && !errors.Is(err, os.ErrNotExist) {
-		if e := elevatedDaemonError(p, addr, err); e != nil {
-			return nil, e
-		}
+	// env/ask questions): the directory is checked, then each file's owner on the handle it is
+	// read through. On Windows an elevated jkd labels its token High NO_READ_UP, which denies an
+	// unelevated client the open, so it cannot escalate through the daemon.
+	if err := ownedByMe(p.Dir); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("transport: %w", err)
 	}
-	tokB, err := os.ReadFile(p.Token)
+	addrB, err := readOwned(p.Endpoint)
 	if err != nil {
+		if nm := (*notMine)(nil); errors.As(err, &nm) {
+			return nil, fmt.Errorf("transport: %w", err)
+		}
+		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
+	}
+	addr := strings.TrimSpace(string(addrB))
+	tokB, err := readOwned(p.Token)
+	if err != nil {
+		if nm := (*notMine)(nil); errors.As(err, &nm) {
+			return nil, fmt.Errorf("transport: %w", err)
+		}
 		if e := elevatedDaemonError(p, addr, err); e != nil {
 			return nil, e
 		}
@@ -262,6 +261,42 @@ func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, erro
 		return nil, fmt.Errorf("transport: handshake: %w", err)
 	}
 	return c, nil
+}
+
+// notMine is a daemon file that is not this user's (readOwned); its text is the cause's.
+type notMine struct{ err error }
+
+func (e *notMine) Error() string { return e.err.Error() }
+func (e *notMine) Unwrap() error { return e.err }
+
+// deletingWithin bounds how long a daemon file may stay in the middle of its deletion (readOwned).
+const deletingWithin = 100 * time.Millisecond
+
+// readOwned reads a daemon file through one handle (openDaemonFile: it shares delete and
+// follows no link), failing with a notMine unless this user owns the file it is open on. An open
+// refused because the file is being deleted at that moment (deleting) is tried again for up to
+// deletingWithin: on Windows such a file denies every open of its name until the last handle to it
+// closes, a daemon starting or stopping removes its endpoint, token and pid files, and a client
+// waiting for the daemon reads them in a loop. It read "Access is denied" and failed where the
+// file was a moment from gone. A denial that lasts (an elevated jkd's token) is returned as it
+// was, deletingWithin later.
+func readOwned(path string) ([]byte, error) {
+	deadline := time.Now().Add(deletingWithin)
+	for {
+		f, err := openDaemonFile(path)
+		if err != nil {
+			if deleting(err) && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+				continue
+			}
+			return nil, err
+		}
+		defer f.Close()
+		if err := openedByMe(f); err != nil {
+			return nil, &notMine{err}
+		}
+		return io.ReadAll(f)
+	}
 }
 
 func isLoopback(addr string) bool {

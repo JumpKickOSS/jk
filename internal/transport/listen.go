@@ -3,6 +3,7 @@ package transport
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 const (
@@ -306,9 +309,21 @@ func writeFileAtomicWith(path string, data []byte, restrict func(string) error) 
 	return nil
 }
 
+// readShared reads a file the daemon writes through a handle that shares delete (osfile.Open): on
+// Windows one package os opens would make a daemon starting or stopping at that moment fail to
+// remove the file, and then to replace it.
+func readShared(path string) ([]byte, error) {
+	f, err := osfile.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
 // ReadPID returns the pid in the home's pid file, or 0.
 func ReadPID(p DaemonPaths) int {
-	b, err := os.ReadFile(p.PID)
+	b, err := readShared(p.PID)
 	if err != nil {
 		return 0
 	}

@@ -426,6 +426,32 @@ func TestHandshake(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+	// A daemon that closes its listener while a client's connection waits to be served resets it
+	// (on Windows always): that is a daemon going away, as a plain close is, not a failure.
+	t.Run("daemon resets the connection", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		go func() {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = readAuth(c)
+			_ = c.(*net.TCPConn).SetLinger(0)
+			c.Close()
+		}()
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if err := clientHandshake(c, "tok", 5*time.Second); !errors.Is(err, errNotDaemon) {
+			t.Fatalf("err = %v, want errNotDaemon", err)
+		}
+	})
 	t.Run("client sends garbage", func(t *testing.T) {
 		a, b := net.Pipe()
 		defer b.Close()

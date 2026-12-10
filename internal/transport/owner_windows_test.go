@@ -1,9 +1,11 @@
 package transport
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -12,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -41,6 +44,12 @@ func TestMain(m *testing.M) {
 		}
 		c.Close()
 		fmt.Print("ok")
+		os.Exit(0)
+	case "rawconnect":
+		// Says it is ready, waits for the go-ahead on stdin, then connects once.
+		fmt.Println("ready")
+		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		fmt.Print(connectWhileDeleting(os.Getenv("JKD_WIN_TEST_HOME"), os.Getenv("JKD_WIN_TEST_FILE")))
 		os.Exit(0)
 	case "dial-unix":
 		c, err := net.Dial("unix", os.Getenv("JKD_WIN_TEST_SOCKET"))
@@ -400,4 +409,155 @@ func stopDaemonAtCleanup(t *testing.T, home string) {
 			t.Errorf("jkd (pid %d) still runs 10s after it was asked to stop (%v)", pid, err)
 		}
 	})
+}
+
+// holdDeleting puts path in the middle of its deletion until the returned func is called: marked
+// for deletion (FileDispositionInfo, not the POSIX kind) while another handle keeps it open, so
+// its name stays and every open of it is denied, as when an antivirus scan or another reader
+// holds a file a daemon removes.
+func holdDeleting(t *testing.T, path string) (release func()) {
+	t.Helper()
+	held, err := osfile.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.DELETE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		held.Close()
+		t.Fatal(err)
+	}
+	del := uint32(1) // FILE_DISPOSITION_INFO.DeleteFile
+	err = windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, (*byte)(unsafe.Pointer(&del)), 4)
+	windows.CloseHandle(h)
+	if err != nil {
+		held.Close()
+		t.Fatal(err)
+	}
+	if f, err := osfile.Open(path); err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		if f != nil {
+			f.Close()
+		}
+		held.Close()
+		t.Fatalf("open of a file being deleted: %v, want Access is denied", err)
+	}
+	return func() { held.Close() }
+}
+
+// connectWhileDeleting connects to home's daemon once and says what it came to, and whether file
+// (one being deleted when it began) was gone by then.
+func connectWhileDeleting(home, file string) string {
+	got := classifyConnect(Connect(context.Background(), home, transportTCP))
+	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+		return got + "; gone"
+	}
+	return got + "; still being deleted"
+}
+
+// classifyConnect names what a connection attempt came to.
+func classifyConnect(c net.Conn, err error) string {
+	switch {
+	case err == nil:
+		c.Close()
+		return "connected"
+	case errors.Is(err, errNoAnswer):
+		return "no answer"
+	case errors.Is(err, ErrRefused):
+		return "refused: " + err.Error()
+	}
+	return "failed: " + err.Error()
+}
+
+// A daemon file in the middle of its deletion (a jkd starting or stopping removes its endpoint and
+// token; another handle keeps the file's name a moment longer) is waited out, not taken for an
+// answer: the client found "Access is denied" and failed, or took the unreadable token for an
+// elevated jkd's and refused to use a daemon that runs unelevated. Once the file is gone the
+// client reports no daemon, as it does for a missing file, and Dial goes on to spawn or wait.
+func TestDaemonFileBeingDeletedIsWaitedOut(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file func(DaemonPaths) string
+	}{
+		{"endpoint", func(p DaemonPaths) string { return p.Endpoint }},
+		{"token", func(p DaemonPaths) string { return p.Token }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			ln, err := Listen(ListenOptions{Home: home, Transport: transportTCP})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() {
+				for {
+					c, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					c.Close()
+				}
+			}()
+			file := tc.file(Paths(home))
+			release := holdDeleting(t, file)
+			const hold = 60 * time.Millisecond
+			// An elevated session's client runs unelevated (an unreadable token is what an
+			// elevated jkd leaves it), an unelevated session's in the test.
+			var got string
+			if osfile.IsElevated() {
+				got = runHeldHelper(t, home, file, hold, release)
+			} else {
+				done := make(chan string, 1)
+				go func() { done <- connectWhileDeleting(home, file) }()
+				time.Sleep(hold)
+				release()
+				got = <-done
+			}
+			if got != "no answer; gone" {
+				t.Fatalf("connect while the %s was being deleted: %s, want no answer once it is gone", tc.name, got)
+			}
+		})
+	}
+}
+
+// runHeldHelper runs the "rawconnect" helper unelevated, lets it connect, releases the held file
+// after hold, and returns what the helper's connection came to.
+func runHeldHelper(t *testing.T, home, file string, hold time.Duration, release func()) string {
+	t.Helper()
+	tok, err := osfile.DeElevatedToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tok.Close()
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), winHelperEnv+"=rawconnect", "JKD_WIN_TEST_HOME="+home, "JKD_WIN_TEST_FILE="+file)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok)}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(stdout)
+	if line, err := r.ReadString('\n'); err != nil || strings.TrimSpace(line) != "ready" {
+		t.Fatalf("helper: %q, %v", line, err)
+	}
+	if _, err := stdin.Write([]byte("go\n")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(hold)
+	release()
+	out, _ := io.ReadAll(r)
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("helper: %v (%s)", err, out)
+	}
+	return string(out)
 }

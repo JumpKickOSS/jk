@@ -103,6 +103,24 @@ func ownedByMe(path string) error {
 	return nil
 }
 
+// openDaemonFile opens a daemon file for reading; a link in its place is refused (ELOOP), as
+// another user's would be.
+func openDaemonFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+}
+
+// openedByMe fails unless this user owns the file f is open on.
+func openedByMe(f *os.File) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%s belongs to another user", f.Name())
+	}
+	return nil
+}
+
 // restrictSocket makes a bound socket file owner-only.
 func restrictSocket(path string) error { return os.Chmod(path, 0o600) }
 
@@ -130,3 +148,9 @@ func elevatedDaemonError(DaemonPaths, string, error) error { return nil }
 
 // elevatedTransport is nil on POSIX: every transport is open to the same uid alike.
 func elevatedTransport(string) error { return nil }
+
+// deleting is false: a Unix file goes from its directory at once when it is removed.
+func deleting(error) bool { return false }
+
+// isReset reports whether err is the peer resetting the connection.
+func isReset(err error) bool { return errors.Is(err, syscall.ECONNRESET) }
