@@ -127,22 +127,29 @@ func TestDaemonReapedWhenTestBinaryDies(t *testing.T) {
 // sandboxed gate's suites beside a run outside it) names some other process or none, and the live
 // run's daemons were all stopped. A registry whose lock is held is left alone; one whose lock is
 // free or gone is reaped and removed with its lock.
+//
+// Each registry's file is closed before the sweep: an ended or killed run holds no handle on it,
+// and Windows refuses to delete a file a handle holds open, so a handle left open here would keep
+// a dead run's registry whatever the sweep did, and keep a live one's whatever it did wrong. The
+// live run is known by its lock alone.
 func TestSweepJudgesARunByItsLock(t *testing.T) {
 	dir := t.TempDir()
-	_, live, release, err := createRegistry(dir)
-	if err != nil {
-		t.Fatal(err)
+	run := func() (path string, release func()) {
+		t.Helper()
+		f, path, release, err := createRegistry(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return path, release
 	}
+	live, release := run()
 	defer release()
-	_, gone, releaseGone, err := createRegistry(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	gone, releaseGone := run()
 	releaseGone() // its lock file removed: a run that ended
-	_, free, releaseFree, err := createRegistry(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	free, releaseFree := run()
 	releaseFree()
 	write(t, lockOf(free), "") // its lock file kept but free: a run that was killed
 
