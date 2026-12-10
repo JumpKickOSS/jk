@@ -150,7 +150,7 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 		return out, nil
 	}
 	out.State = "ready"
-	out.Files, out.Nodes, out.Edges, out.PartialFiles = st.Files, st.Nodes, st.Edges, st.PartialFiles
+	out.Files, out.Nodes, out.Edges, out.PartialFiles, out.OutlineFiles = st.Files, st.Nodes, st.Edges, st.PartialFiles, st.OutlineFiles
 	out.IndexedAt, out.IndexMs = ms(st.IndexedAt), st.IndexWall.Milliseconds()
 	out.RefreshedAt, out.RefreshMs = ms(st.RefreshedAt), st.RefreshWall.Milliseconds()
 	out.SnapshotPath = st.Snapshot
@@ -175,7 +175,7 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 		}
 		out.Members = append(out.Members, ms)
 	}
-	out.SyntacticFiles = max(0, out.Files-out.ExactFiles)
+	out.SyntacticFiles = max(0, out.Files-out.ExactFiles-out.OutlineFiles)
 	out.Tier = statusTier(st)
 	if st.Extracted > 0 || st.CacheHits > 0 {
 		notes = append(notes, fmt.Sprintf("this daemon parsed %d files and read %d from the cache", st.Extracted, st.CacheHits))

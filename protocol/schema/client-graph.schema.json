@@ -111,6 +111,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "Code files no build compiles (outside every source root of their member), read by a parser only; counted in files, not in syntactic, and no bar to a complete answer."
+        },
+        "outline": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Files the answer rests on that only the outline tier read (declarations and structure with line ranges, read by a file format's scanner, no references); counted in files."
         }
       },
       "required": [
@@ -271,9 +276,10 @@
           "enum": [
             "exact",
             "mixed",
-            "syntactic"
+            "syntactic",
+            "outline"
           ],
-          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic or outline facts: changed since the last exact pass, a pass failed, or no code), syntactic (no exact facts: none landed yet, or no pack offers them), outline (every file the answer rests on was read by a file format's scanner only: declarations and structure, no references)."
         },
         "passes": {
           "type": "array",
@@ -378,9 +384,10 @@
           "enum": [
             "exact",
             "mixed",
-            "syntactic"
+            "syntactic",
+            "outline"
           ],
-          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic or outline facts: changed since the last exact pass, a pass failed, or no code), syntactic (no exact facts: none landed yet, or no pack offers them), outline (every file the answer rests on was read by a file format's scanner only: declarations and structure, no references)."
         },
         "passes": {
           "type": "array",
@@ -499,9 +506,10 @@
           "enum": [
             "exact",
             "mixed",
-            "syntactic"
+            "syntactic",
+            "outline"
           ],
-          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic or outline facts: changed since the last exact pass, a pass failed, or no code), syntactic (no exact facts: none landed yet, or no pack offers them), outline (every file the answer rests on was read by a file format's scanner only: declarations and structure, no references)."
         },
         "passes": {
           "type": "array",
@@ -644,9 +652,10 @@
           "enum": [
             "exact",
             "mixed",
-            "syntactic"
+            "syntactic",
+            "outline"
           ],
-          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic or outline facts: changed since the last exact pass, a pass failed, or no code), syntactic (no exact facts: none landed yet, or no pack offers them), outline (every file the answer rests on was read by a file format's scanner only: declarations and structure, no references)."
         },
         "passes": {
           "type": "array",
@@ -750,6 +759,11 @@
         "syntacticFiles": {
           "type": "integer",
           "minimum": 0
+        },
+        "outlineFiles": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Read by the outline tier only (a file format's scanner: declarations and structure, no references); not in syntacticFiles."
         },
         "partialFiles": {
           "type": "integer",

@@ -43,6 +43,10 @@ type GraphCoverage struct {
 	// named: resources that are source text), read by a parser only and never to be exact.
 	// Counted in Files, not in Syntactic: they do not keep an answer from being complete.
 	NoBuild int `json:"noBuild,omitempty"`
+	// Outline files are those the answer rests on that only the outline tier read (declarations
+	// and structure with line ranges, read by a file format's scanner, no references). Counted in
+	// Files.
+	Outline int `json:"outline,omitempty"`
 }
 
 // GraphTally counts the edges an answer rests on by grade.
@@ -70,8 +74,10 @@ type GraphPass struct {
 // GraphAnswerTier is what every graph question's answer says about the facts it rests on.
 type GraphAnswerTier struct {
 	// Tier: exact (type-checked facts for the current content of every member with an exact
-	// tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or
-	// a pass failed) or syntactic (no exact facts: none landed yet, or no pack offers them).
+	// tier), mixed (some files answer from syntactic or outline facts: changed since the last
+	// exact pass, a pass failed, or no code), syntactic (no exact facts: none landed yet, or no
+	// pack offers them) or outline (every file the answer rests on was read by a file format's
+	// scanner only: declarations and structure, no references).
 	Tier string `json:"tier,omitempty"`
 	// Passes are the exact passes pending, with their progress.
 	Passes []GraphPass `json:"passes,omitempty"`
@@ -256,20 +262,23 @@ type GraphMemberStatus struct {
 type GraphStatusResult struct {
 	Workspace string `json:"workspace"`
 	// State: none (never indexed), ready.
-	State          string              `json:"state"`
-	Files          int                 `json:"files,omitempty"`
-	ExactFiles     int                 `json:"exactFiles,omitempty"`
-	SyntacticFiles int                 `json:"syntacticFiles,omitempty"`
-	PartialFiles   int                 `json:"partialFiles,omitempty"`
-	Nodes          int                 `json:"nodes,omitempty"`
-	Edges          int                 `json:"edges,omitempty"`
-	Members        []GraphMemberStatus `json:"members,omitempty"`
-	IndexedAt      int64               `json:"indexedAt,omitempty"`
-	RefreshedAt    int64               `json:"refreshedAt,omitempty"`
-	IndexMs        int64               `json:"indexMs,omitempty"`
-	RefreshMs      int64               `json:"refreshMs,omitempty"`
-	SnapshotPath   string              `json:"snapshotPath,omitempty"`
-	Note           string              `json:"note,omitempty"`
+	State          string `json:"state"`
+	Files          int    `json:"files,omitempty"`
+	ExactFiles     int    `json:"exactFiles,omitempty"`
+	SyntacticFiles int    `json:"syntacticFiles,omitempty"`
+	// OutlineFiles were read by the outline tier only (a file format's scanner: declarations and
+	// structure, no references); not in SyntacticFiles.
+	OutlineFiles int                 `json:"outlineFiles,omitempty"`
+	PartialFiles int                 `json:"partialFiles,omitempty"`
+	Nodes        int                 `json:"nodes,omitempty"`
+	Edges        int                 `json:"edges,omitempty"`
+	Members      []GraphMemberStatus `json:"members,omitempty"`
+	IndexedAt    int64               `json:"indexedAt,omitempty"`
+	RefreshedAt  int64               `json:"refreshedAt,omitempty"`
+	IndexMs      int64               `json:"indexMs,omitempty"`
+	RefreshMs    int64               `json:"refreshMs,omitempty"`
+	SnapshotPath string              `json:"snapshotPath,omitempty"`
+	Note         string              `json:"note,omitempty"`
 	// Tier is what a question would be answered from now (see GraphAnswerTier); absent before
 	// the first index.
 	Tier string `json:"tier,omitempty"`

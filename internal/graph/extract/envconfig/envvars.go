@@ -1,7 +1,9 @@
 // Package envconfig holds the anchor extractors for environment variables
 // and configuration files: where files set a variable or a key and where they
-// read it. They are the syntactic tier's regex scanners, ported from the Java
-// implementation (EnvVars, ConfigExtractors) with their test cases.
+// read it. They are regex scanners of files that are no code, so of the outline
+// tier (beside the file formats' outline extractors, which read the same files
+// for their structure), ported from the Java implementation (EnvVars,
+// ConfigExtractors) with their test cases.
 //
 // Only names enter a fragment: no value of a variable or key is ever kept.
 //
@@ -71,7 +73,7 @@ type extractor struct {
 
 func (x extractor) Name() string     { return x.name }
 func (x extractor) Version() string  { return Version }
-func (x extractor) Tier() graph.Tier { return graph.Syntactic }
+func (x extractor) Tier() graph.Tier { return graph.Outline }
 func (x extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 	b := graph.NewBuilder(x, p, src, x.kind)
 	x.run(b, splitLines(string(src)))

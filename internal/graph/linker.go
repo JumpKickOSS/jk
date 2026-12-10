@@ -197,12 +197,25 @@ type fileState struct {
 	order      uint32 // [File.Order]
 	gaps       uint32 // [File.Gaps], encoded by encodeGaps
 	exact      bool   // a current exact fragment covers it
+	outline    bool   // every fragment it merges is of the outline tier
 	partial    bool
 	single     unitKey // the one fragment these facts are, verbatim; unit "" when merged
 	stale      []string
 
 	nFacts, nTypes, nMembers int32 // declarations, references and anchors; edges of each phase
 	facts, types, members    blobRef
+}
+
+// tier is the file's: exact when a current exact fragment covers it, outline when every
+// fragment it merges is of the outline tier, else syntactic.
+func (fs *fileState) tier() Tier {
+	switch {
+	case fs.exact:
+		return Exact
+	case fs.outline:
+		return Outline
+	}
+	return Syntactic
 }
 
 type pspan [4]uint32
@@ -502,12 +515,12 @@ func sortEntries(es []unitEntry) {
 	})
 }
 
-// usedEntries is the entries whose facts a file merges: every syntactic one
-// and every exact one read from the syntactic one's contents.
+// usedEntries is the entries whose facts a file merges: every syntactic and
+// outline one and every exact one read from their contents.
 func usedEntries(es []unitEntry) []unitEntry {
 	digest := ""
 	for _, e := range es {
-		if e.key.tier == Syntactic && digest == "" {
+		if e.key.tier != Exact && digest == "" {
 			digest = e.digest
 		}
 	}
@@ -600,7 +613,11 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 		}
 	}
 	kind, order, gaps := "", "", ""
+	fs.outline = len(used) > 0
 	for _, e := range used {
+		if e.key.tier != Outline {
+			fs.outline = false
+		}
 		if kind == "" {
 			kind = e.kind
 		}
@@ -670,7 +687,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 					if len(remap) > 0 {
 						d.Symbol, d.Parent = re(d.Symbol), re(d.Parent)
 					}
-					c.decl(d, Syntactic)
+					c.decl(d, f.Tier)
 				}
 			}
 			for _, r := range f.Refs {
@@ -678,7 +695,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 					if len(remap) > 0 {
 						r.From, r.To = re(r.From), re(r.To)
 					}
-					c.ref(r, Syntactic)
+					c.ref(r, f.Tier)
 				}
 			}
 			for _, m := range f.Mentions {
@@ -686,7 +703,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 					if len(remap) > 0 {
 						m.From = re(m.From)
 					}
-					c.mention(m, Syntactic)
+					c.mention(m, f.Tier)
 				}
 			}
 			for _, a := range f.Anchors {
@@ -695,7 +712,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 				}
 				if a.File == i && !seenAnchor[a] {
 					seenAnchor[a] = true
-					c.anchor(a, Syntactic)
+					c.anchor(a, f.Tier)
 				}
 			}
 		}
@@ -746,7 +763,11 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 		}
 	}
 	remap := map[string]string{}
-	var synDecls []Decl
+	type tiered struct {
+		d Decl
+		t Tier
+	}
+	var synDecls []tiered
 	for _, f := range syn {
 		i := fileIndex(f, ps)
 		for _, d := range f.Decls {
@@ -757,7 +778,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 				remap[d.Symbol] = s
 				continue
 			}
-			synDecls = append(synDecls, d)
+			synDecls = append(synDecls, tiered{d, f.Tier})
 		}
 	}
 	re := func(s string) string {
@@ -771,9 +792,9 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 	for i := range c.ff.decls {
 		c.ff.decls[i].parent = l.strs.id(c.local(re(c.unlocal(c.ff.decls[i].parent))))
 	}
-	for _, d := range synDecls {
-		d.Parent = re(d.Parent)
-		c.decl(d, Syntactic)
+	for _, td := range synDecls {
+		td.d.Parent = re(td.d.Parent)
+		c.decl(td.d, td.t)
 	}
 	superseded := func(sp Span) bool { return sp.Start.Col > 0 && exOcc[sp.Start] }
 	for _, f := range syn {
@@ -781,13 +802,13 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 		for _, r := range f.Refs {
 			if r.File == i && !superseded(r.Span) {
 				r.From, r.To = re(r.From), re(r.To)
-				c.ref(r, Syntactic)
+				c.ref(r, f.Tier)
 			}
 		}
 		for _, m := range f.Mentions {
 			if m.File == i && !superseded(m.Span) {
 				m.From = re(m.From)
-				c.mention(m, Syntactic)
+				c.mention(m, f.Tier)
 			}
 		}
 		for _, a := range f.Anchors {
@@ -795,7 +816,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 				a.From = re(a.From)
 				if !seenAnchor[a] {
 					seenAnchor[a] = true
-					c.anchor(a, Syntactic)
+					c.anchor(a, f.Tier)
 				}
 			}
 		}

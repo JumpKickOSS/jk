@@ -63,10 +63,12 @@ func isCompiledOnly(x graph.Extractor) bool {
 	return ok
 }
 
-// readsCode reports whether an extractor reads file p (not only its digest).
+// readsCode reports whether an extractor of code reads file p (not only its digest): one of the
+// syntactic tier. A file format's extractor (the outline tier) reads no code: a file only it
+// would read does not count against an answer about code.
 func (st *wsState) readsCode(p string) bool {
 	return slices.ContainsFunc(st.reg.For(p), func(x graph.Extractor) bool {
 		_, only := x.(compiledOnly)
-		return !only
+		return !only && x.Tier() == graph.Syntactic
 	})
 }

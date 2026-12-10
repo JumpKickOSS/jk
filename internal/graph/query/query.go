@@ -39,7 +39,9 @@ const FileKindCode = "code"
 // only a parser read, a sample of the files nothing read, and what kind of answer it is.
 type gaps struct {
 	syntactic []string
-	unread    []graph.UnreadFile
+	// outline is a sample of the files only the outline tier read.
+	outline []string
+	unread  []graph.UnreadFile
 	// anchors: the answer is about anchors, which are matched by their literal names in the
 	// files an extractor reads; scripts, computed names and unread kinds of files never are.
 	anchors bool
@@ -200,6 +202,47 @@ func (gp *gaps) noBuildLine(c graph.Coverage) string {
 	}
 	return s
 }
+
+// whyOutline is why an answer about uses did not search a file only the outline tier read.
+const whyOutline = "read at the outline tier only, which records no references"
+
+// addOutlineUnsearched counts, for an answer about uses, the files only the outline tier read as
+// not searched: that tier records declarations and anchors, never a use of a symbol.
+func (gp *gaps) addOutlineUnsearched(c *graph.Coverage, g *graph.Graph) {
+	for _, p := range outlineFilesOf(g) {
+		gp.unsearchedFile(c, p, whyOutline)
+	}
+}
+
+// outlineFile counts a file only the outline tier read among those an answer rests on.
+func (gp *gaps) outlineFile(c *graph.Coverage, p string, partial bool) {
+	c.Files++
+	c.Outline++
+	if partial {
+		c.Partial++
+	}
+	if len(gp.outline) < sample {
+		gp.outline = append(gp.outline, p)
+	}
+}
+
+// outlineFilesOf is the files of g only the outline tier read, in path order, computed once per
+// graph's contents.
+func outlineFilesOf(g *graph.Graph) []string {
+	return g.Memo(outlineFilesKey, func() any {
+		var out []string
+		g.FileSummaries(func(f graph.FileSummary) bool {
+			if f.Tier == graph.Outline {
+				out = append(out, strings.Clone(f.Path))
+			}
+			return true
+		})
+		slices.Sort(out)
+		return out
+	}).([]string)
+}
+
+const outlineFilesKey = "query.outlineFiles"
 
 // unsearchedLine says how many files the answer did not search and why: by reason, the
 // commonest first, each with its files when there are at most two, else their commonest
@@ -447,20 +490,24 @@ func schemesOf(ns []graph.Node) []string {
 	return out
 }
 
-// coverageOf is the coverage of the code files among paths. Other files
-// (configuration, documents) have no type checker: their facts are read from
-// definition syntax, declared at best, and do not count against coverage. A
-// path the walk skipped counts as unread.
+// coverageOf is the coverage of the code files among paths, and of the files
+// among them only the outline tier read (counted as [graph.Coverage.Outline]).
+// Other files (configuration a syntactic scanner reads) have no type checker:
+// their facts are read from definition syntax, declared at best, and do not
+// count against coverage. A path the walk skipped counts as unread.
 func coverageOf(g *graph.Graph, paths []string) (graph.Coverage, gaps) {
 	var c graph.Coverage
 	var gp gaps
 	paths = compact(paths)
 	for _, p := range paths {
 		n, ok := g.Node(graph.FileID(p))
-		if !ok || n.Kind != FileKindCode {
-			continue
+		switch {
+		case !ok:
+		case n.Kind == FileKindCode:
+			gp.count(&c, g, p, n.Tier, n.Partial)
+		case n.Tier == graph.Outline:
+			gp.outlineFile(&c, p, n.Partial)
 		}
-		gp.count(&c, g, p, n.Tier, n.Partial)
 	}
 	for _, u := range g.Unread() {
 		if _, ok := slices.BinarySearch(paths, u.Path); ok && !u.Unsearched {
@@ -545,6 +592,17 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		if gp.dispatch {
 			why = append(why, "interface calls need type-checked facts")
 		}
+	}
+	if c.Outline > 0 {
+		s := fmt.Sprintf("%d of %d files %s only outline facts (declarations and structure with line ranges, read by a file format's scanner, no references)",
+			c.Outline, c.Files, map[bool]string{true: "has", false: "have"}[c.Outline == 1])
+		if len(gp.outline) > 0 && c.Outline < c.Files {
+			s += ": " + strings.Join(gp.outline, ", ")
+			if c.Outline > len(gp.outline) {
+				s += ", …"
+			}
+		}
+		why = append(why, s)
 	}
 	if c.Partial > 0 {
 		why = append(why, fmt.Sprintf("%s %s not read whole (a parse stopped early, a statement was not followed, or the type checker reported problems there)", count(c.Partial, "file"), map[bool]string{true: "was", false: "were"}[c.Partial == 1]))
@@ -945,6 +1003,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		}
 	} else {
 		r.Coverage, r.gaps = scopedCoverage(g, r.Targets, schemesOf(r.Targets)...)
+		r.gaps.addOutlineUnsearched(&r.Coverage, g)
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
 	}
 	r.gaps.countMarked(g, r.Sites)
@@ -1351,6 +1410,13 @@ func find(g *graph.Graph, pattern string, given []graph.Node, kinds []graph.Decl
 		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Span.Line(), b.Span.Line()), strings.Compare(a.ID, b.ID))
 	})
 	r.Coverage, r.gaps = codeCoverage(g)
+	seen := map[string]bool{}
+	for _, d := range r.Decls {
+		if d.Tier == graph.Outline && !seen[d.File] {
+			seen[d.File] = true
+			r.gaps.outlineFile(&r.Coverage, d.File, false)
+		}
+	}
 	r.Complete = r.Tally.CompleteOver(r.Coverage)
 	return r
 }
@@ -1908,6 +1974,9 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 	for _, s := range r.Seeds {
 		r.gaps.anchors = r.gaps.anchors || s.Type == graph.AnchorNode
 		r.gaps.dispatch = r.gaps.dispatch || s.Kind == graph.KindMethod
+	}
+	if !r.gaps.anchors {
+		r.gaps.addOutlineUnsearched(&r.Coverage, g)
 	}
 	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.anchors && r.Tally.CompleteOver(r.Coverage)
 	return r

@@ -506,10 +506,7 @@ func (l *Linker) nodeNow(rd *factReader, id string) (Node, bool) {
 		if !ok || fs == nil {
 			return Node{}, false
 		}
-		tier := Syntactic
-		if fs.exact {
-			tier = Exact
-		}
+		tier := fs.tier()
 		v := l.strs.view()
 		return Node{ID: id, Type: FileNode, Name: path.Base(p), Kind: DeclKind(v.keep(fs.kind)), File: p,
 			Signature: v.keep(fs.order), Doc: v.keep(fs.gaps), Tier: tier, Partial: fs.partial || fs.gaps != 0}, true

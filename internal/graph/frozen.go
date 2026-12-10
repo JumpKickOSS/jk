@@ -550,7 +550,7 @@ func (l *Linker) encodeMeta(files map[uint32]*fileState) []byte {
 		e.id(fs.kind)
 		e.id(fs.order)
 		e.id(fs.gaps)
-		e.byte1(b2u(fs.exact) | b2u(fs.partial)<<1)
+		e.byte1(b2u(fs.exact) | b2u(fs.partial)<<1 | b2u(fs.outline)<<2)
 		str(fs.single.unit)
 		e.byte1(byte(fs.single.tier))
 		e.u(uint64(len(fs.stale)))
@@ -630,7 +630,7 @@ func (l *Linker) decodeMeta(b []byte, g *blobGen) error {
 	for n := d.count(); n > 0 && !d.err; n-- {
 		fs := &fileState{path: d.id(), kind: d.id(), order: d.id(), gaps: d.id()}
 		flags := d.byte1()
-		fs.exact, fs.partial = flags&1 != 0, flags&2 != 0
+		fs.exact, fs.partial, fs.outline = flags&1 != 0, flags&2 != 0, flags&4 != 0
 		fs.single = unitKey{unit: str(), tier: Tier(d.byte1())}
 		if k := d.count(); k > 0 {
 			fs.stale = make([]string, k)

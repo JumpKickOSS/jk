@@ -107,26 +107,37 @@ func (t Tally) Grounded() bool { return t[Inferred] == 0 && t[Ambiguous] == 0 }
 // NoBuild counts the code files no build compiles ([Graph.NoBuild]: outside every source root
 // their member's pack named, a resource that is source text): in Files, read by a parser only,
 // and final, so not in Syntactic or Partial and not against [Coverage.Exact].
+//
+// Outline counts the files the answer rests on that only the outline tier read ([Outline]:
+// declarations and structure with line ranges, no references): in Files and against
+// [Coverage.Exact], since no type checker read them. An answer about uses does not rest on them
+// (they hold none it could see): it counts them as Unsearched.
 type Coverage struct {
 	Files, Syntactic, Partial, Unread int
 	Unsearched                        int
 	NoBuild                           int
+	Outline                           int
 }
 
 // Exact reports whether every involved file had exact-tier facts and was read
 // to its end.
-func (c Coverage) Exact() bool { return c.Syntactic == 0 && c.Partial == 0 && c.Unread == 0 }
+func (c Coverage) Exact() bool {
+	return c.Syntactic == 0 && c.Partial == 0 && c.Unread == 0 && c.Outline == 0
+}
 
 // Tier is the tier an answer over this coverage rests on: "exact" when every
-// file it depends on has exact facts read whole, "syntactic" when none has, else
+// file it depends on has exact facts read whole, "syntactic" when none has and
+// a parser read them, "outline" when only the outline tier read every one, else
 // "mixed"; "" when it depends on no file.
 func (c Coverage) Tier() string {
 	switch {
 	case c.Files == 0:
 		return ""
+	case c.Outline == c.Files:
+		return "outline"
 	case c.Exact():
 		return "exact"
-	case c.Syntactic+c.Unread >= c.Files:
+	case c.Outline == 0 && c.Syntactic+c.Unread >= c.Files:
 		return "syntactic"
 	}
 	return "mixed"
@@ -158,6 +169,11 @@ const (
 	// code compiles. For a file they supersede the syntactic facts of the same
 	// symbols and occurrences.
 	Exact
+	// Outline facts come from a file format's scanner, below Syntactic: the
+	// declarations and structure of a file that is no code (a manifest, a
+	// workflow, a document) with their line ranges, and the anchors it names;
+	// never a reference to a symbol. Tiers are compared by name, never by value.
+	Outline
 )
 
 func (t Tier) String() string {
@@ -166,12 +182,14 @@ func (t Tier) String() string {
 		return "syntactic"
 	case Exact:
 		return "exact"
+	case Outline:
+		return "outline"
 	}
 	return fmt.Sprintf("Tier(%d)", uint8(t))
 }
 
 // DefaultGrade is the grade of a reference whose target the extractor named
-// itself: bound for the exact tier, declared for the syntactic one.
+// itself: bound for the exact tier, declared for the syntactic and outline ones.
 func (t Tier) DefaultGrade() Grade {
 	if t == Exact {
 		return Bound
@@ -186,12 +204,14 @@ func ParseTier(s string) (Tier, error) {
 		return Syntactic, nil
 	case "exact":
 		return Exact, nil
+	case "outline":
+		return Outline, nil
 	}
 	return 0, fmt.Errorf("unknown tier %q", s)
 }
 
 func (t Tier) MarshalJSON() ([]byte, error) {
-	if t != Syntactic && t != Exact {
+	if t != Syntactic && t != Exact && t != Outline {
 		return nil, fmt.Errorf("cannot encode %v", t)
 	}
 	return json.Marshal(t.String())

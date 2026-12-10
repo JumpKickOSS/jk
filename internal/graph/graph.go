@@ -32,7 +32,8 @@ type Node struct {
 	Parent string
 	// Tier is the tier of a symbol's winning declaration (0 for a symbol no
 	// workspace file declares); for a file, Exact when a current exact-tier
-	// fragment covers it, else Syntactic.
+	// fragment covers it, Outline when only outline-tier fragments do, else
+	// Syntactic.
 	Tier Tier
 	// Partial marks a file whose extractor stopped before reading all of it.
 	Partial bool

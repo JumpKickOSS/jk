@@ -505,7 +505,7 @@ func exactTierCase(t *testing.T, typed bool) {
 	if !ok || hello.Tier != graph.Exact {
 		t.Fatalf("Hello %+v: exact facts did not supersede syntactic ones", hello)
 	}
-	if fileTier(t, v.Graph, "a.go") != graph.Exact || fileTier(t, v.Graph, "config.yml") != graph.Syntactic {
+	if fileTier(t, v.Graph, "a.go") != graph.Exact || fileTier(t, v.Graph, "config.yml") != graph.Outline {
 		t.Error("file tiers")
 	}
 	st := mustStatus(t, s, root)

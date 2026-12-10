@@ -75,10 +75,7 @@ func (b *gbuild) fileFacts(fs *fileState, ff *fileFacts, res [2]*fileRes, declar
 	str := b.base.at
 	p := str(fs.path)
 	fid := b.intern(FileID(p))
-	tier := Syntactic
-	if fs.exact {
-		tier = Exact
-	}
+	tier := fs.tier()
 	fn := b.node(fid, b.intern(path.Base(p)), fs.kind, FileNode, fid)
 	// A file node's signature is its order in a series, its doc the gaps its extractor left.
 	fn.Sig, fn.Doc = fs.order, fs.gaps

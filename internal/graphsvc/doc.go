@@ -212,8 +212,9 @@
 //
 // # Units
 //
-// The linker's units are per file and per extractor: "syn:<extractor>:<path>" and
-// "exact:<pack>:<path>". Syntactic extractors name fragments by path, so two extractors
+// The linker's units are per file and per extractor: "syn:<extractor>:<path>",
+// "outline:<extractor>:<path>" and "exact:<pack>:<path>"; the prefix names the unit's tier
+// (unitTier). Syntactic and outline extractors name fragments by path, so two extractors
 // claiming one file would otherwise replace each other; exact fragments come per compilation
 // unit and are split so that one file's refresh replaces only its facts.
 package graphsvc

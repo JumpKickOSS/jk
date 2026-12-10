@@ -372,7 +372,7 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 	if r.State == "none" {
 		row("State", "not indexed yet: --refresh or any graph question indexes it")
 	} else {
-		row("Files", strconv.Itoa(r.Files)+" ("+strconv.Itoa(r.ExactFiles)+" with exact facts, "+strconv.Itoa(r.SyntacticFiles)+" syntactic only, "+strconv.Itoa(r.PartialFiles)+" partial)")
+		row("Files", strconv.Itoa(r.Files)+" ("+strconv.Itoa(r.ExactFiles)+" with exact facts, "+strconv.Itoa(r.SyntacticFiles)+" syntactic only, "+strconv.Itoa(r.OutlineFiles)+" outline only, "+strconv.Itoa(r.PartialFiles)+" partial)")
 		row("Graph", strconv.Itoa(r.Nodes)+" nodes, "+strconv.Itoa(r.Edges)+" edges")
 		if r.Tier != "" {
 			row("Tier", r.Tier)

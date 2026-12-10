@@ -336,8 +336,26 @@ func newState(s *Service, root string) *wsState {
 		started: map[string]time.Time{}, passes: map[string]int{}, rawSeen: map[string]map[[32]byte][]string{}, idle: idle, walked: -1}
 }
 
-func synUnit(extractor, path string) string { return "syn:" + extractor + ":" + path }
-func exactUnit(pack, path string) string    { return "exact:" + pack + ":" + path }
+// synUnit is the unit of extractor x's fragment of path: "outline:" for the outline tier, else
+// "syn:"; exactUnit a pack's exact fragment's.
+func synUnit(x graph.Extractor, path string) string {
+	if x.Tier() == graph.Outline {
+		return "outline:" + x.Name() + ":" + path
+	}
+	return "syn:" + x.Name() + ":" + path
+}
+func exactUnit(pack, path string) string { return "exact:" + pack + ":" + path }
+
+// unitTier is the tier of a unit's fragment, by its name's prefix.
+func unitTier(unit string) graph.Tier {
+	switch {
+	case strings.HasPrefix(unit, "exact:"):
+		return graph.Exact
+	case strings.HasPrefix(unit, "outline:"):
+		return graph.Outline
+	}
+	return graph.Syntactic
+}
 
 // load reads the table and snapshot of an earlier process, if any.
 func (st *wsState) load() {
@@ -888,7 +906,7 @@ func (st *wsState) readOne(reg *graph.Registry, j job) result {
 	r.changed = true
 	for _, x := range xs {
 		key := graph.CacheKey(x, j.path, r.digest)
-		ref := fragRef{Unit: synUnit(x.Name(), j.path), Key: key}
+		ref := fragRef{Unit: synUnit(x, j.path), Key: key}
 		if j.exact != "" && j.exact == r.digest && skipForExact(x) {
 			ref.Skipped = true
 			r.refs, r.frags = append(r.refs, ref), append(r.frags, nil)
@@ -944,14 +962,14 @@ func (st *wsState) replaceSyntactic(rec *fileRec, r result) {
 	}
 	for _, old := range rec.Syn {
 		if !keep[old.Unit] {
-			st.linker.Remove(old.Unit, graph.Syntactic)
+			st.linker.Remove(old.Unit, unitTier(old.Unit))
 			delete(st.units, old.Unit)
 		}
 	}
 	for i, ref := range r.refs {
 		f := r.frags[i]
 		if f == nil {
-			st.linker.Remove(ref.Unit, graph.Syntactic)
+			st.linker.Remove(ref.Unit, unitTier(ref.Unit))
 			delete(st.units, ref.Unit)
 			continue
 		}
@@ -1006,7 +1024,7 @@ func (st *wsState) removeFile(p string) {
 		return
 	}
 	for _, r := range rec.Syn {
-		st.linker.Remove(r.Unit, graph.Syntactic)
+		st.linker.Remove(r.Unit, unitTier(r.Unit))
 		delete(st.units, r.Unit)
 	}
 	for _, r := range rec.Exact {
@@ -1198,12 +1216,6 @@ func (st *wsState) thaw() *graph.Linker {
 	}
 	l.SetKey(st.root)
 	st.spill(l)
-	tier := func(unit string) graph.Tier {
-		if strings.HasPrefix(unit, "exact:") {
-			return graph.Exact
-		}
-		return graph.Syntactic
-	}
 	gone := make([]string, 0)
 	for unit := range then {
 		if _, ok := st.units[unit]; !ok {
@@ -1212,7 +1224,7 @@ func (st *wsState) thaw() *graph.Linker {
 	}
 	slices.Sort(gone)
 	for _, unit := range gone {
-		if err := l.RemoveUnit(unit, tier(unit)); err != nil {
+		if err := l.RemoveUnit(unit, unitTier(unit)); err != nil {
 			return nil
 		}
 	}
@@ -1224,7 +1236,7 @@ func (st *wsState) thaw() *graph.Linker {
 	}
 	slices.Sort(changed)
 	for _, unit := range changed {
-		f, err := st.loadUnit(unit, tier(unit))
+		f, err := st.loadUnit(unit, unitTier(unit))
 		if err != nil || l.Put(f) != nil {
 			return nil
 		}
@@ -1766,6 +1778,15 @@ func askAgain(passes []PassProgress) time.Duration {
 // tierLine is the answer's tier in one sentence, with how far a pending exact pass is and when to
 // ask again. exactTier: some member has a pack that offers the exact tier. own: every exact
 // pass has landed, so what keeps the answer from exact is in its own files.
+// outlineTierLine is the tier line of an answer resting on files only the outline tier read.
+func outlineTierLine(c graph.Coverage) string {
+	const what = "declarations and structure with line ranges, read by a file format's scanner, no references, so what uses them is matched by name"
+	if c.Outline == c.Files {
+		return "tier outline: " + what
+	}
+	return fmt.Sprintf("tier mixed: %d of %d files this answer rests on have only outline facts (%s)", c.Outline, c.Files, what)
+}
+
 func tierLine(v View, exactTier, own bool) string {
 	var s string
 	switch {
@@ -1836,6 +1857,9 @@ func (st *wsState) status(w Workspace) Status {
 		st.graph.IDPrefix("file:", func(n graph.Node) bool {
 			if n.Partial {
 				s.PartialFiles++
+			}
+			if n.Tier == graph.Outline {
+				s.OutlineFiles++
 			}
 			return true
 		})

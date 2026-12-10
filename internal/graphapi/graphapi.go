@@ -103,7 +103,7 @@ func tally(t graph.Tally) protocol.GraphTally {
 }
 
 func coverage(c graph.Coverage) protocol.GraphCoverage {
-	return protocol.GraphCoverage{Files: c.Files, Syntactic: c.Syntactic, Partial: c.Partial, Unread: c.Unread, Unsearched: c.Unsearched, NoBuild: c.NoBuild}
+	return protocol.GraphCoverage{Files: c.Files, Syntactic: c.Syntactic, Partial: c.Partial, Unread: c.Unread, Unsearched: c.Unsearched, NoBuild: c.NoBuild, Outline: c.Outline}
 }
 
 var lineSuffix = regexp.MustCompile(`:\d+$`)

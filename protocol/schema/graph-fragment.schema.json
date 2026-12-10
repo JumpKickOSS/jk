@@ -6,7 +6,7 @@
   "type": "object",
   "properties": {
     "unit": { "type": "string", "minLength": 1, "description": "What the fragment covers: a workspace-relative path for a per-file fragment, a pack-chosen key for a unit." },
-    "tier": { "enum": ["syntactic", "exact"], "description": "syntactic: a parser or scanner (works on broken code). exact: the language's type checker; for a file it supersedes the syntactic facts of the same symbols and occurrences." },
+    "tier": { "enum": ["syntactic", "exact", "outline"], "description": "syntactic: a parser or scanner (works on broken code). exact: the language's type checker; for a file it supersedes the syntactic facts of the same symbols and occurrences. outline: a file format's scanner, below syntactic: declarations and structure with line ranges and the anchors a file names, no references." },
     "extractor": { "type": "string", "minLength": 1 },
     "version": { "type": "string" },
     "files": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/File" } },

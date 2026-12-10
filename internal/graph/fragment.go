@@ -206,7 +206,7 @@ var checkedSyms = sync.Pool{New: func() any { return map[string]struct{}{} }}
 // range, a symbol that does not parse, a span that runs backwards, an anchor
 // kind that is not one.
 func (f *Fragment) Validate() error {
-	if f.Tier != Syntactic && f.Tier != Exact {
+	if f.Tier != Syntactic && f.Tier != Exact && f.Tier != Outline {
 		return fmt.Errorf("fragment %q: tier %v", f.Unit, f.Tier)
 	}
 	if len(f.Files) == 0 {

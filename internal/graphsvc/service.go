@@ -253,12 +253,16 @@ type View struct {
 // type-checks is syntactic beside an exact workspace. Coverage over no file keeps the view's.
 func (v View) For(c graph.Coverage) View {
 	t := c.Tier()
-	if t == "" || t == v.Tier {
+	if t == "" || t == v.Tier && c.Outline == 0 {
 		return v
 	}
 	own := v.Tier == "exact" // the workspace's passes are done: the gap is in this answer's files
 	v.Tier = t
-	v.Note = strings.Join(append([]string{tierLine(v, v.exactTier, own)}, v.notes...), "; ")
+	line := tierLine(v, v.exactTier, own)
+	if c.Outline > 0 {
+		line = outlineTierLine(c)
+	}
+	v.Note = strings.Join(append([]string{line}, v.notes...), "; ")
 	return v
 }
 
@@ -430,6 +434,8 @@ type Status struct {
 	// early, an extractor could not follow a part ([graph.File.Gaps]), a type checker reported
 	// problems.
 	PartialFiles int
+	// OutlineFiles counts the files only the outline tier read (graph.Outline).
+	OutlineFiles int
 	Members      []MemberStatus
 	// IndexedAt and IndexWall are the first full index (from an empty table).
 	IndexedAt time.Time

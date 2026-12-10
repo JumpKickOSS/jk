@@ -62,8 +62,11 @@ func TestFreezeAndThaw(t *testing.T) {
 			for step := 0; step < steps; step++ {
 				unit := fmt.Sprintf("f%d.x", r.IntN(14))
 				tier := Syntactic
-				if r.IntN(3) == 0 {
+				switch r.IntN(5) {
+				case 0, 1:
 					tier = Exact
+				case 2:
+					tier = Outline
 				}
 				if r.IntN(7) == 0 {
 					twin.Remove(unit, tier)
