@@ -83,8 +83,8 @@ type TSRoot struct {
 // codeVersion changes whenever the facts emitted for some input change;
 // goCodeVersion is Go's (its walker is go/ast's, the others' tree-sitter's).
 const (
-	codeVersion   = "3"
-	goCodeVersion = "2"
+	codeVersion   = "4"
+	goCodeVersion = "3"
 )
 
 // deadlines is the effective base, per-KiB step and cap.

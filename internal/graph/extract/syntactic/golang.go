@@ -7,6 +7,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -1376,6 +1377,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 		default:
 			g.expr(e.Fun, graph.RelRead)
 		}
+		g.envCall(e)
 		args := e.Args
 		// new(T) and make(T, …) take a type first.
 		if fn, ok := e.Fun.(*ast.Ident); ok && (fn.Name == "new" || fn.Name == "make") && len(args) > 0 && typeShaped(args[0]) {
@@ -1433,6 +1435,37 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 			g.typeExpr(el.Elt)
 		}
 	}
+}
+
+// envCalls are the standard library's calls naming an environment variable first, by whether
+// they set it.
+var envCalls = map[string]bool{"Getenv": false, "LookupEnv": false, "Setenv": true, "Unsetenv": false}
+
+// envCall records os.Getenv("NAME") and its kin as a declared use (or, for Setenv, a definition)
+// of the environment anchor NAME: the variable a manifest, a compose file or a workflow sets.
+func (g *goWalker) envCall(e *ast.CallExpr) {
+	sel, ok := e.Fun.(*ast.SelectorExpr)
+	if !ok || len(e.Args) == 0 {
+		return
+	}
+	x, ok := sel.X.(*ast.Ident)
+	if !ok || g.imports[x.Name] != "os" {
+		return
+	}
+	sets, ok := envCalls[sel.Sel.Name]
+	lit, isLit := e.Args[0].(*ast.BasicLit)
+	if !ok || !isLit || lit.Kind != token.STRING {
+		return
+	}
+	name, err := strconv.Unquote(lit.Value)
+	if err != nil || name == "" {
+		return
+	}
+	rel := graph.RelUses
+	if sets {
+		rel = graph.RelDefines
+	}
+	g.b.Anchor(g.from, graph.AnchorEnv, name, rel, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
 }
 
 // typeArg reports whether the index of x[i](…) reads as a type argument: a

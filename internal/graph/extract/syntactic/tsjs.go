@@ -1697,6 +1697,10 @@ func (g *tsWalker) memberExpr(n *ts.Node, rel string) {
 		return
 	}
 	name := g.text(prop)
+	if g.typ(obj) == "member_expression" && g.text(obj) == "process.env" && g.lookup("process") == nil {
+		// process.env.NAME reads the environment variable NAME: a declared use of its anchor.
+		g.b.Anchor(g.from, graph.AnchorEnv, name, graph.RelUses, graph.Declared, span(prop))
+	}
 	owner, mods := g.ownerOf(obj)
 	switch {
 	case len(mods) > 0:
