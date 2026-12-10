@@ -5,8 +5,7 @@ builds and tests through `jk build` and `jk test` with the project's own Maven o
 nothing is imported and nothing is written into the project but the tool's own outputs. jk gives what
 the workbench gives every language at shallow depth: one daemon, keyed actions where that is honest,
 test results in jk's shapes, the syntactic graph and anchors. JumpKick Java (`jk import`) is the
-upgrade to full depth. Maven is built (`packs/maven`); Gradle is designed here and has its own
-ticket.
+upgrade to full depth. Maven (`packs/maven`) and Gradle (`packs/gradle`) are built.
 
 The Java-only jk had no "attach mode" by that name. It had three related paths: `jk mvn` and
 `jk gradle`, which hand the terminal to a provisioned tool and journal Maven runs through an event
@@ -18,7 +17,7 @@ report times; `mvn.cmd` on Windows; a JVM takes `user.home` from the password da
 
 ## 1. Where the harness lives
 
-**A pack hosted in jkd, one per tool: `packs/maven`, later `packs/gradle`**, registered in
+**A pack hosted in jkd, one per tool: `packs/maven` and `packs/gradle`**, registered in
 `cmd/jkd/packs.go` the way `packs/node` is. The packs are Go: they read build files and plan a
 process, and no JVM code is needed for that. The Java pack is about jk's own engine at full depth;
 mixing a delegate harness into it would couple the two products this note keeps apart.
@@ -47,8 +46,8 @@ build fails loudly naming the request.
 |---|---|
 | `jk.toml` | JumpKick Java, as today. Its `pom.xml` is only what `jk import` reads. |
 | `pom.xml` only | the Maven harness |
-| `settings.gradle[.kts]` or `build.gradle[.kts]` only | the Gradle harness (not built) |
-| both Maven and Gradle files | The one whose wrapper is present wins (`mvnw` against `gradlew`). With both wrappers or neither, the build is refused, and the error names both files and how to choose (`pack = "maven"` in a `jk.toml`). Until the Gradle pack exists, the Maven pack takes the directory. |
+| `settings.gradle[.kts]` or `build.gradle[.kts]` only | the Gradle harness |
+| both Maven and Gradle files | The one whose wrapper is present wins (`mvnw` against `gradlew`, role `wrapper`). With both wrappers or neither, the build is refused, and the error names both files and how to choose (`pack = "maven"` in a `jk.toml`). |
 
 **The tool.** The project's wrapper is its pinned tool and is used as it is: `mvnw` (`mvnw.cmd`
 on Windows; `sh mvnw` when a checkout dropped the executable bit). The wrapper fetches its Maven
@@ -148,8 +147,7 @@ the wrapper and never manages the daemon. Orchestrating Gradle's internals is an
     the modules `-am` adds are built but not tested;
   - a test source path becomes its class.
 - **Refused loudly:** suites, tags and the guard; Maven has no such selection.
-- **Not built:** Failsafe (`verify`, an `integration` suite), and the Gradle side: XML reports from
-  `build/test-results`, selection through `--tests`.
+- **Not built:** Failsafe (`verify`, an `integration` suite). Gradle's side is in "Gradle (built)".
 - **`jk test <path>` inside a module directory:** that directory is a project of its own (its
   `pom.xml`) and builds the way `cd module && mvn` does. **Not built:** climbing to the reactor that
   lists the module, so jk runs `-pl <module> -am` from the reactor root instead. It needs the core
@@ -181,22 +179,107 @@ visible to agents, and to a person under `-v`. On failure:
 - **`jk run`** until a main is evident: `exec:java` and `spring-boot:run` are plugin-specific.
 - **Every verb but build, test and compile**, each naming `jk import` for JumpKick Java.
 
-## Gradle (designed, not built)
+## Gradle (built)
 
-`packs/gradle`, built by the Gradle wrapper (`gradlew`, `gradlew.bat`), else `gradle` on `PATH`,
-SDKMAN or mise.
+Built 2026-12-09 (JK-WDCSX): `packs/gradle`, hosted in jkd beside `packs/maven`. The two share
+what both need, moved out of the Maven pack rather than copied: `packsdk/junit` reads JUnit XML (the
+node pack uses it too), and `packs/jvmtool` finds a JVM tool (wrapper, `PATH`, its home variables,
+SDKMAN, mise, asdf, Homebrew, the distribution's directories), reads the JDK a version manager pins
+and locates a failure at a test class's own stack frame.
 
-- **Actions:** one action per invocation:
-  - `build` runs `gradlew build`;
-  - selected tests run `gradlew test --tests <pattern>`, with `:<project>:test` for a project
-    directory.
-- **Always passed:** `--console=plain` and `--no-scan`. Running a project's Gradle can publish a
-  build scan (Develocity), so the pack also reads `settings.gradle*` for the Develocity plugin and
-  refuses to start a build that would publish one, unless the person's environment opts in.
-- **Outputs:** `build/` kept by digest and `build/test-results/test` by files. Gradle's own
-  up-to-date checks and build cache stay Gradle's.
-- **Inputs:** the tree minus `build/` and `.gradle/`, the wrapper's properties, `gradle.properties`
-  (project and the person's `~/.gradle`), and `GRADLE_OPTS`.
-- **Uncacheable:** dynamic versions (`+`, `latest.release`) and SNAPSHOTs from outside the build,
-  read syntactically from the build scripts and the version catalog.
-- **Daemon:** Gradle's own, as Gradle runs it.
+**Detection.** `settings.gradle[.kts]` and `build.gradle[.kts]` have the role `build`. A directory
+whose only build file is a project's `build.gradle` inside a build is a project of its own, as
+`cd app && gradle build` would make it; jk reads the settings script it climbs to for the project
+list, and the pass is not kept, since the build's other projects are not keyed (the reactor root
+from a module directory is not built for either tool). The core gained one neutral role,
+**`wrapper`** (`gradlew`, `gradlew.bat`, `mvnw`, `mvnw.cmd`): it makes nothing by itself, and
+decides between build files of several tools in one directory. The pack with a wrapper there wins;
+with both wrappers, or neither, the build is refused naming the files and the remedy whole:
+
+    build files of several tools and no wrapper of any: settings.gradle (gradle), pom.xml (maven);
+    add a jk.toml with pack = "gradle" (or "maven") to choose the one that builds it, or add that
+    tool's wrapper
+
+A `jk.toml` with `pack = "gradle"` and no `name` is enough to choose (`internal/workspace`,
+`TestPrimaryPackRule`, `TestBuildToolsRefused`).
+
+**The tool.** `gradlew` (`gradlew.bat` on Windows; `sh gradlew` when the executable bit is gone),
+else `gradle` on `PATH`, `GRADLE_HOME`, SDKMAN, mise, asdf, Homebrew, `/usr/share/gradle`,
+`/opt/gradle`; an installed Gradle's version is read from `lib/gradle-launcher-*.jar`. The wrapper
+fetches its Gradle into the person's `GRADLE_USER_HOME` as it always does. **The JDK** is the pin
+of `.java-version`, `.sdkmanrc` or `.tool-versions`, else the highest level the scripts compile for
+(`options.release`, `sourceCompatibility`/`targetCompatibility`, `JavaVersion.VERSION_n`,
+`JavaLanguageVersion.of(n)`, `jvmToolchain(n)`), at least 17 when the wrapper's Gradle is 9 or later
+(Gradle 9 needs it to run). Gradle's own Java toolchains still choose per task inside the run.
+
+**One action per invocation**, kept by digest, as for Maven:
+
+- `jk build` and `jk test` run `gradle build`; `jk build --skip-tests` runs `build -x test`;
+  `jk compile` runs `classes`. Always `--console=plain --no-scan --continue`, and `--offline` under
+  `jk build --offline` (not keyed).
+- **Selection** runs only test tasks, with Gradle's own filters: a class, pattern or
+  `<class>#<case>` goes to `--tests` on the test task of the project whose test sources hold the
+  class (Gradle fails a test task whose filter matches nothing), or to every project's `test` when
+  none is found; a project directory is `:<project>:test`; a test source path is its class. Suites,
+  tags and the guard are refused.
+- **Inputs:** the tree but every project's `build/`, `.gradle/`, `.kotlin/`, version control and
+  IDE state; `GRADLE_OPTS`; the tool's identity (the wrapper's properties are in the tree); the
+  person's `gradle.properties`, `init.gradle[.kts]` and `init.d`, and the installed Gradle's
+  `init.d`, by content.
+- **Outputs** per project, all optional: `build/classes`, `build/resources`, `build/libs` and
+  `build/distributions` kept by digest, which jkd never clears, so Gradle's own up-to-date checks
+  and build cache work as they would; not the whole `build/`, whose `tmp/` and reports change on
+  every run and would make every pass look tampered with. `build/test-results/test` holds the
+  reports, store `files`: cleared before each run, so a report of an earlier run is never read as
+  this one's (a compile error leaves the test task unrun and its old reports in place).
+- **Uncacheable** (each build runs Gradle, with an info diagnostic saying why): a dynamic version
+  (`+`, `latest.*`, a range, a SNAPSHOT) in a script or in `gradle/libs.versions.toml`, a plugin
+  that reads the Git repository (`com.palantir.git-version`, grgit, reckon, axion-release,
+  gradle-git-properties, git-versioning, `net.nemerosa.versioning`), and a project directory below
+  the build's root.
+- **Daemon:** Gradle's own. jk starts Gradle; the daemon Gradle starts detaches from the action's
+  process group, outlives it and serves the next build (measured below: warm Gradle under 1 s).
+  `org.gradle.daemon=false` in the project is honoured, as Gradle honours it.
+- **Results:** JUnit XML from `build/test-results/test`, one container per class under the
+  project's name, a case named as written (`greetsByName`, not Gradle's `greetsByName()`), a
+  failure located at the test class's frame (Gradle's `app//` class-loader prefix read past).
+- **Compile errors** are located through `Exec.problems` in javac's, kotlinc's and groovyc's words:
+  `core/src/main/java/com/acme/core/Broken.java:3: error: illegal start of expression`.
+
+**Refused loudly,** each before Gradle starts, naming the file:
+
+- **A build that can publish a build scan:** a settings or build script that applies
+  `com.gradle.develocity`, `com.gradle.enterprise`, `com.gradle.build-scan` or the common custom
+  user data plugin. `JK_GRADLE_BUILD_SCAN=1` in the person's environment lets the build publish as
+  it is configured (and drops `--no-scan`).
+- **Android:** the Android Gradle Plugin's ids (`com.android.application`, `library`, `test`,
+  `dynamic-feature`, `asset-pack`, `kotlin.multiplatform.library`) or its artifact on a script's
+  class path.
+- **`jk run`** and every verb but build, test and compile, naming `jk import`.
+
+**Measured** on `e2e/testdata/gradlebuild` (2 projects, `core` and `app`, 3 tests; the e2e
+fixture), offline, JDK temurin-25.0.4.1, Gradle 9.7.1 through the wrapper, every home private, five
+alternated pairs (jk, Gradle, jk, Gradle …), each run's success read before its time was kept,
+under `flock /var/tmp/jkd-heavy.lock` at load 0.7–2.4 (`uptime` 0.68 before):
+
+| | cold (no `build/` or `.gradle/`, a new jk home, Gradle's daemon stopped) | no-op | comment edit in `core` | code edit in `core` |
+|---|---|---|---|---|
+| `./gradlew --offline --console=plain build` | 3.61–3.76 s | 0.40–0.44 s | 0.40–0.41 s | 0.98–0.99 s |
+| `jk build --offline` | 3.64–3.77 s | 0.01 s | 1.00–1.02 s | 0.99–1.01 s |
+
+- **No-op:** jk wins, 0.01 s against Gradle's 0.40 s: Gradle's daemon is warm in both arms, and
+  Gradle still configures the build and checks every task.
+- **Cold** and a **code edit** are even (within 0.05 s).
+- **A comment edit is a loss of 0.6 s.** The source changed, so jk runs Gradle. Gradle recompiles
+  `core`, finds its class files unchanged and keeps every test task up to date; under jk the test
+  reports were cleared before the run, so Gradle runs both projects' tests again. Its cause is the
+  clearing that keeps stale reports from being read; keeping the reports by digest instead reads a
+  report a failed compile left behind as the current run's, so the fix needs jkd to tell a report
+  the run wrote from one it found (JK-QRDJS). An edit that changes a class runs the tests in both
+  arms.
+
+**Not built:** a `gradle` toolchain kind (a machine with neither wrapper nor Gradle fails naming
+where jk looked and `gradle wrapper`); climbing from a project directory to the build's root
+(JK-X2YXF); Gradle Java toolchain provisioning offline (a build whose toolchain JDK is missing asks
+the network as Gradle does); `ORG_GRADLE_PROJECT_*` variables in the key (JK-27QZP); composite
+builds (`includeBuild`) beyond reading their files as tree inputs; `jk run`; the exact graph tier.

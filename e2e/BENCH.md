@@ -10536,3 +10536,34 @@ while `packtests` itself was green (jk test rc 0). With main's scripts the gate 
 changed the working tree: ?? packs/java/jvm/.jk/test/"; now `java-pack-tests.sh` prints "the pinned
 jk quarantined flaky classes …: cc.jumpkick.host.QuarantineProbeTest; removed …" and the gate
 passes; a planted file is removed before the run, named the same way.
+
+## Branch `tk-gradle`: an unmodified Gradle build, jk against plain Gradle (2026-12-09, JK-WDCSX)
+
+The project is `e2e/testdata/gradlebuild` (`core` and `app`, 3 JUnit 5 tests) with the Gradle 9.7.1
+wrapper from `packs/gradle/test-seed.sh`'s seed, offline, JDK temurin-25.0.4.1, on the workstation.
+Each arm has its own copy of the project; `HOME`, `user.home`, `GRADLE_USER_HOME` (the seed's
+`modules-2` and a wrapper distribution laid as a link to the installed Gradle) and the jk home are
+private directories under `/var/tmp`, and `PATH` holds only the bench's `jk` and `/usr/bin:/bin`.
+Five alternated pairs (jk, Gradle, jk, Gradle …), each run's exit status and its success line
+(`Build successful`, `BUILD SUCCESSFUL`) checked before its time was kept, under `flock
+/var/tmp/jkd-heavy.lock`; `uptime` before: load 0.68, during 1.7–2.4. Plain Gradle is
+`./gradlew --offline --console=plain build`, jk is `jk build --offline --no-ansi`.
+
+- **Cold:** no `build/` or `.gradle/`, a new jk home (jkd stopped and its home deleted), and Gradle's
+  daemon stopped (`./gradlew --stop`) before each arm.
+- **No-op:** the next run, nothing changed. Gradle's daemon is warm in both arms.
+- **Comment edit:** a comment appended to `core/src/main/java/com/acme/core/Greeter.java`.
+- **Code edit:** a method added to the same class (its class file changes).
+
+| | cold | no-op | comment edit | code edit |
+|---|---|---|---|---|
+| Gradle | 3.76, 3.64, 3.68, 3.63, 3.61 s | 0.44, 0.40, 0.40, 0.40, 0.40 s | 0.41, 0.40, 0.41, 0.40, 0.40 s | 0.98, 0.98, 0.99, 0.99, 0.98 s |
+| jk | 3.77, 3.65, 3.66, 3.64, 3.66 s | 0.01 s each | 1.00, 1.01, 1.01, 1.01, 1.02 s | 0.99, 1.00, 1.00, 1.01, 1.00 s |
+
+**Reading.** jk wins the no-op (0.01 against 0.40 s: Gradle configures the build and checks every
+task even when its daemon is warm). Cold and the code edit are even within 0.05 s: jkd's start,
+the tree's digest and the reports' storing are hidden by Gradle's own time. **The comment edit is a
+loss of 0.6 s**, every pair: Gradle recompiles `core`, finds the class file unchanged and keeps both
+test tasks up to date, while under jk the test reports (store `files`) were cleared before the run,
+so Gradle runs both projects' tests again (1.0 s, the same as a code edit). Keeping the reports by
+digest wins it back but would read a report a failed compile left behind as the run's; JK-QRDJS.

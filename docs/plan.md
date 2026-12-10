@@ -375,6 +375,20 @@ under 0.05 s against plain mvn's 1.35 s (fixture) and 7.0 s (xxl-job); cold and 
 0.0–0.4 s more than plain mvn (`TestMavenReactor`). Not built: Gradle, Failsafe, a Maven toolchain
 kind, the reactor root from a module directory, `jk run`, located mojo failures.
 
+**Unmodified Gradle builds, branch `tk-gradle` (2026-12-09, JK-WDCSX).** `packs/gradle`, hosted in
+jkd beside the Maven pack: a `settings.gradle[.kts]` or `build.gradle[.kts]` with no `jk.toml` is a
+member, built and tested by `gradlew` or the installed Gradle on the JDK the project asks for, as one
+keyed action per invocation (`build`, `build -x test`, `classes`, or test tasks with `--tests`),
+always `--console=plain --no-scan`, Gradle's daemon left to Gradle (`docs/design/native-builds.md`).
+JUnit XML from `build/test-results/test` becomes jk's results; compile errors are located. Refused
+before Gradle starts: a build that can publish a build scan (unless `JK_GRADLE_BUILD_SCAN=1`),
+Android, other verbs. New neutral native-file role `wrapper`: between build files of several tools
+the one with its wrapper wins, both or neither refused naming the files. Shared, moved out of the
+Maven pack: `packsdk/junit`, `packs/jvmtool`. Against plain Gradle 9.7.1 on the fixture: no-op 0.01
+against 0.40 s, cold and code edit even, a comment edit 0.6 s slower (the cleared test reports make
+Gradle rerun up-to-date test tasks, JK-QRDJS) (`TestGradleBuild`, `TestGradleRefusals`). Not built:
+a Gradle toolchain kind, the build root from a project directory, `jk run`.
+
 **The wide rename, branch `wide-rename` (2026-12-05, JK-9A06T).** On main it was refused on jk's
 tree ("HouseRules.java has no exact facts"): since the graph service lists a file outside every
 source root of its member (a guard source) as no build compiles it, the refactorings'

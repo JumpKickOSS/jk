@@ -274,7 +274,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - Unmodified Maven builds (branch `native-builds`, 2026-12-09, JK-MFTXC): a `pom.xml` with no
   `jk.toml` builds and tests through `jk build`/`jk test` with its own Maven, one keyed action per
   reactor; the no-op is under 0.05 s against plain mvn's 1.35–7.1 s, cold and edit builds 0.0–0.4 s
-  slower. Gradle is designed, not built (`docs/design/native-builds.md`).
+  slower.
+- Unmodified Gradle builds (branch `tk-gradle`, 2026-12-09, JK-WDCSX): a Gradle build with no
+  `jk.toml` builds and tests through `jk build`/`jk test` with its wrapper or installed Gradle, one
+  keyed action per invocation, build scans and Android refused, the wrapper deciding between Maven
+  and Gradle files; the no-op is 0.01 s against plain Gradle's 0.40 s, cold and code edits even, a
+  comment edit 0.6 s slower (JK-QRDJS) (`docs/design/native-builds.md`).
 - Graph facts (branch `lazy-facts`, 2026-12-09, JK-DCG89, JK-8W9X2): a compile's graph report is a
   cache record of its own, once on disk (jk's tree 292 → 97 MiB; nothing under `target/`); the
   compile's record and a remote hit carry none; a graph is kept only for a graph-active workspace
