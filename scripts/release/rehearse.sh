@@ -461,10 +461,8 @@ HOME=$S/homes/c-user JK_HOME=$C JK_INSTALL_WITH=java pwsh -NoProfile -NonInterac
 [ "$(JK_HOME=$C "$C/bin/jk" --version)" = "jk $V" ] && ok "home C runs jk $V"
 [ -f "$C/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "home C has the Java pack, installed with jk (JK_INSTALL_WITH=java)"
 HOME=$S/homes/d-user JK_HOME=$D JK_INSTALL_PLATFORM=windows/amd64 pwsh -NoProfile -NonInteractive -File "$S/www/install.ps1"
-for f in jk.exe; do
-  [ -e "$D/bin/$f" ] || fail "home D has no $f"
-  tail -c 16 "$D/bin/$f" | grep -q FAKE-PKCS7-BLOB && ok "home D's $f is the swapped (signed) one"
-done
+[ -e "$D/bin/jk.exe" ] || fail "home D has no jk.exe"
+tail -c 16 "$D/bin/jk.exe" | grep -q FAKE-PKCS7-BLOB && ok "home D's jk.exe is the swapped (signed) one"
 E=$S/homes/e
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/e-user JK_HOME=$E sh -s -- --with-java
 [ -f "$E/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "install.sh --with-java installed the Java pack"
