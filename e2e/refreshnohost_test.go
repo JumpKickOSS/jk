@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/agents"
-	"jumpkick.build/jk/internal/front"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
@@ -146,7 +145,8 @@ func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 }
 
 // refreshesEnded is what each AGENTS.md refresh after a build job did, in order, as the lines
-// that end them in jkd's log say (front.RefreshEnded).
+// that end them in jkd's log say (the message internal/front logs; named here so the suite does
+// not link the dashboard for one string).
 func refreshesEnded(t *testing.T, e *env) []string {
 	t.Helper()
 	b, err := os.ReadFile(transport.Paths(e.home).Log)
@@ -156,7 +156,7 @@ func refreshesEnded(t *testing.T, e *env) []string {
 	var out []string
 	for l := range strings.Lines(string(b)) {
 		var line struct{ Msg, Result string }
-		if json.Unmarshal([]byte(l), &line) == nil && line.Msg == front.RefreshEnded {
+		if json.Unmarshal([]byte(l), &line) == nil && line.Msg == "AGENTS.md refresh ended" {
 			out = append(out, line.Result)
 		}
 	}
