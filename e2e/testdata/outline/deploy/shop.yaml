@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  template:
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/acme/shop:2.0
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SHOP_DB_URL
+              value: postgres://db/shop
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+spec:
+  ports:
+    - port: 80
+      targetPort: 8080

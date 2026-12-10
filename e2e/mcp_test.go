@@ -225,7 +225,7 @@ func mcpAgentLoop(t *testing.T, e *env) {
 }
 
 // Anchors pushed after an edit: a variable renamed in .env makes the next passing build's verdict
-// (and jk-anchors.md, which jk-results.md names) list the Dockerfile and shell uses still under the old name; a decoy edit
+// (and jk-anchors.md, which jk-results.md names) list the Dockerfile, shell and Go uses still under the old name; a decoy edit
 // (a value, a comment) lists nothing. The session's first call made the workspace graph-active.
 func TestAnchorsAfterAnEdit(t *testing.T) {
 	e := newEnv(t)
@@ -258,7 +258,7 @@ func TestAnchorsAfterAnEdit(t *testing.T) {
 	want := "Your edit changed these names; these places still use the old one:\n" +
 		"  env:APP_PORT, now SERVER_PORT: "
 	if !strings.HasPrefix(text, "OK build") || !strings.Contains(text, want) ||
-		!strings.Contains(text, "Dockerfile:2") || !strings.Contains(text, "scripts/run.sh:2 and 1 more line") {
+		!strings.Contains(text, "Dockerfile:2") || !strings.Contains(text, "scripts/run.sh:2 and 1 more line") || !strings.Contains(text, "cmd/app/main.go:9") {
 		t.Errorf("verdict after the rename: %q", text)
 	}
 	if strings.Contains(text, "DB_URL") || strings.Contains(text, ".env:") {
@@ -288,6 +288,7 @@ func TestAnchorsAfterAnEdit(t *testing.T) {
 	// Fixing the uses: the next verdict says nothing.
 	write(t, filepath.Join(dir, "Dockerfile"), "FROM alpine\nCMD [\"sh\", \"-c\", \"app --port $SERVER_PORT\"]\n")
 	write(t, filepath.Join(dir, "scripts", "run.sh"), "#!/bin/sh\necho \"starting on ${SERVER_PORT}\"\nexec app --db \"$DB_URL\" --port \"$SERVER_PORT\"\n")
+	write(t, filepath.Join(dir, "cmd", "app", "main.go"), "// Command app serves on SERVER_PORT.\npackage main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() { fmt.Println(os.Getenv(\"SERVER_PORT\")) }\n")
 	text, _ = c.tool("build", map[string]any{"kind": "build"})
 	if strings.Contains(text, "Your edit changed") {
 		t.Errorf("after fixing every use: %q", text)

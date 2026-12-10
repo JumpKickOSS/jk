@@ -1,0 +1,17 @@
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: |
+          go vet ./...
+          go test ./...
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    container: ghcr.io/acme/shop:2.0
+    steps:
+      - run: ./smoke.sh
