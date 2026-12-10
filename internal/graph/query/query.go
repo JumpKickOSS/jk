@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/protocol"
@@ -238,8 +239,20 @@ func outlineFilesOf(g *graph.Graph) []string {
 			return true
 		})
 		slices.Sort(out)
-		return out
-	}).([]string)
+		return pathList(out)
+	}).(pathList)
+}
+
+// pathList is a memoized list of paths, which says what it holds (graph.HeapSizer).
+type pathList []string
+
+// HeapBytes is graph.HeapSizer.
+func (l pathList) HeapBytes() int64 {
+	n := int64(cap(l)) * 16
+	for _, p := range l {
+		n += int64(len(p))
+	}
+	return n
 }
 
 const outlineFilesKey = "query.outlineFiles"
@@ -416,7 +429,7 @@ func CodeCoverage(g *graph.Graph, t graph.Tally, what string) (graph.Coverage, s
 // file standing in for a warmed graph shares its memo, graph.Graph.StandIn).
 func Warm(g *graph.Graph) bool {
 	computed := false
-	g.Memo(codeFilesKey, func() any { computed = true; return scanCodeFiles(g) })
+	g.Memo(codeFilesKey, func() any { computed = true; return codeFiles(scanCodeFiles(g)) })
 	return computed
 }
 
@@ -434,7 +447,21 @@ type codeFile struct {
 // contents from the file summaries the graph was built with (graph.Graph.FileSummaries: some
 // words a file, not the files' edges).
 func codeFilesOf(g *graph.Graph) []codeFile {
-	return g.Memo(codeFilesKey, func() any { return scanCodeFiles(g) }).([]codeFile)
+	return g.Memo(codeFilesKey, func() any { return codeFiles(scanCodeFiles(g)) }).(codeFiles)
+}
+
+// codeFiles is the memoized list of code files, which says what it holds (graph.HeapSizer): the
+// records and their paths; the schemes and packages are one copy each for the whole list, counted
+// by their slices only.
+type codeFiles []codeFile
+
+// HeapBytes is graph.HeapSizer.
+func (l codeFiles) HeapBytes() int64 {
+	n := int64(cap(l)) * int64(unsafe.Sizeof(codeFile{}))
+	for _, f := range l {
+		n += int64(len(f.path)) + int64(cap(f.schemes)+cap(f.own)+cap(f.uses))*16
+	}
+	return n
 }
 
 const codeFilesKey = "query.codeFiles"

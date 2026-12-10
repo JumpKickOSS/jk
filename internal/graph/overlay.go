@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Flags a segment's nodes carry beside the tier and partial bits (see [overlay]).
@@ -38,7 +39,7 @@ type overlay struct {
 	liveByName  []uint32 // the same, by folded name then id
 	changed     int      // changed files
 	xOnce       sync.Once
-	x           *overlayIndex // made by index, for walks
+	x           atomic.Pointer[overlayIndex] // made by index, for walks
 }
 
 type bitset []uint64

@@ -28,6 +28,7 @@ type strtab struct {
 	strs  []string // ids base+i, views into chunks (strs[0] is "" without a base)
 	slots []uint32 // heap index+1 by hash, 0 empty; a power of two, at most 3/4 full
 	chunk []byte   // where the next strings are copied
+	held  int64    // the bytes of every chunk and long string copied (Footprint)
 }
 
 // strChunk is the size of one chunk of string bytes; a longer string gets its own.
@@ -95,10 +96,12 @@ func (t *strtab) grow() {
 
 func (t *strtab) copy(s string) string {
 	if len(s) > strChunk/8 {
+		t.held += int64(len(s))
 		return strings.Clone(s)
 	}
 	if cap(t.chunk)-len(t.chunk) < len(s) {
 		t.chunk = make([]byte, 0, strChunk)
+		t.held += strChunk
 	}
 	n := len(t.chunk)
 	t.chunk = append(t.chunk, s...)

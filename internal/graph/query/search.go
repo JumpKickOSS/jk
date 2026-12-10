@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unsafe"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -55,6 +56,18 @@ type searchIndex struct {
 	hub  int
 	base *searchIndex
 	hide bitset // base's entries a layer drops
+}
+
+// HeapBytes is graph.HeapSizer: the arena, the arrays and the counts (not the base a layer lies
+// over, which is memoized on its own graph).
+func (ix *searchIndex) HeapBytes() int64 {
+	n := int64(len(ix.arena)) + int64(cap(ix.entries))*int64(unsafe.Sizeof(searchEntry{})) +
+		int64(cap(ix.files))*int64(unsafe.Sizeof(searchFile{})) + int64(cap(ix.byFile))*4 +
+		int64(cap(ix.df))*int64(unsafe.Sizeof(dfWord{})) + int64(cap(ix.hide))*8
+	for w := range ix.dfDelta {
+		n += int64(len(w)) + 40
+	}
+	return n
 }
 
 // span is a string of the index's arena.

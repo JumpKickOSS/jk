@@ -101,9 +101,9 @@ func (o *overlay) index() *overlayIndex {
 				}
 			}
 		}
-		o.x = x
+		o.x.Store(x)
 	})
-	return o.x
+	return o.x.Load()
 }
 
 // liveBase is the place of the node [Graph.Node] reads for base node i.
