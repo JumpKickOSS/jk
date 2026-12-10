@@ -84,7 +84,7 @@ func readBuild(dir string) (*Build, error) {
 		b.Name = rootName(text)
 		for _, p := range includes(text) {
 			p = ":" + strings.Trim(p, ":")
-			if p == ":" || slices.ContainsFunc(all, func(o Project) bool { return o.Path == p }) {
+			if slices.ContainsFunc(all, func(o Project) bool { return o.Path == p }) {
 				continue
 			}
 			rel := strings.ReplaceAll(strings.TrimPrefix(p, ":"), ":", "/")

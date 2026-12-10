@@ -151,7 +151,7 @@ func TestBuildFacts(t *testing.T) {
 		{"a plugin's dynamic version", map[string]string{"app/build.gradle.kts": "plugins { id(\"x.y\") version \"1.+\" }\n"}, "17", "plugin x.y is a dynamic version", "", ""},
 		{"the catalog's dynamic version", map[string]string{"gradle/libs.versions.toml": "[versions]\nlib = \"3.+\" # moving\n"}, "17", "gradle/libs.versions.toml: a dynamic version (3.+)", "", ""},
 		{"the catalog's rich version", map[string]string{"gradle/libs.versions.toml": "[libraries]\nlib = { module = \"x:lib\", version = { strictly = \"[1,2)\" } }\n"}, "17", "a version range", "", ""},
-		{"a commented catalog entry is not read", map[string]string{"gradle/libs.versions.toml": "[versions]\n# lib = \"3.+\"\nlib = \"3.1\"\n"}, "17", "", "", ""},
+		{"a commented catalog entry is not read", map[string]string{"gradle/libs.versions.toml": "[versions]\nlib = \"3.1\" # version = \"3.+\" before\n"}, "17", "", "", ""},
 		{"a Git-reading plugin", map[string]string{"app/build.gradle": "plugins { id 'com.palantir.git-version' version '3.1.0' }\n"}, "17", "reads the Git repository", "", ""},
 		{"Android", map[string]string{"app/build.gradle.kts": "plugins { id(\"com.android.application\") }\n"}, "17", "", "com.android.application", ""},
 		{"Android from the catalog", map[string]string{"gradle/libs.versions.toml": "[plugins]\nandroid-library = { id = \"com.android.library\", version = \"8.7.0\" }\n"}, "17", "", "com.android.library", ""},

@@ -173,6 +173,16 @@ func TestMavenTool(t *testing.T) {
 	}
 }
 
+func TestDescriptorNativeFiles(t *testing.T) {
+	var got []string
+	for _, n := range New(Options{}).Descriptor().NativeFiles {
+		got = append(got, n.Pattern+"="+n.Role)
+	}
+	if want := []string{"pom.xml=build", "mvnw=wrapper", "mvnw.cmd=wrapper"}; !slices.Equal(got, want) {
+		t.Errorf("native files %v, want %v", got, want)
+	}
+}
+
 func TestSelectTests(t *testing.T) {
 	root := reactorTree(t, "")
 	r, err := readReactor(root)
