@@ -10,14 +10,21 @@ import (
 )
 
 // toyHost is a resident (a pack host, a warm worker) that serves executions: busy while any runs,
-// it exits when asked to yield once it is idle, as the pack's hosts and workers do.
+// it exits when asked to yield once it is idle, as the pack's hosts and workers do. The ledger asks
+// on a goroutine of its own, so a host may be on its way out, its lease not yet back, when the
+// executions it served have all ended: released is closed once Release has returned.
 type toyHost struct {
-	name  string
-	mu    sync.Mutex
-	grant *Grant
-	busy  int
-	asked bool
-	gone  bool
+	name     string
+	mu       sync.Mutex
+	grant    *Grant
+	busy     int
+	asked    bool
+	gone     bool
+	released chan struct{}
+}
+
+func newToyHost(name string, busy int) *toyHost {
+	return &toyHost{name: name, busy: busy, released: make(chan struct{})}
 }
 
 func (h *toyHost) Idle() bool {
@@ -29,11 +36,11 @@ func (h *toyHost) Idle() bool {
 func (h *toyHost) Yield() {
 	h.mu.Lock()
 	h.asked = true
-	exit := h.busy == 0 && !h.gone
+	exit := h.busy == 0 && !h.gone && h.grant != nil
 	h.gone = h.gone || exit
 	h.mu.Unlock()
 	if exit {
-		h.grant.Release()
+		h.exit()
 	}
 }
 
@@ -45,8 +52,26 @@ func (h *toyHost) done() {
 	h.gone = h.gone || exit
 	h.mu.Unlock()
 	if exit {
-		h.grant.Release()
+		h.exit()
 	}
+}
+
+// granted hands the host its lease; a host that was asked to yield before it had one (a start the
+// ledger asked while Acquire returned) exits now if it is idle.
+func (h *toyHost) granted(g *Grant) {
+	h.mu.Lock()
+	h.grant = g
+	exit := h.busy == 0 && h.asked && !h.gone
+	h.gone = h.gone || exit
+	h.mu.Unlock()
+	if exit {
+		h.exit()
+	}
+}
+
+func (h *toyHost) exit() {
+	h.grant.Release()
+	close(h.released)
 }
 
 // A group root's first build under a small memory budget (ticket JK-VEZWM): hosts that serve
@@ -99,12 +124,12 @@ func TestABuildWhoseHostsWaitForTheirExecutionsChildrenAlwaysMovesOn(t *testing.
 			defer cancel()
 			hosts := make([]*toyHost, len(tc.hosts))
 			for i, hc := range tc.hosts {
-				h := &toyHost{name: hc.name, busy: len(hc.children)}
+				h := newToyHost(hc.name, len(hc.children))
 				g, err := l.Acquire(ctx, Demand{Bytes: GiB, Ceiling: 2 * GiB, Owner: "host " + hc.name, Resident: h})
 				if err != nil {
 					t.Fatal(err)
 				}
-				h.grant = g
+				h.granted(g)
 				hosts[i] = h
 			}
 			done := make(chan string, 64)
@@ -112,11 +137,12 @@ func TestABuildWhoseHostsWaitForTheirExecutionsChildrenAlwaysMovesOn(t *testing.
 			for i, b := range tc.roots {
 				want++
 				go func() {
-					r := &toyHost{name: fmt.Sprintf("start %d", i)}
+					r := newToyHost(fmt.Sprintf("start %d", i), 0)
 					g, err := l.Acquire(ctx, Demand{Bytes: b, Ceiling: 2 * b, Owner: r.name, Resident: r})
 					if err == nil {
-						r.grant = g
-						g.Release()
+						r.granted(g)
+						r.Yield() // started, it ends at once
+						<-r.released
 					}
 					done <- fmt.Sprintf("%s: %v", r.name, err)
 				}()
@@ -159,9 +185,16 @@ func TestABuildWhoseHostsWaitForTheirExecutionsChildrenAlwaysMovesOn(t *testing.
 					t.Fatalf("leases still wait after 10 s, the line waiting on itself: %+v", l.Snapshot())
 				}
 			}
+			// Every host is idle now. One the ledger asked to yield may still be on its way out on
+			// the ledger's goroutine: its lease is charged until its Release returns.
 			for _, h := range hosts {
-				if h.Idle() {
-					h.Yield()
+				h.Yield()
+			}
+			for _, h := range hosts {
+				select {
+				case <-h.released:
+				case <-timeout:
+					t.Fatalf("host %s never released its lease: %+v", h.name, l.Snapshot())
 				}
 			}
 			if s := l.Snapshot(); s.Reserved != 0 || s.Queued != 0 {
