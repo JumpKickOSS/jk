@@ -396,26 +396,37 @@ the temp directory's own name where the Gradle pack names an installed Gradle by
 bit) to run without `sh`, and joined paths with `/`; the products were right. The Windows unit
 lane now runs the packs' tests (10 packages, about 5 s more), and the Node e2e tests find npm by
 Windows' own `Path`; `TestNodeRefusals` asserts its records on Windows (the goldens stay Unix
-output), and `TestNodeWorkspace` there runs its builds and records, but not on the Mini PC's
-elevated ssh login, where npm's workspace junction made by the de-elevated daemon cannot be
-traversed (an untrusted mount point).
+output); on the Mini PC's elevated ssh login its builds now run too, since the daemon has its
+client's elevation (below), but its `jk test -S` of a name with spaces fails there: cmd.exe splits
+the argument when npm.cmd's own path is quoted (a Node under Program Files), so the lane still
+leaves it out.
 
-**Elevated logins on Windows say why, branch `tk-win-elevated` (2026-12-10).** Measured on the Mini
-PC: OpenSSH's server enforces Windows' redirection trust and every process of an ssh login inherits
-it, the unelevated jkd an elevated jk starts there included, which may then follow only the
-junctions an administrator made, so its own npm's workspace links fail it; a desktop terminal's
-processes, elevated or not, do not enforce it, and a jkd started from one serves the ssh login's
-builds. What an elevated terminal or ssh login of a UAC desktop makes belongs to
-BUILTIN\Administrators, its token's default owner, which git refuses to an unelevated process; a
-hosted runner's elevated token makes what it makes the user's, which git reads, and its image's
-system git configuration trusts every directory (safe.directory=*), so jkd's git reads even
-Administrators' repositories there: the test asks git, run with jkd's token and environment, and
-holds the refusal where git refuses and the read where git reads. Neither cause can go without making jkd elevated, switching the mitigation off
-in it or trusting Administrators' repositories where git and jk's transport do not, so jk says
-why: a failed step whose input trees hold a junction jkd may not follow gets a
-`core:untrusted-junction` warning (remedy: `jk daemon stop`, then jk from a desktop terminal), also
-in MCP's verdict, and `jk selective` in such a repository names the `icacls /setowner` that makes it
-the user's. The Windows lane keeps the four tests it left out and runs `TestElevated*` instead.
+**The daemon has its client's elevation on Windows, branch `tk-daemon-elevation` (2026-12-10).**
+An elevated jk (an elevated terminal, an administrator's ssh login, a CI runner) starts and uses an
+elevated jkd, an unelevated jk an unelevated one: a person's build has everything their terminal
+has. Before, an elevated jk started jkd with a de-elevated token, and an ssh login's jkd, which keeps
+OpenSSH's redirection trust, then could not follow the junctions its own npm made (measured on the
+Mini PC; a `core:untrusted-junction` warning said so, now gone with its cause). Each elevation has
+its own daemon files in `<home>/daemon` (`jkd.*`, `jkd-elevated.*`: endpoint, token, lock, pid, log,
+HTTP token and port, child registry), so one user may run two daemons on one home; the elevated one
+serves only elevated clients (its tokens carry the High label with no read-up, and its client reads
+a token only with that label), and an elevated client never uses the unelevated one. `jk daemon
+status`, `start` and `stop` act on the caller's and name the other when it runs (`otherDaemon` in
+`-O jsonl`); an installed service's daemon runs unelevated and is not an elevated jk's; `jk cache
+nuke` refuses while the other runs. What the two share is protected across processes: the store,
+action cache and plan files by content addressing and atomic renames, the journal and toolchains by
+their lock files, the worker-lease ledger by its own (one budget for both), and a lock file per
+workspace (`<home>/daemon/workspaces/`) now serialises the jobs of both daemons on its output tree;
+each keeps its own graph state per workspace (`graphsvc.Config.StateKey`). What an elevated daemon
+writes keeps the owner its token gives (BUILTIN\Administrators under UAC, the user on a hosted
+runner) and inherits an entry granting the user full control, so either side reads, replaces and
+deletes it (`TestHomeSharedAcrossElevations`). A repository an elevated terminal made is still
+refused by git to an unelevated jk's jkd, and `jk selective` names the `icacls /setowner` remedy.
+Not shared and not merged: each daemon's journal index sees the other's runs only from its start,
+and a fixed `http-port` serves HTTP from the first of the two. Unix is unchanged. The Windows lane
+runs three of the four tests it left out (`TestNodeModulesAfterNewHome`, `TestHousekeepingVerbs`,
+`TestMCPHousekeepingTools`) and `TestElevationsOwnDaemons`; `TestNodeWorkspace` stays out for the
+npm.cmd quoting above.
 
 **The Java tree cut to what the pack host reaches, branches `gate-java-10a`–`10c` (2026-12-09).**
 `packs/java/jvm` lost the Java CLI and its terminal layer (the BSP answers moved into

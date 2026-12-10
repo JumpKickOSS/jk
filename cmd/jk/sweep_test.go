@@ -1,34 +1,12 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
-	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
-
-// A daemon that runs but refuses this client (an elevated jkd on Windows) is not said to be "not
-// answering": status, stop and doctor say it refuses, in its own words, with its remedy.
-func TestRefusingDaemon(t *testing.T) {
-	refused := fmt.Errorf("jkd (pid 9) runs elevated and serves no unelevated jk; stop it from an elevated terminal (jk daemon stop): %w", transport.ErrRefused)
-	for _, argv := range [][]string{{"status", "--no-ansi"}, {"daemon", "stop", "--no-ansi"}, {"doctor", "--no-ansi"}} {
-		h := newHarness(t, nil)
-		h.c.dial = func(context.Context, DialRequest) (Daemon, *protocol.HelloResult, error) { return nil, nil, refused }
-		h.run(argv...)
-		got := h.out.String() + h.err.String()
-		if strings.Contains(got, "not answering") || !strings.Contains(got, "runs elevated") || strings.Contains(got, "stop -n") {
-			t.Errorf("%v:\n%s", argv, got)
-		}
-	}
-	if got := notAnswering(errors.New("dial: connection reset")); got != "Daemon is not answering: dial: connection reset" {
-		t.Errorf("a daemon that does not answer: %q", got)
-	}
-}
 
 // A person sees a graph answer's completeness line when the answer is not complete; a complete
 // one's only under -v.

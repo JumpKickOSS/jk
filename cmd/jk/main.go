@@ -90,6 +90,7 @@ func newClient() *client {
 		getwd:      longWd,
 		interrupts: sigs,
 		windows:    runtime.GOOS == "windows",
+		elevated:   osfile.IsElevated(),
 		keys:       term.Controlling,
 		stops:      stopSignals,
 		pipes:      catchBrokenPipe,

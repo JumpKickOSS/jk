@@ -206,12 +206,19 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 	con := c.console(d)
 	defer con.Close()
 	conn, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
+	other, hasOther := c.otherOf()
 	if err != nil {
 		unit := c.unitStatus(ctx)
 		if d.Machine {
 			fields := []output.Field{output.F("running", false)}
+			if c.elevated {
+				fields = append(fields, output.F("elevated", true))
+			}
 			if unit != nil {
 				fields = append(fields, output.F("service", unit))
+			}
+			if hasOther {
+				fields = append(fields, output.F("otherDaemon", other))
 			}
 			_ = output.NewPrinter(c.stdout).Emit("daemon-status", fields...)
 			return tui.ExitFailure
@@ -226,6 +233,7 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 			lines = append(lines, tui.DetailRow(t, "Service", unit.text()))
 		}
 		con.Out(lines...)
+		c.otherHint(con, other, hasOther)
 		return tui.ExitFailure
 	}
 	defer conn.Close()
@@ -236,18 +244,60 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 	}
 	unit := c.unitStatus(ctx)
 	if d.Machine {
-		_ = output.NewPrinter(c.stdout).EmitObject("daemon-status", statusRow{Running: true, Service: unit, StatusResult: s})
+		row := statusRow{Running: true, Elevated: c.elevated, Service: unit, StatusResult: s}
+		if hasOther {
+			row.Other = &other
+		}
+		_ = output.NewPrinter(c.stdout).EmitObject("daemon-status", row)
 		return tui.ExitOK
 	}
 	c.printStatus(con, hello, &s, unit)
+	c.otherHint(con, other, hasOther)
 	return tui.ExitOK
 }
 
-// statusRow is the daemon-status line: running, then the daemon's own fields.
+// statusRow is the daemon-status line: running, then the daemon's own fields. Elevated is the
+// daemon of an elevated jk on Windows; Other the home's daemon of the other elevation, when one
+// runs.
 type statusRow struct {
-	Running bool           `json:"running"`
-	Service *serviceStatus `json:"service,omitempty"`
+	Running  bool             `json:"running"`
+	Elevated bool             `json:"elevated,omitempty"`
+	Service  *serviceStatus   `json:"service,omitempty"`
+	Other    *transport.Other `json:"otherDaemon,omitempty"`
 	protocol.StatusResult
+}
+
+// otherOf is the live daemon of the home's other elevation (Windows: an elevated jk's and the
+// unelevated one's are two, and neither serves the other's clients).
+func (c *client) otherOf() (transport.Other, bool) {
+	home := c.jkHome()
+	if c.otherDaemon != nil {
+		return c.otherDaemon(home)
+	}
+	return transport.OtherDaemon(home)
+}
+
+// otherHint says that the home's daemon of the other elevation runs, which this jk's status,
+// start and stop do not touch.
+func (c *client) otherHint(con *tui.Console, o transport.Other, ok bool) {
+	if ok {
+		con.Hint(otherDaemonHint(o))
+	}
+}
+
+// noteOther is otherHint of the home's daemon of the other elevation, asked now.
+func (c *client) noteOther(con *tui.Console) {
+	o, ok := c.otherOf()
+	c.otherHint(con, o, ok)
+}
+
+// otherDaemonHint is that note's text.
+func otherDaemonHint(o transport.Other) string {
+	who, whose := "an unelevated", "unelevated"
+	if o.Elevated {
+		who, whose = "an elevated", "elevated"
+	}
+	return fmt.Sprintf("%s jkd (pid %d) serves this home for %s jk", who, o.PID, whose)
 }
 
 func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *protocol.StatusResult, unit *serviceStatus) {
@@ -274,6 +324,9 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 	row("Client", client)
 	if s.Identity.Label != "" {
 		row("Daemon", s.Identity.Label+" (id "+s.Identity.ID+")")
+	}
+	if c.elevated {
+		row("Elevated", "yes: it serves elevated jk only")
 	}
 	row("Uptime", tui.Uptime(now.UnixMilli()-s.StartedAt))
 	if unit != nil {
@@ -434,6 +487,7 @@ func (c *client) cmdStart(ctx context.Context, inv *args.Invocation) int {
 		msg += ", service " + u.Name
 	}
 	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Daemon", msg))
+	c.noteOther(con)
 	return tui.ExitOK
 }
 
@@ -451,15 +505,8 @@ type stopOutcome struct {
 	notRunning bool
 }
 
-// notAnswering is what a dial that found a daemon but got no service says: the refusal of one
-// that runs and will not serve this client (its own words: why, and what to do), else that it
-// does not answer.
-func notAnswering(err error) string {
-	if errors.Is(err, transport.ErrRefused) {
-		return "Daemon refuses this jk: " + err.Error()
-	}
-	return "Daemon is not answering: " + err.Error()
-}
+// notAnswering is what a dial that found a daemon but got no service says.
+func notAnswering(err error) string { return "Daemon is not answering: " + err.Error() }
 
 // stop asks the daemon to stop: drain (finish running jobs) or now. With watch set and jobs still
 // running it shows the live drain view until the daemon exits or Ctrl-X stops it now.
@@ -602,6 +649,7 @@ func (c *client) cmdStop(ctx context.Context, inv *args.Invocation) int {
 	default:
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Daemon", r.msg))
 	}
+	c.noteOther(con)
 	return tui.ExitOK
 }
 

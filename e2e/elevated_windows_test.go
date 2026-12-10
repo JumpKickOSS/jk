@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,83 +19,184 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 )
 
-// TestElevatedSSHJunctionWarning: from an elevated ssh login (the Windows lane's) the jkd jk
-// starts runs unelevated and keeps the login's redirection trust, so the junctions npm makes for
-// a workspace's own packages are refused to it, and the package using one fails ("Cannot find
-// module"). The failed step carries a warning naming the junction, the cause and the remedy: in a
-// person's plain output, in -O jsonl, and in the agent's verdict (MCP's build tool). Outside such
-// a login (a desktop terminal, elevated or not; a hosted runner) the workspace builds, which
-// TestNodeWorkspace holds, and this test skips. No registry, no network.
-func TestElevatedSSHJunctionWarning(t *testing.T) {
+// TestElevationsOwnDaemons: on Windows the daemon has its client's elevation, and a home has one
+// of each. An elevated jk (the Windows lane's ssh login, an elevated terminal, a CI runner) starts
+// and uses an elevated jkd; an unelevated jk beside it (the user's desktop, here a child with the
+// unelevated token) is not served by it, sees it in jk daemon status, and starts an unelevated
+// jkd of its own; the two build one npm workspace in turn, each on what the other wrote (the
+// output tree, node_modules and its junctions, the store, the journal), without corrupting the
+// home. jk daemon stop from each stops its own and names the other. No registry, no network.
+func TestElevationsOwnDaemons(t *testing.T) {
 	needNode(t)
-	if !osfile.IsElevated() || !osfile.RedirectionTrustEnforced() {
-		t.Skip("needs an elevated ssh login (elevated, redirection trust enforced): its unelevated jkd may not follow its own junctions")
+	if !osfile.IsElevated() {
+		t.Skip("needs an elevated session: it starts the unelevated jk beside it")
 	}
 	e := newEnv(t)
+	u := unelevated(t, e)
+	t.Cleanup(func() { u.jk(e.user, "daemon", "stop", "-n") })
 	dir := nodeMono(t, "1.0.0", false)
 	lockWith(t, e, dir, "npm", "install", "--offline", "--no-audit", "--no-fund")
-	junction := filepath.Join("node_modules", "@mono", "lib") // workspace-relative
-	cause := []string{"jkd may not follow the junction " + junction + " its tools made", "from an elevated ssh login jkd runs unelevated",
-		"ssh follows only an administrator's junctions", "run jk daemon stop, then jk from a desktop terminal"}
+	greet := filepath.Join(dir, "packages/lib/src/greet.js")
+	t.Logf("redirection trust enforced here (an ssh login): %v", osfile.RedirectionTrustEnforced())
 
-	// A person's plain output: the failure, and the warning with the whole remedy.
-	r := e.jk(dir, "build", "--no-ansi")
-	if r.code == 0 {
-		t.Fatalf("the build passed: the unelevated jkd followed npm's junction, so this login is not what the test needs: %s", r)
-	}
-	for _, w := range cause {
-		if !strings.Contains(r.stdout+r.stderr, w) {
-			t.Errorf("the plain output lacks %q:\n%s", w, r)
+	build := func(who *env, name string, edit int) {
+		t.Helper()
+		appendTo(t, greet, fmt.Sprintf("// edit %d\n", edit))
+		if r := who.jk(dir, "build", "--no-ansi"); r.code != 0 {
+			t.Fatalf("the %s jk's build: %s", name, r)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "packages/web/dist/index.html")); err != nil || !strings.Contains(string(b), "hello web") {
+			t.Fatalf("after the %s jk's build web's page is %q %v", name, b, err)
 		}
 	}
-
-	// The agents' channel: one warning record on web's build step, naming the junction.
-	_, recs := jsonlRecords(t, e, dir, 1, "build")
-	var found []string
-	for _, rec := range recordsOf(recs, "diagnostic") {
-		d := jobj(rec["diagnostic"])
-		if d["code"] != "core:untrusted-junction" {
-			continue
-		}
-		found = append(found, fmt.Sprint(rec["member"], " ", rec["step"]))
-		if d["severity"] != "warning" {
-			t.Errorf("the warning record: %v", rec)
-		}
-		for _, w := range cause {
-			if !strings.Contains(fmt.Sprint(d["message"]), w) {
-				t.Errorf("the warning lacks %q: %v", w, d["message"])
-			}
-		}
+	build(e, "elevated", 1)
+	up := daemonStatus(t, e)
+	if !up.Running || !up.Elevated || up.PID <= 0 || up.Other != nil {
+		t.Fatalf("the elevated jk's daemon: %+v", up)
 	}
-	if len(found) != 1 || !strings.HasPrefix(found[0], "packages/web ") || !strings.HasSuffix(found[0], "node:build") {
-		t.Errorf("want one warning, on web's build step; got %v", found)
+	if !processElevated(t, up.PID) {
+		t.Fatalf("the jkd an elevated jk started (pid %d) runs unelevated", up.PID)
 	}
 
-	// MCP: the build tool's verdict carries it as a W line.
-	c := elevatedMCP(e, dir)
-	text, isErr := c.tool("build", map[string]any{"kind": "build"})
-	if isErr || !strings.HasPrefix(text, "FAIL build") || !strings.Contains(text, "\nW jkd may not follow the junction "+junction) ||
-		!strings.Contains(text, "then jk from a desktop terminal\n") {
-		t.Errorf("the MCP build verdict lacks the warning:\n%s", text)
+	// The unelevated jk is not served by the elevated jkd: it is told of it, and finds none.
+	r := u.jk(dir, "daemon", "status", "-O", "jsonl")
+	var down statusLine
+	decodeStatus(t, r, &down)
+	if down.Running || down.Elevated || down.Other == nil || down.Other.PID != up.PID || !down.Other.Elevated {
+		t.Fatalf("the unelevated jk's status beside the elevated jkd: %s", r)
+	}
+
+	build(u, "unelevated", 2)
+	ud := daemonStatus(t, u)
+	if !ud.Running || ud.Elevated || ud.PID == up.PID || ud.Other == nil || ud.Other.PID != up.PID {
+		t.Fatalf("the unelevated jk's daemon: %+v (the elevated one is pid %d)", ud, up.PID)
+	}
+	if processElevated(t, ud.PID) {
+		t.Fatalf("the jkd an unelevated jk started (pid %d) runs elevated", ud.PID)
+	}
+
+	build(e, "elevated", 3)
+	build(u, "unelevated", 4)
+	if again := daemonStatus(t, e); again.PID != up.PID || again.Other == nil || again.Other.PID != ud.PID || again.Other.Elevated {
+		t.Fatalf("the elevated jk's status after both built: %+v", again)
+	}
+	// Both journals' runs are on disk under the one home, four of them, each whole.
+	runs, err := filepath.Glob(filepath.Join(e.home, "journal", "workspaces", "*", "runs", "*", "record.json"))
+	if err != nil || len(runs) != 4 {
+		t.Errorf("the home's run records: %v %v, want 4", runs, err)
+	}
+	for _, f := range runs {
+		var rec map[string]any
+		if b, err := os.ReadFile(f); err != nil || json.Unmarshal(b, &rec) != nil || rec["state"] != "finished" {
+			t.Errorf("%s: %v %v", f, rec["state"], err)
+		}
+	}
+
+	// Each stop is its own daemon's, and names the other.
+	if r := u.jk(dir, "daemon", "stop", "--no-ansi"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("an elevated jkd (pid %d) serves this home for elevated jk", up.PID)) {
+		t.Errorf("the unelevated jk's stop: %s", r)
+	}
+	if s := daemonStatus(t, e); !s.Running || s.PID != up.PID || s.Other != nil {
+		t.Errorf("the elevated jkd after the unelevated stop: %+v", s)
+	}
+	if r := e.jk(dir, "daemon", "stop", "--no-ansi"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "serves this home") {
+		t.Errorf("the elevated jk's stop: %s", r)
 	}
 }
 
+// statusLine is what a test reads of jk daemon status -O jsonl.
+type statusLine struct {
+	Running  bool `json:"running"`
+	Elevated bool `json:"elevated"`
+	PID      int  `json:"pid"`
+	Other    *struct {
+		PID      int  `json:"pid"`
+		Elevated bool `json:"elevated"`
+	} `json:"otherDaemon"`
+}
+
+// daemonStatus is who's jk daemon status, which must find its daemon running.
+func daemonStatus(t *testing.T, who *env) statusLine {
+	t.Helper()
+	var s statusLine
+	r := who.jk(who.user, "daemon", "status", "-O", "jsonl")
+	if r.code != 0 {
+		t.Fatalf("jk daemon status: %s", r)
+	}
+	decodeStatus(t, r, &s)
+	return s
+}
+
+func decodeStatus(t *testing.T, r result, s *statusLine) {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSpace(r.stdout), "\n") {
+		if strings.Contains(line, `"daemon-status"`) {
+			if err := json.Unmarshal([]byte(line), s); err != nil {
+				t.Fatalf("%v: %s", err, line)
+			}
+			return
+		}
+	}
+	t.Fatalf("no daemon-status record: %s", r)
+}
+
+// unelevated is e as the same user's unelevated processes beside this elevated test: the same
+// home and environment, every process started with the unelevated token (osfile.DeElevatedToken).
+func unelevated(t *testing.T, e *env) *env {
+	t.Helper()
+	tok, err := osfile.DeElevatedToken()
+	if err != nil || tok == 0 {
+		t.Fatalf("DeElevatedToken: %v %v", tok, err)
+	}
+	t.Cleanup(func() { tok.Close() })
+	u := *e
+	u.attr = &syscall.SysProcAttr{Token: syscall.Token(tok)}
+	return &u
+}
+
+// plain is e as a person's plain terminal runs it: e itself, or, when the test runs elevated
+// (an elevated ssh login), e with the unelevated token of the same user; true then.
+func plain(t *testing.T, e *env) (*env, bool) {
+	t.Helper()
+	if !osfile.IsElevated() {
+		return e, false
+	}
+	return unelevated(t, e), true
+}
+
+// processElevated reports whether the process pid runs with an elevated token.
+func processElevated(t *testing.T, pid int) bool {
+	t.Helper()
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		t.Fatalf("open process %d: %v", pid, err)
+	}
+	defer windows.CloseHandle(h)
+	var tok windows.Token
+	if err := windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok); err != nil {
+		t.Fatalf("token of process %d: %v", pid, err)
+	}
+	defer tok.Close()
+	return tok.IsElevated()
+}
+
 // TestElevatedRepositoryRefusal: a repository an elevated terminal of a UAC desktop (or an
-// elevated ssh login) made belongs to BUILTIN\Administrators, its token's default owner, and git
-// refuses it to the unelevated jkd an elevated jk starts ("detected dubious ownership"). jk
-// selective resolve --since and MCP's affected_tests then say so with the remedy whole (icacls
-// /setowner from an elevated terminal), not "no git repository"; after that remedy the change is
-// read. Where this elevated process's default owner is the user (a hosted runner) the repository
-// it makes is the user's, which jkd reads as it is; the test then gives it to Administrators, as
-// such a terminal would have made it, and goes on.
+// elevated ssh login) made belongs to BUILTIN\Administrators, its token's default owner. The
+// elevated jk's own jkd, elevated too, reads it. An unelevated jk in it (the user's desktop, here
+// a child with the unelevated token) has an unelevated jkd, and git refuses that one the
+// repository ("detected dubious ownership"): jk selective resolve --since and MCP's
+// affected_tests then say so with the remedy whole (icacls /setowner from an elevated terminal),
+// not "no git repository"; after that remedy the change is read. Where this elevated process's
+// default owner is the user (a hosted runner) the repository it makes is the user's; the test
+// then gives it to Administrators, as such a terminal would have made it, and goes on.
 //
 // Whether git refuses it is git's to say, not only the token's: a machine whose system git
 // configuration trusts every directory (safe.directory=*, which a hosted Windows runner's image
-// sets) lets jkd's git read it too, and jkd's environment does not carry GIT_CONFIG_NOSYSTEM. So
-// the test asks git first, run as jkd runs it (osfile.DeElevatedToken, jkd's environment): where
-// git refuses, jk names the refusal and the remedy; where git reads it, jk reads the change and
-// says nothing of Administrators, and the test logs why. Skips unelevated, where nothing is made
-// as an administrator: TestHousekeepingVerbs holds that repository.
+// sets) lets the unelevated jkd's git read it too, and jkd's environment does not carry
+// GIT_CONFIG_NOSYSTEM. So the test asks git first, run as the unelevated jkd runs it: where git
+// refuses, jk names the refusal and the remedy; where git reads it, jk reads the change and says
+// nothing of Administrators, and the test logs why. Skips unelevated, where nothing is made as an
+// administrator: TestHousekeepingVerbs holds that repository.
 func TestElevatedRepositoryRefusal(t *testing.T) {
 	if !osfile.IsElevated() {
 		t.Skip("needs an elevated session: an unelevated one makes nothing as an administrator")
@@ -104,6 +206,8 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 		t.Skip("no git on PATH")
 	}
 	e := newEnv(t)
+	u := unelevated(t, e)
+	t.Cleanup(func() { u.jk(e.user, "daemon", "stop", "-n") })
 	dir := filepath.Join(t.TempDir(), "repo")
 	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"repo\"\nversion = \"1.0.0\"\n")
 	writeFile(t, filepath.Join(dir, "a.txt"), "a\n")
@@ -121,34 +225,35 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 	writeFile(t, filepath.Join(dir, "a.txt"), "b\n")
 	if !ownedByAdministrators(t, dir) {
-		if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) {
-			t.Fatalf("a repository this elevated process made as the user: %s", r)
-		}
 		t.Log("this elevated process makes what is the user's; the repository is given to BUILTIN\\Administrators as a UAC elevated terminal makes it")
 		giveToAdministrators(t, dir)
 	}
+	// The elevated jk's jkd is elevated: the repository is its own kind's.
+	if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) {
+		t.Fatalf("the elevated jk in a repository of BUILTIN\\Administrators: %s", r)
+	}
 
-	if why, refused := gitAsJkd(t, gitExe, dir, e.vars); !refused {
-		t.Logf("git run as jkd reads a repository of BUILTIN\\Administrators here (%s); jk must read its change too", why)
-		if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) ||
+	if why, refused := gitUnelevated(t, gitExe, dir, e.vars); !refused {
+		t.Logf("git run unelevated reads a repository of BUILTIN\\Administrators here (%s); jk must read its change too", why)
+		if r := u.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) ||
 			strings.Contains(r.stdout+r.stderr, "BUILTIN\\Administrators") {
-			t.Fatalf("selective resolve where jkd's git reads the repository: %s", r)
+			t.Fatalf("selective resolve where the unelevated jkd's git reads the repository: %s", r)
 		}
 		return
 	}
 
 	want := []string{"dubious ownership", dir + ` belongs to BUILTIN\Administrators`, "jkd runs unelevated",
 		`make it yours from an elevated terminal: icacls "` + dir + `" /setowner "`, "/t /c /q; or name the changed files with --files"}
-	r := e.jk(dir, "selective", "resolve", "--since", "main", "--no-ansi")
+	r := u.jk(dir, "selective", "resolve", "--since", "main", "--no-ansi")
 	if r.code == 0 || strings.Contains(r.stdout+r.stderr, "no git repository") {
-		t.Fatalf("selective resolve in a repository the elevated test made: %s", r)
+		t.Fatalf("the unelevated jk's selective resolve in a repository the elevated test made: %s", r)
 	}
 	for _, w := range want {
 		if !strings.Contains(r.stdout+r.stderr, w) {
 			t.Errorf("selective resolve's error lacks %q:\n%s", w, r)
 		}
 	}
-	c := elevatedMCP(e, dir)
+	c := elevatedMCP(u, dir)
 	text, isErr := c.tool("affected_tests", map[string]any{})
 	if !isErr || !strings.Contains(text, dir+` belongs to BUILTIN\Administrators`) || !strings.Contains(text, "/setowner") {
 		t.Errorf("affected_tests: %q", text)
@@ -162,17 +267,17 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 	if out, err := exec.Command("icacls", dir, "/setowner", user, "/t", "/c", "/q").CombinedOutput(); err != nil {
 		t.Fatalf("icacls: %v\n%s", err, out)
 	}
-	if r := e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) {
+	if r := u.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main"); r.code != 0 || !strings.Contains(r.stdout, `"files":["a.txt"]`) {
 		t.Errorf("after the remedy: %s", r)
 	}
 }
 
-// gitAsJkd asks git about the repository at dir as jkd would run it: with the token an elevated
-// jk starts jkd with and the environment a spawned jkd keeps of vars. It reports whether git
-// refuses the repository for its ownership, and else why it reads it: the safe.directory entries of
-// git's configuration (a hosted runner's system one). A read that no such entry explains fails t: the token would be an
-// administrator's.
-func gitAsJkd(t *testing.T, gitExe, dir string, vars []string) (string, bool) {
+// gitUnelevated asks git about the repository at dir as the unelevated jkd would run it: with
+// the unelevated token and the environment a spawned jkd keeps of vars. It reports whether git
+// refuses the repository for its ownership, and else why it reads it: the safe.directory entries
+// of git's configuration (a hosted runner's system one). A read that no such entry explains fails
+// t: the token would be an administrator's.
+func gitUnelevated(t *testing.T, gitExe, dir string, vars []string) (string, bool) {
 	t.Helper()
 	tok, err := osfile.DeElevatedToken()
 	if err != nil || tok == 0 {
@@ -191,13 +296,11 @@ func gitAsJkd(t *testing.T, gitExe, dir string, vars []string) (string, bool) {
 		return "", true
 	}
 	if err != nil {
-		t.Fatalf("git rev-parse as jkd: %v\n%s", err, out)
+		t.Fatalf("git rev-parse unelevated: %v\n%s", err, out)
 	}
 	safe, _ := run("config", "--show-origin", "--get-all", "safe.directory")
 	if safe == "" {
-		// Nothing but the token can make git take it as its own: jkd's would still be an
-		// administrator's (its Administrators group enabled).
-		t.Fatalf("git run with the de-elevated token reads a repository of BUILTIN\\Administrators that no safe.directory names: the token jkd runs with is an administrator's (%s)", out)
+		t.Fatalf("git run with the unelevated token reads a repository of BUILTIN\\Administrators that no safe.directory names: the token is an administrator's (%s)", out)
 	}
 	return "git's configuration names safe.directory: " + strings.ReplaceAll(safe, "\n", "; "), false
 }

@@ -143,8 +143,8 @@ func restrictFile(string) error { return nil }
 // restrictDaemonSecret is a no-op on POSIX: the file was created 0600 and there is no UAC split token.
 func restrictDaemonSecret(string) error { return nil }
 
-// elevatedDaemonError is nil on POSIX: there is no UAC elevation boundary within one uid.
-func elevatedDaemonError(DaemonPaths, string, error) error { return nil }
+// checkSecret is nil on POSIX: there is no UAC elevation boundary within one uid.
+func checkSecret(DaemonPaths, *os.File) error { return nil }
 
 // elevatedTransport is nil on POSIX: every transport is open to the same uid alike.
 func elevatedTransport(string) error { return nil }

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
@@ -432,7 +433,7 @@ public final class Main {
 	}
 	// jdeps, jlink and the image's training start are processes of their own, leased by jkd for
 	// the execution (cost.childBytes), not run unaccounted beside the worker.
-	if lb, err := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log")); err != nil || !strings.Contains(string(lb), "hello:java:jlink: leased 1.0 GiB for the processes it starts") {
+	if lb, err := os.ReadFile(transport.Paths(e.home).Log); err != nil || !strings.Contains(string(lb), "hello:java:jlink: leased 1.0 GiB for the processes it starts") {
 		t.Errorf("jkd leased nothing for the jlink image's processes (%v):\n%s", err, tail(string(lb), 20))
 	}
 
@@ -513,7 +514,7 @@ public final class Main {
 		t.Fatalf("jk native: %s", r)
 	}
 	t.Logf("jk native: %v", r.wall)
-	if lb, err := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log")); err != nil || !strings.Contains(string(lb), "hello:java:native: leased 4.0 GiB for the processes it starts") {
+	if lb, err := os.ReadFile(transport.Paths(e.home).Log); err != nil || !strings.Contains(string(lb), "hello:java:native: leased 4.0 GiB for the processes it starts") {
 		t.Errorf("jkd leased nothing for native-image (%v):\n%s", err, tail(string(lb), 20))
 	}
 	m, _ := filepath.Glob(filepath.Join(dir, "target", "*hello"))

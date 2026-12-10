@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/protocol"
 )
@@ -473,7 +474,7 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 	}
 	stop := func() {
 		// jkd's log (the ledger's leases, the hosts' trims), kept beside the steps' logs.
-		if b, err := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log")); err == nil {
+		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
 			_ = os.WriteFile(filepath.Join(logs, "jk-jkd.log"), b, 0o644)
 		}
 		e.stopDaemon()

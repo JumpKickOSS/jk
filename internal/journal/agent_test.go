@@ -117,12 +117,6 @@ func TestAgentVerdict(t *testing.T) {
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "notice", Message: "jk: warning: offline: no toolchain download"}}}
 			return r
 		}, want: []string{"W offline: no toolchain download\n"}},
-		{name: "an untrusted junction on a failed run", rec: func() *Record {
-			r := failed(base())
-			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: UntrustedJunctionCode,
-				Message: "jkd may not follow the junction node_modules/@m/lib its tools made: from an elevated ssh login jkd runs unelevated, and ssh follows only an administrator's junctions; run jk daemon stop, then jk from a desktop terminal"}}}
-			return r
-		}, want: []string{"W jkd may not follow the junction node_modules/@m/lib its tools made: from an elevated ssh login jkd runs unelevated, and ssh follows only an administrator's junctions; run jk daemon stop, then jk from a desktop terminal\n"}},
 		{name: "cap with a continuation naming the next file", rec: func() *Record {
 			r := failed(base())
 			for i := 1; i <= 7; i++ {

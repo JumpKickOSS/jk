@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // The pack host's memory, read from outside the JVM (docs/design/leases.md section 15): Native
@@ -308,7 +310,7 @@ func TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory(t *testing.T
 				t.Fatal("no Java host runs after the test")
 			}
 			loaders := pooledLoaders(h)
-			b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+			b, _ := os.ReadFile(transport.Paths(e.home).Log)
 			gave := strings.Contains(string(b), "gave back what it keeps warm")
 			t.Logf("budget %q: processor loaders with classes right after the test: %d; jkd asked the host to give back: %v", tc.budget, loaders, gave)
 			switch {

@@ -12,6 +12,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
@@ -29,7 +30,7 @@ func planLabel(t *testing.T, out string) string {
 // planCacheLog is what jkd's log says of its plan cache (JK_PLAN_CACHE_DEBUG=1): why the answers
 // of the last few plans were not reused or not kept.
 func planCacheLog(e *env) string {
-	b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+	b, _ := os.ReadFile(transport.Paths(e.home).Log)
 	var lines []string
 	for l := range strings.Lines(string(b)) {
 		if strings.HasPrefix(l, "plan cache: ") || strings.Contains(l, "from the plan cache differs") {
@@ -161,7 +162,7 @@ func TestJavaPlanCacheAfterIdleOut(t *testing.T) {
 // hostStarts counts the Java pack host's starts jkd's log records (the log is the home's, across
 // daemons: each start is a line "... (pack java) started (pid N)").
 func hostStarts(e *env) int {
-	b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+	b, _ := os.ReadFile(transport.Paths(e.home).Log)
 	n := 0
 	for l := range strings.Lines(string(b)) {
 		if strings.Contains(l, "(pack java) started (pid") || strings.Contains(l, "pack host java started (pid") {

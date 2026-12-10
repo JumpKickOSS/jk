@@ -35,6 +35,7 @@ func (e *env) mcpFor(t *testing.T, dir string) *mcpClient {
 	cmd := exec.Command(filepath.Join(bin, exe("jk")), "mcp")
 	cmd.Dir = dir
 	cmd.Env = append([]string{}, e.vars...)
+	cmd.SysProcAttr = e.attr
 	if err := e.checkEnv(cmd.Env); err != nil {
 		t.Fatal(err)
 	}

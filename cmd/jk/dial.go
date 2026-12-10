@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/service"
 	"jumpkick.build/jk/internal/transport"
@@ -13,11 +14,13 @@ import (
 )
 
 // dialDaemon is the one use of internal/transport: everything else talks to a Daemon. When the
-// home's daemon is installed as a service, a dial that finds none starts the unit (startUnit).
+// home's daemon is installed as a service, a dial that finds none starts the unit (startUnit),
+// unless this jk runs elevated on Windows: the unit's daemon runs unelevated, and an elevated jk
+// uses the home's elevated daemon (transport.Paths).
 func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
 	home := transport.Paths(transport.DefaultHome()).Home
 	var units *service.Manager
-	if r.Spawn {
+	if r.Spawn && !osfile.IsElevated() {
 		units, _ = service.ForHost()
 	}
 	conn, hello, err := transport.Dial(ctx, transport.DialOptions{

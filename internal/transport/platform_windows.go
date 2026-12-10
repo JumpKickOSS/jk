@@ -5,12 +5,9 @@ package transport
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/windows"
 
@@ -110,25 +107,11 @@ const (
 )
 
 // detach starts the daemon without a console and in its own process group, so Ctrl-C in the
-// spawning console does not reach it. A client that runs elevated (an elevated terminal, an
-// administrator's OpenSSH session, a CI runner) starts it with the token the same user's
-// unelevated processes get (osfile.DeElevatedToken): jkd runs every build, test and tool, and none
-// of them should run as Administrator because the terminal that started jkd did. When that token
-// cannot be made the spawn fails with the reason rather than starting an elevated jkd: one would
-// run everything elevated and turn away every unelevated client. The cleanup closes the token
-// once cmd.Start has returned.
+// spawning console does not reach it. It runs with this client's token: an elevated jk starts an
+// elevated jkd (its own files, Paths), an unelevated jk an unelevated one.
 func detach(cmd *exec.Cmd) (func(), error) {
-	attr := &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup, HideWindow: true}
-	cmd.SysProcAttr = attr
-	tok, err := osfile.DeElevatedToken()
-	if err != nil {
-		return nil, fmt.Errorf("an elevated jk starts jkd unelevated and could not: %w; run jk from a terminal that is not elevated", err)
-	}
-	if tok == 0 {
-		return func() {}, nil
-	}
-	attr.Token = syscall.Token(tok)
-	return func() { _ = tok.Close() }, nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup, HideWindow: true}
+	return func() {}, nil
 }
 
 // deleting reports whether err may be a file in the middle of its deletion: until the last
@@ -161,30 +144,19 @@ func restrictDaemonSecret(path string) error {
 	return osfile.MakeOwnerOnly(path, false)
 }
 
-// elevatedDaemonError explains a token this unelevated client may not read (err, a permission
-// error): an elevated jkd labels it High NO_READ_UP so the user's unelevated processes cannot
-// drive a daemon that runs as Administrator. When nothing listens at addr the token is a dead
-// elevated jkd's, and errNoAnswer lets Dial spawn an unelevated one, which removes it once it
-// holds the election; when something does, the elevated jkd is alive and the client is refused.
-// The lock is not probed: taking it for an instant would make a jkd starting at that moment lose
-// its election. nil when this does not apply.
-func elevatedDaemonError(p DaemonPaths, addr string, err error) error {
-	if osfile.IsElevated() || !errors.Is(err, fs.ErrPermission) {
+// checkSecret fails unless the daemon token f is open on is one an elevated jkd wrote, when p's
+// daemon is the elevated one: it carries the High integrity label with no read-up
+// (restrictDaemonSecret), which a process of lower integrity can neither read nor put on a file.
+// The user's unelevated processes may write in the daemon directory; one that wrote the elevated
+// daemon's endpoint and token would otherwise be handed the elevated client's requests.
+func checkSecret(p DaemonPaths, f *os.File) error {
+	if !p.Elevated {
 		return nil
 	}
-	if !isLoopback(addr) {
-		return fmt.Errorf("transport: endpoint %q is not a loopback address", addr)
+	if err := osfile.ElevatedOnly(f); err != nil {
+		return fmt.Errorf("%w; it is not an elevated jkd's: remove it", err)
 	}
-	c, derr := net.DialTimeout("tcp", addr, time.Second)
-	if derr != nil {
-		return fmt.Errorf("%w: the token of an elevated jkd that is gone: %w", errNoAnswer, err)
-	}
-	c.Close()
-	who := "jkd"
-	if pid := ReadPID(p); pid > 0 {
-		who = fmt.Sprintf("jkd (pid %d)", pid)
-	}
-	return &refusedError{why: who + " runs elevated and serves no unelevated jk; stop it from an elevated terminal (jk daemon stop)"}
+	return nil
 }
 
 // elevatedTransport refuses the unix transport to an elevated daemon: a socket has no token an

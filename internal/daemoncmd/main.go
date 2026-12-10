@@ -152,7 +152,7 @@ func run(args []string, version string, stderr io.Writer) int {
 			startDiagnostics(log, h)
 			// Children a killed predecessor left running are stopped before this daemon starts
 			// its own; this daemon's are recorded for its successor in turn.
-			if n, err := proc.TrackChildren(filepath.Join(transport.Paths(h).Dir, "children")); err != nil {
+			if n, err := proc.TrackChildren(transport.Paths(h).Children); err != nil {
 				log.Warn("child registry", "err", err)
 			} else if n > 0 {
 				log.Warn("stopped process groups a dead jkd left running", "groups", n)

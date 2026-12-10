@@ -104,7 +104,7 @@ func TestBenchJava(t *testing.T) {
 
 	pid := transport.ReadPID(transport.Paths(e.home))
 	t.Logf("jkd RSS at the end %s", rss(pid))
-	if b, err := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log")); err == nil {
+	if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
 		t.Logf("graph indexing passes in the daemon log: %d", strings.Count(string(b), `"graph: indexed"`))
 	}
 	if h := javaHost(e.daemonStatus()); h != nil {

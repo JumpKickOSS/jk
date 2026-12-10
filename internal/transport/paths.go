@@ -8,21 +8,34 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
-// DaemonPaths are the files of the daemon of one jk home.
+// DaemonPaths are the files of the daemon of one jk home and one elevation.
 type DaemonPaths struct {
-	Home     string // the jk home
-	Dir      string // <home>/daemon, owner-only
+	Home string // the jk home
+	Dir  string // <home>/daemon, owner-only
+	// Elevated names the files of the daemon an elevated process of Windows starts and uses
+	// (jkd-elevated.*), beside those of the user's unelevated daemon (jkd.*). Always false
+	// outside Windows.
+	Elevated bool
 	Socket   string // the Unix socket (unused on TCP)
 	Endpoint string // on TCP: the bound loopback address, one line
 	Token    string // on TCP: the shared secret, owner-only
 	Lock     string // the election lock
 	PID      string // the serving daemon's pid
 	Log      string // the daemon's log
+	// Children is the directory where the daemon records the process groups it starts, for its
+	// successor to stop when it was killed (proc.TrackChildren).
+	Children string
+	// SuperviseLog is what `jk daemon supervise` says, when a service manager runs it.
+	SuperviseLog string
 	// HTTPToken is the bearer token of the daemon's HTTP surface (REST, event streams, MCP at
 	// /mcp), owner-only, stable across restarts. daemon/status names it (http.tokenPath).
 	HTTPToken string
+	// HTTPPort is the port the daemon's HTTP surface last bound, tried first on its next start.
+	HTTPPort string
 }
 
 // Environment variables the transport reads.
@@ -42,8 +55,22 @@ func DefaultHome() string {
 	return ".jk"
 }
 
-// Paths returns the daemon files under home ("" means DefaultHome). It touches nothing on disk.
-func Paths(home string) DaemonPaths {
+// Paths returns the files under home ("" means DefaultHome) of the daemon this process starts and
+// uses: on Windows, the elevated daemon's when this process runs elevated, else the unelevated
+// one's. It touches nothing on disk.
+func Paths(home string) DaemonPaths { return pathsFor(home, osfile.IsElevated()) }
+
+// OtherPaths are the files under home of the daemon of the other elevation, which this process
+// never starts nor uses: the unelevated daemon's to an elevated process, and the reverse. ok is
+// false outside Windows, where a user has one.
+func OtherPaths(home string) (p DaemonPaths, ok bool) {
+	if runtime.GOOS != "windows" {
+		return DaemonPaths{}, false
+	}
+	return pathsFor(home, !osfile.IsElevated()), true
+}
+
+func pathsFor(home string, elevated bool) DaemonPaths {
 	if home == "" {
 		home = DefaultHome()
 	}
@@ -51,17 +78,25 @@ func Paths(home string) DaemonPaths {
 		home = abs
 	}
 	dir := filepath.Join(home, "daemon")
+	base, children := "jkd", "children"
+	if elevated {
+		base, children = "jkd-elevated", "children-elevated"
+	}
 	p := DaemonPaths{
 		Home:     home,
 		Dir:      dir,
-		Socket:   filepath.Join(dir, "jkd.sock"),
-		Endpoint: filepath.Join(dir, "jkd.endpoint"),
-		Token:    filepath.Join(dir, "jkd.token"),
-		Lock:     filepath.Join(dir, "jkd.lock"),
-		PID:      filepath.Join(dir, "jkd.pid"),
-		Log:      filepath.Join(dir, "jkd.log"),
+		Elevated: elevated,
+		Socket:   filepath.Join(dir, base+".sock"),
+		Endpoint: filepath.Join(dir, base+".endpoint"),
+		Token:    filepath.Join(dir, base+".token"),
+		Lock:     filepath.Join(dir, base+".lock"),
+		PID:      filepath.Join(dir, base+".pid"),
+		Log:      filepath.Join(dir, base+".log"),
+		Children: filepath.Join(dir, children),
 
-		HTTPToken: filepath.Join(dir, "jkd.http-token"),
+		SuperviseLog: filepath.Join(dir, base+"-supervise.log"),
+		HTTPToken:    filepath.Join(dir, base+".http-token"),
+		HTTPPort:     filepath.Join(dir, base+".http-port"),
 	}
 	if limit := socketPathLimit(runtime.GOOS); len(p.Socket) > limit {
 		p.Socket = shortSocket(dir, os.Getenv("XDG_RUNTIME_DIR"), os.TempDir(), lastSocketBase, limit)

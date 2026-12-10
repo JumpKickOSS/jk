@@ -1,11 +1,14 @@
-// Package transport connects jk clients to the one jkd daemon of a jk home: where its files live,
-// how it is found, started, authenticated and replaced.
+// Package transport connects jk clients to the jkd daemon of a jk home: where its files live,
+// how it is found, started, authenticated and replaced. A home has one daemon, and on Windows one
+// per elevation (see Windows elevation).
 //
 // # Files
 //
 // Paths(home) names everything under <home>/daemon (owner-only, 0700): the Unix socket, the
-// election lock, the pid file, the log, and on the TCP transport the endpoint file (the bound
-// loopback address) and the token. The home is $JK_HOME, else ~/.jk. When the socket's path would
+// election lock, the pid file, the log, the HTTP token and port, the child registry, and on the
+// TCP transport the endpoint file (the bound loopback address) and the token: jkd.* (and
+// children), and on Windows for an elevated process jkd-elevated.* (and children-elevated). The
+// home is $JK_HOME, else ~/.jk. When the socket's path would
 // exceed the OS limit on sun_path (107 bytes on Linux, 103 on macOS), it moves to
 // <base>/jk-<uid>/<hash>.sock, where hash names the daemon directory and base is the first of
 // $XDG_RUNTIME_DIR, the system temp directory and /tmp under which that path fits. The choice reads
@@ -37,19 +40,35 @@
 //
 // # Windows elevation
 //
-// UAC gives one user two tokens, and the daemon runs everything a client asks for, so jkd keeps the
-// boundary between them. A client that runs elevated (an elevated terminal, an administrator's
-// OpenSSH session, a CI runner) spawns jkd with the token the user's unelevated processes get: no
-// Administrators group, Medium integrity, the user as default owner and a default DACL granting the
-// user (osfile.DeElevatedToken). When that token cannot be made the spawn fails with the reason;
-// SYSTEM, which has no unelevated self, spawns jkd as itself. What an elevated process writes in
-// the daemon directory, and the directories a spawn makes on its way there, the home included,
-// the user owns, not BUILTIN\Administrators. A jkd that runs elevated anyway (started so by hand)
-// labels its token and HTTP token High integrity with no read-up, mints a new HTTP token for its
-// own life, and does not serve the unix transport: the user's unelevated processes cannot drive
-// it. An unelevated client that may not read the token connects to nothing: when something
-// listens at the endpoint it is refused with the elevated jkd's pid, and when nothing does the
-// token is a dead elevated jkd's, and it spawns its own, which removes it under the election.
+// UAC gives one user two tokens, and the daemon runs everything a client asks for with its own.
+// The daemon has the rights of the jk that starts it: a client that runs elevated (an elevated
+// terminal, an administrator's OpenSSH login, a CI runner) starts and uses an elevated jkd, and an
+// unelevated client an unelevated one, so a person's build, test and tool have everything their
+// terminal has. The two never serve across the line: each elevation has its own daemon files
+// (Paths picks this process's; OtherPaths names the other's), its own election, endpoint, token,
+// log, HTTP token and port, so one user may run two daemons on one home. An elevated client never
+// uses the unelevated daemon (its work would run unelevated), and an unelevated client cannot use
+// the elevated one: an elevated jkd labels its token and HTTP token High integrity with no
+// read-up (the user's unelevated processes may not read them, so they cannot drive a daemon that
+// runs as Administrator), mints a new HTTP token for its own life, and does not serve the unix
+// transport. Its client in turn reads a token only with that label (checkSecret): the user's
+// unelevated processes may write in the daemon directory, and one that wrote the elevated
+// daemon's endpoint and token would otherwise be handed the elevated client's requests.
+// OtherDaemon tells a client of the other elevation's daemon when it runs (jk daemon status,
+// start and stop say so), by a connect to its endpoint that reads no token.
+//
+// What else the two daemons of one home share (the store, the action cache, the journal,
+// toolchains, the worker-lease ledger, every workspace's output tree) is protected across
+// processes where they write it: content addressing and atomic renames, the journal's and the
+// toolchain store's lock files, the lease ledger's, and a lock file per workspace that serialises
+// the jobs of both daemons on it (internal/pipeline). Each keeps its own graph state per workspace.
+// What an elevated daemon writes is owned as its token says (BUILTIN\Administrators under UAC, the
+// user on a hosted runner); every file of the home inherits an entry granting the user full
+// control, which both tokens hold, so either daemon reads, replaces and deletes what the other
+// wrote. The daemon directory, and the directories a spawn makes on its way there (the home
+// included), the user owns: transport refuses daemon files it does not.
+//
+// Unix has no such split: root is another user with another home, and a home has one daemon.
 //
 // # Dial, spawn and takeover
 //

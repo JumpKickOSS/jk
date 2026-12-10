@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -154,6 +155,9 @@ type env struct {
 	// stdoutTo, when set, is the file the next runs' standard output goes to; the result keeps
 	// its last MiB (a suite's million -O jsonl lines would otherwise be held by the test).
 	stdoutTo string
+	// attr, when set, is how every process of the env starts (Windows: with another token, as
+	// the user's unelevated processes beside an elevated test).
+	attr *syscall.SysProcAttr
 }
 
 // tailBuffer keeps the last max bytes written to it.
@@ -606,6 +610,7 @@ func (e *env) run(dir string, extra []string, name string, args ...string) resul
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(append([]string{}, e.vars...), extra...)
+	cmd.SysProcAttr = e.attr
 	if err := e.checkEnv(cmd.Env); err != nil {
 		e.t.Fatalf("%s %v: %v", name, args, err)
 	}

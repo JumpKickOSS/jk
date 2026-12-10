@@ -43,8 +43,13 @@ func (c *client) serviceManager() (*service.Manager, error) {
 	return service.New("", "", nil, c.envLookup())
 }
 
-// installedUnit is the home's unit when one is installed.
+// installedUnit is the home's unit when one is installed and its daemon is this jk's: on Windows
+// the unit runs unelevated (internal/service), so an elevated jk, which uses the home's elevated
+// daemon, neither starts, stops, restarts nor reports it as its daemon's.
 func (c *client) installedUnit() (*service.Manager, service.Unit, bool) {
+	if c.elevated {
+		return nil, service.Unit{}, false
+	}
 	m, err := c.serviceManager()
 	if err != nil {
 		return nil, service.Unit{}, false

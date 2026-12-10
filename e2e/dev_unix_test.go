@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // devSession is one `jk dev -O jsonl` under test: its events as they arrive.
@@ -185,7 +187,7 @@ func assertGone(t *testing.T, e *env, pids []int, since time.Time, log string) {
 			for _, p := range left {
 				_ = syscall.Kill(p, syscall.SIGKILL)
 			}
-			jkd, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+			jkd, _ := os.ReadFile(transport.Paths(e.home).Log)
 			t.Fatalf("processes outlived the session: %v (gone: %v)\n%s%s\njkd log, last lines:\n%s\n%s", left, gone, b.String(), log, tail(string(jkd), 60), diag)
 		}
 		time.Sleep(50 * time.Millisecond)

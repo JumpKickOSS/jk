@@ -15,9 +15,11 @@ import (
 // uninstall-service under the test hook JK_SERVICE_DRY_RUN: units are written into a temp
 // directory and the service manager's commands are logged there, never run, so nothing reaches
 // the user's session. The unit must run this jk's daemon (jk daemon run) for the test's private
-// home.
+// home. The unit runs unelevated, so on Windows the verbs run as a plain terminal does, and an
+// elevated jk, whose daemon is its own, neither names the unit nor starts it.
 func TestDaemonService(t *testing.T) {
-	e := newEnv(t)
+	admin := newEnv(t)
+	e, elevated := plain(t, admin)
 	dry := filepath.Join(shortTempDir(t), "units")
 	hook := []string{service.EnvDryRun + "=" + dry}
 	jk := filepath.Join(bin, exe("jk"))
@@ -88,6 +90,26 @@ func TestDaemonService(t *testing.T) {
 	r = e.run(work, hook, jk, "daemon", "status", "-O", "jsonl")
 	if r.code != 1 || !strings.Contains(r.stdout, `"service":{"manager":"`+installed.Manager+`","name":`) {
 		t.Fatalf("status: %s", r)
+	}
+
+	if elevated {
+		before := len(logOf())
+		r = admin.run(work, hook, jk, "daemon", "status", "-O", "jsonl")
+		if r.code != 1 || strings.Contains(r.stdout, `"service"`) || !strings.Contains(r.stdout, `"elevated":true`) {
+			t.Fatalf("an elevated status names the plain terminal's unit: %s", r)
+		}
+		if r = admin.run(work, hook, jk, "ping"); r.code != 0 {
+			t.Fatalf("elevated ping: %s", r)
+		}
+		if started := logOf()[before:]; started != "" {
+			t.Errorf("an elevated client started the unit: %q", started)
+		}
+		if r = admin.run(work, hook, jk, "daemon", "stop", "-n"); r.code != 0 {
+			t.Fatalf("elevated stop: %s", r)
+		}
+		if stopped := logOf()[before:]; stopped != "" {
+			t.Errorf("an elevated stop reached the manager: %q", stopped)
+		}
 	}
 
 	// The first command asks the manager to start the unit (logged only under the hook, so the

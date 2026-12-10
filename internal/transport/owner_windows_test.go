@@ -1,11 +1,10 @@
 package transport
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -31,25 +30,23 @@ func TestMain(m *testing.M) {
 		runFakeWinDaemon(os.Args[4])
 		os.Exit(0)
 	}
-	// Mode 2: de-elevated child client invoked by the Windows elevation tests.
+	// Mode 2: an unelevated child client invoked by the Windows elevation tests.
 	switch os.Getenv(winHelperEnv) {
-	case "connect":
-		home := os.Getenv("JKD_WIN_TEST_HOME")
+	case "connect-other":
+		// The elevated daemon's files, which this unelevated process never uses: its token may
+		// not be read, so nothing of that daemon can be driven from here.
+		p, _ := OtherPaths(os.Getenv("JKD_WIN_TEST_HOME"))
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		c, err := Connect(ctx, home, transportTCP)
-		if err != nil {
-			fmt.Print(err.Error())
+		_, terr := os.ReadFile(p.Token)
+		c, err := rawConnect(ctx, p, transportTCP)
+		if err == nil {
+			c.Close()
+			fmt.Print("connected")
 			os.Exit(1)
 		}
-		c.Close()
-		fmt.Print("ok")
-		os.Exit(0)
-	case "rawconnect":
-		// Says it is ready, waits for the go-ahead on stdin, then connects once.
-		fmt.Println("ready")
-		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
-		fmt.Print(connectWhileDeleting(os.Getenv("JKD_WIN_TEST_HOME"), os.Getenv("JKD_WIN_TEST_FILE")))
+		o, ok := OtherDaemon(os.Getenv("JKD_WIN_TEST_HOME"))
+		fmt.Printf("other=%d/%v/%v elevated=%v token-denied=%v connect: %v", o.PID, o.Elevated, ok, osfile.IsElevated(), errors.Is(terr, fs.ErrPermission), err)
 		os.Exit(0)
 	case "dial-unix":
 		c, err := net.Dial("unix", os.Getenv("JKD_WIN_TEST_SOCKET"))
@@ -85,7 +82,7 @@ func TestMain(m *testing.M) {
 }
 
 func runFakeWinDaemon(home string) {
-	_ = os.WriteFile(filepath.Join(home, "spawned-elevated.txt"),
+	_ = os.WriteFile(filepath.Join(home, fmt.Sprintf("spawned-%d.txt", os.Getpid())),
 		[]byte(fmt.Sprintf("%v", osfile.IsElevated())), 0o600)
 	ln, err := Listen(ListenOptions{Home: home, Transport: transportTCP})
 	if err != nil {
@@ -205,17 +202,17 @@ func TestWriteOwnerOnlyOwnedByTheUser(t *testing.T) {
 	assertOwnedByCurrentUser(t, f)
 }
 
-// When an elevated client (e.g., an administrator's OpenSSH session) spawns jkd on Windows, jkd is
-// started with a Medium-integrity LUA token so builds run unprivileged, every daemon file belongs
-// to the user, and an unelevated jk in a normal terminal connects to the same daemon.
-func TestElevatedClientSpawnsUnelevatedDaemon(t *testing.T) {
+// An elevated client (an elevated terminal, an administrator's ssh login, a CI runner) starts and
+// uses an elevated jkd, with its own files (jkd-elevated.*): its token carries the High label with
+// no read-up, and every file the user owns, as an unelevated jk of the same home needs.
+func TestElevatedClientSpawnsElevatedDaemon(t *testing.T) {
 	if !osfile.IsElevated() {
 		t.Skip("requires an elevated Windows session")
 	}
 	home := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, _, err := Dial(ctx, DialOptions{
+	conn, hr, err := Dial(ctx, DialOptions{
 		Home:         home,
 		Version:      "1",
 		Spawn:        true,
@@ -227,77 +224,95 @@ func TestElevatedClientSpawnsUnelevatedDaemon(t *testing.T) {
 		t.Fatalf("elevated Dial(Spawn): %v", err)
 	}
 	conn.Close()
-	stopDaemonAtCleanup(t, home)
-
-	got, err := os.ReadFile(filepath.Join(home, "spawned-elevated.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(got)) != "false" {
-		t.Fatalf("spawned jkd elevated = %q, want false", string(got))
-	}
 	p := Paths(home)
+	stopDaemonAtCleanup(t, p)
+
+	if got := spawnedElevated(t, home, hr.PID); got != "true" {
+		t.Fatalf("the jkd an elevated client spawned runs elevated = %q, want true", got)
+	}
+	if !p.Elevated || filepath.Base(p.Token) != "jkd-elevated.token" {
+		t.Fatalf("an elevated process's daemon files: %+v", p)
+	}
 	for _, f := range []string{p.Dir, p.Endpoint, p.Token, p.PID, p.Log} {
 		assertOwnedByCurrentUser(t, f)
 	}
-
-	out, err := runDeElevatedHelper(t, "dial", home, "JKD_WIN_TEST_SPAWN=0")
+	f, err := osfile.Open(p.Token)
 	if err != nil {
-		t.Fatalf("unelevated client could not connect to spawned daemon: %v (%s)", err, out)
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := osfile.ElevatedOnly(f); err != nil {
+		t.Errorf("the elevated jkd's token: %v", err)
 	}
 }
 
-// When jkd itself runs elevated (e.g., started directly from an elevated terminal), its token carries
-// a High NO_READ_UP label: another elevated client connects, while an unelevated client refuses
-// with an actionable error rather than escalating Medium->High.
+// spawnedElevated is what the fake jkd of pid recorded of its own elevation.
+func spawnedElevated(t *testing.T, home string, pid int) string {
+	t.Helper()
+	got, err := os.ReadFile(filepath.Join(home, fmt.Sprintf("spawned-%d.txt", pid)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(got))
+}
+
+// An elevated jkd and an unelevated one serve one home side by side, never across the line: the
+// unelevated client may not read the elevated daemon's token (High, no read-up), so it cannot
+// drive it, and its own Dial starts its own unelevated jkd (jkd.*), which the elevated client in
+// turn never uses.
 func TestElevatedDaemonRefusesUnelevatedClient(t *testing.T) {
 	if !osfile.IsElevated() {
 		t.Skip("requires an elevated Windows session")
 	}
 	home := t.TempDir()
-	ln, err := Listen(ListenOptions{Home: home, Transport: transportTCP})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			c.Close()
-		}
-	}()
-
-	// Elevated client connects to the elevated daemon.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := Connect(ctx, home, transportTCP)
+	conn, elevated, err := Dial(ctx, DialOptions{Home: home, Version: "1", Spawn: true, Exe: os.Args[0],
+		Transport: transportTCP, ReadyTimeout: 5 * time.Second})
 	if err != nil {
-		t.Fatalf("elevated Connect: %v", err)
+		t.Fatalf("elevated Dial(Spawn): %v", err)
 	}
-	c.Close()
+	conn.Close()
+	stopDaemonAtCleanup(t, Paths(home))
+	other, _ := OtherPaths(home)
+	stopDaemonAtCleanup(t, other)
 
-	// Unelevated client is refused immediately with a clear message (Connect and Dial(Spawn: true)).
-	out, err := runDeElevatedHelper(t, "connect", home)
-	if err == nil || !strings.Contains(out, "runs elevated") {
-		t.Fatalf("unelevated Connect: err=%v out=%q, want the runs-elevated refusal", err, out)
+	out, err := runDeElevatedHelper(t, "connect-other", home)
+	if err != nil || !strings.HasPrefix(out, fmt.Sprintf("other=%d/true/true elevated=false token-denied=true connect: ", elevated.PID)) {
+		t.Fatalf("an unelevated client at the elevated jkd's files: err=%v out=%q, want its token denied", err, out)
 	}
-	start := time.Now()
+	if !strings.Contains(out, "no daemon answers") {
+		t.Errorf("an unelevated client at the elevated jkd's files: %q, want no answer", out)
+	}
+
 	out, err = runDeElevatedHelper(t, "dial", home, "JKD_WIN_TEST_SPAWN=1")
-	if err == nil || !strings.Contains(out, "runs elevated") {
-		t.Fatalf("unelevated Dial(Spawn): err=%v out=%q, want the runs-elevated refusal", err, out)
+	if err != nil {
+		t.Fatalf("unelevated Dial(Spawn) beside an elevated jkd: %v (%s)", err, out)
 	}
-	if time.Since(start) > 3*time.Second {
-		t.Errorf("unelevated Dial(Spawn) took %s; should fail fast without waiting for spawn", time.Since(start))
+	var pid int
+	if _, err := fmt.Sscanf(out, "ok pid=%d", &pid); err != nil || pid == elevated.PID {
+		t.Fatalf("the unelevated client got %q, want a jkd of its own, not pid %d", out, elevated.PID)
 	}
+	if got := spawnedElevated(t, home, pid); got != "false" {
+		t.Fatalf("the jkd an unelevated client spawned runs elevated = %q, want false", got)
+	}
+	if o, ok := OtherDaemon(home); !ok || o.PID != pid || o.Elevated {
+		t.Errorf("OtherDaemon beside the unelevated jkd (pid %d): %+v %v", pid, o, ok)
+	}
+	if ReadPID(other) != pid || ReadPID(Paths(home)) != elevated.PID {
+		t.Fatalf("pid files: unelevated %d (want %d), elevated %d (want %d)", ReadPID(other), pid, ReadPID(Paths(home)), elevated.PID)
+	}
+	conn, again, err := Dial(ctx, DialOptions{Home: home, Version: "1", Transport: transportTCP})
+	if err != nil || again.PID != elevated.PID {
+		t.Fatalf("elevated Dial beside the unelevated jkd: %v, %+v; want pid %d", err, again, elevated.PID)
+	}
+	conn.Close()
 }
 
-// If an elevated jkd crashes and leaves behind a stale High-labeled jkd.token (with the election
-// lock free), an unelevated jk treats it as no daemon and cleanly spawns an unelevated jkd that
-// deletes the stale token.
-func TestStaleElevatedTokenDoesNotBlockUnelevatedClient(t *testing.T) {
+// A token in the elevated daemon's place without the High label (written by a process that is
+// not elevated: the user's unelevated processes may write in the daemon directory) is refused to
+// the elevated client, which would otherwise hand its requests to whoever wrote it.
+func TestUnlabelledElevatedTokenRefused(t *testing.T) {
 	if !osfile.IsElevated() {
 		t.Skip("requires an elevated Windows session")
 	}
@@ -306,17 +321,20 @@ func TestStaleElevatedTokenDoesNotBlockUnelevatedClient(t *testing.T) {
 	if err := ensurePrivateDir(p.Dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteOwnerOnly(p.Endpoint, []byte("127.0.0.1:1\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteDaemonSecret(p.Token, []byte("stale-secret\n")); err != nil {
-		t.Fatal(err)
-	}
-
-	stopDaemonAtCleanup(t, home)
-	out, err := runDeElevatedHelper(t, "dial", home, "JKD_WIN_TEST_SPAWN=1")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("unelevated Dial(Spawn) over stale elevated token: %v (%s)", err, out)
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := WriteOwnerOnly(p.Endpoint, []byte(ln.Addr().String()+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteOwnerOnly(p.Token, []byte("planted\n")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Connect(context.Background(), home, transportTCP)
+	if err == nil || errors.Is(err, errNoAnswer) || !strings.Contains(err.Error(), "High integrity label") {
+		t.Fatalf("Connect over an unlabelled elevated token: %v, want the label refusal", err)
 	}
 }
 
@@ -351,44 +369,14 @@ func TestElevatedDaemonRefusesUnixTransport(t *testing.T) {
 	t.Logf("an unelevated process connecting to an elevated process's socket: err=%v out=%q", err, out)
 }
 
-// A stale token an unelevated client may not read, with a live process at the endpoint that is
-// not jkd's (the lock is free): the client is not told an elevated jkd runs unless something
-// listens there, and with nothing listening it spawns a jkd of its own without touching the lock.
-func TestUnreadableTokenWithNothingListeningIsStale(t *testing.T) {
-	if !osfile.IsElevated() {
-		t.Skip("requires an elevated Windows session")
-	}
-	home := t.TempDir()
-	p := Paths(home)
-	if err := ensurePrivateDir(p.Dir); err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close() // nothing listens there now
-	if err := WriteOwnerOnly(p.Endpoint, []byte(addr+"\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteDaemonSecret(p.Token, []byte("stale-secret\n")); err != nil {
-		t.Fatal(err)
-	}
-	out, err := runDeElevatedHelper(t, "connect", home)
-	if err == nil || strings.Contains(out, "runs elevated") || !strings.Contains(out, "gone") {
-		t.Fatalf("unelevated Connect over a dead elevated jkd's token: err=%v out=%q, want no answer", err, out)
-	}
-}
-
-// stopDaemonAtCleanup stops the jkd serving home, if one does, before the test's temporary
-// directory is removed, and waits for its process to exit: until it has, it holds the election
-// lock and its log open, and Windows refuses their removal (testing's cleanup retries for two
-// seconds only). It runs before t.TempDir's cleanup, registered earlier.
-func stopDaemonAtCleanup(t *testing.T, home string) {
+// stopDaemonAtCleanup stops the jkd p names, if one runs, before the test's temporary directory
+// is removed, and waits for its process to exit: until it has, it holds the election lock and its
+// log open, and Windows refuses their removal (testing's cleanup retries for two seconds only). It
+// runs before t.TempDir's cleanup, registered earlier.
+func stopDaemonAtCleanup(t *testing.T, p DaemonPaths) {
 	t.Helper()
 	t.Cleanup(func() {
-		pid := ReadPID(Paths(home))
+		pid := ReadPID(p)
 		if pid == 0 {
 			return
 		}
@@ -399,7 +387,9 @@ func stopDaemonAtCleanup(t *testing.T, home string) {
 		defer windows.CloseHandle(h)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if conn, _, err := Dial(ctx, DialOptions{Home: home, Version: "1", Transport: transportTCP}); err == nil {
+		if nc, err := rawConnect(ctx, p, transportTCP); err == nil {
+			conn := rpc.NewConn(nc, nc, rpc.Options{Closer: nc})
+			_ = conn.Call(ctx, "hello", protocol.HelloParams{Version: "1", Purpose: protocol.PurposeProbe}, nil)
 			_ = conn.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "drain"}, nil)
 			conn.Close()
 		} else {
@@ -466,16 +456,13 @@ func classifyConnect(c net.Conn, err error) string {
 		return "connected"
 	case errors.Is(err, errNoAnswer):
 		return "no answer"
-	case errors.Is(err, ErrRefused):
-		return "refused: " + err.Error()
 	}
 	return "failed: " + err.Error()
 }
 
 // A daemon file in the middle of its deletion (a jkd starting or stopping removes its endpoint and
 // token; another handle keeps the file's name a moment longer) is waited out, not taken for an
-// answer: the client found "Access is denied" and failed, or took the unreadable token for an
-// elevated jkd's and refused to use a daemon that runs unelevated. Once the file is gone the
+// answer: the client found "Access is denied" and failed. Once the file is gone the
 // client reports no daemon, as it does for a missing file, and Dial goes on to spawn or wait.
 func TestDaemonFileBeingDeletedIsWaitedOut(t *testing.T) {
 	for _, tc := range []struct {
@@ -504,60 +491,14 @@ func TestDaemonFileBeingDeletedIsWaitedOut(t *testing.T) {
 			file := tc.file(Paths(home))
 			release := holdDeleting(t, file)
 			const hold = 60 * time.Millisecond
-			// An elevated session's client runs unelevated (an unreadable token is what an
-			// elevated jkd leaves it), an unelevated session's in the test.
-			var got string
-			if osfile.IsElevated() {
-				got = runHeldHelper(t, home, file, hold, release)
-			} else {
-				done := make(chan string, 1)
-				go func() { done <- connectWhileDeleting(home, file) }()
-				time.Sleep(hold)
-				release()
-				got = <-done
-			}
+			done := make(chan string, 1)
+			go func() { done <- connectWhileDeleting(home, file) }()
+			time.Sleep(hold)
+			release()
+			got := <-done
 			if got != "no answer; gone" {
 				t.Fatalf("connect while the %s was being deleted: %s, want no answer once it is gone", tc.name, got)
 			}
 		})
 	}
-}
-
-// runHeldHelper runs the "rawconnect" helper unelevated, lets it connect, releases the held file
-// after hold, and returns what the helper's connection came to.
-func runHeldHelper(t *testing.T, home, file string, hold time.Duration, release func()) string {
-	t.Helper()
-	tok, err := osfile.DeElevatedToken()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tok.Close()
-	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), winHelperEnv+"=rawconnect", "JKD_WIN_TEST_HOME="+home, "JKD_WIN_TEST_FILE="+file)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok)}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	r := bufio.NewReader(stdout)
-	if line, err := r.ReadString('\n'); err != nil || strings.TrimSpace(line) != "ready" {
-		t.Fatalf("helper: %q, %v", line, err)
-	}
-	if _, err := stdin.Write([]byte("go\n")); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(hold)
-	release()
-	out, _ := io.ReadAll(r)
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("helper: %v (%s)", err, out)
-	}
-	return string(out)
 }

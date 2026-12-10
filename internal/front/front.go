@@ -13,6 +13,10 @@
 //	<home>/daemon/jkd.http-port    the port last bound, tried first on the next start so a
 //	                               bookmarked dashboard URL keeps working
 //
+// On Windows the daemon an elevated jk uses has its own, jkd-elevated.http-token (minted for its
+// life, readable by elevated processes only) and jkd-elevated.http-port (transport.Paths). With a
+// fixed http-port the second of the two to start finds it taken and serves no HTTP.
+//
 // daemon/status reports both endpoints: http {url, tokenPath} (the dashboard; a browser signs in
 // with the token in the URL fragment, `<url>#t=<token>`) and mcp {url, tokenPath} (`<url>mcp`).
 // `jk mcp` reads them to relay its stdio to /mcp.
@@ -35,7 +39,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -232,7 +235,11 @@ func Start(cfg Config) (*Front, error) {
 	f := &Front{cfg: cfg, log: log, jobs: newJobTracker(), stop: make(chan struct{})}
 	if cfg.GraphSource != nil {
 		as := anchors.NewService(cfg.StateDir)
-		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
+		var key string
+		if transport.Paths(cfg.Home).Elevated {
+			key = "elevated" // its own graph state beside the unelevated daemon's of the home
+		}
+		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, StateKey: key, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
 			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors}, cfg.GraphSource)
 		f.graphs = &graphs{svc: svc, stale: func(_ context.Context, root, file string) string { return as.ForFile(root, file) }}
 		if rp, ok := cfg.Pipeline.(interface{ OnRetention(func(context.Context)) }); ok {
@@ -384,7 +391,7 @@ func (f *Front) packPathsHTTP(sections any, at string) ([]httpapi.NamedPath, err
 
 // listen binds the configured address, else 127.0.0.1 on the port last bound, else any port.
 func (f *Front) listen(paths transport.DaemonPaths) (net.Listener, error) {
-	portFile := filepath.Join(paths.Dir, "jkd.http-port")
+	portFile := paths.HTTPPort
 	addr := f.cfg.Settings.Addr
 	var ln net.Listener
 	var err error
@@ -491,11 +498,10 @@ func (f *Front) Close(ctx context.Context) error {
 
 // LoadHTTPToken is the bearer token of the daemon's HTTP surface (REST, event streams, MCP, and
 // jkd's pprof when asked for) at path. A daemon that runs elevated on Windows never takes a token
-// on disk, which the user's unelevated processes may have read: it mints one for its own life,
-// labeled High NO_READ_UP like its transport token (transport.WriteDaemonSecret), the same on
-// every call, and ephemeral is true: the front removes it on Close. An unelevated daemon that may
-// not read the token finds one a dead elevated jkd left (it holds the election, so none is alive),
-// removes it and mints its own.
+// on disk, which the user's unelevated processes may have written or read: it mints one for its
+// own life, labeled High NO_READ_UP like its transport token (transport.WriteDaemonSecret), the
+// same on every call, and ephemeral is true: the front removes it on Close. Its path is its own
+// (transport.Paths), so the unelevated daemon of the same home keeps its stable token.
 func LoadHTTPToken(path string) (token string, ephemeral bool, err error) {
 	if osfile.IsElevated() {
 		elevatedToken.Lock()
@@ -514,9 +520,6 @@ func LoadHTTPToken(path string) (token string, ephemeral bool, err error) {
 		return tok, true, nil
 	}
 	tok, err := httpapi.LoadOrMintToken(path, transport.WriteOwnerOnly)
-	if errors.Is(err, fs.ErrPermission) && os.Remove(path) == nil {
-		tok, err = httpapi.LoadOrMintToken(path, transport.WriteOwnerOnly)
-	}
 	return tok, false, err
 }
 

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // A graph lives while it is used, with one real jkd on every platform: a question makes the
@@ -44,7 +46,7 @@ func TestAGraphIsExpiredWhenUnusedOrItsProjectIsDeleted(t *testing.T) {
 		return ""
 	}
 	logLines := func(want string) int {
-		b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+		b, _ := os.ReadFile(transport.Paths(e.home).Log)
 		n := 0
 		for _, l := range strings.Split(string(b), "\n") {
 			if strings.Contains(l, "graph: deleted an unused graph") && strings.Contains(l, want) {
@@ -67,7 +69,7 @@ func TestAGraphIsExpiredWhenUnusedOrItsProjectIsDeleted(t *testing.T) {
 			}
 			if time.Now().After(deadline) {
 				ents, _ := os.ReadDir(st)
-				b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+				b, _ := os.ReadFile(transport.Paths(e.home).Log)
 				t.Fatalf("%s: the graph's state is still there after a minute of retention passes (%v): %d files\njkd log, last lines:\n%s", when, err, len(ents), tail(string(b), 30))
 			}
 		}

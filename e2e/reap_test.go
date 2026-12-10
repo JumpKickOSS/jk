@@ -252,12 +252,21 @@ func (r *registry) addHome(home string) {
 	fmt.Fprintf(r.f, "home %s\n", home)
 }
 
-// noteDaemon records the process the home's PID file names, once per process.
+// noteDaemon records the processes the home's PID files name, once per process.
 func (r *registry) noteDaemon(home string) {
 	if r == nil {
 		return
 	}
-	pid := transport.ReadPID(transport.Paths(home))
+	paths := []transport.DaemonPaths{transport.Paths(home)}
+	if p, ok := transport.OtherPaths(home); ok {
+		paths = append(paths, p) // Windows: the daemon of the other elevation
+	}
+	for _, p := range paths {
+		r.note(home, transport.ReadPID(p))
+	}
+}
+
+func (r *registry) note(home string, pid int) {
 	if pid <= 0 {
 		return
 	}

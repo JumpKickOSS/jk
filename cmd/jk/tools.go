@@ -528,9 +528,6 @@ func (c *client) checkDaemon(ctx context.Context) []doctorCheck {
 		return []doctorCheck{{checkWarn, "daemon", "not running (starts on the next command that needs it)"}}
 	}
 	if err != nil {
-		if errors.Is(err, transport.ErrRefused) {
-			return []doctorCheck{{checkFail, "daemon", err.Error()}}
-		}
 		return []doctorCheck{{checkFail, "daemon", "not answering: " + err.Error() + "; `jk daemon stop -n` stops it"}}
 	}
 	defer d.Close()
@@ -624,11 +621,6 @@ func (c *client) cmdCompletion(_ context.Context, inv *args.Invocation) int {
 
 // ---- mcp ----
 
-// mcpTokenFile is where the daemon keeps the bearer token of its HTTP endpoints, under the jk home
-// (transport.DaemonPaths.HTTPToken); daemon/status names it as the endpoint's tokenPath, and this
-// is the fallback for an endpoint that does not.
-var mcpTokenFile = filepath.Join("daemon", "jkd.http-token")
-
 // cmdMcp relays MCP's stdio transport to the daemon's HTTP /mcp endpoint for the project the
 // working directory is in. stdout carries only JSON-RPC lines.
 func (c *client) cmdMcp(ctx context.Context, inv *args.Invocation) int {
@@ -698,7 +690,9 @@ func (c *client) mcpEndpoint(ctx context.Context) (mcpbridge.Endpoint, error) {
 	}
 	tokenPath := s.MCP.TokenPath
 	if tokenPath == "" {
-		tokenPath = filepath.Join(c.jkHome(), mcpTokenFile)
+		// daemon/status names it as the endpoint's tokenPath; this is the fallback for an endpoint
+		// that does not.
+		tokenPath = transport.Paths(c.jkHome()).HTTPToken
 	}
 	tok, err := os.ReadFile(tokenPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -170,9 +170,45 @@ func RestrictToElevated(path string) error {
 		labelSecurityInformation, nil, nil, nil, sacl)
 }
 
+// ElevatedOnly fails unless the file f is open on carries the label [RestrictToElevated] gives:
+// High (or System) Mandatory Integrity with NO_READ_UP. A process below High integrity can put
+// no such label on a file, so one that has it was written by an elevated process.
+func ElevatedOnly(f *os.File) error {
+	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT, labelSecurityInformation)
+	if err != nil {
+		return err
+	}
+	sacl, _, err := sd.SACL()
+	if err != nil && !errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) {
+		return err
+	}
+	if sacl != nil {
+		for i := uint32(0); i < uint32(sacl.AceCount); i++ {
+			var ace *windows.ACCESS_ALLOWED_ACE
+			if windows.GetAce(sacl, i, &ace) != nil || ace.Header.AceType != aceMandatoryLabel {
+				continue
+			}
+			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+			if sid.IdentifierAuthority() == windows.SECURITY_MANDATORY_LABEL_AUTHORITY && sid.SubAuthorityCount() == 1 &&
+				sid.SubAuthority(0) >= mandatoryHighRID && uint32(ace.Mask)&mandatoryNoReadUp != 0 {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%s lacks the High integrity label with no read-up that an elevated process gives it", f.Name())
+}
+
+const (
+	aceMandatoryLabel = 0x11   // SYSTEM_MANDATORY_LABEL_ACE_TYPE
+	mandatoryNoReadUp = 0x2    // SYSTEM_MANDATORY_LABEL_NO_READ_UP
+	mandatoryHighRID  = 0x3000 // SECURITY_MANDATORY_HIGH_RID
+)
+
 // DeElevatedToken returns a primary token for this user without elevation when this process runs
-// elevated, or 0 when it does not (and for SYSTEM, which has no unelevated self to drop to). It is
-// what UAC gives the same user's unelevated processes: a LUA token (CreateRestrictedToken's
+// elevated, or 0 when it does not (and for SYSTEM, which has no unelevated self to drop to): what
+// a test runs a child with to stand for the same user's unelevated processes beside an elevated
+// one. jk itself starts every process with the token it has (an elevated jk's daemon is elevated).
+// It is what UAC gives the same user's unelevated processes: a LUA token (CreateRestrictedToken's
 // LUA_TOKEN: the Administrators group deny-only, the administrative privileges gone) at Medium
 // integrity, owning what it creates as the user, and with a default DACL granting the user and
 // SYSTEM: an elevated token's default DACL grants Administrators and SYSTEM only, so a process

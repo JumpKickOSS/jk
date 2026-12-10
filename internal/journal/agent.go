@@ -276,8 +276,7 @@ func (v *agentView) reason() (reason string, decided int) {
 func (v *agentView) notices(reason string) []string {
 	var out []string
 	for _, d := range v.r.Diagnostics {
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode &&
-			d.Diagnostic.Code != UntrustedJunctionCode {
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode {
 			continue
 		}
 		line := strings.TrimSpace(firstLine(d.Diagnostic.Message))
@@ -726,11 +725,6 @@ func firstNonBlank(v ...string) string {
 	}
 	return ""
 }
-
-// UntrustedJunctionCode is the warning a failed step carries when jkd may not follow a directory
-// junction its own tools made (internal/pack): the cause of a failure whose own words ("not
-// found") do not say it.
-const UntrustedJunctionCode = "core:untrusted-junction"
 
 // quarantineAddedCode is the warning a run that quarantined a flaky test carries.
 const quarantineAddedCode = "core:test-quarantined"

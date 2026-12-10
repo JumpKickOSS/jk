@@ -17,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/service"
 	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -63,6 +64,12 @@ type client struct {
 	// daemonExe stands in for this executable as the daemon a service unit runs (tests); "" is
 	// this one.
 	daemonExe string
+	// elevated is whether this jk runs elevated on Windows (osfile.IsElevated): it starts and uses
+	// the home's elevated daemon, and an installed service's daemon, which runs unelevated, is not
+	// its own.
+	elevated bool
+	// otherDaemon stands in for transport.OtherDaemon (tests); nil asks the home.
+	otherDaemon func(home string) (transport.Other, bool)
 
 	nerdOnce sync.Once
 	nerdCaps output.NerdCaps

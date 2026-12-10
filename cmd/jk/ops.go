@@ -250,6 +250,12 @@ func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 		con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Cache", "The cache is empty ("+dir+")"))
 		return tui.ExitOK
 	}
+	// The home's daemon of the other elevation (Windows) holds the same caches open, and this jk
+	// may not stop it.
+	if o, ok := c.otherOf(); ok {
+		con.Fail("Cache", otherDaemonHint(o)+"; stop it first (jk daemon stop from a terminal of its kind)")
+		return tui.ExitFailure
+	}
 	if !inv.IsSet("yes") {
 		if !c.interactive(d) {
 			con.Fail("Cache", "jk cache nuke deletes "+tui.Size(bytes)+": pass -y to confirm")

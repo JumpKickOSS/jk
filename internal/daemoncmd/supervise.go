@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -29,9 +28,9 @@ func supervise(args []string, stderr io.Writer) int {
 	// A service manager gives the supervisor no console and no stderr (Task Scheduler): what it
 	// says, and what its daemon prints before its own log is open, goes to <home>/daemon too.
 	if home := argValue(args, "--home"); home != "" {
-		dir := transport.Paths(home).Dir
-		if os.MkdirAll(dir, 0o700) == nil {
-			if f, err := os.OpenFile(filepath.Join(dir, "jkd-supervise.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+		p := transport.Paths(home)
+		if os.MkdirAll(p.Dir, 0o700) == nil {
+			if f, err := os.OpenFile(p.SuperviseLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 				defer f.Close()
 				stderr = io.MultiWriter(stderr, f)
 			}

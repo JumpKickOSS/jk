@@ -18,17 +18,6 @@ import (
 // ErrNoDaemon is returned by Dial when no daemon serves the home and Spawn is not set.
 var ErrNoDaemon = errors.New("transport: no jkd is running for this home")
 
-// ErrRefused is a jkd that runs and answers but will not serve this client (an elevated jkd and an
-// unelevated client on Windows); the error wrapping it says why and what to do.
-var ErrRefused = errors.New("jkd refuses this client")
-
-// refusedError is an ErrRefused with its reason, which is all its text says.
-type refusedError struct{ why string }
-
-func (e *refusedError) Error() string { return e.why }
-
-func (e *refusedError) Is(target error) bool { return target == ErrRefused }
-
 // DialOptions configure Dial.
 type DialOptions struct {
 	Home    string // the jk home; "" means DefaultHome
@@ -219,12 +208,11 @@ func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, erro
 	}
 	// An endpoint and token another user wrote would let them answer this client (and its
 	// env/ask questions): the directory is checked, then each file's owner on the handle it is
-	// read through. On Windows an elevated jkd labels its token High NO_READ_UP, which denies an
-	// unelevated client the open, so it cannot escalate through the daemon.
+	// read through, and on Windows the elevated daemon's token's integrity label (checkSecret).
 	if err := ownedByMe(p.Dir); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("transport: %w", err)
 	}
-	addrB, err := readOwned(p.Endpoint)
+	addrB, err := readOwned(p.Endpoint, nil)
 	if err != nil {
 		if nm := (*notMine)(nil); errors.As(err, &nm) {
 			return nil, fmt.Errorf("transport: %w", err)
@@ -232,13 +220,10 @@ func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, erro
 		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
 	addr := strings.TrimSpace(string(addrB))
-	tokB, err := readOwned(p.Token)
+	tokB, err := readOwned(p.Token, func(f *os.File) error { return checkSecret(p, f) })
 	if err != nil {
 		if nm := (*notMine)(nil); errors.As(err, &nm) {
 			return nil, fmt.Errorf("transport: %w", err)
-		}
-		if e := elevatedDaemonError(p, addr, err); e != nil {
-			return nil, e
 		}
 		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
@@ -273,14 +258,14 @@ func (e *notMine) Unwrap() error { return e.err }
 const deletingWithin = 100 * time.Millisecond
 
 // readOwned reads a daemon file through one handle (openDaemonFile: it shares delete and
-// follows no link), failing with a notMine unless this user owns the file it is open on. An open
-// refused because the file is being deleted at that moment (deleting) is tried again for up to
-// deletingWithin: on Windows such a file denies every open of its name until the last handle to it
-// closes, a daemon starting or stopping removes its endpoint, token and pid files, and a client
-// waiting for the daemon reads them in a loop. It read "Access is denied" and failed where the
-// file was a moment from gone. A denial that lasts (an elevated jkd's token) is returned as it
-// was, deletingWithin later.
-func readOwned(path string) ([]byte, error) {
+// follows no link), failing with a notMine unless this user owns the file it is open on and check
+// (when set) passes on it. An open refused because the file is being deleted at that moment
+// (deleting) is tried again for up to deletingWithin: on Windows such a file denies every open of
+// its name until the last handle to it closes, a daemon starting or stopping removes its endpoint,
+// token and pid files, and a client waiting for the daemon reads them in a loop. It read "Access
+// is denied" and failed where the file was a moment from gone. A denial that lasts is returned as
+// it was, deletingWithin later.
+func readOwned(path string, check func(*os.File) error) ([]byte, error) {
 	deadline := time.Now().Add(deletingWithin)
 	for {
 		f, err := openDaemonFile(path)
@@ -294,6 +279,11 @@ func readOwned(path string) ([]byte, error) {
 		defer f.Close()
 		if err := openedByMe(f); err != nil {
 			return nil, &notMine{err}
+		}
+		if check != nil {
+			if err := check(f); err != nil {
+				return nil, &notMine{err}
+			}
 		}
 		return io.ReadAll(f)
 	}
@@ -334,4 +324,35 @@ func clientHandler(h rpc.Handler) rpc.Handler {
 		}
 		return h.Handle(ctx, req)
 	})
+}
+
+// Other is the live daemon of a home's other elevation (OtherPaths).
+type Other struct {
+	PID      int  `json:"pid"`
+	Elevated bool `json:"elevated"`
+}
+
+// OtherDaemon reports the daemon of home's other elevation when one runs: its endpoint, which
+// this user owns, takes a connection. Its token is not read (an unelevated process may not read
+// an elevated jkd's), so nothing is said to it; the connection is closed unauthenticated. ok is
+// false outside Windows, and when none runs.
+func OtherDaemon(home string) (o Other, ok bool) {
+	p, ok := OtherPaths(home)
+	if !ok {
+		return Other{}, false
+	}
+	b, err := readOwned(p.Endpoint, nil)
+	if err != nil {
+		return Other{}, false
+	}
+	addr := strings.TrimSpace(string(b))
+	if !isLoopback(addr) {
+		return Other{}, false
+	}
+	c, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return Other{}, false
+	}
+	c.Close()
+	return Other{PID: ReadPID(p), Elevated: p.Elevated}, true
 }
