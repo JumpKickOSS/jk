@@ -88,6 +88,31 @@ func TestPlanPasses(t *testing.T) {
 			want: map[string][]string{"-tags=integration": {"a/x.go"}, "-tags=slow": {"a/y.go"}},
 		},
 		{
+			name: "a tag and a platform not this one: a tags pass on the first platform that builds it",
+			files: map[string]string{
+				"a/bench.go": "//go:build bench && !" + runtime.GOOS + "\n\npackage a\n",
+			},
+			want: map[string][]string{"GOOS=" + plats[0] + " -tags=bench": {"a/bench.go"}},
+		},
+		{
+			name: "a tagged file named for another platform, beside a tagged file built here: a group each",
+			files: map[string]string{
+				"a/it_" + other + "_test.go": "//go:build integration\n\npackage a\n",
+				"a/it_test.go":               "//go:build integration\n\npackage a\n",
+			},
+			want: map[string][]string{
+				"-tags=integration":                    {"a/it_test.go"},
+				"GOOS=" + other + " -tags=integration": {"a/it_" + other + "_test.go"},
+			},
+		},
+		{
+			name: "a tag and a platform no pass lists: syntactic",
+			files: map[string]string{
+				"a/js.go": "//go:build bench && js\n\npackage a\n",
+			},
+			want: map[string][]string{},
+		},
+		{
 			name: "a tagged cgo source with cgo on: from source",
 			files: map[string]string{
 				"a/vt.go": "//go:build sqlite_vtable\n\npackage a\n\nimport \"C\"\n",

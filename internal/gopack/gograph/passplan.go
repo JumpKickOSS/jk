@@ -31,9 +31,11 @@ import (
 //     needed here when the host has none): import "C" is an opaque package (go/types'
 //     FakeImportC): uses of Go symbols bind as they do anywhere, a C name is nothing a Go symbol
 //     could be.
-//  4. On this platform, groups of custom build tags (integration, sqlite_vtable, …): per file the
-//     fewest of its tags that build it, merged into one group while every file of the group is
-//     still built with the union, at most maxTagPasses groups.
+//  4. Groups of custom build tags (integration, sqlite_vtable, …): per file the fewest of its
+//     tags that build it, merged into one group while every file of the group is still built
+//     with the union, at most maxTagPasses groups. A group is on this platform, or on the first
+//     other platform where a set of the file's tags builds it when none builds it here (a
+//     bench && !linux file on Linux: no platform pass sets bench, no tag pass here builds it).
 //
 // Every one of these passes lists without export data and checks the dependencies from source
 // without function bodies (Member.ExportDeps compiles them instead): nothing compiles for another
@@ -68,6 +70,7 @@ type constrained struct {
 	rel, abs string
 	usesC    bool
 	tags     []string // custom tags its constraint names
+	at       int      // the tag passes' target that builds it (tagGroups)
 }
 
 func (f *constrained) builtBy(c *build.Context) bool {
@@ -143,22 +146,48 @@ func planPasses(root string, remaining map[string]bool, plats []string, hostCgo 
 			out = append(out, c)
 		}
 	}
-	return append(out, tagGroups(left, host, arch, hostCgo)...)
+	return append(out, tagGroups(left, plats, host, arch, hostCgo)...)
 }
 
-// tagGroups groups files that need custom tags into at most maxTagPasses passes on this platform.
-func tagGroups(left []*constrained, host, arch string, hostCgo bool) []*passSpec {
+// tagTarget is a platform a tag group may run on, and cgo as its platform passes have it.
+type tagTarget struct {
+	goos, goarch string
+	cgo          bool
+}
+
+// tagGroups groups files that need custom tags into at most maxTagPasses passes, each on one
+// platform: this one for a file some set of its tags builds here, else the first of plats where
+// one does (cgo off there unless the file needs it). A file no set of its tags builds on any of
+// them stays syntactic.
+func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo bool) []*passSpec {
+	targets := []tagTarget{{host, arch, hostCgo}}
+	for _, goos := range plats {
+		targets = append(targets, tagTarget{goos, passArch(goos, arch), false})
+	}
+	var placed []*constrained
+	for _, f := range left {
+		f.at = slices.IndexFunc(targets, func(t tagTarget) bool {
+			need, _ := fewestTags(f, t.goos, t.goarch, t.cgo)
+			return need != nil
+		})
+		if f.at >= 0 {
+			placed = append(placed, f)
+		}
+	}
+	left = placed
 	var out []*passSpec
 	for len(left) > 0 && len(out) < maxTagPasses {
-		g := &passSpec{goos: host, goarch: arch, cgo: hostCgo, files: map[string]bool{}}
+		tt := targets[left[0].at]
+		g := &passSpec{goos: tt.goos, goarch: tt.goarch, cgo: tt.cgo, files: map[string]bool{}}
 		var in []*constrained
 		var rest []*constrained
 		for _, f := range left {
-			need, cgo := fewestTags(f, host, arch, hostCgo)
-			if need == nil {
-				continue // no set of its own tags builds it here: it stays syntactic
+			if targets[f.at] != tt {
+				rest = append(rest, f)
+				continue
 			}
-			try := &passSpec{goos: host, goarch: arch, cgo: g.cgo || cgo, tags: union(g.tags, need)}
+			need, cgo := fewestTags(f, tt.goos, tt.goarch, tt.cgo)
+			try := &passSpec{goos: tt.goos, goarch: tt.goarch, cgo: g.cgo || cgo, tags: union(g.tags, need)}
 			ctx := try.context()
 			if !f.builtBy(ctx) || slices.ContainsFunc(in, func(o *constrained) bool { return !o.builtBy(ctx) }) {
 				rest = append(rest, f)
@@ -172,7 +201,10 @@ func tagGroups(left []*constrained, host, arch string, hostCgo bool) []*passSpec
 			break
 		}
 		g.name = "-tags=" + strings.Join(g.tags, ",")
-		if g.cgo != hostCgo {
+		if tt.goos != host {
+			g.name = "GOOS=" + tt.goos + " " + g.name
+		}
+		if g.cgo != tt.cgo {
 			g.name += " cgo"
 		}
 		g.source = g.cgo // export data would compile the package's C once per group
@@ -182,15 +214,15 @@ func tagGroups(left []*constrained, host, arch string, hostCgo bool) []*passSpec
 	return out
 }
 
-// fewestTags is the smallest subset of f's custom tags that builds it on this platform (with
-// cgo as here, else with cgo on and true); nil when none does. Subsets are tried by size, up to
-// 2^10 of them.
-func fewestTags(f *constrained, host, arch string, hostCgo bool) ([]string, bool) {
+// fewestTags is the smallest subset of f's custom tags that builds it on goos/arch (with cgo as
+// given, else with cgo on and true); nil when none does. Subsets are tried by size, up to 2^10 of
+// them.
+func fewestTags(f *constrained, goos, arch string, cgoOn bool) ([]string, bool) {
 	tags := f.tags
 	if len(tags) > 10 {
 		tags = tags[:10]
 	}
-	for _, cgo := range []bool{hostCgo, true} {
+	for _, cgo := range []bool{cgoOn, true} {
 		var best []string
 		for mask := 1; mask < 1<<len(tags); mask++ {
 			var set []string
@@ -202,7 +234,7 @@ func fewestTags(f *constrained, host, arch string, hostCgo bool) ([]string, bool
 			if best != nil && len(set) >= len(best) {
 				continue
 			}
-			s := &passSpec{goos: host, goarch: arch, cgo: cgo, tags: set}
+			s := &passSpec{goos: goos, goarch: arch, cgo: cgo, tags: set}
 			if f.builtBy(s.context()) {
 				best = set
 			}
@@ -210,7 +242,7 @@ func fewestTags(f *constrained, host, arch string, hostCgo bool) ([]string, bool
 		if best != nil {
 			return best, cgo
 		}
-		if hostCgo {
+		if cgoOn {
 			break
 		}
 	}

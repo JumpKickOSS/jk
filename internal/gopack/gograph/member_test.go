@@ -16,7 +16,7 @@ import (
 
 // memberTree copies the fixture module to a fresh directory, with a package that implements
 // shapes.Shape without importing shapes, a file only another platform builds, one behind a tag,
-// and a fixture under testdata.
+// one behind a tag on another platform only, and a fixture under testdata.
 func memberTree(t *testing.T) (string, []string) {
 	t.Helper()
 	root := t.TempDir()
@@ -44,6 +44,8 @@ func memberTree(t *testing.T) (string, []string) {
 		"disc/plat_" + other + ".go": "package disc\n\n// PlatOnly is built on " + other + " only.\nfunc PlatOnly() float64 { return Disc{R: 1}.Area() }\n",
 		"disc/tagged.go":             "//go:build integration\n\npackage disc\n\n// Tagged is built with -tags=integration only.\nfunc Tagged() string { return Disc{}.Name() }\n",
 		"disc/testdata/fixture.go":   "package fixture\n\nfunc Fixture() {}\n",
+		// A tag and a platform: neither the other platform's pass nor a tag pass here builds it.
+		"disc/bench.go": "//go:build bench && " + other + "\n\npackage disc\n\n// Bench is built with -tags=bench on " + other + " only.\nfunc Bench() float64 { return Disc{R: 2}.Area() }\n",
 	}
 	for p, body := range extra {
 		if err := writeTo(root, p, body); err != nil {
@@ -89,10 +91,10 @@ func byFile(t *testing.T, frags []*graph.Fragment) map[string][]byte {
 	return out
 }
 
-// TestMemberPasses: a Member answers every file of the member, the other platform's and the
-// tagged one through their passes, the never-built fixture as such, the implements edge to an
-// interface of a package the type's does not import; and later calls check again only what an
-// edit changed, answering as a fresh Member does.
+// TestMemberPasses: a Member answers every file of the member, the other platform's, the
+// tagged one and the one tagged for the other platform through their passes, the never-built
+// fixture as such, the implements edge to an interface of a package the type's does not import;
+// and later calls check again only what an edit changed, answering as a fresh Member does.
 func TestMemberPasses(t *testing.T) {
 	goBin := needGo(t)
 	root, files := memberTree(t)
@@ -124,6 +126,7 @@ func TestMemberPasses(t *testing.T) {
 	for _, want := range []struct{ from, to string }{
 		{disc + "PlatOnly().", disc + "Disc#Area()."},
 		{disc + "Tagged().", disc + "Disc#Name()."},
+		{disc + "Bench().", disc + "Disc#Area()."},
 	} {
 		calls := 0
 		for _, f := range res.Fragments {
@@ -146,7 +149,7 @@ func TestMemberPasses(t *testing.T) {
 		t.Error("Disc implements shapes.Shape is missing")
 	}
 	passes := m.LastPasses()
-	if len(passes) != 3 {
+	if len(passes) != 4 { // host, GOOS=other, -tags=integration, GOOS=other -tags=bench
 		t.Fatalf("passes %v", passes)
 	}
 
