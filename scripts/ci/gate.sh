@@ -237,8 +237,7 @@ stage_suites() {
 }
 
 # A hosted runner's TMPDIR is long; a socket path or a wrapped line that fits under /var/tmp can
-# break there. (internal/transport is not here: its short-socket-root test makes its runtime
-# directory under TMPDIR, which a long one overflows.)
+# break there.
 stage_longtmp() {
   local base="$gotmp/a-very-long-directory-name-to-imitate-a-runner-$$" rc=0
   local tmp="$base/and-another-level-of-it"
