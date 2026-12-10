@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -208,6 +210,35 @@ func nonBlankLines(s string) []string {
 	return out
 }
 
+// elevatedOwner says why jkd may not treat a path as its own (osfile.ElevatedOwner); a variable for
+// the tests.
+var elevatedOwner = osfile.ElevatedOwner
+
+// notARepository is the error for git failing to find root's repository (err): no repository
+// when no directory from root up holds .git; otherwise git's own reason, and when the repository
+// is one an elevated terminal made, which git refuses to an unelevated jkd, why and the remedy.
+func notARepository(root string, err error) error {
+	top := ""
+	for d := root; ; d = filepath.Dir(d) {
+		if _, serr := os.Lstat(filepath.Join(d, ".git")); serr == nil {
+			top = d
+			break
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	if top == "" {
+		return errors.New("no git repository: name the changed files with --files")
+	}
+	for _, p := range []string{top, filepath.Join(top, ".git")} {
+		if why := elevatedOwner(p); why != "" {
+			return fmt.Errorf("%v: %s; or name the changed files with --files", err, why)
+		}
+	}
+	return fmt.Errorf("%v: name the changed files with --files", err)
+}
+
 // changedFiles is what differs in root's repository: from the merge base with since (committed
 // on this branch since it forked), and what is uncommitted or untracked; with no since, only the
 // uncommitted and untracked. Paths are relative to root.
@@ -228,7 +259,7 @@ func changedFiles(ctx context.Context, root, since string, env []string) ([]stri
 		return nonBlankLines(out.String()), nil
 	}
 	if _, err := git("rev-parse", "--git-dir"); err != nil {
-		return nil, errors.New("no git repository: name the changed files with --files")
+		return nil, notARepository(root, err)
 	}
 	var out []string
 	if since != "" {

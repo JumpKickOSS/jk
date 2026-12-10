@@ -63,11 +63,13 @@ units=(cmd/jk cmd/jk/internal/nerdfont internal/action internal/cas internal/cre
   packs/sql/catalog packs/sql/pgwasm packsdk packsdk/junit)
 # The end-to-end tests: every one, but the Java tests skip there (no assembled pack is copied) and
 # a test that runs a Go build skips or fails without a Go on that machine's PATH. Left out: the
-# tests that fail only because an ssh login on Windows is elevated: what the elevated test
-# writes is owned by the Administrators group, and the daemon, which jk starts de-elevated, then
-# finds git refusing the repository (safe.directory) and npm's links unreadable (a workspace
-# package's junction that the daemon's npm made: "The path cannot be traversed because it contains
-# an untrusted mount point", for the daemon's next step too).
+# tests that fail only because an ssh login on Windows is elevated, and the daemon jk starts from
+# it runs unelevated. What the elevated test writes belongs to BUILTIN\Administrators, so git
+# refuses the daemon the repository (dubious ownership); and the daemon keeps the ssh login's
+# redirection trust, so it may not follow the junctions its own npm makes for a workspace
+# ("untrusted mount point"). jk says so with the remedy, and these tests of it run here instead:
+# TestElevatedRepositoryRefusal and TestElevatedSSHJunctionWarning (e2e), and
+# TestElevationFactsInTheDeElevatedChild (internal/osfile).
 e2erun=${JK_REMOTE_WINDOWS_E2E_RUN:-.}
 e2eskip='^(TestHousekeepingVerbs|TestMCPHousekeepingTools|TestNodeModulesAfterNewHome|TestNodeWorkspace)$'
 e2epar=${JK_REMOTE_WINDOWS_E2E_PARALLEL:-3}
@@ -191,7 +193,7 @@ if [ -n "$fails" ]; then
 fi
 if want e2e; then
   skips=$(awk '/^=== PKG e2e /{on=1; next} /^=== END$/{on=0} on && /^--- SKIP: /{print $3}' "$log" | sort -u)
-  echo "remote-windows: e2e left out (elevated ssh login): $e2eskip"
+  echo "remote-windows: e2e left out (elevated ssh login; TestElevated* test what jk says instead): $e2eskip"
   echo "remote-windows: e2e skipped $(printf '%s' "$skips" | grep -c .) tests: $(printf '%s' "$skips" | tr '\n' ' ')"
 fi
 echo "remote-windows: rc=$rc, $(($(date +%s) - start)) s wall"

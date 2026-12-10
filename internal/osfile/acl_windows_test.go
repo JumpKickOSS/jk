@@ -46,6 +46,8 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "open-child":
 		os.Exit(openOwnChild())
+	case "elevation":
+		os.Exit(elevationChild())
 	default:
 		os.Exit(m.Run())
 	}

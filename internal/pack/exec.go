@@ -573,6 +573,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 	}
 	if err != nil {
+		if ctx.Err() == nil {
+			x.warnUntrustedJunction(pa, p)
+		}
 		return err
 	}
 	st, err := collect(pa, outs, produced)

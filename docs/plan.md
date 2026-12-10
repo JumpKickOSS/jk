@@ -389,6 +389,19 @@ output), and `TestNodeWorkspace` there runs its builds and records, but not on t
 elevated ssh login, where npm's workspace junction made by the de-elevated daemon cannot be
 traversed (an untrusted mount point).
 
+**Elevated logins on Windows say why, branch `tk-win-elevated` (2026-12-10).** Measured on the Mini
+PC: OpenSSH's server enforces Windows' redirection trust and every process of an ssh login inherits
+it, the unelevated jkd an elevated jk starts there included, which may then follow only the
+junctions an administrator made, so its own npm's workspace links fail it; a desktop terminal's
+processes, elevated or not, do not enforce it, and a jkd started from one serves the ssh login's
+builds. What an elevated process makes belongs to BUILTIN\Administrators, which git refuses to an
+unelevated process. Neither cause can go without making jkd elevated, switching the mitigation off
+in it or trusting Administrators' repositories where git and jk's transport do not, so jk says
+why: a failed step whose input trees hold a junction jkd may not follow gets a
+`core:untrusted-junction` warning (remedy: `jk daemon stop`, then jk from a desktop terminal), also
+in MCP's verdict, and `jk selective` in such a repository names the `icacls /setowner` that makes it
+the user's. The Windows lane keeps the four tests it left out and runs `TestElevated*` instead.
+
 **The Java tree cut to what the pack host reaches, branches `gate-java-10a`–`10c` (2026-12-09).**
 `packs/java/jvm` lost the Java CLI and its terminal layer (the BSP answers moved into
 `server/pack-host`), the engine dashboard, and the 737 main classes no path from the pack host, a
