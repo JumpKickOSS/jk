@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
@@ -54,7 +55,8 @@ func TestSuspendResume(t *testing.T) {
 		t.Fatal("job still suspended")
 	}
 	call[protocol.CancelResult](t, owner, "job/cancel", protocol.CancelParams{Job: job})
-	if out := <-attached; out.Status != protocol.JobCancelled {
+	// The outcome says who cancelled the job.
+	if out := <-attached; out.Status != protocol.JobCancelled || out.Error == nil || out.Error.Message != errJobCancel.Error() {
 		t.Fatalf("outcome %+v", out)
 	}
 	checkStream(t, watcher.events(job), "s")
@@ -201,10 +203,12 @@ func TestShutdownWaitAndForce(t *testing.T) {
 		name   string
 		params protocol.ShutdownParams
 		want   protocol.JobStatus
+		// why is the cancelled outcome's error: who cancelled the job ("" none).
+		why string
 	}{
-		{"now cancels running jobs", protocol.ShutdownParams{Mode: ModeNow}, protocol.JobCancelled},
-		{"drain deadline forces", protocol.ShutdownParams{Mode: ModeDrain, DeadlineMs: 100, Wait: true}, protocol.JobCancelled},
-		{"drain and wait", protocol.ShutdownParams{Mode: ModeDrain, Wait: true}, protocol.JobSucceeded},
+		{"now cancels running jobs", protocol.ShutdownParams{Mode: ModeNow}, protocol.JobCancelled, sched.ErrForced.Error()},
+		{"drain deadline forces", protocol.ShutdownParams{Mode: ModeDrain, DeadlineMs: 100, Wait: true}, protocol.JobCancelled, sched.ErrForced.Error()},
+		{"drain and wait", protocol.ShutdownParams{Mode: ModeDrain, Wait: true}, protocol.JobSucceeded, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -260,8 +264,17 @@ func TestShutdownWaitAndForce(t *testing.T) {
 			if tt.params.Wait && res.Jobs != 0 {
 				t.Fatalf("waited shutdown reports %d jobs", res.Jobs)
 			}
-			if out := recv(t, attached, "job outcome"); out.Status != tt.want {
+			out := recv(t, attached, "job outcome")
+			if out.Status != tt.want {
 				t.Fatalf("job outcome %+v, want %s", out, tt.want)
+			}
+			if why := ""; out.Error != nil || tt.why != "" {
+				if out.Error != nil {
+					why = out.Error.Message
+				}
+				if why != tt.why {
+					t.Errorf("outcome error %q, want %q", why, tt.why)
+				}
 			}
 			h.waitDone(5 * time.Second)
 		})

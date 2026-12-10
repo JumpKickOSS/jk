@@ -51,6 +51,20 @@ func TestAgentVerdict(t *testing.T) {
 		{name: "suspended", rec: func() *Record { r := base(); r.DurationMs, r.SuspendedMs = 61200, 60000; return r },
 			want: []string{" · 1.2s · suspended 1m 00s"}},
 		{name: "cancelled", rec: func() *Record { r := base(); r.Status = protocol.JobCancelled; return r }, want: []string{"CANCELLED build"}},
+		// A step the cancel stopped did not fail: its line says it was cancelled.
+		{name: "a cancelled step reads cancelled", rec: func() *Record {
+			r := base()
+			r.Status = protocol.JobCancelled
+			r.Members[0].Status = "cancelled"
+			r.Members[0].Steps[0].Status, r.Members[0].Steps[0].DurationMs = "cancelled", 300
+			return r
+		}, want: []string{"CANCELLED build", "E go:build: cancelled after 300ms\n"}, not: []string{": failed"}},
+		{name: "a cancelled run names who cancelled it", rec: func() *Record {
+			r := base()
+			r.Status = protocol.JobCancelled
+			r.Error = &protocol.ErrorObject{Code: -32800, Message: "the daemon was stopped"}
+			return r
+		}, want: []string{"CANCELLED build " + filepath.Base(ws) + " · 1.2s — the daemon was stopped\n"}},
 		{name: "compile error quotes the line", rec: func() *Record {
 			r := failed(base())
 			r.Diagnostics = []DiagRecord{diagAt(".", "go:build", "calc/calc.go", 3, 37, "undefined: undefinedThing")}

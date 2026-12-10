@@ -572,6 +572,12 @@ func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
 			out.Status = protocol.JobSucceeded
 		}
 	}
+	// A cancelled job says who cancelled it (job/cancel, its client going away, the daemon's
+	// forced stop): the record keeps it, so a caller told the job was cancelled learns why.
+	if c := context.Cause(ctx); out.Status == protocol.JobCancelled && c != nil && !errors.Is(c, context.Canceled) &&
+		(out.Error == nil || errors.Is(err, context.Canceled)) {
+		out.Error = &protocol.ErrorObject{Code: int64(rpc.CodeRequestCancelled), Message: c.Error()}
+	}
 	// The daemon decides the exit code: a runner may name a more specific one (tests failed,
 	// configuration, resolution); otherwise it follows the status.
 	if out.Status != protocol.JobFailed || out.ExitCode == 0 {

@@ -73,6 +73,9 @@ func AgentVerdict(rec *Record, tr *TestReport) string {
 	if reason == "" && v.ok() {
 		reason = v.quarantinedReason()
 	}
+	if v.cancelled && v.r.Error != nil && v.r.Error.Message != "" {
+		reason = firstRealLine(v.r.Error.Message) // who cancelled it
+	}
 	if decided >= 0 {
 		// The error the headline names is not repeated as a problem line.
 		v.loci = append(v.loci[:decided:decided], v.loci[decided+1:]...)
@@ -498,7 +501,7 @@ func (v *agentView) stepBlocks(opt agentOptions, blocks, files *[]string) {
 			if l := v.memberLabel(m.Member); l != "" && len(v.r.Members) > 1 {
 				who = l + " " + s.Step
 			}
-			*blocks = append(*blocks, "E "+who+": failed\n")
+			*blocks = append(*blocks, "E "+who+": "+v.verdictWord(s)+"\n")
 			*files = append(*files, "")
 		}
 	}

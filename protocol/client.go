@@ -429,15 +429,17 @@ type JobOutcome struct {
 	Job    int64     `json:"job"`
 	Status JobStatus `json:"status"`
 	// ExitCode is the status the client exits with; the daemon decides it (see the Exit* codes).
-	ExitCode    int          `json:"exitCode"`
-	BuildNumber int64        `json:"buildNumber,omitempty"`
-	DurationMs  int64        `json:"durationMs,omitempty"`
-	Errors      int          `json:"errors,omitempty"`
-	Noop        string       `json:"noop,omitempty"`
-	Warning     string       `json:"warning,omitempty"`
-	DetailsPath string       `json:"detailsPath,omitempty"`
-	ResultsPath string       `json:"resultsPath,omitempty"`
-	Error       *ErrorObject `json:"error,omitempty"`
+	ExitCode    int    `json:"exitCode"`
+	BuildNumber int64  `json:"buildNumber,omitempty"`
+	DurationMs  int64  `json:"durationMs,omitempty"`
+	Errors      int    `json:"errors,omitempty"`
+	Noop        string `json:"noop,omitempty"`
+	Warning     string `json:"warning,omitempty"`
+	DetailsPath string `json:"detailsPath,omitempty"`
+	ResultsPath string `json:"resultsPath,omitempty"`
+	// Error is why the job failed without a step to blame, or, on a cancelled job, who cancelled
+	// it (code -32800: job/cancel, its client going away, the daemon's forced stop).
+	Error *ErrorObject `json:"error,omitempty"`
 	// Run is the program a succeeded run job built (verb run): the client starts it in its own
 	// working directory with the terminal attached and the user's arguments appended, and exits
 	// with its status.

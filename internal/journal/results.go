@@ -361,6 +361,9 @@ func (v *view) whyLines() []string {
 		}
 		return []string{reason}
 	case v.cancelled:
+		if e := v.r.Error; e != nil && e.Message != "" {
+			return []string{"cancelled: " + clipOneLine(firstLine(e.Message), maxWhyChars)}
+		}
 		return []string{"cancelled"}
 	}
 	if w, ok := v.decidingWarning(); ok {

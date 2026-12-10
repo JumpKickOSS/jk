@@ -364,6 +364,20 @@ func TestFailedRunWithNoFailedStepNamesItsRunLevelErrorElseItsWarning(t *testing
 	}
 }
 
+// A cancelled run says who cancelled it when the daemon recorded that.
+func TestCancelledRunNamesWhoCancelledIt(t *testing.T) {
+	t.Parallel()
+	v := newView(record(protocol.JobCancelled, nil, nil), &TestReport{})
+	if got := v.whyLines(); len(got) != 1 || got[0] != "cancelled" {
+		t.Errorf("%q", got)
+	}
+	r := record(protocol.JobCancelled, nil, nil)
+	r.Error = &protocol.ErrorObject{Code: -32800, Message: "the daemon was stopped"}
+	if got := newView(r, &TestReport{}).whyLines(); len(got) != 1 || got[0] != "cancelled: the daemon was stopped" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestCachedStepsDoNotBuryAFailedStep(t *testing.T) {
 	t.Parallel()
 	var steps []StepRecord
