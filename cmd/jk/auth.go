@@ -55,8 +55,10 @@ func (c *client) authCommands() []*args.Command {
 	}}
 }
 
+// forgeStore reads the verb's environment, never the process's: its token variables, its
+// JK_FORGE_CLI, and the PATH a forge's own CLI is found on and run with.
 func (c *client) forgeStore() creds.ForgeStore {
-	return creds.ForgeStore{Dir: creds.ForgeDir(c.credStore().Dir)}
+	return creds.ForgeStore{Dir: creds.ForgeDir(c.credStore().Dir), Env: c.environ()}
 }
 
 // forgeTarget is the forge and host an auth verb names.

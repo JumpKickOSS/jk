@@ -12,9 +12,8 @@ import (
 func TestForgeResolveOrder(t *testing.T) {
 	dir := privateDir(t)
 	gh, _ := ForgeByID("GitHub")
-	env := map[string]string{}
 	cli := ""
-	s := ForgeStore{Dir: dir, Getenv: func(k string) string { return env[k] }, CLIToken: func(argv []string) string {
+	s := ForgeStore{Dir: dir, CLIToken: func(argv []string) string {
 		if !slices.Equal(argv, []string{"gh", "auth", "token"}) {
 			t.Errorf("cli %v", argv)
 		}
@@ -44,7 +43,7 @@ func TestForgeResolveOrder(t *testing.T) {
 		case "cli":
 			cli = st.val
 		default:
-			env[st.set] = st.val
+			s.Env = append(s.Env, st.set+"="+st.val)
 		}
 		tok, ok, err := s.Resolve(gh, "github.com")
 		if !ok || err != nil || tok.Source != st.source || tok.Token() != st.token {
@@ -55,14 +54,14 @@ func TestForgeResolveOrder(t *testing.T) {
 		}
 	}
 	// The forge CLI answers for its public host only.
-	env = map[string]string{}
+	s.Env = nil
 	if _, ok, _ := s.Resolve(gh, "ghe.corp.example"); ok {
 		t.Error("gh's token was used for another host")
 	}
 }
 
 func TestForgeStoreFiles(t *testing.T) {
-	s := ForgeStore{Dir: privateDir(t), Getenv: func(string) string { return "" }, CLIToken: func([]string) string { return "" }}
+	s := ForgeStore{Dir: privateDir(t), CLIToken: func([]string) string { return "" }}
 	gitea, _ := ForgeByID("gitea")
 	if _, err := ForgeHost(gitea, ""); err == nil {
 		t.Error("gitea needs a host")
@@ -103,16 +102,46 @@ func TestForgeStoreFiles(t *testing.T) {
 	}
 }
 
-func TestForgeCLIOff(t *testing.T) {
+// The forge's CLI is found on the caller's PATH and runs with the caller's environment; the
+// process's own PATH is never searched, and JK_FORGE_CLI=0 in the caller's environment keeps it
+// from running at all. Each stub records its run.
+func TestForgeCLIFromTheCallersEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stubs are shell scripts")
+	}
 	gh, _ := ForgeByID("github")
-	// No CLIToken: the real gh would run, unless the variable turns it off. It must not run here.
-	s := ForgeStore{Dir: privateDir(t), Getenv: func(k string) string {
-		if k == ForgeCLIEnv {
-			return "0"
+	stub := func(token string) (dir, ran string) {
+		dir, ran = t.TempDir(), filepath.Join(t.TempDir(), "ran")
+		script := "#!/bin/sh\necho \"$*:$FORGE_STUB_MARK\" >> '" + ran + "'\necho " + token + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		return ""
-	}}
-	if tok, ok, err := s.Resolve(gh, "github.com"); ok || err != nil {
-		t.Fatalf("the forge CLI was asked: %v %v %v", tok, ok, err)
+		return dir, ran
+	}
+	procDir, procRan := stub("process-made-up")
+	t.Setenv("PATH", procDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(ForgeCLIEnv, "")
+	callerDir, callerRan := stub("caller-made-up")
+	for _, c := range []struct {
+		name, want string
+		env        []string
+	}{
+		{"no PATH", "", nil},
+		{"the caller's PATH", "caller-made-up", []string{"PATH=" + callerDir, "FORGE_STUB_MARK=caller"}},
+		{"turned off", "", []string{"PATH=" + callerDir, ForgeCLIEnv + "=0"}},
+	} {
+		_ = os.Remove(callerRan)
+		s := ForgeStore{Dir: privateDir(t), Env: c.env}
+		tok, ok, err := s.Resolve(gh, "github.com")
+		if err != nil || ok != (c.want != "") || tok.Token() != c.want {
+			t.Errorf("%s: %v %v %v", c.name, tok, ok, err)
+		}
+		b, _ := os.ReadFile(callerRan)
+		if want := map[bool]string{true: "auth token:caller\n", false: ""}[c.want != ""]; string(b) != want {
+			t.Errorf("%s: the caller's gh recorded %q, want %q", c.name, b, want)
+		}
+	}
+	if b, err := os.ReadFile(procRan); err == nil {
+		t.Errorf("the gh on the process's PATH ran: %q", b)
 	}
 }

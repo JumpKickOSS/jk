@@ -10,15 +10,21 @@ import (
 
 // jk auth stores a forge token from stdin in the home's forge store, owner-only, reports where a
 // token comes from without printing it, prints it only for `jk auth token`, and refuses what it
-// cannot do (the device flow, a Gitea without a host). The forge's own CLI is never asked: the
-// forge named has no CLI and JK_FORGE_CLI is 0.
+// cannot do (the device flow, a Gitea without a host). The verbs read the client's environment
+// only: a gh on the process's PATH, and the process's token variables, are never consulted, while
+// a gh on the client's PATH answers for GitHub.
 func TestAuthVerbs(t *testing.T) {
-	t.Setenv("JK_FORGE_CLI", "0")
-	for _, v := range []string{"JK_GITEA_TOKEN", "GITEA_TOKEN", "FORGEJO_TOKEN"} {
-		t.Setenv(v, "")
-	}
 	const token = "made-up-forge-token"
+	procRan := ""
+	if runtime.GOOS != "windows" {
+		var procDir string
+		procDir, procRan = ghStub(t, "process-made-up")
+		t.Setenv("PATH", procDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("JK_FORGE_CLI", "")
+		t.Setenv("GITEA_TOKEN", "process-made-up")
+	}
 	h := newHarness(t, nil)
+	h.c.environ = func() []string { return []string{"HOME=" + t.TempDir()} }
 	run := func(stdin string, argv ...string) (int, string) {
 		h.out.b.Reset()
 		h.err.b.Reset()
@@ -61,6 +67,39 @@ func TestAuthVerbs(t *testing.T) {
 	if code, out := run("", "auth", "status", "gitea", "-s", "git.example"); code != 1 || !strings.Contains(out, "not authenticated") {
 		t.Errorf("status after logout (want exit 1): exit %d %s", code, out)
 	}
+	if code, out := run("", "-O", "jsonl", "auth", "status"); code != 1 || strings.Contains(out, `"source"`) {
+		t.Errorf("status of every forge, nothing in the client's environment (want exit 1): exit %d %s", code, out)
+	}
+	if code, out := run("", "auth", "token", "github"); code == 0 || strings.Contains(out, "made-up") {
+		t.Errorf("token for GitHub, nothing in the client's environment: exit %d %s", code, out)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if b, err := os.ReadFile(procRan); err == nil {
+		t.Errorf("the gh on the process's PATH ran: %q", b)
+	}
+	clientDir, clientRan := ghStub(t, "client-made-up")
+	h.c.environ = func() []string { return []string{"HOME=" + t.TempDir(), "PATH=" + clientDir} }
+	if code, out := run("", "-O", "jsonl", "auth", "status", "github"); code != 0 || !strings.Contains(out, `"source":"native_cli"`) || strings.Contains(out, "made-up") {
+		t.Errorf("status with gh on the client's PATH: exit %d %s", code, out)
+	}
+	if b, err := os.ReadFile(clientRan); err != nil || string(b) != "auth token\n" {
+		t.Errorf("the gh on the client's PATH: %q %v", b, err)
+	}
+	if b, err := os.ReadFile(procRan); err == nil {
+		t.Errorf("the gh on the process's PATH ran: %q", b)
+	}
+}
+
+// ghStub is a gh that records each run in ran and prints a made-up token.
+func ghStub(t *testing.T, token string) (dir, ran string) {
+	dir, ran = t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	script := "#!/bin/sh\necho \"$*\" >> '" + ran + "'\necho " + token + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir, ran
 }
 
 // jk repo stores, lists and removes repository logins in the home's credential store: the secret

@@ -104,12 +104,25 @@ func (t ForgeToken) GoString() string { return t.String() }
 // ForgeStore reads and writes forge logins under its directory (<home>/creds/forge).
 type ForgeStore struct {
 	Dir string
-	// Getenv reads a variable (os.Getenv when nil).
-	Getenv func(string) string
+	// Env is the caller's environment (KEY=value): the only one Resolve reads, the PATH a forge's
+	// own CLI is found on and the environment it runs with. The process's own is never read.
+	Env []string
 	// CLIToken runs a forge's own token command and returns what it printed; nil runs it (two
-	// seconds at most) unless $JK_FORGE_CLI is "0", and a func returning "" disables it. The
+	// seconds at most) unless Env's JK_FORGE_CLI is "0", and a func returning "" disables it. The
 	// forge's CLI reads its own login (an OS keychain), not jk's home: tests turn it off.
 	CLIToken func(argv []string) string
+}
+
+// getenv is Env's value of key ("" when unset); the last setting wins, and on Windows names
+// match without regard to case.
+func (s ForgeStore) getenv(key string) string {
+	for i := len(s.Env) - 1; i >= 0; i-- {
+		k, v, ok := strings.Cut(s.Env[i], "=")
+		if ok && (k == key || runtime.GOOS == "windows" && strings.EqualFold(k, key)) {
+			return v
+		}
+	}
+	return ""
 }
 
 // ForgeCLIEnv set to "0" keeps Resolve from asking a forge's own CLI (gh, glab) for its token.
@@ -136,10 +149,7 @@ func sanitizeHost(host string) string {
 
 // Resolve finds the token for f at host without prompting; ok is false when none is configured.
 func (s ForgeStore) Resolve(f Forge, host string) (t ForgeToken, ok bool, err error) {
-	getenv := s.Getenv
-	if getenv == nil {
-		getenv = os.Getenv
-	}
+	getenv := s.getenv
 	if v := strings.TrimSpace(getenv(f.JkEnv())); v != "" {
 		return ForgeToken{token: v, Source: SourceJkEnv, Var: f.JkEnv()}, true, nil
 	}
@@ -151,7 +161,7 @@ func (s ForgeStore) Resolve(f Forge, host string) (t ForgeToken, ok bool, err er
 	if len(f.CLI) > 0 && host == f.DefaultHost && (s.CLIToken != nil || getenv(ForgeCLIEnv) != "0") {
 		run := s.CLIToken
 		if run == nil {
-			run = runTokenCLI
+			run = s.runTokenCLI
 		}
 		if v := strings.TrimSpace(run(f.CLI)); v != "" {
 			return ForgeToken{token: v, Source: SourceNativeCLI}, true, nil
@@ -164,13 +174,24 @@ func (s ForgeStore) Resolve(f Forge, host string) (t ForgeToken, ok bool, err er
 	return ForgeToken{token: tok, Source: SourceStore}, true, nil
 }
 
-// runTokenCLI runs a forge CLI's token command, best effort: "" when it is not installed, fails
-// or takes more than two seconds.
-func runTokenCLI(argv []string) string {
-	if _, err := exec.LookPath(argv[0]); err != nil {
+// runTokenCLI runs a forge CLI's token command, found on Env's PATH and run with Env, best
+// effort: "" when it is not there, fails or takes more than two seconds.
+func (s ForgeStore) runTokenCLI(argv []string) string {
+	exe := ""
+	for _, d := range filepath.SplitList(s.getenv("PATH")) {
+		if d == "" || !filepath.IsAbs(d) {
+			continue
+		}
+		if p, err := exec.LookPath(filepath.Join(d, argv[0])); err == nil {
+			exe = p
+			break
+		}
+	}
+	if exe == "" {
 		return ""
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := exec.Command(exe, argv[1:]...)
+	cmd.Env = s.Env
 	cmd.Stdin = nil
 	done := make(chan struct{})
 	var out []byte

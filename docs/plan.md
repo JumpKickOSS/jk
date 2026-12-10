@@ -3053,7 +3053,8 @@ answers with jk's own `ToolResolver` (`TestJavaToolRun`, with `JK_E2E_NETWORK=1`
 0.30 s). `jk trust add|remove|list` keeps the Java engine's allowlist file and gates a URL tool
 (`internal/trust`, the old test cases). `jk auth login --with-token|logout|status|token` keeps forge
 tokens by host in the Java engine's layout and finds them in its order (`TestAuthVerbs`,
-`internal/creds`); every test sets `JK_FORGE_CLI=0` so none asks `gh` for the user's real token. Not done: `package.json`
+`internal/creds`); the forge store reads only the verb's environment (its variables, `JK_FORGE_CLI`, the
+PATH a forge's CLI is found on), so a test's private environment never reaches the user's `gh`. Not done: `package.json`
 and `Cargo.toml` workspaces (the mechanism takes them; no pack declares them); a Java project
 without a `jk.toml`; URL, script, catalog and git tools; `trust plugin` and `trust import`; the OAuth
 device flow and keychains; and nothing in jkd uses a forge token yet (git dependencies are absent).
