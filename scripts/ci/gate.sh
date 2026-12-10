@@ -74,6 +74,9 @@
 #   JK_E2E_MAVEN_HOME        the Maven the Maven tests drive; default the one `mvn` on the
 #                            caller's PATH resolves to (the suites' PATH holds no Maven).
 #                            JK_E2E_MAVEN_REPO, a seeded Maven repository, is passed on as it is
+#   JK_E2E_GRADLE_HOME       the Gradle the Gradle tests put in place of the wrapper's download;
+#                            default the one `gradle` on the caller's PATH resolves to.
+#                            JK_E2E_GRADLE_SEED (packs/gradle/test-seed.sh) is passed on as it is
 #   JK_GATE_PACKTESTS_FLAGS  extra `jk test` flags for packtests, e.g. --rerun (results of unchanged
 #                            modules are otherwise replayed from the build home's cache; the batch
 #                            tier's default is --rerun)
@@ -175,10 +178,15 @@ fi
 
 mkdir -p "$home" "$logs" "$gotmp"
 export JK_PACK_BUILD_HOME="$home" JK_FORGE_CLI=0
-# The Maven the Maven tests drive, found before PATH is narrowed for the suites.
+# The Maven and Gradle the Maven and Gradle tests drive, found before PATH is narrowed for the
+# suites.
 if [ -z "${JK_E2E_MAVEN_HOME:-}" ] && mvn=$(command -v mvn 2>/dev/null); then
   JK_E2E_MAVEN_HOME=$(dirname "$(dirname "$(readlink -f "$mvn" 2>/dev/null || echo "$mvn")")")
   export JK_E2E_MAVEN_HOME
+fi
+if [ -z "${JK_E2E_GRADLE_HOME:-}" ] && gradle=$(command -v gradle 2>/dev/null); then
+  JK_E2E_GRADLE_HOME=$(dirname "$(dirname "$(readlink -f "$gradle" 2>/dev/null || echo "$gradle")")")
+  export JK_E2E_GRADLE_HOME
 fi
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v "^$HOME/\.jk" | paste -sd: -)
 export PATH
