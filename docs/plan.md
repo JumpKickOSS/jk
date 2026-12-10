@@ -317,7 +317,9 @@ it when the tool said it found it current (results replayed from when the tool w
 removes the rest. The Gradle pack keeps `build/test-results/test` with Gradle's `UP-TO-DATE` line,
 so a comment edit costs what Gradle alone does (0.39–0.40 s against 0.38–0.47 s, was 0.94–1.00 s)
 and a compile error never reports an earlier run's cases (`TestKeptReports`, `TestGradleBuild`).
-Maven's Surefire keeps no up-to-date state, so its reports stay cleared.
+Maven's Surefire keeps no up-to-date state, so its reports stay cleared. A kept report is never
+store `marked` nor under a marked tree (refused: `TestValidateDepthAndBases`,
+`TestKeptReportUnderAMarkedTree`).
 
 **The daemon stays while it holds something (2026-12-10).** jkd's idle-out is ten minutes (three
 hours before), counted from when it last had a client, a job, an HTTP request, or anything in hand

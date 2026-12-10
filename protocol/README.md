@@ -316,7 +316,8 @@ wrote (a file new or whose stat stamp moved), or all of it when a line matched `
 tool's word that it found the report current: its results are then stamped `replayedFrom` the
 time the tool wrote them); it removes every other file, so a report a run that stopped early left
 behind is never read or stored as this run's. A forced run, or a test action under a rerun of the
-tests, clears it first. Test-running actions say whether their worker
+tests, clears it first. Its output is store `files` or `packed`: no report is `digest` or
+`marked`, and like any in-tree output it may not lie under a marked tree. Test-running actions say whether their worker
 streams neutral results (`tests.results: neutral`) or their reports carry them (`native`). An action
 may ask for **state** (`state: true`): a directory jkd keeps per member and action across runs (an
 incremental compiler's analysis), never keyed, cached or restored and untouched by a cache hit,
