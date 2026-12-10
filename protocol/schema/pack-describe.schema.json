@@ -234,6 +234,11 @@
             "workspace"
           ],
           "description": "truth: the native manifest is authoritative (intercept). lock: a native lock file. import: jk import can translate it. marker: its presence makes a directory a member of this pack. build: another build tool's build file a delegate-depth pack drives unmodified (pom.xml); it makes a directory with no jk.toml a member of this pack, and beside a jk.toml it makes nothing. wrapper: the project's own launcher of a build tool beside its build file (mvnw, gradlew); it makes nothing a member, and where build files of several packs share a directory, the one pack whose wrapper is there takes it. workspace: a native workspace file that lists modules (go.work, a package.json with workspaces); it does not by itself make its directory a member, and the pack reads it when that directory is one."
+        },
+        "contains": {
+          "type": "string",
+          "minLength": 1,
+          "description": "For role workspace: text the file must hold to be one (a package.json is a workspace file only when it names \"workspaces\"). jkd reads the file for it before asking the pack (workspace/members), whose answer decides; a file without it plays no workspace role."
         }
       },
       "required": [

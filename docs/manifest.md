@@ -26,10 +26,12 @@ junit-jupiter = "6.1.3"
 
 `jk.toml` is optional. A directory with no `jk.toml` that holds a file a pack recognises as truth or
 marker (`go.mod`) is a project of that pack. One that holds a native workspace file (a descriptor's
-`nativeFiles` entry of role `workspace`: `go.work`; later a `package.json` with `workspaces`, a
-`Cargo.toml` with `[workspace]`) is a workspace: jkd asks that pack's `workspace/members` for the
-directories the file names (go.work's `use` directives inside its directory) and loads each as a
-member, exactly as `[workspace] members` would list them. The core parses no native file itself. A
+`nativeFiles` entry of role `workspace`: `go.work`, `pnpm-workspace.yaml`, a `package.json` that
+holds `"workspaces"`; later a `Cargo.toml` with `[workspace]`) is a workspace: jkd asks that pack's
+`workspace/members` for the directories the file names (go.work's `use` directives inside its
+directory) and loads each as a member, exactly as `[workspace] members` would list them. The core
+parses no native file itself; an entry's `contains` is text the file must hold to count, which jkd
+checks before asking. A
 module the file does not name stands alone, as a project below a `jk.toml` workspace that does not
 list it. A `jk.toml` in the same directory that is a project or workspace of its own (a pack's table,
 `pack = "…"`, `[workspace]`) wins over the native file; one that holds only cross-language settings

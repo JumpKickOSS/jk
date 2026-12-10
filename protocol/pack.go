@@ -201,6 +201,10 @@ type ManifestUse struct {
 type NativeFile struct {
 	Pattern string `json:"pattern"`
 	Role    string `json:"role"` // truth, lock, import, marker, build, wrapper, workspace
+	// Contains, for role workspace, is text the file must hold to be one: a package.json is a
+	// workspace file only when it names "workspaces". jkd reads the file for it before asking the
+	// pack (workspace/members), whose answer decides; a file without it plays no workspace role.
+	Contains string `json:"contains,omitempty"`
 }
 
 // ToolchainKindDecl is a toolchain kind a pack provides, described completely as data: how a

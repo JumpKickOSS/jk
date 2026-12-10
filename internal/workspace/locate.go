@@ -116,7 +116,7 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 			man, err := ParseManifest(filepath.Join(dir, ManifestName), m, claims)
 			return err == nil && man.SettingsOnly()
 		}
-		if nativeRoot == "" && wsRoot == "" && nativeWorkspace(claims, names, ask, settingsOnly).File != "" {
+		if nativeRoot == "" && wsRoot == "" && nativeWorkspace(claims, dir, names, ask, settingsOnly, os.ReadFile).File != "" {
 			nativeRoot = dir
 		}
 	}

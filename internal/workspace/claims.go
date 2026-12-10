@@ -36,6 +36,8 @@ const (
 type NativeFile struct {
 	Pattern string
 	Role    string
+	// Contains, for role workspace, is text the file must hold to be one (protocol.NativeFile).
+	Contains string
 }
 
 // PackClaim is what one pack's descriptor says about manifests and member directories. A pack
@@ -136,6 +138,9 @@ func NewClaims(lanes []string, packs ...PackClaim) (*Claims, error) {
 			case RoleTruth, RoleLock, RoleImport, RoleMarker, RoleBuild, RoleWrapper, RoleWorkspace:
 			default:
 				return nil, fmt.Errorf("pack %s: native file %q: unknown role %q", p.Pack, nf.Pattern, nf.Role)
+			}
+			if nf.Contains != "" && nf.Role != RoleWorkspace {
+				return nil, fmt.Errorf("pack %s: native file %q: contains is for role workspace only", p.Pack, nf.Pattern)
 			}
 		}
 		c.byID[p.Pack] = -1
@@ -242,9 +247,10 @@ func (c *Claims) closestHint(key string) (pack, name string, ok bool) {
 
 // nativeMatch is a native file found in a directory.
 type nativeMatch struct {
-	Pack string
-	File string
-	Role string
+	Pack     string
+	File     string
+	Role     string
+	Contains string
 }
 
 // matchNative is the native files among names (one directory's entries), in pack then name
@@ -255,7 +261,7 @@ func (c *Claims) matchNative(names []string) []nativeMatch {
 		for _, nf := range p.NativeFiles {
 			for _, n := range names {
 				if ok, _ := path.Match(nf.Pattern, n); ok {
-					out = append(out, nativeMatch{Pack: p.Pack, File: n, Role: nf.Role})
+					out = append(out, nativeMatch{Pack: p.Pack, File: n, Role: nf.Role, Contains: nf.Contains})
 				}
 			}
 		}
@@ -269,7 +275,7 @@ func ClaimsFromDescriptors(lanes []string, ds ...protocol.Descriptor) (*Claims, 
 	for _, d := range ds {
 		p := PackClaim{Pack: d.Pack, Toolchain: d.Manifest.Toolchain, Keys: d.Manifest.Keys}
 		for _, nf := range d.NativeFiles {
-			p.NativeFiles = append(p.NativeFiles, NativeFile{Pattern: nf.Pattern, Role: nf.Role})
+			p.NativeFiles = append(p.NativeFiles, NativeFile{Pattern: nf.Pattern, Role: nf.Role, Contains: nf.Contains})
 		}
 		packs = append(packs, p)
 	}

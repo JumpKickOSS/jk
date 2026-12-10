@@ -226,3 +226,79 @@ func TestOrphanOutputDirs(t *testing.T) {
 		t.Errorf("noted a jk.toml root under the home")
 	}
 }
+
+// A workspace file that is one only when it holds a text (a manifest that names its members):
+// the climb passes a member's own file of that name to the root whose file holds it, a file
+// without it is a plain marker and the pack is never asked about it, and a claim may not put the
+// condition on another role.
+func TestOpenNativeWorkspaceContains(t *testing.T) {
+	c, err := NewClaims(nil, PackClaim{Pack: "web", NativeFiles: []NativeFile{
+		{Pattern: "pkg.json", Role: RoleMarker}, {Pattern: "pkg.json", Role: RoleWorkspace, Contains: `"members"`}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewClaims(nil, PackClaim{Pack: "web", NativeFiles: []NativeFile{{Pattern: "pkg.json", Role: RoleMarker, Contains: "x"}}}); err == nil || !strings.Contains(err.Error(), "role workspace only") {
+		t.Fatalf("contains on a marker: %v", err)
+	}
+	top := t.TempDir()
+	writeTree(t, top, map[string]string{
+		"mono/pkg.json":          `{"members": ["a", "b"]}`,
+		"mono/a/pkg.json":        `{"name": "a"}`,
+		"mono/a/src/":            "",
+		"mono/b/pkg.json":        `{"name": "b"}`,
+		"mono/unlisted/pkg.json": `{"name": "u"}`,
+		"lone/pkg.json":          `{"name": "lone"}`,
+	})
+	var asked []string
+	list := func(pack, dir, file string) ([]string, error) {
+		asked = append(asked, pack+" "+filepath.Base(dir))
+		b, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			return nil, err
+		}
+		var out []string
+		if i := strings.Index(string(b), "["); i >= 0 {
+			for _, f := range strings.Split(strings.Trim(string(b[i:]), "[]} \n"), ",") {
+				out = append(out, strings.Trim(f, `" `))
+			}
+		}
+		return append([]string{"."}, out...), nil
+	}
+	opts := LocateOptions{Load: LoadOptions{Claims: c, NativeMembers: list}, Ceilings: []string{filepath.Dir(top)}}
+	cases := []struct {
+		start, root, member string
+		members             []string
+	}{
+		{"mono/a/src", "mono", "a", []string{".", "a", "b"}},
+		{"mono/b", "mono", "b", []string{".", "a", "b"}},
+		{"mono", "mono", ".", []string{".", "a", "b"}},
+		{"mono/unlisted", "mono", ".", []string{".", "a", "b"}},
+		{"lone", "lone", ".", []string{"."}},
+	}
+	for _, cs := range cases {
+		t.Run(cs.start, func(t *testing.T) {
+			w, loc, err := Open(filepath.Join(top, cs.start), opts)
+			if err != nil || w == nil {
+				t.Fatalf("%v %v", w, err)
+			}
+			r, _ := filepath.Rel(top, loc.Root)
+			if filepath.ToSlash(r) != cs.root || loc.Member != cs.member || !slices.Equal(w.IDs(), cs.members) {
+				t.Fatalf("got root %q member %q members %v; want %q %q %v", r, loc.Member, w.IDs(), cs.root, cs.member, cs.members)
+			}
+		})
+	}
+	for _, a := range asked {
+		if a != "web mono" {
+			t.Fatalf("asked about a file that names no members: %v", asked)
+		}
+	}
+	// The workspace file is part of the shape: a member added to it is a change.
+	w, _, err := Open(filepath.Join(top, "mono"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, top, map[string]string{"mono/pkg.json": `{"members": ["a", "b", "unlisted"]}`})
+	if changed, err := w.Fingerprint().Changed(); err != nil || !changed {
+		t.Fatalf("workspace file edit: changed %v, %v", changed, err)
+	}
+}

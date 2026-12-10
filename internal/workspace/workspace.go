@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,16 +107,24 @@ type LoadOptions struct {
 }
 
 // nativeWorkspace is the native workspace file of dir that names its members: the first of the
-// packs' files of role workspace present, or the zero value when there is none or nothing to ask.
-// A jk.toml beside it must hold settings only (settingsOnly reads it; nil: there is none).
-func nativeWorkspace(c *Claims, names []string, ask bool, settingsOnly func() bool) nativeMatch {
+// packs' files of role workspace present (holding its Contains text, which read reads the file
+// for), or the zero value when there is none or nothing to ask. A jk.toml beside it must hold
+// settings only (settingsOnly reads it; nil: there is none).
+func nativeWorkspace(c *Claims, dir string, names []string, ask bool, settingsOnly func() bool, read func(string) ([]byte, error)) nativeMatch {
 	if !ask || (slices.Contains(names, ManifestName) && (settingsOnly == nil || !settingsOnly())) {
 		return nativeMatch{}
 	}
 	for _, m := range c.matchNative(names) {
-		if m.Role == RoleWorkspace {
-			return m
+		if m.Role != RoleWorkspace {
+			continue
 		}
+		if m.Contains != "" {
+			b, err := read(filepath.Join(dir, m.File))
+			if err != nil || !bytes.Contains(b, []byte(m.Contains)) {
+				continue
+			}
+		}
+		return m
 	}
 	return nativeMatch{}
 }
@@ -229,7 +238,7 @@ func (l *loader) load() (*Workspace, error) {
 		return nil, groupNotProject(rootMan)
 	}
 	var ids []string
-	if nw := nativeWorkspace(l.claims, l.lister.names(l.root), l.nativeMembers != nil, func() bool { return rootMan != nil && rootMan.SettingsOnly() }); nw.File != "" {
+	if nw := nativeWorkspace(l.claims, l.root, l.lister.names(l.root), l.nativeMembers != nil, func() bool { return rootMan != nil && rootMan.SettingsOnly() }, l.readFile); nw.File != "" {
 		if ids, err = l.nativeIDs(nw); err != nil {
 			return nil, err
 		}
