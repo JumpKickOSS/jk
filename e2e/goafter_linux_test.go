@@ -19,9 +19,12 @@ import (
 // a nested module waits for a question, which then reads it.
 //
 // The fixture: a member with a test, and a nested module whose package imports a slow-to-compile
-// one. For ten seconds after `jk test` returns, and until the go toolchain processes jkd started
-// are gone (two minutes at most), no go compile of the slow package may run under jkd; then a
-// question (jk code status --refresh) gets the exact tier, the nested module read.
+// one. Only a graph-active workspace has a background pass (JK-DCG89), so a question
+// (jk code status --refresh, to the exact tier) comes first; it reads the nested module. The slow
+// package is then edited, so neither the build cache nor the nested module's last answer covers
+// it, and `jk test` runs. For ten seconds after it returns, and until the go toolchain processes
+// jkd started are gone (two minutes at most), no go compile of the slow package may run under
+// jkd; then a question gets the exact tier again, the nested module read anew.
 func TestGoNothingCompilesAfterTheVerbReturns(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short")
@@ -46,13 +49,32 @@ func TestGoNothingCompilesAfterTheVerbReturns(t *testing.T) {
 	write("calc/calc.go", "package calc\n\n// Add adds.\nfunc Add(a, b int) int { return a + b }\n")
 	write("calc/calc_test.go", "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"add\")\n\t}\n}\n")
 	write("sub/go.mod", "module example.com/sub\n\ngo 1.25\n")
-	var heavy strings.Builder
-	heavy.WriteString("// Package heavy takes the compiler a few seconds.\npackage heavy\n\n")
-	for i := range 4000 {
-		fmt.Fprintf(&heavy, "func F%d(x int) int {\n\tswitch x %% 7 {\n\tcase 0:\n\t\treturn x*%d + 1\n\tcase 1:\n\t\treturn x - %d\n\tcase 2:\n\t\treturn x ^ %d\n\t}\n\treturn x\n}\n\n", i, i, i, i)
+	heavy := func(edit string) string {
+		var b strings.Builder
+		b.WriteString("// Package heavy takes the compiler a few seconds.\npackage heavy\n\n")
+		for i := range 4000 {
+			fmt.Fprintf(&b, "func F%d(x int) int {\n\tswitch x %% 7 {\n\tcase 0:\n\t\treturn x*%d + 1\n\tcase 1:\n\t\treturn x - %d\n\tcase 2:\n\t\treturn x ^ %d\n\t}\n\treturn x\n}\n\n", i, i, i, i)
+		}
+		return b.String() + edit
 	}
-	write("sub/heavy/heavy.go", heavy.String())
+	write("sub/heavy/heavy.go", heavy(""))
 	write("sub/use/use.go", "package use\n\nimport \"example.com/sub/heavy\"\n\n// G calls into heavy.\nfunc G(x int) int { return heavy.F1(x) }\n")
+	exact := func(why string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Minute)
+		for {
+			q := e.jk(dir, "code", "status", "--refresh")
+			if q.code == 0 && strings.Contains(q.stdout, "Tier      exact") {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: a question did not get the exact tier within two minutes: %s", why, q)
+			}
+			time.Sleep(time.Second)
+		}
+	}
+	exact("the question that makes the workspace graph-active")
+	write("sub/heavy/heavy.go", heavy("// Edited.\nfunc Edited() int { return 1 }\n"))
 
 	r := e.jk(dir, "test")
 	returned := time.Now()
@@ -95,15 +117,5 @@ func TestGoNothingCompilesAfterTheVerbReturns(t *testing.T) {
 		t.Logf("jkd's go toolchain processes were gone %s after jk test returned", since.Round(100*time.Millisecond))
 	}
 	// A question reads the nested module: its pass ran only now.
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		q := e.jk(dir, "code", "status", "--refresh")
-		if q.code == 0 && strings.Contains(q.stdout, "Tier      exact") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("a question did not get the exact tier within two minutes: %s", q)
-		}
-		time.Sleep(time.Second)
-	}
+	exact("the question after the build")
 }
