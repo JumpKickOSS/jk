@@ -243,7 +243,7 @@ stage_longtmp() {
   local base="$gotmp/a-very-long-directory-name-to-imitate-a-runner-$$" rc=0
   local tmp="$base/and-another-level-of-it"
   mkdir -p "$tmp"
-  ci_run TMPDIR="$tmp" go test -count=1 ./cmd/jk ./internal/tui/... || rc=$?
+  ci_run TMPDIR="$tmp" go test -count=1 ./cmd/jk ./internal/tui/... ./internal/transport/... || rc=$?
   ci_run TMPDIR="$tmp" go test -count=1 -timeout 30m ./e2e -run 'Golden|OutputFlags|QuietPassingBuild' || rc=$?
   rm -rf "$base"
   return "$rc"
