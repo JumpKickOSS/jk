@@ -68,9 +68,6 @@ func TestMain(m *testing.M) {
 			fmt.Print(err.Error())
 			os.Exit(1)
 		}
-		if os.Getenv("JKD_WIN_TEST_SHUTDOWN") == "1" {
-			_ = conn.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "drain"}, nil)
-		}
 		conn.Close()
 		fmt.Printf("ok pid=%d", hr.PID)
 		os.Exit(0)
@@ -220,10 +217,8 @@ func TestElevatedClientSpawnsUnelevatedDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("elevated Dial(Spawn): %v", err)
 	}
-	defer func() {
-		_ = conn.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "drain"}, nil)
-		conn.Close()
-	}()
+	conn.Close()
+	stopDaemonAtCleanup(t, home)
 
 	got, err := os.ReadFile(filepath.Join(home, "spawned-elevated.txt"))
 	if err != nil {
@@ -309,7 +304,8 @@ func TestStaleElevatedTokenDoesNotBlockUnelevatedClient(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runDeElevatedHelper(t, "dial", home, "JKD_WIN_TEST_SPAWN=1", "JKD_WIN_TEST_SHUTDOWN=1")
+	stopDaemonAtCleanup(t, home)
+	out, err := runDeElevatedHelper(t, "dial", home, "JKD_WIN_TEST_SPAWN=1")
 	if err != nil {
 		t.Fatalf("unelevated Dial(Spawn) over stale elevated token: %v (%s)", err, out)
 	}
@@ -374,4 +370,34 @@ func TestUnreadableTokenWithNothingListeningIsStale(t *testing.T) {
 	if err == nil || strings.Contains(out, "runs elevated") || !strings.Contains(out, "gone") {
 		t.Fatalf("unelevated Connect over a dead elevated jkd's token: err=%v out=%q, want no answer", err, out)
 	}
+}
+
+// stopDaemonAtCleanup stops the jkd serving home, if one does, before the test's temporary
+// directory is removed, and waits for its process to exit: until it has, it holds the election
+// lock and its log open, and Windows refuses their removal (testing's cleanup retries for two
+// seconds only). It runs before t.TempDir's cleanup, registered earlier.
+func stopDaemonAtCleanup(t *testing.T, home string) {
+	t.Helper()
+	t.Cleanup(func() {
+		pid := ReadPID(Paths(home))
+		if pid == 0 {
+			return
+		}
+		h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+		if err != nil {
+			return // gone already
+		}
+		defer windows.CloseHandle(h)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if conn, _, err := Dial(ctx, DialOptions{Home: home, Version: "1", Transport: transportTCP}); err == nil {
+			_ = conn.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "drain"}, nil)
+			conn.Close()
+		} else {
+			t.Logf("stopping jkd (pid %d): %v", pid, err)
+		}
+		if ev, err := windows.WaitForSingleObject(h, 10_000); err != nil || ev != windows.WAIT_OBJECT_0 {
+			t.Errorf("jkd (pid %d) still runs 10s after it was asked to stop (%v)", pid, err)
+		}
+	})
 }
