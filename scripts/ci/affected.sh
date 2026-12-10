@@ -37,12 +37,33 @@
 #   scripts/**, .github/**              checks (shellcheck, the release scripts' fixture tests, this
 #                                       map's table test)
 #   anything else (go.mod, go.sum, packs/java's other files, a new top-level directory)  everything
-# A change that needs suites, longtmp, selfhost, guard or packtests also needs assemble: they run
-# against the pack built from this tree.
+# A change that needs suites, longtmp, selfhost, guard, packtests or perf also needs assemble: they
+# run against the pack built from this tree.
+#
+# perf (scripts/ci/selfhost-perf.sh: the self-host walls and peaks held to e2e/perf-budgets.toml;
+# the gate runs it in place of selfhost, whose legs it runs too) is also needed by a change to the
+# product code on the self-host build's hot path, matched before the map above. What the timed
+# steps run, from a jk command to the compiled classes:
+#   cmd/jk, cmd/jkd                      the client every step starts, the daemon
+#   internal/rpc, internal/transport     the socket between them, and the pack host's wire
+#   internal/daemon                      sessions, the job and its events
+#   internal/pipeline, internal/workspace  the workspace, members and plan, the plan cache (no-op)
+#   internal/pack, internal/sched, internal/proc   the plan to actions, scheduling, host processes,
+#                                        leases and admission
+#   internal/action, internal/cas, internal/fstamp   action keys, the action cache and store, the
+#                                        file stamps every key and no-op reads
+#   internal/journal                     the build record each step writes
+#   packs/java/jvm: server/{pack-host,engine,io,resolver}, shared/{host,core,wire,toolchain-jdk},
+#     plugins/java-compiler (their src/main), and the tree's jk.toml and jk-lock.toml
+#                                        the pack host and the workers that compile, and the
+#                                        tree the run builds
+# Tests and testdata there do not (they change no build's speed); the graph, the dashboard, MCP,
+# the other packs and the rest of internal/ are off the timed steps' path and wait for the batch
+# tier.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 
-stages=(assemble guard checks suites longtmp windows selfhost packtests)
+stages=(assemble guard checks suites longtmp windows selfhost packtests perf)
 # why_<stage> holds the first path that needs <stage> (no associative arrays: macOS' bash is 3.2).
 need() {
   local s v
@@ -52,6 +73,22 @@ need() {
   done
 }
 why() { local v=why_$1; printf '%s' "${!v:-}"; }
+
+# hot <path>: whether the path is product code on the self-host build's hot path (the list above).
+hot() {
+  case "$1" in
+  */testdata/* | *_test.go | packs/java/jvm/*/src/test/*) return 1 ;;
+  cmd/jk/* | cmd/jkd/* | internal/rpc/* | internal/transport/* | internal/daemon/* | internal/pipeline/* | \
+    internal/workspace/* | internal/pack/* | internal/sched/* | internal/proc/* | internal/action/* | \
+    internal/cas/* | internal/fstamp/* | internal/journal/*) [[ $1 == *.go ]] ;;
+  packs/java/jvm/server/pack-host/src/main/* | packs/java/jvm/server/engine/src/main/* | \
+    packs/java/jvm/server/io/src/main/* | packs/java/jvm/server/resolver/src/main/* | \
+    packs/java/jvm/shared/host/src/main/* | packs/java/jvm/shared/core/src/main/* | \
+    packs/java/jvm/shared/wire/src/main/* | packs/java/jvm/shared/toolchain-jdk/src/main/* | \
+    packs/java/jvm/plugins/java-compiler/src/main/* | packs/java/jvm/jk.toml | packs/java/jvm/jk-lock.toml) return 0 ;;
+  *) return 1 ;;
+  esac
+}
 
 case "${1:-}" in
 --files) files=$(cat) ;;
@@ -66,6 +103,7 @@ if [ -z "$files" ]; then
 fi
 while IFS= read -r path; do
   [ -n "$path" ] || continue
+  if hot "$path"; then need perf; fi
   if [[ $path == docs/* || ($path == *.md && $path != */*) ]]; then
     need checks
     continue
@@ -88,7 +126,7 @@ while IFS= read -r path; do
   esac
 done <<<"$files"
 
-for s in suites longtmp selfhost guard packtests; do
+for s in suites longtmp selfhost guard packtests perf; do
   if [ -n "$(why "$s")" ] && [ -z "$(why assemble)" ]; then
     path="(the pack, for $s)"
     need assemble

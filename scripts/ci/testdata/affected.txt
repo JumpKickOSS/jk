@@ -28,7 +28,7 @@ file packs/java/jvm/shared/client-io/src/test/java/cc/jumpkick/http/HttpStallTes
 file packs/java/jvm/shared/guard-api/src/main/java/cc/jumpkick/guard/api/runtime/ClasspathCode.java
 file packs/java/jvm/shared/guard-api/src/main/java/cc/jumpkick/guard/api/runtime/GuardRuntime.java
 file packs/java/jvm/shared/guard-api/src/main/java/cc/jumpkick/guard/api/runtime/ReadLedger.java
-want assemble guard checks suites longtmp selfhost packtests
+want assemble guard checks suites longtmp selfhost packtests perf
 
 case 4375bdd5 (9 commits) plan: the Java tree's follow-ups after the cut, with their numbers
 file CHANGELOG.md
@@ -37,7 +37,7 @@ file packs/java/jvm/jk-guards-baseline.toml
 file packs/java/jvm/jk-guards.toml
 file packs/java/jvm/jk-lock.toml
 file packs/java/jvm/jk.toml
-file packs/java/jvm/plugins/auditor/src/main/java/cc/jumpkick/plugin/audit/Auditor.java
+file packs/java/jvm/plugins/auditor/src/main/java/cc/jumpkick/plugin/audit/Cvss.java
 file packs/java/jvm/plugins/auditor/src/main/resources/META-INF/services/cc.jumpkick.plugin.Plugin
 file packs/java/jvm/plugins/auditor/src/test/java/cc/jumpkick/plugin/audit/AuditorOfflineTest.java
 file packs/java/jvm/plugins/publisher/src/main/java/cc/jumpkick/plugin/publish/Publisher.java
@@ -102,7 +102,7 @@ file packs/java/jvm/shared/toolchain-jdk/src/test/java/cc/jumpkick/tool/ToolLaun
 file packs/java/jvm/shared/toolchain-jdk/src/test/java/cc/jumpkick/tool/ToolTargetTest.java
 file packs/java/jvm/shared/toolchain-jdk/src/test/java/cc/jumpkick/tool/TrustedSourcesTest.java
 file packs/java/jvm/shared/toolchain-jdk/src/test/java/cc/jumpkick/tool/UrlRewriterTest.java
-want assemble guard checks suites longtmp selfhost packtests
+want assemble guard checks suites longtmp selfhost packtests perf
 
 case 56e0d7e6 (6 commits) e2e: the measurements no gate runs build only under -tags bench
 file .github/workflows/ci.yml
@@ -166,7 +166,7 @@ file scripts/ci/checks.sh
 file scripts/remote-check/run.ps1
 file scripts/remote-check/run.sh
 file scripts/session-series.sh
-want assemble checks suites longtmp windows selfhost
+want assemble checks suites longtmp windows selfhost perf
 
 case b0a9cd0a (6 commits) bench: the gate's batch tier exercised, the self-host floor after the 
 file .github/workflows/ci.yml
@@ -181,7 +181,7 @@ file scripts/ci/gate.sh
 file scripts/ci/java-pack-tests.sh
 file scripts/ci/selfhost-perf.sh
 file scripts/ci/units.sh
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case 39d61f85 (1 commits) graphsvc: a job's start returns its own done channel to the tests; the
 file internal/graphsvc/service.go
@@ -210,7 +210,7 @@ file e2e/testdata/javamanycases/src/test/java/many/ParityTest.java
 file e2e/testreplay_test.go
 file packs/java/jvm/server/pack-host/src/main/java/cc/jumpkick/pack/CompilerSettle.java
 file packs/java/testkeys_test.go
-want assemble guard checks suites longtmp selfhost packtests
+want assemble guard checks suites longtmp selfhost packtests perf
 
 case d88afbcb (24 commits) plan: the cut's guard floors are recorded again
 file AGENTS.md
@@ -2827,7 +2827,7 @@ file packs/java/jvm/shared/wire/src/test/java/cc/jumpkick/wire/protocol/WireSpli
 file packs/java/jvm/shared/wire/src/test/java/cc/jumpkick/wire/protocol/WorkspaceFinishRedactionTest.java
 file packs/java/jvm/shared/wire/src/test/java/cc/jumpkick/wire/runtime/EtaSpreadTest.java
 file packs/java/licenses.toml
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case f49630e1 (1 commits) AGENTS.md: the goldens pin what a person sees; the jsonl records are a
 file AGENTS.md
@@ -2977,7 +2977,7 @@ file internal/transport/ready_test.go
 file internal/workspace/locate_test.go
 file internal/workspace/native_test.go
 file scripts/ci/gate.sh
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case 18ae8185 (4 commits) docs: the gate's lanes as they run now, packtests alone after them
 file .github/workflows/ci.yml
@@ -2989,11 +2989,11 @@ file e2e/perf-budgets.toml
 file e2e/selfhost_test.go
 file scripts/ci/gate.sh
 file scripts/ci/selfhost-perf.sh
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case 78dfbce5 (1 commits) ci: gate.sh runs the pack's Java suite after the lanes, alone, since i
 file scripts/ci/gate.sh
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case 05149f50 (6 commits) e2e: TestOutputFlags runs jk agents with JK_AGENTS=none
 file CHANGELOG.md
@@ -3043,7 +3043,7 @@ file packs/java/testselect_test.go
 file packs/java/unsupported_test.go
 file packs/java/vintagesplit_test.go
 file packs/java/weights_test.go
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case 43a9ed0e (13 commits) docs: name the tests that replace or outlive the deleted ones
 file cmd/jk/auth_test.go
@@ -3087,7 +3087,7 @@ file internal/toolchain/discover_test.go
 file packs/java/build-home.sh
 file scripts/ci/checks.sh
 file scripts/ci/gate.sh
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case dadb6653 (3 commits) protocol: the package's tests share one validator
 file internal/httpapi/confine_test.go
@@ -3117,11 +3117,11 @@ file internal/journal/journal_test.go
 file internal/journal/recorder.go
 file internal/pipeline/ops.go
 file packs/maven/pack_test.go
-want assemble checks suites longtmp windows selfhost
+want assemble checks suites longtmp windows selfhost perf
 
 case a change under internal/pack reaches the Java pack's Go tests and every e2e test
 file internal/pack/host.go
-want assemble checks suites longtmp windows selfhost
+want assemble checks suites longtmp windows selfhost perf
 
 case documents only
 file docs/plan.md
@@ -3134,7 +3134,7 @@ want checks windows
 
 case the Java tree only
 file packs/java/jvm/server/pack-host/src/main/java/build/jumpkick/pack/host/Main.java
-want assemble guard checks suites longtmp selfhost packtests
+want assemble guard checks suites longtmp selfhost packtests perf
 
 case a workflow and a script
 file .github/workflows/ci.yml
@@ -3143,8 +3143,50 @@ want checks
 
 case the gate itself
 file scripts/ci/gate.sh
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
 
 case a path the map does not name
 file go.mod
-want assemble guard checks suites longtmp windows selfhost packtests
+want assemble guard checks suites longtmp windows selfhost packtests perf
+
+case the hot path's tests only: no perf
+file internal/pipeline/credsask_test.go
+file internal/sched/chain_test.go
+want assemble checks suites longtmp windows selfhost
+
+case the scheduler: perf
+file internal/sched/chain.go
+want assemble checks suites longtmp windows selfhost perf
+
+case the file stamps: perf
+file internal/fstamp/stamp.go
+want assemble checks suites longtmp windows selfhost perf
+
+case the client: perf
+file cmd/jk/agents.go
+want assemble checks suites longtmp windows selfhost perf
+
+case the graph, off the timed steps' path: no perf
+file internal/graphsvc/service.go
+want assemble checks suites longtmp windows selfhost
+
+case the pack host's tests only: no perf
+file packs/java/jvm/server/pack-host/src/test/java/cc/jumpkick/pack/ManifestsTest.java
+want assemble guard checks suites longtmp selfhost packtests
+
+case a Java module off the build path: no perf
+file packs/java/jvm/plugins/auditor/src/main/java/cc/jumpkick/plugin/audit/Cvss.java
+want assemble guard checks suites longtmp selfhost packtests
+
+case the compiler plugin: perf
+file packs/java/jvm/plugins/java-compiler/src/main/java/cc/jumpkick/java/compiler/AnalysisOffCompile.java
+want assemble guard checks suites longtmp selfhost packtests perf
+
+case the tree's lock: perf
+file packs/java/jvm/jk-lock.toml
+want assemble guard checks suites longtmp selfhost packtests perf
+
+case the budgets file: no perf
+file e2e/perf-budgets.toml
+file e2e/BENCH.md
+want assemble checks suites longtmp selfhost

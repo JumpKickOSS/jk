@@ -15,19 +15,22 @@
 # merge tier skipped. A passing batch run of the whole tier records its tip in JK_GATE_STATE.
 #
 # Two tiers. merge (the default) is what every merge passes: assemble, guard, checks, suites,
-# longtmp, windows (its unit lane), selfhost, packtests. batch runs once per batch of merges and
-# before a release, on a quiet machine (nothing else building): assemble, guard, checks, units,
-# suites with -tags slow (this repository built and graphed by jk, the release shipped with the
-# Java pack), longtmp, windows (its unit and end-to-end lanes), packtests with --rerun (every test
-# runs, none replayed from the build home's cache), starved, and perf in place of selfhost. Stages named on the command line run in the tier's way (gate.sh --tier batch
-# suites: the suites with -tags slow). CI's daily run is the nightly tier, in ci.yml's own jobs.
+# longtmp, windows (its unit lane), selfhost, packtests, and perf for a change on the self-host
+# build's hot path (affected.sh names the paths). batch runs once per batch of merges and before a
+# release, on a quiet machine (nothing else building): assemble, guard, checks, units, suites with
+# -tags slow (this repository built and graphed by jk, the release shipped with the Java pack),
+# longtmp, windows (its unit and end-to-end lanes), packtests with --rerun (every test runs, none
+# replayed from the build home's cache), starved, and perf. Where perf runs, selfhost does not: perf
+# runs the same correctness legs. Stages named on the command line run in the tier's way (gate.sh
+# --tier batch suites: the suites with -tags slow). CI's daily run is the nightly tier, in ci.yml's
+# own jobs.
 #
 # The stages run in three phases: assemble; then five lanes side by side (guard, checks then
-# units, suites, longtmp, windows); then packtests, selfhost, starved and perf, each alone. The pack's Java suite
-# holds tests with their own time limits, which the suites' JVMs beside them ran out; selfhost
-# builds the whole Java tree, and beside the suites took 237 s for its 51 s and held them back by
-# 100 s. Only perf measures anything: the self-host walls and memory, judged against
-# e2e/perf-budgets.toml, want a quiet machine.
+# units, suites, longtmp, windows); then packtests, selfhost, starved and perf, each alone. The
+# pack's Java suite holds tests with their own time limits, which the suites' JVMs beside them ran
+# out; selfhost builds the whole Java tree, and beside the suites took 237 s for its 51 s and held
+# them back by 100 s. Only perf measures anything: the self-host walls and memory, judged against
+# e2e/perf-budgets.toml, want a quiet machine, so it runs last and alone, in either tier.
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              Java jk that packs/java/jvm/.jk/ci pins, in the private build home
@@ -124,7 +127,7 @@ while [ $# -gt 0 ]; do
 done
 all=(assemble guard checks units suites longtmp windows selfhost packtests starved perf)
 case "$tier" in
-merge) tier_stages=(assemble guard checks suites longtmp windows selfhost packtests) ;;
+merge) tier_stages=(assemble guard checks suites longtmp windows selfhost packtests perf) ;;
 batch) tier_stages=(assemble guard checks units suites longtmp windows packtests starved perf) ;;
 *) echo "gate.sh: unknown tier '$tier' (tiers: merge batch)" >&2; exit 2 ;;
 esac
@@ -359,6 +362,7 @@ skip_reason() {
   fi
   case "$1" in
   windows) [ -n "${JK_REMOTE_WINDOWS:-}" ] || echo "not configured (JK_REMOTE_WINDOWS names no Windows machine)" ;;
+  selfhost) ! will_run perf || echo "perf runs its correctness legs" ;;
   esac
 }
 will_run() { selected "$1" && [ -z "$(skip_reason "$1")" ]; }
