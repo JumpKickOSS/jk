@@ -547,6 +547,30 @@ func TestStampSetRenewsRacyStamps(t *testing.T) {
 	if fresh.dirs[root].listed || fresh.files[f].stamp.Racy(fresh.taken, racyWin()) {
 		t.Fatal("the renewed set still re-reads")
 	}
+	// The test's clock put the renewed set past the window while the file system's clock has
+	// not ticked since the directory was stamped (a tick is up to 16 ms on Windows): a file made
+	// in that same tick would leave the directory's stamp as it was. Wait for the tick.
+	stamped, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		probe := filepath.Join(t.TempDir(), "probe")
+		if err := os.WriteFile(probe, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(probe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.ModTime().After(stamped.ModTime()) {
+			break
+		}
+		if i > 1000 {
+			t.Fatal("the file system's clock does not move")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	if err := os.WriteFile(filepath.Join(root, "new"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

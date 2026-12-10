@@ -20,7 +20,7 @@ import (
 
 func TestPaths(t *testing.T) {
 	short := t.TempDir()
-	if len(short) > 40 { // a runner's long temp directory: a home whose own socket path fits
+	if runtime.GOOS != "windows" && len(short) > 40 { // a runner's long temp directory: a home whose own socket path fits
 		d, err := os.MkdirTemp("/tmp", "jk-paths-")
 		if err != nil {
 			t.Fatal(err)
