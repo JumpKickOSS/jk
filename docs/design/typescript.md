@@ -299,8 +299,9 @@ when `packageManager` pins it), refused with the remedy otherwise; the build's `
 located diagnostics and its `outDir` as the output; a `typecheck` script as its own step; Vitest,
 Jest (`--json`), `node --test` and Mocha (exit status only) detected; `jk test -S` mapped to each
 runner's files and names; after a passing run, the files changed since it handed to `vitest related`
-or `jest --findRelatedTests`, the answer saying so. Not built: the tree restored from the cache in a
-fresh worktree (each worktree runs its own install), selection by import closure for `node --test`
+or `jest --findRelatedTests`, the answer saying so; and (branch `tk-node-restore`, 2026-12-10, JK-2ZB5B)
+npm's tree restored from the cache in another checkout, as "Restoring `node_modules`" below says.
+Not built: the restore for pnpm, Yarn and Bun (each runs its install there), selection by import closure for `node --test`
 and Mocha, Mocha's reports. Measured on a TypeScript package (8 sources, 8 Vitest files, TypeScript
 7.0.2, Vitest 5.1.2, npm 11.13.0, Node 24.15.0, offline; five alternated pairs, `e2e/BENCH.md`):
 
@@ -313,6 +314,41 @@ and Mocha, Mocha's reports. Measured on a TypeScript package (8 sources, 8 Vites
 The cold run loses 0.1 s (jkd's start, the tree's digest, storing the outputs) and the edit 0.05 s:
 `vitest related` walks the module graph for longer (0.36 s) than this fixture's eight one-line test
 files take to run whole (0.31 s); on nest it ran 53 of 364 files in a quarter of the suite's time.
+
+**Restoring `node_modules`** (branch `tk-node-restore`, 2026-12-10, JK-2ZB5B). npm's install
+declares its trees (the root's `node_modules` and each workspace package's own) as store `marked`,
+judged by `node_modules/.package-lock.json`: the core keeps them file by file in the CAS with a
+list of their links, junctions and empty directories, and a hit whose marker file is absent or
+different removes the trees and lays the stored ones down, the marker last, so a restore cut short
+is a miss next time. A current marker keeps the tree, the builds' own caches under it included.
+The key is the lock, every member's `package.json`, the project's `.npmrc`, the person's
+(`npm_config_userconfig` or `~/.npmrc`, by content), `npm_config_*` and `NODE_ENV` but the settings
+that change nothing written (cache, offline, log level, progress, fund, audit …), npm's version,
+Node's, and the platform with its C library. Not restored (store digest, `npm ci` runs, an `info`
+diagnostic says why): a root or workspace package with an install script of its own (npm runs it
+in the package, outside `node_modules`) or a workspace package with `bin` (npm makes its targets
+executable, outside the tree).
+
+The shape, measured on btrfs (a restore into an empty place; `e2e/BENCH.md`):
+
+| | a generated tree of 30,000 files and 9,300 links | the seed's TypeScript tree (1,129 files, 73 MB) |
+|---|---|---|
+| per-file CAS, staged copy and rename (RestoreMapped) | 1.31–1.39 s | 42–44 ms |
+| per-file CAS, hard links | 0.93–0.96 s | 37 ms |
+| one tar blob (store packed) | 1.26–1.27 s | 94–99 ms |
+| per-file CAS, each file created in place, directories made once | 0.80–0.93 s | 26–32 ms |
+| the same, cloned | 0.76–0.77 s | 19–39 ms |
+
+The tree is laid down the fourth way (a clone at 1 MiB and over): as fast as hard links, with no
+byte shared with the cache. A hard link would be: `TestMarkedTreeNeverSharesBytes` shows an edit
+through one rewriting the stored blob, and that the marked restore, under a cache that may link,
+never links. Per-file entries share blobs between locks and between the root and the packages; the
+tar was slower here and 43% larger (`e2e/BENCH.md`, "Big trees").
+
+On the TypeScript package below, a fresh checkout's whole `jk build` (install and `lib/` restored,
+tests cached) takes 0.051–0.058 s against npm's own `npm ci` with its warm cache at 0.41–0.44 s
+(five alternated rounds; before, jk ran `npm ci` there: 0.43–0.47 s). The cold build pays for
+storing the tree: 1.25–1.38 s against 1.12–1.14 s before.
 
 **Not owned by jk:** the resolver, the lockfile, the bundler's graph. jk writes its own installer
 only after a scoreboard shows it winning (D9).
@@ -382,10 +418,10 @@ Each step ends with the checks green and a row in `e2e/BENCH.md`.
 **Built so far** (branch `nodefront`, 2026-11-29, for the Java builds' front ends): of step 1, the
 `toolchain:node` kind (discovery, inspection, a catalog the pack serves from nodejs.org's index, jkd's
 installer); of step 2, members from `package.json` with no `jk.toml`; of step 5, the install, build
-and test actions with the keys of section 5 (npm only; no restore of `node_modules` into a fresh
-tree; no related-mode selection). The planning runs in Go inside jkd (`packs/node`); the Node host
+and test actions with the keys of section 5 (npm only; no related-mode selection). The planning runs in Go inside jkd (`packs/node`); the Node host
 of section 4, the facts and everything after step 2 are not started. Then (branch `tk-ts-build`,
-2026-12-10) step 2's workspaces and step 5 but the tree's restore, as section 5's "Built" says.
+2026-12-10) step 2's workspaces and step 5 but the tree's restore, as section 5's "Built" says;
+then (branch `tk-node-restore`) npm's tree restored from the cache.
 
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,
@@ -423,8 +459,8 @@ of section 4, the facts and everything after step 2 are not started. Then (branc
    facts may come from a newer compiler than the one the build runs, named in the answer?
 4. **Acquiring `@types` for JavaScript** from the registry into jk's store (network, as tsserver
    does): acceptable, and on by default?
-5. **Caching `node_modules`** as an install action's output (3.2 s instead of 11.6 s in a fresh
-   tree; disk per lock): wanted, or keep only the no-op skip?
+5. **Caching `node_modules`** as an install action's output: built for npm (section 5,
+   "Restoring `node_modules`"); disk per lock, shared by file. Wanted for pnpm, Yarn and Bun too?
 6. **Memory**: a TypeScript workspace of nest's size costs 2.0–2.5 GiB at its graph's cold
    extraction and about 1.7 GiB while warm. Is a 4 GiB default lease per Node host acceptable on the
    machines you target, beside the Java host?

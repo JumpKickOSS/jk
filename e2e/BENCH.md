@@ -10769,3 +10769,56 @@ test was never the job's long pole. By own wall (go test's figure less the logge
 after waiting 715 s and 838 s, so it ends the job late. The harness now says each queued test's own
 wall when it ends ("ran 3.62s after its slot (go test's figure adds the 6.84s it waited)", seen
 with `JK_E2E_JAVA_PARALLEL=1`).
+
+## Branch `tk-node-restore`: `node_modules` restored into another checkout (2026-12-10, JK-2ZB5B)
+
+**The shape**, measured first (a scratch test, since deleted, through the action cache on btrfs,
+three runs each; a restore into an empty place):
+
+| | a generated tree: 30,000 files, 9,300 links | the seed's TypeScript tree: 1,129 files, 73 MB, 6 links |
+|---|---|---|
+| per-file CAS, staged copy and rename (`RestoreMapped`) | 1.31–1.39 s | 42–44 ms |
+| per-file CAS, hard links | 0.93–0.96 s | 37 ms |
+| one tar blob (store `packed`) | 1.26–1.27 s | 94–99 ms |
+| per-file CAS, each file created where nothing is, directories made once (`RestoreNew`) | 0.80–0.93 s | 26–32 ms |
+| the same, cloned | 0.76–0.77 s | 19–39 ms |
+
+Storing cold: 1.29 s for the 30,000 files, 66 ms for the seed's tree; removing the 30,000: about
+1 s. The tree is restored the fourth way (a clone at 1 MiB and over): as fast as hard links with
+no byte shared with the cache (an edit through a hard link rewrites the stored blob,
+`TestMarkedTreeNeverSharesBytes`); the files are shared between locks and between a workspace's
+trees; the tar is slower to restore and 43% larger ("Big trees" above).
+
+**Against npm.** The project of the `tk-ts-build` section (8 sources, 8 Vitest files, the seed's
+lock: TypeScript 7.0.2, Vitest 5.1.2), Node 24.15.0, npm 11.13.0, offline, on the workstation
+(btrfs), binaries of the base `36eb4050` (before) and the branch (after). Every run has a copy of
+the project of its own and a private copy of the seed's npm cache; `HOME`, `XDG_*`, `TMPDIR` and
+the jk homes under `/var/tmp`, `PATH` only Node's directory and `/usr/bin:/bin`. Five rounds, each:
+npm, jk after, jk before (fresh checkout), then cold and no-op after, then before; each run's exit
+status checked and the install step's status read from `-O jsonl` (every row as expected: fresh
+after `cached`, fresh before `succeeded`, cold `succeeded`, no-op `cached`). Under `flock
+/var/tmp/jkd-heavy.lock`, every run started at load under 2 (1.86–1.95; `uptime` before: 2.30
+falling from other work).
+
+- **npm, fresh copy:** `npm ci --no-audit --no-fund --prefer-offline` in a copy with no
+  `node_modules`, its warm cache: the fair comparison.
+- **jk, fresh checkout:** `jk build -O jsonl` (install, build, test) in a copy with no
+  `node_modules` or `lib/`, under a jk home that built another copy of the same lock (jkd running).
+- **Cold:** a new jk home, no `node_modules`; **no-op:** the next build.
+
+| | round 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| npm ci, fresh copy, warm cache | 0.416 s | 0.416 | 0.412 | 0.425 | 0.438 |
+| jk build, fresh checkout, after | **0.058** | **0.053** | **0.052** | **0.051** | **0.052** |
+| jk build, fresh checkout, before | 0.432 | 0.447 | 0.445 | 0.459 | 0.472 |
+| jk build, cold, after | 1.299 | 1.285 | 1.375 | 1.305 | 1.251 |
+| jk build, cold, before | 1.130 | 1.115 | 1.128 | 1.131 | 1.142 |
+| jk build, no-op, after | 0.014 | 0.016 | 0.016 | 0.015 | 0.015 |
+| jk build, no-op, before | 0.021 | 0.020 | 0.021 | 0.021 | 0.021 |
+
+**Reading.** A fresh checkout's whole build (install restored, `lib/` restored, tests cached) is
+0.05 s against npm's own warm `npm ci` at 0.42 s, eight times faster, where before jk ran `npm ci`
+there (0.43–0.47 s). **The cold build loses 0.13–0.26 s** (1.25–1.38 s against 1.12–1.14 s): the
+install now walks, hashes and stores the 1,129 files and their shape in the CAS (73 MB, once per
+jk home; a second lock shares the unchanged files). The no-op is 6 ms faster: a current marker is
+one file's digest. The cache holds the tree once (73 MB beside the 73 MB `node_modules`).

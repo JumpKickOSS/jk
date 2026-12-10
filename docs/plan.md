@@ -2630,7 +2630,10 @@ s). macOS and Windows not run.
   overlapping across the plan, none under the output root.
 - *Store modes (K4, K5).* `files` (default; links recorded in a list beside the files and made on
   restore), `packed` (one tar blob), `digest` (only the digest; a stale one is a miss and the tool
-  updates it in place, never cleared). Links are keyed (a glob match by target and the file it
+  updates it in place, never cleared), `marked` (an installer's tree, `node_modules`: kept file by
+  file with its links, Windows junctions and empty directories, judged by one marker file in it; a
+  current marker keeps the tree as it is, any other hit lays the stored tree down where nothing is,
+  copied or cloned and never hard-linked, the marker last; never cleared). Links are keyed (a glob match by target and the file it
   names; inside a tree as lines of its digest) where they were dropped before. On a generated
   `node_modules` of 30,000 files and 9,300 links (`e2e/BENCH.md`, "Big trees") `packed` was not
   better at restoring (1.3 s against 1.4 s), was 43% larger and four times slower to store warm, so
@@ -2712,10 +2715,14 @@ member (zero-config, no `jk.toml` needed), `[node] version`, `.nvmrc`, `.node-ve
 `engines.node` is the request, served from discovery (nvm, fnm, Volta, mise, asdf, nodenv,
 Homebrew, PATH) or installed by jkd's toolchain service from the catalog the pack translates from
 nodejs.org's index (archives checked against each release's `SHASUMS256.txt`); `npm ci` keyed on
-`package.json`, the lock and `.npmrc`, kept by the digest of `node_modules/.package-lock.json`
-(store digest: a build's own writes under `node_modules` leave it current; on a miss, a new jk
-home or a changed `package.json` or lock, `npm ci` runs over the `node_modules` there, whichever
-home installed it: JK-MHQCT, `TestNodeModulesAfterNewHome`); the build script's
+`package.json`, the lock and `.npmrc`, and on the person's npmrc, `npm_config_*`,
+`NODE_ENV` and the platform's C library, kept as store marked judged by
+`node_modules/.package-lock.json` (a build's own writes under `node_modules` leave it current;
+another checkout of a lock jk installed gets the tree back from the cache, its workspace links
+included, `TestNodeModulesRestored`; a project with an install script of its own or a workspace
+package's `bin` keeps store digest and installs; on a miss, a new jk home or a changed
+`package.json` or lock, `npm ci` runs over the `node_modules` there, whichever home installed it:
+JK-MHQCT, `TestNodeModulesAfterNewHome`); the build script's
 output (static files, or a server) cached and restored; the test script with Vitest's and `node
 --test`'s JUnit reports collected; a member's install, build and test never run at once (each holds
 a lock named for the member's directory: npm runs every script there, and a script may write
