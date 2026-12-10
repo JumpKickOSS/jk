@@ -145,6 +145,26 @@ func (e *Engine) job(ctx context.Context, spec tools.JobSpec) (tools.Run, error)
 	return run, nil
 }
 
+// notKept is the refusal after the check build of a refactoring's edits did not pass and every
+// file was restored. A build that failed says so, with its errors; one that was cancelled (its
+// verdict says who cancelled it) judged nothing, and the answer says so rather than call the edits
+// wrong. what is the refactoring's edits in words ("the edits", "the move").
+func (e *Engine) notKept(ctx context.Context, run tools.Run, what string) error {
+	if run.Cancelled() {
+		return refuse("Nothing was kept: the build after %s was cancelled before it finished, so every file was restored; nothing says %s did not compile, so ask again.\n%s", what, what, e.failText(ctx, run))
+	}
+	return refuse("Nothing was kept: after %s the build failed, so every file was restored.\n%s", what, e.failText(ctx, run))
+}
+
+// notExact is the refusal when the build that brings a refactoring's facts up to date did not
+// pass: nothing was edited.
+func (e *Engine) notExact(ctx context.Context, run tools.Run) error {
+	if run.Cancelled() {
+		return refuse("Nothing was edited: the build that brings the facts up to date was cancelled before it finished; ask again.\n%s", e.failText(ctx, run))
+	}
+	return refuse("Nothing was edited: the workspace does not build now, so its facts are not exact; fix this first:\n%s", e.failText(ctx, run))
+}
+
 // failText is a failed run's verdict, for an answer.
 func (e *Engine) failText(ctx context.Context, run tools.Run) string {
 	v, err := e.cfg.Journal.Verdict(ctx, run)
@@ -276,7 +296,7 @@ func (e *Engine) exactViewOverlapped(ctx context.Context, r tools.RefactorReques
 		return graphsvc.View{}, sc, preErr
 	}
 	if len(pre) > 0 && len(pre) < len(ms) && !preRun.Success() {
-		return graphsvc.View{}, sc, refuse("Nothing was edited: the workspace does not build now, so its facts are not exact; fix this first:\n%s", e.failText(ctx, preRun))
+		return graphsvc.View{}, sc, e.notExact(ctx, preRun)
 	}
 	rest := sc.members
 	if len(pre) < len(ms) && sc.members != nil {
@@ -347,7 +367,7 @@ func (e *Engine) exactViewOf(ctx context.Context, r tools.RefactorRequest, membe
 		return graphsvc.View{}, err
 	}
 	if !run.Success() {
-		return graphsvc.View{}, refuse("Nothing was edited: the workspace does not build now, so its facts are not exact; fix this first:\n%s", e.failText(ctx, run))
+		return graphsvc.View{}, e.notExact(ctx, run)
 	}
 	return e.cfg.Graphs.Settled(ctx, r.Dir)
 }

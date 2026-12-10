@@ -71,7 +71,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 		if uerr := u.undo(); uerr != nil {
 			return "", fmt.Errorf("refactor: the rename did not compile, and undoing it failed: %w", uerr)
 		}
-		return "", refuse("Nothing was kept: after the edits the build failed, so every file was restored.\n%s", e.failText(ctx, run))
+		return "", e.notKept(ctx, run, "the edits")
 	}
 	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
 	if err != nil {
@@ -318,7 +318,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 		if err != nil {
 			return "", err
 		}
-		return "", refuse("Nothing was kept: with %s applied the build failed, so they were undone.\n%s", strings.Join(applied, ","), e.failText(ctx, run))
+		return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","))
 	}
 	u.forget()
 	pend.Applied = append(pend.Applied, applied...)

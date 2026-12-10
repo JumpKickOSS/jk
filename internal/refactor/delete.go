@@ -338,7 +338,7 @@ func (e *Engine) safeDelete(ctx context.Context, r tools.RefactorRequest) (strin
 		if uerr := u.undo(); uerr != nil {
 			return "", fmt.Errorf("refactor: the delete did not compile, and undoing it failed: %w", uerr)
 		}
-		return "", refuse("Nothing was kept: after the delete the build failed, so every file was restored.\n%s", e.failText(ctx, run))
+		return "", e.notKept(ctx, run, "the delete")
 	}
 	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
 	if err == nil {

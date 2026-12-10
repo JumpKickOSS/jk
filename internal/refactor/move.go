@@ -669,7 +669,7 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 		if uerr := u.undo(); uerr != nil {
 			return "", fmt.Errorf("refactor: the move did not compile, and undoing it failed: %w", uerr)
 		}
-		return "", refuse("Nothing was kept: after the move the build failed, so every file was restored.\n%s", e.failText(ctx, run))
+		return "", e.notKept(ctx, run, "the move")
 	}
 	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
 	if err != nil {

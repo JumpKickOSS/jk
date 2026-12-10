@@ -190,6 +190,10 @@ func (r Run) ID() string { return strconv.FormatInt(r.BuildNumber, 10) }
 // Success reports whether the run succeeded.
 func (r Run) Success() bool { return r.Status == "succeeded" }
 
+// Cancelled reports whether the run was cancelled before it finished: it says nothing about the
+// code it built.
+func (r Run) Cancelled() bool { return r.Status == "cancelled" }
+
 // TestTotals are a run's test counts.
 type TestTotals struct {
 	Total   int `json:"total"`
