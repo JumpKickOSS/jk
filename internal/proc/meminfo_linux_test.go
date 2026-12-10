@@ -85,9 +85,26 @@ func TestTreeRSSReadsTheTreeWithoutGarbage(t *testing.T) {
 			kidsRSS += got
 		})
 	}
-	own, _ := rssOfSelf()
-	if all, err := (LiveRSS{}).TreeRSS(os.Getpid()); err != nil || all < own+kidsRSS*9/10 {
-		t.Errorf("the tree %d (err %v) holds less than this process %d and its children %d", all, err, own, kidsRSS)
+	// This process's own set moves between two readings (the collector gives pages back, other
+	// tests allocate), so the tree is judged on a reading taken while its own set held still:
+	// read before and after, and count the attempt only when the two agree within a megabyte.
+	judged := false
+	for range 200 {
+		before, _ := rssOfSelf()
+		all, err := (LiveRSS{}).TreeRSS(os.Getpid())
+		after, _ := rssOfSelf()
+		if d := after - before; d > 1<<20 || d < -(1<<20) {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		judged = true
+		if own := min(before, after); err != nil || all < own+kidsRSS*9/10 {
+			t.Errorf("the tree %d (err %v) holds less than this process %d and its children %d", all, err, own, kidsRSS)
+		}
+		break
+	}
+	if !judged {
+		t.Error("this process's resident set never held still for a reading")
 	}
 	if _, err := (LiveRSS{}).TreeRSS(1 << 30); err == nil {
 		t.Error("a missing pid read")
