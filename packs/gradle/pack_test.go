@@ -382,6 +382,18 @@ func TestMemberAction(t *testing.T) {
 			if (a.Tests != nil) != c.tests || (len(a.Reports) > 0) != c.tests {
 				t.Errorf("tests %v reports %d, want tests %v", a.Tests, len(a.Reports), c.tests)
 			}
+			for _, o := range a.Outputs {
+				// Gradle's outputs are updated in place, kept by digest; the reports are kept as
+				// files and cleared before each run, so no report of an earlier run is read as
+				// this one's (a test task a failed compile kept from running leaves its last).
+				want := protocol.StoreDigest
+				if strings.HasPrefix(o.Name, "test-results-") {
+					want = protocol.StoreFiles
+				}
+				if o.Store != want || o.Base != protocol.BaseMember || !o.Optional {
+					t.Errorf("output %+v: want store %s in the tree", o, want)
+				}
+			}
 			if a.Cacheable != nil {
 				t.Errorf("a build with nothing outside it is not cacheable")
 			}

@@ -245,6 +245,17 @@ func TestGradleBuild(t *testing.T) {
 	if r := e.jk(dir, "test", "--offline", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". gradle:build"] != "cached" {
 		t.Errorf("jk test after jk build ran again:\n%s", r)
 	}
+	// An edit to app alone: Gradle runs app's tests, and every project's results are the run's
+	// (core's reports were cleared, so Gradle runs its tests again too: the cost of never reading
+	// an earlier run's report as this one's).
+	write(t, main, strings.Replace(read(t, main), "    private Main() {}", "    private Main() {}\n    static int edits() { return 1; }", 1))
+	r = e.jk(dir, "build", "--offline", "-O", "jsonl")
+	if r.code != 0 || stepStatuses(t, r.stdout)[". gradle:build"] != "succeeded" {
+		t.Errorf("the build after an edit to app did not run Gradle:\n%s", r)
+	}
+	if n := casesIn(t, r.stdout); len(n) != 3 {
+		t.Errorf("after an edit to app alone the run reports %d test cases, want 3: %v", len(n), n)
+	}
 	// A deleted build directory runs Gradle again (it is kept by digest).
 	if err := os.RemoveAll(filepath.Join(dir, "app", "build")); err != nil {
 		t.Fatal(err)
