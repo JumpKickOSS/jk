@@ -10753,3 +10753,19 @@ hosted runner), after the idle-out 0.5 (worst pair 0.38). On the workstation the
 not measured and never fails the gate. The series ran no graph legs: the `selfhost.graph.*` limits stay as set on
 2026-12-09. The `jvmtree.*` memory maxes are now the Java-only jk's recorded figure × 1.1 (what the
 static `reference` and `tolerance` held), the same verdicts with the fields gone.
+
+## Branch `tk-p2-java`: the offline guard test's 18 minutes were a queue (2026-12-10, JK-PK06R)
+
+CI's network job reported `TestJavaGuardOfflineFormatFails` at 1,035 s and 1,101 s. Its own log
+says where they went: `waited 16m52s` and `waited 17m34s for a slot`, then 23 s and 47 s of its
+own (an online build of `langmixed`, the offline `format --check`, the offline guard); the guard's
+refusal ("the formatters' jars are not in the store and this run is offline") took 473 ms there,
+57 ms here (7.3 s for the whole test alone, `JK_E2E_NETWORK=1`, the tests' stores seeded by
+`packs/java/test-seed.sh`). go test's figure for a parallel test adds its wait for a slot, and late
+in a four-vCPU suite every test waits about as long: the product answers in under a second and the
+test was never the job's long pole. By own wall (go test's figure less the logged wait) those are
+`TestJavaNewEveryTemplate` (366 s, 661 s), `TestReleasePipeline` (517 s, 371 s), `TestSelfUpdate`
+(508 s in the second run) and `TestNodeDownloaded` (80 s, 227 s); the template test also started
+after waiting 715 s and 838 s, so it ends the job late. The harness now says each queued test's own
+wall when it ends ("ran 3.62s after its slot (go test's figure adds the 6.84s it waited)", seen
+with `JK_E2E_JAVA_PARALLEL=1`).

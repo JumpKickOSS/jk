@@ -483,10 +483,19 @@ func parallel(t *testing.T, pool chan struct{}) {
 	}
 	queued := time.Now()
 	pool <- struct{}{}
-	if w := time.Since(queued); w >= 100*time.Millisecond {
-		t.Logf("waited %v for a slot", w.Round(10*time.Millisecond)) // the test's own wall is the rest
+	slotted := time.Now()
+	waited := slotted.Sub(queued)
+	if waited >= 100*time.Millisecond {
+		t.Logf("waited %v for a slot", waited.Round(10*time.Millisecond))
 	}
 	t.Cleanup(func() { // registered first, so it runs after the env's own cleanups
+		// go test's figure for a parallel test counts its wait for a slot, which late in a busy
+		// suite is most of it: a test that ran 47 s was once filed as taking 18 minutes. Its own
+		// wall is said beside it.
+		if waited >= 100*time.Millisecond {
+			t.Logf("ran %v after its slot (go test's figure adds the %v it waited)",
+				time.Since(slotted).Round(10*time.Millisecond), waited.Round(10*time.Millisecond))
+		}
 		<-pool
 		serialPhase.handOff()
 	})
