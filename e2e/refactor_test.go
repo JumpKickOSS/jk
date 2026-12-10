@@ -139,6 +139,23 @@ func TestJavaRefactor(t *testing.T) {
 		if read(t, dir, square) != before {
 			t.Error("Square.java was not restored")
 		}
+		// The compiler's message and its line reach the agent (MCP), the person (plain output)
+		// and a script (-O jsonl, stderr empty).
+		const why, line = "cannot override hashCode() in java.lang.Object", "Square grow() {"
+		if !strings.Contains(out, why) || !strings.Contains(out, line) {
+			t.Errorf("MCP: the answer lacks the compiler's message or its line:\n%s", out)
+		}
+		e := e.sub(t)
+		if r := e.jk(dir, "code", "rename", "Square.grow", "hashCode"); r.code == 0 || !strings.Contains(r.stderr, why) || !strings.Contains(r.stderr, line) {
+			t.Errorf("plain: %s", r)
+		}
+		if r := e.jk(dir, "-O", "jsonl", "code", "rename", "Square.grow", "hashCode"); r.code == 0 || !strings.Contains(r.stdout, `"type":"code-rename"`) ||
+			!strings.Contains(r.stdout, why) || r.stderr != "" {
+			t.Errorf("-O jsonl: %s", r)
+		}
+		if read(t, dir, square) != before {
+			t.Error("Square.java was not restored after the command-line renames")
+		}
 	})
 
 	t.Run("a rename a local would shadow is undone by the proof", func(t *testing.T) {
