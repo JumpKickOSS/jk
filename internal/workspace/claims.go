@@ -22,9 +22,9 @@ const (
 	// a jk.toml it makes nothing: the project chose jk's manifest, and the file is what jk import
 	// read.
 	RoleBuild = "build"
-	// RoleWrapper is the project's own launcher of a build tool, committed beside its build file
-	// (mvnw, gradlew). It makes nothing a member; where build files of several packs share a
-	// directory, the one pack whose wrapper is there takes it.
+	// RoleWrapper is the project's own launcher of a build tool, committed beside its build file,
+	// which fetches and runs the version the project pins. It makes nothing a member; where build
+	// files of several packs share a directory, the one pack whose wrapper is there takes it.
 	RoleWrapper = "wrapper"
 	// RoleWorkspace is a native workspace file listing modules (go.work, a package.json with
 	// workspaces); it does not make its directory a member by itself.
