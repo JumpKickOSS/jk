@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/front"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
@@ -92,6 +93,7 @@ func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 	guide := filepath.Join(dir, agents.GuideFile)
 	write(t, guide, "# trio\n\n"+agents.Begin+"\n"+agents.End+"\n")
 	build := []string{"-O", "jsonl", "build", "-S"}
+	ended := len(refreshesEnded(t, e))
 	if r := firstJavaBuild(t, e, dir, build...); r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
@@ -99,20 +101,32 @@ func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 		t.Fatalf("second build: %s", r)
 	}
 	// The refresh after the builds wrote the Java pack's lines into the section.
-	waitGuideRefreshed(t, guide)
+	if got := waitRefreshes(t, e, ended+2)[ended:]; strings.Join(got, ", ") != "updated, unchanged" {
+		t.Fatalf("the refreshes after the two builds ended %q, want updated then unchanged", got)
+	}
+	if b, _ := os.ReadFile(guide); !strings.Contains(string(b), "## JumpKick") {
+		t.Fatalf("AGENTS.md was not refreshed:\n%s", b)
+	}
 
 	waitHostGone(t, e)
 	// The section emptied, so the refresh after the no-op build writes it again: its end shows.
 	write(t, guide, "# trio\n\n"+agents.Begin+"\n"+agents.End+"\n")
 	w := watchHosts(e)
 	cached := e.projectInfo(dir, "lib")
+	ended = len(refreshesEnded(t, e))
 	if r := e.jk(dir, build...); r.code != 0 {
 		t.Fatalf("no-op build: %s", r)
 	}
-	// The refresh runs after the job; a host it started would show by the time it wrote the file.
-	waitGuideRefreshed(t, guide)
-	time.Sleep(300 * time.Millisecond) // three of the watch's polls
-	if pids := w.end(); len(pids) != 0 {
+	// The refresh runs after the job. A host it started outlives it (it idles out after 1.5 s), so
+	// once its log line is written the host is still in jkd's status.
+	if got := waitRefreshes(t, e, ended+1)[ended]; got != "updated" {
+		t.Fatalf("the refresh after the no-op build ended %q, want updated", got)
+	}
+	pids := w.end()
+	if pid := javaHostQuiet(e); pid != 0 {
+		pids = append(pids, pid)
+	}
+	if len(pids) != 0 {
 		t.Fatalf("project/info or the no-op build and its AGENTS.md refresh started a host (pids %v); jkd's plan cache said:\n%s", pids, planCacheLog(e))
 	}
 
@@ -131,18 +145,36 @@ func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 	}
 }
 
-// waitGuideRefreshed waits until jkd's refresh after a build has written its section of the
-// AGENTS.md at guide.
-func waitGuideRefreshed(t *testing.T, guide string) {
+// refreshesEnded is what each AGENTS.md refresh after a build job did, in order, as the lines
+// that end them in jkd's log say (front.RefreshEnded).
+func refreshesEnded(t *testing.T, e *env) []string {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	b, err := os.ReadFile(transport.Paths(e.home).Log)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var out []string
+	for l := range strings.Lines(string(b)) {
+		var line struct{ Msg, Result string }
+		if json.Unmarshal([]byte(l), &line) == nil && line.Msg == front.RefreshEnded {
+			out = append(out, line.Result)
+		}
+	}
+	return out
+}
+
+// waitRefreshes waits until jkd's log has ended n AGENTS.md refreshes and returns what each did.
+// Two minutes bound the wait, for a refresh that never ends.
+func waitRefreshes(t *testing.T, e *env, n int) []string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Minute)
 	for {
-		b, _ := os.ReadFile(guide)
-		if strings.Contains(string(b), "## JumpKick") {
-			return
+		got := refreshesEnded(t, e)
+		if len(got) >= n {
+			return got
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("AGENTS.md was not refreshed:\n%s", b)
+			t.Fatalf("jkd's log ended %d AGENTS.md refreshes (%q), want %d", len(got), got, n)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

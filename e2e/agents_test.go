@@ -35,8 +35,14 @@ func (e *env) hook(dir, stdin string, args ...string) string {
 func TestAgentsWiring(t *testing.T) {
 	e := javaEnv(t)
 	dir := fixture(t, "javaapp")
+	ended := len(refreshesEnded(t, e))
 	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
 		t.Fatalf("first build: %s", r)
+	}
+	// The refresh after it finds no AGENTS.md; it must be over before jk agents writes one, or
+	// the count below would take it for the next build's.
+	if got := waitRefreshes(t, e, ended+1)[ended]; got != "no section" {
+		t.Errorf("the refresh after the first build ended %q, want no section", got)
 	}
 
 	r := e.jk(dir, "agents", "--all", "-v") // -v: the files it wrote
@@ -91,9 +97,14 @@ func TestAgentsWiring(t *testing.T) {
 		t.Errorf("jk skill: %s", r)
 	}
 
-	// A build keeps the section as it is (nothing it says changed).
+	// A build keeps the section as it is (nothing it says changed): the refresh after it, once
+	// jkd's log says it ended, left the file alone.
+	ended = len(refreshesEnded(t, e))
 	if r := e.jk(dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("build: %s", r)
+	}
+	if got := waitRefreshes(t, e, ended+1)[ended]; got != "unchanged" {
+		t.Errorf("the refresh after the build ended %q, want unchanged", got)
 	}
 	if after, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md")); string(after) != string(guide) {
 		t.Errorf("a build rewrote an up-to-date section:\n%s", after)
