@@ -54,15 +54,15 @@
 // # Dial, spawn and takeover
 //
 // Dial connects, authenticates and says hello. When no daemon answers (no socket, a refused
-// connection, a stale TCP endpoint) and Spawn is set, it starts `jkd --home <home> --foreground`
+// connection, a stale TCP endpoint) and Spawn is set, it starts `jk daemon run --home <home>`
 // detached (in its own session on Unix; a detached process group on Windows) with stdio on the
 // log file, and polls until the socket accepts, failing early with the log's tail if the child
 // exits non-zero. A child that exits 0 lost the election to a concurrent spawn, and the poll
 // connects to the winner. A child of this Dial that is not the daemon that answered its hello (it
 // lost, or was still starting when the winner answered) is killed and reaped before Dial returns,
 // so no spawned process outlives a Dial that did not need it; one that ever answered a hello is a
-// daemon and is left alone. The executable is DialOptions.Exe, else $JK_DAEMON_EXE, else `jkd` beside
-// the running executable.
+// daemon and is left alone. The executable is DialOptions.Exe, else the running one: jk is one
+// executable, and the daemon is its `daemon run` role (DaemonExe).
 //
 // DialOptions.Start, when set, comes before the spawn: it starts the daemon some other way (the
 // service manager of a unit `jk daemon install-service` wrote, internal/service) and says how long

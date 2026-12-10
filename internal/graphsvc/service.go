@@ -162,7 +162,7 @@ type Config struct {
 	// first index's: tree-sitter's node arenas and GLR scratch) is the helper's, given back when
 	// it exits, not this process's. The refresh links each file as soon as the helper has
 	// parsed it. A helper that fails leaves the files it did not parse to this process. Unset:
-	// every parse runs in this process. jkd runs itself (jkd graph-parse).
+	// every parse runs in this process. jkd runs itself (jk daemon graph-parse).
 	ParseCommand []string
 	// Extractors, when set, registers the host's further extractors (the harnesses built into
 	// it) after the built-in ones. The parse helper must register the same ([ServeParse]'s
@@ -1194,4 +1194,24 @@ func (s *Service) Files(ctx context.Context, dir string) (root string, members [
 	}
 	slices.Sort(paths)
 	return w.Root, w.Members, paths, nil
+}
+
+// InMemory is how many workspaces' graphs are in memory or being worked on now: what the janitor
+// has not unloaded yet ([Config.IdleUnload]).
+func (s *Service) InMemory() int {
+	s.mu.Lock()
+	states := make([]*wsState, 0, len(s.ws))
+	for _, st := range s.ws {
+		states = append(states, st)
+	}
+	s.mu.Unlock()
+	n := 0
+	for _, st := range states {
+		st.mu.Lock()
+		if st.working || st.loaded && (st.graph != nil || st.linker != nil) {
+			n++
+		}
+		st.mu.Unlock()
+	}
+	return n
 }

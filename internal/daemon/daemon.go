@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -78,9 +79,13 @@ type Config struct {
 	// StatusExtra, when set, adds what only the build pipeline knows to daemon/status (memory
 	// budget and leases, pack hosts, workers).
 	StatusExtra func(*protocol.StatusResult)
-	// IdleTimeout stops the daemon after this long with no client connected and no job running.
-	// Zero never stops it.
+	// IdleTimeout stops the daemon after this long with no client connected, no job running and
+	// nothing held (Holds). Zero never stops it.
 	IdleTimeout time.Duration
+	// Holds, when set, names what the daemon still keeps that a successor could not read back
+	// from disk: a running pack host or worker, a graph in memory, an open HTTP request. While
+	// it names anything the idle countdown starts over instead of stopping the daemon.
+	Holds func() []string
 	// Maintain, when set, runs housekeeping (the cache's retention) at an idle boundary:
 	// MaintainAfter after the last job settled, and once after start. A job that arrives cancels
 	// its ctx; after maintainYields passes in a row yielded, the next one runs to the end.
@@ -362,7 +367,8 @@ func (d *Daemon) closeSessions() {
 
 // ---- idle ----
 
-// armIdleLocked starts the idle countdown when nothing is connected or running.
+// armIdleLocked starts the idle countdown when nothing is connected or running. When it ends
+// with something still held (Config.Holds) it starts over.
 func (d *Daemon) armIdleLocked() {
 	if d.cfg.IdleTimeout <= 0 || len(d.sessions) > 0 || d.liveJobs > 0 || d.Draining() {
 		return
@@ -376,11 +382,33 @@ func (d *Daemon) armIdleLocked() {
 		d.mu.Lock()
 		still := gen == d.idleGen && len(d.sessions) == 0 && d.liveJobs == 0
 		d.mu.Unlock()
-		if still {
-			d.log.Info("idle timeout; stopping", "idle", d.cfg.IdleTimeout.String())
-			d.Shutdown(ModeDrain, 0)
+		if !still {
+			return
 		}
+		if d.cfg.Holds != nil {
+			if held := d.cfg.Holds(); len(held) > 0 {
+				d.log.Debug("idle, but holding", "held", strings.Join(held, "; "))
+				d.mu.Lock()
+				if gen == d.idleGen {
+					d.armIdleLocked()
+				}
+				d.mu.Unlock()
+				return
+			}
+		}
+		d.log.Info("idle timeout; stopping", "idle", d.cfg.IdleTimeout.String())
+		d.Shutdown(ModeDrain, 0)
 	})
+}
+
+// Touch starts the idle countdown over: something used the daemon without a session or a job
+// (a request on a surface beside the socket).
+func (d *Daemon) Touch() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.idleTimer != nil {
+		d.armIdleLocked()
+	}
 }
 
 // busyLocked cancels the idle countdown.

@@ -16,7 +16,7 @@
 # own (packs/java/jvm/server/engine/templates/jk-g8/<language>/<name>.g8: no framework, no Node
 # member), except java/plugin, whose plugin SDK pin is the release's own version, which only the
 # release publishes. The list is read from that tree, and each is made with this tree's jk new and
-# put through jk test, jk build and jk guard by this tree's jk and jkd with the assembled pack
+# put through jk test, jk build and jk guard by this tree's jk (and the daemon it spawns) with the assembled pack
 # (packs/java/lib) and the network, as the test does offline (with [format] enforce off), into the
 # same store and Maven repository: what the templates resolve is what this tree's resolver asks
 # for, so neither a template's edit nor a resolver change can outrun the seed. It is done again
@@ -121,8 +121,8 @@ failed=
 bad() { failed="$failed $1"; echo "test-seed.sh: template $1: $2 (listed anyway: TestJavaNewEveryTemplate fails on it offline)" >&2; }
 if ! command -v go >/dev/null 2>&1 || [ ! -f "$here/describe.json" ]; then
     for id in $ids; do bad "$id" "not seeded: the templates' pass needs go and the assembled pack (packs/java/assemble.sh)"; done
-elif ! (cd "$root" && go build -o "$w/bin/" ./cmd/jk ./cmd/jkd >&2); then
-    for id in $ids; do bad "$id" "not seeded: this tree's jk and jkd did not build"; done
+elif ! (cd "$root" && go build -o "$w/bin/" ./cmd/jk >&2); then
+    for id in $ids; do bad "$id" "not seeded: this tree's jk did not build"; done
 else
     jdk=${JAVA_HOME:-}
     if [ -z "$jdk" ]; then
@@ -134,7 +134,7 @@ else
         env -u JK_PACK_JAVA_OFFLINE HOME="$w/user" USERPROFILE="$w/user" JAVA_TOOL_OPTIONS="-Duser.home=$w/user" \
             XDG_CONFIG_HOME="$w/user/.config" XDG_CACHE_HOME="$w/user/.cache" XDG_DATA_HOME="$w/user/.local/share" XDG_STATE_HOME="$w/user/.local/state" \
             JK_HOME="$w/jkhome" JK_STORE_DIR="$dir/jkhome/store" JK_M2_LOCAL="$dir/m2/repository" \
-            JK_PACKS="$root/packs" JK_DAEMON_EXE="$w/bin/jkd" JK_FORGE_CLI=0 NO_COLOR=1 \
+            JK_PACKS="$root/packs" JK_FORGE_CLI=0 NO_COLOR=1 \
             GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null ${jdk:+JAVA_HOME="$jdk"} "$w/bin/jk" "$@"
     }
     trap '"$here/build-home.sh" "$dir" --stop >/dev/null 2>&1 || true; tjk daemon stop >/dev/null 2>&1 || true' EXIT

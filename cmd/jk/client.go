@@ -60,6 +60,9 @@ type client struct {
 	homeDir string
 	// services stands in for the host's service manager (tests); nil is the host's.
 	services func() (*service.Manager, error)
+	// daemonExe stands in for this executable as the daemon a service unit runs (tests); "" is
+	// this one.
+	daemonExe string
 
 	nerdOnce sync.Once
 	nerdCaps output.NerdCaps

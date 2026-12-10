@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -219,7 +220,7 @@ func (r configReader) rio() Lookup {
 	return Lookup{Font: strings.TrimSpace(c.Fonts.Family), Stamp: stamp(file)}
 }
 
-var hyperFont = regexp.MustCompile(`fontFamily\s*:\s*(?:'([^']*)'|"([^"]*)")`)
+var hyperFont = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`fontFamily\s*:\s*(?:'([^']*)'|"([^"]*)")`) })
 
 // hyper reads ~/.hyper.js, which is JavaScript: only a literal fontFamily: '...' counts.
 func (r configReader) hyper() Lookup {
@@ -234,7 +235,7 @@ func (r configReader) hyper() Lookup {
 	if err != nil {
 		return Lookup{}
 	}
-	m := hyperFont.FindSubmatch(data)
+	m := hyperFont().FindSubmatch(data)
 	if m == nil {
 		return Lookup{Stamp: stamp(file)}
 	}

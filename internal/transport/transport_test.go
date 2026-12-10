@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -582,18 +583,18 @@ func TestSpawnFailures(t *testing.T) {
 }
 
 func TestDaemonExe(t *testing.T) {
-	t.Setenv(EnvDaemonExe, "")
-	if got, _ := DaemonExe("/x/jkd"); got != "/x/jkd" {
+	if got, _ := DaemonExe("/x/jk"); got != "/x/jk" {
 		t.Fatalf("explicit: %s", got)
 	}
-	t.Setenv(EnvDaemonExe, "/env/jkd")
-	if got, _ := DaemonExe(""); got != "/env/jkd" {
-		t.Fatalf("env: %s", got)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv(EnvDaemonExe, "")
-	got, err := DaemonExe("")
-	if err != nil || !strings.HasPrefix(filepath.Base(got), "jkd") {
-		t.Fatalf("beside: %s %v", got, err)
+	if r, err := filepath.EvalSymlinks(self); err == nil {
+		self = r
+	}
+	if got, err := DaemonExe(""); err != nil || got != self {
+		t.Fatalf("self: %s %v, want %s", got, err, self)
 	}
 }
 
@@ -713,9 +714,13 @@ func TestDialStart(t *testing.T) {
 
 func TestDaemonArgsAndEnv(t *testing.T) {
 	home := t.TempDir()
-	args := DaemonArgs(home)
-	if len(args) != 3 || args[0] != "--home" || args[1] != Paths(home).Home || args[2] != "--foreground" {
-		t.Fatalf("args %q", args)
+	for _, tt := range []struct {
+		got  []string
+		role string
+	}{{DaemonArgs(home), "run"}, {SuperviseArgs(home), "supervise"}} {
+		if want := []string{"daemon", tt.role, "--home", Paths(home).Home}; !slices.Equal(tt.got, want) {
+			t.Errorf("args %q, want %q", tt.got, want)
+		}
 	}
 	env := DaemonEnv([]string{"PATH=/bin", "SECRET_TOKEN=x", "JK_PACKS=/p"}, home)
 	joined := strings.Join(env, "\n")

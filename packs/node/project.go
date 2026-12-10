@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // PackageJSON is what the pack reads of a package.json.
@@ -171,9 +172,9 @@ func frameworkOutput(dir string, pj *PackageJSON) Output {
 	case has("next.config.*") != "":
 		text, _ := os.ReadFile(has("next.config.*"))
 		switch {
-		case outputMode.Match(text) && strings.Contains(outputModeValue(text), "export"):
+		case outputMode().Match(text) && strings.Contains(outputModeValue(text), "export"):
 			return Output{Dir: "out", Static: true, Framework: "next"}
-		case outputMode.Match(text) && strings.Contains(outputModeValue(text), "standalone"):
+		case outputMode().Match(text) && strings.Contains(outputModeValue(text), "standalone"):
 			return Output{Dir: ".next", Entry: ".next/standalone/server.js", Framework: "next"}
 		}
 		return Output{Dir: ".next", Framework: "next"}
@@ -267,10 +268,10 @@ func jsoncPass(b []byte, comments bool) []byte {
 	return out
 }
 
-var outputMode = regexp.MustCompile(`output\s*:\s*["'\x60]([a-z]+)["'\x60]`)
+var outputMode = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`output\s*:\s*["'\x60]([a-z]+)["'\x60]`) })
 
 func outputModeValue(text []byte) string {
-	m := outputMode.FindSubmatch(text)
+	m := outputMode().FindSubmatch(text)
 	if m == nil {
 		return ""
 	}
@@ -345,7 +346,7 @@ func versionRequest(dir string, pj *PackageJSON) (string, string) {
 			}
 		}
 	}
-	if m := firstVersion.FindString(pj.Engines.Node); m != "" {
+	if m := firstVersion().FindString(pj.Engines.Node); m != "" {
 		return m, "package.json engines.node"
 	}
 	return DefaultMajor, ""
@@ -355,7 +356,7 @@ func versionRequest(dir string, pj *PackageJSON) (string, string) {
 // default): a floor, so any newer install serves.
 const DefaultMajor = "24"
 
-var firstVersion = regexp.MustCompile(`\d+(\.\d+){0,2}`)
+var firstVersion = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\d+(\.\d+){0,2}`) })
 
 // versionWord reads a version file's first word: "v24.1.0" → "24.1.0", "24" → "24", "lts/*" or
 // "lts/jod" → "lts", "node" (latest) → "".
@@ -368,7 +369,7 @@ func versionWord(s string) string {
 	if strings.HasPrefix(w, "lts") {
 		return "lts"
 	}
-	if m := firstVersion.FindString(w); m != "" && strings.HasPrefix(w, m) {
+	if m := firstVersion().FindString(w); m != "" && strings.HasPrefix(w, m) {
 		return m
 	}
 	return ""

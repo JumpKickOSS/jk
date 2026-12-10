@@ -335,7 +335,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	e.noteReports(plan)
 	e.noteDependsOn(plan)
 	if st := mgr.PlanCacheStats(); st.Entries > 0 {
-		p.log.Info("plan cache", "reused", plan.Reused, "asked", plan.Asked, "entries", st.Entries, "bytes", st.Bytes)
+		p.log.Info("plan cache", "reused", plan.Reused, "asked", plan.Asked, "entries", st.Entries, "bytes", st.Bytes, "loaded", st.Loaded)
 	}
 	if verb == "lock" {
 		// jk lock: the members resolved and the lock written, nothing built.

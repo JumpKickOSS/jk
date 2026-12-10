@@ -126,9 +126,9 @@ and `TestJavaQuietPassingBuild` pins a real build in the three modes.
 | Path | What |
 |---|---|
 | `protocol/` | The three contracts: Go types and the method registry (package `protocol`, stdlib only); `schema/` JSON Schema 2020-12 (embedded, package `protocol/schema`); `validate/`; `graphwire/` (graph fragments on the wire); `conformance/` recorded `.jsonl` transcripts; `asyncapi.json` (generated) |
-| `cmd/jk` | The client: every verb (build, test, run, history, results, details, flaky, slowest, status, daemon, doctor, config, env, completion, mcp, web, decide, code), rendering in the three output modes, the stdio MCP relay (`internal/mcpbridge`) |
-| `cmd/jkd` | The daemon process: pipeline services, then `internal/front` (`--no-http`, `--http-addr`) |
-| `cmd/jk-gocacheprog` | The `GOCACHEPROG` helper sharing jkd's CAS |
+| `cmd/jk` | The one executable. The client: every verb (build, test, run, history, results, details, flaky, slowest, status, daemon, doctor, config, env, completion, mcp, web, decide, code), rendering in the three output modes, the stdio MCP relay (`internal/mcpbridge`); before any of that, `main` hands the roles that are not the client to their packages: `jk daemon run`, `supervise`, `graph-parse` and `jk gocacheprog` |
+| `internal/daemoncmd` | The daemon process (`jk daemon run`, what a client spawns and a service runs): pipeline services, then `internal/front` (`--no-http`, `--http-addr`); `jk daemon supervise` (Task Scheduler) and `jk daemon graph-parse` |
+| `internal/gopack/cacheprog` | The `GOCACHEPROG` helper sharing jkd's CAS (`jk gocacheprog`) |
 | `internal/rpc` | Newline-delimited JSON-RPC 2.0: framing, multiplexed connection, cancellation |
 | `internal/transport` | `Listen` / `Dial` over a Unix socket (loopback TCP + token on Windows), daemon paths (socket, tokens, log), discovery and spawn, `WriteOwnerOnly` (0600; a protected DACL on Windows) |
 | `internal/daemon` | The daemon: sessions, job registry, event fan-out, drain, the history and graph families, the in-process face the fronts use (`local.go`) |
@@ -152,7 +152,7 @@ and `TestJavaQuietPassingBuild` pins a real build in the three modes.
 | `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests) |
 | `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
 | `packs/java/jvm` | The Java pack's JVM source: the 46 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the pinned Java jk 0.60.0, no `.go` file in it |
-| `e2e` | Go tests driving the real `jk`, `jkd`, `jk-gocacheprog` binaries (fixtures, this repository; `BENCH.md`); `e2e/jktree`, the test-only reading of jk's own Java tree (`packs/java/jvm`, still in the pinned Java jk's flat format) into this jk's |
+| `e2e` | Go tests driving the real `jk` binary, client and daemon (fixtures, this repository; `BENCH.md`); `e2e/jktree`, the test-only reading of jk's own Java tree (`packs/java/jvm`, still in the pinned Java jk's flat format) into this jk's |
 | `docs/spikes/` | Measured answers to the open questions in the plan |
 
 ## Checks

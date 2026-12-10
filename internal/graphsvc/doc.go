@@ -129,7 +129,7 @@
 // too.
 //
 // A refresh that reads at least 256 files (a first index, a branch switch) has them parsed by a
-// helper process when Config.ParseCommand names one (jkd runs itself: jkd graph-parse,
+// helper process when Config.ParseCommand names one (jkd runs itself: jk daemon graph-parse,
 // [ServeParse]): the helper parses them into the fragment cache on every core, in the refresh's
 // order, and reports each; the refresh links each from the cache as soon as it is reported. The
 // parser's memory (tree-sitter's node arenas and GLR scratch, most of a first index's) is the
@@ -177,7 +177,7 @@
 // a large workspace whose linker is not in memory. There it rebuilds the linker from the fragment
 // cache with the snapshot as its base (graph.Linker.AssumeBase: no parsing, no base build) and
 // drops it again once the result is on disk. A workspace no client asks about is never indexed
-// or kept in memory by builds, and its graph is deleted 14 days after its last use (Expire). jkd runs with a soft memory limit (cmd/jkd: GOMEMLIMIT, --memory-limit, else
+// or kept in memory by builds, and its graph is deleted 14 days after its last use (Expire). jkd runs with a soft memory limit (internal/daemoncmd: GOMEMLIMIT, --memory-limit, else
 // a sixteenth of the host's memory within 768 MiB..2 GiB) so the collector works harder before
 // the heap grows during a large pass.
 //

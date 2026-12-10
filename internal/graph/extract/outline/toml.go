@@ -3,6 +3,7 @@ package outline
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -19,8 +20,10 @@ var tomlFormat = format{
 }
 
 var (
-	tomlTable = regexp.MustCompile(`^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?`)
-	tomlKey   = regexp.MustCompile(`^\s*("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+(?:\s*\.\s*(?:"[^"]*"|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$`)
+	tomlTable = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*(\[\[?)\s*([^\]]+?)\s*\]\]?`) })
+	tomlKey   = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\s*("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+(?:\s*\.\s*(?:"[^"]*"|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$`)
+	})
 )
 
 func toml(d *doc) {
@@ -29,7 +32,7 @@ func toml(d *doc) {
 	// tableEnd is the line before the next table header.
 	tableEnd := func(i int) int {
 		for j := i + 1; j < len(d.lines); j++ {
-			if t := strings.TrimSpace(d.lines[j]); strings.HasPrefix(t, "[") && !strings.HasPrefix(t, "[\"") && tomlTable.MatchString(t) {
+			if t := strings.TrimSpace(d.lines[j]); strings.HasPrefix(t, "[") && !strings.HasPrefix(t, "[\"") && tomlTable().MatchString(t) {
 				for j > i+1 && strings.TrimSpace(d.lines[j-1]) == "" {
 					j--
 				}
@@ -71,7 +74,7 @@ func toml(d *doc) {
 		if !strings.Contains(t, "=") {
 			continue
 		}
-		m := tomlKey.FindStringSubmatchIndex(l)
+		m := tomlKey().FindStringSubmatchIndex(l)
 		if m == nil {
 			continue
 		}
@@ -87,7 +90,7 @@ func tableHeader(l, t string) []int {
 	if t[0] != '[' {
 		return nil
 	}
-	return tomlTable.FindStringSubmatchIndex(l)
+	return tomlTable().FindStringSubmatchIndex(l)
 }
 
 // splitDotted splits a dotted TOML name at dots outside quotes, quotes dropped.

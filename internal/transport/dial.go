@@ -45,8 +45,8 @@ type DialOptions struct {
 	// Optional.
 	Client       *protocol.ClientInfo         // sent in hello
 	Capabilities *protocol.ClientCapabilities // sent in hello
-	Exe          string                       // the jkd to spawn; else $JK_DAEMON_EXE, else jkd beside os.Executable
-	SpawnArgs    []string                     // extra arguments for a spawned jkd
+	Exe          string                       // the jk to spawn the daemon with; else this executable (DaemonExe)
+	SpawnArgs    []string                     // extra arguments for a spawned daemon, after DaemonArgs
 	Transport    string                       // "unix" or "tcp"; else $JK_DAEMON_TRANSPORT, else the platform's
 	ReadyTimeout time.Duration                // how long a spawned daemon may take to accept; default 15s
 	HelloTimeout time.Duration                // how long hello may take; default 10s

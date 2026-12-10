@@ -1,4 +1,4 @@
-package main
+package daemoncmd
 
 import (
 	"net/http"

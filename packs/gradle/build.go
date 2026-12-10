@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/packs/jvmtool"
 )
@@ -208,19 +209,19 @@ func stripHashComments(s string) string {
 }
 
 var (
-	includeRe  = regexp.MustCompile(`(?m)(?:^|[\s;{(])include\s*\(?`)
-	stringRe   = regexp.MustCompile(`^\s*,?\s*(?:"([^"\n]*)"|'([^'\n]*)')`)
-	rootNameRe = regexp.MustCompile(`rootProject\.name\s*=\s*["']([^"'\n]+)["']`)
+	includeRe  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)(?:^|[\s;{(])include\s*\(?`) })
+	stringRe   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*,?\s*(?:"([^"\n]*)"|'([^'\n]*)')`) })
+	rootNameRe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`rootProject\.name\s*=\s*["']([^"'\n]+)["']`) })
 )
 
 // includes are the project paths a settings script's include statements name, in order:
 // include 'a', 'b:c' and include("a", "b") over several lines alike.
 func includes(text string) []string {
 	var out []string
-	for _, loc := range includeRe.FindAllStringIndex(text, -1) {
+	for _, loc := range includeRe().FindAllStringIndex(text, -1) {
 		rest := text[loc[1]:]
 		for {
-			m := stringRe.FindStringSubmatchIndex(rest)
+			m := stringRe().FindStringSubmatchIndex(rest)
 			if m == nil {
 				break
 			}
@@ -240,7 +241,7 @@ func includes(text string) []string {
 }
 
 func rootName(text string) string {
-	if m := rootNameRe.FindStringSubmatch(text); m != nil {
+	if m := rootNameRe().FindStringSubmatch(text); m != nil {
 		return strings.TrimSpace(m[1])
 	}
 	return ""
@@ -259,11 +260,13 @@ func (b *Build) find(re *regexp.Regexp) (string, []string) {
 
 // androidRe marks an Android build: the Android Gradle plugin's ids, or its artifact on a
 // script's class path.
-var androidRe = regexp.MustCompile(`["'](com\.android\.(?:application|library|test|dynamic-feature|asset-pack|kotlin\.multiplatform\.library|tools\.build:gradle[^"']*))["']`)
+var androidRe = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`["'](com\.android\.(?:application|library|test|dynamic-feature|asset-pack|kotlin\.multiplatform\.library|tools\.build:gradle[^"']*))["']`)
+})
 
 // android names the script that applies the Android Gradle plugin and the plugin, or "".
 func (b *Build) android() (string, string) {
-	f, m := b.find(androidRe)
+	f, m := b.find(androidRe())
 	if m == nil {
 		return "", ""
 	}
@@ -273,12 +276,14 @@ func (b *Build) android() (string, string) {
 // scanRe marks a build that can publish a build scan: the Develocity plugin (and its earlier
 // names, Gradle Enterprise and build scan) applied in a settings or build script, or on its
 // class path.
-var scanRe = regexp.MustCompile(`["'](com\.gradle\.(?:develocity|enterprise|build-scan|common-custom-user-data-gradle-plugin)|com\.gradle:(?:develocity|gradle-enterprise|build-scan)-gradle-plugin[^"']*)["']`)
+var scanRe = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`["'](com\.gradle\.(?:develocity|enterprise|build-scan|common-custom-user-data-gradle-plugin)|com\.gradle:(?:develocity|gradle-enterprise|build-scan)-gradle-plugin[^"']*)["']`)
+})
 
 // buildScan names the script that applies a plugin that can publish a build scan and the plugin,
 // or "".
 func (b *Build) buildScan() (string, string) {
-	f, m := b.find(scanRe)
+	f, m := b.find(scanRe())
 	if m == nil {
 		return "", ""
 	}
@@ -288,20 +293,22 @@ func (b *Build) buildScan() (string, string) {
 // levelRes find the Java level a script asks for: options.release, sourceCompatibility,
 // targetCompatibility, a JavaVersion constant, a toolchain's language version and Kotlin's
 // jvmToolchain.
-var levelRes = []*regexp.Regexp{
-	regexp.MustCompile(`\brelease(?:\.set)?\s*[=(]\s*["']?(\d+(?:\.\d+)?)`),
-	regexp.MustCompile(`\b(?:source|target)Compatibility\s*=\s*["']?(\d+(?:\.\d+)?)`),
-	regexp.MustCompile(`JavaVersion\.VERSION_(\d+(?:_\d+)?)`),
-	regexp.MustCompile(`JavaLanguageVersion\.of\(\s*["']?(\d+)`),
-	regexp.MustCompile(`\bjvmToolchain\(\s*(\d+)`),
-}
+var levelRes = sync.OnceValue(func() []*regexp.Regexp {
+	return []*regexp.Regexp{
+		regexp.MustCompile(`\brelease(?:\.set)?\s*[=(]\s*["']?(\d+(?:\.\d+)?)`),
+		regexp.MustCompile(`\b(?:source|target)Compatibility\s*=\s*["']?(\d+(?:\.\d+)?)`),
+		regexp.MustCompile(`JavaVersion\.VERSION_(\d+(?:_\d+)?)`),
+		regexp.MustCompile(`JavaLanguageVersion\.of\(\s*["']?(\d+)`),
+		regexp.MustCompile(`\bjvmToolchain\(\s*(\d+)`),
+	}
+})
 
 // javaLevel is the highest Java level the build's scripts ask for, as a major version; "" when
 // none says.
 func (b *Build) javaLevel() string {
 	best := 0
 	for _, p := range b.order {
-		for _, re := range levelRes {
+		for _, re := range levelRes() {
 			for _, m := range re.FindAllStringSubmatch(b.scripts[p], -1) {
 				if n := jvmtool.Major(strings.ReplaceAll(m[1], "_", ".")); n > best {
 					best = n
@@ -315,7 +322,9 @@ func (b *Build) javaLevel() string {
 	return fmt.Sprint(best)
 }
 
-var wrapperURLRe = regexp.MustCompile(`(?m)^\s*distributionUrl\s*=.*gradle-(\d+(?:\.\d+)*)[^/]*-(?:bin|all)\.zip\s*$`)
+var wrapperURLRe = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^\s*distributionUrl\s*=.*gradle-(\d+(?:\.\d+)*)[^/]*-(?:bin|all)\.zip\s*$`)
+})
 
 // wrapperVersion is the Gradle version the wrapper's properties pin, or "".
 func wrapperVersion(root string) string {
@@ -323,7 +332,7 @@ func wrapperVersion(root string) string {
 	if err != nil {
 		return ""
 	}
-	if m := wrapperURLRe.FindStringSubmatch(string(b)); m != nil {
+	if m := wrapperURLRe().FindStringSubmatch(string(b)); m != nil {
 		return m[1]
 	}
 	return ""
@@ -331,16 +340,24 @@ func wrapperVersion(root string) string {
 
 // impurePlugins read what no key holds (the Git repository) into what they write: a pass of a
 // build that applies one is never kept.
-var impurePlugins = regexp.MustCompile(`["'](com\.palantir\.git-version|org\.ajoberstar\.grgit|org\.ajoberstar\.reckon|pl\.allegro\.tech\.build\.axion-release|com\.gorylenko\.gradle-git-properties|me\.qoomon\.git-versioning|net\.nemerosa\.versioning)["']`)
+var impurePlugins = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`["'](com\.palantir\.git-version|org\.ajoberstar\.grgit|org\.ajoberstar\.reckon|pl\.allegro\.tech\.build\.axion-release|com\.gorylenko\.gradle-git-properties|me\.qoomon\.git-versioning|net\.nemerosa\.versioning)["']`)
+})
 
 var (
 	// coordRe is a module coordinate in a string: group:name:version.
-	coordRe = regexp.MustCompile(`["']([\w.\-]+):([\w.\-]+):([^"'@:\s]+)(?::[^"'\s]*)?(?:@\w+)?["']`)
+	coordRe = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`["']([\w.\-]+):([\w.\-]+):([^"'@:\s]+)(?::[^"'\s]*)?(?:@\w+)?["']`)
+	})
 	// pluginVersionRe is a plugin's version in a plugins block: id 'x' version 'v', id("x") version "v".
-	pluginVersionRe = regexp.MustCompile(`\bid\s*\(?\s*["']([^"'\n]+)["']\s*\)?\s+version\s*\(?\s*["']([^"'\n]+)["']`)
+	pluginVersionRe = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`\bid\s*\(?\s*["']([^"'\n]+)["']\s*\)?\s+version\s*\(?\s*["']([^"'\n]+)["']`)
+	})
 	// catalogVersionRe is a version in the version catalog: a [versions] entry, version = …,
 	// or a rich version's strictly, require and prefer.
-	catalogVersionRe = regexp.MustCompile(`(?m)^\s*([\w.\-]+)\s*=\s*["']([^"'\n]+)["']|\b(?:version|strictly|require|prefer)\s*=\s*["']([^"'\n]+)["']|["']([\w.\-]+):([\w.\-]+):([^"'\n]+)["']`)
+	catalogVersionRe = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?m)^\s*([\w.\-]+)\s*=\s*["']([^"'\n]+)["']|\b(?:version|strictly|require|prefer)\s*=\s*["']([^"'\n]+)["']|["']([\w.\-]+):([\w.\-]+):([^"'\n]+)["']`)
+	})
 )
 
 // dynamic says why a version can resolve to another module under the same build files: a
@@ -366,13 +383,13 @@ func dynamic(v string) string {
 // "" when nothing says so. A project of the build is never a SNAPSHOT from outside it: projects
 // depend on each other through project(…), which names no version.
 func (b *Build) uncacheable() string {
-	if f, m := b.find(impurePlugins); m != nil {
+	if f, m := b.find(impurePlugins()); m != nil {
 		return fmt.Sprintf("%s: plugin %s reads the Git repository", f, m[1])
 	}
 	for _, p := range b.order {
 		text := b.scripts[p]
 		if strings.HasSuffix(p, ".toml") {
-			for _, m := range catalogVersionRe.FindAllStringSubmatch(text, -1) {
+			for _, m := range catalogVersionRe().FindAllStringSubmatch(text, -1) {
 				for _, v := range []string{m[2], m[3], m[6]} {
 					if why := dynamic(v); why != "" {
 						return fmt.Sprintf("%s: %s", p, why)
@@ -381,12 +398,12 @@ func (b *Build) uncacheable() string {
 			}
 			continue
 		}
-		for _, m := range coordRe.FindAllStringSubmatch(text, -1) {
+		for _, m := range coordRe().FindAllStringSubmatch(text, -1) {
 			if why := dynamic(m[3]); why != "" {
 				return fmt.Sprintf("%s: %s:%s is %s", p, m[1], m[2], why)
 			}
 		}
-		for _, m := range pluginVersionRe.FindAllStringSubmatch(text, -1) {
+		for _, m := range pluginVersionRe().FindAllStringSubmatch(text, -1) {
 			if why := dynamic(m[2]); why != "" {
 				return fmt.Sprintf("%s: plugin %s is %s", p, m[1], why)
 			}

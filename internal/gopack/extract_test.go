@@ -140,7 +140,8 @@ func TestCacheProgStarts(t *testing.T) {
 	if err := os.WriteFile(helper, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := cacheProgStarts(cacheProgLine(filepath.Dir(helper), "", "/x", "/y")); err == nil || !strings.Contains(err.Error(), CacheHelper) {
+	missing := filepath.Join(filepath.Dir(helper), exeName("jk"))
+	if err := cacheProgStarts(cacheProgLine(missing, "", "/x", "/y")); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("a missing helper in a quoted dir: %v", err)
 	}
 	for _, line := range []string{`"` + helper + `" -dir x`, "'" + helper + "'", helper} {

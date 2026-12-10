@@ -59,6 +59,9 @@ type PlanCacheStats struct {
 	Hits, Misses, Stored int64
 	// Settled counts entries re-stamped in the background once their racy inputs settled.
 	Settled int64
+	// Loaded counts the entries read from the file an earlier daemon kept (keep.go); a hit on one
+	// is a hit like any other.
+	Loaded int64
 	// Entries and Bytes are what the cache holds now; Reports of the entries are test/collect
 	// answers (kept by the reports' content, not by stamps).
 	Entries, Reports int
@@ -72,12 +75,17 @@ type planMemo struct {
 	idents  map[string]string // pack -> its identity as the last plan took it (test/collect's keys)
 	// after starts a settle's countdown; time.AfterFunc. Tests run the settle when they choose.
 	after func(time.Duration, func()) *time.Timer
+	// keep is the file the entries are kept in across daemons; nil keeps them in memory only.
+	keep *memoKeep
 }
 
 type memoEntry struct {
 	result []byte
 	stamps *stampSet
 	used   time.Time
+	// private: the answer holds a secret value of the request's environment (secretIn); it is
+	// reused in memory and never written to the file.
+	private bool
 }
 
 func newPlanMemo() *planMemo {
@@ -93,6 +101,7 @@ func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
 // lookup is get, with why it missed: no entry under the key, or the input that moved, and then the
 // answer it dropped.
 func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string, []byte) {
+	pm.load()
 	pm.mu.Lock()
 	e := pm.entries[key]
 	pm.mu.Unlock()
@@ -116,6 +125,7 @@ func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string, []b
 		pm.mu.Lock()
 		if pm.entries[key] == e {
 			delete(pm.entries, key)
+			pm.changed()
 		}
 		pm.mu.Unlock()
 		pm.count(func(s *PlanCacheStats) { s.Misses++ })
@@ -125,18 +135,21 @@ func (pm *planMemo) lookup(key string, now time.Time) ([]byte, bool, string, []b
 	e.used = now
 	if fresh != nil {
 		e.stamps = fresh
+		pm.changed()
 	}
 	pm.stats.Hits++
 	pm.mu.Unlock()
 	return e.result, true, "", nil
 }
 
-func (pm *planMemo) put(key string, result []byte, st *stampSet, now time.Time) {
+func (pm *planMemo) put(key string, result []byte, st *stampSet, now time.Time, private bool) {
+	pm.load()
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	e := &memoEntry{result: result, stamps: st, used: now}
+	e := &memoEntry{result: result, stamps: st, used: now, private: private}
 	pm.entries[key] = e
 	pm.stats.Stored++
+	pm.changed()
 	if st.racy() {
 		pm.settleLater(key, e, 0)
 	}
@@ -178,6 +191,7 @@ func (pm *planMemo) settleLater(key string, e *memoEntry, tries int) {
 		}
 		e.stamps = fresh
 		pm.stats.Settled++
+		pm.changed()
 		if fresh.racy() && tries+1 < settleTries {
 			pm.settleLater(key, e, tries+1)
 		}
@@ -263,32 +277,38 @@ func (m *Manager) packIdentity(h *Host, d protocol.Descriptor) string {
 		hs.Write(s)
 		hs.Write([]byte{0})
 	}
-	if h.inproc == nil && h.disk != nil && h.dir() != "" {
-		n := 0
-		var buf [48]byte
-		dir := h.dir()
-		roots := []string{dir}
-		if len(h.disk.Identity) > 0 {
-			roots = roots[:0]
-			for _, rel := range h.disk.Identity {
-				roots = append(roots, filepath.Join(dir, filepath.FromSlash(rel)))
-			}
-		}
-		var err error
-		for _, root := range roots {
-			if _, serr := os.Lstat(root); serr != nil {
-				hs.Write([]byte(root + "\x00absent\x00")) // its absence is part of the identity
-				continue
-			}
-			if err = stampPackTree(hs, dir, root, &n, buf[:]); err != nil {
-				break
-			}
-		}
-		if err != nil {
-			return ""
-		}
+	if h.inproc == nil && h.disk != nil && !stampPackFiles(hs, h.dir(), h.disk) {
+		return ""
 	}
 	return hex.EncodeToString(hs.Sum(nil))
+}
+
+// stampPackFiles writes the stamp of every file of the pack's directory dir (its identity paths,
+// else the whole directory) into hs; false when they cannot be taken. A pack without a directory
+// writes nothing.
+func stampPackFiles(hs hash.Hash, dir string, disk *Descriptor) bool {
+	if dir == "" {
+		return true
+	}
+	n := 0
+	var buf [48]byte
+	roots := []string{dir}
+	if len(disk.Identity) > 0 {
+		roots = roots[:0]
+		for _, rel := range disk.Identity {
+			roots = append(roots, filepath.Join(dir, filepath.FromSlash(rel)))
+		}
+	}
+	for _, root := range roots {
+		if _, serr := os.Lstat(root); serr != nil {
+			hs.Write([]byte(root + "\x00absent\x00")) // its absence is part of the identity
+			continue
+		}
+		if err := stampPackTree(hs, dir, root, &n, buf[:]); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // stampPackTree writes the stamp of every file under root (a pack directory's identity path) into
@@ -463,7 +483,7 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	if err != nil {
 		return false, nil
 	}
-	m.memo.put(key, b, st, now)
+	m.memo.put(key, b, st, now, secretIn(params, b, append([]string{m.cfg.WorkspaceRoot}, dirs...)))
 	return false, nil
 }
 
@@ -587,7 +607,7 @@ func (m *Manager) collectCall(ctx context.Context, h *Host, p protocol.CollectPa
 		return err
 	}
 	if b, err := json.Marshal(r); err == nil {
-		m.memo.put(key, b, nil, now)
+		m.memo.put(key, b, nil, now, false)
 	}
 	return nil
 }
@@ -642,6 +662,11 @@ type stampSet struct {
 	// window is the racy window the set was stamped under (racyWindow then: negative for each
 	// entry's file system's, win): a background settle reads it, never the package variable.
 	window time.Duration
+	// devWin, for a set read from the plan cache's file, is the racy window each device had when
+	// the set was written there (a window <0 takes it per entry): the window is the file
+	// system's, and an entry whose stamp still holds is on that same file system. A device it
+	// does not name takes fstamp.WindowFor.
+	devWin map[uint64]time.Duration
 	skip   string // the output root: never part of a tree
 	files  map[string]fileStamp
 	dirs   map[string]dirStamp
@@ -689,6 +714,9 @@ type dirStamp struct {
 func (s *stampSet) win(st fstamp.Stamp) time.Duration {
 	if s.window >= 0 {
 		return s.window
+	}
+	if w, ok := s.devWin[st.Dev]; ok {
+		return w
 	}
 	return fstamp.WindowFor(st)
 }
@@ -1050,7 +1078,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 	var fresh *stampSet
 	renew := func() *stampSet {
 		if fresh == nil {
-			fresh = &stampSet{taken: now, window: s.window, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), copies: maps.Clone(s.copies), now: s.now}
+			fresh = &stampSet{taken: now, window: s.window, devWin: s.devWin, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), copies: maps.Clone(s.copies), now: s.now}
 		}
 		return fresh
 	}

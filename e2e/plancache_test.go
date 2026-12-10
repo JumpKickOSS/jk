@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/packs/java/javatest"
 )
@@ -153,6 +155,141 @@ func TestJavaPlanCacheAfterIdleOut(t *testing.T) {
 	}
 	if l := planLabel(t, r.stdout); strings.Contains(l, "from the plan cache") {
 		t.Fatalf("a plan with test actions came from the cache: %q", l)
+	}
+}
+
+// hostStarts counts the Java pack host's starts jkd's log records (the log is the home's, across
+// daemons: each start is a line "... (pack java) started (pid N)").
+func hostStarts(e *env) int {
+	b, _ := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log"))
+	n := 0
+	for l := range strings.Lines(string(b)) {
+		if strings.Contains(l, "(pack java) started (pid") || strings.Contains(l, "pack host java started (pid") {
+			n++
+		}
+	}
+	return n
+}
+
+// The plan cache and the descriptor it is planned from outlive the daemon: after `jk daemon stop`,
+// a new jkd answers the no-op from the plan cache kept under the home and starts no pack host (the
+// Java host is the compiler too: a step that ran would start it); a source edit then builds what
+// it changed, the plan still from the cache.
+func TestJavaPlanCacheAfterRestart(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PLAN_CACHE_DEBUG=1")
+	dir := fixture(t, "javatrio")
+	build := []string{"-O", "jsonl", "build", "-S"}
+	if r := firstJavaBuild(t, e, dir, build...); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	if r := e.jk(dir, build...); r.code != 0 { // the lock was written by the first: now frozen
+		t.Fatalf("second build: %s", r)
+	}
+	if hostStarts(e) == 0 {
+		t.Fatal("jkd's log records no start of the Java host: hostStarts reads the wrong lines")
+	}
+	step := func(what string, check func(r result, started int)) {
+		t.Helper()
+		if r := e.jk(dir, "daemon", "stop"); r.code != 0 {
+			t.Fatalf("daemon stop: %s", r)
+		}
+		before := hostStarts(e)
+		start := time.Now()
+		r := e.jk(dir, build...)
+		if r.code != 0 {
+			t.Fatalf("%s: %s", what, r)
+		}
+		label := planLabel(t, r.stdout)
+		t.Logf("%s on a new daemon: %v, plan %q", what, time.Since(start).Round(time.Millisecond), label)
+		if !strings.Contains(label, "from the plan cache") {
+			t.Fatalf("%s: plan %q, want from the cache; jkd's plan cache said:\n%s", what, label, planCacheLog(e))
+		}
+		check(r, hostStarts(e)-before)
+	}
+	step("no-op", func(r result, started int) {
+		for k, s := range stepStatuses(t, r.stdout) {
+			if s != "cached" {
+				t.Errorf("no-op: %s is %s", k, s)
+			}
+		}
+		if h := javaHost(e.daemonStatus()); h != nil || started != 0 {
+			t.Errorf("no-op: the new daemon started the Java host %d times (running: %v); jkd's log:\n%s", started, h != nil, planCacheLog(e))
+		}
+	})
+	names := filepath.Join(dir, "lib/src/main/java/trio/lib/Names.java")
+	b, _ := os.ReadFile(names)
+	write(t, names, strings.Replace(string(b), "StringUtils.capitalize(s)", "StringUtils.capitalize(s.trim())", 1))
+	step("body edit", func(r result, _ int) {
+		if s := stepStatuses(t, r.stdout)["lib java:compile"]; s != "succeeded" {
+			t.Errorf("body edit: lib compile %s", s)
+		}
+	})
+}
+
+// lastJobHashed is the hashedFiles of the last job line a jkd wrote to the phase trace at path.
+func lastJobHashed(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := -1
+	for l := range strings.Lines(string(b)) {
+		f := strings.Fields(l)
+		if len(f) < 5 || f[0] != "jkd" || f[4] != "job" {
+			continue
+		}
+		for _, kv := range f[5:] {
+			if v, ok := strings.CutPrefix(kv, "hashedFiles="); ok {
+				n, _ = strconv.Atoi(v)
+			}
+		}
+	}
+	if n < 0 {
+		t.Fatalf("no job line in the phase trace %s", path)
+	}
+	return n
+}
+
+// A no-op on a new daemon hashes no file again that the last daemon had hashed: its digests are
+// kept, and its drain settles the files it hashed as they were written (the first build's outputs)
+// whose racy window has passed by then. Exactly that is guaranteed: a file changed within its
+// device's racy window of when it is checked (2 s, fstamp.DefaultRacyWindow, until the device is
+// probed) has no digest anything can vouch for, and is read again by the new daemon as by the old
+// (the fixture's go.mod by the workspace fingerprint, test.jsonl by the action check). So the stop
+// comes that long after the last write, the first build. The drain's settling itself is proven by
+// internal/pack's TestDigestMemoKeptAcrossDaemons, without timing.
+func TestGoNoOpAfterRestartReadsNothingAgain(t *testing.T) {
+	e := newEnv(t)
+	trace := filepath.Join(t.TempDir(), "phases")
+	e.vars = append(e.vars, "JK_PHASES="+trace)
+	dir := fixture(t, "tiny")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	written := time.Now()
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("second build: %s", r)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("warm no-op: %s", r)
+	}
+	warm := lastJobHashed(t, trace)
+	time.Sleep(time.Until(written.Add(fstamp.DefaultRacyWindow + 200*time.Millisecond)))
+	if r := e.jk(dir, "daemon", "stop"); r.code != 0 {
+		t.Fatalf("daemon stop: %s", r)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("no-op on a new daemon: %s", r)
+	}
+	fresh := lastJobHashed(t, trace)
+	t.Logf("files hashed by a no-op: %d on the warm daemon (files inside their racy window), %d on a new one", warm, fresh)
+	if fresh != 0 {
+		t.Errorf("a no-op on a new daemon hashed %d files, none changed within its racy window: the digest memo was not kept", fresh)
+	}
+	if _, err := os.Stat(filepath.Join(e.home, "cache", "digests")); err != nil {
+		t.Errorf("no digest files under the home: %v", err)
 	}
 }
 

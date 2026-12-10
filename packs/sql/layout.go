@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Migration tools whose layouts are recognised with no configuration.
@@ -30,20 +31,20 @@ type Layout struct {
 }
 
 var (
-	flywayRE   = regexp.MustCompile(`^([VUR])(\d+(?:[._]\d+)*)?__.+\.sql$`)
-	migrateRE  = regexp.MustCompile(`^(\d+)_.+\.(up|down)\.sql$`)
-	prismaRE   = regexp.MustCompile(`(?:^|/)migrations/([^/]+)/migration\.sql$`)
-	numberedRE = regexp.MustCompile(`^(\d+)`)
+	flywayRE   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^([VUR])(\d+(?:[._]\d+)*)?__.+\.sql$`) })
+	migrateRE  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(\d+)_.+\.(up|down)\.sql$`) })
+	prismaRE   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?:^|/)migrations/([^/]+)/migration\.sql$`) })
+	numberedRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(\d+)`) })
 )
 
 // Undoes reports whether the SQL file at p undoes a migration (golang-migrate's
 // <n>_<name>.down.sql, Flyway's U<version>__<desc>.sql): its statements are not part of the schema.
 func Undoes(p string) bool {
 	b := path.Base(p)
-	if m := migrateRE.FindStringSubmatch(b); m != nil {
+	if m := migrateRE().FindStringSubmatch(b); m != nil {
 		return m[2] == "down"
 	}
-	m := flywayRE.FindStringSubmatch(b)
+	m := flywayRE().FindStringSubmatch(b)
 	return m != nil && m[1] == "U" && m[2] != ""
 }
 
@@ -59,7 +60,7 @@ func Layouts(paths []string) []Layout {
 		if !strings.HasSuffix(strings.ToLower(p), ".sql") {
 			continue
 		}
-		if m := prismaRE.FindStringIndex(p); m != nil {
+		if m := prismaRE().FindStringIndex(p); m != nil {
 			root := path.Dir(path.Dir(p))
 			prisma[root] = append(prisma[root], p)
 			continue
@@ -100,7 +101,7 @@ func dirLayout(dir string, files []string) Layout {
 	var fly, flyR, flyU, up, down, rest []string
 	for _, f := range files {
 		b := path.Base(f)
-		if m := flywayRE.FindStringSubmatch(b); m != nil {
+		if m := flywayRE().FindStringSubmatch(b); m != nil {
 			switch {
 			case m[1] == "V" && m[2] != "":
 				fly = append(fly, f)
@@ -113,7 +114,7 @@ func dirLayout(dir string, files []string) Layout {
 				continue
 			}
 		}
-		if m := migrateRE.FindStringSubmatch(b); m != nil {
+		if m := migrateRE().FindStringSubmatch(b); m != nil {
 			if m[2] == "up" {
 				up = append(up, f)
 			} else {
@@ -139,7 +140,7 @@ func dirLayout(dir string, files []string) Layout {
 
 // flywayVersion is V1_2__x.sql's version as numbers: [1 2].
 func flywayVersion(p string) []int {
-	m := flywayRE.FindStringSubmatch(path.Base(p))
+	m := flywayRE().FindStringSubmatch(path.Base(p))
 	if m == nil {
 		return nil
 	}
@@ -152,7 +153,7 @@ func flywayVersion(p string) []int {
 }
 
 func leadingNumber(p string) []int {
-	m := numberedRE.FindString(path.Base(p))
+	m := numberedRE().FindString(path.Base(p))
 	n, _ := strconv.Atoi(m)
 	return []int{n}
 }
@@ -212,11 +213,11 @@ func Order(p string) string {
 	if Undoes(p) {
 		return ""
 	}
-	if m := prismaRE.FindStringSubmatch(p); m != nil {
+	if m := prismaRE().FindStringSubmatch(p); m != nil {
 		return path.Dir(path.Dir(p)) + "\x00" + m[1]
 	}
 	dir, b := path.Dir(p), path.Base(p)
-	if m := flywayRE.FindStringSubmatch(b); m != nil {
+	if m := flywayRE().FindStringSubmatch(b); m != nil {
 		switch {
 		case m[1] == "V" && m[2] != "":
 			return dir + "\x00" + "0" + versionKey(flywayVersion(p))
@@ -225,10 +226,10 @@ func Order(p string) string {
 		}
 		return ""
 	}
-	if m := migrateRE.FindStringSubmatch(b); m != nil {
+	if m := migrateRE().FindStringSubmatch(b); m != nil {
 		return dir + "\x00" + "0" + versionKey(leadingNumber(p))
 	}
-	if numberedRE.MatchString(b) {
+	if numberedRE().MatchString(b) {
 		return dir + "\x00" + "0" + naturalKey(b)
 	}
 	return ""

@@ -3,6 +3,7 @@ package sqlpack
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -19,10 +20,16 @@ const (
 )
 
 var (
-	mysqlRE     = regexp.MustCompile("(?i)`[^`\n]+`|\\bENGINE\\s*=|\\bAUTO_INCREMENT\\b|\\bUNSIGNED\\b|^\\s*DELIMITER\\b")
-	sqlserverRE = regexp.MustCompile(`(?im)^\s*GO\s*$|\[dbo\]|\bNVARCHAR\s*\(|\bIDENTITY\s*\(\s*\d+\s*,\s*\d+\s*\)|\bUNIQUEIDENTIFIER\b`)
-	sqliteRE    = regexp.MustCompile(`(?i)\bAUTOINCREMENT\b|\bWITHOUT\s+ROWID\b|^\s*PRAGMA\b`)
-	oracleRE    = regexp.MustCompile(`(?i)\bVARCHAR2\s*\(|\bNUMBER\s*\(|^\s*/\s*$`)
+	mysqlRE = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile("(?i)`[^`\n]+`|\\bENGINE\\s*=|\\bAUTO_INCREMENT\\b|\\bUNSIGNED\\b|^\\s*DELIMITER\\b")
+	})
+	sqlserverRE = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?im)^\s*GO\s*$|\[dbo\]|\bNVARCHAR\s*\(|\bIDENTITY\s*\(\s*\d+\s*,\s*\d+\s*\)|\bUNIQUEIDENTIFIER\b`)
+	})
+	sqliteRE = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?i)\bAUTOINCREMENT\b|\bWITHOUT\s+ROWID\b|^\s*PRAGMA\b`)
+	})
+	oracleRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)\bVARCHAR2\s*\(|\bNUMBER\s*\(|^\s*/\s*$`) })
 )
 
 // Sniff names the dialect a SQL file is written in: PostgreSQL unless it carries another's
@@ -34,13 +41,13 @@ func Sniff(src string) string {
 		head = head[:64<<10]
 	}
 	switch {
-	case sqlserverRE.MatchString(head):
+	case sqlserverRE().MatchString(head):
 		return DialectSQLServer
-	case mysqlRE.MatchString(head):
+	case mysqlRE().MatchString(head):
 		return DialectMySQL
-	case oracleRE.MatchString(head):
+	case oracleRE().MatchString(head):
 		return DialectOracle
-	case sqliteRE.MatchString(head):
+	case sqliteRE().MatchString(head):
 		return DialectSQLite
 	}
 	return DialectPostgres

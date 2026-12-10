@@ -6,8 +6,8 @@
 //
 //  1. Locate and load the workspace holding the job's directory (internal/workspace), with claims
 //     built from the packs' descriptors: the packs hosted in process (Config.InProcess, which
-//     cmd/jkd fills), and every out-of-process pack found as <dir>/<pack>/pack.json under
-//     Config.Packs (jkd --packs, $JK_PACKS, <home>/packs), whose describe file gives its claims and
+//     internal/daemoncmd fills), and every out-of-process pack found as <dir>/<pack>/pack.json under
+//     Config.Packs (jk daemon run --packs, $JK_PACKS, <home>/packs), whose describe file gives its claims and
 //     toolchain kinds before its host ever runs; an on-disk pack with an in-process pack's id is
 //     refused. A host starts on a member's first use, so a workspace starts only the hosts of the
 //     packs its members belong to. A loaded workspace is cached by root and

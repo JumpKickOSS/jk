@@ -1,7 +1,7 @@
 # The far side of scripts/ci/remote-windows.sh, run by Windows PowerShell in the run's own
 # directory (-Dir), where remote-windows.sh unpacked the tree with a test binary in each unit package's
-# directory, units.txt naming those packages, and bin\ holding jk.exe, jkd.exe and
-# jk-gocacheprog.exe. Every process it starts has its environment inside -Dir. It prints each
+# directory, units.txt naming those packages, and bin\ holding jk.exe. Every process it starts
+# has its environment inside -Dir. It prints each
 # package's output whole between "=== PKG <pkg> rc=<n> wall=<s>s" and "=== END", one lane after the
 # other ("=== LANE <lane>", "=== DONE <lane>"), and stops by PID whatever outlived its lane.
 param([string]$Dir, [string]$Lanes, [string]$E2ERun, [string]$E2ESkip, [string]$E2EParallel)

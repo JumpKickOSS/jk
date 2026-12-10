@@ -43,7 +43,7 @@ type stampedDigest struct {
 
 // digests remembers file digests by path while the file's stamp (size, modification and change
 // times, identity) holds, so a no-op build re-reads no input or output it already hashed: a check
-// costs one stat per file.
+// costs one stat per file. It is kept across daemons in the digest files (digestkeep.go).
 var digests sync.Map // string -> stampedDigest
 
 // maxRemembered bounds the memo: past it every remembered digest is forgotten at once (the next
@@ -55,18 +55,23 @@ var maxRemembered = func() *atomic.Int64 { var m atomic.Int64; m.Store(1 << 18);
 var remembered atomic.Int64
 
 func remember(p string, sd stampedDigest) {
-	if _, loaded := digests.Swap(p, sd); loaded {
+	if old, loaded := digests.Swap(p, sd); loaded {
+		if old != sd {
+			digestsChanged()
+		}
 		return
 	}
 	if remembered.Add(1) > maxRemembered.Load() {
 		digests.Clear()
 		remembered.Store(0)
 	}
+	digestsChanged()
 }
 
 func forget(p string) {
 	if _, loaded := digests.LoadAndDelete(p); loaded {
 		remembered.Add(-1)
+		digestsChanged()
 	}
 }
 
@@ -157,7 +162,31 @@ func settleLater(p string, st fstamp.Stamp) {
 // settlePass hashes again, and so remembers, each queued file still as it was when it was
 // queued; one written again since is left to whoever reads it next, and one still inside its own
 // window (a file system with a longer one than the file that armed the pass) waits for the next.
-func settlePass() {
+func settlePass() { settleBatch(true) }
+
+// settleNow settles at once every queued file whose window has passed, and waits for a pass
+// already under way, so the memo about to be written holds them: at a daemon's drain the timer's
+// pass would come after the last write, and the next daemon read those files again (the outputs
+// of the last build, hashed as they were written). One still inside its window is dropped: no
+// digest can vouch for it yet, and its next reader hashes it.
+func settleNow() {
+	settleBatch(false)
+	for deadline := time.Now().Add(maxSettleWait); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		settling.mu.Lock()
+		running := settling.running
+		settling.mu.Unlock()
+		if running == 0 {
+			return
+		}
+	}
+}
+
+// maxSettleWait bounds how long settleNow waits for a pass under way.
+const maxSettleWait = 5 * time.Second
+
+// settleBatch takes the queued files and hashes again each one out of its window; one still
+// inside it is queued for the next pass when requeue is set (a timer's pass), else dropped.
+func settleBatch(requeue bool) {
 	settling.mu.Lock()
 	batch := settling.pending
 	settling.pending, settling.armed = nil, false
@@ -171,7 +200,7 @@ func settlePass() {
 		if now := time.Now(); st.Racy(now, windowOf(st)) {
 			// Queued just before this pass: the next one. A write time in the future never
 			// leaves the window and is dropped.
-			if !st.Changed().After(now) {
+			if requeue && !st.Changed().After(now) {
 				settleLater(p, st)
 			}
 			continue

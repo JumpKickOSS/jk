@@ -351,6 +351,9 @@ func role(argv []string) string {
 		return "?"
 	}
 	exe := filepath.Base(argv[0])
+	if len(argv) >= 3 && argv[1] == "daemon" && argv[2] == "run" {
+		return "jkd" // jk's daemon role
+	}
 	if exe != "java" {
 		return exe
 	}

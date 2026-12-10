@@ -121,7 +121,7 @@ func text(v any) string {
 	return strings.TrimSpace(fmt.Sprint(v))
 }
 
-var date = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+var date = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`) })
 
 // Render is the file's text: the header, then one [[test]] table per entry.
 func (q Quarantine) Render() string {
@@ -137,7 +137,7 @@ func (q Quarantine) Render() string {
 		kv("container", e.Container)
 		kv("member", e.Member)
 		kv("reason", e.Reason)
-		if date.MatchString(e.Since) {
+		if date().MatchString(e.Since) {
 			fmt.Fprintf(&b, "since = %s\n", e.Since)
 		} else {
 			kv("since", e.Since)
@@ -250,9 +250,9 @@ func (q Quarantine) named(name string) ([]Entry, error) {
 }
 
 // IsURL reports whether s is a URL: a scheme, "://", and no space.
-func IsURL(s string) bool { return urlRE.MatchString(strings.TrimSpace(s)) }
+func IsURL(s string) bool { return urlRE().MatchString(strings.TrimSpace(s)) }
 
-var urlRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://\S+$`)
+var urlRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://\S+$`) })
 
 // IssueOf reads the issue given as an id, a URL, or an id then a URL.
 func IssueOf(given []string) (id, url string, err error) {

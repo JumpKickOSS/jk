@@ -294,8 +294,9 @@ func Start(cfg Config) (*Front, error) {
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
 		JobVerbs: cfg.Settings.Agent.JobVerbs, Confine: f.confineHTTP, PackPaths: f.packPathsHTTP,
 		Status: b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
-		Web:  web.Static(),
-		Logf: func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
+		Web:      web.Static(),
+		Activity: d.Touch,
+		Logf:     func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
 	})
 	if err != nil {
 		ln.Close()
@@ -439,6 +440,24 @@ func (f *Front) Status(r *protocol.StatusResult) {
 	}
 	r.HTTP = &protocol.Endpoint{URL: f.url, TokenPath: f.tokenPath}
 	r.MCP = &protocol.Endpoint{URL: f.url + "mcp", TokenPath: f.tokenPath}
+}
+
+// Holds names what the front keeps that an idle daemon should not stop under: a request or
+// event stream being served (a dashboard, an agent's parked call), a graph in memory or being
+// built. Graphs unload by themselves once nobody asks (graphsvc.Config.IdleUnload).
+func (f *Front) Holds() []string {
+	var held []string
+	if f.srv != nil {
+		if n := f.srv.InFlight(); n > 0 {
+			held = append(held, fmt.Sprintf("%d HTTP request(s) open", n))
+		}
+	}
+	if f.graphs != nil {
+		if n := f.graphs.svc.InMemory(); n > 0 {
+			held = append(held, fmt.Sprintf("%d graph(s) in memory", n))
+		}
+	}
+	return held
 }
 
 // URL is the dashboard's URL ("" when not serving).

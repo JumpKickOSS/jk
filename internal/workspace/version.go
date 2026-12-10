@@ -5,10 +5,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // rootVersion is a version literal at a manifest's root: `version = "…"`, before any table.
-var rootVersion = regexp.MustCompile(`^(\s*version\s*=\s*)"([^"\\]*)"`)
+var rootVersion = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(\s*version\s*=\s*)"([^"\\]*)"`) })
 
 // DeclaredVersion is the version literal a manifest declares at its root (before its first
 // table); ok is false when it inherits one (`version = { workspace = true }`) or has none.
@@ -17,7 +18,7 @@ func DeclaredVersion(content string) (version string, ok bool) {
 		if strings.HasPrefix(strings.TrimSpace(codeOf(l)), "[") {
 			return "", false
 		}
-		if m := rootVersion.FindStringSubmatch(l); m != nil {
+		if m := rootVersion().FindStringSubmatch(l); m != nil {
 			return m[2], true
 		}
 	}
@@ -32,7 +33,7 @@ func SetVersion(content, version string) (string, error) {
 	}
 	lines := strings.SplitAfter(content, "\n")
 	for i, l := range lines {
-		if m := rootVersion.FindStringSubmatchIndex(l); m != nil {
+		if m := rootVersion().FindStringSubmatchIndex(l); m != nil {
 			lines[i] = l[:m[3]] + strconv.Quote(version) + l[m[1]:]
 			break
 		}

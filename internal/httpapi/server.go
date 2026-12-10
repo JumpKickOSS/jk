@@ -65,6 +65,9 @@ type Options struct {
 	// machine's hostname (os.Hostname). Names only, no ports.
 	Hosts []string
 
+	// Activity, when set, is called for every request admitted: the daemon is in use.
+	Activity func()
+
 	// Logf receives handler failures; nil discards them.
 	Logf func(format string, args ...any)
 
@@ -312,3 +315,6 @@ func isLoopbackHost(host string) bool {
 // install, uninstall, image).
 var DefaultJobVerbs = []string{"build", "test", "compile", "check", "vet", "lint", "format", "package", "dist", "docs",
 	"assemble", "native", "lock", "guard", "audit", "deny"}
+
+// InFlight is how many requests are being served now, event streams included.
+func (s *Server) InFlight() int { return len(s.calls) + len(s.streams) }

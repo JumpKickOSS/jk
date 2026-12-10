@@ -1,4 +1,5 @@
-// Command jk is the JumpKick client: one front door for every language. Invoked as jkx it is
+// Command jk is JumpKick's one executable: the client, one front door for every language, and,
+// by its arguments, the daemon and the go command's cache program (role). Invoked as jkx it is
 // exactly "jk tool run …".
 //
 // It parses the command line, decides what each output stream may carry (output.Decide), and
@@ -32,15 +33,21 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/daemoncmd"
+	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/transport"
 )
 
 // version is set at link time (-ldflags "-X main.version=…").
 var version = "0.0.0-dev"
 
 func main() {
+	if code, ok := role(os.Args[1:]); ok {
+		os.Exit(code)
+	}
 	start := time.Now()
 	term.Bootstrap()
 	defer term.RestoreOnPanic()
@@ -50,6 +57,24 @@ func main() {
 	term.Shutdown()
 	phases.Mark("jk", start, "argv", strings.Join(argv, ","), "exit", code)
 	os.Exit(code)
+}
+
+// role runs the process as one of jk's roles that are not the client, when argv (the arguments
+// after the program) names one: the daemon (`jk daemon run`, `jk daemon supervise`, `jk daemon
+// graph-parse`: internal/daemoncmd) or the go command's cache program (`jk gocacheprog`:
+// internal/gopack/cacheprog). jk is one executable: a client spawns the daemon, a service manager
+// runs it and the go command starts the cache program by these arguments. It comes before the
+// client's terminal bootstrap, its argument parser and anything else a role does not need, and
+// matches the words exactly: a role takes no global option. The command table knows them too
+// (roleCommand), hidden but for `jk daemon run`.
+func role(argv []string) (int, bool) {
+	switch {
+	case len(argv) >= 2 && argv[0] == transport.DaemonCommand && daemoncmd.IsRole(argv[1]):
+		return daemoncmd.Main(argv[1], argv[2:], version), true
+	case len(argv) >= 1 && argv[0] == cacheprog.Command:
+		return cacheprog.Main(argv[1:], os.Stdin, os.Stdout, os.Stderr), true
+	}
+	return 0, false
 }
 
 // newClient is the client wired to the process: its streams, environment, terminal and daemon.

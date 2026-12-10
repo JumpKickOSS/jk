@@ -28,8 +28,8 @@ Both are the same `jk` binary and the same daemon. The neutral verbs (`build`, `
 | workbench | The agent-facing product: daemon, graph, MCP, verify loop |
 | harness | The piece that knows one ecosystem and drives its native tool. The code calls it a *pack* (`packs/`, `pack.json`) |
 | native tool | What a harness drives: `go`, and for the JVM, JumpKick Java |
-| `jk` | The client binary. Every verb talks to the daemon |
-| `jkd` | The daemon. One per jk home (`$JK_HOME`, default `~/.jk`); the first `jk` command starts it |
+| `jk` | The one binary: the client, whose every verb talks to the daemon, and the daemon itself (`jk daemon run`) |
+| `jkd` | The daemon. One per jk home (`$JK_HOME`, default `~/.jk`); the first `jk` command starts it as `jk daemon run` |
 | member, workspace | A project directory, and a root `jk.toml` that lists members |
 | verdict | The short build report an agent reads (see [agent-loop.md](agent-loop.md)) |
 | tier | How a graph fact is known: `exact` (a type checker) or `syntactic` (a parser) |

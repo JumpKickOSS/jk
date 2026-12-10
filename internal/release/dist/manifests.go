@@ -29,7 +29,7 @@ func (s Sums) need(version, goos, goarch string) (url, sum string, err error) {
 
 // Homebrew is the formula for version, its archives under base (the release site).
 // The formula keeps the archive's layout in libexec (bin/ beside packs/, which jkd finds as
-// ../packs from its own executable) and links the executables into the prefix's bin.
+// ../packs from its own executable) and links jk, the one executable, into the prefix's bin.
 func Homebrew(base, version string, sums Sums) (string, error) {
 	base = strings.TrimRight(base, "/")
 	type plat struct{ block, cpu, goos, goarch string }
@@ -56,7 +56,7 @@ class Jk < Formula
 	b.WriteString(`
   def install
     libexec.install Dir["*"]
-    %w[jk jkd jk-gocacheprog].each { |e| bin.install_symlink libexec/"bin"/e }
+    bin.install_symlink libexec/"bin/jk"
   end
 
   def caveats
@@ -90,7 +90,7 @@ func Scoop(base, version string, sums Sums) (string, error) {
 		"description": Description,
 		"homepage":    Homepage,
 		"license":     License,
-		"bin":         []string{`bin\jk.exe`, `bin\jkd.exe`, `bin\jk-gocacheprog.exe`},
+		"bin":         []string{`bin\jk.exe`},
 		"notes": "Update jk with scoop update, not jk self update: scoop owns these files. jk keeps its state in ~\\.jk (JK_HOME to move it). " +
 			"The Java pack's jars are fetched, verified, into ~\\.jk\\pack-payloads the first time a Java project needs them; jk pack install java fetches them now.",
 		"checkver": map[string]string{"url": base + "/latest/LATEST", "regex": `version ([\d.]+[-+0-9A-Za-z.]*)`},

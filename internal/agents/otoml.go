@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	toml "github.com/pelletier/go-toml/v2"
 )
@@ -16,7 +17,7 @@ import (
 // is read as TOML first, so one jk cannot parse is left alone.
 
 // tomlHeader is a table or array-of-tables header line, with an optional trailing comment.
-var tomlHeader = regexp.MustCompile(`^\s*\[\[?\s*([^\[\]#]+?)\s*\]\]?\s*(#.*)?$`)
+var tomlHeader = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*\[\[?\s*([^\[\]#]+?)\s*\]\]?\s*(#.*)?$`) })
 
 // tomlServer is jk's table.
 const tomlServer = "mcp_servers." + Server
@@ -26,7 +27,7 @@ var tomlServerLines = []string{"[" + tomlServer + "]", `command = "jk"`, `args =
 // tableName is the dotted name a header line opens, its key parts unquoted ("" when the line is
 // not a header).
 func tableName(line string) string {
-	m := tomlHeader.FindStringSubmatch(line)
+	m := tomlHeader().FindStringSubmatch(line)
 	if m == nil {
 		return ""
 	}

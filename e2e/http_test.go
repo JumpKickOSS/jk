@@ -19,11 +19,12 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// startDaemon starts the env's jkd (detached, as jk would) and returns its daemon/status.
-func (e *env) startDaemon(dir string, extra ...string) protocol.StatusResult {
+// startDaemon starts the env's jkd (jk daemon start: detached, as any jk would) and returns its
+// daemon/status.
+func (e *env) startDaemon(dir string) protocol.StatusResult {
 	e.t.Helper()
-	if r := e.run(dir, nil, filepath.Join(bin, exe("jkd")), extra...); r.code != 0 {
-		e.t.Fatalf("jkd: %s", r)
+	if r := e.jk(dir, "daemon", "start"); r.code != 0 {
+		e.t.Fatalf("jk daemon start: %s", r)
 	}
 	return e.status()
 }
@@ -99,14 +100,18 @@ func (h *httpClient) do(method, path string, body any, auth bool) (*http.Respons
 
 // The daemon serves HTTP: identity without a token, status with it (and 401 without), a build
 // submitted over HTTP whose SSE stream runs to job-finished, and the dashboard's files. Then, in
-// the same home, a daemon started with --no-http serves nothing beside the socket and says why.
+// the same home, a daemon whose config.toml turns HTTP off ([daemon] http = false, what jk daemon
+// run's --no-http overrides to) serves nothing beside the socket and says why.
 func TestHTTPSurface(t *testing.T) {
 	e := newEnv(t)
 	t.Run("served", func(t *testing.T) { httpSurface(t, e.sub(t)) })
 	t.Run("disabled", func(t *testing.T) {
 		e := e.sub(t)
 		e.stopDaemon()
-		st := e.startDaemon(t.TempDir(), "--no-http")
+		if err := os.WriteFile(filepath.Join(e.home, "config.toml"), []byte("[daemon]\nhttp = false\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		st := e.startDaemon(t.TempDir())
 		if st.HTTP == nil || st.HTTP.URL != "" || !strings.Contains(st.HTTP.Error, "disabled") {
 			t.Errorf("http %+v", st.HTTP)
 		}

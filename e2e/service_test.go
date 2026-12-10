@@ -14,13 +14,19 @@ import (
 // TestDaemonService drives jk daemon install-service, status, a first command, stop and
 // uninstall-service under the test hook JK_SERVICE_DRY_RUN: units are written into a temp
 // directory and the service manager's commands are logged there, never run, so nothing reaches
-// the user's session. The unit must name this jk's jkd and the test's private home.
+// the user's session. The unit must run this jk's daemon (jk daemon run) for the test's private
+// home.
 func TestDaemonService(t *testing.T) {
 	e := newEnv(t)
 	dry := filepath.Join(shortTempDir(t), "units")
 	hook := []string{service.EnvDryRun + "=" + dry}
 	jk := filepath.Join(bin, exe("jk"))
-	jkd := filepath.Join(bin, exe("jkd"))
+	// The unit runs the executable with its links resolved (a temporary directory is under one
+	// on macOS: /var is /private/var).
+	daemonExe, err := filepath.EvalSymlinks(jk)
+	if err != nil {
+		t.Fatal(err)
+	}
 	work := t.TempDir()
 	logOf := func() string {
 		b, _ := os.ReadFile(filepath.Join(dry, "commands.log"))
@@ -39,9 +45,9 @@ func TestDaemonService(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(r.stdout)), &installed); err != nil {
 		t.Fatalf("install-service output %q: %v", r.stdout, err)
 	}
-	if !installed.Installed || filepath.Dir(installed.File) != dry || installed.Home != e.home || installed.Exe != jkd ||
+	if !installed.Installed || filepath.Dir(installed.File) != dry || installed.Home != e.home || installed.Exe != daemonExe ||
 		!strings.Contains(installed.Name, service.ID(e.home)) {
-		t.Fatalf("installed %+v (home %s, jkd %s)", installed, e.home, jkd)
+		t.Fatalf("installed %+v (home %s, jk %s)", installed, e.home, daemonExe)
 	}
 	raw, err := os.ReadFile(installed.File)
 	if err != nil {
@@ -51,14 +57,18 @@ func TestDaemonService(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		unit = decodeUTF16(raw)
 	}
-	for _, want := range []string{jkd, e.home, "--foreground", "--idle-timeout"} {
+	role := "run"
+	if runtime.GOOS == "windows" {
+		role = "supervise" // Task Scheduler restarts nothing that dies once started
+	}
+	for _, want := range []string{daemonExe, e.home, "daemon", role, "--idle-timeout"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
 	}
 	if runtime.GOOS == "linux" {
 		for _, want := range []string{
-			`ExecStart="` + jkd + `" "--home" "` + e.home + `" "--foreground" "--idle-timeout" "0"`,
+			`ExecStart="` + daemonExe + `" "daemon" "run" "--home" "` + e.home + `" "--idle-timeout" "0"`,
 			`Environment="JK_HOME=` + e.home + `"`,
 			"Restart=on-failure",
 		} {

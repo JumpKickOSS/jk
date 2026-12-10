@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
@@ -79,7 +80,7 @@ func (c *client) binDir() string   { return filepath.Join(c.jkHome(), "bin") }
 // errUntrusted is a URL no trusted prefix covers (exit 2, as the Java jk's usage error).
 var errUntrusted = errors.New("is not a trusted source")
 
-var launcherName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var launcherName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`) })
 
 // resolveTool asks jkd for the program spec names, after the trust gate for a URL.
 func (c *client) resolveTool(ctx context.Context, inv *args.Invocation, spec string, with []string, main string) (protocol.ToolResolveResult, string, error) {
@@ -147,7 +148,7 @@ func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
 	if name == "" {
 		name = r.Name
 	}
-	if !launcherName.MatchString(name) {
+	if !launcherName().MatchString(name) {
 		return c.fail(con, "Tool", fmt.Sprintf("'%s' is no launcher name (letters, digits, . _ -): pass --name", name))
 	}
 	dir := filepath.Join(c.toolsDir(), name)
@@ -258,7 +259,7 @@ func (c *client) cmdToolUninstall(_ context.Context, inv *args.Invocation) int {
 	con := c.console(d)
 	defer con.Close()
 	name := inv.Positionals()[0]
-	if !launcherName.MatchString(name) {
+	if !launcherName().MatchString(name) {
 		return c.fail(con, "Tool", "'"+name+"' is no tool name")
 	}
 	dir := filepath.Join(c.toolsDir(), name)

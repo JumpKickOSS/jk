@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -332,6 +333,48 @@ func TestIdleExit(t *testing.T) {
 		t.Fatalf("idle countdown %s, want 1h", idle.d)
 	}
 	idle.fire()
+	h.waitDone(3 * time.Second)
+}
+
+// A daemon that still holds something a successor could not read back (Config.Holds: a running
+// host, a graph in memory, an open request) starts its countdown over instead of stopping, and
+// stops at the first countdown that ends with nothing held. Touch starts the countdown over too.
+func TestIdleExitWaitsForWhatIsHeld(t *testing.T) {
+	clock := newFakeClock()
+	var mu sync.Mutex
+	held := []string{"1 pack host(s) running"}
+	h := startDaemon(t, func(c *Config) {
+		c.IdleTimeout = 10 * time.Minute
+		c.afterFunc = clock.afterFunc
+		c.Holds = func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return held
+		}
+	})
+	first := clock.nextArmed(t)
+	first.fire()
+	select {
+	case <-h.d.Stopping():
+		t.Fatal("stopped while something was held")
+	default:
+	}
+	second := clock.nextArmed(t)
+	if second.d != 10*time.Minute {
+		t.Fatalf("the countdown started over with %s, want 10m", second.d)
+	}
+	h.d.Touch()
+	third := clock.nextArmed(t)
+	second.fire() // stale: Touch replaced it
+	select {
+	case <-h.d.Stopping():
+		t.Fatal("a countdown Touch replaced stopped the daemon")
+	default:
+	}
+	mu.Lock()
+	held = nil
+	mu.Unlock()
+	third.fire()
 	h.waitDone(3 * time.Second)
 }
 

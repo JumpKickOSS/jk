@@ -4,6 +4,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Graph is the linked graph of every fragment put so far: the last base with
@@ -299,7 +300,7 @@ func (l *Linker) buildOverlay(changed []uint32) *overlay {
 // of its own.
 func (l *Linker) segment(rd *factReader, b *Graph, changed []uint32, c *ovCache, stale bool) *Graph {
 	if b == nil {
-		b = emptyGraph
+		b = emptyGraph()
 	}
 	view := l.strs.view()
 	gb := newGBuild(l.key, view)
@@ -423,7 +424,7 @@ func (l *Linker) segment(rd *factReader, b *Graph, changed []uint32, c *ovCache,
 		file string
 	}
 	var inBatch map[uint32]bool
-	if b == emptyGraph {
+	if b == emptyGraph() {
 		inBatch = make(map[uint32]bool, len(changed))
 		for _, p := range changed {
 			inBatch[p] = true
@@ -478,11 +479,11 @@ func (l *Linker) segment(rd *factReader, b *Graph, changed []uint32, c *ovCache,
 }
 
 // emptyGraph is the graph of nothing, which a first base's segments lie over.
-var emptyGraph = func() *Graph {
+var emptyGraph = sync.OnceValue(func() *Graph {
 	g := &Graph{offs: []uint32{0, 0}, outOff: []uint32{0}, inOff: []uint32{0}, fileOff: []uint32{0}, memo: newMemo()}
 	g.emptySummaries()
 	return g
-}()
+})
 
 func sortedFileStates(l *Linker) []*fileState {
 	var out []*fileState

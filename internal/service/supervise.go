@@ -5,10 +5,6 @@ import (
 	"time"
 )
 
-// SuperviseFlag, first among jkd's arguments, makes it run the daemon as its child under
-// Supervise (the Task Scheduler unit uses it).
-const SuperviseFlag = "--supervise"
-
 // Supervision is how Supervise restarts a daemon that died: the pause after a failed run starts at
 // First and doubles up to Max; a run that lasted Settled or longer starts the doubling over.
 type Supervision struct {

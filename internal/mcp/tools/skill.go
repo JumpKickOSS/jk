@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/mcp"
 )
@@ -77,7 +78,7 @@ func (s *Set) runs(name string) string {
 // reach is skill(tool=name): the tool's card, or with args a read-only tool's
 // answer.
 func (s *Set) reach(ctx context.Context, c *mcp.Call, name string) (mcp.Result, error) {
-	name = spaceOrDash.ReplaceAllString(strings.ToLower(name), "_")
+	name = spaceOrDash().ReplaceAllString(strings.ToLower(name), "_")
 	t := s.byName[name]
 	if t == nil {
 		return mcp.Result{}, mcp.InvalidParams("no tool %s; tools: %s", name, strings.Join(s.toolNames(), ", "))
@@ -113,7 +114,7 @@ func (s *Set) callTool() mcp.Tool {
 	spec := mcp.Spec{Name: "call", Description: callDescription,
 		Input: mcp.ObjectOf([]mcp.Prop{mcp.P("tool", mcp.String()), mcp.P("args", mcp.AnyObject())}, "tool")}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
-		name := spaceOrDash.ReplaceAllString(strings.ToLower(strings.TrimSpace(c.Str("tool"))), "_")
+		name := spaceOrDash().ReplaceAllString(strings.ToLower(strings.TrimSpace(c.Str("tool"))), "_")
 		if s.byName[name] == nil || name == "call" || name == "skill" {
 			return mcp.Result{}, mcp.InvalidParams("no tool %q to call; tools: %s", name, strings.Join(s.toolNames(), ", "))
 		}
@@ -153,13 +154,13 @@ func (s *Set) toolNames() []string {
 	return out
 }
 
-var spaceOrDash = regexp.MustCompile(`[\s-]+`)
+var spaceOrDash = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[\s-]+`) })
 
 // toolName is the tool a guessed topic means: "extract interface" and
 // "pull-up" spell extract_interface and pull_up, and a first word alone
 // ("extract") names the one tool with a page that it starts.
 func toolName(topic string) string {
-	name := spaceOrDash.ReplaceAllString(strings.ToLower(strings.TrimSpace(topic)), "_")
+	name := spaceOrDash().ReplaceAllString(strings.ToLower(strings.TrimSpace(topic)), "_")
 	if _, ok := toolPages[name]; ok {
 		return name
 	}

@@ -225,7 +225,7 @@ func sampleJkd(markers []string, stop <-chan struct{}, done chan<- [2]int64) {
 		for _, pid := range markedPIDs(markers) {
 			rss := pidRSS(pid)
 			sum += rss
-			if procName(pid) == "jkd" {
+			if isDaemon(pid) {
 				jkd = max(jkd, rss)
 			}
 		}

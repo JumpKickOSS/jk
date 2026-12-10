@@ -48,6 +48,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -105,7 +106,7 @@ type Store struct {
 // ErrInsecure is a credential file other users can read.
 var ErrInsecure = errors.New("readable by other users")
 
-var safeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var safeName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`) })
 
 // Lookup finds the credential a download of rawURL needs: realm's login when it is bound to the
 // URL's origin, else the URL host's. ok is false when there is none; err says why a file that
@@ -120,14 +121,14 @@ func (s Store) Lookup(realm, rawURL string) (c Credential, ok bool, err error) {
 	}
 	origin := originOf(u)
 	var errs []error
-	if realm != "" && safeName.MatchString(realm) {
+	if realm != "" && safeName().MatchString(realm) {
 		c, ok, err := s.read(filepath.Join(s.Dir, "repo", realm), "", origin)
 		if ok || err != nil {
 			return c, ok, err
 		}
 	}
 	host := strings.ReplaceAll(u.Host, ":", "_")
-	if safeName.MatchString(host) {
+	if safeName().MatchString(host) {
 		c, ok, err := s.read(filepath.Join(s.Dir, "host", host), "https://"+u.Host, origin)
 		if ok {
 			return c, true, nil
@@ -259,7 +260,7 @@ func (s Store) RepoPath(realm string) (string, error) {
 	if s.Dir == "" {
 		return "", errors.New("no credential directory")
 	}
-	if !safeName.MatchString(realm) {
+	if !safeName().MatchString(realm) {
 		return "", fmt.Errorf("repository id %q: use letters, digits, '.', '_' and '-'", realm)
 	}
 	return filepath.Join(s.Dir, "repo", realm), nil

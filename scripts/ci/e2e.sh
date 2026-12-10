@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The end-to-end suite (CI's e2e job): the real jk, jkd and jk-gocacheprog against fixtures, each
+# The end-to-end suite (CI's e2e job): the real jk (and the daemon it spawns) against fixtures, each
 # test with a private jk home, then the performance gate over what it measured. The Java tests
 # run when the Java pack is assembled in packs/java (CI's java job does that first) and skip
 # otherwise, saying why.

@@ -30,6 +30,13 @@ func markedPIDs(markers []string) []int {
 	return out
 }
 
+// isDaemon reports whether pid is a daemon: jk's `daemon run` role (its process name is jk's).
+func isDaemon(pid int) bool {
+	b, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
+	argv := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
+	return len(argv) >= 3 && argv[1] == "daemon" && argv[2] == "run"
+}
+
 // procCmdline is a process's command line, its arguments joined by spaces; "" when unreadable.
 func procCmdline(pid int) string {
 	b, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))

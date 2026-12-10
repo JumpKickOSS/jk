@@ -37,8 +37,8 @@
 //	cacheprog  GOCACHEPROG over internal/cas, as a library (Server.Serve on any reader and writer)
 //	gograph    the exact-tier extractor
 //
-// cmd/jk-gocacheprog is the binary GOCACHEPROG names (Options.CacheProg, with ${pack} for the
-// directory it ships in), when the go command's cache goes through jk's CAS: opted in
+// `jk gocacheprog` (cacheprog.Main) is the program GOCACHEPROG names (Options.CacheProg, with
+// ${pack} for the directory jk ships in), when the go command's cache goes through jk's CAS: opted in
 // (Options.CacheThroughCAS, jkd's JK_GO_CACHEPROG=1); by default the go command keeps its own.
 // Actions write the go command's JSON streams to a declared report output (Exec.stdout/stderr)
 // and declare it in Action.reports, so jkd hands it to test/collect after the action ends, success

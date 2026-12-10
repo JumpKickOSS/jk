@@ -331,3 +331,25 @@ func overBudget(s proc.Snapshot) string {
 	}
 	return proc.FormatBytes(s.Overbooked) + " past it: " + strings.Join(why, "; ")
 }
+
+// Holds names the processes the pipeline keeps between jobs: running out-of-process pack hosts
+// and pooled workers. A daemon that stopped under them would stop them too, and the next build
+// would start each again (daemon.Config.Holds). Hosts in this process hold nothing.
+func (p *Pipeline) Holds() []string {
+	var r protocol.StatusResult
+	p.Status(&r)
+	var held []string
+	hosts := 0
+	for _, h := range r.Packs {
+		if h.PID != 0 {
+			hosts++
+		}
+	}
+	if hosts > 0 {
+		held = append(held, fmt.Sprintf("%d pack host(s) running", hosts))
+	}
+	if w := r.Workers; w != nil && w.Busy+w.Idle > 0 {
+		held = append(held, fmt.Sprintf("%d worker(s) running", w.Busy+w.Idle))
+	}
+	return held
+}

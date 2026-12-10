@@ -9,13 +9,13 @@ import (
 	"unicode/utf16"
 )
 
-// schtasks: a Task Scheduler task \JumpKick\jkd-<id> that runs jkd at the user's logon, defined by
+// schtasks: a Task Scheduler task \JumpKick\jkd-<id> that runs the daemon at the user's logon, defined by
 // the XML this package writes (jkd-<id>.xml under %LOCALAPPDATA%\JumpKick\services, also the mark
 // that it is installed) and registered with schtasks /Create /XML.
 //
 // RestartOnFailure restarts only a task that fails to start, not a process that dies once
-// running (a killed jkd stayed down, 158 s watched): the task's jkd runs with --supervise first,
-// so it starts the daemon as its child and starts it again whenever it ends other than
+// running (a killed jkd stayed down, 158 s watched): the task runs Spec.Supervise (jk daemon
+// supervise), which starts the daemon as its child and starts it again whenever it ends other than
 // successfully (Supervise); a stop asked through the daemon ends it successfully and the task with
 // it. The child is in a job object that dies with the supervisor, so /End stops both.
 // RestartOnFailure stays for a failed start (every minute, the shortest the scheduler takes, up to
@@ -134,8 +134,8 @@ func (schtasks) render(s Spec, name string) string {
 	line(1, `<Actions Context="Author">`)
 	line(2, "<Exec>")
 	line(3, "<Command>"+esc(winQuote(s.Exe))+"</Command>")
-	args := []string{SuperviseFlag}
-	for _, a := range s.Args {
+	var args []string
+	for _, a := range s.Supervise {
 		args = append(args, winQuote(a))
 	}
 	line(3, "<Arguments>"+esc(strings.Join(args, " "))+"</Arguments>")

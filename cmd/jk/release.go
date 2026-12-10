@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -78,13 +79,13 @@ func readRelease(manifest string) (releaseSettings, error) {
 // releaseTag is the tag a release carries: [release] tag with {version} replaced, else v<version>.
 func releaseTag(template, version string) string { return releasetree.Tag(template, version) }
 
-var plainVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
+var plainVersion = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`) })
 
 // nextVersion is the version declared after releasing released: segment goes up by one and the
 // segments below it reset to zero. A snapshot, a pre-release or a version that is not three
 // numbers is refused with the fix.
 func nextVersion(released, segment string) (string, error) {
-	m := plainVersion.FindStringSubmatch(released)
+	m := plainVersion().FindStringSubmatch(released)
 	if m == nil {
 		if base, ok := strings.CutSuffix(released, "-SNAPSHOT"); ok {
 			return "", fmt.Errorf("version `%s` is a snapshot; write `%s`", released, base)
@@ -113,7 +114,9 @@ func nextVersion(released, segment string) (string, error) {
 var (
 	ciFiles     = []string{".gitlab-ci.yml", ".woodpecker.yml", ".circleci/config.yml", "Jenkinsfile", "azure-pipelines.yml", "bitbucket-pipelines.yml", ".drone.yml"}
 	ciDirs      = []string{".github/workflows", ".forgejo/workflows", ".gitea/workflows", ".woodpecker", ".buildkite"}
-	publishLine = regexp.MustCompile("(?:^|[\\s;&|(\"'`:-])jk(?:\\s+-\\S+)*\\s+publish(?:\\s|$|[;&|)\"'`])")
+	publishLine = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile("(?:^|[\\s;&|(\"'`:-])jk(?:\\s+-\\S+)*\\s+publish(?:\\s|$|[;&|)\"'`])")
+	})
 )
 
 // ciRunsPublish says whether a CI file under root has a line that runs jk publish (a pipeline
@@ -144,7 +147,7 @@ func ciRunsPublish(root string) bool {
 			if strings.HasPrefix(l, "#") || strings.HasPrefix(l, "//") {
 				continue
 			}
-			if publishLine.MatchString(l) {
+			if publishLine().MatchString(l) {
 				return true
 			}
 		}

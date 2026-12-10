@@ -548,7 +548,7 @@ durable. Its state, and how long it lives:
 - **Trim, two levels.** After 5 s idle, `gc` (collect; G1 uncommits). After the settle time
   (30 s, the engine's `HeapTrim.SETTLE`) or under pressure, `drop` (memos of other workspaces,
   class-loader caches, Zinc stamps, then collect and trim the native heap).
-- **Idle-out.** 10 minutes for the runtime host (today's linger), 3 hours for jkd. The old engine
+- **Idle-out.** 10 minutes for the runtime host (today's linger), 3 hours for jkd (since 2026-12-10: ten minutes after jkd last held a client, a job, a host, a worker, a graph in memory or an HTTP request; `docs/plan.md`, Status). The old engine
   never exited and kept 330 MiB for it; jkd idles at 78 MiB. What made the idle-out expensive is
   the 7–10 s of planning on a fresh host, which the plan cache (5.4) takes off a no-op; an edit
   after an idle-out then pays only a fresh compiler (1.6 s measured for a body edit). With the

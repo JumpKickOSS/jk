@@ -51,7 +51,7 @@ func LoadPlugins(stateDir string) (*Plugins, error) {
 		}
 		last := strings.LastIndexByte(line, '"')
 		closes := strings.IndexByte(line[last+1:], ']') >= 0
-		for _, m := range quoted.FindAllStringSubmatch(line, -1) {
+		for _, m := range quoted().FindAllStringSubmatch(line, -1) {
 			p.entries = append(p.entries, strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(m[1]))
 		}
 		if closes {

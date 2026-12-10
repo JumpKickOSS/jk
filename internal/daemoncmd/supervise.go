@@ -1,4 +1,4 @@
-package main
+package daemoncmd
 
 import (
 	"context"
@@ -16,10 +16,10 @@ import (
 	"jumpkick.build/jk/internal/transport"
 )
 
-// supervise is `jkd --supervise <jkd arguments>`: the daemon runs as this process's child and is
-// started again whenever it ends other than successfully (service.Supervise). The child is in a
-// job object (proc), so it dies with this process: a service manager that ends the supervisor
-// ends the daemon too.
+// supervise is `jk daemon supervise <the arguments of jk daemon run>`: the daemon (jk daemon run)
+// runs as this process's child and is started again whenever it ends other than successfully
+// (service.Supervise). The child is in a job object (proc), so it dies with this process: a
+// service manager that ends the supervisor ends the daemon too.
 func supervise(args []string, stderr io.Writer) int {
 	exe, err := os.Executable()
 	if err != nil {
@@ -42,7 +42,7 @@ func supervise(args []string, stderr io.Writer) int {
 	say := func(line string) { fmt.Fprintln(stderr, line) }
 	fmt.Fprintf(stderr, "jkd: %s supervising %v (pid %d)\n", time.Now().Format(time.RFC3339), args, os.Getpid())
 	run := func(ctx context.Context) (bool, error) {
-		ex, err := proc.Run(ctx, proc.Spec{Argv: append([]string{exe}, args...), Label: "jkd", Stdout: say, Stderr: say,
+		ex, err := proc.Run(ctx, proc.Spec{Argv: append([]string{exe, transport.DaemonCommand, transport.DaemonRun}, args...), Label: "jkd", Stdout: say, Stderr: say,
 			StopGrace: 30 * time.Second})
 		if err != nil {
 			return false, err

@@ -8,7 +8,7 @@ each on a private home, with one command. The earlier repository is read, never 
     e2e/agentbench/run --system jkd  change-tasks --task commons-lang-rename-indexof --arm jk  # tier 2 cells
     e2e/agentbench/run --system jkd  --preflight                                  # no model: prepare + preflight
 
---system jkd builds this tree's jk, jkd and the test-only translator of the Java-only jk's manifests
+--system jkd builds this tree's jk (client and daemon) and the test-only translator of the Java-only jk's manifests
 (e2e/jktree/jktree-form) into the private base, puts them first on PATH, points JK_PACKS at packs/, and
 adapts the harness where it reads the Java-only jk's internals: every jk command the harness runs in a
 sandbox first puts the sandbox's manifests (the corpus is in the Java-only jk's format) into jkd's (the
@@ -103,7 +103,7 @@ def setup_jkd(base: Path) -> dict:
     bindir = base / "bin"
     bindir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, CGO_ENABLED="0")
-    for pkg, name in (("./cmd/jk", "jk"), ("./cmd/jkd", "jkd"), ("./e2e/jktree/jktree-form", "jktree-form")):
+    for pkg, name in (("./cmd/jk", "jk"), ("./e2e/jktree/jktree-form", "jktree-form")):
         subprocess.run(["go", "build", "-o", str(bindir / name), pkg], cwd=TREE, check=True, env=env)
     if not (TREE / "packs" / "java" / "lib").is_dir():
         raise SystemExit("packs/java/lib is missing: run packs/java/assemble.sh (or copy it) first")
@@ -166,7 +166,7 @@ def adapt_jkd(ct, base: Path) -> None:
 
     def build_id() -> str:
         h = hashlib.sha1()
-        for n in ("jk", "jkd"):
+        for n in ("jk",):
             st = (base / "bin" / n).stat()
             h.update(f"{n}:{st.st_size}:{st.st_mtime_ns}".encode())
         return "jkd-" + h.hexdigest()[:12]

@@ -282,7 +282,7 @@ type versionCache struct {
 	run func(exe string, env map[string]string) string
 }
 
-var versionWordRE = regexp.MustCompile(`\d+\.\d+\.\d+[0-9A-Za-z.+-]*`)
+var versionWordRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\d+\.\d+\.\d+[0-9A-Za-z.+-]*`) })
 
 func (c *versionCache) version(exe string, env map[string]string) string {
 	fi, err := os.Stat(exe)
@@ -300,7 +300,7 @@ func (c *versionCache) version(exe string, env map[string]string) string {
 	if run == nil {
 		run = runVersion
 	}
-	v = versionWordRE.FindString(run(exe, env))
+	v = versionWordRE().FindString(run(exe, env))
 	c.mu.Lock()
 	if c.seen == nil {
 		c.seen = map[string]string{}

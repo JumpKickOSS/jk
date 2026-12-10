@@ -29,7 +29,6 @@ type DaemonPaths struct {
 const (
 	EnvHome      = "JK_HOME"             // the jk home; default ~/.jk
 	EnvTransport = "JK_DAEMON_TRANSPORT" // "tcp" or "unix"; default unix except on Windows
-	EnvDaemonExe = "JK_DAEMON_EXE"       // the jkd executable Dial spawns
 )
 
 // DefaultHome is $JK_HOME, else ~/.jk (else .jk in the working directory when there is no home).

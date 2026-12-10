@@ -63,6 +63,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { <-lane }()
+	if s.opt.Activity != nil {
+		s.opt.Activity()
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, s.opt.MaxBodyBytes)
 	s.mux.ServeHTTP(w, r)
 }

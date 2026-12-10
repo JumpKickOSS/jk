@@ -442,8 +442,10 @@ class RssSampler(threading.Thread):
                 cwd = b""
             mine = self.run_dir in environ or cwd.startswith(self.run_dir)
             return ("jdtls" if b"jdt.ls" in line else head) if mine else None
-        if self.jk_home and self.jk_home in environ.split(b"\0") and head in ("jkd", "java", "jk"):
-            return "jk" if head != "jk" else None
+        parts = args.split(b"\0")
+        daemon = head == "jk" and parts[1:3] == [b"daemon", b"run"]  # jkd is jk's `daemon run`, not a client
+        if self.jk_home and self.jk_home in environ.split(b"\0") and (head == "java" or daemon):
+            return "jk"
         return None
 
     def run(self):

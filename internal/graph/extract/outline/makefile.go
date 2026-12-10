@@ -3,6 +3,7 @@ package outline
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/envconfig"
@@ -20,10 +21,12 @@ var makefileFormat = format{
 }
 
 var (
-	makeVar     = regexp.MustCompile(`^(?:(?:export|override|private)\s+)*([A-Za-z_][\w.-]*)\s*(?:\?=|:=|::=|\+=|!=|=)`)
-	makeTarget  = regexp.MustCompile(`^([^\s:#=][^:#=]*?)\s*::?(?:[^=]|$)`)
-	makeInclude = regexp.MustCompile(`^-?(?:include|sinclude)\s+(.+)$`)
-	makeRef     = regexp.MustCompile(`\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]`)
+	makeVar = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^(?:(?:export|override|private)\s+)*([A-Za-z_][\w.-]*)\s*(?:\?=|:=|::=|\+=|!=|=)`)
+	})
+	makeTarget  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^([^\s:#=][^:#=]*?)\s*::?(?:[^=]|$)`) })
+	makeInclude = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^-?(?:include|sinclude)\s+(.+)$`) })
+	makeRef     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]`) })
 )
 
 func makefile(d *doc) {
@@ -34,7 +37,7 @@ func makefile(d *doc) {
 			if !strings.Contains(l.text, "=") {
 				continue
 			}
-			if m := makeVar.FindStringSubmatch(l.text); m != nil {
+			if m := makeVar().FindStringSubmatch(l.text); m != nil {
 				set[m[1]] = true
 			}
 		}
@@ -49,7 +52,7 @@ func makefile(d *doc) {
 			holder = target
 		}
 		if strings.Contains(raw, "$(") || strings.Contains(raw, "${") {
-			for _, m := range makeRef.FindAllStringSubmatchIndex(raw, -1) {
+			for _, m := range makeRef().FindAllStringSubmatchIndex(raw, -1) {
 				if name := raw[m[2]:m[3]]; !set[name] && envconfig.IsEnvName(name) {
 					d.envMention(holder, name, l.line, m[2]+1)
 				}
@@ -62,20 +65,20 @@ func makefile(d *doc) {
 				sym := d.add(decl{parent: target, name: cmd, kind: graph.KindFunction, sub: "command", line: l.line, col: d.col(l.line, cmd, 0), end: l.end, sig: "run " + cmd})
 				d.shellFiles(sym, cmd, l.line)
 			}
-		case strings.Contains(l.text, "=") && makeVar.MatchString(l.text):
-			m := makeVar.FindStringSubmatchIndex(l.text)
+		case strings.Contains(l.text, "=") && makeVar().MatchString(l.text):
+			m := makeVar().FindStringSubmatchIndex(l.text)
 			name := l.text[m[2]:m[3]]
 			d.add(decl{name: name, kind: graph.KindVariable, sub: "variable", line: l.line, col: d.col(l.line, name, 0), end: l.end, sig: cutText(l.text, 100)})
 			target = ""
-		case strings.Contains(l.text, "include") && makeInclude.MatchString(l.text):
-			for _, f := range strings.Fields(makeInclude.FindStringSubmatch(l.text)[1]) {
+		case strings.Contains(l.text, "include") && makeInclude().MatchString(l.text):
+			for _, f := range strings.Fields(makeInclude().FindStringSubmatch(l.text)[1]) {
 				d.file("", f, l.line, d.col(l.line, f, 0))
 			}
 			target = ""
 		default:
 			var m []string
 			if strings.IndexByte(l.text, ':') > 0 {
-				m = makeTarget.FindStringSubmatch(l.text)
+				m = makeTarget().FindStringSubmatch(l.text)
 			}
 			if m == nil {
 				target = ""

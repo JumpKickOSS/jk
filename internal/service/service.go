@@ -52,11 +52,14 @@ const (
 // Spec is what a unit runs.
 type Spec struct {
 	Home string   // the jk home, absolute
-	Exe  string   // the jkd executable
-	Args []string // jkd's arguments
-	Env  []string // KEY=VALUE set for jkd (systemd and launchd; Task Scheduler has none)
-	Log  string   // where the manager sends jkd's stdout and stderr, when it takes a path
-	User string   // Windows: DOMAIN\user, the logon the task starts at ("" any)
+	Exe  string   // the jk executable
+	Args []string // Exe's arguments that run the daemon (jk daemon run …): systemd and launchd
+	// Supervise are Exe's arguments that run the daemon under a supervisor (jk daemon supervise
+	// …), for Task Scheduler, which restarts nothing that dies once started.
+	Supervise []string
+	Env       []string // KEY=VALUE set for the daemon (systemd and launchd; Task Scheduler has none)
+	Log       string   // where the manager sends the daemon's stdout and stderr, when it takes a path
+	User      string   // Windows: DOMAIN\user, the logon the task starts at ("" any)
 }
 
 // Command is one service-manager invocation. MayFail commands are allowed to fail (a bootout of

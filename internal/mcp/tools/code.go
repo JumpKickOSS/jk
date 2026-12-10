@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"jumpkick.build/jk/internal/graph"
@@ -83,7 +84,7 @@ func askOf(c *mcp.Call) graphask.Ask {
 		addr = strings.TrimSpace(c.Str("name"))
 	}
 	if p, ok := strings.CutPrefix(addr, "file:"); ok {
-		a.Files = []string{lineSuffix.ReplaceAllString(p, "")}
+		a.Files = []string{lineSuffix().ReplaceAllString(p, "")}
 	} else if p, _, _ := strings.Cut(addr, "#"); strings.Contains(p, "/") && path.Ext(p) != "" {
 		a.Files = []string{p}
 	} else if n := graphask.Name(addr); n != "" && !strings.Contains(addr, ",") {
@@ -132,7 +133,7 @@ func (s *Set) usagesTool() mcp.Tool {
 		}
 		text, cov := usagesText(v.Graph, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), tokenBudget(c))
 		if p, ok := strings.CutPrefix(address, "file:"); ok && v.Stale != nil {
-			if lead := v.Stale(lineSuffix.ReplaceAllString(p, "")); lead != "" {
+			if lead := v.Stale(lineSuffix().ReplaceAllString(p, "")); lead != "" {
 				text = withNewline(lead) + text
 			}
 		}
@@ -141,14 +142,14 @@ func (s *Set) usagesTool() mcp.Tool {
 }
 
 // lineSuffix is a trailing ":<line>" on a file address.
-var lineSuffix = regexp.MustCompile(`:\d+$`)
+var lineSuffix = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`:\d+$`) })
 
 // usagesText answers usages for address: a file's anchors, a kind's anchors,
 // everything that reaches it, or its uses; with the coverage it rests on (nil for a kind's
 // anchors).
 func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget int) (string, *graph.Coverage) {
 	if p, ok := strings.CutPrefix(address, "file:"); ok {
-		r := query.FileAnchors(g, lineSuffix.ReplaceAllString(p, ""))
+		r := query.FileAnchors(g, lineSuffix().ReplaceAllString(p, ""))
 		return r.Text(budget), &r.Coverage
 	}
 	if kind, glob, ok := strings.Cut(address, ":"); ok && graph.AnchorKinds[kind] && strings.ContainsAny(glob, "*?") {
@@ -380,7 +381,7 @@ func keepDecl(g *graph.Graph, d graph.Node, kinds, vis []string, ext, impl map[s
 // readMaxLines bounds the source one content view reads per symbol.
 const readMaxLines = 400
 
-var lineRange = regexp.MustCompile(`#line=(\d+)(?:,(\d+))?$`)
+var lineRange = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`#line=(\d+)(?:,(\d+))?$`) })
 
 func (s *Set) readTool() mcp.Tool {
 	spec := mcp.Spec{Name: "read", ReadOnly: true,
@@ -415,7 +416,7 @@ func (s *Set) readTool() mcp.Tool {
 
 // readFiles is the files a read of address shows, for the sha line its answer ends with.
 func readFiles(v GraphView, address string) []string {
-	if m := lineRange.FindStringSubmatch(address); m != nil {
+	if m := lineRange().FindStringSubmatch(address); m != nil {
 		address = strings.TrimSuffix(address, m[0])
 	}
 	if file := strings.TrimPrefix(address, "file:"); v.Graph.Has(graph.FileID(file)) {
@@ -436,7 +437,7 @@ func readFiles(v GraphView, address string) []string {
 func readText(v GraphView, address, view string, budget int) string {
 	g := v.Graph
 	from, to := 0, 0
-	if m := lineRange.FindStringSubmatch(address); m != nil {
+	if m := lineRange().FindStringSubmatch(address); m != nil {
 		address = strings.TrimSuffix(address, m[0])
 		from, _ = strconv.Atoi(m[1])
 		to = from
@@ -702,7 +703,9 @@ func sourceLines(root, rel string, from, to int) ([]string, error) {
 
 // identifier is a word of a question that may name a symbol: letters,
 // digits, '_', '.', '#', at least three long, with a letter.
-var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:[.#][A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?`)
+var identifier = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:[.#][A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?`)
+})
 
 func (s *Set) queryTool() mcp.Tool {
 	spec := mcp.Spec{Name: "query", ReadOnly: true,
@@ -749,7 +752,7 @@ func queryText(g *graph.Graph, search *query.Search, question string, aliases ma
 			seeds = append(seeds, n)
 		}
 	}
-	for _, w := range identifier.FindAllString(question, -1) {
+	for _, w := range identifier().FindAllString(question, -1) {
 		if !codeName(w) {
 			continue
 		}
@@ -949,7 +952,7 @@ func (s *Set) renameTool() mcp.Tool {
 		if err != nil {
 			return RefactorRequest{}, err
 		}
-		if also := c.Str("also"); also != "" && !alsoRE.MatchString(strings.ReplaceAll(also, " ", "")) {
+		if also := c.Str("also"); also != "" && !alsoRE().MatchString(strings.ReplaceAll(also, " ", "")) {
 			return RefactorRequest{}, mcp.InvalidParams("also takes ids (c1,c3), ranges (c2-c5), declared, inferred or all")
 		}
 		return RefactorRequest{Address: address, To: to, Also: c.Str("also"), Check: c.FlagOr("check", true)}, nil
@@ -957,7 +960,9 @@ func (s *Set) renameTool() mcp.Tool {
 }
 
 // alsoRE is rename's also: ids, ranges, or a class of uses.
-var alsoRE = regexp.MustCompile(`^(?:all|declared|inferred|(?:[a-z]\d+(?:-[a-z]?\d+)?)(?:,[a-z]\d+(?:-[a-z]?\d+)?)*)$`)
+var alsoRE = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:all|declared|inferred|(?:[a-z]\d+(?:-[a-z]?\d+)?)(?:,[a-z]\d+(?:-[a-z]?\d+)?)*)$`)
+})
 
 func (s *Set) deleteTool() mcp.Tool {
 	spec := mcp.Spec{Name: "delete",

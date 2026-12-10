@@ -4,7 +4,7 @@
 # in CI's daily run a day later. Everything is cross-built here (that machine needs no Go and
 # nothing is installed on it): one test binary per package, beside a copy of the working tree's
 # tracked files (so testdata and the files a test reads by relative path are where it looks), and
-# jk.exe, jkd.exe, jk-gocacheprog.exe and e2e.test.exe, which run with JK_E2E_BIN naming the
+# jk.exe and e2e.test.exe, which run with JK_E2E_BIN naming the
 # binaries (the harness then builds nothing). It all goes in one directory under the remote user's
 # temp directory, each lane runs in an ssh session of its own (see below), and the directory is
 # removed at the end, also on
@@ -118,7 +118,7 @@ if want units; then
   done
 fi
 if want e2e; then
-  go build -ldflags='-s -w' -o "$stage/bin/" ./cmd/jk ./cmd/jkd ./cmd/jk-gocacheprog || built=0
+  go build -ldflags='-s -w' -o "$stage/bin/" ./cmd/jk || built=0
   go test -c -ldflags='-s -w' -o "$stage/tree/e2e/e2e.test.exe" ./e2e || built=0
 fi
 unset GOOS GOARCH CGO_ENABLED

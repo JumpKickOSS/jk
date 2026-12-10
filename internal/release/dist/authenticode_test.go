@@ -93,7 +93,7 @@ func writeSite(t *testing.T, site, v string, epoch time.Time) {
 		release.ArchiveName(v, "linux", "amd64"): {{Path: "bin/jk", Data: []byte("elf"), Mode: 0o755}},
 		release.ArchiveName(v, "windows", "amd64"): {
 			{Path: "bin/jk.exe", Data: fakePE("jk"), Mode: 0o755},
-			{Path: "bin/jkd.exe", Data: fakePE("jkd"), Mode: 0o755},
+
 			{Path: "LICENSE", Data: []byte("apache"), Mode: 0o644},
 			{Path: "packs/p/bin/tool.exe", Data: fakePE("tool"), Mode: 0o755},
 		},
@@ -129,8 +129,8 @@ func TestSwapSigned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(exes) != 3 {
-		t.Fatalf("executables %v, want jk.exe, jkd.exe and the pack's tool.exe", exes)
+	if len(exes) != 2 {
+		t.Fatalf("executables %v, want jk.exe and the pack's tool.exe", exes)
 	}
 	// Missing one signed file: refused, nothing written.
 	for _, p := range exes {
@@ -154,7 +154,7 @@ func TestSwapSigned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(swapped, " ") != "windows-amd64/bin/jk.exe windows-amd64/bin/jkd.exe windows-amd64/packs/p/bin/tool.exe" {
+	if strings.Join(swapped, " ") != "windows-amd64/bin/jk.exe windows-amd64/packs/p/bin/tool.exe" {
 		t.Errorf("swapped %v", swapped)
 	}
 	if after, _ := os.ReadFile(filepath.Join(site, v, linux)); !bytes.Equal(after, linuxBefore) {

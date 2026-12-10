@@ -395,7 +395,7 @@ B=$S/homes/b; mkdir -p "$S/homes/b-user"
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/b-user JK_HOME=$B sh
 jkb() { HOME=$S/homes/b-user JK_HOME=$B JAVA_HOME=$JAVA_HOME "$B/bin/jk" "$@"; }
 [ "$(jkb --version)" = "jk $V" ] && ok "home B runs jk $V"
-for f in bin/jkd bin/jk-gocacheprog packs/java/pack.json packs/java/describe.json packs/java/payload.json; do
+for f in packs/java/pack.json packs/java/describe.json packs/java/payload.json; do
   [ -e "$B/$f" ] || fail "home B has no $f"
 done
 [ -e "$B/packs/java/lib" ] && fail "home B got the pack's jars from the platform archive"
@@ -461,7 +461,7 @@ HOME=$S/homes/c-user JK_HOME=$C JK_INSTALL_WITH=java pwsh -NoProfile -NonInterac
 [ "$(JK_HOME=$C "$C/bin/jk" --version)" = "jk $V" ] && ok "home C runs jk $V"
 [ -f "$C/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "home C has the Java pack, installed with jk (JK_INSTALL_WITH=java)"
 HOME=$S/homes/d-user JK_HOME=$D JK_INSTALL_PLATFORM=windows/amd64 pwsh -NoProfile -NonInteractive -File "$S/www/install.ps1"
-for f in jk.exe jkd.exe jk-gocacheprog.exe; do
+for f in jk.exe; do
   [ -e "$D/bin/$f" ] || fail "home D has no $f"
   tail -c 16 "$D/bin/$f" | grep -q FAKE-PKCS7-BLOB && ok "home D's $f is the swapped (signed) one"
 done

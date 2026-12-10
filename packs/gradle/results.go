@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/packs/jvmtool"
 	"jumpkick.build/jk/packsdk/junit"
@@ -18,10 +19,10 @@ const ReportJUnit = "junit"
 
 // methodCase is a JUnit Platform method's case name as Gradle writes it, "greets()": the case is
 // the method's name, as a selection names it (jk test -S Class#greets).
-var methodCase = regexp.MustCompile(`^([\p{L}_$][\p{L}\p{N}_$]*)\(\)$`)
+var methodCase = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^([\p{L}_$][\p{L}\p{N}_$]*)\(\)$`) })
 
 func caseName(n string) string {
-	if m := methodCase.FindStringSubmatch(n); m != nil {
+	if m := methodCase().FindStringSubmatch(n); m != nil {
 		return m[1]
 	}
 	return n

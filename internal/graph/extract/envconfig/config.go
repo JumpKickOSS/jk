@@ -3,6 +3,7 @@ package envconfig
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -14,19 +15,23 @@ var (
 	// boundConfigRE names the files whose keys a framework binds into the
 	// program by name (application*.yml, bootstrap-prod.properties, the
 	// convention relaxed binding uses): their keys are config anchors.
-	boundConfigRE  = regexp.MustCompile(`(?:^|/)(?:application|bootstrap)(?:-[\w.-]+)?\.(?:ya?ml|properties)$`)
-	placeholderRE  = regexp.MustCompile(`\$\{([A-Za-z0-9_.\-\[\]]+)(?::[^}]*)?\}`)
-	yamlKeyRE      = regexp.MustCompile(`^(\s*)(?:-\s+)?([^#\s'"][^:#]*?|'[^']*'|"[^"]*")\s*:(?:\s+(.*))?$`)
-	listItemRE     = regexp.MustCompile(`^\s*-\s+\S`)
-	envEntryRE     = regexp.MustCompile(`^\s*-\s+[A-Z_][A-Z0-9_]*\s*(?:=|$)`)
-	openAPIRE      = regexp.MustCompile(`(?m)^(?:openapi|swagger)\s*:`)
+	boundConfigRE = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?:^|/)(?:application|bootstrap)(?:-[\w.-]+)?\.(?:ya?ml|properties)$`)
+	})
+	placeholderRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\$\{([A-Za-z0-9_.\-\[\]]+)(?::[^}]*)?\}`) })
+	yamlKeyRE     = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^(\s*)(?:-\s+)?([^#\s'"][^:#]*?|'[^']*'|"[^"]*")\s*:(?:\s+(.*))?$`)
+	})
+	listItemRE     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*-\s+\S`) })
+	envEntryRE     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*-\s+[A-Z_][A-Z0-9_]*\s*(?:=|$)`) })
+	openAPIRE      = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^(?:openapi|swagger)\s*:`) })
 	httpMethods    = map[string]bool{"GET": true, "POST": true, "PUT": true, "DELETE": true, "PATCH": true, "HEAD": true, "OPTIONS": true, "TRACE": true}
-	leadingSpaceRE = regexp.MustCompile(`^\s*`)
+	leadingSpaceRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*`) })
 )
 
 // IsBoundConfig reports whether the file at p is one whose keys the program
 // binds by name: application*.{yml,yaml,properties} or bootstrap*.
-func IsBoundConfig(p string) bool { return boundConfigRE.MatchString(p) }
+func IsBoundConfig(p string) bool { return boundConfigRE().MatchString(p) }
 
 // yaml reads a YAML file. In a bound config file every leaf key is a config
 // anchor the file defines (by its dotted path), and a ${VAR} placeholder is a
@@ -40,7 +45,7 @@ func yaml(b *graph.Builder, lines []string) {
 	bound := IsBoundConfig(b.Path())
 	openAPI := false
 	for _, l := range lines {
-		if openAPIRE.MatchString(l) {
+		if openAPIRE().MatchString(l) {
 			openAPI = true
 			break
 		}
@@ -60,7 +65,7 @@ func yaml(b *graph.Builder, lines []string) {
 			indents, path = indents[:0], path[:0]
 			continue
 		}
-		if envEntryRE.MatchString(line) {
+		if envEntryRE().MatchString(line) {
 			// A compose environment list entry, - VAR=value: a variable set, never a key.
 			pop(strings.IndexByte(line, '-') + 2)
 			if !bound {
@@ -69,8 +74,8 @@ func yaml(b *graph.Builder, lines []string) {
 			values(b, line, n, 0, bound)
 			continue
 		}
-		m := yamlKeyRE.FindStringSubmatchIndex(line)
-		if m == nil && listItemRE.MatchString(line) {
+		m := yamlKeyRE().FindStringSubmatchIndex(line)
+		if m == nil && listItemRE().MatchString(line) {
 			// A scalar list entry belongs to the key above it.
 			pop(strings.IndexByte(line, '-') + 2)
 		}
@@ -118,7 +123,7 @@ func properties(b *graph.Builder, lines []string) {
 	keys := 0
 	for i := 0; i < len(lines); i++ {
 		start := i
-		lead := len(leadingSpaceRE.FindString(lines[i]))
+		lead := len(leadingSpaceRE().FindString(lines[i]))
 		logical := lines[i][lead:]
 		for endsWithContinuation(logical) && i+1 < len(lines) {
 			i++
@@ -160,7 +165,7 @@ func values(b *graph.Builder, value string, n, col0 int, bound bool) {
 	if col0 < 0 {
 		where = func(int, int) graph.Span { return graph.LineSpan(n) }
 	}
-	for _, p := range placeholderRE.FindAllStringSubmatchIndex(value, -1) {
+	for _, p := range placeholderRE().FindAllStringSubmatchIndex(value, -1) {
 		name := value[p[2]:p[3]]
 		if bound && IsEnvName(name) {
 			b.Anchor("", graph.AnchorEnv, name, graph.RelUses, graph.Declared, where(p[2], p[3]))

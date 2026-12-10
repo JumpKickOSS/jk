@@ -11,7 +11,7 @@ import (
 // InProcessPack is a pack hosted inside jkd. The pipeline treats it as any pack: it reaches jkd's
 // caches through pack/describe's cache offer, as packs on disk do, and the graph service gets its
 // fragments typed when its host can hand them over (FragmentExtractor), as any in-process host
-// may. cmd/jkd injects the ones jkd ships; the pipeline names none.
+// may. internal/daemoncmd injects the ones jkd ships; the pipeline names none.
 type InProcessPack struct {
 	// Descriptor is what its host answers pack/describe, as the pipeline needs it before any host
 	// runs: its claims, toolchain kinds and step kinds.

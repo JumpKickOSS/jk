@@ -112,7 +112,7 @@ func (r Request) Satisfied(ver string) bool {
 // Floor is the oldest Go toolchain the pack drives. Its build step runs go build -json and go
 // install -json, which Go 1.24 introduced (older go commands stop with "flag provided but not
 // defined: -json"); go test -json reports build failures as JSON events from 1.24 on, and
-// GOCACHEPROG (the jk-gocacheprog helper) is on by default from 1.24 (1.21 to 1.23 need
+// GOCACHEPROG (the jk gocacheprog helper) is on by default from 1.24 (1.21 to 1.23 need
 // GOEXPERIMENT=cacheprog). Everything else the pack relies on is older: go list -json=<fields>
 // (1.19), GOTOOLCHAIN=local and the toolchain line (1.21), go vet -json, go env -json. A go.mod's
 // go line is a minimum, so a module that says go 1.21 builds with any Go from Floor on; an install

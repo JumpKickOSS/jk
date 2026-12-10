@@ -1603,8 +1603,8 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		return nil, 0, err
 	}
 	sub := func(s string) string {
-		return execRef.ReplaceAllStringFunc(s, func(m string) string {
-			g := execRef.FindStringSubmatch(m)
+		return execRef().ReplaceAllStringFunc(s, func(m string) string {
+			g := execRef().FindStringSubmatch(m)
 			if pv, ok := platformVar(x.m.cfg.Platform, g[1]); ok && g[2] == "" {
 				return pv
 			}
@@ -1629,7 +1629,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	var argv []string
 	for _, a := range e.Argv {
-		if g := execRef.FindStringSubmatch(a); g != nil && g[0] == a && g[1] == "input" {
+		if g := execRef().FindStringSubmatch(a); g != nil && g[0] == a && g[1] == "input" {
 			argv = append(argv, p.inputPaths(g[2])...)
 			continue
 		}

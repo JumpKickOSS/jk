@@ -104,7 +104,7 @@ printf '== go test -race -short\n'
 # (pack hosts, workers, probes) paid it.
 export GORACE="${GORACE:-atexit_sleep_ms=0}"
 # The end-to-end package (not its helper packages) is not here: the race detector checks the test
-# binary only, and the jk, jkd and jk-gocacheprog it starts are built without it
+# binary only, and the jk it starts (client, daemon and cache program) is built without it
 # (e2e/harness_test.go's TestMain). It runs in the merge gate's suites stage and CI's e2e job.
 pkgs=$(go list ./... | grep -v '/e2e$') || { echo "go list failed" >&2; failed+=("go list"); }
 # -race needs cgo; a runner without a C compiler runs the tests without it, and says so.

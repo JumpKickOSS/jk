@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // jk's own secrets: the credentials jk reads for itself from the environment it is given, kept
@@ -29,10 +30,10 @@ const OwnPattern = "JK_REPO_.+_(TOKEN|USERNAME|USER|PASSWORD|PASSWD|PASSPHRASE|S
 	"|JK_GPG_PASSPHRASE" +
 	"|JK_CACHE_KEY_SEED|JK_CACHE_REMOTE_TOKEN|JK_RELEASE_SIGNING_KEY"
 
-var ownRE = regexp.MustCompile("(?i)^(?:" + OwnPattern + ")$")
+var ownRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile("(?i)^(?:" + OwnPattern + ")$") })
 
 // Own reports whether name is one of jk's own secrets (OwnPattern).
-func Own(name string) bool { return ownRE.MatchString(name) }
+func Own(name string) bool { return ownRE().MatchString(name) }
 
 // daemonOnly are the secrets no pack host, worker or job process ever needs: jkd (or jk's release
 // tooling) reads them for itself. A manifest may not ask for them either.

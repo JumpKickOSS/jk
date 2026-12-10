@@ -43,7 +43,7 @@ directory never changes once published (`publish.sh` refuses to overwrite one wi
 ### What an archive holds
 
 ```
-bin/jk, bin/jkd, bin/jk-gocacheprog         (.exe on Windows)
+bin/jk                                      (.exe on Windows): the client, the daemon and the Go cache helper
 LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
 packs/java/pack.json, describe.json, agents/, THIRD_PARTY_NOTICES.md, payload.json
 ```
@@ -70,7 +70,7 @@ Measured on 0.70.0 (2026-12-01, `jk-dist build` of all six platforms here):
 A Go-only user downloads 25–29 MB instead of 132–139 MB. A Java user downloads the same total as
 before, in two parts. A shipped pack must describe itself as the release's version
 (`dist.CheckPackVersion`: the Java pack's `PackHostMain.VERSION`), or the build fails. The
-dashboard's vendored assets add 21.7 MB to `jkd`.
+dashboard's vendored assets add 21.7 MB to `jk` (the daemon's part of it).
 
 **What the Java pack's jars need.** They are platform-independent (no native file in `lib/`,
 `plugins/` or `guards/`) and are built once, by the pack host's Java build (`packs/java/assemble.sh`
@@ -240,8 +240,8 @@ for `LATEST` and every GitHub release; it is enabled and has passed for 0.70.0 a
 
 `.github/workflows/ci.yml`. Every push and pull request runs two Linux jobs side by side, so a push
 is never held up by slow runners:
-- `checks`: `scripts/ci/checks.sh`: `go test -race -short` of every package but e2e (whose jk and
-  jkd are not race-built, so the detector would check only the test binary) with
+- `checks`: `scripts/ci/checks.sh`: `go test -race -short` of every package but e2e (whose jk is
+  not race-built, so the detector would check only the test binary) with
   `GORACE=atexit_sleep_ms=0` (a race-built helper otherwise sleeps a second at exit), and beside it
   gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse and
   the dashboard's node suites (`web/test`).
@@ -333,7 +333,7 @@ measured rows and the failing ones (`-measured`). `gate.sh --tier batch` is the 
 `--rerun`, and `perf` (`selfhost-perf.sh`) alone at the end in place of `selfhost`. The `windows`
 lane (`scripts/ci/remote-windows.sh`) runs Windows' tests before a merge rather than in the daily
 run: everything is cross-built here (`go test -c` for the packages with Windows code or path
-handling, and every pack's; `jk.exe`, `jkd.exe`, `jk-gocacheprog.exe` and `e2e.test.exe`, which `JK_E2E_BIN` points at
+handling, and every pack's; `jk.exe` and `e2e.test.exe`, which `JK_E2E_BIN` points at
 so the harness builds nothing and needs no Go), packed with the working tree's tracked files (the
 Java tree aside, but its templates), copied over ssh to a directory of the run's own under the
 remote user's temp directory, run there in one session with every home, user directory and temp
@@ -414,7 +414,7 @@ Under the jk home:
 <home>/versions/<v>/            each installed version, unpacked
 <home>/versions/current         the version <home>/bin holds
 <home>/versions/previous        the one jk self rollback returns to
-<home>/bin/jk, jkd, …           copies of current's executables
+<home>/bin/jk                   a copy of current's executable
 <home>/packs/                   current's packs
 ```
 
@@ -444,9 +444,9 @@ certificate. The identity is reachable only from GitHub Actions: GitHub OIDC to 
 Certificate Profile Signer on `public-trust` (jk-java's `docs/contributors/releases.md`).
 
 `release.yml`'s `authenticode` job runs on `windows-2022` in the `artifact-signing` environment with
-`id-token: write`, and checks out nothing: it signs the six executables the build job took out
-of the Windows archives (`jk-dist windows-exes`: `jk.exe`, `jkd.exe` and `jk-gocacheprog.exe`, for amd64
-and arm64), reads each back with
+`id-token: write`, and checks out nothing: it signs the executables the build job took out
+of the Windows archives (`jk-dist windows-exes`: `jk.exe` for amd64 and arm64, and any a pack
+ships), reads each back with
 `Get-AuthenticodeSignature` (Valid, signer CN Bryan Sant, a timestamp; anything else fails the
 release) and runs the signed `jk.exe --version`. The publish job puts them back with
 `jk-dist swap-signed`, which rebuilds each zip with every other entry as it was and refuses a signed

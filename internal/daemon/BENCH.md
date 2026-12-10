@@ -3,7 +3,8 @@
 Measured 2026-11-26 by `JKD_MEASURE=1 go test -run TestMeasure -v ./cmd/jkd/` (the test builds
 `jkd` without `-race`, spawns it through `transport.Dial` the way `jk` will, and reads
 `/proc/<pid>/status`). Linux 7.3 (Fedora 45), AMD Ryzen 9 7900X (24 threads), 30 GiB, Go 1.27.3,
-Unix socket transport, homes on `/var/tmp`.
+Unix socket transport, homes on `/var/tmp`. The test is now `./internal/daemoncmd/`, building `jk`
+(whose `daemon run` the spawn starts).
 
 | What | n | min | p50 | p90 | p99 | max |
 |---|---|---|---|---|---|---|

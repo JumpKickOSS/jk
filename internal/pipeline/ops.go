@@ -206,6 +206,8 @@ var storageWhat = map[string]string{
 	"cache/packages": "package files laid down for builds",
 	"cache/packs":    "the packs' own caches",
 	"cache/go":       "the go command's cache index",
+	"cache/plan":     "planning answers kept across daemons",
+	"cache/digests":  "file digests kept across daemons",
 	"toolchains":     "toolchains jk installed",
 	"journal":        "run history, transcripts and results",
 	"graph":          "the code graph's snapshots",
@@ -315,6 +317,9 @@ func maintainNotes(rep MaintainReport) []string {
 	}
 	if rep.Outputs > 0 {
 		notes = append(notes, fmt.Sprintf("removed %d output trees of repositories that are gone", rep.Outputs))
+	}
+	if rep.Kept > 0 {
+		notes = append(notes, fmt.Sprintf("removed %d plan cache and digest files", rep.Kept))
 	}
 	if rep.GoTrimmed > 0 {
 		notes = append(notes, fmt.Sprintf("trimmed %d go cache entries", rep.GoTrimmed))

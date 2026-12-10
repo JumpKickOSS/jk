@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // HookOptions is what jk agent-hook was installed with.
@@ -24,10 +25,12 @@ type HookOptions struct {
 var searchers = []string{"grep", "egrep", "fgrep", "rg", "ag", "ack"}
 
 var (
-	segments   = regexp.MustCompile(`&&|\|\||[;&|\n]`)
-	assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-	symbolLike = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*$`)
-	codeShaped = regexp.MustCompile(`[a-z0-9][A-Z]|^[A-Z][a-z]|\.`)
+	segments   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`&&|\|\||[;&|\n]`) })
+	assignment = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`) })
+	symbolLike = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*$`)
+	})
+	codeShaped = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[a-z0-9][A-Z]|^[A-Z][a-z]|\.`) })
 )
 
 // verdict is what the hook says about one call: a program to turn back, or a symbol to nudge
@@ -128,9 +131,9 @@ func copilotCall(input []byte) (call, bool) {
 }
 
 func bash(command string, o HookOptions) verdict {
-	for _, seg := range segments.Split(command, -1) {
+	for _, seg := range segments().Split(command, -1) {
 		words := strings.Fields(seg)
-		for len(words) > 0 && assignment.MatchString(words[0]) {
+		for len(words) > 0 && assignment().MatchString(words[0]) {
 			words = words[1:]
 		}
 		if len(words) == 0 {
@@ -173,7 +176,7 @@ func symbol(pattern string) string {
 	s := strings.ReplaceAll(pattern, `\b`, "")
 	s = strings.TrimSuffix(strings.TrimSuffix(s, `\(`), "(")
 	s = strings.TrimSpace(s)
-	if !symbolLike.MatchString(s) || !codeShaped.MatchString(s) {
+	if !symbolLike().MatchString(s) || !codeShaped().MatchString(s) {
 		return ""
 	}
 	return s

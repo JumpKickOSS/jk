@@ -100,12 +100,24 @@ host through an interface that phase 2b deletes. It is named temporary and has a
 | Piece | What | Written in | Lifetime |
 |---|---|---|---|
 | `jk`, `jkx` | The one front door for every language: CLI, TUI, JSONL, the stdio MCP relay | Go | per command |
-| `jkd` | The daemon: everything no language owns | Go | resident |
+| `jkd` | The daemon (`jk daemon run`): everything no language owns | Go | while it has a client, a job, a host, a worker, a graph in memory or an HTTP request open, and ten minutes more |
 | **Pack** | Everything one language owns: a descriptor, a host, workers | — | — |
 | **Pack host** | The pack's resident brain: reads its manifest tables, resolves, plans, computes keys, extracts graph facts. Started on first use, so a Go-only repository never starts a JVM. | the language's runtime (JVM, CLR, Node), or Go inside `jkd` for Go and possibly TypeScript | resident while used |
 | **Worker** | Runs actions: compile, test, package | the language's runtime | pooled |
 
-`jk` and `jkd` are one Go module and can be one multi-call binary (as `jkx` is today).
+The processes of a Java build today: the client, the daemon, and one JVM (`jk-java`), which is the
+pack's host and serves its compile and test-driving pools on its own threads (`servedBy: "host"`;
+`docs/design/runtime-hosts.md`, option B); test JVMs are user code and stay apart. The Java-only jk
+had the client, an engine JVM and a compiler JVM, with a `.kts` host and a formatter JVM beside
+them. A host and separate workers (`JK_PACK_JAVA_ONE_HOST=0`) is kept for measuring. The daemon is
+not there to stay warm (it starts in tens of milliseconds and plans from what the last one kept on
+disk): it is the one owner of the runtimes' processes, of the scheduler's slots and the memory
+budget across clients, of jobs that outlive their client, and of the HTTP and MCP surfaces.
+
+`jk` and `jkd` are one Go module and one executable, `jk`: the daemon is its `jk daemon run` role
+(what a client spawns by its own path and a service manager runs), the Go pack's `GOCACHEPROG`
+helper its `jk gocacheprog` role, taken by explicit arguments first thing in `main`, not by the
+program's name (`jkx`, the name-taken role, is the client's own).
 
 **`jkd` owns:** sockets and the job model; workspace and member discovery; the action DAG across
 members of any language and its scheduler; process launch, leases, containment and memory
@@ -297,6 +309,35 @@ Phases 1 and the Java-side half of 2b (reshaping the engine into plan / resolve 
 pack contract) can run at the same time. Phases 3 and 4 can run at the same time after 2b.
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
+
+**The daemon stays while it holds something (2026-12-10).** jkd's idle-out is ten minutes (three
+hours before), counted from when it last had a client, a job, an HTTP request, or anything in hand
+that a successor could not read back from disk (`daemon.Config.Holds`): a pack host or pooled
+worker running (`Pipeline.Holds`), a graph in memory or being built, an HTTP request or event
+stream open (`Front.Holds`). A countdown that ends with something held starts over; a request on
+the HTTP surface starts it over too (`Daemon.Touch`), which a connection on the socket already did.
+Hosts and workers idle out by themselves (ten minutes for `jk-java`) and graphs unload after two
+minutes without a question, so a machine left alone has no jk process 10 to 20 minutes after its
+last command. A service's daemon still runs with `--idle-timeout 0`. `jk mcp` finds or starts a
+daemon again and renews its session when the one it knew is gone. Test:
+`TestIdleExitWaitsForWhatIsHeld`. Not measured: the wall of a first command after such an exit on
+jk's own Java tree.
+
+**One executable (2026-12-10).** `cmd/jk` is the only command built and shipped: `cmd/jkd` moved
+to `internal/daemoncmd` and `cmd/jk-gocacheprog` to `internal/gopack/cacheprog`, and `main` hands
+`jk daemon run` (the daemon, in the foreground; `--foreground` and jkd's detached mode are gone),
+`jk daemon supervise` (the Windows task), `jk daemon graph-parse` and `jk gocacheprog` to them by
+their exact words before the client's terminal bootstrap. A client spawns its own executable, links
+resolved, with `daemon run --home <home>`; `JK_DAEMON_EXE` is gone. Measured on Linux (release
+flags, interleaved, load 6–8): the shipped bytes 72.0 MB (jk 10.5, jkd 58.4, jk-gocacheprog 3.1) →
+60.9 MB. The client now links what the daemon does and ran its package initialisers
+(`GODEBUG=inittrace=1`: 0.9 → 4.0 ms; `jk --version` 2.1 → 5.5 ms); the package-level regular
+expressions, the graph's empty graph and its CRC tables are now built on first use
+(`sync.OnceValue`), which leaves 1.8 ms, about 1.5 of it tree-sitter's grammar runtime,
+`encoding/gob` and `go/types`. With that, against the three executables (medians of 30, of 15 for
+the last): `jk --version` 2.7 → 4.1 ms, the warm no-op `jk build` 7.0 → 9.1 ms, the no-op from no
+daemon 43.2 → 42.5 ms. Not done: the two `VersionJar` patterns (`jvmtool.Spec`), and anything
+about the third-party initialisers.
 
 **The merge tier runs what a change reaches, branch `gate-affected` (2026-12-09).**
 `scripts/ci/affected.sh` maps a change's paths to the gate's stages (unknown path, `go.mod` or the
@@ -977,7 +1018,7 @@ never), jobs wait at a machine gate while pressure is critical or available memo
 the host (at least 512 MiB), shedding idle processes first and starting anyway after two minutes,
 and leases overbook only with free host memory and normal pressure, charged at a worker's sampled
 RSS. A job's `--offline` now reaches `deps/resolve` (it never did), and a spawned jkd, its
-hosts and workers keep the proxy variables. Not done: the cache is in memory (a restarted jkd plans through the host once); inputs the
+hosts and workers keep the proxy variables. Not done: inputs the
 Java declaration misses (a plugin descriptor under the root's `plugins/` or a `jk.toml` above a
 member: a changed member/read is caught only when another miss replays to the host; extra sources
 outside a member are covered because they arrive as digest inputs; `$JK_STORE_DIR` set away from
@@ -1969,13 +2010,13 @@ its uses, and the planner and tools host as one program.
 -json`, the toolchain from `go.mod`, `jk run` (a main package linked for this machine and started by
 the client; `-m <dir>` picks one of several), and exact graph facts through one cached
 `gograph.Member` per member, run in jkd's process with the build's `GOCACHEPROG` and handed to the
-graph service as typed fragments (no JSON on that path). The pack is injected by `cmd/jkd`
+graph service as typed fragments (no JSON on that path). The pack is injected by the daemon (`internal/daemoncmd`)
 (`pipeline.Config.InProcess`); the pipeline names no pack, every pack is offered the same caches in
 `pack/describe` (its own `<home>/cache/packs/<pack>` and the CAS root), the Go pack builds its
 `GOCACHEPROG` line from that, and typed fragments go through an interface any in-process host may
 implement. An on-disk pack with a built-in pack's id is refused at start. `jk build` builds this
 repository; Java and Go members build in one DAG (`TestMixedWorkspace`, a fixture). Not done: the
-gate on jk's own repository; `cmd/jk-gocacheprog` still lives under `cmd/`. The exact pass uses the
+gate on jk's own repository. The `GOCACHEPROG` helper is `jk gocacheprog` (`internal/gopack/cacheprog`). The exact pass uses the
 go binary of the member's last plan (before one, an install satisfying its `go.mod`), and runs in
 the asker's environment (below), so it shares the build's cache when the asker's go settings are the
 build's. Since branch `gorows` (JK-GHKWG, 2026-12-01) the go command keeps its own cache by default
@@ -1998,10 +2039,42 @@ five scoreboard rows the no-op build is 0.01 s (helm's `go build ./...` 3.7 s), 
 noise of the go command's (`e2e/BENCH.md`, "Branch `gorows`", with the second-run cells after the
 replay was made sound).
 
+**A new daemon as warm as the last** (2026-12-10; `internal/pack/keep.go`, `digestkeep.go`,
+`internal/pipeline/bindkeep.go`). Done: the state that made a long-lived jkd faster than a fresh one
+is kept under the home, so a daemon started after another (an idle-out, `jk daemon stop`, a crash)
+plans and checks as the one before would have. The plan cache is one file per workspace and output
+root under `<home>/cache/plan` (its entries with their stamps, and the descriptor each pack's host
+process last gave, under a key of that process's identity, what `pack/describe` told it and the
+stamps of the pack's files); the digest memo is one file per workspace under `<home>/cache/digests`
+and one for the paths outside every workspace; the binder's memo is `<home>/cache/plan/bindings`,
+each binding with a digest of the installs of its kind it was chosen among. A file is read whole,
+once per daemon, when its workspace first plans (the bindings at the first bind); it starts with a
+word naming its kind and the SHA-256 of the rest, and its header names the daemon (the binary's
+path and file stamp, so two development builds of 0.0.0-dev differ; the version, the platform, a
+digest of the environment hosts start in) and the workspace: anything else, cut short or damaged is
+ignored and written again. An entry read back is trusted as far as one in memory: stamps checked
+before every reuse, under the racy window its device had when it was written (a set stamped too
+close to a write stays racy and is read again by content), a digest kept only when it was hashed
+outside its window; a binding only while its kind's installs are the same and its home exists (an
+install added while no daemon ran binds again, which the daemon's own memo does only after an
+install through jk). A planning answer that holds the value of a secret of the request's
+environment (a name that reads as a credential, one of jk's own, or one a `.env` declares; Java's
+`planEnv` is `*`) stays in memory only. Writes are behind the builds: 2 s after the last change, and
+at the drain, through a temporary file renamed over the old (owner only, not synced: a `kill -9`
+loses at most the last changes). On `javatrio` a no-op right after `jk daemon stop` takes 24 ms
+(median of 10, the daemon's start included) against 526 ms before, which started the Java host to
+describe and bind; warm no-op 9 ms either way; 80 KiB kept. On the Go `tiny` fixture 41 ms against
+49 ms, and the no-op hashes no file again (7 before; `TestGoNoOpAfterRestartReadsNothingAgain`).
+`TestJavaPlanCacheAfterRestart` proves no host starts and a body edit builds; `internal/pack`'s
+`TestPlanCacheKeptAcrossDaemons` and `TestDigestMemoKeptAcrossDaemons`, `internal/pipeline`'s
+`TestBindingsKeptAcrossDaemons`. Not kept: the Go pack's go list cache, the toolchain service's
+host-home memo (discovery answers it from its own disk cache), the probed racy windows; the load on
+jk's own Java tree is not measured.
+
 **Cache keys and environments** (review C1, C3, C5–C8, 2026-11-27; `e2e/keys_test.go`). Done: one
 stat stamp (`internal/fstamp`: size, modification and change times, device and inode; volume
 serial, file index and ChangeTime on Windows, run there) behind every cache of file facts (the
-action digest memo, now bounded; the workspace fingerprint; go list's cache; the exact pass; the
+action digest memo, now bounded and kept across daemons; the workspace fingerprint; go list's cache; the exact pass; the
 graph walk; the lock memo; toolchain inspection), so a same-size edit with the old mtime put back
 is seen (it gave a stale `jk run` before). File inputs are checked again after a run and before the
 store; one that moved is not stored under the old key (warning `core:input-changed`). `jk` sends
@@ -2241,7 +2314,10 @@ survives crashes"). Done, each with a test that failed before:
   days or 20,000, heavy outputs 12 h and 2 GiB) within a 4 GiB budget (8 GiB under CI,
   `JK_MAX_CACHE_SIZE_GB`), the gocacheprog index after Go's own 5 days unused, laid-down package
   files after 30 days; blobs either of those still names are kept and not charged to the budget;
-  the graph service keeps sweeping its own. A job that arrives makes the pass yield (after three
+  the graph service keeps sweeping its own. The plan cache and digest files (`cache/plan`,
+  `cache/digests`) go after 30 days unwritten, then the oldest past 256 MiB each, and a write's
+  temporary file after an hour; `jk cache usage` lists them and `jk cache nuke` takes them with the
+  rest. A job that arrives makes the pass yield (after three
   yields one runs through). Not bounded: `target/.state`, `cache/packs`, the toolchain store (`toolchain.Service.GC`
   has no caller), the small-volume clamp of the Java engine's budget.
 - *Torn files.* Settled journal records, `jk-lock.toml` and toolchain trees are synced before they
@@ -2601,7 +2677,7 @@ measured), the catalog model and its mapping onto the existing `table:`/`column:
 and live mode, the agent tools, and the plan in eight steps.
 
 **Phase 5 — Node as a pack.** First slice built (branch `nodefront`, 2026-11-29): `packs/node`, a
-pack at delegate depth hosted in jkd (`cmd/jkd/packs.go`, as the Go pack): `package.json` marks a
+pack at delegate depth hosted in jkd (`internal/daemoncmd/packs.go`, as the Go pack): `package.json` marks a
 member (zero-config, no `jk.toml` needed), `[node] version`, `.nvmrc`, `.node-version` or
 `engines.node` is the request, served from discovery (nvm, fnm, Volta, mise, asdf, nodenv,
 Homebrew, PATH) or installed by jkd's toolchain service from the catalog the pack translates from
@@ -3886,7 +3962,8 @@ them with a test-only package, `e2e/jktree` (command `e2e/jktree/jktree-form`), 
 ## 10. Open, with defaults (none blocks phase 0)
 
 1. **Names.** `jkd` for the daemon, "pack" / "pack host" / "worker" for the rest. Default: adopt.
-2. **One binary or two.** Default: one multi-call binary for `jk`, `jkx`, `jkd`.
+2. **One binary or two.** Decided (2026-12-10): one executable, `jk`; the daemon and the Go cache
+   helper are roles it takes by its arguments (`jk daemon run`, `jk gocacheprog`).
 3. **The IntelliJ and VS Code clients.** Default: both move to the client contract (VS Code over
    HTTP + SSE, generated types) in phase 1.
 4. **Dojo.** Its records should take the phase 0 neutral header before Stage 1 stores anything.

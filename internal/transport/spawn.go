@@ -8,39 +8,46 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"jumpkick.build/jk/internal/minenv"
 )
 
-// DaemonExe is the jkd executable Dial spawns: explicit, else $JK_DAEMON_EXE, else jkd beside the
-// running executable.
+// The daemon's own roles of the jk executable, the words of `jk daemon <role>` that cmd/jk hands
+// to the daemon (internal/daemoncmd) before anything of the client runs.
+const (
+	DaemonCommand    = "daemon"      // the verb group
+	DaemonRun        = "run"         // the daemon, in the foreground of its process
+	DaemonSupervise  = "supervise"   // the daemon as a child, started again when it fails
+	DaemonGraphParse = "graph-parse" // the graph service's parse helper
+)
+
+// DaemonExe is the executable Dial spawns the daemon with: explicit, else the running one, links
+// resolved (a package manager's bin/jk is a link into the release it installed).
 func DaemonExe(explicit string) (string, error) {
 	if explicit != "" {
 		return explicit, nil
 	}
-	if e := os.Getenv(EnvDaemonExe); e != "" {
-		return e, nil
-	}
 	self, err := os.Executable()
 	if err != nil {
-		return "", fmt.Errorf("transport: locating jkd: %w", err)
+		return "", fmt.Errorf("transport: locating jk: %w", err)
 	}
 	if r, err := filepath.EvalSymlinks(self); err == nil {
 		self = r
 	}
-	name := "jkd"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return filepath.Join(filepath.Dir(self), name), nil
+	return self, nil
 }
 
-// DaemonArgs are the arguments a client starts jkd with for the home: the daemon itself, in the
-// foreground of its process (a service manager runs it the same way).
+// DaemonArgs are the arguments of DaemonExe that run the daemon for the home: `jk daemon run`, in
+// the foreground of its process (a service manager runs it the same way).
 func DaemonArgs(home string) []string {
-	return []string{"--home", Paths(home).Home, "--foreground"}
+	return []string{DaemonCommand, DaemonRun, "--home", Paths(home).Home}
+}
+
+// SuperviseArgs are DaemonArgs with the daemon under a supervisor (`jk daemon supervise`), for a
+// service manager that restarts nothing by itself.
+func SuperviseArgs(home string) []string {
+	return []string{DaemonCommand, DaemonSupervise, "--home", Paths(home).Home}
 }
 
 // DaemonEnv is the environment a client starts jkd with, from the client's own: the minimal one

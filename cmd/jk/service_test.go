@@ -49,14 +49,14 @@ func withFakeManager(t *testing.T, h *harness) *fakeManager {
 	t.Helper()
 	f := &fakeManager{state: "inactive", dir: t.TempDir()}
 	h.c.services = f.manager
-	jkd := filepath.Join(t.TempDir(), "jk tools", "jkd")
-	if err := os.MkdirAll(filepath.Dir(jkd), 0o755); err != nil {
+	jk := filepath.Join(t.TempDir(), "jk tools", "jk")
+	if err := os.MkdirAll(filepath.Dir(jk), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(jkd, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(jk, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("JK_DAEMON_EXE", jkd)
+	h.c.daemonExe = jk
 	return f
 }
 
@@ -77,11 +77,10 @@ func TestInstallService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jkd := os.Getenv("JK_DAEMON_EXE")
 	// systemd's quoting doubles a backslash (a Windows path, when this runs there).
 	sd := func(s string) string { return strings.ReplaceAll(s, `\`, `\\`) }
 	for _, want := range []string{
-		`ExecStart="` + sd(jkd) + `" "--home" "` + sd(h.c.homeDir) + `" "--foreground" "--idle-timeout" "0"`,
+		`ExecStart="` + sd(h.c.daemonExe) + `" "daemon" "run" "--home" "` + sd(h.c.homeDir) + `" "--idle-timeout" "0"`,
 		`Environment="JK_HOME=` + sd(h.c.homeDir) + `"`,
 		`Environment="JK_PACKS=/packs"`,
 		"Restart=on-failure",

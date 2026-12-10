@@ -624,7 +624,7 @@ func TestPlanCacheSettlesRacyInputs(t *testing.T) {
 		}
 	}
 	pm, taken := memo()
-	pm.put("k", []byte("{}"), stamp(), time.Now())
+	pm.put("k", []byte("{}"), stamp(), time.Now(), false)
 	settles := taken()
 	if len(settles) != 1 {
 		t.Fatalf("%d settles due, want 1", len(settles))
@@ -654,7 +654,7 @@ func TestPlanCacheSettlesRacyInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	pm2, taken2 := memo()
-	pm2.put("k", []byte("{}"), stamp(), time.Now())
+	pm2.put("k", []byte("{}"), stamp(), time.Now(), false)
 	if err := os.WriteFile(f, []byte("y"), 0o644); err != nil {
 		t.Fatal(err)
 	}

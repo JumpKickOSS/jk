@@ -126,7 +126,7 @@ func planFixtureEnv(t *testing.T, verb string, req *protocol.BuildRequest, table
 	t.Helper()
 	r, mod := newReplay(t)
 	r.env = goenv
-	p := New(Options{Runner: r, CacheProg: "${pack}/jk-gocacheprog -dir /c", Installs: fakeInstalls})
+	p := New(Options{Runner: r, CacheProg: "${pack}/jk gocacheprog -dir /c", Installs: fakeInstalls})
 	ctx := context.Background()
 	if _, err := p.describe(ctx, protocol.DescribeParams{JkdVersion: "1", Platform: linuxAmd64}); err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestPlanActions(t *testing.T) {
 	if len(build.Reports) != 1 || build.Reports[0] != (protocol.Report{Output: "log", Format: FormatBuildJSON}) {
 		t.Errorf("build reports %+v", build.Reports)
 	}
-	if e := build.Run.Exec.Env; e["GOTOOLCHAIN"] != "local" || e["GOCACHEPROG"] != "${pack}/jk-gocacheprog -dir /c" {
+	if e := build.Run.Exec.Env; e["GOTOOLCHAIN"] != "local" || e["GOCACHEPROG"] != "${pack}/jk gocacheprog -dir /c" {
 		t.Errorf("build env %v", e)
 	}
 	if build.Toolchain != tok || build.Target == nil || *build.Target != linuxAmd64 || build.Key.Version != KeyVersion || len(build.Key.Material) != 2 || build.Key.Material[0].Name != "tags" || build.Key.Material[1].Name != "goenv" {

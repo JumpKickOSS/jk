@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"unsafe"
 )
@@ -55,7 +56,7 @@ const (
 	edgeWords      = int(unsafe.Sizeof(edgeRec{}) / 4)
 )
 
-var castagnoli = crc32.MakeTable(crc32.Castagnoli)
+var castagnoli = sync.OnceValue(func() *crc32.Table { return crc32.MakeTable(crc32.Castagnoli) })
 
 var littleEndian = func() bool {
 	x := uint16(1)
@@ -65,7 +66,7 @@ var littleEndian = func() bool {
 // WriteSnapshot writes g to w.
 func WriteSnapshot(w io.Writer, g *Graph) error {
 	g = g.materialize()
-	h := crc32.New(castagnoli)
+	h := crc32.New(castagnoli())
 	bw := bufio.NewWriterSize(io.MultiWriter(w, h), 1<<16)
 	sw := snapWriter{w: bw}
 	sw.raw([]byte(snapshotMagic))
@@ -312,12 +313,12 @@ func (p *pacer) read(n int) {
 // checksum is the Castagnoli CRC of b, read dropBytes at a time.
 func (p *pacer) checksum(b []byte) uint32 {
 	if p == nil {
-		return crc32.Checksum(b, castagnoli)
+		return crc32.Checksum(b, castagnoli())
 	}
 	var sum uint32
 	for len(b) > 0 {
 		k := min(len(b), dropBytes)
-		sum = crc32.Update(sum, castagnoli, b[:k])
+		sum = crc32.Update(sum, castagnoli(), b[:k])
 		b = b[k:]
 		p.read(k)
 	}

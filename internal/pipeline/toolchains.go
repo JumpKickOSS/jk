@@ -221,6 +221,7 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 					// The plan runs the stage: the jobs after bind it too.
 					b.p.mu.Lock()
 					delete(b.p.unbound, b.memoKey(ctx, h, r, nil, true))
+					b.p.bindingsChangedLocked()
 					b.p.mu.Unlock()
 				}
 			}
@@ -268,6 +269,7 @@ var errStagedUnbound = errors.New("nothing installed satisfies it")
 // their plan cache. A binding made with the download allowed counts (its install is on disk).
 func (b *binder) bindInstalled(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest) (protocol.BoundToolchain, error) {
 	p := b.p
+	p.loadBindings(ctx)
 	online := b.memoKey(ctx, h, r, nil, false)
 	key := b.memoKey(ctx, h, r, nil, true)
 	p.mu.Lock()
@@ -286,6 +288,7 @@ func (b *binder) bindInstalled(ctx context.Context, h *pack.Host, r protocol.Too
 		p.mu.Lock()
 		p.unbound[key] = installs
 		p.mu.Unlock()
+		p.keepBinding(ctx, key, jobHints(ctx))
 	}
 	return bt, err
 }
@@ -304,6 +307,7 @@ func (b *binder) memoKey(ctx context.Context, h *pack.Host, r protocol.Toolchain
 
 func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin, offline bool) (protocol.BoundToolchain, error) {
 	p := b.p
+	p.loadBindings(ctx)
 	hints := jobHints(ctx)
 	key := b.memoKey(ctx, h, r, pin, offline)
 	p.mu.Lock()
@@ -374,6 +378,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		p.bindings[key] = bt
 		p.homes[bt.Toolchain] = bt.Home
 		p.mu.Unlock()
+		p.keepBinding(ctx, key, hints)
 		return bt, nil
 	}
 	installed, err := b.installed(ctx, h, r.Kind, hints)
@@ -422,6 +427,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	p.bindings[key] = bt
 	p.homes[bt.Toolchain] = bt.Home
 	p.mu.Unlock()
+	p.keepBinding(ctx, key, hints)
 	return bt, nil
 }
 

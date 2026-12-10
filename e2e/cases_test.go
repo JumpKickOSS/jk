@@ -203,7 +203,7 @@ func TestManyTestCases(t *testing.T) {
 }
 
 // heapReturned waits, up to half a minute, until the home's jkd has returned its free heap to the
-// system since its last job finished: its idle pass after a job (cmd/jkd returnFreed,
+// system since its last job finished: its idle pass after a job (internal/daemoncmd returnFreed,
 // JKD_MAINTAIN_AFTER after it). The pass may have run before this is called (a slow runner spends
 // longer than the pass's quiet reading the last run's files), so the log is read for one after the
 // last "job finished" line, not for one after the call.

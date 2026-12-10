@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -37,7 +38,7 @@ type Sources struct {
 	prefixes []string
 }
 
-var quoted = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+var quoted = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`) })
 
 // Load reads the allowlist in stateDir (empty when there is none): the quoted strings of the
 // `sources = [` array, one or more per line, # comments.
@@ -67,7 +68,7 @@ func Load(stateDir string) (*Sources, error) {
 		// The array closes at a ] outside quotes (an IPv6 prefix carries one inside).
 		last := strings.LastIndexByte(line, '"')
 		closes := strings.IndexByte(line[last+1:], ']') >= 0
-		for _, m := range quoted.FindAllStringSubmatch(line, -1) {
+		for _, m := range quoted().FindAllStringSubmatch(line, -1) {
 			s.prefixes = append(s.prefixes, strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(m[1]))
 		}
 		if closes {
@@ -146,7 +147,7 @@ func (s *Sources) save() error {
 	return os.Rename(tmp, s.file)
 }
 
-var encodedSlashOrDot = regexp.MustCompile(`%2[EeFf]`)
+var encodedSlashOrDot = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`%2[EeFf]`) })
 
 // Canonical is the form a prefix is stored and compared in (the package comment), or an error
 // saying why the value is no usable prefix.
@@ -185,7 +186,7 @@ func Canonical(prefix string) (string, error) {
 	if path == "" {
 		path = "/"
 	}
-	if encodedSlashOrDot.MatchString(path) {
+	if encodedSlashOrDot().MatchString(path) {
 		return "", fmt.Errorf("the path percent-encodes a slash or a dot: %s", u)
 	}
 	for _, seg := range strings.Split(path[1:], "/") {

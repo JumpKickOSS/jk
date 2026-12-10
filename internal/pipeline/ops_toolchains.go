@@ -314,6 +314,7 @@ func (p *Pipeline) forgetBindings(kind string) {
 			delete(p.unbound, k)
 		}
 	}
+	p.bindingsChangedLocked()
 }
 
 // memoKind is the kind a binder memo key (binder.memoKey) is for.
@@ -339,6 +340,7 @@ func (p *Pipeline) forgetHome(home string) {
 			delete(p.homes, k)
 		}
 	}
+	p.bindingsChangedLocked()
 }
 
 // toolchainVerify checks every store install of the kind (every kind): its home is there and its

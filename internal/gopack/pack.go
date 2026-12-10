@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/gopack/gograph"
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/gopack/testjson"
@@ -34,12 +35,13 @@ type Options struct {
 	Version string
 	// Runner runs the go command for reads (go list, go env); nil runs the real binary.
 	Runner golist.Runner
-	// Dir is the directory the pack's helpers ship in (jk-gocacheprog): ${pack} in its exec
-	// actions. pack/describe's cache offer is used when the helper is there.
-	Dir string
+	// Exe is the jk executable the pack ships in, whose `gocacheprog` sub-command
+	// (cacheprog.Command) is the GOCACHEPROG helper. Its directory is the pack's, ${pack} in its
+	// exec actions. pack/describe's cache offer is used when it is set.
+	Exe string
 	// CacheProg is the GOCACHEPROG command line actions run go with, e.g.
-	// `${pack}/jk-gocacheprog -dir <cache>/gocacheprog -cas <cas>` (an exec env value: jkd
-	// substitutes ${pack}). Empty: made at pack/describe from its cache offer and Dir when
+	// `${pack}/jk gocacheprog -dir <cache>/gocacheprog -cas <cas>` (an exec env value: jkd
+	// substitutes ${pack}). Empty: made at pack/describe from its cache offer and Exe when
 	// CacheThroughCAS is set and both are there; else the go command keeps its own cache.
 	CacheProg string
 	// CacheThroughCAS routes the go command's cache through jk's CAS (GOCACHEPROG) when
@@ -317,9 +319,11 @@ func (p *Pack) describe(ctx context.Context, in protocol.DescribeParams) (protoc
 		if p.opts.CacheDir == "" {
 			p.opts.CacheDir = c.Dir
 		}
-		if p.opts.CacheProg == "" && p.opts.CacheThroughCAS && c.CAS != "" && p.opts.Dir != "" && isFile(filepath.Join(p.opts.Dir, exeName(CacheHelper))) {
-			p.opts.CacheProg = cacheProgLine("${pack}", p.opts.Dir, filepath.Join(c.Dir, "gocacheprog"), c.CAS)
-			p.opts.GraphCacheProg = cacheProgLine(p.opts.Dir, "", filepath.Join(c.Dir, "gocacheprog"), c.CAS)
+		if p.opts.CacheProg == "" && p.opts.CacheThroughCAS && c.CAS != "" && p.opts.Exe != "" {
+			dir, exe := filepath.Split(p.opts.Exe)
+			index := filepath.Join(c.Dir, "gocacheprog")
+			p.opts.CacheProg = cacheProgLine(filepath.Join("${pack}", exe), dir, index, c.CAS)
+			p.opts.GraphCacheProg = cacheProgLine(p.opts.Exe, "", index, c.CAS)
 		}
 	}
 	if p.opts.GraphCacheProg == "" && !strings.Contains(p.opts.CacheProg, "${pack}") {
@@ -766,15 +770,13 @@ func goExe(home string) string {
 	return filepath.Join(home, "bin", name)
 }
 
-// CacheHelper is the GOCACHEPROG helper that ships with the pack: it keeps the go command's
-// ActionID index in the pack's cache directory and its blobs in jkd's CAS.
-const CacheHelper = "jk-gocacheprog"
-
-// cacheProgLine is the GOCACHEPROG command line for the helper in dir (written dir, which may be
-// the placeholder ${pack}; real is what it stands for), quoting each field the way the go command
-// splits the variable when it, or what it stands for, holds a space or a quote.
-func cacheProgLine(dir, real, index, cas string) string {
-	return quoteField(filepath.Join(dir, exeName(CacheHelper)), real) + " -dir " + quoteField(index, "") + " -cas " + quoteField(cas, "")
+// cacheProgLine is the GOCACHEPROG command line of the helper, `<exe> gocacheprog` (exe written
+// as the line has it, which may start with the placeholder ${pack}; real is what that stands
+// for): it keeps the go command's ActionID index in index and its blobs in jkd's CAS. Each field
+// is quoted the way the go command splits the variable (cmd/internal/quoted) when it, or what it
+// stands for, holds a space or a quote: a Windows user directory's jk.exe.
+func cacheProgLine(exe, real, index, cas string) string {
+	return quoteField(exe, real) + " " + cacheprog.Command + " -dir " + quoteField(index, "") + " -cas " + quoteField(cas, "")
 }
 
 // cacheProgStarts reports whether the program of GOCACHEPROG command line line can be found:

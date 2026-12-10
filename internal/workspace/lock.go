@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/protocol"
@@ -80,9 +81,9 @@ type ToolchainDownload struct {
 const lockHeader = "# jk-lock.toml: written by jk. Edit jk.toml and run jk lock instead of editing this file.\n"
 
 var (
-	toolchainRE = regexp.MustCompile(`^toolchain:[a-z][a-z0-9-]*:[^\s:][^\s]*$`)
-	kindRE      = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	digestRE    = regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{16,}$`)
+	toolchainRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^toolchain:[a-z][a-z0-9-]*:[^\s:][^\s]*$`) })
+	kindRE      = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9-]*$`) })
+	digestRE    = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{16,}$`) })
 )
 
 // ReadLock reads the lock at file; a missing file is (nil, nil).
@@ -116,7 +117,7 @@ func ParseLock(file string, data []byte) (*Lock, error) {
 			l.Inputs = map[string]string{}
 			for k, d := range t {
 				s, ok := d.(string)
-				if !ok || !digestRE.MatchString(s) {
+				if !ok || !digestRE().MatchString(s) {
 					return nil, errorf(doc.at(key, k), "inputs.%s must be a digest (sha256:<hex>)", k)
 				}
 				l.Inputs[k] = s
@@ -191,10 +192,10 @@ func parsePin(doc *document, e any, i int) (ToolchainPin, error) {
 	if p.Toolchain, err = str("toolchain", true); err != nil {
 		return p, err
 	}
-	if !kindRE.MatchString(p.Kind) {
+	if !kindRE().MatchString(p.Kind) {
 		return p, errorf(at("kind"), "[[toolchain]] kind %q is not a toolchain kind", p.Kind)
 	}
-	if !toolchainRE.MatchString(p.Toolchain) || !strings.HasPrefix(p.Toolchain, "toolchain:"+p.Kind+":") {
+	if !toolchainRE().MatchString(p.Toolchain) || !strings.HasPrefix(p.Toolchain, "toolchain:"+p.Kind+":") {
 		return p, errorf(at("toolchain"), "[[toolchain]] toolchain %q is not a toolchain:%s:<identity> token", p.Toolchain, p.Kind)
 	}
 	if p.Version, err = str("version", false); err != nil {
@@ -259,7 +260,7 @@ func parsePin(doc *document, e any, i int) (ToolchainPin, error) {
 			if dl.Platform == "" || dl.URL == "" || dl.Digest == "" {
 				return p, errorf(dat(), "[[toolchain.download]] needs platform, url and digest")
 			}
-			if !digestRE.MatchString(dl.Digest) {
+			if !digestRE().MatchString(dl.Digest) {
 				return p, errorf(dat("digest"), "[[toolchain.download]] digest %q is not <algorithm>:<hex>", dl.Digest)
 			}
 			p.Downloads = append(p.Downloads, dl)
@@ -293,7 +294,7 @@ func (l *Lock) Encode() ([]byte, error) {
 		return a.Toolchain < c.Toolchain
 	})
 	for _, p := range pins {
-		if !kindRE.MatchString(p.Kind) || !toolchainRE.MatchString(p.Toolchain) || !strings.HasPrefix(p.Toolchain, "toolchain:"+p.Kind+":") {
+		if !kindRE().MatchString(p.Kind) || !toolchainRE().MatchString(p.Toolchain) || !strings.HasPrefix(p.Toolchain, "toolchain:"+p.Kind+":") {
 			return nil, fmt.Errorf("toolchain pin %q of kind %q is not a toolchain:<kind>:<identity> token", p.Toolchain, p.Kind)
 		}
 		b.WriteString("\n[[toolchain]]\n")
@@ -609,10 +610,10 @@ func inlineValue(v any, where string) (string, error) {
 	}
 }
 
-var bareKeyRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var bareKeyRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_-]+$`) })
 
 func tomlKey(k string) string {
-	if bareKeyRE.MatchString(k) {
+	if bareKeyRE().MatchString(k) {
 		return k
 	}
 	return tomlString(k)

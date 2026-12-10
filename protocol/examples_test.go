@@ -398,7 +398,7 @@ var exampleResults = map[string][]any{
 	"plan/actions": {&PlanResult{Actions: []Action{exAction,
 		{ID: "app:go:test", Member: "app", Kind: "go:test", Key: KeyMaterial{Version: "go-1"},
 			Outputs: []OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
-			Run:     Run{Exec: &Exec{Argv: []string{"${toolchain}/bin/go", "test", "-json", "./..."}, Env: map[string]string{"GOFLAGS": "-mod=mod", "GOCACHEPROG": "${pack}/jk-gocacheprog"}, Cwd: ".", MemoryBytes: 1 << 30, Stdout: "report", Stderr: "report"}},
+			Run:     Run{Exec: &Exec{Argv: []string{"${toolchain}/bin/go", "test", "-json", "./..."}, Env: map[string]string{"GOFLAGS": "-mod=mod", "GOCACHEPROG": "${pack}/jk gocacheprog"}, Cwd: ".", MemoryBytes: 1 << 30, Stdout: "report", Stderr: "report"}},
 			Reports: []Report{{Output: "report", Format: "go-test-json"}}, Tests: &TestReporting{Results: "native"}},
 		{ID: "app:go:link:cmd/tool", Member: "app", Kind: "go:link", Key: KeyMaterial{Version: "go-1"},
 			Outputs: []OutputDecl{{Name: "bin", Path: "go/bin/linux-amd64/tool", Kind: "file"}},

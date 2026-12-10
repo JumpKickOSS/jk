@@ -27,8 +27,8 @@ const winHelperEnv = "JKD_WIN_TRANSPORT_HELPER"
 
 func TestMain(m *testing.M) {
 	// Mode 1: spawned by Dial(Spawn: true, Exe: os.Args[0]) as a minimal fake jkd.
-	if len(os.Args) >= 3 && os.Args[1] == "--home" {
-		runFakeWinDaemon(os.Args[2])
+	if len(os.Args) >= 5 && os.Args[1] == DaemonCommand && os.Args[2] == DaemonRun && os.Args[3] == "--home" {
+		runFakeWinDaemon(os.Args[4])
 		os.Exit(0)
 	}
 	// Mode 2: de-elevated child client invoked by the Windows elevation tests.

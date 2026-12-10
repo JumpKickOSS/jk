@@ -6,6 +6,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"io"
+	"sync"
 	"unsafe"
 
 	"jumpkick.build/jk/internal/graph"
@@ -33,7 +34,7 @@ const (
 	dfWords      = 3
 )
 
-var castagnoli = crc32.MakeTable(crc32.Castagnoli)
+var castagnoli = sync.OnceValue(func() *crc32.Table { return crc32.MakeTable(crc32.Castagnoli) })
 
 // ErrNoSearchFile is WriteSearch's answer for a graph whose index is not kept beside a snapshot:
 // one with an overlay, or not read from a snapshot file.
@@ -47,7 +48,7 @@ func WriteSearch(w io.Writer, g *graph.Graph) error {
 		return ErrNoSearchFile
 	}
 	ix := flatOf(g)
-	h := crc32.New(castagnoli)
+	h := crc32.New(castagnoli())
 	bw := bufio.NewWriterSize(io.MultiWriter(w, h), 1<<16)
 	var word [4]byte
 	u32 := func(v uint32) {
@@ -125,7 +126,7 @@ func decodeSearch(in io.Reader, size int64, g *graph.Graph) (*searchIndex, error
 	if size < 24 || size%4 != 0 {
 		return nil, errSearchFile
 	}
-	h := crc32.New(castagnoli)
+	h := crc32.New(castagnoli())
 	r := reader{br: bufio.NewReaderSize(io.TeeReader(io.LimitReader(in, size-4), h), 1<<16), left: size - 4, ok: true}
 	if string(r.bytes(4)) != searchMagic || r.u32() != searchLayout {
 		return nil, errSearchFile

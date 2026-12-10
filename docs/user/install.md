@@ -19,8 +19,8 @@ Windows (`install.ps1`):
 irm https://jumpkick.build/install.ps1 | iex
 ```
 
-Both install `jk`, `jkd`, `jk-gocacheprog` and the packs into `$JK_HOME` (default `~/.jk`), with
-the binaries in `$JK_HOME/bin`. They read:
+Both install `jk` and the packs into `$JK_HOME` (default `~/.jk`), with `jk` in `$JK_HOME/bin`:
+one executable, the client and the daemon it starts (`jk daemon run`). They read:
 
 | Variable | Meaning |
 |---|---|
@@ -55,7 +55,7 @@ macOS and Linux, from the tap `JumpKickOSS/homebrew-tap`:
 brew install jumpkickoss/tap/jk
 ```
 
-The formula installs `jk`, `jkd` and `jk-gocacheprog` from the same archives as the installers,
+The formula installs `jk` from the same archives as the installers,
 checked against the digests it pins. Homebrew owns those files: update with `brew upgrade jk`, not
 `jk self update`. jk keeps its state in `~/.jk` (`JK_HOME` moves it), and fetches the Java pack's
 files there as above.
@@ -69,8 +69,8 @@ scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket
 scoop install jumpkick/jk
 ```
 
-The manifest installs the Windows archive, checked against the digest it pins, and puts `jk`,
-`jkd` and `jk-gocacheprog` on `PATH` through Scoop's shims. Scoop owns those files: update with
+The manifest installs the Windows archive, checked against the digest it pins, and puts `jk` on
+`PATH` through a Scoop shim. Scoop owns those files: update with
 `scoop update jk`, not `jk self update`. State and the Java pack's files go to `~\.jk` as above.
 
 ## `jk self`
@@ -92,7 +92,7 @@ need be.
 ## From source
 
 ```
-go build -o <dir>/ ./cmd/jk ./cmd/jkd ./cmd/jk-gocacheprog
+go build -o <dir>/ ./cmd/jk
 ```
 
 That is enough for Go projects. The Java harness also needs its JVM side built from

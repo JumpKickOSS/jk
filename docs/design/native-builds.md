@@ -18,7 +18,7 @@ report times; `mvn.cmd` on Windows; a JVM takes `user.home` from the password da
 ## 1. Where the harness lives
 
 **A pack hosted in jkd, one per tool: `packs/maven` and `packs/gradle`**, registered in
-`cmd/jkd/packs.go` the way `packs/node` is. The packs are Go: they read build files and plan a
+`internal/daemoncmd/packs.go` the way `packs/node` is. The packs are Go: they read build files and plan a
 process, and no JVM code is needed for that. The Java pack is about jk's own engine at full depth;
 mixing a delegate harness into it would couple the two products this note keeps apart.
 

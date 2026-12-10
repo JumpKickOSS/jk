@@ -394,7 +394,7 @@ func (m *merge) write(w io.Writer) error {
 			return err
 		}
 	}
-	h := crc32.New(castagnoli)
+	h := crc32.New(castagnoli())
 	bw := bufio.NewWriterSize(io.MultiWriter(w, h), 1<<16)
 	sw := snapWriter{w: bw}
 	sw.raw([]byte(snapshotMagic))

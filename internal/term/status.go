@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -114,7 +115,9 @@ func (r Report) Child(id, label string) Report {
 }
 
 // statusID is the spec's id grammar: up to 8 segments of 1–32 characters, 128 in all.
-var statusID = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}(/[A-Za-z0-9_.+-]{1,32}){0,7}$`)
+var statusID = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}(/[A-Za-z0-9_.+-]{1,32}){0,7}$`)
+})
 
 // OSC7501 encodes r as OSC 7501, ST terminated. Every report but a clear carries app=jk. An ID
 // outside the spec's grammar is an error and nothing is encoded.
@@ -122,7 +125,7 @@ func OSC7501(r Report) (string, error) {
 	var b strings.Builder
 	b.WriteString(OSC + "7501;state=" + r.State.String())
 	if r.ID != "" {
-		if len(r.ID) > 128 || !statusID.MatchString(r.ID) {
+		if len(r.ID) > 128 || !statusID().MatchString(r.ID) {
 			return "", fmt.Errorf("term: not a program status id: %q", r.ID)
 		}
 		b.WriteString(":id=" + r.ID)
@@ -209,14 +212,14 @@ const (
 	StatusUnsupported
 )
 
-var deviceReply = regexp.MustCompile(`\x1b\[\?[0-9;]*c`)
+var deviceReply = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\x1b\[\?[0-9;]*c`) })
 
 // AnswerStatusProbe reads replies, everything the terminal sent since the probe was written (as
 // from ReadReply). Whichever reply comes first decides; anything else in between is ignored.
 func AnswerStatusProbe(replies string) StatusAnswer {
 	query := strings.Index(replies, OSC+"7501;?")
 	attrs := -1
-	if loc := deviceReply.FindStringIndex(replies); loc != nil {
+	if loc := deviceReply().FindStringIndex(replies); loc != nil {
 		attrs = loc[0]
 	}
 	switch {
@@ -230,4 +233,4 @@ func AnswerStatusProbe(replies string) StatusAnswer {
 
 // AnsweredAttributes reports whether replies hold the device attributes reply, the last one a
 // probe waits for.
-func AnsweredAttributes(replies string) bool { return deviceReply.MatchString(replies) }
+func AnsweredAttributes(replies string) bool { return deviceReply().MatchString(replies) }

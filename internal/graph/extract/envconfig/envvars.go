@@ -16,6 +16,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -24,16 +25,22 @@ import (
 const Version = "1"
 
 var (
-	envNameRE   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-	dotEnvRE    = regexp.MustCompile(`^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`)
-	exportRE    = regexp.MustCompile(`(?:^\s*(?:-\s+)?(?:run:\s*)?|[;&|]\s*)export\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	githubEnvRE = regexp.MustCompile(`\b([A-Z_][A-Z0-9_]*)=[^>]*>>\s*["']?\$\{?GITHUB_ENV\b`)
-	referenceRE = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:[:?+-][^}]*)?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
-	workflowRE  = regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
-	instrRE     = regexp.MustCompile(`(?i)^\s*(ENV|ARG)\s+(.*)$`)
-	envPairRE   = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S*)`)
-	identRE     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	listEntryRE = regexp.MustCompile(`^\s*-\s+([A-Z_][A-Z0-9_]*)\s*(?:=|$)`)
+	envNameRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`) })
+	dotEnvRE  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`) })
+	exportRE  = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?:^\s*(?:-\s+)?(?:run:\s*)?|[;&|]\s*)export\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	})
+	githubEnvRE = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`\b([A-Z_][A-Z0-9_]*)=[^>]*>>\s*["']?\$\{?GITHUB_ENV\b`)
+	})
+	referenceRE = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:[:?+-][^}]*)?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+	})
+	workflowRE  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`) })
+	instrRE     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)^\s*(ENV|ARG)\s+(.*)$`) })
+	envPairRE   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S*)`) })
+	identRE     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`) })
+	listEntryRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*-\s+([A-Z_][A-Z0-9_]*)\s*(?:=|$)`) })
 )
 
 // ambient are variables every shell and image has: a read of one says nothing
@@ -49,7 +56,7 @@ var ambient = map[string]bool{
 // IsEnvName reports whether name is written as an environment variable: upper
 // case, digits and underscores, with at least one letter.
 func IsEnvName(name string) bool {
-	return envNameRE.MatchString(name) && strings.ContainsAny(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	return envNameRE().MatchString(name) && strings.ContainsAny(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 }
 
 // IsDotEnv reports whether a base name is a .env file: .env, .env.local, prod.env.
@@ -145,7 +152,7 @@ func define(b *graph.Builder, name string, sp graph.Span) {
 
 func dotEnv(b *graph.Builder, lines []string) {
 	for i, line := range lines {
-		if m := dotEnvRE.FindStringSubmatchIndex(line); m != nil {
+		if m := dotEnvRE().FindStringSubmatchIndex(line); m != nil {
 			define(b, line[m[2]:m[3]], span(i+1, m[2], m[3]))
 		}
 	}
@@ -157,10 +164,10 @@ func dockerfile(b *graph.Builder, lines []string) {
 			continue
 		}
 		n := i + 1
-		if ins := instrRE.FindStringSubmatchIndex(line); ins != nil {
+		if ins := instrRE().FindStringSubmatchIndex(line); ins != nil {
 			restStart := ins[4]
 			rest := line[restStart:ins[5]]
-			pairs := envPairRE.FindAllStringSubmatchIndex(rest, -1)
+			pairs := envPairRE().FindAllStringSubmatchIndex(rest, -1)
 			for _, p := range pairs {
 				define(b, rest[p[2]:p[3]], span(n, restStart+p[2], restStart+p[3]))
 			}
@@ -169,13 +176,13 @@ func dockerfile(b *graph.Builder, lines []string) {
 				off := restStart + len(rest) - len(trimmed)
 				name, _, _ := strings.Cut(strings.TrimSpace(trimmed), " ")
 				name, _, _ = strings.Cut(name, "\t")
-				if identRE.MatchString(name) {
+				if identRE().MatchString(name) {
 					define(b, name, span(n, off, off+len(name)))
 				}
 			}
 			continue
 		}
-		for _, r := range referenceRE.FindAllStringSubmatchIndex(line, -1) {
+		for _, r := range referenceRE().FindAllStringSubmatchIndex(line, -1) {
 			s, e := r[2], r[3]
 			if s < 0 {
 				s, e = r[4], r[5]
@@ -208,12 +215,12 @@ func onLine(n, col0 int) at {
 // workflow step's "VAR=… >> $GITHUB_ENV" set VAR; $VAR reads it, inferred.
 func shellLine(b *graph.Builder, text string, where at) {
 	if strings.Contains(text, "export") {
-		for _, m := range exportRE.FindAllStringSubmatchIndex(text, -1) {
+		for _, m := range exportRE().FindAllStringSubmatchIndex(text, -1) {
 			define(b, text[m[2]:m[3]], where(m[2], m[3]))
 		}
 	}
 	if strings.Contains(text, "GITHUB_ENV") {
-		for _, m := range githubEnvRE.FindAllStringSubmatchIndex(text, -1) {
+		for _, m := range githubEnvRE().FindAllStringSubmatchIndex(text, -1) {
 			define(b, text[m[2]:m[3]], where(m[2], m[3]))
 		}
 	}
@@ -226,7 +233,7 @@ func references(b *graph.Builder, text string, where at) {
 	if !strings.Contains(text, "$") {
 		return
 	}
-	for _, r := range referenceRE.FindAllStringSubmatchIndex(text, -1) {
+	for _, r := range referenceRE().FindAllStringSubmatchIndex(text, -1) {
 		s, e := r[2], r[3]
 		if s < 0 {
 			s, e = r[4], r[5]
@@ -235,7 +242,7 @@ func references(b *graph.Builder, text string, where at) {
 			envMention(b, name, where(s, e))
 		}
 	}
-	for _, w := range workflowRE.FindAllStringSubmatchIndex(text, -1) {
+	for _, w := range workflowRE().FindAllStringSubmatchIndex(text, -1) {
 		envMention(b, text[w[2]:w[3]], where(w[2], w[3]))
 	}
 }
@@ -269,7 +276,7 @@ func yamlListEntry(b *graph.Builder, path []string, line string, n int) {
 	if parent := path[len(path)-1]; parent != "environment" && parent != "env" {
 		return
 	}
-	if m := listEntryRE.FindStringSubmatchIndex(line); m != nil {
+	if m := listEntryRE().FindStringSubmatchIndex(line); m != nil {
 		define(b, line[m[2]:m[3]], span(n, m[2], m[3]))
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -261,7 +262,7 @@ func TestManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.Version != "1.2.3" || m.Architecture["64bit"].URL != "https://example.test/releases/1.2.3/jk-1.2.3-windows-amd64.zip" ||
-		m.Architecture["arm64"].Hash != strings.Repeat("a", 64) || len(m.Bin) != 3 || m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
+		m.Architecture["arm64"].Hash != strings.Repeat("a", 64) || !slices.Equal(m.Bin, []string{`bin\jk.exe`}) || m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
 		t.Errorf("scoop manifest: %+v\n%s", m, js)
 	}
 	delete(sums, release.ArchiveName("1.2.3", "windows", "arm64"))

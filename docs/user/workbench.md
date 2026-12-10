@@ -15,7 +15,7 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
 - The log is `<home>/daemon/jkd.log`. `jk doctor` checks the install.
 - A private `JK_HOME` gives a sandbox its own daemon, cache and store.
 - Besides its socket, jkd serves HTTP on loopback: a dashboard (`jk web`), a REST API and MCP at
-  `/mcp`. `[daemon] http = false` in `<home>/config.toml`, `jkd --no-http` or `JK_HTTP=0` turn it
+  `/mcp`. `[daemon] http = false` in `<home>/config.toml`, `jk daemon run --no-http` or `JK_HTTP=0` turn it
   off.
 
 ## The verify loop
@@ -53,7 +53,7 @@ stdio to it. `jk agents` writes each agent's configuration. See [mcp.md](mcp.md)
 
 ## Harnesses
 
-A harness knows one ecosystem. jkd finds them in `jkd --packs <dir>`, `$JK_PACKS`, then
+A harness knows one ecosystem. jkd finds them in `jk daemon run --packs <dir>`, `$JK_PACKS`, then
 `<home>/packs`; each is a directory with a `pack.json`.
 
 | Harness | Native tool | Depth today |

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/packsdk"
@@ -257,10 +258,12 @@ type pendingPass struct {
 type snapshot map[string]string
 
 // relatedConfig are files whose change reaches tests no import graph shows: the whole suite runs.
-var relatedConfig = regexp.MustCompile(`(^|/)(package\.json|[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|jsconfig\.json|babel\.config\.[^/]*|\.babelrc[^/]*|\.env[^/]*|[^/]*setup[^/]*\.[cm]?[jt]sx?)$`)
+var relatedConfig = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(^|/)(package\.json|[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|jsconfig\.json|babel\.config\.[^/]*|\.babelrc[^/]*|\.env[^/]*|[^/]*setup[^/]*\.[cm]?[jt]sx?)$`)
+})
 
 // relatedCode are the files a runner's related mode traces through imports.
-var relatedCode = regexp.MustCompile(`\.(?:[cm]?[jt]sx?|vue|svelte|astro|json|css|scss)$`)
+var relatedCode = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\.(?:[cm]?[jt]sx?|vue|svelte|astro|json|css|scss)$`) })
 
 // relatedFiles are the files changed since the member's last passing run, when its runner has a
 // related mode jk may ask (and why not, when it may but the whole suite runs); it also marks the
@@ -307,7 +310,7 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 		return nil, fmt.Sprintf("%d files changed since the last passing run", len(changed))
 	}
 	for _, f := range changed {
-		if relatedConfig.MatchString(f) || !relatedCode.MatchString(f) {
+		if relatedConfig().MatchString(f) || !relatedCode().MatchString(f) {
 			return nil, f + " changed, which no import reaches"
 		}
 	}

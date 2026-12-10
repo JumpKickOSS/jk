@@ -86,7 +86,7 @@ func TestPacedChecksum(t *testing.T) {
 		if release == nil {
 			p = nil // read into memory (no mapping): nothing to let go
 		}
-		if got, want := p.checksum(data[:n]), crc32.Checksum(b[:n], castagnoli); got != want {
+		if got, want := p.checksum(data[:n]), crc32.Checksum(b[:n], castagnoli()); got != want {
 			t.Errorf("%d bytes: paced %08x, plain %08x", n, got, want)
 		}
 	}

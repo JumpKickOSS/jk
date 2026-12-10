@@ -6,7 +6,7 @@
 //	<base>/latest/LATEST.sig                  SSH signature over LATEST (ed25519, namespace jk-release)
 //	<base>/<v>/SHA256SUMS                     "<64 hex>  <name>" per artifact, LF
 //	<base>/<v>/SHA256SUMS.sig                 SSH signature over SHA256SUMS
-//	<base>/<v>/jk-<v>-<os>-<arch>.tar.gz      bin/jk, bin/jkd, bin/jk-gocacheprog, packs/… (.zip on Windows)
+//	<base>/<v>/jk-<v>-<os>-<arch>.tar.gz      bin/jk, packs/… (.zip on Windows)
 //
 // A version directory never changes once published; LATEST is the only pointer that moves. The
 // signatures are checked against the trusted keys (ed25519 public keys, base64): the ones a
@@ -43,14 +43,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // DefaultBase is the release site.
 const DefaultBase = "https://jumpkick.build/releases"
 
-// Executables are the binaries a release puts in <home>/bin.
-var Executables = []string{"jk", "jkd", "jk-gocacheprog"}
+// Executables are the binaries a release puts in <home>/bin: jk, the client, the daemon (jk
+// daemon run) and the go command's cache program (jk gocacheprog) in one.
+var Executables = []string{"jk"}
 
 // ArchiveName is the release archive for a platform.
 func ArchiveName(version, goos, goarch string) string {
@@ -61,7 +63,7 @@ func ArchiveName(version, goos, goarch string) string {
 	return "jk-" + version + "-" + goos + "-" + goarch + ext
 }
 
-var versionRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
+var versionRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`) })
 
 // Latest is the parsed LATEST pointer.
 type Latest struct {
@@ -76,7 +78,7 @@ func ParseLatest(b []byte) (Latest, error) {
 		return Latest{}, errors.New("LATEST: want exactly two lines")
 	}
 	v, ok := strings.CutPrefix(lines[0], "version ")
-	if !ok || !versionRE.MatchString(v) {
+	if !ok || !versionRE().MatchString(v) {
 		return Latest{}, fmt.Errorf("LATEST: bad version line %q", lines[0])
 	}
 	s, ok := strings.CutPrefix(lines[1], "issued ")
@@ -87,7 +89,7 @@ func ParseLatest(b []byte) (Latest, error) {
 	return Latest{Version: v, Issued: time.Unix(n, 0)}, nil
 }
 
-var sumLine = regexp.MustCompile(`^([0-9a-f]{64})  ([A-Za-z0-9._+-]+)$`)
+var sumLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^([0-9a-f]{64})  ([A-Za-z0-9._+-]+)$`) })
 
 // ParseSums reads SHA256SUMS: name to hex digest, no duplicates.
 func ParseSums(b []byte) (map[string]string, error) {
@@ -96,7 +98,7 @@ func ParseSums(b []byte) (map[string]string, error) {
 		return nil, errors.New("SHA256SUMS: must end in a newline")
 	}
 	for _, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
-		m := sumLine.FindStringSubmatch(l)
+		m := sumLine().FindStringSubmatch(l)
 		if m == nil {
 			return nil, fmt.Errorf("SHA256SUMS: bad line %q", l)
 		}
@@ -236,7 +238,7 @@ func (c *Config) download(ctx context.Context, rel string, limit int64) ([]byte,
 func Resolve(ctx context.Context, c Config) (string, error) {
 	c.fill()
 	if c.Version != "" {
-		if !versionRE.MatchString(c.Version) {
+		if !versionRE().MatchString(c.Version) {
 			return "", fmt.Errorf("%q is not a version", c.Version)
 		}
 		return c.Version, nil
@@ -264,7 +266,7 @@ func Resolve(ctx context.Context, c Config) (string, error) {
 		return "", fmt.Errorf("LATEST was issued %s, before the one this jk already saw (%s): a stale or replayed release index; refusing it (jk self update <version> installs a version by name)",
 			l.Issued.UTC().Format(time.RFC3339), seen.UTC().Format(time.RFC3339))
 	}
-	if c.Installed != "" && versionRE.MatchString(c.Installed) && CompareVersions(l.Version, c.Installed) < 0 {
+	if c.Installed != "" && versionRE().MatchString(c.Installed) && CompareVersions(l.Version, c.Installed) < 0 {
 		return "", fmt.Errorf("LATEST names %s, older than the installed %s: refusing a downgrade from the release index (jk self update %s installs it on purpose, jk self rollback returns to the version before)",
 			l.Version, c.Installed, l.Version)
 	}
@@ -784,7 +786,7 @@ func userKeys(home string, getenv func(string) string) (Keys, error) {
 }
 
 // PacksBeside is the packs directory of the release an executable belongs to: <dir>/packs for an
-// executable in <dir>/bin, through symlinks (a Homebrew prefix links bin/jkd into the formula's
+// executable in <dir>/bin, through symlinks (a Homebrew prefix links bin/jk into the formula's
 // libexec/bin, beside libexec/packs); "" when there is none.
 func PacksBeside(exe string) string {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {

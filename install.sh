@@ -1,5 +1,5 @@
 #!/bin/sh
-# jk installer: the Go jk, jkd and the packs, into $JK_HOME (default ~/.jk).
+# jk installer: the Go jk (client and daemon in one executable) and the packs, into $JK_HOME (default ~/.jk).
 #
 #   curl -fsSL https://jumpkick.build/install.sh | sh
 #   curl -fsSL https://jumpkick.build/install.sh | sh -s -- --with-java

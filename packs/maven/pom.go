@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/packs/jvmtool"
 )
@@ -185,7 +186,7 @@ func (r *Reactor) props(m Module) map[string]string {
 	return out
 }
 
-var propRef = regexp.MustCompile(`\$\{([^}]+)\}`)
+var propRef = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\$\{([^}]+)\}`) })
 
 // expand resolves ${…} in s from props, a few levels deep; ok is false when a reference is left
 // that the reactor does not define (a parent outside it, a -D on the command line, the
@@ -196,7 +197,7 @@ func expand(s string, props map[string]string) (string, bool) {
 			return s, true
 		}
 		missing := false
-		s = propRef.ReplaceAllStringFunc(s, func(ref string) string {
+		s = propRef().ReplaceAllStringFunc(s, func(ref string) string {
 			if v, ok := props[ref[2:len(ref)-1]]; ok {
 				return v
 			}

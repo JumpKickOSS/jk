@@ -118,6 +118,8 @@ type Pipeline struct {
 	binding map[string]chan struct{}
 	// prefetched is the staged requests a background fetch was started for, at the installs count.
 	prefetched map[string]int
+	// bkeep keeps bindings and unbound across daemons (bindkeep.go).
+	bkeep bindKeep
 	// prefetchedFiles is the package files a background prefetch took on, by digest.
 	prefetchedFiles map[string]bool
 	// fetchLocks is one mutex per package file digest: a file is downloaded once at a time.
@@ -439,6 +441,9 @@ func (p *Pipeline) Close(ctx context.Context) error {
 	p.bgCancel()
 	// Uploads still queued for the remote tier get what is left of the close's time.
 	_ = p.cache.FlushUploads(ctx)
+	if err := p.flushBindings(); err != nil {
+		p.log.Warn("toolchain bindings not kept", "err", err)
+	}
 	p.mu.Lock()
 	p.closed = true
 	ws := make([]*wsEntry, 0, len(p.workspaces))
@@ -636,6 +641,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: out, OutputLinksInto: p.outputLinksInto(), MemoryBudget: p.cfg.MemoryBudget,
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
 		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
+		PlanCacheDir: filepath.Join(p.cfg.Home, "cache", "plan"), DigestDir: filepath.Join(p.cfg.Home, "cache", "digests"),
 		Pressure: p.pressure, Pools: p.sharedPools(), Hosts: p.hosts, Memory: p.memoryBook(root),
 		Fetch: registry.fetch, Put: registry.put, Login: registry.login,
 		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(p.getenv), NoPlanCache: p.getenv(PlanCacheEnv) == "0",

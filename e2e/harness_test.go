@@ -1,5 +1,6 @@
-// Package e2e drives the real jk, jkd and jk-gocacheprog binaries as processes against real Go
-// workspaces, each test with a private jk home, plain or -O jsonl output and no network.
+// Package e2e drives the real jk binary as processes (the client, the daemon it spawns as `jk
+// daemon run`, the go command's cache program `jk gocacheprog`) against real Go workspaces, each
+// test with a private jk home, plain or -O jsonl output and no network.
 package e2e
 
 import (
@@ -90,17 +91,11 @@ func TestMain(m *testing.M) {
 			fmt.Println(err)
 			return 1
 		}
-		for _, c := range []string{"jk", "jkd", "jk-gocacheprog"} {
-			out := filepath.Join(dir, c)
-			if runtime.GOOS == "windows" {
-				out += ".exe"
-			}
-			cmd := exec.Command("go", "build", "-o", out, "./cmd/"+c)
-			cmd.Dir = root
-			if b, err := cmd.CombinedOutput(); err != nil {
-				fmt.Printf("e2e: building %s: %v\n%s", c, err, b)
-				return 1
-			}
+		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, exe("jk")), "./cmd/jk")
+		cmd.Dir = root
+		if b, err := cmd.CombinedOutput(); err != nil {
+			fmt.Printf("e2e: building jk: %v\n%s", err, b)
+			return 1
 		}
 		// One Go build cache for every test's children (GOCACHE is not in jk's keys,
 		// internal/gopack/goenv.go): a test builds what it builds, not the standard library from
@@ -239,7 +234,7 @@ func newEnv(t *testing.T) *env {
 		"SYSTEMDRIVE": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "OS": true,
 		"PROCESSOR_ARCHITECTURE": true, "NUMBER_OF_PROCESSORS": true,
 		"GOMODCACHE": true, "GOPATH": true, "GOROOT": true, "XDG_RUNTIME_DIR": true,
-		// jkd's opt-in diagnostics (cmd/jkd/debug.go), for profiling a daemon a test spawns.
+		// jkd's opt-in diagnostics (internal/daemoncmd/debug.go), for profiling a daemon a test spawns.
 		"JKD_PPROF": true, "JKD_HEAP_PEAKS": true, "JKD_CPU_PROFILE": true, "JKD_GRAPH_PARSE_BYTES": true,
 		// The Java pack's one-tools-process launch, to run the Java tests in that shape too.
 		"JK_PACK_JAVA_ONE_TOOLS": true,
@@ -278,7 +273,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.vars = append(e.vars,
 		"JK_HOME="+e.home,
-		"JK_DAEMON_EXE="+filepath.Join(bin, exe("jkd")),
+
 		"GOCACHE="+gocache,
 		"GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=", "GONOSUMDB=", "GOSUMDB=off",
 		"NO_COLOR=1",

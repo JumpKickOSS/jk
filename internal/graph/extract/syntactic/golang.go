@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -396,12 +397,16 @@ func (g *goWalker) chunk(start, line, end int) {
 }
 
 var (
-	goFuncLine = regexp.MustCompile(`^func[ \t]+(?:\([ \t]*(?:[A-Za-z_]\w*[ \t]+)?\*?[ \t]*([A-Za-z_]\w*)(?:\[[^\]]*\])?[ \t]*\)[ \t]*)?([A-Za-z_]\w*)`)
-	goTypeLine = regexp.MustCompile(`^type[ \t]+([A-Za-z_]\w*)`)
+	goFuncLine = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^func[ \t]+(?:\([ \t]*(?:[A-Za-z_]\w*[ \t]+)?\*?[ \t]*([A-Za-z_]\w*)(?:\[[^\]]*\])?[ \t]*\)[ \t]*)?([A-Za-z_]\w*)`)
+	})
+	goTypeLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^type[ \t]+([A-Za-z_]\w*)`) })
 	// const X = …, var A, B T, or the start of a group: const (
-	goValueLine = regexp.MustCompile(`^(const|var)[ \t]+(?:(\()|([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*))`)
-	goGroupLine = regexp.MustCompile(`^\t([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)`)
-	goIdent     = regexp.MustCompile(`[A-Za-z_]\w*`)
+	goValueLine = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^(const|var)[ \t]+(?:(\()|([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*))`)
+	})
+	goGroupLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\t([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)`) })
+	goIdent     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[A-Za-z_]\w*`) })
 )
 
 // recoverValue declares a package-level const or var the trees lost.
@@ -438,23 +443,23 @@ func (g *goWalker) recoverLines() {
 			group = ""
 		case group != "" && !g.declLines[line]:
 			// A line of a const or var group: "\tA, B = …" (one tab deep).
-			if m := goGroupLine.FindSubmatchIndex(text); m != nil {
-				for _, nm := range goIdent.FindAllIndex(text[m[2]:m[3]], -1) {
+			if m := goGroupLine().FindSubmatchIndex(text); m != nil {
+				for _, nm := range goIdent().FindAllIndex(text[m[2]:m[3]], -1) {
 					g.recoverValue(line, text, m[2]+nm[0], m[2]+nm[1], group)
 				}
 			}
 		case g.declLines[line]:
 			group = ""
-			if m := goFuncLine.FindSubmatchIndex(text); m != nil {
+			if m := goFuncLine().FindSubmatchIndex(text); m != nil {
 				g.recoverDecl(line, text, m[4], m[5], m[2], m[3], true)
-			} else if m := goTypeLine.FindSubmatchIndex(text); m != nil {
+			} else if m := goTypeLine().FindSubmatchIndex(text); m != nil {
 				g.recoverDecl(line, text, m[2], m[3], -1, -1, false)
-			} else if m := goValueLine.FindSubmatchIndex(text); m != nil {
+			} else if m := goValueLine().FindSubmatchIndex(text); m != nil {
 				kw := string(text[m[2]:m[3]])
 				if m[4] >= 0 {
 					group = kw
 				} else {
-					for _, nm := range goIdent.FindAllIndex(text[m[6]:m[7]], -1) {
+					for _, nm := range goIdent().FindAllIndex(text[m[6]:m[7]], -1) {
 						g.recoverValue(line, text, m[6]+nm[0], m[6]+nm[1], kw)
 					}
 				}

@@ -106,6 +106,10 @@ type Config struct {
 	// NoPlanCache asks every host for every planning answer (PlanCacheEnv=0: measurements, and a
 	// way out should a cached plan ever be wrong).
 	NoPlanCache bool
+	// PlanCacheDir keeps the plan cache across daemons, one file per workspace and output root
+	// (keep.go); DigestDir the digest memo's files, one per workspace and one for the paths
+	// outside every workspace. Empty keeps them in memory only.
+	PlanCacheDir, DigestDir string
 	// TrimAfter is how long a warm worker sits idle before it is asked once to give memory back
 	// (worker/trim); DefaultTrimAfter when zero, never when negative.
 	TrimAfter time.Duration
@@ -163,6 +167,8 @@ type Manager struct {
 	closed bool
 
 	memo *planMemo // planning answers reused without the host (plancache.go)
+	// digestShards are the digest memo's files this manager reads (digestkeep.go).
+	digestShards []*digestShard
 	// lastReads is the read set that last matched, by stable key (action.Key -> its JSON): a
 	// lookup tries it first (reads.go).
 	lastReads sync.Map
@@ -291,6 +297,8 @@ func New(cfg Config) *Manager {
 		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts,
 		stopReap: cancel, reapDone: make(chan struct{}),
 	}
+	m.keepPlans()
+	m.keepDigests()
 	go m.reapLoop(ctx)
 	return m
 }
@@ -311,7 +319,7 @@ func (m *Manager) Register(d Descriptor) error {
 
 // RegisterInProcess adds a pack whose host runs inside jkd.
 func (m *Manager) RegisterInProcess(p InProcess) error {
-	if !packName.MatchString(p.Pack) || p.Host == nil {
+	if !packName().MatchString(p.Pack) || p.Host == nil {
 		return fmt.Errorf("in-process pack %q: want a lower-case name and a host", p.Pack)
 	}
 	if p.Dir == "" {
@@ -396,6 +404,14 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		hosts = append(hosts, h)
 	}
 	m.mu.Unlock()
+	// What changed since the last write behind goes to the files before the hosts go (their
+	// descriptors are part of the plan cache's).
+	if err := m.memo.close(); err != nil {
+		m.logf("plan cache: not written: %v", err)
+	}
+	if err := m.releaseDigests(); err != nil {
+		m.logf("digest memo: not written: %v", err)
+	}
 	var pools []*proc.Pool[*worker]
 	m.pools.mu.Lock()
 	m.pools.users--

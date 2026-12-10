@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -63,7 +64,7 @@ func shortSHA(s string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-var slotUnsafe = regexp.MustCompile(`[^a-z0-9_-]`)
+var slotUnsafe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[^a-z0-9_-]`) })
 
 // slotOf keys the terminal in front of the user: its id, plus over SSH the client address, since a
 // different client is a different screen.
@@ -76,7 +77,7 @@ func slotOf(id identity, e env) string {
 		}
 		slot += "-ssh-" + client
 	}
-	return slotUnsafe.ReplaceAllString(strings.ToLower(slot), "_")
+	return slotUnsafe().ReplaceAllString(strings.ToLower(slot), "_")
 }
 
 type confirmation struct {

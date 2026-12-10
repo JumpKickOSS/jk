@@ -1,4 +1,4 @@
-package main
+package daemoncmd
 
 import (
 	"bytes"
@@ -24,14 +24,14 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// buildJkd builds this command with the version stamped in, into dir.
-func buildJkd(t testing.TB, dir, version string) string {
+// buildJk builds jk, whose `daemon run` is this package, with the version stamped in, into dir.
+func buildJk(t testing.TB, dir, version string) string {
 	t.Helper()
-	exe := filepath.Join(dir, "jkd-"+version)
+	exe := filepath.Join(dir, "jk-"+version)
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	cmd := exec.Command("go", "build", "-o", exe, "-ldflags", "-X main.version="+version, ".")
+	cmd := exec.Command("go", "build", "-o", exe, "-ldflags", "-X main.version="+version, "jumpkick.build/jk/cmd/jk")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
@@ -64,34 +64,36 @@ func waitExit(t testing.TB, pid int, within time.Duration) {
 }
 
 func TestRunFlags(t *testing.T) {
-	var out, errb bytes.Buffer
-	if code := run([]string{"--version"}, &out, &errb); code != 0 || !strings.HasPrefix(out.String(), "jkd ") {
-		t.Fatalf("--version: %d %q", code, out.String())
-	}
 	tests := []struct {
 		args []string
 		code int
 	}{
 		{[]string{"--bogus"}, 2},
+		{[]string{"--foreground"}, 2}, // the daemon is in the foreground of `jk daemon run` always
+		{[]string{"--version"}, 2},    // jk --version
 		{[]string{"extra"}, 2},
 		{[]string{"-h"}, 0},
 	}
 	for _, tt := range tests {
-		out.Reset()
-		errb.Reset()
-		if code := run(tt.args, &out, &errb); code != tt.code {
+		var errb bytes.Buffer
+		if code := run(tt.args, "1.0.0-test", &errb); code != tt.code {
 			t.Errorf("%v: exit %d, want %d (%s)", tt.args, code, tt.code, errb.String())
+		}
+	}
+	for role, want := range map[string]bool{"run": true, "supervise": true, "graph-parse": true, "start": false, "status": false, "": false} {
+		if IsRole(role) != want {
+			t.Errorf("IsRole(%q) = %v", role, !want)
 		}
 	}
 }
 
 func TestSpawnEndToEnd(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds and spawns jkd")
+		t.Skip("builds jk and spawns its daemon")
 	}
 	bin := t.TempDir()
-	v1 := buildJkd(t, bin, "1.0.0-test")
-	v2 := buildJkd(t, bin, "2.0.0-test")
+	v1 := buildJk(t, bin, "1.0.0-test")
+	v2 := buildJk(t, bin, "2.0.0-test")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	safety := []string{"--idle-timeout", "60s"} // a leaked daemon goes away on its own
@@ -190,17 +192,17 @@ func TestSpawnEndToEnd(t *testing.T) {
 		}
 	})
 
-	t.Run("jkd without --foreground starts one", func(t *testing.T) {
+	t.Run("a second jk daemon run leaves the home to the first", func(t *testing.T) {
 		home := t.TempDir()
 		t.Cleanup(func() { stopDaemon(t, home) })
-		cmd := exec.Command(v1, "--home", home, "--idle-timeout", "60s")
-		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "serving") {
-			t.Fatalf("%v: %s", err, out)
+		conn, hr, err := transport.Dial(ctx, transport.DialOptions{Home: home, Version: "1.0.0-test", Spawn: true, Exe: v1, SpawnArgs: safety})
+		if err != nil {
+			t.Fatal(err)
 		}
-		out, err = exec.Command(v1, "--home", home, "--foreground").CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "already serves") {
-			t.Fatalf("second foreground: %v: %s", err, out)
+		conn.Close()
+		out, err := exec.Command(v1, "daemon", "run", "--home", home).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "already serves") || !strings.Contains(string(out), strconv.Itoa(hr.PID)) {
+			t.Fatalf("second daemon run: %v: %s", err, out)
 		}
 	})
 
@@ -231,7 +233,7 @@ func TestMeasure(t *testing.T) {
 	if os.Getenv("JKD_MEASURE") == "" {
 		t.Skip("set JKD_MEASURE=1")
 	}
-	exe := buildJkd(t, t.TempDir(), "1.0.0-measure")
+	exe := buildJk(t, t.TempDir(), "1.0.0-measure")
 	const runs = 20
 	var cold []time.Duration
 	var rss []int64

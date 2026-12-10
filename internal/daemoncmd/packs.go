@@ -1,4 +1,4 @@
-package main
+package daemoncmd
 
 import (
 	"os"
@@ -13,18 +13,19 @@ import (
 	sqlpack "jumpkick.build/jk/packs/sql"
 )
 
-// builtinPacks are the packs jkd hosts in its own process: the Go pack, whose helper
-// (jk-gocacheprog) ships beside jkd, the Node pack, which plans npm's install, build and test
-// scripts as actions and needs no process of its own to do it, and the delegate packs that run an
-// unmodified project's own build tool the same way, one per tool. The pipeline knows them only as injected packs.
+// builtinPacks are the packs jkd hosts in its own process: the Go pack, whose helper is this
+// executable's `jk gocacheprog`, the Node pack, which plans npm's install, build and test scripts
+// as actions and needs no process of its own to do it, and the delegate packs that run an
+// unmodified project's own build tool the same way, one per tool. The pipeline knows them only as
+// injected packs; their directory (${pack}) is this executable's.
 func builtinPacks(version string) []pipeline.InProcessPack {
-	dir := ""
-	if exe, err := os.Executable(); err == nil {
-		dir = filepath.Dir(exe)
+	exe, dir := "", ""
+	if e, err := os.Executable(); err == nil {
+		exe, dir = e, filepath.Dir(e)
 	}
 	// The go command keeps its own cache unless JK_GO_CACHEPROG=1 routes it through jk's CAS
 	// (gopack.Options.CacheThroughCAS says why that is not the default).
-	opts := gopack.Options{Version: version, Dir: dir, CacheThroughCAS: os.Getenv("JK_GO_CACHEPROG") == "1"}
+	opts := gopack.Options{Version: version, Exe: exe, CacheThroughCAS: os.Getenv("JK_GO_CACHEPROG") == "1"}
 	nopts := nodepack.Options{Version: version}
 	mopts := mavenpack.Options{Version: version}
 	gopts := gradlepack.Options{Version: version}

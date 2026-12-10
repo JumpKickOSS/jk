@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/protocol"
 )
@@ -261,7 +262,7 @@ type InProcess struct {
 	Dir string
 }
 
-var packName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var packName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9-]*$`) })
 
 // ReadDescriptor reads one pack.json. Unknown fields are refused: the file is jk's own format.
 func ReadDescriptor(path string) (Descriptor, error) {
@@ -341,7 +342,7 @@ func LoadDir(dir string) ([]Descriptor, error) {
 
 // Validate checks the descriptor's shape.
 func (d Descriptor) Validate() error {
-	if !packName.MatchString(d.Pack) {
+	if !packName().MatchString(d.Pack) {
 		return fmt.Errorf("pack %q: want a lower-case word", d.Pack)
 	}
 	if len(d.Host.Argv) == 0 || d.Host.Argv[0] == "" {
@@ -363,7 +364,7 @@ func (d Descriptor) Validate() error {
 	}
 	for k, o := range d.Host.Platforms {
 		goos, arch, _ := strings.Cut(k, "-")
-		if !packName.MatchString(goos) || (arch != "" && !packName.MatchString(arch)) {
+		if !packName().MatchString(goos) || (arch != "" && !packName().MatchString(arch)) {
 			return fmt.Errorf("host.platforms: key %q: want <os> or <os>-<arch>", k)
 		}
 		for _, s := range append(append([]string{}, o.Argv...), mapValues(o.Env)...) {
@@ -402,10 +403,10 @@ func validRel(p string) bool {
 var launchVars = map[string]bool{"pack": true, "toolchain": true, "memoryBytes": true, "memoryMiB": true,
 	"exe": true, "os": true, "arch": true, "pathListSep": true}
 
-var varRef = regexp.MustCompile(`\$\{([^}]*)\}`)
+var varRef = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\$\{([^}]*)\}`) })
 
 func checkVars(s string, known map[string]bool) error {
-	for _, m := range varRef.FindAllStringSubmatch(s, -1) {
+	for _, m := range varRef().FindAllStringSubmatch(s, -1) {
 		if !known[m[1]] {
 			return fmt.Errorf("%q: unknown substitution ${%s}", s, m[1])
 		}
@@ -445,7 +446,7 @@ func platformVar(p protocol.Platform, name string) (string, bool) {
 }
 
 func (v launchVals) expand(s string) string {
-	return varRef.ReplaceAllStringFunc(s, func(m string) string {
+	return varRef().ReplaceAllStringFunc(s, func(m string) string {
 		if pv, ok := platformVar(v.platform, m[2:len(m)-1]); ok {
 			return pv
 		}

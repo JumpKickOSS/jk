@@ -1,12 +1,14 @@
-package main
+package cacheprog
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestRunArguments(t *testing.T) {
+func TestMainArguments(t *testing.T) {
 	t.Setenv("JK_GOCACHEPROG_DIR", "")
 	tests := []struct {
 		name string
@@ -19,14 +21,14 @@ func TestRunArguments(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if code := run(tt.args); code != tt.code {
+			if code := Main(tt.args, strings.NewReader(""), io.Discard, io.Discard); code != tt.code {
 				t.Errorf("exit %d, want %d", code, tt.code)
 			}
 		})
 	}
 }
 
-func TestServeUntilEndOfInput(t *testing.T) {
+func TestMainServesUntilEndOfInput(t *testing.T) {
 	dir := t.TempDir()
 	stats := filepath.Join(dir, "stats.jsonl")
 	in, err := os.CreateTemp(dir, "in")
@@ -38,10 +40,7 @@ func TestServeUntilEndOfInput(t *testing.T) {
 	out, _ := os.CreateTemp(dir, "out")
 	defer in.Close() // open files keep Windows from removing the directory
 	defer out.Close()
-	oldIn, oldOut := os.Stdin, os.Stdout
-	os.Stdin, os.Stdout = in, out
-	code := run([]string{"-dir", filepath.Join(dir, "cache"), "-stats", stats})
-	os.Stdin, os.Stdout = oldIn, oldOut
+	code := Main([]string{"-dir", filepath.Join(dir, "cache"), "-stats", stats}, in, out, io.Discard)
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}

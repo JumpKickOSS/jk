@@ -28,6 +28,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/protocol"
@@ -141,7 +142,7 @@ func Parse(r io.Reader) (*Result, error) {
 					p.cached = true
 				}
 				// A benchmark's result line may arrive with no Test.
-				if m := benchLine.FindStringSubmatch(ev.Output); m != nil {
+				if m := benchLine().FindStringSubmatch(ev.Output); m != nil {
 					if t := p.tests[m[1]]; t != nil {
 						t.output.WriteString(ev.Output)
 					}
@@ -253,7 +254,7 @@ type buildState struct {
 	failed bool
 }
 
-var benchLine = regexp.MustCompile(`^(Benchmark\S*?)(?:-\d+)?\s+\d+\s+[\d.]+ \S+/op`)
+var benchLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(Benchmark\S*?)(?:-\d+)?\s+\d+\s+[\d.]+ \S+/op`) })
 
 func emit(res *Result, p *pkgState, t *testState, container []string, pc *protocol.TestContainerResult) {
 	// Its own name: what follows its parent's (which may hold a slash), else its last element.
@@ -301,7 +302,7 @@ func outcomeOf(p *pkgState, t *testState) protocol.TestOutcome {
 	}
 	// No final event. A benchmark that printed its result line passed (go test emits no "pass"
 	// for one that did not log); anything else was cut short by the binary dying.
-	if strings.HasPrefix(t.name, "Benchmark") && benchLine.MatchString(lastLines(t.output.String())) {
+	if strings.HasPrefix(t.name, "Benchmark") && benchLine().MatchString(lastLines(t.output.String())) {
 		return protocol.TestPassed
 	}
 	if p.action == "pass" {
@@ -316,7 +317,7 @@ func outcomeOf(p *pkgState, t *testState) protocol.TestOutcome {
 func lastLines(s string) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if benchLine.MatchString(lines[i]) {
+		if benchLine().MatchString(lines[i]) {
 			return lines[i]
 		}
 	}
@@ -324,7 +325,7 @@ func lastLines(s string) string {
 }
 
 // fileLine matches the "    file_test.go:12: message" lines testing.T prints.
-var fileLine = regexp.MustCompile(`^\s+([^\s:]+\.go):(\d+): ?(.*)$`)
+var fileLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s+([^\s:]+\.go):(\d+): ?(.*)$`) })
 
 func caseOf(t *testState, container []string, leaf string, outcome protocol.TestOutcome) protocol.TestResult {
 	r := protocol.TestResult{
@@ -372,7 +373,7 @@ func messageOf(lines []string) (string, *protocol.Location) {
 	var loc *protocol.Location
 	for _, l := range lines {
 		l = strings.TrimRight(l, "\n")
-		if m := fileLine.FindStringSubmatch(l); m != nil {
+		if m := fileLine().FindStringSubmatch(l); m != nil {
 			if loc != nil {
 				break // the next message
 			}
@@ -390,12 +391,12 @@ func messageOf(lines []string) (string, *protocol.Location) {
 
 // panicLocation is the first frame of a panic's stack in a _test.go or non-runtime file: the
 // "\t/abs/path/file.go:9 +0x28" line under the first function outside testing and runtime.
-var stackFile = regexp.MustCompile(`^\t(.+\.go):(\d+)(?: \+0x[0-9a-f]+)?$`)
+var stackFile = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\t(.+\.go):(\d+)(?: \+0x[0-9a-f]+)?$`) })
 
 func panicLocation(stack string) *protocol.Location {
 	lines := strings.Split(stack, "\n")
 	for i := 1; i < len(lines); i++ {
-		m := stackFile.FindStringSubmatch(lines[i])
+		m := stackFile().FindStringSubmatch(lines[i])
 		if m == nil {
 			continue
 		}
@@ -439,7 +440,9 @@ func stripHeaders(s string) string {
 
 // diagLine matches "file.go:12:5: message" and "file.go:12: message", optionally with a "vet: "
 // prefix.
-var diagLine = regexp.MustCompile(`^(?:vet: )?((?:[A-Za-z]:)?[^:\s][^:]*\.(?:go|s|c|h|cc|cpp|cxx|m|f|syso|mod|work)):(\d+)(?::(\d+))?: (.*)$`)
+var diagLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:vet: )?((?:[A-Za-z]:)?[^:\s][^:]*\.(?:go|s|c|h|cc|cpp|cxx|m|f|syso|mod|work)):(\d+)(?::(\d+))?: (.*)$`)
+})
 
 // ParseCompilerOutput reads the go command's build output ("# pkg" headers, then
 // "file:line:col: message" lines, indented continuation lines) into error diagnostics.
@@ -450,7 +453,7 @@ func ParseCompilerOutput(text string) []protocol.Diagnostic {
 		if l == "" || strings.HasPrefix(l, "# ") {
 			continue
 		}
-		if m := diagLine.FindStringSubmatch(l); m != nil {
+		if m := diagLine().FindStringSubmatch(l); m != nil {
 			line, _ := strconv.Atoi(m[2])
 			col, _ := strconv.Atoi(m[3])
 			out = append(out, protocol.Diagnostic{

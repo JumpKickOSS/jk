@@ -55,11 +55,11 @@ func (c *client) installedUnit() (*service.Manager, service.Unit, bool) {
 
 func (c *client) serviceHome() string { return transport.Paths(c.jkHome()).Home }
 
-// serviceSpec is the unit for this home: the jkd this client would spawn, its arguments (in the
-// foreground, never idle) and the environment it would pass.
+// serviceSpec is the unit for this home: the daemon this client would spawn (this jk's `daemon
+// run`), its arguments (never idle) and the environment it would pass.
 func (c *client) serviceSpec() (service.Spec, error) {
 	home := c.serviceHome()
-	exe, err := transport.DaemonExe("")
+	exe, err := transport.DaemonExe(c.daemonExe)
 	if err != nil {
 		return service.Spec{}, err
 	}
@@ -67,7 +67,7 @@ func (c *client) serviceSpec() (service.Spec, error) {
 		exe = abs
 	}
 	if _, err := os.Stat(exe); err != nil {
-		return service.Spec{}, fmt.Errorf("no jkd at %s: %w", exe, err)
+		return service.Spec{}, fmt.Errorf("no jk at %s: %w", exe, err)
 	}
 	var environ []string
 	for _, kv := range c.environ() {
@@ -86,12 +86,13 @@ func (c *client) serviceSpec() (service.Spec, error) {
 		}
 	}
 	return service.Spec{
-		Home: home,
-		Exe:  exe,
-		Args: append(transport.DaemonArgs(home), "--idle-timeout", serviceIdleTimeout),
-		Env:  transport.DaemonEnv(environ, home),
-		Log:  transport.Paths(home).Log,
-		User: user,
+		Home:      home,
+		Exe:       exe,
+		Args:      append(transport.DaemonArgs(home), "--idle-timeout", serviceIdleTimeout),
+		Supervise: append(transport.SuperviseArgs(home), "--idle-timeout", serviceIdleTimeout),
+		Env:       transport.DaemonEnv(environ, home),
+		Log:       transport.Paths(home).Log,
+		User:      user,
 	}, nil
 }
 

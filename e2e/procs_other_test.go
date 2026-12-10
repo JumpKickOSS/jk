@@ -6,3 +6,5 @@ package e2e
 func markedPIDs(markers []string) []int { return nil }
 
 func procCmdline(pid int) string { return "" }
+
+func isDaemon(pid int) bool { return false }

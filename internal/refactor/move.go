@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
@@ -42,7 +43,7 @@ type movePlan struct {
 	block       [2]int // the source lines the move cut (with documentation)
 }
 
-var identTail = regexp.MustCompile(`[\p{L}\p{N}_$]+(?:\.[\p{L}\p{N}_$]+)*$`)
+var identTail = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[\p{L}\p{N}_$]+(?:\.[\p{L}\p{N}_$]+)*$`) })
 
 // planMove computes the move of address (a static method's every overload, or a static field) to
 // the type to, or refuses with the reason.
@@ -220,7 +221,7 @@ func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRu
 					sep = mv.DocSeparator
 				}
 				q := strings.TrimRight(strings.TrimSuffix(strings.TrimRight(before, " \t"), sep), " \t")
-				qual := identTail.FindString(q)
+				qual := identTail().FindString(q)
 				if qual != src.Name && qual != srcQ {
 					hazards = append(hazards, fmt.Sprintf("a use qualified by %s, not %s (%s:%d)", qual, src.Name, e.File, e.Span.Start.Line))
 					continue

@@ -1,4 +1,4 @@
-package main
+package daemoncmd
 
 import (
 	"os"
@@ -23,24 +23,24 @@ func TestReleasePacks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	jkd := filepath.Join(libexec, "bin", "jkd")
-	_ = os.WriteFile(jkd, nil, 0o755)
-	if got := release.PacksBeside(jkd); got != filepath.Join(libexec, "packs") {
+	jk := filepath.Join(libexec, "bin", "jk")
+	_ = os.WriteFile(jk, nil, 0o755)
+	if got := release.PacksBeside(jk); got != filepath.Join(libexec, "packs") {
 		t.Errorf("releasePacks = %q", got)
 	}
 	if runtime.GOOS != "windows" {
-		link := filepath.Join(root, "prefix", "bin", "jkd")
-		if err := os.Symlink(jkd, link); err != nil {
+		link := filepath.Join(root, "prefix", "bin", "jk")
+		if err := os.Symlink(jk, link); err != nil {
 			t.Fatal(err)
 		}
 		if got, want := release.PacksBeside(link), filepath.Join(libexec, "packs"); got != want {
 			t.Errorf("through a symlink: %q, want %q", got, want)
 		}
 	}
-	if got := release.PacksBeside(filepath.Join(root, "nopacks", "bin", "jkd")); got != "" {
+	if got := release.PacksBeside(filepath.Join(root, "nopacks", "bin", "jk")); got != "" {
 		t.Errorf("no packs: %q", got)
 	}
-	if got := release.PacksBeside(filepath.Join(root, "jkd")); got != "" {
+	if got := release.PacksBeside(filepath.Join(root, "jk")); got != "" {
 		t.Errorf("not in a bin: %q", got)
 	}
 	home := filepath.Join(root, "home", "packs")

@@ -3,6 +3,7 @@ package outline
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -19,12 +20,18 @@ var protoFormat = format{
 }
 
 var (
-	protoBlock   = regexp.MustCompile(`^\s*(message|enum|service|oneof|extend)\s+([\w.]+)\s*\{?`)
-	protoRPC     = regexp.MustCompile(`^\s*rpc\s+(\w+)\s*\(\s*(stream\s+)?([\w.]+)\s*\)\s*returns\s*\(\s*(stream\s+)?([\w.]+)\s*\)`)
-	protoField   = regexp.MustCompile(`^\s*(?:(repeated|optional|required)\s+)?(map\s*<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*(\d+)`)
-	protoValue   = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*=\s*(-?\w+)`)
-	protoPackage = regexp.MustCompile(`^\s*package\s+([\w.]+)\s*;`)
-	protoImport  = regexp.MustCompile(`^\s*import\s+(?:public\s+|weak\s+)?"([^"]+)"`)
+	protoBlock = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\s*(message|enum|service|oneof|extend)\s+([\w.]+)\s*\{?`)
+	})
+	protoRPC = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\s*rpc\s+(\w+)\s*\(\s*(stream\s+)?([\w.]+)\s*\)\s*returns\s*\(\s*(stream\s+)?([\w.]+)\s*\)`)
+	})
+	protoField = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\s*(?:(repeated|optional|required)\s+)?(map\s*<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*(\d+)`)
+	})
+	protoValue   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*=\s*(-?\w+)`) })
+	protoPackage = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*package\s+([\w.]+)\s*;`) })
+	protoImport  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*import\s+(?:public\s+|weak\s+)?"([^"]+)"`) })
 )
 
 func proto(d *doc) {
@@ -57,25 +64,25 @@ func proto(d *doc) {
 		block := word == "message" || word == "enum" || word == "service" || word == "oneof" || word == "extend"
 		hasEq := strings.IndexByte(t, '=') > 0
 		switch {
-		case word == "package" && protoPackage.MatchString(l):
-			m := protoPackage.FindStringSubmatchIndex(l)
+		case word == "package" && protoPackage().MatchString(l):
+			m := protoPackage().FindStringSubmatchIndex(l)
 			d.add(decl{name: l[m[2]:m[3]], kind: graph.KindModule, sub: "package", line: n, col: m[2] + 1, sig: "package " + l[m[2]:m[3]]})
-		case word == "import" && protoImport.MatchString(l):
-			m := protoImport.FindStringSubmatchIndex(l)
+		case word == "import" && protoImport().MatchString(l):
+			m := protoImport().FindStringSubmatchIndex(l)
 			d.file("", "/"+l[m[2]:m[3]], n, m[2]+1)
-		case block && protoBlock.MatchString(l):
-			m := protoBlock.FindStringSubmatchIndex(l)
+		case block && protoBlock().MatchString(l):
+			m := protoBlock().FindStringSubmatchIndex(l)
 			kw, name := l[m[2]:m[3]], l[m[4]:m[5]]
 			k := map[string]graph.DeclKind{"message": graph.KindType, "enum": graph.KindEnum, "service": graph.KindInterface, "oneof": graph.KindType, "extend": graph.KindType}[kw]
 			sym := d.add(decl{parent: parent, name: name, kind: k, sub: kw, line: n, col: m[4] + 1, end: blockEnd(clean, i), sig: kw + " " + name})
 			stack = append(stack, open{sym, kw, depth})
-		case word == "rpc" && in == "service" && protoRPC.MatchString(l):
-			m := protoRPC.FindStringSubmatchIndex(l)
+		case word == "rpc" && in == "service" && protoRPC().MatchString(l):
+			m := protoRPC().FindStringSubmatchIndex(l)
 			name := l[m[2]:m[3]]
 			d.add(decl{parent: parent, name: name, kind: graph.KindMethod, sub: "rpc", line: n, col: m[2] + 1, end: blockEnd(clean, i),
 				sig: strings.Join(strings.Fields(l[m[0]:m[1]]), " ")})
-		case hasEq && word != "option" && (in == "message" || in == "oneof" || in == "extend") && protoField.MatchString(l):
-			m := protoField.FindStringSubmatchIndex(l)
+		case hasEq && word != "option" && (in == "message" || in == "oneof" || in == "extend") && protoField().MatchString(l):
+			m := protoField().FindStringSubmatchIndex(l)
 			name := l[m[6]:m[7]]
 			start := m[2]
 			if start < 0 {
@@ -83,8 +90,8 @@ func proto(d *doc) {
 			}
 			sig := strings.Join(strings.Fields(l[start:m[1]]), " ")
 			d.add(decl{parent: parent, name: name, kind: graph.KindField, sub: "field", line: n, col: m[6] + 1, sig: sig})
-		case hasEq && word != "option" && in == "enum" && protoValue.MatchString(l):
-			m := protoValue.FindStringSubmatchIndex(l)
+		case hasEq && word != "option" && in == "enum" && protoValue().MatchString(l):
+			m := protoValue().FindStringSubmatchIndex(l)
 			d.add(decl{parent: parent, name: l[m[2]:m[3]], kind: graph.KindConstant, sub: "value", line: n, col: m[2] + 1, sig: strings.TrimSpace(l[m[0]:m[1]])})
 		}
 		depth += strings.Count(l, "{") - strings.Count(l, "}")

@@ -4,6 +4,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -19,8 +20,10 @@ var shellFormat = format{
 }
 
 var (
-	shellFunc   = regexp.MustCompile(`^\s*(?:function\s+([A-Za-z_][\w:.-]*)\s*(?:\(\s*\))?|([A-Za-z_][\w:.-]*)\s*\(\s*\))\s*\{?`)
-	shellSource = regexp.MustCompile(`(?:^|[\s;&|])(?:source|\.)\s+["']?([\w./-]+)`)
+	shellFunc = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\s*(?:function\s+([A-Za-z_][\w:.-]*)\s*(?:\(\s*\))?|([A-Za-z_][\w:.-]*)\s*\(\s*\))\s*\{?`)
+	})
+	shellSource = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?:^|[\s;&|])(?:source|\.)\s+["']?([\w./-]+)`) })
 )
 
 func shell(d *doc) {
@@ -35,7 +38,7 @@ func shell(d *doc) {
 			fn = ""
 		}
 		if fn == "" && (strings.Contains(l, "()") || strings.HasPrefix(t, "function") || strings.Contains(l, "( )")) {
-			if m := shellFunc.FindStringSubmatchIndex(l); m != nil {
+			if m := shellFunc().FindStringSubmatchIndex(l); m != nil {
 				s, e := m[2], m[3]
 				if s < 0 {
 					s, e = m[4], m[5]
@@ -123,7 +126,7 @@ func (d *doc) shellFiles(from, l string, n int) {
 		}
 	}
 	if strings.Contains(l, "source") || strings.Contains(l, ". ") {
-		for _, m := range shellSource.FindAllStringSubmatchIndex(l, -1) {
+		for _, m := range shellSource().FindAllStringSubmatchIndex(l, -1) {
 			add(l[m[2]:m[3]], m[2]+1)
 		}
 	}

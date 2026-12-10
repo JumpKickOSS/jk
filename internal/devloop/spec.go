@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/workspace"
@@ -84,7 +85,7 @@ type Spec struct {
 var (
 	devKeys     = []string{"ready", "ready-pattern", "ready-timeout", "sidecars"}
 	sidecarKeys = []string{"command", "cwd", "env", "ready", "ready-pattern", "ready-timeout", "front-door", "run-before", "restart"}
-	sidecarName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	sidecarName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`) })
 )
 
 // Parse reads one manifest's [dev] table (t.Value) into its sidecars (cwd resolved against dir,
@@ -121,7 +122,7 @@ func Parse(t workspace.Table, dir string) (Spec, error) {
 		if !ok {
 			return s, perr(t, rel, "%s must be a table: %s = { command = \"…\" }", where, name)
 		}
-		if !sidecarName.MatchString(name) {
+		if !sidecarName().MatchString(name) {
 			return s, perr(t, rel, "%s: a sidecar's name is letters, digits, '.', '_' and '-'", where)
 		}
 		for _, k := range slices.Sorted(maps.Keys(v)) {

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type MaintainReport struct {
 	GoTrimmed  int // gocacheprog index entries unused past their window
 	Packages   int // laid-down package directories unused past theirs
 	Outputs    int // output trees under <home>/out whose repository is gone (workspace.OrphanOutputDirs)
+	Kept       int // plan cache and digest files removed (pruneKept)
 	Took       time.Duration
 	BudgetByte int64
 }
@@ -134,12 +136,14 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, stamp string) (
 			rep.Packages, err = p.packagesLive(ctx, retain)
 			return err
 		},
-		// The graph service's fragments (its state is under the home: cmd/jkd's front StateDir).
+		// The graph service's fragments (its state is under the home: internal/daemoncmd's front StateDir).
 		func(ctx context.Context, retain func(cas.Digest)) error {
 			return graphsvc.MarkedBlobs(ctx, p.cfg.Home, retain)
 		},
 	}
 	if !pol.DryRun {
+		rep.Kept = pruneKept(ctx, filepath.Join(p.cfg.Home, "cache", "plan"), keptBudget, time.Now())
+		rep.Kept += pruneKept(ctx, filepath.Join(p.cfg.Home, "cache", "digests"), keptBudget, time.Now())
 		for _, d := range workspace.OrphanOutputDirs(p.cfg.Home) {
 			if ctx.Err() != nil {
 				break
@@ -159,6 +163,59 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, stamp string) (
 		return rep, err
 	}
 	return rep, os.WriteFile(stamp, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+}
+
+// keptBudget bounds each directory of files kept across daemons (the plan cache's, the digest
+// memo's): past it the least recently written go. A workspace's file is about its answers' size
+// (jk's own tree: a few MiB) and is rewritten whenever its entries change.
+const keptBudget = 256 << 20
+
+// pruneKept removes from dir (<home>/cache/plan or <home>/cache/digests) the files not written
+// for packageWindow (a workspace not built for a month), then the least recently written ones
+// past budget, and a write's temporary file left for an hour (a daemon killed while it wrote).
+// A file of a workspace still served is written again from memory at its next change.
+func pruneKept(ctx context.Context, dir string, budget int64, now time.Time) (removed int) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	type kept struct {
+		path string
+		size int64
+		at   time.Time
+	}
+	var live []kept
+	var total int64
+	for _, e := range ents {
+		if ctx.Err() != nil {
+			return removed
+		}
+		fi, err := e.Info()
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		age := now.Sub(fi.ModTime())
+		if age > packageWindow || (strings.Contains(e.Name(), ".tmp") && age > time.Hour) {
+			if os.Remove(p) == nil {
+				removed++
+			}
+			continue
+		}
+		live = append(live, kept{p, fi.Size(), fi.ModTime()})
+		total += fi.Size()
+	}
+	slices.SortFunc(live, func(a, b kept) int { return a.at.Compare(b.at) })
+	for _, k := range live {
+		if total <= budget {
+			break
+		}
+		if os.Remove(k.path) == nil {
+			removed++
+			total -= k.size
+		}
+	}
+	return removed
 }
 
 // packagesLive walks <home>/cache/packages/<2>/<digest>/: a directory used within packageWindow

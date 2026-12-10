@@ -36,7 +36,8 @@ type Options struct {
 	Journal       JobJournal          // see Config.Journal
 	Secrets       func(*Job) []string // see Config.Secrets
 	StatusExtra   func(*protocol.StatusResult)
-	History       HistoryReader // see Config.History
+	Holds         func() []string // see Config.Holds
+	History       HistoryReader   // see Config.History
 	Packs         []string
 	// Services, when set, is called once this process has won the election (so a jkd that loses
 	// never opens the stores another daemon owns) to supply the fields above; its Close runs
@@ -66,6 +67,8 @@ type Services struct {
 	History     HistoryReader
 	StatusExtra func(*protocol.StatusResult)
 	Packs       []string
+	// Holds names what the pipeline keeps running between jobs (Config.Holds).
+	Holds func() []string
 	// Maintain runs housekeeping at an idle boundary (Config.Maintain).
 	Maintain func(ctx context.Context)
 	Close    func()
@@ -75,6 +78,8 @@ type Services struct {
 type Front interface {
 	// Status adds the front's endpoints to daemon/status.
 	Status(*protocol.StatusResult)
+	// Holds names what the front keeps that an idle daemon should not stop under (Config.Holds).
+	Holds() []string
 	// Close stops it, waiting for its requests until ctx ends.
 	Close(ctx context.Context) error
 }
@@ -129,12 +134,13 @@ func Main(ctx context.Context, o Options) (err error) {
 		o.Projects, o.Ide = sv.Projects, sv.Ide
 		o.Secrets = sv.Secrets
 		maintain = sv.Maintain
+		o.Holds = sv.Holds
 		if sv.Close != nil {
 			defer sv.Close()
 		}
 	}
 	var front Front
-	extra := o.StatusExtra
+	extra, holds := o.StatusExtra, o.Holds
 	d, err := New(Config{
 		Listener: ln, Version: o.Version, BuildID: o.BuildID, Packs: o.Packs,
 		Runner: o.Runner, Project: o.Project, Deps: o.Deps, Ops: o.Ops, Projects: o.Projects, Ide: o.Ide, Journal: o.Journal, Secrets: o.Secrets, History: o.History,
@@ -145,6 +151,16 @@ func Main(ctx context.Context, o Options) (err error) {
 			if front != nil {
 				front.Status(r)
 			}
+		},
+		Holds: func() []string {
+			var held []string
+			if holds != nil {
+				held = holds()
+			}
+			if front != nil {
+				held = append(held, front.Holds()...)
+			}
+			return held
 		},
 		IdleTimeout: o.IdleTimeout, Maintain: maintain, MaintainAfter: o.MaintainAfter,
 		Logger: log, LogPath: paths.Log,

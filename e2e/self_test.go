@@ -55,8 +55,7 @@ func TestSelfUpdate(t *testing.T) {
 		t.Fatalf("installer: %s", r)
 	}
 	jk := filepath.Join(e.home, "bin", exe("jk"))
-	// The installed jk starts the installed jkd.
-	env = append(env, "JK_DAEMON_EXE="+filepath.Join(e.home, "bin", exe("jkd")))
+	// The installed jk starts its daemon itself (jk daemon run).
 	if r := e.run(t.TempDir(), env, jk, "--version"); r.code != 0 || strings.TrimSpace(r.stdout) != "jk 2.0.0" {
 		t.Fatalf("installed jk --version: %s", r)
 	}
@@ -151,7 +150,7 @@ func TestSelfUpdate(t *testing.T) {
 		t.Fatalf("a tampered archive: %s", r)
 	}
 	other, _, _ := ed25519.GenerateKey(rand.Reader)
-	bad := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(other), "JK_DAEMON_EXE=" + filepath.Join(e.home, "bin", exe("jkd"))}
+	bad := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(other)}
 	if r := e.run(t.TempDir(), bad, jk, "self", "update"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "no trusted release key") {
 		t.Fatalf("an untrusted key: %s", r)
 	}

@@ -37,10 +37,11 @@ section the state against the first-release list.
 ## Build from source
 
 ```
-go build -o <dir>/ ./cmd/jk ./cmd/jkd ./cmd/jk-gocacheprog
+go build -o <dir>/ ./cmd/jk
 ```
 
-That is enough for Go projects. For Java, build the harness's JVM side once from `packs/java/jvm`:
+One executable: the client, the daemon it starts (`jk daemon run`) and the Go cache helper (`jk
+gocacheprog`). That is enough for Go projects. For Java, build the harness's JVM side once from `packs/java/jvm`:
 
 ```
 JK_PACK_BUILD_HOME=/var/tmp/jk-pack-build packs/java/assemble.sh
@@ -64,7 +65,7 @@ from Maven Central; it needs a JDK 25 (or lets jk install one) and never writes 
 
 | Path | What |
 |---|---|
-| `cmd/` | `jk` (the client), `jkd` (the daemon), `jk-gocacheprog` |
+| `cmd/` | `jk`, the one executable: the client, and the daemon (`internal/daemoncmd`) and Go cache helper as its roles |
 | `internal/` | The language-neutral core: daemon, pipeline, cache, scheduler, graph, MCP, HTTP |
 | `protocol/` | The contracts every harness speaks, with JSON Schemas |
 | `packs/java/` | The Java harness: descriptor, build scripts, Go tests; `jvm/` its Java source |

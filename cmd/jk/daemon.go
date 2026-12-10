@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/transport"
@@ -78,6 +79,27 @@ func describe(v, stamp string) string {
 	return v + " · commit " + stamp
 }
 
+// roleCommand is a role of the executable that is not the client (main's role takes it, by its
+// exact words, before the client runs) as the command table knows it, for help, completion and
+// the texts that name it. The table reaches it only after a global option (`jk -v daemon run`),
+// which a role does not take: that is a usage error naming the form that works.
+func (c *client) roleCommand(name, help string, hidden bool) *args.Command {
+	return &args.Command{
+		Name: name, Help: help, Hidden: hidden, Passthrough: true,
+		Params: []args.Param{{Name: "ARGS", Help: "The role's own arguments (-h lists them)", Arity: args.ZeroOrMore}},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			con := c.console(c.decide(inv, false))
+			defer con.Close()
+			if pos := inv.Positionals(); len(pos) > 0 && (pos[0] == "-h" || pos[0] == "--help") {
+				con.Out("Usage: "+inv.Qualified+" [ARGS...]", "", help+"; `"+inv.Qualified+" -h` lists its arguments.")
+				return tui.ExitOK
+			}
+			con.Fail("Usage", inv.Qualified+" takes no global option: run it as `"+inv.Qualified+" …`")
+			return tui.ExitUsage
+		},
+	}
+}
+
 // versionLines follow "jk <version>" under -V -v: the client's build and the running daemon's.
 func (c *client) versionLines() []string {
 	lines := []string{"  client  " + describe(version, commit())}
@@ -107,6 +129,11 @@ func (c *client) commands() []*args.Command {
 		Run:     c.cmdStop,
 	}
 	daemonRestart := &args.Command{Name: "restart", Help: "Stop the daemon, then start a new one", Run: c.cmdRestart}
+	daemonRoles := []*args.Command{
+		c.roleCommand(transport.DaemonRun, "Be the daemon, in this process (what jk starts by itself, and a service runs)", false),
+		c.roleCommand(transport.DaemonSupervise, "Be the daemon's supervisor (a Windows service task)", true),
+		c.roleCommand(transport.DaemonGraphParse, "Be the graph service's parse helper", true),
+	}
 	cmds := []*args.Command{
 		{Name: "version", Help: "Print version information", Run: func(ctx context.Context, inv *args.Invocation) int {
 			fmt.Fprintln(c.stdout, "jk "+version)
@@ -120,7 +147,7 @@ func (c *client) commands() []*args.Command {
 		{Name: "status", Help: "Show the daemon's status", OutputFormats: machineFormats, Run: c.cmdStatus},
 		{
 			Name: "daemon", Help: "Manage the jkd daemon",
-			Subcommands: append([]*args.Command{daemonStart, daemonStop, daemonRestart, daemonStatus}, c.serviceCommands()...),
+			Subcommands: append(append([]*args.Command{daemonStart, daemonStop, daemonRestart, daemonStatus}, c.serviceCommands()...), daemonRoles...),
 			Default:     daemonStatus,
 		},
 		{Name: "ping", Help: "Check that the daemon answers, and how fast", Run: c.cmdPing},
@@ -145,6 +172,7 @@ func (c *client) commands() []*args.Command {
 			cmd.Hidden = true
 			return cmd
 		}(),
+		c.roleCommand(cacheprog.Command, "Be the go command's GOCACHEPROG program over jk's cache", true),
 	}
 	cmds = append(cmds, c.journalCommands()...)
 	cmds = append(cmds, c.webCommands()...)

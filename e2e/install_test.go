@@ -448,8 +448,7 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
 	defer srv.Close()
-	env := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(pub),
-		"JK_DAEMON_EXE=" + filepath.Join(e.home, "bin", "jkd")}
+	env := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(pub)}
 	if r := e.run(t.TempDir(), env, "sh", filepath.Join(root, "install.sh")); r.code != 0 {
 		t.Fatalf("install.sh: %s", r)
 	}
@@ -522,8 +521,9 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(e.home, "packs")); err != nil {
 		t.Fatal(err)
 	}
-	brew := []string{"JK_DAEMON_EXE=" + filepath.Join(prefix, "jkd")}
-	if r := e.run(fixture(t, "javaapp"), brew, filepath.Join(prefix, "jk"), "build", "-S"); r.code != 0 {
+	// The linked jk spawns its daemon from libexec/bin, links resolved, where the release's packs
+	// are beside it.
+	if r := e.run(fixture(t, "javaapp"), nil, filepath.Join(prefix, "jk"), "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build from the package manager's layout: %s", r)
 	}
 }

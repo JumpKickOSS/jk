@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/protocol"
@@ -23,9 +24,9 @@ type validator struct {
 	problems []string
 }
 
-var outputName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var outputName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`) })
 
-var execRef = regexp.MustCompile(`\$\{([a-zA-Z]+)(?::([^}]*))?\}`)
+var execRef = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\$\{([a-zA-Z]+)(?::([^}]*))?\}`) })
 
 func (v *validator) bad(id, format string, args ...any) {
 	v.problems = append(v.problems, fmt.Sprintf("pack %s: action %q: %s", v.pack, id, fmt.Sprintf(format, args...)))
@@ -120,7 +121,7 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 	// outputs
 	outs := map[string]protocol.OutputDecl{}
 	for _, o := range a.Outputs {
-		if !outputName.MatchString(o.Name) {
+		if !outputName().MatchString(o.Name) {
 			v.bad(a.ID, "output name %q: want a word", o.Name)
 		}
 		if _, dup := outs[o.Name]; dup {
@@ -301,7 +302,7 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 			v.bad(a.ID, "exec cwd %q must be relative to the member", a.Run.Exec.Cwd)
 		}
 		for _, s := range append(append([]string{}, a.Run.Exec.Argv...), mapValues(a.Run.Exec.Env)...) {
-			for _, m := range execRef.FindAllStringSubmatch(s, -1) {
+			for _, m := range execRef().FindAllStringSubmatch(s, -1) {
 				switch m[1] {
 				case "toolchain":
 					if a.Toolchain == "" {
@@ -428,9 +429,9 @@ func safeGlob(g string) bool {
 	return true
 }
 
-var digestRE = regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{16,}$`)
+var digestRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{16,}$`) })
 
-func isDigest(s string) bool { return digestRE.MatchString(s) }
+func isDigest(s string) bool { return digestRE().MatchString(s) }
 
 // checkTreeOutputs refuses two in-tree outputs of a plan (base member or workspace) where one
 // path is, or lies under, the other, whichever members declare them, and an in-tree output under

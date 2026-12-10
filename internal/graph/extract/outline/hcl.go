@@ -3,6 +3,7 @@ package outline
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -20,9 +21,11 @@ var hclFormat = format{
 }
 
 var (
-	hclBlock = regexp.MustCompile(`^\s*([A-Za-z_][\w-]*)((?:\s+(?:"[^"]*"|[A-Za-z_][\w-]*))*)\s*\{`)
-	hclAttr  = regexp.MustCompile(`^\s*([A-Za-z_][\w-]*)\s*=\s*(.*)$`)
-	hclLabel = regexp.MustCompile(`"([^"]*)"|([A-Za-z_][\w-]*)`)
+	hclBlock = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\s*([A-Za-z_][\w-]*)((?:\s+(?:"[^"]*"|[A-Za-z_][\w-]*))*)\s*\{`)
+	})
+	hclAttr  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*([A-Za-z_][\w-]*)\s*=\s*(.*)$`) })
+	hclLabel = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`"([^"]*)"|([A-Za-z_][\w-]*)`) })
 )
 
 // attrOf is hclAttr's match of l, tried only on a line with "=".
@@ -30,7 +33,7 @@ func attrOf(l string) []int {
 	if strings.IndexByte(l, '=') < 0 {
 		return nil
 	}
-	return hclAttr.FindStringSubmatchIndex(l)
+	return hclAttr().FindStringSubmatchIndex(l)
 }
 
 func hcl(d *doc) {
@@ -60,12 +63,12 @@ func hcl(d *doc) {
 		}
 		var m []int
 		if strings.IndexByte(l, '{') > 0 {
-			m = hclBlock.FindStringSubmatchIndex(l)
+			m = hclBlock().FindStringSubmatchIndex(l)
 		}
 		if m != nil {
 			typ := l[m[2]:m[3]]
 			var labels []string
-			for _, lm := range hclLabel.FindAllStringSubmatch(l[m[4]:m[5]], -1) {
+			for _, lm := range hclLabel().FindAllStringSubmatch(l[m[4]:m[5]], -1) {
 				labels = append(labels, lm[1]+lm[2])
 			}
 			name := typ

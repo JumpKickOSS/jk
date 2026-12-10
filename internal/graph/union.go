@@ -229,7 +229,7 @@ func (u *union) edgeKey(s int, e uint32) ([9]uint32, uint32) {
 
 func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) error {
 	segs := u.segs
-	h := crc32.New(castagnoli)
+	h := crc32.New(castagnoli())
 	bw := bufio.NewWriterSize(io.MultiWriter(w, h), 1<<16)
 	sw := snapWriter{w: bw}
 	sw.raw([]byte(snapshotMagic))

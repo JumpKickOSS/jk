@@ -257,6 +257,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	if len(req.Members) == 0 {
 		return nil, errors.New("plan: no members")
 	}
+	m.loadDigests()
 	if !filepath.IsAbs(m.cfg.OutputRoot) {
 		return nil, errors.New("plan: the manager has no absolute output root (Config.OutputRoot or WorkspaceRoot)")
 	}

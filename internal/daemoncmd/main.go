@@ -1,10 +1,16 @@
-// Command jkd is the JumpKick daemon: everything no language owns.
+// Package daemoncmd is jkd, the JumpKick daemon (everything no language owns), as the roles of
+// the one jk executable under `jk daemon`:
 //
-//	jkd [--home DIR] [--foreground] [--idle-timeout D] [--no-http] [--http-addr HOST:PORT] [--packs DIRS] [--memory-limit auto|off|SIZE] [--version]
+//	jk daemon run [--home DIR] [--idle-timeout D] [--no-http] [--http-addr HOST:PORT] [--packs DIRS] [--memory-limit auto|off|SIZE]
+//	jk daemon supervise <the arguments of jk daemon run>
+//	jk daemon graph-parse [HOME]
 //
-// Without --foreground, jkd starts a detached daemon for the home (as jk does on first use), waits
-// until it answers, prints its pid and exits. With --foreground it is the daemon. Either way, when
-// a daemon already serves the home it says so and exits 0.
+// `jk daemon run` is the daemon, in the foreground of its process: what a client spawns (with
+// --home) and what a service manager runs. When a daemon already serves the home it says so and
+// exits 0. `jk daemon supervise` runs it as its child and starts it again when it fails (the Task
+// Scheduler unit; supervise.go). `jk daemon graph-parse` is the graph service's parse helper.
+// cmd/jk hands these to Main before anything of the client runs; `jk daemon start` is how a person
+// starts a detached daemon.
 //
 // Beside its socket the daemon serves HTTP on loopback (the REST API, the dashboard and MCP at
 // /mcp, behind a bearer token kept owner-only in <home>/daemon/jkd.http-token); --no-http turns
@@ -12,14 +18,14 @@
 // <home>/config.toml (see internal/front).
 //
 // Language packs other than Go are loaded from <dir>/<pack>/pack.json under --packs (a path
-// list), then $JK_PACKS (a path list: how a development tree's packs reach a jkd a client
-// spawned), then the packs of the release this jkd came from (packs/ beside its bin/ directory:
+// list), then $JK_PACKS (a path list: how a development tree's packs reach a daemon a client
+// spawned), then the packs of the release this jk came from (packs/ beside its bin/ directory:
 // how a package manager's install, which owns those files, reaches its packs), then
 // <home>/packs; a pack found twice is taken from the first.
 //
 // The daemon runs with a soft memory limit (see memlimit.go): GOMEMLIMIT if set, else
 // --memory-limit, else a sixteenth of the host's memory within 768 MiB..2 GiB.
-package main
+package daemoncmd
 
 import (
 	"context"
@@ -40,48 +46,63 @@ import (
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/proc"
-	"jumpkick.build/jk/internal/service"
 	"jumpkick.build/jk/internal/transport"
-	"jumpkick.build/jk/protocol"
 )
 
-// version is set at link time: -ldflags "-X main.version=1.2.3".
-var version = "0.0.0-dev"
+// defaultIdleTimeout is how long the daemon stays once no client is connected, no job runs and
+// it holds nothing a successor could not read back from disk (daemon.Config.Holds: pack hosts,
+// workers, graphs in memory, open HTTP requests). A new daemon starts in tens of milliseconds
+// and plans from what the last one kept (internal/pack), so staying longer buys nothing.
+const defaultIdleTimeout = 10 * time.Minute
 
-const defaultIdleTimeout = 3 * time.Hour
-
-func main() {
-	// First: a descriptor inherited from whatever started jkd (a flock wrapper's lock, a CI
-	// step's pipe) would stay open for as long as the daemon runs.
-	transport.CloseInheritedFiles()
-	phases.SetWho("jkd")
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+// IsRole reports whether role, the word after `jk daemon`, is one of the daemon's own: run,
+// supervise or graph-parse.
+func IsRole(role string) bool {
+	switch role {
+	case transport.DaemonRun, transport.DaemonSupervise, transport.DaemonGraphParse:
+		return true
+	}
+	return false
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "graph-parse" {
-		// The graph service's parse helper (graphsvc.Config.ParseCommand): a first index's
-		// parsing in a process of its own, whose memory goes back when it exits.
-		// Its argument is the daemon's home, where the harnesses keep their caches.
-		h := transport.DefaultHome()
-		if len(args) > 1 {
-			h = args[1]
-		}
-		if err := graphsvc.ServeParse(os.Stdin, stdout, graphExtractors(h)); err != nil {
-			fmt.Fprintln(stderr, "jkd graph-parse:", err)
-			return 1
-		}
-		return 0
+// Main is `jk daemon <role> <args>` for a role IsRole accepts, by the jk of version; its exit
+// code.
+func Main(role string, args []string, version string) int {
+	// First: a descriptor inherited from whatever started the daemon (a flock wrapper's lock, a
+	// CI step's pipe) would stay open for as long as it runs.
+	transport.CloseInheritedFiles()
+	phases.SetWho("jkd")
+	switch role {
+	case transport.DaemonSupervise:
+		return supervise(args, os.Stderr)
+	case transport.DaemonGraphParse:
+		return graphParse(args, os.Stdout, os.Stderr)
 	}
-	if len(args) > 0 && args[0] == service.SuperviseFlag {
-		return supervise(args[1:], stderr)
+	return run(args, version, os.Stderr)
+}
+
+// graphParse is `jk daemon graph-parse [HOME]`, the graph service's parse helper
+// (graphsvc.Config.ParseCommand): a first index's parsing in a process of its own, whose memory
+// goes back when it exits. Its argument is the daemon's home, where the harnesses keep their
+// caches.
+func graphParse(args []string, stdout, stderr io.Writer) int {
+	h := transport.DefaultHome()
+	if len(args) > 0 {
+		h = args[0]
 	}
-	fs := flag.NewFlagSet("jkd", flag.ContinueOnError)
+	if err := graphsvc.ServeParse(os.Stdin, stdout, graphExtractors(h)); err != nil {
+		fmt.Fprintln(stderr, "jk daemon graph-parse:", err)
+		return 1
+	}
+	return 0
+}
+
+// run is `jk daemon run`: the daemon, in this process.
+func run(args []string, version string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("jk daemon run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	home := fs.String("home", "", "the jk home (default $JK_HOME, else ~/.jk)")
-	foreground := fs.Bool("foreground", false, "run the daemon in this process")
-	idle := fs.Duration("idle-timeout", defaultIdleTimeout, "stop after this long with no clients and no jobs (0: never)")
-	showVersion := fs.Bool("version", false, "print the version and exit")
+	idle := fs.Duration("idle-timeout", defaultIdleTimeout, "stop after this long with no clients, no jobs and nothing held: hosts, workers, graphs, HTTP requests (0: never)")
 	noHTTP := fs.Bool("no-http", false, "serve no HTTP: no REST API, dashboard or MCP over HTTP")
 	httpAddr := fs.String("http-addr", "", "serve HTTP on this loopback host:port (default: the last port, else any)")
 	packs := fs.String("packs", "", "directories holding language packs (a path list), searched before $JK_PACKS and <home>/packs")
@@ -105,10 +126,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		*packs = strings.Join(abs, string(os.PathListSeparator))
 	}
-	if *showVersion {
-		fmt.Fprintf(stdout, "jkd %s\n", version)
-		return 0
-	}
 	limit, limitWhy, err := memoryLimit(os.Getenv, *memLimit, proc.ReadHostMemory().Total)
 	if err != nil {
 		fmt.Fprintf(stderr, "jkd: %v\n", err)
@@ -122,40 +139,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	h := *home
 	if h == "" {
 		h = transport.DefaultHome()
-	}
-
-	if !*foreground {
-		exe, err := os.Executable()
-		if err != nil {
-			fmt.Fprintf(stderr, "jkd: %v\n", err)
-			return 1
-		}
-		var extra []string
-		if *idle != defaultIdleTimeout {
-			extra = []string{"--idle-timeout", idle.String()}
-		}
-		if *noHTTP {
-			extra = append(extra, "--no-http")
-		}
-		if *httpAddr != "" {
-			extra = append(extra, "--http-addr", *httpAddr)
-		}
-		if *packs != "" {
-			extra = append(extra, "--packs", *packs)
-		}
-		if *memLimit != "auto" {
-			extra = append(extra, "--memory-limit", *memLimit)
-		}
-		conn, hr, err := transport.Dial(context.Background(), transport.DialOptions{
-			Home: h, Purpose: protocol.PurposeProbe, Spawn: true, Exe: exe, SpawnArgs: extra,
-		})
-		if err != nil {
-			fmt.Fprintf(stderr, "jkd: %v\n", err)
-			return 1
-		}
-		conn.Close()
-		fmt.Fprintf(stdout, "jkd %s serving %s (pid %d)\n", hr.Version, transport.Paths(h).Home, hr.PID)
-		return 0
 	}
 
 	if limit > 0 {
@@ -193,7 +176,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return daemon.Services{}, err
 			}
 			return daemon.Services{
-				Runner: pl, Project: pl, Deps: pl, Ops: pl, Projects: pl, Ide: pl, Journal: pl, Secrets: pl.Secrets, StatusExtra: pl.Status, Packs: pl.Packs(),
+				Runner: pl, Project: pl, Deps: pl, Ops: pl, Projects: pl, Ide: pl, Journal: pl, Secrets: pl.Secrets, StatusExtra: pl.Status, Holds: pl.Holds, Packs: pl.Packs(),
 				History: &daemon.JournalHistory{J: pl.Journal(), Root: pl.Root, Policy: pl.QuarantinePolicy},
 				Maintain: func(ctx context.Context) {
 					rep, err := pl.Maintain(ctx, false)
@@ -233,7 +216,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 			cfg := front.Config{Home: h, Daemon: d, Settings: st, Logger: log, StateDir: h, GraphExtractors: graphExtractors(h)}
 			if exe, err := os.Executable(); err == nil {
-				cfg.GraphParse = []string{exe, "graph-parse", h}
+				cfg.GraphParse = []string{exe, transport.DaemonCommand, transport.DaemonGraphParse, h}
 			}
 			if pl != nil {
 				cfg.Pipeline = pl

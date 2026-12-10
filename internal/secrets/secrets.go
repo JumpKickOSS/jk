@@ -124,6 +124,9 @@ func (s *Set) JSON(data []byte) []byte {
 	return out
 }
 
+// InJSON reports whether a secret appears inside data, as it would inside a JSON string.
+func (s *Set) InJSON(data []byte) bool { return s != nil && s.inJSON(data) }
+
 func (s *Set) inJSON(data []byte) bool {
 	for _, e := range s.escaped {
 		if bytes.Contains(data, e) {

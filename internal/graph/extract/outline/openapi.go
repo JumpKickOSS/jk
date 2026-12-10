@@ -3,6 +3,7 @@ package outline
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -110,7 +111,7 @@ func helmValues(d *doc, n *node, prefix []string) {
 	}
 }
 
-var valuesRef = regexp.MustCompile(`\.Values\.([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)`)
+var valuesRef = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\.Values\.([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)`) })
 
 // helmTemplate reads a chart template's .Values.x.y as uses of the configuration key x.y.
 func helmTemplate(d *doc) {
@@ -118,7 +119,7 @@ func helmTemplate(d *doc) {
 		if !strings.Contains(l, ".Values.") {
 			continue
 		}
-		for _, m := range valuesRef.FindAllStringSubmatchIndex(l, -1) {
+		for _, m := range valuesRef().FindAllStringSubmatchIndex(l, -1) {
 			d.anchor("", graph.AnchorConfig, l[m[2]:m[3]], graph.RelUses, i+1, m[2]+1)
 		}
 	}

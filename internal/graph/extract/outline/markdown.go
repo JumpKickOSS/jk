@@ -3,6 +3,7 @@ package outline
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -23,8 +24,12 @@ var markdownFormat = format{
 }
 
 var (
-	atxHeading = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$`)
-	mdLink     = regexp.MustCompile(`\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|^\s*\[[^\]]+\]:\s+<?(\S+?)>?(?:\s|$)`)
+	atxHeading = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$`)
+	})
+	mdLink = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|^\s*\[[^\]]+\]:\s+<?(\S+?)>?(?:\s|$)`)
+	})
 )
 
 type heading struct {
@@ -48,7 +53,7 @@ func markdown(d *doc) {
 			continue
 		}
 		if strings.HasPrefix(t, "#") {
-			if m := atxHeading.FindStringSubmatchIndex(l); m != nil && m[4] >= 0 {
+			if m := atxHeading().FindStringSubmatchIndex(l); m != nil && m[4] >= 0 {
 				hs = append(hs, heading{level: m[3] - m[2], line: i + 1, col: m[4] + 1, text: l[m[4]:m[5]]})
 				continue
 			}
@@ -67,7 +72,7 @@ func markdown(d *doc) {
 		if !strings.Contains(l, "](") && !(strings.HasPrefix(t, "[") && strings.Contains(t, "]:")) {
 			continue
 		}
-		for _, m := range mdLink.FindAllStringSubmatch(l, -1) {
+		for _, m := range mdLink().FindAllStringSubmatch(l, -1) {
 			target := m[1]
 			if target == "" {
 				target = m[2]

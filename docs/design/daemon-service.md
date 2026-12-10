@@ -4,8 +4,10 @@ Status: implemented (`internal/service`, `cmd/jk/service.go`). Tested on Linux a
 `systemctl --user`; the launchd and Task Scheduler backends are tested only as rendered text and
 command lists, not run on macOS or Windows.
 
-Without a service, the first `jk` command of a home spawns `jkd` detached, and it stops after
-three idle hours. With one, the user's service manager owns the daemon: it starts it at login and
+Without a service, the first `jk` command of a home spawns `jkd` detached, and it stops ten
+minutes after it last had a client, a job or anything in hand (a pack host or worker running, a
+graph in memory, an HTTP request open); the next command starts another, which plans from what
+the last one kept on disk. With one, the user's service manager owns the daemon: it starts it at login and
 starts it again when it crashes.
 
 ```
@@ -21,11 +23,14 @@ jk daemon status              # a "Service" row: unit name, manager, state (json
 | Windows | Task `\JumpKick\jkd-<id>` at logon, its XML kept in `%LOCALAPPDATA%\JumpKick\services` | `RestartOnFailure` every minute, 999 times; no time limit | `schtasks /Create /XML`, `/Run`, `/End`, `/Delete` |
 
 `<id>` is 12 hex digits of the sha256 of the absolute jk home, so each home has its own unit. The
-unit runs the jkd this `jk` would spawn (`$JK_DAEMON_EXE`, else `jkd` beside `jk`; for an
-installed jk that is `<home>/bin/jkd`, which `jk self update` replaces in place) as
-`jkd --home <home> --foreground --idle-timeout 0`, with the environment a spawn would get (the
-minimal one: `PATH`, the locale, proxies, `JK_*`; the file is owner-only). A Windows task has no
-environment of its own: jkd gets the logon's, and its home from `--home`.
+unit runs the daemon this `jk` would spawn, its own executable (links resolved; for an installed jk
+that is `<home>/bin/jk`, which `jk self update` replaces in place), as `jk daemon run --home
+<home> --idle-timeout 0`, with the environment a spawn would get (the minimal one: `PATH`, the
+locale, proxies, `JK_*`; the file is owner-only). A Windows task has no environment of its own:
+jkd gets the logon's, and its home from `--home`. Task Scheduler restarts only a task that fails
+to start, so the task runs `jk daemon supervise --home <home> --idle-timeout 0`, which runs `jk
+daemon run` as its child in a job object and starts it again whenever it ends other than
+successfully.
 
 Only a crash is restarted. `jk daemon stop`, `jk self update` and a jkd that finds another
 already serving the home exit 0, and no manager restarts a clean exit.

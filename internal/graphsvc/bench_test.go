@@ -122,7 +122,7 @@ func peakRSS(stop <-chan struct{}) <-chan int {
 //	JK_GRAPHSVC_DIR=<dir> [JK_GRAPHSVC_EXACT=1] [JK_GOCACHE=<dir>] go test ./internal/graphsvc -run TestIndexDirectory -v
 //
 // The directory is edited (lines appended to JK_GRAPHSVC_EDIT, default internal/graph/linker.go,
-// and to JK_GRAPHSVC_LEAF, default cmd/jk-gocacheprog/main.go), so point it at a copy. State goes
+// and to JK_GRAPHSVC_LEAF, default internal/release/cmd/jk-dist/main.go), so point it at a copy. State goes
 // under t.TempDir() (TMPDIR).
 func TestIndexDirectory(t *testing.T) {
 	dir := os.Getenv("JK_GRAPHSVC_DIR")
@@ -137,7 +137,7 @@ func TestIndexDirectory(t *testing.T) {
 		}
 	}
 	edit := envOr("JK_GRAPHSVC_EDIT", "internal/graph/linker.go")
-	leaf := envOr("JK_GRAPHSVC_LEAF", "cmd/jk-gocacheprog/main.go")
+	leaf := envOr("JK_GRAPHSVC_LEAF", "internal/release/cmd/jk-dist/main.go")
 	var restore []func()
 	for _, p := range []string{edit, leaf} {
 		fn := filepath.Join(dir, filepath.FromSlash(p))
@@ -346,7 +346,7 @@ func TestRestartFootprint(t *testing.T) {
 		t.Skip("set JK_GRAPHSVC_DIR and JK_GRAPHSVC_STATE (after TestIndexDirectory)")
 	}
 	mode := os.Getenv("JK_GRAPHSVC_EXACT")
-	leafFn := filepath.Join(dir, filepath.FromSlash(envOr("JK_GRAPHSVC_LEAF", "cmd/jk-gocacheprog/main.go")))
+	leafFn := filepath.Join(dir, filepath.FromSlash(envOr("JK_GRAPHSVC_LEAF", "internal/release/cmd/jk-dist/main.go")))
 	orig, err := os.ReadFile(leafFn)
 	if err != nil {
 		t.Fatal(err)
@@ -371,7 +371,7 @@ func TestRestartFootprint(t *testing.T) {
 	t.Logf("  usages Store.PutBytes: %d sites, complete %v", len(u.Sites), u.Complete)
 	t.Logf("  graph loaded and settled: %s", memFigures())
 	waitIdle(t, s, dir)
-	appendLine(t, filepath.Join(dir, filepath.FromSlash(envOr("JK_GRAPHSVC_LEAF", "cmd/jk-gocacheprog/main.go"))), "\nfunc graphsvcRestartEdit() {}\n")
+	appendLine(t, filepath.Join(dir, filepath.FromSlash(envOr("JK_GRAPHSVC_LEAF", "internal/release/cmd/jk-dist/main.go"))), "\nfunc graphsvcRestartEdit() {}\n")
 	start = time.Now()
 	v, err = s.Answer(ctx, dir)
 	if err != nil {

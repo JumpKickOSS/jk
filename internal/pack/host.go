@@ -85,6 +85,9 @@ type hostProc struct {
 	starts       int
 	lastGone     string
 	known        *protocol.Descriptor // the last descriptor the host gave
+	// descKey is what known holds for (descriptorKey): the plan cache's file keeps known under
+	// it, and a later daemon takes it from there only for a process of the same key.
+	descKey string
 	// users are the managers of the workspaces it serves, by root (the one that reached it last
 	// for each); lastRoot is the root of its last request. A fetch/get that names no workspace goes
 	// to the last one's manager.
@@ -540,7 +543,16 @@ func (p *hostProc) acquire(ctx context.Context, h *Host) (*hostConn, error) {
 		if dead != nil {
 			p.reap(dead)
 		}
+		// The descriptor is kept under the pack's files as they were before and after the start
+		// that gave it; files that moved meanwhile keep it under no key.
+		descKey := ""
+		if p.set != nil {
+			descKey = m.descriptorKey(p)
+		}
 		c, err := p.start(ctx, m)
+		if err == nil && descKey != "" && m.descriptorKey(p) != descKey {
+			descKey = ""
+		}
 		p.mu.Lock()
 		p.starting = nil
 		close(ch)
@@ -554,20 +566,26 @@ func (p *hostProc) acquire(ctx context.Context, h *Host) (*hostConn, error) {
 		p.ep = c
 		p.starts++
 		d := c.desc
-		p.known = &d
+		p.known, p.descKey = &d, descKey
 	}
 }
 
 // known is the descriptor the host the handle reaches gave last, without starting it (nil when
 // it was never described): any workspace's describe of the same process stands.
+// A process never described by this daemon takes the descriptor the plan cache's file kept for a
+// process of its key (rememberedDescriptor).
 func (h *Host) known(ctx context.Context) *protocol.Descriptor {
 	p, err := h.proc(ctx)
 	if err != nil {
 		return nil
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.known
+	d := p.known
+	p.mu.Unlock()
+	if d != nil || p.set == nil {
+		return d
+	}
+	return h.m.rememberedDescriptor(h, p)
 }
 
 // runtime is the toolchain home of the host process the handle reached last ("" before any, or
@@ -818,7 +836,6 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 			f.(func(protocol.PackEventParams))(ev)
 		}
 	}))
-	cache := m.packCache(p.name)
 	m.registryMethods(p.name, &p.off, p.userFor)(mux)
 	// A pool the host serves itself: its executions' events, reports and lease requests arrive here.
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
@@ -907,15 +924,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 		c.phases = newHostPhases(m, grant, mem0.key, grant.Bytes(), mem0.ceiling, p.disk.Host.Memory.MinBytes)
 	}
 	c.calls.Add(1)
-	err = ep.conn.Call(ctx, "pack/describe", protocol.DescribeParams{
-		Contract:          protocol.ContractVersion,
-		JkdVersion:        m.cfg.JkdVersion,
-		MemoryBudgetBytes: m.cfg.MemoryBudget,
-		Offline:           m.cfg.Offline,
-		Platform:          m.cfg.Platform,
-		Cache:             cache,
-		Fetch:             m.cfg.Fetch != nil && cache != nil,
-	}, &c.desc)
+	err = ep.conn.Call(ctx, "pack/describe", m.describeParams(p.name), &c.desc)
 	if err == nil {
 		err = validateDescriptor(p.name, c.desc)
 	} else if errors.Is(err, rpc.ErrClosed) && ctx.Err() == nil {

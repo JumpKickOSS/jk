@@ -15,12 +15,13 @@ import (
 // spec is a unit with a home, an executable and an environment that need escaping.
 func spec(home string) Spec {
 	return Spec{
-		Home: home,
-		Exe:  "/opt/My Tools/jkd",
-		Args: []string{"--home", home, "--foreground", "--idle-timeout", "0"},
-		Env:  []string{"JK_HOME=" + home, `JK_PACKS=/p/a b`, "PATH=/usr/bin:/bin", `LC_X=50% "q" $V\x`},
-		Log:  home + "/daemon/jkd.log",
-		User: `DOM\me`,
+		Home:      home,
+		Exe:       "/opt/My Tools/jk",
+		Args:      []string{"daemon", "run", "--home", home, "--idle-timeout", "0"},
+		Supervise: []string{"daemon", "supervise", "--home", home, "--idle-timeout", "0"},
+		Env:       []string{"JK_HOME=" + home, `JK_PACKS=/p/a b`, "PATH=/usr/bin:/bin", `LC_X=50% "q" $V\x`},
+		Log:       home + "/daemon/jkd.log",
+		User:      `DOM\me`,
 	}
 }
 
@@ -58,7 +59,7 @@ Description=JumpKick daemon (jkd) for /var/tmp/my home/.jk
 
 [Service]
 Type=simple
-ExecStart="/opt/My Tools/jkd" "--home" "/var/tmp/my home/.jk" "--foreground" "--idle-timeout" "0"
+ExecStart="/opt/My Tools/jk" "daemon" "run" "--home" "/var/tmp/my home/.jk" "--idle-timeout" "0"
 Environment="JK_HOME=/var/tmp/my home/.jk"
 Environment="JK_PACKS=/p/a b"
 Environment="PATH=/usr/bin:/bin"
@@ -95,7 +96,8 @@ func TestRenderLaunchd(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<key>Label</key>\n\t<string>" + m.Unit(home).Name + "</string>",
-		"<string>/opt/My Tools/jkd</string>",
+		"<string>/opt/My Tools/jk</string>",
+		"<string>daemon</string>\n\t\t<string>run</string>",
 		"<string>/Users/me/my &lt;home&gt;/.jk</string>",
 		"<key>LC_X</key><string>50% &#34;q&#34; $V\\x</string>",
 		"<key>RunAtLoad</key>\n\t<true/>",
@@ -120,7 +122,7 @@ func stripDoctype(s string) string {
 func TestRenderTaskScheduler(t *testing.T) {
 	home := `C:\Users\me\my home\.jk`
 	s := spec(home)
-	s.Exe = `C:\Program Files\JumpKick\jkd.exe`
+	s.Exe = `C:\Program Files\JumpKick\jk.exe`
 	m := manager(t, TaskScheduler, nil)
 	got := m.Render(s)
 	var task struct {
@@ -149,10 +151,10 @@ func TestRenderTaskScheduler(t *testing.T) {
 	if task.Triggers.Logon.UserId != `DOM\me` || task.URI != m.Unit(home).Name {
 		t.Errorf("trigger %+v uri %q", task.Triggers, task.URI)
 	}
-	if task.Actions.Exec.Command != `"C:\Program Files\JumpKick\jkd.exe"` {
+	if task.Actions.Exec.Command != `"C:\Program Files\JumpKick\jk.exe"` {
 		t.Errorf("command %q", task.Actions.Exec.Command)
 	}
-	if want := `--supervise --home "C:\Users\me\my home\.jk" --foreground --idle-timeout 0`; task.Actions.Exec.Arguments != want {
+	if want := `daemon supervise --home "C:\Users\me\my home\.jk" --idle-timeout 0`; task.Actions.Exec.Arguments != want {
 		t.Errorf("arguments %q, want %q", task.Actions.Exec.Arguments, want)
 	}
 	if strings.Contains(got, "JK_PACKS") {

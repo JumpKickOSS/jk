@@ -1,5 +1,5 @@
-# jk installer for Windows (and for PowerShell 7 on Linux and macOS): the Go jk, jkd and the
-# packs, into $env:JK_HOME (default ~\.jk).
+# jk installer for Windows (and for PowerShell 7 on Linux and macOS): the Go jk (client and daemon
+# in one executable) and the packs, into $env:JK_HOME (default ~\.jk).
 #
 #   irm https://jumpkick.build/install.ps1 | iex
 #

@@ -6,7 +6,7 @@
 #    every archive, its jars in jk-pack-java-<v>.tar.gz, fetched on first use), the plugin SDK
 #    staged for jumpkick.build/repo (the `repo` artifact, its file list in the release), and the
 #    release key that install.sh names built into the binaries. No secret.
-# 2. authenticode: the Windows executables (jk.exe, jkd.exe and jk-gocacheprog.exe, both
+# 2. authenticode: the Windows executables (jk.exe, both
 #    architectures) signed with Azure Artifact Signing, the way
 #    JumpKickOSS/jk-java signed jk.exe: GitHub OIDC to Azure in the `artifact-signing` environment
 #    (secrets AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID). Without those secrets it

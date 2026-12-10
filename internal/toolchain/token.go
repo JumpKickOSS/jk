@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/protocol"
 )
@@ -14,10 +15,10 @@ import (
 // TokenPrefix starts every toolchain token: toolchain:<kind>:<identity>.
 const TokenPrefix = "toolchain:"
 
-var kindRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var kindRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9-]*$`) })
 
 // ValidKind reports whether k is a kind name (lower-case letters, digits and '-', a letter first).
-func ValidKind(k string) bool { return kindRE.MatchString(k) }
+func ValidKind(k string) bool { return kindRE().MatchString(k) }
 
 // ValidIdentity says why id cannot be a toolchain identity, or nil. An identity is one path
 // segment of the store as well as the tail of a token, so it is printable, has no white space,

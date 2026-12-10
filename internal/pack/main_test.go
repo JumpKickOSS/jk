@@ -36,7 +36,8 @@ type ws struct {
 	m     *Manager
 	cache *action.Cache
 	s     *sched.Scheduler
-	seen  int // log lines already counted
+	seen  int    // log lines already counted
+	cfg   Config // what the manager was made with (a restart makes another from it)
 	extra []string
 
 	mu     sync.Mutex
@@ -83,6 +84,7 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 	cfg.Env = func() []string {
 		return append(os.Environ(), append([]string{"JK_TOY_LOG=" + w.log, "JK_TOY_EXE=" + exe}, w.extra...)...)
 	}
+	w.cfg = cfg
 	w.m = New(cfg)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

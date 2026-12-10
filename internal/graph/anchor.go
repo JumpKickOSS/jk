@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -44,12 +45,14 @@ var AnchorKinds = map[string]bool{
 }
 
 var (
-	anchorKindRE = regexp.MustCompile(`^[a-z][a-z0-9.-]*$`)
-	routeMethod  = regexp.MustCompile(`(?i)^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|\*)\s+(.*)$`)
-	routeVar     = regexp.MustCompile(`^(?:\{[^}]*\}|:[A-Za-z_]\w*|<[^>]*>)$`)
+	anchorKindRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9.-]*$`) })
+	routeMethod  = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?i)^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|\*)\s+(.*)$`)
+	})
+	routeVar = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(?:\{[^}]*\}|:[A-Za-z_]\w*|<[^>]*>)$`) })
 )
 
-func validAnchorKind(k string) bool { return k != "file" && anchorKindRE.MatchString(k) }
+func validAnchorKind(k string) bool { return k != "file" && anchorKindRE().MatchString(k) }
 
 // AnchorID is the id of anchor name of kind; it fails for a kind that is not
 // [a-z][a-z0-9.-]* or is the reserved "file".
@@ -161,7 +164,7 @@ func kebab(key string) string {
 // trailing '/', and every variable segment as "{}".
 func routeKey(name string) string {
 	method, path := "*", name
-	if m := routeMethod.FindStringSubmatch(name); m != nil {
+	if m := routeMethod().FindStringSubmatch(name); m != nil {
 		method, path = strings.ToUpper(m[1]), strings.TrimSpace(m[2])
 	}
 	if cut := strings.IndexAny(path, "?#"); cut >= 0 {
@@ -172,7 +175,7 @@ func routeKey(name string) string {
 		if s == "" {
 			continue
 		}
-		if routeVar.MatchString(s) {
+		if routeVar().MatchString(s) {
 			s = "{}"
 		}
 		segs = append(segs, s)

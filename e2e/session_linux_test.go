@@ -60,8 +60,12 @@ func flockFile(path string) (func(), error) {
 	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }
 
-// procName is a process's command name (/proc/<pid>/comm), or "?".
+// procName is a process's command name (/proc/<pid>/comm), or "?"; "jkd" for jk's daemon role,
+// which has jk's.
 func procName(pid int) string {
+	if isDaemon(pid) {
+		return "jkd"
+	}
 	b, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "comm"))
 	if err != nil {
 		return "?"

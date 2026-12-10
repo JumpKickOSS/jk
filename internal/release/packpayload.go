@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
@@ -59,8 +60,8 @@ type PackPayload struct {
 }
 
 var (
-	hex64       = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	payloadName = regexp.MustCompile(`^jk-pack-[a-z][a-z0-9-]*-[0-9A-Za-z.+-]+\.tar\.gz$`)
+	hex64       = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9a-f]{64}$`) })
+	payloadName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^jk-pack-[a-z][a-z0-9-]*-[0-9A-Za-z.+-]+\.tar\.gz$`) })
 )
 
 // PackArchiveName is the payload archive of pack at version.
@@ -82,8 +83,8 @@ func ReadPackPayload(stub string) (*PackPayload, error) {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Join(stub, PayloadFile), err)
 	}
-	if p.Pack == "" || !versionRE.MatchString(p.Version) || !hex64.MatchString(p.SHA256) || p.Size <= 0 ||
-		!payloadName.MatchString(p.Archive) || p.Archive != PackArchiveName(p.Pack, p.Version) {
+	if p.Pack == "" || !versionRE().MatchString(p.Version) || !hex64().MatchString(p.SHA256) || p.Size <= 0 ||
+		!payloadName().MatchString(p.Archive) || p.Archive != PackArchiveName(p.Pack, p.Version) {
 		return nil, fmt.Errorf("%s: not a pack payload description", filepath.Join(stub, PayloadFile))
 	}
 	return &p, nil

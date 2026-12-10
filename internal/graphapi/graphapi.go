@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
@@ -106,7 +107,7 @@ func coverage(c graph.Coverage) protocol.GraphCoverage {
 	return protocol.GraphCoverage{Files: c.Files, Syntactic: c.Syntactic, Partial: c.Partial, Unread: c.Unread, Unsearched: c.Unsearched, NoBuild: c.NoBuild, Outline: c.Outline}
 }
 
-var lineSuffix = regexp.MustCompile(`:\d+$`)
+var lineSuffix = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`:\d+$`) })
 
 // GraphUsages answers graph/usages: a symbol's or anchor's uses, or, for file:<path>, the
 // anchors the file names with the other places that name them (led by what its last edit left
@@ -114,7 +115,7 @@ var lineSuffix = regexp.MustCompile(`:\d+$`)
 func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (protocol.GraphUsagesResult, error) {
 	a := graphask.Ask{Off: off(p.Fresh)}
 	if f, ok := strings.CutPrefix(p.Query, "file:"); ok {
-		a.Files = []string{lineSuffix.ReplaceAllString(f, "")}
+		a.Files = []string{lineSuffix().ReplaceAllString(f, "")}
 	} else if n := graphask.Name(p.Query); n != "" {
 		a.Names = []string{n}
 	}
@@ -124,7 +125,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	}
 	g := v.Graph
 	if f, ok := strings.CutPrefix(p.Query, "file:"); ok {
-		f = rel(v.Root, lineSuffix.ReplaceAllString(f, ""))
+		f = rel(v.Root, lineSuffix().ReplaceAllString(f, ""))
 		a := query.FileAnchors(g, f)
 		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(a.Tally), Coverage: coverage(a.Coverage), Complete: a.Complete,
 			Text: a.Text(p.Budget)}
