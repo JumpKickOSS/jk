@@ -463,6 +463,9 @@ func TestNodeRefusals(t *testing.T) {
 	e := newEnv(t)
 	e.vars = append(e.vars, "PATH="+nodeBin)
 	root := t.TempDir()
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real // jk names a directory by its real path: /private/var on macOS, the long form of RUNNER~1 on Windows
+	}
 	pnpm := filepath.Join(root, "pnpm")
 	writeFile(t, filepath.Join(pnpm, "package.json"), `{ "name": "app", "version": "1.0.0", "scripts": { "build": "node -e 0" } }`+"\n")
 	writeFile(t, filepath.Join(pnpm, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")
