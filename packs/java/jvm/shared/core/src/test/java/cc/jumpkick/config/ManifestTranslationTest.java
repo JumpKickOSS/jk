@@ -149,15 +149,40 @@ class ManifestTranslationTest {
     static Stream<Arguments> unknownKeys() {
         return Stream.of(
                 Arguments.of("[java]\ngruop = \"g\"\n", "[java] unknown key `gruop` (did you mean `group`?)", 2),
-                Arguments.of("[java]\ncatalog = \"libs.toml\"\n", "[java] unknown key `catalog` — expected one of: version, group,", 2),
-                Arguments.of("[java]\nsourcs = [\"src\"]\n", "[java] unknown key `sourcs` (did you mean `sources`?)", 2),
-                Arguments.of("[java.aplication]\nmain = \"M\"\n", "[java] unknown key `aplication` (did you mean `application`?)", 1),
-                Arguments.of("[[java.variant]]\nname = \"v\"\n", "[java] unknown key `variant` (did you mean `variants`?)", 1),
-                Arguments.of("[java.test]\nworkrs = 2\n", "[java.test] unknown key `workrs` (did you mean `workers`?) — expected one of: workers,", 2),
-                Arguments.of("[java.test]\njvm-arg = [\"-ea\"]\n", "[java.test] unknown key `jvm-arg` (did you mean `jvm-args`?)", 2),
-                Arguments.of("[java.test.suits.it]\ntags = [\"it\"]\n", "[java.test] unknown key `suits` (did you mean `suites`?)", 1),
-                Arguments.of("[workspace.java]\ndependncies = { guava = \"33\" }\n", "[workspace.java] unknown key `dependncies` (did you mean `dependencies`?) — expected one of: dependencies", 2),
-                Arguments.of("[workspace.java.catalog]\nguava = \"33\"\n", "[workspace.java] unknown key `catalog` — expected one of: dependencies", 1));
+                Arguments.of(
+                        "[java]\ncatalog = \"libs.toml\"\n",
+                        "[java] unknown key `catalog` — expected one of: version, group,",
+                        2),
+                Arguments.of(
+                        "[java]\nsourcs = [\"src\"]\n", "[java] unknown key `sourcs` (did you mean `sources`?)", 2),
+                Arguments.of(
+                        "[java.aplication]\nmain = \"M\"\n",
+                        "[java] unknown key `aplication` (did you mean `application`?)",
+                        1),
+                Arguments.of(
+                        "[[java.variant]]\nname = \"v\"\n",
+                        "[java] unknown key `variant` (did you mean `variants`?)",
+                        1),
+                Arguments.of(
+                        "[java.test]\nworkrs = 2\n",
+                        "[java.test] unknown key `workrs` (did you mean `workers`?) — expected one of: workers,",
+                        2),
+                Arguments.of(
+                        "[java.test]\njvm-arg = [\"-ea\"]\n",
+                        "[java.test] unknown key `jvm-arg` (did you mean `jvm-args`?)",
+                        2),
+                Arguments.of(
+                        "[java.test.suits.it]\ntags = [\"it\"]\n",
+                        "[java.test] unknown key `suits` (did you mean `suites`?)",
+                        1),
+                Arguments.of(
+                        "[workspace.java]\ndependncies = { guava = \"33\" }\n",
+                        "[workspace.java] unknown key `dependncies` (did you mean `dependencies`?) — expected one of: dependencies",
+                        2),
+                Arguments.of(
+                        "[workspace.java.catalog]\nguava = \"33\"\n",
+                        "[workspace.java] unknown key `catalog` — expected one of: dependencies",
+                        1));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -193,9 +218,11 @@ class ManifestTranslationTest {
                 guava = "33"
                 """;
         assertThat(ManifestTranslation.toFlat(text, false)).contains("java = 25", "[jar]", "[protobuf]");
-        assertThat(ManifestTranslation.toFlat("[java.plugins]\nacme = { group = \"g\", version = \"1\" }\n[java.acme]\nx = 1\n", false))
+        assertThat(ManifestTranslation.toFlat(
+                        "[java.plugins]\nacme = { group = \"g\", version = \"1\" }\n[java.acme]\nx = 1\n", false))
                 .contains("[acme]");
-        assertThat(ManifestTranslation.packKeys()).contains("jar", "test", "publish", "format", "dependencies", "spring-boot");
+        assertThat(ManifestTranslation.packKeys())
+                .contains("jar", "test", "publish", "format", "dependencies", "spring-boot");
     }
 
     @Test

@@ -461,7 +461,11 @@ public final class PackHostMain {
                     "depth",
                     "own",
                     "manifest",
-                    J.obj("toolchain", JdkToolchain.KIND, "keys", new ArrayList<Object>(ManifestTranslation.packKeys())),
+                    J.obj(
+                            "toolchain",
+                            JdkToolchain.KIND,
+                            "keys",
+                            new ArrayList<Object>(ManifestTranslation.packKeys())),
                     "nativeFiles",
                     J.list(
                             J.obj("pattern", "pom.xml", "role", "import"),

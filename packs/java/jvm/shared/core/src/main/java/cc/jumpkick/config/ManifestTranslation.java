@@ -163,12 +163,15 @@ public final class ManifestTranslation {
         }
     }
 
-    private static JkBuildParseException unknownKey(TomlTable table, String key, String where, Collection<String> known) {
+    private static JkBuildParseException unknownKey(
+            TomlTable table, String key, String where, Collection<String> known) {
         String near = Suggest.closest(key, known)
                 .map(k -> " (did you mean `" + k + "`?)")
                 .orElse("");
         return JkBuildParseException.at(
-                table, key, where + " unknown key `" + key + "`" + near + " — expected one of: " + String.join(", ", known));
+                table,
+                key,
+                where + " unknown key `" + key + "`" + near + " — expected one of: " + String.join(", ", known));
     }
 
     /**
