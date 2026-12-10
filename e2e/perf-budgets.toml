@@ -196,10 +196,10 @@ set = "2026-12-10: the series' worst 2,223 MiB × 1.25"
 
 [[budget]]
 metric = "selfhost.cold.jkd-peak"
-max = 150
+max = 105
 unit = "MiB"
 required = true
-set = "2026-12-10: the series' worst 83 MiB × 1.25, up to the next 50 MiB"
+set = "2026-12-10: the series' worst 83 MiB × 1.25"
 
 [[budget]]
 metric = "selfhost.noop.wall"
@@ -210,9 +210,9 @@ set = "2026-12-10: the series' worst 0.121 s × 1.25"
 
 [[budget]]
 metric = "selfhost.noop.jkd-peak"
-max = 150
+max = 105
 unit = "MiB"
-set = "2026-12-10: the series' worst 84 MiB × 1.25, up to the next 50 MiB"
+set = "2026-12-10: the series' worst 84 MiB × 1.25"
 
 [[budget]]
 metric = "selfhost.body-edit.wall"

@@ -10735,16 +10735,16 @@ the heavy lock and started only at a 1-minute load under 2: `scripts/ci/selfhost
 |---|---|---|---|
 | `selfhost.cold.wall` | 48.0 s (ratio 1.25) | 26.32 s | 33.0 s (ratio 1.0) |
 | `selfhost.cold.tree-peak` | 2,900 MiB | 2,223 MiB | 2,800 MiB |
-| `selfhost.cold.jkd-peak` | 110 MiB | 83 MiB | 150 MiB |
+| `selfhost.cold.jkd-peak` | 110 MiB | 83 MiB | 105 MiB |
 | `selfhost.noop.wall` | 1.0 s | 0.121 s | 0.2 s |
-| `selfhost.noop.jkd-peak` | 110 MiB | 84 MiB | 150 MiB |
+| `selfhost.noop.jkd-peak` | 110 MiB | 84 MiB | 105 MiB |
 | `selfhost.body-edit.wall` | 1.5 s | 0.276 s | 0.4 s |
 | `selfhost.body-edit-after-idle.wall` | 3.0 s (ratio 0.75) | 1.482 s (pair 4 excluded) | 1.9 s (ratio 0.5) |
 | `selfhost.abi-edit.wall` | 14.0 s (ratio 1.5) | 7.644 s | 10.0 s (ratio 1.0) |
 | `selfhost.abi-edit.tree-peak` | 2,500 MiB | 1,685 MiB | 2,150 MiB |
 
-Two move up by the rule: the jkd peaks (110 → 150 MiB: 83 × 1.25 is 104, and the next 50 MiB is
-150). The body edit after the idle-out leaves out pair 4's 2.74 s: the run started quiet (load
+The jkd peaks are not rounded up to 50 MiB (that would raise them from 110 to 150): 83 × 1.25 is
+104, so 105 MiB. The body edit after the idle-out leaves out pair 4's 2.74 s: the run started quiet (load
 1.77) but another agent's burst took the load to 12.7 during that step; the other four read
 1.31-1.48 s. The ratios, judged only where a job measured the Java-only arm (CI's daily self-host
 job): cold 1.0 (jkd's worst pair 0.82 of the Java-only jk), ABI edit 1.0 (worst pair 0.96: about
