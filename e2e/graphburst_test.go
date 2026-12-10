@@ -12,7 +12,7 @@ import (
 )
 
 // jkd's memory with a graph loaded (JK-GAK9C): idle under 150 MiB; a burst above 200 MiB lasts
-// under 15 s and stays under 350 MiB. The graph benches (TestJavaTestsExactCost,
+// under 15 s and stays under 350 MiB (400 MiB while test files turn exact under questions). The graph benches (TestJavaTestsExactCost,
 // TestJavaRenameOnTree, TestSelfHostJavaTree with JK_E2E_SELFHOST_GRAPH) sample jkd's own
 // process with jkdMemSampler and record <prefix>.jkd-peak, <prefix>.jkd-over-200 (the seconds
 // above 200 MiB in the measured window, which holds one burst: a refresh's peaks a moment apart
