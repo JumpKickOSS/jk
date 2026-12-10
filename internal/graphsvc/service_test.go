@@ -213,13 +213,14 @@ var fixture = map[string]string{
 	"config.yml": "server:\n  port: 8080\n",
 	"NOTES.txt":  "not extracted\n",
 	// Ignored:
-	".hidden/x.go":       "package hidden\n\nfunc Hidden() {}\n",
-	"node_modules/y.js":  "function nm() {}\n",
-	"gen/skip.go":        "package gen\n\nfunc Generated() {}\n",
-	".gitignore":         "gen/\n*.tmp.go\nnode_modules/\n",
-	"scratch.tmp.go":     "package m\n\nfunc Scratch() {}\n",
-	"vendor/v/v.go":      "package v\n\nfunc Vendored() {}\n",
-	"target/out/Main.go": "package out\n\nfunc Built() {}\n",
+	".hidden/x.go":         "package hidden\n\nfunc Hidden() {}\n",
+	"node_modules/y.js":    "function nm() {}\n",
+	"gen/skip.go":          "package gen\n\nfunc Generated() {}\n",
+	".gitignore":           "gen/\n*.tmp.go\nnode_modules/\n",
+	"scratch.tmp.go":       "package m\n\nfunc Scratch() {}\n",
+	"vendor/v/v.go":        "package v\n\nfunc Vendored() {}\n",
+	"target/out/Main.go":   "package out\n\nfunc Built() {}\n",
+	"target/jk-results.md": "# Results\n\n## Notes\n",
 }
 
 // trackedFixture is how many fixture files the extractors read: a.go, b.go, config.yml;
@@ -317,10 +318,14 @@ func TestIndexCacheAndSnapshot(t *testing.T) {
 					t.Errorf("no declaration %s", name)
 				}
 			}
-			for _, name := range []string{"Hidden", "Generated", "Scratch", "Vendored", "Built"} {
+			for _, name := range []string{"Hidden", "Generated", "Scratch", "Vendored", "Built", "Results", "Notes"} {
 				if _, ok := findDecl(t, v.Graph, name); ok {
 					t.Errorf("%s comes from an ignored file", name)
 				}
+			}
+			// jk's own outputs (the output tree's results) are no file of the graph at any tier.
+			if _, ok := v.Graph.Node(graph.FileID("target/jk-results.md")); ok {
+				t.Error("the output tree's jk-results.md is a file of the graph")
 			}
 			if v.Root != root || !strings.HasPrefix(v.Note, "tier syntactic: no pack offers") || v.Exact || v.Tier != "syntactic" {
 				t.Errorf("view root %q note %q exact %v", v.Root, v.Note, v.Exact)

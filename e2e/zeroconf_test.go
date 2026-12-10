@@ -221,13 +221,16 @@ func TestZeroConfigGoModuleNoHarnessWords(t *testing.T) {
 	}
 
 	// A text file no extractor reads is counted unread in the answers of a repository with no
-	// jk.toml too (branch fresh); the outputs under the home are not files of the tree.
+	// jk.toml too (branch fresh), named while its reason has two files at most; the outputs under
+	// the home are not files of the tree. The files jk agents wrote into the project (AGENTS.md,
+	// CLAUDE.md, .mcp.json, opencode.json, .github/hooks/jk.json) are project files the outline
+	// tier reads.
 	write(t, filepath.Join(dir, "deploy.cfg"), "region = east\n")
 	if st := e.jk(dir, "code", "status", "--refresh"); st.code != 0 {
 		t.Fatalf("code status: %s", st)
 	}
 	u := e.jk(dir, "code", "usages", "Add", "-v") // -v: a complete answer counts what it did not read there
-	if u.code != 0 || !strings.Contains(u.stdout, "1 .cfg") || !strings.Contains(u.stdout, "tier exact") {
+	if u.code != 0 || !strings.Contains(u.stdout, "deploy.cfg, go.mod (no graph extractor reads its kind)") || !strings.Contains(u.stdout, "tier exact") {
 		t.Errorf("usages does not count the .cfg file unread:\n%s", u)
 	}
 }
