@@ -229,7 +229,11 @@ func TestJavaGroovyAndScalaMixed(t *testing.T) {
 				// resolved or read back. Resolved, it came in resolution order and read back in name
 				// order, and the tool's digest keys every Scala compile, so they compiled again; the
 				// early plan, resolving it in one host beside the real plan, made the second build
-				// after jk test compile again now and then (JK-QN589).
+				// after jk test compile again now and then (JK-QN589). The new daemon reads the plan
+				// cache the last one kept: reused as it was, it planned that build with no host and
+				// the compile below handed the worker jars no longer there ("ClassNotFoundException:
+				// xsbt.CompilerInterface"); the plan names the closure's jars as read, so that build
+				// is planned again and the host resolves the compiler afresh.
 				e.stopDaemon()
 				var store string
 				for _, kv := range e.vars {

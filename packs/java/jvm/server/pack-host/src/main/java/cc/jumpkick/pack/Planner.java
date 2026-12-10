@@ -325,6 +325,8 @@ final class Planner {
                 J.obj(
                         "files",
                         picked.readFiles.isEmpty() ? null : new ArrayList<Object>(picked.readFiles),
+                        "digests",
+                        picked.readDigests.isEmpty() ? null : new TreeMap<String, Object>(picked.readDigests),
                         "listings",
                         picked.readListings.isEmpty() ? null : new ArrayList<Object>(picked.readListings),
                         "trees",
@@ -556,6 +558,9 @@ final class Planner {
          */
         final Set<String> readFiles = new TreeSet<>();
 
+        /** The content ("sha256:<hex>") the plan read of some of {@link #readFiles}, by path. */
+        final Map<String, String> readDigests = new TreeMap<>();
+
         final Set<String> readListings = new TreeSet<>();
 
         /** Directories read with every directory below them (an extra-src root outside the member). */
@@ -568,6 +573,12 @@ final class Planner {
 
         TestPick pick() {
             return pick;
+        }
+
+        /** Records that the plan read {@code file}, which held the content of SHA-256 {@code sha256Hex}. */
+        void read(Path file, String sha256Hex) {
+            readFiles.add(file.toString());
+            readDigests.put(file.toString(), "sha256:" + sha256Hex);
         }
     }
 

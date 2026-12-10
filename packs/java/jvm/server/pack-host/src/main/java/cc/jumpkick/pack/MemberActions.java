@@ -351,7 +351,7 @@ final class MemberActions {
                 J.obj("weight", Weights.compileMain(m)),
                 "state",
                 true);
-        if (scalaMain != null) Langs.scalaCompile(compileAction, m, false, scalaMain);
+        if (scalaMain != null) Langs.scalaCompile(compileAction, m, false, scalaMain, seams.picked());
         out.add(compileAction);
         return packaging;
     }
@@ -619,7 +619,7 @@ final class MemberActions {
                 J.obj("weight", Weights.compileTest(CaseLaunches.testSources(m))),
                 "state",
                 true);
-        if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, true, scalaTest);
+        if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, true, scalaTest, seams.picked());
         out.add(compileTestAction);
     }
 
@@ -802,7 +802,8 @@ final class MemberActions {
                             jdk,
                             release,
                             javacInputs,
-                            providedHere)
+                            providedHere,
+                            seams.picked())
                     : null;
             Map<String, Object> ahead = Langs.ahead(
                     m,
@@ -817,7 +818,8 @@ final class MemberActions {
                     release,
                     javacInputs,
                     providedHere,
-                    friend);
+                    friend,
+                    seams.picked());
             if (kspRound != null && ahead != null) {
                 out.add(kspRound);
                 Object kid = kspRound.get("id");

@@ -200,7 +200,7 @@ final class Langs {
     // ---- planning ---------------------------------------------------------------------------
 
     /** The compiler closures by language and version, resolved once per host. */
-    private static final Map<String, Tool> TOOLS = new ConcurrentHashMap<>();
+    static final Map<String, Tool> TOOLS = new ConcurrentHashMap<>();
 
     /** A compiler's closure (the worker loads it), the jars its users compile against, and their digest. */
     /** The Kotlin stdlib's package id. */
@@ -224,8 +224,35 @@ final class Langs {
         return v == null || v.isBlank() ? GroovyResolver.DEFAULT_VERSION : v;
     }
 
+    /**
+     * The memo's tool under {@code key} while every jar it names is still there, else null (and the
+     * entry dropped): a closure gone from the store (a sweep, a person's rm) is resolved again,
+     * never handed to a worker that cannot load it.
+     */
+    static @Nullable Tool held(String key) {
+        Tool t = TOOLS.get(key);
+        if (t == null) return null;
+        for (Path p : t.shas().keySet()) {
+            if (!Files.isRegularFile(p)) {
+                TOOLS.remove(key, t);
+                return null;
+            }
+        }
+        return t;
+    }
+
+    /**
+     * Records the jars of {@code tool} as read by the plan, with the content it hashed into the
+     * compile's key, for jkd's plan cache (PlanReads): a plan whose worker spec names them is kept
+     * only while they are there and hold that content, so a daemon that plans from its cache after
+     * the closure left the store plans again, and the compiler is resolved afresh.
+     */
+    static void read(Tool tool, Planner.Picked picked) {
+        tool.shas().forEach(picked::read);
+    }
+
     static Tool kotlin(String version, RepoGroup repos) throws IOException, InterruptedException {
-        Tool t = TOOLS.get("kotlin@" + version);
+        Tool t = held("kotlin@" + version);
         if (t != null) return t;
         List<Path> closure = KotlinBtaResolver.resolveClasspath(repos, JkStores.storeCas(), version);
         Path stdlib = KotlinBtaResolver.resolveStdlib(repos, JkStores.storeCas(), version);
@@ -235,7 +262,7 @@ final class Langs {
     }
 
     static Tool groovy(String version, RepoGroup repos) throws IOException, InterruptedException {
-        Tool t = TOOLS.get("groovy@" + version);
+        Tool t = held("groovy@" + version);
         if (t != null) return t;
         List<Path> closure = GroovyToolResolver.resolveClasspath(repos, JkStores.storeCas(), version);
         Path jar = GroovyToolResolver.resolveGroovyJar(repos, JkStores.storeCas(), version);
@@ -246,7 +273,7 @@ final class Langs {
 
     static Tool scala(Members.Member m, Resolutions.Resolved r, RepoGroup repos) throws IOException {
         String version = ScalaCompile.version(m.build(), r.lock());
-        Tool t = TOOLS.get("scala@" + version);
+        Tool t = held("scala@" + version);
         if (t != null) return t;
         // The member's repositories as the pack routes them (through jkd's fetch, its offline
         // setting and logins), not jk's own: those asked the network directly.
@@ -324,12 +351,14 @@ final class Langs {
             int release,
             List<Object> javacInputs,
             PluginProvided.Lane provided,
-            @Nullable String friend)
+            @Nullable String friend,
+            Planner.Picked picked)
             throws IOException, InterruptedException {
         if (!mix.kotlin() && !mix.groovy()) return null;
         String lang = mix.kotlin() ? "kotlin" : "groovy";
         String ext = mix.kotlin() ? ".kt" : ".groovy";
         Tool tool = mix.kotlin() ? kotlin(kotlinVersion(m, r), repos) : groovy(groovyVersion(m, r), repos);
+        read(tool, picked);
         int host = Planner.feature(Path.of(jdk.home()));
         int target = mix.kotlin()
                 ? CompileSupport.kotlinJvmTarget(release, host)
@@ -344,7 +373,7 @@ final class Langs {
         String moduleName = m.name();
         List<Object> plugins = new ArrayList<>();
         StringBuilder pluginKey = new StringBuilder();
-        if (mix.kotlin()) kotlinPluginSpecs(m, r, tool, repos, plugins, pluginKey);
+        if (mix.kotlin()) kotlinPluginSpecs(m, r, tool, repos, plugins, pluginKey, picked);
         return J.obj(
                 "id",
                 id,
@@ -496,14 +525,17 @@ final class Langs {
             Tool tool,
             RepoGroup repos,
             List<Object> plugins,
-            StringBuilder pluginKey)
+            StringBuilder pluginKey,
+            Planner.Picked picked)
             throws IOException, InterruptedException {
         for (KotlinPlugin p : kotlinPlugins(m, r, tool.version(), repos)) {
             plugins.add(J.obj("id", p.id(), "jar", p.jar().toString(), "options", new ArrayList<Object>(p.options())));
+            String sha = Hashing.sha256Hex(p.jar());
+            picked.read(p.jar(), sha);
             pluginKey
                     .append(p.id())
                     .append(' ')
-                    .append(Hashing.sha256Hex(p.jar()))
+                    .append(sha)
                     .append(' ')
                     .append(String.join(",", p.options()))
                     .append('\n');
@@ -540,12 +572,13 @@ final class Langs {
             Planner.Jdk jdk,
             int release,
             List<Object> javacInputs,
-            PluginProvided.Lane provided)
+            PluginProvided.Lane provided,
+            Planner.Picked picked)
             throws IOException, InterruptedException {
         String kotlinVersion = kotlinVersion(m, r);
         Tool kotlin = kotlin(kotlinVersion, repos);
         String kspVersion = KspResolver.versionFor(m.build());
-        Tool tool = TOOLS.get("ksp@" + kspVersion);
+        Tool tool = held("ksp@" + kspVersion);
         if (tool == null) {
             tool = tool(
                     kspVersion,
@@ -554,6 +587,8 @@ final class Langs {
                     Map.of());
             TOOLS.put("ksp@" + kspVersion, tool);
         }
+        read(tool, picked);
+        read(kotlin, picked);
         int target = CompileSupport.kotlinJvmTarget(release, Planner.feature(Path.of(jdk.home())));
         List<Object> ins = new ArrayList<>(globs(m, test, "source", ".kt"));
         ins.addAll(globs(m, test, "source", ".java"));
@@ -631,7 +666,9 @@ final class Langs {
      * Scala sources join the compile's sources, the Scala compiler closure and library its spec, and
      * the graph facts (a javac listener) are not collected for it.
      */
-    static void scalaCompile(Map<String, Object> compile, Members.Member m, boolean test, Tool scala) {
+    static void scalaCompile(
+            Map<String, Object> compile, Members.Member m, boolean test, Tool scala, Planner.Picked picked) {
+        read(scala, picked);
         @SuppressWarnings("unchecked")
         List<Object> ins = (List<Object>) compile.get("inputs");
         ins.addAll(globs(m, test, "source", ".scala"));
