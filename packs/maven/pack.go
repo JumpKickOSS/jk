@@ -8,15 +8,14 @@ package mavenpack
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/packs/jvmtool"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
@@ -187,36 +186,8 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 // as a major version; a floor, so a newer JDK serves when that one is not installed. "" when
 // nothing says.
 func jdkRequest(dir string, r *Reactor) string {
-	if b, err := os.ReadFile(filepath.Join(dir, ".java-version")); err == nil {
-		if n := major(lastField(strings.TrimSpace(string(b)))); n > 0 {
-			return fmt.Sprint(n)
-		}
-	}
-	for _, f := range []struct{ file, prefix string }{{".sdkmanrc", "java="}, {".tool-versions", "java "}} {
-		b, err := os.ReadFile(filepath.Join(dir, f.file))
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(string(b), "\n") {
-			line = strings.TrimSpace(line)
-			if v, ok := strings.CutPrefix(line, f.prefix); ok {
-				if n := major(lastField(strings.TrimSpace(v))); n > 0 {
-					return fmt.Sprint(n)
-				}
-			}
-		}
+	if v := jvmtool.PinnedJDK(dir); v != "" {
+		return v
 	}
 	return r.javaLevel()
-}
-
-// lastField is a version manager's version without its vendor: "temurin-21.0.2" → "21.0.2",
-// "21.0.2-tem" → "21.0.2".
-func lastField(v string) string {
-	v = strings.TrimSpace(v)
-	for _, part := range strings.Split(v, "-") {
-		if major(part) > 0 {
-			return part
-		}
-	}
-	return v
 }

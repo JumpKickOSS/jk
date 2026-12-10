@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -155,78 +154,23 @@ func mavenHome(t *testing.T, dir, version string) string {
 	return dir
 }
 
-func TestFindTool(t *testing.T) {
-	linux := protocol.Platform{OS: "linux", Arch: "amd64"}
-	cases := []struct {
-		name  string
-		setup func(t *testing.T, root, home string) map[string]string
-		plat  protocol.Platform
-		want  func(root, home string) Tool
-		found bool
-	}{
-		{"the wrapper first", func(t *testing.T, root, home string) map[string]string {
-			write(t, root, map[string]string{"mvnw": ""})
-			if err := os.Chmod(filepath.Join(root, "mvnw"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			return map[string]string{"PATH": filepath.Join(mavenHome(t, filepath.Join(home, "m"), "3.9.9"), "bin")}
-		}, linux, func(root, _ string) Tool { return Tool{Exe: filepath.Join(root, "mvnw"), Wrapper: true} }, true},
-		{"a wrapper without its executable bit runs through sh", func(t *testing.T, root, _ string) map[string]string {
-			write(t, root, map[string]string{"mvnw": ""})
-			return nil
-		}, linux, func(root, _ string) Tool { return Tool{Exe: filepath.Join(root, "mvnw"), Wrapper: true, Shell: true} }, true},
-		{"Windows' wrapper", func(t *testing.T, root, _ string) map[string]string {
-			write(t, root, map[string]string{"mvnw.cmd": "", "mvnw": ""})
-			return nil
-		}, protocol.Platform{OS: "windows", Arch: "amd64"}, func(root, _ string) Tool { return Tool{Exe: filepath.Join(root, "mvnw.cmd"), Wrapper: true} }, true},
-		{"PATH before MAVEN_HOME", func(t *testing.T, _, home string) map[string]string {
-			return map[string]string{"PATH": filepath.Join(mavenHome(t, filepath.Join(home, "a"), "3.9.9"), "bin"), "MAVEN_HOME": mavenHome(t, filepath.Join(home, "b"), "3.8.8")}
-		}, linux, func(_, home string) Tool {
-			return Tool{Exe: filepath.Join(home, "a", "bin", "mvn"), Home: filepath.Join(home, "a"), Version: "3.9.9"}
-		}, true},
-		{"MAVEN_HOME", func(t *testing.T, _, home string) map[string]string {
-			return map[string]string{"MAVEN_HOME": mavenHome(t, filepath.Join(home, "b"), "3.8.8")}
-		}, linux, func(_, home string) Tool {
-			return Tool{Exe: filepath.Join(home, "b", "bin", "mvn"), Home: filepath.Join(home, "b"), Version: "3.8.8"}
-		}, true},
-		{"SDKMAN's newest", func(t *testing.T, _, home string) map[string]string {
-			mavenHome(t, filepath.Join(home, ".sdkman", "candidates", "maven", "3.9.10"), "3.9.10")
-			mavenHome(t, filepath.Join(home, ".sdkman", "candidates", "maven", "3.9.9"), "3.9.9")
-			return map[string]string{"HOME": home}
-		}, linux, func(_, home string) Tool {
-			h := filepath.Join(home, ".sdkman", "candidates", "maven", "3.9.10")
-			return Tool{Exe: filepath.Join(h, "bin", "mvn"), Home: h, Version: "3.9.10"}
-		}, true},
-		{"none", func(t *testing.T, _, home string) map[string]string { return map[string]string{"HOME": home} }, linux, nil, false},
+// TestMavenTool: the spec finds Maven's wrapper on each platform and an install by its
+// maven-core jar (the search order itself is jvmtool's, TestFind).
+func TestMavenTool(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	write(t, root, map[string]string{"mvnw.cmd": ""})
+	win := protocol.Platform{OS: "windows", Arch: "amd64"}
+	if got, ok := mavenTool.Find(root, nil, win); !ok || got.Exe != filepath.Join(root, "mvnw.cmd") || !got.Wrapper || got.Identity() != "wrapper" {
+		t.Errorf("Windows' wrapper: %+v %v", got, ok)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && (c.name == "a wrapper without its executable bit runs through sh" || c.name == "the wrapper first") {
-				t.Skip("no executable bit")
-			}
-			// The tool is named by its real path: the temp directory may be a link (macOS) or a
-			// short name (Windows).
-			root, home := realDir(t), realDir(t)
-			env := c.setup(t, root, home)
-			got, ok := findTool(root, env, c.plat)
-			if ok != c.found {
-				t.Fatalf("found %v (%+v), want %v", ok, got, c.found)
-			}
-			if c.want != nil && !reflect.DeepEqual(got, c.want(root, home)) {
-				t.Errorf("tool %+v, want %+v", got, c.want(root, home))
-			}
-		})
+	mavenHome(t, home, "3.9.15")
+	got, ok := mavenTool.Find(root, map[string]string{"MAVEN_HOME": home}, protocol.Platform{OS: "linux", Arch: "amd64"})
+	if !ok || got.Exe != filepath.Join(home, "bin", "mvn") || got.Version != "3.9.15" || got.Identity() != "maven-3.9.15" {
+		t.Errorf("MAVEN_HOME's Maven: %+v %v", got, ok)
 	}
-}
-
-// realDir is a new temp directory by its real path.
-func realDir(t *testing.T) string {
-	t.Helper()
-	d, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	if got, ok := mavenTool.Find(t.TempDir(), map[string]string{"M2_HOME": home}, win); !ok || got.Exe != filepath.Join(home, "bin", "mvn.cmd") {
+		t.Errorf("M2_HOME's Maven on Windows: %+v %v", got, ok)
 	}
-	return d
 }
 
 func TestSelectTests(t *testing.T) {

@@ -1,18 +1,16 @@
 package mavenpack
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 
+	"jumpkick.build/jk/packs/jvmtool"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -107,7 +105,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	if tok == "" {
 		return fail("%s: no JDK is bound to the reactor (request %q)", m.label, m.request)
 	}
-	tool, ok := findTool(m.dir, env, plat)
+	tool, ok := mavenTool.Find(m.dir, env, plat)
 	if !ok {
 		return fail("%s: no Maven: no mvnw in %s, no mvn on PATH, in MAVEN_HOME or under SDKMAN, mise, asdf or Homebrew; install Maven or add the Maven wrapper", m.label, m.dir)
 	}
@@ -364,13 +362,9 @@ func testClasses(r *Reactor, mod Module) []string {
 // installed Maven's settings, and the user's toolchains.
 type settingsFile struct{ name, digest string }
 
-func settingsFiles(t Tool, env map[string]string, plat protocol.Platform) []settingsFile {
-	home := env["HOME"]
-	if plat.OS == "windows" && env["USERPROFILE"] != "" {
-		home = env["USERPROFILE"]
-	}
+func settingsFiles(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []settingsFile {
 	var files [][2]string
-	if home != "" {
+	if home := jvmtool.UserHome(env, plat); home != "" {
 		files = append(files, [2]string{"user-settings", filepath.Join(home, ".m2", "settings.xml")}, [2]string{"user-toolchains", filepath.Join(home, ".m2", "toolchains.xml")})
 	}
 	if t.Home != "" {
@@ -378,12 +372,7 @@ func settingsFiles(t Tool, env map[string]string, plat protocol.Platform) []sett
 	}
 	var out []settingsFile
 	for _, f := range files {
-		d := "absent"
-		if b, err := os.ReadFile(f[1]); err == nil {
-			sum := sha256.Sum256(b)
-			d = "sha256:" + hex.EncodeToString(sum[:])
-		}
-		out = append(out, settingsFile{name: f[0], digest: d})
+		out = append(out, settingsFile{name: f[0], digest: jvmtool.Digest(f[1])})
 	}
 	return out
 }

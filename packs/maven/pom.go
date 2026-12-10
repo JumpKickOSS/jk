@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/packs/jvmtool"
 )
 
 // POM is what the pack reads of a pom.xml, syntactically: no parent is fetched, no profile is
@@ -248,7 +250,7 @@ func (r *Reactor) javaLevel() string {
 		if !ok || v == "" {
 			return
 		}
-		if n := major(v); n > best {
+		if n := jvmtool.Major(v); n > best {
 			best = n
 		}
 	}
@@ -271,18 +273,6 @@ func (r *Reactor) javaLevel() string {
 		return ""
 	}
 	return strconv.Itoa(best)
-}
-
-// major is the Java major version of a level ("1.8" → 8, "17" → 17, "21.0.2" → 21); 0 when it is
-// not one.
-func major(v string) int {
-	v = strings.TrimPrefix(strings.TrimSpace(v), "1.")
-	head, _, _ := strings.Cut(v, ".")
-	n, err := strconv.Atoi(head)
-	if err != nil || n <= 0 {
-		return 0
-	}
-	return n
 }
 
 // impurePlugins read what no key holds (the Git repository, the clock as a version, the machine)
