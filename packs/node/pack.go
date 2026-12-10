@@ -41,11 +41,17 @@ var StepKinds = []protocol.StepKindDecl{
 // public prefixes, NODE_ENV): the plan keys the build on the ones the job's environment sets.
 var BakedEnv = []string{"NODE_ENV", "VITE_*", "NEXT_PUBLIC_*", "NUXT_PUBLIC_*", "PUBLIC_*"}
 
-// toolEnv are the variables the plan reads to find the package manager the person's shell runs.
+// toolEnv are the variables the plan reads to find the package manager the person's shell runs
+// and the person's own settings files.
 var toolEnv = []string{"PATH", "HOME", "USERPROFILE", "PNPM_HOME", "BUN_INSTALL"}
 
-// PlanEnv is what plan/actions receives of the job's environment: BakedEnv and toolEnv.
-var PlanEnv = append(append([]string{}, BakedEnv...), toolEnv...)
+// installEnv are the variables a package manager's install reads as settings (installReads keys
+// the ones that change what it writes).
+var installEnv = []string{"npm_config_*", "NPM_CONFIG_*", "YARN_*"}
+
+// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv and
+// installEnv.
+var PlanEnv = append(append(append([]string{}, BakedEnv...), toolEnv...), installEnv...)
 
 // baked reports whether the variable is one of BakedEnv.
 func baked(name string) bool {

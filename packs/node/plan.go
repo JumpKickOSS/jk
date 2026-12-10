@@ -1,6 +1,8 @@
 package nodepack
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +15,7 @@ import (
 
 // keyVersion is the producer version of every action key: bump it when an action's command or
 // layout changes in a way its key material does not show.
-const keyVersion = "node-2"
+const keyVersion = "node-3"
 
 // neverInput are directories of a Node project that are never a build's input: installed
 // packages, tools' caches, other builds' outputs, jk's and git's own.
@@ -193,9 +195,13 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	var acts []protocol.Action
 	var modules protocol.Input
 	if m.installer == m.id {
-		install, err := installAction(m, pm, tok, plat, env)
+		install, why, err := installAction(m, pm, tok, plat, env, pc.env)
 		if err != nil {
 			return fail("%s", err.Error())
+		}
+		if why != "" {
+			diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:install",
+				Message: fmt.Sprintf("%s: node_modules is not restored from jk's cache into another checkout: %s; npm ci runs there", m.label, why)})
 		}
 		acts = append(acts, install)
 		pc.installs[m.id] = true
@@ -337,13 +343,18 @@ func pmLabel(m Manager, script string) string {
 	return m.Name + " run " + script
 }
 
-// installAction is the install root's frozen install, keyed on the lock, the manifests of every
-// package it installs, the manager's settings and its identity.
-func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env map[string]string) (protocol.Action, error) {
+// installAction is the install root's frozen install, keyed on what decides the tree it writes:
+// the lock, the manifests of every package it installs, the manager's settings files (the
+// project's and the person's), its identity, the bound Node (the action's toolchain), the platform,
+// and the variables of the job's environment the manager reads (NODE_ENV, npm_config_*, and
+// Yarn's YARN_*), but those that change nothing it writes (a cache's place, offline, output). npm's
+// tree is a marked output, restored from the cache into another checkout (installOutputs); why is
+// "" then, else it says why not, when npm is the manager.
+func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env, jobEnv map[string]string) (_ protocol.Action, why string, _ error) {
 	mgr := m.manager
 	if mgr.Lock == "" {
 		lock := map[string]string{"npm": "package-lock.json", "pnpm": "pnpm-lock.yaml", "yarn": "yarn.lock", "bun": "bun.lock"}[mgr.Name]
-		return protocol.Action{}, fmt.Errorf("%s: no %s: run %s install once and commit the lock, so jk installs exactly what it names", m.label, lock, mgr.Name)
+		return protocol.Action{}, "", fmt.Errorf("%s: no %s: run %s install once and commit the lock, so jk installs exactly what it names", m.label, lock, mgr.Name)
 	}
 	args := mgr.installArgs()
 	argv := append(slices.Clone(pm.argv), args...)
@@ -361,16 +372,137 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 	for _, d := range m.installs {
 		inputs = append(inputs, protocol.Input{Role: "manifest", Glob: d + "/package.json"})
 	}
+	for _, k := range sortedKeys(jobEnv) {
+		if installReads(mgr, k) {
+			inputs = append(inputs, protocol.Input{Role: "env", Env: k})
+		}
+	}
+	platform := plat.OS + "/" + plat.Arch
+	if plat.Libc != "" {
+		platform += "/" + plat.Libc
+	}
+	material := []protocol.KeyItem{
+		value("command", mgr.Name+" "+strings.Join(args, " ")), value("manager", pm.identity), value("platform", platform)}
+	for _, rc := range userConfigs(mgr, jobEnv, plat) {
+		material = append(material, value("user-config "+filepath.Base(rc), fileDigest(rc)))
+	}
+	outputs, why := installOutputs(m, marker)
 	return protocol.Action{
 		ID: m.id + ":node:install", Member: m.id, Kind: KindInstall, Label: mgr.Name + " " + strings.Join(args, " "), Stage: "resolve",
 		Toolchain: tok,
 		Inputs:    inputs,
-		Outputs:   []protocol.OutputDecl{{Name: "modules", Path: marker, Kind: "file", Base: protocol.BaseMember, Store: protocol.StoreDigest, Optional: true}},
-		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-			value("command", mgr.Name+" "+strings.Join(args, " ")), value("manager", pm.identity), value("platform", plat.OS+"/"+plat.Arch)}},
-		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env}},
-		Cost: dirLock(m),
-	}, nil
+		Outputs:   outputs,
+		Key:       protocol.KeyMaterial{Version: keyVersion, Material: material},
+		Run:       protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env}},
+		Cost:      dirLock(m),
+	}, why, nil
+}
+
+// installLifecycle are the scripts of the project's own packages an install runs (npm's, for the
+// root and each workspace package): what they write, they may write anywhere.
+var installLifecycle = []string{"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"}
+
+// installOutputs are the install's outputs. npm ci removes node_modules and writes it whole, its
+// dependencies' install scripts writing inside their own packages: the tree, and each workspace
+// package's own node_modules (where npm puts a version the root's cannot hold), are marked
+// outputs judged by npm's marker, restored from the cache into another checkout. Not when the
+// project's own packages have install scripts or executables: the scripts run, and the executables
+// are made executable, outside node_modules, which no restore would do (why says so). The other
+// managers keep the marker's digest alone: pnpm and Bun lay their trees down from their own stores
+// (links and clones), and Yarn's trees carry state outside them.
+func installOutputs(m *member, marker string) ([]protocol.OutputDecl, string) {
+	digest := []protocol.OutputDecl{{Name: "modules", Path: marker, Kind: "file", Base: protocol.BaseMember, Store: protocol.StoreDigest, Optional: true}}
+	if m.manager.Name != "npm" {
+		return digest, ""
+	}
+	pkgs := map[string]*PackageJSON{".": m.pj}
+	for _, d := range m.installs {
+		pj, err := readPackageJSON(filepath.Join(m.dir, filepath.FromSlash(d)))
+		if err != nil {
+			return digest, fmt.Sprintf("%s/package.json: %v", d, err)
+		}
+		pkgs[d] = pj
+	}
+	for _, d := range sortedKeys(pkgs) {
+		pj, where := pkgs[d], "package.json"
+		if d != "." {
+			where = d + "/package.json"
+		}
+		for _, s := range installLifecycle {
+			if _, ok := pj.Scripts[s]; ok {
+				return digest, fmt.Sprintf("%s has a %q script, which npm ci runs and which may write outside node_modules", where, s)
+			}
+		}
+		if d != "." && (len(pj.Bin) > 0 && string(pj.Bin) != "null" || pj.Directories.Bin != "") {
+			return digest, fmt.Sprintf("%s names executables, which npm ci makes executable in the package itself", where)
+		}
+	}
+	outs := []protocol.OutputDecl{{Name: "modules", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: marker, Optional: true}}
+	for i, d := range m.installs {
+		outs = append(outs, protocol.OutputDecl{Name: fmt.Sprintf("modules-%d", i+1), Path: d + "/node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: marker, Optional: true})
+	}
+	return outs, ""
+}
+
+// quietInstallEnv are the variables of the manager's settings that change nothing an install
+// writes: where its cache is, whether it may use the network, what it prints. The person's own
+// settings file (userconfig) is keyed by its content (userConfigs).
+var quietInstallEnv = []string{"cache", "offline", "prefer_offline", "prefer_online", "loglevel", "progress", "color",
+	"update_notifier", "fund", "audit", "timing", "logs_dir", "logs_max", "yes", "userconfig",
+	"cache_folder", "enable_telemetry", "enable_progress_bars", "enable_global_cache", "enable_offline_mode"}
+
+// installReads reports whether the manager's install reads the job's variable name in a way that
+// changes what it writes.
+func installReads(mgr Manager, name string) bool {
+	if name == "NODE_ENV" {
+		return true
+	}
+	lower := strings.ToLower(name)
+	setting, ok := strings.CutPrefix(lower, "npm_config_")
+	if !ok && mgr.Name == "yarn" {
+		setting, ok = strings.CutPrefix(lower, "yarn_")
+	}
+	if !ok {
+		return false
+	}
+	setting = strings.ReplaceAll(setting, "-", "_")
+	return !slices.Contains(quietInstallEnv, setting)
+}
+
+// userConfigs are the person's own settings files the manager reads: npm's (npm_config_userconfig,
+// else ~/.npmrc; every manager reads its registry and auth settings), and Yarn's.
+func userConfigs(mgr Manager, env map[string]string, plat protocol.Platform) []string {
+	home := env["HOME"]
+	if plat.OS == "windows" && env["USERPROFILE"] != "" {
+		home = env["USERPROFILE"]
+	}
+	var out []string
+	rc := ""
+	for k, v := range env {
+		if strings.EqualFold(k, "npm_config_userconfig") && v != "" {
+			rc = v
+		}
+	}
+	if rc == "" && home != "" {
+		rc = filepath.Join(home, ".npmrc")
+	}
+	if rc != "" {
+		out = append(out, rc)
+	}
+	if mgr.Name == "yarn" && home != "" {
+		out = append(out, filepath.Join(home, map[bool]string{true: ".yarnrc.yml", false: ".yarnrc"}[mgr.Berry]))
+	}
+	return out
+}
+
+// fileDigest is the SHA-256 of the file at p, or "absent".
+func fileDigest(p string) string {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "absent"
+	}
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
 }
 
 // dirLock is the lock a member's script actions hold while they run (Cost.Locks), so no two

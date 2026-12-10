@@ -1,7 +1,11 @@
 package e2e
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // needNode skips t before any work when Node or npm is not on PATH: the node pack discovers Node
@@ -128,8 +134,8 @@ func lookIn(path, name string) string {
 // contract in a person's three modes (each run doing work, pinned by a golden) with the -O jsonl
 // records of a fourth asserted by field; a no-op runs nothing; an edit to lib rebuilds lib and the
 // package using it, not the install; jk build in a package builds what it needs; jk test -S
-// selects files and names; a deleted node_modules runs the install alone again; a failing test
-// fails the verb with its message. No registry, no network.
+// selects files and names; a deleted node_modules is restored from the cache, its workspace links
+// with it; a failing test fails the verb with its message. No registry, no network.
 func TestNodeWorkspace(t *testing.T) {
 	needNode(t)
 	e := newEnv(t)
@@ -226,16 +232,20 @@ func TestNodeWorkspace(t *testing.T) {
 		t.Errorf("jk test -S selected %v:\n%s", got, r)
 	}
 
-	// node_modules deleted: the install runs again, alone (its marker's digest is what it was).
+	// node_modules deleted: restored from the cache, npm not run, the workspace's own packages
+	// linked again (a junction on Windows) and reached through the links.
 	if err := os.RemoveAll(filepath.Join(dir, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
 	r = e.jk(dir, "build", "-O", "jsonl")
-	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "succeeded" || st["packages/web node:build"] != "cached" {
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "cached" || st["packages/web node:build"] != "cached" {
 		t.Errorf("after node_modules was deleted: %v\n%s", st, r)
 	}
 	if !fileExists(filepath.Join(dir, "node_modules", ".package-lock.json")) {
-		t.Errorf("npm ci left no node_modules")
+		t.Errorf("the restore left no marker")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "node_modules", "@mono", "lib", "src", "greet.js")); err != nil || !strings.Contains(string(b), "hello") {
+		t.Errorf("node_modules/@mono/lib does not reach packages/lib: %q %v", b, err)
 	}
 
 	// A failing test fails jk test, in the runner's words.
@@ -514,4 +524,145 @@ func sorted(s []string) []string {
 	out := slices.Clone(s)
 	slices.Sort(out)
 	return out
+}
+
+// nodeTree is every entry under root: a file's bytes (as a digest) and executable bit, a
+// directory, a link's target (a Windows junction's, relative to it, so two checkouts compare).
+func nodeTree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		if target, junction, ok, err := osfile.ReadTreeLink(p, de.Type()); err != nil {
+			return err
+		} else if ok {
+			if junction {
+				target, _ = filepath.Rel(filepath.Dir(p), target)
+			}
+			out[rel] = "link " + filepath.ToSlash(target)
+			return nil
+		}
+		switch {
+		case de.IsDir():
+			out[rel] = "dir"
+		case de.Type().IsRegular():
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			fi, err := de.Info()
+			if err != nil {
+				return err
+			}
+			h := sha256.Sum256(b)
+			out[rel] = hex.EncodeToString(h[:]) + map[bool]string{true: " exec"}[runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 != 0]
+		default:
+			out[rel] = "other " + de.Type().String()
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// sameTree fails t for every entry got and want do not share.
+func sameTree(t *testing.T, what string, got, want map[string]string) {
+	t.Helper()
+	bad := 0
+	for _, k := range slices.Sorted(maps.Keys(want)) {
+		if got[k] != want[k] && bad < 20 {
+			t.Errorf("%s: %s is %q, want %q", what, k, got[k], want[k])
+			bad++
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(got)) {
+		if _, ok := want[k]; !ok && bad < 20 {
+			t.Errorf("%s: %s is there (%q), and npm ci makes no such entry", what, k, got[k])
+			bad++
+		}
+	}
+}
+
+// TestNodeModulesRestored (JK-2ZB5B): a second checkout of a project already installed under the
+// same jk home gets its node_modules from jk's cache, not from npm: byte for byte the tree npm ci
+// makes (compared with npm ci's own in a third copy), and with an npm cache that is empty and
+// offline, so an npm that ran would have failed. A checkout whose install key differs (its .npmrc,
+// NODE_ENV) is a miss: npm ci runs. A file of a restored tree edited in place reaches nothing
+// stored: the next checkout's tree is npm's again. npm installs offline from the seed's cache.
+func TestNodeModulesRestored(t *testing.T) {
+	needNode(t)
+	seed := nodeSeed(t)
+	e := newEnv(t)
+	cache := filepath.Join(t.TempDir(), "npm-cache")
+	copyTree(t, filepath.Join(seed, "npm-cache"), cache)
+	e.vars = append(e.vars, "npm_config_offline=true")
+	withCache := []string{"npm_config_cache=" + cache}
+	first := tsProject(t, seed)
+	if r := e.run(first, withCache, filepath.Join(bin, exe("jk")), "build", "-O", "jsonl"); r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
+
+	// npm's own tree, in a copy of its own.
+	ref := tsProject(t, seed)
+	npm := lookIn(pathOf(e.vars), "npm")
+	if r := e.run(ref, withCache, npm, "ci", "--no-audit", "--no-fund"); r.code != 0 {
+		t.Fatalf("npm ci: %s", r)
+	}
+	want := nodeTree(t, filepath.Join(ref, "node_modules"))
+	if len(want) < 100 {
+		t.Fatalf("npm ci made %d entries: the test proves little", len(want))
+	}
+
+	empty := []string{"npm_config_cache=" + filepath.Join(t.TempDir(), "empty-npm-cache")}
+	restored := func(what string, extra []string) string {
+		t.Helper()
+		dir := tsProject(t, seed)
+		r := e.run(dir, extra, filepath.Join(bin, exe("jk")), "build", "-O", "jsonl")
+		if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "cached" || st[". node:build"] != "cached" {
+			t.Fatalf("%s: the install was not restored: %v\n%s", what, st, r)
+		}
+		sameTree(t, what, nodeTree(t, filepath.Join(dir, "node_modules")), want)
+		if !fileExists(filepath.Join(dir, "lib", "math.js")) {
+			t.Errorf("%s: the build's lib/ was not restored", what)
+		}
+		return dir
+	}
+	second := restored("a second checkout", empty)
+
+	// Edited in place, as a person or a tool may: nothing stored changes.
+	edit := filepath.Join(second, "node_modules", "typescript", "package.json")
+	f, err := os.OpenFile(edit, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("\n// edited in place\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	restored("a third checkout after an edit in the second", empty)
+
+	// A key input differs: npm ci runs (from the seed's cache: an empty one would fail).
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		vars  []string
+	}{
+		{"its .npmrc", map[string]string{".npmrc": "fund=false\n"}, nil},
+		{"NODE_ENV", nil, []string{"NODE_ENV=development"}},
+	} {
+		dir := tsProject(t, seed)
+		for name, body := range c.files {
+			writeFile(t, filepath.Join(dir, name), body)
+		}
+		r := e.run(dir, append(slices.Clone(withCache), c.vars...), filepath.Join(bin, exe("jk")), "build", "-O", "jsonl")
+		if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "succeeded" {
+			t.Errorf("%s differs, and npm ci did not run: %v\n%s", c.name, st, r)
+		}
+	}
 }

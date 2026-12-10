@@ -27,6 +27,12 @@ type PackageJSON struct {
 		Node string `json:"node"`
 	} `json:"engines"`
 	Workspaces json.RawMessage `json:"workspaces"`
+	// Bin and Directories.Bin are the package's executables: an install links them into
+	// node_modules/.bin and makes the files themselves executable.
+	Bin         json.RawMessage `json:"bin"`
+	Directories struct {
+		Bin string `json:"bin"`
+	} `json:"directories"`
 }
 
 // depends reports whether the package names dep among its dependencies or devDependencies.

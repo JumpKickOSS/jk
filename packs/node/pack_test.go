@@ -397,7 +397,7 @@ func TestPlanActionShapes(t *testing.T) {
 	if install.Run.Exec.Argv[0] != "${toolchain}/npm.cmd" || install.Run.Exec.Argv[1] != "ci" {
 		t.Errorf("install argv %v", install.Run.Exec.Argv)
 	}
-	if o := install.Outputs[0]; o.Store != protocol.StoreDigest || o.Path != "node_modules/.package-lock.json" || o.Base != protocol.BaseMember || !o.Optional {
+	if o := install.Outputs[0]; o.Store != protocol.StoreMarked || o.Path != "node_modules" || o.Marker != "node_modules/.package-lock.json" || o.Base != protocol.BaseMember || !o.Optional {
 		t.Errorf("install output %+v", o)
 	}
 	if o := build.Outputs[0]; o.Name != OutputStatic || o.Path != "dist/a/browser" || o.Base != protocol.BaseMember {
