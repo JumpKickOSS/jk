@@ -18,7 +18,9 @@ import (
 // TrackChildren keeps the groups it started in <dir>/<pid>-<start>, and the next one to start
 // kills the groups a dead daemon left. On Linux children also get a parent-death signal, so
 // they rarely outlive the daemon at all; on macOS the registry is the only net. Windows needs
-// neither: each child's job object kills its tree when the daemon's handle to it closes.
+// neither: the daemon is in a job object of its own (holdTree), which holds every process it
+// starts and their descendants, also those started without this package, and kills them when the
+// daemon dies; StopTracking ends what is left before a clean exit (endTree).
 
 // registry is the running daemon's, nil when it tracks nothing (tests, the client).
 var registry atomic.Pointer[childRegistry]
@@ -31,10 +33,11 @@ type childRegistry struct {
 
 // TrackChildren records every process group this process starts from now on under dir, and
 // first kills the groups that daemons no longer alive recorded there. It returns how many groups
-// it killed. The record is removed by StopTracking.
+// it killed. The record is removed by StopTracking. On Windows it records nothing: it puts this
+// process in a job object of its own, which every process it starts from now on joins.
 func TrackChildren(dir string) (reaped int, err error) {
 	if !groupsSupported {
-		return 0, nil
+		return 0, holdTree()
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 0, err
@@ -49,8 +52,10 @@ func TrackChildren(dir string) (reaped int, err error) {
 	return reaped, nil
 }
 
-// StopTracking forgets this process's record: its children are stopped (a clean exit).
+// StopTracking forgets this process's record: its children are stopped (a clean exit). On
+// Windows it ends, and waits for, whatever this process started that is still running.
 func StopTracking() {
+	endTree()
 	if r := registry.Swap(nil); r != nil {
 		_ = os.Remove(r.path)
 	}

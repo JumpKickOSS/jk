@@ -115,6 +115,37 @@ func runHelper(name string, args []string) int {
 		}
 		fmt.Fprintf(os.Stdout, "grandchild %d\n", cmd.Process.Pid)
 		return 0
+	case "tracker":
+		// Plays a daemon that tracks its children (under args[0]) and stops: starts the orphan
+		// helper in args[1] with os/exec, not through this package (as go/packages starts the go
+		// command), relays its grandchild's pid, and on a line of stdin stops tracking, says so,
+		// and waits for stdin's end.
+		if _, err := TrackChildren(args[0]); err != nil {
+			return 8
+		}
+		cmd := exec.Command(os.Args[0])
+		cmd.Dir = args[1]
+		cmd.Env = append(os.Environ(), helperEnv+"=orphan")
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			return 9
+		}
+		if err := cmd.Start(); err != nil {
+			return 9
+		}
+		rd := bufio.NewReader(out)
+		line, err := rd.ReadString('\n')
+		for err == nil && !strings.HasPrefix(line, "grandchild ") { // the grandchild's own "ready"
+			line, err = rd.ReadString('\n')
+		}
+		_ = cmd.Wait()
+		fmt.Fprint(os.Stdout, line)
+		in := bufio.NewReader(os.Stdin)
+		_, _ = in.ReadString('\n')
+		StopTracking()
+		fmt.Fprintln(os.Stdout, "stopped")
+		_, _ = in.ReadString('\n')
+		return 0
 	case "stdin":
 		s := bufio.NewScanner(os.Stdin)
 		n := 0
