@@ -340,9 +340,11 @@ func TestTSHostFactsShareTheSyntacticIDs(t *testing.T) {
 	exact := decodeFacts(t, res)
 	compared := 0
 	for _, p := range files {
-		x := syntactic.NewTypeScript(syntactic.Options{})
+		// A parse deadline no loaded host (or -race) runs out of: a parse cut short declares less.
+		o := syntactic.Options{Deadline: time.Minute}
+		x := syntactic.NewTypeScript(o)
 		if strings.HasSuffix(p, ".js") {
-			x = syntactic.NewJavaScript(syntactic.Options{})
+			x = syntactic.NewJavaScript(o)
 		}
 		src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
 		if err != nil {
@@ -351,6 +353,9 @@ func TestTSHostFactsShareTheSyntacticIDs(t *testing.T) {
 		syn, err := x.Extract(p, src)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if syn.Files[0].Partial {
+			t.Fatalf("%s: the syntactic parse stopped early", p)
 		}
 		byName := map[string]string{} // name span -> exact id
 		for _, d := range exact[p].Decls {

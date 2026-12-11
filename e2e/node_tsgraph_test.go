@@ -275,3 +275,62 @@ func TestNodeTSRename(t *testing.T) {
 		}
 	})
 }
+
+// Exact facts landing on a TypeScript member keep the routes a mount in another file puts under
+// its prefix (the syntactic tier's mount and route facts, joined in the linker): the router's
+// file and the mounting file are both exact, and the route answers under the prefix, held by the
+// exact declaration.
+func TestNodeTSGraphKeepsMountedRoutes(t *testing.T) {
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := tsHostProject(t, seed, "mounted", 1, false)
+	writeFile(t, filepath.Join(dir, "tsconfig.json"), `{
+  "compilerOptions": { "strict": true, "target": "es2022", "module": "nodenext", "moduleResolution": "nodenext", "types": [], "noEmit": true },
+  "include": ["src", "types"]
+}
+`)
+	for p, body := range map[string]string{
+		"types/express.d.ts": `declare module "express" {
+  export interface IRouter {
+    get(path: string, handler: () => void): void;
+  }
+  export function Router(): IRouter;
+  export interface Application {
+    use(path: string, router: IRouter): void;
+  }
+  export default function express(): Application;
+}
+`,
+		"src/orders.ts": "import { Router } from \"express\";\n\nconst r = Router();\nr.get(\"/:id\", () => {});\nexport default r;\n",
+		"src/app.ts":    "import express from \"express\";\nimport orders from \"./orders.js\";\n\nconst app = express();\napp.use(\"/api\", orders);\n",
+	} {
+		writeFile(t, filepath.Join(dir, filepath.FromSlash(p)), body)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+	}
+	_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "route:GET /api/{id}")
+	sum := recordsOf(recs, "graph-usages")
+	if targets, _ := sum0(sum)["targets"].([]any); len(targets) != 1 {
+		t.Fatalf("the mounted route: %v\n%s", sum, e.jkdLogTail())
+	}
+	if !strings.Contains(e.jkdLogTail(), "tshost: extract .:") {
+		t.Fatalf("no exact pass ran:\n%s", e.jkdLogTail())
+	}
+	// Both files have exact facts: an answer over them is exact.
+	_, recs = jsonlRecords(t, e, dir, 0, "code", "usages", "src/orders.r")
+	if s := recordsOf(recs, "graph-usages"); len(s) != 1 || s[0]["tier"] != "exact" {
+		t.Errorf("the router's file is not exact: %v", s)
+	}
+	if r := e.jk(dir, "code", "usages", "route:GET /{id}"); strings.Contains(r.stdout, "orders.ts") {
+		t.Errorf("the route answers without its prefix too: %s", r)
+	}
+}
+
+// sum0 is the one summary record of recs' graph-usages, or none.
+func sum0(sum []map[string]any) map[string]any {
+	if len(sum) != 1 {
+		return nil
+	}
+	return sum[0]
+}

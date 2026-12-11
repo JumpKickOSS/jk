@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
 )
 
@@ -19,7 +21,11 @@ func TestRouteMounts(t *testing.T) {
 	}
 	writeFile(t, root, "web/app.ts", app("/api"))
 	writeFile(t, root, "web/orders.ts", "import { Router } from \"express\";\nconst r = Router();\nr.get(\"/:id\", h);\nexport default r;\n")
-	s := newService(t, state, &fakeSource{root: root}, nil)
+	// A parse deadline no loaded host (or -race) runs out of: a parse cut short loses the mount
+	// (0 targets) and is not cached (the next daemon parses it again).
+	syntax := syntactic.Options{Deadline: time.Minute}
+	src := &fakeSource{root: root, syntax: &syntax}
+	s := newService(t, state, src, nil)
 	routes := func(s *Service, want map[string]int) {
 		t.Helper()
 		g := mustGraph(t, s, root).Graph
@@ -58,7 +64,7 @@ func TestRouteMounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s2 := newService(t, state, &fakeSource{root: root}, nil)
+	s2 := newService(t, state, src, nil)
 	routes(s2, map[string]int{"route:GET /v2/{}": 1, "route:GET /{}": 0})
 	if n := mustStatus(t, s2, root).Extracted; n != 0 {
 		t.Errorf("%d files parsed by the next daemon, want 0", n)
