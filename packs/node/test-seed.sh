@@ -9,6 +9,8 @@
 #                      into each test's private cache and install with --offline)
 #   <dir>/fixtures/ts  package.json and package-lock.json of a project depending on TypeScript and
 #                      Vitest alone (the tests lay their sources beside a copy)
+#   <dir>/fixtures/ts6 the same for TypeScript 6 alone, the last compiler with a JavaScript API:
+#                      the node pack's TypeScript host checks with it, warm between builds
 #
 #   test-seed.sh <seed dir>
 #
@@ -20,7 +22,7 @@
 set -eu
 seed=${1:?usage: test-seed.sh <seed dir>}
 command -v npm >/dev/null || { echo "test-seed.sh: no npm on PATH" >&2; exit 2; }
-pnpm_v=12.28.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.4.5 vitest_v=5.1.2 typescript_v=7.0.2
+pnpm_v=12.28.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.4.5 vitest_v=5.1.2 typescript_v=7.0.2 typescript6_v=6.0.3
 mkdir -p "$seed"
 seed=$(cd "$seed" && pwd)
 work=$(dirname "$seed")/node-seed-work.$$
@@ -53,6 +55,13 @@ mkdir -p "$d"
 printf '{\n  "name": "ts-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s", "vitest": "%s" }\n}\n' "$typescript_v" "$vitest_v" >"$d/package.json"
 # The lock from a throwaway cache, then the seed's cache from npm ci alone: the tarballs the lock
 # names, without the registry's package documents (most of a cache's size).
+(cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
+    rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
+rm -rf "$d/node_modules"
+
+d="$seed/fixtures/ts6"
+mkdir -p "$d"
+printf '{\n  "name": "ts6-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s" }\n}\n' "$typescript6_v" >"$d/package.json"
 (cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
     rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
 rm -rf "$d/node_modules"

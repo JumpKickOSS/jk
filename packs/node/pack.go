@@ -86,6 +86,11 @@ type Pack struct {
 	// and action id: a run that passes records its snapshot as the member's last pass.
 	pending  map[string]pendingPass
 	versions versionCache
+	// tsHost is the TypeScript host's program, written under cacheDir at describe ("" with no
+	// cache directory: type-checks then run as their scripts).
+	tsHost string
+	// tsHostErr is why it could not be written, said on the plan of a check it would answer.
+	tsHostErr error
 }
 
 func memberKey(root, id string) string { return root + "\x00" + id }
@@ -144,6 +149,12 @@ func (p *Pack) Host() packsdk.Host {
 			p.offline = in.Offline
 			if in.Cache != nil {
 				p.cacheDir = in.Cache.Dir
+				p.tsHost, p.tsHostErr = "", nil
+				if path, err := writeTSHost(p.cacheDir); err == nil {
+					p.tsHost = path
+				} else {
+					p.tsHostErr = err
+				}
 			}
 			p.mu.Unlock()
 			return p.Descriptor(), nil
@@ -179,6 +190,10 @@ func (p *Pack) describedPlatform() protocol.Platform {
 
 // Descriptor is what pack/describe answers.
 func (p *Pack) Descriptor() protocol.Descriptor {
+	var workers []protocol.WorkerLaunch
+	if host := p.tsHostPath(); host != "" {
+		workers = append(workers, tsHostLaunch(p.describedPlatform(), host))
+	}
 	return protocol.Descriptor{
 		Contract: protocol.ContractVersion,
 		Pack:     PackName,
@@ -201,7 +216,21 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		PlanEnv:    PlanEnv,
 		StepKinds:  StepKinds,
 		Methods:    []string{"toolchain/catalog", "test/collect", "workspace/members"},
+		Workers:    workers,
 	}
+}
+
+func (p *Pack) tsHostPath() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tsHost
+}
+
+// tsHostState is the host's program and why it is missing.
+func (p *Pack) tsHostState() (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tsHost, p.tsHostErr
 }
 
 // memberRead reads package.json, the [node] table and the lock file. The toolchain request is

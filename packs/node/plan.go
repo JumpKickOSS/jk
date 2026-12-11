@@ -276,14 +276,29 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	}
 	if tc := m.typeCheckScript(); tc != "" && w.build && !m.root {
 		compiled = append(compiled, prefix+"check")
-		acts = append(acts, protocol.Action{
+		check := protocol.Action{
 			ID: prefix + "check", Member: m.id, Kind: KindCheck, Label: pmLabel(m.manager, tc), Stage: "compile",
 			Toolchain: tok, Inputs: inputs,
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 				value("script", tc), value("command", m.pj.Scripts[tc]), value("manager", pm.identity)}},
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(tc, nil)...), Env: env, Problems: tscProblems}},
 			Cost: dirLock(m),
-		})
+		}
+		if spec, ok := hostCheck(m.pj.Scripts[tc]); ok {
+			// The script is `tsc --noEmit`: the workspace's TypeScript host answers it, warm.
+			host, err := p.tsHostState()
+			switch {
+			case host != "":
+				_, digest := tsHostScript()
+				check.Run = protocol.Run{Worker: &protocol.WorkerRun{Pool: PoolTS, Spec: spec.raw()}}
+				check.Key.Material = []protocol.KeyItem{value("script", tc), value("command", m.pj.Scripts[tc]), value("checker", digest)}
+				check.Cost.ReserveBytes = tsCheckEstimate(m.dir, m.out.Dir)
+			case err != nil:
+				diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:tshost",
+					Message: fmt.Sprintf("%s: %s runs as its script: jk's TypeScript host could not be written (%v)", m.label, tc, err)})
+			}
+		}
+		acts = append(acts, check)
 	}
 	var applied []string
 	if w.tests && (!m.root || m.cfg.Test != "") {

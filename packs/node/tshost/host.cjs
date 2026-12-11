@@ -1,0 +1,526 @@
+'use strict';
+// jk's TypeScript host: one Node process per workspace that jkd starts on demand, leases, trims and
+// idles out (docs/design/runtime-hosts.md 5.6, docs/design/typescript.md 4). It speaks the worker
+// contract on stdin and stdout (newline-delimited JSON-RPC 2.0; protocol/README.md, "Worker
+// contract") and holds, per tsconfig project, the project's own TypeScript compiler and the last
+// program it checked, so the next check after an edit reparses the edited files and checks the
+// files the edit can affect, as `tsc --watch` does. It never runs the project's code: it loads the
+// compiler from the project's node_modules and nothing else.
+//
+// Requests are executions (worker/execute) whose spec names an op. Ops:
+//   check {project}: `tsc --noEmit [-p project]`; its diagnostics as jk diagnostics.
+// The graph's exact facts (JK-QT4XD) are further ops on the same compiler sessions, not another
+// host.
+//
+// A compiler with a JavaScript API (TypeScript 6 and older) runs in this process, warm. One
+// without (TypeScript 7.0, the native compiler) runs as `tsc` from this process per check, its
+// errors read from its output; TypeScript 7.1's API (`tsc --api`) is the warm session to put there.
+//
+// Executions run one at a time on the one JavaScript thread, in the order they arrive: worker
+// threads do not share a heap, so a second thread would load a second program and a second copy
+// of every declaration file, where one thread shares parsed declaration files between projects
+// whose options parse them alike. jkd may hand it several at once (its slots); they queue here.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const v8 = require('node:v8');
+const crypto = require('node:crypto');
+const cp = require('node:child_process');
+const { createRequire } = require('node:module');
+
+const CONTRACT = '__JK_CONTRACT__';
+
+// stdout carries the protocol and nothing else.
+console.log = console.error;
+console.info = console.error;
+console.warn = console.error;
+
+function log(msg) {
+  process.stderr.write(`tshost: ${msg}\n`);
+}
+
+// ---- wire
+
+function send(msg) {
+  process.stdout.write(JSON.stringify(msg) + '\n');
+}
+
+function reply(id, result) {
+  send({ jsonrpc: '2.0', id, result });
+}
+
+function replyError(id, code, message) {
+  send({ jsonrpc: '2.0', id, error: { code, message } });
+}
+
+function notify(method, params) {
+  send({ jsonrpc: '2.0', method, params });
+}
+
+let buffered = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffered += chunk;
+  let nl;
+  while ((nl = buffered.indexOf('\n')) >= 0) {
+    const line = buffered.slice(0, nl).trim();
+    buffered = buffered.slice(nl + 1);
+    if (!line) continue;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch (err) {
+      log(`unreadable message: ${err.message}`);
+      continue;
+    }
+    onMessage(msg);
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+
+// ---- the worker contract
+
+const queue = []; // executions waiting for the thread: {id, params}
+const cancelled = new Set(); // request ids jkd cancelled
+let inflight = 0;
+let busy = false;
+
+function onMessage(msg) {
+  if (msg.method === undefined) return; // a response: this host asks nothing
+  const { id, method, params } = msg;
+  switch (method) {
+    case 'worker/hello':
+      reply(id, {
+        contract: CONTRACT,
+        pid: process.pid,
+        runtime: `node ${process.version}`,
+        concurrency: Math.max(1, (params && params.concurrency) || 1),
+      });
+      return;
+    case 'worker/execute':
+      inflight++;
+      queue.push({ id, params });
+      pump();
+      return;
+    case '$/cancel': {
+      const target = params && params.id;
+      const i = queue.findIndex((q) => q.id === target);
+      if (i >= 0) {
+        const [q] = queue.splice(i, 1);
+        inflight--;
+        reply(q.id, { exec: q.params.exec, status: 'cancelled' });
+      } else {
+        cancelled.add(target);
+      }
+      return;
+    }
+    case 'worker/trim':
+      reply(id, trim(params || {}));
+      return;
+    case 'worker/shutdown':
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: {} }) + '\n', () => process.exit(0));
+      return;
+    default:
+      if (id !== undefined) replyError(id, -32601, `method not found: ${method}`);
+  }
+}
+
+function report() {
+  const h = v8.getHeapStatistics();
+  return {
+    rssBytes: process.memoryUsage.rss(),
+    heapUsedBytes: h.used_heap_size,
+    heapCommittedBytes: h.total_heap_size,
+    heapLimitBytes: h.heap_size_limit,
+    inflight,
+  };
+}
+
+setInterval(() => {
+  if (inflight > 0) notify('worker/report', report());
+}, 1000).unref();
+
+// trim gives memory back: a collection always; when memory is wanted, also every compiler session
+// and parsed file it keeps for the next check (they are rebuilt on the next one), and then, with
+// nothing in flight, it asks to be ended (retire): it keeps nothing worth a process.
+function trim(p) {
+  const drop = !!p.memoryWanted;
+  if (drop) {
+    projects.clear();
+    for (const c of compilers.values()) c.drop();
+    compilers.clear();
+  }
+  if (typeof global.gc === 'function') global.gc();
+  const r = report();
+  if (drop && inflight === 0) r.retire = true;
+  return r;
+}
+
+async function pump() {
+  if (busy) return;
+  busy = true;
+  try {
+    while (queue.length > 0) {
+      const { id, params } = queue.shift();
+      let result;
+      try {
+        result = await execute(id, params);
+      } catch (err) {
+        event(params.exec, 'diagnostic', {
+          diagnostic: { severity: 'error', code: 'node:tshost', message: `the TypeScript host failed: ${err && err.stack ? err.stack : err}` },
+        });
+        result = { exec: params.exec, status: 'failed' };
+      }
+      cancelled.delete(id);
+      inflight--;
+      reply(id, result);
+    }
+  } finally {
+    busy = false;
+  }
+}
+
+function event(exec, type, fields) {
+  notify('worker/event', Object.assign({ exec, type }, fields));
+}
+
+async function execute(id, p) {
+  const spec = p.spec || {};
+  const ctx = {
+    exec: p.exec,
+    cwd: p.cwd || process.cwd(),
+    cancelled: () => cancelled.has(id),
+    event: (type, fields) => event(p.exec, type, fields),
+    env: childEnv(p),
+  };
+  if (ctx.cancelled()) return { exec: p.exec, status: 'cancelled' };
+  switch (spec.op) {
+    case 'check':
+      return check(ctx, spec);
+    default:
+      ctx.event('diagnostic', { diagnostic: { severity: 'error', code: 'node:tshost', message: `the TypeScript host has no op ${JSON.stringify(spec.op)}` } });
+      return { exec: p.exec, status: 'failed' };
+  }
+}
+
+// childEnv is the environment of a process an execution starts: this host's, the action's
+// toolchains' activation, then its keyed variables, less those keyed as unset.
+function childEnv(p) {
+  const env = Object.assign({}, process.env);
+  const a = p.activate || {};
+  if (a.path && a.path.length) {
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    env[key] = a.path.concat(env[key] ? [env[key]] : []).join(path.delimiter);
+  }
+  Object.assign(env, a.set || {}, p.env || {});
+  for (const k of (a.unset || []).concat(p.unset || [])) delete env[k];
+  return env;
+}
+
+// ---- compilers
+
+// compilers are the TypeScript packages loaded, by package directory.
+const compilers = new Map();
+// projects are the checked tsconfig projects, by config path.
+const projects = new Map();
+
+// compilerFor is the project's own TypeScript, found from dir as `require('typescript')` would
+// find it, reloaded when its package changed.
+function compilerFor(dir) {
+  const req = createRequire(path.join(dir, 'package.json'));
+  let pkgFile;
+  try {
+    pkgFile = req.resolve('typescript/package.json');
+  } catch {
+    return null;
+  }
+  const root = path.dirname(pkgFile);
+  const stamp = fs.statSync(pkgFile).mtimeMs;
+  let c = compilers.get(root);
+  if (c && c.stamp === stamp) return c;
+  if (c) c.drop();
+  const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
+  const lib = path.join(root, 'lib', 'typescript.js');
+  const major = parseInt(String(pkg.version), 10);
+  if (major < 7 && fs.existsSync(lib)) {
+    c = new ApiCompiler(root, pkg.version, stamp, lib);
+  } else {
+    const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin && pkg.bin.tsc;
+    if (!bin) throw new Error(`${root}: TypeScript ${pkg.version} has neither a JavaScript API nor a tsc`);
+    c = new CliCompiler(root, pkg.version, stamp, path.join(root, bin));
+  }
+  compilers.set(root, c);
+  return c;
+}
+
+// ApiCompiler is a TypeScript loaded in this process, with its parsed files shared by the
+// projects whose options parse a file alike.
+class ApiCompiler {
+  constructor(root, version, stamp, lib) {
+    this.root = root;
+    this.version = version;
+    this.stamp = stamp;
+    this.lib = lib;
+    this.ts = require(lib);
+    this.buckets = new Map(); // parse settings -> fileName -> {mtimeMs, size, sf}
+  }
+
+  drop() {
+    this.buckets.clear();
+    delete require.cache[this.lib];
+  }
+
+  // bucket is the file cache of projects whose options give equal source files: those that
+  // change how a file is parsed and bound, not where outputs go or which files are roots.
+  bucket(options) {
+    const ignored = new Set(['configFilePath', 'configFile', 'outDir', 'rootDir', 'declarationDir', 'tsBuildInfoFile', 'noEmit',
+      'composite', 'incremental', 'declaration', 'declarationMap', 'sourceMap', 'inlineSourceMap', 'emitDeclarationOnly', 'outFile',
+      'pathsBasePath', 'baseUrl', 'paths', 'rootDirs', 'types', 'typeRoots', 'skipLibCheck', 'skipDefaultLibCheck', 'listFiles',
+      'listEmittedFiles', 'pretty', 'project', 'watch', 'extendedDiagnostics', 'diagnostics', 'generateTrace']);
+    const key = JSON.stringify(Object.keys(options).filter((k) => !ignored.has(k)).sort().map((k) => [k, options[k]]));
+    let b = this.buckets.get(key);
+    if (!b) {
+      b = new Map();
+      this.buckets.set(key, b);
+    }
+    return b;
+  }
+
+  sourceFile(bucket, fileName, settings, onError) {
+    let st;
+    try {
+      st = fs.statSync(fileName);
+    } catch {
+      return undefined;
+    }
+    const k = typeof settings === 'object' ? `${fileName}\0${settings.languageVersion}\0${settings.impliedNodeFormat}\0${settings.jsDocParsingMode}` : `${fileName}\0${settings}`;
+    const e = bucket.get(k);
+    if (e && e.mtimeMs === st.mtimeMs && e.size === st.size) return e.sf;
+    let text;
+    try {
+      text = fs.readFileSync(fileName, 'utf8');
+    } catch (err) {
+      if (onError) onError(err.message);
+      return undefined;
+    }
+    const sf = this.ts.createSourceFile(fileName, text, settings, false);
+    sf.version = hash(text);
+    bucket.set(k, { mtimeMs: st.mtimeMs, size: st.size, sf });
+    return sf;
+  }
+}
+
+function hash(s) {
+  return crypto.createHash('sha256').update(s).digest('hex');
+}
+
+// CliCompiler is a TypeScript without a JavaScript API (7.0, the native compiler): `tsc` per check.
+class CliCompiler {
+  constructor(root, version, stamp, bin) {
+    this.root = root;
+    this.version = version;
+    this.stamp = stamp;
+    this.bin = bin;
+  }
+
+  drop() {}
+}
+
+// ---- check
+
+async function check(ctx, spec) {
+  const c = compilerFor(ctx.cwd);
+  if (!c) {
+    ctx.event('diagnostic', {
+      diagnostic: {
+        severity: 'error',
+        code: 'node:tshost',
+        message: `no TypeScript compiler is installed for ${ctx.cwd} (typescript in node_modules): add it to the package's devDependencies`,
+      },
+    });
+    return { exec: ctx.exec, status: 'failed', exitCode: 1 };
+  }
+  if (c instanceof CliCompiler) return checkCli(ctx, spec, c);
+  return checkApi(ctx, spec, c);
+}
+
+async function checkApi(ctx, spec, c) {
+  const ts = c.ts;
+  const began = Date.now();
+  let configPath = path.resolve(ctx.cwd, spec.project || 'tsconfig.json');
+  try {
+    if (fs.statSync(configPath).isDirectory()) configPath = path.join(configPath, 'tsconfig.json');
+  } catch {
+    // tsc says what is missing.
+  }
+  const configDiags = [];
+  const parseHost = {
+    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+    readDirectory: ts.sys.readDirectory,
+    fileExists: ts.sys.fileExists,
+    readFile: ts.sys.readFile,
+    getCurrentDirectory: () => ctx.cwd,
+    onUnRecoverableConfigFileDiagnostic: (d) => configDiags.push(d),
+  };
+  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true }, parseHost);
+  if (!parsed) return finish(ctx, ts, configDiags, { checked: 0, files: 0, began, warm: false, configPath });
+
+  let proj = projects.get(configPath);
+  if (!proj || proj.compiler !== c) {
+    proj = { compiler: c, builder: undefined };
+    projects.set(configPath, proj);
+  }
+  const warm = proj.builder !== undefined;
+  const bucket = c.bucket(parsed.options);
+  const host = ts.createCompilerHost(parsed.options);
+  host.getCurrentDirectory = () => ctx.cwd;
+  host.getSourceFile = (fileName, settings, onError) => c.sourceFile(bucket, fileName, settings, onError);
+  host.createHash = hash;
+  const builder = ts.createSemanticDiagnosticsBuilderProgram(parsed.fileNames, parsed.options, host, proj.builder,
+    ts.getConfigFileParsingDiagnostics(parsed), parsed.projectReferences);
+  proj.builder = builder;
+
+  // As tsc reports them: the configuration's, then syntax; the options' and global ones and the
+  // types only when the syntax is clean.
+  const files = builder.getSourceFiles().length;
+  const diags = builder.getConfigFileParsingDiagnostics().slice();
+  const before = diags.length;
+  diags.push(...builder.getSyntacticDiagnostics());
+  let checked = 0;
+  if (diags.length === before) {
+    diags.push(...builder.getOptionsDiagnostics(), ...builder.getGlobalDiagnostics());
+    if (diags.length === before) {
+      let yielded = Date.now();
+      for (;;) {
+        if (ctx.cancelled()) {
+          log(`check ${rel(ctx.cwd, configPath)}: cancelled after ${checked} files`);
+          return { exec: ctx.exec, status: 'cancelled' };
+        }
+        const next = builder.getSemanticDiagnosticsOfNextAffectedFile();
+        if (!next) break;
+        checked += next.affected === builder.getProgram() ? files : 1;
+        if (Date.now() - yielded > 20) {
+          // Let a cancel, a report or a trim in.
+          ctx.event('progress', { done: Math.min(checked, files), total: files });
+          await new Promise((r) => setImmediate(r));
+          yielded = Date.now();
+        }
+      }
+      diags.push(...builder.getSemanticDiagnostics());
+    }
+  }
+  const res = finish(ctx, ts, diags, { checked, files, began, warm, configPath });
+  const reads = outside(ctx.cwd, builder, parsed);
+  if (reads.length > 0 && res.status === 'succeeded') res.reads = { files: reads };
+  return res;
+}
+
+// finish reports diags as jk diagnostics and answers the execution.
+function finish(ctx, ts, diags, s) {
+  let errors = 0;
+  for (const d of ts.sortAndDeduplicateDiagnostics(diags)) {
+    const out = toDiagnostic(ts, d);
+    if (!out) continue;
+    if (out.severity === 'error') errors++;
+    ctx.event('diagnostic', { diagnostic: out });
+  }
+  ctx.event('progress', { done: s.files, total: s.files });
+  log(`check ${rel(ctx.cwd, s.configPath)}: ${s.checked} of ${s.files} files checked (${s.warm ? 'warm' : 'cold'}), ${errors} errors, ${Date.now() - s.began} ms`);
+  return errors > 0 ? { exec: ctx.exec, status: 'failed', exitCode: 2 } : { exec: ctx.exec, status: 'succeeded', exitCode: 0 };
+}
+
+// toDiagnostic is a TypeScript diagnostic as jk's: errors and warnings, located where the
+// compiler locates them; suggestions and messages are not a check's.
+function toDiagnostic(ts, d) {
+  let severity;
+  if (d.category === ts.DiagnosticCategory.Error) severity = 'error';
+  else if (d.category === ts.DiagnosticCategory.Warning) severity = 'warning';
+  else return null;
+  const out = { severity, code: 'tsc', message: ts.flattenDiagnosticMessageText(d.messageText, '\n  ') };
+  if (d.file && d.start !== undefined) {
+    const s = d.file.getLineAndCharacterOfPosition(d.start);
+    const e = d.file.getLineAndCharacterOfPosition(d.start + (d.length || 0));
+    out.location = { file: path.resolve(d.file.fileName), line: s.line + 1, col: s.character + 1, endLine: e.line + 1, endCol: e.character + 1 };
+  }
+  return out;
+}
+
+// outside are the files the check read beyond the member's directory and any node_modules (a
+// configuration it extends, a sibling's sources through paths): jkd keys the result on them too.
+function outside(cwd, builder, parsed) {
+  const dir = path.resolve(cwd) + path.sep;
+  const seen = new Set();
+  const add = (f) => {
+    const abs = path.resolve(f);
+    if (!abs.startsWith(dir) && !abs.split(path.sep).includes('node_modules')) seen.add(abs);
+  };
+  for (const sf of builder.getSourceFiles()) add(sf.fileName);
+  const cfg = parsed.options.configFile;
+  if (cfg) {
+    add(cfg.fileName);
+    for (const f of cfg.extendedSourceFiles || []) add(f);
+  }
+  return [...seen].sort();
+}
+
+function rel(cwd, p) {
+  const r = path.relative(cwd, p);
+  return r && !r.startsWith('..') ? r.split(path.sep).join('/') : p;
+}
+
+// checkCli runs the native tsc for one check and reads its errors.
+function checkCli(ctx, spec, c) {
+  const began = Date.now();
+  const args = [c.bin, '--noEmit', '--pretty', 'false'];
+  if (spec.project) args.push('-p', spec.project);
+  return new Promise((resolve) => {
+    const child = cp.spawn(process.execPath, args, { cwd: ctx.cwd, env: ctx.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let errors = 0;
+    let pending = null;
+    const flush = () => {
+      if (pending) ctx.event('diagnostic', { diagnostic: pending });
+      pending = null;
+    };
+    const line = (l) => {
+      const m = /^(.+)\((\d+),(\d+)\): (error|warning) TS\d+: (.*)$/.exec(l);
+      if (m) {
+        flush();
+        if (m[4] === 'error') errors++;
+        pending = { severity: m[4], code: 'tsc', message: m[5], location: { file: path.resolve(ctx.cwd, m[1]), line: +m[2], col: +m[3] } };
+      } else if (pending && /^\s/.test(l) && l.trim()) {
+        pending.message += '\n  ' + l.trim();
+      } else if (l.trim()) {
+        flush();
+        const g = /^(error|warning) TS\d+: (.*)$/.exec(l);
+        if (g) {
+          if (g[1] === 'error') errors++;
+          pending = { severity: g[1], code: 'tsc', message: g[2] };
+        } else {
+          ctx.event('output', { stream: 'stdout', line: l });
+        }
+      }
+    };
+    let rest = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d) => {
+      rest += d;
+      const lines = rest.split(/\r?\n/);
+      rest = lines.pop();
+      lines.forEach(line);
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (d) => d.split(/\r?\n/).filter((l) => l.trim()).forEach((l) => ctx.event('output', { stream: 'stderr', line: l })));
+    const poll = setInterval(() => {
+      if (ctx.cancelled()) child.kill();
+    }, 50);
+    child.on('close', (code) => {
+      clearInterval(poll);
+      if (rest) line(rest);
+      flush();
+      log(`check ${spec.project || 'tsconfig.json'}: tsc ${c.version} run (no JavaScript API), ${errors} errors, ${Date.now() - began} ms`);
+      if (ctx.cancelled()) return resolve({ exec: ctx.exec, status: 'cancelled' });
+      const exitCode = code === null ? 1 : code;
+      resolve({ exec: ctx.exec, status: exitCode === 0 ? 'succeeded' : 'failed', exitCode });
+    });
+  });
+}
