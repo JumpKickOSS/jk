@@ -300,7 +300,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   GiB against the 6.0 target), test sources exact (33.6–34.7 s after the first question on jk's
   tree with the first answer at 6.7–6.8 s since branch `tests-exact` builds a base's segments on disk
   four at a time, was 37.5–37.8 and 8.2–8.4 s in alternated pairs, against the Java-only jk's 36.4 s
-  first answer after its 94 s cold build; the tree's peak over a cold `build -S`'s, JK-SFS3G;
+  first answer after its 94 s cold build; the tree's peak held to its own budget since 2026-12-10,
+  1,971–2,632 MiB against 2,303–2,592 for a cold build compiling the same tests, JK-SFS3G;
   earlier 44.9–46.5 s, was 47–48; branch `test-exact` asks for the background
   test compile during the first index and submits it once that answer is out, which stays at
   `main`'s 8.6–8.7 s: compiled beside the index it was exact at 39.5–41.6 s but cost the first answer
