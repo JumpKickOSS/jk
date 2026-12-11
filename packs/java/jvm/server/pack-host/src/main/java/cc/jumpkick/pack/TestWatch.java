@@ -31,7 +31,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * One test JVM's hang watch, as jk's launcher watches its forks ({@code PluginProcess}'s watchdog
  * over {@code TestWorkerEnv}'s windows): the runner prints a line when each test starts and
- * finishes, so a JVM that prints nothing for the window is taken for hung. What it was running is
+ * finishes, so a JVM that prints nothing for the window is taken for hung. HotSpot's own logging is
+ * not counted ({@link JvmLogLine}): a JVM out of Metaspace whose tests stopped has JFR print a
+ * warning every second, and was never taken for hung. What it was running is
  * known here (the tests started and not finished), and the JVM's threads are dumped before it is
  * killed, so the report names the test and where it stood.
  */

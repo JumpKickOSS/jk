@@ -907,7 +907,7 @@ final class CaseRun {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
-                if (watch != null) watch.line();
+                if (watch != null && !JvmLogLine.is(line)) watch.line();
                 if (protocol && line.startsWith(PREFIX)) {
                     event(line.substring(PREFIX.length()), pull, watch, pid);
                 } else {

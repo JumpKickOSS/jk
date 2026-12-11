@@ -15,11 +15,71 @@ import (
 // The window counts from the runner's first start (TestWatch.BOOT_MS before it): on CI's loaded
 // 4-vCPU runner a 3 s window counted from the JVM's start cut it while it was still loading
 // JUnit's launcher (0.7 s of CPU in 3.8 s), before the test had started; so a 2 s one holds here.
+// HotSpot's own logging is not the tests' (the JVM logs row: GC lines every 200 ms while the test
+// spins): in CI a JVM out of Metaspace (JK-8BHA7) had JFR print a warning every second and was
+// never taken for hung, until the build's limit cancelled the step with nothing said.
 func TestJavaHungTestIsNamed(t *testing.T) {
-	f := setupAlone(t)
-	dir := fixture(t)
-	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[test]\nidle-timeout = \"2s\"\n")
-	write(t, filepath.Join(dir, "src/test/java/com/example/SpinTest.java"), `package com.example;
+	parallelRows(t)
+	for _, c := range []struct{ name, logs, toml string }{
+		{"silent", "", ""},
+		{"the JVM logs", "logs", "\n[java.test]\njvm-args = [\"-Xlog:gc\"]\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := setupAlone(t)
+			dir := fixture(t)
+			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[test]\nidle-timeout = \"2s\"\n"+c.toml)
+			write(t, filepath.Join(dir, "src/test/java/com/example/SpinTest.java"), strings.ReplaceAll(spinTest, "LOGS", c.logs))
+			b := newBuilder(t, f, dir)
+			start := time.Now()
+			did, _ := b.build()
+			if took := time.Since(start); took > 2*time.Minute {
+				t.Errorf("the build took %s: the hang was not cut at 2 s", took)
+			}
+			expect(t, "build", did, map[string]string{"test": "failed"})
+			var hung bool
+			for _, c := range b.cases() {
+				if c.Outcome != "failed" {
+					continue
+				}
+				path := strings.Join(c.Test.Container, "/") + "/" + c.Test.Case
+				if !strings.Contains(path, "spinsForever") {
+					t.Errorf("failed case %s: %s, want only SpinTest.spinsForever", path, c.Message)
+					continue
+				}
+				hung = true
+				if !strings.Contains(c.Message, "printed nothing for 2 s") {
+					t.Errorf("message %q does not give the window", c.Message)
+				}
+				if !strings.Contains(c.Stack, "com.example.SpinTest.spinsForever") {
+					t.Errorf("stack does not show where the test stood:\n%s", c.Stack)
+				}
+			}
+			if !hung {
+				t.Fatalf("no failed case for SpinTest.spinsForever; cases %v, diagnostics %v", b.cases(), b.diagnostics())
+			}
+			var said bool
+			for _, dg := range b.diagnostics() {
+				said = said || (dg.Code == "java:test-hung" && strings.Contains(dg.Message, "spinsForever"))
+			}
+			if !said {
+				t.Errorf("no java:test-hung diagnostic naming the test: %v", b.diagnostics())
+			}
+			if c.logs != "" {
+				var logged bool
+				for _, o := range b.output() {
+					logged = logged || strings.Contains(o.Line, "][info][gc] GC(")
+				}
+				if !logged {
+					t.Errorf("the JVM printed no GC line: the row proves nothing")
+				}
+			}
+		})
+	}
+}
+
+// spinTest spins until the JVM is killed; with LOGS logs, a thread of its own asks for a GC every
+// 200 ms, which -Xlog:gc prints.
+const spinTest = `package com.example;
 
 import org.junit.jupiter.api.Test;
 
@@ -28,48 +88,26 @@ class SpinTest {
 
     @Test
     void spinsForever() {
+        if ("LOGS".equals("logs")) {
+            Thread gc = new Thread(() -> {
+                while (!stop) {
+                    System.gc();
+                    try {
+                        Thread.sleep(200);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            });
+            gc.setDaemon(true);
+            gc.start();
+        }
         while (!stop) {
             Thread.onSpinWait();
         }
     }
 }
-`)
-	b := newBuilder(t, f, dir)
-	start := time.Now()
-	did, _ := b.build()
-	if took := time.Since(start); took > 2*time.Minute {
-		t.Errorf("the build took %s: the hang was not cut at 2 s", took)
-	}
-	expect(t, "build", did, map[string]string{"test": "failed"})
-	var hung bool
-	for _, c := range b.cases() {
-		if c.Outcome != "failed" {
-			continue
-		}
-		path := strings.Join(c.Test.Container, "/") + "/" + c.Test.Case
-		if !strings.Contains(path, "spinsForever") {
-			t.Errorf("failed case %s: %s, want only SpinTest.spinsForever", path, c.Message)
-			continue
-		}
-		hung = true
-		if !strings.Contains(c.Message, "printed nothing for 2 s") {
-			t.Errorf("message %q does not give the window", c.Message)
-		}
-		if !strings.Contains(c.Stack, "com.example.SpinTest.spinsForever") {
-			t.Errorf("stack does not show where the test stood:\n%s", c.Stack)
-		}
-	}
-	if !hung {
-		t.Fatalf("no failed case for SpinTest.spinsForever; cases %v, diagnostics %v", b.cases(), b.diagnostics())
-	}
-	var said bool
-	for _, dg := range b.diagnostics() {
-		said = said || (dg.Code == "java:test-hung" && strings.Contains(dg.Message, "spinsForever"))
-	}
-	if !said {
-		t.Errorf("no java:test-hung diagnostic naming the test: %v", b.diagnostics())
-	}
-}
+`
 
 // TestJavaTestsRunOnANonDaemonThread proves a test runs on a thread like Surefire's main: not a
 // daemon, so a new Thread() it makes is not one either (commons-lang's BasicThreadFactoryTest
