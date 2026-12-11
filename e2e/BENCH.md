@@ -10985,3 +10985,51 @@ budget row added on main meanwhile, read from the same logs) runs 100-240 MiB hi
 branch in each round; it is the pack host's heap, jkd's own peak level, and all six readings are
 inside 3,290 MiB. Count 0 holds no graph between answers, yet jkd's steady RSS at N=10 is 727 MiB:
 the same heap headroom and per-workspace state outside the graph service as above.
+
+# Code-side anchors: TypeScript, JavaScript and Go routes (2026-12-11, branch `tk-ts-anchors`)
+
+What the new anchor forms cost (`internal/graph/extract/syntactic`: `tsanchors.go`, `goroutes.go`),
+"before" the branch's base (`5a089fa3`), "after" its code at `ee582791`, alternated, each run
+started at a 1-minute load under 2 (0.1–2.0), on the workstation (Ryzen 9 7900X, 24 threads,
+shared with other agents' idle sessions). Every run passed before its figures were read.
+
+**Extraction in-process** (`BenchmarkExtractGo`, `BenchmarkExtractTS` with
+`SYNTACTIC_TS_CORPUS=<ky@3541888>`, 10 iterations, three alternated pairs; both arms read the same
+corpora):
+
+| | before | after |
+|---|---|---|
+| this repository's Go (1,420 files), serial | 418.7–434.2 ms, 5,024,016 allocs | 416.2–433.4 ms, 5,025,437 allocs (+0.03 %) |
+| the same, parallel | 78.9–80.5 ms | 80.0–82.2 ms |
+| ky (98 `.ts` files), serial | 173.6–178.5 ms, 387,110 allocs, 54.6 MB | 177.9–184.4 ms, 400,040 allocs (+3.3 %), 54.8 MB (+0.4 %) |
+| ky, parallel | 109.0–112.0 ms | 111.5–117.9 ms |
+
+On ky the forms cost 0–6 % of the TypeScript walk; most of the added allocations are the anchors
+themselves (ky's tests declare about 100 Express routes on their test servers). A first version
+cost 34 % more allocations (field lookups and name copies on every call and member access) and
+was cut before these runs.
+
+**jkd through the real binaries** (`TestBenchGraphMemory`: `JK_E2E_GRAPHMEM=repo`, three pairs,
+then `dir:` ky with `JK_E2E_GRAPHMEM_QUERY=Ky`, `JK_E2E_GRAPHMEM_EDIT=source/core/Ky.ts`, two pairs;
+"jkd" is the daemon's own peak RSS in the phase):
+
+| this repository (no TypeScript but the dashboard's few `.js`) | before | after |
+|---|---|---|
+| first question (index): wall | 7.38–8.10 s | 7.55–7.76 s |
+| first question: jkd peak | 213–234 MiB | 224–231 MiB |
+| settled, linker held: jkd | 92–95 MiB | 93–96 MiB |
+| edit, then a question: wall | 0.74–0.97 s | 0.85–1.73 s (one 1.73) |
+| the idle linker drop window: jkd peak | 502–530 MiB | 522–565 MiB |
+| settled, linker dropped: jkd | 110–121 MiB | 111–122 MiB |
+| edit with the linker thawed: wall / jkd | 1.02–1.05 s / 227–255 MiB | 0.99–1.01 s / 231–236 MiB |
+
+| ky | before | after |
+|---|---|---|
+| first question (index): wall / jkd | 222–245 ms / 33–36 MiB | 219–223 ms / 33 MiB |
+| settled, linker held: jkd | 61–68 MiB | 62–64 MiB |
+| edit, then a question: wall | 21 ms | 21–28 ms |
+| settled, linker dropped: jkd | 45 MiB | 45 MiB |
+
+Every row's ranges overlap but the idle-drop window's jkd peak (a background relink with the
+exact pass's facts), 27 MiB higher at the means (516 against 543), about the before runs' own 28 MiB spread; the one
+1.73 s edit is a single run (its pair partner 0.85 s). Not measured: Windows and macOS; nest.
