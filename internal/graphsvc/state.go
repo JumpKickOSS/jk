@@ -269,9 +269,11 @@ type wsState struct {
 	// foot is the last measured tally; heldHeap and heldMapped the same, read without st.mu;
 	// lastTally what it held when it was last unloaded (what a reload is expected to hold);
 	// overSaid: the log said it does not fit the budget alone (memory.go).
-	foot                            footprint
-	heldHeap, heldMapped, lastTally atomic.Int64
-	overSaid                        atomic.Bool
+	// usedAt and loadCount are touched and loads, read without st.mu: Memory reports a workspace a
+	// refresh or pass holds by them and its last tally.
+	foot                                               footprint
+	heldHeap, heldMapped, lastTally, usedAt, loadCount atomic.Int64
+	overSaid                                           atomic.Bool
 	// walked is how many files the last walk found (-1 before one); size counts them once.
 	walked int
 	// unread is what the last walk left out that an extractor would read, and the walked files no
@@ -384,6 +386,7 @@ func (st *wsState) load() {
 	}
 	defer func() {
 		st.loads++
+		st.loadCount.Store(int64(st.loads))
 		t := st.measure()
 		st.svc.log.Info("graph: loaded", "root", st.root, "files", len(st.files), "wall", time.Since(t0), "heapMiB", t.Heap>>20, "mappedMiB", t.Mapped>>20)
 	}()

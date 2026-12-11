@@ -270,7 +270,10 @@ func (s *Service) releaseIfDone(st *wsState) {
 
 // touch marks a use of the workspace (a question, or a refresh or exact pass that updated its
 // graph): its TTL starts again, and it is the most recently used. Caller holds st.mu.
-func (st *wsState) touch() { st.touched = time.Now() }
+func (st *wsState) touch() {
+	st.touched = time.Now()
+	st.usedAt.Store(st.touched.UnixNano())
+}
 
 // GraphMemory is one loaded workspace's share of the graphs' memory.
 type GraphMemory struct {
@@ -308,9 +311,12 @@ func (s *Service) Memory() Memory {
 			g.Tally, g.Used, g.Loads, g.Working = st.measure(), st.touched, st.loads, st.working
 			st.mu.Unlock()
 		} else {
-			g.Tally = st.held()
+			g.Tally, g.Loads = st.held(), int(st.loadCount.Load())
 			if g.Bytes() == 0 && !g.Waiting {
 				continue
+			}
+			if at := st.usedAt.Load(); at != 0 {
+				g.Used = time.Unix(0, at)
 			}
 		}
 		m.Held += g.Bytes()

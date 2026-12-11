@@ -479,3 +479,33 @@ func TestTallyFollowsTheGraph(t *testing.T) {
 		t.Errorf("loads %d after one reload", st.loads)
 	}
 }
+
+// Memory reports a workspace whose lock a refresh or pass holds by what it last knew: its tally,
+// when it was last used and how often it was loaded, not as never used.
+func TestMemoryOfABusyWorkspace(t *testing.T) {
+	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, &multiSource{})
+	defer s.Close()
+	roots := loadedSet(t, s, 1)
+	st := wsOf(s, roots[0])
+	for _, busy := range []bool{false, true} {
+		st.mu.Lock()
+		st.measure()
+		st.loads = 3
+		st.loadCount.Store(3)
+		st.touch()
+		used := st.touched
+		if !busy {
+			st.mu.Unlock()
+		}
+		m := s.Memory()
+		if busy {
+			st.mu.Unlock()
+		}
+		if len(m.Graphs) != 1 {
+			t.Fatalf("busy %v: %d graphs reported", busy, len(m.Graphs))
+		}
+		if g := m.Graphs[0]; g.Bytes() <= 0 || !g.Used.Equal(used) || g.Loads != 3 {
+			t.Errorf("busy %v: %+v, want its tally, used at %v, loaded 3 times", busy, g, used)
+		}
+	}
+}
