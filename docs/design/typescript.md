@@ -457,7 +457,9 @@ project references (`tsc -b`) — a `tsc --build` script still runs as a command
    member in one workspace (the epic's second acceptance item).
    *Built at the syntactic tier (branch `tk-ts-anchors`): TypeScript and JavaScript routes served
    and requested, environment reads, Go servers' routes; a TypeScript client links to a Go server
-   (`docs/plan.md`, "Code-side anchors"). Not built: Java servers' routes.*
+   (`docs/plan.md`, "Code-side anchors"). Java servers' routes (Spring, JAX-RS, Micronaut,
+   Helidon, Javalin, Vert.x; branch `tk-routes-more`): a TypeScript client links to a Spring
+   controller.*
 8. **The oracle tier** for a long-tail language, on these rules (JK-ED02F), measured per server.
 9. **Bench rows**: scoreboard (wall, memory, resident against the project's own tools) and agent
    bench rows.

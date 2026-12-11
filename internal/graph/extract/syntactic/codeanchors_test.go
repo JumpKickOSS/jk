@@ -221,3 +221,49 @@ func TestRoutePaths(t *testing.T) {
 		}
 	}
 }
+
+// The routes a Java server declares: Spring, JAX-RS and Micronaut annotations, the class's
+// mapping joined to the method's; Helidon, Javalin, Vert.x and Spring's functional router calls.
+// Declared when the file imports the framework, inferred when only the name says so.
+func TestJavaRouteAnchors(t *testing.T) {
+	tests := []struct {
+		name, src string
+		want      []string
+	}{
+		{"spring", "package com.acme;\nimport org.springframework.web.bind.annotation.*;\n@RestController\n@RequestMapping(\"/api/orders\")\nclass Orders {\n  @GetMapping(\"/{id}\") String one() { return \"\"; }\n  @PostMapping Order create() { return null; }\n  @RequestMapping(value = {\"/a\", \"b/{x:\\\\d+}\"}, method = {RequestMethod.PUT, RequestMethod.PATCH}) void two() {}\n  @DeleteMapping(path = BY_ID) void drop() {}\n  @GetMapping(\"/files/**\") void files() {}\n  @GetMapping(\"/raw/{*path}\") void raw() {}\n  void helper() {}\n  static final String BY_ID = \"/\" + \"{id}\";\n}\n",
+			[]string{"defines DELETE /api/orders/{} 9:25 declared from=Orders#drop().", "defines GET /api/orders/files/** 10:16 declared from=Orders#files().",
+				"defines GET /api/orders/raw/** 11:16 declared from=Orders#raw().",
+				"defines GET /api/orders/{} 6:16 declared from=Orders#one().", "defines PATCH /api/orders/a 8:29 declared from=Orders#two().",
+				"defines PATCH /api/orders/b/{} 8:34 declared from=Orders#two().", "defines POST /api/orders 7:4 declared from=Orders#create().",
+				"defines PUT /api/orders/a 8:29 declared from=Orders#two().", "defines PUT /api/orders/b/{} 8:34 declared from=Orders#two()."}},
+		{"spring class methods, any method, no import", "package com.acme;\n@RequestMapping(path = \"carts\", method = RequestMethod.GET)\ninterface CartsApi {\n  @RequestMapping(\"/{id}\") Cart one();\n  @RequestMapping(\"/x\") @ResponseBody Cart x();\n}\n@Controller\nclass Home { @RequestMapping(\"/\") String home() { return \"\"; } }\n",
+			[]string{"defines * / 8:31 inferred from=Home#home().", "defines GET /carts/x 5:20 inferred from=CartsApi#x().", "defines GET /carts/{} 4:20 inferred from=CartsApi#one()."}},
+		{"jax-rs", "package com.acme;\nimport jakarta.ws.rs.GET;\nimport jakarta.ws.rs.POST;\nimport jakarta.ws.rs.Path;\n@Path(\"/orders\")\npublic class OrderResource {\n  @GET @Path(\"{id: [0-9]+}\") public String one() { return \"\"; }\n  @POST public void create() {}\n  @Path(\"items\") public Items items() { return null; }\n}\n@javax.ws.rs.Path(\"ping\")\nclass Ping { @javax.ws.rs.GET String ping() { return \"\"; } }\nclass NoPath { @GET String x() { return \"\"; } }\n",
+			[]string{"defines GET /orders/{} 7:15 declared from=OrderResource#one().", "defines GET /ping 12:15 declared from=Ping#ping().", "defines POST /orders 8:4 declared from=OrderResource#create()."}},
+		{"micronaut", "package com.acme;\nimport io.micronaut.http.annotation.*;\n@Controller(\"/books\")\nclass Books {\n  @Get(\"/{isbn}\") Book one() { return null; }\n  @Get(uri = \"/list{?max,offset}\") List list() { return null; }\n  @Post Book add() { return null; }\n  @Get(uris = {\"/a\", \"/b\"}) void ab() {}\n}\nclass NotAController { @Get(\"/x\") void x() {} }\n",
+			[]string{"defines GET /books/a 8:17 declared from=Books#ab().", "defines GET /books/b 8:23 declared from=Books#ab().", "defines GET /books/list 6:15 declared from=Books#list().",
+				"defines GET /books/{} 5:9 declared from=Books#one().", "defines POST /books 7:4 declared from=Books#add()."}},
+		{"spring stereotype controller is no prefix", "package com.acme;\nimport org.springframework.stereotype.Controller;\nimport org.springframework.web.bind.annotation.GetMapping;\n@Controller(\"homeController\")\nclass Home { @GetMapping(\"/home\") String home() { return \"\"; } }\n",
+			[]string{"defines GET /home 5:27 declared from=Home#home()."}},
+		{"helidon", "package com.acme;\nimport io.helidon.webserver.http.HttpRouting;\nimport io.helidon.webserver.http.HttpRules;\nclass Main {\n  static void routing(HttpRouting.Builder routing) {\n    routing.get(\"/greet/{name}\", Main::greet).post(\"/greet\", Main::set).any(\"/health\", h);\n    routing.register(\"/shop\", rules -> rules.get(\"/items\", h));\n  }\n  void rules(HttpRules rules, java.util.Map<String, String> m) { rules.delete(\"/x\", h); m.get(\"/y\"); }\n}\n",
+			[]string{"defines * /health 6:78 declared from=Main#routing().", "defines DELETE /x 9:80 declared from=Main#rules().", "defines GET /greet/{} 6:18 declared from=Main#routing().",
+				"defines GET /shop/items 7:51 declared from=Main#routing().", "defines POST /greet 6:53 declared from=Main#routing()."}},
+		{"javalin", "package com.acme;\nimport io.javalin.Javalin;\nimport static io.javalin.apibuilder.ApiBuilder.*;\nclass App {\n  void main() {\n    Javalin app = Javalin.create();\n    app.get(\"/users/{id}\", ctx -> {});\n    Javalin.create(c -> c.router.apiBuilder(() -> {\n      path(\"/api\", () -> { get(ctx -> {}); post(\"/items/<rest>\", h); });\n    }));\n    var v = Javalin.create();\n    v.patch(\"/p\", h);\n    v.GET(\"/q\", h);\n  }\n}\n",
+			[]string{"defines GET /api 9:28 declared from=App#main().", "defines GET /users/{} 7:14 declared from=App#main().", "defines PATCH /p 12:14 inferred from=App#main().",
+				"defines POST /api/items/{} 9:50 declared from=App#main()."}},
+		{"vert.x", "package com.acme;\nimport io.vertx.ext.web.Router;\nimport io.vertx.core.http.HttpMethod;\nclass V {\n  void start(Router router) {\n    router.get(\"/a/:id\").handler(h);\n    router.route(\"/static/*\").handler(h);\n    router.route(HttpMethod.PUT, \"/b\").handler(h);\n  }\n}\n",
+			[]string{"defines * /static/** 7:19 declared from=V#start().", "defines GET /a/{} 6:17 declared from=V#start().", "defines PUT /b 8:35 declared from=V#start()."}},
+		{"spring functional", "package com.acme;\nimport static org.springframework.web.reactive.function.server.RequestPredicates.*;\nimport static org.springframework.web.reactive.function.server.RouterFunctions.*;\nclass R {\n  RouterFunction<?> routes() {\n    return route().path(\"/api\", b -> b.GET(\"/orders/{id}\", h).POST(\"/orders\", h)).build()\n      .and(route(GET(\"/ping\").and(accept(JSON)), h))\n      .and(nest(path(\"/v2\"), route(DELETE(\"/x\"), h)));\n  }\n}\n",
+			[]string{"defines DELETE /v2/x 8:44 declared from=R#routes().", "defines GET /api/orders/{} 6:45 declared from=R#routes().", "defines GET /ping 7:23 declared from=R#routes().",
+				"defines POST /api/orders 6:69 declared from=R#routes()."}},
+		{"no framework, no route", "package com.acme;\nclass M { void f(java.util.Map<String, Object> m) { m.get(\"/x\"); app.get(\"/y\", h); route(GET(\"/z\"), h); } }\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := anchorLines(extract(t, testOptions, "src/main/java/com/acme/X.java", []byte(tt.src)), graph.AnchorRoute)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}

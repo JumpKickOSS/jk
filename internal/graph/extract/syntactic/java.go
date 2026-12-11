@@ -78,6 +78,15 @@ type javaWalker struct {
 	cur        *jtype
 	from       string
 	parent     string
+	root       *ts.Node
+	// The web frameworks the file imports (once webDone), the route annotations of the type being
+	// walked, the file's string constants (nil until asked) and the prefix a router call opened
+	// (javaroutes.go).
+	webDone    bool
+	webs       jWeb
+	webCls     *jWebClass
+	consts     map[string]*string
+	routeScope jRouteScope
 }
 
 func newJavaWalker(b *base, o Options, p string) *javaWalker {
@@ -180,6 +189,7 @@ func isJavaMember(t string) bool {
 }
 
 func (j *javaWalker) run(root *ts.Node) {
+	j.root = root
 	items, units := j.scan(root, nil, nil)
 	for _, it := range items {
 		switch j.typ(it) {
@@ -568,8 +578,9 @@ func (j *javaWalker) typeDecl(n *ts.Node) {
 	sym := t.sym.String()
 	j.b.Decl(graph.Decl{Symbol: sym, Kind: kind, Subkind: sub, Name: t.name, Visibility: vis, Span: span(name),
 		Extent: span(n), Parent: parent, Signature: j.signature(j.sigStart(n), end), Doc: j.doc(n), Tags: tags})
-	saveCur, saveFrom, saveParent := j.cur, j.from, j.parent
+	saveCur, saveFrom, saveParent, saveWeb := j.cur, j.from, j.parent, j.webCls
 	j.cur, j.from, j.parent = t, sym, sym
+	j.webCls = j.webClass(n)
 	j.push(false)
 	j.annotations(n)
 	j.typeParams(j.field(n, "type_parameters"))
@@ -612,7 +623,7 @@ func (j *javaWalker) typeDecl(n *ts.Node) {
 	}
 	j.body(t, body)
 	j.pop()
-	j.cur, j.from, j.parent = saveCur, saveFrom, saveParent
+	j.cur, j.from, j.parent, j.webCls = saveCur, saveFrom, saveParent, saveWeb
 }
 
 // typeParams declares type parameters as locals; a parameter's first bound
@@ -784,6 +795,7 @@ func (j *javaWalker) method(t *jtype, n *ts.Node) {
 	j.from, j.parent = s, s
 	j.push(true)
 	j.annotations(n)
+	j.webMethod(n)
 	j.typeParams(j.field(n, "type_parameters"))
 	j.typeRef(j.field(n, "type"), graph.RelTypeRef)
 	j.params(j.field(n, "parameters"))
@@ -1592,7 +1604,11 @@ func (j *javaWalker) invocation(n *ts.Node) {
 		owner, jt := j.receiver(obj)
 		j.call(owner, jt, m, argc, name)
 	}
+	undo := j.fluentRoute(obj, name, args)
 	j.node(args, graph.RelRead)
+	if undo != nil {
+		undo()
+	}
 }
 
 // declaresMethod is the innermost named type around the code that declares

@@ -340,6 +340,28 @@ func (w *base) text(n *ts.Node) string {
 	return string(w.src[s:e])
 }
 
+// raw is n's source bytes, not copied: a map index or comparison of string(raw(n)) allocates
+// nothing, which matters on paths every call and member access of a file takes.
+func (w *base) raw(n *ts.Node) []byte {
+	if n == nil {
+		return nil
+	}
+	a, b := n.StartByte(), n.EndByte()
+	if int(b) > len(w.src) || a > b {
+		return nil
+	}
+	return w.src[a:b]
+}
+
+// textIs reports whether n's text is s, without copying it.
+func (w *base) textIs(n *ts.Node, s string) bool {
+	if n == nil {
+		return false
+	}
+	a, b := n.StartByte(), n.EndByte()
+	return int(b-a) == len(s) && int(b) <= len(w.src) && string(w.src[a:b]) == s
+}
+
 func (w *base) field(n *ts.Node, name string) *ts.Node {
 	if n == nil {
 		return nil

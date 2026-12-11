@@ -95,19 +95,6 @@ func (g *tsWalker) importedPkg(name, spec string) {
 	g.an.clientPkg = g.an.clientPkg || tsClientPkgs[pkg]
 }
 
-// raw is n's source bytes, not copied: a map index or comparison of string(raw(n)) allocates
-// nothing, which matters on paths every call and member access of a file takes.
-func (g *tsWalker) raw(n *ts.Node) []byte {
-	if n == nil {
-		return nil
-	}
-	a, b := n.StartByte(), n.EndByte()
-	if int(b) > len(g.src) || a > b {
-		return nil
-	}
-	return g.src[a:b]
-}
-
 // memberParts is a member expression's object and property, read by their places (the first and
 // the last child) rather than by field name, which costs the parser's field lookup an allocation.
 func memberParts(n *ts.Node) (obj, prop *ts.Node) {
@@ -121,15 +108,6 @@ func memberParts(n *ts.Node) (obj, prop *ts.Node) {
 // its arguments are looked at.
 var tsCallNames = setOf("get", "post", "put", "patch", "delete", "del", "head", "options", "all", "on",
 	"route", "request", "set", "has", "getOrThrow")
-
-// textIs reports whether n's text is s, without copying it.
-func (g *tsWalker) textIs(n *ts.Node, s string) bool {
-	if n == nil {
-		return false
-	}
-	a, b := n.StartByte(), n.EndByte()
-	return int(b-a) == len(s) && int(b) <= len(g.src) && string(g.src[a:b]) == s
-}
 
 // unwrap is the expression inside parentheses, await, a non-null assertion or a type assertion.
 func (g *tsWalker) unwrap(n *ts.Node) *ts.Node {

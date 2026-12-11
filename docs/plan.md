@@ -2276,9 +2276,20 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   `prefixUrl` from this file. A route anchor links a TypeScript client to a Go server in one
   workspace through `jk code`, `-O jsonl`, MCP `usages`, `find` and `route:*`, and the stale-anchor
   push after an edit (`TestRouteLinksTypeScriptClientToGoServer`, `TestRouteAnchorsAfterAnEdit`).
+- Java servers (branch `tk-routes-more`, JK-SARKG; `javaroutes.go`): Spring MVC and WebFlux
+  annotations (the type's `@RequestMapping` joined to the method's `@GetMapping` and kin or
+  `@RequestMapping(method = …)`), JAX-RS and Jakarta REST (`@Path` and the method annotations; a
+  sub-resource locator is no route), Micronaut controllers, and router calls: Helidon SE (with
+  `register("/x", rules -> …)`), Javalin (with `ApiBuilder`'s `path`), Vert.x Web and Spring's
+  functional routes (`path`, `nest`). Declared when the file imports the framework, inferred when
+  only the annotation's name says so; a router call only in a file importing its framework. The
+  Java pack's exact tier emits no anchors, so nothing is doubled: the syntactic ones stay beside
+  it. A TypeScript client links to a Spring controller with no pack at all
+  (`TestRouteLinksTypeScriptClientToJavaServer`). Not read: Kotlin (no grammar in the syntactic
+  tier), a path from another file's constant, JAX-RS sub-resources reached through a locator.
 - Not read: a prefix applied in another file or call (`app.use("/api", r)`, Nest's
   `setGlobalPrefix`, chi `Mount`, a router passed to another function), computed paths, Go and
-  Java clients, Java servers (no route anchors from Spring yet), other frameworks' file routes.
+  Java clients, other frameworks' file routes.
   Configuration keys: the config files jk anchors (`application*.yml`, `bootstrap*`, Helm values)
   are no TypeScript project's, and `node-config`'s files are not anchored, so nothing is added.
   SQL in TypeScript strings and tagged templates waits for the code side of the SQL harness

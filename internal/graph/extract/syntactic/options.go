@@ -83,7 +83,7 @@ type TSRoot struct {
 // codeVersion changes whenever the facts emitted for some input change: Java's, Go's (its walker
 // is go/ast's, the others' tree-sitter's) and TypeScript's and JavaScript's, each its own.
 const (
-	codeVersion   = "4"
+	codeVersion   = "5"
 	goCodeVersion = "4"
 	tsCodeVersion = "5"
 )
