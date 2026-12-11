@@ -90,11 +90,10 @@ type tsHostStart struct {
 
 // tsHostCheck is one check the host logged.
 type tsHostCheck struct {
-	workspace      string
-	checked, of    int
-	warm           bool
-	errors         int
-	runAsNativeCLI bool
+	workspace   string
+	checked, of int
+	warm        bool
+	errors      int
 }
 
 var (

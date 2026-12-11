@@ -219,6 +219,7 @@ type tsHost struct {
 	conn   *rpc.Conn
 	stderr *lockedBuf
 	n      int
+	before int // the checks logged when the last check was sent
 	mu     sync.Mutex
 	events map[string][]protocol.WorkerEvent // by exec token
 }
@@ -304,6 +305,7 @@ func startTSHost(t *testing.T, heapMiB int) *tsHost {
 // check runs a check of the project at dir and returns its result and events.
 func (h *tsHost) check(ctx context.Context, dir string, spec string) (protocol.ExecuteResult, []protocol.WorkerEvent, error) {
 	h.n++
+	h.before = len(checkedLine.FindAllString(h.stderr.String(), -1))
 	exec := "e" + strconv.Itoa(h.n)
 	var res protocol.ExecuteResult
 	err := h.conn.Call(ctx, "worker/execute", protocol.ExecuteParams{Exec: exec, Action: "web:node:check", Kind: KindCheck, Member: "web",
@@ -328,9 +330,15 @@ func diagnosticsOf(evs []protocol.WorkerEvent) []protocol.Diagnostic {
 var checkedLine = regexp.MustCompile(`check (\S+): (\d+) of (\d+) files checked \((warm|cold)\)`)
 
 func (h *tsHost) lastChecked() (checked, files int, warm bool) {
-	m := checkedLine.FindAllStringSubmatch(h.stderr.String(), -1)
-	if len(m) == 0 {
-		h.t.Fatalf("no check logged:\n%s", h.stderr.String())
+	// The host's stderr is read apart from its answers: wait for the last check's line.
+	var m [][]string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if m = checkedLine.FindAllStringSubmatch(h.stderr.String(), -1); len(m) > h.before {
+			break
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("the last check logged nothing:\n%s", h.stderr.String())
+		}
 	}
 	last := m[len(m)-1]
 	checked, _ = strconv.Atoi(last[2])
