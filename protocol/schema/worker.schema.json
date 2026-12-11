@@ -17,6 +17,10 @@
           "pattern": "^[a-z][a-z0-9-]*$",
           "description": "A worker process several pools share: their executions run in one process, out of its one set of slots. Pools naming it must launch it alike; one that does not gets a process of its own."
         },
+        "scope": {
+          "enum": ["workspace"],
+          "description": "A worker serves one workspace only: its processes are keyed by the workspace too, and what jkd learns of their memory is the workspace's. Absent: one process for every workspace whose actions run on the pool."
+        },
         "servedBy": {
           "enum": ["host"],
           "description": "The pack's host process serves this pool itself: worker/hello and worker/execute go to it over its own connection, and argv and env are not used. jkd still leases the pool's memory per slot."

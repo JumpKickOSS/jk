@@ -40,7 +40,17 @@ type WorkerLaunch struct {
 	// two roles where its runtime is better shared than split. jkd still leases the pool's memory
 	// per slot, apart from the host's own.
 	ServedBy string `json:"servedBy,omitempty"`
+	// Scope "workspace": a worker serves one workspace only. Its processes are keyed by the
+	// workspace too, and what jkd learns of their memory (the remembered peak, a ceiling a retry
+	// raised) is the workspace's: a runtime whose warm state is a workspace's program and does not
+	// share across workspaces, where one process for every workspace would only add eviction and
+	// let one workspace's crash cost the others. Unset: the daemon's, one process for every
+	// workspace whose actions run on the pool (the identity names no workspace).
+	Scope string `json:"scope,omitempty"`
 }
+
+// ScopeWorkspace is WorkerLaunch.Scope for a worker that serves one workspace.
+const ScopeWorkspace = "workspace"
 
 // MemorySpec is a pool's memory needs in bytes. A worker offered n slots (WorkerLaunch.Concurrency)
 // is sized at DefaultBytes + (n-1) * PerSlotBytes, held to MaxBytes.

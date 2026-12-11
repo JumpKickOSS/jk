@@ -756,8 +756,8 @@ func (e *wsEntry) current() (*workspace.Workspace, *pack.Manager) {
 
 // ---- helpers ----
 
-// HostIdleEnv overrides how long an idle pack host stays up, in milliseconds, whatever its
-// descriptor says: for measuring and testing what an idle-out costs.
+// HostIdleEnv overrides how long an idle pack host or warm worker stays up, in milliseconds,
+// whatever its descriptor says: for measuring and testing what an idle-out costs.
 const HostIdleEnv = "JK_PACK_HOST_IDLE_MS"
 
 // IdleHostsEnv is how many idle out-of-process hosts of one pack the daemon keeps across its

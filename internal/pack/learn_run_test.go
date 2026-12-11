@@ -195,16 +195,23 @@ func TestFirstReservation(t *testing.T) {
 		name    string
 		spec    protocol.MemorySpec
 		ceiling int64
+		guess   int64
 		raised  bool
 		want    int64
 	}{
-		{"slots beyond the first are room", spec, 5 << 30, false, 1 << 30},
-		{"never past the ceiling", spec, 768 << 20, false, 768 << 20},
-		{"at least minBytes", protocol.MemorySpec{DefaultBytes: 256 << 20, MinBytes: 512 << 20}, 2 << 30, false, 512 << 20},
-		{"a raised ceiling whole", spec, 8 << 30, true, 8 << 30},
-		{"nothing declared: the ceiling", protocol.MemorySpec{}, 3 << 30, false, 3 << 30},
+		{"slots beyond the first are room", spec, 5 << 30, 0, false, 1 << 30},
+		{"never past the ceiling", spec, 768 << 20, 0, false, 768 << 20},
+		{"at least minBytes", protocol.MemorySpec{DefaultBytes: 256 << 20, MinBytes: 512 << 20}, 2 << 30, 0, false, 512 << 20},
+		{"a raised ceiling whole", spec, 8 << 30, 0, true, 8 << 30},
+		{"nothing declared: the ceiling", protocol.MemorySpec{}, 3 << 30, 0, false, 3 << 30},
+		// A generous ceiling reserves the action's estimate (cost.reserveBytes), not itself.
+		{"the action's estimate under a generous ceiling", protocol.MemorySpec{DefaultBytes: 4 << 30}, 4 << 30, 600 << 20, false, 600 << 20},
+		{"an estimate never under minBytes", spec, 5 << 30, 100 << 20, false, 512 << 20},
+		{"an estimate never past the ceiling", spec, 2 << 30, 3 << 30, false, 2 << 30},
+		{"an estimate with nothing declared", protocol.MemorySpec{}, 3 << 30, 1 << 30, false, 1 << 30},
+		{"a raised ceiling whole, whatever the estimate", spec, 8 << 30, 600 << 20, true, 8 << 30},
 	} {
-		if got := firstReservation(c.spec, c.ceiling, c.raised); got != c.want {
+		if got := firstReservation(c.spec, c.ceiling, c.guess, c.raised); got != c.want {
 			t.Errorf("%s: %d MiB, want %d", c.name, got>>20, c.want>>20)
 		}
 	}

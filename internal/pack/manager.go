@@ -100,8 +100,9 @@ type Config struct {
 	// (proc.DefaultLinger).
 	HostIdle     time.Duration
 	WorkerLinger time.Duration
-	// HostIdleOverride, when positive, is how long every out-of-process host stays up idle,
-	// whatever its descriptor says (HostIdleEnv: measurements and tests of the idle-out).
+	// HostIdleOverride, when positive, is how long every out-of-process host and every warm
+	// worker stays up idle, whatever its descriptor says (HostIdleEnv: measurements and tests of
+	// the idle-out).
 	HostIdleOverride time.Duration
 	// NoPlanCache asks every host for every planning answer (PlanCacheEnv=0: measurements, and a
 	// way out should a cached plan ever be wrong).

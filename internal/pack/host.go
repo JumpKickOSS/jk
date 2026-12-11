@@ -151,7 +151,7 @@ func (m *Manager) hostLease(key string, declared int64, spec protocol.MemorySpec
 	if limit > 0 && mem > limit {
 		mem = max(declared, limit)
 	}
-	reserved := reservation(firstReservation(spec, mem, raisedNow), mem, spec.MinBytes, samples, mem)
+	reserved := reservation(firstReservation(spec, mem, 0, raisedNow), mem, spec.MinBytes, samples, mem)
 	return &workerMemory{key: key, base: mem, ceiling: mem, raised: raisedNow, oom: spec.OutOfMemory, limit: limit}, reserved
 }
 
@@ -1134,6 +1134,9 @@ func validateDescriptor(name string, d protocol.Descriptor) error {
 		}
 		if w.Concurrency < 1 || w.Memory.DefaultBytes <= 0 {
 			bad("worker pool %s: concurrency and memory.defaultBytes must be positive", w.Pool)
+		}
+		if w.Scope != "" && (w.Scope != protocol.ScopeWorkspace || w.ServedBy != "") {
+			bad("worker pool %s: scope %q (only %q, and not on a pool the host serves)", w.Pool, w.Scope, protocol.ScopeWorkspace)
 		}
 		for _, s := range append(append([]string{}, w.Argv...), mapValues(w.Env)...) {
 			if err := checkVars(s, launchVars); err != nil {

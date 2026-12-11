@@ -220,15 +220,18 @@ func TestHostArgsEnv(t *testing.T) {
 func TestValidateDescriptor(t *testing.T) {
 	good := protocol.Descriptor{Contract: protocol.ContractVersion, Pack: "go", Depth: "intercept", Resolution: "lock-adapter",
 		StepKinds: []protocol.StepKindDecl{{Kind: "go:build"}},
-		Workers:   []protocol.WorkerLaunch{{Pool: "p", Argv: []string{"x"}, Reuse: "warm", Concurrency: 1, Memory: protocol.MemorySpec{DefaultBytes: 1}}}}
+		Workers: []protocol.WorkerLaunch{{Pool: "p", Argv: []string{"x"}, Reuse: "warm", Concurrency: 1, Memory: protocol.MemorySpec{DefaultBytes: 1}},
+			{Pool: "w", Argv: []string{"x"}, Reuse: "warm", Concurrency: 1, Memory: protocol.MemorySpec{DefaultBytes: 1}, Scope: protocol.ScopeWorkspace}}}
 	if err := validateDescriptor("go", good); err != nil {
 		t.Fatal(err)
 	}
 	bad := good
 	bad.Pack, bad.Depth, bad.Resolution = "java", "deep", "maybe"
-	bad.Workers = []protocol.WorkerLaunch{{Pool: "p", Reuse: "often", Argv: []string{"${x}"}}}
+	bad.Workers = []protocol.WorkerLaunch{{Pool: "p", Reuse: "often", Argv: []string{"${x}"}},
+		{Pool: "q", Argv: []string{"x"}, Reuse: "warm", Concurrency: 1, Memory: protocol.MemorySpec{DefaultBytes: 1}, Scope: "job"},
+		{Pool: "r", Argv: []string{"x"}, Reuse: "warm", Concurrency: 1, Memory: protocol.MemorySpec{DefaultBytes: 1}, Scope: protocol.ScopeWorkspace, ServedBy: "host"}}
 	err := validateDescriptor("go", bad)
-	for _, s := range []string{`pack "java"`, "depth", "resolution", "reuse", "concurrency", "${x}"} {
+	for _, s := range []string{`pack "java"`, "depth", "resolution", "reuse", "concurrency", "${x}", `pool q: scope "job"`, `pool r: scope "workspace"`} {
 		if err == nil || !strings.Contains(err.Error(), s) {
 			t.Errorf("error %v lacks %q", err, s)
 		}

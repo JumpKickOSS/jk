@@ -121,6 +121,12 @@ worker runs on the toolchain the action names (workers are keyed by that identit
 install of the kind satisfying the request, found as a pack host's is, so a JVM worker built for 25
 compiles a member at 17 with `--release` while the action stays keyed by the member's JDK.
 
+Workers are the daemon's: one process per pool, toolchain identity and launch serves every
+workspace. A pool with `scope: "workspace"` is keyed by the workspace too, and what jkd learns of
+its memory is the workspace's: for a runtime whose warm state is one workspace's program (a
+TypeScript checker), where sharing would only add eviction and let one workspace's crash cost
+another's.
+
 `concurrency` is the most executions one worker may run at once. jkd offers a new worker at most
 that many, no more than its run slots, and fewer when the pool's memory budget (`JK_WORKER_MEMORY`,
 such as `javac=4g`) or the host's free memory allow fewer. It gives the worker `defaultBytes` plus
@@ -137,16 +143,19 @@ memory a worker last reported (`worker/report`, or the trim's answer) is what `d
 counts for the worker pools (`workers.rssBytes`).
 
 That size is the worker's *ceiling*; what jkd *reserves* for it is the most a worker of the pool
-held resident before in this workspace (remembered in the journal, scaled up when the worker is
-offered more, plus 15 % and at least 64 MiB), never above the ceiling, and the ledger charges the
-worker's resident set whenever that is more. The processes an execution starts
-(`cost.childBytes`) are reserved the same way from what the worker reported they held
-(`childPeakBytes` in the result, scaled by `cost.scale`); `childBytes` in `worker/execute` says
-what jkd leased for them. A pool's `memory.outOfMemory` (`exitCodes`, `signals`, `lines`) says how
-its runtime dies of memory: an execution such a death cut short runs again on a worker twice the
-size, at most three times and never past the budget, each retry a `core:memory-retry` warning on
-the step, and the size that worked is where the pool's next workers start. An exec action's
-`outOfMemory` does the same for its process and `${memoryBytes}` (`docs/design/leases.md`).
+held resident before (remembered in the journal, the workspace's for a workspace-scoped pool; scaled
+up when the worker is offered more, plus 15 % and at least 64 MiB), never above the ceiling, and the
+ledger charges the worker's resident set whenever that is more. Before anything is remembered it
+reserves the pool's `defaultBytes`, or the `cost.reserveBytes` of the action that starts the worker:
+the pack's estimate from the action's size, so a generous ceiling reserves nothing it does not
+expect to use. The processes an execution starts (`cost.childBytes`) are reserved the same way from
+what the worker reported they held (`childPeakBytes` in the result, scaled by `cost.scale`);
+`childBytes` in `worker/execute` says what jkd leased for them. A pool's `memory.outOfMemory`
+(`exitCodes`, `signals`, `lines`) says how its runtime dies of memory: an execution such a death cut
+short runs again on a worker twice the size, at most three times and never past the budget, each
+retry a `core:memory-retry` warning on the step, and the size that worked is where the pool's next
+workers start. An exec action's `outOfMemory` does the same for its process and `${memoryBytes}`
+(`docs/design/leases.md`).
 
 | Method | Direction | Kind | What |
 |---|---|---|---|

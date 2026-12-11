@@ -191,6 +191,9 @@ type memberCfg struct {
 	ChildMiB int64 `json:"childMiB"`
 	// ChildReserveMiB declares cost.childReserveBytes: what the children are expected to hold.
 	ChildReserveMiB int64 `json:"childReserveMiB"`
+	// ReserveMiB declares cost.reserveBytes: what a worker started for the compile is expected to
+	// hold while nothing of the pool's process is remembered.
+	ReserveMiB int64 `json:"reserveMiB"`
 	// ChildCeilingMiB is what the compile answers as childCeilingBytes (its children's ladder).
 	ChildCeilingMiB int64 `json:"childCeilingMiB"`
 	// ChildScale declares the compile's cost.scale (what its children's memory grows with).
@@ -212,6 +215,7 @@ func toyWorkers(o Options, p string) []protocol.WorkerLaunch {
 		Env:    map[string]string{"JK_TOY_ROLE": "worker", "JK_TOY_PACK": p, "JK_TOY_MIB": "${memoryMiB}"},
 		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Lines: []string{outOfMemoryLine}}}, Concurrency: 2, Reuse: "warm",
 		Toolchain: os.Getenv("JK_TOY_WORKER_TOOLCHAIN"), // a kind: the pool runs on an install of it
+		Scope:     os.Getenv("JK_TOY_SCOPE"),            // "workspace": a process per workspace
 	}
 	if os.Getenv("JK_TOY_SHARED") != "1" {
 		return []protocol.WorkerLaunch{toyc}
@@ -604,6 +608,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 		compile.Outputs = append(compile.Outputs, protocol.OutputDecl{Name: "graph", Path: "compile-graph.jsonl", Kind: "file", Optional: true})
 		compile.Reports = append(compile.Reports, protocol.Report{Output: "graph", Format: protocol.ReportGraph})
 	}
+	compile.Cost.ReserveBytes = c.ReserveMiB << 20
 	if c.ChildMiB > 0 {
 		compile.Cost.ChildBytes = c.ChildMiB << 20
 		compile.Cost.ChildReserveBytes = c.ChildReserveMiB << 20

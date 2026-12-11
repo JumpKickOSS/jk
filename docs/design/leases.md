@@ -179,6 +179,9 @@ action's processes held per workspace, beside the step walls,
 `<journal>/workspaces/<key>/memory.json`. Keys:
 - a worker process: `<pack>/<process or pool>`; `peak` is the process tree's own peak resident
   set (less what its executions' children leased), `ceiling` its size, `scale` the slots it ran;
+  a pool declared `scope: "workspace"` (a process per workspace: the node pack's TypeScript host)
+  is `<pack>/<process or pool>@<digest of the workspace's root>`, so each workspace's process
+  reserves what it held and climbs from its own ceiling;
 - the processes one action starts: `<pack>/<pool>/children/<action id>`; `peak` is what the worker
   reports they held together (`ExecuteResult.childPeakBytes`), `ceiling` what was leased for them
   (`cost.childBytes` plus what `worker/lease` granted), `scale` the action's `cost.scale`;
@@ -197,7 +200,8 @@ are the daemon's too, whichever workspace's job launches it next (section 21).
 
 **The estimator** (`reservation`, pure). No sample: the declared figure (today's behaviour, which
 is the size-based estimate: `cost.memoryBytes` / `childBytes` from the pack's own reading of the
-inputs, or the pool's default plus its slots). With samples: for each, `peak × max(1, scale_now /
+inputs, or the pool's default plus its slots; for a new worker, the `cost.reserveBytes` of the
+action that starts it when it names one, under the pool's ceiling). With samples: for each, `peak × max(1, scale_now /
 scale_then)` (the prediction for a bigger run: slots for a worker, the pack's size figure for an
 action; a smaller run keeps the peak), the largest of those, plus `max(15 %, 64 MiB)` margin,
 never above the ceiling and never below the pool's `minBytes`. The *ceiling* is the declared one,

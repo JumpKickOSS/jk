@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -437,11 +438,15 @@ func (e *WorkerError) Error() string {
 
 // workerFor takes a slot of a worker of pool for one execution: a warm one of the same identity
 // with a slot free, or a new one under a memory lease, sized for the slots it is offered
-// (offerFor).
-func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.WorkerLaunch, toolchainHome string, size int64, onWait func(proc.Wait)) (*proc.Lease[*worker], error) {
+// (offerFor). A new one is reserved estimate when positive and nothing of the pool's process is
+// remembered (the execution's cost.reserveBytes; firstReservation).
+func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.WorkerLaunch, toolchainHome string, size, estimate int64, onWait func(proc.Wait)) (*proc.Lease[*worker], error) {
 	linger := m.cfg.WorkerLinger
 	if launch.IdleMs > 0 {
 		linger = time.Duration(launch.IdleMs) * time.Millisecond
+	}
+	if m.cfg.HostIdleOverride > 0 {
+		linger = m.cfg.HostIdleOverride
 	}
 	if launch.Reuse == "single" {
 		linger = -1
@@ -473,6 +478,15 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 	}
 	identity := strings.Join([]string{h.name, process, toolchainHome, packDir,
 		strings.Join(launch.Argv, "\x00"), strings.Join(envPairs(launch.Env), "\x00")}, "\x01")
+	label := "worker " + key
+	memKey := workerMemoryKey(h.name, process)
+	if launch.Scope == protocol.ScopeWorkspace {
+		// One process per workspace, and its memory the workspace's: another workspace takes
+		// another process, under its own remembered peak.
+		identity += "\x01" + filepath.Clean(m.cfg.WorkspaceRoot)
+		label += " (" + filepath.Base(m.cfg.WorkspaceRoot) + ")"
+		memKey = workspaceMemoryKey(h.name, process, m.cfg.WorkspaceRoot)
+	}
 	if launch.ServedBy == "host" && h.inproc == nil {
 		// Its executions run in the host process: the host's identity is part of the worker's.
 		hp, err := h.proc(ctx)
@@ -481,9 +495,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 		}
 		identity += "\x01" + hp.key
 	}
-	label := "worker " + key
 	budget := m.poolBudget(h.name, launch.Pool)
-	memKey := workerMemoryKey(h.name, process)
 	samples := m.recallProcess(memKey)
 	declared := size
 	// A ceiling a retry raised is the least a new worker of the pool starts at, whatever slots it
@@ -516,7 +528,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			// The ceiling is what it was sized at; the reservation what it last held, when that
 			// is remembered (learn.go), else its declared size for one slot. The ledger charges
 			// its resident set when that is more.
-			reserved = reservation(firstReservation(launch.Memory, size, raisedNow), size, launch.Memory.MinBytes, samples, size)
+			reserved = reservation(firstReservation(launch.Memory, size, estimate, raisedNow), size, launch.Memory.MinBytes, samples, size)
 			g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
 				Bytes: reserved, Ceiling: size, Owner: label, Resident: pool.Resident(w), OnWait: onWait,
 			})

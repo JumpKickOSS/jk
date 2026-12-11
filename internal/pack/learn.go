@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -116,14 +117,20 @@ func basisDigest(basis string) string {
 
 // firstReservation is what a process declared by spec and sized at ceiling is reserved while
 // nothing of it is remembered: the size it declares for one slot (defaultBytes, at least
-// minBytes), at most ceiling. The slots it is offered beyond the first are room to grow into: a
-// ceiling, not a reservation; the ledger charges what it holds when that is more. A ceiling a
-// retry raised (raised) is reserved whole: the run before died needing more than it had.
-func firstReservation(spec protocol.MemorySpec, ceiling int64, raised bool) int64 {
-	if raised || spec.DefaultBytes <= 0 {
+// minBytes), or estimate when positive (the cost.reserveBytes of the action that starts it: the
+// pack's figure from that action's size, under a ceiling it declares generously), at most
+// ceiling. The slots it is offered beyond the first are room to grow into: a ceiling, not a
+// reservation; the ledger charges what it holds when that is more. A ceiling a retry raised
+// (raised) is reserved whole: the run before died needing more than it had.
+func firstReservation(spec protocol.MemorySpec, ceiling, estimate int64, raised bool) int64 {
+	if raised || spec.DefaultBytes <= 0 && estimate <= 0 {
 		return ceiling
 	}
-	return min(ceiling, max(spec.DefaultBytes, spec.MinBytes))
+	want := spec.DefaultBytes
+	if estimate > 0 {
+		want = estimate
+	}
+	return min(ceiling, max(want, spec.MinBytes))
 }
 
 // rememberedNeed is what a process whose samples these are is remembered to need: its largest
@@ -281,6 +288,14 @@ func (m *Manager) ceilingFor(key string, declared int64, samples []journal.Memor
 
 // workerMemoryKey is the memory key of a worker process of pack: "<pack>/<process>".
 func workerMemoryKey(pack, process string) string { return pack + "/" + process }
+
+// workspaceMemoryKey is the memory key of a workspace-scoped worker process (WorkerLaunch.Scope):
+// the process's key, then the workspace's digest. It lives in the daemon's book with the other
+// processes' keys, and a retry raises it as theirs; no other workspace reads it.
+func workspaceMemoryKey(pack, process, root string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(root)))
+	return workerMemoryKey(pack, process) + "@" + hex.EncodeToString(sum[:6])
+}
 
 // processOf is the worker process launch's pool runs in: its shared process, else the pool.
 func processOf(launch *protocol.WorkerLaunch) string {

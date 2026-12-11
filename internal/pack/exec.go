@@ -1293,7 +1293,11 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	x.mu.Lock()
 	x.process[pa.Pack+"/"+pa.Run.Worker.Pool] = h.name + "/" + process
 	x.mu.Unlock()
-	lease, err := x.m.workerFor(ctx, h, *launch, home, size, holdFor(step))
+	var estimate int64
+	if pa.Cost != nil {
+		estimate = pa.Cost.ReserveBytes
+	}
+	lease, err := x.m.workerFor(ctx, h, *launch, home, size, estimate, holdFor(step))
 	if err != nil {
 		return nil, launch, fmt.Errorf("%s: %w", pa.ID, err)
 	}

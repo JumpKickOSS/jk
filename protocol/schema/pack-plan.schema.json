@@ -788,6 +788,10 @@
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "What jkd sets aside for those processes while it remembers nothing of them: childBytes is the ceiling they may grow to, this what they are expected to hold (at most childBytes; absent: childBytes)."
         },
+        "reserveBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "With a worker run: what jkd sets aside for a worker it starts for this execution while it remembers nothing of the pool's process: the pool's size is the ceiling it may grow to, this what it is expected to hold (at most that ceiling; absent: the pool's defaultBytes). Once a peak is remembered, the peak decides."
+        },
         "scale": {
           "type": "integer",
           "minimum": 0,

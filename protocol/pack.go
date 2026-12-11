@@ -1314,6 +1314,12 @@ type Cost struct {
 	// them: ChildBytes is the ceiling they may grow to, this what they are expected to hold (at
 	// most ChildBytes; absent: ChildBytes). Once a run's peak is remembered, the peak decides.
 	ChildReserveBytes int64 `json:"childReserveBytes,omitempty"`
+	// ReserveBytes, with a worker run, is what jkd sets aside for a worker it starts for this
+	// execution while it remembers nothing of the pool's process: the pool's size is the ceiling
+	// the worker may grow to, this what it is expected to hold (the pack's estimate from the
+	// action's size; at most the ceiling; absent: the pool's defaultBytes). Once a peak is
+	// remembered, the peak decides; a warm worker keeps the reservation it started with.
+	ReserveBytes int64 `json:"reserveBytes,omitempty"`
 	// Scale is a number the action's memory grows with, in the pack's own unit (source bytes for a
 	// compile, test classes for a suite): jkd predicts a run's peak from a remembered one by it.
 	Scale int64 `json:"scale,omitempty"`
