@@ -24,11 +24,23 @@ import (
 // PoolTS is the TypeScript host's worker pool.
 const PoolTS = "ts"
 
-// tsHostCeiling is the host's ceiling (--max-old-space-size, GOMEMLIMIT for a native compiler it
-// starts): generous, since it reserves nothing by itself; jkd offers less on a machine whose
-// budget or free memory is smaller, and the reservation is the remembered peak, or on a first run
-// the check's estimate (tsCheckEstimate). Measured: nest's 1,841 files peak at 2.0-2.5 GiB.
+// tsHostCeiling is the most the host's ceiling is (--max-old-space-size, GOMEMLIMIT for a native
+// compiler it starts): generous, since it reserves nothing by itself (the reservation is the
+// remembered peak, or on a first run the check's estimate, tsCheckEstimate); on a machine whose
+// budget is less than twice that, half the budget (tsCeiling). Measured: nest's 1,841 files peak
+// at 2.0-2.5 GiB.
 const tsHostCeiling = 4 << 30
+
+// tsCeiling is the host's ceiling under a daemon whose workers may use budget bytes: tsHostCeiling,
+// or half the budget when that is less (the ledger refuses a ceiling past twice its budget, and
+// holds every ceiling together under that), never under tsHostMin. A death of the heap limit
+// doubles it from there.
+func tsCeiling(budget int64) int64 {
+	if budget <= 0 {
+		return tsHostCeiling
+	}
+	return max(tsHostMin, min(tsHostCeiling, budget/2))
+}
 
 // tsHostMin is the least it is started at: Node and the compiler's default library alone.
 const tsHostMin = 256 << 20
@@ -86,13 +98,13 @@ func writeTSHost(cacheDir string) (string, error) {
 
 // tsHostLaunch is the pool's launch: the member's bound Node running the host's program at path,
 // its heap capped at the ceiling jkd sizes it at, collections callable (worker/trim).
-func tsHostLaunch(plat protocol.Platform, path string) protocol.WorkerLaunch {
+func tsHostLaunch(plat protocol.Platform, path string, budget int64) protocol.WorkerLaunch {
 	return protocol.WorkerLaunch{
 		Pool:      PoolTS,
 		Argv:      []string{tool(plat, "node"), "--max-old-space-size=${memoryMiB}", "--expose-gc", path},
 		Env:       map[string]string{"GOMEMLIMIT": "${memoryMiB}MiB"},
 		Toolchain: Kind,
-		Memory: protocol.MemorySpec{DefaultBytes: tsHostCeiling, MinBytes: tsHostMin,
+		Memory: protocol.MemorySpec{DefaultBytes: tsCeiling(budget), MinBytes: tsHostMin,
 			OutOfMemory: &protocol.OutOfMemory{Lines: []string{"JavaScript heap out of memory"}, Signals: []string{"aborted", "killed"}}},
 		Concurrency: tsHostSlots,
 		Reuse:       "warm",

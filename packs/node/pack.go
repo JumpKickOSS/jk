@@ -91,6 +91,8 @@ type Pack struct {
 	tsHost string
 	// tsHostErr is why it could not be written, said on the plan of a check it would answer.
 	tsHostErr error
+	// budget is what the daemon's workers may use (pack/describe): it sizes the host's ceiling.
+	budget int64
 }
 
 func memberKey(root, id string) string { return root + "\x00" + id }
@@ -147,6 +149,7 @@ func (p *Pack) Host() packsdk.Host {
 				p.platform = in.Platform
 			}
 			p.offline = in.Offline
+			p.budget = in.MemoryBudgetBytes
 			if in.Cache != nil {
 				p.cacheDir = in.Cache.Dir
 				p.tsHost, p.tsHostErr = "", nil
@@ -191,8 +194,8 @@ func (p *Pack) describedPlatform() protocol.Platform {
 // Descriptor is what pack/describe answers.
 func (p *Pack) Descriptor() protocol.Descriptor {
 	var workers []protocol.WorkerLaunch
-	if host := p.tsHostPath(); host != "" {
-		workers = append(workers, tsHostLaunch(p.describedPlatform(), host))
+	if host, budget := p.tsHostLaunchState(); host != "" {
+		workers = append(workers, tsHostLaunch(p.describedPlatform(), host, budget))
 	}
 	return protocol.Descriptor{
 		Contract: protocol.ContractVersion,
@@ -220,10 +223,10 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 	}
 }
 
-func (p *Pack) tsHostPath() string {
+func (p *Pack) tsHostLaunchState() (string, int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.tsHost
+	return p.tsHost, p.budget
 }
 
 // tsHostState is the host's program and why it is missing.

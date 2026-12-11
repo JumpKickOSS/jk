@@ -89,10 +89,31 @@ func TestTSHostPool(t *testing.T) {
 			t.Errorf("%s: the host's program at %s: %v", c.os, w.Argv[3], err)
 		}
 		oom := w.Memory.OutOfMemory
-		if w.Memory.DefaultBytes != tsHostCeiling || oom == nil || !slices.Equal(oom.Lines, []string{"JavaScript heap out of memory"}) ||
+		if w.Memory.DefaultBytes != tsHostCeiling || w.Memory.MinBytes != tsHostMin || oom == nil || !slices.Equal(oom.Lines, []string{"JavaScript heap out of memory"}) ||
 			!slices.Equal(oom.Signals, []string{"aborted", "killed"}) || w.Env["GOMEMLIMIT"] != "${memoryMiB}MiB" {
 			t.Errorf("%s: memory %+v env %v", c.os, w.Memory, w.Env)
 		}
+	}
+}
+
+// The ceiling is generous and never one the ledger must refuse: 4 GiB, or half a smaller budget,
+// at least what Node and the default library need.
+func TestTSCeiling(t *testing.T) {
+	for _, c := range []struct{ budget, want int64 }{
+		{0, 4 << 30},           // no budget said: the most
+		{28 << 30, 4 << 30},    // a 32 GiB machine
+		{6 << 30, 3 << 30},     // an 8 GiB machine
+		{600 << 20, 300 << 20}, // JK_MEMORY_BUDGET=600m
+		{300 << 20, 256 << 20}, // never under tsHostMin
+	} {
+		if got := tsCeiling(c.budget); got != c.want {
+			t.Errorf("budget %d MiB: %d MiB, want %d", c.budget>>20, got>>20, c.want>>20)
+		}
+	}
+	p := New(Options{})
+	d, err := p.Host().Describe(context.Background(), protocol.DescribeParams{MemoryBudgetBytes: 6 << 30, Cache: &protocol.PackCache{Dir: t.TempDir()}})
+	if err != nil || len(d.Workers) != 1 || d.Workers[0].Memory.DefaultBytes != 3<<30 {
+		t.Fatalf("described with a 6 GiB budget: %+v %v", d.Workers, err)
 	}
 }
 
