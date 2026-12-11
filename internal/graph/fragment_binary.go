@@ -19,7 +19,8 @@ import (
 //	decls:    n (sym parent kind sub name vis:str file:uvarint span extent sig doc:str tags:strs)×n
 //	refs:     n (from to rel:str file span grade:byte ctx:str)×n
 //	mentions: n (from:str kind:byte anchor text rel:str file span ctx scheme:str kinds:strs dis:str suffixes:strs flags:byte)×n
-//	anchors:  n (from kind name rel:str grade:byte file span)×n
+//	anchors:  n (from kind name rel:str grade:byte file span scope:str)×n
+//	mounts:   n (scope prefix under:str flags:byte file span)×n
 //
 // str is a uvarint index into the strings; strs is n:uvarint str×n. A span
 // is four varints: its start line as the difference from the previous span's
@@ -129,6 +130,24 @@ func (f *Fragment) MarshalBinary() ([]byte, error) {
 		e.byte(byte(a.Grade))
 		e.uv(uint64(a.File))
 		e.span(a.Span)
+		e.str(a.Scope)
+	}
+	e.uv(uint64(len(c.Mounts)))
+	e.prev = 0
+	for _, m := range c.Mounts {
+		e.str(m.Scope)
+		e.str(m.Prefix)
+		e.str(m.Under)
+		var flags byte
+		if m.Unknown {
+			flags |= 1
+		}
+		if m.Fallback {
+			flags |= 2
+		}
+		e.byte(flags)
+		e.uv(uint64(m.File))
+		e.span(m.Span)
 	}
 	n := len(binaryMagic) + binary.MaxVarintLen64
 	for _, s := range e.order {
@@ -287,7 +306,18 @@ func (f *Fragment) UnmarshalBinary(data []byte) error {
 		d.prev = 0
 		for i := range out.Anchors {
 			out.Anchors[i] = AnchorFact{From: d.str(), Kind: d.str(), Name: d.str(), Rel: d.str(), Grade: Grade(d.byte()),
-				File: d.int(), Span: d.span()}
+				File: d.int(), Span: d.span(), Scope: d.str()}
+		}
+	}
+	if nm := d.count(9); nm > 0 {
+		out.Mounts = make([]MountFact, nm)
+		d.prev = 0
+		for i := range out.Mounts {
+			m := MountFact{Scope: d.str(), Prefix: d.str(), Under: d.str()}
+			flags := d.byte()
+			m.Unknown, m.Fallback = flags&1 != 0, flags&2 != 0
+			m.File, m.Span = d.int(), d.span()
+			out.Mounts[i] = m
 		}
 	}
 	if d.err != nil {

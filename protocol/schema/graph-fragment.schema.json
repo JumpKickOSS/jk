@@ -14,7 +14,8 @@
     "decls": { "type": "array", "items": { "$ref": "#/$defs/Decl" } },
     "refs": { "type": "array", "items": { "$ref": "#/$defs/Ref" } },
     "mentions": { "type": "array", "items": { "$ref": "#/$defs/Mention" } },
-    "anchors": { "type": "array", "items": { "$ref": "#/$defs/Anchor" } }
+    "anchors": { "type": "array", "items": { "$ref": "#/$defs/Anchor" } },
+    "mounts": { "type": "array", "items": { "$ref": "#/$defs/Mount" } }
   },
   "required": ["unit", "tier", "extractor", "version", "files"],
   "additionalProperties": false,
@@ -141,9 +142,25 @@
         "rel": { "$ref": "#/$defs/Rel" },
         "grade": { "$ref": "#/$defs/Grade" },
         "file": { "$ref": "#/$defs/Index" },
-        "span": { "$ref": "#/$defs/Span" }
+        "span": { "$ref": "#/$defs/Span" },
+        "scope": { "type": "string", "minLength": 1, "description": "For a route: the key of the router it is declared on, when another file may mount that router under a prefix (a mount's scope)." }
       },
       "required": ["kind", "name", "rel", "grade"],
+      "additionalProperties": false
+    },
+    "Mount": {
+      "type": "object",
+      "description": "The router with key scope serves its routes under prefix on the router with key under (none: one served as it is). A key is any string the two files spell alike.",
+      "properties": {
+        "scope": { "type": "string", "minLength": 1 },
+        "prefix": { "type": "string" },
+        "under": { "type": "string" },
+        "unknown": { "type": "boolean", "description": "The prefix is computed: the routes keep their own paths, inferred." },
+        "fallback": { "type": "boolean", "description": "Applies only while no other mount names the scope." },
+        "file": { "$ref": "#/$defs/Index" },
+        "span": { "$ref": "#/$defs/Span" }
+      },
+      "required": ["scope"],
       "additionalProperties": false
     }
   }

@@ -25,7 +25,12 @@ func binaryCases() []*Fragment {
 	tagged.Mentions = append(tagged.Mentions, Mention{Kind: MentionModule, Text: "a/b", Suffixes: []string{".ts", "/index.ts"},
 		DeclKinds: []DeclKind{KindType}, Span: Span{Pos{2, 3}, Pos{4, 1}}},
 		Mention{Kind: MentionAnchor, AnchorKind: AnchorRoute, Text: "GET /x", Literal: true, Unique: true, Span: LineSpan(9)})
-	return append(out, tagged)
+	mounted := shopFragment()
+	mounted.Anchors = append(mounted.Anchors, AnchorFact{Kind: AnchorRoute, Name: "GET /users", Rel: RelDefines, Grade: Declared,
+		Span: LineSpan(3), Scope: "web/routes/users#default"})
+	mounted.Mounts = []MountFact{{Scope: "web/routes/users#default", Prefix: "/api", Span: LineSpan(5)},
+		{Scope: "b", Under: "a", Unknown: true, Fallback: true, Span: LineSpan(2)}}
+	return append(out, tagged, mounted)
 }
 
 // The binary form carries exactly the JSON form's facts.

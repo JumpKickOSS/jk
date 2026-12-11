@@ -34,6 +34,7 @@ type Fragment struct {
 	Refs     []Ref
 	Mentions []Mention
 	Anchors  []AnchorFact
+	Mounts   []MountFact
 }
 
 // File is one file a fragment describes.
@@ -177,6 +178,25 @@ type AnchorFact struct {
 	Grade Grade
 	File  int
 	Span  Span
+	// Scope is, for a route, the key of the router it is declared on when another file may mount
+	// that router under a prefix ([MountFact]); "" for none.
+	Scope string
+}
+
+// MountFact says the router with key Scope serves its routes under Prefix on the router with key
+// Under ("" for one served as it is): a router another file mounts (Express's app.use("/api",
+// router), chi's Mount, a group handed to another package's function, Spring's context path). A
+// key is any string the two files spell alike. Unknown says the prefix is computed: the routes
+// keep their own paths, inferred. A Fallback mount applies only while no other names Scope.
+// [Mounts] resolves them.
+type MountFact struct {
+	Scope    string
+	Prefix   string
+	Under    string
+	Unknown  bool
+	Fallback bool
+	File     int
+	Span     Span
 }
 
 // DefaultRel is a mention kind's usual relation.
@@ -292,6 +312,14 @@ func (f *Fragment) Validate() error {
 			return fmt.Errorf("fragment %q: anchor %s:%q needs a kind, a name, a relation and a grade", f.Unit, a.Kind, a.Name)
 		}
 	}
+	for _, m := range f.Mounts {
+		if err := errors.Join(inRange(m.File), m.Span.Validate()); err != nil {
+			return err
+		}
+		if m.Scope == "" || m.Scope == m.Under {
+			return fmt.Errorf("fragment %q: mount at %q needs a key, other than the one it is under", f.Unit, m.Prefix)
+		}
+	}
 	return nil
 }
 
@@ -333,12 +361,16 @@ func (f *Fragment) Canonicalize() {
 	for i := range f.Anchors {
 		f.Anchors[i].File = at(f.Anchors[i].File)
 	}
+	for i := range f.Mounts {
+		f.Mounts[i].File = at(f.Mounts[i].File)
+	}
 	f.Decls = sortDedupe(f.Decls, cmpDecl, func(a, b Decl) bool {
 		return cmpDecl(a, b) == 0 && a.Doc == b.Doc && a.Signature == b.Signature && slices.Equal(a.Tags, b.Tags)
 	})
 	f.Refs = sortDedupe(f.Refs, cmpRef, func(a, b Ref) bool { return a == b })
 	f.Mentions = sortDedupe(f.Mentions, cmpMention, func(a, b Mention) bool { return cmpMention(a, b) == 0 })
 	f.Anchors = sortDedupe(f.Anchors, cmpAnchor, func(a, b AnchorFact) bool { return a == b })
+	f.Mounts = sortDedupe(f.Mounts, cmpMount, func(a, b MountFact) bool { return a == b })
 }
 
 func sortedSet[T cmp.Ordered](s []T) []T {
@@ -389,7 +421,13 @@ func cmpMention(a, b Mention) int {
 func cmpAnchor(a, b AnchorFact) int {
 	return cmp.Or(cmp.Compare(a.File, b.File), cmpSpan(a.Span, b.Span), strings.Compare(a.From, b.From),
 		strings.Compare(a.Kind, b.Kind), strings.Compare(a.Name, b.Name), strings.Compare(a.Rel, b.Rel),
-		cmp.Compare(a.Grade, b.Grade))
+		cmp.Compare(a.Grade, b.Grade), strings.Compare(a.Scope, b.Scope))
+}
+
+func cmpMount(a, b MountFact) int {
+	return cmp.Or(cmp.Compare(a.File, b.File), cmpSpan(a.Span, b.Span), strings.Compare(a.Scope, b.Scope),
+		strings.Compare(a.Prefix, b.Prefix), strings.Compare(a.Under, b.Under), cmpBool(a.Unknown, b.Unknown),
+		cmpBool(a.Fallback, b.Fallback))
 }
 
 func cmpBool(a, b bool) int {
@@ -418,6 +456,17 @@ type wireFragment struct {
 	Refs      []wireRef     `json:"refs,omitempty"`
 	Mentions  []wireMention `json:"mentions,omitempty"`
 	Anchors   []wireAnchor  `json:"anchors,omitempty"`
+	Mounts    []wireMount   `json:"mounts,omitempty"`
+}
+
+type wireMount struct {
+	Scope    string `json:"scope"`
+	Prefix   string `json:"prefix,omitempty"`
+	Under    string `json:"under,omitempty"`
+	Unknown  bool   `json:"unknown,omitempty"`
+	Fallback bool   `json:"fallback,omitempty"`
+	File     int    `json:"file,omitzero"`
+	Span     Span   `json:"span,omitzero"`
 }
 
 type wireFile struct {
@@ -479,6 +528,7 @@ type wireAnchor struct {
 	Grade Grade  `json:"grade"`
 	File  int    `json:"file,omitzero"`
 	Span  Span   `json:"span,omitzero"`
+	Scope string `json:"scope,omitempty"`
 }
 
 // MarshalJSON writes the canonical JSON form of a copy of f: the receiver is
@@ -527,7 +577,10 @@ func (f *Fragment) MarshalJSON() ([]byte, error) {
 	}
 	for _, a := range c.Anchors {
 		w.Anchors = append(w.Anchors, wireAnchor{From: opt(a.From), Kind: a.Kind, Name: a.Name, Rel: a.Rel,
-			Grade: a.Grade, File: a.File, Span: a.Span})
+			Grade: a.Grade, File: a.File, Span: a.Span, Scope: a.Scope})
+	}
+	for _, m := range c.Mounts {
+		w.Mounts = append(w.Mounts, wireMount(m))
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -586,7 +639,10 @@ func (f *Fragment) UnmarshalJSON(b []byte) error {
 	}
 	for _, a := range w.Anchors {
 		out.Anchors = append(out.Anchors, AnchorFact{From: opt(a.From), Kind: a.Kind, Name: a.Name, Rel: a.Rel,
-			Grade: a.Grade, File: a.File, Span: a.Span})
+			Grade: a.Grade, File: a.File, Span: a.Span, Scope: a.Scope})
+	}
+	for _, m := range w.Mounts {
+		out.Mounts = append(out.Mounts, MountFact(m))
 	}
 	if bad != nil {
 		return bad
@@ -616,6 +672,7 @@ func (f *Fragment) Clone() *Fragment {
 		c.Mentions[i].Suffixes = slices.Clone(c.Mentions[i].Suffixes)
 	}
 	c.Anchors = slices.Clone(f.Anchors)
+	c.Mounts = slices.Clone(f.Mounts)
 	return &c
 }
 

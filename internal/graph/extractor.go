@@ -221,6 +221,15 @@ func (b *Builder) Anchor(from, kind, name, rel string, grade Grade, span Span) {
 	b.f.Anchors = append(b.f.Anchors, AnchorFact{From: from, Kind: kind, Name: name, Rel: rel, Grade: grade, Span: span})
 }
 
+// RouteOn adds a route anchor declared on the router with key scope, which another file may mount
+// under a prefix ([MountFact]).
+func (b *Builder) RouteOn(scope, from, name, rel string, grade Grade, span Span) {
+	b.f.Anchors = append(b.f.Anchors, AnchorFact{From: from, Kind: AnchorRoute, Name: name, Rel: rel, Grade: grade, Span: span, Scope: scope})
+}
+
+// Mount adds a mount fact.
+func (b *Builder) Mount(m MountFact) { m.File = 0; b.f.Mounts = append(b.f.Mounts, m) }
+
 // Build is the canonical fragment.
 func (b *Builder) Build() *Fragment {
 	f := b.f.Clone()
