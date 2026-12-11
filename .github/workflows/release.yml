@@ -88,6 +88,11 @@ jobs:
       - name: Assemble the Java pack
         shell: bash
         run: scripts/ci/java-pack.sh
+      # The checks' Node tests fail under CI without their seed: restored from the cache ci.yml's
+      # checks job keeps on main (a tag reads the default branch's caches), made here on a miss.
+      - uses: ./.github/actions/node-seed
+        with:
+          build: "true"
       # The e2e suite on three OSes is the pre-tag checklist's "CI green on the commit".
       - name: Checks
         shell: bash
