@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.AssemblyPackager;
+import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.compile.JarPackager;
 import cc.jumpkick.compile.PackagedTree;
@@ -342,6 +343,17 @@ public final class PackWorkerMain {
     // ---- compile ---------------------------------------------------------------------------
 
     /**
+     * Where each compile's own phases go (Zinc's setup, its compile, its analysis written), one line a
+     * compile: {@code <JK_PHASES>.zinc} beside the phase trace, when there is one; else none.
+     */
+    private static final @Nullable Path ZINC_PHASES = zincPhases();
+
+    private static @Nullable Path zincPhases() {
+        String trace = ProcessEnv.get("JK_PHASES");
+        return trace == null || trace.isBlank() ? null : Path.of(trace + ".zinc");
+    }
+
+    /**
      * Compiles with jk's Zinc compiler. With a state directory (the action asks jkd for one) the
      * compile is incremental across runs: Zinc's analysis and its own copy of the classes live
      * there, and the declared classes output is a copy of that tree plus the resources. Without
@@ -360,6 +372,8 @@ public final class PackWorkerMain {
     }
 
     private Outcome compile(Exec x, Map<String, Object> spec, @Nullable Path previous) throws IOException {
+        String at = x.key().toString();
+        long phase = PhaseTrace.start();
         List<Path> sources = compileSources(x, spec);
         List<Path> classpath = PluginProvided.compileClasspath(x, spec);
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
@@ -383,6 +397,7 @@ public final class PackWorkerMain {
         List<String> diagLines = new ArrayList<>();
         Outcome failed = null;
         int errors = 0;
+        PhaseTrace.mark("pack/compile-setup", phase, "at", at);
         if (!sources.isEmpty()) {
             Path state = x.stateDir();
             Path scratch = null;
@@ -403,11 +418,15 @@ public final class PackWorkerMain {
                 generated = scratch.resolve("generated");
             }
             boolean ok = false;
+            phase = PhaseTrace.start();
             GraphFacts.Session facts = GraphFacts.Session.open(x, work, previous, state == null ? null : workdir);
+            PhaseTrace.mark("pack/compile-facts-open", phase, "at", at);
             try {
+                phase = PhaseTrace.start();
                 JavaCompileJob job = producerAnalyses(
                         x,
-                        new JavaCompileJob(sources, classpath, work, workdir, generated, release, args, processorPath));
+                        new JavaCompileJob(
+                                sources, classpath, work, workdir, generated, release, args, processorPath, ZINC_PHASES));
                 ZincJavaCompiler.Result r = scala.isEmpty()
                         ? ZincJavaCompiler.compileResident(job)
                         : ZincJavaCompiler.compileResidentMixed(
@@ -419,6 +438,8 @@ public final class PackWorkerMain {
                                         ? null
                                         : Path.of(J.strs(scala, "library").getFirst()),
                                 Path.of(J.str(scala, "compiler", "")));
+                PhaseTrace.mark("pack/compile-zinc", phase, "at", at, "compiled", r.compiledSources().size(), "of", sources.size());
+                phase = PhaseTrace.start();
                 if (facts != null && r.success()) facts.passed(sources);
                 for (ZincJavaCompiler.Diag d : r.diagnostics()) {
                     if ("ERROR".equals(d.kind())) errors++;
@@ -442,12 +463,15 @@ public final class PackWorkerMain {
                 ok = true;
             } finally {
                 if (facts != null) facts.close();
+                PhaseTrace.mark("pack/compile-facts-close", phase, "at", at);
                 if (scratch != null) PathUtil.deleteRecursively(scratch);
                 if (!ok && state != null) PathUtil.deleteRecursively(state); // unknown state: the next compile is full
             }
             if (failed == null && state != null) {
+                phase = PhaseTrace.start();
                 PathUtil.deleteRecursively(classes);
                 PathUtil.copyTree(work, classes);
+                PhaseTrace.mark("pack/compile-copy", phase, "at", at);
             }
         }
         if (failed == null) failed = versions(x, spec, classes, classpath, args, processorPath, diagLines);
@@ -456,9 +480,12 @@ public final class PackWorkerMain {
             Files.write(report, diagLines, StandardCharsets.UTF_8);
         }
         if (failed != null) return failed;
+        phase = PhaseTrace.start();
         layOutBeside(x, spec, classes, langClasses);
         String name = x.outputName("classes", "test-classes");
-        return new Outcome("succeeded", 0, J.list(J.obj("name", name, "interfaceDigest", interfaceDigest(classes))), 0);
+        String digest = interfaceDigest(classes);
+        PhaseTrace.mark("pack/compile-digest", phase, "at", at);
+        return new Outcome("succeeded", 0, J.list(J.obj("name", name, "interfaceDigest", digest)), 0);
     }
 
     /**
