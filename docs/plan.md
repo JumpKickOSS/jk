@@ -2510,7 +2510,12 @@ survives crashes"). Done, each with a test that failed before:
   History readers skip a bad line instead of stopping.
 - *Children.* On Linux every child has a parent-death SIGKILL; jkd records its process groups
   under `<home>/daemon/children`, and the next jkd kills what a dead one left (the only net on
-  macOS, not run there). `kill -9` of jkd mid-build left 0 of 55 processes (2 on `main`). The
+  macOS, not run there). On Windows jkd is in a kill-on-close job object of its own, which every
+  process it starts joins with its descendants, also those not started through `proc` (the go
+  command go/packages and the Go pack's listings run, and that command's compiles); a clean stop
+  ends what is left in it and waits for it to exit (`proc.StopTracking`), because Windows kills a
+  go command without its compiles and refuses to remove a running process's working directory
+  (`TestStoppedDaemonLeavesNothingInTheTree`, JK-H4E45). `kill -9` of jkd mid-build left 0 of 55 processes (2 on `main`). The
   client says "jkd exited before it answered … its log is …". jkd closes every descriptor it
   inherited, and `jk` hands it none (a jkd under `flock` held the lock before).
 - *Memory.* Besides what follows, the machine's memory is read (branch `plan-cache`, above):
