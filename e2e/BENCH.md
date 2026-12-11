@@ -11220,3 +11220,74 @@ files that name a web framework or client, and those files being parsed beside a
 (`Supersedes`); neither was profiled further. Nothing on
 ky moved. Not measured: Windows and macOS; a TypeScript project with many mounts (none of the
 local corpora has more than a handful).
+## Branch `tk-ts-exact`: the TypeScript graph's exact tier against tsserver on ky and typeorm (2026-12-11, JK-QT4XD)
+
+`TestNodeTSGraphBench` (`-tags bench`, opt-in by `JK_E2E_TSGRAPHBENCH`), on the workstation under
+`jkd-heavy.lock`, each project's run started at a 1-minute load under 2 (1.82 for ky, 0.38 for
+typeorm), three rounds with jk's arm and tsserver's alternated in each, every build, answer and
+rename checked before its figures were kept; Node 24.15.0 for every process. A round: a new
+daemon builds (the host's cold check), the first `jk code usages` is asked until every site is
+bound with no pass pending (the first round with no graph on disk), a body edit (a statement
+inserted in the renamed function's body) is built and asked again, the function is renamed and
+renamed back (`jk code rename --no-check`, each proven by the host's check of the edited tree and
+the graph after it), and jkd's own resident size is sampled at 5 Hz across the round and read
+idle 20-40 s after it; then the project's own `tsserver.js` (`--disableAutomaticTypingAcquisition`)
+opens the declaring file and answers `references` (its project's load included), again,
+`rename`, and `references` after the same body edit (`reload`).
+
+The projects. ky: as in "Branch `tk-node-host`" (31 sources, TypeScript 5.9.3), the function
+`source/utils/merge.ts` `mergeHeaders` (4 references). typeorm: `typeorm/typeorm` @a68efba,
+`packages/typeorm` taken out of its pnpm workspace as an npm package (3,294 TypeScript files of
+`src`, `test` and the root, one tsconfig, no project references; 3,587 files in the program),
+its dependencies with the root's `@types/node`, `@types/mocha`, `@tsconfig/node20`, `mocha`,
+`ts-node` and TypeScript 6.0.3 (the Stryker packages left out), installed once with `npm install
+--ignore-scripts --package-lock=true` into a private cache under `/var/tmp/orch/tk-ts-exact/bench`,
+a project `.npmrc` of `ignore-scripts=true` (the database drivers' native builds are not needed
+to type-check), and `"typecheck": "tsc --noEmit"` as its only script (`tsc --noEmit` alone: 5.9 s,
+952 MiB, 0 errors); the method `src/util/OrmUtils.ts` `OrmUtils.mergeDeep` (59 references in 20
+files).
+
+| | ky | typeorm |
+|---|---|---|
+| jk: cold `jk build` (new daemon, cold check) | 0.805 / 0.811 / 0.824 s | 5.90 / 6.01 / 6.25 s |
+| jk: first exact answer, no graph on disk | 0.545 s (n=1) | 12.14 s (n=1) |
+| jk: first exact answer, new daemon, graph on disk | 0.396 / 0.401 s | 8.91 / 8.99 s |
+| jk: warm `jk build` after a body edit | 0.190 / 0.196 / 0.200 s | 4.87 / 4.94 / 5.03 s |
+| jk: exact answer after that build | 0.244 / 0.247 / 0.253 s | 2.29 / 2.29 / 2.30 s |
+| jk: rename, proven (6: each way, three rounds) | 0.301 / 0.422 / 0.429 s | 3.43 / 7.66 / 7.72 s |
+| jk: host resident after the facts / its peak | 378-380 / 398-400 MiB | 1,457-1,462 / 1,488-1,574 MiB |
+| jkd: peak / over 200 MiB / idle with the graph | 81-104 MiB / 0 s / 61-67 MiB | 260-270 MiB / 3.4-4.4 s / 121-131 MiB |
+| tsserver: first references (project load) | 0.646 / 0.649 / 0.662 s | 2.40 / 2.40 / 2.41 s |
+| tsserver: references, warm / rename locations, warm | 2 ms / 2 ms | 5 ms / 4 ms |
+| tsserver: references after the body edit | 14-15 ms | 42-43 ms |
+| tsserver: resident | 329-333 MiB | 688-690 MiB |
+
+Reading:
+
+- **jkd holds the graph budgets with a TypeScript workspace loaded.** On typeorm its peak is
+  260-270 MiB (the graph bar is 350), 3.4-4.4 s over 200 MiB (bar 15 s) and 121-131 MiB idle (bar
+  150); on ky it never reaches 200 MiB. The metrics are recorded as `ts-graph.*`, which has no
+  budget of its own: the figures are beside the Java graph's in `e2e/perf-budgets.toml`, not
+  added to it.
+- **What the time is.** On typeorm the host's log gives each part: the cold check 5.4-5.8 s, the
+  first pass over 3,294 files 7.5-7.6 s, so the first exact answer (12.1 s) is the pass after the
+  build's check; a new daemon on a graph on disk answers in 8.9-9.0 s (its new host reads the
+  project again before the pass). After a body edit the pass reuses 3,057 of 3,294 files' facts
+  and takes 2.4-2.5 s (the commit before reuse took 7.7 s to the same answer in one smoke round,
+  not alternated); the warm check before it takes 4.1 s for 50 affected files, the bulk of the
+  warm build's 4.9 s. On ky no part takes more than 0.6 s (the cold check).
+- **tsserver answers one question; jk answers every question.** tsserver's warm references are
+  milliseconds once its project is loaded (2.4 s on typeorm), with no edit made and nothing
+  checked. jk's 0.25 s (ky) and 2.3 s (typeorm) after an edit is the whole project's facts, and
+  its rename is written and proven by a check of the edited tree before it is reported: 0.3-0.4 s
+  on ky, 3.4-7.7 s on typeorm (the longer is the rename that changes a signature many files
+  depend on, which the check then reads again).
+- **The host's memory is the price.** On typeorm the host holds 1.46 GiB after the facts (program,
+  checker and the facts it reuses) against tsserver's 690 MiB (no full check); both sit outside
+  jkd, the host under its lease (4 GiB ceiling, its estimate 512 MiB and 1 MiB per file).
+
+Not measured: TypeScript 7 (no JavaScript API: JK-V94B6), nest and other project-reference
+workspaces (JK-BEDVM), and the agent bench and scoreboard rows the epic names. Those need: for the
+scoreboard, a TypeScript scenario in its harness with the prepared projects' offline caches; for
+the agent bench, TypeScript tasks over a fixture with a rename and a find-usages question, armed
+with and without the graph tools.
