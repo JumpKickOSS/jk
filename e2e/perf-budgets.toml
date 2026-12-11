@@ -27,13 +27,13 @@
 # 0.1 s under 5 s and to 0.5 s above, memory up to the next 50 MiB.
 
 # The wide rename on jk's Java tree, proven by a rebuild (TestJavaRenameOnTree, JK_E2E_RENAMEBENCH=1:
-# opt-in, so not required): Hashing.sha256Hex(Path) on a just-built tree. The ticket's target is 35 s
-# (JK-9A06T).
+# opt-in, so not required): Hashing.sha256Hex(Path) on a just-built tree. The ticket's target is the
+# Java-only jk's wall in the same session (JK-9A06T).
 [[budget]]
 metric = "rename.wide.wall"
-max = 46.0
+max = 38.0
 unit = "s"
-set = "2026-12-08: jkd's 38.3-40.0 s on the workstation (e2e/BENCH.md, branch scoreboard3) with room for a loaded machine"
+set = "2026-12-11: tightened from 46 s on the owner's approval; three alternated pairs on the workstation read 29.1-30.2 s (e2e/BENCH.md, branch tk-rename-pairs), worst x 1.25 rounded up to 0.5 s"
 
 # jkd's own process with a graph loaded (JK-GAK9C, the owner's bar of 2026-12-08): idle under
 # 150 MiB; a burst above 200 MiB lasts under 15 s (jkd-over-200: the seconds above 200 MiB in the
