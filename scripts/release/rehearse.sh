@@ -423,7 +423,8 @@ cp "$S/work/pack.good" "$S/www/releases/$V/$PACK"
 [ -e "$B/pack-payloads/java/$V" ] && fail "a refused pack was unpacked"
 cp -r "$S/src/e2e/testdata/javaapp" "$S/work/javaapp"
 t0=$(date +%s)
-(cd "$S/work/javaapp" && jkb test) 2>&1 | tee "$S/work/first-java.log"
+# The fetch is an operational note in a job: a person sees it under -v.
+(cd "$S/work/javaapp" && jkb test -v) 2>&1 | tee "$S/work/first-java.log"
 grep -q "first use of the java pack $V" "$S/work/first-java.log" || fail "the first Java build did not say it fetched the pack"
 [ "$(cat "$B/pack-payloads/java/$V/.payload")" = "$(sha "$S/www/releases/$V/$PACK")" ] || fail "the installed pack is not the published archive's"
 echo "first Java build, pack fetch included: $(( $(date +%s) - t0 )) s"
