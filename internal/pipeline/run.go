@@ -131,7 +131,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if err != nil {
 		return configFailure(emit, err), nil
 	}
-	probeWindows(workspace.OutputDir(p.cfg.Home, loc.Root), filepath.Join(p.cfg.Home, "cache"))
+	p.probeWindows(workspace.OutputDir(p.cfg.Home, loc.Root), filepath.Join(p.cfg.Home, "cache"))
 	if p.admit != nil {
 		// Waits only while jkd's own memory is near its limit (after a collection shows it is):
 		// a job started then would push the daemon past it.
@@ -422,11 +422,12 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 // probeWindows learns, off the job's path, the racy window of the file systems of the workspace's
 // output directory (where its outputs are written, and on most machines its sources) and of jkd's
 // cache, once per device (fstamp.Probe): until it lands, a stamp keeps the 2 s window. A directory
-// that is not there yet (no build has written outputs) is probed by a later job.
-func probeWindows(dirs ...string) {
+// that is not there yet (no build has written outputs) is probed by a later job. A probe writes a
+// scratch file in the directory: Close waits for it.
+func (p *Pipeline) probeWindows(dirs ...string) {
 	for _, d := range dirs {
 		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
-			go fstamp.Probe(d)
+			p.goBackground(func() { fstamp.Probe(d) })
 		}
 	}
 }

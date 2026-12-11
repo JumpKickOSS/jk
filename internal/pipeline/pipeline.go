@@ -126,6 +126,13 @@ type Pipeline struct {
 	fetchLocks sync.Map
 	bg         context.Context
 	bgCancel   context.CancelFunc
+	// background is every goroutine the pipeline starts that outlives the call starting it and
+	// may write under the home (goBackground): Close waits for them, so nothing writes there
+	// after it returns. Its own mutex: a manager is retired under its entry's, which is taken
+	// under p.mu (entryOf).
+	background   sync.WaitGroup
+	backgroundMu sync.Mutex
+	backgroundNo bool // Close has begun: no more
 
 	pkgChecked sync.Map    // laid-down package file -> time.Time its use was last marked
 	maint      maintenance // the cache's retention passes (maintain.go)
@@ -245,9 +252,9 @@ func New(cfg Config) (*Pipeline, error) {
 	})
 	sctx, stop := context.WithCancel(context.Background())
 	p.stopSampler = stop
-	go p.leases.RunSampler(sctx, 2*time.Second)
+	p.goBackground(func() { p.leases.RunSampler(sctx, 2*time.Second) })
 	if f := getenv(LeaseTraceEnv); f != "" {
-		go traceLeases(sctx, p.leases, f)
+		p.goBackground(func() { traceLeases(sctx, p.leases, f) })
 	}
 	if cfg.HeapLimit > 0 {
 		p.admit = proc.NewAdmission(proc.AdmissionConfig{Heap: proc.RuntimeHeap{Limit: cfg.HeapLimit},
@@ -451,6 +458,18 @@ func (p *Pipeline) Close(ctx context.Context) error {
 		ws = append(ws, e)
 	}
 	p.mu.Unlock()
+	// The background work ends (its context is cancelled) and retired managers are shut down;
+	// what they write lands before Close returns, not under a home its owner is removing.
+	p.backgroundMu.Lock()
+	p.backgroundNo = true
+	p.backgroundMu.Unlock()
+	waited := make(chan struct{})
+	go func() { p.background.Wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-ctx.Done():
+		p.log.Warn("background work still running at close", "err", ctx.Err())
+	}
 	var errs []error
 	for _, e := range ws {
 		e.mu.Lock()
@@ -548,13 +567,38 @@ func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
 	// Its pack hosts are the daemon's: the new manager reaches the same processes, and one only
 	// the old manager used is stopped with it.
 	p.log.Info("the workspace's output tree moved; its pack manager is replaced", "workspace", e.root, "was", old.OutputRoot())
-	go func() {
-		_ = e.run.Lock(context.Background(), nil)
-		defer e.run.Unlock()
+	shutdown := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = old.Shutdown(ctx)
+	}
+	started := p.goBackground(func() {
+		// Close ends the wait for another daemon's job on the workspace (p.bg); a job of this
+		// process holding it is the drain's to end.
+		if e.run.Lock(p.bg, nil) == nil {
+			defer e.run.Unlock()
+		}
+		shutdown()
+	})
+	if !started {
+		shutdown() // Close has begun: no job runs on old now
+	}
+}
+
+// goBackground runs f on a goroutine Close waits for, unless Close has begun (false; f does not
+// run).
+func (p *Pipeline) goBackground(f func()) bool {
+	p.backgroundMu.Lock()
+	defer p.backgroundMu.Unlock()
+	if p.backgroundNo {
+		return false
+	}
+	p.background.Add(1)
+	go func() {
+		defer p.background.Done()
+		f()
 	}()
+	return true
 }
 
 // nativeMembers answers the workspace loader's question for a directory with no jk.toml and a

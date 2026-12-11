@@ -88,7 +88,7 @@ func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.Toolchai
 	// The job's values (its environment's hints) without its cancellation; the pipeline's.
 	c, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(p.bg, cancel)
-	go func() {
+	if !p.goBackground(func() {
 		defer cancel()
 		defer stop()
 		if _, err := bg.bind(c, h, r, nil, false); err != nil {
@@ -98,7 +98,10 @@ func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.Toolchai
 			return
 		}
 		p.log.Info("toolchain fetched in the background", "kind", r.Kind, "request", r.Request, "role", r.Role)
-	}()
+	}) {
+		stop()
+		cancel()
+	}
 }
 
 // warmCatalogs starts, beside the job's plan, the ask of every pack catalog a bind of the members
@@ -130,7 +133,7 @@ func (b *binder) warmCatalogs(ctx context.Context, mgr *pack.Manager, members []
 			}
 			owner, kind := desc.Pack, k.Kind
 			index := pack.CatalogIndex(func() (*pack.Host, error) { return mgr.Host(owner) }, kind, plat)
-			go func() { _ = p.tools.WarmPackCatalog(ctx, kind, index) }()
+			p.goBackground(func() { _ = p.tools.WarmPackCatalog(ctx, kind, index) }) // it writes the catalog under the home
 		}
 	}
 }

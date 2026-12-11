@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/gopack"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -245,6 +246,66 @@ func TestOutputRootFollowsTheManifest(t *testing.T) {
 	e, _, _ = p.workspace(root)
 	if _, again := e.current(); again != after {
 		t.Error("an unchanged root replaced its manager again")
+	}
+}
+
+// Close waits for what the pipeline runs off a call's path and writes under the home: a manager
+// retired while a job held its workspace is shut down (its plan cache written, the workspace's
+// lock file taken) before Close returns, and nothing is started after. Before, the retirement ran
+// on after Close, and a starved test's home was not empty when its cleanup removed it.
+func TestCloseWaitsForBackgroundWork(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JK_CEILING_DIRECTORIES", filepath.Dir(root))
+	marked := fakeInProcess("marked")
+	marked.Descriptor.NativeFiles = []protocol.NativeFile{{Pattern: "marked.build", Role: "marker"}}
+	p, err := New(Config{Home: home, HelperDir: t.TempDir(), InProcess: []InProcessPack{marked}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, root, map[string]string{"marked.build": "x\n"})
+	e, _, err := p.workspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, old := e.current()
+	// A job holds the workspace: the import's replacement of its manager retires the old one,
+	// which is shut down once the job ends.
+	if err := e.run.Lock(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if imp, err := p.managerForImport(protocol.ImportParams{Dir: root}, filepath.Join(root, "marked.build")); err != nil || imp == old {
+		t.Fatalf("the import kept the manager (%v)", err)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond) // the job ends while Close runs
+		e.run.Unlock()
+	}()
+	if err := p.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	err = old.RegisterInProcess(pack.InProcess{Pack: "marked", Host: serveNothing{}.Serve})
+	if !errors.Is(err, pack.ErrShutDown) {
+		t.Errorf("Close returned before the retired manager was shut down (register: %v)", err)
+	}
+	for _, c := range []struct {
+		name  string
+		start func(f func()) bool
+	}{
+		{"background work", p.goBackground},
+	} {
+		ran := make(chan struct{}, 1)
+		if c.start(func() { ran <- struct{}{} }) {
+			t.Errorf("%s started after Close", c.name)
+		}
+		select {
+		case <-ran:
+			t.Errorf("%s ran after Close", c.name)
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 

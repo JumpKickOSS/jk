@@ -46,7 +46,7 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 	bg := &packageFetcher{p: p, creds: f.creds}
 	c, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(p.bg, cancel)
-	go func() {
+	if !p.goBackground(func() {
 		defer cancel()
 		defer stop()
 		var wg sync.WaitGroup
@@ -74,7 +74,10 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 		if c.Err() == nil {
 			p.log.Info("packages fetched in the background", "files", len(jobs), "failed", failed)
 		}
-	}()
+	}) {
+		stop()
+		cancel()
+	}
 }
 
 // inStore reports whether file's content is in jkd's store (laid down or not).
