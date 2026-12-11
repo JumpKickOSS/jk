@@ -458,15 +458,18 @@ func TestTallyFollowsTheGraph(t *testing.T) {
 	if held.Heap <= 0 {
 		t.Fatalf("a loaded graph tallies %+v", held)
 	}
+	// What it holds moves on its own (the written snapshot mapped in place of the heap graph,
+	// its pages let go): each check compares figures taken together.
 	m := s.Memory()
-	if len(m.Graphs) != 1 || m.Held != held.Bytes() || m.Graphs[0].Loads != 0 {
-		t.Errorf("Memory: %+v, want the one graph at %d bytes, never loaded from disk", m, held.Bytes())
+	if len(m.Graphs) != 1 || m.Held <= 0 || m.Held != m.Graphs[0].Tally.Bytes() || m.Graphs[0].Loads != 0 {
+		t.Errorf("Memory: %+v, want the one graph's tally, never loaded from disk", m)
 	}
 	st.mu.Lock()
+	before := st.measure()
 	st.unload("test")
 	st.mu.Unlock()
-	if st.held().Bytes() != 0 || st.lastTally.Load() != held.Bytes() {
-		t.Errorf("after the unload: held %+v, last %d; want 0 and %d", st.held(), st.lastTally.Load(), held.Bytes())
+	if st.held().Bytes() != 0 || st.lastTally.Load() != before.Bytes() {
+		t.Errorf("after the unload: held %+v, last %d; want 0 and %d", st.held(), st.lastTally.Load(), before.Bytes())
 	}
 	if m := s.Memory(); len(m.Graphs) != 0 || m.Held != 0 {
 		t.Errorf("Memory after the unload: %+v", m)
