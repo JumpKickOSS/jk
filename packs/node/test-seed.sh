@@ -64,11 +64,14 @@ curl -fsSL -o "$work/SHASUMS256.txt" "$base/SHASUMS256.txt"
 sum=sha256sum
 command -v sha256sum >/dev/null || sum="shasum -a 256" # macOS before 15
 (cd "$work" && grep " $bunzip.zip\$" SHASUMS256.txt | $sum -c - >/dev/null) || { echo "test-seed.sh: $bunzip.zip does not match SHASUMS256.txt" >&2; exit 1; }
-# Windows' own tar reads a zip where Git Bash has no unzip.
+# Git Bash has no unzip, and its tar is GNU tar, which reads no zip: Windows' own tar does.
 if command -v unzip >/dev/null; then
   (cd "$work" && unzip -q "$bunzip.zip")
+elif $windows; then
+  (cd "$work" && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$bunzip.zip")
 else
-  (cd "$work" && tar.exe -xf "$bunzip.zip")
+  echo "test-seed.sh: no unzip on PATH" >&2
+  exit 2
 fi
 mkdir -p "$seed/bun/bin"
 mv "$work/$bunzip/bun$exe" "$seed/bun/bin/bun$exe"
