@@ -24,6 +24,10 @@
 #                              STATUS_DLL_INIT_FAILED; measured on a 20-thread machine it holds about
 #                              135 consoles, and the whole machine had at most 16 during the
 #                              end-to-end set at 6 slots: the slot count is not near that bound
+#   JK_REMOTE_WINDOWS_NODE_SEED  a Node seed (packs/node/test-seed.sh) whose npm cache and fixtures
+#                              go along, for the tests that install from it (JK_E2E_NODE_SEED there);
+#                              its tools and bun are this machine's binaries and stay here. Unset,
+#                              those tests skip
 #   JK_REMOTE_WINDOWS_LOGS     where the run's logs go (default ${TMPDIR:-/var/tmp}/jk-remote-windows)
 #
 # The remote shell is Windows PowerShell (OpenSSH's default on Windows). Every test process gets a
@@ -125,6 +129,13 @@ unset GOOS GOARCH CGO_ENABLED
 if [ "$built" != 1 ]; then
   echo "remote-windows: cross-building for windows/amd64 failed" >&2
   exit 1
+fi
+if [ -n "${JK_REMOTE_WINDOWS_NODE_SEED:-}" ]; then
+  mkdir -p "$stage/node-seed"
+  cp -R "$JK_REMOTE_WINDOWS_NODE_SEED/npm-cache" "$JK_REMOTE_WINDOWS_NODE_SEED/fixtures" "$stage/node-seed/" || {
+    echo "remote-windows: copying the Node seed failed" >&2
+    exit 1
+  }
 fi
 printf '%s\n' "${units[@]}" >"$stage/units.txt"
 cp scripts/ci/remote-windows.ps1 "$stage/run.ps1"

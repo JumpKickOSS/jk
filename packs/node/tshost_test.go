@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -615,6 +616,17 @@ func (h *tsHost) progressed() bool {
 // the same verdict and located errors, no warmth (7.1's API is where that goes).
 func TestTSHostChecksWithTheNativeCompiler(t *testing.T) {
 	dir := seededProject(t, "ts", 20, false)
+	plat := map[string]string{"windows": "win32"}[runtime.GOOS]
+	if plat == "" {
+		plat = runtime.GOOS
+	}
+	arch := map[string]string{"amd64": "x64"}[runtime.GOARCH]
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	if native := "typescript-" + plat + "-" + arch; !dirHas(filepath.Join(dir, "node_modules", "@typescript", native)) {
+		t.Skipf("the seed's npm cache has no @typescript/%s: it holds the native compiler of the machine that made it", native)
+	}
 	h := startTSHost(t, 256)
 	ctx := context.Background()
 	res, evs, err := h.check(ctx, dir, `{"op":"check"}`)
@@ -635,4 +647,9 @@ func TestTSHostChecksWithTheNativeCompiler(t *testing.T) {
 		d.Location == nil || d.Location.File != m5 || d.Location.Line != 6 || d.Location.Col != 14 {
 		t.Errorf("the error: %+v at %+v", d, d.Location)
 	}
+}
+
+func dirHas(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
 }

@@ -12,7 +12,9 @@ Set-Location $Dir
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch '\\\.jk\\' }) -join ';'
 $env:JK_FORGE_CLI = '0'
 $env:JK_SELF_UPDATE = 'never'
-Remove-Item Env:JK_HOME, Env:JK_STORE_DIR, Env:JK_M2_LOCAL -ErrorAction SilentlyContinue
+Remove-Item Env:JK_HOME, Env:JK_STORE_DIR, Env:JK_M2_LOCAL, Env:JK_E2E_NODE_SEED -ErrorAction SilentlyContinue
+# The Node seed's npm cache and fixtures, when remote-windows.sh was given one.
+if (Test-Path (Join-Path $Dir 'node-seed')) { $env:JK_E2E_NODE_SEED = Join-Path $Dir 'node-seed' }
 
 # privateEnv points every variable a test derives a home, a user directory or a temp directory
 # from at a directory of its own under $Dir, named short: a socket path under TEMP has 108
