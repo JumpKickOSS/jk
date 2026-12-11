@@ -803,6 +803,17 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				}
 				spec.Op = "compile"
 			}
+			// Op "crash-once": the worker dies the first time (no file at JK_TOY_CRASH_ONCE yet,
+			// which it writes first), then compiles.
+			if spec.Op == "crash-once" && !o.InProcess {
+				marker := os.Getenv("JK_TOY_CRASH_ONCE")
+				if _, err := os.Stat(marker); err != nil {
+					_ = os.WriteFile(marker, nil, 0o644)
+					fmt.Fprintln(os.Stderr, "toy worker: crashing once on purpose")
+					os.Exit(3)
+				}
+				spec.Op = "compile"
+			}
 			switch spec.Op {
 			case "crash":
 				if !o.InProcess {

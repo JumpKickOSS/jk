@@ -155,7 +155,9 @@ what the worker reported they held (`childPeakBytes` in the result, scaled by `c
 short runs again on a worker twice the size, at most three times and never past the budget, each
 retry a `core:memory-retry` warning on the step, and the size that worked is where the pool's next
 workers start. An exec action's `outOfMemory` does the same for its process and `${memoryBytes}`
-(`docs/design/leases.md`).
+(`docs/design/leases.md`). A worker that dies of anything else during an execution (a crash, a kill
+jkd did not send) costs nothing jkd cannot rebuild: the execution runs again once on a fresh worker,
+a `core:worker-replay` warning on the step, and a second death is the step's error.
 
 | Method | Direction | Kind | What |
 |---|---|---|---|

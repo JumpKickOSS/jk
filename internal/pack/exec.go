@@ -1160,11 +1160,15 @@ func holdFor(step *sched.Step) func(proc.Wait) {
 // for the pool's next workers (learn.go). A pool the pack's host serves runs in the host process:
 // the host died, and it is the host that starts again on twice its size. An execution whose
 // worker's host restarted before the execution reached it (WorkerError.Stale) runs again on a
-// worker of the new host, at most staleRetries times.
+// worker of the new host, at most staleRetries times. One whose worker died otherwise (a crash,
+// a kill jkd did not send) runs again once on a fresh worker, a warning on the step: the worker
+// keeps nothing jkd cannot rebuild, and the death may be another execution's (a shared worker);
+// a second death is the step's error.
 func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents) ([]protocol.ProducedOutput, error) {
 	var tried []int64
 	var key string
 	stale := 0
+	var died *WorkerError // the death already run again on a fresh worker
 	for {
 		// A worker's file reports in jk:jsonl are read as it writes them (the Java pack's test
 		// action writes each class that passed as it ends), so its results reach the client, the
@@ -1183,6 +1187,24 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 			// it runs on a worker of the new host.
 			stale++
 			x.m.logf("%s: %v; running it again on a fresh worker", pa.ID, err)
+			continue
+		}
+		if err != nil && ctx.Err() == nil && errors.As(err, &we) && !we.OutOfMemory && !we.Stale && launch != nil {
+			if died != nil {
+				return out, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
+			}
+			died = we
+			line := fmt.Sprintf("%s %s while running %s; ran it again on a fresh worker", we.Worker, we.How, pa.ID)
+			if we.Process != "" {
+				line = fmt.Sprintf("%s (serving %s) %s while running %s; ran it again on a fresh one", we.Process, we.Worker, we.How, pa.ID)
+			}
+			x.m.logf("%s", line)
+			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+				Severity: protocol.SeverityWarning, Code: CodeWorkerReplay, Message: line}})
+			ev.forget()
+			if err := x.clearOutputs(pa); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if err == nil && len(tried) > 0 && key != "" {

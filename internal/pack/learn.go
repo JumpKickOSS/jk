@@ -39,6 +39,9 @@ const (
 	MemoryRetries = 3
 	// CodeMemoryRetry is the warning a retry leaves on its step.
 	CodeMemoryRetry = "core:memory-retry"
+	// CodeWorkerReplay is the warning of an execution run again because its worker died of
+	// something other than memory.
+	CodeWorkerReplay = "core:worker-replay"
 )
 
 // reservation is what to set aside for a run declared at declared bytes under ceiling: declared

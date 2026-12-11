@@ -205,16 +205,57 @@ func TestWorkerCrash(t *testing.T) {
 		t.Fatalf("want a WorkerError, got %+v", n)
 	}
 	msg := n.Err.Error()
-	for _, s := range []string{"worker toy/toyc", "exited with code 3", "crashing on purpose", "lib:toy:compile"} {
+	for _, s := range []string{"worker toy/toyc", "exited with code 3", "crashing on purpose", "lib:toy:compile", "run again on a fresh worker"} {
 		if !strings.Contains(msg, s) {
 			t.Errorf("error %q lacks %q", msg, s)
 		}
+	}
+	// It ran twice: the death, then once more on a fresh worker, which died too.
+	if got := w.replays(); len(got) != 1 {
+		t.Errorf("replay warnings: %q, want one", got)
 	}
 	// The next run starts a fresh worker.
 	lib = w.member("lib", "toy", `{}`, nil)
 	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
 		t.Fatalf("after crash: %+v", r.Nodes)
 	}
+}
+
+// A worker that dies mid-execution of something other than memory (a crash, a kill jkd did not
+// send) costs nothing jkd cannot rebuild: the execution runs again once on a fresh worker, the
+// step is green, and one warning says what happened.
+func TestWorkerDeathRunsAgainOnceOnAFreshWorker(t *testing.T) {
+	w := newWS(t, nil)
+	w.extra = append(w.extra, "JK_TOY_CRASH_ONCE="+filepath.Join(w.root, "crashed"))
+	w.register("toy", 0)
+	lib := w.member("lib", "toy", `{"op":"crash-once"}`, map[string]string{"src/a.txt": "x\n"})
+	r := w.run(context.Background(), w.plan(lib))
+	if !r.Success {
+		t.Fatalf("a worker that died once: %v", statuses(r))
+	}
+	got := w.replays()
+	if len(got) != 1 || !strings.Contains(got[0], "worker toy/toyc exited with code 3") || !strings.Contains(got[0], "lib:toy:compile; ran it again on a fresh worker") {
+		t.Fatalf("replay warnings: %q", got)
+	}
+	if got := w.memoryRetries(); len(got) != 0 {
+		t.Errorf("a crash counted as a death of memory: %q", got)
+	}
+}
+
+// replays are the step warnings of executions run again after their worker died.
+func (w *ws) replays() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []string
+	for _, e := range w.events {
+		if d, ok := e.(*protocol.DiagnosticEvent); ok && d.Diagnostic.Code == CodeWorkerReplay {
+			if d.Diagnostic.Severity != protocol.SeverityWarning {
+				w.t.Errorf("a replay is a %s, want a warning", d.Diagnostic.Severity)
+			}
+			out = append(out, d.Diagnostic.Message)
+		}
+	}
+	return out
 }
 
 // A host that dies mid-plan (here in plan/actions, after member/read and deps/resolve told it the
