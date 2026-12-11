@@ -389,8 +389,12 @@ func TestIdleTimerRearms(t *testing.T) {
 	armed := clock.nextArmed(t) // at start: nothing connected
 	for range 3 {
 		c := h.dial()
-		if armed.live() {
-			t.Fatal("a connection left the idle countdown running")
+		// The dial returns once the transport answered; the daemon stops the countdown when
+		// it has the session, a moment later on a busy machine.
+		for deadline := time.Now().Add(5 * time.Second); armed.live(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("a connection left the idle countdown running")
+			}
 		}
 		clock.fireAll()
 		select {
