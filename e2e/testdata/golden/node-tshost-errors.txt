@@ -1,0 +1,22 @@
+== ansi: jk build
+exit 1
+-- stdout
+
+\e[38;2;255;255;255;48;2;255;51;102m Node:check \e[0m \e[38;2;160;160;160mFailure\e[0m\e[38;2;160;160;160m in \e[0m\e[1;38;2;0;240;255mapp\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212msrc/bad.ts:3:29\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mArgument of type 'string' is not assignable to parameter of type 'number'.\e[0m
+ \e[38;2;255;51;102m┗━\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m Node:check \e[0m \e[38;2;160;160;160mFailure\e[0m\e[38;2;160;160;160m in \e[0m\e[1;38;2;0;240;255mapp\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212msrc/bad.ts:6:27\e[0m
+ \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mType '"square"' is not assignable to type '"circle"'.\e[0m
+ \e[38;2;255;51;102m┗━\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m ✘ Build  \e[0m \e[38;2;255;51;102mFailed\e[0m to build app \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --no-ansi
+exit 1
+-- stdout
+
+src/bad.ts:3:29: error: Argument of type 'string' is not assignable to parameter of type 'number'.
+src/bad.ts:6:27: error: Type '"square"' is not assignable to type '"circle"'.
+jk: ! Build > Failed to build app - took <T>
+
