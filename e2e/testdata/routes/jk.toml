@@ -1,5 +1,6 @@
 name = "routes"
 version = "0.1.0"
 
+# shop/ is a Java service no member builds: its routes are read by syntax alone.
 [workspace]
 members = ["api", "web"]

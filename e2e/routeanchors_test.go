@@ -62,8 +62,51 @@ func TestRouteLinksTypeScriptClientToGoServer(t *testing.T) {
 		t.Errorf("MCP find:\n%s", text)
 	}
 	text, _ = c.tool("usages", map[string]any{"address": "route:*"})
-	if !strings.Contains(text, "2 route anchors") {
+	if !strings.Contains(text, "4 route anchors") {
 		t.Errorf("MCP usages route:*:\n%s", text)
+	}
+}
+
+// A route anchor links a TypeScript client to a Java server: the routes fixture's shop/ holds a
+// Spring controller no member builds (a service built elsewhere), so the link comes from the
+// syntactic tier alone, without the Java pack. The class's mapping joins the method's, and each
+// channel carries it: jk code usages in text and -O jsonl, a file's anchors, MCP usages.
+func TestRouteLinksTypeScriptClientToJavaServer(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "routes")
+	ctl := "shop/src/main/java/shop/CartController.java"
+
+	r := e.jk(dir, "code", "usages", "route:GET /shop/carts/{id}")
+	if r.code != 0 || !strings.Contains(r.stdout, "route:GET /shop/carts/{}: 1 definition, 1 use") ||
+		!containsInOrder(r.stdout, "defined:", "CartController.cart()", ctl+":13", "used:", "web/src/carts.ts:5 (inferred)") {
+		t.Errorf("jk code usages of the route:\n%s", r)
+	}
+
+	r = e.jk(dir, "-O", "jsonl", "code", "usages", "route:POST /shop/carts")
+	sites := map[string]string{}
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] == "graph-site" {
+			sites[ev["file"].(string)] = ev["rel"].(string) + " " + ev["grade"].(string) + " " + ev["target"].(string)
+		}
+	}
+	if sites[ctl] != "defines declared route:POST /shop/carts" || sites["web/src/carts.ts"] != "uses inferred route:POST /shop/carts" || len(sites) != 2 {
+		t.Errorf("-O jsonl sites %v:\n%s", sites, r.stdout)
+	}
+
+	r = e.jk(dir, "code", "usages", "file:web/src/carts.ts")
+	for _, want := range []string{"L5 route:GET /shop/carts/{}: " + ctl + ":13", "L10 route:POST /shop/carts: " + ctl + ":18"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("usages file:web/src/carts.ts lacks %q:\n%s", want, r)
+		}
+	}
+
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	text, _ := c.tool("usages", map[string]any{"address": "route:GET /shop/carts/{id}"})
+	if !containsInOrder(text, "route:GET /shop/carts/{}: 1 definition, 1 use", ctl+":13", "web/src/carts.ts:5 (inferred)") {
+		t.Errorf("MCP usages of the route:\n%s", text)
 	}
 }
 
