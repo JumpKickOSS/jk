@@ -31,7 +31,7 @@ func tsHostSeed(t *testing.T) string {
 	needNode(t)
 	seed := nodeSeed(t)
 	if !fileExists(filepath.Join(seed, "fixtures", "ts6", "package-lock.json")) {
-		t.Skip("the Node seed has no fixtures/ts6 (TypeScript 6): make it again with packs/node/test-seed.sh")
+		nodeMissing(t, "the Node seed has no fixtures/ts6 (TypeScript 6): make it again with packs/node/test-seed.sh")
 	}
 	return seed
 }

@@ -23,7 +23,7 @@ func needNode(t *testing.T) {
 	t.Helper()
 	for _, tool := range []string{"node", "npm"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("no %s on PATH: the node pack discovers Node there (it would download one otherwise)", tool)
+			nodeMissing(t, "no %s on PATH: the node pack discovers Node there (it would download one otherwise)", tool)
 		}
 	}
 }
@@ -33,9 +33,20 @@ func nodeSeed(t *testing.T) string {
 	t.Helper()
 	seed := os.Getenv("JK_E2E_NODE_SEED")
 	if seed == "" || !fileExists(filepath.Join(seed, "fixtures", "ts", "package-lock.json")) {
-		t.Skip("no Node seed: JK_E2E_NODE_SEED (packs/node/test-seed.sh)")
+		nodeMissing(t, "no Node seed: JK_E2E_NODE_SEED (packs/node/test-seed.sh)")
 	}
 	return seed
+}
+
+// nodeMissing skips t for want of Node or the Node seed, and fails it under CI (set on GitHub's
+// runners): every CI job that runs these tests has Node and restores the seed (ci.yml), so one
+// that skips there has stopped proving anything unseen.
+func nodeMissing(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatalf("CI is set and "+format, args...)
+	}
+	t.Skipf(format, args...)
 }
 
 // nodeMono writes a Node workspace with no jk.toml: the root's package.json names packages/*

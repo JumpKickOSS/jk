@@ -245,9 +245,20 @@ func needNodeOnPath(t *testing.T) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("no node on PATH")
+		nodeMissing(t, "no node on PATH")
 	}
 	return node
+}
+
+// nodeMissing skips t for want of Node or the Node seed, and fails it under CI (set on GitHub's
+// runners): every CI job that runs these tests has Node and restores a seed made on its own OS
+// (ci.yml), so one that skips there has stopped proving anything unseen.
+func nodeMissing(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatalf("CI is set and "+format, args...)
+	}
+	t.Skipf(format, args...)
 }
 
 // startTSHost starts the host's program on the Node on PATH, heap capped at heapMiB, and says
@@ -406,14 +417,14 @@ func seededProject(t *testing.T, name string, n int, heavy bool) string {
 	seed := os.Getenv("JK_E2E_NODE_SEED")
 	fixture := filepath.Join(seed, "fixtures", name)
 	if seed == "" {
-		t.Skip("no Node seed: JK_E2E_NODE_SEED (packs/node/test-seed.sh)")
+		nodeMissing(t, "no Node seed: JK_E2E_NODE_SEED (packs/node/test-seed.sh)")
 	}
 	if _, err := os.Stat(filepath.Join(fixture, "package-lock.json")); err != nil {
-		t.Skipf("the Node seed has no fixtures/%s: make it again with packs/node/test-seed.sh", name)
+		nodeMissing(t, "the Node seed has no fixtures/%s: make it again with packs/node/test-seed.sh", name)
 	}
 	npm, err := exec.LookPath("npm")
 	if err != nil {
-		t.Skip("no npm on PATH")
+		nodeMissing(t, "no npm on PATH")
 	}
 	dir := filepath.Join(t.TempDir(), "proj")
 	files := map[string]string{
@@ -633,7 +644,7 @@ func TestTSHostChecksWithTheNativeCompiler(t *testing.T) {
 		arch = runtime.GOARCH
 	}
 	if native := "typescript-" + plat + "-" + arch; !dirHas(filepath.Join(dir, "node_modules", "@typescript", native)) {
-		t.Skipf("the seed's npm cache has no @typescript/%s: it holds the native compiler of the machine that made it", native)
+		nodeMissing(t, "the seed's npm cache has no @typescript/%s: it holds the native compiler of the machine that made it", native)
 	}
 	h := startTSHost(t, 256)
 	ctx := context.Background()
