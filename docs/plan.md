@@ -2939,6 +2939,11 @@ tested and answered exactly through `jk code`, `-O jsonl` and MCP offline: `Test
 against tsserver on ky and typeorm's 3,294 files, `e2e/BENCH.md` "Branch `tk-ts-exact`": typeorm's
 first exact answer 12.1 s, 2.3 s after a body edit's build, a proven rename 3.4-7.7 s, jkd within
 the graph budgets at 260-270 MiB peak and 121-131 MiB idle, the host 1.46 GiB).
+CI runs the Node tests on all three OSes (branch `tk-ci-node-seed`, 2026-12-11, JK-B2RS6): every job
+that runs them restores the Node seed (`packs/node/test-seed.sh`, which now makes it on Windows too),
+cached one per OS and architecture on the script's hash (`.github/actions/node-seed`) and made on a
+miss only by Linux's checks job and a `node-seed` job on macOS and Windows; a test that wants Node or
+the seed fails under `CI` instead of skipping.
 Not done: `jk dev` Node servers, project references (JK-BEDVM), `jk image`
 of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
