@@ -67,7 +67,9 @@ func TestLimitIsTheParsesCPUTime(t *testing.T) {
 		methods = 60 // the race detector parses some fifteen times slower
 	}
 	src := bigJava(methods)
-	warm := NewJava(Options{}).(*extractor)
+	// The measuring parse has a limit no runner reaches: under the race detector on a slow one
+	// the default limit stopped it.
+	warm := NewJava(Options{Deadline: time.Minute}).(*extractor)
 	c := quietCPU(t, warm, src)
 	if c < 10*time.Millisecond {
 		t.Skipf("a whole parse took %v of CPU: too little to measure against its clock", c)
