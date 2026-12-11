@@ -7836,7 +7836,7 @@ touch, so not attributed, but recorded as a loss until a second run says otherwi
 
 `TestRealProjects/assertj$` (`JK_E2E_SCOREBOARD_AFTER_TEST=0`, `_TRACE=1`; a fresh private home per
 run: import, `build -S`, then the timed `jk test`) on the second quiet box (7 CPUs,
-about 20 GiB, a container on the Mini PC, nothing else running; each run under its heavy lock and
+about 20 GiB, a container on a mini PC, nothing else running; each run under its heavy lock and
 started below a one-minute load of 1.5), Temurin 17.0.21 / 25.0.5. *Warm*: `JK_E2E_SCOREBOARD_WARM=1`
 (stores filled by an untimed import and build in another copy); *cold*: nothing seeded. Main is
 `012bd2c9` with its own pack; *new* is this branch (Go and the Java pack). `success` and the counts

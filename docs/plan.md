@@ -396,7 +396,7 @@ the temp directory's own name where the Gradle pack names an installed Gradle by
 bit) to run without `sh`, and joined paths with `/`; the products were right. The Windows unit
 lane now runs the packs' tests (10 packages, about 5 s more), and the Node e2e tests find npm by
 Windows' own `Path`; `TestNodeRefusals` asserts its records on Windows (the goldens stay Unix
-output); on the Mini PC's elevated ssh login its builds now run too, since the daemon has its
+output); on a test host's elevated ssh login its builds now run too, since the daemon has its
 client's elevation (below), and its `jk test -S` of a name with spaces, which cmd.exe split when npm.cmd's own path was
 quoted (a Node under Program Files), passes since `tk-cmd-quoting` (below).
 
@@ -404,8 +404,8 @@ quoted (a Node under Program Files), passes since `tk-cmd-quoting` (below).
 An elevated jk (an elevated terminal, an administrator's ssh login, a CI runner) starts and uses an
 elevated jkd, an unelevated jk an unelevated one: a person's build has everything their terminal
 has. Before, an elevated jk started jkd with a de-elevated token, and an ssh login's jkd, which keeps
-OpenSSH's redirection trust, then could not follow the junctions its own npm made (measured on the
-Mini PC; a `core:untrusted-junction` warning said so, now gone with its cause). Each elevation has
+OpenSSH's redirection trust, then could not follow the junctions its own npm made (measured on a
+test host; a `core:untrusted-junction` warning said so, now gone with its cause). Each elevation has
 its own daemon files in `<home>/daemon` (`jkd.*`, `jkd-elevated.*`: endpoint, token, lock, pid, log,
 HTTP token and port, child registry), so one user may run two daemons on one home; the elevated one
 serves only elevated clients (its tokens carry the High label with no read-up, and its client reads
@@ -431,7 +431,7 @@ runs a `.cmd` or `.bat` as it runs any program, and CreateProcess hands it to cm
 command line, quoted by the C runtime's rules: with the batch file's own path quoted, cmd.exe
 stripped the first and last quote of the line, so `"…\npm.cmd" "the page is short"` ran
 `…\Program` and failed, and an argument holding `&` or `|` ran what followed as a command (measured
-on the Mini PC: `a&b` ran `b`, `%PATH%` was expanded). `internal/proc` (`batch.go`) now runs every
+on a test host: `a&b` ran `b`, `%PATH%` was expanded). `internal/proc` (`batch.go`) now runs every
 batch file as `"<system>\cmd.exe" /d /e:on /v:off /s /c ""<script>" <args>"`: an argument with
 anything but letters, digits and `#$*+-./:?@\_` is quoted, a quote in it doubled, backslashes
 doubled before a quote, and `%` written as `%%cd:~,%` (cmd.exe's command line has no escape for
