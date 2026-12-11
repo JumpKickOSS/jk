@@ -312,7 +312,7 @@ have 0.72.0. Before 1.0 jk keeps nothing of its earlier versions (`AGENTS.md`), 
   first index of the Java-only jk's tree (4,300 Java files) rose from 235 to 263 MiB (means of two
   alternated pairs), and an edit with the linker thawed is 4 % slower (`e2e/BENCH.md`).
 - **A wide Java rename is slower than the Java-only jk's.** Renaming `Hashing.sha256Hex(Path)` on
-  jk's own Java tree takes 40.6 s, proven by a 12.5 s check build, against 37.0 s for the Java-only
+  jk's own Java tree takes 40.6 s, proven by a 12.7 s check build, against 37.0 s for the Java-only
   jk, whose rename is not proven (medians of five alternated rounds on a 20-thread machine,
   `e2e/BENCH.md`).
 
