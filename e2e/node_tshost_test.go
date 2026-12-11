@@ -279,12 +279,16 @@ func (e *env) interruptWhen(dir string, ready func() bool, args ...string) resul
 	return r
 }
 
-func waitFor(t *testing.T, d time.Duration, what string, ok func() bool) {
+func waitFor(t *testing.T, d time.Duration, what string, ok func() bool, why ...func() string) {
 	t.Helper()
 	deadline := time.Now().Add(d)
 	for !ok() {
 		if time.Now().After(deadline) {
-			t.Fatalf("waited %s for %s", d, what)
+			msg := fmt.Sprintf("waited %s for %s", d, what)
+			for _, w := range why {
+				msg += "\n" + w()
+			}
+			t.Fatal(msg)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -374,7 +378,7 @@ func TestNodeTSHostCancelledCheckKeepsTheHost(t *testing.T) {
 	waitFor(t, time.Minute, "the host to stop the check", func() bool {
 		b, _ := os.ReadFile(transport.Paths(e.home).Log)
 		return strings.Contains(string(b), "tshost: check tsconfig.json: cancelled after")
-	})
+	}, func() string { return fmt.Sprintf("the interrupted build: %s\njkd log:\n%s", r, e.jkdLogTail()) })
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("the build after: %s\njkd log:\n%s", r, e.jkdLogTail())
 	}
