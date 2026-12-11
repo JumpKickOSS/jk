@@ -2301,9 +2301,35 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   the Java server in the routes fixture (`TestRouteLinksClientsToJavaServer`). Not read: URLs built
   with `url.URL`, `url.JoinPath`, a lambda or `UriComponentsBuilder`, JAX-RS's client API, OkHttp
   and Apache's clients, a base configured in another file.
-- Not read: a prefix applied in another file or call (`app.use("/api", r)`, Nest's
-  `setGlobalPrefix`, chi `Mount`, a router passed to another function), computed paths, other
-  frameworks' file routes.
+- A prefix applied in another file (JK-K86NF; `graph.Mounts`, `tsmounts.go`, `gomounts.go`,
+  `javamounts.go`, envconfig's `contextPaths`): each extractor records the mounts its file makes
+  (`MountFact`: a router key, a prefix, the key it is mounted on, unknown for a computed prefix,
+  fallback for one that holds only while nothing else mounts the key) and the key each route is
+  declared on (`AnchorFact.Scope`). A key is spelled alike by the file that mounts and the file
+  that declares: a TypeScript module's path and export (`ts:src/routes/orders#default`), a Go
+  package function and the parameter's place or its return (`go:example.com/m/orders.Register#0`),
+  a Java module's framework router (`spring:shop`, under `servlet:shop`), Nest's package root.
+  Read: Express, Koa and Hono `use`/`route` of a router variable, a relative import (`import`,
+  `require`, `import()`, a namespace's member) or `x.routes()`; Fastify `register` with `prefix`
+  and the routes a plugin function declares on its first parameter (inferred); Nest
+  `setGlobalPrefix`, `@Module({ controllers })`, `RouterModule.register` with children; chi
+  `Mount` of a package function's router and `Route` with a function value; a router or group
+  (`r.Group("/x")` in place) passed to a package function whose parameter has a router type;
+  Spring's servlet context path, servlet path and WebFlux base path, Jersey's application path and
+  Micronaut's context path in a module's `application.properties` or `application.yml` (not a
+  profile's file or a later document), JAX-RS `@ApplicationPath`. graphsvc keeps the table
+  (`internal/graphsvc/mounts.go`): built from each file's record (its mounts and keys) so a daemon
+  started on saved state needs no parse, applied to every syntactic fragment the linker takes or
+  reads back, and when a file's mounts change the files with routes on the keys that moved are
+  put again from their cached fragments; nothing is parsed twice. A route under a computed prefix
+  keeps its own path, inferred; under two mounts it is at both. The routes fixture's Spring
+  controller is under its module's context path (`TestRouteLinksClientsToJavaServer`,
+  `TestRouteLinksClientsToJavaMember`). Not read: a router passed to a method (its receiver's
+  type is not known by syntax) or held in a struct field, tsconfig path aliases, re-exports,
+  Nest's prefix exclusions and a module imported by another, Helidon's, Javalin's and Vert.x's
+  context paths (set in code), a Jersey application path beside an `@ApplicationPath` (both are
+  read; Spring Boot takes the property).
+- Not read: computed paths, other frameworks' file routes.
   Configuration keys: the config files jk anchors (`application*.yml`, `bootstrap*`, Helm values)
   are no TypeScript project's, and `node-config`'s files are not anchored, so nothing is added.
   SQL in TypeScript strings and tagged templates waits for the code side of the SQL harness

@@ -459,7 +459,9 @@ project references (`tsc -b`) — a `tsc --build` script still runs as a command
    and requested, environment reads, Go servers' routes; a TypeScript client links to a Go server
    (`docs/plan.md`, "Code-side anchors"). Java servers' routes (Spring, JAX-RS, Micronaut,
    Helidon, Javalin, Vert.x; branch `tk-routes-more`): a TypeScript client links to a Spring
-   controller.*
+   controller, under the context path its module's configuration sets. A prefix applied in
+   another file (Express's `use`, Fastify's `register`, Nest's global prefix and modules, chi's
+   `Mount`) is a mount the graph service applies.*
 8. **The oracle tier** for a long-tail language, on these rules (JK-ED02F), measured per server.
 9. **Bench rows**: scoreboard (wall, memory, resident against the project's own tools) and agent
    bench rows.

@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** The shop's carts. */
 @RestController
-@RequestMapping("/shop/carts")
+@RequestMapping("/carts")
 public class CartController {
     @GetMapping("/{id}")
     public String cart(@PathVariable String id) {

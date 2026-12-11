@@ -12,8 +12,8 @@ import (
 
 // With the Java pack, the routes fixture's shop/ as a Java member: after a build its controller
 // has the exact tier's facts, and its routes are still the syntactic tier's anchors (the exact
-// tier emits none), one definition each, from the exact tier's method, so the TypeScript and Go
-// clients still link to it.
+// tier emits none), one definition each, from the exact tier's method, under the context path of
+// the module's application.properties, so the TypeScript and Go clients still link to it.
 func TestRouteLinksClientsToJavaMember(t *testing.T) {
 	needNode(t)
 	e := javaEnv(t)

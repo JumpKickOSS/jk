@@ -70,7 +70,8 @@ func TestRouteLinksTypeScriptClientToGoServer(t *testing.T) {
 // A route anchor links a TypeScript client and a Go client to a Java server: the routes
 // fixture's shop/ holds a Spring controller no member builds (a service built elsewhere), so the
 // link comes from the syntactic tier alone, without the Java pack. The class's mapping joins the
-// method's, and each channel carries it: jk code usages in text and -O jsonl, a file's anchors,
+// method's, under the context path the module's application.properties sets (a mount another file
+// applies), and each channel carries it: jk code usages in text and -O jsonl, a file's anchors,
 // MCP usages.
 func TestRouteLinksClientsToJavaServer(t *testing.T) {
 	e := newEnv(t)
