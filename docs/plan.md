@@ -2917,7 +2917,9 @@ implements and overrides edges, imports and re-exports, on the syntactic tier's 
 stay. JavaScript the compiler does not check has its property accesses `inferred` and a gap;
 TypeScript 7.0 and config-less members stay syntactic, saying so; `node_modules` is skipped
 (`typescript.md` section 8 "Exact facts, as built"; `TestTSHostFacts*`, `TestExactPass*`,
-`TestNodeTSGraphExact`). Not done: `jk dev` Node servers, project references (JK-BEDVM), `jk image`
+`TestNodeTSGraphExact`; the epic's acceptance item 0, a TypeScript and a JavaScript package built,
+tested and answered exactly through `jk code`, `-O jsonl` and MCP offline: `TestNodeTSAndJSAcceptance`).
+Not done: `jk dev` Node servers, project references (JK-BEDVM), `jk image`
 of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
 `docs/design/typescript.md`, prototypes in `docs/spikes/typescript/`): exact facts from the

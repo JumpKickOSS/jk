@@ -473,6 +473,12 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
 - *The skipped directory.* `node_modules` is named in the pack's `graph.skipDirs`: no member's own
   sources are there.
 
+*Acceptance* (the epic's item 0): a TypeScript package (tests on Node's own type stripping) and a
+checked JavaScript one (JSDoc types) build, test and answer `usages` at the exact tier, every site
+bound, through `jk code`, `-O jsonl` and MCP, offline on the seed (`TestNodeTSAndJSAcceptance`); a
+7.0 package answers at the syntactic tier with the reason in the answer's note
+(`TestNodeTS7AnswersSyntactic`).
+
 *Rename* (`docs/design/refactoring.md`): `jk code rename` and MCP `rename` plan from these facts
 and keep the edit only once the build's type-check of the edited tree on the host passes; a
 member with no type-check step is proven by the facts after the edit (no edited file newly
