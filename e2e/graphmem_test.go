@@ -16,9 +16,11 @@ import (
 // linker drop (two minutes), and an edit and its question then (the linker thawed). jkd's process
 // tree is sampled four times a second ("jkd" is the daemon alone).
 //
-//	JK_E2E_GRAPHMEM=repo|<jk checkout> [JK_E2E_GRAPHMEM_QUERY=<name>] [JK_E2E_GRAPHMEM_EDIT=<rel path>] go test -tags bench ./e2e -run TestBenchGraphMemory -v -timeout 30m
+//	JK_E2E_GRAPHMEM=repo|<jk checkout>|dir:<project> [JK_E2E_GRAPHMEM_QUERY=<name>] [JK_E2E_GRAPHMEM_EDIT=<rel path>] go test -tags bench ./e2e -run TestBenchGraphMemory -v -timeout 30m
 //
 // A jk checkout is copied and its manifests rewritten to jkd's format, as TestSelfHostJavaTree does.
+// Any other project (dir:, a TypeScript one for its anchors) is copied as it is, without .git,
+// target and node_modules; it needs JK_E2E_GRAPHMEM_QUERY and JK_E2E_GRAPHMEM_EDIT.
 func TestBenchGraphMemory(t *testing.T) {
 	which := os.Getenv("JK_E2E_GRAPHMEM")
 	if which == "" {
@@ -26,7 +28,13 @@ func TestBenchGraphMemory(t *testing.T) {
 	}
 	e := newEnv(t)
 	var dir, q, edit string
-	if which == "repo" {
+	if src, ok := strings.CutPrefix(which, "dir:"); ok {
+		dir = filepath.Join(t.TempDir(), filepath.Base(src))
+		copySource(t, src, dir)
+		if os.Getenv("JK_E2E_GRAPHMEM_QUERY") == "" || os.Getenv("JK_E2E_GRAPHMEM_EDIT") == "" {
+			t.Fatal("dir: needs JK_E2E_GRAPHMEM_QUERY and JK_E2E_GRAPHMEM_EDIT")
+		}
+	} else if which == "repo" {
 		dir, q, edit = copyRepo(t), "Store.PutBytes", "internal/graph/linker.go"
 	} else {
 		dir = filepath.Join(t.TempDir(), "jk")

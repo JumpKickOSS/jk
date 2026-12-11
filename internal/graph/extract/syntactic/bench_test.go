@@ -155,6 +155,16 @@ func BenchmarkExtractJava(b *testing.B) {
 	benchExtract(b, NewJava(Options{}), corpus(b, javaCorpus(), ".java"))
 }
 
+// BenchmarkExtractTS reads a TypeScript project's .ts files, SYNTACTIC_TS_CORPUS (opt-in: a clone
+// of a real project, as docs/design/typescript.md measured ky and nest; skipped without it).
+func BenchmarkExtractTS(b *testing.B) {
+	root := os.Getenv("SYNTACTIC_TS_CORPUS")
+	if root == "" {
+		b.Skip("opt-in: SYNTACTIC_TS_CORPUS=<a TypeScript project>")
+	}
+	benchExtract(b, NewTypeScript(Options{}), corpus(b, root, ".ts"))
+}
+
 func BenchmarkLinkGo(b *testing.B) {
 	benchLink(b, NewGo(Options{GoModules: []GoModule{{Path: "jumpkick.build/jk"}}}), corpus(b, jkdRoot, ".go"))
 }
