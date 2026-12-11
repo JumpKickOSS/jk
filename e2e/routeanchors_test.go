@@ -1,6 +1,10 @@
 package e2e
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,6 +118,120 @@ func TestRouteAnchorsAfterAnEdit(t *testing.T) {
 	if !strings.Contains(text, "env:SHOP_API_URL, now SHOP_API_BASE: ") || !strings.Contains(text, "web/src/orders.ts:2") {
 		t.Errorf("verdict after the variable's rename: %q", text)
 	}
+}
+
+// read pushes the anchors on the lines it returns, with the other side's location, the same on
+// every channel: jk code read (text and -O jsonl), MCP through jk mcp, and MCP straight over the
+// daemon's HTTP endpoint. A range that names none says nothing about anchors.
+func TestReadCarriesAnchorsOnEveryChannel(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "routes")
+	const server = "Anchors on these lines:\n" +
+		"  L12 route:GET /api/orders/{} (defined here): web/src/orders.ts:5 (inferred)\n" +
+		"  L13 route:POST /api/orders (defined here): web/src/orders.ts:10 (inferred)\n" +
+		"  L14 env:API_ADDR: no other place names it"
+	const client = "Anchors on these lines:\n  L2 env:SHOP_API_URL: web/.env:1\n  L5 route:GET /api/orders/{}: api/main.go:12\n"
+	none := func(channel, text string) {
+		t.Helper()
+		if strings.Contains(text, "Anchors on these lines") {
+			t.Errorf("%s: a range without anchors lists some:\n%s", channel, text)
+		}
+	}
+
+	r := e.jk(dir, "code", "read", "api/main.go#line=10,15")
+	if r.code != 0 || !strings.Contains(r.stdout, "15| }\n"+server) {
+		t.Errorf("jk code read:\n%s", r)
+	}
+	r = e.jk(dir, "code", "read", "api/main.go#line=17,19")
+	none("jk code read", r.stdout)
+
+	r = e.jk(dir, "-O", "jsonl", "code", "read", "web/src/orders.ts#line=1,7")
+	var text string
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] == "code-read" {
+			text, _ = ev["text"].(string)
+		}
+	}
+	if !strings.Contains(text, client) || strings.Contains(text, "L10 ") {
+		t.Errorf("-O jsonl code-read text:\n%s", r)
+	}
+
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	text, _ = c.tool("read", map[string]any{"address": "main"})
+	if !strings.Contains(text, "15| }\n"+server) {
+		t.Errorf("MCP read of main():\n%s", text)
+	}
+	text, _ = c.tool("read", map[string]any{"address": "placeOrder"})
+	if !strings.Contains(text, "12| }\nAnchors on these lines:\n  L10 route:POST /api/orders: api/main.go:13\n") {
+		t.Errorf("MCP read of placeOrder:\n%s", text)
+	}
+	text, _ = c.tool("read", map[string]any{"address": "web/src/orders.ts#line=3,4"})
+	none("MCP read", text)
+
+	text = mcpOverHTTP(t, e.httpClient(e.status()), dir, "read", map[string]any{"address": "api/main.go", "view": "content"})
+	if !strings.Contains(text, "19| func createOrder") || !strings.Contains(text, server) {
+		t.Errorf("MCP over HTTP read:\n%s", text)
+	}
+}
+
+// mcpOverHTTP initializes a session on the daemon's /mcp for dir and answers one tool call's text.
+func mcpOverHTTP(t *testing.T, h *httpClient, dir, tool string, args map[string]any) string {
+	t.Helper()
+	session := ""
+	post := func(body map[string]any) map[string]any {
+		b, _ := json.Marshal(body)
+		req, err := http.NewRequest("POST", h.base+"/mcp", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+h.token)
+		req.Header.Set("Jk-Project", dir)
+		if session != "" {
+			req.Header.Set("Mcp-Session-Id", session)
+			req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if id := resp.Header.Get("Mcp-Session-Id"); id != "" {
+			session = id
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode/100 != 2 {
+			t.Fatalf("POST /mcp %v: %d %s", body["method"], resp.StatusCode, raw)
+		}
+		var m map[string]any
+		for _, line := range strings.Split(string(raw), "\n") { // a JSON body, or an SSE stream's data line
+			if line = strings.TrimSpace(strings.TrimPrefix(line, "data:")); strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &m) == nil {
+				break
+			}
+		}
+		return m
+	}
+	post(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-06-18",
+		"capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}}})
+	post(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	m := post(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+	res, _ := m["result"].(map[string]any)
+	content, _ := res["content"].([]any)
+	var sb strings.Builder
+	for _, x := range content {
+		if c, ok := x.(map[string]any); ok && c["type"] == "text" {
+			s, _ := c["text"].(string)
+			sb.WriteString(s)
+		}
+	}
+	if sb.Len() == 0 {
+		t.Fatalf("tools/call %s: %v", tool, m)
+	}
+	return sb.String()
 }
 
 // containsInOrder reports whether s holds each of parts, in order.

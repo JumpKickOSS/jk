@@ -1775,32 +1775,7 @@ func (r AnchorsResult) Text(budget int) string {
 	}
 	lines := []string{fmt.Sprintf("%s: %s, each with the other places that name it:", r.Path, count(len(r.Rows), "anchor"))}
 	for _, row := range r.Rows {
-		id := graph.AnchorKindOf(row.Anchor.ID) + ":" + row.Anchor.Name
-		if row.Anchor.Name == "" {
-			id = row.Anchor.ID
-		}
-		s := fmt.Sprintf("  L%d %s", row.Line, id)
-		if row.Defined {
-			s += " (defined here)"
-		}
-		var places []string
-		seen := map[string]bool{}
-		for _, e := range row.Others {
-			pl := e.File + ":" + strconv.Itoa(e.Span.Line()) + mark(e.Grade)
-			if !seen[pl] {
-				seen[pl] = true
-				places = append(places, pl)
-			}
-		}
-		switch {
-		case len(places) == 0:
-			s += ": no other place names it"
-		case len(places) > 6:
-			s += ": " + strings.Join(places[:6], ", ") + fmt.Sprintf(", +%d more", len(places)-6)
-		default:
-			s += ": " + strings.Join(places, ", ")
-		}
-		lines = append(lines, s)
+		lines = append(lines, "  "+row.text())
 	}
 	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or ask for one anchor's usages.")
 }

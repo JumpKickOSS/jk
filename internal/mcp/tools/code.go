@@ -448,7 +448,7 @@ func readText(v GraphView, address, view string, budget int) string {
 	file := strings.TrimPrefix(address, "file:")
 	if g.Has(graph.FileID(file)) {
 		if from > 0 {
-			lines, err := sourceLines(v.Root, file, from, to)
+			lines, _, err := sourceView(v, file, from, to)
 			if err != nil {
 				return err.Error()
 			}
@@ -456,7 +456,7 @@ func readText(v GraphView, address, view string, budget int) string {
 		}
 		out := query.FileOutline(g, file)
 		if view == "content" {
-			lines, err := sourceLines(v.Root, file, 1, 0)
+			lines, _, err := sourceView(v, file, 1, 0)
 			if err == nil {
 				return graph.CutLines(append([]string{file}, lines...), budget, "Ask for one declaration, or #line=N,M.")
 			}
@@ -470,7 +470,7 @@ func readText(v GraphView, address, view string, budget int) string {
 		if from == 0 && view != "content" {
 			return out
 		}
-		lines, err := sourceLines(v.Root, file, max(from, 1), to)
+		lines, _, err := sourceView(v, file, max(from, 1), to)
 		if err != nil {
 			return out + "\n" + err.Error()
 		}
@@ -558,11 +558,23 @@ func renderNode(v GraphView, n graph.Node, view string) string {
 	if n.File == "" || from == 0 {
 		return headline(n)
 	}
-	lines, err := sourceLines(v.Root, n.File, from, to)
+	lines, last, err := sourceView(v, n.File, from, to)
 	if err != nil {
 		return headline(n) + "\n" + err.Error()
 	}
-	return strings.Join(append([]string{fmt.Sprintf("%s  %s:%d-%d", n.Label(), n.File, from, from+len(lines)-1)}, lines...), "\n")
+	return strings.Join(append([]string{fmt.Sprintf("%s  %s:%d-%d", n.Label(), n.File, from, last)}, lines...), "\n")
+}
+
+// sourceView is lines from..to of a file the graph read, as sourceLines numbers them, then the
+// anchors named on the lines it returns (nothing when they name none), and the last line number
+// it returns. Every view of read that shows a file's lines takes them from here.
+func sourceView(v GraphView, file string, from, to int) ([]string, int, error) {
+	lines, err := sourceLines(v.Root, file, from, to)
+	if err != nil {
+		return nil, 0, err
+	}
+	last := from + len(lines) - 1
+	return append(lines, query.AnchorsOn(v.Graph, file, from, last)...), last, nil
 }
 
 // structure is a declaration's outline as the old engine's structure view gives it: every
