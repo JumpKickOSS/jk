@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -229,8 +230,8 @@ func hostBusy(e *env) bool {
 	return st.Workers != nil && st.Workers.Busy > 0
 }
 
-// interruptWhen runs jk and interrupts it (as ^C does) once ready says so.
-func (e *env) interruptWhen(dir string, ready func() bool, args ...string) result {
+// interruptWhen runs jk and interrupts it (as ^C does) once ready, given jk's stdout so far, says so.
+func (e *env) interruptWhen(dir string, ready func(stdout string) bool, args ...string) result {
 	e.t.Helper()
 	cmd := exec.Command(filepath.Join(bin, exe("jk")), args...)
 	cmd.Dir = dir
@@ -238,7 +239,7 @@ func (e *env) interruptWhen(dir string, ready func() bool, args ...string) resul
 	if err := e.checkEnv(cmd.Env); err != nil {
 		e.t.Fatalf("jk %v: %v", args, err)
 	}
-	var out, errb strings.Builder
+	var out, errb lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	t0 := time.Now()
 	unlock := dieWithTest(cmd)
@@ -256,7 +257,7 @@ func (e *env) interruptWhen(dir string, ready func() bool, args ...string) resul
 			e.t.Fatalf("jk %v ended before it was interrupted: %v\n%s%s", args, err, out.String(), errb.String())
 		case <-time.After(50 * time.Millisecond):
 		}
-		if ready() {
+		if ready(out.String()) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -277,6 +278,24 @@ func (e *env) interruptWhen(dir string, ready func() bool, args ...string) resul
 		r.code = ee.ExitCode()
 	}
 	return r
+}
+
+// lockedBuffer is a buffer a process writes while a test reads it.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func waitFor(t *testing.T, d time.Duration, what string, ok func() bool, why ...func() string) {
@@ -365,13 +384,16 @@ func TestNodeTSHostCancelledCheckKeepsTheHost(t *testing.T) {
 		t.Fatalf("build: %s", r)
 	}
 	writeTSModules(t, dir, 300, true)
-	r := e.interruptWhen(dir, func() bool {
-		if !hostBusy(e) {
-			return false
+	// Once the host reports the check's progress: a busy worker alone can still be sending the
+	// check (a loaded runner took more than a second), and an interrupt then cancels nothing there.
+	r := e.interruptWhen(dir, func(stdout string) bool {
+		for _, ev := range strings.Split(stdout, "\n") {
+			if strings.Contains(ev, `"type":"step-progress"`) && strings.Contains(ev, `"step":"node:check"`) {
+				return true
+			}
 		}
-		time.Sleep(time.Second) // into the check's files
-		return true
-	}, "build")
+		return false
+	}, "build", "-O", "jsonl")
 	if r.code == 0 {
 		t.Fatalf("the interrupted build passed: %s", r)
 	}
