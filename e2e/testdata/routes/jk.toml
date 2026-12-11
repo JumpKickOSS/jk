@@ -1,0 +1,5 @@
+name = "routes"
+version = "0.1.0"
+
+[workspace]
+members = ["api", "web"]
