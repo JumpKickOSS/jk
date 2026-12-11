@@ -455,7 +455,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides {
 				continue
 			}
-			if e.Grade == graph.Bound || exactFile(g, e.File) {
+			if e.Grade == graph.Bound {
 				if err := edit(e.File, e.Span, false); err != nil {
 					return err
 				}
@@ -466,7 +466,10 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				continue
 			}
 			done[k] = true
-			if built(e.File) {
+			// A use the compiler did not bind is matched by name wherever it is: in a file with
+			// exact facts (a string key, a dynamic call) a candidate, never an edit, and the
+			// proof does not count it.
+			if !exactFile(g, e.File) && built(e.File) {
 				blind = append(blind, e.File)
 				continue
 			}

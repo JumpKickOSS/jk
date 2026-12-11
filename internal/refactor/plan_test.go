@@ -180,6 +180,37 @@ func TestPlanMethodFamily(t *testing.T) {
 	}
 }
 
+// A use in a file with exact facts that the compiler did not bind (a string key, a dynamic call,
+// the new name a re-export gives) is a candidate whose text spells the name, never an edit, and
+// the proof does not expect it; one that spells another name is neither.
+func TestPlanUnboundUsesInAnExactFileAreCandidates(t *testing.T) {
+	const keySrc = "package p\nclass Keys {\n  int k(Sq s) { return s[\"area\"] + s.size(); }\n}\n"
+	tr, _ := shapes(t)
+	f := tr.file("p/Keys.x", keySrc, graph.Exact)
+	f.Decls = []graph.Decl{{Symbol: "lang . . . p/Keys#", Kind: graph.KindType, Name: "Keys", Span: span(keySrc, 2, "Keys", 0)}}
+	f.Refs = []graph.Ref{
+		{From: "lang . . . p/Keys#", To: sSqArea, Rel: graph.RelCall, Span: span(keySrc, 3, "area", 0), Grade: graph.Inferred},
+		{From: "lang . . . p/Keys#", To: sSqArea, Rel: graph.RelCall, Span: span(keySrc, 3, "size", 0), Grade: graph.Inferred},
+	}
+	p, err := planRename(tr.graph(), tr.root, langRules, "Sq.area", "surface", func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range editLines(p) {
+		if strings.HasPrefix(e, "p/Keys.x") {
+			t.Errorf("an unbound use was edited: %s", e)
+		}
+	}
+	if len(p.Candidates) != 1 || p.Candidates[0].Path != "p/Keys.x" || p.Candidates[0].Span != span(keySrc, 3, "area", 0) {
+		t.Errorf("candidates %+v, want the string key alone", p.Candidates)
+	}
+	for _, s := range p.expect[sSqArea] {
+		if s.path == "p/Keys.x" {
+			t.Errorf("the proof expects an unbound use: %v", p.expect[sSqArea])
+		}
+	}
+}
+
 // theFieldItsAccessorsAndEveryBoundUseAreRenamed; a constructor call spelled this(…) stays.
 func TestPlanFieldWithAccessors(t *testing.T) {
 	tr, g := shapes(t)
@@ -414,5 +445,34 @@ func TestBuiltMembersLeavesOutFilesNoBuildCompiles(t *testing.T) {
 	v = graphsvc.View{Graph: g.WithNoBuild(map[string]bool{"p/src/guard/Rules.x": true}), Members: v.Members}
 	if built := builtMembers(v); built("p/src/guard/Rules.x") || !built("p/UseTest.x") {
 		t.Errorf("a file no build compiles: built %v; a built member's file: built %v", built("p/src/guard/Rules.x"), built("p/UseTest.x"))
+	}
+}
+
+// The proof refuses an edited file the compiler reads whole before the edit and not after it; a
+// file that was not read whole before, or that was not edited, does not count.
+func TestCheckedClean(t *testing.T) {
+	graphOf := func(partial ...string) *graph.Graph {
+		tr := &tree{t: t, root: t.TempDir()}
+		for _, p := range []string{"a.x", "b.x"} {
+			f := tr.file(p, "x\n", graph.Exact)
+			f.Files[0].Partial = slices.Contains(partial, p)
+		}
+		return tr.graph()
+	}
+	for _, c := range []struct {
+		name          string
+		before, after []string
+		touched       []string
+		ok            bool
+	}{
+		{"clean before and after", nil, nil, []string{"a.x"}, true},
+		{"an edited file now has problems", nil, []string{"a.x"}, []string{"a.x"}, false},
+		{"it had them before", []string{"a.x"}, []string{"a.x"}, []string{"a.x"}, true},
+		{"a file not edited", nil, []string{"b.x"}, []string{"a.x"}, true},
+	} {
+		ok, why := checkedClean(graphOf(c.before...), graphOf(c.after...), c.touched)
+		if ok != c.ok || (!ok && !strings.Contains(why, "a.x")) {
+			t.Errorf("%s: %v %q", c.name, ok, why)
+		}
 	}
 }

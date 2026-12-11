@@ -473,6 +473,12 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
 - *The skipped directory.* `node_modules` is named in the pack's `graph.skipDirs`: no member's own
   sources are there.
 
+*Rename* (`docs/design/refactoring.md`): `jk code rename` and MCP `rename` plan from these facts
+and keep the edit only once the build's type-check of the edited tree on the host passes; a
+member with no type-check step is proven by the facts after the edit (no edited file newly
+reported). An aliased import or re-export keeps its own name (`export { total as sum }` becomes
+`export { sumAreas as sum }`), as tsserver's rename does by default.
+
 Not built: facts of a project with references (JK-BEDVM), acquired `@types` and the runtime origin
 question (step 6), the extraction of a config-less member through an inferred program.
 

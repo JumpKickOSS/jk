@@ -79,6 +79,9 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 		return "", err
 	}
 	proven, why := p.prove(after.Graph)
+	if proven {
+		proven, why = checkedClean(v.Graph, after.Graph, touched)
+	}
 	if !proven {
 		if uerr := u.undo(); uerr != nil {
 			return "", fmt.Errorf("refactor: the proof failed (%s), and undoing it failed: %w", why, uerr)
@@ -230,6 +233,20 @@ func (p *Plan) prove(g *graph.Graph) (bool, string) {
 			if got := len(exactSites(g, now)); got != n && !slices.ContainsFunc(p.Renames, func(r Rename) bool { return r.Old == old }) {
 				return false, fmt.Sprintf("%s had %d uses and has %d", label(now), n, got)
 			}
+		}
+	}
+	return true, ""
+}
+
+// checkedClean is the proof's second half where a member's build runs no check of its own (a
+// package with no type-check step): every edited file the compiler read whole before the edit it
+// still reads whole, so the facts after it report no problem the edit made.
+func checkedClean(before, after *graph.Graph, touched []string) (bool, string) {
+	for _, p := range touched {
+		was, ok := before.Node(graph.FileID(p))
+		now, ok2 := after.Node(graph.FileID(p))
+		if ok && ok2 && !was.Partial && now.Partial {
+			return false, "the compiler reports problems in " + p + ", which it did not before the edit"
 		}
 	}
 	return true, ""

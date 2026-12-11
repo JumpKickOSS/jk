@@ -2470,7 +2470,10 @@ Not done:
   renames, type moves, text and prose candidates, the guard run, an instance move, extract
   interface (a static move and pull up since branch `rest`). Beside the Java-only jk's rename on the same tree (wave A integrated): 53.0 s against
   36.6 s for `sha256Hex` (jkd's proven, the old one's left a fixture use behind), 6.2 s against
-  37.3 s for a private overload.
+  37.3 s for a private overload. TypeScript and JavaScript since branch `tk-ts-exact` (JK-QT4XD,
+  `TestNodeTSRename`): proven by the host's type-check of the edited tree, or, for a member with
+  none, by the facts after it reporting no new problem in an edited file; a use the compiler did not
+  bind is a candidate in any file, never an edit.
 
 **The daemon's robustness** (review C9–C15, branch `fix-daemon`; `e2e/BENCH.md`, "A daemon that
 survives crashes"). Done, each with a test that failed before:

@@ -23,6 +23,17 @@ from the design below:
   compiles (guard sources, templates) is a candidate. Text candidates (`RenameText`), prose
   (`RenameMentions`), package renames and type moves are not built and are refused with that said.
 - `check` runs the edited members' tests; there is no guard run.
+- A use the compiler did not bind (graded `inferred` or `ambiguous`) is a candidate even in a file
+  with exact facts (a TypeScript string key, the new name a re-export gives, a dynamic Groovy call),
+  never an edit, and the proof does not expect it (branch `tk-ts-exact`).
+- TypeScript and JavaScript (branch `tk-ts-exact`, JK-QT4XD): the same engine on the TypeScript
+  host's exact facts (`docs/design/typescript.md` section 8). The build after the edit runs the
+  member's type-check on the host when it has one; where it has none, the proof also refuses an
+  edited file the compiler read whole before the edit and reports problems in after it.
+  `TestNodeTSRename`: an export through its re-exports, a namespace import and a JavaScript
+  consumer (the importer's own names, a shadowing local and a string key stay); an interface
+  method with its implementation (MCP); a default export; a property read by a string key, refused
+  by the check until `also` takes the key; the same refused by the facts with no type-check step.
 - Move, pull up and extract interface are not built (the tools answer that they are not
   available, with the uses to edit by hand).
 

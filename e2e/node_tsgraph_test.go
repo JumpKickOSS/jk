@@ -60,6 +60,14 @@ export function shadow(): number {
   return total;
 }
 `,
+	"src/keys.ts": `export interface Counter {
+  count: number;
+}
+
+export function read(c: Counter): number {
+  return c.count + c["count"];
+}
+`,
 	"src/legacy.js": `import { total } from "./shapes.js";
 
 export function legacy(list) {
@@ -139,4 +147,131 @@ func TestNodeTSGraphExact(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "src/shapes.total()  src/shapes.ts:14") {
 		t.Errorf("the environment anchor is not held by the exact declaration: %s", r)
 	}
+}
+
+// checksOf is how many checks jkd's log has of the workspace named ws.
+func checksOf(checks []tsHostCheck, ws string) int {
+	n := 0
+	for _, c := range checks {
+		if c.workspace == ws {
+			n++
+		}
+	}
+	return n
+}
+
+// jk code rename and MCP rename on a TypeScript package, edits from the host's exact facts, kept
+// only once the host's check of the edited tree passes and the graph after it has the new name at
+// every planned site: the cases of the old engine's rename tests that TypeScript has.
+func TestNodeTSRename(t *testing.T) {
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	built := func(t *testing.T, name string) string {
+		t.Helper()
+		dir := tsGraphProject(t, seed, name)
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		e.tsHostLogWith(1)
+		return dir
+	}
+	src := func(t *testing.T, dir, p string) string {
+		t.Helper()
+		return read(t, filepath.Join(dir, filepath.FromSlash(p)))
+	}
+	has := func(t *testing.T, dir, p string, want, not []string) {
+		t.Helper()
+		s := src(t, dir, p)
+		for _, w := range want {
+			if !strings.Contains(s, w) {
+				t.Errorf("%s lacks %q:\n%s", p, w, s)
+			}
+		}
+		for _, w := range not {
+			if strings.Contains(s, w) {
+				t.Errorf("%s still has %q:\n%s", p, w, s)
+			}
+		}
+	}
+
+	t.Run("an export through its re-exports, a namespace, a JavaScript consumer; the shadowing local and the string key stay", func(t *testing.T) {
+		dir := built(t, "exported")
+		_, before := e.tsHostLog()
+		r := e.jk(dir, "code", "rename", "src/shapes.total", "sumAreas", "--no-check")
+		if r.code != 0 || !strings.Contains(r.stdout, "Renamed src/shapes.total to sumAreas: 8 edits in 4 files") || !strings.Contains(r.stdout, "Checked by JumpKick") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		// The rename's build checked the edited tree on the host.
+		if _, after := e.tsHostLogWith(len(before) + 1); checksOf(after, "exported") != checksOf(before, "exported")+1 {
+			t.Errorf("the host checked the edited tree %d times", checksOf(after, "exported")-checksOf(before, "exported"))
+		}
+		has(t, dir, "src/shapes.ts", []string{"export function sumAreas(shapes: Shape[])"}, []string{"total"})
+		has(t, dir, "src/index.ts", []string{`export { sumAreas, Square } from "./shapes.js";`, `export { sumAreas as sum } from "./shapes.js";`}, nil)
+		has(t, dir, "src/use.ts", []string{
+			`import show, { Square, sumAreas } from "./shapes.js";`,
+			`import { sum } from "./index.js";`,
+			"shapes.sumAreas([new Square(2)]) + sum([])",
+			"sumAreas([]) + all",
+			`const table: Record<string, number> = { total: 1 };`, `table["total"]`,
+			"const total = 5;\n  return total;",
+		}, nil)
+		has(t, dir, "src/legacy.js", []string{`import { sumAreas } from "./shapes.js";`, "return sumAreas(list);"}, []string{"total"})
+	})
+
+	t.Run("a method through an interface, its implementation and the calls through it, over MCP", func(t *testing.T) {
+		dir := built(t, "iface")
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		out, isErr := c.tool("rename", map[string]any{"address": "Shape.area", "to": "surface", "dir": dir, "check": false})
+		if isErr || !strings.Contains(out, "Renamed Shape.area to surface: 4 edits in 1 file") || !strings.Contains(out, "surface (override)") || !strings.Contains(out, "Checked by JumpKick") {
+			t.Fatalf("rename: %v\n%s", isErr, out)
+		}
+		has(t, dir, "src/shapes.ts", []string{"  surface(): number;", "  surface(): number {", "sum += s.surface();", `"area " + s.surface()`}, []string{"area()"})
+	})
+
+	t.Run("a default export: the importer's own name stays", func(t *testing.T) {
+		dir := built(t, "default")
+		r := e.jk(dir, "code", "rename", "describe", "explain", "--no-check")
+		if r.code != 0 || !strings.Contains(r.stdout, "Renamed describe to explain") {
+			t.Fatalf("rename: %s", r)
+		}
+		has(t, dir, "src/shapes.ts", []string{"export default function explain(s: Shape)"}, []string{"describe"})
+		has(t, dir, "src/use.ts", []string{`import show, {`, "return show(new shapes.Square(3))"}, nil)
+	})
+
+	t.Run("a property read by a string key: the key is a candidate, and the check refuses the rename without it", func(t *testing.T) {
+		dir := built(t, "keyed")
+		keys := src(t, dir, "src/keys.ts")
+		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "src/keys.ts:6") {
+			t.Fatalf("rename without the key: %s", r)
+		}
+		if got := src(t, dir, "src/keys.ts"); got != keys {
+			t.Errorf("keys.ts was not restored:\n%s", got)
+		}
+		r = e.jk(dir, "code", "rename", "Counter.count", "amount", "--also", "all", "--no-check")
+		if r.code != 0 || !strings.Contains(r.stdout, "Checked by JumpKick") {
+			t.Fatalf("rename with the key: %s", r)
+		}
+		has(t, dir, "src/keys.ts", []string{"  amount: number;", `return c.amount + c["amount"];`}, []string{"count"})
+	})
+
+	t.Run("with no type-check step, the facts after the edit are the check", func(t *testing.T) {
+		dir := tsGraphProject(t, seed, "unchecked")
+		pj := filepath.Join(dir, "package.json")
+		writeFile(t, pj, strings.Replace(read(t, pj), `"scripts": { "typecheck": "tsc --noEmit" },`, "", 1))
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		keys := src(t, dir, "src/keys.ts")
+		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "the compiler reports problems in src/keys.ts") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		if got := src(t, dir, "src/keys.ts"); got != keys {
+			t.Errorf("keys.ts was not restored:\n%s", got)
+		}
+	})
 }
