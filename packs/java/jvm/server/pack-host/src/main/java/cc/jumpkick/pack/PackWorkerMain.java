@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.AssemblyPackager;
-import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.compile.JarPackager;
 import cc.jumpkick.compile.PackagedTree;
@@ -21,6 +20,7 @@ import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.java.compiler.JavaCompileJob;
 import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.jsonl.MiniJson;
@@ -426,7 +426,15 @@ public final class PackWorkerMain {
                 JavaCompileJob job = producerAnalyses(
                         x,
                         new JavaCompileJob(
-                                sources, classpath, work, workdir, generated, release, args, processorPath, ZINC_PHASES));
+                                sources,
+                                classpath,
+                                work,
+                                workdir,
+                                generated,
+                                release,
+                                args,
+                                processorPath,
+                                ZINC_PHASES));
                 ZincJavaCompiler.Result r = scala.isEmpty()
                         ? ZincJavaCompiler.compileResident(job)
                         : ZincJavaCompiler.compileResidentMixed(
@@ -438,7 +446,15 @@ public final class PackWorkerMain {
                                         ? null
                                         : Path.of(J.strs(scala, "library").getFirst()),
                                 Path.of(J.str(scala, "compiler", "")));
-                PhaseTrace.mark("pack/compile-zinc", phase, "at", at, "compiled", r.compiledSources().size(), "of", sources.size());
+                PhaseTrace.mark(
+                        "pack/compile-zinc",
+                        phase,
+                        "at",
+                        at,
+                        "compiled",
+                        r.compiledSources().size(),
+                        "of",
+                        sources.size());
                 phase = PhaseTrace.start();
                 if (facts != null && r.success()) facts.passed(sources);
                 for (ZincJavaCompiler.Diag d : r.diagnostics()) {
