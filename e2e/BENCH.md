@@ -10972,6 +10972,7 @@ round 1 at `44928fb1`, rounds 2 and 3 at `f5b2e343`; each run at load under 2 to
 | tests-exact jkd peak | 216 / 227 / 224 MiB | 237 / 217 / 217 MiB | 400 |
 | tests-exact over 200 MiB | 0.8 / 1.8 / 1.2 s | 1.4 / 1.0 / 1.2 s | 15 |
 | tests-exact idle | 106 / 114 / 116 MiB | 109 / 110 / 112 MiB | 150 |
+| tests-exact tree peak (pack host and jkd) | 1,779 / 2,142 / 2,116 MiB | 2,038 / 2,170 / 2,353 MiB | 3,290 |
 | rename wall | 26.9 / 27.8 / 32.6 s | 26.7 / 28.0 / 31.1 s | |
 | rename jkd peak | 252 / 261 / 252 MiB | 264 / 244 / 274 MiB | 350 |
 | rename idle | 114 / 118 / 120 MiB | 114 / 116 / 131 MiB | 150 |
@@ -10979,4 +10980,8 @@ round 1 at `44928fb1`, rounds 2 and 3 at `f5b2e343`; each run at load under 2 to
 | self-host graph idle | 101 / 106 / 105 MiB | 105 / 108 / 112 MiB | 150 |
 | self-host body / ABI edit wall | 1.49, 9.59 / 1.32, 10.26 / 1.33, 9.47 s | 1.66, 10.35 / 1.32, 10.65 / 1.32, 9.31 s | |
 
-Level within the runs' spread; every row inside its limit.
+Level within the runs' spread; every row inside its limit. The tests-exact tree peak (the
+budget row added on main meanwhile, read from the same logs) runs 100-240 MiB higher on the
+branch in each round; it is the pack host's heap, jkd's own peak level, and all six readings are
+inside 3,290 MiB. Count 0 holds no graph between answers, yet jkd's steady RSS at N=10 is 727 MiB:
+the same heap headroom and per-workspace state outside the graph service as above.
