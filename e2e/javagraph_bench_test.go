@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -461,7 +462,9 @@ func testCompilingColdBuild(t *testing.T, src string) {
 // TestJavaRenameOnTree renames a method used across jk's tree through jkd's MCP rename tool and
 // logs what it did and cost: after a cold build -S, Hashing.sha256Hex(Path) (about 260 files use
 // it) to sha256HexOf. Opt-in: JK_E2E_RENAMEBENCH=1 (the tree as for TestSelfHostJavaTree); run it
-// under the self-host lock.
+// under the self-host lock. JK_E2E_RENAME_LOG=<file> keeps jkd's log, JK_E2E_RENAME_PHASES=<file>
+// its phases (JK_PHASES), JK_E2E_RENAME_DIFF=<dir> each rename's edits, JK_E2E_RENAME_DETAILS=<dir>
+// every build's details transcript.
 func TestJavaRenameOnTree(t *testing.T) {
 	if os.Getenv("JK_E2E_RENAMEBENCH") != "1" {
 		t.Skip("measurement: set JK_E2E_RENAMEBENCH=1")
@@ -549,6 +552,16 @@ func TestJavaRenameOnTree(t *testing.T) {
 		t.Errorf("the tree does not build after the renames: %s", errorLines(r.stdout+r.stderr))
 	}
 	graphMemGate(t, recorded)
+	if dir := os.Getenv("JK_E2E_RENAME_DETAILS"); dir != "" { // every build's transcript: what each action compiled
+		_ = os.MkdirAll(dir, 0o755)
+		for b := 1; b <= 20; b++ {
+			r := e.jk(tree, "-O", "jsonl", "details", "-b", strconv.Itoa(b), "-n", "100000", "-t", "*")
+			if r.code != 0 {
+				break
+			}
+			_ = os.WriteFile(filepath.Join(dir, "build-"+strconv.Itoa(b)+".jsonl"), []byte(r.stdout), 0o644)
+		}
+	}
 	stopAndWait(t, e)
 	if out := os.Getenv("JK_E2E_RENAME_LOG"); out != "" { // jkd's log, for what each rename built
 		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
