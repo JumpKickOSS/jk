@@ -109,7 +109,9 @@ built=1
 if want units; then
   pkgs=()
   for p in "${units[@]}"; do pkgs+=("./$p"); done
-  go test -c -ldflags='-s -w' -o "$work/unit-bin/" "${pkgs[@]}" || built=0
+  # The pointer checks of a race build, which need no C compiler: the hosted runner's race tests
+  # are otherwise the first to see a pointer the runtime refuses.
+  go test -c -gcflags=all=-d=checkptr -ldflags='-s -w' -o "$work/unit-bin/" "${pkgs[@]}" || built=0
   for p in "${units[@]}"; do
     exe="$work/unit-bin/$(basename "$p").test.exe"
     [ -f "$exe" ] && mv "$exe" "$stage/tree/$p/"

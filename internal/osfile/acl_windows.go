@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -188,9 +190,12 @@ func ElevatedOnly(f *os.File) error {
 			if windows.GetAce(sacl, i, &ace) != nil || ace.Header.AceType != aceMandatoryLabel {
 				continue
 			}
+			// The level is read from the SID's text (S-1-16-<level>): the calls that return a
+			// pointer into a SID fail the race build's pointer checks.
 			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-			if sid.IdentifierAuthority() == windows.SECURITY_MANDATORY_LABEL_AUTHORITY && sid.SubAuthorityCount() == 1 &&
-				sid.SubAuthority(0) >= mandatoryHighRID && uint32(ace.Mask)&mandatoryNoReadUp != 0 {
+			level, isLabel := strings.CutPrefix(sid.String(), mandatoryLabelPrefix)
+			rid, err := strconv.ParseUint(level, 10, 32)
+			if isLabel && err == nil && rid >= mandatoryHighRID && uint32(ace.Mask)&mandatoryNoReadUp != 0 {
 				return nil
 			}
 		}
@@ -202,6 +207,8 @@ const (
 	aceMandatoryLabel = 0x11   // SYSTEM_MANDATORY_LABEL_ACE_TYPE
 	mandatoryNoReadUp = 0x2    // SYSTEM_MANDATORY_LABEL_NO_READ_UP
 	mandatoryHighRID  = 0x3000 // SECURITY_MANDATORY_HIGH_RID
+
+	mandatoryLabelPrefix = "S-1-16-" // SECURITY_MANDATORY_LABEL_AUTHORITY, one sub-authority
 )
 
 // DeElevatedToken returns a primary token for this user without elevation when this process runs
