@@ -10930,17 +10930,21 @@ jkd's log.
 | 2 | budget 50% | 86 / 178 / 456 ms | 0 | 440 / 294 MiB | 170 MiB | 1,223 MiB | 1.8 / 11.0 s |
 | 2 | budget 25% | 84 / 92 / 418 ms | 0 | 397 / 295 MiB | 166 MiB | 720 MiB (1 wait) | 1.9 / 14.1 s |
 | 5 | count 2 (main) | 122 / 513 / 719 ms | 132 (every answer) | 443 / 284 MiB | 264 MiB | 1,946 MiB | 5.0 / 26.7 s |
-| 5 | count 2 | 533 / 561 / 820 ms* | 72 (every answer) | 496 / 396 MiB | 273 MiB | 2,575 MiB | 2.8 / 30.2 s |
+| 5 | count 2 | 136 / 533 / 878 ms | 128 (every answer) | 480 / 290 MiB | 263 MiB | 2,439 MiB | 2.8 / 27.7 s |
+| 5 | count 0 (per request) | 112 / 487 / 728 ms | 136 (every answer) | 497 / 444 MiB | 266 MiB | 1,355 MiB (4 waits) | 2.7 / 25.1 s |
 | 5 | budget 50% | 83 / 209 / 521 ms | 0 | 750 / 555 MiB | 270 MiB | 1,319 MiB (5 waits) | 2.7 / 25.1 s |
 | 5 | budget 25% | 82 / 204 / 464 ms | 0 | 707 / 548 MiB | 274 MiB | 866 MiB (8 waits) | 5.2 / 31.5 s |
 | 10 | count 2 (main) | 139 / 708 / 784 ms | 113 (every answer) | 735 / 455 MiB | 436 MiB | 3,103 MiB | 25.4 / 61.3 s |
-| 10 | count 2 | 574 / 773 / 1,427 ms* | 66 (every answer) | 708 / 619 MiB | 427 MiB | 4,553 MiB | 4.8 / 63.1 s |
+| 10 | count 2 | 125 / 605 / 638 ms | 120 (every answer) | 686 / 454 MiB | 435 MiB | 4,369 MiB | 5.7 / 62.7 s |
+| 10 | count 0 (per request) | 118 / 522 / 625 ms | 125 (every answer) | 805 / 727 MiB | 442 MiB | 1,660 MiB (15 waits) | 7.5 / 45.2 s |
 | 10 | budget 50% | 87 / 240 / 662 ms | 2 | 1,092 / 889 MiB | 457 MiB | 1,611 MiB (16 waits) | 6.5 / 44.2 s |
 | 10 | budget 25% | 87 / 210 / 713 ms | 2 | 1,138 / 903 MiB | 466 MiB | 1,200 MiB (19 waits) | 11.1 / 65.9 s |
 
-\* A defect the bench found: the first cut cleared the walk's caches (sniff results, the
-no-build files, report lines) on an unload, so every reload read the files again. Kept, N=5
-count 2 answers at 123 / 519 / 725 ms over 132 reloads, as main did (`a00688d9`).
+The count rows other than main's are the final code (`a00688d9`); count 0 runs under the default
+budget, each graph unloaded when its answer returned ("unloads answered" in the log). A defect
+the bench found on the way: the first cut cleared the walk's caches (sniff results, the no-build
+files, report lines) on an unload, so every reload read the files again (N=5 count 2: 533 ms at
+p50); kept, it answers as main did.
 
 **The default share is half the daemon's limit.** The budget never bound the round-robin (ten
 graphs tally 181 MiB), so answers stay at 83-87 ms p50 at every N with no reloads, where count 2
@@ -10961,18 +10965,18 @@ that an unload does not free (to file: the Go pack keeps each workspace's member
 graph leaves). The budget bounds what unloading can give back, not jkd's RSS.
 
 **Single workspace, alternated with main** (main at `4a26bf1d` against the branch;
-round 1 at `44928fb1`, round 2 at `f5b2e343`; each run at load under 2 to start):
+round 1 at `44928fb1`, rounds 2 and 3 at `f5b2e343`; each run at load under 2 to start):
 
-| bench | main r1 / r2 | branch r1 / r2 | limit |
+| bench | main r1 / r2 / r3 | branch r1 / r2 / r3 | limit |
 |---|---|---|---|
-| tests-exact jkd peak | 216 / 227 MiB | 237 / 217 MiB | 400 |
-| tests-exact over 200 MiB | 0.8 / 1.8 s | 1.4 / 1.0 s | 15 |
-| tests-exact idle | 106 / 114 MiB | 109 / 110 MiB | 150 |
-| rename wall | 26.9 / 27.8 s | 26.7 / 28.0 s | |
-| rename jkd peak | 252 / 261 MiB | 264 / 244 MiB | 350 |
-| rename idle | 114 / 118 MiB | 114 / 116 MiB | 150 |
-| self-host graph jkd peak | 221 / 222 MiB | 221 / 214 MiB | 300 |
-| self-host graph idle | 101 / 106 MiB | 105 / 108 MiB | 150 |
-| self-host body / ABI edit wall | 1.49, 9.59 / 1.32, 10.26 s | 1.66, 10.35 / 1.32, 10.65 s | |
+| tests-exact jkd peak | 216 / 227 / 224 MiB | 237 / 217 / 217 MiB | 400 |
+| tests-exact over 200 MiB | 0.8 / 1.8 / 1.2 s | 1.4 / 1.0 / 1.2 s | 15 |
+| tests-exact idle | 106 / 114 / 116 MiB | 109 / 110 / 112 MiB | 150 |
+| rename wall | 26.9 / 27.8 / 32.6 s | 26.7 / 28.0 / 31.1 s | |
+| rename jkd peak | 252 / 261 / 252 MiB | 264 / 244 / 274 MiB | 350 |
+| rename idle | 114 / 118 / 120 MiB | 114 / 116 / 131 MiB | 150 |
+| self-host graph jkd peak | 221 / 222 / 220 MiB | 221 / 214 / 218 MiB | 300 |
+| self-host graph idle | 101 / 106 / 105 MiB | 105 / 108 / 112 MiB | 150 |
+| self-host body / ABI edit wall | 1.49, 9.59 / 1.32, 10.26 / 1.33, 9.47 s | 1.66, 10.35 / 1.32, 10.65 / 1.32, 9.31 s | |
 
 Level within the runs' spread; every row inside its limit.
