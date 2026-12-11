@@ -194,10 +194,9 @@ final class TestThread {
 
     /**
      * Once {@code runner} (the thread that runs the runner's entry) ends, the tests' executor shuts
-     * down, so its idle thread no longer holds the JVM: a JVM whose main ends without {@code
-     * System.exit} (the runner's entry exits; an {@code Error} could end it otherwise) ends as it did
-     * before the thread existed, while a test's own non-daemon threads still hold it, as under the
-     * {@code java} launcher. A hung test is the parent's to end (its idle watch kills the JVM).
+     * down, so its idle thread no longer holds the JVM where nothing exits it (a launcher driven in
+     * a JVM of its own; a test JVM's entry exits, by an {@code Error} too: {@code TestBoot}). A hung
+     * test is the parent's to end (its idle watch kills the JVM).
      */
     static void release(ExecutorService executor, Thread runner) {
         Thread watch = new Thread(

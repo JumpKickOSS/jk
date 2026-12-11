@@ -60,7 +60,8 @@ func TestJavaTestHeapClimbsWithoutItsMark(t *testing.T) {
 
 // memoryTest runs out of Metaspace (MODE meta: classes defined until the JVM's
 // -XX:MaxMetaspaceSize is spent) or of direct buffer memory (MODE direct: 8 MiB past a 1 MiB
-// -XX:MaxDirectMemorySize).
+// -XX:MaxDirectMemorySize). With HOLD held it first starts a thread of its own, not a daemon, that
+// never ends.
 const memoryTest = `package com.example;
 
 import java.util.ArrayList;
@@ -84,6 +85,18 @@ class MemoryTest {
 
     @Test
     void runsOut() throws Exception {
+        if ("HOLD".equals("held")) {
+            Thread holder = new Thread(() -> {
+                while (true) {
+                    try {
+                        Thread.sleep(60_000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            });
+            holder.start();
+        }
         if ("MODE".equals("direct")) {
             held.add(java.nio.ByteBuffer.allocateDirect(8 << 20));
             return;
@@ -102,30 +115,44 @@ class MemoryTest {
 // out of Metaspace (which HotSpot marks as it marks the heap) or of direct buffer memory (thrown by
 // Java code, unmarked) is not run again on a larger heap, which would not cure it: the step fails
 // once, saying what ran out and which flag raises it.
+//
+// A JVM out of Metaspace exits however it is held (JK-8BHA7): its runner's report of the error
+// needs a class it can no longer define, so the runner's thread dies of a BootstrapMethodError
+// instead of exiting the JVM, and a thread of the test's (the held row), or the tests' own, held
+// it until the idle watch took it for hung; in CI one hung until the build's limit cancelled the
+// step. Every row has a 60 s window, so a JVM held open is taken for hung (its threads dumped in
+// the output this test logs) well before that limit.
 func TestJavaTestMemoryAHeapDoesNotCure(t *testing.T) {
 	parallelRows(t)
-	for _, c := range []struct{ mode, flag, said string }{
-		{"meta", "-XX:MaxMetaspaceSize=64m", "ran out of Metaspace (more heap does not cure it"},
-		{"direct", "-XX:MaxDirectMemorySize=1m", "ran out of direct buffer memory (more heap does not cure it"},
+	for _, c := range []struct{ name, mode, hold, flag, said string }{
+		{"meta", "meta", "", "-XX:MaxMetaspaceSize=64m", "ran out of Metaspace (more heap does not cure it"},
+		{"meta held", "meta", "held", "-XX:MaxMetaspaceSize=64m", "ran out of Metaspace (more heap does not cure it"},
+		{"direct", "direct", "", "-XX:MaxDirectMemorySize=1m", "ran out of direct buffer memory (more heap does not cure it"},
 	} {
-		t.Run(c.mode, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			f := setupAlone(t)
 			dir := fixture(t)
-			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\njvm-args = [\""+c.flag+"\"]\n")
-			write(t, filepath.Join(dir, "src/test/java/com/example/MemoryTest.java"), strings.ReplaceAll(memoryTest, "MODE", c.mode))
+			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\nidle-timeout = \"60s\"\njvm-args = [\""+c.flag+"\"]\n")
+			src := strings.NewReplacer("MODE", c.mode, "HOLD", c.hold).Replace(memoryTest)
+			write(t, filepath.Join(dir, "src/test/java/com/example/MemoryTest.java"), src)
 			b := newBuilder(t, f, dir, smallBudget(&memoryBook{}))
 			b.verb = "test"
 			b.request = &protocol.BuildRequest{}
 			did, _ := b.build()
 			ds := b.diagnostics()
+			if did["test"] != "failed" || said(ds, c.said) == 0 || said(ds, "taken for hung") != 0 {
+				for _, o := range b.output() {
+					t.Logf("%s %s: %s", o.Step, o.Stream, o.Line)
+				}
+			}
 			if did["test"] != "failed" {
 				t.Fatalf("a suite that runs out of %s: %v, want test failed; diagnostics %v", c.mode, did, ds)
 			}
 			if said(ds, c.said) == 0 {
-				for _, o := range b.output() {
-					t.Logf("%s %s: %s", o.Step, o.Stream, o.Line)
-				}
 				t.Errorf("the run did not say %q: %v", c.said, ds)
+			}
+			if n := said(ds, "taken for hung"); n != 0 {
+				t.Errorf("a JVM out of %s did not exit; taken for hung: %v", c.mode, ds)
 			}
 			if n := said(ds, "ran out of heap"); n != 0 {
 				t.Errorf("a %s exhaustion climbed the heap ladder %d times: %v", c.mode, n, ds)

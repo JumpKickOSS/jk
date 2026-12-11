@@ -51,7 +51,47 @@ public final class TestBoot {
         MethodHandle entry = MethodHandles.publicLookup()
                 .findStatic(
                         Class.forName(main, true, runner), "main", MethodType.methodType(void.class, String[].class));
+        Thread self = Thread.currentThread();
+        Thread exit = new Thread(() -> exitAfter(self), EXIT);
+        exit.setDaemon(true);
+        exit.start();
         entry.invokeExact(args);
+        returned = true;
+    }
+
+    /** The thread that ends the JVM once the runner's entry died ({@link #exitAfter}). */
+    static final String EXIT = "jk-test-runner-exit";
+
+    /**
+     * The status of a JVM whose runner died: the java launcher's for a main that threw, and jk's
+     * {@code Exit.FAILURE}, which this class, alone on the tests' class path, cannot reach.
+     */
+    private static final int DIED = 1;
+
+    /** Set when the runner's entry returned instead of exiting the JVM or dying. */
+    private static volatile boolean returned;
+
+    /**
+     * Once {@code runner}, the thread of the runner's entry, ended by an error (the JVM has said it
+     * as it says an uncaught one, or HotSpot has, the lines the pack reads a death from), the JVM
+     * exits 1, as it would have had nothing else held it. A test's non-daemon thread, or the tests'
+     * own, would hold it until the parent's idle watch killed it, with the runner gone and nothing
+     * to print: a JVM out of Metaspace has its runner die so (the runner's report of the error needs
+     * a class it can no longer define). This thread and its class are made at boot, while there is
+     * room; exit, else halt.
+     */
+    private static void exitAfter(Thread runner) {
+        try {
+            runner.join();
+        } catch (InterruptedException e) {
+            return;
+        }
+        if (returned) return;
+        try {
+            System.exit(DIED);
+        } finally {
+            Runtime.getRuntime().halt(DIED);
+        }
     }
 
     /**
