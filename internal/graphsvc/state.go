@@ -47,6 +47,10 @@ type fileRec struct {
 	// reads (compiledonly.go) counts as changed since its build, which the fresh-facts step
 	// compiles, rather than as never compiled or left out by the compile.
 	Reported bool `json:"reported,omitempty"`
+	// Mounts are the route mounts its syntactic fragments make, Scopes the router keys their
+	// routes are declared on (mounts.go).
+	Mounts []graph.MountFact `json:"mounts,omitempty"`
+	Scopes []string          `json:"scopes,omitempty"`
 }
 
 // partialRetry is how long a refresh waits before parsing a partially read file again.
@@ -236,7 +240,9 @@ type wsState struct {
 	leftDirs map[string]time.Time
 	linker   *graph.Linker
 	graph    *graph.Graph
-	units    map[string]string // linker unit -> blob, for the loader
+	units    map[string]string          // linker unit -> blob, for the loader
+	mounts   *graph.Mounts              // the files' route mounts (mounts.go), nil until asked
+	scoped   map[string]map[string]bool // router key -> the files with routes on it (mounts.go)
 
 	indexedAt, refreshedAt time.Time
 	indexWall, refreshWall time.Duration
@@ -477,7 +483,7 @@ func (st *wsState) unload(reason string) {
 	st.files = map[string]*fileRec{}
 	st.members = map[string]*memberRec{}
 	st.units = map[string]string{}
-	st.linker, st.graph = nil, nil
+	st.linker, st.graph, st.mounts, st.scoped = nil, nil, nil, nil
 	st.reg, st.regKey = nil, ""
 	st.ahead, st.untold = false, nil
 	clear(st.rawSeen)
@@ -1005,6 +1011,8 @@ func (st *wsState) readOne(reg *graph.Registry, j job) result {
 // replaceSyntactic puts a changed file's new syntactic fragments and drops units it no longer
 // has. Its exact facts stay: read from the old content, the linker leaves them out.
 func (st *wsState) replaceSyntactic(rec *fileRec, r result) {
+	moved := st.noteMounts(rec, r.frags)
+	defer st.relink(moved, rec.Path)
 	keep := map[string]bool{}
 	for _, ref := range r.refs {
 		keep[ref.Unit] = true
@@ -1028,7 +1036,7 @@ func (st *wsState) replaceSyntactic(rec *fileRec, r result) {
 		} else {
 			delete(st.units, ref.Unit)
 		}
-		if err := st.linker.Put(f); err != nil {
+		if err := st.linker.Put(st.mounted(f)); err != nil {
 			st.svc.log.Warn("graph: linking a fragment", "unit", ref.Unit, "err", err)
 		}
 	}
@@ -1072,6 +1080,7 @@ func (st *wsState) removeFile(p string) {
 	if rec == nil {
 		return
 	}
+	defer st.forgetMounts(p, rec)
 	for _, r := range rec.Syn {
 		st.linker.Remove(r.Unit, unitTier(r.Unit))
 		delete(st.units, r.Unit)
@@ -1114,7 +1123,7 @@ func (st *wsState) ensureLinker() []string {
 		f, err := decode(st.svc.blobs, ref.Blob)
 		if err == nil {
 			f.Unit = ref.Unit
-			err = l.Put(f)
+			err = l.Put(st.mounted(f))
 		}
 		if err != nil {
 			delete(st.units, ref.Unit)
@@ -1329,7 +1338,7 @@ func (st *wsState) loadUnit(unit string, tier graph.Tier) (*graph.Fragment, erro
 		return nil, err
 	}
 	f.Unit = unit
-	return f, nil
+	return st.mounted(f), nil
 }
 
 // syncMembers reconciles the members with an exact tier with w: new members, and members whose
