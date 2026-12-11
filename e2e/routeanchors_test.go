@@ -67,18 +67,19 @@ func TestRouteLinksTypeScriptClientToGoServer(t *testing.T) {
 	}
 }
 
-// A route anchor links a TypeScript client to a Java server: the routes fixture's shop/ holds a
-// Spring controller no member builds (a service built elsewhere), so the link comes from the
-// syntactic tier alone, without the Java pack. The class's mapping joins the method's, and each
-// channel carries it: jk code usages in text and -O jsonl, a file's anchors, MCP usages.
-func TestRouteLinksTypeScriptClientToJavaServer(t *testing.T) {
+// A route anchor links a TypeScript client and a Go client to a Java server: the routes
+// fixture's shop/ holds a Spring controller no member builds (a service built elsewhere), so the
+// link comes from the syntactic tier alone, without the Java pack. The class's mapping joins the
+// method's, and each channel carries it: jk code usages in text and -O jsonl, a file's anchors,
+// MCP usages.
+func TestRouteLinksClientsToJavaServer(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "routes")
 	ctl := "shop/src/main/java/shop/CartController.java"
 
 	r := e.jk(dir, "code", "usages", "route:GET /shop/carts/{id}")
-	if r.code != 0 || !strings.Contains(r.stdout, "route:GET /shop/carts/{}: 1 definition, 1 use") ||
-		!containsInOrder(r.stdout, "defined:", "CartController.cart()", ctl+":13", "used:", "web/src/carts.ts:5 (inferred)") {
+	if r.code != 0 || !strings.Contains(r.stdout, "route:GET /shop/carts/{}: 1 definition, 2 uses") ||
+		!containsInOrder(r.stdout, "defined:", "CartController.cart()", ctl+":13", "used:", "api/carts.go:11 (inferred)", "web/src/carts.ts:5 (inferred)") {
 		t.Errorf("jk code usages of the route:\n%s", r)
 	}
 
@@ -105,7 +106,7 @@ func TestRouteLinksTypeScriptClientToJavaServer(t *testing.T) {
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")
 	text, _ := c.tool("usages", map[string]any{"address": "route:GET /shop/carts/{id}"})
-	if !containsInOrder(text, "route:GET /shop/carts/{}: 1 definition, 1 use", ctl+":13", "web/src/carts.ts:5 (inferred)") {
+	if !containsInOrder(text, "route:GET /shop/carts/{}: 1 definition, 2 uses", ctl+":13", "api/carts.go:11 (inferred)", "web/src/carts.ts:5 (inferred)") {
 		t.Errorf("MCP usages of the route:\n%s", text)
 	}
 }
