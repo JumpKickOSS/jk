@@ -18,37 +18,60 @@
 #
 # npm (the one on PATH) runs with a private HOME and cache under the seed's parent (never ~/.npm,
 # ~/.cache or ~/.config), from the npm registry and GitHub. Without the seed the tests that need
-# it skip. Versions are pinned below; the seed is about 200 MB, most of it Bun (100 MB) and pnpm (66 MB).
+# it skip, and fail under CI. Versions are pinned below; the seed is about 200 MB, most of it Bun
+# (100 MB) and pnpm (66 MB). It is the machine's own: Bun and TypeScript 7's native compiler are
+# its OS's and architecture's, so each OS makes its seed (CI caches one per OS and architecture,
+# keyed on this file). On Windows it runs in Git Bash and prints a Windows path.
 set -eu
 seed=${1:?usage: test-seed.sh <seed dir>}
 command -v npm >/dev/null || { echo "test-seed.sh: no npm on PATH" >&2; exit 2; }
 pnpm_v=12.28.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.4.5 vitest_v=5.1.2 typescript_v=7.0.2 typescript6_v=6.0.3
 mkdir -p "$seed"
-seed=$(cd "$seed" && pwd)
+# Git Bash's pwd is /d/a/...: npm and the tests (native Windows programs) are given D:/a/... (-W).
+windows=false exe=""
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) windows=true exe=.exe ;; esac
+if $windows; then seed=$(cd "$seed" && pwd -W); else seed=$(cd "$seed" && pwd); fi
 work=$(dirname "$seed")/node-seed-work.$$
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home"
-export HOME="$work/home" npm_config_cache="$seed/npm-cache" npm_config_update_notifier=false \
+export HOME="$work/home" USERPROFILE="$work/home" npm_config_userconfig="$work/home/.npmrc" \
+    npm_config_cache="$seed/npm-cache" npm_config_update_notifier=false \
     npm_config_fund=false npm_config_audit=false JK_FORGE_CLI=0 XDG_CONFIG_HOME="$work/home/.config" \
     XDG_CACHE_HOME="$work/home/.cache"
 rm -rf "$seed/tools" "$seed/berry" "$seed/bun" "$seed/fixtures" "$seed/npm-cache"
-npm_config_cache="$work/cache" npm install -g --prefix "$seed/tools" "pnpm@$pnpm_v" "yarn@$yarn1_v" >"$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
-npm_config_cache="$work/cache" npm install -g --prefix "$seed/berry" "@yarnpkg/cli-dist@$berry_v" >"$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
+# A global install's commands are in <prefix>/bin, but on Windows in <prefix> itself: there the
+# prefix is <dir>/bin, so the tests find them in <dir>/bin on every OS.
+global() {
+  prefix=$1
+  shift
+  if $windows; then prefix=$prefix/bin; fi
+  npm_config_cache="$work/cache" npm install -g --prefix "$prefix" "$@" >"$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
+}
+global "$seed/tools" "pnpm@$pnpm_v" "yarn@$yarn1_v"
+global "$seed/berry" "@yarnpkg/cli-dist@$berry_v"
 
 case "$(uname -s)-$(uname -m)" in
 Linux-x86_64) bunzip=bun-linux-x64 ;;
 Linux-aarch64) bunzip=bun-linux-aarch64 ;;
 Darwin-arm64) bunzip=bun-darwin-aarch64 ;;
 Darwin-x86_64) bunzip=bun-darwin-x64 ;;
+MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) bunzip=bun-windows-x64 ;;
 *) echo "test-seed.sh: no Bun build for $(uname -s)-$(uname -m)" >&2; exit 2 ;;
 esac
 base=https://github.com/oven-sh/bun/releases/download/bun-v$bun_v
 curl -fsSL -o "$work/$bunzip.zip" "$base/$bunzip.zip"
 curl -fsSL -o "$work/SHASUMS256.txt" "$base/SHASUMS256.txt"
-(cd "$work" && grep " $bunzip.zip\$" SHASUMS256.txt | sha256sum -c - >/dev/null) || { echo "test-seed.sh: $bunzip.zip does not match SHASUMS256.txt" >&2; exit 1; }
-(cd "$work" && unzip -q "$bunzip.zip")
+sum=sha256sum
+command -v sha256sum >/dev/null || sum="shasum -a 256" # macOS before 15
+(cd "$work" && grep " $bunzip.zip\$" SHASUMS256.txt | $sum -c - >/dev/null) || { echo "test-seed.sh: $bunzip.zip does not match SHASUMS256.txt" >&2; exit 1; }
+# Windows' own tar reads a zip where Git Bash has no unzip.
+if command -v unzip >/dev/null; then
+  (cd "$work" && unzip -q "$bunzip.zip")
+else
+  (cd "$work" && tar.exe -xf "$bunzip.zip")
+fi
 mkdir -p "$seed/bun/bin"
-mv "$work/$bunzip/bun" "$seed/bun/bin/bun"
+mv "$work/$bunzip/bun$exe" "$seed/bun/bin/bun$exe"
 
 d="$seed/fixtures/ts"
 mkdir -p "$d"
