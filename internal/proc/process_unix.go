@@ -52,10 +52,33 @@ func (s *sysProc) peak(st *os.ProcessState) int64 {
 	return int64(ru.Maxrss) * 1024 // kilobytes elsewhere
 }
 
+// signalName is the name Exit.Signal gives the signal that ended st, empty when none did.
 func signalName(st *os.ProcessState) string {
 	ws, ok := st.Sys().(syscall.WaitStatus)
 	if !ok || !ws.Signaled() {
 		return ""
 	}
+	if n, ok := signalNames[ws.Signal()]; ok {
+		return n
+	}
 	return ws.Signal().String()
+}
+
+// signalNames are the signals' names on every Unix: Go's differ by OS (SIGABRT is "aborted" on
+// Linux and "abort trap" on macOS), and a pack's outOfMemory names the signals its runtime dies
+// of by these (protocol.OutOfMemory).
+var signalNames = map[syscall.Signal]string{
+	syscall.SIGABRT: "aborted",
+	syscall.SIGBUS:  "bus error",
+	syscall.SIGFPE:  "floating point exception",
+	syscall.SIGHUP:  "hangup",
+	syscall.SIGILL:  "illegal instruction",
+	syscall.SIGINT:  "interrupt",
+	syscall.SIGKILL: "killed",
+	syscall.SIGPIPE: "broken pipe",
+	syscall.SIGQUIT: "quit",
+	syscall.SIGSEGV: "segmentation fault",
+	syscall.SIGTERM: "terminated",
+	syscall.SIGTRAP: "trace/breakpoint trap",
+	syscall.SIGXCPU: "CPU time limit exceeded",
 }
