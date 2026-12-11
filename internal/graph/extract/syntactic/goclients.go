@@ -20,6 +20,11 @@ import (
 // a URL built with url.URL, url.JoinPath or path.Join, a request built in one function and sent
 // in another, other clients (the generated ones of an OpenAPI spec).
 
+// goAnchorPkgs are the import paths a Go file names when it holds a form this package reads as an
+// anchor (Supersedes): the routers (goRouterOf), the clients, and os for the environment.
+var goAnchorPkgs = []string{`"net/http"`, "github.com/gorilla/mux", "github.com/go-chi/chi", "github.com/gin-gonic/gin",
+	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`}
+
 // goClient is an HTTP client package a file imports.
 type goClient uint8
 

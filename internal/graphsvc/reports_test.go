@@ -133,6 +133,35 @@ func writeReport(t *testing.T, path string, files map[string]string) {
 	}
 }
 
+// A file a report covers that names a web framework is parsed all the same: the route its
+// annotation declares is an anchor no compiler reports, and it stands beside the exact facts,
+// defined by the exact tier's method. The file that names none is not parsed.
+func TestReportFactsKeepAnchors(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	// srcB's lines and columns, so the report's spans fit it.
+	web := "package p; import org.springframework.web.bind.annotation.GetMapping;\nclass B { @GetMapping(\"/b\")\n  void go() { new A().run(); }\n}\n"
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", web)
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": web})
+	s := newService(t, state, &reportSource{root: root, report: report, listed: true}, nil)
+	ctx := context.Background()
+	v, err := s.Graph(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := query.Usages(v.Graph, "route:GET /b")
+	if len(r.Targets) != 1 || len(r.Rows) != 1 || r.Rows[0].Holder.ID != jGo || r.Rows[0].Rel != graph.RelDefines {
+		t.Errorf("the route beside the exact facts: targets %d rows %+v", len(r.Targets), r.Rows)
+	}
+	if r := query.Usages(v.Graph, "A.run()"); len(r.Rows) != 1 || r.Rows[0].Holder.ID != jGo {
+		t.Errorf("the exact call: rows %+v", r.Rows)
+	}
+	if st, _ := s.Status(ctx, root); st.Extracted != 1 {
+		t.Errorf("%d files parsed, want 1 (B, which names a web framework)", st.Extracted)
+	}
+}
+
 // Exact facts from a build's report: the files they cover answer exactly and are not parsed; an
 // edit not yet built answers from its syntactic parse and says so; the next report makes it exact
 // again; a report that is gone (a failed compile) leaves the facts that still fit; a later daemon

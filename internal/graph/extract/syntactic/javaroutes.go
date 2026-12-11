@@ -85,6 +85,16 @@ var jWebPkgs = []struct {
 	{"java.net.http", jJdkHTTP},
 }
 
+// javaAnchorPkgs are the packages a Java file names when it holds a form this package reads as an
+// anchor (Supersedes).
+var javaAnchorPkgs = func() []string {
+	out := make([]string, len(jWebPkgs))
+	for i, p := range jWebPkgs {
+		out[i] = p.pkg
+	}
+	return out
+}()
+
 // jWebOf is the framework a qualified name or package belongs to.
 func jWebOf(q string) jWeb {
 	for _, p := range jWebPkgs {

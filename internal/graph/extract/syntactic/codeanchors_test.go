@@ -333,3 +333,27 @@ func TestJavaRouteRequests(t *testing.T) {
 		})
 	}
 }
+
+// A type checker's facts supersede a code file's parse unless it names a package whose forms give
+// anchors no type checker reports; TypeScript and JavaScript are always read.
+func TestSupersedes(t *testing.T) {
+	x := func(p string) graph.Extractor { return extractorFor(t, testOptions, p) }
+	for _, tt := range []struct {
+		path, src string
+		want      bool
+	}{
+		{"src/main/java/p/A.java", "package p;\nclass A { void run() {} }\n", true},
+		{"src/main/java/p/C.java", "package p;\nimport org.springframework.web.bind.annotation.GetMapping;\nclass C {}\n", false},
+		{"src/main/java/p/D.java", "package p;\nimport jakarta.ws.rs.*;\nclass D {}\n", false},
+		{"src/main/java/p/E.java", "package p;\nimport java.net.http.HttpClient;\nclass E {}\n", false},
+		{"p/a.go", "package p\n\nimport \"strings\"\n", true},
+		{"p/b.go", "package p\n\nimport \"net/http\"\n", false},
+		{"p/c.go", "package p\n\nimport (\n\t\"os\"\n)\n", false},
+		{"p/d.go", "package p\n\nimport \"github.com/go-chi/chi/v5\"\n", false},
+		{"web/a.ts", "export const x = 1;\n", false},
+	} {
+		if got := Supersedes(x(tt.path), []byte(tt.src)); got != tt.want {
+			t.Errorf("Supersedes(%s) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}

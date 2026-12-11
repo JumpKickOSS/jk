@@ -201,7 +201,7 @@ func (st *wsState) leftOut(p string) bool {
 		return false
 	}
 	xs := st.reg.For(p)
-	if !slices.ContainsFunc(xs, skipForExact) && !slices.ContainsFunc(xs, isCompiledOnly) {
+	if !slices.ContainsFunc(xs, readsCode) && !slices.ContainsFunc(xs, isCompiledOnly) {
 		return false
 	}
 	d := memberOf(st.ws.Members, p)

@@ -956,7 +956,7 @@ func (st *wsState) readOne(reg *graph.Registry, j job) result {
 	for _, x := range xs {
 		key := graph.CacheKey(x, j.path, r.digest)
 		ref := fragRef{Unit: synUnit(x, j.path), Key: key}
-		if j.exact != "" && j.exact == r.digest && skipForExact(x) {
+		if j.exact != "" && j.exact == r.digest && skipForExact(x, src) {
 			ref.Skipped = true
 			r.refs, r.frags = append(r.refs, ref), append(r.frags, nil)
 			continue

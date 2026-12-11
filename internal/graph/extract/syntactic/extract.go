@@ -1,6 +1,7 @@
 package syntactic
 
 import (
+	"bytes"
 	"runtime"
 	"strings"
 	"sync"
@@ -174,6 +175,35 @@ func ReadsCode(x graph.Extractor) bool {
 	_, ok := x.(*extractor)
 	return ok
 }
+
+// Supersedes reports whether a type checker's facts for a file's content src supersede everything
+// x would read there: x reads code (ReadsCode), and src names none of the packages whose forms
+// give anchors (javaroutes.go's and javaclients.go's frameworks, goroutes.go's and goclients.go's
+// routers and clients, os for the environment), which no type checker reports. A file that
+// compiles names the package of every form it uses, so the test is a byte search. A TypeScript or
+// JavaScript file is never superseded: fetch and process.env need no import.
+func Supersedes(x graph.Extractor, src []byte) bool {
+	e, ok := x.(*extractor)
+	if !ok {
+		return false
+	}
+	var pkgs []string
+	switch e.lang {
+	case langJava:
+		pkgs = javaAnchorPkgs
+	case langGo:
+		pkgs = goAnchorPkgs
+	default:
+		return false
+	}
+	for _, p := range pkgs {
+		if bytes.Contains(src, []byte(p)) {
+			return false
+		}
+	}
+	return true
+}
+
 func (x *extractor) Version() string  { return x.version }
 func (x *extractor) Tier() graph.Tier { return graph.Syntactic }
 

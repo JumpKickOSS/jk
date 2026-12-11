@@ -2284,8 +2284,12 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   functional routes (`path`, `nest`). Declared when the file imports the framework, inferred when
   only the annotation's name says so; a router call only in a file importing its framework. The
   Java pack's exact tier emits no anchors, so nothing is doubled: the syntactic ones stay beside
-  it. A TypeScript client links to a Spring controller with no pack at all
-  (`TestRouteLinksTypeScriptClientToJavaServer`). Not read: Kotlin (no grammar in the syntactic
+  it, defined by the exact tier's method. A file a build report covers is still parsed when it
+  names a package whose forms give anchors (`syntactic.Supersedes`; 81 of the 4,360 files of jk's
+  own Java tree, most for `java.net.http`): before, the report's facts made jkd skip it, and a
+  cold index after a build had no Java routes. Clients link to a Spring controller with no pack
+  at all (`TestRouteLinksClientsToJavaServer`) and to a Java member built with the pack
+  (`TestRouteLinksClientsToJavaMember`). Not read: Kotlin (no grammar in the syntactic
   tier), a path from another file's constant, JAX-RS sub-resources reached through a locator.
 - Go and Java clients (JK-ZZPR1; `goclients.go`, `javaclients.go`), inferred route mentions as
   TypeScript's: net/http's `Get`, `Head`, `Post`, `PostForm` and `NewRequest`, resty's chains through

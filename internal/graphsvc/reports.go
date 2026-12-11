@@ -35,7 +35,9 @@ import (
 // pack's exact unit for the file.
 //
 // A source with such facts for its current content is not parsed by the syntactic extractors
-// that read code (syntactic.ReadsCode): the exact facts supersede everything they would give.
+// that read code (syntactic.ReadsCode) when the exact facts supersede everything they would give
+// (syntactic.Supersedes: it names no package whose forms give anchors, which no type checker
+// reports).
 // When the facts go (the source changed, or a later report no longer covers it), the next
 // refresh parses it. A report that cannot be opened (a failed compile wrote none, the record was
 // evicted) leaves the facts read before in place:
@@ -512,9 +514,13 @@ func (st *wsState) lostExact() {
 	}
 }
 
-// skipForExact reports whether extractor x need not read a file that has exact facts for its
-// content: it reads code, which the exact facts supersede.
-func skipForExact(x graph.Extractor) bool { return syntactic.ReadsCode(x) }
+// skipForExact reports whether extractor x need not read src, a file's content that has exact
+// facts: they supersede everything x would read there (syntactic.Supersedes; not the anchors a
+// file's framework forms give).
+func skipForExact(x graph.Extractor, src []byte) bool { return syntactic.Supersedes(x, src) }
+
+// readsCode reports whether x reads source code: a file it reads is one a pack's compile reports.
+func readsCode(x graph.Extractor) bool { return syntactic.ReadsCode(x) }
 
 // reportMembers are the member directories some report covers: they have an exact tier.
 func (st *wsState) reportMembers() map[string]bool {
@@ -564,7 +570,7 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 		if !built[d] && !empty[d] || st.reg == nil || st.noBuild(p) {
 			continue // no build compiles a file outside its member's source roots
 		}
-		code := slices.ContainsFunc(st.reg.For(p), skipForExact)
+		code := slices.ContainsFunc(st.reg.For(p), readsCode)
 		// A source only a compile reads (compiledonly.go) counts once a build gave it facts: then
 		// an edit leaves it stale, and the fresh-facts step compiles it like any code file. One no
 		// build ever reported (Scala's today) stays out: it is unread, not stale.
@@ -635,7 +641,7 @@ func (st *wsState) earlyUncompiled(all map[string]entry, covered map[string]stri
 			continue
 		}
 		d := memberOf(st.ws.Members, p)
-		if !read[d] || out[d] || !slices.ContainsFunc(st.reg.For(p), skipForExact) || st.noBuild(p) {
+		if !read[d] || out[d] || !slices.ContainsFunc(st.reg.For(p), readsCode) || st.noBuild(p) {
 			continue
 		}
 		out[d] = true
@@ -676,7 +682,7 @@ func (st *wsState) unplanned() map[string][]string {
 			continue
 		}
 		xs := st.reg.For(p)
-		if !slices.ContainsFunc(xs, skipForExact) && !slices.ContainsFunc(xs, isCompiledOnly) {
+		if !slices.ContainsFunc(xs, readsCode) && !slices.ContainsFunc(xs, isCompiledOnly) {
 			continue
 		}
 		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {
@@ -715,7 +721,7 @@ func (st *wsState) unwritten() map[string][]string {
 			continue
 		}
 		xs := st.reg.For(p)
-		if !slices.ContainsFunc(xs, skipForExact) && !slices.ContainsFunc(xs, isCompiledOnly) {
+		if !slices.ContainsFunc(xs, readsCode) && !slices.ContainsFunc(xs, isCompiledOnly) {
 			continue
 		}
 		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {

@@ -125,7 +125,7 @@ func parseInto(reg *graph.Registry, blobs blobStore, keys keyIndex, root string,
 	}
 	digest := graph.Digest(src)
 	for _, x := range reg.For(f.Path) {
-		if f.Exact != "" && f.Exact == digest && skipForExact(x) {
+		if f.Exact != "" && f.Exact == digest && skipForExact(x, src) {
 			continue
 		}
 		key := graph.CacheKey(x, f.Path, digest)
