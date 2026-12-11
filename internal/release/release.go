@@ -606,11 +606,28 @@ func replace(src, dst string) error {
 	if _, err := os.Stat(dst); err == nil {
 		old := dst + ".old"
 		_ = os.Remove(old)
-		if err := os.Rename(dst, old); err != nil {
+		if err := renameHeld(dst, old); err != nil {
 			return err
 		}
 	}
-	return os.Rename(tmp, dst)
+	return renameHeld(tmp, dst)
+}
+
+// renameHeld renames src to dst, trying again for up to two seconds while another process holds
+// the file open ([heldOpen]).
+func renameHeld(src, dst string) error {
+	delay := 10 * time.Millisecond
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		err := os.Rename(src, dst)
+		if err == nil || !heldOpen(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(delay)
+		if delay < 160*time.Millisecond {
+			delay *= 2
+		}
+	}
 }
 
 func dirExists(p string) bool {
