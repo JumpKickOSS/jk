@@ -4,7 +4,7 @@
 # has its environment inside -Dir. It prints each
 # package's output whole between "=== PKG <pkg> rc=<n> wall=<s>s" and "=== END", one lane after the
 # other ("=== LANE <lane>", "=== DONE <lane>"), and stops by PID whatever outlived its lane.
-param([string]$Dir, [string]$Lanes, [string]$E2ERun, [string]$E2ESkip, [string]$E2EParallel)
+param([string]$Dir, [string]$Lanes, [string]$E2ERun, [string]$E2EParallel)
 $ErrorActionPreference = 'Continue'
 Set-Location $Dir
 
@@ -87,7 +87,7 @@ foreach ($lane in ($Lanes -split ' ')) {
         # A release a test builds links with four compiles at a time, not one per CPU (the desktop
         # heap, as above); the tests' own children get GOFLAGS from the harness.
         $env:GOFLAGS = '-p=4'
-        $r = launch 'e2e' 'e2e.test.exe' "-test.v -test.timeout 25m -test.run `"$E2ERun`" -test.skip `"$E2ESkip`""
+        $r = launch 'e2e' 'e2e.test.exe' "-test.v -test.timeout 25m -test.run `"$E2ERun`""
         Remove-Item Env:JK_E2E_BIN, Env:JK_E2E_PARALLEL, Env:GOFLAGS
         finish @($r) 30
     }

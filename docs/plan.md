@@ -397,9 +397,8 @@ bit) to run without `sh`, and joined paths with `/`; the products were right. Th
 lane now runs the packs' tests (10 packages, about 5 s more), and the Node e2e tests find npm by
 Windows' own `Path`; `TestNodeRefusals` asserts its records on Windows (the goldens stay Unix
 output); on the Mini PC's elevated ssh login its builds now run too, since the daemon has its
-client's elevation (below), but its `jk test -S` of a name with spaces fails there: cmd.exe splits
-the argument when npm.cmd's own path is quoted (a Node under Program Files), so the lane still
-leaves it out.
+client's elevation (below), and its `jk test -S` of a name with spaces, which cmd.exe split when npm.cmd's own path was
+quoted (a Node under Program Files), passes since `tk-cmd-quoting` (below).
 
 **The daemon has its client's elevation on Windows, branch `tk-daemon-elevation` (2026-12-10).**
 An elevated jk (an elevated terminal, an administrator's ssh login, a CI runner) starts and uses an
@@ -425,8 +424,30 @@ refused by git to an unelevated jk's jkd, and `jk selective` names the `icacls /
 Not shared and not merged: each daemon's journal index sees the other's runs only from its start,
 and a fixed `http-port` serves HTTP from the first of the two. Unix is unchanged. The Windows lane
 runs three of the four tests it left out (`TestNodeModulesAfterNewHome`, `TestHousekeepingVerbs`,
-`TestMCPHousekeepingTools`) and `TestElevationsOwnDaemons`; `TestNodeWorkspace` stays out for the
-npm.cmd quoting above.
+`TestMCPHousekeepingTools`) and `TestElevationsOwnDaemons`.
+
+**Batch files get their arguments whole on Windows, branch `tk-cmd-quoting` (2026-12-10).** Go
+runs a `.cmd` or `.bat` as it runs any program, and CreateProcess hands it to cmd.exe with Go's
+command line, quoted by the C runtime's rules: with the batch file's own path quoted, cmd.exe
+stripped the first and last quote of the line, so `"…\npm.cmd" "the page is short"` ran
+`…\Program` and failed, and an argument holding `&` or `|` ran what followed as a command (measured
+on the Mini PC: `a&b` ran `b`, `%PATH%` was expanded). `internal/proc` (`batch.go`) now runs every
+batch file as `"<system>\cmd.exe" /d /e:on /v:off /s /c ""<script>" <args>"`: an argument with
+anything but letters, digits and `#$*+-./:?@\_` is quoted, a quote in it doubled, backslashes
+doubled before a quote, and `%` written as `%%cd:~,%` (cmd.exe's command line has no escape for
+`%`); one with a line break or NUL is refused by name. Start does it for every pack's action, and
+`proc.Command`/`CommandContext` for the children started outside it (`jk run`, agent hooks,
+toolchain probes, the forge CLI, a manager's `--version`). A batch file reads each argument whole
+in `%1` and one that forwards `%*` hands a program the same text, read back unchanged by the C
+runtime's rules (node.exe and java.exe measured); Go's own runtime and CommandLineToArgvW read `""`
+inside quotes by the rule before 2008 and so split an argument holding a quote and then a space
+(never a command: cmd.exe's quoted state holds). A batch file that reads its arguments again
+itself (`call … %*`, delayed expansion of `!`) is outside what any caller can quote. The Node pack
+no longer starts npm or corepack through their launchers on Windows: `node.exe` with
+`node_modules/npm/bin/npm-cli.js` (or corepack's `dist/corepack.js`), as `bin/npm` links to
+elsewhere. Proof: `TestBatchFileReceivesEveryArgument` runs a batch file from a directory named
+with spaces, `&`, parentheses and `%` over a table of 33 arguments, echoing `%1`… and forwarding
+`%*` to the test binary and to node.exe; the Windows lane runs `TestNodeWorkspace` again.
 
 **The Java tree cut to what the pack host reaches, branches `gate-java-10a`–`10c` (2026-12-09).**
 `packs/java/jvm` lost the Java CLI and its terminal layer (the BSP answers moved into

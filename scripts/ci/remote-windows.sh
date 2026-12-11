@@ -66,10 +66,8 @@ units=(cmd/jk cmd/jk/internal/nerdfont internal/action internal/cas internal/cre
 # elevated, and so is the daemon jk starts from it (the daemon has its client's elevation):
 # TestElevationsOwnDaemons and TestElevatedRepositoryRefusal (e2e), TestHomeSharedAcrossElevations
 # (internal/osfile) and the TestElevated* of internal/transport start the unelevated side beside
-# it with the unelevated token. Left out: TestNodeWorkspace, whose jk test -S passes npm a name
-# with spaces, which cmd.exe splits when npm.cmd's own path is quoted (a Node under Program Files).
+# it with the unelevated token. None is left out.
 e2erun=${JK_REMOTE_WINDOWS_E2E_RUN:-.}
-e2eskip='^TestNodeWorkspace$'
 e2epar=${JK_REMOTE_WINDOWS_E2E_PARALLEL:-3}
 
 logs=${JK_REMOTE_WINDOWS_LOGS:-${TMPDIR:-/var/tmp}/jk-remote-windows}
@@ -158,7 +156,7 @@ rrc=$?
 unpacked=$rrc
 for l in "${lanes[@]}"; do
   [ "$unpacked" = 0 ] || break # each lane then reports that it did not finish
-  rsh "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '$remote\\run.ps1' -Dir '$remote' -Lanes '$l' -E2ERun '$e2erun' -E2ESkip '$e2eskip' -E2EParallel '$e2epar'" >>"$log" 2>&1
+  rsh "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '$remote\\run.ps1' -Dir '$remote' -Lanes '$l' -E2ERun '$e2erun' -E2EParallel '$e2epar'" >>"$log" 2>&1
   rrc=$?
 done
 tr -d '\r' <"$log" >"$log.tmp" && mv "$log.tmp" "$log"
@@ -191,7 +189,6 @@ if [ -n "$fails" ]; then
 fi
 if want e2e; then
   skips=$(awk '/^=== PKG e2e /{on=1; next} /^=== END$/{on=0} on && /^--- SKIP: /{print $3}' "$log" | sort -u)
-  echo "remote-windows: e2e left out (npm.cmd splits a quoted argument): $e2eskip"
   echo "remote-windows: e2e skipped $(printf '%s' "$skips" | grep -c .) tests: $(printf '%s' "$skips" | tr '\n' ' ')"
 fi
 echo "remote-windows: rc=$rc, $(($(date +%s) - start)) s wall"
