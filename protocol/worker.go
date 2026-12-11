@@ -26,7 +26,10 @@ type WorkerLaunch struct {
 	ToolchainRequest string     `json:"toolchainRequest,omitempty"`
 	Memory           MemorySpec `json:"memory"`
 	// Concurrency is the most executions one worker may run at once; jkd offers fewer when its
-	// run slots, the pool's memory budget or the host's free memory allow fewer.
+	// run slots, the pool's memory budget or the host's free memory allow fewer. Above 1 the
+	// worker is shared, however many slots it was offered: jkd cancels one execution with
+	// $/cancel and keeps the worker. A worker of concurrency 1 is stopped when its execution is
+	// cancelled.
 	Concurrency int    `json:"concurrency"`
 	Reuse       string `json:"reuse"` // warm, single
 	IdleMs      int64  `json:"idleMs,omitempty"`

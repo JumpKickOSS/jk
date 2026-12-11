@@ -299,48 +299,80 @@ func TestHostCrashTwiceMidPlanIsThePlansError(t *testing.T) {
 	}
 }
 
+// A cancelled step on a worker that runs several executions at once ends the step, not the
+// worker: its other executions go on, so it stays warm. That holds however many slots it was
+// offered: a host short of free memory offers the toy worker (64 MiB) one of its two, as a busy
+// 16 GiB Mac offered the TypeScript host one of its four, and a cancel there killed the host.
 func TestCancelMidAction(t *testing.T) {
-	w := newWS(t, []string{"toy"})
-	lib := w.member("lib", "toy", `{"op":"sleep"}`, map[string]string{"src/a.txt": "x\n"})
-	p := w.plan(lib)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	sleeping := make(chan struct{})
-	var once bool
-	sink := EventSinkFunc(func(e protocol.JobEvent) {
-		if l, ok := e.(*protocol.StepLabel); ok && l.Text == "sleeping" && !once {
-			once = true
-			close(sleeping)
-		}
-	})
-	done := make(chan *sched.Result)
-	go func() {
-		r, _ := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: sink}, nil, sched.FailFast)
-		done <- r
-	}()
-	select {
-	case <-sleeping:
-	case <-time.After(20 * time.Second):
-		t.Fatal("the action never started sleeping")
-	}
-	start := time.Now()
-	cancel()
-	var r *sched.Result
-	select {
-	case r = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the run did not end after cancel")
-	}
-	if !r.Cancelled || r.Nodes["lib:toy:compile"].Status != sched.CancelledStatus {
-		t.Fatalf("result %+v", r)
-	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("cancel took %s", d)
-	}
-	// The toy worker runs two executions at once: a cancel ends the step, not the worker, whose
-	// other executions go on, so it stays warm.
-	if idle, busy := w.m.Workers(); idle != 1 || busy != 0 {
-		t.Fatalf("a shared worker is not kept warm after a cancel: idle %d busy %d", idle, busy)
+	for _, tc := range []struct {
+		name  string
+		host  proc.HostMemory
+		slots string
+	}{
+		{"roomy host", proc.HostMemory{Total: 64 << 30, Available: 48 << 30}, "2 of 2 slots offered"},
+		// 32 MiB free past the host's reserve (2 GiB): room for one slot's worker, not two.
+		{"host short of memory", proc.HostMemory{Total: 4 << 30, Available: 2<<30 + 32<<20}, "1 of 1 slots offered"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var started []string
+			w := newWS(t, []string{"toy"}, withConfig(func(c *Config) {
+				c.HostMemory = func() proc.HostMemory { return tc.host }
+				logf := c.Logf
+				c.Logf = func(f string, a ...any) {
+					if line := fmt.Sprintf(f, a...); strings.Contains(line, "slots offered") {
+						mu.Lock()
+						started = append(started, line)
+						mu.Unlock()
+					}
+					logf(f, a...)
+				}
+			}))
+			lib := w.member("lib", "toy", `{"op":"sleep"}`, map[string]string{"src/a.txt": "x\n"})
+			p := w.plan(lib)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			sleeping := make(chan struct{})
+			var once bool
+			sink := EventSinkFunc(func(e protocol.JobEvent) {
+				if l, ok := e.(*protocol.StepLabel); ok && l.Text == "sleeping" && !once {
+					once = true
+					close(sleeping)
+				}
+			})
+			done := make(chan *sched.Result)
+			go func() {
+				r, _ := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: sink}, nil, sched.FailFast)
+				done <- r
+			}()
+			select {
+			case <-sleeping:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the action never started sleeping")
+			}
+			start := time.Now()
+			cancel()
+			var r *sched.Result
+			select {
+			case r = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the run did not end after cancel")
+			}
+			if !r.Cancelled || r.Nodes["lib:toy:compile"].Status != sched.CancelledStatus {
+				t.Fatalf("result %+v", r)
+			}
+			if d := time.Since(start); d > 5*time.Second {
+				t.Fatalf("cancel took %s", d)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(started) != 1 || !strings.Contains(started[0], tc.slots) {
+				t.Fatalf("workers started %q, want one with %q", started, tc.slots)
+			}
+			if idle, busy := w.m.Workers(); idle != 1 || busy != 0 {
+				t.Fatalf("a shared worker is not kept warm after a cancel: idle %d busy %d", idle, busy)
+			}
+		})
 	}
 }
 

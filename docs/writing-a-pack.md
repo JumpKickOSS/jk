@@ -242,7 +242,8 @@ A worker pool (`WorkerLaunch` in the descriptor) is a process jkd keeps warm and
 executions; use one when starting the tool costs more than the work (a compiler daemon, Roslyn's
 shared metadata). `concurrency` is the most executions one process may run at once; jkd offers
 fewer when memory is short, sizes the process by `memory` (`${memoryBytes}`), sends `$/cancel` for
-a cancelled execution and keeps the worker for its others, and `worker/trim` when it idles or a
+a cancelled execution and keeps the worker for its others and the next, however many slots it
+offered (a worker of `concurrency` 1 is stopped instead), and `worker/trim` when it idles or a
 run that used it ends (`runEnded`: give nothing back while the process runs anything). Keep warm
 what makes the next execution fast; when the trim says `memoryWanted` (an execution's processes
 are short of the budget, a lease waits for the room the process holds, or the machine is under

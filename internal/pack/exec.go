@@ -1420,7 +1420,9 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		return res.Status != "cancelled" && !res.Retire && launch.Reuse == "warm"
 	}
 	var res protocol.ExecuteResult
-	if w.Slots() > 1 {
+	// The pool's declared concurrency, not the slots this worker was offered: a worker built to
+	// run several executions at once is offered one when memory is short, and is no less shared.
+	if launch.Concurrency > 1 {
 		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {
 		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa))
@@ -1472,11 +1474,12 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 }
 
-// executeShared runs one execution on a worker that runs several at once, and gives the slot back.
-// The worker's other executions go on whatever becomes of this one: a cancelled step sends
-// $/cancel and ends at once, and the worker stays warm (it answers the cancelled execution, or
-// finishes it, on its own time; a pack whose executions share state across a cancel guards it in
-// the worker). Only a worker that went away is killed.
+// executeShared runs one execution on a worker of a pool that runs several at once
+// (WorkerLaunch.Concurrency above 1, however many slots this worker was offered), and gives the
+// slot back. A cancelled execution never takes the worker down: the step sends $/cancel and ends
+// at once, and the worker stays warm for its other executions and the next (it answers the
+// cancelled one, or finishes it, on its own time; a pack whose executions share state across a
+// cancel guards it in the worker). Only a worker that went away is killed.
 func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
 	res, err := w.execute(ctx, params, ev.worker, grow, logins)
 	var we *WorkerError
