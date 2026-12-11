@@ -11291,3 +11291,84 @@ workspaces (JK-BEDVM), and the agent bench and scoreboard rows the epic names. T
 scoreboard, a TypeScript scenario in its harness with the prepared projects' offline caches; for
 the agent bench, TypeScript tasks over a fixture with a rename and a find-usages question, armed
 with and without the graph tools.
+## Branch `tk-rename-loss`: the wide rename against the Java-only jk, investigated, five alternated rounds (2026-12-11, JK-9A06T)
+
+A 20-thread, 22 GiB machine (WSL2), the pack assembled at each arm's tip, the Java-only jk 0.60.0 from
+a private build home (`JK_JVMTREE_OLD`), every run under the heavy lock (jkd's also under the
+self-host lock), each arm started at a 1-minute load under 2. Every run `PASS`, every jkd rename
+proven (`Checked by JumpKick: build #6 …`), `build -S` after both renames passing on both trees.
+New switches: `JK_E2E_RENAME_DIFF=<dir>` keeps each rename's edits (both benches),
+`JK_E2E_RENAME_DETAILS=<dir>` every build's transcript (jkd's), `JK_E2E_RENAME_LOG` now also keeps
+the Java-only engine's log and `JK_E2E_RENAME_PHASES=1` runs it at its debug level (its timing
+probes). With `JK_PHASES` the Java pack host now traces each compile (setup, facts, Zinc, copy,
+digest) and Zinc's own phases go to `<JK_PHASES>.zinc`.
+
+**Why its renamed tree builds now.** The one call site it missed, `Hashing.sha256Hex(engineJar)` in
+`clients/cli/src/fixtures/.../EngineTestSupport.java:63`, went with the Java CLI (589b61ba,
+2026-12-09). On the tree before that commit (`JK_E2E_SELFHOST`) it still leaves the line unedited
+and `build -S` after fails there. Its `build -S` compiles main, fixtures and guard sources, never
+tests, so "builds after" never checked its test edits; its answer says "Not proven: the compile was
+refused: no module matched `jk`" (it skips its own proof compile).
+
+**The edits.** The 131 files both tools touch carry identical edits. It edits 5 lines more in 2 more
+files, each naming an overload that was not renamed: two `instead` texts and the
+`env-value-plain-digest` guard's `hit` sample in `jk-guards.toml`, `{@link
+Hashing#sha256HexOf(byte[])}` in `plugins/publisher/.../Checksums.java` (a link to no method) and
+`{@link #sha256Hex}` in `Hashing`'s class doc, retargeted. Its second rename rewrites the guard
+pattern `Hashing#fileHex(**)`, which also covers the public `fileHex(String, Path)` it did not
+rename. Ours leaves all of them: no wrong edit of ours was found.
+
+| round | Java-only (load) | its tree peak | jkd base (load) | tree peak | jkd peak / over 200 MiB / idle | first build / refresh / check / refresh |
+|---|---|---|---|---|---|---|
+| 1 | 36.7 s (4.2) | 5,153 MiB | 43.3 s (4.8) | 2,203 MiB | 277 / 2.8 s / 121 MiB | 25.8 / 2.6 / 13.2 / 0.9 s |
+| 2 | 36.8 s (4.7) | 5,431 MiB | 40.5 s (3.0) | 2,331 MiB | 255 / 3.0 s / 121 MiB | 23.7 / 2.5 / 12.6 / 0.9 s |
+| 3 | 38.5 s (5.0) | 5,471 MiB | 41.4 s (2.6) | 2,444 MiB | 259 / 2.6 s / 114 MiB | 24.0 / 2.6 / 13.0 / 0.9 s |
+| 4 | 37.0 s (6.3) | 5,223 MiB | 40.6 s (4.1) | 2,671 MiB | 256 / 2.6 s / 117 MiB | 23.5 / 2.5 / 12.7 / 1.0 s |
+| 5 | 37.3 s (5.2) | 6,000 MiB | 40.5 s (3.3) | 2,337 MiB | 256 / 2.8 s / 123 MiB | 23.8 / 2.6 / 12.4 / 0.9 s |
+
+Medians 37.0 s against 40.6 s: jkd loses by 3.6 s here (6.5 s on the workstation), at less than half
+the tree's peak. Earlier single runs here: jkd 39.2-43.0 s and one 55.3 s; the Java-only jk 46.4 s on
+the session's first run, 36.3-37.8 s after. That first-run cost did not come back in five rounds, and
+it is not a cold page cache: evicting the build home and the Go cache (`posix_fadvise`) before a run
+gave 36.7 s against 36.3 s warm.
+
+**Where each one's time goes.** The Java-only jk (its engine's debug log, three runs): a test compile
+of all 45 modules' tests 25.1-26.0 s, then its graph worker 11.1-12.0 s (plan and edits, 1.6-1.7 s
+of it recording that worker's startup cache, every run), no proof. jkd: the first build of the 15
+members whose tests spell the names 23.5-25.8 s (planning 1.7 s; a serial fixture chain, host ->
+core -> client-io -> engine, to 6.7-8.1 s; then `server/engine:java:compile-test`, 710 files,
+15.5-16.5 s alone), the refresh 2.5-2.6 s (apply 0.9, link 1.5), the check build 12.4-13.2 s
+(planning 0.7 s; the main chain host -> jk-api -> core -> client-io -> io -> toolchain -> engine main,
+83 of 508 files, to ~10 s; engine's tests, 80 of 710 files, 2.6 s), its refresh 0.9 s. Both compile
+to the same critical path (engine's tests); the difference is the proof (check build and refreshes,
+~17 s) against its 11-12 s of graph work without one.
+
+**What a compile costs on those chains.** Inside the pack host, setup, facts, copying and the
+interface digest take milliseconds; nearly all is in Zinc's compile, and a small one costs about a
+second: jk-api 2 of 117 files 1.20 s, formatter 1 of 10 1.10 s, a 2-file fixture 1.3-1.4 s. A
+profile of that wave (JFR on the pack host): Error Prone's `BuiltInCheckerSuppliers.<clinit>` (a
+fresh processor loader: the pool keeps one idle loader per path after a build, and these compiles
+run several at once), a new `ZipFileSystem` over `ct.sym` per `--release` compile (javac keeps it
+per compile), jar opening, and Error Prone and NullAway on the file. The pack host's JIT threads
+spend about 100 CPU-s in the rename.
+
+**Tried, not kept** (five rounds beside the base above, the candidate both at once): applying the
+first build's reports while it runs (a graph refresh every second once the first index has answered)
+and keeping up to four idle processor loaders per path at a build's end. Refresh 2.5-2.6 -> 1.9-2.2 s,
+check build 12.4-13.2 -> 11.3-12.5 s (jk-api 1.28 -> 0.37 s, client-io 2.51 -> 0.90 s where a warm
+loader was there), first build unchanged (23.3-26.7 s); wall 38.7 / 42.7 / 39.5 / 41.8 / 40.1 s,
+median 40.1 against 40.6, inside the spread; jkd above 200 MiB 3.4-5.6 s against 2.6-3.0, the tree's
+peak 2,329-2,706 against 2,203-2,671 MiB. The link (1.5 s) relinks the whole overlay of new test files
+each time, so applying earlier does not shorten it.
+
+**The acceptance item is not met.** Without its proof jkd would be ahead (its first build and the
+Java-only jk's test compile both take ~25 s here). With it, the floor is the first build's critical
+path plus the check build's chain, and nothing on the rename's side removes either; the remaining
+levers are the compiler's: fixtures compiled by `build -S` as the Java-only jk does (engine's test
+compile would start at ~1.7 s, not 6.7-8.1 s: about 5-6 s here, 2.7 s on the workstation), and the
+fixed second per small compile (warm loaders for concurrent compiles, a `ct.sym` kept across
+compiles). Neither is the rename's to decide.
+
+Seen beside it, not this ticket's: jkd's arm runs `jk publish --dry-run -S` as a ship step, and it
+exits 2 with no output in about 4 ms in every run (the Java-only jk's passes), so that row of the
+bench times nothing.

@@ -529,6 +529,18 @@ members' tests, its critical path `server/engine`'s 1,236 test files in javac, 2
 graph refresh, JK-7AGYB); the rest is the check build that proves it, 14–15 s (JK-0JB87). The 35 s
 target is not met (`e2e/BENCH.md`, "Branch `wide-rename`").
 
+**The wide rename against the Java-only jk, investigated, branch `tk-rename-loss` (2026-12-11,
+JK-9A06T).** Its renamed tree builds since 589b61ba took away the one call site it missed (a
+fixture source of the Java CLI), and its `build -S` never compiles tests; its edits match ours in
+the 131 files both touch, and the 5 lines it edits beyond them name overloads that were not renamed.
+Five alternated rounds on a 20-thread machine: 37.0 s median for it, 40.6 s for jkd, proven. Both
+compile to the same critical path (`server/engine`'s tests, ~25 s here); the difference is jkd's
+proof (check build ~12.5 s, refreshes ~3.5 s) against its 11-12 s of graph work without one.
+Applying the first build's reports while it runs and keeping four warm processor loaders were
+measured and not kept (median 40.1 s, more jkd memory). Not met: what is left is compile cost
+(fixtures `build -S` does not compile, about a second per small compile), not the rename's
+(`e2e/BENCH.md`, "Branch `tk-rename-loss`").
+
 **`jk format --check` against the Java-only jk, branch `format-check` (2026-12-05, JK-Z6882).** The
 findings are the same file by file on jk's tree (a file the formatter would change; a formatter
 failure on a raw U+2028 in a test's literal, JK-RBJN7); the old jk's summary counts only the

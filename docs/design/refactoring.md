@@ -37,6 +37,16 @@ from the design below:
 - Move, pull up and extract interface are not built (the tools answer that they are not
   available, with the uses to edit by hand).
 
+**Its cost on jk's own tree (2026-12-11, JK-9A06T; `e2e/BENCH.md`, "Branch `tk-rename-loss`").** A
+wide rename on a just-built tree (tests not compiled) is two builds on two chains: the first
+compiles the tests of the members whose test sources spell the names (critical path: the fixture
+chain, then the largest member's test compile), the check build recompiles the main chain the
+edits change, then those tests incrementally. Nothing between them is worth more than the
+refresh's link (~1.5 s): applying the first build's reports while it runs only moved the apply
+(0.5 s) and kept jkd above 200 MiB longer. A faster rename needs faster compiles (fixtures built by
+`build -S`; the second a small compile pays for a fresh processor loader and `ct.sym`), or test
+facts already exact when it is asked (the background test compile of a graph-active workspace).
+
 ## What the old engine does
 
 **Tool shapes.** Every tool takes `dir`; there is no dry run.
