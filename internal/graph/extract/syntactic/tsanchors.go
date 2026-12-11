@@ -95,6 +95,33 @@ func (g *tsWalker) importedPkg(name, spec string) {
 	g.an.clientPkg = g.an.clientPkg || tsClientPkgs[pkg]
 }
 
+// raw is n's source bytes, not copied: a map index or comparison of string(raw(n)) allocates
+// nothing, which matters on paths every call and member access of a file takes.
+func (g *tsWalker) raw(n *ts.Node) []byte {
+	if n == nil {
+		return nil
+	}
+	a, b := n.StartByte(), n.EndByte()
+	if int(b) > len(g.src) || a > b {
+		return nil
+	}
+	return g.src[a:b]
+}
+
+// memberParts is a member expression's object and property, read by their places (the first and
+// the last child) rather than by field name, which costs the parser's field lookup an allocation.
+func memberParts(n *ts.Node) (obj, prop *ts.Node) {
+	if c := n.ChildCount(); c >= 2 {
+		return n.Child(0), n.Child(c - 1)
+	}
+	return nil, nil
+}
+
+// tsCallNames are the callees' last names callAnchors reads; any other call is passed over before
+// its arguments are looked at.
+var tsCallNames = setOf("get", "post", "put", "patch", "delete", "del", "head", "options", "all", "on",
+	"route", "request", "set", "has", "getOrThrow")
+
 // textIs reports whether n's text is s, without copying it.
 func (g *tsWalker) textIs(n *ts.Node, s string) bool {
 	if n == nil {
@@ -126,12 +153,13 @@ func (g *tsWalker) unwrap(n *ts.Node) *ts.Node {
 func (g *tsWalker) isEnvObject(n *ts.Node) (vite, ok bool) {
 	switch g.typ(n) {
 	case "identifier":
-		return false, g.an.envAlias[g.text(n)]
+		return false, len(g.an.envAlias) > 0 && g.an.envAlias[string(g.raw(n))]
 	case "member_expression":
-		if !g.textIs(g.field(n, "property"), "env") {
+		obj, prop := memberParts(n)
+		if !g.textIs(prop, "env") {
 			return false, false
 		}
-		switch obj := g.field(n, "object"); {
+		switch {
 		case g.typ(obj) == "meta_property":
 			return true, true
 		case g.textIs(obj, "process"):
@@ -246,6 +274,11 @@ func (g *tsWalker) declarator(name, value *ts.Node, constant bool) {
 	if g.typ(name) != "identifier" {
 		return
 	}
+	switch g.typ(value) {
+	case "string", "template_string", "call_expression", "new_expression", "identifier":
+	default:
+		return
+	}
 	n := g.text(name)
 	if s, _, ok := g.stringValue(value); ok && constant {
 		if g.an.consts == nil {
@@ -267,7 +300,7 @@ func (g *tsWalker) declarator(name, value *ts.Node, constant bool) {
 
 // requireSpec is the package a require("x") call names, or "".
 func (g *tsWalker) requireSpec(v *ts.Node) string {
-	if g.typ(v) != "call_expression" || !g.textIs(g.field(v, "function"), "require") {
+	if g.typ(v) != "call_expression" || v.ChildCount() == 0 || !g.textIs(v.Child(0), "require") {
 		return ""
 	}
 	a := g.named(g.field(v, "arguments"))
@@ -280,10 +313,10 @@ func (g *tsWalker) requireSpec(v *ts.Node) string {
 
 // pkgOf is the package an identifier was imported from.
 func (g *tsWalker) pkgOf(n *ts.Node) string {
-	if g.typ(n) != "identifier" {
+	if len(g.an.pkgs) == 0 || g.typ(n) != "identifier" {
 		return ""
 	}
-	return g.an.pkgs[g.text(n)]
+	return g.an.pkgs[string(g.raw(n))]
 }
 
 // roleOf is what an expression makes: express(), express.Router(), Router() (from express),
@@ -294,7 +327,10 @@ func (g *tsWalker) roleOf(v *ts.Node) (tsRole, bool) {
 	v = g.unwrap(v)
 	switch g.typ(v) {
 	case "identifier":
-		r, ok := g.an.roles[g.text(v)]
+		if len(g.an.roles) == 0 {
+			return tsRole{}, false
+		}
+		r, ok := g.an.roles[string(g.raw(v))]
 		return r, ok
 	case "new_expression":
 		ctor := g.field(v, "constructor")
@@ -311,8 +347,10 @@ func (g *tsWalker) roleOf(v *ts.Node) (tsRole, bool) {
 		}
 		return r, true
 	case "call_expression":
-		fn := g.field(v, "function")
-		args := g.named(g.field(v, "arguments"))
+		if len(g.an.pkgs) == 0 && len(g.an.roles) == 0 {
+			return tsRole{}, false // nothing in the file makes a router or a client
+		}
+		fn := v.Child(0)
 		if g.typ(fn) == "identifier" {
 			if tsServerPkgs[g.pkgOf(fn)] {
 				return tsRole{server: true}, true
@@ -322,9 +360,11 @@ func (g *tsWalker) roleOf(v *ts.Node) (tsRole, bool) {
 		if g.typ(fn) != "member_expression" {
 			return tsRole{}, false
 		}
-		obj, prop := g.field(fn, "object"), g.text(g.field(fn, "property"))
+		obj, propNode := memberParts(fn)
+		prop := g.text(propNode)
 		pkg := g.pkgOf(obj)
 		inner, innerOK := g.roleOf(obj)
+		args := g.named(g.field(v, "arguments"))
 		switch {
 		case prop == "basePath" && innerOK && inner.server && len(args) > 0:
 			if p, _, ok := g.stringValue(args[0]); ok {
@@ -477,12 +517,16 @@ func (g *tsWalker) handlerShaped(args []*ts.Node) bool {
 	return false
 }
 
-// callAnchors records what a call names: an environment variable, a route served, a request.
-func (g *tsWalker) callAnchors(n *ts.Node) {
-	fn := g.unwrap(g.field(n, "function"))
-	args := g.named(g.field(n, "arguments"))
+// callAnchors records what a call of fn with the arguments list names: an environment variable,
+// a route served, a request.
+func (g *tsWalker) callAnchors(fn, arguments *ts.Node) {
+	fn = g.unwrap(fn)
 	switch g.typ(fn) {
 	case "identifier":
+		if r := g.raw(fn); string(r) != "fetch" && string(r) != "$fetch" && g.an.pkgs[string(r)] == "" && !g.an.roles[string(r)].client {
+			return
+		}
+		args := g.named(arguments)
 		name := g.text(fn)
 		bd := g.lookup(name)
 		pkg := g.an.pkgs[name]
@@ -498,7 +542,11 @@ func (g *tsWalker) callAnchors(n *ts.Node) {
 			g.axiosCall(args, g.an.roles[name].prefix)
 		}
 	case "member_expression":
-		obj, prop := g.field(fn, "object"), g.field(fn, "property")
+		obj, prop := memberParts(fn)
+		if !tsCallNames[string(g.raw(prop))] {
+			return
+		}
+		args := g.named(arguments)
 		name := g.text(prop)
 		if len(args) == 0 {
 			return

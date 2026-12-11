@@ -1490,9 +1490,9 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 		g.envSubscript(n, rel)
 		g.children(n)
 	case "call_expression":
-		g.callAnchors(n)
 		fn := g.field(n, "function")
 		args := g.field(n, "arguments")
+		g.callAnchors(fn, args)
 		if g.typ(fn) == "import" || g.typ(fn) == "identifier" && g.text(fn) == "require" && g.lookup("require") == nil {
 			if a := g.named(args); len(a) == 1 && g.typ(a[0]) == "string" {
 				if f := g.firstOf(a[0], "string_fragment"); f != nil {
