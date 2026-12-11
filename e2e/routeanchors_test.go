@@ -175,7 +175,7 @@ func TestReadCarriesAnchorsOnEveryChannel(t *testing.T) {
 		"  L12 route:GET /api/orders/{} (defined here): web/src/orders.ts:5 (inferred)\n" +
 		"  L13 route:POST /api/orders (defined here): web/src/orders.ts:10 (inferred)\n" +
 		"  L14 env:API_ADDR: no other place names it"
-	const client = "Anchors on these lines:\n  L2 env:SHOP_API_URL: web/.env:1\n  L5 route:GET /api/orders/{}: api/main.go:12\n"
+	const client = "Anchors on these lines:\n  L2 env:SHOP_API_URL: web/.env:1, web/src/carts.ts:2\n  L5 route:GET /api/orders/{}: api/main.go:12\n"
 	none := func(channel, text string) {
 		t.Helper()
 		if strings.Contains(text, "Anchors on these lines") {
