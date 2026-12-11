@@ -478,8 +478,8 @@ func (st *wsState) unload(reason string) {
 	st.reg, st.regKey = nil, ""
 	st.ahead, st.untold = false, nil
 	clear(st.rawSeen)
-	st.sniffed, st.partialAt, st.leftDirs, st.noBuildFiles, st.unread = nil, nil, nil, nil, nil
-	st.reports = nil
+	// The walk's caches stay (sniff results, the no-build files, report lines): a few words a
+	// file, and rebuilding them reads files again (a reload took 530 ms at p50 against 120).
 	st.measure()
 }
 
