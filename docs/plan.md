@@ -2218,7 +2218,8 @@ move and extract interface (rename, delete, static move and pull up: "Refactorin
 makes every Go answer not complete, and a gitignored directory past the scan budget makes every
 answer not complete); calls through an interface more than one level up for Go (Java's exact
 tier records every overridden method, transitively), and any of them in the syntactic tier (the
-answer says so); route, table, column, port, JSON and bean anchors;
+answer says so); table, column, port, JSON and bean anchors in code (route anchors in Go and
+TypeScript/JavaScript code: "Code-side anchors" below);
 deleting the `jk-graph` worker (Java side). The
 exact pass after an edit to a package most of the repository imports takes about 2 s in jkd (more
 than the 0.4–0.7 s measured in-process for narrower edits; not profiled).
@@ -2256,8 +2257,33 @@ directory.
 
 Answers say tier `outline` (or `mixed`). An answer about uses counts an outline file as not
 searched ("read at the outline tier only, which records no references"). The fragment and
-frozen-state formats changed in place: delete `~/.jk/graph`. Not done: code-side uses of a route,
-a port or an image; GitLab `include:` files and `!reference` tags; YAML anchors and aliases.
+frozen-state formats changed in place: delete `~/.jk/graph`. Not done: code-side uses of a port or
+an image (routes: "Code-side anchors" below); GitLab `include:` files and `!reference` tags; YAML anchors and aliases.
+
+**Code-side anchors for TypeScript, JavaScript and Go routes** (branch `tk-ts-anchors`, a slice of
+JK-QT4XD; `internal/graph/extract/syntactic`: `tsanchors.go`, `goroutes.go`, `routes.go`). Done, all at
+the syntactic tier (syntax only; a receiver's type is never checked, the exact tier keeps them):
+- Environment in TypeScript and JavaScript: `process.env.X` and `["X"]`, `import.meta.env.X` (Vite's
+  built-ins left out), `Bun.env.X`, `Deno.env.get/set`, assignments (definitions), destructuring and
+  an alias of `process.env`, declared; a `configService.get("UPPER_NAME")` an inferred mention.
+- Routes served: Go's net/http patterns, gorilla/mux (`.Methods`), chi (`Route` closures), gin, echo
+  and fiber (`Group`, `PathPrefix`); Express, Koa's router, Fastify, Hono, Polka, Restify, hapi and
+  Elysia method and `route` calls (declared when the router is made in the file, inferred when only
+  an import says so), Nest controllers, Next.js `app/**/route.ts` handlers and `pages/api` routes.
+- Clients: `fetch`, `$fetch`, ofetch, axios, ky and Angular's HttpClient, as inferred route mentions
+  (method and path; templates and `+` with a static start, a computed base or a scheme and host
+  dropped, a computed segment a variable, a `const` string read), with an instance's `baseURL` or
+  `prefixUrl` from this file. A route anchor links a TypeScript client to a Go server in one
+  workspace through `jk code`, `-O jsonl`, MCP `usages`, `find` and `route:*`, and the stale-anchor
+  push after an edit (`TestRouteLinksTypeScriptClientToGoServer`, `TestRouteAnchorsAfterAnEdit`).
+- Not read: a prefix applied in another file or call (`app.use("/api", r)`, Nest's
+  `setGlobalPrefix`, chi `Mount`, a router passed to another function), computed paths, Go and
+  Java clients, Java servers (no route anchors from Spring yet), other frameworks' file routes.
+  Configuration keys: the config files jk anchors (`application*.yml`, `bootstrap*`, Helm values)
+  are no TypeScript project's, and `node-config`'s files are not anchored, so nothing is added.
+  SQL in TypeScript strings and tagged templates waits for the code side of the SQL harness
+  (`docs/design/sql.md` step 5): no language's code anchors tables yet. Cost: `e2e/BENCH.md`,
+  "Code-side anchors".
 
 **Java exact facts** (branch `java-facts`, Java side `wip/pack-graph`; `e2e/BENCH.md`, "Java exact
 graph facts"). Done:

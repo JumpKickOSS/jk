@@ -444,6 +444,9 @@ then (branch `tk-node-restore`) npm's tree restored from the cache.
    origin question as a permissioned tool. Test: express answers say their tier.
 7. **Cross-language anchor**: a route or API anchor linking a TypeScript member to a Java or Go
    member in one workspace (the epic's second acceptance item).
+   *Built at the syntactic tier (branch `tk-ts-anchors`): TypeScript and JavaScript routes served
+   and requested, environment reads, Go servers' routes; a TypeScript client links to a Go server
+   (`docs/plan.md`, "Code-side anchors"). Not built: Java servers' routes.*
 8. **The oracle tier** for a long-tail language, on these rules (JK-ED02F), measured per server.
 9. **Bench rows**: scoreboard (wall, memory, resident against the project's own tools) and agent
    bench rows.
