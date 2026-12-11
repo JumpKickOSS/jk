@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -24,8 +26,9 @@ func TestRemoteCache(t *testing.T) {
 
 	a := newEnv(t)
 	a.vars = append(a.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_WRITE=1", "JK_CACHE_REMOTE_TOKEN=tok")
-	if r := a.jk(dir, "build", "-S"); r.code != 0 {
-		t.Fatalf("build in the first home: %s", r)
+	ra := a.jk(dir, "-O", "jsonl", "build", "-S")
+	if ra.code != 0 {
+		t.Fatalf("build in the first home: %s", ra)
 	}
 	a.stopDaemon() // flushes the uploads
 	deadline := time.Now().Add(30 * time.Second)
@@ -46,6 +49,14 @@ func TestRemoteCache(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("build in the second home: %s", r)
 	}
+	// On a failure: each home's steps with their keys, and what the second home's daemon said
+	// (a lookup that failed, a record refused, blobs not fetched).
+	t.Cleanup(func() {
+		if t.Failed() {
+			log, _ := os.ReadFile(transport.Paths(b.home).Log)
+			t.Logf("first home's steps:%s\nsecond home's steps:%s\nsecond home's jkd.log:\n%s", stepKeys(t, ra.stdout), stepKeys(t, r.stdout), log)
+		}
+	})
 	ran, hit := 0, 0
 	for step, st := range stepStatuses(t, r.stdout) {
 		switch st {
@@ -193,4 +204,15 @@ func TestRemoteCacheSharesReadKeyedTestResults(t *testing.T) {
 	if got := testStep(f, checkout(), "value-of-A-7q"); got != "succeeded" {
 		t.Errorf("home F, the result's blobs altered: java:test %q, want a run", got)
 	}
+}
+
+// stepKeys lists a build's finished steps, one a line: member, step, status and action key.
+func stepKeys(t *testing.T, out string) string {
+	var b strings.Builder
+	for _, ev := range events(t, out) {
+		if ev["type"] == "step-finished" {
+			fmt.Fprintf(&b, "\n  %v %v %v %v", ev["member"], ev["step"], ev["status"], ev["key"])
+		}
+	}
+	return b.String()
 }
