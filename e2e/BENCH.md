@@ -10852,3 +10852,58 @@ the reports' parse and storing) was about 0.05 s of the run. With the reports ke
 comment edit is even with Gradle (0.39–0.40 against 0.38–0.47 s, within 0.02 s of Gradle's median),
 the body edit and the no-op are unchanged. After a compile error the reports Gradle left are
 removed and no test case is reported (`TestGradleBuild`).
+
+## Branch `tk-tests-exact-bar`: the tree's peak while test sources turn exact, held to its own series (2026-12-10, JK-SFS3G, JK-5DT3Z)
+
+The owner's decision of 2026-12-10: the daemon tree's peak while test sources turn exact (the
+background test compile after a build) is no longer held to a cold `build -S`, which compiles no
+tests and holds no graph. It is held to its own budget, `graph.tests-exact.tree-peak` in
+`e2e/perf-budgets.toml`, which `TestJavaTestsExactCost` now records and fails over (as it does over
+jkd's own rows), with a cold build that compiles the tests reported beside it as the like-for-like
+reference.
+
+No verb compiles the tests without running them (`build -S` compiles none, `build` and `test` run
+them, `compile` plans no tests). The reference (`JK_E2E_TESTSEXACT_REF=1`, after the rest of the
+run, in a fresh home and a fresh copy of the tree) is submitted over the socket as jkd's background
+compile submits its own: `job/submit` of a build whose `skipKinds` are the test stage's kinds
+(`java:test`, `java:coverage`). So it compiles main and test sources, runs no test, and asks no
+graph question. It differs from the background compile in one way: it compiles at the build's
+normal parallelism, not the background compile's two actions at once.
+
+**The series** (`c5753a6f` with this branch's bench; the workstation, Ryzen 9 7900X, 24 logical
+CPUs, 30 GiB; five runs one after another, each under the heavy and self-host locks, with
+`JK_E2E_TESTSEXACT_ALONE=1`. Each cold build started at a 1-minute load under 2
+(`JK_E2E_QUIET_LOAD=2`: 0.75-1.97). Every run passed, and its cold builds and question were checked
+before their figures were used. The tree is sampled at 4 Hz, and the shares are the classes'
+resident sizes at the sample where the tree peaked):
+
+| run | (a) tests-exact tree peak (host, jkd at it) | (b) cold build compiling the tests (host, jkd) | (c) cold `build -S` (host, jkd) | everything exact | jkd peak, over 200 MiB, idle |
+|---|---|---|---|---|---|
+| 1 | 1,999 (1,819, 179) MiB | 2,303 (2,218, 85) MiB, 35.6 s | 1,907 (1,821, 86) MiB | 35 s | 284 MiB, 5.0 s, 111 MiB |
+| 2 | 2,288 (2,086, 201) | 2,552 (2,469, 83), 34.7 s | 1,856 (1,774, 82) | 26 s | 289, 3.8, 103 |
+| 3 | 2,381 (2,296, 84) | 2,589 (2,500, 88), 34.5 s | 2,381 (2,296, 84) | 26 s | 266, 2.4, 106 |
+| 4 | 2,632 (2,418, 213) | 2,327 (2,239, 88), 34.0 s | 1,778 (1,697, 81) | 25 s | 275, 3.4, 105 |
+| 5 | 1,971 (1,782, 188) | 2,592 (2,504, 87), 34.0 s | 1,697 (1,615, 81) | 26 s | 285, 3.2, 113 |
+| min / median / max | **1,971 / 2,288 / 2,632** | 2,303 / 2,552 / 2,592 | 1,697 / 1,856 / 2,381 | 25 / 26 / 35 s | |
+
+- **The like-for-like comparison.** The background test compile's tree peaks at 1,971-2,632 MiB
+  (median 2,288) against 2,303-2,592 (median 2,552) for a cold build that compiles the same tests,
+  graph or none. The host's share is the difference. While the tests turn exact the host peaks at
+  1,782-2,418 MiB, against 2,218-2,504 in the cold test-compiling build. Two actions at once hold
+  less heap than the build's full parallelism, and jkd's 84-213 MiB at that moment does not make
+  up the gap. Only run 4 is above its own reference (2,632 against 2,327). One sample at 4 Hz
+  decides a run's figure, and the same arm spreads by 600 MiB across the five runs, so the series
+  shows no waste.
+- **Against a cold `build -S`**, as the old bar compared: above it in four runs of five, by
+  92-854 MiB. In run 3 the peak *is* the cold build's: the host's resident set after `build -S`
+  (2,296 MiB) is still there when the window opens, and the test compile never went above it
+  (jkd 84 MiB at the peak, before the graph).
+- **The first answer** 4.2-4.5 s. Everything exact 25-26 s after the first question (35 s in run
+  1). The jkd rows hold: peak 266-289 MiB against 400, over 200 MiB 2.4-5.0 s against 15, idle
+  103-113 MiB against 150.
+- **The budget**: `graph.tests-exact.tree-peak` max 3,290 MiB, the series' worst (2,632) × 1.25.
+  The next 50 MiB, 3,300, would be above 1.25×, so it is rounded to 5 MiB. The series' worst is
+  80% of it and its median 70%.
+- **Not tried: one action for the largest member's tests.** The brief's follow-up was for waste,
+  meaning a test-compile host peak well above the cold test-compiling build's for the same
+  sources. The series shows the opposite (median 2,086 against 2,469 MiB), so it was left alone.

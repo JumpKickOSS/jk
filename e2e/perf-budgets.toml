@@ -68,6 +68,21 @@ max = 150
 unit = "MiB"
 set = "2026-12-08: the owner's bar (idle under 150 MiB); read 122-126 MiB"
 
+# The daemon tree's peak (jkd and every process under it) while test sources turn exact: from the
+# first graph question after a cold build -S until the answer is exact, the background test compile
+# included (TestJavaTestsExactCost, ALONE, which fails over it as over jkd's own rows; opt-in, so
+# not required). Held to its own series, not to a cold build -S: that build compiles no test and
+# holds no graph, so it is not the same work (the owner, 2026-12-10, JK-SFS3G). Its like-for-like
+# reference is a cold build that compiles the tests and runs none, with no graph
+# (JK_E2E_TESTSEXACT_REF=1), logged beside it and not held: in the series 2,303-2,592 MiB, against
+# this row's 1,971-2,632 and the cold build -S's 1,697-2,381 (e2e/BENCH.md, branch
+# `tk-tests-exact-bar`).
+[[budget]]
+metric = "graph.tests-exact.tree-peak"
+max = 3290
+unit = "MiB"
+set = "2026-12-10: the series of five runs on the workstation, each cold build at a 1-minute load under 2 (branch tk-tests-exact-bar): 1,971-2,632 MiB, median 2,288; its worst x 1.25 (3,300, the next 50 MiB, would be above that)"
+
 [[budget]]
 metric = "rename.wide.jkd-peak"
 max = 350
