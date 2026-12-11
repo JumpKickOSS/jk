@@ -11033,3 +11033,40 @@ then `dir:` ky with `JK_E2E_GRAPHMEM_QUERY=Ky`, `JK_E2E_GRAPHMEM_EDIT=source/cor
 Every row's ranges overlap but the idle-drop window's jkd peak (a background relink with the
 exact pass's facts), 27 MiB higher at the means (516 against 543), about the before runs' own 28 MiB spread; the one
 1.73 s edit is a single run (its pair partner 0.85 s). Not measured: Windows and macOS; nest.
+
+## Branch `tk-rename-pairs`: the wide rename, old against new, three alternated pairs (2026-12-10/11, JK-9A06T)
+
+On `a3f31d91`, the pack assembled at that tip, the 24-thread workstation with other agents' work
+beside it. Alternated: jkd, Java-only, jkd, Java-only, jkd, Java-only, each arm started only at a
+1-minute load under 2 (the load at the rename's own start is in the table: the cold build just
+before it raises it). jkd's arm (`TestJavaRenameOnTree`, `JK_E2E_RENAMEBENCH=1`) ran under the
+heavy and self-host locks; the Java-only arm (`TestJavaRenameOldJk`, `JK_E2E_RENAMEBENCH=old`, the
+Java-only jk 0.60.0 of a private copy of the build home, `JK_JVMTREE_OLD`) under the heavy lock,
+taking the self-host lock itself around its builds and renames (an outer `flock` on the same file
+would hold it out). One package of the tree's lock (`plexus-classworlds` 2.12.0) is not on this
+machine, so jkd's arm ran with `JK_E2E_NETWORK=1` and fetched it during its unmeasured cold build.
+Every jkd rename proven (`Checked by JumpKick: build #6 (of the 20 members …) passed`), 316 edits in
+131 files, and `build -S` after both renames passing; every run `PASS`.
+
+| pair | jkd rename (load) | tree peak | jkd peak / over 200 MiB / idle | Java-only rename (load) | its tree peak | its tree builds after |
+|---|---|---|---|---|---|---|
+| 1 | 29.1 s (3.4) | 2,815 MiB | 251 MiB / 2.0 s / 117 MiB | 34.0 s (3.7) | 6,249 MiB | yes (exit 0) |
+| 2 | 30.1 s (5.1) | 2,726 MiB | 265 MiB / 2.4 s / 117 MiB | 23.1 s (4.6) | 6,039 MiB | yes (exit 0) |
+| 3 | 30.2 s (4.2) | 2,316 MiB | 252 MiB / 2.2 s / 117 MiB | 23.6 s (4.1) | 5,404 MiB | yes (exit 0) |
+
+**Where jkd's 29–30 s go** (jkd's log, `JK_E2E_RENAME_LOG`): the build-first of the 15 members'
+tests 16.3 / 16.1 / 16.7 s, the refresh after it 2.1 / 2.7 / 2.5 s, plan and edits 0.1 s, the check
+build of the 20-member scope 9.5 / 10.2 / 9.8 s, its refresh 0.7–0.8 s. The build-first is 7 s
+shorter than `scoreboard3`'s 23–24 s of 2026-12-08; the check build 1 s shorter.
+
+**The ticket's items.** Under 35 s on a just-built tree, proven by rebuild: met in all three runs
+(worst 30.2 s). Old against new in one session: done, and the row has changed sides since 2026-12-08.
+The Java-only jk took 23.1–34.0 s and **its tree now builds after its rename** in all three runs
+(133 files, the comment and doc mentions with them; `build -S` after it 1.9–2.1 s), where every
+earlier session found it uncompilable. jkd is 4.9 s faster in pair 1 and 6.6–7.0 s slower in pairs
+2 and 3, at less than half the tree's peak (2.3–2.8 GiB against 5.4–6.2 GiB).
+
+**The budget.** `rename.wide.wall` is 46 s; the series' worst is 30.165 s, 34% under it (the policy
+tightens at 15% or more of room). Worst × 1.25 = 37.7 s, rounded up to the next 0.5 s: 38.0 s,
+proposed on the ticket for the owner; `e2e/perf-budgets.toml` is not changed here. The memory rows
+read inside their limits (peak 265 of 350 MiB, over 200 MiB 2.4 of 12 s, idle 117 of 150 MiB).
