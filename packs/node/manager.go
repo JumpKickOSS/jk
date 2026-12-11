@@ -177,6 +177,15 @@ type pmTool struct {
 	viaNode  bool // argv starts with the bound Node (a yarnPath release, corepack, Bun's wrapper)
 }
 
+// On Windows npm and corepack run as the bound Node with their scripts, which is what their .cmd
+// launchers run (and what bin/npm and bin/corepack link to elsewhere): no command interpreter
+// between jk and the manager, so an argument reaches it whatever it holds, and one Node start
+// fewer per run (npm.cmd starts Node once to ask for the global prefix before the real run).
+const (
+	npmCLI     = "${toolchain}/node_modules/npm/bin/npm-cli.js"
+	corepackJS = "${toolchain}/node_modules/corepack/dist/corepack.js"
+)
+
 // toolError is why a manager cannot be started, with the whole remedy.
 type toolError struct{ msg string }
 
@@ -188,6 +197,9 @@ func (e *toolError) Error() string { return e.msg }
 // corepack, through corepack. nodeHome is the bound Node's home.
 func findTool(m Manager, env map[string]string, plat protocol.Platform, nodeHome string, versions *versionCache) (pmTool, error) {
 	if m.Name == "npm" {
+		if plat.OS == "windows" {
+			return pmTool{argv: []string{tool(plat, "node"), npmCLI}, identity: "npm", viaNode: true}, nil
+		}
 		return pmTool{argv: []string{tool(plat, "npm")}, identity: "npm"}, nil
 	}
 	if m.YarnPath != "" {
@@ -205,12 +217,12 @@ func findTool(m Manager, env map[string]string, plat protocol.Platform, nodeHome
 		return pmTool{argv: []string{exe}, identity: m.Name + " " + v}, nil
 	}
 	if m.Pin != "" && m.Name != "bun" && corepack(nodeHome, plat) {
-		cp := "${toolchain}/bin/corepack"
+		t := pmTool{argv: []string{"${toolchain}/bin/corepack", m.Name}, identity: m.Name + " " + m.Pin,
+			env: map[string]string{"COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_STRICT": "0"}}
 		if plat.OS == "windows" {
-			cp = "${toolchain}/corepack.cmd"
+			t.argv, t.viaNode = []string{tool(plat, "node"), corepackJS, m.Name}, true
 		}
-		return pmTool{argv: []string{cp, m.Name}, identity: m.Name + " " + m.Pin,
-			env: map[string]string{"COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_STRICT": "0"}}, nil
+		return t, nil
 	}
 	install := map[string]string{
 		"pnpm": "install pnpm (https://pnpm.io/installation)",
@@ -269,7 +281,7 @@ func corepack(home string, plat protocol.Platform) bool {
 		return false
 	}
 	if plat.OS == "windows" {
-		return isFile(filepath.Join(home, "corepack.cmd"))
+		return isFile(filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(corepackJS, "${toolchain}/"))))
 	}
 	return isFile(filepath.Join(home, "bin", "corepack"))
 }

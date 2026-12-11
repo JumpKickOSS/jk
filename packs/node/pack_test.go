@@ -394,7 +394,8 @@ func TestPlanActionShapes(t *testing.T) {
 		t.Fatal(err)
 	}
 	install, build, test := res.Actions[0], res.Actions[1], res.Actions[2]
-	if install.Run.Exec.Argv[0] != "${toolchain}/npm.cmd" || install.Run.Exec.Argv[1] != "ci" {
+	// npm runs as the bound Node with npm's script, never through npm.cmd and cmd.exe.
+	if a := install.Run.Exec.Argv; a[0] != "${toolchain}/node.exe" || a[1] != "${toolchain}/node_modules/npm/bin/npm-cli.js" || a[2] != "ci" {
 		t.Errorf("install argv %v", install.Run.Exec.Argv)
 	}
 	if o := install.Outputs[0]; o.Store != protocol.StoreMarked || o.Path != "node_modules" || o.Marker != "node_modules/.package-lock.json" || o.Base != protocol.BaseMember || !o.Optional {

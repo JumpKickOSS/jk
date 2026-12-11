@@ -190,3 +190,49 @@ func TestRunAndExecArgs(t *testing.T) {
 		t.Errorf("no extra arguments: %q", got)
 	}
 }
+
+// TestFindToolWindows: on Windows npm and corepack start as the bound Node with their scripts,
+// never through their .cmd launchers (and so never through cmd.exe).
+func TestFindToolWindows(t *testing.T) {
+	win := protocol.Platform{OS: "windows", Arch: "amd64"}
+	withJS := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(withJS, "node_modules", "corepack", "dist"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(withJS, "node_modules", "corepack", "dist", "corepack.js"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	launcherOnly := t.TempDir()
+	if err := os.WriteFile(filepath.Join(launcherOnly, "corepack.cmd"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		m    Manager
+		plat protocol.Platform
+		home string
+		want string // argv joined; "" when no tool is found
+	}{
+		{"npm", Manager{Name: "npm"}, win, withJS, "${toolchain}/node.exe ${toolchain}/node_modules/npm/bin/npm-cli.js"},
+		{"npm elsewhere", Manager{Name: "npm"}, protocol.Platform{OS: "linux", Arch: "amd64"}, withJS, "${toolchain}/bin/npm"},
+		{"pinned pnpm through corepack", Manager{Name: "pnpm", Pin: "12.28.0"}, win, withJS, "${toolchain}/node.exe ${toolchain}/node_modules/corepack/dist/corepack.js pnpm"},
+		{"a corepack launcher without its script", Manager{Name: "pnpm", Pin: "12.28.0"}, win, launcherOnly, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tl, err := findTool(c.m, map[string]string{"PATH": t.TempDir()}, c.plat, c.home, &versionCache{})
+			got := strings.Join(tl.argv, " ")
+			if c.want == "" {
+				if err == nil {
+					t.Fatalf("got %q, want no tool", got)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Fatalf("got %q, %v; want %q", got, err, c.want)
+			}
+			if c.plat.OS == "windows" && !tl.viaNode {
+				t.Error("not marked as started through Node")
+			}
+		})
+	}
+}
