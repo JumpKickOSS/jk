@@ -121,6 +121,20 @@ func (e *env) tsHostLog() (starts []tsHostStart, checks []tsHostCheck) {
 	return starts, checks
 }
 
+// tsHostLogWith is tsHostLog once it has n checks: jkd logs a host's line as it reads it, which
+// may be after the build that asked for the check has ended. It fails the test after 10 s.
+func (e *env) tsHostLogWith(n int) (starts []tsHostStart, checks []tsHostCheck) {
+	e.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if starts, checks = e.tsHostLog(); len(checks) >= n {
+			return starts, checks
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("jkd logged %d checks, want %d:\n%s", len(checks), n, e.jkdLogTail())
+		}
+	}
+}
+
 func (e *env) jkdLogTail() string {
 	b, _ := os.ReadFile(transport.Paths(e.home).Log)
 	return tail(string(b), 40)
@@ -144,7 +158,7 @@ func TestNodeTSHostLifecycle(t *testing.T) {
 		}
 	}
 	build("cold")
-	starts, checks := e.tsHostLog()
+	starts, checks := e.tsHostLogWith(1)
 	if len(starts) != 1 || len(checks) != 1 || checks[0].warm || checks[0].checked < 40 || starts[0].workspace != "app" {
 		t.Fatalf("the first build: starts %v, checks %v", starts, checks)
 	}
@@ -152,7 +166,7 @@ func TestNodeTSHostLifecycle(t *testing.T) {
 
 	appendTo(t, filepath.Join(dir, "src", "m20.ts"), "const local = 1;\nvoid local;\n")
 	build("a body edit")
-	starts, checks = e.tsHostLog()
+	starts, checks = e.tsHostLogWith(2)
 	last := checks[len(checks)-1]
 	if len(starts) != 1 || len(checks) != 2 || !last.warm || last.checked == 0 || last.checked >= checks[0].checked {
 		t.Fatalf("a body edit: starts %v, checks %v; want the one host, warm, fewer files checked than cold", starts, checks)
@@ -162,7 +176,7 @@ func TestNodeTSHostLifecycle(t *testing.T) {
 	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:check"] != "cached" {
 		t.Fatalf("nothing changed: exit %d, steps %v", r.code, st)
 	}
-	if starts, checks = e.tsHostLog(); len(starts) != 1 || len(checks) != 2 {
+	if starts, checks = e.tsHostLogWith(2); len(starts) != 1 || len(checks) != 2 {
 		t.Fatalf("nothing changed: starts %v, checks %v; want no check", starts, checks)
 	}
 
@@ -173,7 +187,7 @@ func TestNodeTSHostLifecycle(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	appendTo(t, filepath.Join(dir, "src", "m21.ts"), "const local = 2;\nvoid local;\n")
 	build("after a kill")
-	starts, checks = e.tsHostLog()
+	starts, checks = e.tsHostLogWith(3)
 	if len(starts) != 2 || starts[1].pid == first || checks[len(checks)-1].warm {
 		t.Fatalf("after a kill: starts %v, checks %v; want a second host, checking cold", starts, checks)
 	}
@@ -293,7 +307,7 @@ func TestNodeTSHostIdlesOut(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build after the idle-out: %s", r)
 	}
-	if starts, checks := e.tsHostLog(); len(starts) != 2 || len(checks) != 2 || checks[1].warm {
+	if starts, checks := e.tsHostLogWith(2); len(starts) != 2 || len(checks) != 2 || checks[1].warm {
 		t.Fatalf("after the idle-out: starts %v, checks %v; want a second host, cold", starts, checks)
 	}
 }
@@ -364,7 +378,7 @@ func TestNodeTSHostCancelledCheckKeepsTheHost(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("the build after: %s\njkd log:\n%s", r, e.jkdLogTail())
 	}
-	starts, checks := e.tsHostLog()
+	starts, checks := e.tsHostLogWith(2)
 	if len(starts) != 1 || !checks[len(checks)-1].warm {
 		t.Fatalf("after the cancel: starts %v, checks %v; want the one host, warm", starts, checks)
 	}
@@ -384,7 +398,7 @@ func TestNodeTSHostPerWorkspace(t *testing.T) {
 			}
 		}
 	}
-	starts, checks := e.tsHostLog()
+	starts, checks := e.tsHostLogWith(4)
 	byWS := map[string]int{}
 	for _, s := range starts {
 		byWS[s.workspace]++

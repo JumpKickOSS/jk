@@ -73,18 +73,20 @@ func TestNodeTSHostBench(t *testing.T) {
 	}
 
 	var s benchSamples
+	seen := 0                        // the checks jkd has logged
+	_ = e.tsBenchLastCheck(t, &seen) // the first build's
 	for round := range rounds {
 		// jk, cold: a new daemon, so a new host.
 		e.stopDaemon()
 		bump()
 		s.add("jk cold: build wall", e.tsBenchBuild(t, dir).wall.Seconds())
-		s.add("jk cold: host check", e.tsBenchLastCheck(t))
+		s.add("jk cold: host check", e.tsBenchLastCheck(t, &seen))
 		pid := e.tsBenchHostPID(t)
 		s.add("jk: host peak RSS (MiB)", procMiB(t, pid, "VmHWM"))
 		for range 3 {
 			bump()
 			s.add("jk warm: build wall", e.tsBenchBuild(t, dir).wall.Seconds())
-			s.add("jk warm: host check", e.tsBenchLastCheck(t))
+			s.add("jk warm: host check", e.tsBenchLastCheck(t, &seen))
 		}
 		s.add("jk: host RSS warm, trimmed (MiB)", e.tsBenchTrimmedRSS(t, pid))
 		s.add("jk: host peak RSS after warm checks (MiB)", procMiB(t, pid, "VmHWM"))
@@ -133,14 +135,21 @@ func (e *env) tsBenchBuild(t *testing.T, dir string) result {
 
 var tsBenchMsRe = regexp.MustCompile(`tshost: check \S+: \d+ of \d+ files checked \((?:warm|cold)\), \d+ errors, (\d+) ms`)
 
-// tsBenchLastCheck is the host's own time for the last check, in seconds.
-func (e *env) tsBenchLastCheck(t *testing.T) float64 {
+// tsBenchLastCheck is the host's own time for the next check jkd logs after the seen ones, in
+// seconds (jkd logs a host's line as it reads it, which may be after the build ended).
+func (e *env) tsBenchLastCheck(t *testing.T, seen *int) float64 {
 	t.Helper()
-	b, _ := os.ReadFile(transport.Paths(e.home).Log)
-	all := tsBenchMsRe.FindAllSubmatch(b, -1)
-	if len(all) == 0 {
-		t.Fatal("no check in jkd's log")
+	var all [][][]byte
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		b, _ := os.ReadFile(transport.Paths(e.home).Log)
+		if all = tsBenchMsRe.FindAllSubmatch(b, -1); len(all) > *seen {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("jkd logged no check for the last build")
+		}
 	}
+	*seen = len(all)
 	ms, _ := strconv.Atoi(string(all[len(all)-1][1]))
 	return float64(ms) / 1000
 }
