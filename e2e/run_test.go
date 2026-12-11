@@ -171,51 +171,6 @@ func testProcess(e *env) int {
 	return 0
 }
 
-type procEntry struct {
-	pid, ppid int
-	comm      string
-}
-
-// descendants are the processes below pid, from /proc.
-func descendants(pid int) []procEntry {
-	ents, _ := os.ReadDir("/proc")
-	var all []procEntry
-	for _, e := range ents {
-		n, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", n))
-		if err != nil {
-			continue
-		}
-		s := string(b)
-		open, close := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
-		if open < 0 || close < open {
-			continue
-		}
-		f := strings.Fields(s[close+1:])
-		if len(f) < 2 {
-			continue
-		}
-		ppid, _ := strconv.Atoi(f[1])
-		all = append(all, procEntry{pid: n, ppid: ppid, comm: s[open+1 : close]})
-	}
-	in := map[int]bool{pid: true}
-	var out []procEntry
-	for changed := true; changed; {
-		changed = false
-		for _, p := range all {
-			if in[p.ppid] && !in[p.pid] {
-				in[p.pid] = true
-				out = append(out, p)
-				changed = true
-			}
-		}
-	}
-	return out
-}
-
 // procState is the state letter of /proc/<pid>/stat ("" when gone).
 func procState(pid int) string {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
