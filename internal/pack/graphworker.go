@@ -1,0 +1,193 @@
+package pack
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strconv"
+
+	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+// An exact pass on a worker (protocol.GraphWorker): a pack whose type checker lives in a worker of
+// one of its pools (warm between builds, scoped to the workspace) answers the graph from that same
+// process. The pass is run as an execution of the pool is: leased through workerFor (a warm worker
+// with a slot free, else a new one reserved from what the pool's process last held, else the
+// pack's estimate for the files asked), cancelled with $/cancel, run again on twice the ceiling
+// after a death of memory and once on a fresh worker after any other death.
+
+// GraphWorkerOf is the pool that answers pack's exact tier (its descriptor's graph.worker), nil
+// when its host answers it, or the pack is not known.
+func (m *Manager) GraphWorkerOf(ctx context.Context, pack string) *protocol.GraphWorker {
+	h, err := m.Host(pack)
+	if err != nil {
+		return nil
+	}
+	desc, err := h.descriptor(ctx)
+	if err != nil || desc.Graph == nil {
+		return nil
+	}
+	return desc.Graph.Worker
+}
+
+// ExtractOnWorker runs pack's exact pass p on a worker of the pool its descriptor's graph.worker
+// names, in the member's directory (p.Root and p.Member). toolchain is the member's toolchain of
+// the pool's kind as its last plan bound it ("" for any install of the kind: a worker of the
+// same identity as the builds' when only one is installed). Retries and replays are said as
+// warning diagnostics in the result.
+func (m *Manager) ExtractOnWorker(ctx context.Context, pack, toolchain string, p protocol.ExtractParams) (protocol.ExtractResult, error) {
+	h, err := m.Host(pack)
+	if err != nil {
+		return protocol.ExtractResult{}, err
+	}
+	desc, err := h.descriptor(ctx)
+	if err != nil {
+		return protocol.ExtractResult{}, err
+	}
+	if desc.Graph == nil || desc.Graph.Worker == nil {
+		return protocol.ExtractResult{}, fmt.Errorf("pack %s names no worker pool for its exact facts", pack)
+	}
+	gw := desc.Graph.Worker
+	var launch *protocol.WorkerLaunch
+	for i := range desc.Workers {
+		if desc.Workers[i].Pool == gw.Pool {
+			launch = &desc.Workers[i]
+		}
+	}
+	if launch == nil {
+		return protocol.ExtractResult{}, fmt.Errorf("pack %s has no worker pool %s for its exact facts", pack, gw.Pool)
+	}
+	home := ""
+	if launch.Toolchain != "" && (h.inproc == nil || h.inproc.Workers[launch.Pool] == nil) {
+		if home, err = m.workerToolchain(ctx, launch, toolchain); err != nil {
+			return protocol.ExtractResult{}, fmt.Errorf("%s exact pass: %w", pack, err)
+		}
+	}
+	size := launch.Memory.DefaultBytes
+	if launch.Memory.MaxBytes > 0 && size > launch.Memory.MaxBytes {
+		size = launch.Memory.MaxBytes
+	}
+	size = max(size, launch.Memory.MinBytes)
+	var estimate int64
+	if gw.ReserveBytes > 0 || gw.PerFileBytes > 0 {
+		estimate = gw.ReserveBytes + gw.PerFileBytes*int64(len(p.Files))
+	}
+	what := pack + " exact pass of " + p.Member
+	params := protocol.WorkerExtractParams{ExtractParams: p, Cwd: memberDir(p.Root, p.Member)}
+	params.Tier = "exact"
+	var warns []protocol.Diagnostic
+	warn := func(code, line string) {
+		m.logf("%s", line)
+		warns = append(warns, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: code, Message: line})
+	}
+	var tried []int64
+	var key string
+	stale := 0
+	var died *WorkerError
+	for {
+		res, err := m.extractOnce(ctx, h, *launch, home, size, estimate, what, params)
+		var we *WorkerError
+		switch {
+		case err == nil:
+			if len(tried) > 0 && key != "" {
+				m.rememberProcess(key, journal.MemorySample{Ceiling: m.cfg.Hosts.raised.get(key), Raised: true})
+			}
+			res.Diagnostics = append(warns, res.Diagnostics...)
+			return res, nil
+		case ctx.Err() != nil || !errors.As(err, &we):
+			return res, err
+		case we.Stale && stale < staleRetries:
+			stale++
+			m.logf("%s: %v; running it again on a fresh worker", what, err)
+			continue
+		case !we.OutOfMemory && !we.Stale:
+			if died != nil {
+				return res, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
+			}
+			died = we
+			warn(CodeWorkerReplay, fmt.Sprintf("%s %s while running the %s; ran it again on a fresh worker", we.Worker, we.How, what))
+			continue
+		case !we.OutOfMemory:
+			return res, err
+		}
+		key = we.Key
+		if key == "" {
+			key = workerMemoryKey(pack, processOf(launch))
+		}
+		tried = append(tried, we.Ceiling)
+		limit := we.Limit
+		if limit <= 0 {
+			limit = m.memoryLimit(pack, launch)
+		}
+		next, ok := nextCeiling(we.Ceiling, limit, len(tried)-1)
+		if !ok {
+			return protocol.ExtractResult{}, fmt.Errorf("%s: %s", what, spentLine(we.Worker, what, tried, limit))
+		}
+		m.cfg.Hosts.raised.raise(key, next)
+		warn(CodeMemoryRetry, retryLine(we.Worker, what, we.Ceiling, next, len(tried)))
+	}
+}
+
+// extractOnce leases a worker of launch's pool and sends it one worker/extract.
+func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.WorkerLaunch, home string, size, estimate int64, what string, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
+	lease, err := m.workerFor(ctx, h, launch, home, size, estimate, nil)
+	if err != nil {
+		return protocol.ExtractResult{}, fmt.Errorf("%s: %w", what, err)
+	}
+	w := lease.Worker()
+	unpin, err := w.pinHost(ctx, what)
+	if err != nil {
+		w.kill()
+		lease.Done(false)
+		return protocol.ExtractResult{}, err
+	}
+	defer unpin()
+	warm := launch.Reuse == "warm"
+	res, err := w.extract(ctx, p, what)
+	var we *WorkerError
+	switch {
+	case errors.As(err, &we):
+		w.kill()
+		lease.Done(false)
+	case err != nil:
+		lease.Done(warm && w.Alive())
+	default:
+		lease.Done(warm)
+	}
+	return res, err
+}
+
+// extract sends one worker/extract with a fresh exec token. A worker that goes away during it is
+// a *WorkerError, saying whether it died of memory.
+func (w *worker) extract(ctx context.Context, p protocol.WorkerExtractParams, what string) (protocol.ExtractResult, error) {
+	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
+	w.retire.Store(false)
+	var r protocol.ExtractResult
+	err := w.ep.conn.Call(ctx, "worker/extract", p, &r)
+	switch {
+	case err == nil:
+		return r, nil
+	case ctx.Err() != nil:
+		return r, ctx.Err()
+	case errors.Is(err, rpc.ErrClosed):
+		we := &WorkerError{Worker: w.label, Action: what, How: w.ep.gone()}
+		if w.mem != nil && w.ep.diedOfMemory(w.mem.outOfMemory()) {
+			we.OutOfMemory, we.Ceiling, we.Key, we.Limit = true, w.mem.ceiling, w.mem.key, w.mem.limit
+		}
+		return r, we
+	default:
+		return r, fmt.Errorf("%s: worker/extract: %w", w.label, err)
+	}
+}
+
+// memberDir is the absolute directory of member (workspace-relative, slash-separated, "." the
+// root) under root.
+func memberDir(root, member string) string {
+	if member == "" || member == "." {
+		return filepath.Clean(root)
+	}
+	return filepath.Join(root, filepath.FromSlash(member))
+}

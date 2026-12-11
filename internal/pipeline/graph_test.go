@@ -58,3 +58,23 @@ func TestGraphSourceHandsEachPackTheEnvironmentItAsks(t *testing.T) {
 		}
 	}
 }
+
+// An exact pass a worker pool answers runs on the member's own toolchain of the pool's kind as its
+// last plan bound it (not a role's), and on none a plan did not bind.
+func TestBoundToolchainForAWorkerPass(t *testing.T) {
+	e := &wsEntry{toolchains: map[string][]protocol.BoundToolchain{
+		"web": {{Member: "web", Toolchain: "toolchain:node:24.1.0", Role: "tools"}, {Member: "web", Toolchain: "toolchain:node:22.3.0"}},
+		"api": {{Member: "api", Toolchain: "toolchain:jdk:temurin-25"}},
+	}}
+	for _, c := range []struct{ member, kind, want string }{
+		{"web", "node", "toolchain:node:22.3.0"},
+		{"api", "node", ""},
+		{"api", "jdk", "toolchain:jdk:temurin-25"},
+		{"gone", "node", ""},
+		{"web", "", ""},
+	} {
+		if got := e.boundToolchain(c.member, c.kind); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.member, c.kind, got, c.want)
+		}
+	}
+}

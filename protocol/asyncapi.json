@@ -530,6 +530,12 @@
         "worker.worker_execute.result": {
           "$ref": "#/components/messages/worker.worker_execute.result"
         },
+        "worker.worker_extract.params": {
+          "$ref": "#/components/messages/worker.worker_extract.params"
+        },
+        "worker.worker_extract.result": {
+          "$ref": "#/components/messages/worker.worker_extract.result"
+        },
         "worker.worker_hello.params": {
           "$ref": "#/components/messages/worker.worker_hello.params"
         },
@@ -2500,6 +2506,29 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/worker.schema.json#/$defs/ExecuteResult"
+          }
+        }
+      },
+      "worker.worker_extract.params": {
+        "name": "worker/extract",
+        "title": "worker/extract params",
+        "summary": "A pack's exact pass, on a worker of the pool its descriptor names for the graph; its events carry the exec token.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/ExtractParams"
+          }
+        }
+      },
+      "worker.worker_extract.result": {
+        "name": "worker/extract",
+        "title": "worker/extract result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-graph.schema.json#/$defs/ExtractResult"
           }
         }
       },
@@ -4868,6 +4897,32 @@
         "messages": [
           {
             "$ref": "#/channels/worker/messages/worker.worker_execute.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.worker_extract.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/extract (request, jkd → worker)",
+      "summary": "A pack's exact pass, on a worker of the pool its descriptor names for the graph; its events carry the exec token.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_extract.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.worker_extract.result"
           },
           {
             "$ref": "#/channels/worker/messages/error"

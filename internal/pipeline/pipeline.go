@@ -168,6 +168,9 @@ type wsEntry struct {
 	// sourceFilters are, by member, the filters over those roots its pack named beside them
 	// (member/read's sourceFilters): a file a root's filters leave out is one no build compiles.
 	sourceFilters map[string][]protocol.SourceFilter
+	// toolchains are, by member, the toolchains its last plan bound: an exact pass a worker pool
+	// answers (protocol.GraphWorker) runs on the member's, the process its builds' executions use.
+	toolchains map[string][]protocol.BoundToolchain
 }
 
 // New opens the pipeline's stores under cfg.Home.

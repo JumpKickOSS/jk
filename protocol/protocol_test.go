@@ -412,7 +412,7 @@ func init() {
 	}
 	register(sPack, (*DescribeParams)(nil), "DescribeParams", (*Descriptor)(nil), "Descriptor", (*VerbAlias)(nil), "VerbAlias", (*PackCache)(nil), "PackCache",
 		(*ManifestUse)(nil), "ManifestUse", (*NativeFile)(nil), "NativeFile", (*ToolchainKindDecl)(nil), "ToolchainKindDecl",
-		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
+		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
 		(*PackShutdownParams)(nil), "ShutdownParams", (*PackShutdownResult)(nil), "ShutdownResult",
 		(*ToolchainLevel)(nil), "ToolchainLevel", (*ToolchainVendors)(nil), "ToolchainVendors",
 		(*ToolchainDiscovery)(nil), "ToolchainDiscovery", (*PathProbe)(nil), "PathProbe",
@@ -471,7 +471,7 @@ func init() {
 		(*WorkerHelloParams)(nil), "HelloParams", (*WorkerHelloResult)(nil), "HelloResult",
 		(*ExecuteParams)(nil), "ExecuteParams", (*EnvActivation)(nil), "EnvActivation", (*MaterialInput)(nil), "MaterialInput", (*MaterialOutput)(nil), "MaterialOutput",
 		(*ExecuteResult)(nil), "ExecuteResult", (*ExecReads)(nil), "ExecReads", (*ReadDir)(nil), "ReadDir", (*ProducedOutput)(nil), "ProducedOutput", (*WorkerReport)(nil), "Report",
-		(*TrimParams)(nil), "TrimParams", (*WorkerLeaseParams)(nil), "LeaseParams", (*WorkerLeaseResult)(nil), "LeaseResult",
+		(*TrimParams)(nil), "TrimParams", (*WorkerExtractParams)(nil), "ExtractParams", (*WorkerLeaseParams)(nil), "LeaseParams", (*WorkerLeaseResult)(nil), "LeaseResult",
 		(*WorkerLoginsParams)(nil), "LoginsParams", (*WorkerLoginsResult)(nil), "LoginsResult", (*RegistryLogin)(nil), "RegistryLogin", (*WorkerShutdownParams)(nil), "ShutdownParams", (*WorkerShutdownResult)(nil), "ShutdownResult")
 }
 

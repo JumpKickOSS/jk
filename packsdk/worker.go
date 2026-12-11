@@ -29,6 +29,9 @@ type Worker struct {
 	// Execute runs one action. The result's exec token is filled in; return a status of
 	// "failed" for an action that failed, an error only for a request the worker could not serve.
 	Execute func(context.Context, *Execution) (protocol.ExecuteResult, error)
+	// Extract, when set, answers worker/extract: a pack's exact pass (its descriptor's
+	// graph.worker names the worker's pool). An error answers the request with it.
+	Extract func(context.Context, protocol.WorkerExtractParams) (protocol.ExtractResult, error)
 	// Report, when set, is the worker's memory now; it is sent as worker/report about once a
 	// second while an execution runs, and answers worker/trim (after Trim).
 	Report func() protocol.WorkerReport
@@ -229,6 +232,17 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, w Worker) error {
 		}
 		return res, nil
 	}))
+	if w.Extract != nil {
+		m.Register("worker/extract", rpc.Typed(func(ctx context.Context, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
+			running.Add(1)
+			inflight.Add(1)
+			defer func() {
+				inflight.Add(-1)
+				running.Done()
+			}()
+			return w.Extract(ctx, p)
+		}))
+	}
 	m.Register("worker/trim", rpc.Typed(func(ctx context.Context, p *protocol.TrimParams) (protocol.WorkerReport, error) {
 		if w.Trim != nil {
 			var tp protocol.TrimParams

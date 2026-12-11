@@ -38,6 +38,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports(), OpenReport: g.p.openReport,
 		ReportKey: func(id, output string) string { return g.p.reportKey(e, id, output) }}
 	envNames := map[string][]string{}
+	workers := map[string]*graphWorker{} // by pack: the pool answering its exact tier
 	for _, m := range w.Members() {
 		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID], SourceFilters: filters[m.ID]})
 	}
@@ -60,8 +61,17 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			}
 			out.Refactor[d.Pack] = d.Graph.Refactor
 		}
-		if d.Graph != nil && d.Graph.Exact && slices.Contains(d.Methods, "graph/extract") {
+		if d.Graph != nil && d.Graph.Exact && (slices.Contains(d.Methods, "graph/extract") || d.Graph.Worker != nil) {
 			out.ExactPacks = append(out.ExactPacks, d.Pack)
+			if d.Graph.Worker != nil {
+				gw := &graphWorker{}
+				for _, l := range d.Workers {
+					if l.Pool == d.Graph.Worker.Pool {
+						gw.kind = l.Toolchain
+					}
+				}
+				workers[d.Pack] = gw
+			}
 			envNames[d.Pack] = d.PlanEnv
 			if d.Graph.Env != nil {
 				envNames[d.Pack] = d.Graph.Env
@@ -76,6 +86,12 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	}
 	if len(out.ExactPacks) > 0 && mgr != nil {
 		out.Extract = func(ctx context.Context, pack string, params protocol.ExtractParams) (protocol.ExtractResult, error) {
+			if gw := workers[pack]; gw != nil {
+				// The pack's checker is a worker of one of its pools: on the member's toolchain of
+				// the pool's kind, the process its builds use.
+				params.Root = loc.Root
+				return mgr.ExtractOnWorker(ctx, pack, e.boundToolchain(params.Member, gw.kind), params)
+			}
 			h, err := mgr.Host(pack)
 			if err != nil {
 				return protocol.ExtractResult{}, err
@@ -114,15 +130,45 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	return out, nil
 }
 
+// graphWorker is a pack's exact tier answered by a worker pool: the toolchain kind the pool runs
+// on.
+type graphWorker struct{ kind string }
+
+// boundToolchain is the toolchain token of kind member's last plan bound (its own before a role's), "" when no plan of this
+// process bound one.
+func (e *wsEntry) boundToolchain(member, kind string) string {
+	if kind == "" {
+		return ""
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	other := ""
+	for _, b := range e.toolchains[member] {
+		if tc, err := action.ParseToolchain(b.Toolchain); err == nil && tc.Kind == kind {
+			if b.Role == "" {
+				return b.Toolchain
+			}
+			other = cmp.Or(other, b.Toolchain)
+		}
+	}
+	return other
+}
+
 // Store is jkd's content-addressed store (the graph service caches fragments in it).
 func (p *Pipeline) Store() *cas.Store { return p.store }
 
-// noteDependsOn keeps the member edges the plan's packs reported (member/read's dependsOn), and
-// the source roots they named (sourceRoots).
+// noteDependsOn keeps the member edges the plan's packs reported (member/read's dependsOn), the
+// source roots they named (sourceRoots) and the toolchains the plan bound.
 func (e *wsEntry) noteDependsOn(plan *pack.Plan) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, m := range plan.Members {
+		if len(m.Toolchain) > 0 {
+			if e.toolchains == nil {
+				e.toolchains = map[string][]protocol.BoundToolchain{}
+			}
+			e.toolchains[id] = slices.Clone(m.Toolchain)
+		}
 		if m.Read.SourceRoots != nil {
 			if e.sourceRoots == nil {
 				e.sourceRoots = map[string][]string{}

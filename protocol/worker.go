@@ -144,6 +144,16 @@ type ExecuteParams struct {
 	ChildDemandBytes int64 `json:"childDemandBytes,omitempty"`
 }
 
+// WorkerExtractParams: worker/extract (jkd → worker), a pack's exact pass run by a worker of the
+// pool its descriptor names (GraphSupport.Worker). Exec ties the pass's worker/event
+// notifications to it, as worker/execute's does; Cwd is the member's directory. The result is
+// the pack contract's ExtractResult.
+type WorkerExtractParams struct {
+	Exec string `json:"exec"`
+	ExtractParams
+	Cwd string `json:"cwd"`
+}
+
 // EnvActivation is an environment change: directories put in front of PATH (absolute, first
 // wins), variables set, variables removed.
 type EnvActivation struct {

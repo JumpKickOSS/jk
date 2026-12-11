@@ -727,8 +727,34 @@
         },
         "unextracted": {
           "$ref": "#/$defs/UnextractedSources"
+        },
+        "worker": {
+          "$ref": "#/$defs/GraphWorker"
         }
       },
+      "additionalProperties": false
+    },
+    "GraphWorker": {
+      "description": "A worker pool of the pack answers its exact tier: jkd sends worker/extract to a worker of the pool, on the member's toolchain of the pool's kind, under the pool's lease, scope and memory learning, as it runs an execution.",
+      "type": "object",
+      "properties": {
+        "pool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "reserveBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "With perFileBytes, a pass's first reservation for a worker it starts while nothing of the pool's memory is remembered: reserveBytes plus perFileBytes per file asked."
+        },
+        "perFileBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "pool"
+      ],
       "additionalProperties": false
     },
     "UnextractedSources": {

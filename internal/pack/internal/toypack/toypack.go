@@ -240,7 +240,46 @@ func Descriptor(o Options) protocol.Descriptor {
 		StepKinds:  stepKinds(p),
 		PlanEnv:    planEnvDecl(),
 		Workers:    toyWorkers(o, p),
+		Graph:      graphDecl(),
 	}
+}
+
+// graphDecl is, with JK_TOY_GRAPH_WORKER=1, an exact tier the toyc pool answers (worker/extract),
+// a pass's first reservation 8 MiB and 4 MiB per file.
+func graphDecl() *protocol.GraphSupport {
+	if os.Getenv("JK_TOY_GRAPH_WORKER") != "1" {
+		return nil
+	}
+	return &protocol.GraphSupport{Exact: true, Worker: &protocol.GraphWorker{Pool: "toyc", ReserveBytes: 8 << 20, PerFileBytes: 4 << 20}}
+}
+
+// extract is the toy worker's exact pass: no fragments, one info diagnostic saying where it ran
+// ("pid=<pid> budget=<MiB> cwd=<dir> member=<m> files=<n>"). A first file "needs:<MiB>" dies of
+// memory on a worker given less; "crash-once" dies the first time (as the execution's op);
+// "sleep" waits to be cancelled.
+func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
+	first := p.Files[0]
+	if n, ok := strings.CutPrefix(first, "needs:"); ok && !o.InProcess {
+		need, _ := strconv.ParseInt(n, 10, 64)
+		if hello.MemoryBudgetBytes < need<<20 {
+			fmt.Fprintf(os.Stderr, "%s: %d MiB of %d\n", outOfMemoryLine, need, hello.MemoryBudgetBytes>>20)
+			os.Exit(3)
+		}
+	}
+	if first == "crash-once" && !o.InProcess {
+		marker := os.Getenv("JK_TOY_CRASH_ONCE")
+		if _, err := os.Stat(marker); err != nil {
+			_ = os.WriteFile(marker, nil, 0o644)
+			fmt.Fprintln(os.Stderr, "toy worker: crashing once on purpose")
+			os.Exit(3)
+		}
+	}
+	if first == "sleep" {
+		<-ctx.Done()
+		return protocol.ExtractResult{}, ctx.Err()
+	}
+	msg := fmt.Sprintf("pid=%d budget=%d cwd=%s member=%s files=%d", os.Getpid(), hello.MemoryBudgetBytes>>20, p.Cwd, p.Member, len(p.Files))
+	return protocol.ExtractResult{Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityInfo, Code: "toy:extract", Message: msg}}}, nil
 }
 
 func stepKinds(p string) []protocol.StepKindDecl {
@@ -737,6 +776,9 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 	return packsdk.ServeWorker(sctx, rwc, packsdk.Worker{
 		MaxConcurrency: 2, Runtime: "toy",
 		Hello: func(_ context.Context, p protocol.WorkerHelloParams) error { hello = p; return nil },
+		Extract: func(ctx context.Context, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
+			return extract(ctx, o, hello, p)
+		},
 		Report: func() protocol.WorkerReport {
 			// JK_TOY_RETIRE=1: the worker keeps nothing warm, and says so (WorkerReport.Retire).
 			return protocol.WorkerReport{RSSBytes: 1 << 20, Retire: os.Getenv("JK_TOY_RETIRE") == "1"}

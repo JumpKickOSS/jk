@@ -172,6 +172,66 @@
       ],
       "additionalProperties": false
     },
+    "ExtractParams": {
+      "description": "worker/extract (jkd → worker, request): a pack's exact pass on a worker of the pool its descriptor's graph.worker names, with the pack contract's extract fields (pack-graph.schema.json ExtractParams) and an exec token its worker/event notifications carry. Answered with the pack contract's ExtractResult.",
+      "type": "object",
+      "properties": {
+        "exec": {
+          "type": "string",
+          "minLength": 1,
+          "description": "jkd's token for this pass; every worker/event of it carries it."
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The member's directory, absolute."
+        },
+        "root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token": {
+          "type": "string"
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "exact"
+          ]
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "quick": {
+          "type": "boolean"
+        },
+        "background": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "exec",
+        "cwd",
+        "root",
+        "tier",
+        "files"
+      ],
+      "additionalProperties": false
+    },
     "ExecuteParams": {
       "description": "worker/execute (jkd → worker, request): run one action. Inputs and outputs are materialised paths; spec is the pack's own payload from the action's plan, unread by jkd.",
       "type": "object",

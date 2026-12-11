@@ -419,6 +419,25 @@ type GraphSupport struct {
 	// unread unless a compile's report (ReportGraph) holds exact facts for its current content,
 	// and an answer about a symbol of their schemes counts them, since they can use one.
 	Unextracted *UnextractedSources `json:"unextracted,omitempty"`
+	// Worker says a worker pool of the pack answers its exact tier instead of its host: jkd sends
+	// worker/extract to a worker of the pool (with Exact set; the host need
+	// not serve graph/extract). The pool's warm state (a compiler's program) then serves the
+	// graph and the builds alike.
+	Worker *GraphWorker `json:"worker,omitempty"`
+}
+
+// GraphWorker is the pool that answers a pack's exact tier (GraphSupport.Worker). jkd runs the
+// pass on a worker of the pool as it runs an execution: on the member's toolchain of the pool's
+// kind (the one the member's last plan bound, else an install of the kind), under the pool's
+// memory lease, scope and learning; a death of memory runs it again on twice the ceiling, any
+// other death once on a fresh worker; a cancelled pass sends $/cancel.
+type GraphWorker struct {
+	Pool string `json:"pool"`
+	// ReserveBytes and PerFileBytes are a pass's first reservation for a worker it starts while
+	// nothing of the pool's memory is remembered: ReserveBytes plus PerFileBytes for each file
+	// asked (as an action's cost.reserveBytes). Zero: the pool's defaultBytes.
+	ReserveBytes int64 `json:"reserveBytes,omitempty"`
+	PerFileBytes int64 `json:"perFileBytes,omitempty"`
 }
 
 // UnextractedSources are a pack's sources no syntactic graph tier reads (GraphSupport.Unextracted).
