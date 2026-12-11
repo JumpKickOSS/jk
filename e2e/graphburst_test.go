@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,7 +143,8 @@ func jkdIdle(t *testing.T, root func() int, prefix string, since time.Time, sett
 }
 
 // graphMemGate fails the test when a metric it recorded is over its budget's max in
-// e2e/perf-budgets.toml: the graph benches hold jkd's bursts themselves, not only in the perf job.
+// e2e/perf-budgets.toml: the graph benches hold jkd's bursts (and the tree's peak while test
+// sources turn exact) themselves, not only in the perf job.
 func graphMemGate(t *testing.T, recorded map[string]float64) {
 	t.Helper()
 	root, err := repoRoot()
@@ -153,6 +155,17 @@ func graphMemGate(t *testing.T, recorded map[string]float64) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	over, err := overBudget(b, recorded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range over {
+		t.Error(o)
+	}
+}
+
+// overBudget is a line for each recorded metric over its budget's max in budgets (the file's TOML).
+func overBudget(budgets []byte, recorded map[string]float64) ([]string, error) {
 	var f struct {
 		Budget []struct {
 			Metric string  `toml:"metric"`
@@ -160,17 +173,16 @@ func graphMemGate(t *testing.T, recorded map[string]float64) {
 			Unit   string  `toml:"unit"`
 		} `toml:"budget"`
 	}
-	if err := toml.Unmarshal(b, &f); err != nil {
-		t.Fatal(err)
+	if err := toml.Unmarshal(budgets, &f); err != nil {
+		return nil, err
 	}
+	var over []string
 	for _, bu := range f.Budget {
-		if !strings.Contains(bu.Metric, ".jkd-") {
-			continue
-		}
 		if v, ok := recorded[bu.Metric]; ok && v > bu.Max {
-			t.Errorf("%s = %.1f %s, over its budget %.1f (e2e/perf-budgets.toml, JK-GAK9C)", bu.Metric, v, bu.Unit, bu.Max)
+			over = append(over, fmt.Sprintf("%s = %.1f %s, over its budget %.1f (e2e/perf-budgets.toml)", bu.Metric, v, bu.Unit, bu.Max))
 		}
 	}
+	return over, nil
 }
 
 // rssOf is a process's resident size in bytes (from /proc; 0 elsewhere or when gone).
@@ -234,6 +246,65 @@ func TestBursts(t *testing.T) {
 			}
 			if b.longest.Milliseconds() != c.longest || b.peak>>20 != c.peak || b.total.Milliseconds() != c.total {
 				t.Errorf("longest %v, peak %d MiB, total %v; want %d ms, %d MiB, %d ms", b.longest, b.peak>>20, b.total, c.longest, c.peak, c.total)
+			}
+		})
+	}
+}
+
+// TestGraphMemGate: the graph benches fail over every budget of a metric they recorded, jkd's
+// own and the tree's peak while test sources turn exact alike, and over nothing at or under it.
+func TestGraphMemGate(t *testing.T) {
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "e2e", "perf-budgets.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := map[string]float64{}
+	var f struct {
+		Budget []struct {
+			Metric string  `toml:"metric"`
+			Max    float64 `toml:"max"`
+		} `toml:"budget"`
+	}
+	if err := toml.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	for _, bu := range f.Budget {
+		limits[bu.Metric] = bu.Max
+	}
+	for _, m := range []string{"graph.tests-exact.tree-peak", "graph.tests-exact.jkd-peak"} {
+		if _, ok := limits[m]; !ok {
+			t.Fatalf("e2e/perf-budgets.toml holds no budget for %s", m)
+		}
+	}
+	tree, jkd := limits["graph.tests-exact.tree-peak"], limits["graph.tests-exact.jkd-peak"]
+	for _, c := range []struct {
+		name     string
+		recorded map[string]float64
+		over     []string // the metrics it fails over
+	}{
+		{"at the limits", map[string]float64{"graph.tests-exact.tree-peak": tree, "graph.tests-exact.jkd-peak": jkd}, nil},
+		{"the tree over", map[string]float64{"graph.tests-exact.tree-peak": tree + 1, "graph.tests-exact.jkd-peak": jkd}, []string{"graph.tests-exact.tree-peak"}},
+		{"jkd over", map[string]float64{"graph.tests-exact.jkd-peak": jkd + 1}, []string{"graph.tests-exact.jkd-peak"}},
+		{"both over", map[string]float64{"graph.tests-exact.tree-peak": tree + 1, "graph.tests-exact.jkd-peak": jkd + 1},
+			[]string{"graph.tests-exact.jkd-peak", "graph.tests-exact.tree-peak"}},
+		{"a metric without a budget", map[string]float64{"graph.tests-exact.no-such": 1e9}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			over, err := overBudget(b, c.recorded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, o := range over {
+				got = append(got, strings.Fields(o)[0])
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, c.over) {
+				t.Errorf("over %q, want %q", got, c.over)
 			}
 		})
 	}

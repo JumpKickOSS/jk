@@ -21,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
+	"jumpkick.build/jk/protocol"
 )
 
 // TestJavaFactsCost measures what the exact graph facts the compile emits (report jk:graph) cost
@@ -226,24 +227,19 @@ func ranSteps(t *testing.T, out string) string {
 // TestJavaTestsExactCost measures the background test compile on jk's tree: after a cold
 // build -S, the first graph question (which starts it), a build -S asked for while it runs (it
 // must not wait for it), and how long until the graph is exact, with jkd's and the tree's peaks.
-// Opt-in: JK_E2E_TESTSEXACT=1 (the tree as for TestSelfHostJavaTree); run it under the self-host
-// lock (flock -o /var/tmp/jkd-selfhost.lock go test -tags bench …).
+// The tree's peak while the tests turn exact is graph.tests-exact.tree-peak (e2e/perf-budgets.toml;
+// the bench fails over it, as over jkd's own). Its like-for-like reference is a cold build that
+// compiles the tests and runs none, in a fresh home with no graph (JK_E2E_TESTSEXACT_REF=1, after
+// the rest): logged beside it, not held. With JK_E2E_QUIET_LOAD each cold build waits for a
+// 1-minute load under it. Opt-in: JK_E2E_TESTSEXACT=1 (the tree as for
+// TestSelfHostJavaTree); run it under the self-host lock (flock -o /var/tmp/jkd-selfhost.lock go
+// test -tags bench …).
 func TestJavaTestsExactCost(t *testing.T) {
 	if os.Getenv("JK_E2E_TESTSEXACT") != "1" {
 		t.Skip("measurement: set JK_E2E_TESTSEXACT=1")
 	}
 	src := rtSource(t)
-	e := javaEnvWith(t, func(dir string) javatest.Stores {
-		s, missing := javatest.SeedLock(t, dir, filepath.Join(src, "jk-lock.toml"))
-		if len(missing) > 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
-			t.Skipf("%d packages the tree's lock names are not on this machine", len(missing))
-		}
-		return s
-	})
-	tree := filepath.Join(t.TempDir(), "jk")
-	copySource(t, src, tree)
-	jkdForm(t, tree)
-	lockTree(t, e, tree)
+	e, tree := treeHome(t, src)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {
 		if pid == root {
@@ -254,12 +250,13 @@ func TestJavaTestsExactCost(t *testing.T) {
 	if w := os.Getenv("JK_TEST_COMPILE_WORKERS"); w != "" {
 		e.vars = append(e.vars, "JK_TEST_COMPILE_WORKERS="+w) // the background compile's actions at once
 	}
+	quietLoad(t)
 	cs := newRTSampler(root, classify)
 	if r := e.jk(tree, "-O", "jsonl", "build", "-S"); r.code != 0 {
 		t.Fatalf("cold build: %s", errorLines(r.stdout+r.stderr))
 	}
 	if peak, cpu, _, classes := cs.done(); true {
-		t.Logf("cold build -S: tree peak %d MiB, CPU %.0f s (%s); load %s", peak>>20, cpu.Seconds(), classes, strings.Fields(loadAvg())[0])
+		t.Logf("cold build -S: tree peak %d MiB (at it: %s), CPU %.0f s (%s); load %s", peak>>20, cs.peakShares(), cpu.Seconds(), classes, strings.Fields(loadAvg())[0])
 	}
 	if os.Getenv("JK_E2E_TESTSEXACT_CANCEL") == "1" {
 		// A user's build with tests cancelled 15 s in (as the background compile is when a build
@@ -333,7 +330,14 @@ wait:
 	}
 	peak, cpu, _, classes := s.done()
 	lastAsked := time.Now()
-	t.Logf("exact after %.0f s: tier %v complete %v; daemon tree CPU %.0f s, peak %d MiB (%s); load %s", time.Since(start).Seconds(), sum["tier"], sum["complete"], cpu.Seconds(), peak>>20, classes, strings.Fields(loadAvg())[0])
+	t.Logf("exact after %.0f s: tier %v complete %v; daemon tree CPU %.0f s, peak %d MiB (at it: %s; by class: %s); load %s", time.Since(start).Seconds(), sum["tier"], sum["complete"], cpu.Seconds(), peak>>20, s.peakShares(), classes, strings.Fields(loadAvg())[0])
+	if sum["tier"] == "exact" { // a run that never turned exact measured a shorter window
+		treePeak := float64(peak >> 20)
+		metric(t, "graph.tests-exact.tree-peak", treePeak, "MiB")
+		recorded["graph.tests-exact.tree-peak"] = treePeak
+	} else {
+		t.Errorf("the graph never turned exact (tier %v): no tree peak recorded", sum["tier"])
+	}
 	t.Logf("while the tests turn exact: %s", mem.done(t, "graph.tests-exact", recorded))
 	// Idle with the graph loaded: past the quiet drop (15 s after the last question), before the
 	// idle unload (2 minutes), the linker held.
@@ -359,6 +363,99 @@ wait:
 			_ = os.WriteFile(out, b, 0o644)
 		}
 	}
+	if os.Getenv("JK_E2E_TESTSEXACT_REF") == "1" {
+		testCompilingColdBuild(t, src)
+	}
+}
+
+// quietLoad waits, up to 30 minutes, for the machine's 1-minute load to fall under
+// JK_E2E_QUIET_LOAD (unset: it does not wait), so that each cold build of a series starts as
+// quiet as the others.
+func quietLoad(t *testing.T) {
+	t.Helper()
+	var under float64
+	if _, err := fmt.Sscan(os.Getenv("JK_E2E_QUIET_LOAD"), &under); err != nil || under <= 0 {
+		return
+	}
+	start := time.Now()
+	for {
+		var now float64
+		fmt.Sscan(loadAvg(), &now)
+		if now < under {
+			t.Logf("load %.2f after %.0f s waiting for under %.1f", now, time.Since(start).Seconds(), under)
+			return
+		}
+		if time.Since(start) > 30*time.Minute {
+			t.Fatalf("the 1-minute load stayed at or over %.1f for 30 minutes (now %.2f)", under, now)
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+// treeHome is a fresh private home and stores seeded from src's lock, and a copy of src in this
+// jk's form, locked.
+func treeHome(t *testing.T, src string) (*env, string) {
+	t.Helper()
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		s, missing := javatest.SeedLock(t, dir, filepath.Join(src, "jk-lock.toml"))
+		if len(missing) > 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
+			t.Skipf("%d packages the tree's lock names are not on this machine", len(missing))
+		}
+		return s
+	})
+	tree := filepath.Join(t.TempDir(), "jk")
+	copySource(t, src, tree)
+	jkdForm(t, tree)
+	lockTree(t, e, tree)
+	return e, tree
+}
+
+// testStageKinds are the Java pack's step kinds of the test stage (its descriptor's): a build that
+// skips them compiles the tests and runs none, as jkd's background test compile asks.
+var testStageKinds = []string{"java:test", "java:coverage"}
+
+// testCompilingColdBuild is the tests-exact peak's like-for-like reference: in a fresh home, a
+// cold build of the tree that compiles main and test sources and runs no test, and no graph
+// question. No verb asks for that (build -S compiles no tests; build runs them), so it is
+// submitted as jkd's background compile submits its own: a build skipping the test stage's kinds.
+func testCompilingColdBuild(t *testing.T, src string) {
+	t.Helper()
+	e, tree := treeHome(t, src)
+	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
+	classify := func(pid, root int, argv []string) string {
+		if pid == root {
+			return "jkd"
+		}
+		return javaMain(argv)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	conn, _, err := transport.Dial(ctx, transport.DialOptions{Home: e.home, Purpose: protocol.PurposeConnect, Version: "0.0.0-dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	env := map[string]string{}
+	for _, kv := range e.vars {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			env[k] = v
+		}
+	}
+	quietLoad(t)
+	load := strings.Fields(loadAvg())[0]
+	s := newRTSampler(root, classify)
+	start := time.Now()
+	var out protocol.JobOutcome
+	err = conn.Call(ctx, "job/submit", protocol.SubmitParams{Origin: "e2e", Verb: "build", Dir: tree, Trigger: "cli", Env: env, FailedCasesOnly: true,
+		Build: &protocol.BuildRequest{SkipKinds: testStageKinds}}, &out)
+	wall := time.Since(start)
+	peak, cpu, _, classes := s.done()
+	if err != nil || out.Status != protocol.JobSucceeded {
+		t.Fatalf("cold build compiling the tests: %v, status %s, %d errors (%s)", err, out.Status, out.Errors, out.DetailsPath)
+	}
+	t.Logf("cold build compiling the tests (no test run, no graph): %.1f s, tree peak %d MiB (at it: %s), CPU %.0f s (%s); load %s at its start",
+		wall.Seconds(), peak>>20, s.peakShares(), cpu.Seconds(), classes, load)
+	stopAndWait(t, e)
 }
 
 // TestJavaRenameOnTree renames a method used across jk's tree through jkd's MCP rename tool and

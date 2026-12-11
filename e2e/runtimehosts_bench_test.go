@@ -316,6 +316,25 @@ func (s *rtSampler) done() (peak int64, cpu time.Duration, procs int, classes st
 			fmt.Sprintf(" || JVM threads: JIT %.1f s, GC+VM %.1f s", float64(byKind["JIT"])/100, float64(byKind["GC"])/100)
 }
 
+// peakShares is each class's resident size at the instant the tree peaked, largest first (call
+// after done).
+func (s *rtSampler) peakShares() string {
+	sum := map[string]int64{}
+	for _, p := range s.atPeak {
+		sum[p.class] += p.rss
+	}
+	keys := make([]string, 0, len(sum))
+	for k := range sum {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return sum[keys[i]] > sum[keys[j]] })
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s %d MiB", k, sum[k]>>20))
+	}
+	return strings.Join(parts, ", ")
+}
+
 // childCPU is the CPU time of this process's reaped children so far (the jk clients).
 func childCPU() time.Duration {
 	var ru syscall.Rusage
