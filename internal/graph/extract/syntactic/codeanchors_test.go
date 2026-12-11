@@ -267,3 +267,69 @@ func TestJavaRouteAnchors(t *testing.T) {
 		})
 	}
 }
+
+// The routes Go clients request: net/http's functions and a client's methods, NewRequest, resty's
+// request chains with a client's base.
+func TestGoRouteRequests(t *testing.T) {
+	head := func(imports ...string) string {
+		return "package p\n\nimport (\n\t\"" + strings.Join(imports, "\"\n\t\"") + "\"\n)\n\n"
+	}
+	tests := []struct {
+		name, src string
+		want      []string
+	}{
+		{"net/http", head("fmt", "net/http") + "const orders = \"/api/orders\"\n\nfunc F(base, id string, c *http.Client) {\n\thttp.Get(base + \"/api/orders/\" + id)\n\thttp.Post(base+orders, \"application/json\", nil)\n\thttp.NewRequest(http.MethodDelete, fmt.Sprintf(\"%s/api/orders/%d?x=1\", base, 7), nil)\n\thttp.NewRequestWithContext(ctx, \"PATCH\", orders+\"/\"+id, nil)\n\tc.Get(\"https://shop.example.com/api/carts\")\n\thttp.NewRequest(m, \"/api/any\", nil)\n}\n",
+			[]string{"requests * /api/any 16:21", "requests DELETE /api/orders/{} 13:37", "requests GET /api/carts 15:8", "requests GET /api/orders/{} 11:11",
+				"requests PATCH /api/orders/{} 14:43", "requests POST /api/orders 12:12"}},
+		{"resty", head("github.com/go-resty/resty/v2") + "func F(id string) {\n\tc := resty.New().SetBaseURL(\"https://shop.example.com/api\")\n\tc.R().SetBody(1).Post(\"/orders\")\n\tc.R().Get(\"/orders/\" + id)\n\tresty.New().R().Execute(\"PUT\", \"/api/carts\")\n}\n",
+			[]string{"requests GET /api/orders/{} 10:12", "requests POST /api/orders 9:24", "requests PUT /api/carts 11:33"}},
+		{"not requests", head("net/http", "github.com/gofiber/fiber/v2") + "func F(r *http.Request, app *fiber.App, m M) {\n\tr.Header.Get(\"X-Id\")\n\tapp.Post(\"/a\", h1, h2)\n\tm.NewRequest(\"GET\", \"/b\", nil)\n\thttp.Get(url)\n\tm.Get(\"/c\", 1)\n}\n",
+			[]string{"defines GET /c 13:9 declared from=F().", "defines POST /a 10:12 declared from=F()."}},
+		{"no client imported", head("strings") + "func F(c C) {\n\tc.Get(\"/x\")\n\tc.R().Get(\"/y\")\n}\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := anchorLines(extract(t, testOptions, "p/client.go", []byte(tt.src)), graph.AnchorRoute)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The routes Java clients request: java.net.http, RestTemplate, WebClient and RestClient calls,
+// and the declarative clients (Feign, Spring's HTTP interfaces, Micronaut's and MicroProfile's).
+func TestJavaRouteRequests(t *testing.T) {
+	tests := []struct {
+		name, src string
+		want      []string
+	}{
+		{"java.net.http", "package com.acme;\nimport java.net.URI;\nimport java.net.http.HttpRequest;\nclass C {\n  void f(String base, String id) {\n    HttpRequest.newBuilder(URI.create(base + \"/api/orders\")).POST(body).build();\n    HttpRequest.newBuilder().uri(URI.create(String.format(\"%s/api/orders/%s\", base, id))).build();\n    HttpRequest.newBuilder().uri(new URI(\"https://shop.example.com/api/carts\")).method(\"PATCH\", body).build();\n  }\n}\n",
+			[]string{"requests GET /api/orders/{} 7:34", "requests PATCH /api/carts 8:34", "requests POST /api/orders 6:28"}},
+		{"rest template", "package com.acme;\nimport org.springframework.web.client.RestTemplate;\nclass C {\n  RestTemplate rest;\n  void f() {\n    rest.getForObject(\"/api/orders/{id}\", Order.class, 1);\n    rest.postForEntity(BASE + \"/api/orders\", o, Order.class);\n    rest.exchange(\"/api/carts/{id}\", HttpMethod.PUT, e, Cart.class, 2);\n    rest.delete(\"/api/carts/\" + id);\n    rest.exchange(requestEntity, Cart.class);\n  }\n  static final String BASE = \"http://localhost:8080\";\n}\n",
+			[]string{"requests DELETE /api/carts/{} 9:17", "requests GET /api/orders/{} 6:23", "requests POST /api/orders 7:24", "requests PUT /api/carts/{} 8:19"}},
+		{"web client and rest client", "package com.acme;\nimport org.springframework.web.reactive.function.client.WebClient;\nclass C {\n  private final WebClient web = WebClient.builder().baseUrl(\"http://shop/api\").build();\n  void f() {\n    web.get().uri(\"/orders/{id}\", 1).retrieve();\n    web.post().uri(\"/orders\").bodyValue(o).retrieve();\n    web.method(HttpMethod.PATCH).uri(\"/carts\").retrieve();\n    other.get().uri(\"/api/x\").retrieve();\n    web.get().uri(b -> b.path(\"/y\").build()).retrieve();\n  }\n}\n",
+			[]string{"requests GET /api/orders/{} 6:19", "requests GET /api/x 9:21", "requests PATCH /api/carts 8:38", "requests POST /api/orders 7:20"}},
+		{"feign", "package com.acme;\nimport org.springframework.cloud.openfeign.FeignClient;\nimport org.springframework.web.bind.annotation.*;\n@FeignClient(name = \"orders\", path = \"/api\")\ninterface OrdersClient {\n  @GetMapping(\"/orders/{id}\") Order one(@PathVariable String id);\n  @PostMapping(\"/orders\") Order create(Order o);\n}\n",
+			[]string{"requests GET /api/orders/{} 6:16", "requests POST /api/orders 7:17"}},
+		{"openfeign request line", "package com.acme;\nimport feign.RequestLine;\ninterface Carts {\n  @RequestLine(\"GET /api/carts/{id}?full={full}\") Cart one(String id);\n  @RequestLine(\"DELETE /api/carts/items?all=true\") void clear();\n  @RequestLine(\"GET /{id}\") Cart any(String id);\n}\n",
+			[]string{"requests DELETE /api/carts/items 5:17", "requests GET /api/carts/{} 4:17"}},
+		{"a router's delete beside a rest template", "package com.acme;\nimport io.javalin.Javalin;\nimport org.springframework.web.client.RestTemplate;\nclass C {\n  void f(Javalin app, RestTemplate rest) {\n    app.delete(\"/api/x\", h);\n    rest.getForObject(\"/api/y\", T.class);\n  }\n}\n",
+			[]string{"defines DELETE /api/x 6:17 declared from=C#f().", "requests GET /api/y 7:23"}},
+		{"http interface", "package com.acme;\nimport org.springframework.web.service.annotation.*;\n@HttpExchange(\"/api/orders\")\ninterface Orders {\n  @GetExchange(\"/{id}\") Order one(String id);\n  @PostExchange Order create(Order o);\n  @HttpExchange(url = \"/x\", method = \"PUT\") void x();\n}\n",
+			[]string{"requests GET /api/orders/{} 5:17", "requests POST /api/orders 6:4", "requests PUT /api/orders/x 7:24"}},
+		{"micronaut client", "package com.acme;\nimport io.micronaut.http.annotation.*;\nimport io.micronaut.http.client.annotation.Client;\n@Client(\"/api/books\")\ninterface Books {\n  @Get(\"/{isbn}\") Book one(String isbn);\n}\n",
+			[]string{"requests GET /api/books/{} 6:9"}},
+		{"microprofile rest client", "package com.acme;\nimport jakarta.ws.rs.*;\nimport org.eclipse.microprofile.rest.client.inject.RegisterRestClient;\n@RegisterRestClient(baseUri = \"http://shop/api\")\n@Path(\"/orders\")\ninterface Orders {\n  @GET @Path(\"{id}\") Order one(String id);\n}\n",
+			[]string{"requests GET /api/orders/{} 7:15"}},
+		{"no client imported", "package com.acme;\nclass C { void f() { rest.getForObject(\"/api/x\", T.class); web.get().uri(\"/api/y\"); } }\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := anchorLines(extract(t, testOptions, "src/main/java/com/acme/C.java", []byte(tt.src)), graph.AnchorRoute)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}

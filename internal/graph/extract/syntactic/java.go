@@ -87,6 +87,7 @@ type javaWalker struct {
 	webCls     *jWebClass
 	consts     map[string]*string
 	routeScope jRouteScope
+	bases      map[string]string // client variables' base URLs (nil until asked, javaclients.go)
 }
 
 func newJavaWalker(b *base, o Options, p string) *javaWalker {
@@ -1604,6 +1605,7 @@ func (j *javaWalker) invocation(n *ts.Node) {
 		owner, jt := j.receiver(obj)
 		j.call(owner, jt, m, argc, name)
 	}
+	j.clientCall(n, obj, name, args)
 	undo := j.fluentRoute(obj, name, args)
 	j.node(args, graph.RelRead)
 	if undo != nil {

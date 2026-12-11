@@ -101,6 +101,11 @@ type goWalker struct {
 	routerSet   *goRouter
 	routePrefix map[string]string
 	methodsDone []*ast.CallExpr
+	// The clients the file imports (nil until asked), the base URLs client variables carry and
+	// the file's string constants (nil until asked; goclients.go).
+	clientSet   *goClient
+	clientBases map[string]string
+	consts      map[string]*string
 }
 
 func newGoWalker(b *base, o Options, p string) *goWalker {
@@ -1164,6 +1169,7 @@ func (g *goWalker) stmt(s ast.Stmt) {
 			return
 		}
 		g.routeGroup(s.Lhs, s.Rhs)
+		g.clientVar(s.Lhs, s.Rhs)
 		for _, l := range s.Lhs {
 			g.expr(l, graph.RelWrite)
 		}
@@ -1373,6 +1379,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 	case *ast.SelectorExpr:
 		g.selector(e, rel)
 	case *ast.CallExpr:
+		g.clientCall(e)
 		undo := g.routeCall(e)
 		switch fn := e.Fun.(type) {
 		case *ast.IndexExpr:
@@ -1550,6 +1557,7 @@ func (g *goWalker) literalPart(c ast.Expr, owner string) {
 
 func (g *goWalker) shortVar(n *ast.AssignStmt) {
 	g.routeGroup(n.Lhs, n.Rhs)
+	g.clientVar(n.Lhs, n.Rhs)
 	g.exprs(n.Rhs)
 	for i, l := range n.Lhs {
 		id, ok := l.(*ast.Ident)

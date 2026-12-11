@@ -2287,9 +2287,19 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   it. A TypeScript client links to a Spring controller with no pack at all
   (`TestRouteLinksTypeScriptClientToJavaServer`). Not read: Kotlin (no grammar in the syntactic
   tier), a path from another file's constant, JAX-RS sub-resources reached through a locator.
+- Go and Java clients (JK-ZZPR1; `goclients.go`, `javaclients.go`), inferred route mentions as
+  TypeScript's: net/http's `Get`, `Head`, `Post`, `PostForm` and `NewRequest`, resty's chains through
+  `R()` with a client's `SetBaseURL`; `java.net.http` builder chains, RestTemplate, WebClient and
+  RestClient (with a `baseUrl` of the file), and the declarative clients: Feign (`@FeignClient`'s
+  path, OpenFeign's `@RequestLine`), Spring's HTTP interfaces, Micronaut's `@Client`, MicroProfile's
+  `@RegisterRestClient`. A URL from literals, `+`, `fmt.Sprintf`/`String.format` (a verb a
+  variable), a constant of the file; a URI template's `{id}` is a variable. A Go client links to
+  the Java server in the routes fixture (`TestRouteLinksClientsToJavaServer`). Not read: URLs built
+  with `url.URL`, `url.JoinPath`, a lambda or `UriComponentsBuilder`, JAX-RS's client API, OkHttp
+  and Apache's clients, a base configured in another file.
 - Not read: a prefix applied in another file or call (`app.use("/api", r)`, Nest's
-  `setGlobalPrefix`, chi `Mount`, a router passed to another function), computed paths, Go and
-  Java clients, other frameworks' file routes.
+  `setGlobalPrefix`, chi `Mount`, a router passed to another function), computed paths, other
+  frameworks' file routes.
   Configuration keys: the config files jk anchors (`application*.yml`, `bootstrap*`, Helm values)
   are no TypeScript project's, and `node-config`'s files are not anchored, so nothing is added.
   SQL in TypeScript strings and tagged templates waits for the code side of the SQL harness

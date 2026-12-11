@@ -35,8 +35,8 @@ import (
 // another file, a Vert.x sub-router mounted elsewhere), a JAX-RS sub-resource reached through its
 // locator, routes built in a loop, and Kotlin (no grammar here).
 
-// jWeb is a set of the web frameworks a Java file imports.
-type jWeb uint16
+// jWeb is a set of the web frameworks and HTTP clients a Java file imports.
+type jWeb uint32
 
 const (
 	jSpring   jWeb = 1 << iota // Spring MVC and WebFlux annotations
@@ -46,6 +46,13 @@ const (
 	jHelidon
 	jJavalin
 	jVertx
+	// The clients (javaclients.go).
+	jFeign           // Spring Cloud OpenFeign's @FeignClient, OpenFeign's @RequestLine
+	jHTTPInterface   // Spring's HTTP interfaces (@HttpExchange)
+	jMicronautClient // Micronaut's declarative @Client
+	jRestClient      // MicroProfile's @RegisterRestClient
+	jSpringClient    // RestTemplate, RestClient and WebClient
+	jJdkHTTP         // java.net.http
 )
 
 // jFluent are the frameworks whose routes are router calls.
@@ -68,6 +75,14 @@ var jWebPkgs = []struct {
 	{"io.vertx.reactivex.ext.web", jVertx},
 	{"io.vertx.rxjava3.ext.web", jVertx},
 	{"io.vertx.mutiny.ext.web", jVertx},
+	{"org.springframework.cloud.openfeign", jFeign},
+	{"feign", jFeign},
+	{"org.springframework.web.service.annotation", jHTTPInterface},
+	{"io.micronaut.http.client.annotation", jMicronautClient},
+	{"org.eclipse.microprofile.rest.client", jRestClient},
+	{"org.springframework.web.client", jSpringClient},
+	{"org.springframework.web.reactive.function.client", jSpringClient},
+	{"java.net.http", jJdkHTTP},
 }
 
 // jWebOf is the framework a qualified name or package belongs to.
@@ -109,6 +124,9 @@ var jRouteAnnos = map[string]jWeb{
 	"OPTIONS": jJaxRS, "PATCH": jJaxRS,
 	"Controller": jMicronaut, "Get": jMicronaut, "Post": jMicronaut, "Put": jMicronaut, "Delete": jMicronaut,
 	"Patch": jMicronaut, "Head": jMicronaut, "Options": jMicronaut, "Trace": jMicronaut,
+	"FeignClient": jFeign, "RequestLine": jFeign, "Client": jMicronautClient, "RegisterRestClient": jRestClient,
+	"HttpExchange": jHTTPInterface, "GetExchange": jHTTPInterface, "PostExchange": jHTTPInterface,
+	"PutExchange": jHTTPInterface, "DeleteExchange": jHTTPInterface, "PatchExchange": jHTTPInterface,
 }
 
 // jSpringVerbs are Spring's method mappings.
@@ -117,10 +135,14 @@ var jSpringVerbs = map[string]string{"GetMapping": "GET", "PostMapping": "POST",
 
 // jWebClass is what a type's annotations say of its methods' routes.
 type jWebClass struct {
-	spring        []jstr   // @RequestMapping's paths (nil: none, every method's path is its own)
-	springMethods []string // its methods
+	spring        []jstr   // @RequestMapping's (or @HttpExchange's) paths (nil: none)
+	springMethods []string // their methods
 	jaxrs         *jstr    // @Path's
-	micronaut     *jstr    // @Controller's
+	micronaut     *jstr    // @Controller's (or @Client's)
+	// client says the methods are requests a declarative client makes (javaclients.go), under
+	// base.
+	client bool
+	base   string
 }
 
 // jstr is a string an annotation or a call names, and the node its span is.
@@ -143,18 +165,22 @@ func (j *javaWalker) annoName(a *ts.Node) (simple, qual string) {
 	return j.text(j.lastIdent(n)), j.dotted(n)
 }
 
-// annoDeclared reports whether the annotation's name is of framework w by the file's imports or
-// its own spelling.
-func (j *javaWalker) annoDeclared(simple, qual string, w jWeb) bool {
+// annoOf is whether an annotation's name is of framework w: declared when the file's imports or
+// its own spelling say so, inferred when nothing says (a name of this package, or of a wildcard
+// import), foreign (ok false) when they name another package.
+func (j *javaWalker) annoOf(qual string, w jWeb) (graph.Grade, bool) {
 	if qual != "" {
-		return jWebOf(qual) == w
+		if jWebOf(qual) != w {
+			return graph.Inferred, false
+		}
+		return graph.Declared, true
 	}
 	for _, p := range j.wildcards {
 		if jWebOf(p) == w {
-			return true
+			return graph.Declared, true
 		}
 	}
-	return false
+	return graph.Inferred, true
 }
 
 // routeAnnos is the route annotations in n's modifiers (nil when it has none).
@@ -180,7 +206,17 @@ func (j *javaWalker) routeAnnos(n *ts.Node) []*ts.Node {
 func (j *javaWalker) webClass(n *ts.Node) *jWebClass {
 	var c *jWebClass
 	for _, a := range j.routeAnnos(n) {
-		simple, _ := j.annoName(a)
+		simple, qual := j.annoName(a)
+		if _, ok := j.annoOf(qual, jRouteAnnos[simple]); !ok {
+			continue
+		}
+		if simple == "HttpExchange" || simple == "FeignClient" || simple == "Client" || simple == "RegisterRestClient" {
+			if c == nil {
+				c = &jWebClass{}
+			}
+			j.clientClass(c, simple, a)
+			continue
+		}
 		switch simple {
 		case "RequestMapping":
 			if c == nil {
@@ -199,8 +235,7 @@ func (j *javaWalker) webClass(n *ts.Node) *jWebClass {
 				c.jaxrs = &s[0]
 			}
 		case "Controller":
-			// Micronaut's: Spring's stereotype of the name gives its methods no prefix, their
-			// mappings are Spring's.
+			// Micronaut's (Spring's stereotype of the name is another package's).
 			if c == nil {
 				c = &jWebClass{}
 			}
@@ -228,11 +263,13 @@ func (j *javaWalker) webMethod(n *ts.Node) {
 	for _, a := range annos {
 		simple, qual := j.annoName(a)
 		w := jRouteAnnos[simple]
-		grade := graph.Inferred
-		if j.annoDeclared(simple, qual, w) {
-			grade = graph.Declared
+		grade, ok := j.annoOf(qual, w)
+		if !ok {
+			continue
 		}
 		switch w {
+		case jFeign, jHTTPInterface:
+			j.clientMethod(c, simple, a)
 		case jSpring:
 			methods := []string{jSpringVerbs[simple]}
 			if simple == "RequestMapping" {
@@ -284,10 +321,7 @@ func (j *javaWalker) webMethod(n *ts.Node) {
 	}
 	for _, a := range jaxVerbs {
 		simple, qual := j.annoName(a)
-		grade := graph.Inferred
-		if j.annoDeclared(simple, qual, jJaxRS) {
-			grade = graph.Declared
-		}
+		grade, _ := j.annoOf(qual, jJaxRS)
 		p := jstr{at: j.field(a, "name")}
 		if jaxPath != nil {
 			p = *jaxPath
@@ -296,9 +330,14 @@ func (j *javaWalker) webMethod(n *ts.Node) {
 	}
 }
 
-// webRoute records the route of method at path under prefix, at the node at.
+// webRoute records the route of method at path under prefix, at the node at: a route the type's
+// methods serve, or one its declarative client requests.
 func (j *javaWalker) webRoute(method, prefix, path string, at *ts.Node, grade graph.Grade) {
 	if at == nil {
+		return
+	}
+	if j.webCls != nil && j.webCls.client {
+		j.clientRoute(method, prefix, path, at)
 		return
 	}
 	if r := serverRoute(method, "", javaRoutePath(prefix, path)); r != "" {
