@@ -10971,8 +10971,8 @@ round 1 at `44928fb1`, round 2 at `f5b2e343`; each run at load under 2 to start)
 | rename wall | 26.9 / 27.8 s | 26.7 / 28.0 s | |
 | rename jkd peak | 252 / 261 MiB | 264 / 244 MiB | 350 |
 | rename idle | 114 / 118 MiB | 114 / 116 MiB | 150 |
-| self-host graph jkd peak | 221 / 222 MiB | 221 / — MiB | 300 |
-| self-host graph idle | 101 / 106 MiB | 105 / — MiB | 150 |
-| self-host body / ABI edit wall | 1.49, 9.59 / 1.32, 10.26 s | 1.66, 10.35 / — s | |
+| self-host graph jkd peak | 221 / 222 MiB | 221 / 214 MiB | 300 |
+| self-host graph idle | 101 / 106 MiB | 105 / 108 MiB | 150 |
+| self-host body / ABI edit wall | 1.49, 9.59 / 1.32, 10.26 s | 1.66, 10.35 / 1.32, 10.65 s | |
 
 Level within the runs' spread; every row inside its limit.
