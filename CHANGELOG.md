@@ -4,64 +4,317 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## Unreleased
+## 0.72.0
 
-- A Java test JVM that runs out of Metaspace ends at once and the step fails saying so. Its runner could no longer define the class its own report of the error needed, died without exiting the JVM, and a thread the tests left behind kept the JVM up; and the hang watch counted the warning JFR then printed every second as a sign of life, so `[java.test] idle-timeout` never took it for hung and the build ran on until something else stopped it. HotSpot's own log lines no longer count as a test JVM's progress.
-- On Windows a stopped jkd leaves nothing running in your tree: a go command the graph's background listing ran was killed at the stop without its compiles, which kept working in the Go module's directory, so deleting the checkout or a test's temporary tree right after `jk daemon stop` could fail with "being used by another process". jkd is now in a job object of its own that every process it starts joins, and a stop ends what is left in it and waits for it (JK-H4E45).
-- A cancelled build no longer stops a shared worker that was offered one slot: a pool that runs several executions at once (the TypeScript host, the Java compilers and test drivers) is now sent `$/cancel` and kept warm however many slots memory let it have, where a worker offered one (on a machine with little free memory: a busy 16 GiB Mac offered the TypeScript host one of its four) was killed by the cancel and the next check started a cold host.
-- On macOS a TypeScript type-check whose host ran out of heap runs again on twice the heap, as on Linux: a signal's name is now the same on every Unix (macOS called Node's heap-limit abort "abort trap", which no pack's out-of-memory rule names), so the check failed instead.
-- A file's syntactic parse is limited by its own CPU time, no longer by wall time: on a loaded machine (a build running beside the graph's refresh) a small file's parse could run past its 300 ms and lose every fact of the file, so `jk code usages route:*` listed two routes of four and a route the file defines was "not found", with nothing said. A parse a limit still stops (a pathological file) is named in every answer's note (`a parse stopped at its limit in 1 file (…)`), in text, `-O jsonl` and MCP (JK-8EBQG). Delete `~/.jk/graph`: the graph's fragment format changed.
-- MCP `read` and `jk code read` end a file's lines (a file, `#line=N,M`, a symbol) with the anchors named on them and where else each is named (`L12 route:GET /api/orders/{} (defined here): web/src/orders.ts:5 (inferred)`), so an agent sees the route's client or the variable's definition without asking `usages`; lines that name no anchor get nothing (JK-HDVQ9).
-- A route's prefix applied in another file is read: Express, Koa and Hono mounting an imported router (`app.use("/api", orders)`), Fastify's `register(plugin, { prefix })`, Nest's `setGlobalPrefix`, modules and `RouterModule`, chi's `Mount` and `Route`, a gin, echo or chi group passed to another package's function, and the context path in a Java module's `application.properties` or `application.yml` (Spring, Micronaut, Jersey) or its `@ApplicationPath`. A route under a computed prefix keeps its own path, inferred. TypeScript, JavaScript, Go, Java, YAML and properties files are read again once.
-- Go and Java clients' requests are route anchors too: net/http and resty in Go; `java.net.http`, RestTemplate, WebClient, RestClient, Feign, Spring's HTTP interfaces, Micronaut's `@Client` and MicroProfile's rest clients in Java, so `jk code usages` of a route lists a Go or Java service calling it beside the TypeScript ones. Go and Java files are read again once.
-- A Java server's routes are anchors too: Spring MVC and WebFlux controllers (the class's `@RequestMapping` joined to the method's mapping), JAX-RS and Jakarta REST resources, Micronaut controllers, and Helidon SE, Javalin, Vert.x Web and Spring functional routers, so `jk code usages route:GET /api/carts/{id}` lists the Spring handler and the TypeScript calls to it, with or without the Java pack. Java files are read again once.
-- `jk code`, `-O jsonl` and MCP answer TypeScript and JavaScript questions from the compiler: after a build, the workspace's TypeScript host (the one that runs its type-check) reads the project with its own TypeScript 6 or earlier, so `jk code usages total` lists the calls through a namespace import, a default import and a re-export under another name as verified, and leaves out a local that shadows it and a string key. JavaScript the compiler checks (`checkJs`, `// @ts-check`) answers as TypeScript; in other JavaScript property accesses are matched by name and the answer says so. TypeScript 7.0 has no JavaScript API: its projects stay at the syntactic tier with a warning. The graph no longer reads `node_modules` (JK-QT4XD). `jk code rename` and MCP `rename` work on TypeScript and JavaScript: the edits come from those facts, through re-exports, namespace imports and JavaScript importers, and are kept only once the host's type-check of the edited tree passes (or, with no type-check step, the compiler reports no new problem in an edited file). In every language a use the compiler did not bind (a string key, a dynamic call) is now listed for `--also`, never edited. Packs may answer their exact tier on a worker pool (`graph.worker`, `worker/extract`).
-- With `JK_PHASES` set, the Java pack host traces each compile it runs (setup, facts, Zinc, copying, interface digest) on the same time line as jkd, and writes Zinc's own phases for each compile to `<JK_PHASES>.zinc`.
-- Routes are anchors in code: a Go server's routes (net/http, gorilla/mux, chi, gin, echo, fiber), a TypeScript or JavaScript server's (Express, Koa, Fastify, Hono, hapi and others, Nest controllers, Next.js route files) and the requests its clients make (`fetch`, axios, ky, Angular's HttpClient) are read by syntax, so `jk code usages route:GET /api/orders/{id}` lists the Go handler and the TypeScript calls to it, and renaming the route lists the calls still on the old path after the next passing build. TypeScript and JavaScript also read `process.env["X"]`, `import.meta.env`, `Bun.env`, `Deno.env` and destructured `process.env` as environment anchors. TypeScript, JavaScript and Go files are read again once.
-- A TypeScript type-check (a `typecheck` script that is `tsc --noEmit`, with or without `-p`) runs on a Node process jk keeps warm per workspace, on the project's own Node and TypeScript: after an edit only what it can affect is checked again (after an edit in ky the check takes 0.07 s, against 0.61 s for `tsc --incremental`), and its errors are located diagnostics as before (JK-7NRBK). jk starts it on the first check, trims it after each, stops it after ten minutes idle (`JK_PACK_HOST_IDLE_MS`), and runs a check whose process ran out of heap again on twice the heap, with a warning. A worker of any pack that dies of anything but memory now runs its execution again once on a fresh one, with a warning, where the step failed. TypeScript 7.0, which has no JavaScript API, runs its `tsc` per check. Regenerate a Node test seed with `packs/node/test-seed.sh` (it gains TypeScript 6).
-- jkd keeps the code graphs of many workspaces under a memory budget instead of at most two: graphs stay loaded while they fit, the least recently used are unloaded to make room, and several workspaces' large refreshes take turns under it, the one asked about first, so a build across worktrees no longer stacks their refreshes past the machine. The count of two is gone. `[daemon] graph-memory` (`JK_GRAPH_MEMORY`: a size, a share such as `"25%"`, or `"off"`; default half the daemon's memory limit), `graph-ttl` (`JK_GRAPH_TTL`, default 2 minutes; a refresh that changed a graph now counts as a use) and `graph-max-loaded` (`JK_GRAPH_MAX_LOADED`, unset by default; `0` keeps none between requests) set it. `jk daemon status`, `-O jsonl` and MCP status show each loaded graph's memory, and an answer that waited for its turn says how long (JK-JGDS4).
-- On Windows a batch file (`.cmd`, `.bat`: a package manager's launcher, `gradlew.bat`, `mvnw.cmd`, a person's own script) gets every argument whole, and none can run another command: jk ran it the way Go runs any program, so with the launcher under a path with spaces (a Node under `C:\Program Files`) an argument with a space never arrived (`jk test -S "the page is short"` failed), and an argument holding `&` or `|` (a test name, a file name) ran what followed as a command of its own. jk now runs a batch file as `cmd.exe /d /e:on /v:off /s /c "..."` with each argument quoted and its `%` defused by cmd.exe's rules, and refuses, naming it, an argument with a line break, which no batch file can be given. npm and corepack from the bound Node run as `node.exe` with their scripts, as on Linux and macOS, so a global npm under `%APPDATA%\npm` no longer stands in for the bound Node's (JK-F4NB0).
-- A Kotlin, Groovy, KSP or Scala compile no longer fails with `ClassNotFoundException` (Scala's `xsbt.CompilerInterface`) when the compiler's jars left jk's store (the store's collector, a person's `rm`) after a daemon planned it: the Java pack's plan names the compiler's jars, and a Kotlin compiler plugin's, as read with the content it keyed the compile by, so a new daemon's plan cache plans again instead of handing a worker jars no longer there, and the pack host resolves a closure it remembers again once one of its jars is gone.
-- A second checkout of an npm project jk already installed (a worktree, a fresh clone) gets `node_modules` from jk's cache instead of running `npm ci`: the tree is stored file by file with its links (the workspace packages' links, `.bin`) and, on Windows, its junctions, and laid down copied or cloned, never hard-linked, so an edit in place never reaches the cache (a TypeScript package's whole build in a fresh checkout: 0.05 s against npm's warm `npm ci` at 0.42 s; the cold build stores the tree, 0.17 s more); a tree whose `node_modules/.package-lock.json` is current is kept as it is (JK-2ZB5B). The install is keyed also on the person's `~/.npmrc` (or `npm_config_userconfig`), `npm_config_*`, `NODE_ENV` and the platform's C library. A project with an install script of its own (`preinstall`, `install`, `postinstall`, `prepare`) or a workspace package with `bin` still runs `npm ci`. A new store mode, `marked`, carries it for any pack. Node installs are keyed anew and run once.
-- A comment edit in a Gradle build tested through `jk test` costs what Gradle alone does (0.39–0.40 s against 0.38–0.47 s; it took 0.94–1.00 s): jkd no longer clears `build/test-results/test` before the run, so Gradle keeps its test tasks up to date, and their results are reported as replayed from when Gradle wrote them. A report an earlier run left behind (a compile error kept the tests from running) is removed and never reported as the run's; `jk test --rerun` still runs every test. Packs get this through a report's new `kept` field (JK-QRDJS).
-- On Windows the daemon has the rights of the jk that starts it: an elevated jk (an elevated terminal, an administrator's ssh login, a CI runner) starts and uses an elevated jkd, an unelevated jk an unelevated one, each with its own files in `<home>/daemon` (`jkd-elevated.*` beside `jkd.*`); neither serves the other's clients. An npm workspace now builds from an elevated ssh login (its daemon followed none of npm's junctions). `jk daemon status`, `start` and `stop` act on the caller's daemon and say when the other runs; an installed service's daemon is the unelevated one; `jk cache nuke` refuses while the other runs; the jobs of both on one workspace wait for each other. `jk selective` and MCP `affected_tests` in a repository an elevated terminal made, which git refuses to an unelevated jk's daemon, say so with the `icacls /setowner` that makes it the user's, not "no git repository" (JK-VERTY, JK-FSWRB, JK-V55ZJ). After updating, run `jk daemon stop` from an elevated terminal and from a plain one.
-- jkd writes the plan cache and digest files it keeps for the next daemon a value at a time, where it built each file whole in memory first: on jk's own Java tree that garbage (three times the files' 4 MiB) came during the build and raised jkd's peak from 80–82 MiB to 96–105 MiB; it is back to 84–87 MiB. The files' sum moved to their end: the files an earlier jk kept are ignored once and written again (JK-DW8SZ).
-- A daemon that starts after another (an idle-out, `jk daemon stop`, a crash) plans from the plan cache, file digests and toolchain bindings the last one kept under `<home>/cache/plan` and `<home>/cache/digests`: a no-op on a new daemon starts no pack host (a three-member Java fixture: 24 ms against 526 ms, the daemon's start included).
-- jkd stops ten minutes after it last had a client, a job, an HTTP request, a pack host or worker running, or a graph in memory (three hours after its last client or job before). `--idle-timeout` still sets it and a service's daemon still never idles out.
-- jk is one executable: the daemon is `jk daemon run` (what a client spawns and a service runs, in the foreground; `jkd --foreground` and its detached mode are gone, `jk daemon start` starts one) and the Go cache helper is `jk gocacheprog`. `jkd`, `jk-gocacheprog` and `JK_DAEMON_EXE` are gone. Reinstall jk (and delete `jkd` and `jk-gocacheprog` from `~/.jk/bin`); with an installed daemon service, run `jk daemon uninstall-service` then `jk daemon install-service`.
-- A worker the parent stops on purpose (a Java test JVM the idle watchdog kills, a compiler whose answers nobody reads any more) is reported by its exit every time: on a busy machine the stop's close of its output could reach the reader first and the run failed with "plugin pipe closed (worker exit 137): Stream closed" instead, and a compiler frame handler's own exception could be hidden the same way.
-- A `jk.toml` with a key the Java pack's tables do not take now fails to read, where a misspelt scalar under `[java]` (`gruop`, `jdk-vendor`, `catalog`) was dropped in silence: any unknown key of `[java]`, `[java.test]` or `[workspace.java]`, scalar, array or table, is an error at its line naming the table, the nearest key it takes and the keys it takes, for a person and in `-O jsonl`'s diagnostic, located (JK-D0W5C). Fix or delete such a key. `[java.jar]`, `[java.test]`, `[java.publish]` and `[java.format]` are among the keys the pack describes for jkd's suggestions.
-- On Windows a jk waiting for the jkd it just started, or connecting while one starts or stops, no longer fails with "transport: Access is denied." or takes the daemon for an elevated one: a daemon file being deleted at that moment (its name stays, and refuses every open, until the last handle to it closes) is waited out, its owner is checked on the handle it is read through, and a connection the daemon resets as it closes counts as no daemon, as a plain close does. A jkd starting while a client reads its old token or endpoint no longer fails to replace them (JK-X0MA3).
-- The code graph reads the files every repository has that are no code, as a tier of its own below syntactic: `outline` (JK-Q28EA, `docs/spikes/outline.md`). This covers YAML and JSON (Kubernetes manifests, compose files, Helm charts, values and templates, OpenAPI, GitHub Actions and GitLab CI workflows, forge templates), container build files, shell, Makefiles, Markdown, protobuf, Terraform/HCL, CODEOWNERS, TOML and properties. `jk code outline` and MCP `read` show a manifest's containers, images, ports and environment names, and a workflow's jobs, steps and commands. Container images, ports, services and CI jobs are anchors (`jk code usages image:ghcr.io/acme/shop`, `port:8080`, `job:build`). A Go `os.Getenv("NAME")` or `process.env.NAME` is a use of `env:NAME`, so a renamed variable's stale uses include the code that reads it. The graph now looks in `.github` and `.gitlab`. Every answer counts the text files it did not search (no extractor reads them, they are over the size bound, or only the outline tier read them for a question about uses), by why. The outline, anchors or read of such a file says it was not read. Delete `~/.jk/graph`: the graph's fragment and state formats changed.
-- A jk home too long for its own daemon socket no longer breaks jk on a machine with a long temp directory and no `$XDG_RUNTIME_DIR` (a container, a CI runner): the socket goes in `jk-<uid>` under the first of `$XDG_RUNTIME_DIR`, the temp directory and `/tmp` where its path fits the OS limit (107 bytes on Linux, 103 on macOS), where jk said "connect: invalid argument". When nothing fits, or that directory is someone else's or open to others, the error names the path, the limit and the remedy (JK-XMR42).
-- A toolchain install of 16 files or fewer makes its tree durable file by file (about 40 ms) rather than flushing the whole filesystem with syncfs (30 to 580 ms on a busy machine, and a flush of every process's pending writes); larger trees keep the one syncfs on Linux. A caller waiting for another's install of the same toolchain takes over the moment it is done (a blocking file lock), no longer up to 250 ms later at its next poll.
-- Finding the workspace from a directory stats the few names it asks about in each ancestor instead of listing it: under `/var/tmp` (15,000 entries) that took 16 ms, now 0.04 ms. When a pack places projects by a glob, the ancestors are still listed.
-- jkd's log ends the `AGENTS.md` refresh after each build job with one `AGENTS.md refresh ended` line naming the job and what it did (updated, unchanged, no section, no workspace).
-- The Java pack no longer remembers keys earlier releases read: a key such as `[application] java-opts`, `[build] test-workers` or `jdk = "temurin-25"` meets the general error for an unknown key or a wrong type, which names what the table takes, and no longer the release that dropped it.
-- A Java test JVM's `[test] idle-timeout` counts from when its runner starts the first test or container, not from the JVM's start: a JVM still loading JUnit is not taken for hung (it has the longer of the window and 60 s to get there), so a short window no longer cuts a slow-booting JVM on a loaded machine.
-- A Maven project with no `jk.toml` builds and tests through `jk build` and `jk test` as it is, with its wrapper or the installed Maven, on the JDK it asks for (JK-MFTXC, `docs/design/native-builds.md`). One action per reactor (`mvn package`, tests included): an unchanged tree is up to date in milliseconds, Surefire's results are jk's results, `jk test -S Class#case` or `-S <module>` runs Surefire's selection, and compile errors are located. A POM that names an outside SNAPSHOT or a Git-reading plugin always runs Maven; Android, `jk run` and other verbs are refused. A passing tool's output (npm's, Maven's) no longer prints on a pipe; it stays in `-O jsonl` and the details transcript.
-- A Node or TypeScript project builds and tests through its own package manager with no `jk.toml` (JK-WJTE3, `docs/design/typescript.md` section 5): a workspace (`workspaces` in `package.json`, `pnpm-workspace.yaml`) makes each package a member, installed once at the root and built in dependency order; npm, pnpm, Yarn 1, Yarn 2+ and Bun run their frozen install, found on `PATH` (or `yarnPath`, or corepack when `packageManager` pins one), and a missing one is refused with how to get it. `tsc` errors are located diagnostics, a `typecheck` script is its own step, Jest's results join Vitest's and `node --test`'s, `jk test -S` reaches the runner, and after a passing run Vitest and Jest run only the tests related to the files changed since, saying so. A no-op is 0.02 s against npm's 0.54 s. Node actions are keyed anew and run once.
-- A Gradle build with no `jk.toml` builds and tests through `jk build` and `jk test` as it is, with its wrapper or the installed Gradle, on the JDK it asks for (JK-WDCSX, `docs/design/native-builds.md`): one action per invocation, always `--console=plain --no-scan`, Gradle's daemon left to Gradle; an unchanged tree is up to date in 0.01 s, the JUnit reports are jk's results, `jk test -S Class#case` or `-S <project>` runs Gradle's `--tests` selection, compile errors are located. A build that can publish a build scan is refused unless `JK_GRADLE_BUILD_SCAN=1`, Android too. A directory with both Maven and Gradle files builds with the tool whose wrapper is there; with both wrappers or neither, jk refuses and says how to choose.
-- A build's `jk-results.md` is whole when `jk build` returns: its stale-anchor section is written with it, never appended a moment later (an agent reading it at once missed it; `jk clean` straight after a build met the open file on Windows). A graph-active workspace's check, which needs a refresh after the build, ends in `target/jk-anchors.md`, which the results name and `jk results` prints (JK-5R7P2).
-- Output guardrails (JK-J3GSP). Goldens of real output in the three modes (`e2e/testdata/golden`: `jk build` up to date, failing and with a warning, `jk test`, `jk tasks`, `jk code usages` and `status`, `jk doctor`, `jk agents`, `jk wrapper`, `jk new`, `jk pack install` and `list`, `jk self update`, usage errors), rewritten only with `-update-output-goldens`; a passing Java build with `[java.image]`, a test JDK, a lock written and a registry's 429 prints the Build line alone while `jk-results.md` and `-O jsonl` name each fact; `cmd/jk` refuses a write to a stream past the console and measures every hint and result note. `jk selective --tests` with no affected test says so on its chip (it printed a bare line, also under `-O jsonl`); a toolchain pin's "not installed yet" hint and `jk affected`'s cut-graph note fit 78 columns; the plan phase says "1 action", not "1 actions".
-- A compile's graph facts (the Java pack's `jk:graph` report) are kept in a cache record of their own beside the compile's: the compile's record, a cache hit and a remote cache's download carry none, and the copies under `target/` (the report and the compile state's `graph-facts.jsonl`) are gone. The graph reads the facts from that record, from a remote cache only to answer a question or for a workspace that already has a graph; an incremental compile gets its last run's facts from jkd. The cache's daily cleanup no longer deletes the graph's stored pieces, and a large facts record is never cleaned as "heavy" after 12 hours (JK-DCG89, JK-FC1C5). Delete `~/.jk/cache` and each project's `target/` (old records and copies are not read).
-- jkd keeps a workspace's graph only while it is graph-active: a graph question (`jk code`, the graph methods and MCP tools), a refactoring or an agent's MCP session used it in the last 14 days. Only then does a passing build refresh the graph and name what an edit left stale; any other build does no graph work at all, on CI or off it (the CI rule of JK-XVXM4 and the unasked first index after a small workspace's build are gone), and its `jk-results.md` says "Stale anchors not checked" and what starts a graph. `jk code status` shows whether the workspace is active and until when. A graph unused for 14 days, or whose project directory is gone, is deleted by the next cache cleanup (JK-8W9X2). Delete `~/.jk/graph` (old graphs carry no mark and would be deleted at the next cleanup anyway).
-- What packs and the pipeline emit says who it is for (JK-KW2Z1). `jk build` no longer warns "built without image" or "built without native" (`jk image` and `jk native` build those), and what only the tests miss (`node`, `build.test-plugin-jars`) is said only when tests run. A note has a `kind`: `network` for a registry's rate limit (a terminal shows it when the run failed), `result` for jk lock's "wrote"/"up to date"; every other note, a lock another verb wrote included, is operational. A lane's one-line account (audit, guards, coverage) and a guard explain are `notice` (the verb's answer); a plugin's notice is `info`; a node package with no build script is `info` unless `[node] build` names one; a member no pack claims is a `core:unclaimed` warning, no longer a note. A pack payload's download is a live progress row in a job.
+**Upgrading from 0.71.1.** `jk self update` installs this release, or run the installer again (`curl
+-fsSL https://jumpkick.build/install.sh | sh`, or `irm https://jumpkick.build/install.ps1 | iex` on
+Windows); with Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once the tap and the bucket
+have 0.72.0. Before 1.0 jk keeps nothing of its earlier versions (`AGENTS.md`), so, after it:
+- jk is one executable (below, "Changed"). Neither the update nor the installer removes the old
+  ones: with an installed daemon service, run `jk daemon uninstall-service` first; delete `jkd` and
+  `jk-gocacheprog` (`jkd.exe`, `jk-gocacheprog.exe`) from `~/.jk/bin`; then `jk daemon
+  install-service` again. A script that ran `jkd` runs `jk daemon run`, or `jk daemon start` to
+  start one in the background. `JK_DAEMON_EXE` is gone.
+- Delete `~/.jk/graph` and `~/.jk/cache`, and each project's `target/`: the graph's fragment and
+  state formats changed, and a compile's graph facts moved out of its cache record and out of
+  `target/`. Old graphs, records and copies are not read.
+- On Windows, run `jk daemon stop` from an elevated terminal and from a plain one, then delete
+  `%USERPROFILE%\.jk\daemon`: a daemon that ran elevated left files there that Administrators own,
+  and this jk refuses daemon files you do not own (or delete the whole `.jk`). A 0.71.1 daemon could
+  leave a Go module's compiles running after it stopped: if a delete says a file is "being used by
+  another process", wait for them to end. From this release nothing a daemon started outlives its
+  stop (below, "Fixed").
+- A `jk.toml` with a key `[java]`, `[java.test]` or `[workspace.java]` does not take now fails to
+  read, at its line (below, "Changed"). Fix or delete such a key.
+- An out-of-tree pack is refused until it is rebuilt: the pack contract is `pack/3`, and `packsdk`'s
+  `Trim` is `Trim(ctx, params)`. A client of the daemon's contract reads `daemon/progress`, which
+  replaces `daemon/note`.
+- Expect one slower run of each kind: Node installs are keyed anew and run once, and the code graph
+  reads Go, Java, TypeScript, JavaScript, YAML and properties files again once.
 
-- Every verb, not only builds, prints by audience (JK-94Y0M). Its notes are one `  note:` hint form within 78 columns, and `-q` drops them (no more dim lectures, numbered lists or tips on stderr); a warning stays under `-q`, and `jk import`'s issues are now warnings. Under `-O jsonl` stdout holds only JSON records and stderr nothing: a failure is an `error` record (a usage error too), a warning a `warning`, a hint a `hint`, a diagnostic a `diagnostic`, any other line a `message`. Diagnostics of `jk deps`, `jk export` and `jk ide` render as a build's do, an info one under `-v`. Copy is shorter: `jk agents` says "Wired claude, codex (10 files)" and lists the files under `-v`, as `jk import` now does; a complete `jk code` answer's "Complete: …" line shows under `-v` (an incomplete one always; agents read it in the answer); `jk tasks`, `jk stats`, `jk flaky`, `jk cache usage`, `jk clean`, `jk wrapper`, `jk decide` and `jk daemon install-service` end with one short hint; `jk test`'s settle line says "Tests passed, served from cache"; template descriptions and `jk doctor`'s details are cut or wrapped to the line; `jk selective` outside git says to name the files with `--files`, not git's usage screen. `jk self update` and `jk pack install` end with their own line, not a Download line beside it, and the Download row no longer leaves an empty line under itself while it paints. A daemon that runs and refuses this jk (an elevated jkd on Windows) is said to refuse it, not to be "not answering" (JK-H8GRH).
-- Downloads outside a build (the Java pack's first use in `jk new`, a pack host's JDK, `jk pack install`, `jk self update`, `jk toolchain install`) show one progress row with a bar and the terminal's progress (OSC 9;4) that settles to `✓ Download  java pack 0.71.2 102.4 MiB took 5.2s`; plain output prints a `jk:` milestone when one starts and when it ends, no longer a line every 25 %; `-q` and agents see none, `-O jsonl` gets a `download` record. The daemon reports them as `daemon/progress`, which replaces `daemon/note`. `jk new` names the agents it wired on one line (the files under `-v`), and its notes, `jk agents`' and `jk import`'s notice fit 78 columns (the full permission list stays in `.claude/settings.json` and docs/user/agents.md); paths of installed packs show under `-v` (JK-KJV3Y).
-- A person sees errors, warnings, notices and a verb's result notes; info diagnostics (the test runtime chosen, classes kept apart as an earlier run found) and operational notes (`wrote jk-lock.toml` on a build, memory waits, downloads) show only under `-v`, and an info or notice is no longer painted as a yellow Warning. A failed run still names the registry that rate-limited the machine (network notes). `-O jsonl`, the details transcript and MCP keep every one, and `jk-results.md` gains a Notes section listing them. A test class that passed only when run apart from the suite's other test JVMs is now a warning (`java:test-run-apart`): the suite shares state its author should fix (JK-F452E).
-- The Java pack host closes its idle Error Prone and processor loaders as soon as memory is wanted, not only 25 s after a build: when a test run's JVMs are short of the budget, when a waiting lease needs the room the busy host holds, and under memory pressure. jkd says so with `worker/trim`'s new `memoryWanted`, which `packsdk`'s `Trim` now receives (`Trim(ctx, params)`: update out-of-tree packs). On a roomy budget nothing changes and edits keep their speed; at `JK_MEMORY_BUDGET=4g` guava's test-again peak is 440–447 MiB against 478–558 and its next edit-and-test 0.3 s slower (JK-97DAQ).
-- One pack host per pack, directory, toolchain home and launch serves every workspace of the daemon: at jk-examples' root a build starts one Java host where it started 140, the build after it takes 0.2 s where it took 1.6 s, and the first build peaks lower (4.6–6.2 GiB against 5.8–6.3); the one host stays warm at rest (about 450 MiB, where two planning hosts held 200). A host that dies mid-plan is planned on again once. The pack contract is `pack/3` (every request about a workspace names its `root`): rebuild out-of-tree packs; jkd forgets the per-workspace memory it learned for hosts and workers and learns it again (JK-FWEA7).
-- At a group root the build right after the first is 1.7 s, no longer 4.5 s: refreshing `AGENTS.md` after a build and `project/info` start no pack host for what the workspace and the plan cache already know (JK-XHNTM), and only the job that downloads a pack host's runtime says "downloading" (JK-71W0D).
+**Added.**
+- **TypeScript and JavaScript projects build with no `jk.toml`**, through their own package manager
+  (`docs/design/typescript.md`). A workspace (`workspaces` in `package.json`, `pnpm-workspace.yaml`)
+  makes each package a member, installed once at the root and built in dependency order. npm, pnpm,
+  Yarn 1, Yarn 2+ and Bun run their frozen install, found on `PATH` (or `yarnPath`, or corepack when
+  `packageManager` pins one); a missing one is refused with how to get it. `tsc` errors are located
+  diagnostics, a `typecheck` script is its own step, Jest's results join Vitest's and `node
+  --test`'s, `jk test -S` reaches the runner, and after a passing run Vitest and Jest run only the
+  tests related to the files changed since, and say so. A no-op takes 0.02 s against npm's 0.54 s. A
+  second checkout of a project jk already installed (a worktree, a fresh clone) gets `node_modules`
+  from jk's cache instead of running `npm ci`: the tree is stored file by file with its links and,
+  on Windows, its junctions, and laid down copied or cloned, never hard-linked, so an edit in place
+  never reaches the cache. A TypeScript package's whole build in a fresh checkout takes 0.05 s
+  against npm's warm `npm ci` at 0.42 s; the cold build that stores the tree takes 0.17 s more. A
+  tree whose `node_modules/.package-lock.json` is current is kept as it is. The install is keyed
+  also on `~/.npmrc` (or `npm_config_userconfig`), `npm_config_*`, `NODE_ENV` and the platform's C
+  library. A project with an install script of its own (`preinstall`, `install`, `postinstall`,
+  `prepare`) or a workspace package with `bin` still runs `npm ci`.
+- **A warm TypeScript type-check.** A `typecheck` script that is `tsc --noEmit` (with or without
+  `-p`) runs on a Node process jk keeps warm per workspace, on the project's own Node and
+  TypeScript: after an edit only what the edit can affect is checked again (in ky, 0.07 s against
+  0.61 s for `tsc --incremental`), and its errors are located diagnostics as before. jk starts it on
+  the first check, trims it after each, and stops it after ten minutes idle
+  (`JK_PACK_HOST_IDLE_MS`); a check whose process ran out of heap runs again on twice the heap, with
+  a warning, on macOS as on Linux (a signal has one name on every Unix: macOS's "abort trap" is the
+  `aborted` a pack's out-of-memory rule names). TypeScript 7.0, which has no JavaScript API, runs
+  its `tsc` once per check. A worker of any pack that dies of anything but memory now runs its
+  execution again once on a fresh one, with a warning where the step failed.
+- **Exact TypeScript and JavaScript answers, and a proven rename.** After a build, `jk code`, `-O
+  jsonl` and MCP answer from the compiler: the workspace's TypeScript host (the one that runs its
+  type-check) reads the project with its own TypeScript 6 or earlier, so `jk code usages total`
+  lists the calls through a namespace import, a default import and a re-export under another name as
+  verified, and leaves out a local that shadows the name and a string key. JavaScript the compiler
+  checks (`checkJs`, `// @ts-check`) answers as TypeScript; in other JavaScript a property access is
+  matched by name, and the answer says so. `jk code rename` and MCP `rename` work on TypeScript and
+  JavaScript: the edits come from those facts, through re-exports, namespace imports and JavaScript
+  importers, and are kept only once the host's type-check of the edited tree passes (with no
+  type-check step, once the compiler reports no new problem in an edited file). In every language a
+  use the compiler did not bind (a string key, a dynamic call) is now listed for `--also`, never
+  edited. The graph no longer reads `node_modules`.
+- **Routes are anchors across Go, Java and TypeScript.** A server's routes and its clients' requests
+  are read by syntax, so `jk code usages route:GET /api/orders/{id}` lists the Go or Java handler
+  and the TypeScript, Go and Java calls to it, and after a rename of the route the next passing
+  build lists the calls still on the old path. Servers: Go's net/http, gorilla/mux, chi, gin, echo
+  and fiber; Express, Koa, Fastify, Hono, hapi and others, Nest controllers and Next.js route files;
+  Spring MVC and WebFlux controllers (the class's `@RequestMapping` joined to the method's), JAX-RS
+  and Jakarta REST resources, Micronaut controllers, and Helidon SE, Javalin, Vert.x Web and Spring
+  functional routers, with or without the Java pack. Clients: `fetch`, axios, ky and Angular's
+  HttpClient; Go's net/http and resty; `java.net.http`, RestTemplate, WebClient, RestClient, Feign,
+  Spring's HTTP interfaces, Micronaut's `@Client` and MicroProfile's rest clients. A prefix applied
+  in another file is read: Express, Koa and Hono mounting an imported router (`app.use("/api",
+  orders)`), Fastify's `register(plugin, { prefix })`, Nest's `setGlobalPrefix`, modules and
+  `RouterModule`, chi's `Mount` and `Route`, a gin, echo or chi group passed to another package's
+  function, and a Java module's context path in `application.properties` or `application.yml`
+  (Spring, Micronaut, Jersey) or its `@ApplicationPath`. A route under a computed prefix keeps its
+  own path, inferred. TypeScript and JavaScript also read `process.env["X"]`, `import.meta.env`,
+  `Bun.env`, `Deno.env` and a destructured `process.env` as environment anchors.
+- **`read` shows a line's anchors.** MCP `read` and `jk code read` (a file, `#line=N,M`, a symbol)
+  end with the anchors named on the lines shown and where else each is named (`L12 route:GET
+  /api/orders/{} (defined here): web/src/orders.ts:5 (inferred)`), so an agent sees a route's client
+  or a variable's definition without asking `usages`. Lines that name no anchor get nothing.
+- **The outline tier: the files that are not code.** The code graph reads, as a tier of its own
+  below syntactic (`docs/spikes/outline.md`), YAML and JSON (Kubernetes manifests, compose files,
+  Helm charts, values and templates, OpenAPI, GitHub Actions and GitLab CI workflows, forge
+  templates), container build files, shell, Makefiles, Markdown, protobuf, Terraform/HCL,
+  CODEOWNERS, TOML and properties. `jk code outline` and MCP `read` show a manifest's containers,
+  images, ports and environment names, and a workflow's jobs, steps and commands. Container images,
+  ports, services and CI jobs are anchors (`jk code usages image:ghcr.io/acme/shop`, `port:8080`,
+  `job:build`). A Go `os.Getenv("NAME")` or a `process.env.NAME` is a use of `env:NAME`, so a
+  renamed variable's stale uses include the code that reads it. The graph now looks in `.github` and
+  `.gitlab`. Every answer counts, by why, the text files it did not search (no extractor reads them,
+  they are over the size bound, or only the outline tier read them for a question about uses), and
+  the outline, anchors or read of such a file says it was not read.
+- **Maven and Gradle builds as they are.** A Maven or Gradle project with no `jk.toml` builds and
+  tests through `jk build` and `jk test`, with its wrapper or the installed tool, on the JDK it asks
+  for (`docs/design/native-builds.md`). An unchanged tree is up to date in milliseconds (0.01 s for
+  Gradle), the JUnit reports are jk's results, `jk test -S Class#case` or `-S <module or project>`
+  runs the tool's own selection, and compile errors are located. Maven runs one `mvn package` per
+  reactor, tests included; a POM that names an outside SNAPSHOT or a Git-reading plugin always runs
+  Maven. Gradle runs one invocation, always `--console=plain --no-scan`, its daemon left to Gradle;
+  a build that can publish a build scan is refused unless `JK_GRADLE_BUILD_SCAN=1`. Android, `jk
+  run` and the other verbs are refused. A directory with both Maven and Gradle files builds with the
+  tool whose wrapper is there; with both wrappers or neither, jk refuses and says how to choose.
+- **Code graphs of many workspaces under one memory budget**, no longer at most two. Graphs stay
+  loaded while they fit, the least recently used are unloaded to make room, and several workspaces'
+  large refreshes take turns under the budget, the one asked about first, so a build across
+  worktrees no longer stacks their refreshes past the machine. In the `[daemon]` table of
+  `<home>/config.toml`, or with the variable, which wins: `graph-memory` (`JK_GRAPH_MEMORY`: a size,
+  a share such as `"25%"`, or `"off"`; default half the daemon's memory limit), `graph-ttl`
+  (`JK_GRAPH_TTL`, default 2 minutes; a refresh that changed a graph now counts as a use) and
+  `graph-max-loaded` (`JK_GRAPH_MAX_LOADED`, unset by default; `0` keeps none between requests). `jk
+  daemon status`, `-O jsonl` and MCP status show each loaded graph's memory, and an answer that
+  waited for its turn says how long.
+- **A new daemon plans from the last one's work.** A daemon that starts after another (an idle-out,
+  `jk daemon stop`, a crash) plans from the plan cache, file digests and toolchain bindings the last
+  one kept under `<home>/cache/plan` and `<home>/cache/digests`: a no-op on a new daemon starts no
+  pack host (a three-member Java fixture: 24 ms against 526 ms, the daemon's start included). jkd's
+  peak during a build of jk's own Java tree is 84–87 MiB, against 80–82 before.
+
+**Changed.**
+- **jk is one executable.** The daemon is `jk daemon run` (what a client spawns and a service runs,
+  in the foreground; `jk daemon start` starts one), and the Go cache helper is `jk gocacheprog`.
+  `jkd` (with `--foreground` and its detached mode), `jk-gocacheprog` and `JK_DAEMON_EXE` are gone.
+- **On Windows the daemon has the rights of the jk that starts it.** An elevated jk (an elevated
+  terminal, an administrator's ssh login, a CI runner) starts and uses an elevated daemon, an
+  unelevated jk an unelevated one, each with its own files in `<home>/daemon` (`jkd-elevated.*`
+  beside `jkd.*`); neither serves the other's clients. `jk daemon status`, `start` and `stop` act on
+  the caller's daemon and say when the other runs; an installed service's daemon is the unelevated
+  one; `jk cache nuke` refuses while the other runs; the two daemons' jobs on one workspace wait for
+  each other. An npm workspace now builds from an elevated ssh login (its daemon followed none of
+  npm's junctions). `jk selective` and MCP `affected_tests` in a repository an elevated terminal
+  made, which git refuses to an unelevated jk's daemon, say so with the `icacls /setowner` that
+  makes it the user's, not "no git repository".
+- **Output by audience, for every verb.** A person sees errors, warnings, notices and a verb's
+  result notes; info diagnostics (the test runtime chosen, classes kept apart as an earlier run
+  found) and operational notes (`wrote jk-lock.toml` on a build, memory waits, downloads) show only
+  under `-v`, and an info or notice is no longer painted as a yellow warning. A failed run still
+  names the registry that rate-limited the machine. `-O jsonl`, the details transcript and MCP keep
+  every fact, and `jk-results.md` gains a Notes section. A verb's notes are one `  note:` line
+  within 78 columns, which `-q` drops; a warning stays under `-q`, and `jk import`'s issues are now
+  warnings. Under `-O jsonl` stdout holds only JSON records and stderr nothing: a failure (a usage
+  error too) is an `error` record, a warning a `warning`, a hint a `hint`, a diagnostic a
+  `diagnostic`, any other line a `message`. A passing tool's output (npm's, Maven's) no longer
+  prints on a pipe. `jk build` no longer warns "built without image" or "built without native", and
+  what only the tests miss (`node`, `build.test-plugin-jars`) is said only when tests run. A member
+  no pack claims is a `core:unclaimed` warning. A test class that passed only when run apart from
+  the suite's other test JVMs is now a warning (`java:test-run-apart`): the suite shares state its
+  author should fix. Copy is shorter: `jk agents` and `jk new` name the agents they wired on one
+  line (the files under `-v`); a complete `jk code` answer's "Complete: …" line shows under `-v` (an
+  incomplete one always); `jk test`'s settle line says "Tests passed, served from cache"; `jk
+  selective` outside git says to name the files with `--files`; `jk selective --tests` with no
+  affected test says so on its chip; the plan phase says "1 action". Downloads outside a build (the
+  Java pack's first use, a pack host's JDK, `jk pack install`, `jk self update`, `jk toolchain
+  install`) show one progress row with a bar and the terminal's progress (OSC 9;4) that settles to
+  one `✓ Download` line; plain output prints a `jk:` line when one starts and when it ends, `-q` and
+  agents see none, and `-O jsonl` gets a `download` record.
+- **jkd does graph work only for a workspace that uses the graph**: one where a graph question (`jk
+  code`, the graph methods and MCP tools), a refactoring or an agent's MCP session used it in the
+  last 14 days. Only then does a passing build refresh the graph and name what an edit left stale;
+  any other build, on CI or off it, does no graph work, and its `jk-results.md` says "Stale anchors
+  not checked" and what starts a graph. `jk code status` shows whether the workspace is active and
+  until when. A graph unused for 14 days, or whose project directory is gone, is deleted by the next
+  cache cleanup.
+- **A compile's graph facts are kept in a cache record of their own** beside the compile's: the
+  compile's record, a cache hit and a remote cache's download carry none, and the copies under
+  `target/` (the report and the compile state's `graph-facts.jsonl`) are gone. The graph reads the
+  facts from a remote cache only to answer a question or for a workspace that already has a graph.
+  The cache's daily cleanup no longer deletes the graph's stored pieces, and a large facts record is
+  never cleaned as "heavy" after 12 hours.
+- **One pack host per pack serves every workspace of the daemon** (per pack, directory, toolchain
+  home and launch): at jk-examples' root a build starts one Java host where it started 140, the
+  build after it takes 0.2 s where it took 1.6 s, and the first build peaks lower (4.6–6.2 GiB
+  against 5.8–6.3). The one host stays warm at rest (about 450 MiB, where two planning hosts held
+  200). A host that dies mid-plan is planned on again once. At a group root the build right after
+  the first takes 1.7 s, no longer 4.5 s: refreshing `AGENTS.md` and `project/info` start no pack
+  host for what the workspace and the plan cache already know, and only the job that downloads a
+  pack host's runtime says "downloading".
+- **The Java pack host gives its idle Error Prone and processor loaders back as soon as memory is
+  wanted**, not only 25 s after a build: when a test run's JVMs are short of the budget, when a
+  waiting lease needs the room the busy host holds, and under memory pressure. On a roomy budget
+  nothing changes; at `JK_MEMORY_BUDGET=4g` guava's test-again peak is 440–447 MiB against 478–558,
+  and its next edit-and-test 0.3 s slower.
+- **A key the Java pack's tables do not take is an error.** Any unknown key of `[java]`,
+  `[java.test]` or `[workspace.java]`, scalar, array or table, fails at its line, naming the table,
+  the nearest key it takes and the keys it takes, for a person and as a located diagnostic in `-O
+  jsonl`; a misspelt scalar (`gruop`, `jdk-vendor`, `catalog`) was dropped in silence. A key an
+  earlier release read (`[application] java-opts`, `[build] test-workers`, `jdk = "temurin-25"`)
+  meets the same error and no longer names the release that dropped it.
+- **A comment edit in a Gradle build tested through `jk test` costs what Gradle alone does**
+  (0.39–0.40 s against 0.38–0.47 s; it took 0.94–1.00 s): jkd no longer clears
+  `build/test-results/test` before the run, so Gradle keeps its test tasks up to date, and their
+  results are reported as replayed from when Gradle wrote them. A report an earlier run left behind
+  (a compile error kept the tests from running) is removed and never reported as the run's; `jk test
+  --rerun` still runs every test.
+- **jkd idles out after ten minutes** with no client, job, HTTP request, pack host or worker running
+  and no graph in memory (it was three hours after its last client or job). `--idle-timeout` still
+  sets it, and a service's daemon still never idles out.
+- **Smaller things.** A toolchain install of 16 files or fewer is made durable file by file (about
+  40 ms) rather than by flushing the whole filesystem (30 to 580 ms on a busy machine), and a caller
+  waiting for another's install of the same toolchain takes over the moment it is done. Finding the
+  workspace from a directory stats the few names it asks about in each ancestor instead of listing
+  it (under a 15,000-entry `/var/tmp`, 16 ms → 0.04 ms). jkd's log ends the `AGENTS.md` refresh
+  after each build job with one `AGENTS.md refresh ended` line.
+- **For pack authors.** The pack contract is `pack/3`: every request about a workspace names its
+  `root`. `worker/trim` carries `memoryWanted`, which `packsdk`'s `Trim(ctx, params)` receives. A
+  test report's `kept` field marks results the tool kept from an earlier run. A store mode,
+  `marked`, stores a tree file by file with its links, for any pack. A pack may answer its exact
+  graph tier on a worker pool (`graph.worker`, `worker/extract`). jkd forgets the per-workspace
+  memory it learned for hosts and workers and learns it again.
 
 **Fixed.**
-- The Go graph's exact pass reads a file that needs both a custom build tag and another platform (`//go:build bench && !linux` on Linux): its tag pass runs on the first platform that builds it. Such a file kept only syntactic facts, so an answer over the whole module was "mixed" and never complete.
-- A cancelled job says who cancelled it: its outcome carries the cause (`job/cancel`, its client going away, the daemon's forced stop), and the agent report's headline names it (`CANCELLED build app · 87ms — the daemon was stopped`). A step the cancel stopped reads `cancelled after 47ms`, no longer `failed`. A refactoring whose check build was cancelled says so and that nothing says the edits are wrong, where it said "after the edits the build failed" with no compiler message (JK-FH7K2).
-- A Maven import whose parent or BOM read stops advancing for the stall window (`JK_RESOLVE_TIMEOUT_MS`) has the request it waits on cancelled, not only its thread interrupted: the import ends at the window, naming the URL, rather than when the repository or the request's timeout gives up, and an abandoned request is not asked again.
-- The cache cleanup that deletes unused graphs finishes a deletion an open file interrupted (Windows) at its next run, where it left a graph's state behind for good, and keeps a graph whose project directory it cannot read for another reason than its absence, saying so in jkd's log (JK-7YMHE).
-- On Windows, jkd no longer runs as Administrator when jk starts it from an elevated terminal or an administrator's OpenSSH session: it runs with your unelevated token, its files are yours, and an unelevated jk uses the same daemon. A jkd you start elevated yourself is refused to unelevated jk (stop it from an elevated terminal with `jk daemon stop`). A home where an earlier elevated jk left files owned by Administrators is refused as such: stop jkd and delete `%USERPROFILE%\.jk\daemon` (or the whole `.jk`).
-- A Java test JVM that runs out of heap is run again on a larger one even when closing its command channel fails of the same heap: it died of "Self-suppression not permitted", which jk did not read as a heap death (JK-GPVYB).
+- **A file's facts were lost on a loaded machine.** A file's syntactic parse is limited by its own
+  CPU time, no longer by wall time: with a build running beside the graph's refresh a small file's
+  parse could run past its 300 ms and lose every fact of the file, so `jk code usages route:*`
+  listed two routes of four and a route the file defines was "not found", with nothing said. A parse
+  the limit still stops (a pathological file) is named in every answer's note (`a parse stopped at
+  its limit in 1 file (…)`), in text, `-O jsonl` and MCP.
+- **On Windows a batch file lost arguments or ran part of one as a command.** With the launcher
+  under a path with spaces (a Node under `C:\Program Files`) an argument with a space never arrived
+  (`jk test -S "the page is short"` failed), and an argument holding `&` or `|` (a test name, a file
+  name) ran what followed as a command of its own. jk now runs a `.cmd` or `.bat` (a package
+  manager's launcher, `gradlew.bat`, `mvnw.cmd`, your own script) as `cmd.exe /d /e:on /v:off /s /c
+  "..."` with each argument quoted and its `%` defused, and refuses, naming it, an argument with a
+  line break, which no batch file can be given. npm and corepack from the bound Node run as
+  `node.exe` with their scripts, so a global npm under `%APPDATA%\npm` no longer stands in for the
+  bound Node's.
+- **On Windows a jk waiting for the jkd it just started could fail with "transport: Access is
+  denied."**, or take the daemon for an elevated one, when it connected while a daemon started or
+  stopped. A daemon file being deleted at that moment is waited out, its owner is checked on the
+  handle it is read through, and a connection the daemon resets as it closes counts as no daemon. A
+  jkd starting while a client reads its old token or endpoint no longer fails to replace them.
+- **A jk home too long for its daemon's socket broke jk** ("connect: invalid argument") on a machine
+  with a long temp directory and no `$XDG_RUNTIME_DIR` (a container, a CI runner). The socket goes
+  in `jk-<uid>` under the first of `$XDG_RUNTIME_DIR`, the temp directory and `/tmp` where its path
+  fits the OS limit (107 bytes on Linux, 103 on macOS). When nothing fits, or that directory is
+  someone else's or open to others, the error names the path, the limit and the remedy.
+- **A Kotlin, Groovy, KSP or Scala compile failed with `ClassNotFoundException`** (Scala's
+  `xsbt.CompilerInterface`) when the compiler's jars left jk's store (the store's collector, an
+  `rm`) after a daemon planned it. The Java pack's plan names the compiler's jars, and a Kotlin
+  compiler plugin's, as read with the content it keyed the compile by, so a new daemon plans again
+  instead of handing a worker jars no longer there, and the pack host resolves a remembered closure
+  again once one of its jars is gone.
+- **A worker stopped on purpose failed the run on a busy machine.** A Java test JVM the idle
+  watchdog kills, or a compiler whose answers nobody reads any more, is reported by its exit every
+  time, not as "plugin pipe closed (worker exit 137): Stream closed"; a compiler frame handler's own
+  exception is no longer hidden the same way.
+- **A cancelled build stopped a shared worker that had been offered one slot.** A pool that runs
+  several executions at once (the TypeScript host, the Java compilers and test drivers) is now sent
+  `$/cancel` and kept warm however many slots memory let it have; a worker offered one (on a busy
+  16 GiB Mac the TypeScript host was offered one of its four) was killed by the cancel, and the next
+  check started a cold one.
+- **On Windows a stopped jkd could leave processes running in your tree.** A go command the graph's
+  background listing ran was killed at the stop without its compiles, which kept working in the Go
+  module's directory, so deleting the checkout or a temporary tree right after `jk daemon stop`
+  failed with "being used by another process". jkd is now in a job object of its own that every
+  process it starts joins, and a stop ends what is left in it and waits for it.
+- **A Java test JVM still loading JUnit was taken for hung.** `[java.test] idle-timeout` counts from
+  when the runner starts the first test or container, not from the JVM's start (the JVM has the
+  longer of the window and 60 s to get there), so a short window no longer cuts a slow-booting JVM
+  on a loaded machine.
+- **A Java test JVM out of Metaspace ran on until something else stopped the build.** Its runner
+  could no longer define the class its own report of the error needed and died without exiting the
+  JVM, a thread the tests left behind kept the JVM up, and the hang watch counted the warning JFR
+  then printed every second as a sign of life, so `[java.test] idle-timeout` never took it for hung.
+  The JVM now ends at once and the step fails saying so; HotSpot's own log lines no longer count as
+  a test JVM's progress.
+- **A Java test JVM that ran out of heap failed the run** when closing its command channel failed of
+  the same heap ("Self-suppression not permitted"). It is run again on a larger heap.
+- **`jk-results.md` could be read half-written.** Its stale-anchor section is written with it before
+  `jk build` returns, never appended a moment later (an agent reading it at once missed it; `jk
+  clean` straight after a build met the open file on Windows). A graph-active workspace's check,
+  which needs a refresh after the build, ends in `target/jk-anchors.md`, which the results name and
+  `jk results` prints.
+- **A cancelled job did not say who cancelled it.** Its outcome carries the cause (`job/cancel`, its
+  client going away, the daemon's forced stop), and the agent report's headline names it (`CANCELLED
+  build app · 87ms — the daemon was stopped`). A step the cancel stopped reads `cancelled after
+  47ms`, not `failed`. A refactoring whose check build was cancelled says so, and that nothing says
+  the edits are wrong, where it said "after the edits the build failed".
+- **A Maven import waited on a stalled parent or BOM read** until the repository or the request's
+  timeout gave up. The request is cancelled at the stall window (`JK_RESOLVE_TIMEOUT_MS`), the
+  import ends naming the URL, and an abandoned request is not asked again.
+- **The Go graph's exact pass skipped a file that needs both a custom build tag and another
+  platform** (`//go:build bench && !linux` on Linux), so an answer over the whole module was "mixed"
+  and never complete. Its tag pass runs on the first platform that builds it.
+- **On Windows the cache cleanup could leave a deleted graph's state behind for good** when an open
+  file interrupted it; it finishes the deletion at its next run. A graph whose project directory it
+  cannot read, for another reason than its absence, is kept and named in jkd's log.
+
+**Known gaps.**
+- **The first exact TypeScript answer on a large project is slow, and its host is large.** On
+  typeorm (3,294 files) the first exact answer takes 12.1 s and the TypeScript host holds 1.46 GiB,
+  against tsserver's 2.4 s to its first references and 690 MiB. After an edit the build takes 4.9 s
+  (4.1 s of it the type-check) and the exact answer after it 2.3 s, where tsserver's warm answer
+  takes milliseconds (`e2e/BENCH.md`).
+- **TypeScript 7.0 stays at the syntactic tier**, with a warning: it has no JavaScript API for the
+  host to read.
+- **The first index of a large Java tree peaks higher.** With route anchors jkd's peak during the
+  first index of the Java-only jk's tree (4,300 Java files) rose from 235 to 263 MiB (means of two
+  alternated pairs), and an edit with the linker thawed is 4 % slower (`e2e/BENCH.md`).
+- **A wide Java rename is slower than the Java-only jk's.** Renaming `Hashing.sha256Hex(Path)` on
+  jk's own Java tree takes 40.6 s, proven by a 12.5 s check build, against 37.0 s for the Java-only
+  jk, whose rename is not proven (medians of five alternated rounds on a 20-thread machine,
+  `e2e/BENCH.md`).
 
 ## 0.71.1
 
