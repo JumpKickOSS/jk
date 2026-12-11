@@ -31,12 +31,21 @@ const JS_FILE = /\.[cm]?jsx?$/;
 // the project's program holds, and the compiler's errors in them as diagnostics (each makes its
 // file's facts partial in the graph). program is the project's program and compiler (or why
 // there is none), from the host.
-function facts(ts, version, program, parsed, req, cancelled) {
+//
+// cache (the project's, kept by the host between passes) holds each file's fragment and errors
+// with the source files it names; a file's are reused while it and every file whose declarations
+// it names are the same source files the last pass read (the builder program makes a new one for
+// each file it reads again), so a body edit reads the edited file and those that name it again,
+// not the project. A changed file that is not a module or declares globals, or other options,
+// empties it.
+function facts(ts, version, program, parsed, req, cancelled, cache) {
   const root = path.resolve(req.root);
   const checker = program.getTypeChecker();
   const byPath = new Map();
-  for (const sf of program.getSourceFiles()) byPath.set(key(path.resolve(sf.fileName)), sf);
-  const out = { fragments: [], diagnostics: [] };
+  const now = new Set(program.getSourceFiles());
+  for (const sf of now) byPath.set(key(path.resolve(sf.fileName)), sf);
+  const out = { fragments: [], diagnostics: [], reused: 0 };
+  const entries = cacheFor(ts, cache, version + '\0' + root + '\0' + JSON.stringify(parsed.options), now);
   const ids = new Ids(ts, checker, root, version, program);
   for (const rel of req.files) {
     if (cancelled()) return null;
@@ -51,6 +60,14 @@ function facts(ts, version, program, parsed, req, cancelled) {
       continue; // deleted since: it is pending again
     }
     if (stripBom(bytes.toString('utf8')) !== sf.text) continue; // changed since the program read it
+    const kept = entries.get(rel);
+    if (kept && kept.sf === sf && kept.deps.every((d) => now.has(d))) {
+      out.fragments.push(kept.frag);
+      out.diagnostics.push(...kept.diags);
+      out.reused++;
+      continue;
+    }
+    const diags = [];
     const js = JS_FILE.test(rel);
     const checked = !js || checkJs(sf, parsed.options);
     const f = new FileFacts(ts, checker, ids, sf, rel, checked);
@@ -65,14 +82,37 @@ function facts(ts, version, program, parsed, req, cancelled) {
       for (const d of ds) {
         if (d.category !== ts.DiagnosticCategory.Error || !d.file || d.start === undefined) continue;
         const s = d.file.getLineAndCharacterOfPosition(d.start);
-        out.diagnostics.push({
+        diags.push({
           severity: 'error', code: 'tsc', message: ts.flattenDiagnosticMessageText(d.messageText, '\n  '),
           location: { file: rel, line: s.line + 1, col: byteCol(sf, d.start) },
         });
       }
     }
+    out.diagnostics.push(...diags);
+    f.deps.delete(sf);
+    entries.set(rel, { sf, deps: [...f.deps], frag, diags });
   }
   return out;
+}
+
+// cacheFor is cache's entries for the options k and the program's source files now, emptied when
+// the options differ or a file that changed since the last pass (new, or gone) can change what
+// any other file's names bind to: a script (no import or export) or a module declaring globals.
+function cacheFor(ts, cache, k, now) {
+  if (!cache) return new Map();
+  let global = cache.key !== k || !cache.seen;
+  if (!global) {
+    const changed = [];
+    for (const sf of now) if (!cache.seen.has(sf)) changed.push(sf);
+    for (const sf of cache.seen) if (!now.has(sf)) changed.push(sf);
+    global = changed.some((sf) => !ts.isExternalModule(sf) || (sf.moduleAugmentations && sf.moduleAugmentations.length > 0));
+  }
+  if (global) {
+    cache.key = k;
+    cache.entries = new Map();
+  }
+  cache.seen = now;
+  return cache.entries;
 }
 
 function key(p) {
@@ -300,6 +340,12 @@ class FileFacts {
     this.idCache = new Map(); // ts.Symbol -> id or null
     this.from = []; // the enclosing declarations' ids
     this.exported = exportedSymbols(ts, checker, sf);
+    this.deps = new Set(); // the source files declaring what this one names
+  }
+
+  // dependOn records the files declaring s.
+  dependOn(s) {
+    for (const d of (s && s.declarations) || []) this.deps.add(d.getSourceFile());
   }
 
   sym(text) {
@@ -352,6 +398,7 @@ class FileFacts {
   idsOf(s) {
     const ts = this.ts;
     if (!s) return [];
+    this.dependOn(s);
     if (!s.valueDeclaration && s.declarations && s.declarations.length > 1 && s.flags & ts.SymbolFlags.Transient) {
       const out = new Set();
       for (const d of s.declarations) {
@@ -536,6 +583,7 @@ class FileFacts {
     const s = this.checker.getSymbolAtLocation(n);
     const decl = s && s.declarations && s.declarations.find((d) => this.ts.isSourceFile(d));
     if (!decl) return;
+    this.deps.add(decl);
     const m = this.ids.moduleOf(decl);
     this.ref(symbolText(m.pkg, m.module, []), rel, n, undefined, n.getStart(this.sf) + 1, n.getEnd() - 1);
   }

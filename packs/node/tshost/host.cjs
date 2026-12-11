@@ -510,7 +510,8 @@ async function answerExtract(id, p) {
     replyError(id, CANCELLED, 'cancelled');
     return;
   }
-  log(`extract ${p.member}: ${(res.fragments || []).length} of ${(p.files || []).length} files, ${Date.now() - began} ms`);
+  log(`extract ${p.member}: ${(res.fragments || []).length} of ${(p.files || []).length} files (${res.reused || 0} reused), ${Date.now() - began} ms`);
+  delete res.reused;
   reply(id, res);
   // Let a cancel, a report or a trim in before the next request.
   await new Promise((r) => setImmediate(r));
@@ -537,7 +538,9 @@ function extract(id, p) {
     const ds = configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
     return note('warning', `${rel(cwd, configPath)} could not be read, so the facts of ${p.member} stay syntactic: ${ds.join('; ')}`);
   }
-  return facts(c.ts, c.version, builder.getProgram(), parsed, p, () => cancelled.has(id));
+  const proj = projects.get(configPath);
+  proj.facts = proj.facts || {};
+  return facts(c.ts, c.version, builder.getProgram(), parsed, p, () => cancelled.has(id), proj.facts);
 }
 
 // checkCli runs the native tsc for one check and reads its errors.

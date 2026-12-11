@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -368,4 +370,83 @@ func TestTSHostFactsShareTheSyntacticIDs(t *testing.T) {
 		t.Fatalf("compared %d declarations", compared)
 	}
 	t.Logf("%d declarations compared", compared)
+}
+
+var extractedLine = regexp.MustCompile(`extract \.: (\d+) of \d+ files \((\d+) reused\)`)
+
+// reusedLast is how many fragments the n-th pass the host logged reused, of how many it answered.
+func (h *tsHost) reusedLast(n int) (reused, answered int) {
+	h.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if m := extractedLine.FindAllStringSubmatch(h.stderr.String(), -1); len(m) >= n {
+			answered, _ = strconv.Atoi(m[n-1][1])
+			reused, _ = strconv.Atoi(m[n-1][2])
+			return reused, answered
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("the host logged no pass %d:\n%s", n, h.stderr.String())
+		}
+	}
+}
+
+// A pass reuses a file's facts while it and every file whose declarations it names are what the
+// last pass read: all of them when nothing changed; after an edit, all but the edited file and
+// the files naming its declarations (whose facts are read again, and right); none after a new
+// script, which may declare a global any file's names bind to.
+func TestTSHostFactsReuse(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, factsFixture)
+	write(t, dir, map[string]string{"src/lone.ts": "export const lone = 1;\n"})
+	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js", "src/lone.ts"}
+	h := startTSHost(t, 512)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pass := func(n int) (map[string]*graph.Fragment, int) {
+		t.Helper()
+		res, err := h.extract(ctx, dir, files...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reused, answered := h.reusedLast(n)
+		if answered != len(files) {
+			t.Fatalf("pass %d answered %d files", n, answered)
+		}
+		return decodeFacts(t, res), reused
+	}
+	first, reused := pass(1)
+	if reused != 0 {
+		t.Errorf("the first pass reused %d", reused)
+	}
+	again, reused := pass(2)
+	if reused != len(files) {
+		t.Errorf("an unchanged project: %d reused, want %d", reused, len(files))
+	}
+	if !slices.Equal(refsTo(again["src/use.ts"], symShapes+"total()."), refsTo(first["src/use.ts"], symShapes+"total().")) {
+		t.Error("a reused fragment differs")
+	}
+
+	// A line above every declaration of shapes.ts: it and its three importers are read again.
+	shapes := filepath.Join(dir, "src", "shapes.ts")
+	b, err := os.ReadFile(shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shapes, append([]byte("export const unit = 1;\n"), b...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	edited, reused := pass(3)
+	if reused != 1 {
+		t.Errorf("after an edit to shapes.ts: %d reused, want 1 (lone.ts)", reused)
+	}
+	if d := declOf(edited["src/shapes.ts"], symShapes+"total()."); d == nil || d.Span.Start.Line != 14 {
+		t.Errorf("total() after the edit: %+v", d)
+	}
+	if got := refsTo(edited["src/use.ts"], symShapes+"total()."); !slices.Equal(got, refsTo(first["src/use.ts"], symShapes+"total().")) {
+		t.Errorf("use.ts's uses of total() after the edit: %v", got)
+	}
+
+	write(t, dir, map[string]string{"src/globals.d.ts": "declare const G: number;\n"})
+	if _, reused = pass(4); reused != 0 {
+		t.Errorf("after a new script: %d reused, want 0", reused)
+	}
 }

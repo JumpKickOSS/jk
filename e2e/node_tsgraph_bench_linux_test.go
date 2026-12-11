@@ -152,6 +152,15 @@ func TestNodeTSGraphBench(t *testing.T) {
 		t.Logf("round %d done: tsserver found %d references, %d rename locations", round+1, countRefs(refs), countLocs(ren))
 	}
 	s.log(t)
+	b, _ := os.ReadFile(transport.Paths(e.home).Log)
+	for _, line := range strings.Split(string(b), "\n") {
+		if i := strings.Index(line, "tshost: "); i >= 0 && (strings.Contains(line, "extract") || strings.Contains(line, "check ")) {
+			t.Log(line[i : i+strings.Index(line[i:], `"`)])
+		}
+		if strings.Contains(line, `"graph: exact pass"`) {
+			t.Log(line)
+		}
+	}
 }
 
 // tsGraphExactAnswer asks usages of symbol until every site is bound and no pass is pending: the

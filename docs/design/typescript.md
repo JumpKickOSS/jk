@@ -470,6 +470,12 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   is graded as TypeScript is. One it does not check is read by the same compiler: a name bound by
   scope or an import is `bound` (the binding is the language's, not a guess), a property access is
   `inferred`, and the file carries a gap saying why, so an answer resting on it is not complete.
+- *A pass after an edit* (step 4, in part). The core asks for every file of the member; the host
+  answers a file from its last pass while it and every file whose declarations it names are the
+  same source files the builder program kept (a file read again is a new one), so a body edit
+  reads the edited file and the files naming it again. A changed script or a module declaring
+  globals, or other options, reads everything again (`TestTSHostFactsReuse`). Not built: the
+  core asking for the changed files alone.
 - *The skipped directory.* `node_modules` is named in the pack's `graph.skipDirs`: no member's own
   sources are there.
 
@@ -486,7 +492,7 @@ reported). An aliased import or re-export keeps its own name (`export { total as
 `export { sumAreas as sum }`), as tsserver's rename does by default.
 
 Not built: facts of a project with references (JK-BEDVM), acquired `@types` and the runtime origin
-question (step 6), the extraction of a config-less member through an inferred program.
+question (step 6), the extraction of a config-less member through an inferred program (JK-YKMXS).
 
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,
