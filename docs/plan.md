@@ -57,7 +57,7 @@ About 366k lines of main Java in the engine and its libraries, 88k in the client
 | Client numbers | `--version` 3.9 ms p50; warm no-op build 66 ms; no-op build that starts the engine 1,111 ms; native binary 40.2 MB. | The bars a Go client must meet, and the one (engine start) a Go daemon should beat by a wide margin. |
 | Graph model | Nodes have a line, no column or span. Ids are path + name, case-folded, with no language field. All overloads share one node, told apart by JVM descriptors in `extra`. Queries run in a JVM `jk-graph` worker; the smallest repo takes ~4.6 s to index, jk itself 8.9 s, refresh 2.1 s. | The id and position model must change before a second language; an in-`jkd` Go graph removes the worker and its start-up floor. |
 | Graph facts | Three Java sources: regex scan (works on broken code), class-file facts via ASM in the engine, and a javac `TaskListener` writing exact reference spans. Every other extractor is a hand-written regex scanner except JS/TS, which runs oxc on Node. No tree-sitter or parser library anywhere. Scala, C#, Go, Python: nothing. | The exact tier already has the right shape for Java. The syntactic tier is weak everywhere and is where a real parser pays. |
-| Graph features | Read: usages, find, read, query. Edits: rename, delete, move, pull-up, extract-interface. Rename edits at javac spans, recompiles, and undoes itself if references moved. Anchors: config, env, route, table, column, port, json, bean; pushed on a passing `build` verdict after an edit. | The verify-by-recompile pattern is the language-neutral refactoring contract. |
+| Graph features | Read: usages, find, read, query. Edits: rename, delete, move, pull-up, extract-interface. Rename edits at javac spans, recompiles, and undoes itself if references moved. Anchors: config, env, route, table, column, port, json, bean; pushed on a passing `build` verdict after an edit, and with every `read` of a file's lines. | The verify-by-recompile pattern is the language-neutral refactoring contract. |
 | Tests reusable as conformance | `WireContract` (6 cases), frozen-bytes tests for events and `-O jsonl`, `VtScreen` and `TuiModeFixturesTest`. All are Java string literals. `e2e/cli` (35k lines) drives the client in-process. | Conformance data has to be lifted into files before a second implementation can use it. That is phase 0 work. |
 
 ---
@@ -2284,6 +2284,19 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   SQL in TypeScript strings and tagged templates waits for the code side of the SQL harness
   (`docs/design/sql.md` step 5): no language's code anchors tables yet. Cost: `e2e/BENCH.md`,
   "Code-side anchors".
+
+**Anchors pushed with read** (branch `tk-mcp-read-anchors`, JK-HDVQ9; `internal/graph/query`
+`AnchorsOn`, `internal/mcp/tools` `sourceView`). Done: every view of MCP `read` that returns a
+file's lines (a file's content, `#line=N,M`, one symbol or several) ends with `Anchors on these
+lines:` and one line per anchor named on them, at its first line, with `(defined here)` and the
+other places (other files) that name it, the row `usages file:` prints; nothing at all when the
+lines name none, which costs one pass over the file's edges. The block comes after the lines it is
+about, so a budget cut drops it before any line. `jk code read` and its `-O jsonl` record are that
+answer. Not carried: the structure and headline views (declarations, not lines; `jk code outline`
+and `usages file:` list a whole file's anchors), `query`, which already lists anchors as nodes
+and edges, and the host agent's own Read, Grep and Edit, which jk sees only through a pre-tool hook
+(`internal/agents`), so no result of theirs passes through jk. Cost: `e2e/BENCH.md`, "Anchors in
+read".
 
 **Java exact facts** (branch `java-facts`, Java side `wip/pack-graph`; `e2e/BENCH.md`, "Java exact
 graph facts"). Done:

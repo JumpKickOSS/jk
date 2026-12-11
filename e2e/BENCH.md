@@ -11120,3 +11120,37 @@ bench is opt-in and needs a prepared project, so the gate cannot hold it.
 The lifecycle (`TestNodeTSHost*`, generated fixtures, no network) on the workstation: the heap-limit
 test's 400 heavy modules die at the 256 MiB ceiling of a 512 MiB budget and pass at 512 MiB in
 24–48 s; the rest take 2–10 s each.
+
+## Branch `tk-mcp-read-anchors`: anchors in read (2026-12-11, JK-HDVQ9)
+
+What `read` now adds, `query.AnchorsOn` after each view of a file's lines, costs per call. Two
+arms, origin/main (base) and the branch, alternated three times under `jkd-heavy.lock`; the
+machine was shared (1-minute load 23 and 33 when the runs started), so the latencies carry that
+noise. Every run's answer was checked (no error, the anchor block present on the branch).
+
+`BenchmarkReadAnchors` (`internal/mcp/tools`, `readText` alone, `-test.cpu=1`, 3,000 calls): a
+400-line file, an env anchor on every fourth line (100) or none, read whole and as `#line=100,139`.
+
+| Case | base µs | branch µs | base bytes | branch bytes |
+|---|---|---|---|---|
+| 100 anchors, whole file | 67–70 | 164–165 | 6,698 | 9,941 |
+| 100 anchors, 40 lines (10 anchors) | 15–29 | 39 | 693 | 1,047 |
+| no anchor, whole file | 59–86 | 59–63 | 6,698 | 6,698 |
+| no anchor, 40 lines | 15.0–15.4 | 15.3–15.4 | 693 | 693 |
+
+A file without anchors pays nothing measurable and gets not one byte; an anchor costs about 33
+bytes (`  L102 env:NAME_102: big.env:102`) and 1 µs, plus a 24-byte heading per answer.
+
+Through jkd (`lat.sh` in the branch's scratch: the routes fixture plus `api/config.go`, 209 lines
+reading 100 variables that `web/.env` defines, and `api/plain.go`, 207 lines and none; MCP `read`
+over HTTP with `fresh=false`, 200 calls per arm per round, medians of the three rounds):
+
+| Call | base ms | branch ms | base bytes | branch bytes |
+|---|---|---|---|---|
+| `config.go`, content (cut at the default budget) | 0.70–0.79 | 1.07–1.21 | 7,044 | 7,045 |
+| `config.go#line=50,89` (20 anchors) | 0.45–0.52 | 0.58–0.63 | 1,662 | 2,487 |
+| `plain.go`, content | 0.57–0.69 | 0.66–0.75 | 5,846 | 5,846 |
+
+The whole `config.go` answer is cut by the default 2,000-token budget, and the cut drops the anchor
+block before any line, so the bytes stay the same; the block is still built, which accounts for the
+~0.35 ms. The plain file's difference is within the run-to-run spread of either arm.
