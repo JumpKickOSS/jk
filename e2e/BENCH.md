@@ -11070,3 +11070,53 @@ earlier session found it uncompilable. jkd is 4.9 s faster in pair 1 and 6.6–7
 tightens at 15% or more of room). Worst × 1.25 = 37.7 s, rounded up to the next 0.5 s: 38.0 s,
 proposed on the ticket for the owner; `e2e/perf-budgets.toml` is not changed here. The memory rows
 read inside their limits (peak 265 of 350 MiB, over 200 MiB 2.4 of 12 s, idle 117 of 150 MiB).
+
+## Branch `tk-node-host`: the TypeScript host against tsc on ky (2026-12-11, JK-7NRBK)
+
+`TestNodeTSHostBench` (`-tags bench`, opt-in by `JK_E2E_TSHOSTBENCH`), on the workstation under
+`jkd-heavy.lock`, starting at a 1-minute load of 1.86 (the 5-minute was 16: another worker's run
+had just ended), five rounds with the arms alternated in each, every build and check checked
+passing before its figures were kept. The project: `sindresorhus/ky` @1feef4d (shallow clone of its
+default branch, 2026-12-11), its own `tsconfig.json` (`source/`, 31 files; 236 in the program with
+the libs and `@types/node`), TypeScript 5.9.3 from its devDependencies, Node 24.15.0 for every
+arm. Prepared once, the only network: `npm install --ignore-scripts --package-lock=true` into a
+private npm cache under `/var/tmp/orch/tk-node-host/bench` (ky keeps no lock; its `.npmrc` removed),
+and `package.json`'s scripts replaced by `"typecheck": "tsc --noEmit"`; the bench copies it and
+installs offline from that cache. An edit is a private statement appended to `source/core/Ky.ts`.
+
+| arm | wall (min / median / max) | resident |
+|---|---|---|
+| jk cold (a new daemon, so a new host): `jk build` | 0.784 / 0.789 / 0.794 s | host peak 348–353 MiB |
+| jk cold: the host's check | 0.578 / 0.584 / 0.591 s | |
+| jk warm, after an edit (15): `jk build` | 0.124 / 0.130 / 0.224 s | |
+| jk warm, after an edit: the host's check | **0.064 / 0.067 / 0.163 s** | after the run's trim 356–359 MiB |
+| `tsc --noEmit` | 0.580 / 0.596 / 0.626 s | peak 317–320 MiB |
+| `tsc --noEmit --incremental`, first | 0.597 / 0.602 / 0.612 s | |
+| `tsc --noEmit --incremental`, after an edit | 0.608 / 0.611 / 0.625 s | peak 319–322 MiB |
+| `tsc --noEmit --watch`, edit to its "Found" line (15) | 0.309 / 0.314 / 0.415 s | 371–373 MiB |
+
+Reading:
+
+- **Warm, the host checks an edit in 67 ms against `tsc --incremental`'s 611 ms**, and the whole
+  `jk build` around it takes 0.13 s. `--incremental` with `--noEmit` saves only the checking of
+  unaffected files: it still starts Node, loads the compiler, reads, parses and binds all 236 files,
+  which on ky is the whole cost. `--watch` keeps all of that, as the host does; its 0.31 s is mostly
+  its own 250 ms debounce of file events, so its check itself is near the host's.
+- **Cold, the host is `tsc`** (0.58 against 0.60 s): the same compiler, one process start. The cold
+  build's 0.79 s adds jkd's own start and the plan.
+- **Resident: the host holds 358 MiB warm, `--watch` 372, a `tsc` process 319 at its peak.** The
+  trim after a run (`gc`) does not lower it: V8 keeps the heap it committed and malloc its arenas.
+  Measured apart on the same project: heap used 167 MiB checked, 29 MiB with the program dropped,
+  resident 343 to 338 MiB. The host gives its memory back by retiring when jkd says memory is
+  wanted, not by trimming.
+- Not measured: nest (its check is `tsc -b` over project references, which the host does not take
+  yet: a `tsc --build` script runs as a command), a project of more than a few hundred files, and
+  TypeScript 7.0, whose `tsc` the host runs per check (no JavaScript API).
+
+Proposed, not set (one series, one small project): a warm `jk build` of ky after a body edit under
+0.3 s, and the host's resident size on ky under 450 MiB. Neither is in `e2e/perf-budgets.toml`: the
+bench is opt-in and needs a prepared project, so the gate cannot hold it.
+
+The lifecycle (`TestNodeTSHost*`, generated fixtures, no network) on the workstation: the heap-limit
+test's 400 heavy modules die at the 256 MiB ceiling of a 512 MiB budget and pass at 512 MiB in
+24–48 s; the rest take 2–10 s each.

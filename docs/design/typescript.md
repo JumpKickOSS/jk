@@ -421,7 +421,18 @@ installer); of step 2, members from `package.json` with no `jk.toml`; of step 5,
 and test actions with the keys of section 5 (npm only; no related-mode selection). The planning runs in Go inside jkd (`packs/node`); the Node host
 of section 4, the facts and everything after step 2 are not started. Then (branch `tk-ts-build`,
 2026-12-10) step 2's workspaces and step 5 but the tree's restore, as section 5's "Built" says;
-then (branch `tk-node-restore`) npm's tree restored from the cache.
+then (branch `tk-node-restore`) npm's tree restored from the cache. Then (branch `tk-node-host`,
+2026-12-11) step 1's host, for the build's type-check first: `runtime-hosts.md` 5.6 "As built".
+Where it differs from section 4: the host runs on the Node the project's members are bound to
+(discovered or from jk's store, as the pack binds it) and loads the project's own TypeScript, since
+the check it answers is the project's `tsc --noEmit` and must give that compiler's verdict
+(section 4's jk-provisioned Node and compiler stay the plan for facts, JK-QT4XD); it is a worker
+pool scoped to the workspace, not a pack host speaking `pack/describe` (the planning stays in Go);
+its first reservation is the action's estimate (512 MiB and 1 MiB per source file), not a flat
+default. Its request surface is `worker/execute` with an `op` in the spec (`check` today): the
+facts ticket adds ops to the same host. What it does not have yet: a route from the core's graph
+passes to a pool worker (`graph/extract` reaches a pack's host, and the node pack has none), and
+project references (`tsc -b`) — a `tsc --build` script still runs as a command.
 
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,

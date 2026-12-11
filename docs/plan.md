@@ -2830,8 +2830,18 @@ now grouped by file); `jk test -S` is passed to the runner; a run after a passin
 changed files to `vitest related` or `jest --findRelatedTests` and says so; a jk.toml workspace mixes
 Node and Go members in one plan (`TestNodeWorkspace`, `TestNodeManagers`, `TestNodeTypeScript`,
 `TestNodeGoWorkspace`, `TestNodeRefusals`; the managers and TypeScript from `JK_E2E_NODE_SEED`,
-`packs/node/test-seed.sh`). Not done: `node_modules`
-restored into a fresh tree (the design's question 5), `jk dev` Node servers, the Node host and
+`packs/node/test-seed.sh`). Then (branch `tk-node-host`, 2026-12-11, JK-7NRBK): the TypeScript host,
+a worker pool `node/ts` of one Node process per workspace (a pool's new `scope: "workspace"`), on
+the members' bound Node with the project's own TypeScript, runs a `tsc --noEmit` type-check step
+warm between builds (the JS API's builder program: an edit rechecks what it can affect; 7.0's
+native `tsc` as a child per check); started on demand, trimmed, idled out, its ceiling 4 GiB or
+half a smaller budget with the action's estimate as its first reservation (`cost.reserveBytes`)
+and the learned peak after; a heap-limit death retried at twice the ceiling; a worker that dies of
+anything else replays its execution once on a fresh one, a warning (`core:worker-replay`, every
+pool); `$/cancel` stops a check and keeps the host (`runtime-hosts.md` 5.6 "As built",
+`typescript.md` section 8; `TestNodeTSHost*`, `TestTSHost*`, `TestWorkspaceScopedPoolRunsAProcessPerWorkspace`,
+`TestWorkerDeathRunsAgainOnceOnAFreshWorker`; `e2e/BENCH.md` "Branch `tk-node-host`"). Not done: `node_modules`
+restored into a fresh tree (the design's question 5), `jk dev` Node servers, the Node host's facts and
 everything of the graph (section B below), `jk image` of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
 `docs/design/typescript.md`, prototypes in `docs/spikes/typescript/`): exact facts from the

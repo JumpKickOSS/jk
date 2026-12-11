@@ -246,7 +246,13 @@ a cancelled execution and keeps the worker for its others, and `worker/trim` whe
 run that used it ends (`runEnded`: give nothing back while the process runs anything). Keep warm
 what makes the next execution fast; when the trim says `memoryWanted` (an execution's processes
 are short of the budget, a lease waits for the room the process holds, or the machine is under
-memory pressure), give that back too, even while other executions run. In Go:
+memory pressure), give that back too, even while other executions run. A pool whose warm state is
+a workspace's (a compiler's programs) declares `scope: "workspace"`: jkd then starts a process per
+workspace root and remembers each one's memory apart. The size is a ceiling, not a reservation:
+jkd sets aside what it learned the pool's process held, and before that the `defaultBytes`, or what
+the action that starts the process names in `cost.reserveBytes` (an estimate from the work's size).
+A worker that dies of memory (`memory.outOfMemory`) runs its execution again at twice the size; one
+that dies of anything else runs it again once on a fresh worker, a warning. In Go:
 
 ```go
 packsdk.RunWorker(packsdk.Worker{

@@ -667,6 +667,27 @@ threads do not share a heap); trim is `global.gc()` under `--expose-gc`; start-u
 compile cache. Jest recycles a worker past `workerIdleMemoryLimit`; Vitest forks by default with
 a fresh module graph per file.
 
+**As built for TypeScript (2026-12-11).** The node pack's TypeScript host (`packs/node/tshost`) is
+a worker pool, `node/ts`, with no code of its own in the core: one Node process per workspace
+(`scope: "workspace"` in the pool's launch, so the pool's identity and its remembered memory carry
+the workspace root), on the Node the project's members are bound to, loading the project's own
+TypeScript from its `node_modules`. jkd starts it for a member's `tsc --noEmit` script (its
+type-check step), keeps it warm between builds (idle-out ten minutes; `JK_PACK_HOST_IDLE_MS` sets
+it, as for the pack hosts), trims it after each run (`gc`) and when memory is wanted (it drops its
+programs and asks to retire), and runs an execution whose host died of anything but memory once
+more on a fresh one (`core:worker-replay`, for every worker pool). Its ceiling is
+`--max-old-space-size=${memoryMiB}`: 4 GiB, or half of a smaller budget, never under 256 MiB, of
+which it reserves nothing up front: the type-check action names its first reservation
+(`cost.reserveBytes`: 512 MiB and 1 MiB per source file), and jkd's book replaces it with the
+peak it learns. A death of its heap limit (`JavaScript heap out of memory`, `aborted`, `killed`)
+runs the check again at twice the ceiling, a warning. No `worker_threads`: one isolate holds the
+workspace's programs and shares parsed declaration files among projects of the same
+parse-affecting options; executions queue on its one thread. What `gc` gives back is the JS heap,
+not the resident set: V8 keeps the pages it committed and malloc its arenas (a ky check: heap
+used 167 MiB to 29 MiB with its program dropped, resident 343 MiB to 338 MiB), so the host gives
+memory back by retiring when asked. TypeScript 7.0 has no JavaScript API; the host runs its
+`tsc` as a child per check (cold each time) until 7.1's API session.
+
 What carries over unchanged: the core's decisions (slots, leases, trim, idle-out, replay,
 containment), the reuse rule for user code, the plan cache. What does not: "threads share one
 heap" holds for the JVM and .NET, not for Node.
