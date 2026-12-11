@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/proc"
 )
 
 // Forge logins: a token for a git forge's API and its HTTPS git remotes, by host. They live
@@ -190,7 +191,7 @@ func (s ForgeStore) runTokenCLI(argv []string) string {
 	if exe == "" {
 		return ""
 	}
-	cmd := exec.Command(exe, argv[1:]...)
+	cmd := proc.Command(exe, argv[1:]...)
 	cmd.Env = s.Env
 	cmd.Stdin = nil
 	done := make(chan struct{})

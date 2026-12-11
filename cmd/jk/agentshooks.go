@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/tui"
 )
 
@@ -69,7 +69,7 @@ func (c *client) hook(ctx context.Context, argv []string, stdin []byte) ([]byte,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, argv[1:]...)
+	cmd := proc.CommandContext(ctx, exe, argv[1:]...)
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -93,7 +93,7 @@ func (c *client) reapplyAgents(ctx context.Context, con *tui.Console, exe string
 			if _, err := os.Stat(exe); err != nil {
 				return nil, err
 			}
-			return exec.CommandContext(ctx, exe, argv...).CombinedOutput()
+			return proc.CommandContext(ctx, exe, argv...).CombinedOutput()
 		}
 	}
 	out, err := run(ctx, exe, []string{"agents", "--reapply", "--no-ansi"})

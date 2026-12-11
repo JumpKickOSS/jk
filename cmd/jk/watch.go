@@ -10,6 +10,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/fswatch"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -200,7 +201,7 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 			}
 			if verb == "run" && code == tui.ExitOK && c.program != nil && ctx.Err() == nil {
 				argv := append(append([]string{}, c.program.Argv...), inv.Positionals()...)
-				prog = exec.Command(argv[0], argv[1:]...)
+				prog = proc.Command(argv[0], argv[1:]...)
 				prog.Env = programEnv(nil)
 				prog.Stdout, prog.Stderr = c.stdout, c.stderr
 				if err := prog.Start(); err != nil {

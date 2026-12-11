@@ -22,8 +22,12 @@ type sysProc struct {
 }
 
 func newSysProc(cmd *exec.Cmd, keep bool) *sysProc {
-	// A group of its own lets a console break reach the child and not this process.
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	// A group of its own lets a console break reach the child and not this process. The command
+	// line a batch file was given (prepareBatch) stays.
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 	return &sysProc{keep: keep}
 }
 

@@ -3,6 +3,7 @@ package proc
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,6 +31,13 @@ func helper(name string, args ...string) ([]string, []string) {
 	// Under -race a binary sleeps a second at exit unless told not to.
 	env := append(os.Environ(), helperEnv+"="+name, "GORACE=atexit_sleep_ms=0")
 	return argv, env
+}
+
+// argvReport is what the argv helper prints.
+type argvReport struct {
+	Args   []string `json:"args"`
+	Line   string   `json:"line"`
+	System []string `json:"system"`
 }
 
 func runHelper(name string, args []string) int {
@@ -123,6 +131,11 @@ func runHelper(name string, args []string) int {
 			b[i] = 1
 		}
 		fmt.Fprintln(os.Stdout, len(b))
+		return 0
+	case "argv":
+		// Says how it was called: os.Args, the raw command line and the system's split of it.
+		b, _ := json.Marshal(argvReport{Args: args, Line: commandLine(), System: systemSplit()})
+		os.Stdout.Write(append(b, '\n'))
 		return 0
 	case "quiet":
 		// Writes one line, then nothing.

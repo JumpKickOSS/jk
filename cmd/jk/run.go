@@ -11,6 +11,7 @@ import (
 
 	xterm "golang.org/x/term"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
@@ -32,7 +33,7 @@ func (c *client) runProgramEnv(cmd *protocol.RunCommand, args []string, env map[
 	if c.startProgram != nil {
 		return c.startProgram(argv)
 	}
-	p := exec.Command(argv[0], argv[1:]...)
+	p := proc.Command(argv[0], argv[1:]...)
 	p.Env = programEnv(env)
 	p.Stdin = c.stdinFile()
 	p.Stdout, p.Stderr = c.stdout, c.stderr

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -21,6 +20,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/proc"
 )
 
 // discoveryCache remembers what inspecting a home found, keyed by the home's real path and
@@ -421,7 +421,7 @@ func (s *Service) runProbe(ctx context.Context, p *Probe, home string) ([]byte, 
 	for i, a := range p.Argv[1:] {
 		args[i] = strings.ReplaceAll(a, "{home}", home)
 	}
-	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd := proc.CommandContext(ctx, exe, args...)
 	cmd.Dir = home
 	cmd.Env = probeEnv(p.Env, home)
 	cmd.WaitDelay = time.Second

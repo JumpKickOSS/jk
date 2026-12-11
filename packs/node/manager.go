@@ -6,13 +6,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -320,7 +320,7 @@ func runVersion(exe string, env map[string]string) string {
 		return ""
 	}
 	defer os.RemoveAll(dir)
-	cmd := exec.CommandContext(ctx, exe, "--version")
+	cmd := proc.CommandContext(ctx, exe, "--version")
 	cmd.Dir = dir
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
