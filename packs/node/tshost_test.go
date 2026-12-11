@@ -641,8 +641,11 @@ func TestTSHostChecksWithTheNativeCompiler(t *testing.T) {
 	if err != nil || res.Status != "succeeded" || len(diagnosticsOf(evs)) != 0 {
 		t.Fatalf("clean: %+v %v %+v", res, err, diagnosticsOf(evs))
 	}
-	if !strings.Contains(h.stderr.String(), "(no JavaScript API)") {
-		t.Errorf("not run as the native tsc:\n%s", h.stderr.String())
+	// The host's stderr is read apart from its answers: wait for the check's line.
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(h.stderr.String(), "(no JavaScript API)"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("not run as the native tsc:\n%s", h.stderr.String())
+		}
 	}
 	m5 := filepath.Join(dir, "src", "m5.ts")
 	appendFile(t, m5, "export const wrong: string = 5;\n")
