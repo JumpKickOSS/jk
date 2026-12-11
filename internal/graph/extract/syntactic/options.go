@@ -80,11 +80,12 @@ type TSRoot struct {
 	Package ids.Package
 }
 
-// codeVersion changes whenever the facts emitted for some input change;
-// goCodeVersion is Go's (its walker is go/ast's, the others' tree-sitter's).
+// codeVersion changes whenever the facts emitted for some input change: Java's, Go's (its walker
+// is go/ast's, the others' tree-sitter's) and TypeScript's and JavaScript's, each its own.
 const (
 	codeVersion   = "4"
-	goCodeVersion = "3"
+	goCodeVersion = "4"
+	tsCodeVersion = "5"
 )
 
 // deadlines is the effective base, per-KiB step and cap.
@@ -127,8 +128,11 @@ func (o Options) version(l language) string {
 		}
 	}
 	v := codeVersion
-	if l == langGo {
+	switch l {
+	case langGo:
 		v = goCodeVersion
+	case langTS, langTSX, langJS:
+		v = tsCodeVersion
 	}
 	return v + "+" + hex.EncodeToString(h.Sum(nil))[:12]
 }

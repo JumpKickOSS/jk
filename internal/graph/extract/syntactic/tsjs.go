@@ -52,6 +52,8 @@ var tsModifiers = setOf("export", "default", "declare", "abstract", "static", "r
 type tsClass struct {
 	qual  string
 	super string
+	// route is a Nest controller's path ("" for a class that is none, tsanchors.go).
+	route string
 }
 
 type tsWalker struct {
@@ -67,6 +69,7 @@ type tsWalker struct {
 	class    *tsClass
 	pre      map[uint32]*binding // locals bound ahead of their declaration
 	exported map[string]bool     // names an export list exports
+	an       tsAnchors           // what the anchor forms read (tsanchors.go)
 }
 
 func newTSWalker(b *base, o Options, p string, l language) *tsWalker {
@@ -211,6 +214,7 @@ func (g *tsWalker) run(root *ts.Node) {
 			g.bind(&binding{name: g.text(u.name), sym: sym.String(), typeOwner: sym.Qualified()})
 		}
 	}
+	g.fileRoutes(stmts)
 	g.block(stmts, &g.modRoot)
 	for _, u := range units {
 		g.recoveredClass(u)
@@ -515,6 +519,7 @@ func (g *tsWalker) importBindings(n *ts.Node) {
 	}
 	if rc := g.firstOf(n, "import_require_clause"); rc != nil {
 		if id := g.firstOf(rc, "identifier"); id != nil {
+			g.importedPkg(g.text(id), spec)
 			g.bind(&binding{name: g.text(id), module: mods, external: !rel})
 		}
 		return
@@ -523,9 +528,11 @@ func (g *tsWalker) importBindings(n *ts.Node) {
 	for _, c := range g.named(clause) {
 		switch g.typ(c) {
 		case "identifier":
+			g.importedPkg(g.text(c), spec)
 			g.bind(&binding{name: g.text(c), quals: quals("default"), unique: rel, external: !rel})
 		case "namespace_import":
 			if id := g.firstOf(c, "identifier"); id != nil {
+				g.importedPkg(g.text(id), spec)
 				g.bind(&binding{name: g.text(id), module: mods, external: !rel})
 			}
 		case "named_imports":
@@ -539,6 +546,7 @@ func (g *tsWalker) importBindings(n *ts.Node) {
 					local = a
 				}
 				orig := strings.Trim(g.text(name), "'\"")
+				g.importedPkg(g.text(local), spec)
 				bd := &binding{name: g.text(local), quals: quals(orig), unique: rel, external: !rel}
 				if len(bd.quals) > 0 {
 					bd.typeOwner = bd.quals[0]
@@ -823,15 +831,22 @@ func (g *tsWalker) classBody(n *ts.Node, sym graph.Symbol, ctr *graph.Symbol) {
 	ss := sym.String()
 	saveClass := g.class
 	g.class = &tsClass{qual: sym.Qualified()}
+	g.class.route, _ = g.controllerPrefix(n)
 	g.from, g.parent = ss, ss
 	g.push(false)
 	g.typeParams(g.field(n, "type_parameters"))
 	g.decorators(n)
 	g.heritage(n, ss)
 	body := g.field(n, "body")
+	g.an.decos = g.an.decos[:0]
 	for _, m := range g.statements(body, nil) {
 		g.from, g.parent = ss, ss
 		g.classMember(m, sym)
+		if g.typ(m) == "decorator" {
+			g.an.decos = append(g.an.decos, m)
+		} else {
+			g.an.decos = g.an.decos[:0]
+		}
 	}
 	g.pop()
 	g.class = saveClass
@@ -976,6 +991,10 @@ func (g *tsWalker) classMember(m *ts.Node, cls graph.Symbol) {
 		g.b.Decl(graph.Decl{Symbol: s, Kind: kind, Subkind: sub, Name: mn, Visibility: g.memberVis(m, name),
 			Span: span(name), Extent: span(m), Parent: cs, Signature: g.sigUntil(m, m, "body"), Doc: g.doc(m),
 			Tags: g.tags(m)})
+		if g.class != nil && g.class.route != "" {
+			g.from = s
+			g.nestRoutes(m, g.an.decos)
+		}
 		g.decorators(m)
 		if kind == graph.KindConstructor {
 			g.parameterProperties(m, cls)
@@ -1174,6 +1193,7 @@ func (g *tsWalker) varDecl(n, outer *ts.Node, ctr *graph.Symbol, exported bool) 
 		}
 		name := g.name(d)
 		value := g.field(d, "value")
+		g.declarator(name, value, constant)
 		first := ""
 		g.patternNames(name, func(id *ts.Node) {
 			kind, sub := graph.KindVariable, ""
@@ -1466,7 +1486,11 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 		"string_fragment", "escape_sequence", "html_comment", "hash_bang_line", "jsx_text", "import":
 	case "member_expression":
 		g.memberExpr(n, rel)
+	case "subscript_expression":
+		g.envSubscript(n, rel)
+		g.children(n)
 	case "call_expression":
+		g.callAnchors(n)
 		fn := g.field(n, "function")
 		args := g.field(n, "arguments")
 		if g.typ(fn) == "import" || g.typ(fn) == "identifier" && g.text(fn) == "require" && g.lookup("require") == nil {
@@ -1625,6 +1649,7 @@ func (g *tsWalker) localVars(n *ts.Node) {
 		}
 		name := g.name(d)
 		value := g.field(d, "value")
+		g.declarator(name, value, constant)
 		ty := g.field(d, "type")
 		g.typeNode(ty, graph.RelTypeRef)
 		g.node(value, graph.RelRead)
@@ -1697,10 +1722,7 @@ func (g *tsWalker) memberExpr(n *ts.Node, rel string) {
 		return
 	}
 	name := g.text(prop)
-	if g.typ(obj) == "member_expression" && g.text(obj) == "process.env" && g.lookup("process") == nil {
-		// process.env.NAME reads the environment variable NAME: a declared use of its anchor.
-		g.b.Anchor(g.from, graph.AnchorEnv, name, graph.RelUses, graph.Declared, span(prop))
-	}
+	g.envMember(obj, prop, rel)
 	owner, mods := g.ownerOf(obj)
 	switch {
 	case len(mods) > 0:

@@ -20,7 +20,7 @@ func TestEnvReads(t *testing.T) {
 			[]string{"uses SHOP_DB_URL 6:17", "uses SHOP_MODE 7:23", "defines SHOP_SET 8:13"}},
 		{"go renamed import", "p/a.go", "package p\n\nimport sys \"os\"\n\nvar v = sys.Getenv(\"A_B\")\n", []string{"uses A_B 5:21"}},
 		{"go other package", "p/b.go", "package p\n\nimport \"example.com/os\"\n\nvar v = os.Getenv(\"NOPE\")\n", nil},
-		{"typescript", "web/a.ts", "export const url = process.env.API_URL;\nconst p = process.env['X'];\n", []string{"uses API_URL 1:32"}},
+		{"typescript", "web/a.ts", "export const url = process.env.API_URL;\nconst p = process.env['X'];\n", []string{"uses API_URL 1:32", "uses X 2:24"}},
 		{"javascript shadowed", "web/b.js", "function f(process) { return process.env.NOPE; }\n", nil},
 	}
 	for _, tt := range tests {

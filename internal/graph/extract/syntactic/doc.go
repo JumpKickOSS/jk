@@ -229,6 +229,17 @@
 // members after them; a property name followed by parameters is a recovered
 // method whose body is the indented statements that follow.
 //
+// # Anchors in code
+//
+// Every walker records the anchors its code names by a literal: environment variables (Go's
+// os.Getenv and kin; TypeScript's and JavaScript's process.env, import.meta.env, Bun and Deno),
+// routes a server declares (an anchor it defines) and routes a client requests (an inferred
+// mention the linker fits to a defined route). The forms read, and those not, are listed in
+// goroutes.go and tsanchors.go; the path rules both use are in routes.go. Each is syntax only:
+// a route is the framework's when the receiver was made by its constructor in the file, or the
+// file imports it, never by a checked type. The exact tier keeps them (graph.Linker keeps the
+// facts only the syntactic tier has).
+//
 // # Where a syntactic id cannot match the exact tier
 //
 // Beyond the list in package ids:

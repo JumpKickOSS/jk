@@ -96,6 +96,11 @@ type goWalker struct {
 	// declLines are the lines of a broken file where a package-level
 	// declaration keyword starts in column 1 (outside strings and comments).
 	declLines map[int]bool
+	// The routers the file imports (nil until asked), the route prefixes variables carry, and
+	// the gorilla calls whose methods a .Methods(…) around them named (goroutes.go).
+	routerSet   *goRouter
+	routePrefix map[string]string
+	methodsDone []*ast.CallExpr
 }
 
 func newGoWalker(b *base, o Options, p string) *goWalker {
@@ -1158,6 +1163,7 @@ func (g *goWalker) stmt(s ast.Stmt) {
 			g.shortVar(s)
 			return
 		}
+		g.routeGroup(s.Lhs, s.Rhs)
 		for _, l := range s.Lhs {
 			g.expr(l, graph.RelWrite)
 		}
@@ -1367,6 +1373,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 	case *ast.SelectorExpr:
 		g.selector(e, rel)
 	case *ast.CallExpr:
+		undo := g.routeCall(e)
 		switch fn := e.Fun.(type) {
 		case *ast.IndexExpr:
 			// f[T](…) instantiates a generic function; m[k](…) calls an
@@ -1390,6 +1397,9 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 			args = args[1:]
 		}
 		g.exprs(args)
+		if undo != nil {
+			undo()
+		}
 	case *ast.ParenExpr:
 		g.expr(e.X, rel)
 	case *ast.IndexExpr:
@@ -1539,6 +1549,7 @@ func (g *goWalker) literalPart(c ast.Expr, owner string) {
 }
 
 func (g *goWalker) shortVar(n *ast.AssignStmt) {
+	g.routeGroup(n.Lhs, n.Rhs)
 	g.exprs(n.Rhs)
 	for i, l := range n.Lhs {
 		id, ok := l.(*ast.Ident)
