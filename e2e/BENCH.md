@@ -10907,3 +10907,72 @@ resident sizes at the sample where the tree peaked):
 - **Not tried: one action for the largest member's tests.** The brief's follow-up was for waste,
   meaning a test-compile host peak well above the cold test-compiling build's for the same
   sources. The series shows the opposite (median 2,086 against 2,469 MiB), so it was left alone.
+
+## Branch `tk-graph-budget`: graphs across workspaces under a memory budget (2026-12-10, JK-JGDS4)
+
+The workstation (24 CPUs, 30 GiB: jkd's soft limit 1.9 GiB, so the default budget is 973 MiB),
+each run under `flock /var/tmp/jkd-heavy.lock`, started at a 1-minute load under 2 (other
+workers' jobs ran beside the runs; the load during each phase is in the logs, 4-9).
+
+**The bench** (`TestBenchGraphWorkspaces`, `go test -tags bench ./e2e`, opt-in by
+`JK_E2E_GRAPHWS=2,5,10`; arms with `JK_E2E_GRAPHWS_ARMS`: `count2` (the old policy:
+`JK_GRAPH_MAX_LOADED=2`, `JK_GRAPH_MEMORY=off`), `budget` (the default), `budget:<v>`,
+`count:<n>`). N copies of this repository (6,244 files each), one private jkd, jkd's RSS sampled
+at 5 Hz. Phases: each workspace indexed in turn; 60 s of agents asking `jk -O jsonl code usages`
+round-robin every 300 ms; 2 m 30 s quiet, past the TTL; then 300 Go files edited in every
+workspace and all asked at once (a build across worktrees). Reloads and waits are counted from
+jkd's log.
+
+| N | arm | round-robin p50 / p95 / max | reloads | RSS peak / steady | after the TTL | burst: peak | all answered / settled |
+|---|---|---|---|---|---|---|---|
+| 2 | count 2 (main) | 81 / 105 / 406 ms | 0 | 403 / 293 MiB | 165 MiB | 951 MiB | 3.8 / 10.9 s |
+| 2 | count 2 | 84 / 91 / 433 ms | 0 | 401 / 308 MiB | 170 MiB | 1,126 MiB | 1.8 / 10.0 s |
+| 2 | budget 50% | 86 / 178 / 456 ms | 0 | 440 / 294 MiB | 170 MiB | 1,223 MiB | 1.8 / 11.0 s |
+| 2 | budget 25% | 84 / 92 / 418 ms | 0 | 397 / 295 MiB | 166 MiB | 720 MiB (1 wait) | 1.9 / 14.1 s |
+| 5 | count 2 (main) | 122 / 513 / 719 ms | 132 (every answer) | 443 / 284 MiB | 264 MiB | 1,946 MiB | 5.0 / 26.7 s |
+| 5 | count 2 | 533 / 561 / 820 ms* | 72 (every answer) | 496 / 396 MiB | 273 MiB | 2,575 MiB | 2.8 / 30.2 s |
+| 5 | budget 50% | 83 / 209 / 521 ms | 0 | 750 / 555 MiB | 270 MiB | 1,319 MiB (5 waits) | 2.7 / 25.1 s |
+| 5 | budget 25% | 82 / 204 / 464 ms | 0 | 707 / 548 MiB | 274 MiB | 866 MiB (8 waits) | 5.2 / 31.5 s |
+| 10 | count 2 (main) | 139 / 708 / 784 ms | 113 (every answer) | 735 / 455 MiB | 436 MiB | 3,103 MiB | 25.4 / 61.3 s |
+| 10 | count 2 | 574 / 773 / 1,427 ms* | 66 (every answer) | 708 / 619 MiB | 427 MiB | 4,553 MiB | 4.8 / 63.1 s |
+| 10 | budget 50% | 87 / 240 / 662 ms | 2 | 1,092 / 889 MiB | 457 MiB | 1,611 MiB (16 waits) | 6.5 / 44.2 s |
+| 10 | budget 25% | 87 / 210 / 713 ms | 2 | 1,138 / 903 MiB | 466 MiB | 1,200 MiB (19 waits) | 11.1 / 65.9 s |
+
+\* A defect the bench found: the first cut cleared the walk's caches (sniff results, the
+no-build files, report lines) on an unload, so every reload read the files again. Kept, N=5
+count 2 answers at 123 / 519 / 725 ms over 132 reloads, as main did (`a00688d9`).
+
+**The default share is half the daemon's limit.** The budget never bound the round-robin (ten
+graphs tally 181 MiB), so answers stay at 83-87 ms p50 at every N with no reloads, where count 2
+reloads every answer from N=5 (122-139 ms on main, more p95). The share decides the bursts. Half
+holds the N=10 burst to 1.6 GiB against 3.1-4.6 GiB under count 2, under jkd's own 1.9 GiB limit,
+and settles faster than count 2 (44 s against 61-63 s). A quarter saves another 400 MiB but
+answers at 11 s against 6.5 s and settles at 66 s. On a 16 GiB machine (1 GiB limit) the default
+behaves like the quarter here. Set `graph-memory` lower to trade wall time for peak.
+
+**What the tally covers.** `TestTallyAgainstTheProcess` (opt-in, `JK_GRAPHSVC_TALLY=<a copy>
+JK_GRAPHSVC_EXACT=1`; GC and FreeOSMemory before each reading) unloads a loaded workspace of this
+repository three times and compares the tally with what the process freed. With a linker, the
+tally reads 17 MiB and unloading freed 16-17 MiB (-1% to +5%). Without one, it reads 8-10 MiB
+against 7-8 MiB freed (+39%/+44%, on 3 MiB of mapped pages). Under questions, jkd's RSS runs well
+above the tallies (N=10: 889 MiB steady with 181 MiB tallied; 457 MiB once every graph left).
+The rest is heap headroom between collections and per-workspace state outside the graph service
+that an unload does not free (to file: the Go pack keeps each workspace's member state after its
+graph leaves). The budget bounds what unloading can give back, not jkd's RSS.
+
+**Single workspace, alternated with main** (main at `4a26bf1d` against the branch;
+round 1 at `44928fb1`, round 2 at `f5b2e343`; each run at load under 2 to start):
+
+| bench | main r1 / r2 | branch r1 / r2 | limit |
+|---|---|---|---|
+| tests-exact jkd peak | 216 / 227 MiB | 237 / 217 MiB | 400 |
+| tests-exact over 200 MiB | 0.8 / 1.8 s | 1.4 / 1.0 s | 15 |
+| tests-exact idle | 106 / 114 MiB | 109 / 110 MiB | 150 |
+| rename wall | 26.9 / 27.8 s | 26.7 / 28.0 s | |
+| rename jkd peak | 252 / 261 MiB | 264 / 244 MiB | 350 |
+| rename idle | 114 / 118 MiB | 114 / 116 MiB | 150 |
+| self-host graph jkd peak | 221 / 222 MiB | 221 / — MiB | 300 |
+| self-host graph idle | 101 / 106 MiB | 105 / — MiB | 150 |
+| self-host body / ABI edit wall | 1.49, 9.59 / 1.32, 10.26 s | 1.66, 10.35 / — s | |
+
+Level within the runs' spread; every row inside its limit.
