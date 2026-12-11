@@ -11154,3 +11154,69 @@ over HTTP with `fresh=false`, 200 calls per arm per round, medians of the three 
 The whole `config.go` answer is cut by the default 2,000-token budget, and the cut drops the anchor
 block before any line, so the bytes stay the same; the block is still built, which accounts for the
 ~0.35 ms. The plain file's difference is within the run-to-run spread of either arm.
+# Routes in Java servers, Go and Java clients, and mounts across files (2026-12-12, branch `tk-routes-more`)
+
+What JK-SARKG (Java servers' routes), JK-ZZPR1 (Go and Java clients) and JK-K86NF (a prefix applied
+in another file: `MountFact`, the mount table, graphsvc's relinking) cost together: "before" the
+branch's base (`1f7c3e07`, `git archive`), "after" its code at `839781ad`, each built into its own
+directory and run alternated from one worktree (`JK_E2E_BIN` for jkd; the benchmarks' test
+binaries run from the same directory, so both arms read the same corpora). Every run waited for a
+1-minute load under 2 (0.03–1.98 at their starts; the 5-minute load was up to 5.5 during this
+repository's pairs) on the workstation (Ryzen 9 7900X, 24 threads, shared with other agents'
+sessions), and every run passed before its figures were read.
+
+**Extraction in-process** (`BenchmarkExtractGo`; `BenchmarkExtractJava` with
+`SYNTACTIC_JAVA_CORPUS=packs/java/jvm`; `BenchmarkExtractTS` with `SYNTACTIC_TS_CORPUS=<ky>`; 10
+iterations, three alternated pairs):
+
+| | before | after |
+|---|---|---|
+| this repository's Go (1,432 files), serial | 410.6–412.0 ms, 5,076,07x allocs | 419.2–424.3 ms (+2.4 %), 5,085,81x allocs (+0.19 %) |
+| the same, parallel | 79.9–83.6 ms | 80.9–81.2 ms |
+| jk's Java tree (4,307 files), serial | 10.81–10.84 s, 5,923,667–5,924,209 allocs | 10.80–10.82 s, 5,924,850–5,924,983 allocs (+0.02 %) |
+| the same, parallel | 2.72–2.73 s | 2.73–2.74 s |
+| ky (98 `.ts` files), serial | 176.7–177.2 ms, 400,02x allocs | 178.8–180.2 ms (+1.3 %), 402,42x allocs (+0.6 %) |
+| ky, parallel | 109.1–112.1 ms | 110.0–111.5 ms |
+
+The Go walk pays for the router-variable keys a function keeps (`funcScopes` inspects each body
+that a file importing a router declares for its returns) and the client calls' checks; the
+serial rise held in all three pairs, the parallel figures overlap. The Java figures do not move:
+the route and client forms run only on files importing a web framework or client.
+
+**jkd through the real binaries** (`TestBenchGraphMemory`; "jkd" is the daemon's own peak RSS in
+the phase):
+
+| this repository (`JK_E2E_GRAPHMEM=repo`, three pairs) | before | after |
+|---|---|---|
+| first question (index): wall | 7.46–7.57 s | 7.57–7.61 s, one 9.41 s |
+| first question: jkd peak | 218–242 MiB | 226–232 MiB |
+| settled, linker held: jkd | 90–95 MiB | 94–102 MiB |
+| edit, then a question: wall / jkd | 0.89–0.95 s / 90–98 MiB | 0.81–1.03 s / 99–128 MiB |
+| the idle linker drop window: jkd peak | 516–590 MiB | 527–544 MiB |
+| settled, linker dropped: jkd | 112–118 MiB | 109–111 MiB |
+| edit with the linker thawed: wall / jkd | 1.05–1.21 s / 238–252 MiB | 1.00–1.02 s / 229–279 MiB |
+
+| jk-java (the frozen Java-only jk, 4.3k Java files, the Java pack offline; two pairs) | before | after |
+|---|---|---|
+| first question (index): wall / jkd | 9.87–9.91 s / 216–253 MiB | 9.83–9.94 s / 262–264 MiB |
+| settled, linker held: jkd | 192–193 MiB | 184–194 MiB |
+| edit, then a question: wall | 324–335 ms | 332–337 ms |
+| settled, linker dropped: jkd | 52–54 MiB | 50–51 MiB |
+| edit with the linker thawed: wall / jkd | 794–831 ms / 338–361 MiB | 843–851 ms / 357–360 MiB |
+
+| ky (`dir:`, query `Ky`, edit `source/core/Ky.ts`; two pairs) | before | after |
+|---|---|---|
+| first question (index): wall / jkd | 221–222 ms / 32 MiB | 219–227 ms / 33–37 MiB |
+| settled, linker held: jkd | 52–60 MiB | 54–57 MiB |
+| edit, then a question: wall | 21–22 ms | 21 ms |
+| settled, linker dropped: jkd | 45–46 MiB | 46–48 MiB |
+
+Read as rises: the one 9.41 s first index on this repository is a single run (the first after
+arm, started while the 5-minute load was 3.2; its two later partners 7.57 and 7.61 s against
+7.46 and 7.47); jk-java's first-index jkd peak is 29 MiB higher at the means (235 against 263),
+inside the before arm's own 37 MiB spread but both after runs at its top; and jk-java's thawed
+edit is 30 ms (4 %) slower at the means. Both are likely the route and client anchors of the Java
+files that name a web framework or client, and those files being parsed beside any exact facts
+(`Supersedes`); neither was profiled further. Nothing on
+ky moved. Not measured: Windows and macOS; a TypeScript project with many mounts (none of the
+local corpora has more than a handful).
