@@ -1,0 +1,38 @@
+# The Node tests' seed (packs/node/test-seed.sh: pnpm, Yarn, Bun, and the npm cache and lock files
+# of the TypeScript fixtures), kept with actions/cache, one per OS and architecture (Bun and
+# TypeScript 7's native compiler are the machine's own), keyed on the script and this file. Sets
+# JK_E2E_NODE_SEED for the job's later steps; the tests that need the seed fail under CI without
+# it. With build, a miss makes the seed (from npm's registry and GitHub) and saves it; without, a
+# miss fails the job: only the job each run's others wait for makes it (ci.yml says which).
+name: Node test seed
+description: Restore the Node tests' seed, or make and save it on a miss when build is true
+inputs:
+  build:
+    description: Make and save the seed when no cache holds it ("true"), or fail ("false")
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Where the seed lives
+      shell: bash
+      run: echo "JK_E2E_NODE_SEED=${RUNNER_TEMP//\\//}/node-seed" >>"$GITHUB_ENV"
+    - name: Restore the seed
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.JK_E2E_NODE_SEED }}
+        key: node-seed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packs/node/test-seed.sh', '.github/actions/node-seed/action.yml') }}
+        fail-on-cache-miss: ${{ inputs.build != 'true' }}
+    - name: Make the seed
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        node --version
+        packs/node/test-seed.sh "$JK_E2E_NODE_SEED"
+        du -sh "$JK_E2E_NODE_SEED"
+    - name: Save the seed
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.JK_E2E_NODE_SEED }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

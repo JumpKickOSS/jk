@@ -13,6 +13,13 @@
 # keyed on the pin and the tree's lock: a warm home spares Maven Central the downloads and the
 # guard most compiles. The daily java-tests job saves it; the push-time guard saves one only when
 # none was there to restore.
+#
+# The Node tests' seed (packs/node/test-seed.sh: pnpm, Yarn, Bun, the TypeScript fixtures' npm
+# cache) is cached one per OS and architecture, keyed on the script (.github/actions/node-seed).
+# Every job that runs the Node tests restores it, and they fail under CI without it rather than
+# skip. It is made, from npm's registry and GitHub, only by the job every other job of its OS runs
+# after: the checks job on Linux, and the node-seed job, beside it, on macOS and Windows; the rest
+# fail on a miss and never reach the network for it.
 # Every action is pinned by commit (its release tag in the comment). The scripts the jobs run are
 # in scripts/ci and run the same on a workstation.
 name: ci
@@ -57,6 +64,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Linux's seed: this job is in every run and every other Linux job runs after it.
+      - uses: ./.github/actions/node-seed
+        with:
+          build: "true"
       - name: Checks
         shell: bash
         run: scripts/ci/checks.sh
@@ -123,10 +134,29 @@ jobs:
             !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
           key: ${{ steps.home.outputs.cache-primary-key }}
 
+  # The Node seed of macOS and Windows, where no push-time job runs: made on a miss beside the Linux
+  # checks, which the jobs that restore it wait for anyway.
+  node-seed:
+    name: node seed (${{ matrix.os }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-seed
+        with:
+          build: "true"
+
   # The same checks on the slower runners: daily and on request only.
   platforms:
     name: checks (${{ matrix.os }})
-    needs: checks
+    needs: [checks, node-seed]
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
@@ -141,13 +171,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: ./.github/actions/node-seed
       - name: Checks
         shell: bash
         run: scripts/ci/checks.sh
 
   e2e:
     name: e2e (${{ matrix.os }})
-    needs: checks
+    needs: [checks, node-seed]
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
@@ -162,6 +193,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: ./.github/actions/node-seed
       # Without an assembled Java pack the Java tests skip, each saying so; the java job runs them.
       - name: End-to-end suite
         shell: bash
@@ -222,6 +254,7 @@ jobs:
       - name: The pack is ready
         id: kept
         run: echo "pack=ready" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/node-seed
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
         run: scripts/ci/e2e.sh -v
@@ -304,6 +337,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: ./.github/actions/node-seed
       - name: End-to-end suite with the slow tests
         shell: bash
         run: scripts/ci/e2e.sh --slow -v
@@ -324,6 +358,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: ./.github/actions/node-seed
       - name: Unit tests without -short
         shell: bash
         run: scripts/ci/units.sh
@@ -437,6 +472,7 @@ jobs:
       - name: Seed the tests' stores
         shell: bash
         run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" | tee -a "$GITHUB_ENV"
+      - uses: ./.github/actions/node-seed
       # --slow for TestReleaseShipsJavaPack, which needs the pack. The slow job builds and graphs
       # this repository (TestRepository, TestCodeGraphOnRepository): here they ran a second time
       # beside the whole network suite on four vCPUs (load 20): a nested build of 23 minutes and
