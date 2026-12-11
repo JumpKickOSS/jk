@@ -521,7 +521,7 @@ func TestJavaRenameOnTree(t *testing.T) {
 		out, isErr := c.tool("rename", map[string]any{"address": step.address, "to": step.to, "dir": tree, "check": false})
 		wall := time.Since(start)
 		peak, cpu, _, classes := s.done()
-		t.Logf("| jkd: rename %s → %s | %.1f s | %.0f CPU-s | %d MiB | %s | load %s | error %v | %s |", step.address, step.to, wall.Seconds(), cpu.Seconds(), peak>>20, classes, load, isErr, gitShortstat(t, tree, e.vars))
+		t.Logf("| jkd: rename %s → %s | %.1f s | %.0f CPU-s | %d MiB | %s | load %s | error %v | %s |", step.address, step.to, wall.Seconds(), cpu.Seconds(), peak>>20, classes, load, isErr, gitShortstatAs(t, tree, e.vars, "jkd-"+step.to))
 		t.Logf("answer: %s", firstLines(out, 8))
 		if isErr { // a refusal's wall is no rename's (main logged one as a timing from 2026-11-29 to 12-05)
 			t.Errorf("rename %s refused: %s", step.address, firstLines(out, 3))

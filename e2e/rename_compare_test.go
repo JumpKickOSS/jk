@@ -29,6 +29,28 @@ var shipSteps = [][]string{{"install", "-S"}, {"publish", "--dry-run", "-S"}}
 // count starts from it.
 func gitShortstat(t *testing.T, tree string, vars []string) string {
 	t.Helper()
+	return gitShortstatAs(t, tree, vars, "")
+}
+
+// gitShortstatAs is gitShortstat that first, with JK_E2E_RENAME_DIFF=<dir> and a name, writes the
+// change's whole `git diff` to <dir>/<name>.diff: the edits one system's rename made, to compare
+// file by file with the other's.
+func gitShortstatAs(t *testing.T, tree string, vars []string, name string) string {
+	t.Helper()
+	if dir := os.Getenv("JK_E2E_RENAME_DIFF"); dir != "" && name != "" {
+		c := exec.Command("git", "diff")
+		c.Dir, c.Env = tree, vars
+		b, err := c.Output()
+		if err != nil {
+			t.Fatalf("git diff: %v", err)
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".diff"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	c := exec.Command("git", "diff", "--shortstat")
 	c.Dir, c.Env = tree, vars
 	b, err := c.Output()
@@ -52,7 +74,9 @@ func gitShortstat(t *testing.T, tree string, vars []string) string {
 // peak, the files and lines it changed (git), and a build -S after both that says whether the
 // tree still compiles. Opt-in: JK_E2E_RENAMEBENCH=old; it takes the self-host lock itself.
 // JK_E2E_RENAME_ONLY=<n> makes only the nth rename (the Java-only jk refuses a second rename
-// until a build compiles the first one's edits).
+// until a build compiles the first one's edits); JK_E2E_RENAME_DIFF=<dir> keeps each rename's
+// edits (gitShortstatAs); JK_E2E_RENAME_LOG=<file> keeps its engine's log (<home>/state/engine/<id>.log),
+// and JK_E2E_RENAME_PHASES=1 runs that engine at the log level that adds its timing probes.
 func TestJavaRenameOldJk(t *testing.T) {
 	if os.Getenv("JK_E2E_RENAMEBENCH") != "old" {
 		t.Skip("measurement: set JK_E2E_RENAMEBENCH=old")
@@ -64,6 +88,9 @@ func TestJavaRenameOldJk(t *testing.T) {
 	tree := filepath.Join(shortTempDir(t), "jk")
 	sys := jvmTreeOld(t, src, tree)
 	h, vars := sys.home, sys.vars
+	if os.Getenv("JK_E2E_RENAME_PHASES") != "" {
+		vars = append(vars, "JK_LOG_LEVEL=debug") // its engine's perf probes, in its log
+	}
 
 	engineDir := filepath.Join(h, "state", "engine")
 	root := func() int {
@@ -157,9 +184,19 @@ func TestJavaRenameOldJk(t *testing.T) {
 		wall := time.Since(start)
 		peak, cpu, _, classes := s.done()
 		t.Logf("| Java-only jk: rename %s → %s | %.1f s | %.0f CPU-s | %d MiB | %s | load %s | error %v | %s |",
-			step.address, step.to, wall.Seconds(), cpu.Seconds(), peak>>20, classes, load, isErr, gitShortstat(t, tree, vars))
+			step.address, step.to, wall.Seconds(), cpu.Seconds(), peak>>20, classes, load, isErr, gitShortstatAs(t, tree, vars, "old-"+step.to))
 		t.Logf("answer: %s", firstLines(out, 8))
 	}
 	_ = cmd.Process.Kill()
 	build("build -S after both renames")
+	if out := os.Getenv("JK_E2E_RENAME_LOG"); out != "" { // its engine's log, for where each rename's wall went
+		logs, _ := filepath.Glob(filepath.Join(engineDir, "*.log"))
+		var b []byte
+		for _, f := range logs {
+			if x, err := os.ReadFile(f); err == nil {
+				b = append(b, x...)
+			}
+		}
+		_ = os.WriteFile(out, b, 0o644)
+	}
 }
