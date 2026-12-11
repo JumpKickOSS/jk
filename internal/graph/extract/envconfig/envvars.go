@@ -22,7 +22,7 @@ import (
 )
 
 // Version is the version of every extractor in this package.
-const Version = "1"
+const Version = "2"
 
 var (
 	envNameRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`) })

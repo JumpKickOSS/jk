@@ -40,6 +40,12 @@ func serverRoute(method, prefix, path string) string {
 	return method + " /" + strings.Join(segs, "/")
 }
 
+// mountPrefix is the path a router is mounted at, as a route's path is read ("/users/:id" is
+// "/users/{}").
+func mountPrefix(p string) string {
+	return strings.TrimPrefix(serverRoute("M", "", "/"+strings.TrimPrefix(p, "/")), "M ")
+}
+
 // hole stands for a part of a URL the code computes, in the text clientPath reads.
 const hole = "\x00"
 

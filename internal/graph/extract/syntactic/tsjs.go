@@ -52,8 +52,9 @@ var tsModifiers = setOf("export", "default", "declare", "abstract", "static", "r
 type tsClass struct {
 	qual  string
 	super string
-	// route is a Nest controller's path ("" for a class that is none, tsanchors.go).
-	route string
+	// route is a Nest controller's path ("" for a class that is none, tsanchors.go), scope its
+	// key (tsmounts.go).
+	route, scope string
 }
 
 type tsWalker struct {
@@ -216,6 +217,7 @@ func (g *tsWalker) run(root *ts.Node) {
 	}
 	g.fileRoutes(stmts)
 	g.block(stmts, &g.modRoot)
+	g.exportMounts(stmts)
 	for _, u := range units {
 		g.recoveredClass(u)
 	}
@@ -529,10 +531,12 @@ func (g *tsWalker) importBindings(n *ts.Node) {
 		switch g.typ(c) {
 		case "identifier":
 			g.importedPkg(g.text(c), spec)
+			g.importedRel(g.text(c), spec, "default")
 			g.bind(&binding{name: g.text(c), quals: quals("default"), unique: rel, external: !rel})
 		case "namespace_import":
 			if id := g.firstOf(c, "identifier"); id != nil {
 				g.importedPkg(g.text(id), spec)
+				g.importedRel(g.text(id), spec, "")
 				g.bind(&binding{name: g.text(id), module: mods, external: !rel})
 			}
 		case "named_imports":
@@ -547,6 +551,7 @@ func (g *tsWalker) importBindings(n *ts.Node) {
 				}
 				orig := strings.Trim(g.text(name), "'\"")
 				g.importedPkg(g.text(local), spec)
+				g.importedRel(g.text(local), spec, orig)
 				bd := &binding{name: g.text(local), quals: quals(orig), unique: rel, external: !rel}
 				if len(bd.quals) > 0 {
 					bd.typeOwner = bd.quals[0]
@@ -831,7 +836,9 @@ func (g *tsWalker) classBody(n *ts.Node, sym graph.Symbol, ctr *graph.Symbol) {
 	ss := sym.String()
 	saveClass := g.class
 	g.class = &tsClass{qual: sym.Qualified()}
-	g.class.route, _ = g.controllerPrefix(n)
+	var ctl bool
+	g.class.route, ctl = g.controllerPrefix(n)
+	g.class.scope = g.nestClass(n, ctl)
 	g.from, g.parent = ss, ss
 	g.push(false)
 	g.typeParams(g.field(n, "type_parameters"))
@@ -1311,6 +1318,9 @@ func (g *tsWalker) function(n *ts.Node, from, parent string) {
 	}
 	g.params(g.field(n, "parameters"))
 	g.typeNode(g.field(n, "return_type"), graph.RelTypeRef)
+	if restore := g.pluginParam(n); restore != nil {
+		defer restore()
+	}
 	if body := g.field(n, "body"); body != nil {
 		if g.typ(body) == "statement_block" {
 			g.block(g.statements(body, nil), nil)

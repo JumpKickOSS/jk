@@ -239,7 +239,9 @@
 // they use are in routes.go. Each is syntax only: a route is the framework's when the receiver
 // was made by its constructor in the file, its declared type or an annotation is imported from
 // the framework, or the file imports it, never by a checked type. The exact tier keeps them
-// (graph.Linker keeps the facts only the syntactic tier has).
+// (graph.Linker keeps the facts only the syntactic tier has). A prefix one file puts on the
+// routes another declares is a mount (graph.MountFact; tsmounts.go, gomounts.go, javamounts.go),
+// which the graph service applies across files (graph.Mounts).
 //
 // # Where a syntactic id cannot match the exact tier
 //

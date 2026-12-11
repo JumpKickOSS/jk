@@ -83,9 +83,9 @@ type TSRoot struct {
 // codeVersion changes whenever the facts emitted for some input change: Java's, Go's (its walker
 // is go/ast's, the others' tree-sitter's) and TypeScript's and JavaScript's, each its own.
 const (
-	codeVersion   = "6"
-	goCodeVersion = "5"
-	tsCodeVersion = "5"
+	codeVersion   = "7"
+	goCodeVersion = "6"
+	tsCodeVersion = "6"
 )
 
 // deadlines is the effective base, per-KiB step and cap.

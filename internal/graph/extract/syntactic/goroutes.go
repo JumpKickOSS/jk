@@ -14,9 +14,8 @@ import (
 // package): net/http's Handle and HandleFunc ("GET /orders/{id}", a host dropped, a trailing '/'
 // a subtree), gorilla/mux's with .Methods(…), chi's Get/Post/… and Method, gin's and echo's
 // GET/POST/… and Handle/Add, fiber's Get/Post/…; a prefix from a Group or PathPrefix assigned to a
-// variable in the same file, or a chi Route closure. Not read: a pattern computed at run time, a
-// router mounted under a prefix elsewhere (chi Mount, a group passed to another function), and
-// clients (http.Get, NewRequest).
+// variable in the same file, or a chi Route closure. Not read: a pattern computed at run time. A
+// router mounted under a prefix elsewhere is a mount (gomounts.go); clients are goclients.go's.
 
 // goRouter is a router package a file imports, by how its route calls are written.
 type goRouter uint8
@@ -147,7 +146,7 @@ func (g *goWalker) routeCall(e *ast.CallExpr) func() {
 		}
 		for _, a := range e.Args {
 			if m, _, ok := stringArg(a); ok {
-				g.route(strings.ToUpper(m), g.prefixOf(isel.X), inner.Args[0])
+				g.route(strings.ToUpper(m), g.prefixOf(isel.X), g.scopeOf(isel.X), inner.Args[0])
 			}
 		}
 		g.methodsDone = append(g.methodsDone, inner)
@@ -190,13 +189,20 @@ func (g *goWalker) routeCall(e *ast.CallExpr) func() {
 			}
 		}
 		if r := serverRoute(method, g.prefixOf(sel.X), p); r != "" {
-			g.b.Anchor(g.from, graph.AnchorRoute, r, graph.RelDefines, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
+			g.b.RouteOn(g.scopeOf(sel.X), g.from, r, graph.RelDefines, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
 		}
+		return nil
+	case name == "Mount" && rs&goChi != 0:
+		g.chiMount(sel, e.Args)
 		return nil
 	case name == "Route" && rs&goChi != 0:
 		p, _, ok := stringArg(at)
 		fn, isFn := e.Args[1].(*ast.FuncLit)
-		if !ok || !isFn || fn.Type.Params == nil || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
+		if !isFn {
+			g.chiMount(sel, e.Args)
+			return nil
+		}
+		if !ok || fn.Type.Params == nil || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
 			return nil
 		}
 		param := fn.Type.Params.List[0].Names[0].Name
@@ -204,12 +210,21 @@ func (g *goWalker) routeCall(e *ast.CallExpr) func() {
 			g.routePrefix = map[string]string{}
 		}
 		old, had := g.routePrefix[param]
+		oldScope, hadScope := g.routeScope[param]
 		g.routePrefix[param] = strings.TrimSuffix(g.prefixOf(sel.X), "/") + p
+		if s := g.scopeOf(sel.X); s != "" {
+			g.setScope(param, s)
+		}
 		return func() {
 			if had {
 				g.routePrefix[param] = old
 			} else {
 				delete(g.routePrefix, param)
+			}
+			if hadScope {
+				g.routeScope[param] = oldScope
+			} else if g.routeScope != nil {
+				delete(g.routeScope, param)
 			}
 		}
 	case (name == "Any" && rs&(goGin|goEcho) != 0) || (name == "All" && rs&goFiber != 0):
@@ -222,17 +237,18 @@ func (g *goWalker) routeCall(e *ast.CallExpr) func() {
 		}
 		method = v
 	}
-	g.route(method, g.prefixOf(sel.X), at)
+	g.route(method, g.prefixOf(sel.X), g.scopeOf(sel.X), at)
 	return nil
 }
 
-// route records the route of method at the path literal at, under prefix.
-func (g *goWalker) route(method, prefix string, at ast.Expr) {
+// route records the route of method at the path literal at, under prefix, on the router keyed
+// scope.
+func (g *goWalker) route(method, prefix, scope string, at ast.Expr) {
 	p, lit, ok := stringArg(at)
 	if !ok {
 		return
 	}
 	if r := serverRoute(method, prefix, p); r != "" {
-		g.b.Anchor(g.from, graph.AnchorRoute, r, graph.RelDefines, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
+		g.b.RouteOn(scope, g.from, r, graph.RelDefines, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
 	}
 }

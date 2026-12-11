@@ -29,9 +29,9 @@ import (
 // .get(h), fastify.route({ method, url }), server.route({ method, path })), with a prefix the
 // router was made with (new Router({ prefix }), new Hono().basePath(…)); Nest controllers
 // (@Controller("orders") with @Get(":id")); Next.js route handlers (app/**/route.ts exporting GET,
-// POST, …) and API routes (pages/api/**, any method). Not read: a prefix applied elsewhere
-// (app.use("/api", router), Nest's setGlobalPrefix, a plugin's prefix), routes built in a loop or
-// from computed paths, and file routes of other frameworks.
+// POST, …) and API routes (pages/api/**, any method). A prefix applied elsewhere (app.use("/api",
+// router), Nest's setGlobalPrefix, a plugin's prefix) is a mount (tsmounts.go). Not read: routes
+// built in a loop or from computed paths, and file routes of other frameworks.
 //
 // Clients (inferred route mentions): fetch, $fetch and ofetch, axios (axios(url), axios(config),
 // axios.get, request), ky (ky(url), ky.get), Angular's HttpClient (this.http.get), and instances
@@ -64,6 +64,10 @@ var viteBuiltins = setOf("MODE", "DEV", "PROD", "SSR", "BASE_URL")
 type tsRole struct {
 	server, client bool
 	prefix         string
+	// scope is a router's key (tsmounts.go); param says it is a plugin function's parameter, its
+	// routes inferred.
+	scope string
+	param bool
 }
 
 // tsAnchors is the per-file state the anchor forms read: imported package names, variables made
@@ -76,6 +80,11 @@ type tsAnchors struct {
 	serverPkg bool              // the file imports a server framework
 	clientPkg bool              // the file imports an HTTP client
 	decos     []*ts.Node        // the decorators before the class member being walked
+	// mounts (tsmounts.go)
+	modKey  string
+	rel     map[string]string // local name -> key of a relative import (no '#': a namespace)
+	plugins map[string]bool   // functions of the file that are Fastify plugins
+	fastify bool              // the file imports fastify
 }
 
 // importedPkg records that the file binds name to package spec.
@@ -91,6 +100,7 @@ func (g *tsWalker) importedPkg(name, spec string) {
 		pkg = "hono"
 	}
 	g.an.pkgs[name] = pkg
+	g.an.fastify = g.an.fastify || pkg == "fastify"
 	g.an.serverPkg = g.an.serverPkg || tsServerPkgs[pkg]
 	g.an.clientPkg = g.an.clientPkg || tsClientPkgs[pkg]
 }
@@ -107,7 +117,7 @@ func memberParts(n *ts.Node) (obj, prop *ts.Node) {
 // tsCallNames are the callees' last names callAnchors reads; any other call is passed over before
 // its arguments are looked at.
 var tsCallNames = setOf("get", "post", "put", "patch", "delete", "del", "head", "options", "all", "on",
-	"route", "request", "set", "has", "getOrThrow")
+	"route", "request", "set", "has", "getOrThrow", "use", "register", "setGlobalPrefix")
 
 // unwrap is the expression inside parentheses, await, a non-null assertion or a type assertion.
 func (g *tsWalker) unwrap(n *ts.Node) *ts.Node {
@@ -217,8 +227,19 @@ func (g *tsWalker) declarator(name, value *ts.Node, constant bool) {
 		switch g.typ(name) {
 		case "identifier":
 			g.importedPkg(g.text(name), spec)
+			g.importedRel(g.text(name), spec, "default")
 		case "object_pattern":
 			g.patternNames(name, func(id *ts.Node) { g.importedPkg(g.text(id), spec) })
+			for _, p := range g.named(name) {
+				switch g.typ(p) {
+				case "shorthand_property_identifier_pattern":
+					g.importedRel(g.text(p), spec, g.text(p))
+				case "pair_pattern":
+					if k, v := g.field(p, "key"), g.field(p, "value"); g.typ(v) == "identifier" {
+						g.importedRel(g.text(v), spec, g.text(k))
+					}
+				}
+			}
 		}
 		return
 	}
@@ -272,6 +293,10 @@ func (g *tsWalker) declarator(name, value *ts.Node, constant bool) {
 		if g.an.roles == nil {
 			g.an.roles = map[string]tsRole{}
 		}
+		if r.server && r.scope == "" {
+			r.scope = g.varScope(n)
+		}
+		r.param = false
 		g.an.roles[n] = r
 	}
 }
@@ -471,14 +496,14 @@ func (g *tsWalker) optionMethod(opts *ts.Node, def string) string {
 	return "*"
 }
 
-// serve records a route a server declares at the path literal at.
-func (g *tsWalker) serve(method, prefix string, at *ts.Node, grade graph.Grade) {
+// serve records a route a server declares at the path literal at, on the router keyed scope.
+func (g *tsWalker) serve(method, prefix, scope string, at *ts.Node, grade graph.Grade) {
 	p, sp, ok := g.stringValue(at)
 	if !ok {
 		return
 	}
 	if r := serverRoute(method, prefix, p); r != "" {
-		g.b.Anchor(g.from, graph.AnchorRoute, r, graph.RelDefines, grade, span(sp))
+		g.b.RouteOn(scope, g.from, r, graph.RelDefines, grade, span(sp))
 	}
 }
 
@@ -541,6 +566,9 @@ func (g *tsWalker) callAnchors(fn, arguments *ts.Node) {
 			}
 			return
 		}
+		if g.nestCall(obj, name, args) {
+			return
+		}
 		g.methodCall(obj, name, args)
 	}
 }
@@ -593,10 +621,10 @@ func (g *tsWalker) methodCall(obj *ts.Node, name string, args []*ts.Node) {
 				role, known := g.roleOf(io)
 				if len(a) == 1 && (known && role.server || g.an.serverPkg) {
 					grade := graph.Inferred
-					if known {
+					if known && !role.param {
 						grade = graph.Declared
 					}
-					g.serve(verb, role.prefix, a[0], grade)
+					g.serve(verb, role.prefix, role.scope, a[0], grade)
 				}
 				return
 			}
@@ -621,8 +649,11 @@ func (g *tsWalker) methodCall(obj *ts.Node, name string, args []*ts.Node) {
 		}
 	}
 	grade := graph.Inferred
-	if known {
+	if known && !role.param {
 		grade = graph.Declared
+	}
+	if role.server && g.mountCall(name, args, role.prefix, role.scope) {
+		return
 	}
 	switch {
 	case role.server && isVerb:
@@ -634,11 +665,11 @@ func (g *tsWalker) methodCall(obj *ts.Node, name string, args []*ts.Node) {
 		if !g.handlerShaped(args) {
 			return
 		}
-		g.serve(verb, role.prefix, at, grade)
+		g.serve(verb, role.prefix, role.scope, at, grade)
 	case role.server && name == "on" && len(args) > 2:
 		// Hono: app.on("PURGE", "/cache", h), app.on(["GET", "POST"], "/x", h).
 		for _, m := range g.methodsOf(args[0]) {
-			g.serve(m, role.prefix, args[1], grade)
+			g.serve(m, role.prefix, role.scope, args[1], grade)
 		}
 	case role.server && name == "route" && g.typ(args[0]) == "object":
 		// Fastify { method, url } and hapi { method, path }.
@@ -651,7 +682,7 @@ func (g *tsWalker) methodCall(obj *ts.Node, name string, args []*ts.Node) {
 		}
 		ms := g.methodsOf(g.option(args[0], "method"))
 		for _, m := range ms {
-			g.serve(m, role.prefix, at, grade)
+			g.serve(m, role.prefix, role.scope, at, grade)
 		}
 	case role.client && isVerb && name != "all" && name != "del":
 		g.request(verb, role.prefix, args[0])
@@ -732,7 +763,7 @@ func (g *tsWalker) nestRoutes(m *ts.Node, decos []*ts.Node) {
 		a := g.named(g.field(call, "arguments"))
 		if len(a) == 0 {
 			if r := serverRoute(verb, g.class.route, "/"); r != "" {
-				g.b.Anchor(g.from, graph.AnchorRoute, r, graph.RelDefines, graph.Declared, span(fn))
+				g.b.RouteOn(g.class.scope, g.from, r, graph.RelDefines, graph.Declared, span(fn))
 			}
 			continue
 		}
@@ -743,7 +774,7 @@ func (g *tsWalker) nestRoutes(m *ts.Node, decos []*ts.Node) {
 		for _, p := range paths {
 			if s, sp, ok := g.stringValue(p); ok {
 				if r := serverRoute(verb, g.class.route, "/"+strings.TrimPrefix(s, "/")); r != "" {
-					g.b.Anchor(g.from, graph.AnchorRoute, r, graph.RelDefines, graph.Declared, span(sp))
+					g.b.RouteOn(g.class.scope, g.from, r, graph.RelDefines, graph.Declared, span(sp))
 				}
 			}
 		}

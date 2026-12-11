@@ -130,8 +130,8 @@ func (j *javaWalker) web() jWeb {
 var jRouteAnnos = map[string]jWeb{
 	"RequestMapping": jSpring, "GetMapping": jSpring, "PostMapping": jSpring, "PutMapping": jSpring,
 	"DeleteMapping": jSpring, "PatchMapping": jSpring,
-	"Path": jJaxRS, "GET": jJaxRS, "POST": jJaxRS, "PUT": jJaxRS, "DELETE": jJaxRS, "HEAD": jJaxRS,
-	"OPTIONS": jJaxRS, "PATCH": jJaxRS,
+	"Path": jJaxRS, "ApplicationPath": jJaxRS, "GET": jJaxRS, "POST": jJaxRS, "PUT": jJaxRS, "DELETE": jJaxRS,
+	"HEAD": jJaxRS, "OPTIONS": jJaxRS, "PATCH": jJaxRS,
 	"Controller": jMicronaut, "Get": jMicronaut, "Post": jMicronaut, "Put": jMicronaut, "Delete": jMicronaut,
 	"Patch": jMicronaut, "Head": jMicronaut, "Options": jMicronaut, "Trace": jMicronaut,
 	"FeignClient": jFeign, "RequestLine": jFeign, "Client": jMicronautClient, "RegisterRestClient": jRestClient,
@@ -244,6 +244,8 @@ func (j *javaWalker) webClass(n *ts.Node) *jWebClass {
 				}
 				c.jaxrs = &s[0]
 			}
+		case "ApplicationPath":
+			j.applicationPath(a)
 		case "Controller":
 			// Micronaut's (Spring's stereotype of the name is another package's).
 			if c == nil {
@@ -301,7 +303,7 @@ func (j *javaWalker) webMethod(n *ts.Node) {
 			for _, pre := range prefixes {
 				for _, p := range paths {
 					for _, m := range methods {
-						j.webRoute(m, pre.s, p.s, p.at, grade)
+						j.webRoute(jSpring, m, pre.s, p.s, p.at, grade)
 					}
 				}
 			}
@@ -310,7 +312,7 @@ func (j *javaWalker) webMethod(n *ts.Node) {
 				if s := j.annoStrings(a, "value"); len(s) == 1 {
 					jaxPath = &s[0]
 				}
-			} else {
+			} else if routeMethods[simple] {
 				jaxVerbs = append(jaxVerbs, a)
 			}
 		case jMicronaut:
@@ -322,7 +324,7 @@ func (j *javaWalker) webMethod(n *ts.Node) {
 				paths = []jstr{{s: "/", at: j.field(a, "name")}}
 			}
 			for _, p := range paths {
-				j.webRoute(strings.ToUpper(simple), c.micronaut.s, p.s, p.at, grade)
+				j.webRoute(jMicronaut, strings.ToUpper(simple), c.micronaut.s, p.s, p.at, grade)
 			}
 		}
 	}
@@ -336,13 +338,14 @@ func (j *javaWalker) webMethod(n *ts.Node) {
 		if jaxPath != nil {
 			p = *jaxPath
 		}
-		j.webRoute(simple, c.jaxrs.s, p.s, p.at, grade)
+		j.webRoute(jJaxRS, simple, c.jaxrs.s, p.s, p.at, grade)
 	}
 }
 
 // webRoute records the route of method at path under prefix, at the node at: a route the type's
-// methods serve, or one its declarative client requests.
-func (j *javaWalker) webRoute(method, prefix, path string, at *ts.Node, grade graph.Grade) {
+// methods serve (on framework w's router of the module, javamounts.go), or one its declarative
+// client requests.
+func (j *javaWalker) webRoute(w jWeb, method, prefix, path string, at *ts.Node, grade graph.Grade) {
 	if at == nil {
 		return
 	}
@@ -351,7 +354,7 @@ func (j *javaWalker) webRoute(method, prefix, path string, at *ts.Node, grade gr
 		return
 	}
 	if r := serverRoute(method, "", javaRoutePath(prefix, path)); r != "" {
-		j.b.Anchor(j.from, graph.AnchorRoute, r, graph.RelDefines, grade, span(at))
+		j.b.RouteOn(j.moduleScope(w), j.from, r, graph.RelDefines, grade, span(at))
 	}
 }
 
@@ -607,11 +610,11 @@ func (j *javaWalker) fluentRoute(obj, name, args *ts.Node) func() {
 	case m == "route" && ws&jVertx != 0:
 		switch {
 		case len(a) == 1 && isPath:
-			j.webRoute("*", j.routeScope.prefix, path, at, declared())
+			j.webRoute(jVertx, "*", j.routeScope.prefix, path, at, declared())
 		case len(a) >= 2:
 			if p, pat, ok := j.jString(a[1]); ok {
 				if verb := j.text(j.lastIdent(a[0])); routeMethods[verb] {
-					j.webRoute(verb, j.routeScope.prefix, starRest(p), pat, declared())
+					j.webRoute(jVertx, verb, j.routeScope.prefix, starRest(p), pat, declared())
 				}
 			}
 		}
@@ -628,10 +631,10 @@ func (j *javaWalker) fluentRoute(obj, name, args *ts.Node) func() {
 		}
 		switch {
 		case isPath && (len(a) >= 2 || ws&jVertx != 0 && !upper || upper):
-			j.webRoute(verb, j.routeScope.prefix, path, at, declared())
+			j.webRoute(ws&jFluent, verb, j.routeScope.prefix, path, at, declared())
 		case !isPath && j.routeScope.on && j.typ(a[0]) != "string_literal":
 			// get(handler) inside a path's lambda: the prefix's own route.
-			j.webRoute(verb, j.routeScope.prefix, "", name, declared())
+			j.webRoute(ws&jFluent, verb, j.routeScope.prefix, "", name, declared())
 		}
 	}
 	return nil

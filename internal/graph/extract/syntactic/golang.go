@@ -101,6 +101,11 @@ type goWalker struct {
 	routerSet   *goRouter
 	routePrefix map[string]string
 	methodsDone []*ast.CallExpr
+	// The router keys of the function being walked, its key prefix and the names it returns
+	// (gomounts.go).
+	routeScope map[string]string
+	scopeBase  string
+	returned   map[string]bool
 	// The clients the file imports (nil until asked), the base URLs client variables carry and
 	// the file's string constants (nil until asked; goclients.go).
 	clientSet   *goClient
@@ -810,6 +815,7 @@ func (g *goWalker) anyFunc(n *ast.FuncDecl) {
 // parameters and named results as locals, then the body.
 func (g *goWalker) function(n *ast.FuncDecl, sym string) {
 	g.from, g.parent = sym, sym
+	g.funcScopes(n)
 	g.push(true)
 	g.typeParams(n.Type.TypeParams)
 	if n.Recv != nil {
@@ -1169,6 +1175,7 @@ func (g *goWalker) stmt(s ast.Stmt) {
 			return
 		}
 		g.routeGroup(s.Lhs, s.Rhs)
+		g.routeVar(s.Lhs, s.Rhs)
 		g.clientVar(s.Lhs, s.Rhs)
 		for _, l := range s.Lhs {
 			g.expr(l, graph.RelWrite)
@@ -1380,6 +1387,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 		g.selector(e, rel)
 	case *ast.CallExpr:
 		g.clientCall(e)
+		g.passCall(e)
 		undo := g.routeCall(e)
 		switch fn := e.Fun.(type) {
 		case *ast.IndexExpr:
@@ -1557,6 +1565,7 @@ func (g *goWalker) literalPart(c ast.Expr, owner string) {
 
 func (g *goWalker) shortVar(n *ast.AssignStmt) {
 	g.routeGroup(n.Lhs, n.Rhs)
+	g.routeVar(n.Lhs, n.Rhs)
 	g.clientVar(n.Lhs, n.Rhs)
 	g.exprs(n.Rhs)
 	for i, l := range n.Lhs {

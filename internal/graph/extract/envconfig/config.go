@@ -1,6 +1,7 @@
 package envconfig
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"sync"
@@ -52,6 +53,8 @@ func yaml(b *graph.Builder, lines []string) {
 	}
 	var indents []int
 	var path []string
+	ctx := contextPaths(b.Path())
+	defer ctx.emit(b)
 	pop := func(indent int) {
 		for len(indents) > 0 && indents[len(indents)-1] >= indent {
 			indents = indents[:len(indents)-1]
@@ -63,6 +66,9 @@ func yaml(b *graph.Builder, lines []string) {
 		n := i + 1
 		if strings.HasPrefix(line, "---") {
 			indents, path = indents[:0], path[:0]
+			if i > 0 {
+				ctx.done() // a later document is a profile's
+			}
 			continue
 		}
 		if envEntryRE().MatchString(line) {
@@ -99,6 +105,7 @@ func yaml(b *graph.Builder, lines []string) {
 			}
 			leaf := value != "" && !strings.HasPrefix(value, "#") && value != "|" && value != ">"
 			if bound && leaf {
+				ctx.note(strings.Join(path, "."), unquote(value), keySpan)
 				if keys < MaxKeys {
 					b.Anchor("", graph.AnchorConfig, strings.Join(path, "."), graph.RelDefines, graph.Declared, keySpan)
 				}
@@ -120,6 +127,8 @@ func yaml(b *graph.Builder, lines []string) {
 // keys (in a bound file one named as a variable is a declared read of it).
 func properties(b *graph.Builder, lines []string) {
 	bound := IsBoundConfig(b.Path())
+	ctx := contextPaths(b.Path())
+	defer ctx.emit(b)
 	keys := 0
 	for i := 0; i < len(lines); i++ {
 		start := i
@@ -140,6 +149,9 @@ func properties(b *graph.Builder, lines []string) {
 		}
 		key := strings.ReplaceAll(strings.TrimSpace(rawKey), `\ `, " ")
 		if bound && key != "" {
+			if sep >= 0 {
+				ctx.note(key, strings.TrimSpace(logical[sep+1:]), span(n, lead, lead+len(strings.TrimSpace(rawKey))))
+			}
 			if keys < MaxKeys {
 				b.Anchor("", graph.AnchorConfig, key, graph.RelDefines, graph.Declared, span(n, lead, lead+len(strings.TrimSpace(rawKey))))
 			}
@@ -211,4 +223,99 @@ func separator(entry string) int {
 		}
 	}
 	return -1
+}
+
+// The context paths a module's application configuration (application.properties,
+// application.yml; not a profile's) puts before every route the module's code declares, as mounts
+// keyed as the extractor of its code keys its routers ("spring:shop" for the module whose root,
+// the directory above src/main, is shop): the servlet context path ("servlet:shop"), under which
+// Spring MVC's servlet path and WebFlux's base path ("spring:shop") and Jersey's application path
+// ("jaxrs:shop") are; and Micronaut's context path ("micronaut:shop"). A router with no path of
+// its own here is under the context path only while nothing else mounts it (JAX-RS's
+// @ApplicationPath does). A value with a placeholder is a mount whose prefix is unknown.
+
+// contextKeys are the keys read.
+var contextKeys = setOf("server.servlet.context-path", "spring.mvc.servlet.path", "spring.webflux.base-path",
+	"spring.jersey.application-path", "micronaut.server.context-path")
+
+func setOf(names ...string) map[string]bool {
+	m := make(map[string]bool, len(names))
+	for _, n := range names {
+		m[n] = true
+	}
+	return m
+}
+
+// contextConfig collects one file's context paths.
+type contextConfig struct {
+	root   string
+	vals   map[string]string
+	spans  map[string]graph.Span
+	closed bool
+}
+
+// contextPaths is the collector of the file at p, nil when it is not a module's application
+// configuration.
+func contextPaths(p string) *contextConfig {
+	base := path.Base(p)
+	if base != "application.properties" && base != "application.yml" && base != "application.yaml" {
+		return nil
+	}
+	i := strings.Index("/"+p, "/src/main/resources/")
+	if i < 0 {
+		return nil
+	}
+	root := ""
+	if i > 0 {
+		root = p[:i-1]
+	}
+	return &contextConfig{root: root, vals: map[string]string{}, spans: map[string]graph.Span{}}
+}
+
+// note records key's value (a later one replaces it, as a properties file's does).
+func (c *contextConfig) note(key, value string, sp graph.Span) {
+	if c == nil || c.closed || !contextKeys[key] {
+		return
+	}
+	if i := strings.Index(value, " #"); i >= 0 {
+		value = value[:i]
+	}
+	c.vals[key], c.spans[key] = unquote(strings.TrimSpace(value)), sp
+}
+
+// done ends the keys read (what follows is another profile's).
+func (c *contextConfig) done() {
+	if c != nil {
+		c.closed = true
+	}
+}
+
+// emit records the mounts.
+func (c *contextConfig) emit(b *graph.Builder) {
+	if c == nil || len(c.vals) == 0 {
+		return
+	}
+	servlet := "servlet:" + c.root
+	_, ctx := c.vals["server.servlet.context-path"]
+	mount := func(scope, under string, keys ...string) {
+		for _, k := range keys {
+			if v, ok := c.vals[k]; ok {
+				m := graph.MountFact{Scope: scope, Under: under, Span: c.spans[k]}
+				if strings.Contains(v, "${") {
+					m.Unknown = true
+				} else {
+					m.Prefix = "/" + strings.Trim(v, "/")
+				}
+				b.Mount(m)
+				return
+			}
+		}
+		if ctx && under == servlet {
+			b.Mount(graph.MountFact{Scope: scope, Under: servlet, Fallback: true})
+		}
+	}
+	mount(servlet, "", "server.servlet.context-path")
+	mount("spring:"+c.root, servlet, "spring.mvc.servlet.path", "spring.webflux.base-path")
+	mount("jaxrs:"+c.root, servlet, "spring.jersey.application-path")
+	mount("micronaut:"+c.root, "", "micronaut.server.context-path")
 }
