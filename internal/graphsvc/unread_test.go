@@ -247,6 +247,51 @@ func TestPartialParseIsRetried(t *testing.T) {
 	}
 }
 
+// A file whose parse a limit stopped is named in every answer's note (a listing or a name no
+// node matches would otherwise omit what it holds, unsaid), unlike one with a syntax error; a
+// later parse that reads it whole drops the name, and so does deleting it.
+func TestStoppedParseIsNamed(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"a.brk": "one\n", "b.brk": "two\n"})
+	var offset atomic.Int64
+	s := New(Config{StateDir: t.TempDir(), Now: func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }}, &fakeSource{root: root})
+	t.Cleanup(func() { s.Close() })
+	var whole atomic.Bool
+	x := graph.ExtractorFunc{ExtractorName: "brk", ExtractorVersion: "1", ExtractorTier: graph.Syntactic}
+	x.Func = func(p string, src []byte) (*graph.Fragment, error) {
+		f := graph.NewBuilder(x, p, src, "code").Build()
+		if !whole.Load() {
+			f.Files[0].Partial = true         // both read in part:
+			f.Files[0].Stopped = p == "a.brk" // a.brk by the limit, b.brk by a syntax error
+		}
+		return f, nil
+	}
+	s.register = func(r *graph.Registry) error { return r.Register(x, graph.Rule{Glob: "*.brk"}) }
+	v := mustGraph(t, s, root)
+	if !slices.Equal(v.Stopped, []string{"a.brk"}) || !strings.Contains(v.Note, "a parse stopped at its limit in 1 file (a.brk)") || strings.Contains(v.Note, "b.brk") {
+		t.Errorf("stopped %v, note %q", v.Stopped, v.Note)
+	}
+	if v = v.For(graph.Coverage{}); !strings.Contains(v.Note, "a parse stopped at its limit in 1 file (a.brk)") {
+		t.Errorf("an answer's view lost the note: %q", v.Note)
+	}
+	whole.Store(true)
+	offset.Store(int64(partialRetry + time.Second))
+	if v = mustGraph(t, s, root); len(v.Stopped) != 0 || strings.Contains(v.Note, "stopped at its limit") {
+		t.Errorf("read whole: stopped %v, note %q", v.Stopped, v.Note)
+	}
+	whole.Store(false)
+	writeTree(t, root, map[string]string{"a.brk": "one, edited\n"})
+	if v = mustGraph(t, s, root); !slices.Equal(v.Stopped, []string{"a.brk"}) {
+		t.Fatalf("stopped again: %v", v.Stopped)
+	}
+	if err := os.Remove(filepath.Join(root, "a.brk")); err != nil {
+		t.Fatal(err)
+	}
+	if v = mustGraph(t, s, root); len(v.Stopped) != 0 {
+		t.Errorf("deleted: stopped %v, note %q", v.Stopped, v.Note)
+	}
+}
+
 // A file whose extractor read it to the end but could not follow a part (graph.File.Gaps) is
 // final: not parsed again after partialRetry, yet not read whole in answers and counted among the
 // status's partial files; its gaps survive the snapshot a restart loads.

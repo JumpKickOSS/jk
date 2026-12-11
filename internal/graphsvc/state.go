@@ -56,6 +56,13 @@ type fileRec struct {
 // partialRetry is how long a refresh waits before parsing a partially read file again.
 const partialRetry = 30 * time.Second
 
+// partialParse is the last parse of a partially read file.
+type partialParse struct {
+	at time.Time
+	// stopped: a limit its extractor was given stopped it (graph.File.Stopped): answers name it.
+	stopped bool
+}
+
 // fragRef is one fragment of a file: the linker unit and the blob holding it.
 type fragRef struct {
 	Unit string `json:"unit"`
@@ -287,8 +294,8 @@ type wsState struct {
 	unread []graph.UnreadFile
 	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
 	sniffed map[string]sniffed
-	// partialAt is when each partially read file was last parsed.
-	partialAt map[string]time.Time
+	// partial is each partially read file's last parse: when, and whether a limit stopped it.
+	partial map[string]partialParse
 	// ahead: the linker holds changes the published graph does not (a refresh was cancelled
 	// after applying some files); untold are the files they touched, for the next OnRefresh.
 	ahead  bool
@@ -671,7 +678,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 			continue
 		}
 		rec := st.files[p]
-		retry := rec != nil && rec.Partial && now.Sub(st.partialAt[p]) >= partialRetry
+		retry := rec != nil && rec.Partial && now.Sub(st.partial[p].at) >= partialRetry
 		if retry || rec == nil || rec.Size != e.size || rec.Mod != e.mod || rec.Mod == 0 || !keysCurrent(rec, xs, rec.Digest) {
 			exact := exactFor[p]
 			if exact == "" && rec != nil {
@@ -757,12 +764,13 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 		}
 		rec.Partial = slices.ContainsFunc(r.frags, func(f *graph.Fragment) bool { return f != nil && len(f.Files) > 0 && f.Files[0].Partial })
 		if rec.Partial {
-			if st.partialAt == nil {
-				st.partialAt = map[string]time.Time{}
+			if st.partial == nil {
+				st.partial = map[string]partialParse{}
 			}
-			st.partialAt[r.path] = now
+			stopped := slices.ContainsFunc(r.frags, func(f *graph.Fragment) bool { return f != nil && len(f.Files) > 0 && f.Files[0].Stopped })
+			st.partial[r.path] = partialParse{at: now, stopped: stopped}
 		} else {
-			delete(st.partialAt, r.path)
+			delete(st.partial, r.path)
 		}
 		st.replaceSyntactic(rec, r)
 		// A partial parse read again (the same content) changes facts, not the file: no exact
@@ -981,10 +989,10 @@ func (st *wsState) readOne(reg *graph.Registry, j job) result {
 		if err == nil {
 			err = f.Validate()
 		}
-		if wall, limit := time.Since(t0), st.regOpts.DeadlineFor(len(src)); err == nil && len(f.Files) > 0 && f.Files[0].Partial && wall >= limit {
-			// Cut by the parse deadline, which is wall time: on a loaded machine a file's facts
-			// past the cut wait for its next parse (an answer over it is not complete).
-			st.svc.log.Warn("graph: a parse ran out of time", "extractor", x.Name(), "path", j.path, "bytes", len(src), "wall", wall, "deadline", limit)
+		if err == nil && len(f.Files) > 0 && f.Files[0].Stopped {
+			// A limit stopped the parse (its CPU time, its memory): the file's facts past the cut
+			// are missing, and answers say so (stoppedNote).
+			st.svc.log.Warn("graph: a parse stopped at its limit", "extractor", x.Name(), "path", j.path, "bytes", len(src), "wall", time.Since(t0), "limit", st.regOpts.DeadlineFor(len(src)))
 		}
 		if err != nil {
 			st.svc.log.Warn("graph: extractor failed", "extractor", x.Name(), "path", j.path, "err", err)
@@ -1090,6 +1098,7 @@ func (st *wsState) removeFile(p string) {
 		delete(st.units, r.Unit)
 	}
 	delete(st.files, p)
+	delete(st.partial, p)
 }
 
 // ensureLinker builds the linker from the cached fragments of every tracked file when this
@@ -1805,6 +1814,9 @@ func (st *wsState) view() View {
 	}
 	if v.Unwritten = st.unwritten(); len(v.Unwritten) > 0 {
 		notes = append(notes, unwrittenNote(v.Unwritten))
+	}
+	if v.Stopped = st.stopped(); len(v.Stopped) > 0 {
+		notes = append(notes, stoppedNote(v.Stopped))
 	}
 	v.Exact = (len(dirs) > 0 || len(built) > 0) && len(v.Pending) == 0 && len(v.Failed) == 0 && len(stale) == 0
 	switch {

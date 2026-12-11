@@ -129,7 +129,7 @@ func (st *wsState) tableBytes() int64 {
 		}
 	}
 	n += mapBytes(len(st.sniffed), str+int64(unsafe.Sizeof(sniffed{})))
-	n += mapBytes(len(st.partialAt), str+int64(unsafe.Sizeof(time.Time{})))
+	n += mapBytes(len(st.partial), str+int64(unsafe.Sizeof(partialParse{})))
 	n += mapBytes(len(st.leftDirs), str+int64(unsafe.Sizeof(time.Time{})))
 	n += mapBytes(len(st.noBuildFiles), str+1)
 	n += int64(cap(st.unread)) * int64(unsafe.Sizeof(graph.UnreadFile{}))

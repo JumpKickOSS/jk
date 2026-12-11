@@ -3258,15 +3258,16 @@ Branch `fresh` (worker D2; `e2e/BENCH.md` "Fresh facts on ask", shared machine, 
   take the ids its stale exact facts gave them (same parent, kind, name, and signature or the only
   one left; `internal/graph/kept.go`), so other files' exact uses stay bound; the edited file's own
   facts stay syntactic. jk's tree, body edit, `--no-fresh`: 885 of 886 sites (was 43 of 881).
-  When the edited file's parse stopped early (the parse deadline is wall time, which a loaded machine
-  can outlast; that gives the `--no-fresh` answer of 0 sites a CI runner gave, JK-FZT5Y), what the stale exact facts declare
+  When the edited file's parse stopped early (the parse deadline was wall time, which a loaded machine
+  could outlast; that gave the `--no-fresh` answer of 0 sites a CI runner gave, JK-FZT5Y; it is now
+  the parse's own CPU time, JK-8EBQG), what the stale exact facts declare
   and the partial parse does not stays declared, with no span (its lines are the old content's),
   and the file is partial, so the answer is not complete (`keepStaleDecls`).
   That cut is the one route found to CI's exact answer for that edit (branch `gap-tests`): with jkd
   starved (stopped 300 ms in every 302) the first parse of the edited file ran 3.0-3.9 s against its
   306 ms deadline and, without `keepStaleDecls`, `--no-fresh` answered 0 sites and no target, three
-  runs of three; with it, the three bound sites. jkd's log names a cut parse (`graph: a parse ran
-  out of time`, with wall and deadline). The other routes by which a refresh dropped an unchanged
+  runs of three; with it, the three bound sites. jkd's log names a cut parse (`graph: a parse
+  stopped at its limit`, with wall and limit), and every answer's note names its file. The other routes by which a refresh dropped an unchanged
   file's compiler facts are closed too: a tree-sitter tree with a syntax error is partial, as a Go
   file with one is (error recovery swallowed an edited class's members, or the tree stopped short
   of the source: `TestBrokenEditKeepsOtherFilesExactUses`); an edited file's stale exact fragment

@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -63,6 +64,33 @@ func TestRouteLinksTypeScriptClientToGoServer(t *testing.T) {
 	}
 	text, _ = c.tool("usages", map[string]any{"address": "route:*"})
 	if !strings.Contains(text, "4 route anchors") {
+		t.Errorf("MCP usages route:*:\n%s", text)
+	}
+}
+
+// A file whose parse a limit stopped (a generated 3.5 MB JavaScript file, past the 3 s of CPU the
+// largest file gets) is named in every channel's answer, found or not: jk code in text and -O
+// jsonl, and MCP; an answer that omits what it holds says so.
+func TestStoppedParseIsNamedInAnswers(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "routes")
+	line := "const o = { a: [1, { b: (x) => ({ c: `t${x}` }) }], d: 2 };\n"
+	writeFile(t, filepath.Join(dir, "web", "gen", "big.js"), strings.Repeat(line, (3500<<10)/len(line)))
+	const said = "a parse stopped at its limit in 1 file (web/gen/big.js)"
+
+	r := e.jk(dir, "code", "usages", "route:GET /nowhere")
+	if !strings.Contains(r.stdout+r.stderr, said) {
+		t.Errorf("jk code usages of a route no file defines does not name the stopped file:\n%s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "code", "usages", "route:GET /api/orders/{id}")
+	if sum := summaryOf(t, r, "graph-usages"); !strings.Contains(fmt.Sprint(sum["note"]), said) {
+		t.Errorf("-O jsonl note: %v", sum["note"])
+	}
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, _ := c.tool("usages", map[string]any{"address": "route:*"}); !strings.Contains(text, said) {
 		t.Errorf("MCP usages route:*:\n%s", text)
 	}
 }

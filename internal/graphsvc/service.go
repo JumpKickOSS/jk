@@ -248,6 +248,9 @@ type View struct {
 	// Unwritten are, by member, the code files without exact facts of members whose planned
 	// reports no build wrote (the compile failed, or has not run): named in the note.
 	Unwritten map[string][]string
+	// Stopped are the files whose last parse a limit stopped (graph.File.Stopped), in path order:
+	// what they hold past that point is missing from every answer, which the note says.
+	Stopped []string
 	// MemoryWait is how long the refresh waited for its turn under the memory budget: another
 	// workspace's heavy refresh or pass held it (heavy.go); 0 when it did not wait.
 	MemoryWait time.Duration
