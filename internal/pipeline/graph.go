@@ -38,7 +38,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports(), OpenReport: g.p.openReport,
 		ReportKey: func(id, output string) string { return g.p.reportKey(e, id, output) }}
 	envNames := map[string][]string{}
-	workers := map[string]*graphWorker{} // by pack: the pool answering its exact tier
+	workers := map[string]bool{} // the packs a worker pool answers the exact tier of
 	for _, m := range w.Members() {
 		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID], SourceFilters: filters[m.ID]})
 	}
@@ -63,15 +63,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 		}
 		if d.Graph != nil && d.Graph.Exact && (slices.Contains(d.Methods, "graph/extract") || d.Graph.Worker != nil) {
 			out.ExactPacks = append(out.ExactPacks, d.Pack)
-			if d.Graph.Worker != nil {
-				gw := &graphWorker{}
-				for _, l := range d.Workers {
-					if l.Pool == d.Graph.Worker.Pool {
-						gw.kind = l.Toolchain
-					}
-				}
-				workers[d.Pack] = gw
-			}
+			workers[d.Pack] = d.Graph.Worker != nil
 			envNames[d.Pack] = d.PlanEnv
 			if d.Graph.Env != nil {
 				envNames[d.Pack] = d.Graph.Env
@@ -86,11 +78,11 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	}
 	if len(out.ExactPacks) > 0 && mgr != nil {
 		out.Extract = func(ctx context.Context, pack string, params protocol.ExtractParams) (protocol.ExtractResult, error) {
-			if gw := workers[pack]; gw != nil {
+			if workers[pack] {
 				// The pack's checker is a worker of one of its pools: on the member's toolchain of
 				// the pool's kind, the process its builds use.
 				params.Root = loc.Root
-				return mgr.ExtractOnWorker(ctx, pack, e.boundToolchain(params.Member, gw.kind), params)
+				return mgr.ExtractOnWorker(ctx, pack, func(kind string) string { return e.boundToolchain(params.Member, kind) }, params)
 			}
 			h, err := mgr.Host(pack)
 			if err != nil {
@@ -129,10 +121,6 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	}
 	return out, nil
 }
-
-// graphWorker is a pack's exact tier answered by a worker pool: the toolchain kind the pool runs
-// on.
-type graphWorker struct{ kind string }
 
 // boundToolchain is the toolchain token of kind member's last plan bound (its own before a role's), "" when no plan of this
 // process bound one.

@@ -1,0 +1,371 @@
+package nodepack
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/protocol"
+	"jumpkick.build/jk/protocol/graphwire"
+)
+
+// factsFixture is a TypeScript package with the shapes a rename must get right: an interface
+// method implemented by a class, an exported function re-exported (under its name and another),
+// imported by name, by default and through a namespace, a string-keyed access that names no
+// symbol, a local that shadows an export, and a plain JavaScript consumer the compiler does not
+// check.
+var factsFixture = map[string]string{
+	"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","types":[],"allowJs":true,"outDir":"dist"},"include":["src"]}`,
+	"src/shapes.ts": `/** A shape that has an area. Measured in units. */
+export interface Shape {
+  area(): number;
+}
+
+export class Square implements Shape {
+  constructor(private readonly side: number) {}
+  area(): number {
+    return this.side * this.side;
+  }
+}
+
+export function total(shapes: Shape[]): number {
+  let sum = 0;
+  for (const s of shapes) sum += s.area();
+  return sum;
+}
+
+export default function describe(s: Shape): string {
+  return "area " + s.area();
+}
+`,
+	"src/index.ts": `export { total, Square } from "./shapes.js";
+export { total as sum } from "./shapes.js";
+`,
+	"src/use.ts": `import show, { Square, total } from "./shapes.js";
+import * as shapes from "./shapes.js";
+import { sum } from "./index.js";
+
+const table: Record<string, number> = { total: 1 };
+
+export function run(): string {
+  const all = shapes.total([new Square(2)]) + sum([]);
+  return show(new shapes.Square(3)) + total([]) + all + table["total"];
+}
+
+export function shadow(): number {
+  const total = 5;
+  return total;
+}
+`,
+	"src/legacy.js": `import { total } from "./shapes.js";
+import * as m from "./shapes.js";
+
+export function legacy(list) {
+  return total(list) + m.total(list);
+}
+`,
+}
+
+const (
+	symShapes = "ts . . . `src/shapes`/"
+	symUse    = "ts . . . `src/use`/"
+	symIndex  = "ts . . . `src/index`/"
+	symLegacy = "ts . . . `src/legacy`/"
+)
+
+// extract asks the host for the exact facts of files under the project at dir (its workspace
+// root and member both dir).
+func (h *tsHost) extract(ctx context.Context, dir string, files ...string) (protocol.ExtractResult, error) {
+	h.n++
+	var res protocol.ExtractResult
+	err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: "x" + fmt.Sprint(h.n), Cwd: dir,
+		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files}}, &res)
+	return res, err
+}
+
+func decodeFacts(t *testing.T, res protocol.ExtractResult) map[string]*graph.Fragment {
+	t.Helper()
+	out := map[string]*graph.Fragment{}
+	for _, raw := range res.Fragments {
+		f, err := graphwire.Decode(raw)
+		if err != nil {
+			t.Fatalf("fragment: %v\n%s", err, raw)
+		}
+		out[f.Files[0].Path] = f
+	}
+	return out
+}
+
+// refAt is the references of f to sym, as "rel@line:col grade".
+func refsTo(f *graph.Fragment, sym string) []string {
+	var out []string
+	for _, r := range f.Refs {
+		if r.To == sym {
+			g := ""
+			if r.Grade != 0 {
+				g = " " + r.Grade.String()
+			}
+			out = append(out, fmt.Sprintf("%s@%d:%d%s", r.Rel, r.Span.Start.Line, r.Span.Start.Col, g))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func declOf(f *graph.Fragment, sym string) *graph.Decl {
+	for i := range f.Decls {
+		if f.Decls[i].Symbol == sym {
+			return &f.Decls[i]
+		}
+	}
+	return nil
+}
+
+// The host's exact facts on a TypeScript 6 project: declarations under the ids the syntactic tier
+// gives them, references resolved through aliases to the declaration, calls, overrides between a
+// class's method and its interface's, the shadowing local apart, a string key and the local names
+// of renamed or default imports as leads only, and an unchecked JavaScript file graded so.
+func TestTSHostFacts(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, factsFixture)
+	h := startTSHost(t, 512)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := h.extract(ctx, dir, "package.json", "src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js", "src/missing.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Diagnostics) > 0 {
+		t.Fatalf("diagnostics on a project that compiles: %+v", res.Diagnostics)
+	}
+	frags := decodeFacts(t, res)
+	if got := slices.Sorted(mapKeys(frags)); !slices.Equal(got, []string{"src/index.ts", "src/legacy.js", "src/shapes.ts", "src/use.ts"}) {
+		t.Fatalf("fragments for %q", got)
+	}
+	shapes, use, index, legacy := frags["src/shapes.ts"], frags["src/use.ts"], frags["src/index.ts"], frags["src/legacy.js"]
+	for _, f := range frags {
+		if f.Tier != graph.Exact || !strings.HasPrefix(f.Version, "typescript 6.") {
+			t.Errorf("%s: tier %v version %q", f.Unit, f.Tier, f.Version)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.Files[0].Path)))
+		if f.Files[0].Digest != graph.Digest(b) {
+			t.Errorf("%s: digest %s, want the content's", f.Unit, f.Files[0].Digest)
+		}
+	}
+
+	for _, c := range []struct{ sym, kind, sub, vis string }{
+		{symShapes + "Shape#", "interface", "", "public"},
+		{symShapes + "Shape#area().", "method", "", "public"},
+		{symShapes + "Square#", "type", "class", "public"},
+		{symShapes + "Square#area().", "method", "", "public"},
+		{symShapes + "Square#side.", "property", "parameter-property", "private"},
+		{symShapes + "Square#constructor().", "constructor", "", "public"},
+		{symShapes + "total().", "function", "", "public"},
+		{symShapes + "describe().", "function", "", "public"},
+	} {
+		d := declOf(shapes, c.sym)
+		if d == nil {
+			t.Errorf("no declaration %s", c.sym)
+			continue
+		}
+		if string(d.Kind) != c.kind || d.Subkind != c.sub || d.Visibility != c.vis {
+			t.Errorf("%s: %s/%s %s, want %s/%s %s", c.sym, d.Kind, d.Subkind, d.Visibility, c.kind, c.sub, c.vis)
+		}
+	}
+	if d := declOf(shapes, symShapes+"Shape#"); d == nil || d.Doc != "A shape that has an area." || d.Span != graph.SpanOn(2, 18, 23) {
+		t.Errorf("Shape: %+v", d)
+	}
+	if d := declOf(use, symUse+"run()."); d == nil || d.Signature != "export function run(): string" {
+		t.Errorf("run: %+v", d)
+	}
+
+	// The class's method overrides the interface's; a call through the interface binds to it.
+	if got := refsTo(shapes, symShapes+"Shape#area()."); !slices.Equal(got, []string{"call@15:36", "call@20:22", "overrides@8:3"}) {
+		t.Errorf("uses of Shape.area in shapes.ts: %q", got)
+	}
+	if got := refsTo(shapes, symShapes+"Shape#"); !slices.Equal(got, []string{"implements@6:32", "type@13:31", "type@19:37"}) {
+		t.Errorf("uses of Shape in shapes.ts: %q", got)
+	}
+	// Re-exports name what they export; the other name of a renamed re-export is a lead.
+	if got := refsTo(index, symShapes+"total()."); !slices.Equal(got, []string{"exports@1:10", "exports@2:10", "exports@2:19 inferred"}) {
+		t.Errorf("total in index.ts: %q", got)
+	}
+	if got := refsTo(index, symShapes); !slices.Equal(got, []string{"exports@1:32", "exports@2:31"}) {
+		t.Errorf("modules index.ts re-exports from: %q", got)
+	}
+	// Imported by name, through the namespace and through the re-export under another name: all
+	// bind to the one declaration. The shadowing local is another symbol.
+	if got := refsTo(use, symShapes+"total()."); !slices.Equal(got, []string{"call@8:22", "call@8:47", "call@9:39", "import@1:24", "import@3:10"}) {
+		t.Errorf("total in use.ts: %q", got)
+	}
+	if got := refsTo(use, symShapes+"describe()."); !slices.Equal(got, []string{"call@9:10", "import@1:8"}) {
+		t.Errorf("the default import's uses: %q", got)
+	}
+	for _, r := range use.Refs {
+		if r.Span.Start.Line >= 13 && strings.HasPrefix(r.To, symShapes) {
+			t.Errorf("the shadowing local's use binds to %s at %v", r.To, r.Span)
+		}
+	}
+	if d := declOf(use, symUse+"table."); d == nil || d.Visibility != "private" {
+		t.Errorf("table: %+v", d)
+	}
+	for _, r := range use.Refs {
+		if r.Span.Start.Line == 9 && r.Span.Start.Col > 60 && r.To == symShapes+"total()." {
+			t.Errorf("the string key binds to total(): %+v", r)
+		}
+	}
+
+	// The unchecked JavaScript consumer: the call through the import is bound, the property
+	// access a lead, and the file carries the gap that says why.
+	if got := refsTo(legacy, symShapes+"total()."); !slices.Equal(got, []string{"call@5:10", "call@5:26 inferred", "import@1:10"}) {
+		t.Errorf("total in legacy.js: %q", got)
+	}
+	if g := legacy.Files[0].Gaps; len(g) != 1 || !strings.Contains(g[0].Why, "plain JavaScript the compiler does not check") {
+		t.Errorf("legacy.js gaps: %+v", g)
+	}
+	if d := declOf(legacy, symLegacy+"legacy()."); d == nil {
+		t.Errorf("legacy() not declared")
+	}
+	if shapes.Files[0].Gaps != nil || use.Files[0].Gaps != nil {
+		t.Errorf("a TypeScript file has gaps")
+	}
+}
+
+func mapKeys[V any](m map[string]V) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+// The compiler's errors in a file come back as located diagnostics (the graph then counts the
+// file's facts partial); a file the compiler checks through // @ts-check is exact like
+// TypeScript; a pass after an edit answers the edited content.
+func TestTSHostFactsDiagnosticsAndEdits(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, factsFixture)
+	write(t, dir, map[string]string{"src/checked.js": "// @ts-check\nimport { total } from \"./shapes.js\";\n\nexport const n = total([]);\n"})
+	h := startTSHost(t, 512)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := h.extract(ctx, dir, "src/checked.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := decodeFacts(t, res)["src/checked.js"]
+	if f == nil || f.Files[0].Gaps != nil {
+		t.Fatalf("a checked JavaScript file: %+v", f)
+	}
+	appendFile(t, filepath.Join(dir, "src", "use.ts"), "export const bad: number = \"x\";\n")
+	res, err = h.extract(ctx, dir, "src/use.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Location == nil || *res.Diagnostics[0].Location != (protocol.Location{File: "src/use.ts", Line: 16, Col: 14}) {
+		t.Fatalf("diagnostics: %+v %+v", res.Diagnostics, res.Diagnostics[0].Location)
+	}
+	if d := declOf(decodeFacts(t, res)["src/use.ts"], symUse+"bad."); d == nil {
+		t.Fatal("the edit's declaration is missing")
+	}
+}
+
+// A project on TypeScript 7.0 (no JavaScript API) gets no exact facts, and the answer says why;
+// a member without a compiler or a project says so quietly.
+func TestTSHostFactsWithoutAnAPI(t *testing.T) {
+	h := startTSHost(t, 256)
+	ctx := context.Background()
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{}`, "a.ts": "export const a = 1;\n"})
+	res, err := h.extract(ctx, dir, "a.ts")
+	if err != nil || len(res.Fragments) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityInfo {
+		t.Fatalf("no compiler: %+v %v", res, err)
+	}
+	native := seededProject(t, "ts", 1, false)
+	res, err = h.extract(ctx, native, "src/m0.ts")
+	if err != nil || len(res.Fragments) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityWarning ||
+		!strings.Contains(res.Diagnostics[0].Message, "has no JavaScript API") {
+		t.Fatalf("TypeScript 7.0: %+v %v", res, err)
+	}
+}
+
+// A pass asked while the host checks waits its turn; a cancelled one is answered as cancelled
+// and the host goes on.
+func TestTSHostFactsCancel(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, factsFixture)
+	h := startTSHost(t, 512)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.extract(ctx, dir, "src/use.ts"); err == nil {
+		t.Fatal("a cancelled pass answered")
+	}
+	res, err := h.extract(context.Background(), dir, "src/use.ts")
+	if err != nil || len(res.Fragments) != 1 {
+		t.Fatalf("the pass after a cancel: %+v %v", res, err)
+	}
+	var raw json.RawMessage = res.Fragments[0]
+	if !strings.Contains(string(raw), `"tier":"exact"`) {
+		t.Fatalf("%s", raw)
+	}
+}
+
+// The exact tier declares what the syntactic tier declares under the same ids, so its facts
+// replace the syntactic ones by id and a syntactic file's references find exact declarations
+// (internal/graph/extract/ids). The exact tier declares more (a parameter property, a
+// constructor), never another id for the same name.
+func TestTSHostFactsShareTheSyntacticIDs(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, factsFixture)
+	h := startTSHost(t, 512)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js"}
+	res, err := h.extract(ctx, dir, files...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact := decodeFacts(t, res)
+	compared := 0
+	for _, p := range files {
+		x := syntactic.NewTypeScript(syntactic.Options{})
+		if strings.HasSuffix(p, ".js") {
+			x = syntactic.NewJavaScript(syntactic.Options{})
+		}
+		src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		syn, err := x.Extract(p, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byName := map[string]string{} // name span -> exact id
+		for _, d := range exact[p].Decls {
+			byName[d.Span.String()] = d.Symbol
+		}
+		for _, d := range syn.Decls {
+			if strings.HasPrefix(d.Symbol, "local ") {
+				continue
+			}
+			compared++
+			if got, ok := byName[d.Span.String()]; !ok || got != d.Symbol {
+				t.Errorf("%s: the syntactic tier declares %s at %s; the exact tier %q", p, d.Symbol, d.Span, got)
+			}
+		}
+	}
+	if compared < 12 {
+		t.Fatalf("compared %d declarations", compared)
+	}
+	t.Logf("%d declarations compared", compared)
+}

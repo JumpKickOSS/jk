@@ -37,7 +37,7 @@ func field(line, key string) string {
 }
 
 func (w *ws) extract(ctx context.Context, member string, files ...string) (protocol.ExtractResult, error) {
-	return w.m.ExtractOnWorker(ctx, "toy", "", protocol.ExtractParams{Root: w.cfg.WorkspaceRoot, Member: member, Files: files})
+	return w.m.ExtractOnWorker(ctx, "toy", nil, protocol.ExtractParams{Root: w.cfg.WorkspaceRoot, Member: member, Files: files})
 }
 
 // A pack whose exact tier a pool answers (graph.worker) runs the pass on the pool's worker: the

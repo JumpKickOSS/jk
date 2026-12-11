@@ -2904,16 +2904,26 @@ and the learned peak after; a heap-limit death retried at twice the ceiling; a w
 anything else replays its execution once on a fresh one, a warning (`core:worker-replay`, every
 pool); `$/cancel` stops a check and keeps the host (`runtime-hosts.md` 5.6 "As built",
 `typescript.md` section 8; `TestNodeTSHost*`, `TestTSHost*`, `TestWorkspaceScopedPoolRunsAProcessPerWorkspace`,
-`TestWorkerDeathRunsAgainOnceOnAFreshWorker`; `e2e/BENCH.md` "Branch `tk-node-host`"). Not done: `node_modules`
-restored into a fresh tree (the design's question 5), `jk dev` Node servers, the Node host's facts and
-everything of the graph (section B below), `jk image` of a static front end. Before it, the contracts a
+`TestWorkerDeathRunsAgainOnceOnAFreshWorker`; `e2e/BENCH.md` "Branch `tk-node-host`"). Then (branch
+`tk-ts-exact`, 2026-12-11, JK-QT4XD): the graph's exact tier for TypeScript and JavaScript members, on
+that host. A pack may answer its exact tier on a worker pool (`graph.worker`, the worker method
+`worker/extract`), leased, cancelled, retried and replayed as an execution is; the host answers it
+from the check's own builder program through the project's TypeScript 6.x JS API: declarations,
+bound references through import and export aliases, calls, reads and writes, type, inherits,
+implements and overrides edges, imports and re-exports, on the syntactic tier's ids so its anchors
+stay. JavaScript the compiler does not check has its property accesses `inferred` and a gap;
+TypeScript 7.0 and config-less members stay syntactic, saying so; `node_modules` is skipped
+(`typescript.md` section 8 "Exact facts, as built"; `TestTSHostFacts*`, `TestExactPass*`,
+`TestNodeTSGraphExact`). Not done: `jk dev` Node servers, project references (JK-BEDVM), `jk image`
+of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
 `docs/design/typescript.md`, prototypes in `docs/spikes/typescript/`): exact facts from the
 TypeScript 7.1 API in bulk (nest, 1,841 files: 8.0–8.2 s, 2.4 GiB peak; the 6.0 JS API 11.9–12.2 s,
 2.0 GiB; the same bindings on all 146,864 references), not a language server (tsserver 12–12.5 min for
 3,000 positions) nor SCIP (no incremental, 97.0% agreement); install, build and test through the
 package manager's scripts as keyed actions; plain JavaScript compiler-inferred plus runtime answers.
-Of it, the install, build and test through the package managers is built (above); the facts are not.
+Of it, the install, build and test through the package managers is built (above), and the facts on
+the project's 6.x JS API, not the 7.1 API.
 
 **Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/3`) but not
 frozen.

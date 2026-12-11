@@ -220,6 +220,7 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		StepKinds:  StepKinds,
 		Methods:    []string{"toolchain/catalog", "test/collect", "workspace/members"},
 		Workers:    workers,
+		Graph:      tsGraph,
 	}
 }
 

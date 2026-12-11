@@ -389,6 +389,10 @@ references bound (unbound ones from 10,759 to 7,111).
 What it does not reduce: TypeScript members keep the exact tier; a workspace that mixes `.ts` and
 `.js` grades per file.
 
+*As built* (section 8): a checked `.js` file is graded as TypeScript; in an unchecked one only a
+property access is `inferred`, since a name bound by scope or by an import is the language's
+binding, not the compiler's guess.
+
 ## 7. The language-server oracle tier (JK-ED02F), settled by these numbers
 
 - **When it is asked.** Only for a question the syntactic tier cannot settle in a language jk
@@ -430,9 +434,47 @@ the check it answers is the project's `tsc --noEmit` and must give that compiler
 pool scoped to the workspace, not a pack host speaking `pack/describe` (the planning stays in Go);
 its first reservation is the action's estimate (512 MiB and 1 MiB per source file), not a flat
 default. Its request surface is `worker/execute` with an `op` in the spec (`check` today): the
-facts ticket adds ops to the same host. What it does not have yet: a route from the core's graph
-passes to a pool worker (`graph/extract` reaches a pack's host, and the node pack has none), and
-project references (`tsc -b`) — a `tsc --build` script still runs as a command.
+facts ticket adds ops to the same host. What it does not have yet: project references (`tsc -b`)
+— a `tsc --build` script still runs as a command (JK-BEDVM).
+
+**Exact facts, as built** (branch `tk-ts-exact`, JK-QT4XD). Where it differs from step 3:
+
+- *The route.* A pack's descriptor may answer its exact tier on one of its worker pools
+  (`graph.worker`: the pool, a reservation and a per-file estimate); jkd sends the pass as
+  `worker/extract` (the pack contract's `ExtractParams` plus the worker's `exec` and the member's
+  `cwd`) to a worker of that pool on the member's bound toolchain, leased, cancelled with `$/cancel`,
+  retried on twice the ceiling after a heap-limit death and replayed once after any other, as an
+  execution is (`internal/pack/graphworker.go`). The node pack names `node/ts`, so the pass runs on
+  the same warm process, and the same builder program, as the workspace's type-check: on the test
+  fixture a pass after the build takes 19 ms.
+- *The compiler.* The project's own TypeScript through its JavaScript API, 6.x and earlier; not the
+  7.1 API nor a jk-provisioned compiler (section 3's points 1 and 2), since the host already loads
+  the project's compiler for the check and its facts agree with the verdict the build gives.
+  TypeScript 7.0 has no JavaScript API: a 7.0 project's facts stay syntactic, and the pass says so
+  in a warning (the 7.1 API is JK-V94B6). A member with neither `tsconfig.json` nor
+  `jsconfig.json` stays syntactic with a note.
+- *The facts.* Declarations (classes, interfaces, type aliases, enums, functions, methods,
+  properties, parameter properties, accessors, namespaces, variables) with visibility, signature,
+  JSDoc and extent; references graded `bound` when the checker names the declaration, through
+  import and export aliases to what they name (a call through a namespace import, a default
+  import, a re-export under another name); `call`, `read`, `write` (an object literal's property
+  on a contextual type), `type`, `inherits`, `implements`, `overrides` (a member against the
+  same-named member of each heritage type), `import` and `exports` (the name a re-export gives is
+  `inferred`); a string key (`o["k"]`) is an `inferred` reference to the property, never `bound`.
+  Ids are the syntactic tier's (`ts . . . \`src/shapes\`/total().`), so a file's exact fragment
+  replaces its syntactic one declaration for declaration and the syntactic tier's anchors
+  (environment, routes) stay, held by the exact declaration. A declaration in a dependency is named
+  by its package (`ts npm typescript 6.0.2 \`lib/lib.es5\`/Array#`). Overloads carry no
+  disambiguator (one id for all of a name's signatures), as in the syntactic tier.
+- *Plain JavaScript* (section 6): a `.js` file the compiler checks (`checkJs`, or `// @ts-check`)
+  is graded as TypeScript is. One it does not check is read by the same compiler: a name bound by
+  scope or an import is `bound` (the binding is the language's, not a guess), a property access is
+  `inferred`, and the file carries a gap saying why, so an answer resting on it is not complete.
+- *The skipped directory.* `node_modules` is named in the pack's `graph.skipDirs`: no member's own
+  sources are there.
+
+Not built: facts of a project with references (JK-BEDVM), acquired `@types` and the runtime origin
+question (step 6), the extraction of a config-less member through an inferred program.
 
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,
@@ -441,7 +483,7 @@ project references (`tsc -b`) — a `tsc --build` script still runs as a command
 2. **Members and planning from `package.json`**: `workspace/members` from `workspaces` and
    `pnpm-workspace.yaml`; `member/read` of scripts, the lock and the tsconfig graph; zero-config
    (no `jk.toml`). Test: ky, nest and express fixtures (reduced) list their members.
-3. **Exact facts** (JK-QT4XD): `graph/extract` tier `exact` through the 7.1 API, one fragment per
+3. **Exact facts** (JK-QT4XD; built on the 6.x JS API, "Exact facts, as built" above): `graph/extract` tier `exact` through the 7.1 API, one fragment per
    file, SCIP-shaped ids (`npm <package> <version> <path>/<descriptor>`, overloads disambiguated by
    declaration order), implements and extends edges, resolved overloads; the 6.0 fallback; the
    compiler named in every answer. Test: the prototype's comparison as a test on a reduced fixture

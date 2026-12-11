@@ -57,29 +57,56 @@ const tsHostSlots = 4
 //go:embed tshost/host.cjs
 var tsHostSource string
 
-// tsHostScript is the host's program as it is written (the contract it speaks filled in), and its
-// digest, which names its file and keys the checks it answers.
-func tsHostScript() (body []byte, digest string) {
-	s := strings.ReplaceAll(tsHostSource, "__JK_CONTRACT__", protocol.ContractVersion)
-	sum := sha256.Sum256([]byte(s))
-	return []byte(s), hex.EncodeToString(sum[:8])
+//go:embed tshost/facts.cjs
+var tsFactsSource string
+
+// tsHostFiles are the host's program as it is written: its main file (the contract it speaks
+// filled in) first, then the files it requires, by name.
+func tsHostFiles() [][2]string {
+	return [][2]string{
+		{"host.cjs", strings.ReplaceAll(tsHostSource, "__JK_CONTRACT__", protocol.ContractVersion)},
+		{"facts.cjs", tsFactsSource},
+	}
+}
+
+// tsHostScript is the host's digest over its files, which names their directory and keys the
+// checks it answers.
+func tsHostScript() (files [][2]string, digest string) {
+	files = tsHostFiles()
+	h := sha256.New()
+	for _, f := range files {
+		fmt.Fprintf(h, "%s\x00%d\x00%s", f[0], len(f[1]), f[1])
+	}
+	return files, hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 // writeTSHost writes the host's program under the pack's cache directory, where every daemon of
-// this release finds the same file: <cache>/tshost/<digest>/host.cjs. It returns the path.
+// this release finds the same files: <cache>/tshost/<digest>/host.cjs and the files beside it. It
+// returns the main file's path.
 func writeTSHost(cacheDir string) (string, error) {
-	body, digest := tsHostScript()
+	files, digest := tsHostScript()
 	dir := filepath.Join(cacheDir, "tshost", digest)
-	path := filepath.Join(dir, "host.cjs")
+	for _, f := range files {
+		if err := writeIfChanged(dir, f[0], []byte(f[1])); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(dir, files[0][0]), nil
+}
+
+// writeIfChanged writes body to dir/name unless it holds body already, through a file renamed
+// into place.
+func writeIfChanged(dir, name string, body []byte) error {
+	path := filepath.Join(dir, name)
 	if b, err := os.ReadFile(path); err == nil && string(b) == string(body) {
-		return path, nil
+		return nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return err
 	}
-	tmp, err := os.CreateTemp(dir, "host-*.tmp")
+	tmp, err := os.CreateTemp(dir, name+"-*.tmp")
 	if err != nil {
-		return "", err
+		return err
 	}
 	_, werr := tmp.Write(body)
 	cerr := tmp.Close()
@@ -91,9 +118,8 @@ func writeTSHost(cacheDir string) (string, error) {
 	}
 	if werr != nil {
 		_ = os.Remove(tmp.Name())
-		return "", werr
 	}
-	return path, nil
+	return werr
 }
 
 // tsHostLaunch is the pool's launch: the member's bound Node running the host's program at path,
@@ -111,6 +137,39 @@ func tsHostLaunch(plat protocol.Platform, path string, budget int64) protocol.Wo
 		IdleMs:      tsHostIdle,
 		Scope:       protocol.ScopeWorkspace,
 	}
+}
+
+// tsGraph is the graph's exact tier for TypeScript and JavaScript members: the TypeScript host
+// answers it (worker/extract) from the program its checks keep warm, the first reservation of a
+// host a pass starts the check's estimate (tsCheckEstimate) over the files asked. The compiler
+// reads no variable of the asker's environment; Env names the one Node's own module resolution
+// reads, so planEnv's (PATH, HOME, the frameworks' prefixes) does not key facts that do not
+// depend on it.
+//
+// The descriptor jkd reads before describing the pack (an in-process pack's static one) declares
+// it too: a pack that could not write its host answers a pass with the pool it does not have.
+// node_modules holds no member's own sources: the graph does not walk it.
+var tsGraph = &protocol.GraphSupport{
+	Exact: true, Languages: []string{"typescript", "javascript"}, SkipDirs: []string{"node_modules"},
+	Env:      []string{"NODE_PATH"},
+	Worker:   &protocol.GraphWorker{Pool: PoolTS, ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
+	Refactor: tsRefactor,
+}
+
+// tsRefactor are TypeScript's and JavaScript's rules for jkd's refactorings: an identifier (a
+// class's private name with its #), not a reserved word; no companions; no file named after what
+// it declares (a module is its path, not a type's name). Every use a rename edits spells the name:
+// a default import, a renamed import and a destructuring use another name, and are left as they
+// are.
+var tsRefactor = &protocol.RefactorRules{
+	Schemes:    []string{"ts"},
+	Identifier: `#?[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}_$]*`,
+	Reserved: []string{"break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum",
+		"export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
+		"switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package",
+		"private", "protected", "public", "static", "yield", "await", "arguments", "eval", "undefined"},
+	Comments:      []string{"//", "/*", "*"},
+	UsesSpellName: true,
 }
 
 // tsCheckSpec is the host's request for a check.

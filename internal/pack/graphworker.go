@@ -34,11 +34,10 @@ func (m *Manager) GraphWorkerOf(ctx context.Context, pack string) *protocol.Grap
 }
 
 // ExtractOnWorker runs pack's exact pass p on a worker of the pool its descriptor's graph.worker
-// names, in the member's directory (p.Root and p.Member). toolchain is the member's toolchain of
-// the pool's kind as its last plan bound it ("" for any install of the kind: a worker of the
-// same identity as the builds' when only one is installed). Retries and replays are said as
-// warning diagnostics in the result.
-func (m *Manager) ExtractOnWorker(ctx context.Context, pack, toolchain string, p protocol.ExtractParams) (protocol.ExtractResult, error) {
+// names, in the member's directory (p.Root and p.Member). bound gives the member's toolchain of a
+// kind as its last plan bound it ("" for none: any install of the kind, the builds' identity when
+// only one is installed). Retries and replays are said as warning diagnostics in the result.
+func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(kind string) string, p protocol.ExtractParams) (protocol.ExtractResult, error) {
 	h, err := m.Host(pack)
 	if err != nil {
 		return protocol.ExtractResult{}, err
@@ -62,6 +61,10 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack, toolchain string, p
 	}
 	home := ""
 	if launch.Toolchain != "" && (h.inproc == nil || h.inproc.Workers[launch.Pool] == nil) {
+		toolchain := ""
+		if bound != nil {
+			toolchain = bound(launch.Toolchain)
+		}
 		if home, err = m.workerToolchain(ctx, launch, toolchain); err != nil {
 			return protocol.ExtractResult{}, fmt.Errorf("%s exact pass: %w", pack, err)
 		}

@@ -7,10 +7,11 @@
 // files the edit can affect, as `tsc --watch` does. It never runs the project's code: it loads the
 // compiler from the project's node_modules and nothing else.
 //
-// Requests are executions (worker/execute) whose spec names an op. Ops:
+// Requests are executions (worker/execute) whose spec names an op, and exact graph passes
+// (worker/extract). Ops:
 //   check {project}: `tsc --noEmit [-p project]`; its diagnostics as jk diagnostics.
-// The graph's exact facts (JK-QT4XD) are further ops on the same compiler sessions, not another
-// host.
+// A pass reads the facts of the member's tsconfig.json (else jsconfig.json) project from the same
+// compiler session and program a check of that project keeps (facts.cjs).
 //
 // A compiler with a JavaScript API (TypeScript 6 and older) runs in this process, warm. One
 // without (TypeScript 7.0, the native compiler) runs as `tsc` from this process per check, its
@@ -27,6 +28,8 @@ const v8 = require('node:v8');
 const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { createRequire } = require('node:module');
+
+const { facts } = require('./facts.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
 
@@ -98,8 +101,9 @@ function onMessage(msg) {
       });
       return;
     case 'worker/execute':
+    case 'worker/extract':
       inflight++;
-      queue.push({ id, params });
+      queue.push({ id, params, extract: method === 'worker/extract' });
       pump();
       return;
     case '$/cancel': {
@@ -108,7 +112,8 @@ function onMessage(msg) {
       if (i >= 0) {
         const [q] = queue.splice(i, 1);
         inflight--;
-        reply(q.id, { exec: q.params.exec, status: 'cancelled' });
+        if (q.extract) replyError(q.id, CANCELLED, 'cancelled');
+        else reply(q.id, { exec: q.params.exec, status: 'cancelled' });
       } else {
         cancelled.add(target);
       }
@@ -156,12 +161,19 @@ function trim(p) {
   return r;
 }
 
+// CANCELLED is JSON-RPC's request-cancelled code (LSP's), answering a cancelled pass.
+const CANCELLED = -32800;
+
 async function pump() {
   if (busy) return;
   busy = true;
   try {
     while (queue.length > 0) {
-      const { id, params } = queue.shift();
+      const { id, params, extract } = queue.shift();
+      if (extract) {
+        await answerExtract(id, params);
+        continue;
+      }
       let result;
       try {
         result = await execute(id, params);
@@ -344,6 +356,40 @@ async function check(ctx, spec) {
   return checkApi(ctx, spec, c);
 }
 
+// program is the project at configPath as the compiler c sees it now: its parsed configuration
+// and a builder program made from the last one this host made for it (a check's or a pass's),
+// so what did not change is not parsed or checked again. parsed is undefined when the
+// configuration could not be read (configDiags say why).
+function program(c, cwd, configPath) {
+  const ts = c.ts;
+  const configDiags = [];
+  const parseHost = {
+    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+    readDirectory: ts.sys.readDirectory,
+    fileExists: ts.sys.fileExists,
+    readFile: ts.sys.readFile,
+    getCurrentDirectory: () => cwd,
+    onUnRecoverableConfigFileDiagnostic: (d) => configDiags.push(d),
+  };
+  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true }, parseHost);
+  if (!parsed) return { configDiags };
+  let proj = projects.get(configPath);
+  if (!proj || proj.compiler !== c) {
+    proj = { compiler: c, builder: undefined };
+    projects.set(configPath, proj);
+  }
+  const warm = proj.builder !== undefined;
+  const bucket = c.bucket(parsed.options);
+  const host = ts.createCompilerHost(parsed.options);
+  host.getCurrentDirectory = () => cwd;
+  host.getSourceFile = (fileName, settings, onError) => c.sourceFile(bucket, fileName, settings, onError);
+  host.createHash = hash;
+  const builder = ts.createSemanticDiagnosticsBuilderProgram(parsed.fileNames, parsed.options, host, proj.builder,
+    ts.getConfigFileParsingDiagnostics(parsed), parsed.projectReferences);
+  proj.builder = builder;
+  return { parsed, builder, warm, configDiags };
+}
+
 async function checkApi(ctx, spec, c) {
   const ts = c.ts;
   const began = Date.now();
@@ -353,32 +399,8 @@ async function checkApi(ctx, spec, c) {
   } catch {
     // tsc says what is missing.
   }
-  const configDiags = [];
-  const parseHost = {
-    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
-    readDirectory: ts.sys.readDirectory,
-    fileExists: ts.sys.fileExists,
-    readFile: ts.sys.readFile,
-    getCurrentDirectory: () => ctx.cwd,
-    onUnRecoverableConfigFileDiagnostic: (d) => configDiags.push(d),
-  };
-  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true }, parseHost);
+  const { parsed, builder, warm, configDiags } = program(c, ctx.cwd, configPath);
   if (!parsed) return finish(ctx, ts, configDiags, { checked: 0, files: 0, began, warm: false, configPath });
-
-  let proj = projects.get(configPath);
-  if (!proj || proj.compiler !== c) {
-    proj = { compiler: c, builder: undefined };
-    projects.set(configPath, proj);
-  }
-  const warm = proj.builder !== undefined;
-  const bucket = c.bucket(parsed.options);
-  const host = ts.createCompilerHost(parsed.options);
-  host.getCurrentDirectory = () => ctx.cwd;
-  host.getSourceFile = (fileName, settings, onError) => c.sourceFile(bucket, fileName, settings, onError);
-  host.createHash = hash;
-  const builder = ts.createSemanticDiagnosticsBuilderProgram(parsed.fileNames, parsed.options, host, proj.builder,
-    ts.getConfigFileParsingDiagnostics(parsed), parsed.projectReferences);
-  proj.builder = builder;
 
   // As tsc reports them: the configuration's, then syntax; the options' and global ones and the
   // types only when the syntax is clean.
@@ -466,6 +488,56 @@ function outside(cwd, builder, parsed) {
 function rel(cwd, p) {
   const r = path.relative(cwd, p);
   return r && !r.startsWith('..') ? r.split(path.sep).join('/') : p;
+}
+
+// ---- exact facts
+
+// answerExtract answers one worker/extract: the facts of the member's project (facts.cjs), or
+// none with the reason when its compiler has no JavaScript API or it has no project; the graph
+// keeps the syntactic tier's facts for what is not answered.
+async function answerExtract(id, p) {
+  const began = Date.now();
+  let res;
+  try {
+    res = extract(id, p);
+  } catch (err) {
+    res = { diagnostics: [{ severity: 'error', code: 'node:tshost', message: `the TypeScript host's exact pass failed: ${err && err.stack ? err.stack : err}` }] };
+  }
+  cancelled.delete(id);
+  inflight--;
+  if (res === null) {
+    log(`extract ${p.member}: cancelled`);
+    replyError(id, CANCELLED, 'cancelled');
+    return;
+  }
+  log(`extract ${p.member}: ${(res.fragments || []).length} of ${(p.files || []).length} files, ${Date.now() - began} ms`);
+  reply(id, res);
+  // Let a cancel, a report or a trim in before the next request.
+  await new Promise((r) => setImmediate(r));
+}
+
+function extract(id, p) {
+  const cwd = p.cwd || process.cwd();
+  const c = compilerFor(cwd);
+  const note = (severity, message) => ({ diagnostics: [{ severity, code: 'node:facts', message }] });
+  if (!c) return note('info', `no TypeScript compiler is installed for ${p.member} (typescript in node_modules): its facts stay syntactic`);
+  if (c instanceof CliCompiler) {
+    return note('warning', `TypeScript ${c.version} has no JavaScript API (7.0, the native compiler), so the facts of ${p.member} stay syntactic; TypeScript 6 gives exact facts`);
+  }
+  let configPath = null;
+  for (const name of ['tsconfig.json', 'jsconfig.json']) {
+    if (fs.existsSync(path.join(cwd, name))) {
+      configPath = path.join(cwd, name);
+      break;
+    }
+  }
+  if (!configPath) return note('info', `${p.member} has no tsconfig.json or jsconfig.json: its facts stay syntactic`);
+  const { parsed, builder, configDiags } = program(c, cwd, configPath);
+  if (!parsed) {
+    const ds = configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
+    return note('warning', `${rel(cwd, configPath)} could not be read, so the facts of ${p.member} stay syntactic: ${ds.join('; ')}`);
+  }
+  return facts(c.ts, c.version, builder.getProgram(), parsed, p, () => cancelled.has(id));
 }
 
 // checkCli runs the native tsc for one check and reads its errors.
