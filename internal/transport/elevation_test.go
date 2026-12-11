@@ -18,8 +18,10 @@ func TestPathsByElevation(t *testing.T) {
 	if plain.Dir != elevated.Dir || plain.Dir != filepath.Join(home, "daemon") {
 		t.Fatalf("daemon directories %s and %s", plain.Dir, elevated.Dir)
 	}
+	// The unix socket is not among them: elevation exists only on Windows, whose daemons listen on
+	// loopback TCP, and a home too long for its socket path names the socket by the directory alone.
 	pick := func(p DaemonPaths) []string {
-		return []string{p.Socket, p.Endpoint, p.Token, p.Lock, p.PID, p.Log, p.Children, p.SuperviseLog, p.HTTPToken, p.HTTPPort}
+		return []string{p.Endpoint, p.Token, p.Lock, p.PID, p.Log, p.Children, p.SuperviseLog, p.HTTPToken, p.HTTPPort}
 	}
 	a, b := pick(plain), pick(elevated)
 	seen := map[string]bool{}
