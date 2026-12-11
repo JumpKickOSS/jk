@@ -340,8 +340,9 @@ func TestTSHostFactsShareTheSyntacticIDs(t *testing.T) {
 	exact := decodeFacts(t, res)
 	compared := 0
 	for _, p := range files {
-		// A parse deadline no loaded host (or -race) runs out of: a parse cut short declares less.
-		o := syntactic.Options{Deadline: time.Minute}
+		// The default parse limit counts the parse's own CPU time: a loaded host or -race does
+		// not cut it short (a parse cut short declares less).
+		o := syntactic.Options{}
 		x := syntactic.NewTypeScript(o)
 		if strings.HasSuffix(p, ".js") {
 			x = syntactic.NewJavaScript(o)

@@ -639,35 +639,44 @@ func bigJava(methods int) []byte {
 }
 
 // The deadline bounds a tree-sitter parse (Java here; Go parses with
-// go/parser, which needs none).
+// go/parser, which needs none): a file too slow to parse is stopped within
+// about its limit of CPU, and within its runs' wall time however busy the
+// machine (maxParseRuns).
 func TestDeadline(t *testing.T) {
 	src := bigJava(3000)
 	deadline := 20 * time.Millisecond
 	o := Options{Deadline: deadline}
 	x := NewJava(o)
 	x.Extract("Warm.java", []byte("class W {}\n")) // load the grammar off the clock
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	start := time.Now()
+	c0, cpuOK := threadCPU()
 	f, err := x.Extract("big/Big.java", src)
-	took := time.Since(start)
+	c1, cpuOK1 := threadCPU()
+	took, used := time.Since(start), c1-c0
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if !f.Files[0].Partial {
-		t.Errorf("a %d-byte file parsed within %v: not marked partial", len(src), deadline)
+	if !f.Files[0].Partial || !f.Files[0].Stopped {
+		t.Errorf("a %d-byte file parsed within %v: partial %v, stopped %v", len(src), deadline, f.Files[0].Partial, f.Files[0].Stopped)
 	}
-	// The bound: the deadline (which covers the retry passes), the walk of
-	// the partial tree, and slack for a loaded machine or the race detector.
-	bound := 3*deadline + 400*time.Millisecond
+	// The bounds: the limit (which covers the retry passes; the run that crosses it overshoots by
+	// at most its own), the walk of the partial tree, and slack for the race detector.
+	slack := 400 * time.Millisecond
 	if raceEnabled {
-		bound = 3*deadline + 3*time.Second
+		slack = 3 * time.Second
 	}
-	if took > bound {
+	if cpuOK && cpuOK1 && used > 2*deadline+slack {
+		t.Errorf("extract used %v of CPU, bound %v", used, 2*deadline+slack)
+	}
+	if bound := time.Duration(1<<maxParseRuns-1)*deadline + slack; took > bound {
 		t.Errorf("extract took %v, bound %v", took, bound)
 	}
-	t.Logf("%d bytes, deadline %v: %v, partial=%v, %d declarations", len(src), deadline, took, f.Files[0].Partial, len(f.Decls))
+	t.Logf("%d bytes, deadline %v: %v, %v of CPU, partial=%v, %d declarations", len(src), deadline, took, used, f.Files[0].Partial, len(f.Decls))
 }
 
 func TestEmptyAndOddInput(t *testing.T) {

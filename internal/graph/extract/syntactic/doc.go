@@ -17,24 +17,35 @@
 // read, so its facts may be incomplete, and an answer over it does not call
 // itself complete.
 //
-// Tree-sitter: every parse runs under a deadline that grows with the file
-// ([Options.DeadlineFor]: by default 300 ms plus 10 ms per KiB, at most 3 s)
-// and an optional memory budget, in one of [ParseSlots] process-wide slots
-// (GOMAXPROCS; waiting for a slot does not count against the deadline), on
+// Tree-sitter: every parse runs under a limit of its own CPU time that grows
+// with the file ([Options.DeadlineFor]: by default 300 ms plus 10 ms per KiB,
+// at most 3 s), so a pathological file cannot stall the graph and a busy
+// machine does not cut a small file short (a parse of 600 bytes cut at 300 ms
+// of wall time lost every fact of its file beside a loaded build). Tree-sitter
+// stops on wall time only: a run its wall timeout stopped while its thread had
+// the CPU less than half that time runs again with twice the wall time, until
+// it finishes or its runs' CPU reaches the limit, six runs at most; where the
+// platform does not say a thread's CPU time the limit is wall time. Each parse
+// also has an optional memory budget, runs in one of [ParseSlots] process-wide
+// slots (GOMAXPROCS; waiting for a slot does not count against the limit), on
 // a parser taken from a per-extractor pool (a
 // parser is never shared between goroutines), over the whole file (no
 // incremental reparse: on the old engine Java uses it is slower). A
 // parse that stops early still yields the facts of its partial tree, and the
-// file is marked [graph.File.Partial]; so is a tree with a syntax error, as a
+// file is marked [graph.File.Partial], and [graph.File.Stopped] when a limit
+// (time, memory) stopped it; a tree with a syntax error is partial too, as a
 // Go file with one is (error recovery can swallow declarations whole, and a
 // tree whose root stops short of the source loses all after it). A panic inside the parser or a walker
 // yields the facts found so far, marked partial, and the parser is dropped.
-// Extraction is pure but for that deadline: a file that parses within it
+// Extraction is pure but for that limit: a file that parses within it
 // always gives the same fragment.
 //
 // Grammars are imported one package each (never the catalog) and loaded on
 // first use, so registering costs nothing until a file of that language is
-// read.
+// read. A grammar's first parse in a process builds what every later one
+// reuses (12 ms of CPU for TypeScript against well under a millisecond after):
+// it is made on a few bytes of its own, off the clock, so the cost never counts
+// against the limit of the file that happens to come first.
 //
 // # Ids
 //

@@ -4,9 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
 )
 
@@ -21,10 +19,9 @@ func TestRouteMounts(t *testing.T) {
 	}
 	writeFile(t, root, "web/app.ts", app("/api"))
 	writeFile(t, root, "web/orders.ts", "import { Router } from \"express\";\nconst r = Router();\nr.get(\"/:id\", h);\nexport default r;\n")
-	// A parse deadline no loaded host (or -race) runs out of: a parse cut short loses the mount
-	// (0 targets) and is not cached (the next daemon parses it again).
-	syntax := syntactic.Options{Deadline: time.Minute}
-	src := &fakeSource{root: root, syntax: &syntax}
+	// The default parse limit, which counts each parse's own CPU time, so a loaded host or -race
+	// does not cut these files short (a cut would lose the mount: 0 targets).
+	src := &fakeSource{root: root}
 	s := newService(t, state, src, nil)
 	routes := func(s *Service, want map[string]int) {
 		t.Helper()

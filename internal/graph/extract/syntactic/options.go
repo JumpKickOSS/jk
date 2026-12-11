@@ -12,11 +12,11 @@ import (
 	"jumpkick.build/jk/internal/graph/extract/ids"
 )
 
-// The default tree-sitter parse deadline, used when [Options.Deadline] is
-// zero, grows with the file: DefaultDeadline plus DefaultDeadlinePerKiB for
-// every KiB of input, at most DefaultDeadlineMax. Tree-sitter's parse speed
-// varies about tenfold with the code's shape (BENCH.md), and a fixed bound cut
-// the slowest large files short when every core was parsing.
+// The default tree-sitter parse limit, used when [Options.Deadline] is zero,
+// grows with the file: DefaultDeadline plus DefaultDeadlinePerKiB for every KiB
+// of input, at most DefaultDeadlineMax, of the parse's own CPU time (doc.go).
+// Tree-sitter's parse speed varies about tenfold with the code's shape
+// (BENCH.md), and a fixed bound cut the slowest large files short.
 const (
 	DefaultDeadline       = 300 * time.Millisecond
 	DefaultDeadlinePerKiB = 10 * time.Millisecond
@@ -40,15 +40,16 @@ type Options struct {
 	// With no matching entry the root is the workspace root and the package
 	// fields are empty.
 	TS []TSRoot
-	// Deadline, DeadlinePerKiB and DeadlineMax bound each tree-sitter parse
-	// (every language but Go, whose go/parser needs no bound) at Deadline
-	// plus DeadlinePerKiB per KiB of the file, at most DeadlineMax (0: no
-	// cap). With Deadline 0 all three take their defaults
+	// Deadline, DeadlinePerKiB and DeadlineMax bound the CPU time of each
+	// tree-sitter parse (every language but Go, whose go/parser needs no
+	// bound) at Deadline plus DeadlinePerKiB per KiB of the file, at most
+	// DeadlineMax (0: no cap). With Deadline 0 all three take their defaults
 	// ([DefaultDeadline], [DefaultDeadlinePerKiB], [DefaultDeadlineMax]);
 	// with Deadline set, the other two are used as given, so Deadline alone
 	// is a fixed bound. A parse that runs out yields the facts of its partial
-	// tree, and the fragment's file is marked [graph.File.Partial]. Time
-	// spent waiting for a parse slot (see [ParseSlots]) does not count.
+	// tree, and the fragment's file is marked [graph.File.Partial] and
+	// [graph.File.Stopped]. Time spent waiting for a parse slot (see
+	// [ParseSlots]) or off the CPU does not count.
 	Deadline       time.Duration
 	DeadlinePerKiB time.Duration
 	DeadlineMax    time.Duration
@@ -98,7 +99,7 @@ func (o Options) deadlines() (base, perKiB, max time.Duration) {
 
 func max0(d time.Duration) time.Duration { return max(d, 0) }
 
-// DeadlineFor is the parse deadline of a file of size bytes under o.
+// DeadlineFor is the parse limit (CPU time) of a file of size bytes under o.
 func (o Options) DeadlineFor(size int) time.Duration {
 	base, perKiB, limit := o.deadlines()
 	d := base + time.Duration(int64(perKiB)*int64(size)/1024)

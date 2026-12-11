@@ -27,6 +27,7 @@
         "digest": { "type": "string", "pattern": "^[a-z0-9]+:[0-9a-zA-Z._-]+$", "description": "The content digest the facts were read from (sha256:<hex>). An exact fragment whose digest differs from the syntactic fragment's is stale and not used." },
         "kind": { "type": "string", "description": "An open word for the file: code, document, config, env, …" },
         "partial": { "type": "boolean", "description": "The extractor stopped before it read the whole file (a parse deadline or work limit): the facts are a subset, and no answer over the file may call itself complete." },
+        "stopped": { "type": "boolean", "description": "What stopped the extractor before the end of the file was a limit it was given (its parse time, memory or work), not the file's content: a run under no limit would read more. Implies partial; answers name such files." },
         "order": { "type": "string", "description": "The file's place in a series of files that apply in turn (migrations): \"<series>\\u0000<place>\", places of one series compared as strings. A definition the file makes stands until a later file of its series drops it." },
         "gaps": {
           "type": "array",

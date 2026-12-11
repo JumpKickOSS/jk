@@ -30,7 +30,9 @@ func binaryCases() []*Fragment {
 		Span: LineSpan(3), Scope: "web/routes/users#default"})
 	mounted.Mounts = []MountFact{{Scope: "web/routes/users#default", Prefix: "/api", Span: LineSpan(5)},
 		{Scope: "b", Under: "a", Unknown: true, Fallback: true, Span: LineSpan(2)}}
-	return append(out, tagged, mounted)
+	stopped := shopFragment() // a parse a limit stopped
+	stopped.Files[0].Partial, stopped.Files[0].Stopped = true, true
+	return append(out, tagged, mounted, stopped)
 }
 
 // The binary form carries exactly the JSON form's facts.

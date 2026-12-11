@@ -52,6 +52,11 @@ type File struct {
 	// error): the facts are what it found, not all there are, and an answer
 	// over this file cannot call itself complete.
 	Partial bool
+	// Stopped says what stopped the extractor before the end of the file was a limit it was
+	// given (its parse time, memory or work), not the file's content: a run under no limit would
+	// read more. Stopped implies Partial. Answers name such files (their facts are missing, not
+	// absent), and a later refresh reads them again.
+	Stopped bool
 	// Order places the file in a series of files that apply in turn (migrations), as
 	// "<series>\x00<place>": places of one series compare as strings, the later file's greater.
 	// A definition such a file makes stands only until a later file of its series drops it
@@ -474,6 +479,7 @@ type wireFile struct {
 	Digest  string `json:"digest,omitempty"`
 	Kind    string `json:"kind,omitempty"`
 	Partial bool   `json:"partial,omitempty"`
+	Stopped bool   `json:"stopped,omitempty"`
 	Order   string `json:"order,omitempty"`
 	Gaps    []Gap  `json:"gaps,omitempty"`
 }

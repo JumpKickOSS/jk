@@ -58,6 +58,9 @@ fragment). `parallel` uses GOMAXPROCS (24) workers pulling files from a shared i
   wait not counted against the deadline. Same benchmark, corpus grown to 486 files: parallel
   0.71–0.72 s per corpus (5.5–5.6 MB/s), serial 5.0–5.2 s, **0 partial files** in either mode
   (Java: parallel 0.10–0.11 s, serial 0.31–0.33 s, 0 partial).
+  **Since 2026-12-11** the limit counts the parse's own CPU time (JK-8EBQG): on a starved daemon
+  (two cores, forty busy loops) the wall-time limit cut a 596-byte Java controller's parse at
+  400–550 ms, losing all its routes, in 15 of 40 first indexes.
 
 ## Linking
 

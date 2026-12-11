@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -153,12 +154,37 @@ func newExtractor(l language, o Options) *extractor {
 	}
 	x.parsers.New = func() any {
 		p := ts.NewParser(x.language())
+		warm(l, p)
 		if o.MemoryBudget != 0 {
 			p.SetMemoryBudgetBytes(o.MemoryBudget)
 		}
 		return p
 	}
 	return x
+}
+
+// warmSource is what warm parses: any source pays the grammar's first-use cost.
+var warmSource = map[language][]byte{
+	langJava: []byte("class A { void m() { int x = f(1); } }\n"),
+	langTS:   []byte("const x: number = f(1);\n"),
+	langTSX:  []byte("const x = <a b={f(1)} />;\n"),
+	langJS:   []byte("const x = f(1);\n"),
+}
+
+var warmed [langJS + 1]sync.Once
+
+// warm parses a few bytes with the language's first parser, once a process, under no limit: a
+// grammar's first parse builds what every later one reuses (12 ms of CPU for TypeScript, 9 ms for
+// Java, ten times that under the race detector, against well under a millisecond after), and that
+// cost is no file's, so it must not count against the limit of the file that happens to be first.
+func warm(l language, p *ts.Parser) {
+	warmed[l].Do(func() {
+		defer func() { _ = recover() }() // a parser panic here is the first file's to meet, in parse
+		p.SetTimeoutMicros(0)
+		if tree, _ := p.Parse(warmSource[l]); tree != nil {
+			tree.Release()
+		}
+	})
 }
 
 // language loads the grammar on first use, so registering costs nothing.
@@ -207,27 +233,75 @@ func Supersedes(x graph.Extractor, src []byte) bool {
 func (x *extractor) Version() string  { return x.version }
 func (x *extractor) Tier() graph.Tier { return graph.Syntactic }
 
-// Extract parses src once, whole, under the deadline, reads the facts off the
-// tree and releases it. A parse that stopped early still yields the facts of
-// its partial tree, with the file marked Partial.
+// Extract parses src whole under the parse limit ([Options.DeadlineFor]), reads the facts off
+// the tree and releases it. A parse that stopped early still yields the facts of its partial
+// tree, with the file marked Partial, and Stopped when what stopped it was the limit.
 func (x *extractor) Extract(p string, src []byte) (f *graph.Fragment, err error) {
 	b := graph.NewBuilder(x, p, src, "code")
-	var partial bool
+	var partial, stopped bool
 	if x.lang == langGo {
 		partial = x.parseGo(b, p, src)
 	} else {
-		partial = x.parse(b, p, src)
+		partial, stopped = x.parse(b, p, src)
 	}
 	f = b.Build()
-	f.Files[0].Partial = partial
+	f.Files[0].Partial = partial || stopped
+	f.Files[0].Stopped = stopped
 	return f, nil
 }
 
-func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial bool) {
+// maxParseRuns bounds the runs of one parse (parseTree): the last runs under 32 times the
+// limit's wall time, the runs together under 63 times it.
+const maxParseRuns = 6
+
+// parseTree parses src under the limit, which counts the parse's own CPU time: tree-sitter stops
+// on wall time only, so a run its wall timeout stopped while the thread was on the CPU less than
+// half that time (the machine was busy, not the file slow) is run again with twice the wall
+// time, until a run finishes, a run had the CPU half its time or more, the runs' CPU reaches
+// limit, or maxParseRuns ran. Where the thread's CPU time is not known the limit is wall time,
+// one run. The goroutine stays on its thread meanwhile, so the thread's CPU is the parse's.
+func parseTree(parser *ts.Parser, src []byte, limit time.Duration) (*ts.Tree, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var used time.Duration
+	wall := limit
+	for run := 1; ; run++ {
+		parser.SetTimeoutMicros(uint64(max(wall.Microseconds(), 1)))
+		c0, ok := threadCPU()
+		tree, err := parser.Parse(src)
+		c1, ok1 := threadCPU()
+		if tree == nil || !timedOut(tree) || !ok || !ok1 || run == maxParseRuns {
+			return tree, err
+		}
+		cpu := c1 - c0
+		if used += cpu; used >= limit || cpu >= wall/2 {
+			return tree, err
+		}
+		tree.Release()
+		wall *= 2
+	}
+}
+
+// timedOut reports whether the wall timeout stopped the parse or its error-recovery passes.
+func timedOut(tree *ts.Tree) bool {
+	return tree.ParseStopReason() == ts.ParseStopTimeout || tree.RetryStopReason() == ts.ParseStopTimeout
+}
+
+// limitStopped reports whether a limit the parse was given (its time, memory or work) stopped it
+// before the end of the source.
+func limitStopped(tree *ts.Tree) bool {
+	switch tree.ParseStopReason() {
+	case ts.ParseStopTimeout, ts.ParseStopCancelled, ts.ParseStopMemoryBudget,
+		ts.ParseStopIterationLimit, ts.ParseStopStackDepthLimit, ts.ParseStopNodeLimit:
+		return true
+	}
+	return tree.RetryStopReason() == ts.ParseStopTimeout
+}
+
+func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial, stopped bool) {
 	release := acquireSlot(len(src))
 	defer release()
 	parser := x.parsers.Get().(*ts.Parser)
-	parser.SetTimeoutMicros(uint64(x.opts.DeadlineFor(len(src)).Microseconds()))
 	healthy := false
 	var tree *ts.Tree
 	defer func() {
@@ -244,19 +318,21 @@ func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial bool)
 			x.parsers.Put(parser)
 		}
 	}()
-	tree, err := parser.Parse(src)
+	tree, err := parseTree(parser, src, x.opts.DeadlineFor(len(src)))
 	if tree == nil {
 		healthy = err == nil
-		return err != nil
+		return err != nil, false
 	}
 	// A tree with a syntax error is partial as a Go file with one is (golang.go): error recovery
 	// may have swallowed declarations whole (an unbalanced call in a method body hid every
 	// member after it), and a tree whose root does not span the source (gotreesitter's
 	// Truncated, which ParseStoppedEarly does not count) has an error too. What such a parse did
 	// not read is unknown, not removed: an edited file keeps the declarations its last compile
-	// named (graph's keepStaleDecls), and no answer over it is complete.
+	// named (graph's keepStaleDecls), and no answer over it is complete. A parse the limit (time,
+	// memory) stopped is Stopped too: what a run under no limit would add is missing.
 	root := tree.RootNode()
-	partial = tree.ParseStoppedEarly() || tree.RetryStopReason() == ts.ParseStopTimeout || root.HasError()
+	stopped = limitStopped(tree)
+	partial = stopped || tree.ParseStoppedEarly() || root.HasError()
 	if root != nil {
 		w := &base{b: b, src: src, lang: x.language(), partial: partial}
 		switch x.lang {
@@ -267,7 +343,7 @@ func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial bool)
 		}
 	}
 	healthy = true
-	return partial
+	return partial, stopped
 }
 
 // base is what every language walker shares: the builder, the source and
