@@ -399,3 +399,42 @@ export async function run(): Promise<void> {
 		}
 	})
 }
+
+// A change of shape after a cold check is checked as far as it reaches: the edited file and the
+// file importing it, whose own declaration signature did not change, not every file importing
+// them at any depth, whose signature the cold check never computed. TypeScript 6: the native check is
+// its tsc.
+func TestTSHostCheckAfterAShapeChange(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, map[string]string{
+		"src/a.ts": "export function f(x: number): number {\n  return x;\n}\n",
+		"src/b.ts": "import { f } from \"./a.js\";\n\nexport function g(): number {\n  return f(1);\n}\n",
+		"src/c.ts": "import { g } from \"./b.js\";\n\nexport const c = g();\n",
+		"src/d.ts": "import { c } from \"./c.js\";\n\nexport const d = c + 1;\n",
+		"src/e.ts": "import { d } from \"./d.js\";\n\nexport const e = d + 1;\n",
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := startTSHost(t, 512)
+	check := func() []string {
+		t.Helper()
+		_, evs, err := h.check(ctx, dir, `{"op":"check"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return diagnosticTexts(diagnosticsOf(evs))
+	}
+	check()
+	write(t, dir, replaceIn(t, dir, "src/a.ts", "f(x: number)", "f(x: string)"))
+	warm := check()
+	if checked, _, _ := h.lastChecked(); checked != 2 {
+		t.Errorf("the check after a change of shape checked %d files, want 2 (a and b)", checked)
+	}
+	var r protocol.WorkerReport
+	if err := h.conn.Call(ctx, "worker/trim", protocol.TrimParams{MemoryWanted: true}, &r); err != nil {
+		t.Fatal(err)
+	}
+	if cold := check(); !slices.Equal(warm, cold) || len(cold) == 0 {
+		t.Errorf("the check after the edit reports\n%v\na cold one\n%v", warm, cold)
+	}
+}

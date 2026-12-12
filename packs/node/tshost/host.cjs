@@ -462,7 +462,8 @@ function program(c, cwd, configPath) {
 // noteShapes gives each file of the last program (old) that changed in next its declaration
 // signature in old: the hash of the declaration file the compiler would emit for it, with that
 // emit's errors, as TypeScript's builder computes a file's shape; computed while old and its
-// checker are at hand, for the changed files alone. It is the builder's last signature of the file
+// checker are at hand, for the changed files (and below, the importers a change of shape
+// reaches). It is the builder's last signature of the file
 // (a builder made with no last state, as after a cold check, stores a file's text hash instead,
 // so its first edit would look like a change of shape and its importers' importers would all be
 // checked again: 3,032 of typeorm's 3,587 files for one statement in a function's body), and the
@@ -472,23 +473,52 @@ function program(c, cwd, configPath) {
 // builder and the pass do as they did.
 function noteShapes(ts, proj, old, next, host) {
   const bs = ts.BuilderState;
-  const infos = proj.builder.state && proj.builder.state.fileInfos;
+  const state = proj.builder.state;
+  const infos = state && state.fileInfos;
   if (!bs || typeof bs.computeDtsSignature !== 'function' || !(infos instanceof Map)) return;
-  proj.shapes = proj.shapes || new Map();
-  for (const sf of old.getSourceFiles()) {
-    if (sf.isDeclarationFile || next.getSourceFileByPath(sf.resolvedPath) === sf) continue;
-    if (old.isSourceFileFromExternalLibrary(sf) || old.isSourceFileDefaultLibrary(sf)) continue;
+  const sigOf = (program, sf) => {
     let sig;
     try {
-      bs.computeDtsSignature(old, sf, undefined, host, (s) => {
+      bs.computeDtsSignature(program, sf, undefined, host, (s) => {
         sig = s;
       });
     } catch {
       sig = undefined;
     }
+    return sig;
+  };
+  const importers = (p) => (state.referencedMap && typeof bs.getReferencedByPaths === 'function' ? bs.getReferencedByPaths(state, p) : []);
+  proj.shapes = proj.shapes || new Map();
+  const seen = new Set();
+  const queue = [];
+  for (const sf of old.getSourceFiles()) {
+    if (sf.isDeclarationFile || next.getSourceFileByPath(sf.resolvedPath) === sf) continue;
+    if (old.isSourceFileFromExternalLibrary(sf) || old.isSourceFileDefaultLibrary(sf)) continue;
+    seen.add(sf.resolvedPath);
+    const sig = sigOf(old, sf);
     const info = infos.get(sf.resolvedPath);
     if (info && sig !== undefined) info.signature = sig;
     if (!proj.shapes.has(fileKey(sf))) proj.shapes.set(fileKey(sf), sig);
+    const now = next.getSourceFileByPath(sf.resolvedPath);
+    if (sig !== undefined && now && sigOf(next, now) !== sig) queue.push(...importers(sf.resolvedPath));
+  }
+  // The builder follows a change of shape through the importers whose own declaration signature
+  // changed, comparing each with the signature it keeps; after a cold check that is the file's
+  // version, which every computed signature differs from, so the first change of shape would reach
+  // every file importing it at any depth. The importers it will compare start from their signature
+  // in the program before, as far as the change reaches.
+  while (queue.length > 0) {
+    const p = queue.pop();
+    if (seen.has(p)) continue;
+    seen.add(p);
+    const info = infos.get(p);
+    const was = old.getSourceFileByPath(p);
+    const now = next.getSourceFileByPath(p);
+    if (!info || !was || !now || was.isDeclarationFile) continue;
+    const sig = info.signature !== undefined && info.signature !== info.version ? info.signature : sigOf(old, was);
+    if (sig === undefined) continue;
+    info.signature = sig;
+    if (sigOf(next, now) !== sig) queue.push(...importers(p));
   }
 }
 
