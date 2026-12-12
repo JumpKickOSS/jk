@@ -530,7 +530,7 @@ func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.Toolch
 		pins = l.Toolchains
 	}
 	in := activationInput{home: p.cfg.Home, tools: p.tools, pins: pins, hints: jobHints(ctx),
-		climb: workspace.ClimbNames(p.claims)}
+		climb: workspace.ClimbNames(p.claims), packDirs: p.cfg.Packs}
 	env, notes := computeAndCacheActivation(ctx, in, w, dir)
 	return env, notes, nil
 }

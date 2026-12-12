@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -110,6 +111,70 @@ func TestCachedActivationNestedWorkspace(t *testing.T) {
 	}
 	if _, err := os.Stat(activationCachePath(jkHome, inner)); !os.IsNotExist(err) {
 		t.Fatalf("inner's stale cache file is still there: %v", err)
+	}
+}
+
+// Each change the computation would see makes the cache miss; with nothing changed it hits.
+func TestCachedActivationStaleness(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, root, jkHome string)
+	}{
+		{"nothing", nil},
+		{"an install unpacked into a discovered directory", func(t *testing.T, root, _ string) {
+			makeRtHome(t, filepath.Join(root, "homes"), "rt-25b", "25.0.9")
+		}},
+		{"a member added by a glob", func(t *testing.T, root, _ string) {
+			writeFiles(t, "", map[string]string{filepath.Join(root, "ws", "mods", "c", "jk.toml"): "name = \"c\"\n[toy]\nversion = \"21\"\n"})
+		}},
+		{"a pack installed", func(t *testing.T, _, jkHome string) {
+			if err := os.MkdirAll(filepath.Join(jkHome, "packs", "other"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another jk wrote it", func(t *testing.T, root, jkHome string) {
+			p := activationCachePath(jkHome, filepath.Join(root, "ws"))
+			var c ActivationCache
+			b, _ := os.ReadFile(p)
+			if err := json.Unmarshal(b, &c); err != nil {
+				t.Fatal(err)
+			}
+			c.Binary.ModUnix++
+			b, _ = json.Marshal(c)
+			if err := os.WriteFile(p, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"jk installed a toolchain", func(t *testing.T, _, jkHome string) {
+			BumpActivationEpoch(jkHome)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			jkHome, homes := filepath.Join(root, "jkhome"), filepath.Join(root, "homes")
+			makeRtHome(t, homes, "rt-21", "21.0.1")
+			makeRtHome(t, homes, "rt-25", "25.0.1")
+			ws := filepath.Join(root, "ws")
+			writeFiles(t, "", map[string]string{
+				filepath.Join(ws, "jk.toml"):                 "name = \"ws\"\n[workspace]\nmembers = [\"mods/*\"]\n",
+				filepath.Join(ws, "mods", "a", "jk.toml"):    "name = \"a\"\n[toy]\nversion = \"25\"\n",
+				filepath.Join(ws, "mods", "b", "jk.toml"):    "name = \"b\"\n[toy]\nversion = \"21\"\n",
+				filepath.Join(jkHome, "packs", ".keep"):      "",
+				filepath.Join(ws, "mods", "a", "src", "x.t"): "",
+			})
+			environ := []string{"HOME=" + root, "USERPROFILE=" + root}
+			if got, _ := OfflineActivation(context.Background(), jkHome, ws, environ, []InProcessPack{toyActivationPack(homes)}); got == nil {
+				t.Fatal("no activation")
+			}
+			if tc.change != nil {
+				tc.change(t, root, jkHome)
+			}
+			for _, dir := range []string{ws, filepath.Join(ws, "mods", "a", "src")} {
+				if _, ok := ReadCachedActivation(jkHome, dir); ok != (tc.change == nil) {
+					t.Errorf("%s: cache hit %v, want %v", dir, ok, tc.change == nil)
+				}
+			}
+		})
 	}
 }
 

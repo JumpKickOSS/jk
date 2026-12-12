@@ -622,7 +622,8 @@ func TestHookEnvReadsCacheWithoutDaemon(t *testing.T) {
 	sum := sha256.Sum256([]byte(realWS))
 	cacheFile := filepath.Join(h.c.homeDir, "activation", hex.EncodeToString(sum[:12])+".json")
 	cache := pipeline.ActivationCache{
-		Root: realWS,
+		Root:   realWS,
+		Binary: pipeline.ExecutableStamp(),
 		Stamps: []pipeline.ActivationStamp{{
 			Path:    manifest,
 			Size:    fi.Size(),

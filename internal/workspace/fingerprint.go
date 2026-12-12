@@ -126,6 +126,19 @@ func stampFile(p string) (fpEntry, error) {
 	return e, nil
 }
 
+// Paths is what f stamps: the files (each manifest read or looked for, the lock) and the
+// directories listed.
+func (f *Fingerprint) Paths() (files, dirs []string) {
+	for _, e := range f.entries {
+		if e.dir {
+			dirs = append(dirs, e.path)
+		} else {
+			files = append(files, e.path)
+		}
+	}
+	return files, dirs
+}
+
 // String is a digest of the stamped state: equal strings mean an equal shape. A directory's stamp
 // is part of it, so a touched directory gives a new string though Changed may say false.
 func (f *Fingerprint) String() string { return f.sum }

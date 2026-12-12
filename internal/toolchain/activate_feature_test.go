@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"jumpkick.build/jk/protocol"
@@ -137,5 +138,36 @@ func TestFeatureAndSupplementActivation(t *testing.T) {
 	supOwn, supOwnHomes := s2.SupplementActivation(ctx, instNative21, "21", nil)
 	if len(supOwn.Set) != 0 || len(supOwnHomes) != 0 {
 		t.Fatalf("expected empty supplement when selected already has feature: %+v %v", supOwn, supOwnHomes)
+	}
+}
+
+func TestDiscoveryDirs(t *testing.T) {
+	home := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		dirs []string
+		env  map[string]string
+		want []string
+	}{
+		{"a trailing wildcard", []string{"~/.rts/*"}, nil, []string{filepath.Join(home, ".rts")}},
+		{"a wildcard inside a name", []string{"/opt/rt/openrt*/libexec/rt"}, nil, []string{filepath.FromSlash("/opt/rt")}},
+		{"no wildcard", []string{"/usr/local/rt"}, nil, []string{filepath.FromSlash("/usr/local/rt")}},
+		{"a variable", []string{"$RT_DIR/candidates/*"}, map[string]string{"RT_DIR": "/sdk"}, []string{filepath.FromSlash("/sdk/candidates")}},
+		{"one directory once", []string{"~/.rts/*", "~/.rts/*/x"}, nil, []string{filepath.Join(home, ".rts")}},
+		{"discovery off", []string{"~/.rts/*"}, map[string]string{DiscoverEnv: "off"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := New(Config{Root: filepath.Join(t.TempDir(), "tc"), HomeDir: home, Getenv: func(k string) string { return tc.env[k] }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Register(Descriptor(protocol.ToolchainKindDecl{Kind: "rt", Discover: protocol.ToolchainDiscovery{Dirs: tc.dirs},
+				Inspect: protocol.ToolchainInspection{Markers: []string{"bin/rt"}}})); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.DiscoveryDirs("rt"); !slices.Equal(got, tc.want) {
+				t.Fatalf("DiscoveryDirs = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

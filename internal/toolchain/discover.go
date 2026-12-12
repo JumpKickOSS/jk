@@ -268,6 +268,27 @@ func within(root, p string) bool {
 }
 
 // expand resolves "~" and environment references in a pattern.
+// DiscoveryDirs is the directories whose entries discovery of kind lists: each directory pattern
+// up to its first wildcard, expanded. An install unpacked into one, or removed from it, moves that
+// directory's modification time. None when discovery is off.
+func (s *Service) DiscoveryDirs(kind string) []string {
+	d, err := s.descriptor(kind)
+	if err != nil || strings.EqualFold(strings.TrimSpace(s.getenv(DiscoverEnv)), "off") {
+		return nil
+	}
+	var out []string
+	for _, pat := range d.Discover.Dirs {
+		dir := s.expand(pat)
+		if i := strings.IndexAny(dir, "*?["); i >= 0 {
+			dir = filepath.Dir(dir[:i+1])
+		}
+		if !slices.Contains(out, dir) {
+			out = append(out, dir)
+		}
+	}
+	return out
+}
+
 func (s *Service) expand(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		p = s.homeDir + p[1:]
