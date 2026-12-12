@@ -476,8 +476,15 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   answers a file from its last pass while it and every file whose declarations it names are the
   same source files the builder program kept (a file read again is a new one), so a body edit
   reads the edited file and the files naming it again. A changed script or a module declaring
-  globals, or other options, reads everything again (`TestTSHostFactsReuse`). Not built: the
-  core asking for the changed files alone.
+  globals, or other options, reads everything again (`TestTSHostFactsReuse`). A pass after the
+  build's check, with nothing changed since, reads the check's own program and checker, not a new
+  one's; a file's errors are the builder's (`TestTSHostFactsKeepTheChecksProgram`,
+  `TestTSHostFactsErrorsAreTheChecks`). The call names the digests of the fragments jkd holds
+  still current (`Held`); the host answers each of its fragments that is byte for byte one of
+  them by the digest (`Same`), so an edit's answer carries the files it read again
+  (`TestTSHostFactsByDigest`, `TestExactTierByDigest`). Two seconds idle, the host runs one
+  compacting collection, giving back the pages its peak took. Not built: the core asking for the
+  changed files alone.
 - *The skipped directory.* `node_modules` is named in the pack's `graph.skipDirs`: no member's own
   sources are there.
 

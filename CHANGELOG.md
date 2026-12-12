@@ -50,10 +50,19 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the compiler the build type-checks with, and nothing is downloaded. A cold pass over nest's 1,201
   files takes 4.1 s on its 7.0.2, against 5.0–5.7 s on TypeScript 6.0.3 (`docs/design/typescript.md`,
   section 8). A TypeScript 7 that exports no API stays syntactic, with a warning saying so.
+- **Two typeorm files' exact TypeScript facts were marked partial** by 46 errors tsc does not
+  report: binding a JSDoc link the check never resolves made the compiler record one. A file's
+  errors are now the check's.
 
 **Known gaps.**
 - **TypeScript 7.0's API is marked unstable.** A 7.x release that changes it can fail a member's
   exact pass with the host's error until jk follows; the member then answers at the syntactic tier.
+- **The first exact TypeScript answer on a large project is still slower than tsserver's.** On
+  typeorm (3,294 files, its own TypeScript 6.0.3) it takes 5.8 s (12.2 s in 0.72.0) and the
+  TypeScript host holds 1.0 GiB after it and 0.63 GiB at rest (1.3-1.5 GiB in 0.72.0), against
+  tsserver's 2.4 s to its first references and 690 MiB. After an edit the build takes 5.1 s (most of
+  it the type-check) and the exact answer after it 0.79 s (2.3 s), where tsserver's warm answer
+  takes milliseconds (`e2e/BENCH.md`).
 
 ## 0.72.0
 

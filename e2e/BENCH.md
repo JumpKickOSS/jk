@@ -11520,3 +11520,87 @@ differs as well in 60 references and 3 declarations of nest's and reports 185 er
 Before this branch a 7.0 project had no exact pass at all (0.72.0: syntactic, with a warning).
 Not measured: the end-to-end answer through jkd on these projects (the e2e tests hold it on the
 seed's fixture), typeorm, macOS.
+
+## Branch `tk-ts-first-answer`: the first exact TypeScript answer on typeorm, profiled and cut (2026-12-12, JK-58YSK)
+
+`TestNodeTSGraphBench` as in "Branch `tk-ts-exact`" (the same typeorm and ky setups, Node 24.15.0),
+on the workstation under `jkd-heavy.lock`, one round a run, every run started at a 1-minute load
+under 2 (0.60-1.93), every build, answer and rename checked (`PASS`). Three arms, alternated with
+the order rotated each round: base (ad690671, 0.72.0's tree), the five slices (8db74211) and the
+tip (ef36e5b3, the five and answers by digest); tsserver ran in every round of every arm. Figures
+are min / median / max of three.
+
+**Losses first.**
+- **ky's warm build after a body edit is slower:** 0.190 / 0.192 / 0.195 s on base, 0.245 / 0.245 /
+  0.250 s on the tip (three rounds in one run each). The host's driver (below) puts it in the warm
+  check, 129-143 ms against 159-197 ms: the check now starts from a program whose checker the
+  pass also used (slice 1), and after the idle collection (slice 3) about 25 ms more. Each edit's
+  build and answer together still take less: 0.44 s on base, 0.40 s on the tip. On typeorm the warm
+  build reads 5.04-5.14 s on base and 5.10-5.18 s on the tip, inside the noise of one run each.
+- **No target is met against tsserver itself:** its first references on typeorm take 2.40-2.47 s
+  and 688-689 MiB, its warm answer 5 ms.
+
+| typeorm | base (0.72.0) | five slices | tip |
+|---|---|---|---|
+| jk: first exact answer, no graph on disk | 12.18 / 12.19 / 12.27 s | 5.70 / 5.71 / 5.75 s | 5.76 / 5.77 / 5.78 s |
+| jk: exact answer after a body edit's build | 2.29 / 2.29 / 2.29 s | 1.14 / 1.15 / 1.16 s | 0.786 / 0.787 / 0.795 s |
+| jk: host resident after the facts | 1,467-1,508 MiB | 1,005-1,006 MiB | 1,003-1,005 MiB |
+| jk: host resident at rest, 20-40 s after the round | 1,303-1,368 MiB | 623-627 MiB | 624-635 MiB |
+| jk: host peak | 1,496-1,556 MiB | 1,331-1,344 MiB | 1,339-1,382 MiB |
+| jk: cold `jk build` / warm after a body edit | 5.94-6.01 / 5.04-5.14 s | 5.93-6.04 / 5.06-5.15 s | 5.90-5.93 / 5.10-5.18 s |
+| jk: rename, proven (each way) | 3.61-3.62 / 7.80-7.82 s | 2.70-2.72 / 5.94-6.01 s | 2.40-2.44 / 5.58-5.76 s |
+| jkd: peak / over 200 MiB / idle | 268-279 MiB / 4-5 s / 132-134 MiB | 265-268 / 4 / 134-135 | 247-268 / 1-3 / 134-141 |
+| tsserver: first references / resident | 2.42-2.47 s / 689 MiB | 2.41-2.44 s / 688-689 MiB | 2.40-2.44 s / 688-689 MiB |
+
+| ky | base | tip |
+|---|---|---|
+| jk: first exact answer, no graph on disk / new daemon on it | 0.530 s / 0.390-0.397 s | 0.358 s / 0.220-0.226 s |
+| jk: exact answer after a body edit's build | 0.244 / 0.251 / 0.252 s | 0.147 / 0.151 / 0.155 s |
+| jk: host resident after the facts / at rest | 377-383 / 395-401 MiB | 234-241 / 241-246 MiB |
+| jk: rename, proven (6) | 0.296 / 0.412 / 0.443 s | 0.309 / 0.362 / 0.380 s |
+| tsserver: first references / resident | 0.633-0.648 s / 323-331 MiB | 0.635-0.649 s / 328-333 MiB |
+
+**Where the 12.2 s went** (a driver speaking the worker contract to the host, `process.memoryUsage()`
+by phase, and jkd's CPU profile): the build's check leaves a program; the first pass made a new
+program from it, nothing changed, and that program's fresh checker resolved every type again, so
+the host's pass took 7.6 s of which about 6 s was a second check. jkd's share was the syntactic
+index on a new daemon (2.5 s, 1.5 s of it linking), the answer's transfer and decoding (0.5-0.7 s
+decoding one fragment at a time) and its apply (1.15 s, 0.4 s of it storing 3,294 blobs one at a
+time). At rest the host held the program and checker, the fragments as objects (90 MiB) and the
+pages its peak took, which V8 keeps.
+
+**The cuts, each kept on these figures:**
+1. A pass, or a check, keeps the last program when nothing changed (the same source files, roots,
+   options and references): the pass after the build reads the check's checker. The host's first
+   pass: 7.6 s to 1.8 s. A file's errors now come from the builder and are read before its names
+   are bound, which also removes 46 errors on JSDoc links (`{@link Long.compare}` naming an instance
+   method) that tsc does not report and that marked two files' facts partial; the canonical
+   fragments are otherwise identical (below).
+2. Each fragment is kept as its JSON text and the answer written in pieces: the host's heap after
+   the first pass 655 against 702 MiB, each pass 0.1-0.15 s shorter.
+3. One last-resort collection 2 s after the host goes idle (V8 compacts and gives back the free
+   pages): at rest 624-635 MiB against 1,303-1,368. Tried and dropped: a plain major collection
+   (ky's warm check 10-15 ms shorter, but it gives nothing back: 331 against 228 MiB on ky,
+   1.0-1.24 GiB against 0.79-0.82 on typeorm).
+4. The walk tells a declaration by one switch on the node's kind.
+5. jkd decodes an answer's fragments and stores their blobs on every core: take 0.52 s to 0.11-0.12 s.
+6. A pass answers by digest the fragments jkd already holds (`ExtractParams.Held`,
+   `ExtractResult.Same`): after a body edit 3,255-3,281 of 3,294 fragments go as a digest, not
+   32 MiB of text; the exact answer after the build 1.15 s to 0.79 s.
+
+**Where the time and memory go now.** The tip's first exact answer (5.8 s) is the syntactic index
+on the new daemon (2.5 s: 1.5 s linking 3,315 files' fragments) and then the exact pass (3.2-3.3 s:
+the host's walk 1.8 s, the reply's transfer and reading 0.35 s, decoding 0.11 s, apply 0.95-0.99 s,
+most of it linking and storing). After a body edit (0.79 s) the host's pass is 0.62-0.63 s (the
+237 files that name the edited one, walked again) and jkd's apply 0.07 s. The host at rest is its
+program and checker (the 3,587 files' syntax trees and the types the check and the walk
+resolved) and the fragments' texts (32 MiB). What is left above tsserver's 2.4 s is the index link
+and the exact apply, both serial in jkd, and the walk over every file: tsserver answers one
+question from its program; jk answers every question from the graph.
+
+**Correctness.** The host driven alone, base against tip, the check then a pass, and a body edit's
+check then a pass: the fragments of all 3,294 typeorm files compare equal once symbol indexes are
+replaced by their texts and facts sorted (15 files differ in raw bytes, by the order the checker
+met their symbols), the diagnostics 46 against 0 (the JSDoc-link errors above); ky's 31 files
+equal. `jk code usages OrmUtils.mergeDeep` on a private home finds 58 sites, all bound, with each
+binary (12.18 s against 5.83 s). The rounds' renames were proven by the host's check each time.
