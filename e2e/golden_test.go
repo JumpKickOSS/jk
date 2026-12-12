@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Golden tests of what jk prints for a person, through the real jk and jkd (AGENTS.md, "Output:
@@ -480,7 +482,7 @@ func goldenAgents(t *testing.T, e *env) {
 	g.check()
 	_, recs := jsonlRecords(t, e, dir, 0, "agents")
 	a := oneRecord(t, recs, "agents")
-	if wired := fmt.Sprint(a["wired"]); a["root"] != dir || !strings.Contains(wired, "claude") || !strings.Contains(wired, "codex") ||
+	if wired := fmt.Sprint(a["wired"]); a["root"] != osfile.RealPath(dir) || !strings.Contains(wired, "claude") || !strings.Contains(wired, "codex") ||
 		!strings.Contains(fmt.Sprint(a["notes"]), "Agents ignore AGENTS.md") {
 		t.Errorf("agents: %v", a)
 	}
@@ -501,7 +503,10 @@ func goldenWorkspaceWarning(t *testing.T, e *env) {
 	if d := jobj(oneRecord(t, recs, "diagnostic")["diagnostic"]); d["code"] != "core:unclaimed" || d["severity"] != "warning" || !strings.Contains(fmt.Sprint(d["message"]), "member docs: no pack claims it") {
 		t.Errorf("the unclaimed member's diagnostic: %v", d)
 	}
-	if o := jobj(oneRecord(t, recs, "job-finished")["outcome"]); o["status"] != "succeeded" || o["resultsPath"] != filepath.Join(ws, "target", "jk-results.md") {
+	// Every path a record carries is real (jkd names a workspace and its home by their real
+	// paths), however the test's temporary directory and home are spelled.
+	if o := jobj(oneRecord(t, recs, "job-finished")["outcome"]); o["status"] != "succeeded" || o["resultsPath"] != osfile.RealPath(filepath.Join(ws, "target", "jk-results.md")) ||
+		!strings.HasPrefix(fmt.Sprint(o["detailsPath"]), filepath.Join(osfile.RealPath(e.home), "journal")+string(filepath.Separator)) {
 		t.Errorf("job-finished: %v", o)
 	}
 }

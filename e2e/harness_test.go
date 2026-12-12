@@ -633,7 +633,13 @@ func (e *env) run(dir string, extra []string, name string, args ...string) resul
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(append([]string{}, e.vars...), extra...)
+	cmd.Env = append([]string{}, e.vars...)
+	if abs, err := filepath.Abs(dir); err == nil && dir != "" {
+		// As a shell (and os/exec with its own environment) gives it: jk's working directory is
+		// spelled as the test spelled dir, through any link on the way, not by its real path.
+		cmd.Env = append(cmd.Env, "PWD="+abs)
+	}
+	cmd.Env = append(cmd.Env, extra...)
 	cmd.SysProcAttr = e.attr
 	if err := e.checkEnv(cmd.Env); err != nil {
 		e.t.Fatalf("%s %v: %v", name, args, err)
