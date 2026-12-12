@@ -2,12 +2,14 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -595,63 +597,101 @@ if set -q JK_TEST_VAR; echo "after_clear=$JK_TEST_VAR"; else; echo "after_clear=
 	})
 }
 
+// A prompt is answered from the workspace's cache without a daemon: what it activates, and
+// nothing when the shell already has it (the hook's own values are no hint that the cache was
+// computed for another environment).
 func TestHookEnvReadsCacheWithoutDaemon(t *testing.T) {
 	root := t.TempDir()
 	ws := filepath.Join(root, "ws")
 	toolHome := filepath.Join(root, "tool")
 	toolBin := filepath.Join(toolHome, "bin")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(toolBin, 0o755); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{ws, toolBin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	manifest := filepath.Join(ws, "jk.toml")
-	if err := os.WriteFile(manifest, []byte("[project]\nname = \"demo\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte("name = \"demo\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
+	active := protocol.ToolchainEnv{Path: []string{toolBin}, Set: map[string]string{"RT_HOME": toolHome}}
+	keyOf := func(e protocol.ToolchainEnv) string {
+		b, _ := json.Marshal(e)
+		return base64.RawURLEncoding.EncodeToString(b)
+	}
+	applied := envDiff{Prev: map[string]*string{"RT_HOME": nil}, Path: []string{toolBin}, Key: keyOf(active)}.encode()
+	for _, tc := range []struct {
+		name    string
+		env     protocol.ToolchainEnv
+		environ []string
+		want    string // "" for no output
+	}{
+		{"activates", active, []string{"PATH=/usr/bin"}, "export RT_HOME='" + toolHome + "'"},
+		{"already active", active, []string{"PATH=" + toolBin + ":/usr/bin", "RT_HOME=" + toolHome, diffVar + "=" + applied}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			h.c.getwd = func() (string, error) { return ws, nil }
+			h.c.environ = func() []string { return tc.environ }
+			realWS := osfile.RealPath(ws)
+			sum := sha256.Sum256([]byte(realWS))
+			cacheFile := filepath.Join(h.c.homeDir, "activation", hex.EncodeToString(sum[:12])+".json")
+			cache := pipeline.ActivationCache{
+				Root:    realWS,
+				Binary:  pipeline.ExecutableStamp(),
+				Stamps:  []pipeline.ActivationStamp{{Path: manifest, Size: fi.Size(), ModUnix: fi.ModTime().UnixNano()}},
+				Hints:   map[string]string{"RT_HOME": ""},
+				Default: pipeline.ActivationEntry{Env: tc.env, Homes: []string{toolHome}},
+			}
+			data, err := json.Marshal(cache)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := transport.WriteOwnerOnly(cacheFile, data); err != nil {
+				t.Fatal(err)
+			}
+			if code := h.run("hook-env", "-s", "bash"); code != 0 {
+				t.Fatalf("hook-env exit %d: %s", code, h.err.String())
+			}
+			if h.d.dials != 0 {
+				t.Fatalf("hook-env dialled the daemon (%d dials) despite a fresh cache", h.d.dials)
+			}
+			out := h.out.String()
+			if (tc.want == "") != (out == "") || !strings.Contains(out, tc.want) {
+				t.Fatalf("hook-env printed:\n%s\nwant %q", out, tc.want)
+			}
+		})
+	}
+}
 
-	h := newHarness(t, nil)
-	h.c.getwd = func() (string, error) { return ws, nil }
-	h.c.environ = func() []string { return []string{"PATH=/usr/bin"} }
-	realWS := osfile.RealPath(ws)
-	sum := sha256.Sum256([]byte(realWS))
-	cacheFile := filepath.Join(h.c.homeDir, "activation", hex.EncodeToString(sum[:12])+".json")
-	cache := pipeline.ActivationCache{
-		Root:   realWS,
-		Binary: pipeline.ExecutableStamp(),
-		Stamps: []pipeline.ActivationStamp{{
-			Path:    manifest,
-			Size:    fi.Size(),
-			ModUnix: fi.ModTime().UnixNano(),
-		}},
-		Default: pipeline.ActivationEntry{
-			Env: protocol.ToolchainEnv{
-				Path: []string{toolBin},
-				Set:  map[string]string{"RT_HOME": toolHome},
-			},
-			Homes: []string{toolHome},
-		},
-	}
-	data, err := json.Marshal(cache)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := transport.WriteOwnerOnly(cacheFile, data); err != nil {
-		t.Fatal(err)
-	}
-
-	if code := h.run("hook-env", "-s", "bash"); code != 0 {
-		t.Fatalf("hook-env exit %d: %s", code, h.err.String())
-	}
-	if h.d.dials != 0 {
-		t.Fatalf("hook-env dialled the daemon (%d dials) despite a fresh cache", h.d.dials)
-	}
-	if !strings.Contains(h.out.String(), "export RT_HOME='"+toolHome+"'") {
-		t.Fatalf("expected RT_HOME from cache, got:\n%s", h.out.String())
+func TestBaseEnviron(t *testing.T) {
+	java := "/old/jdk"
+	for _, tc := range []struct {
+		name    string
+		environ []string
+		diff    envDiff
+		windows bool
+		want    []string
+	}{
+		{"no diff", []string{"A=1", "PATH=/usr/bin"}, envDiff{}, false, []string{"A=1", "PATH=/usr/bin"}},
+		{"set by the hook, unset before", []string{"JAVA_HOME=/jdk", "PATH=/jdk/bin:/usr/bin", diffVar + "=x"},
+			envDiff{Prev: map[string]*string{"JAVA_HOME": nil}, Path: []string{"/jdk/bin"}}, false, []string{"PATH=/usr/bin"}},
+		{"set by the hook over the shell's", []string{"JAVA_HOME=/jdk", "PATH=/jdk/bin:/usr/bin"},
+			envDiff{Prev: map[string]*string{"JAVA_HOME": &java}, Path: []string{"/jdk/bin"}}, false, []string{"PATH=/usr/bin", "JAVA_HOME=/old/jdk"}},
+		{"Windows names in any case", []string{"java_home=/jdk", "Path=/jdk/bin"},
+			envDiff{Prev: map[string]*string{"JAVA_HOME": nil}, Path: []string{"/jdk/bin"}}, true, []string{"Path="}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.windows && os.PathListSeparator != ':' {
+				t.Skip("the case's PATH uses ':'")
+			}
+			if got := baseEnviron(tc.environ, tc.diff, tc.windows); !slices.Equal(got, tc.want) {
+				t.Fatalf("baseEnviron = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

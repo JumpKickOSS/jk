@@ -27,12 +27,15 @@ import (
 // jk hook-env to answer a prompt without a daemon or the packs' descriptors. It answers while
 // everything the computation read is as it was: the epoch (bumped when jk installs or removes a
 // toolchain), the jk executable that wrote it, the workspace's files and listed directories, the
-// directories toolchain discovery and the packs are found in, the marker files on the way up from the directory asked about, and every toolchain home it names.
+// directories toolchain discovery and the packs are found in, the asker's home variables, the
+// marker files on the way up from the directory asked about, and every toolchain home it names.
 type ActivationCache struct {
 	Root   string            `json:"root"`
 	Epoch  int64             `json:"epoch"`
 	Binary ActivationStamp   `json:"binary"`
 	Stamps []ActivationStamp `json:"stamps,omitempty"`
+	// Hints are the asker's values of the variables toolchain discovery reads ("" when unset).
+	Hints map[string]string `json:"hints,omitempty"`
 	// Climb is the names a workspace's search looks for in each directory (workspace.ClimbNames).
 	Climb []string `json:"climb,omitempty"`
 	// Seen is every file of those names found above a directory this workspace answered for:
@@ -101,17 +104,17 @@ var selfStamp = sync.OnceValue(func() ActivationStamp {
 	return stampOf(exe)
 })
 
-// ReadCachedActivation is the cached activation for dir under home, without a daemon or the packs'
-// descriptors: the nearest cache file at or above dir, when it is still valid (ActivationCache) for
-// dir.
-func ReadCachedActivation(home, dir string) (*protocol.ToolchainEnv, bool) {
+// ReadCachedActivation is the cached activation for dir under home, for an asker whose environment
+// is environ, without a daemon or the packs' descriptors: the nearest cache file at or above dir,
+// when it is still valid (ActivationCache) for dir.
+func ReadCachedActivation(home, dir string, environ []string) (*protocol.ToolchainEnv, bool) {
 	if home == "" || dir == "" {
 		return nil, false
 	}
 	realDir := osfile.RealPath(dir)
 	for d := realDir; ; {
 		if c, ok := readActivationCache(home, d); ok {
-			if !c.valid(home) || !c.seenAll(realDir) {
+			if !c.valid(home, envLookupFunc(environ)) || !c.seenAll(realDir) {
 				return nil, false
 			}
 			entry := pickCachedEntry(c, realDir)
@@ -142,9 +145,18 @@ func readActivationCache(home, root string) (*ActivationCache, bool) {
 	return &c, true
 }
 
-// valid reports whether nothing c was computed from has moved.
-func (c *ActivationCache) valid(home string) bool {
-	return c.Epoch == ReadActivationEpoch(home) && c.Binary == selfStamp() && stampsValid(c.Stamps)
+// valid reports whether nothing c was computed from has moved, for an asker whose environment
+// lookup gives.
+func (c *ActivationCache) valid(home string, lookup func(string) (string, bool)) bool {
+	if c.Epoch != ReadActivationEpoch(home) || c.Binary != selfStamp() {
+		return false
+	}
+	for k, v := range c.Hints {
+		if got, _ := lookup(k); got != v {
+			return false
+		}
+	}
+	return stampsValid(c.Stamps)
 }
 
 // seenAll reports whether every file of the climb's names above dir (to the file system's root)
@@ -383,10 +395,16 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 	realDir := osfile.RealPath(dir)
 	here := w.MemberAt(realDir)
 	var kinds []string
+	hintVals := map[string]string{}
 	for _, m := range allMembers {
 		for _, t := range m.Toolchains {
-			if _, ok := tools.Descriptor(t.Kind); ok && !slices.Contains(kinds, t.Kind) {
-				kinds = append(kinds, t.Kind)
+			d, ok := tools.Descriptor(t.Kind)
+			if !ok || slices.Contains(kinds, t.Kind) {
+				continue
+			}
+			kinds = append(kinds, t.Kind)
+			for _, v := range d.Discover.Env {
+				hintVals[v] = hints.Get(v)
 			}
 		}
 	}
@@ -395,6 +413,7 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 		Epoch:   ReadActivationEpoch(in.home),
 		Binary:  selfStamp(),
 		Stamps:  activationStamps(w, tools, kinds, in.packDirs),
+		Hints:   hintVals,
 		Climb:   in.climb,
 		Seen:    climbSeen(realDir, in.climb, allMembers),
 		Members: map[string]ActivationEntry{},
@@ -423,7 +442,7 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 // of it moved (another directory of the same workspace was asked about), and removes the cache of
 // any directory between dir and the root: it is no workspace now, and would shadow this one.
 func writeActivationCache(home string, c *ActivationCache, dir string) {
-	if old, ok := readActivationCache(home, c.Root); ok && old.valid(home) &&
+	if old, ok := readActivationCache(home, c.Root); ok && old.valid(home, func(k string) (string, bool) { v, ok := c.Hints[k]; return v, ok }) &&
 		slices.Equal(old.Climb, c.Climb) && slices.Equal(old.Stamps, c.Stamps) {
 		have := map[string]bool{}
 		for _, s := range c.Seen {

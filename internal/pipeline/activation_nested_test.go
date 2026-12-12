@@ -68,30 +68,30 @@ func TestCachedActivationNestedWorkspace(t *testing.T) {
 	if got, _ := OfflineActivation(ctx, jkHome, outer, environ, toy); rtOf(got) != rt25 {
 		t.Fatalf("outer: RT_HOME %s, want %s", rtOf(got), rt25)
 	}
-	if got, ok := ReadCachedActivation(jkHome, filepath.Join(outer, "src")); !ok || rtOf(got) != rt25 {
+	if got, ok := ReadCachedActivation(jkHome, filepath.Join(outer, "src"), environ); !ok || rtOf(got) != rt25 {
 		t.Fatalf("outer/src from the outer cache: %s %v, want %s", rtOf(got), ok, rt25)
 	}
 	// inner has no cache yet: the outer one must not answer for it.
-	if got, ok := ReadCachedActivation(jkHome, inner); ok {
+	if got, ok := ReadCachedActivation(jkHome, inner, environ); ok {
 		t.Fatalf("inner answered from the outer cache: %s", rtOf(got))
 	}
 	if got, _ := OfflineActivation(ctx, jkHome, inner, environ, toy); rtOf(got) != rt21 {
 		t.Fatalf("inner: RT_HOME %s, want %s", rtOf(got), rt21)
 	}
-	if got, ok := ReadCachedActivation(jkHome, inner); !ok || rtOf(got) != rt21 {
+	if got, ok := ReadCachedActivation(jkHome, inner, environ); !ok || rtOf(got) != rt21 {
 		t.Fatalf("inner from its cache: %s %v, want %s", rtOf(got), ok, rt21)
 	}
-	if got, ok := ReadCachedActivation(jkHome, outer); !ok || rtOf(got) != rt25 {
+	if got, ok := ReadCachedActivation(jkHome, outer, environ); !ok || rtOf(got) != rt25 {
 		t.Fatalf("outer after inner: %s %v, want %s", rtOf(got), ok, rt25)
 	}
 
 	// A directory a pack's marker makes a project: one computation, then its own cache answers.
 	deep := filepath.Join(native, "src")
-	if _, ok := ReadCachedActivation(jkHome, deep); ok {
+	if _, ok := ReadCachedActivation(jkHome, deep, environ); ok {
 		t.Fatal("tools/native/src answered from the outer cache")
 	}
 	OfflineActivation(ctx, jkHome, deep, environ, toy)
-	if _, ok := ReadCachedActivation(jkHome, deep); !ok {
+	if _, ok := ReadCachedActivation(jkHome, deep, environ); !ok {
 		t.Fatal("tools/native/src missed after its computation")
 	}
 
@@ -100,13 +100,13 @@ func TestCachedActivationNestedWorkspace(t *testing.T) {
 	if err := os.Remove(filepath.Join(inner, "jk.toml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadCachedActivation(jkHome, inner); ok {
+	if _, ok := ReadCachedActivation(jkHome, inner, environ); ok {
 		t.Fatal("inner's cache answered after its jk.toml went")
 	}
 	if got, _ := OfflineActivation(ctx, jkHome, inner, environ, toy); rtOf(got) != rt25 {
 		t.Fatalf("inner as part of outer: %s, want %s", rtOf(got), rt25)
 	}
-	if got, ok := ReadCachedActivation(jkHome, inner); !ok || rtOf(got) != rt25 {
+	if got, ok := ReadCachedActivation(jkHome, inner, environ); !ok || rtOf(got) != rt25 {
 		t.Fatalf("inner as part of outer, cached: %s %v, want %s", rtOf(got), ok, rt25)
 	}
 	if _, err := os.Stat(activationCachePath(jkHome, inner)); !os.IsNotExist(err) {
@@ -118,21 +118,27 @@ func TestCachedActivationNestedWorkspace(t *testing.T) {
 func TestCachedActivationStaleness(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		change func(t *testing.T, root, jkHome string)
+		change func(t *testing.T, root, jkHome string) (lookupEnv []string)
 	}{
 		{"nothing", nil},
-		{"an install unpacked into a discovered directory", func(t *testing.T, root, _ string) {
+		{"an install unpacked into a discovered directory", func(t *testing.T, root, _ string) []string {
 			makeRtHome(t, filepath.Join(root, "homes"), "rt-25b", "25.0.9")
+			return nil
 		}},
-		{"a member added by a glob", func(t *testing.T, root, _ string) {
+		{"the asker names another home", func(t *testing.T, root, _ string) []string {
+			return []string{"RT_HOME=" + filepath.Join(root, "homes", "rt-25")}
+		}},
+		{"a member added by a glob", func(t *testing.T, root, _ string) []string {
 			writeFiles(t, "", map[string]string{filepath.Join(root, "ws", "mods", "c", "jk.toml"): "name = \"c\"\n[toy]\nversion = \"21\"\n"})
+			return nil
 		}},
-		{"a pack installed", func(t *testing.T, _, jkHome string) {
+		{"a pack installed", func(t *testing.T, _, jkHome string) []string {
 			if err := os.MkdirAll(filepath.Join(jkHome, "packs", "other"), 0o755); err != nil {
 				t.Fatal(err)
 			}
+			return nil
 		}},
-		{"another jk wrote it", func(t *testing.T, root, jkHome string) {
+		{"another jk wrote it", func(t *testing.T, root, jkHome string) []string {
 			p := activationCachePath(jkHome, filepath.Join(root, "ws"))
 			var c ActivationCache
 			b, _ := os.ReadFile(p)
@@ -144,9 +150,11 @@ func TestCachedActivationStaleness(t *testing.T) {
 			if err := os.WriteFile(p, b, 0o600); err != nil {
 				t.Fatal(err)
 			}
+			return nil
 		}},
-		{"jk installed a toolchain", func(t *testing.T, _, jkHome string) {
+		{"jk installed a toolchain", func(t *testing.T, _, jkHome string) []string {
 			BumpActivationEpoch(jkHome)
+			return nil
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,11 +174,12 @@ func TestCachedActivationStaleness(t *testing.T) {
 			if got, _ := OfflineActivation(context.Background(), jkHome, ws, environ, []InProcessPack{toyActivationPack(homes)}); got == nil {
 				t.Fatal("no activation")
 			}
+			lookup := environ
 			if tc.change != nil {
-				tc.change(t, root, jkHome)
+				lookup = append(append([]string{}, environ...), tc.change(t, root, jkHome)...)
 			}
 			for _, dir := range []string{ws, filepath.Join(ws, "mods", "a", "src")} {
-				if _, ok := ReadCachedActivation(jkHome, dir); ok != (tc.change == nil) {
+				if _, ok := ReadCachedActivation(jkHome, dir, lookup); ok != (tc.change == nil) {
 					t.Errorf("%s: cache hit %v, want %v", dir, ok, tc.change == nil)
 				}
 			}
@@ -200,7 +209,7 @@ func TestCachedActivationKeepsWhatItSaw(t *testing.T) {
 		}
 	}
 	for _, d := range []string{x, y} {
-		if got, ok := ReadCachedActivation(jkHome, d); !ok || got.Set["RT_HOME"] != rt25 {
+		if got, ok := ReadCachedActivation(jkHome, d, environ); !ok || got.Set["RT_HOME"] != rt25 {
 			t.Errorf("%s: cache %+v %v, want a hit with RT_HOME %s", d, got, ok, rt25)
 		}
 	}

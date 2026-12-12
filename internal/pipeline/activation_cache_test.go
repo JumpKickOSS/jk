@@ -104,11 +104,11 @@ func TestOfflineAndCachedActivation(t *testing.T) {
 	}
 
 	// Tier-1 cache hit works for both modA and modB without running offline discovery again.
-	cachedA, ok := ReadCachedActivation(jkHome, modA)
+	cachedA, ok := ReadCachedActivation(jkHome, modA, envVars)
 	if !ok || cachedA.Set["RT_HOME"] != gotA.Set["RT_HOME"] || cachedA.Set["EXTRA_HOME"] != extra25 {
 		t.Fatalf("ReadCachedActivation(modA) = %+v, ok=%v", cachedA, ok)
 	}
-	cachedB, ok := ReadCachedActivation(jkHome, modB)
+	cachedB, ok := ReadCachedActivation(jkHome, modB, envVars)
 	if !ok || cachedB.Set["RT_HOME"] != rt21 || cachedB.Set["EXTRA_HOME"] != extra25 {
 		t.Fatalf("ReadCachedActivation(modB) = %+v, ok=%v (want RT_HOME=%s EXTRA_HOME=%s)", cachedB, ok, rt21, extra25)
 	}
@@ -118,7 +118,7 @@ func TestOfflineAndCachedActivation(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(modA, "jk.toml"), future, future); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadCachedActivation(jkHome, modA); ok {
+	if _, ok := ReadCachedActivation(jkHome, modA, envVars); ok {
 		t.Fatal("expected cache miss after manifest mtime change")
 	}
 
@@ -126,13 +126,13 @@ func TestOfflineAndCachedActivation(t *testing.T) {
 	if got, _ := OfflineActivation(ctx, jkHome, modA, envVars, []InProcessPack{toyPack}); got == nil {
 		t.Fatal("recompute after manifest change returned nil")
 	}
-	if _, ok := ReadCachedActivation(jkHome, modA); !ok {
+	if _, ok := ReadCachedActivation(jkHome, modA, envVars); !ok {
 		t.Fatal("expected cache hit after recompute")
 	}
 	if err := os.WriteFile(filepath.Join(ws, "jk-lock.toml"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadCachedActivation(jkHome, modA); ok {
+	if _, ok := ReadCachedActivation(jkHome, modA, envVars); ok {
 		t.Fatal("expected cache miss after jk-lock.toml created")
 	}
 
@@ -141,7 +141,7 @@ func TestOfflineAndCachedActivation(t *testing.T) {
 		t.Fatal("recompute after lock returned nil")
 	}
 	BumpActivationEpoch(jkHome)
-	if _, ok := ReadCachedActivation(jkHome, modA); ok {
+	if _, ok := ReadCachedActivation(jkHome, modA, envVars); ok {
 		t.Fatal("expected cache miss after BumpActivationEpoch")
 	}
 
@@ -152,7 +152,7 @@ func TestOfflineAndCachedActivation(t *testing.T) {
 	if err := os.RemoveAll(extra25); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadCachedActivation(jkHome, modB); ok {
+	if _, ok := ReadCachedActivation(jkHome, modB, envVars); ok {
 		t.Fatal("expected cache miss after supplemental home removed")
 	}
 
@@ -169,7 +169,7 @@ func TestOfflineAndCachedActivation(t *testing.T) {
 	if err := os.WriteFile(activationCachePath(jkHome, ws), []byte("{corrupt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadCachedActivation(jkHome, modB); ok {
+	if _, ok := ReadCachedActivation(jkHome, modB, envVars); ok {
 		t.Fatal("expected corrupt cache to be ignored")
 	}
 }

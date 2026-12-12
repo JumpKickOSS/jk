@@ -23,9 +23,8 @@ import (
 // A shell's view of a project's toolchains: `jk shell` starts one with them active; `jk activate
 // <shell>` prints the hook that, at every prompt, runs `jk hook-env -s <shell>`, which prints the
 // commands that bring the environment to the project the shell is in (and undo what it did for
-// the last one). Prompt hooks read a per-workspace activation cache under <home>/activation/
-// first (zero IPC), fall back to a running daemon, and otherwise compute offline in-process
-// using the exact same routine — never starting a daemon.
+// the last one). A prompt's answer comes from the workspace's cache under <home>/activation/, else
+// a running daemon, else is computed in this process; a prompt never starts a daemon.
 
 // diffVar keeps what hook-env changed, to undo it on leaving the project.
 const diffVar = "__JK_DIFF"
@@ -111,14 +110,13 @@ func mapStrings(xs []string, f func(string) string) []string {
 	return out
 }
 
-// projectEnv resolves dir's shell activation without spawning a daemon unless spawn is true:
-//  1. For prompt hooks (!spawn), read <home>/activation/<ws-key>.json directly if fresh (zero IPC).
-//  2. Otherwise dial a running daemon (or start one when spawn is true for `jk shell`).
-//  3. If no daemon is running (!spawn), compute offline in-process with the same shared routine
-//     and write the cache file for subsequent prompts.
-func (c *client) projectEnv(ctx context.Context, dir string, spawn bool) (*protocol.ToolchainEnv, []string) {
+// projectEnv is dir's shell activation for a shell whose environment is environ: for a prompt
+// (!spawn), the cache under <home>/activation/ when it still answers, else a running daemon's, else
+// computed here; never a daemon started for it. `jk shell` (spawn) asks a daemon, started when none
+// runs.
+func (c *client) projectEnv(ctx context.Context, dir string, spawn bool, environ []string) (*protocol.ToolchainEnv, []string) {
 	if !spawn {
-		if env, ok := pipeline.ReadCachedActivation(c.jkHome(), dir); ok {
+		if env, ok := pipeline.ReadCachedActivation(c.jkHome(), dir, environ); ok {
 			return env, nil
 		}
 	}
@@ -127,7 +125,7 @@ func (c *client) projectEnv(ctx context.Context, dir string, spawn bool) (*proto
 	if conn, _, err := c.dial(dctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: spawn}); err == nil {
 		defer conn.Close()
 		var r protocol.ToolchainsResult
-		if err := conn.Call(dctx, "toolchains/list", protocol.ToolchainsParams{Dir: dir, Activate: true, Env: envMap(c.environ())}, &r); err != nil {
+		if err := conn.Call(dctx, "toolchains/list", protocol.ToolchainsParams{Dir: dir, Activate: true, Env: envMap(environ)}, &r); err != nil {
 			return nil, []string{errText(err)}
 		}
 		return r.Env, r.Notes
@@ -135,7 +133,47 @@ func (c *client) projectEnv(ctx context.Context, dir string, spawn bool) (*proto
 	if spawn {
 		return nil, nil
 	}
-	return daemoncmd.OfflineActivation(ctx, c.jkHome(), dir, c.environ())
+	return daemoncmd.OfflineActivation(ctx, c.jkHome(), dir, environ)
+}
+
+// baseEnviron is environ as it was before the hook changed it (d): each variable back to its
+// earlier value, the hook's PATH entries out, the diff itself gone. A project's activation is
+// computed from it, so what the hook set for the last project never steers the next one's.
+func baseEnviron(environ []string, d envDiff, windows bool) []string {
+	sep := string(os.PathListSeparator)
+	is := func(a, b string) bool { return a == b || (windows && strings.EqualFold(a, b)) }
+	restored := func(k string) bool {
+		for p := range d.Prev {
+			if is(p, k) {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	for _, kv := range environ {
+		k, v, _ := strings.Cut(kv, "=")
+		switch {
+		case is(k, diffVar):
+		case restored(k):
+		case is(k, "PATH"):
+			parts := strings.Split(v, sep)
+			for _, p := range d.Path {
+				if i := slices.Index(parts, p); i >= 0 {
+					parts = slices.Delete(parts, i, i+1)
+				}
+			}
+			out = append(out, k+"="+strings.Join(parts, sep))
+		default:
+			out = append(out, kv)
+		}
+	}
+	for k, v := range d.Prev {
+		if v != nil {
+			out = append(out, k+"="+*v)
+		}
+	}
+	return out
 }
 
 func (c *client) cmdHookEnv(ctx context.Context, inv *args.Invocation) int {
@@ -153,7 +191,7 @@ func (c *client) cmdHookEnv(ctx context.Context, inv *args.Invocation) int {
 	var want *protocol.ToolchainEnv
 	if !inv.IsSet("clear") {
 		if dir, err := c.jobDir(inv); err == nil {
-			want, _ = c.projectEnv(ctx, dir, false)
+			want, _ = c.projectEnv(ctx, dir, false, baseEnviron(c.environ(), old, c.windows))
 		}
 	}
 	key := ""
@@ -258,7 +296,7 @@ func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
 		defer con.Close()
 		return c.fail(con, "Shell", err.Error())
 	}
-	want, notes := c.projectEnv(ctx, dir, true)
+	want, notes := c.projectEnv(ctx, dir, true, baseEnviron(c.environ(), decodeDiff(c.envLookup()(diffVar)), c.windows))
 	con.ErrHint(notes...)
 	sh := c.envLookup()("SHELL")
 	if sh == "" {
