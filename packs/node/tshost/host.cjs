@@ -13,9 +13,10 @@
 // A pass reads the facts of the member's tsconfig.json (else jsconfig.json) project from the same
 // compiler session and program a check of that project keeps (facts.cjs).
 //
-// A compiler with a JavaScript API (TypeScript 6 and older) runs in this process, warm. One
-// without (TypeScript 7.0, the native compiler) runs as `tsc` from this process per check, its
-// errors read from its output; TypeScript 7.1's API (`tsc --api`) is the warm session to put there.
+// A compiler with a JavaScript API (TypeScript 6 and older) runs in this process, warm. The native
+// compiler (TypeScript 7) runs as `tsc` from this process per check, its errors read from its
+// output; its facts come from its own API (native.cjs: `typescript/unstable/sync` in 7.0,
+// `typescript/sync` from 7.1), one warm session per compiler, the native `tsc` its child.
 //
 // Executions run one at a time on the one JavaScript thread, in the order they arrive: worker
 // threads do not share a heap, so a second thread would load a second program and a second copy
@@ -30,6 +31,7 @@ const cp = require('node:child_process');
 const { createRequire } = require('node:module');
 
 const { facts } = require('./facts.cjs');
+const native = require('./native.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
 
@@ -259,7 +261,7 @@ function compilerFor(dir) {
   } else {
     const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin && pkg.bin.tsc;
     if (!bin) throw new Error(`${root}: TypeScript ${pkg.version} has neither a JavaScript API nor a tsc`);
-    c = new CliCompiler(root, pkg.version, stamp, path.join(root, bin));
+    c = new NativeCompiler(root, pkg.version, stamp, path.join(root, bin), native.apiEntries(root, pkg));
   }
   compilers.set(root, c);
   return c;
@@ -326,16 +328,20 @@ function hash(s) {
   return crypto.createHash('sha256').update(s).digest('hex');
 }
 
-// CliCompiler is a TypeScript without a JavaScript API (7.0, the native compiler): `tsc` per check.
-class CliCompiler {
-  constructor(root, version, stamp, bin) {
+// NativeCompiler is the native TypeScript (7): `tsc` per check, and for facts its API's session
+// (null when the package exports no API).
+class NativeCompiler {
+  constructor(root, version, stamp, bin, entries) {
     this.root = root;
     this.version = version;
     this.stamp = stamp;
     this.bin = bin;
+    this.session = entries ? new native.Session(root, version, entries) : null;
   }
 
-  drop() {}
+  drop() {
+    if (this.session) this.session.close();
+  }
 }
 
 // ---- check
@@ -352,7 +358,7 @@ async function check(ctx, spec) {
     });
     return { exec: ctx.exec, status: 'failed', exitCode: 1 };
   }
-  if (c instanceof CliCompiler) return checkCli(ctx, spec, c);
+  if (c instanceof NativeCompiler) return checkCli(ctx, spec, c);
   return checkApi(ctx, spec, c);
 }
 
@@ -493,13 +499,13 @@ function rel(cwd, p) {
 // ---- exact facts
 
 // answerExtract answers one worker/extract: the facts of the member's project (facts.cjs), or
-// none with the reason when its compiler has no JavaScript API or it has no project; the graph
-// keeps the syntactic tier's facts for what is not answered.
+// none with the reason when its compiler has no API or it has no project; the graph keeps the
+// syntactic tier's facts for what is not answered.
 async function answerExtract(id, p) {
   const began = Date.now();
   let res;
   try {
-    res = extract(id, p);
+    res = await extract(id, p);
   } catch (err) {
     res = { diagnostics: [{ severity: 'error', code: 'node:tshost', message: `the TypeScript host's exact pass failed: ${err && err.stack ? err.stack : err}` }] };
   }
@@ -517,13 +523,13 @@ async function answerExtract(id, p) {
   await new Promise((r) => setImmediate(r));
 }
 
-function extract(id, p) {
+async function extract(id, p) {
   const cwd = p.cwd || process.cwd();
   const c = compilerFor(cwd);
   const note = (severity, message) => ({ diagnostics: [{ severity, code: 'node:facts', message }] });
   if (!c) return note('info', `no TypeScript compiler is installed for ${p.member} (typescript in node_modules): its facts stay syntactic`);
-  if (c instanceof CliCompiler) {
-    return note('warning', `TypeScript ${c.version} has no JavaScript API (7.0, the native compiler), so the facts of ${p.member} stay syntactic; TypeScript 6 gives exact facts`);
+  if (c instanceof NativeCompiler && !c.session) {
+    return note('warning', `TypeScript ${c.version} exports no compiler API (typescript/sync or typescript/unstable/sync), so the facts of ${p.member} stay syntactic`);
   }
   let configPath = null;
   for (const name of ['tsconfig.json', 'jsconfig.json']) {
@@ -533,6 +539,7 @@ function extract(id, p) {
     }
   }
   if (!configPath) return note('info', `${p.member} has no tsconfig.json or jsconfig.json: its facts stay syntactic`);
+  if (c instanceof NativeCompiler) return extractNative(id, p, c, cwd, configPath);
   const { parsed, builder, configDiags } = program(c, cwd, configPath);
   if (!parsed) {
     const ds = configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
@@ -540,7 +547,25 @@ function extract(id, p) {
   }
   const proj = projects.get(configPath);
   proj.facts = proj.facts || {};
-  return facts(c.ts, c.version, builder.getProgram(), parsed, p, () => cancelled.has(id), proj.facts);
+  return facts(c.ts, c.version, builder.getProgram(), parsed.options, 0, p, () => cancelled.has(id), proj.facts);
+}
+
+// extractNative answers a pass from the native compiler's API: a snapshot of the project that
+// has read what changed since the last, then the same facts.
+async function extractNative(id, p, c, cwd, configPath) {
+  const mods = await c.session.load();
+  const got = c.session.project(cwd, configPath);
+  if (!got) {
+    return { diagnostics: [{ severity: 'warning', code: 'node:facts', message: `TypeScript ${c.version} opened no project from ${rel(cwd, configPath)}, so the facts of ${p.member} stay syntactic` }] };
+  }
+  let proj = projects.get(configPath);
+  if (!proj || proj.compiler !== c) {
+    proj = { compiler: c, builder: undefined };
+    projects.set(configPath, proj);
+  }
+  proj.facts = proj.facts || {};
+  const v = native.view(mods, c.version, got.proj);
+  return facts(v.ts, c.version, v.program, v.options, got.epoch, p, () => cancelled.has(id), proj.facts);
 }
 
 // checkCli runs the native tsc for one check and reads its errors.
@@ -592,7 +617,7 @@ function checkCli(ctx, spec, c) {
       clearInterval(poll);
       if (rest) line(rest);
       flush();
-      log(`check ${spec.project || 'tsconfig.json'}: tsc ${c.version} run (no JavaScript API), ${errors} errors, ${Date.now() - began} ms`);
+      log(`check ${spec.project || 'tsconfig.json'}: tsc ${c.version} run (the native compiler), ${errors} errors, ${Date.now() - began} ms`);
       if (ctx.cancelled()) return resolve({ exec: ctx.exec, status: 'cancelled' });
       const exitCode = code === null ? 1 : code;
       resolve({ exec: ctx.exec, status: exitCode === 0 ? 'succeeded' : 'failed', exitCode });

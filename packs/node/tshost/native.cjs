@@ -1,0 +1,283 @@
+'use strict';
+// The native compiler (TypeScript 7) through its own API, for the host's exact facts: the
+// project's own compiler, so its facts are the ones its build's type-check sees. TypeScript 7.0
+// exports the API under `typescript/unstable/*` and 7.1 and later under `typescript/*`; both are
+// the same session: the package's native `tsc` started as a child over stdio (it inherits the
+// host's environment, so the lease's GOMEMLIMIT caps it), asked for a snapshot of a tsconfig
+// project, then for symbols and types of the syntax trees it sends back.
+//
+// A Session holds one API process per compiler and, per tsconfig project, what the last snapshot
+// read: the stamps of the project's own files (to tell the compiler which changed) and of what
+// lies around them (the configuration, package.json and the installed tree: any change there
+// reads everything again). view() gives the facts extractor (facts.cjs) the parts of the
+// compiler it reads, in the JavaScript API's names.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+// apiEntries is the API's modules as the package exports them, or null when it exports none.
+function apiEntries(root, pkg) {
+  const ex = (pkg && typeof pkg.exports === 'object' && pkg.exports) || {};
+  for (const pre of ['./', './unstable/']) {
+    const files = ['sync', 'ast', 'ast/is', 'ast/scanner'].map((k) => ex[pre + k]);
+    if (files.every((f) => typeof f === 'string')) {
+      const [sync, ast, is, scanner] = files.map((f) => path.join(root, f));
+      return { stable: pre === './', sync, ast, is, scanner };
+    }
+  }
+  return null;
+}
+
+// The files whose change can change what any file of a project binds to, beside the project's
+// own: the configurations, the package's manifest and each package manager's record of the tree
+// it installed.
+const AROUND = ['tsconfig.json', 'jsconfig.json', 'package.json', 'node_modules/.package-lock.json',
+  'node_modules/.modules.yaml', 'node_modules/.yarn-state.yml', 'node_modules/.yarn-integrity', 'bun.lock', 'bun.lockb'];
+
+class Session {
+  constructor(root, version, entries) {
+    this.root = root;
+    this.version = version;
+    this.entries = entries;
+    this.mods = null;
+    this.api = null;
+    this.projects = new Map(); // config path -> {own: Map(path -> stamp), around, epoch}
+  }
+
+  async load() {
+    if (this.mods) return this.mods;
+    const imp = (f) => import(pathToFileURL(f).href);
+    const [sync, ast, is, scanner] = await Promise.all([imp(this.entries.sync), imp(this.entries.ast), imp(this.entries.is), imp(this.entries.scanner)]);
+    this.mods = { sync, ast, is, scanner };
+    return this.mods;
+  }
+
+  close() {
+    if (this.api) {
+      try {
+        this.api.close();
+      } catch {
+        // already gone
+      }
+    }
+    this.api = null;
+    this.projects.clear();
+  }
+
+  // project is the tsconfig project at configPath in a snapshot that has read every change since
+  // the last one, with its epoch: a new one each time everything was read again. A file is new
+  // when the configuration's file list names it and the last snapshot did not hold it.
+  project(cwd, configPath) {
+    const { sync } = this.mods;
+    if (!this.api) {
+      this.api = new sync.API({ cwd });
+      this.projects.clear();
+    }
+    let st = this.projects.get(configPath);
+    let changes;
+    const around = stamps(AROUND.map((f) => path.join(cwd, f)));
+    if (!st || st.around !== around) {
+      changes = st ? { invalidateAll: true } : undefined;
+      st = { own: new Map(), around, epoch: st ? st.epoch + 1 : 0 };
+      this.projects.set(configPath, st);
+    } else {
+      const changed = [];
+      const created = [];
+      const deleted = [];
+      for (const [f, s] of st.own) {
+        const now = stamp(f);
+        if (now === null) deleted.push(f);
+        else if (now !== s) changed.push(f);
+      }
+      for (const f of this.api.parseConfigFile(configPath).fileNames) {
+        const abs = path.resolve(f);
+        if (!st.own.has(abs) && stamp(abs) !== null) created.push(abs);
+      }
+      if (changed.length + created.length + deleted.length > 0) changes = { changed, created, deleted };
+    }
+    const params = { openProjects: [configPath] };
+    if (changes) params[this.entries.stable ? 'fileNotifications' : 'fileChanges'] = changes;
+    const snap = this.entries.stable ? this.api.createSnapshot(params) : this.api.updateSnapshot(params);
+    const proj = this.entries.stable ? snap.getConfiguredProject(configPath) : snap.getProject(configPath);
+    if (!proj) return null;
+    st.own = new Map();
+    for (const f of proj.program.getSourceFileNames()) {
+      if (path.resolve(f).split(path.sep).includes('node_modules')) continue;
+      const s = stamp(f);
+      if (s !== null) st.own.set(path.resolve(f), s);
+    }
+    return { proj, epoch: st.epoch };
+  }
+}
+
+function stamp(f) {
+  try {
+    const s = fs.statSync(f);
+    return `${s.mtimeMs}:${s.size}`;
+  } catch {
+    return null;
+  }
+}
+
+function stamps(files) {
+  return files.map((f) => stamp(f) || '-').join(' ');
+}
+
+// view is the project's program and checker as facts.cjs reads them (the JavaScript API's names
+// and shapes): own are the paths of the project's own source files, the ones it is asked about.
+function view(mods, version, proj) {
+  const { sync, ast, is, scanner } = mods;
+  const SK = ast.SyntaxKind;
+  const MF = ast.ModifierFlags;
+  const ts = Object.create(null);
+  for (const [k, f] of Object.entries(is)) if (typeof f === 'function') ts[k] = f;
+  const kind = (k) => (n) => !!n && n.kind === k;
+  Object.assign(ts, {
+    SyntaxKind: SK,
+    SymbolFlags: sync.SymbolFlags,
+    ModifierFlags: MF,
+    NodeFlags: ast.NodeFlags,
+    DiagnosticCategory: sync.DiagnosticCategory,
+    isParameter: kind(SK.Parameter),
+    isMethodSignature: kind(SK.MethodSignature),
+    isPropertySignature: kind(SK.PropertySignature),
+    isClassLike: (n) => !!n && (n.kind === SK.ClassDeclaration || n.kind === SK.ClassExpression),
+    forEachChild: (n, cb) => n.forEachChild(cb),
+    isExternalModule: (sf) => !!sf.externalModuleIndicator,
+    canHaveModifiers: (n) => !!n && n.modifiers !== undefined,
+    getModifiers: (n) => n.modifiers && n.modifiers.filter((m) => m.kind !== SK.Decorator),
+    canHaveDecorators: (n) => !!n && n.modifiers !== undefined,
+    getDecorators: (n) => n.modifiers && n.modifiers.filter((m) => m.kind === SK.Decorator),
+    getCombinedModifierFlags: (n) => modifierFlags(SK, MF, n),
+    tokenToString: scanner.tokenToString,
+    displayPartsToString: (d) => (typeof d === 'string' ? d : (d || []).map((p) => p.text).join('')),
+    flattenDiagnosticMessageText: (m) => m,
+  });
+
+  // Symbols: the API's, each wrapped once (its identity is the snapshot's) with its declarations
+  // resolved to the nodes of the trees the snapshot sends.
+  const wrapped = new Map();
+  const wrap = (raw) => {
+    if (!raw) return undefined;
+    let s = wrapped.get(raw);
+    if (!s) {
+      s = new Sym(raw, proj, wrap);
+      wrapped.set(raw, s);
+    }
+    return s;
+  };
+  // A file's identifiers, names and string literals are asked for in one request (one round trip
+  // to the compiler a name costs tens of microseconds; ten thousand of them in one, a few).
+  const pre = new Map();
+  const checker = proj.checker;
+  const ch = {
+    prepare(sf) {
+      pre.clear();
+      const nodes = [sf];
+      const visit = (n) => {
+        if (n.kind === SK.Identifier || n.kind === SK.PrivateIdentifier || n.kind === SK.StringLiteral) nodes.push(n);
+        n.forEachChild(visit);
+      };
+      sf.forEachChild(visit);
+      const syms = checker.getSymbolAtLocation(nodes);
+      nodes.forEach((n, i) => pre.set(n, syms[i]));
+    },
+    getSymbolAtLocation: (n) => wrap(pre.has(n) ? pre.get(n) : checker.getSymbolAtLocation(n)),
+    getAliasedSymbol: (s) => {
+      const t = checker.getAliasedSymbol(s.raw);
+      return t && checker.isUnknownSymbol(t) ? s : wrap(t);
+    },
+    getShorthandAssignmentValueSymbol: (n) => wrap(checker.getShorthandAssignmentValueSymbol(n)),
+    getExportSpecifierLocalTargetSymbol: (n) => wrap(checker.getExportSpecifierLocalTargetSymbol(n)),
+    getTypeAtLocation: (n) => checker.getTypeAtLocation(n),
+    getContextualType: (n) => checker.getContextualType(n),
+    getPropertyOfType: (t, name) => wrap(checker.getPropertyOfType(t, name)),
+    getExportsOfModule: (s) => checker.getExportsOfModule(s.raw).map(wrap),
+    // declaredSymbol is the symbol a declaration without a name declares (the JavaScript API's
+    // node.symbol): a constructor's, its class's member __constructor.
+    declaredSymbol: (n) => {
+      if (n.kind !== SK.Constructor || !n.parent || !n.parent.name) return undefined;
+      const cls = pre.has(n.parent.name) ? pre.get(n.parent.name) : checker.getSymbolAtLocation(n.parent.name);
+      return cls ? wrap(cls.getMembers().get('__constructor')) : undefined;
+    },
+  };
+
+  const program = proj.program;
+  const prog = {
+    getTypeChecker: () => ch,
+    // The project's own files: those under node_modules and the default library are read only
+    // through what the own files name, and change only with what the session stamps around them.
+    getSourceFiles: () => program.getSourceFileNames().filter((f) => !path.resolve(f).split(path.sep).includes('node_modules'))
+      .map((f) => program.getSourceFile(f)).filter((sf) => sf && !program.isSourceFileDefaultLibrary(sf)),
+    isSourceFileFromExternalLibrary: (sf) => program.isSourceFileFromExternalLibrary(sf),
+    isSourceFileDefaultLibrary: (sf) => program.isSourceFileDefaultLibrary(sf),
+    getSyntacticDiagnostics: (sf) => program.getSyntacticDiagnostics(sf.fileName).map((d) => diagnostic(d, sf)),
+    getSemanticDiagnostics: (sf) => program.getSemanticDiagnostics(sf.fileName).map((d) => diagnostic(d, sf)),
+  };
+  return { ts, program: prog, options: program.getCompilerOptions(), compiler: `typescript ${version}` };
+}
+
+class Sym {
+  constructor(raw, proj, wrap) {
+    this.raw = raw;
+    this.proj = proj;
+    this.wrap = wrap;
+    this.flags = raw.flags;
+    this.name = raw.name;
+    this.decls = undefined;
+  }
+
+  get declarations() {
+    if (this.decls === undefined) {
+      this.decls = (this.raw.declarations || []).map((h) => h.resolve(this.proj)).filter(Boolean);
+    }
+    return this.decls;
+  }
+
+  get valueDeclaration() {
+    const h = this.raw.valueDeclaration;
+    return h ? h.resolve(this.proj) : undefined;
+  }
+
+  get exportSymbol() {
+    const e = this.raw.getExportSymbol();
+    return e && e !== this.raw ? this.wrap(e) : undefined;
+  }
+
+  getDocumentationComment() {
+    return this.raw.getDocumentationComment(this.proj.checker);
+  }
+}
+
+// diagnostic is the API's diagnostic in the JavaScript API's shape, its chain flattened as
+// flattenDiagnosticMessageText does.
+function diagnostic(d, sf) {
+  let text = d.text;
+  const chain = (ds, indent) => {
+    for (const c of ds || []) {
+      text += '\n' + '  '.repeat(indent) + c.text;
+      chain(c.messageChain, indent + 1);
+    }
+  };
+  chain(d.messageChain, 1);
+  return { category: d.category, file: sf, start: d.pos, length: d.end - d.pos, messageText: text };
+}
+
+// modifierFlags is the flags of n's own modifier keywords.
+function modifierFlags(SK, MF, n) {
+  let f = 0;
+  for (const m of n.modifiers || []) {
+    switch (m.kind) {
+      case SK.PublicKeyword: f |= MF.Public; break;
+      case SK.PrivateKeyword: f |= MF.Private; break;
+      case SK.ProtectedKeyword: f |= MF.Protected; break;
+      case SK.ReadonlyKeyword: f |= MF.Readonly; break;
+      case SK.OverrideKeyword: f |= MF.Override; break;
+      default: break;
+    }
+  }
+  return f;
+}
+
+module.exports = { apiEntries, Session, view };

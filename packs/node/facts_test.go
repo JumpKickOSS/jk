@@ -135,8 +135,23 @@ func declOf(f *graph.Fragment, sym string) *graph.Decl {
 // gives them, references resolved through aliases to the declaration, calls, overrides between a
 // class's method and its interface's, the shadowing local apart, a string key and the local names
 // of renamed or default imports as leads only, and an unchecked JavaScript file graded so.
-func TestTSHostFacts(t *testing.T) {
-	dir := tsProject(t, 1, false)
+func TestTSHostFacts(t *testing.T) { forEachCompiler(t, testTSHostFacts) }
+
+// tsCompilers are the seed's fixtures by compiler: TypeScript 6's JavaScript API, and 7's native
+// compiler through its own API.
+var tsCompilers = []struct{ name, fixture, version string }{
+	{"ts6", "ts6", "typescript 6."},
+	{"ts7", "ts", "typescript 7."},
+}
+
+// forEachCompiler runs test on a project of each seeded compiler, the version its facts name.
+func forEachCompiler(t *testing.T, test func(t *testing.T, dir, version string)) {
+	for _, c := range tsCompilers {
+		t.Run(c.name, func(t *testing.T) { test(t, seededProject(t, c.fixture, 1, false), c.version) })
+	}
+}
+
+func testTSHostFacts(t *testing.T, dir, version string) {
 	write(t, dir, factsFixture)
 	h := startTSHost(t, 512)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -154,7 +169,7 @@ func TestTSHostFacts(t *testing.T) {
 	}
 	shapes, use, index, legacy := frags["src/shapes.ts"], frags["src/use.ts"], frags["src/index.ts"], frags["src/legacy.js"]
 	for _, f := range frags {
-		if f.Tier != graph.Exact || !strings.HasPrefix(f.Version, "typescript 6.") {
+		if f.Tier != graph.Exact || !strings.HasPrefix(f.Version, version) {
 			t.Errorf("%s: tier %v version %q", f.Unit, f.Tier, f.Version)
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.Files[0].Path)))
@@ -255,7 +270,10 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 // file's facts partial); a file the compiler checks through // @ts-check is exact like
 // TypeScript; a pass after an edit answers the edited content.
 func TestTSHostFactsDiagnosticsAndEdits(t *testing.T) {
-	dir := tsProject(t, 1, false)
+	forEachCompiler(t, testTSHostFactsDiagnosticsAndEdits)
+}
+
+func testTSHostFactsDiagnosticsAndEdits(t *testing.T, dir, _ string) {
 	write(t, dir, factsFixture)
 	write(t, dir, map[string]string{"src/checked.js": "// @ts-check\nimport { total } from \"./shapes.js\";\n\nexport const n = total([]);\n"})
 	h := startTSHost(t, 512)
@@ -282,8 +300,9 @@ func TestTSHostFactsDiagnosticsAndEdits(t *testing.T) {
 	}
 }
 
-// A project on TypeScript 7.0 (no JavaScript API) gets no exact facts, and the answer says why;
-// a member without a compiler or a project says so quietly.
+// A member without a compiler or a project gets no exact facts and says so quietly; a native
+// TypeScript that exports no compiler API (neither 7.0's typescript/unstable/sync nor 7.1's
+// typescript/sync) says so in a warning.
 func TestTSHostFactsWithoutAnAPI(t *testing.T) {
 	h := startTSHost(t, 256)
 	ctx := context.Background()
@@ -293,11 +312,18 @@ func TestTSHostFactsWithoutAnAPI(t *testing.T) {
 	if err != nil || len(res.Fragments) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityInfo {
 		t.Fatalf("no compiler: %+v %v", res, err)
 	}
-	native := seededProject(t, "ts", 1, false)
-	res, err = h.extract(ctx, native, "src/m0.ts")
+	bare := t.TempDir()
+	write(t, bare, map[string]string{
+		"package.json":                         `{}`,
+		"tsconfig.json":                        `{}`,
+		"a.ts":                                 "export const a = 1;\n",
+		"node_modules/typescript/package.json": `{"name":"typescript","version":"7.0.0","bin":{"tsc":"bin/tsc.js"},"exports":{"./package.json":"./package.json",".":"./lib/version.cjs"}}`,
+		"node_modules/typescript/bin/tsc.js":   "process.exit(1);\n",
+	})
+	res, err = h.extract(ctx, bare, "a.ts")
 	if err != nil || len(res.Fragments) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityWarning ||
-		!strings.Contains(res.Diagnostics[0].Message, "has no JavaScript API") {
-		t.Fatalf("TypeScript 7.0: %+v %v", res, err)
+		!strings.Contains(res.Diagnostics[0].Message, "TypeScript 7.0.0 exports no compiler API") {
+		t.Fatalf("a native TypeScript without an API: %+v %v", res, err)
 	}
 }
 
@@ -327,7 +353,10 @@ func TestTSHostFactsCancel(t *testing.T) {
 // (internal/graph/extract/ids). The exact tier declares more (a parameter property, a
 // constructor), never another id for the same name.
 func TestTSHostFactsShareTheSyntacticIDs(t *testing.T) {
-	dir := tsProject(t, 1, false)
+	forEachCompiler(t, testTSHostFactsShareTheSyntacticIDs)
+}
+
+func testTSHostFactsShareTheSyntacticIDs(t *testing.T, dir, _ string) {
 	write(t, dir, factsFixture)
 	h := startTSHost(t, 512)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -399,8 +428,9 @@ func (h *tsHost) reusedLast(n int) (reused, answered int) {
 // last pass read: all of them when nothing changed; after an edit, all but the edited file and
 // the files naming its declarations (whose facts are read again, and right); none after a new
 // script, which may declare a global any file's names bind to.
-func TestTSHostFactsReuse(t *testing.T) {
-	dir := tsProject(t, 1, false)
+func TestTSHostFactsReuse(t *testing.T) { forEachCompiler(t, testTSHostFactsReuse) }
+
+func testTSHostFactsReuse(t *testing.T, dir, _ string) {
 	write(t, dir, factsFixture)
 	write(t, dir, map[string]string{"src/lone.ts": "export const lone = 1;\n"})
 	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js", "src/lone.ts"}
@@ -454,5 +484,21 @@ func TestTSHostFactsReuse(t *testing.T) {
 	write(t, dir, map[string]string{"src/globals.d.ts": "declare const G: number;\n"})
 	if _, reused = pass(4); reused != 0 {
 		t.Errorf("after a new script: %d reused, want 0", reused)
+	}
+	if _, reused = pass(5); reused != len(files) {
+		t.Errorf("unchanged again: %d reused, want %d", reused, len(files))
+	}
+
+	// Other options: everything is read again.
+	cfg := filepath.Join(dir, "tsconfig.json")
+	b, err = os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(b), `"strict":true`, `"strict":true,"noUnusedLocals":true`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, reused = pass(6); reused != 0 {
+		t.Errorf("after a change of options: %d reused, want 0", reused)
 	}
 }

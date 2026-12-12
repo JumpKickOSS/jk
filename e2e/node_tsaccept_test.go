@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -133,28 +134,47 @@ func TestNodeTSAndJSAcceptance(t *testing.T) {
 	}
 }
 
-// A TypeScript 7.0 package (the seed's ts fixture, 7.0.2) has no JavaScript API to read facts
-// from: its answers stay at the syntactic tier and say why, in the text and in -O jsonl.
-func TestNodeTS7AnswersSyntactic(t *testing.T) {
+// A TypeScript 7.0 package (the seed's ts fixture, 7.0.2) answers at the exact tier from its own
+// compiler's API (typescript/unstable/sync): every site bound, in the text and in -O jsonl, and
+// nothing in the answer says its facts stayed syntactic.
+func TestNodeTS7AnswersExact(t *testing.T) {
 	seed := tsHostSeed(t)
 	e := tsHostEnv(t, seed)
 	dir := tsProject(t, seed)
 	pj := filepath.Join(dir, "package.json")
-	writeFile(t, pj, strings.Replace(read(t, pj), `"build": "tsc -p tsconfig.json"`, `"typecheck": "tsc --noEmit -p tsconfig.json"`, 1))
+	writeFile(t, pj, strings.Replace(read(t, pj), `"build": "tsc -p tsconfig.json", "test": "vitest run"`, `"typecheck": "tsc --noEmit -p tsconfig.json"`, 1))
+	writeFile(t, filepath.Join(dir, "tsconfig.json"), `{
+  "compilerOptions": { "noEmit": true, "module": "nodenext", "target": "es2022", "strict": true, "types": [] },
+  "include": ["src"],
+}
+`)
+	// The fixture's Vitest files are outside the program (include: src): they would answer by name.
+	// Its test script goes with them.
+	if err := os.RemoveAll(filepath.Join(dir, "test")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "src/sum.ts"), "import { add } from \"./math.js\";\n\nexport const sum = (xs: number[]): number => xs.reduce(add, 0);\n")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
-	const why = "TypeScript 7.0.2 has no JavaScript API (7.0, the native compiler), so the facts of . stay syntactic"
-	if r := e.jk(dir, "code", "usages", "add"); r.code != 0 || !strings.Contains(r.stdout, "tier syntactic") || !strings.Contains(r.stdout, why) {
-		t.Errorf("jk code usages add: %s", r)
+	r := e.jk(dir, "code", "usages", "add")
+	if r.code != 0 || !strings.Contains(r.stdout, "tier exact") || strings.Contains(r.stdout, "stay syntactic") || !strings.Contains(r.stdout, "src/sum.ts:3") {
+		t.Errorf("jk code usages add: %s\n%s", r, e.jkdLogTail())
 	}
 	_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "add")
-	if sum := recordsOf(recs, "graph-usages"); len(sum) != 1 || sum[0]["tier"] != "syntactic" || !strings.Contains(fmt.Sprint(sum[0]["note"]), why) {
+	if sum := recordsOf(recs, "graph-usages"); len(sum) != 1 || sum[0]["tier"] != "exact" || sum[0]["complete"] != true || strings.Contains(fmt.Sprint(sum[0]["note"]), "syntactic") {
 		t.Errorf("-O jsonl: %v", sum)
 	}
+	sites := 0
 	for _, s := range recordsOf(recs, "graph-site") {
-		if s["grade"] == "bound" {
-			t.Errorf("a bound site from a compiler with no API: %v", s)
+		if s["file"] == "src/sum.ts" {
+			sites++
+			if s["grade"] != "bound" {
+				t.Errorf("a site in src/ is not bound: %v", s)
+			}
 		}
+	}
+	if sites != 2 {
+		t.Errorf("%d sites in src/sum.ts, want the import and the use", sites)
 	}
 }

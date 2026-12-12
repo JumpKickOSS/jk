@@ -653,7 +653,7 @@ func TestTSHostChecksWithTheNativeCompiler(t *testing.T) {
 		t.Fatalf("clean: %+v %v %+v", res, err, diagnosticsOf(evs))
 	}
 	// The host's stderr is read apart from its answers: wait for the check's line.
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(h.stderr.String(), "(no JavaScript API)"); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(h.stderr.String(), "(the native compiler)"); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("not run as the native tsc:\n%s", h.stderr.String())
 		}

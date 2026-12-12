@@ -29,23 +29,26 @@ const JS_FILE = /\.[cm]?jsx?$/;
 
 // facts answers one worker/extract for the member at cwd: the fragments of the files asked that
 // the project's program holds, and the compiler's errors in them as diagnostics (each makes its
-// file's facts partial in the graph). program is the project's program and compiler (or why
-// there is none), from the host.
+// file's facts partial in the graph). ts and program are the compiler and the project's program
+// in the JavaScript API's names: TypeScript 6's own, or the native compiler's API as native.cjs
+// shows it; options are the project's compiler options and epoch what else the cache's entries
+// hold for (a new one when everything was read again).
 //
 // cache (the project's, kept by the host between passes) holds each file's fragment and errors
 // with the source files it names; a file's are reused while it and every file whose declarations
 // it names are the same source files the last pass read (the builder program makes a new one for
 // each file it reads again), so a body edit reads the edited file and those that name it again,
 // not the project. A changed file that is not a module or declares globals, or other options,
-// empties it.
-function facts(ts, version, program, parsed, req, cancelled, cache) {
+// empties it. Only the program's source files count: the native compiler's view lists its own
+// files, not those of node_modules or the default library (a change there is a new epoch).
+function facts(ts, version, program, options, epoch, req, cancelled, cache) {
   const root = path.resolve(req.root);
   const checker = program.getTypeChecker();
   const byPath = new Map();
   const now = new Set(program.getSourceFiles());
   for (const sf of now) byPath.set(key(path.resolve(sf.fileName)), sf);
   const out = { fragments: [], diagnostics: [], reused: 0 };
-  const entries = cacheFor(ts, cache, version + '\0' + root + '\0' + JSON.stringify(parsed.options), now);
+  const entries = cacheFor(ts, cache, version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options), now);
   const ids = new Ids(ts, checker, root, version, program);
   for (const rel of req.files) {
     if (cancelled()) return null;
@@ -69,7 +72,7 @@ function facts(ts, version, program, parsed, req, cancelled, cache) {
     }
     const diags = [];
     const js = JS_FILE.test(rel);
-    const checked = !js || checkJs(sf, parsed.options);
+    const checked = !js || checkJs(sf, options);
     const f = new FileFacts(ts, checker, ids, sf, rel, checked);
     f.walk();
     const frag = f.fragment(digest(bytes), version);
@@ -90,7 +93,7 @@ function facts(ts, version, program, parsed, req, cancelled, cache) {
     }
     out.diagnostics.push(...diags);
     f.deps.delete(sf);
-    entries.set(rel, { sf, deps: [...f.deps], frag, diags });
+    entries.set(rel, { sf, deps: [...f.deps].filter((d) => now.has(d)), frag, diags });
   }
   return out;
 }
@@ -133,8 +136,24 @@ function firstLine(text) {
 }
 
 function checkJs(sf, options) {
-  if (sf.checkJsDirective) return !!sf.checkJsDirective.enabled;
+  const d = 'checkJsDirective' in sf ? sf.checkJsDirective && sf.checkJsDirective.enabled : leadingDirective(sf.text);
+  if (d !== undefined) return !!d;
   return !!options.checkJs;
+}
+
+// leadingDirective is what a `// @ts-check` or `// @ts-nocheck` in the comments before a file's
+// first token says (the last one wins), undefined when there is none.
+function leadingDirective(text) {
+  let d;
+  const re = /\s*(?:\/\/([^\n]*)|\/\*([\s\S]*?)\*\/)/y;
+  let m;
+  if (text.startsWith('#!')) re.lastIndex = text.indexOf('\n') < 0 ? text.length : text.indexOf('\n');
+  while ((m = re.exec(text)) !== null) {
+    const c = m[1] !== undefined ? m[1] : m[2];
+    const k = /@ts-(no)?check\b/.exec(c);
+    if (k) d = !k[1];
+  }
+  return d;
 }
 
 // byteCol is the 1-based UTF-8 byte column of the UTF-16 position pos in sf.
@@ -326,6 +345,7 @@ function hasDefault(ts, n) {
 
 class FileFacts {
   constructor(ts, checker, ids, sf, rel, checked) {
+    if (checker.prepare) checker.prepare(sf);
     this.ts = ts;
     this.checker = checker;
     this.ids = ids;
@@ -451,7 +471,7 @@ class FileFacts {
     const checker = this.checker;
     const nameNode = n.name;
     let s = nameNode ? checker.getSymbolAtLocation(nameNode) : undefined;
-    if (!s && n.symbol) s = n.symbol;
+    if (!s) s = n.symbol || (checker.declaredSymbol && checker.declaredSymbol(n));
     if (!s) return null;
     if (ts.isExportSpecifier(n) || ts.isImportSpecifier(n) || ts.isImportClause(n) || ts.isNamespaceImport(n) || ts.isImportEqualsDeclaration(n)) return null;
     const own = descriptorOf(ts, n, s);
@@ -596,7 +616,9 @@ class FileFacts {
       e = p;
       p = p.parent;
     }
-    if (ts.isExpressionWithTypeArguments(p) && p.parent && ts.isHeritageClause(p.parent)) {
+    // A heritage clause's entry: 7.1's native compiler gives a type reference where earlier ones
+    // give an expression with type arguments.
+    if ((ts.isExpressionWithTypeArguments(p) || ts.isTypeReferenceNode(p)) && p.parent && ts.isHeritageClause(p.parent)) {
       return p.parent.token === ts.SyntaxKind.ImplementsKeyword ? 'implements' : 'inherits';
     }
     if (ts.isTypeReferenceNode(p) || ts.isTypeQueryNode(p) || ts.isExpressionWithTypeArguments(p) || ts.isImportTypeNode(p)) return 'type';
@@ -661,9 +683,16 @@ class FileFacts {
   }
 }
 
+// constructorKeyword is where a constructor's keyword starts: after its modifiers (the native
+// compiler's nodes have no token children to find it among).
 function constructorKeyword(ts, n, sf) {
-  for (const c of n.getChildren(sf)) if (c.kind === ts.SyntaxKind.ConstructorKeyword) return c.getStart(sf);
-  return n.getStart(sf);
+  if (n.getChildren) {
+    for (const c of n.getChildren(sf)) if (c.kind === ts.SyntaxKind.ConstructorKeyword) return c.getStart(sf);
+    return n.getStart(sf);
+  }
+  const from = n.modifiers && n.modifiers.length ? n.modifiers.end : n.getStart(sf);
+  const at = sf.text.indexOf('constructor', from);
+  return at < 0 || at > n.getEnd() ? n.getStart(sf) : at;
 }
 
 function isAssignment(ts, k) {

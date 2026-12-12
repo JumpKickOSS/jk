@@ -60,12 +60,16 @@ var tsHostSource string
 //go:embed tshost/facts.cjs
 var tsFactsSource string
 
+//go:embed tshost/native.cjs
+var tsNativeSource string
+
 // tsHostFiles are the host's program as it is written: its main file (the contract it speaks
 // filled in) first, then the files it requires, by name.
 func tsHostFiles() [][2]string {
 	return [][2]string{
 		{"host.cjs", strings.ReplaceAll(tsHostSource, "__JK_CONTRACT__", protocol.ContractVersion)},
 		{"facts.cjs", tsFactsSource},
+		{"native.cjs", tsNativeSource},
 	}
 }
 
