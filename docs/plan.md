@@ -2971,8 +2971,11 @@ the graph budgets at 260-270 MiB peak and 121-131 MiB idle, the host 1.46 GiB). 
 `tk-ts-first-answer`, 2026-12-12, JK-58YSK): a pass after the build reads the check's program
 rather than a fresh checker's, keeps fragments as text, answers by digest the fragments jkd holds
 (`ExtractParams.Held`, `ExtractResult.Same`), and the host collects once when idle: typeorm's
-first exact answer 5.8 s, 0.79 s after a body edit's build, the host 0.63 GiB at rest
-(`e2e/BENCH.md` "Branch `tk-ts-first-answer`").
+first exact answer 5.8 s, 0.79 s after a body edit's build, the host 0.63 GiB at rest, on
+typeorm's own TypeScript 6.0.3 (`e2e/BENCH.md` "Branch `tk-ts-first-answer`"). On TypeScript 7
+every cut but the check's program holds too (`typescript.md` section 8, "TypeScript 7.0's own
+API": the native check is its own `tsc` process; an unchanged snapshot keeps the compiler's
+program and checker).
 CI runs the Node tests on all three OSes (branch `tk-ci-node-seed`, 2026-12-11, JK-B2RS6): every job
 that runs them restores the Node seed (`packs/node/test-seed.sh`, which now makes it on Windows too),
 cached one per OS and architecture on the script's hash (`.github/actions/node-seed`) and made on a

@@ -561,6 +561,19 @@ TypeScript 7 that exports neither entry answers syntactic with a warning saying 
 `TestTSHostFacts*` run on the seed's 6.0.3 and 7.0.2 alike; `TestNodeTS7AnswersExact` through jk.
 7.1.1-rc passes the same tests on a seed made by hand (not CI's: its seed pins 7.0.2).
 
+The first answer's cuts (above, "Exact facts, as built") on the native route: the fragments kept
+as text and written in pieces, the walk's one switch on a node's kind, answering by digest what jkd
+holds, and the idle collection are the shared extractor's and the host's, so they hold for both
+routes (`TestTSHostFactsByDigest`, `TestTSHostFactsInPieces`, `TestTSHostCollectsWhenIdle` run on
+6.0.3 and 7.0.2); a digest is only ever of the text the pass itself wrote this time or kept from a
+pass whose reuse the cache allowed. Keeping the last program is the native compiler's own: a pass
+that finds nothing changed takes a snapshot told of no change, and the compiler keeps its program
+and checker (on nest's 1,201 files, the same 25,286 type queries and every file's errors: 1.0-1.2 s
+after an edit, 0.35 s unchanged; `TestTSHostFactsNativeKeepsTheLastProgram` holds the host's
+account of it). What does not carry over is the pass reading the check's own program: the native
+check is its `tsc` run as a process of its own, so the first pass after a build has a checker of
+its own to fill.
+
 The host itself (`worker/extract` over every tracked code file, the member's own `tsconfig.json`;
 `hostbench.cjs` beside `run-host.sh` in the branch's scratch; three alternated rounds, load 1.8–3.0,
 each run's answer checked; peak of the host's process tree):
