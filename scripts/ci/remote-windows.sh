@@ -24,10 +24,14 @@
 #                              STATUS_DLL_INIT_FAILED; measured on a 20-thread machine it holds about
 #                              135 consoles, and the whole machine had at most 16 during the
 #                              end-to-end set at 6 slots: the slot count is not near that bound
-#   JK_REMOTE_WINDOWS_NODE_SEED  a Node seed (packs/node/test-seed.sh) whose npm cache and fixtures
-#                              go along, for the tests that install from it (JK_E2E_NODE_SEED there);
-#                              its tools and bun are this machine's binaries and stay here. Unset,
-#                              those tests skip
+#   JK_REMOTE_WINDOWS_NODE_SEED  a Node seed (packs/node/test-seed.sh), JK_E2E_NODE_SEED there. One
+#                              made on Windows (test-seed.sh in Git Bash there; bun/bin/bun.exe tells
+#                              it) goes whole, as CI's Windows jobs restore theirs: pnpm, Yarn 1 and
+#                              4 and Bun with it, so every Node test CI's Windows jobs run runs here.
+#                              Of any other only the npm cache and fixtures go (its tools are its
+#                              own machine's binaries), and the tests that need the tools skip. Its
+#                              npm cache is the TypeScript 7 tests' compiler, which is per OS: a seed
+#                              made elsewhere installs none for Windows. Unset, those tests skip
 #   JK_REMOTE_WINDOWS_LOGS     where the run's logs go (default ${TMPDIR:-/var/tmp}/jk-remote-windows)
 #
 # The remote shell is Windows PowerShell (OpenSSH's default on Windows). Every test process gets a
@@ -136,8 +140,15 @@ if [ "$built" != 1 ]; then
   exit 1
 fi
 if [ -n "${JK_REMOTE_WINDOWS_NODE_SEED:-}" ]; then
+  nseed=$JK_REMOTE_WINDOWS_NODE_SEED
+  parts=("$nseed/npm-cache" "$nseed/fixtures")
+  if [ -f "$nseed/bun/bin/bun.exe" ]; then
+    parts=("$nseed"/*) # made on Windows: its tools run there
+  else
+    echo "remote-windows: the Node seed was not made on Windows (no bun/bin/bun.exe): its npm cache and fixtures alone go"
+  fi
   mkdir -p "$stage/node-seed"
-  cp -R "$JK_REMOTE_WINDOWS_NODE_SEED/npm-cache" "$JK_REMOTE_WINDOWS_NODE_SEED/fixtures" "$stage/node-seed/" || {
+  cp -R "${parts[@]}" "$stage/node-seed/" || {
     echo "remote-windows: copying the Node seed failed" >&2
     exit 1
   }
