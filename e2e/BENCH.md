@@ -11498,3 +11498,25 @@ no-op. Against 0.71.1 (85.7 and 84.6 s, 6.88 and 6.92 GiB; second 3.7 and 3.5 s;
 lower (4.52–5.54 GiB). The 0.72.0 notes' jk-examples figures hold: one Java host, not 140; the
 build after the first 0.26 s (0.51 s with the pom step), quoted as 0.2 s; the first build's peak
 4.5–5.5 GiB, quoted as 4.6–6.2; the host at rest 418 MiB, quoted as about 450.
+
+## Branch `tk-ts70-exact`: TypeScript 7.0's facts from its own API, against 6.0.3 and 7.1.1-rc (2026-12-12, JK-3XAH3)
+
+The TypeScript host's exact pass (`worker/extract` over every tracked code file of the member, its
+own `tsconfig.json`) on ky (1feef4d) and nest (f4ec6fd), each checkout with `typescript` replaced by
+the compiler named, Node 24.15.0, the box; three alternated rounds under `flock
+/var/tmp/jkd-heavy.lock`, load 1.8–3.0 (other agents' work), every run's answer checked (31 and 1,201
+fragments); peak is the host's process tree (Node and, for 7.x, its native `tsc --api` child).
+
+| | ky: cold, unchanged, body edit, revert, peak | nest: cold, unchanged, body edit, revert, peak |
+|---|---|---|
+| 6.0.3, JS API | 0.60–0.66 s, 11–19 ms, 106–112 ms, 104–110 ms, 393–406 MiB | 4.98–5.73 s, 0.81–0.86 s, 1.20–1.39 s, 1.07–1.25 s, 1.47–1.49 GiB |
+| 7.0.2, `typescript/unstable/sync` | 0.26–0.29 s, 9–12 ms, 56–67 ms, 60–64 ms, 281–301 MiB | 4.08–4.11 s, 0.74–0.79 s, 0.98–1.01 s, 0.96–1.03 s, 1.56–1.66 GiB |
+| 7.1.1-rc, `typescript/sync` | 0.30–0.32 s, 16–21 ms, 75–77 ms, 76–80 ms, 293–300 MiB | 4.32–5.01 s, 0.87–1.21 s, 1.12–1.85 s, 1.10–1.34 s, 1.54–1.59 GiB |
+
+The facts compared in jk's fragments (one run each): 7.0.2 and 7.1.1-rc declare the same (1,145; 27,830)
+and report the same errors (none; 21 in 9 files); they differ only in the default library's ids,
+which carry the compiler's version (1,009 of ky's 3,807 references, 8,184 of nest's 72,762). 6.0.3
+differs as well in 60 references and 3 declarations of nest's and reports 185 errors in 14 files.
+Before this branch a 7.0 project had no exact pass at all (0.72.0: syntactic, with a warning).
+Not measured: the end-to-end answer through jkd on these projects (the e2e tests hold it on the
+seed's fixture), typeorm, macOS.

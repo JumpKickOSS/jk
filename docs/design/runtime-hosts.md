@@ -685,8 +685,9 @@ workspace's programs and shares parsed declaration files among projects of the s
 parse-affecting options; executions queue on its one thread. What `gc` gives back is the JS heap,
 not the resident set: V8 keeps the pages it committed and malloc its arenas (a ky check: heap
 used 167 MiB to 29 MiB with its program dropped, resident 343 MiB to 338 MiB), so the host gives
-memory back by retiring when asked. TypeScript 7.0 has no JavaScript API; the host runs its
-`tsc` as a child per check (cold each time) until 7.1's API session.
+memory back by retiring when asked. TypeScript 7 (the native compiler) runs its `tsc` as a child
+per check (cold each time); its exact facts come from its API session, the native `tsc --api` a
+child of the host (`typescript.md` section 8, "TypeScript 7.0's own API").
 
 What carries over unchanged: the core's decisions (slots, leases, trim, idle-out, replay,
 containment), the reuse rule for user code, the plan cache. What does not: "threads share one

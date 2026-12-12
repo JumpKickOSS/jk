@@ -221,9 +221,9 @@ Acceptance is the fork ticket's list, now a release list:
 
 - **TypeScript/JavaScript pack.** The Node pack host is the second runtime host; it proves the
   runtime-hosts design carries over (`docs/design/runtime-hosts.md`). Decided with measurements
-  (proposal, `docs/design/typescript.md`): the compiler's API in bulk in the Node host (TypeScript
-  7.1's native API, 6.0 as the fallback); a language server only as the oracle tier for languages
-  jk hosts no compiler for.
+  (proposal, `docs/design/typescript.md`): the project's own compiler's API in bulk in the Node host
+  (TypeScript 7's native API, 7.0's as `unstable`; 6.x's JS API); a language server only as the
+  oracle tier for languages jk hosts no compiler for.
 - **SQL, Go-native.**
   - Syntactic tier: find DDL, migration and query files through the graph and read tables,
     columns, keys and indexes from syntax, per dialect.

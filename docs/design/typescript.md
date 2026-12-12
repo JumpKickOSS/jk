@@ -44,7 +44,8 @@ tests. Express gets a `jsconfig` with `allowJs`, `checkJs: false`, with and with
 
 **Tools** (into the scratch directory only; Node 24.22.0 copied into scratch): `typescript@6.0.3`
 (the last JS compiler), `typescript@7.1.0-beta` (the native compiler with its API; 7.0.2 is
-`latest` and has none), `typescript-language-server@6.1.0` over tsserver, the native compiler's own
+`latest`, and its API, exported as `typescript/unstable/*`, was missed then: section 8, "TypeScript
+7.0's own API"), `typescript-language-server@6.1.0` over tsserver, the native compiler's own
 `tsc --lsp --stdio` from 7.1.0-beta, `@sourcegraph/scip-typescript@0.6.2` (on TypeScript 6.0.3).
 
 **What a "fact" is here.** For every identifier in every non-declaration file of the project: the
@@ -160,8 +161,10 @@ What the differences are:
   would break with any release, and the binary tree decoder would be ours to keep in step. It would
   save the Node client's memory (753 MiB on nest). Left as a measured experiment once Microsoft
   versions the protocol (section 9, question 2).
-- **The 7.1 API is beta.** `typescript@latest` is 7.0.2, which has no API; 7.1.0-beta (and nightly
-  `7.1.0-dev`) restores one. The prototype met two rough edges: an `implements` entry is a
+- **The 7.1 API is beta.** `typescript@latest` is 7.0.2; 7.1.0-beta (and nightly `7.1.0-dev`)
+  exports the API as `typescript/sync`. 7.0.2 exports the same session as `typescript/unstable/sync`
+  (no `batch`, `updateSnapshot` for `createSnapshot`): this spike missed it, and a 7.0 project now
+  reads its facts through it (section 8, "TypeScript 7.0's own API"). The prototype met two rough edges: an `implements` entry is a
   `TypeReference` (`typeName`), not 6.0's `ExpressionWithTypeArguments`; decoded nodes are not
   identity-stable (compare positions, not objects). Both are handled in `facts-ts71.mjs`.
 
@@ -176,12 +179,13 @@ What the differences are:
    ES5`, `baseUrl`, `downlevelIteration`, and AMD and System modules: common in older repositories,
    so the fallback is not rare. ky and nest are accepted as they are.
    The answer names the compiler that produced it.
-2. **Which compiler version.** The project's own `typescript` when it is 7.1 or later; otherwise a
-   TypeScript jk provisions into its store, never into the project. Facts from a newer compiler
-   than the project's are graded exact with the compiler named, since the build's own type-check
-   (the project's `tsc` through its scripts) stays the verdict. Measured, the two compilers bind the
-   same references; a config the native one rejects falls back to 6.0, and if that fails too, the
-   member answers at the syntactic tier with the reason.
+2. **Which compiler version.** The project's own `typescript`, always: 6.x and earlier through
+   its JavaScript API, 7.0 through `typescript/unstable/sync`, 7.1 and later through
+   `typescript/sync`. A compiler jk provisions is not needed and not used: measured (section 8,
+   "TypeScript 7.0's own API"), another compiler's facts name every default-library declaration
+   under its own version and report other errors (6.0.3 finds 185 errors in 14 of nest's files
+   where its own 7.0.2 finds 21 in 9), so they are not the facts the build's type-check sees.
+   A member whose compiler exports no API answers at the syntactic tier with the reason.
 3. **Language servers are not a source of bulk facts.** They are the oracle tier (section 7).
 4. **SCIP is interoperation**: import of an index a project already has, export of jk's graph. Not
    the exact source: no incremental index, no overloads, a definitions model that differs from the
@@ -447,12 +451,10 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   execution is (`internal/pack/graphworker.go`). The node pack names `node/ts`, so the pass runs on
   the same warm process, and the same builder program, as the workspace's type-check: on the test
   fixture a pass after the build takes 19 ms.
-- *The compiler.* The project's own TypeScript through its JavaScript API, 6.x and earlier; not the
-  7.1 API nor a jk-provisioned compiler (section 3's points 1 and 2), since the host already loads
-  the project's compiler for the check and its facts agree with the verdict the build gives.
-  TypeScript 7.0 has no JavaScript API: a 7.0 project's facts stay syntactic, and the pass says so
-  in a warning (the 7.1 API is JK-V94B6). A member with neither `tsconfig.json` nor
-  `jsconfig.json` stays syntactic with a note.
+- *The compiler.* The project's own TypeScript, never a jk-provisioned one, since its facts must
+  agree with the verdict the build gives: 6.x and earlier through their JavaScript API, in the
+  host; TypeScript 7 through its native API (below, "TypeScript 7.0's own API"). A member with
+  neither `tsconfig.json` nor `jsconfig.json` stays syntactic with a note.
 - *The facts.* Declarations (classes, interfaces, type aliases, enums, functions, methods,
   properties, parameter properties, accessors, namespaces, variables) with visibility, signature,
   JSDoc and extent; references graded `bound` when the checker names the declaration, through
@@ -482,14 +484,89 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
 *Acceptance* (the epic's item 0): a TypeScript package (tests on Node's own type stripping) and a
 checked JavaScript one (JSDoc types) build, test and answer `usages` at the exact tier, every site
 bound, through `jk code`, `-O jsonl` and MCP, offline on the seed (`TestNodeTSAndJSAcceptance`); a
-7.0 package answers at the syntactic tier with the reason in the answer's note
-(`TestNodeTS7AnswersSyntactic`).
+7.0 package answers at the exact tier, complete, every site bound (`TestNodeTS7AnswersExact`).
 
 *Rename* (`docs/design/refactoring.md`): `jk code rename` and MCP `rename` plan from these facts
 and keep the edit only once the build's type-check of the edited tree on the host passes; a
 member with no type-check step is proven by the facts after the edit (no edited file newly
 reported). An aliased import or re-export keeps its own name (`export { total as sum }` becomes
 `export { sumAreas as sum }`), as tsserver's rename does by default.
+
+**TypeScript 7.0's own API** (branch `tk-ts70-exact`, 2026-12-12, JK-3XAH3). What was true on
+npm that day: `latest` is 7.0.2 (2026-07-08), `beta` 7.1.0-beta (2026-10-20), `rc` 7.1.1-rc
+(2026-12-04), `next` a daily 7.2.0-dev. 7.0.2's package exports its native compiler's API as
+`typescript/unstable/sync` (and `unstable/async`, `unstable/ast`, `unstable/ast/is`, …): the same
+session over stdio as 7.1's `typescript/sync`, with a checker (`getSymbolAtLocation` on one node or
+an array, `getAliasedSymbol`, `getResolvedSignature`, `getTypeAtLocation`, `getPropertyOfType`,
+`getContextualType`, `getExportsOfModule`, …), programs with diagnostics and snapshots updated by
+file changes. It lacks 7.1's `batch` and calls `createSnapshot` `updateSnapshot`; 7.1.1-rc's other
+difference the extractor meets is a heritage clause's entry (a type reference in 7.1, an expression
+with type arguments in 7.0 and 6.x). Section 2.5's "7.0.2 has no API" was wrong.
+
+So the three routes the ticket weighed had a fourth, which won: **the project's own 7.0 through its
+own API.** (a) a compiler jk fetches (7.1 or 6.0, pinned and hashed in its store) while the project
+builds with 7.0; (b) 7.0's `tsc --lsp` as an oracle; (c) nothing until 7.1 is `latest`. Measured
+on ky (1feef4d) and nest (f4ec6fd), Node 24.15.0, every compiler on the same checkout and options:
+
+| Spike extractor (section 2's, each identifier's binding by position) | ky: wall, tree peak | nest: facts, wall, tree peak |
+|---|---|---|
+| 6.0.3, JS API | 2.69–3.05 s, 535–537 MiB | 5.9–6.4 s, 8.57–8.73 s, 1.24 GiB |
+| 7.0.2, `unstable/sync` | 1.45–2.14 s, 518–546 MiB | 5.0–5.4 s, 8.61–9.02 s, 1.48–1.52 GiB |
+| 7.1.1-rc, `sync` | 1.38–1.89 s, 523–553 MiB | 4.7–5.7 s, 7.63–8.72 s, 1.27–1.37 GiB |
+
+Three alternated rounds, load 3–6.6 (other agents' work; no quiet box). nest's wall includes a full
+semantic check after the facts. 7.0.2 without `batch` asks each alias and overload one call at a
+time (about 27 µs a call against 4 µs per node in an array of 20,000, measured on ky) and is as fast
+as 7.1.1-rc within the noise.
+
+What differs between the project's 7.0.2 and the compiler (a) would read facts with, position by
+position (the spike's comparison) and in jk's own fragments (the host's, below):
+
+| | 7.0.2 against 7.1.1-rc | 7.0.2 against 6.0.3 |
+|---|---|---|
+| ky, nest: references to a declaration in the project (positions) | 23,656 of 23,656; 114,818 of 114,821 equal | the same |
+| ky, nest: resolved overloads (positions) | 941 of 1,237; 3,583 of 5,114 equal: the rest are default-library declarations moved a line or more (7.1's `lib.*.d.ts` differ), 76 and 9 into `lib.dom.d.ts` at another place | 1,241 of 1,241; 5,111 of 5,125 (14 resolved to another overload or file: `Buffer` for an ES5 type, `https` for `http`) |
+| jk's fragments: declarations | equal (1,145; 27,830) | 3 of nest's differ |
+| jk's fragments: references | equal but every reference into the default library: 1,009 of ky's 3,807, 8,184 of nest's 72,762 name it under the fact compiler's version (`ts npm typescript 7.1.1-rc lib/lib.es5/…`) | the same, and 60 more of nest's differ |
+| compiler errors in the files (a file with one is partial) | equal: none; 21 in 9 files | none; 185 in 14 files (164 more, of type-only names used as values or namespaces) |
+
+So (a) gives facts the build does not see: ids that name another compiler (the version is in every
+default-library id, so an answer would name it where nobody asked) and, for 6.0, errors the
+project's compiler does not report. It also needs what the owner has not decided: a download of
+35 MiB (7.1.1-rc's package and native binary per platform) or 24 MiB (6.0) that the person did not ask
+for. (b) was not measured again: the spike's 9–12× the API's time in bulk on ky and about three
+minutes extrapolated on nest are the server asked position by position, and here the API answers
+from the same compiler. (c) leaves every new project syntactic until Microsoft moves `latest`.
+
+*Built:* the host's native route (`tshost/native.cjs`). A 7.x compiler is a `NativeCompiler`:
+checks still run its `tsc`; for facts the host keeps one API session per compiler (its native
+`tsc --api` a child of the host, which inherits `GOMEMLIMIT` from the lease, and whose memory jkd
+counts with the host's tree), and per pass a snapshot of the member's tsconfig project told which
+of its own files changed, were created (the configuration's file list) or deleted since the last;
+a change to `tsconfig.json`, `jsconfig.json`, `package.json` or the installed tree's record (npm's
+`node_modules/.package-lock.json`, pnpm's, Yarn's, Bun's lock) reads everything again and starts a
+new epoch of the facts cache. The facts are `facts.cjs`'s, read through a view of the native
+checker in the JavaScript API's names: a file's identifiers, names and string literals asked in one
+array, symbols wrapped once per snapshot with their declarations resolved to the snapshot's nodes,
+a constructor's symbol through its class's `__constructor`, a binding pattern's hole (a nameless
+binding element in 7.x) skipped. The fragments name `typescript 7.0.2`, the project's own. A
+TypeScript 7 that exports neither entry answers syntactic with a warning saying so. Tests:
+`TestTSHostFacts*` run on the seed's 6.0.3 and 7.0.2 alike; `TestNodeTS7AnswersExact` through jk.
+7.1.1-rc passes the same tests on a seed made by hand (not CI's: its seed pins 7.0.2).
+
+The host itself (`worker/extract` over every tracked code file, the member's own `tsconfig.json`;
+`hostbench.cjs` beside `run-host.sh` in the branch's scratch; three alternated rounds, load 1.8–3.0,
+each run's answer checked; peak of the host's process tree):
+
+| | ky (31 files answered): cold, unchanged, a body edit, its revert, peak | nest (1,201): the same |
+|---|---|---|
+| 6.0.3, JS API | 0.60–0.66 s, 11–19 ms, 106–112 ms, 104–110 ms, 393–406 MiB | 4.98–5.73 s, 0.81–0.86 s, 1.20–1.39 s, 1.07–1.25 s, 1.47–1.49 GiB |
+| 7.0.2, `unstable/sync` | 0.26–0.29 s, 9–12 ms, 56–67 ms, 60–64 ms, 281–301 MiB | 4.08–4.11 s, 0.74–0.79 s, 0.98–1.01 s, 0.96–1.03 s, 1.56–1.66 GiB |
+| 7.1.1-rc, `sync` | 0.30–0.32 s, 16–21 ms, 75–77 ms, 76–80 ms, 293–300 MiB | 4.32–5.01 s, 0.87–1.21 s, 1.12–1.85 s, 1.10–1.34 s, 1.54–1.59 GiB |
+
+An edit reads the edited file and those naming it again (ky 29 of 31 reused, nest 1,177 of 1,201)
+on every compiler. On nest the native route's tree holds about 0.1 GiB more than 6.0's (the API
+client's decoded trees beside the native process); not cut here.
 
 Not built: facts of a project with references (JK-BEDVM), acquired `@types` and the runtime origin
 question (step 6), the extraction of a config-less member through an inferred program (JK-YKMXS).
@@ -528,13 +605,17 @@ question (step 6), the extraction of a config-less member through an inferred pr
 
 ## 9. Questions for the owner
 
-1. **Beta API.** The default rests on TypeScript 7.1's API, beta today (7.0.2 is `latest`). Accept
-   it as the default with 6.0 as the fallback, or start on 6.0 and switch when 7.1 is stable?
+1. **Beta API.** Built on what the project has: 7.0's API is exported as `unstable`, 7.1's is a
+   release candidate (7.1.1-rc, 2026-12-04). The host reads both; a later release that changes the
+   API's shape fails the member's pass with the host's error until the host follows it. Accept
+   the project's own unstable API as the source, as 7.0 projects now get it?
 2. **Node in the host, or Go speaking the API directly?** Node now (Microsoft's client, the
    supported route; costs about 0.75 GiB on nest). A Go client would drop Node from the graph's
    path but tracks an unversioned protocol. Revisit when the protocol is versioned?
-3. **jk-provisioned TypeScript for facts** when the project's is older than 7.1: acceptable that
-   facts may come from a newer compiler than the one the build runs, named in the answer?
+3. **jk-provisioned TypeScript for facts**: not needed, since every TypeScript since 7.0 exports
+   its API and earlier ones have the JavaScript API; measured against the project's own compiler,
+   another's facts differ (section 8, "TypeScript 7.0's own API"). Closed unless a compiler with
+   neither turns up.
 4. **Acquiring `@types` for JavaScript** from the registry into jk's store (network, as tsserver
    does): acceptable, and on by default?
 5. **Caching `node_modules`** as an install action's output: built for npm (section 5,

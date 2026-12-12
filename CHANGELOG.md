@@ -40,6 +40,17 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   finish. On Windows, moving the cache or a toolchain aside waits up to 5 s for a process that holds
   a file under it, then names that process.
 - A directory reached through a symbolic link (macOS's `/var` and `/tmp`, a checkout under a linked directory) is named one way in every record: jkd names the home and a job's directory by their real paths, as it already named a workspace, so `-O jsonl`, the transcript and MCP no longer carry a run's `resultsPath` by its real path beside its `detailsPath` and its job's `dir` as the shell spelled them. `jk agents`, `jk wrapper` and `jk new` standing in such a directory no longer name it back to you by its other spelling, `jk verify` rebuilds where you stand in it, and `jk cancel` of a directory finds a job started through the other spelling. A daemon service installed for a home reached through a link is named for its real path: run `jk daemon uninstall-service` and `jk daemon install-service` again.
+- **TypeScript 7 projects answer at the exact tier.** 0.72.0 left a project on TypeScript 7.0 (npm's
+  `latest`) syntactic, with a warning that it had no API. It has one, exported as
+  `typescript/unstable/sync`: the TypeScript host now reads the facts from the project's own
+  compiler through it (7.1's `typescript/sync` too), so `jk code`, `-O jsonl` and MCP answer from
+  the compiler the build type-checks with, and nothing is downloaded. A cold pass over nest's 1,201
+  files takes 4.1 s on its 7.0.2, against 5.0–5.7 s on TypeScript 6.0.3 (`docs/design/typescript.md`,
+  section 8). A TypeScript 7 that exports no API stays syntactic, with a warning saying so.
+
+**Known gaps.**
+- **TypeScript 7.0's API is marked unstable.** A 7.x release that changes it can fail a member's
+  exact pass with the host's error until jk follows; the member then answers at the syntactic tier.
 
 ## 0.72.0
 

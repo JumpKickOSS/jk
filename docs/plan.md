@@ -230,7 +230,7 @@ start-up floor.
 |---|---|---|
 | Java | javac `TaskListener` (exists) + class-file facts (exist; move from the engine into the Java host) | Java pack |
 | Go | `go/packages` + `go/types` | inside `jkd` |
-| TypeScript, JavaScript | TypeScript 7 compiler through its API (`tsc --api`, 7.1, beta), asked in bulk per tsconfig project; the 6.0 JS API as the fallback for configs 7 rejects. Not linkable into `jkd` (its packages are `internal/`). Measured against a language server and a SCIP index: `docs/design/typescript.md` (proposal, 2026-11-29) | Node pack host |
+| TypeScript, JavaScript | The project's own compiler, asked in bulk per tsconfig project: TypeScript 7 through its API (`tsc --api`; `typescript/unstable/sync` in 7.0, `typescript/sync` from 7.1), 6.x and earlier through the JS API. Not linkable into `jkd` (its packages are `internal/`). Measured against a language server and a SCIP index: `docs/design/typescript.md` (proposal, 2026-11-29) | Node pack host |
 | C# | Roslyn semantic model | .NET pack |
 
 The anchor extractors (SQL, config, env, routes, Dockerfile, CI, shell) are ported to Go and move
@@ -2961,7 +2961,7 @@ from the check's own builder program through the project's TypeScript 6.x JS API
 bound references through import and export aliases, calls, reads and writes, type, inherits,
 implements and overrides edges, imports and re-exports, on the syntactic tier's ids so its anchors
 stay. JavaScript the compiler does not check has its property accesses `inferred` and a gap;
-TypeScript 7.0 and config-less members stay syntactic, saying so; `node_modules` is skipped
+config-less members stay syntactic, saying so; `node_modules` is skipped
 (`typescript.md` section 8 "Exact facts, as built"; `TestTSHostFacts*`, `TestExactPass*`,
 `TestNodeTSGraphExact`; the epic's acceptance item 0, a TypeScript and a JavaScript package built,
 tested and answered exactly through `jk code`, `-O jsonl` and MCP offline: `TestNodeTSAndJSAcceptance`;
@@ -2973,6 +2973,12 @@ that runs them restores the Node seed (`packs/node/test-seed.sh`, which now make
 cached one per OS and architecture on the script's hash (`.github/actions/node-seed`) and made on a
 miss only by Linux's checks job and a `node-seed` job on macOS and Windows; a test that wants Node or
 the seed fails under `CI` instead of skipping.
+Then (branch `tk-ts70-exact`, 2026-12-12, JK-3XAH3): TypeScript 7 members answer exactly from their
+own compiler's API, which 7.0 exports as `typescript/unstable/sync` (7.1 as `typescript/sync`); 0.72.0
+left them syntactic. No compiler is fetched: measured on ky and nest, a 7.1 or 6.0 read beside the
+project's 7.0 names every default-library declaration under its own version and, for 6.0, reports
+185 errors where 7.0 reports 21 (`typescript.md` section 8, "TypeScript 7.0's own API";
+`TestTSHostFacts*` on 6.0.3 and 7.0.2, `TestNodeTS7AnswersExact`).
 Not done: `jk dev` Node servers, project references (JK-BEDVM), `jk image`
 of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
@@ -2981,8 +2987,8 @@ TypeScript 7.1 API in bulk (nest, 1,841 files: 8.0–8.2 s, 2.4 GiB peak; the 6.
 2.0 GiB; the same bindings on all 146,864 references), not a language server (tsserver 12–12.5 min for
 3,000 positions) nor SCIP (no incremental, 97.0% agreement); install, build and test through the
 package manager's scripts as keyed actions; plain JavaScript compiler-inferred plus runtime answers.
-Of it, the install, build and test through the package managers is built (above), and the facts on
-the project's 6.x JS API, not the 7.1 API.
+Of it, the install, build and test through the package managers is built (above), and the facts
+on the project's own compiler: 6.x's JS API, 7's native API.
 
 **Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/3`) but not
 frozen.
@@ -4265,7 +4271,7 @@ them with a test-only package, `e2e/jktree` (command `e2e/jktree/jktree-form`), 
 
 ## Sources checked today
 
-- TypeScript 7.0 without a programmatic API, 7.1 beta restoring it: [TypeScript 7.0 announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/), [InfoQ on 7.1 beta](https://infoq.com/news/2026/11/typescript-7-1-beta)
+- TypeScript 7.0's programmatic API (exported only as `typescript/unstable/*`, read in its package on 2026-12-12), 7.1 beta making it `typescript/sync`: [TypeScript 7.0 announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/), [InfoQ on 7.1 beta](https://infoq.com/news/2026/11/typescript-7-1-beta)
 - Pure-Go tree-sitter runtime: [gotreesitter](https://pkg.go.dev/github.com/odvcencio/gotreesitter)
 - `GOCACHEPROG`: [cmd/go cacheprog](https://pkg.go.dev/cmd/go/internal/cacheprog), [Go 1.24 release notes](https://go.dev/doc/go1.24)
 - AsyncAPI Go generators and custom transports: [go-asyncapi](https://bdragon300.github.io/go-asyncapi/features), [asyncapi-codegen](https://github.com/lerenn/asyncapi-codegen)
