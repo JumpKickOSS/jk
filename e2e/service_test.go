@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/service"
+	"jumpkick.build/jk/internal/transport"
 )
 
 // TestDaemonService drives jk daemon install-service, status, a first command, stop and
@@ -47,9 +48,11 @@ func TestDaemonService(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(r.stdout)), &installed); err != nil {
 		t.Fatalf("install-service output %q: %v", r.stdout, err)
 	}
-	if !installed.Installed || filepath.Dir(installed.File) != dry || installed.Home != e.home || installed.Exe != daemonExe ||
-		!strings.Contains(installed.Name, service.ID(e.home)) {
-		t.Fatalf("installed %+v (home %s, jk %s)", installed, e.home, daemonExe)
+	// The home by its real path, as the daemon and every client name it (macOS's /var is a link).
+	home := transport.Paths(e.home).Home
+	if !installed.Installed || filepath.Dir(installed.File) != dry || installed.Home != home || installed.Exe != daemonExe ||
+		!strings.Contains(installed.Name, service.ID(home)) {
+		t.Fatalf("installed %+v (home %s, jk %s)", installed, home, daemonExe)
 	}
 	raw, err := os.ReadFile(installed.File)
 	if err != nil {
@@ -63,15 +66,15 @@ func TestDaemonService(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		role = "supervise" // Task Scheduler restarts nothing that dies once started
 	}
-	for _, want := range []string{daemonExe, e.home, "daemon", role, "--idle-timeout"} {
+	for _, want := range []string{daemonExe, home, "daemon", role, "--idle-timeout"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
 	}
 	if runtime.GOOS == "linux" {
 		for _, want := range []string{
-			`ExecStart="` + daemonExe + `" "daemon" "run" "--home" "` + e.home + `" "--idle-timeout" "0"`,
-			`Environment="JK_HOME=` + e.home + `"`,
+			`ExecStart="` + daemonExe + `" "daemon" "run" "--home" "` + home + `" "--idle-timeout" "0"`,
+			`Environment="JK_HOME=` + home + `"`,
 			"Restart=on-failure",
 		} {
 			if !strings.Contains(unit, want) {
