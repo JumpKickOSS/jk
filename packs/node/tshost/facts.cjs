@@ -748,7 +748,7 @@ class FileFacts {
       if (!t) return;
       const prop = checker.getPropertyOfType(t, n.text);
       const own = checker.getSymbolAtLocation(n);
-      if (prop && prop !== own) for (const id of this.idsOf(prop)) this.ref(id, 'write', n);
+      if (prop && prop !== own && !withinLiteral(ts, prop, p.parent)) for (const id of this.idsOf(prop)) this.ref(id, 'write', n);
     }
   }
 
@@ -1045,6 +1045,20 @@ function signature(ts, n, sf) {
   let s = sf.text.slice(n.getStart(sf), end).replace(/\s+/g, ' ').trim().replace(/[{=]\s*$/, '').trim();
   if (s.length > 160) s = s.slice(0, 157) + '...';
   return s;
+}
+
+// withinLiteral is whether every declaration of prop is a property of the literal holding o (o
+// itself, or one it is nested in through literals): a generic call's argument is its own
+// contextual type while its type argument is inferred, so the property found is the literal's own
+// or a sibling's, which the checker finds or not by the order it met them.
+function withinLiteral(ts, prop, o) {
+  let root = o;
+  while (root.parent && (ts.isObjectLiteralExpression(root.parent) || ts.isArrayLiteralExpression(root.parent) || ts.isPropertyAssignment(root.parent) || ts.isParenthesizedExpression(root.parent) || ts.isSpreadElement(root.parent) || ts.isShorthandPropertyAssignment(root.parent))) {
+    root = root.parent;
+  }
+  const sf = o.getSourceFile();
+  const ds = prop.declarations || [];
+  return ds.length > 0 && ds.every((d) => d.getSourceFile() === sf && d.pos >= root.pos && d.end <= root.end);
 }
 
 // docOf is the first sentence of a symbol's documentation comment.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -354,4 +356,46 @@ func TestTSHostShapeCutoffDeclarationOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A literal passed where its own type is inferred (a generic call's argument) is its own
+// contextual type: its properties write nothing, whatever order the checker met them in. A
+// literal typed by a declared type writes that type's properties.
+func TestTSHostFactsLiteralWritesNotItself(t *testing.T) {
+	forEachCompiler(t, func(t *testing.T, dir, version string) {
+		write(t, dir, map[string]string{"src/w.ts": `type DeepPartial<T> = T | (T extends Array<infer U> ? DeepPartial<U>[] : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T);
+export class Bar { id!: number; description!: string }
+export class Foo { id!: number; bars!: Bar[] }
+export declare function save<T extends DeepPartial<Foo>>(e: T): Promise<T>;
+export async function run(): Promise<void> {
+  await save({
+    id: 1,
+    bars: [
+      { id: 1, description: "a" },
+      { description: "b" },
+      { id: 1, description: "c" },
+    ],
+  });
+  const typed: Bar = { id: 2, description: "d" };
+  void typed;
+}
+`})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		h := startTSHost(t, 512)
+		res, err := h.extract(ctx, dir, "src/w.ts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var writes []string
+		for _, r := range decodeFacts(t, res)["src/w.ts"].Refs {
+			if r.Rel == graph.RelWrite {
+				writes = append(writes, fmt.Sprintf("%d:%d %s", r.Span.Start.Line, r.Span.Start.Col, r.To))
+			}
+		}
+		want := []string{"14:24 ts . . . `src/w`/Bar#id.", "14:31 ts . . . `src/w`/Bar#description."}
+		if !slices.Equal(writes, want) {
+			t.Errorf("writes\n%s\nwant\n%s", strings.Join(writes, "\n"), strings.Join(want, "\n"))
+		}
+	})
 }
