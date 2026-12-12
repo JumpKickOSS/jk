@@ -6,6 +6,8 @@
 # this gate no longer proves. Most are measurements and network or opt-in tests; the ones that
 # need a second JDK under ~/.jdks or a tool this machine has and a runner does not (Gradle, a
 # native-image) skip here as on CI.
+batch longtmp cmd/jk TestActivatePowerShellExec
+batch longtmp cmd/jk TestActivateUnixExec/fish
 batch suites e2e TestBenchRepository
 batch suites e2e TestGoOldGoLineDownloadsCurrentGo
 batch suites e2e TestGuardHelperAlone
@@ -44,6 +46,10 @@ batch suites e2e TestRemoveHeldOutlastsAHolder
 batch suites e2e TestSelfHostJavaTests
 batch suites e2e TestSelfHostJavaTree
 batch suites e2e TestShellHookPowerShell
+batch suites e2e TestShellHookRealShells/powershell/powershell_hook
+batch suites e2e TestShellHookRealShells/powershell/pwsh_hook
+batch suites e2e TestShellHookRealShells/pwsh/powershell_hook
+batch suites e2e TestShellHookRealShells/pwsh/pwsh_hook
 batch suites e2e TestWallGoTiny
 batch suites e2e TestWallJavaSingleModule
 batch suites packs/java TestFormat
@@ -56,8 +62,6 @@ batch suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
 batch suites packs/java TestTestsRunOnTheirOwnLine
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
-batch longtmp cmd/jk TestActivatePowerShellExec
-batch longtmp cmd/jk TestActivateUnixExec/fish
 merge suites e2e TestBenchRepository
 merge suites e2e TestCodeGraphOnRepository
 merge suites e2e TestGoOldGoLineDownloadsCurrentGo
@@ -99,6 +103,10 @@ merge suites e2e TestRepository
 merge suites e2e TestSelfHostJavaTests
 merge suites e2e TestSelfHostJavaTree
 merge suites e2e TestShellHookPowerShell
+merge suites e2e TestShellHookRealShells/powershell/powershell_hook
+merge suites e2e TestShellHookRealShells/powershell/pwsh_hook
+merge suites e2e TestShellHookRealShells/pwsh/powershell_hook
+merge suites e2e TestShellHookRealShells/pwsh/pwsh_hook
 merge suites e2e TestWallGoTiny
 merge suites e2e TestWallJavaSingleModule
 merge suites packs/java TestFormat
@@ -108,6 +116,6 @@ merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_guard
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_run-on_build
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
+merge suites packs/java TestTestsRunOnTheirOwnLine
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
-merge suites packs/java TestTestsRunOnTheirOwnLine

@@ -435,7 +435,8 @@ for s in suites longtmp; do
 done
 skips_new=""
 if [ ${#skips_ran[@]} -gt 0 ]; then
-  for s in "${skips_ran[@]}"; do skips "$s"; done >"$logs/skips.txt"
+  # Sorted as a whole: comm wants both lists in one order, and the stages' names are not in it.
+  for s in "${skips_ran[@]}"; do skips "$s"; done | sort -u >"$logs/skips.txt"
   pat="^$tier ($(IFS='|'; echo "${skips_ran[*]}")) "
   grep -E "$pat" "$expected_skips" 2>/dev/null | sort -u >"$logs/skips.expected"
   skips_new=$(comm -23 "$logs/skips.txt" "$logs/skips.expected")
