@@ -689,6 +689,29 @@ release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after 
 the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
 (`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
+**Released: 0.72.0 (2026-12-12).** Tag `v0.72.0` on `eae05d32`; full CI green on the commit (run
+48919680277; the self-host perf gate job has no runner and is skipped), the release workflow's build
+rehearsed on it (48919683407) and `rehearse.sh` passed on `a59e9626`, three commits earlier (the
+commits between change the release workflow, a line of its doc and `jk import` beside two build
+tools); the release run 48925036742 (`build.sh: reproducible`, both `jk.exe` Authenticode-signed),
+the site, the plugin SDK and the installers uploaded, the GitHub release marked latest,
+`verify-release` passed (48993679566). From a clean home on Linux the installer installed it, a Go
+module built without the pack and a new Java project built and tested on the pack fetched at first
+use; a home on 0.71.1 that had built a Java project updated with `jk self update`, and the project
+tested and guarded with its `jk-guards.toml` untouched. On six systems (Linux, two WSL guests, two
+Windows hosts, macOS arm64) the installer was run into a home that did not exist and `jk build` run
+twice in this repository: Linux and one WSL guest green both times; the other WSL guest and one
+Windows host failed tests in the first build and passed the second
+(`workspace.TestParseLockIsLinear`; `TestSpawnEndToEnd/concurrent_spawns_elect_one_daemon` and
+`pipeline.TestWorkspaceRunAcrossDaemons`); macOS failed `TestGoldenGoVerbs` (`agents`,
+`workspace_warning`) both times, the tests comparing `/var` with `/private/var`; the other Windows
+host failed `e2e.TestHousekeepingVerbs` both times (`jk cache nuke`'s rename of the cache directory,
+Access is denied). `jk.exe`'s Authenticode signature is valid on both Windows hosts. jk-examples'
+`main` is at 0.72.0 (46 of 46 at its root with the release). The tap and the bucket hold 0.72.0; the
+formula installed and passed `brew test` on macOS arm64, the Scoop manifest was not tried (no Scoop
+on the Windows hosts). Not checked: the Sigstore bundles outside the workflow, and a Windows
+terminal that is not elevated.
+
 **Released: 0.71.1 (2026-12-08).** Tag `v0.71.1` on `f03b0e5e`; full CI green on the commit (run
 48073843140; the self-host perf gate job has no runner and is skipped), the release workflow's build
 rehearsed on it (48073849837) and `rehearse.sh` passed; the release run 48097880609 (`build.sh:

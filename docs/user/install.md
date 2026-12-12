@@ -1,6 +1,6 @@
 # Install
 
-The current release is 0.71.1 (`CHANGELOG.md`), for Linux and macOS on amd64 and arm64 and for
+The current release is 0.72.0 (`CHANGELOG.md`), for Linux and macOS on amd64 and arm64 and for
 Windows on amd64 and arm64. 0.70.0 and 0.70.1 were withdrawn: their archives are no longer on the
 release site or on GitHub, and only their git tags remain. Install with the installers, Homebrew
 or Scoop, or build from source (below).
@@ -110,7 +110,7 @@ writes completion scripts for bash, zsh, fish, pwsh and powershell.
 ## What is missing
 
 - Only the latest release can be installed; 0.70.0 and 0.70.1 cannot (withdrawn).
-- The formula was tried with 0.71.1 on macOS arm64 (install, `brew test`); the manifest was last
+- The formula was tried with 0.72.0 on macOS arm64 (install, `brew test`); the manifest was last
   tried on Windows amd64 with an earlier release's files (`scoop install`). Linux, Intel Macs,
   Windows arm64 and upgrades through either have not been tried. The formula has no `livecheck`
   block.
