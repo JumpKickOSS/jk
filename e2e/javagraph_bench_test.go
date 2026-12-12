@@ -39,6 +39,7 @@ func TestJavaFactsCost(t *testing.T) {
 	if os.Getenv("JK_E2E_FACTSBENCH") != "1" {
 		t.Skip("measurement: set JK_E2E_FACTSBENCH=1")
 	}
+	alone(t) // one mode at a time: its walls and peaks are the figures
 	src := rtSource(t)
 	modes := strings.Split(cmpOr(os.Getenv("JK_E2E_FACTSBENCH_MODES"), "on,off"), ",")
 	t.Logf("| facts | step | wall | daemon tree CPU | peak RSS, tree | by class: peak sum (count, largest) | load |")

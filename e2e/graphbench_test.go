@@ -48,6 +48,7 @@ func TestGraphRetrievalBench(t *testing.T) {
 	if names[0] == "" {
 		names = []string{"commons-cli"}
 	}
+	alone(t) // one corpus at a time: its walls are the figures
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			var qs grQuestions

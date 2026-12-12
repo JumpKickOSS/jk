@@ -427,7 +427,39 @@ type serialClock struct {
 	sync.Mutex
 	mark    time.Time
 	markCPU time.Duration
-	tops    map[string]bool // top-level tests whose own run called parallel
+	tops    map[string]bool // top-level tests whose own run called parallel, or alone
+}
+
+// clear records that the top-level test top called parallel or alone: its subtests' envs pass.
+func (s *serialClock) clear(top string) {
+	s.Lock()
+	defer s.Unlock()
+	if s.tops == nil {
+		s.tops = map[string]bool{}
+	}
+	s.tops[top] = true
+}
+
+// cleared says whether the top-level test top called parallel or alone.
+func (s *serialClock) cleared(top string) bool {
+	s.Lock()
+	defer s.Unlock()
+	return s.tops[top]
+}
+
+// alone marks t, a top-level test that measures (a session series, a benchmark's arms), as
+// running alone by design: its subtests make their envs one after another while every other test
+// waits, since a figure taken beside other work measures the machine's load. Its subtests' envs
+// then pass the guard in parallel, and what it spent is not charged to the test that goes
+// parallel after it. A test that only wants to run beside the others calls parallel instead.
+func alone(t *testing.T) {
+	t.Helper()
+	if strings.Contains(t.Name(), "/") {
+		t.Fatalf("alone(t) marks a top-level test; %s is a subtest", t.Name())
+	}
+	parallelized.Store(t, true)
+	serialPhase.clear(t.Name())
+	t.Cleanup(func() { serialPhase.handOff() })
 }
 
 // handOff marks a hand-off now and returns the CPU (processCPU) and the wall time since the
@@ -455,21 +487,13 @@ func parallel(t *testing.T, pool chan struct{}) {
 		return
 	}
 	if top, _, sub := strings.Cut(t.Name(), "/"); sub {
-		serialPhase.Lock()
-		seen := serialPhase.tops[top]
-		serialPhase.Unlock()
-		if !seen {
-			t.Errorf("%s runs alone, holding back every other test, while its subtests make envs: call parallel(t, pool) (or newEnv, javaEnv) at its top", top)
+		if !serialPhase.cleared(top) {
+			t.Errorf("%s runs alone, holding back every other test, while its subtests make envs: call parallel(t, pool) (or newEnv, javaEnv) at its top, or alone(t) if it measures", top)
 		}
 		return
 	}
 	alone, aloneWall := serialPhase.handOff()
-	serialPhase.Lock()
-	if serialPhase.tops == nil {
-		serialPhase.tops = map[string]bool{}
-	}
-	serialPhase.tops[t.Name()] = true
-	serialPhase.Unlock()
+	serialPhase.clear(t.Name())
 	if alone > serialBudget {
 		t.Errorf("work before newEnv runs alone (%v of CPU in %v here, or in a test before this one that never calls newEnv), holding back every other test: call newEnv (or javaEnv, parallel) first",
 			alone.Round(time.Millisecond), aloneWall.Round(time.Millisecond))

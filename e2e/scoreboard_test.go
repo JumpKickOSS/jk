@@ -69,7 +69,7 @@ import (
 //	                          removed, so neither side's timed import or build measures a cold
 //	                          download the other's does not (the stores keep what was fetched)
 //	JK_E2E_SCOREBOARD_JK_IMPORT=<file> the build file the Go jk's timed `jk import` reads (by default the
-//	                          first one its packs recognise: spock-example's pom.xml, where the Java-only
+//	                          project's jkImport, else none: spock-example's pom.xml, where the Java-only
 //	                          jk is given its Gradle settings file)
 //	JK_E2E_SCOREBOARD_TRACE=1 also every sample's processes, per step, to <work>/logs/<project>/<system>-<step>.trace:
 //	                          "<ms> <pid> <ppid> <rss KiB> <comm> <cpu ms>" lines, a "# <ms> <pid> <cmdline>" line on a
@@ -92,6 +92,7 @@ func TestRealProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	alone(t) // one project at a time: its walls are the figures
 	for _, p := range realProjects {
 		t.Run(p.name, func(t *testing.T) { scoreProject(t, work, p) })
 	}
@@ -117,6 +118,9 @@ type realProject struct {
 	// refBuild replaces the reference build command's arguments, jkBuild are `jk build -S`'s
 	// (a scope every system builds alike).
 	refBuild, jkBuild []string
+	// jkImport is the build file `jk import` is given where a bare import is refused: a directory
+	// holding Maven's and Gradle's build files and both wrappers, where the Go jk imported the POM.
+	jkImport string
 	// main is the program's class, declared ([java.application] main) when the build refuses to
 	// package without one: the Java-only jk found it by scanning the classes, the pack does not.
 	main string
@@ -142,7 +146,8 @@ var realProjects = []realProject{
 		refBuild: []string{"-pl", "!guava-gwt", "-DskipTests", "package"}, refTest: []string{"-pl", "!guava-gwt", "test"},
 		jkBuild: []string{"-m", "guava,guava-testlib,guava-tests"}, jkTest: []string{"-m", "guava,guava-testlib,guava-tests"}},
 	{name: "spring-petclinic", repo: "spring-projects/spring-petclinic", ref: "6b2ad3e46f086bcafdb102314a605e837f582e1e", shape: "Maven, Spring Boot application", tool: "maven", usages: "OwnerRepository.findById", java: 25,
-		main: "org.springframework.samples.petclinic.PetClinicApplication",
+		jkImport: "pom.xml",
+		main:     "org.springframework.samples.petclinic.PetClinicApplication",
 		// Its MySQL and Postgres integration tests start Testcontainers (Docker); the H2 suite runs.
 		refTest: []string{"test", "-Dtest=!MySqlIntegrationTests,!PostgresIntegrationTests", "-Dsurefire.failIfNoSpecifiedTests=false"}},
 	{name: "quarkus-getting-started", repo: "quarkusio/quarkus-quickstarts", ref: "28076cfc10b3c179a92157dc98580550b1dfbed7", sub: "getting-started", shape: "Maven, Quarkus application", tool: "maven", usages: "GreetingService.greeting", java: 21},
@@ -157,7 +162,7 @@ var realProjects = []realProject{
 		refTest: []string{":hoplite-core:test", ":hoplite-yaml:test", ":hoplite-json:test", ":hoplite-toml:test", "--continue"},
 		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml", "--continue"},
 		jkBuild: []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml"}},
-	{name: "spock-example", repo: "spockframework/spock-example", ref: "1b75e0e0d274406afa43fbcda8855de46b41262e", shape: "Gradle Groovy DSL, Groovy (Spock)", tool: "gradle", usages: "Publisher.send", java: 17},
+	{name: "spock-example", repo: "spockframework/spock-example", ref: "1b75e0e0d274406afa43fbcda8855de46b41262e", shape: "Gradle Groovy DSL, Groovy (Spock)", tool: "gradle", usages: "Publisher.send", java: 17, jkImport: "pom.xml"},
 	{name: "cobra", repo: "spf13/cobra", ref: "v1.10.1", shape: "Go, one module", tool: "go", usages: "Command.Execute", edit: "command.go"},
 	{name: "go-sqlite3", repo: "mattn/go-sqlite3", ref: "v1.14.32", shape: "Go, cgo", tool: "go", usages: "SQLiteConn.Exec", edit: "sqlite3.go"},
 	{name: "sentry-go", repo: "getsentry/sentry-go", ref: "v0.35.3", shape: "Go, go.work of 18 modules", tool: "go", usages: "Client.CaptureException", edit: "client.go"},
@@ -438,7 +443,12 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		res.JK[name] = st
 		return st, r
 	}
-	importArgs := append([]string{"import"}, strings.Fields(os.Getenv("JK_E2E_SCOREBOARD_JK_IMPORT"))...)
+	importArgs := []string{"import"}
+	if f := os.Getenv("JK_E2E_SCOREBOARD_JK_IMPORT"); f != "" {
+		importArgs = append(importArgs, f)
+	} else if p.jkImport != "" {
+		importArgs = append(importArgs, p.jkImport)
+	}
 	if sbWarm() && p.tool != "go" {
 		// The stores warmed in another copy, untimed; the timed steps start with no daemon and no
 		// action records, as the Java-only jk's do.

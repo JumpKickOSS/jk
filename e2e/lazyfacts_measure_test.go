@@ -28,6 +28,7 @@ func TestLazyFactsMeasure(t *testing.T) {
 	if work == "" {
 		t.Skip("measurement: JK_E2E_LAZYMEASURE=<work dir>")
 	}
+	alone(t) // one project at a time: its walls are the figures
 	t.Logf("| project | step | wall | detail | load |")
 	for _, p := range strings.Split(cmpOr(os.Getenv("JK_E2E_LAZYMEASURE_PROJECTS"), "jk,guava"), ",") {
 		t.Run(p, func(t *testing.T) { lazyMeasure(t, work, p) })

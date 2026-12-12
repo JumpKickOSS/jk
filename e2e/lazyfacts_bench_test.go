@@ -63,6 +63,7 @@ func TestLazyFactsSpike(t *testing.T) {
 	if jdk == "" {
 		t.Skip("no JDK 25+")
 	}
+	alone(t) // one project at a time: its walls and peaks are the figures
 	bench := lazyBenchBuild(t, work, jdk)
 	projects := strings.Split(cmpOr(os.Getenv("JK_E2E_LAZYFACTS_PROJECTS"), "jk,guava"), ",")
 	for _, p := range projects {
@@ -558,6 +559,7 @@ func TestLazyFactsRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	alone(t) // one arm at a time: its peaks are the figures
 	questions := map[string][]string{"jk": {"code", "usages", "Hashing.sha256Hex"}, "guava": {"code", "usages", "ImmutableList.of"}}
 	for _, p := range strings.Split(cmpOr(os.Getenv("JK_E2E_LAZYFACTS_PROJECTS"), "jk,guava"), ",") {
 		for _, arm := range []string{"build", "asked"} {

@@ -41,8 +41,8 @@ import (
 // Before the steps, outside the session: a warm-up in another copy of the project from the same
 // private home (the arm's build and test commands), so every dependency is downloaded; then the
 // daemons are stopped and the build caches emptied (jk: its action records; Gradle: its local
-// build cache; go: its build cache). jk's `jk import` of the session's copy is timed apart: a
-// project is imported once, not every session. Daemons (jkd, the Gradle and Kotlin daemons) stay
+// build cache; go: its build cache). jk's `jk import` of the session's copy (of the file the
+// project names, jkImport) is timed apart: a project is imported once, not every session. Daemons (jkd, the Gradle and Kotlin daemons) stay
 // up between steps; after the last, what is still running is the arm's memory at rest.
 //
 //	JK_E2E_SESSION=<work dir> JK_E2E_NETWORK=1 go test -tags bench ./e2e -count=1 -timeout 0 -v \
@@ -77,6 +77,7 @@ func TestSessionSeries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	alone(t) // one project at a time: its walls are the figures
 	tip := sessionTip()
 	for i, p := range realProjects {
 		t.Run(p.name, func(t *testing.T) { sessionProject(t, work, tip, i, p) })
@@ -424,6 +425,15 @@ func sessionArm(t *testing.T, src, logs, tip, arm string, p realProject, edits s
 	return a
 }
 
+// sessImport is jk's import of project p: `jk import`, given the build file p names (jkImport)
+// where a bare import is refused.
+func sessImport(jk string, p realProject) []string {
+	if p.jkImport != "" {
+		return []string{jk, "import", p.jkImport}
+	}
+	return []string{jk, "import"}
+}
+
 // sessionJK prepares the Go jk's arm: a fresh private home, the warm-up (import, build, test in
 // another copy), the daemon stopped and the action records removed, then `jk import` of the
 // session's copy (timed apart). It returns the runner and the build and test commands.
@@ -495,7 +505,7 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 		st, _ := r.run("warmup-go-list", warm, sessGoList(t))
 		a.Warmup = append(a.Warmup, st)
 	} else {
-		st, _ := r.run("warmup-import", warm, []string{jk, "import"})
+		st, _ := r.run("warmup-import", warm, sessImport(jk, p))
 		a.Warmup = append(a.Warmup, st)
 		if !st.OK {
 			a.Notes = append(a.Notes, "the warm-up's import failed")
@@ -544,7 +554,7 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 	if p.tool == "go" {
 		sessRemoveGoCache(t, e.vars)
 	} else {
-		st, _ := r.run("import", sess, []string{jk, "import"})
+		st, _ := r.run("import", sess, sessImport(jk, p))
 		a.Import = st
 		if !st.OK {
 			a.Notes = append(a.Notes, "the session copy's import failed")

@@ -20,7 +20,7 @@ JK_E2E_SCOREBOARD_UNTIL=build # every system stops after its build step
 JK_E2E_SCOREBOARD_WARM=1     # both jks warm their stores first (import + build -S in another copy, untimed),
                              # then stop their daemon and drop their action records: no step measures a
                              # download the other side's does not
-JK_E2E_SCOREBOARD_JK_IMPORT=<file>  # the build file the Go jk imports (default: the first its packs recognise)
+JK_E2E_SCOREBOARD_JK_IMPORT=<file>  # the build file the Go jk imports (default: the project's jkImport, else none)
 JK_E2E_SCOREBOARD=<work dir> go test -tags bench ./e2e -run 'TestRealProjectsTable$' -v   # this page's table
 ```
 
@@ -30,8 +30,9 @@ import runs Gradle, which resolves everything), so its `build -S` starts with th
 reads only the build's own files and their parents and BOMs, and its first build resolves. The
 fresh-home `build -S` cells therefore compare a resolve against none: compare import and build
 together, and the warm rows (`JK_E2E_SCOREBOARD_WARM=1`) for the build alone (`e2e/BENCH.md`,
-"Branch `build-step`"). spock-example has a `pom.xml` and a Gradle build: the Go jk imports the
-POM (its own choice), the Java-only jk is handed `settings.gradle`.
+"Branch `build-step`"). spock-example and spring-petclinic hold Maven's and Gradle's build files
+and both wrappers, where a bare `jk import` is refused: the Go jk (scoreboard and session series)
+is handed `pom.xml` (the project's `jkImport`), the Java-only jk spock-example's `settings.gradle`.
 
 Each project is cloned once into `<work>/src/<name>` at its pinned tag or commit and copied fresh
 (no `.git`, no build output) for every system. Per system, a fresh private home: empty jk store and

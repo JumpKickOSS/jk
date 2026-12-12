@@ -27,6 +27,7 @@ func TestPortsBench(t *testing.T) {
 	if os.Getenv("JK_E2E_PORTSBENCH") != "1" || os.Getenv(nestedEnv) != "" {
 		t.Skip("set JK_E2E_PORTSBENCH=1")
 	}
+	alone(t) // one arm at a time: its peaks are the figures
 	mib := func(b int64) string { return fmt.Sprintf("%d MiB", b>>20) }
 	say := func(f string, a ...any) { t.Logf("bench: "+f, a...) }
 	say("host %s/%s, %d CPUs, load %s", runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), loadNow())
