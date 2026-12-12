@@ -11372,3 +11372,129 @@ compiles). Neither is the rename's to decide.
 Seen beside it, not this ticket's: jkd's arm runs `jk publish --dry-run -S` as a ship step, and it
 exits 2 with no output in about 4 ms in every run (the Java-only jk's passes), so that row of the
 bench times nothing.
+
+## Pre-tag 0.72.0: the scoreboard and jk-examples on the tip (2026-12-11)
+
+**The session series** (`TestSessionSeries` as `scripts/session-series.sh start` runs it, run
+locally: the tree of the tip with the pack assembled at 0.72.0, Maven 3.9.11, the box's JDKs; tip
+`3a80d20a`, the arms recorded under `a59e9626`, whose product is the same: the two commits between
+change only the release workflow and one line of `docs/design/release.md`). Not the committed
+run's machine: the workstation (24 CPUs, 30 GiB), the series pinned to 7 CPUs (`taskset`) in a
+20 GiB scope, 2026-12-11 23:04–02:09 UTC, one round, one arm at a time under the heavy lock,
+every arm starting at a one-minute load of 1.1–1.5. Against the 0.71.1 run (section "Pre-tag
+0.71.1" above, the second quiet box). The own tools are faster here by the machine alone (their
+session walls 0.59–1.00 of what they were, most 0.65–0.80; no own tool changed) and their JVMs'
+peaks are higher (Maven's on commons-text 3.2 → 5.9 GiB), so walls are compared through the
+ratio to the own tool in the same run, and a peak is given with the own tool's beside it. A move
+is reported over 10 % (and 30 MiB); the jk arms with a memory move, and the two whose import
+failed, were run a second time (the second figure). Session wall, jk / own tool:
+
+| project | jk / own tool | ratio | was |
+|---|---|---|---|
+| cobra | 6.1 / 5.6 s | 0.92× | 0.97× |
+| sentry-go | 11.8† / 11.6† s | 0.98× | 0.98× |
+| go-sqlite3 | 137.6 / 136.3 s | 0.99× | 1.02× |
+| helm | 88.3, 88.2 / 90.4 s | 1.02× | 1.01× |
+| caddy | 51.4†, 52.0† / 60.4† s | 1.17× | 1.13× |
+| quarkus-getting-started | 17.5, 18.2 / 25.0 s | 1.42× | 1.38× |
+| commons-io | 364.1, 362.5 / 687.1 s | 1.89× | 1.74× |
+| hoplite | 32.3† / 61.9 s | 1.92× | 1.16× |
+| spock-example | not run (import refused); 3.7 with the Gradle wrapper removed / 8.3 s | 2.24× | 2.33× |
+| mockito | 50.6, 51.9 / 130.0 s | 2.57× | 2.26× |
+| spring-petclinic | not run (import refused); 63.7† with the Gradle wrapper removed / 49.5 s | — | 2.87× |
+| commons-lang | 181.5, 180.6 / 507.2 s | 2.79× | 3.10× |
+| guava | 67.6, 64.7 / 212.5† s | 3.14× | 3.52× |
+| assertj | 58.3 / 189.2 s | 3.24× | 3.04× |
+| commons-text | 30.3, 30.7 / 104.5 s | 3.45× | 2.79× |
+| jackson-core | 22.5 / 80.7 s | 3.59× | 3.16× |
+| commons-collections | 79.8 / 413.2 s | 5.18× | 4.24× |
+| gson | 18.9†, 18.9† / 103.3† s | 5.47× | 5.14× |
+
+**Losses beyond the spread** (jk; both runs where there are two):
+- **`jk import` refuses spring-petclinic and spock-example**, which 0.71.1 imported from their
+  `pom.xml`: both directories hold Maven's and Gradle's build files and both wrappers, and the
+  new rule for builds as they are ("with both wrappers or neither, jk refuses") stops workspace
+  discovery before the import runs: `build files of several tools, each with its wrapper: ...;
+  add a jk.toml with pack = "gradle" (or "maven") to choose the one that builds it`. `jk import
+  pom.xml` is refused the same way; a stub `jk.toml` holding `pack = "maven"` and `jk import -e`
+  imports. Fixed before the tag (`eae05d32`: `jk import pom.xml` imports there, and a bare `jk
+  import` beside both wrappers names the two files to choose from), so the series' bare import of
+  these two is still refused in 0.72.0 and must name its file. Both arms recorded "the warm-up's
+  import failed" and ran nothing. The second run
+  removed `gradlew` and `gradlew.bat` from jk's copy only: spock-example 3.7 s (5.2 before; peak
+  528 against 545 MiB, at rest 353 against 324 MiB); spring-petclinic 63.7 s†: its
+  `PostgresIntegrationTests` (two cases) fail in `test` and `body-edit-test` (29.1 and 28.2 s,
+  10.5 before), because this box has a `docker` command (podman's) where the 0.71.1 box had none
+  and the class's Docker assumption skipped it; Maven's run does not reach that class (77 cases in
+  16 classes, as before). Its builds: cold 2.5 s against 3.7, but its peak 377 → 443 MiB (one
+  run).
+- **commons-text's test peaks**: session peak 2,754 → 4,344, 4,198 MiB (`body-edit-test` 2,516 →
+  4,344, 4,157; `test-again` 2,754 → 3,759, 4,198; `test` 2,236 → 3,108, 2,995), the test JVMs
+  (six at the peak, five before); Maven's 3,276 → 6,045 MiB on the same box.
+- **quarkus-getting-started's peaks and memory at rest**: session peak 733 → 810, 808 MiB (Maven
+  681 → 713); `cold-build` 488 → 587, 586; `build-again` 274 → 333, 334; `body-edit-build` 520 →
+  607, 596; `test-again` 303 → 356, 351 MiB; at rest 268 → 297, then 272 MiB.
+- **mockito's step peaks**: `cold-build` 460 → 519, 487; `build-again` 430 → 510, 474;
+  `body-edit-build` 398 → 497, 505; `signature-edit-build` 480 → 535, 558; `test` 1,206 → 1,422,
+  1,386; `test-again` 367 → 482, 487 MiB (Gradle's `cold-build` 2,450 → 2,734). The session peak
+  is lower (1,835 → 1,779, 1,805).
+- **commons-lang**: at rest 297 → 353, 334 MiB (the pack host 238 → 298, 278); `body-edit-build`
+  peak 617 → 768, 753 and `signature-edit-build` 746 → 837, 780 MiB (Maven's builds' peaks up
+  30–40 % too); `test` 92.2 → 86.9, 86.8 s and `body-edit-test` 83.0 → 81.8, 81.0 s where Maven's
+  went 170.9 → 143.7 and 174.9 → 147.9 s, so the ratio falls 3.10× → 2.79×. Both arms' suites
+  now pass where 9 cases failed on the other box.
+- **commons-io at rest** 270 → 333, 316 MiB (the pack host 223 → 272).
+- **gson's `cold-build` peak** 553 → 633, 659 MiB (Maven's 1,444 → 1,759); its
+  `signature-edit-build` 678 → 988, then 749 MiB.
+- **caddy's `body-edit-build` peak** 847 → 949, 970 MiB (go's 793 → 887).
+- **guava's ratio** 3.52× → 3.14×, 3.28× (jk 102.7 → 67.6, 64.7 s; Maven 361.1 → 212.5 s, whose
+  compile-bound builds gained most from the machine: cold build 82.9 → 48.9 s against jk's 41.4 →
+  26.6 s).
+- One run, not repeated: commons-collections' `test` peak 1,505 → 1,756 MiB, jackson-core's
+  `body-edit-build` 338 → 376 MiB, cobra's `body-edit-test` 211 → 250 MiB, go-sqlite3's
+  `test-again` 40 → 74 MiB.
+- Not repeated on the second run: helm's `cold-build` peak 1,265 → 1,552, then 1,304 MiB;
+  caddy's `test` 2,633 → 3,017, then 2,485 MiB; guava's `build-again` 771 → 901, then 637 MiB.
+
+**Wins**: guava's pack host at rest, the 0.71.1 loss, 977 → 434, 490 MiB, its session peak 2,091
+→ 1,841, 1,561 MiB (Maven 1,733); gson at rest 530 → 433, 483 MiB; go-sqlite3 at rest 397 → 44
+MiB (no `cc1` left after the last step); caddy's jk peak now below go's (3.24 against 3.48 GiB;
+was 3.60 against 2.85); the ratios of hoplite (1.16× → 1.92×: Gradle's `test` now passes on this
+box, 16.4 → 21.7 s, while jk's still fails the same four classes, `NoSuchMethodError` on
+`kotlin.time.Duration`), commons-collections 4.24× → 5.18×, commons-text 2.79× → 3.45×,
+jackson-core 3.16× → 3.59×, mockito 2.26× → 2.57×, commons-io 1.74× → 1.89×. Unchanged within
+the spread: cobra, sentry-go, go-sqlite3, helm (its `test-again` 1.4 against go's 1.0 s, 1.2
+against 1.1 before), caddy's wall, quarkus's wall, assertj, gson's wall.
+
+**The harness**: every jk subtest of `TestSessionSeries` is now marked failed, with "runs alone,
+holding back every other test, while its subtests make envs: call parallel(t, pool) (or newEnv,
+javaEnv) at its top" (`e2e/harness_test.go`'s guard, newer than the 0.71.1 run); the results are
+recorded regardless, and the run exits 1. Results: `/var/tmp/series-results/tip-3a80d20a` on the
+workstation (`rerun-jk/` the second runs; not in the repository).
+
+**jk-examples on the tip** (`jk build` at the root of jk-examples' `main`, `880ba51`: its pins at
+0.71.1). A copy from `git archive`, jk built from the tip, the pack assembled at 0.72.0, three
+builds against one daemon then 60 s at rest; the workstation, the first build started at a load
+under 2 (the load rises to 15–19 during it). Runs A and B from an empty `JK_HOME` and a private
+`HOME` with copies of the workstation's Maven repository and npm cache; C and D with the store and
+toolchains of the run before and an empty Maven repository. Peak is the summed RSS of every
+process whose environment names the run's `JK_HOME`, every 0.5 s.
+
+| | A (pins as on main) | B | C | D |
+|---|---|---|---|---|
+| first build | 57.8 s, 5.21 GiB, 45 of 46 | 51.9 s, 5.50 GiB, 46 of 46 | 40.9 s, 5.54 GiB, 46 of 46 | 39.5 s, 4.52 GiB, 46 of 46 |
+| second, nothing changed | 0.31 s, 1.52 GiB | 0.51 s, 1.49 GiB | 0.26 s, 1.53 GiB | 0.26 s, 1.50 GiB |
+| third, nothing changed | 0.25 s, 1.42 GiB | 0.22 s, 1.53 GiB | 0.23 s, 1.59 GiB | 0.22 s, 1.50 GiB |
+| at rest after 60 s | 1.19 GiB, 3 processes | 1.20 GiB | 1.16 GiB | 1.08 GiB (the pack host 418 MiB) |
+
+Every build started one pack host. In run A `04-clients/javafx-desktop` (no lock) fails: "rule
+pack cc.jumpkick.guards:library:0.71.1: this jk (0.72.0) ships its starter packs at 0.72.0 only:
+pin cc.jumpkick.guards:library:0.72.0 in [guards] extends, then run `jk lock`"; runs B–D move that
+pin to 0.72.0, as the release's pass over jk-examples does. **The second build is not a no-op in
+B, C and D**: javafx-desktop's first build writes its `jk-lock.toml`, and the second runs its
+`loans:java:pom` again (8 ms; a new key), every other of the 304 steps cached; the third is a
+no-op. Against 0.71.1 (85.7 and 84.6 s, 6.88 and 6.92 GiB; second 3.7 and 3.5 s; third 1.0 and
+0.3 s, at loads of 16–26): the second build's known gap is gone, and the first build's peak is
+lower (4.52–5.54 GiB). The 0.72.0 notes' jk-examples figures hold: one Java host, not 140; the
+build after the first 0.26 s (0.51 s with the pom step), quoted as 0.2 s; the first build's peak
+4.5–5.5 GiB, quoted as 4.6–6.2; the host at rest 418 MiB, quoted as about 450.
