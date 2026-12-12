@@ -3193,6 +3193,21 @@ memos of its kind (the Mac's commons-text stayed on JDK 25 after jk installed 17
 import's JDK-profile fold against the tests' soft JDK (commons-text on a host with only JDK 25), and
 a Windows ACL check in the Java pack host's own read of the plugin list (Java cannot look up a SID).
 
+**One spelling of a path in every record (branch `tk-mac-golden`, 2026-12-12).** A directory jk
+keeps (a workspace, its outputs, the home, a job's directory) is named in every record by its real
+path. Since `platp1` the workspace was, while the home kept JK_HOME's spelling and a job's
+directory its client's: under macOS's `/var` link one `job-finished` carried `resultsPath` real and
+`detailsPath` not. `transport.Paths` now names the home by its real path for every client and jkd,
+a job takes its directory by its real path, and the client compares jkd's paths with its working
+directory (the shell's `$PWD` spelling) by real paths (`relUnder`): `jk agents` in a linked
+directory no longer named it back, and `jk verify` no longer rebuilt at a path made of `../` steps.
+Not jk's own and kept as found: a toolchain's home (Homebrew's `opt` link outlives an upgrade), a
+variable's value. The e2e harness gives jk `PWD` as a shell does (it had none, which hid the split);
+`TestPathsThroughALink` makes its own links, so Linux holds it. Mac, default TMPDIR, Java seeded:
+`./e2e` 268 passed, 3 failed, 58 skipped, then the one of this kind (`TestJavaIde`) fixed; not of
+this kind, failing on `origin/main` too: `TestGoldenJavaNewAndPacks` (a JDK download the golden
+lacks) and `TestJavaNewEveryTemplate` (`cp --reflink`, which BSD `cp` refuses).
+
 **macOS end-to-end (branch `mace2e`, worker mace2e, 2026-12-02; JK-EW7EM).** The full e2e suite on
 the Mac test host (private homes, network, a Temurin 25 named only by `JAVA_HOME`) failed 6 tests;
 three product causes, each with a unit test that runs on Linux, and three test assumptions. The toolchains calls (`jk toolchain

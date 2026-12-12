@@ -39,6 +39,7 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   denied"), elsewhere it left a new cache behind. A nuke waits for a draining daemon's jobs to
   finish. On Windows, moving the cache or a toolchain aside waits up to 5 s for a process that holds
   a file under it, then names that process.
+- A directory reached through a symbolic link (macOS's `/var` and `/tmp`, a checkout under a linked directory) is named one way in every record: jkd names the home and a job's directory by their real paths, as it already named a workspace, so `-O jsonl`, the transcript and MCP no longer carry a run's `resultsPath` by its real path beside its `detailsPath` and its job's `dir` as the shell spelled them. `jk agents`, `jk wrapper` and `jk new` standing in such a directory no longer name it back to you by its other spelling, `jk verify` rebuilds where you stand in it, and `jk cancel` of a directory finds a job started through the other spelling. A daemon service installed for a home reached through a link is named for its real path: run `jk daemon uninstall-service` and `jk daemon install-service` again.
 
 ## 0.72.0
 
