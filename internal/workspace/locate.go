@@ -87,7 +87,7 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 	// go.work) and every group root.
 	var project, wsRoot, nativeRoot string
 	var groups []string
-	probe := newClimbProbe(claims)
+	probe := newClimbProbe(ClimbNames(claims))
 	ask := opts.Load.NativeMembers != nil
 	for dir := abs; dir != ""; dir = above(dir, opts.Ceilings) {
 		names := probe.names(dir)
@@ -198,39 +198,63 @@ func within(dir, base string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-// hasMarker reports whether names (one directory's entries) hold a file that makes the directory
-// a pack's member: a truth or marker file, or a build file where no jk.toml is.
-// climbProbe finds the names in a directory that Open's climb asks about: the manifest and the
-// native files whose roles place a project or a native workspace root. When every one is a plain
-// name it stats them, so an ancestor with thousands of entries costs a few stats, not a listing;
-// a glob among them makes it list the directory.
+// climbProbe finds the names in a directory that Open's climb asks about (ClimbNames). When every
+// one is a plain name it stats them, so an ancestor with thousands of entries costs a few stats,
+// not a listing; a glob among them makes it list the directory.
 type climbProbe struct {
 	literal []string
-	list    bool
+	globs   []string
 }
 
-func newClimbProbe(c *Claims) climbProbe {
-	p := climbProbe{literal: []string{ManifestName}}
-	for _, pk := range c.packs {
-		for _, nf := range pk.NativeFiles {
-			switch nf.Role {
-			case RoleMarker, RoleTruth, RoleBuild, RoleWorkspace:
-			default:
-				continue
-			}
-			if strings.ContainsAny(nf.Pattern, `*?[\`) {
-				p.list = true
-			} else if !slices.Contains(p.literal, nf.Pattern) {
-				p.literal = append(p.literal, nf.Pattern)
-			}
+func newClimbProbe(names []string) climbProbe {
+	var p climbProbe
+	for _, n := range names {
+		if strings.ContainsAny(n, `*?[\`) {
+			p.globs = append(p.globs, n)
+		} else {
+			p.literal = append(p.literal, n)
 		}
 	}
 	return p
 }
 
+// ClimbNames is what Open's climb looks for in each directory: the manifest's name and the
+// patterns (some may be globs) of the native files whose roles place a project or a native
+// workspace root. A file of one of them appearing in a directory can move the directories below
+// it into another workspace.
+func ClimbNames(c *Claims) []string {
+	out := []string{ManifestName}
+	if c == nil {
+		return out
+	}
+	for _, pk := range c.packs {
+		for _, nf := range pk.NativeFiles {
+			switch nf.Role {
+			case RoleMarker, RoleTruth, RoleBuild, RoleWorkspace:
+				if !slices.Contains(out, nf.Pattern) {
+					out = append(out, nf.Pattern)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// ClimbFiles is the paths of dir's entries that names (ClimbNames) match.
+func ClimbFiles(dir string, names []string) []string {
+	p := newClimbProbe(names)
+	var out []string
+	for _, n := range p.names(dir) {
+		if slices.Contains(p.literal, n) || slices.ContainsFunc(p.globs, func(g string) bool { ok, _ := filepath.Match(g, n); return ok }) {
+			out = append(out, filepath.Join(dir, n))
+		}
+	}
+	return out
+}
+
 // names is those of dir's entries the climb asks about (all of them when it lists).
 func (p climbProbe) names(dir string) []string {
-	if p.list {
+	if len(p.globs) > 0 {
 		es, _ := os.ReadDir(dir)
 		out := make([]string, len(es))
 		for i, e := range es {
@@ -247,6 +271,8 @@ func (p climbProbe) names(dir string) []string {
 	return out
 }
 
+// hasMarker reports whether names (one directory's entries) hold a file that makes the directory
+// a pack's member: a truth or marker file, or a build file where no jk.toml is.
 func hasMarker(c *Claims, names []string) bool {
 	manifest := slices.Contains(names, ManifestName)
 	for _, m := range c.matchNative(names) {

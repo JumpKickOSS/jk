@@ -107,3 +107,45 @@ func TestCeilings(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestClimbFiles(t *testing.T) {
+	c, err := NewClaims(nil, PackClaim{Pack: "node", Toolchain: "node", NativeFiles: []NativeFile{
+		{Pattern: "package.json", Role: RoleMarker}, {Pattern: "*.lock", Role: RoleLock}, {Pattern: "build.*", Role: RoleBuild}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := ClimbNames(c)
+	if want := []string{ManifestName, "package.json", "build.*"}; !slices.Equal(names, want) {
+		t.Fatalf("ClimbNames = %q, want %q", names, want)
+	}
+	for _, tc := range []struct {
+		name  string
+		files []string
+		names []string
+		want  []string
+	}{
+		{"nothing", []string{"README"}, names, nil},
+		{"the manifest and a marker", []string{ManifestName, "package.json", "x.lock"}, names, []string{ManifestName, "package.json"}},
+		{"a glob", []string{"build.gradle", "README"}, names, []string{"build.gradle"}},
+		{"plain names only", []string{ManifestName, "build.gradle"}, []string{ManifestName}, []string{ManifestName}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{}
+			for _, f := range tc.files {
+				files[f] = ""
+			}
+			writeTree(t, dir, files)
+			var want []string
+			for _, f := range tc.want {
+				want = append(want, filepath.Join(dir, f))
+			}
+			got := ClimbFiles(dir, tc.names)
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("ClimbFiles = %q, want %q", got, want)
+			}
+		})
+	}
+}
