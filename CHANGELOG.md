@@ -4,6 +4,10 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## Unreleased
+
+- A build that writes a project's `jk-lock.toml` leaves the next build of the unchanged tree nothing to do. The Java pack planned that first build over the lock as its solve made it, whose order of a package's dependencies is the order its POM lists them, and the lock is written sorted, so the published POM's managed versions came out in another order once the lock was read back and the second build wrote the POM again (`loans:java:pom` in jk-examples' `javafx-desktop`). The plan now reads the lock it writes.
+
 ## 0.72.0
 
 **Upgrading from 0.71.1.** `jk self update` installs this release, or run the installer again (`curl

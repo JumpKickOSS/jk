@@ -187,3 +187,69 @@ bom = "org.demo:bom:1.0"
 		t.Errorf("the root's [java.resolve] platform = \"floor\": y locked at %v in app, want 2.0", got)
 	}
 }
+
+// A build that writes the lock leaves the next build nothing to do: the plan over the lock its
+// solve made is the plan over that lock read back. A solve meets a module's edges in its POM's
+// order (z before m here) and the lock is written sorted, so a step keyed on that order (the POM's
+// managed runtime closure) once ran again in the second build of an unchanged tree.
+func TestJavaLockWriteLeavesNothingToDo(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	g := "org.demo"
+	fixtureModule(t, repo, g, "z", "1.0", nil, nil)
+	fixtureModule(t, repo, g, "m", "1.0", nil, nil)
+	fixtureModule(t, repo, g, "a", "1.0", []string{g + ":z:1.0", g + ":m:1.0"}, nil)
+	dir := filepath.Join(root, "app")
+	writeAll(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = "app"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.repositories.fx]
+url = %q
+
+[java.dependencies]
+a = "org.demo:a:1.0"
+`, fileURL(repo)))
+	writeAll(t, filepath.Join(dir, "src", "main", "java", "com", "example", "App.java"),
+		"package com.example;\n\npublic final class App {}\n")
+
+	build := []string{"-O", "jsonl", "build"}
+	first := firstJavaBuild(t, e, dir, build...)
+	if first.code != 0 {
+		t.Fatalf("first build: %s", first)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jk-lock.toml")); err != nil {
+		t.Fatalf("the first build wrote no lock: %v", err)
+	}
+	keys := func(r result) map[string]string {
+		got := map[string]string{}
+		for _, ev := range events(t, r.stdout) {
+			if ev["type"] == "step-finished" {
+				got[fmt.Sprint(ev["step"])] = fmt.Sprint(ev["key"])
+			}
+		}
+		return got
+	}
+	second := e.jk(dir, build...)
+	if second.code != 0 {
+		t.Fatalf("second build: %s", second)
+	}
+	for step, status := range stepStatuses(t, second.stdout) {
+		if status != "cached" {
+			t.Errorf("the build after the one that wrote the lock ran %s (%s)", step, status)
+		}
+	}
+	before, after := keys(first), keys(second)
+	if len(after) == 0 {
+		t.Fatalf("the second build finished no step: %s", second)
+	}
+	for step, k := range after {
+		if before[step] != k {
+			t.Errorf("%s: key %s after the lock was written, %s in the build that wrote it", step, k, before[step])
+		}
+	}
+}

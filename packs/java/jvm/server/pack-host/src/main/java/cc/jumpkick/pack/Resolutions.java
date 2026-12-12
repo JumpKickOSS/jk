@@ -595,7 +595,12 @@ final class Resolutions {
     }
 
     /** The member's classpaths of {@code lock}, for its model {@code eff}. */
-    private Resolved rows(Cas cas, Lockfile lock, JkBuild eff, Members.Member m) throws IOException {
+    private Resolved rows(Cas cas, Lockfile solved, JkBuild eff, Members.Member m) throws IOException {
+        // The lock as the next build reads it back from the text jkd writes: a solve's own lock
+        // orders its rows and edges as the solve met them, and a plan over that order (the POM's
+        // managed closure) would change its keys once the written lock is read.
+        String text = LockfileWriter.render(solved);
+        Lockfile lock = LockfileReader.parse(text);
         // A row a sibling serves (a lock written before siblings were substituted, kept frozen) is
         // the sibling's classes on these classpaths, never a published jar beside them; the
         // processor path runs published tools apart from the workspace and keeps it.
@@ -619,7 +624,7 @@ final class Resolutions {
                 : List.of();
         List<Pkg> runtime =
                 pkgs(cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
-        return new Resolved(lock, LockfileWriter.render(lock), main, test, run, runner, proc, proc, runtime, declared);
+        return new Resolved(lock, text, main, test, run, runner, proc, proc, runtime, declared);
     }
 
     /**
