@@ -539,6 +539,16 @@ func Activate(home, v string) error {
 		if err := replace(filepath.Join(src, "bin", e.Name()), filepath.Join(bin, e.Name())); err != nil {
 			return err
 		}
+		switch e.Name() {
+		case "jk":
+			if err := linkAlias(bin, "jk", "jkx"); err != nil {
+				return err
+			}
+		case "jk.exe":
+			if err := linkAlias(bin, "jk.exe", "jkx.exe"); err != nil {
+				return err
+			}
+		}
 	}
 	if packs := filepath.Join(src, "packs"); dirExists(packs) {
 		dst := filepath.Join(home, "packs")

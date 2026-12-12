@@ -45,13 +45,16 @@ import (
 var version = "0.0.0-dev"
 
 func main() {
-	if code, ok := role(os.Args[1:]); ok {
-		os.Exit(code)
+	prog := args.BaseName(os.Args[0])
+	if prog != "jkx" {
+		if code, ok := role(os.Args[1:]); ok {
+			os.Exit(code)
+		}
 	}
 	start := time.Now()
 	term.Bootstrap()
 	defer term.RestoreOnPanic()
-	argv := args.RewriteForProgramName(os.Args[1:], args.BaseName(os.Args[0]))
+	argv := args.RewriteForProgramName(os.Args[1:], prog)
 	c := newClient()
 	code := c.run(context.Background(), argv)
 	term.Shutdown()

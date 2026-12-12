@@ -179,6 +179,17 @@ main() {
     [ -e "$home/bin/$b" ] && mv -f "$home/bin/$b" "$home/bin/$b.old"
     mv -f "$home/bin/$b.new" "$home/bin/$b"
   done
+  if [ -e "$home/bin/jk" ]; then
+    rm -f "$home/bin/jkx.new"
+    if ln -s jk "$home/bin/jkx.new" 2>/dev/null || ln "$home/bin/jk" "$home/bin/jkx.new" 2>/dev/null; then
+      mv -f "$home/bin/jkx.new" "$home/bin/jkx"
+    else
+      cp "$home/bin/jk" "$home/bin/jkx.new"
+      chmod 755 "$home/bin/jkx.new"
+      [ -e "$home/bin/jkx" ] && mv -f "$home/bin/jkx" "$home/bin/jkx.old"
+      mv -f "$home/bin/jkx.new" "$home/bin/jkx"
+    fi
+  fi
   if [ -d "$dest/packs" ]; then
     rm -rf "$home/packs.new"
     cp -R "$dest/packs" "$home/packs.new"

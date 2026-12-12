@@ -108,6 +108,13 @@ func (d Descriptor) Validate() error {
 		if f.Name == "" || !relInside(f.Marker) {
 			return fmt.Errorf("toolchain: %s: feature %q marker %q", d.Kind, f.Name, f.Marker)
 		}
+		if f.Activate != nil {
+			for _, m := range f.Activate.Path {
+				if !relInside(m) {
+					return fmt.Errorf("toolchain: %s: feature %q activation path %q is not below the home", d.Kind, f.Name, m)
+				}
+			}
+		}
 	}
 	for _, s := range d.Discover.HomeSubdirs {
 		if !relInside(s) {

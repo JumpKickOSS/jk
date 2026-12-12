@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -17,10 +18,90 @@ type Env struct {
 }
 
 // Activation is the environment install i contributes under its kind's descriptor ("{home}" in a
-// value is the install's home).
+// value is the install's home), merged with the activation of every feature present on i.
 func (s *Service) Activation(i Installed) Env {
 	d, _ := s.Descriptor(i.Kind)
-	return activationOf(d.Activate, i.Home)
+	envs := []Env{activationOf(d.Activate, i.Home)}
+	for _, f := range d.Inspect.Features {
+		if f.Activate != nil && slices.Contains(i.Features, f.Name) {
+			envs = append(envs, activationOf(*f.Activate, i.Home))
+		}
+	}
+	return MergeEnv(envs...)
+}
+
+// SupplementActivation returns the extra environment (and the homes that supplied it) from any
+// descriptor feature marked Supplement whose feature is absent on sel, satisfied offline by the
+// best installed toolchain of sel.Kind that carries that feature (preferring one matching
+// requirement, then newest). Returns empty when no installed toolchain has the feature.
+func (s *Service) SupplementActivation(ctx context.Context, sel Installed, requirement string, hints Hints) (Env, []string) {
+	d, ok := s.Descriptor(sel.Kind)
+	if !ok {
+		return Env{}, nil
+	}
+	var need []int
+	for idx, f := range d.Inspect.Features {
+		if f.Activate != nil && f.Supplement && !slices.Contains(sel.Features, f.Name) {
+			need = append(need, idx)
+		}
+	}
+	if len(need) == 0 {
+		return Env{}, nil
+	}
+	avail, err := s.AvailableFor(ctx, sel.Kind, true, hints)
+	if err != nil || len(avail) == 0 {
+		return Env{}, nil
+	}
+	req, reqErr := ParseRequirement(requirement, d.Channels)
+	var envs []Env
+	var homes []string
+	for _, idx := range need {
+		f := d.Inspect.Features[idx]
+		var cands []Installed
+		for _, inst := range avail {
+			if slices.Contains(inst.Features, f.Name) {
+				cands = append(cands, inst)
+			}
+		}
+		if len(cands) == 0 {
+			continue
+		}
+		slices.SortStableFunc(cands, func(a, b Installed) int {
+			va, vb := a.Version, b.Version
+			if reqErr == nil {
+				sa := req.Satisfied(Candidate{Version: va, Vendor: a.Vendor}, false, d.Level, true)
+				sb := req.Satisfied(Candidate{Version: vb, Vendor: b.Vendor}, false, d.Level, true)
+				if sa != sb {
+					if sa {
+						return -1
+					}
+					return 1
+				}
+				if sa {
+					if line := req.Line(); !line.IsZero() {
+						if c := va.Level(levelComponents(d.Level)).CompareNums(vb.Level(levelComponents(d.Level))); c != 0 {
+							return c
+						}
+					}
+				}
+			}
+			if c := vb.Compare(va); c != 0 {
+				return c
+			}
+			if a.Managed != b.Managed {
+				if a.Managed {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.Home, b.Home)
+		})
+		envs = append(envs, activationOf(*f.Activate, cands[0].Home))
+		if !slices.Contains(homes, cands[0].Home) {
+			homes = append(homes, cands[0].Home)
+		}
+	}
+	return MergeEnv(envs...), homes
 }
 
 func activationOf(a Activation, home string) Env {

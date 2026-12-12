@@ -240,6 +240,7 @@ func (p *Pipeline) toolchainInstall(ctx context.Context, in protocol.ToolchainsP
 		res.Changed = true
 		res.Notes = append(res.Notes, "installed "+inst.Token()+" into "+inst.Home)
 		p.forgetBindings(inst.Kind)
+		BumpActivationEpoch(p.cfg.Home)
 	} else {
 		res.Notes = append(res.Notes, inst.Token()+" is installed already ("+inst.Source+")")
 	}
@@ -292,6 +293,9 @@ func (p *Pipeline) toolchainUninstall(ctx context.Context, in protocol.Toolchain
 		res.Installs = append(res.Installs, installRow(m))
 		res.Notes = append(res.Notes, "removed "+m.Token())
 		res.Changed = true
+	}
+	if res.Changed {
+		BumpActivationEpoch(p.cfg.Home)
 	}
 	return res, nil
 }
@@ -514,7 +518,8 @@ func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 // activation is the environment the project's toolchains give a shell: for each toolchain
 // request of its members (the member holding dir first), the install the toolchain service
 // selects without downloading (the lock's pin for the member honoured), activated under its
-// kind's descriptor. A request no install satisfies is a note.
+// kind's descriptor (including feature and supplemental activations). Also writes the workspace's
+// cached activation file under <home>/activation/ so future prompts need not dial the daemon.
 func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.ToolchainEnv, []string, error) {
 	e, loc, err := p.workspace(dir)
 	if err != nil {
@@ -527,44 +532,6 @@ func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.Toolch
 	if l, err := readLockCached(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
 		pins = l.Toolchains
 	}
-	b := &binder{pins: pins}
-	members := w.Members()
-	here := w.MemberAt(dir)
-	slices.SortStableFunc(members, func(a, c *workspace.Member) int {
-		switch {
-		case a.ID == here && c.ID != here:
-			return -1
-		case c.ID == here && a.ID != here:
-			return 1
-		}
-		return 0
-	})
-	var envs []toolchain.Env
-	var notes []string
-	out := &protocol.ToolchainEnv{}
-	seen := map[string]bool{}
-	for _, m := range members {
-		for _, t := range m.Toolchains {
-			if _, ok := p.tools.Descriptor(t.Kind); !ok {
-				continue
-			}
-			key := t.Kind + "\x00" + t.Request
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			sel, err := p.tools.Select(ctx, toolchain.Request{Kind: t.Kind, Requirement: t.Request, Offline: true, Pin: b.pinFor(t.Kind, m.ID), Hints: jobHints(ctx)})
-			if err != nil || sel.Installed == nil {
-				notes = append(notes, fmt.Sprintf("no installed %s satisfies %s (member %s): jk toolchain install %s %s", t.Kind, t.Request, m.ID, t.Kind, t.Request))
-				continue
-			}
-			envs = append(envs, p.tools.Activation(*sel.Installed))
-			if !slices.Contains(out.Toolchains, sel.Installed.Token()) {
-				out.Toolchains = append(out.Toolchains, sel.Installed.Token())
-			}
-		}
-	}
-	merged := toolchain.MergeEnv(envs...)
-	out.Path, out.Set, out.Unset = merged.PathPrepend, merged.Set, merged.Unset
-	return out, notes, nil
+	env, notes := computeAndCacheActivation(ctx, p.cfg.Home, p.tools, w, dir, pins, jobHints(ctx))
+	return env, notes, nil
 }

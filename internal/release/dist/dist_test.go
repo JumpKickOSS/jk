@@ -17,7 +17,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -234,7 +233,7 @@ func TestManifests(t *testing.T) {
 	}
 	for _, want := range []string{`version "1.2.3"`, `url "https://example.test/releases/1.2.3/jk-1.2.3-darwin-arm64.tar.gz"`,
 		`url "https://example.test/releases/1.2.3/jk-1.2.3-linux-amd64.tar.gz"`, "sha256 \"" + strings.Repeat("a", 64) + "\"",
-		`license "Apache-2.0"`, "libexec.install", `shell_output("#{bin}/jk --version")`} {
+		`license "Apache-2.0"`, "libexec.install", `bin.install_symlink libexec/"bin/jk" => "jkx"`, `shell_output("#{bin}/jk --version")`} {
 		if !strings.Contains(rb, want) {
 			t.Errorf("formula lacks %q:\n%s", want, rb)
 		}
@@ -253,7 +252,7 @@ func TestManifests(t *testing.T) {
 	var m struct {
 		Version      string
 		Architecture map[string]struct{ URL, Hash string }
-		Bin          []string
+		Bin          []json.RawMessage
 		Autoupdate   struct {
 			Hash struct{ URL string }
 		}
@@ -261,8 +260,16 @@ func TestManifests(t *testing.T) {
 	if err := json.Unmarshal([]byte(js), &m); err != nil {
 		t.Fatal(err)
 	}
+	var bin0 string
+	var bin1 []string
+	if len(m.Bin) == 2 {
+		_ = json.Unmarshal(m.Bin[0], &bin0)
+		_ = json.Unmarshal(m.Bin[1], &bin1)
+	}
 	if m.Version != "1.2.3" || m.Architecture["64bit"].URL != "https://example.test/releases/1.2.3/jk-1.2.3-windows-amd64.zip" ||
-		m.Architecture["arm64"].Hash != strings.Repeat("a", 64) || !slices.Equal(m.Bin, []string{`bin\jk.exe`}) || m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
+		m.Architecture["arm64"].Hash != strings.Repeat("a", 64) ||
+		bin0 != `bin\jk.exe` || len(bin1) != 3 || bin1[0] != `bin\jk.exe` || bin1[1] != "jkx" || bin1[2] != "tool run" ||
+		m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
 		t.Errorf("scoop manifest: %+v\n%s", m, js)
 	}
 	delete(sums, release.ArchiveName("1.2.3", "windows", "arm64"))

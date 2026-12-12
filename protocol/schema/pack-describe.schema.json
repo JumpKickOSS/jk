@@ -524,6 +524,14 @@
         },
         "marker": {
           "$ref": "#/$defs/HomePath"
+        },
+        "activate": {
+          "$ref": "#/$defs/ToolchainActivation",
+          "description": "Extra environment contributed when an install has this feature."
+        },
+        "supplement": {
+          "type": "boolean",
+          "description": "When true and the selected install of this kind lacks the feature, shell activation still applies activate from the best installed toolchain of the same kind that has it."
         }
       },
       "required": [

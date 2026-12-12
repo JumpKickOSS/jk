@@ -430,9 +430,9 @@ echo "out=${JAVA_HOME:-none}"
 		t.Fatalf("out of the project JAVA_HOME=%q:\n%s", out, r)
 	}
 	e.stopDaemon()
-	r = e.run(dir, nil, jk, "hook-env", "-s", "bash")
-	if r.code != 0 || r.stdout != "" {
-		t.Fatalf("hook-env with no daemon: %s", r)
+	r = e.run(dir, []string{"JAVA_HOME="}, jk, "hook-env", "-s", "bash")
+	if r.code != 0 || !strings.Contains(r.stdout, "export JAVA_HOME=") {
+		t.Fatalf("hook-env with no daemon (should read cached/offline activation): %s", r)
 	}
 	if st := e.run(dir, nil, jk, "-O", "jsonl", "status"); !strings.Contains(st.stdout, `"running":false`) {
 		t.Fatalf("the hook started a daemon: %s", st)

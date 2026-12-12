@@ -207,6 +207,39 @@ function Install-Jk {
             if (Test-Path $target) { Move-Item -Force $target "$target.old" }
             Move-Item -Force "$target.new" $target
         }
+        $jkBin = Join-Path $bin "jk$exe"
+        $jkxBin = Join-Path $bin "jkx$exe"
+        if (Test-Path $jkBin) {
+            if (Test-Path "$jkxBin.new") { Remove-Item -Force "$jkxBin.new" }
+            $linked = $false
+            if (-not $onWindows) {
+                try {
+                    & ln -s "jk$exe" "$jkxBin.new" 2>$null
+                    if ($LASTEXITCODE -eq 0) { $linked = $true }
+                } catch {}
+                if (-not $linked) {
+                    try {
+                        & ln $jkBin "$jkxBin.new" 2>$null
+                        if ($LASTEXITCODE -eq 0) { $linked = $true }
+                    } catch {}
+                }
+            } else {
+                try {
+                    $null = New-Item -ItemType HardLink -Path "$jkxBin.new" -Target $jkBin -ErrorAction Stop
+                    $linked = $true
+                } catch {}
+            }
+            if (-not $linked) {
+                Copy-Item $jkBin "$jkxBin.new" -Force
+                if (-not $onWindows) { & chmod 755 "$jkxBin.new" }
+            }
+            if (-not $onWindows) {
+                & mv -f "$jkxBin.new" $jkxBin
+            } else {
+                if (Test-Path $jkxBin) { Move-Item -Force $jkxBin "$jkxBin.old" }
+                Move-Item -Force "$jkxBin.new" $jkxBin
+            }
+        }
         if (Test-Path (Join-Path $dest 'packs')) {
             $packs = Join-Path $home_ 'packs'
             if (Test-Path "$packs.new") { Remove-Item -Recurse -Force "$packs.new" }

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +12,9 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/pipeline"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -587,4 +593,64 @@ if set -q JK_TEST_VAR; echo "after_clear=$JK_TEST_VAR"; else; echo "after_clear=
 			}
 		}
 	})
+}
+
+func TestHookEnvReadsCacheWithoutDaemon(t *testing.T) {
+	root := t.TempDir()
+	ws := filepath.Join(root, "ws")
+	toolHome := filepath.Join(root, "tool")
+	toolBin := filepath.Join(toolHome, "bin")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(toolBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(ws, "jk.toml")
+	if err := os.WriteFile(manifest, []byte("[project]\nname = \"demo\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, nil)
+	h.c.getwd = func() (string, error) { return ws, nil }
+	h.c.environ = func() []string { return []string{"PATH=/usr/bin"} }
+	realWS := osfile.RealPath(ws)
+	sum := sha256.Sum256([]byte(realWS))
+	cacheFile := filepath.Join(h.c.homeDir, "activation", hex.EncodeToString(sum[:12])+".json")
+	cache := pipeline.ActivationCache{
+		Root: realWS,
+		Stamps: []pipeline.ActivationStamp{{
+			Path:    manifest,
+			Size:    fi.Size(),
+			ModUnix: fi.ModTime().UnixNano(),
+		}},
+		Default: pipeline.ActivationEntry{
+			Env: protocol.ToolchainEnv{
+				Path: []string{toolBin},
+				Set:  map[string]string{"RT_HOME": toolHome},
+			},
+			Homes: []string{toolHome},
+		},
+	}
+	data, err := json.Marshal(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := transport.WriteOwnerOnly(cacheFile, data); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := h.run("hook-env", "-s", "bash"); code != 0 {
+		t.Fatalf("hook-env exit %d: %s", code, h.err.String())
+	}
+	if h.d.dials != 0 {
+		t.Fatalf("hook-env dialled the daemon (%d dials) despite a fresh cache", h.d.dials)
+	}
+	if !strings.Contains(h.out.String(), "export RT_HOME='"+toolHome+"'") {
+		t.Fatalf("expected RT_HOME from cache, got:\n%s", h.out.String())
+	}
 }

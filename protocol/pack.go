@@ -310,9 +310,14 @@ type ToolchainProbe struct {
 }
 
 // ToolchainFeature is a pack-defined ability of an install, present when its marker exists.
+// Activate, when set, is merged into the environment of an install that has the feature; when
+// Supplement is also true and a selected install of the kind lacks the feature, shell activation
+// applies Activate from the best installed toolchain of the same kind that has it.
 type ToolchainFeature struct {
-	Name   string `json:"name"`
-	Marker string `json:"marker"`
+	Name       string               `json:"name"`
+	Marker     string               `json:"marker"`
+	Activate   *ToolchainActivation `json:"activate,omitempty"`
+	Supplement bool                 `json:"supplement,omitempty"`
 }
 
 // ToolchainActivation is what a toolchain contributes to an environment: PATH entries (relative

@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 
@@ -11,7 +12,14 @@ import (
 	mavenpack "jumpkick.build/jk/packs/maven"
 	nodepack "jumpkick.build/jk/packs/node"
 	sqlpack "jumpkick.build/jk/packs/sql"
+	"jumpkick.build/jk/protocol"
 )
+
+// OfflineActivation computes the shell activation for dir in-process using the same in-process
+// and on-disk packs as the daemon, writing <home>/activation/<ws-key>.json for subsequent prompts.
+func OfflineActivation(ctx context.Context, home, dir string, environ []string) (*protocol.ToolchainEnv, []string) {
+	return pipeline.OfflineActivation(ctx, home, dir, environ, builtinPacks(""))
+}
 
 // builtinPacks are the packs jkd hosts in its own process: the Go pack, whose helper is this
 // executable's `jk gocacheprog`, the Node pack, which plans npm's install, build and test scripts

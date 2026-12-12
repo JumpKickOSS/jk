@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/daemoncmd"
+	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -21,9 +23,9 @@ import (
 // A shell's view of a project's toolchains: `jk shell` starts one with them active; `jk activate
 // <shell>` prints the hook that, at every prompt, runs `jk hook-env -s <shell>`, which prints the
 // commands that bring the environment to the project the shell is in (and undo what it did for
-// the last one). The environment is the daemon's toolchains/list with activate: the installs the
-// members' requests select, the lock's pins honoured, nothing downloaded. A prompt hook never
-// starts a daemon: with none running, or outside a workspace, it only undoes.
+// the last one). Prompt hooks read a per-workspace activation cache under <home>/activation/
+// first (zero IPC), fall back to a running daemon, and otherwise compute offline in-process
+// using the exact same routine — never starting a daemon.
 
 // diffVar keeps what hook-env changed, to undo it on leaving the project.
 const diffVar = "__JK_DIFF"
@@ -109,38 +111,31 @@ func mapStrings(xs []string, f func(string) string) []string {
 	return out
 }
 
-// projectEnv asks a running daemon for dir's activation; nil when there is no daemon or no
-// workspace (spawn starts one: jk shell may, a prompt hook may not).
+// projectEnv resolves dir's shell activation without spawning a daemon unless spawn is true:
+//  1. For prompt hooks (!spawn), read <home>/activation/<ws-key>.json directly if fresh (zero IPC).
+//  2. Otherwise dial a running daemon (or start one when spawn is true for `jk shell`).
+//  3. If no daemon is running (!spawn), compute offline in-process with the same shared routine
+//     and write the cache file for subsequent prompts.
 func (c *client) projectEnv(ctx context.Context, dir string, spawn bool) (*protocol.ToolchainEnv, []string) {
-	if !inWorkspace(dir) {
-		return nil, nil
+	if !spawn {
+		if env, ok := pipeline.ReadCachedActivation(c.jkHome(), dir); ok {
+			return env, nil
+		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: spawn})
-	if err != nil {
+	if conn, _, err := c.dial(dctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: spawn}); err == nil {
+		defer conn.Close()
+		var r protocol.ToolchainsResult
+		if err := conn.Call(dctx, "toolchains/list", protocol.ToolchainsParams{Dir: dir, Activate: true, Env: envMap(c.environ())}, &r); err != nil {
+			return nil, []string{errText(err)}
+		}
+		return r.Env, r.Notes
+	}
+	if spawn {
 		return nil, nil
 	}
-	defer conn.Close()
-	var r protocol.ToolchainsResult
-	if err := conn.Call(ctx, "toolchains/list", protocol.ToolchainsParams{Dir: dir, Activate: true, Env: envMap(c.environ())}, &r); err != nil {
-		return nil, []string{errText(err)}
-	}
-	return r.Env, r.Notes
-}
-
-// inWorkspace reports whether dir or a parent holds a jk.toml.
-func inWorkspace(dir string) bool {
-	for d := dir; ; {
-		if _, err := os.Stat(filepath.Join(d, "jk.toml")); err == nil {
-			return true
-		}
-		up := filepath.Dir(d)
-		if up == d {
-			return false
-		}
-		d = up
-	}
+	return daemoncmd.OfflineActivation(ctx, c.jkHome(), dir, c.environ())
 }
 
 func (c *client) cmdHookEnv(ctx context.Context, inv *args.Invocation) int {

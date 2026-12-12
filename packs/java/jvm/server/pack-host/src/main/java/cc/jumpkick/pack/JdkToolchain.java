@@ -95,7 +95,11 @@ final class JdkToolchain {
                                                 "name",
                                                 GraalLauncher.NAME,
                                                 "marker",
-                                                "bin/" + GraalLauncher.NAME + "{exe}"))),
+                                                "bin/" + GraalLauncher.NAME + "{exe}",
+                                                "activate",
+                                                J.obj("env", J.obj("GRAALVM_HOME", "{home}")),
+                                                "supplement",
+                                                true))),
                 "activate", J.obj("path", J.list("bin"), "env", J.obj("JAVA_HOME", "{home}")),
                 "catalog", J.obj("fromPack", true, "ttlMs", JdkCatalogs.TTL_MS));
     }
