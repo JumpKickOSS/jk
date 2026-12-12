@@ -500,7 +500,7 @@ function noteShapes(ts, proj, old, next, host) {
     if (info && sig !== undefined) info.signature = sig;
     if (!proj.shapes.has(fileKey(sf))) proj.shapes.set(fileKey(sf), sig);
     const now = next.getSourceFileByPath(sf.resolvedPath);
-    if (sig !== undefined && now && sigOf(next, now) !== sig) queue.push(...importers(sf.resolvedPath));
+    if (!now || (sig !== undefined && sigOf(next, now) !== sig)) queue.push(...importers(sf.resolvedPath));
   }
   // The builder follows a change of shape through the importers whose own declaration signature
   // changed, comparing each with the signature it keeps; after a cold check that is the file's

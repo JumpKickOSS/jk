@@ -437,4 +437,19 @@ func TestTSHostCheckAfterAShapeChange(t *testing.T) {
 	if cold := check(); !slices.Equal(warm, cold) || len(cold) == 0 {
 		t.Errorf("the check after the edit reports\n%v\na cold one\n%v", warm, cold)
 	}
+	// A deleted file: the file importing it is checked again, and the change reaches no further
+	// than its own signature does.
+	if err := os.Remove(filepath.Join(dir, "src/a.ts")); err != nil {
+		t.Fatal(err)
+	}
+	warm = check()
+	if checked, _, _ := h.lastChecked(); checked != 1 {
+		t.Errorf("the check after a deletion checked %d files, want 1 (b)", checked)
+	}
+	if err := h.conn.Call(ctx, "worker/trim", protocol.TrimParams{MemoryWanted: true}, &r); err != nil {
+		t.Fatal(err)
+	}
+	if cold := check(); !slices.Equal(warm, cold) || len(cold) == 0 {
+		t.Errorf("the check after the deletion reports\n%v\na cold one\n%v", warm, cold)
+	}
 }
