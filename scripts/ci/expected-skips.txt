@@ -8,6 +8,9 @@
 # native-image) skip here as on CI.
 batch suites e2e TestBenchRepository
 batch suites e2e TestGoOldGoLineDownloadsCurrentGo
+batch suites e2e TestGuardHelperAlone
+batch suites e2e TestGuardHelperLeak
+batch suites e2e TestGuardHelperParallel
 batch suites e2e TestJavaCoverage
 batch suites e2e TestJavaDayOneExamples
 batch suites e2e TestJavaFirstRunNoJDK
@@ -50,12 +53,17 @@ batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_guard
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_run-on_build
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
+batch suites packs/java TestTestsRunOnTheirOwnLine
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
-batch suites packs/java TestTestsRunOnTheirOwnLine
+batch longtmp cmd/jk TestActivatePowerShellExec
+batch longtmp cmd/jk TestActivateUnixExec/fish
 merge suites e2e TestBenchRepository
 merge suites e2e TestCodeGraphOnRepository
 merge suites e2e TestGoOldGoLineDownloadsCurrentGo
+merge suites e2e TestGuardHelperAlone
+merge suites e2e TestGuardHelperLeak
+merge suites e2e TestGuardHelperParallel
 merge suites e2e TestJavaCoverage
 merge suites e2e TestJavaDayOneExamples
 merge suites e2e TestJavaFirstRunNoJDK
@@ -103,5 +111,3 @@ merge suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
 merge suites packs/java TestTestsRunOnTheirOwnLine
-batch longtmp cmd/jk TestActivatePowerShellExec
-batch longtmp cmd/jk TestActivateUnixExec/fish
