@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // ideModel is the part of the Java pack's IDE model (jk's IdeWireModel) the tests read.
@@ -74,15 +76,16 @@ func TestJavaIde(t *testing.T) {
 	if want := []string{"lib", "service", "app"}; !slices.Equal(m.Names, want) || !m.Workspace || m.RootName != "trio" {
 		t.Errorf("modules %v (want %v), workspace %v, root %q", m.Names, want, m.Workspace, m.RootName)
 	}
-	real, _ := filepath.EvalSymlinks(dir)
-	if m.WsRoot != dir && m.WsRoot != real {
-		t.Errorf("wsRoot %q, want %q", m.WsRoot, dir)
+	// jkd names the workspace and its home by their real paths (macOS's /var is a link).
+	real := osfile.RealPath(dir)
+	if m.WsRoot != real {
+		t.Errorf("wsRoot %q, want %q", m.WsRoot, real)
 	}
 	if len(m.LibJars) == 0 {
 		t.Fatalf("no libraries: %s", r.stdout)
 	}
 	for _, j := range m.LibJars {
-		if !strings.HasSuffix(j, ".jar") || !strings.HasPrefix(j, e.home) {
+		if !strings.HasSuffix(j, ".jar") || !strings.HasPrefix(j, osfile.RealPath(e.home)+string(filepath.Separator)) {
 			t.Errorf("library %s is not a named jar under jkd's home", j)
 		}
 		if _, err := os.Stat(j); err != nil {
