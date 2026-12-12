@@ -16,16 +16,36 @@ Remove-Item Env:JK_HOME, Env:JK_STORE_DIR, Env:JK_M2_LOCAL, Env:JK_E2E_NODE_SEED
 # The Node seed's npm cache and fixtures, when remote-windows.sh was given one.
 if (Test-Path (Join-Path $Dir 'node-seed')) { $env:JK_E2E_NODE_SEED = Join-Path $Dir 'node-seed' }
 
+# shortPath is dir (made, its name longer than 8.3 allows) spelled by its 8.3 short name, as a
+# hosted runner's TEMP is (C:\Users\RUNNER~1\...): a test then holds every path jk prints, which
+# names a directory by its real path, against the short one it was given. fsutil sets the name on
+# this directory alone (it needs the elevation the ssh login has; nothing about the machine
+# changes, and it works with the volume's own 8.3 names off). "" when no short name could be set.
+# (A short name on a name 8.3 already allows, t as T~1, is no state Windows makes: Node's test
+# reports then named files under it by the short name, and tests that pass on a runner failed.)
+function shortPath([string]$dir) {
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $s = Join-Path (Split-Path $dir) 'TEMPOR~1'
+    $null = fsutil file setshortname $dir 'TEMPOR~1' 2>&1
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $s)) { return '' }
+    return $s
+}
+
 # privateEnv points every variable a test derives a home, a user directory or a temp directory
 # from at a directory of its own under $Dir, named short: a socket path under TEMP has 108
-# characters, as on a runner, whose TEMP is short.
+# characters, as on a runner, whose TEMP is short (a test's temporary directory's real path, a
+# socket's name under it included, came to 109 characters with $Dir's name 3 longer). TEMP and TMP are a short name's spelling of
+# their directory when the machine can make one (shortPath).
 $script:homes = 0
 function privateEnv {
     $script:homes++
     $h = Join-Path $Dir ([string]$script:homes)
     $user = Join-Path $h 'user'
-    $tmp = Join-Path $h 't'
+    $tmp = Join-Path $h 'temporary'
     New-Item -ItemType Directory -Force (Join-Path $user 'AppData\Roaming'), (Join-Path $user 'AppData\Local'), $tmp | Out-Null
+    $short = shortPath $tmp
+    if ($short) { $script:temps = "a short name ($short)"; $tmp = $short }
+    else { $script:temps = 'no short name: fsutil could not set one' }
     $env:JK_HOME = Join-Path $h 'jkhome'
     $env:HOME = $user
     $env:USERPROFILE = $user
@@ -94,5 +114,6 @@ foreach ($lane in ($Lanes -split ' ')) {
         finish @($r) 30
     }
     sweep
+    Write-Output "=== TEMP $script:temps"
     Write-Output "=== DONE $lane"
 }

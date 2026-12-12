@@ -33,6 +33,11 @@
 # The remote shell is Windows PowerShell (OpenSSH's default on Windows). Every test process gets a
 # JK_HOME, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP inside the run's directory,
 # JK_FORGE_CLI=0 and JK_SELF_UPDATE=never, and a PATH without any directory of an installed jk.
+# TEMP and TMP are spelled by an 8.3 short name, as a hosted runner's are (C:\Users\RUNNER~1\...),
+# so a test that holds a path jk prints (by its real path) against the one it was given fails here
+# first. fsutil sets that name on the run's own directory alone (the elevated login may; it works
+# with the volume's 8.3 names off and changes nothing else); the summary says which TEMP the lanes
+# had.
 # The script fails when a package or the end-to-end run failed, and prints which tests skipped.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
@@ -144,7 +149,7 @@ echo "remote-windows: built and packed in $(($(date +%s) - start)) s ($(du -m "$
 
 # A directory of the run's own under the remote user's temp directory, short (Windows' path limit).
 # shellcheck disable=SC2016 # PowerShell's own $variables
-remote=$(rsh '$d = Join-Path $env:TEMP ("jkrw-" + [guid]::NewGuid().ToString("N").Substring(0, 8)); New-Item -ItemType Directory $d | Out-Null; Write-Output $d' | tr -d '\r')
+remote=$(rsh '$d = Join-Path $env:TEMP ("jkrw-" + [guid]::NewGuid().ToString("N").Substring(0, 5)); New-Item -ItemType Directory $d | Out-Null; Write-Output $d' | tr -d '\r')
 case "$remote" in
 [A-Za-z]:\\*) ;;
 *) echo "remote-windows: could not make a directory on $dest (got '$remote')" >&2; remote=""; exit 1 ;;
@@ -194,6 +199,8 @@ for l in units e2e; do
   summary "$l"
   grep -q "^=== DONE $l" "$log" || { echo "remote-windows: the $l lane did not finish (ssh rc=$rrc)"; rc=1; }
 done
+temps=$(sed -n 's/^=== TEMP //p' "$log" | sort -u)
+[ -z "$temps" ] || echo "remote-windows: TEMP was $temps"
 if grep -qE '^=== PKG .* rc=[^0]' "$log"; then rc=1; fi
 fails=$(grep -E '^[[:space:]]*--- FAIL: ' "$log" | sed 's/^[[:space:]]*//' | awk '!seen[$0]++')
 if [ -n "$fails" ]; then
