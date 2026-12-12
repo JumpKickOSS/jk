@@ -369,6 +369,7 @@ class FileFacts {
     this.from = []; // the enclosing declarations' ids
     this.exported = exportedSymbols(ts, checker, sf);
     this.deps = new Set(); // the source files declaring what this one names
+    this.visitor = (c) => this.visit(c);
   }
 
   // dependOn records the files declaring s.
@@ -469,7 +470,7 @@ class FileFacts {
       this.moduleRef(n, ts.isImportDeclaration(n.parent) ? 'import' : 'exports');
     }
     if (ts.isClassLike(n) || ts.isInterfaceDeclaration(n)) this.overrides(n);
-    ts.forEachChild(n, (c) => this.visit(c));
+    ts.forEachChild(n, this.visitor);
     if (pushed) this.from.pop();
   }
 
@@ -707,17 +708,47 @@ function isAssignment(ts, k) {
   return k >= ts.SyntaxKind.FirstAssignment && k <= ts.SyntaxKind.LastAssignment;
 }
 
-// isDeclarationNode is a node that declares a named symbol this extractor records.
+// isDeclarationNode is a node that declares a named symbol this extractor records. It is asked of
+// every node a pass walks: one switch on the node's kind, not a predicate per kind.
 function isDeclarationNode(ts, n) {
-  // The native compiler's hole in an array pattern ([, b]) is a binding element with no name.
-  const named = () => !!n.name && ts.isIdentifier(n.name);
-  return ts.isClassDeclaration(n) || ts.isClassExpression(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) ||
-    ts.isEnumDeclaration(n) || ts.isEnumMember(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isMethodSignature(n) ||
-    ts.isPropertyDeclaration(n) || ts.isPropertySignature(n) || ts.isGetAccessorDeclaration(n) || ts.isSetAccessorDeclaration(n) ||
-    ts.isConstructorDeclaration(n) || (ts.isParameter(n) && named()) || (ts.isVariableDeclaration(n) && named()) ||
-    (ts.isBindingElement(n) && named()) || (ts.isModuleDeclaration(n) && named()) ||
-    (ts.isTypeParameterDeclaration(n)) || (ts.isPropertyAssignment(n) && n.parent && ts.isObjectLiteralExpression(n.parent)) ||
-    (ts.isFunctionExpression(n) && !!n.name);
+  const k = declKinds(ts);
+  switch (k.get(n.kind)) {
+    case DECL:
+      return true;
+    case NAMED: // a parameter, a variable, a binding element, a namespace: by an identifier
+      // (the native compiler's hole in an array pattern, [, b], is a binding element with no name)
+      return !!n.name && ts.isIdentifier(n.name);
+    case IN_LITERAL: // a property assignment: in an object literal
+      return !!n.parent && ts.isObjectLiteralExpression(n.parent);
+    case IF_NAMED: // a function expression: with a name
+      return !!n.name;
+    default:
+      return false;
+  }
+}
+
+const DECL = 1;
+const NAMED = 2;
+const IN_LITERAL = 3;
+const IF_NAMED = 4;
+
+// declKinds is, for the compiler ts, isDeclarationNode's rule by syntax kind (the kinds' numbers
+// differ between versions). It is kept by the compiler's SyntaxKind, which the native compiler's
+// view (a new ts each pass) shares with every pass.
+const declKindsOf = new WeakMap();
+function declKinds(ts) {
+  const K = ts.SyntaxKind;
+  let m = declKindsOf.get(K);
+  if (m) return m;
+  m = new Map();
+  for (const k of [K.ClassDeclaration, K.ClassExpression, K.InterfaceDeclaration, K.TypeAliasDeclaration, K.EnumDeclaration, K.EnumMember,
+    K.FunctionDeclaration, K.MethodDeclaration, K.MethodSignature, K.PropertyDeclaration, K.PropertySignature, K.GetAccessor,
+    K.SetAccessor, K.Constructor, K.TypeParameter]) m.set(k, DECL);
+  for (const k of [K.Parameter, K.VariableDeclaration, K.BindingElement, K.ModuleDeclaration]) m.set(k, NAMED);
+  m.set(K.PropertyAssignment, IN_LITERAL);
+  m.set(K.FunctionExpression, IF_NAMED);
+  declKindsOf.set(K, m);
+  return m;
 }
 
 // isDeclName reports whether an identifier is the name of the declaration it is in.
