@@ -108,8 +108,10 @@ func TestBuildNumbersListAndFilters(t *testing.T) {
 		t.Fatalf("other workspace numbers from 1, got %d", rb.BuildNumber())
 	}
 
+	// A run names its workspace in the host's separators, as a job names its directory (\other\ws
+	// on Windows, not the /other/ws it was given).
 	all := j.List(Filter{})
-	if len(all.Runs) != 4 || all.Runs[0].Workspace != "/other/ws" || all.Runs[1].BuildNumber != 3 {
+	if len(all.Runs) != 4 || all.Runs[0].Workspace != filepath.Clean("/other/ws") || all.Runs[1].BuildNumber != 3 {
 		t.Fatalf("newest first: %+v", all.Runs)
 	}
 	if p := j.List(Filter{Workspace: "/contract/ws"}); len(p.Runs) != 3 {

@@ -62,21 +62,21 @@ func newHistoryEnv(t *testing.T) historyEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.ToSlash(filepath.Join(root, "ws"))
-	other := filepath.ToSlash(filepath.Join(root, "other"))
+	ws := filepath.Join(root, "ws") // as the journal names a workspace: in the host's separators
+	other := filepath.Join(root, "other")
 	for i, o := range []protocol.TestOutcome{protocol.TestPassed, protocol.TestFailed, protocol.TestPassed, protocol.TestFailed} {
 		status := protocol.JobSucceeded
 		if o == protocol.TestFailed {
 			status = protocol.JobFailed
 		}
-		recordRun(t, j, ws, ws+"/app", int64(10+i), status, o, 1500)
+		recordRun(t, j, ws, filepath.Join(ws, "app"), int64(10+i), status, o, 1500)
 		time.Sleep(2 * time.Millisecond) // distinct begun instants
 	}
 	recordRun(t, j, other, other, 20, protocol.JobSucceeded, protocol.TestPassed, 1500)
 	hist := JournalHistory{J: j, Root: func(dir string) (string, error) {
-		dir = filepath.ToSlash(dir)
+		dir = filepath.Clean(dir)
 		for _, r := range []string{ws, other} {
-			if dir == r || strings.HasPrefix(dir, r+"/") {
+			if dir == r || strings.HasPrefix(dir, r+string(filepath.Separator)) {
 				return r, nil
 			}
 		}

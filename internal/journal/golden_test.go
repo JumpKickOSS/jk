@@ -85,9 +85,11 @@ func loadStream(t testing.TB, name string) []protocol.JobEvent {
 	return out
 }
 
+const testWorkspace = "/contract/ws"
+
 func testMeta(tmp string) Meta {
 	return Meta{
-		Workspace:     "/contract/ws",
+		Workspace:     testWorkspace,
 		Verb:          "build",
 		Trigger:       "cli",
 		Version:       "9.9.9",
@@ -124,8 +126,14 @@ func feed(clk *fakeClock, r *Recorder, events []protocol.JobEvent) {
 
 // scrub takes the test's temporary directory out of a golden, and the token estimate with it:
 // the estimate counts the file's paths, whose length varies with the temporary directory's name
-// (TestTokensLineSizesTheWholeFile checks the arithmetic).
+// (TestTokensLineSizesTheWholeFile checks the arithmetic). The test's workspace keeps the
+// goldens' spelling on every host, though a record names it in the host's separators
+// (\contract\ws on Windows).
 func scrub(s, tmp string) string {
+	if ws := filepath.Clean(testWorkspace); ws != testWorkspace {
+		s = strings.ReplaceAll(s, strings.ReplaceAll(ws, `\`, `\\`), testWorkspace) // as JSON escapes it
+		s = strings.ReplaceAll(s, ws, testWorkspace)
+	}
 	s = strings.ReplaceAll(s, filepath.ToSlash(tmp), "<tmp>")
 	s = strings.ReplaceAll(s, tmp, "<tmp>")
 	return tokensRE.ReplaceAllString(s, tokensLabel+"<n>")

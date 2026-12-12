@@ -197,11 +197,12 @@ func (j *Journal) Root() string { return j.root }
 func (j *Journal) nowMs() int64 { return j.opts.Now().UnixMilli() }
 
 // WorkspaceKey is the directory name a workspace's runs are kept under: its leaf, made safe, and
-// a digest of its cleaned path, so two checkouts with the same leaf never share history.
+// a digest of its cleaned path with forward slashes, so two checkouts with the same leaf never
+// share history and one workspace's key is spelled one way on every host.
 func WorkspaceKey(dir string) string {
 	clean := cleanDir(dir)
-	sum := sha256.Sum256([]byte(clean))
-	leaf := filepath.Base(filepath.FromSlash(clean))
+	sum := sha256.Sum256([]byte(filepath.ToSlash(clean)))
+	leaf := filepath.Base(clean)
 	var b strings.Builder
 	for _, r := range leaf {
 		switch {
@@ -221,12 +222,14 @@ func WorkspaceKey(dir string) string {
 	return name + "-" + hex.EncodeToString(sum[:6])
 }
 
-// cleanDir is a workspace path as runs are keyed by: cleaned, forward slashes.
+// cleanDir is a workspace path as records name it: cleaned, in the host's separators, as every
+// other record names a directory (a Windows record that named its workspace C:/ws beside a job's
+// C:\ws spelled one directory two ways).
 func cleanDir(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	return filepath.ToSlash(filepath.Clean(dir))
+	return filepath.Clean(dir)
 }
 
 func (j *Journal) wsDir(key string) string { return filepath.Join(j.root, workspacesDir, key) }
@@ -574,7 +577,7 @@ func (j *Journal) Begin(meta Meta) (*Recorder, error) {
 	latest := meta.LatestResults
 	switch latest {
 	case "":
-		latest = filepath.Join(filepath.FromSlash(rec.Workspace), "target", ResultsFile)
+		latest = filepath.Join(rec.Workspace, "target", ResultsFile)
 	case "-":
 		latest = ""
 	}
@@ -619,14 +622,14 @@ func (j *Journal) reserve(ws *wsState) (int64, error) {
 	return n, cas.WriteFileAtomic(filepath.Join(j.wsDir(ws.key), seqFile), []byte(strconv.FormatInt(n, 10)+"\n"), 0o600)
 }
 
-// Workspaces are the directories of every workspace the journal keeps runs of (as recorded,
-// in the platform's separators): the workspaces this home has built.
+// Workspaces are the directories of every workspace the journal keeps runs of, as recorded: the
+// workspaces this home has built.
 func (j *Journal) Workspaces() []string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	out := make([]string, 0, len(j.workspaces))
 	for _, ws := range j.workspaces {
-		out = append(out, filepath.FromSlash(ws.dir))
+		out = append(out, ws.dir)
 	}
 	return out
 }

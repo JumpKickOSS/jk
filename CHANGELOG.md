@@ -40,6 +40,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   finish. On Windows, moving the cache or a toolchain aside waits up to 5 s for a process that holds
   a file under it, then names that process.
 - A directory reached through a symbolic link (macOS's `/var` and `/tmp`, a checkout under a linked directory) is named one way in every record: jkd names the home and a job's directory by their real paths, as it already named a workspace, so `-O jsonl`, the transcript and MCP no longer carry a run's `resultsPath` by its real path beside its `detailsPath` and its job's `dir` as the shell spelled them. `jk agents`, `jk wrapper` and `jk new` standing in such a directory no longer name it back to you by its other spelling, `jk verify` rebuilds where you stand in it, and `jk cancel` of a directory finds a job started through the other spelling. A daemon service installed for a home reached through a link is named for its real path: run `jk daemon uninstall-service` and `jk daemon install-service` again.
+- On Windows a run's `workspace` (`jk history`, `jk jobs`, `-O jsonl`, MCP) is named with
+  backslashes, as every other record names a directory; it was `C:/…`. Runs recorded before name
+  theirs with forward slashes: delete `%USERPROFILE%\.jk\journal` to have one spelling.
 - **TypeScript 7 projects answer at the exact tier.** 0.72.0 left a project on TypeScript 7.0 (npm's
   `latest`) syntactic, with a warning that it had no API. It has one, exported as
   `typescript/unstable/sync`: the TypeScript host now reads the facts from the project's own

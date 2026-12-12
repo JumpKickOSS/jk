@@ -67,7 +67,8 @@ func (f *Filter) match(s *Summary) bool {
 }
 
 func underDir(dir, prefix string) bool {
-	return dir == prefix || strings.HasPrefix(dir, strings.TrimSuffix(prefix, "/")+"/")
+	sep := string(filepath.Separator)
+	return dir == prefix || strings.HasPrefix(dir, strings.TrimSuffix(prefix, sep)+sep)
 }
 
 // cursor: "<begunAt>/<workspace key>/<build>" of the last run of the previous page.
