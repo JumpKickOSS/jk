@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
@@ -97,6 +100,10 @@ func (st *wsState) takeNew(dir, pack string, sums [][32]byte, pr *packResult, ge
 		}
 	}
 	st.mu.Unlock()
+	frags, err := getAll(len(sums), reuse, get)
+	if err != nil {
+		return err
+	}
 	pr.kept, pr.seen = map[string]bool{}, map[[32]byte][]string{}
 	for i := range sums {
 		if reuse[i] {
@@ -106,10 +113,7 @@ func (st *wsState) takeNew(dir, pack string, sums [][32]byte, pr *packResult, ge
 			pr.seen[sums[i]] = prev[sums[i]]
 			continue
 		}
-		f, err := get(i)
-		if err != nil {
-			return fmt.Errorf("fragment %d: %w", i, err)
-		}
+		f := frags[i]
 		pr.frags = append(pr.frags, f)
 		paths := make([]string, 0, len(f.Files))
 		for _, file := range f.Files {
@@ -118,6 +122,39 @@ func (st *wsState) takeNew(dir, pack string, sums [][32]byte, pr *packResult, ge
 		pr.seen[sums[i]] = paths
 	}
 	return nil
+}
+
+// getAll gets the fragments 0..n-1 not skipped, on every core: decoding a first pass's answer
+// (3,294 fragments, 32 MiB of JSON on a large TypeScript project) one at a time took 0.5-0.7 s.
+// The error is the lowest index's.
+func getAll(n int, skip []bool, get func(i int) (*graph.Fragment, error)) ([]*graph.Fragment, error) {
+	out := make([]*graph.Fragment, n)
+	errs := make([]error, n)
+	forEachOnCores(n, func(i int) {
+		if !skip[i] {
+			out[i], errs[i] = get(i)
+		}
+	})
+	for i, err := range errs {
+		if err != nil {
+			return nil, fmt.Errorf("fragment %d: %w", i, err)
+		}
+	}
+	return out, nil
+}
+
+// forEachOnCores calls f(0..n-1) on GOMAXPROCS goroutines and returns when every call has.
+func forEachOnCores(n int, f func(i int)) {
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), n) {
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				f(i)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // kick starts the exact worker when a member is pending and none runs. Caller holds st.mu.
@@ -367,6 +404,18 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 		}
 		st.rawSeen[j.dir+"\x00"+pr.pack] = pr.seen
+		// The parts to lay in, chosen in order; their binary forms are stored on every core
+		// (3,294 of them took 0.4 s one at a time); then linked in order.
+		type put struct {
+			p    string
+			rec  *fileRec
+			idx  int
+			unit string
+			part *graph.Fragment
+			blob string
+			err  error
+		}
+		var puts []*put
 		for _, p := range j.files {
 			rec := st.files[p]
 			if rec == nil {
@@ -400,9 +449,13 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				}
 				part = &c
 			}
-			blob, err := encode(st.svc.blobs, part)
-			if err != nil {
-				st.svc.log.Warn("graph: storing an exact fragment", "path", p, "err", err)
+			puts = append(puts, &put{p: p, rec: rec, idx: idx, unit: unit, part: part})
+		}
+		forEachOnCores(len(puts), func(i int) { puts[i].blob, puts[i].err = encode(st.svc.blobs, puts[i].part) })
+		for _, u := range puts {
+			p, rec, idx, unit, part, blob := u.p, u.rec, u.idx, u.unit, u.part, u.blob
+			if u.err != nil {
+				st.svc.log.Warn("graph: storing an exact fragment", "path", p, "err", u.err)
 				continue
 			}
 			if idx >= 0 && rec.Exact[idx].Blob == blob && rec.Exact[idx].Digest == rec.Digest {
