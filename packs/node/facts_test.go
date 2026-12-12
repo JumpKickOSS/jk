@@ -720,10 +720,10 @@ func (h *tsHost) reusedLast(n int) (reused, answered int) {
 	}
 }
 
-// A pass reuses a file's facts while it and every file whose declarations it names are what the
-// last pass read: all of them when nothing changed; after an edit, all but the edited file and
-// the files naming its declarations (whose facts are read again, and right); none after a new
-// script, which may declare a global any file's names bind to.
+// A pass reuses a file's facts while it is what the last pass read and nothing it imports, directly
+// or through other files, exposes something new: all of them when nothing changed; after a new
+// export, all but the edited file and the files importing it (whose facts are read again, and
+// right); none after a new script, which may declare a global any file's names bind to.
 func TestTSHostFactsReuse(t *testing.T) { forEachCompiler(t, testTSHostFactsReuse) }
 
 func testTSHostFactsReuse(t *testing.T, dir, _ string) {
@@ -757,7 +757,8 @@ func testTSHostFactsReuse(t *testing.T, dir, _ string) {
 		t.Error("a reused fragment differs")
 	}
 
-	// A line above every declaration of shapes.ts: it and its three importers are read again.
+	// A new export above every declaration of shapes.ts: it and the files importing it, directly
+	// or through index.ts, are read again.
 	shapes := filepath.Join(dir, "src", "shapes.ts")
 	b, err := os.ReadFile(shapes)
 	if err != nil {

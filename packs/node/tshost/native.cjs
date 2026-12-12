@@ -273,10 +273,15 @@ function view(mods, version, proj) {
         n.forEachChild(visit);
       };
       sf.forEachChild(visit);
+      // The file's imports: a JSDoc import is no child the walk visits.
+      const walked = new Set(nodes);
+      for (const n of sf.imports || []) if (!walked.has(n)) nodes.push(n);
       const syms = checker.getSymbolAtLocation(nodes);
       nodes.forEach((n, i) => pre.set(n, syms[i]));
     },
     getSymbolAtLocation: (n) => wrap(pre.has(n) ? pre.get(n) : checker.getSymbolAtLocation(n)),
+    // symbolsAt is getSymbolAtLocation of many nodes, of any files, in one request.
+    symbolsAt: (nodes) => (nodes.length === 0 ? [] : checker.getSymbolAtLocation(nodes).map(wrap)),
     getAliasedSymbol: (s) => {
       const t = checker.getAliasedSymbol(s.raw);
       return t && checker.isUnknownSymbol(t) ? s : wrap(t);

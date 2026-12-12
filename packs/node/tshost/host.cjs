@@ -30,7 +30,7 @@ const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { createRequire } = require('node:module');
 
-const { facts } = require('./facts.cjs');
+const { facts, fileKey } = require('./facts.cjs');
 const native = require('./native.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
@@ -449,9 +449,66 @@ function program(c, cwd, configPath) {
   // Nothing changed: the last program stays, with its checker and what it has checked (a pass
   // after the build's check reads the types the check resolved, not a second checker's).
   if (old && same(old, next, configFileDiags)) return { parsed, builder: proj.builder, warm, kept: true, configDiags };
+  if (old) noteShapes(ts, proj, old, next, host);
   const builder = ts.createSemanticDiagnosticsBuilderProgram(next, host, proj.builder, configFileDiags);
   proj.builder = builder;
+  proj.host = host;
   return { parsed, builder, warm, kept: false, configDiags };
+}
+
+// noteShapes gives each file of the last program (old) that changed in next its declaration
+// signature in old: the hash of the declaration file the compiler would emit for it, with that
+// emit's errors, as TypeScript's builder computes a file's shape; computed while old and its
+// checker are at hand, for the changed files alone. It is the builder's last signature of the file
+// (a builder made with no last state, as after a cold check, stores a file's text hash instead,
+// so its first edit would look like a change of shape and its importers' importers would all be
+// checked again: 3,032 of typeorm's 3,587 files for one statement in a function's body), and the
+// facts pass's word on what the file exposed (proj.shapes, the first since the last pass). Only
+// with a compiler that has the builder's signature (its BuilderState, and the builder's state on
+// the builder program, as TypeScript 5 and 6 have them); otherwise nothing is noted, and the
+// builder and the pass do as they did.
+function noteShapes(ts, proj, old, next, host) {
+  const bs = ts.BuilderState;
+  const infos = proj.builder.state && proj.builder.state.fileInfos;
+  if (!bs || typeof bs.computeDtsSignature !== 'function' || !(infos instanceof Map)) return;
+  proj.shapes = proj.shapes || new Map();
+  for (const sf of old.getSourceFiles()) {
+    if (sf.isDeclarationFile || next.getSourceFileByPath(sf.resolvedPath) === sf) continue;
+    if (old.isSourceFileFromExternalLibrary(sf) || old.isSourceFileDefaultLibrary(sf)) continue;
+    let sig;
+    try {
+      bs.computeDtsSignature(old, sf, undefined, host, (s) => {
+        sig = s;
+      });
+    } catch {
+      sig = undefined;
+    }
+    if (!proj.shapes.has(fileKey(sf))) proj.shapes.set(fileKey(sf), sig);
+  }
+}
+
+// dtsOf is the facts pass's view of the declaration signatures (facts.cjs, dts): undefined when
+// the compiler has none, or when the options leave out of a declaration file what another file's
+// facts read (its comments, the documentation a member inherits; its @internal declarations).
+function dtsOf(ts, proj, builder, options) {
+  const bs = ts.BuilderState;
+  const shapes = proj.shapes || new Map();
+  proj.shapes = new Map();
+  if (!bs || typeof bs.computeDtsSignature !== 'function' || !proj.host || options.removeComments || options.stripInternal) return undefined;
+  return {
+    before: shapes,
+    now: (sf) => {
+      let sig;
+      try {
+        bs.computeDtsSignature(builder.getProgram(), sf, undefined, proj.host, (s) => {
+          sig = s;
+        });
+      } catch {
+        sig = undefined;
+      }
+      return sig;
+    },
+  };
 }
 
 // same is whether the program next is the program old again: the same root names, options and
@@ -630,7 +687,7 @@ async function extract(id, p) {
   }
   const proj = projects.get(configPath);
   proj.facts = proj.facts || {};
-  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts);
+  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder, parsed.options));
   if (res) res.kept = kept;
   return res;
 }

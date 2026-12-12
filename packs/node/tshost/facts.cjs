@@ -40,20 +40,21 @@ const JS_FILE = /\.[cm]?jsx?$/;
 //
 // A fragment whose digest jkd says it holds (req.held) is answered by that digest (out.same).
 //
-// cache (the project's, kept by the host between passes) holds each file's fragment and errors
-// with the source files it names; a file's are reused while it and every file whose declarations
-// it names are the same source files the last pass read (the builder program makes a new one for
-// each file it reads again), so a body edit reads the edited file and those that name it again,
-// not the project. A changed file that is not a module or declares globals, or other options,
-// empties it. Only the program's source files count: the native compiler's view lists its own
-// files, not those of node_modules or the default library (a change there is a new epoch).
-function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
+// cache (the project's, kept by the host between passes) holds each file's fragment and errors,
+// reused while the file is the same source file the last pass read and nothing it can read has
+// changed (cacheFor): a body edit reads the edited file again, not the files that import it.
+//
+// dts is the compiler's own word on what a file exposes, when it has one (TypeScript 6's
+// JavaScript API): before, the declaration signature of each file that changed since the last
+// pass as the program before the change saw it (the host notes it while that program is at hand),
+// and now(sf), the signature of sf in this program; undefined on the native compiler.
+function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts) {
   const program = builder.getProgram();
   const root = path.resolve(req.root);
   const checker = program.getTypeChecker();
   const byPath = new Map();
   const now = new Set(program.getSourceFiles());
-  for (const sf of now) byPath.set(key(path.resolve(sf.fileName)), sf);
+  for (const sf of now) byPath.set(fileKey(sf), sf);
   const out = { fragments: [], same: [], diagnostics: [], reused: 0 };
   // held: the fragments jkd holds (sha256 of their bytes, hex), answered by digest when ours is
   // the same text.
@@ -62,7 +63,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
     if (held.has(e.sum)) out.same.push(e.sum);
     else out.fragments.push(e.text);
   };
-  const entries = cacheFor(ts, cache, version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options), now);
+  const entries = cacheFor(ts, program, checker, cache, version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options), now, dts);
   const ids = new Ids(ts, checker, root, version, program);
   for (const rel of req.files) {
     if (cancelled()) return null;
@@ -77,8 +78,8 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
       continue; // deleted since: it is pending again
     }
     if (stripBom(bytes.toString('utf8')) !== sf.text) continue; // changed since the program read it
-    const kept = entries.get(rel);
-    if (kept && kept.sf === sf && kept.deps.every((d) => now.has(d))) {
+    const kept = entries.get(key(abs));
+    if (kept && kept.sf === sf) {
       answer(kept);
       out.diagnostics.push(...kept.diags);
       out.reused++;
@@ -108,33 +109,195 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
     // the memory its objects do.
     // Its digest is of the bytes jkd receives (the text in UTF-8), which Held names.
     const text = JSON.stringify(frag);
-    f.deps.delete(sf);
-    const e = { sf, deps: [...f.deps].filter((d) => now.has(d)), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags };
+    const e = { sf, imports: importsOf(checker, sf), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags };
     answer(e);
     out.diagnostics.push(...diags);
-    entries.set(rel, e);
+    entries.set(key(abs), e);
   }
   return out;
 }
 
-// cacheFor is cache's entries for the options k and the program's source files now, emptied when
-// the options differ or a file that changed since the last pass (new, or gone) can change what
-// any other file's names bind to: a script (no import or export) or a module declaring globals.
-function cacheFor(ts, cache, k, now) {
+// cacheFor is cache's entries (by file) for the options k and the program's source files now,
+// less those whose facts may differ since the last pass:
+//
+//   - every entry, when the options differ, or a file that changed (edited, new or gone) can
+//     change what any other file's names bind to: a script (no import or export) or a module
+//     declaring globals or augmenting another module;
+//   - an edited file's own;
+//   - the files that import, directly or through other files, a file whose shape changed (what
+//     another file can read of it: sameShape) or that is gone, as TypeScript's builder drops the
+//     errors of every file importing such a file's importers: a type reaches a file only through
+//     the files it imports (a type an imported file names from a third reaches it unnamed);
+//   - when a file is new or gone, the files whose imports now resolve elsewhere, and theirs.
+//
+// Only the program's source files count: the native compiler's view lists its own files, not
+// those of node_modules or the default library (a change there is a new epoch).
+function cacheFor(ts, program, checker, cache, k, now, dts) {
   if (!cache) return new Map();
-  let global = cache.key !== k || !cache.seen;
+  const before = cache.seen;
+  let global = cache.key !== k || !before;
+  const edited = [];
+  const created = [];
+  const gone = [];
   if (!global) {
-    const changed = [];
-    for (const sf of now) if (!cache.seen.has(sf)) changed.push(sf);
-    for (const sf of cache.seen) if (!now.has(sf)) changed.push(sf);
-    global = changed.some((sf) => !ts.isExternalModule(sf) || (sf.moduleAugmentations && sf.moduleAugmentations.length > 0));
+    const was = new Map();
+    for (const sf of before) if (!now.has(sf)) was.set(fileKey(sf), sf);
+    for (const sf of now) {
+      if (before.has(sf)) continue;
+      const o = was.get(fileKey(sf));
+      if (o) {
+        edited.push([o, sf]);
+        was.delete(fileKey(sf));
+      } else {
+        created.push(sf);
+      }
+    }
+    gone.push(...was.values());
+    global = [...edited.flat(), ...created, ...gone].some((sf) => !ts.isExternalModule(sf) || (sf.moduleAugmentations && sf.moduleAugmentations.length > 0));
   }
   if (global) {
     cache.key = k;
     cache.entries = new Map();
+  } else if (edited.length + created.length + gone.length > 0) {
+    invalidate(ts, program, checker, cache.entries, now, edited, created, gone, dts);
   }
+  if (dts) dts.before.clear();
   cache.seen = now;
   return cache.entries;
+}
+
+// invalidate drops from entries what an edit, a new file or a gone one may have changed
+// (cacheFor).
+function invalidate(ts, program, checker, entries, now, edited, created, gone, dts) {
+  const roots = [];
+  for (const [o, sf] of edited) {
+    entries.delete(fileKey(sf));
+    if (!sameShape(ts, o, sf, dts)) roots.push(fileKey(sf));
+  }
+  for (const sf of gone) {
+    entries.delete(fileKey(sf));
+    roots.push(fileKey(sf));
+  }
+  if (created.length + gone.length > 0) {
+    // What an import resolves to may change with the files there are (a module made where an
+    // import found none, or found an index file); a referenced file by path is not followed.
+    const kept = [...entries].filter(([, e]) => now.has(e.sf));
+    const nodes = kept.map(([, e]) => e.sf.imports || []);
+    const again = importsOfAll(checker, nodes);
+    kept.forEach(([k, e], i) => {
+      if ((e.sf.referencedFiles && e.sf.referencedFiles.length > 0) || again[i].join('\n') !== e.imports.join('\n')) {
+        entries.delete(k);
+        roots.push(k);
+      }
+    });
+  }
+  if (roots.length === 0) return;
+  // Who imports whom, in this program: each file's imports (a kept entry's are what they were).
+  const importers = new Map();
+  const unread = [];
+  for (const sf of now) {
+    const e = entries.get(fileKey(sf));
+    if (e && e.sf === sf) addImporter(importers, fileKey(sf), e.imports);
+    else unread.push(sf);
+  }
+  const theirs = importsOfAll(checker, unread.map((sf) => sf.imports || []));
+  unread.forEach((sf, i) => addImporter(importers, fileKey(sf), theirs[i]));
+  const seen = new Set(roots);
+  for (let i = 0; i < roots.length; i++) {
+    for (const by of importers.get(roots[i]) || []) {
+      if (seen.has(by)) continue;
+      seen.add(by);
+      roots.push(by);
+      entries.delete(by);
+    }
+  }
+}
+
+function addImporter(importers, by, imports) {
+  for (const targets of imports) {
+    for (const t of targets ? targets.split('\n') : []) {
+      let s = importers.get(t);
+      if (!s) importers.set(t, (s = []));
+      s.push(by);
+    }
+  }
+}
+
+// importsOf is what each of sf's imports (import and export declarations, import types, dynamic
+// imports and requires, JSDoc imports: the compiler's list) resolves to: the files declaring the
+// module, joined by newlines, or '' when it resolves to none.
+function importsOf(checker, sf) {
+  return importsOfAll(checker, [sf.imports || []])[0];
+}
+
+// importsOfAll is importsOf for the import nodes of several files, asked of the native compiler in
+// one request (symbolsAt) where it can.
+function importsOfAll(checker, lists) {
+  const flat = lists.flat();
+  let syms;
+  if (checker.symbolsAt) {
+    syms = checker.symbolsAt(flat);
+  } else {
+    syms = flat.map((n) => {
+      try {
+        return checker.getSymbolAtLocation(n);
+      } catch {
+        return undefined;
+      }
+    });
+  }
+  const out = [];
+  let i = 0;
+  for (const l of lists) {
+    out.push(l.map(() => {
+      const s = syms[i++];
+      const files = new Set(((s && s.declarations) || []).map((d) => fileKey(d.getSourceFile())));
+      return [...files].sort().join('\n');
+    }));
+  }
+  return out;
+}
+
+// sameShape is whether a file edited from o to sf exposes the same to other files: its text less
+// the bodies no other file can see into is the same (shapeText), or the compiler's declaration
+// signature of it is (dts: the declaration file it would emit, with that emit's errors).
+function sameShape(ts, o, sf, dts) {
+  if (shapeText(ts, o) === shapeText(ts, sf)) return true;
+  if (!dts) return false;
+  const a = dts.before.get(fileKey(sf));
+  if (a === undefined) return false;
+  const b = dts.now(sf);
+  return b !== undefined && a === b;
+}
+
+// shapeText is a file's text less the bodies of its functions, methods and getters that declare
+// their return type: what such a body says changes no type outside it, nor any name another file
+// can name. Constructors keep theirs (an assignment there can give an unannotated property its
+// type); a JavaScript file and a declaration file are their whole text (the compiler infers a
+// JavaScript file's types from bodies too: `this.x =` in a method, a function's properties).
+function shapeText(ts, sf) {
+  if (JS_FILE.test(sf.fileName) || sf.isDeclarationFile) return sf.text;
+  const cut = [];
+  const visit = (n) => {
+    if (n.body && n.type && (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n) ||
+        ts.isFunctionExpression(n) || ts.isArrowFunction(n))) {
+      cut.push([n.body.pos, n.body.end]);
+      return;
+    }
+    ts.forEachChild(n, visit);
+  };
+  ts.forEachChild(sf, visit);
+  let out = '';
+  let at = 0;
+  for (const [a, b] of cut) {
+    out += sf.text.slice(at, a) + '{}';
+    at = b;
+  }
+  return out + sf.text.slice(at);
+}
+
+function fileKey(sf) {
+  return key(path.resolve(sf.fileName));
 }
 
 function key(p) {
@@ -378,13 +541,7 @@ class FileFacts {
     this.idCache = new Map(); // ts.Symbol -> id or null
     this.from = []; // the enclosing declarations' ids
     this.exported = exportedSymbols(ts, checker, sf);
-    this.deps = new Set(); // the source files declaring what this one names
     this.visitor = (c) => this.visit(c);
-  }
-
-  // dependOn records the files declaring s.
-  dependOn(s) {
-    for (const d of (s && s.declarations) || []) this.deps.add(d.getSourceFile());
   }
 
   // resolve follows an import or export alias to what it names.
@@ -427,7 +584,6 @@ class FileFacts {
   idsOf(s) {
     const ts = this.ts;
     if (!s) return [];
-    this.dependOn(s);
     if (!s.valueDeclaration && s.declarations && s.declarations.length > 1 && s.flags & ts.SymbolFlags.Transient) {
       const out = new Set();
       for (const d of s.declarations) {
@@ -612,7 +768,6 @@ class FileFacts {
     const s = this.checker.getSymbolAtLocation(n);
     const decl = s && s.declarations && s.declarations.find((d) => this.ts.isSourceFile(d));
     if (!decl) return;
-    this.deps.add(decl);
     const m = this.ids.moduleOf(decl);
     this.ref(symbolText(m.pkg, m.module, []), rel, n, undefined, n.getStart(this.sf) + 1, n.getEnd() - 1);
   }
@@ -930,4 +1085,4 @@ function exportedSymbols(ts, checker, sf) {
   return out;
 }
 
-module.exports = { facts, moduleName, symbolText };
+module.exports = { facts, moduleName, symbolText, fileKey };
