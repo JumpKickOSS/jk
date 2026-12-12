@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // A pack put in the home's packs after the daemon started: the daemon read its pack directories
@@ -26,7 +28,8 @@ func TestPackInstalledWhileTheDaemonRuns(t *testing.T) {
 
 	casePack(t, filepath.Join(e.home, "packs"))
 	r = e.jk(dir, "--no-ansi", "test")
-	want := "[cases]: the cases pack in " + filepath.Join(e.home, "packs", "cases") + " came after this daemon started; `jk daemon restart` loads it"
+	// The home by its real path, as jk names every directory it keeps.
+	want := "[cases]: the cases pack in " + filepath.Join(osfile.RealPath(e.home), "packs", "cases") + " came after this daemon started; `jk daemon restart` loads it"
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, want) {
 		t.Fatalf("the pack put in place under a running daemon: want %q: %s", want, r)
 	}
@@ -58,7 +61,7 @@ func TestReleaseNamesAPackTheHomeLacks(t *testing.T) {
 	toml := filepath.Join(dir, "jk.toml")
 	write(t, toml, "name = \"p\"\n\n[fakep]\n")
 
-	want := "[fakep]: the fakep pack is not installed (" + e.home + " has no " + filepath.Join("packs", "fakep") +
+	want := "[fakep]: the fakep pack is not installed (" + osfile.RealPath(e.home) + " has no " + filepath.Join("packs", "fakep") +
 		"); `jk self update 2.0.0` installs this jk's release, its packs with it"
 	if r := e.run(dir, nil, rel.stamped, "--no-ansi", "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, want) {
 		t.Errorf("a table named for a pack the release ships and the home lacks: want %q: %s", want, r)

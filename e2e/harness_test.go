@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/packs/java/javatest"
@@ -835,9 +836,10 @@ func outcomeOf(t *testing.T, out string) map[string]any {
 }
 
 // out is the output tree of the workspace rooted at root, as jkd lays it out for this env's home:
-// <root>/target with a jk.toml, else under the home (a repository with only native files).
+// <root>/target with a jk.toml, else under the home (a repository with only native files). It is
+// named by its real path, as jk names it (a hosted Windows runner's TEMP is an 8.3 short name).
 func (e *env) out(root string, rel ...string) string {
-	return filepath.Join(append([]string{workspace.OutputDir(e.home, root)}, rel...)...)
+	return filepath.Join(append([]string{workspace.OutputDir(osfile.RealPath(e.home), osfile.RealPath(root))}, rel...)...)
 }
 
 // The pools follow the machine: the general one its CPUs, the JVM one its free memory, bounded by
