@@ -533,6 +533,69 @@ func (h *tsHost) programOf(n int) string {
 
 var programLine = regexp.MustCompile(`extract \.: \d+ of \d+ files \(\d+ reused, \d+ by digest\), (the last program|a new program)`)
 
+// hangingAPI is a native TypeScript's API whose process never answers: its constructor starts the
+// process (as 7.0's and 7.1's do) and every request waits on it until it exits.
+const hangingAPI = `import { spawn } from "node:child_process";
+import { readSync } from "node:fs";
+export const SymbolFlags = {};
+export const DiagnosticCategory = {};
+export class API {
+  constructor() {
+    // Like tsc --api, it exits when its input closes (its host gone).
+    this.child = spawn(process.execPath, ["-e", "process.stdin.on('end', () => process.exit()); process.stdin.resume()"], { stdio: ["pipe", "pipe", "ignore"] });
+    this.child.unref();
+  }
+  wait() {
+    // As the real client reads its pipe: blocked until the process answers, or exits.
+    if (process.platform !== "win32") {
+      const fd = this.child.stdout._handle.fd;
+      this.child.stdout._handle.setBlocking(true);
+      if (readSync(fd, Buffer.alloc(1)) === 0) throw new Error("the API process exited");
+      throw new Error("an answer");
+    }
+    const b = new Int32Array(new SharedArrayBuffer(4));
+    for (;;) {
+      try { process.kill(this.child.pid, 0); } catch { throw new Error("the API process exited"); }
+      Atomics.wait(b, 0, 0, 20);
+    }
+  }
+  parseConfigFile() { return this.wait(); }
+  updateSnapshot() { return this.wait(); }
+  close() { try { this.child.kill(); } catch {} }
+}
+`
+
+// A native TypeScript whose API stops answering ends the pass within the bound with a warning (the
+// member stays syntactic) and never hangs the host: the next pass and other requests are answered.
+func TestTSHostFactsNativeAPIThatHangs(t *testing.T) {
+	t.Setenv("JK_TSHOST_API_BOUND_MS", "1500")
+	dir := t.TempDir()
+	write(t, dir, map[string]string{
+		"package.json":  `{}`,
+		"tsconfig.json": `{}`,
+		"a.ts":          "export const a = 1;\n",
+		"node_modules/typescript/package.json": `{"name":"typescript","version":"7.0.9","bin":{"tsc":"bin/tsc.js"},"exports":{"./package.json":"./package.json",` +
+			`"./unstable/sync":"./sync.mjs","./unstable/ast":"./empty.mjs","./unstable/ast/is":"./empty.mjs","./unstable/ast/scanner":"./empty.mjs"}}`,
+		"node_modules/typescript/bin/tsc.js": "process.exit(1);\n",
+		"node_modules/typescript/sync.mjs":   hangingAPI,
+		"node_modules/typescript/empty.mjs":  "export const SyntaxKind = {};\n",
+	})
+	h := startTSHost(t, 256)
+	for pass := 1; pass <= 2; pass++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		began := time.Now()
+		res, err := h.extract(ctx, dir, "a.ts")
+		cancel()
+		if err != nil || len(res.Fragments) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityWarning ||
+			!strings.Contains(res.Diagnostics[0].Message, "TypeScript 7.0.9's compiler API did not answer within 2 s") {
+			t.Fatalf("pass %d: %+v %v\n%s", pass, res, err, h.stderr.String())
+		}
+		if d := time.Since(began); d > 15*time.Second {
+			t.Errorf("pass %d took %v", pass, d)
+		}
+	}
+}
+
 // A member without a compiler or a project gets no exact facts and says so quietly; a native
 // TypeScript that exports no compiler API (neither 7.0's typescript/unstable/sync nor 7.1's
 // typescript/sync) says so in a warning.

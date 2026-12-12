@@ -12,9 +12,37 @@
 // reads everything again). view() gives the facts extractor (facts.cjs) the parts of the
 // compiler it reads, in the JavaScript API's names.
 
+const cp = require('node:child_process');
 const fs = require('node:fs');
+const { syncBuiltinESMExports } = require('node:module');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { Worker } = require('node:worker_threads');
+
+// boundMs is how long one step of a pass (a snapshot, or one file's questions) may wait on the
+// compiler's process. The API is synchronous: a process that stops answering (a panic it survives,
+// a pipe that never connects) blocks this thread in a read no timer can end, so a watchdog thread
+// stops the process when a step outlives the bound; the read then fails and the pass ends with a
+// warning, its member syntactic. JK_TSHOST_API_BOUND_MS sets it (the tests' short bound).
+const boundMs = Number(process.env.JK_TSHOST_API_BOUND_MS) > 0 ? Number(process.env.JK_TSHOST_API_BOUND_MS) : 120000;
+
+// The watchdog's view, shared with it: [armed, last progress (ms), the process's pid, bound (ms),
+// stopped].
+const ARMED = 0;
+const LAST = 1;
+const PID = 2;
+const BOUND = 3;
+const STOPPED = 4;
+const WATCHDOG = `
+const { workerData } = require('node:worker_threads');
+const w = new Float64Array(workerData); // ARMED, LAST, PID, BOUND, STOPPED
+setInterval(() => {
+  if (w[0] !== 1 || !w[2] || Date.now() - w[1] <= w[3]) return;
+  w[0] = 0;
+  w[4] = 1;
+  try { process.kill(w[2], 'SIGKILL'); } catch {}
+}, 100);
+`;
 
 // apiEntries is the API's modules as the package exports them, or null when it exports none.
 function apiEntries(root, pkg) {
@@ -43,6 +71,50 @@ class Session {
     this.mods = null;
     this.api = null;
     this.projects = new Map(); // config path -> {own: Map(path -> stamp), around, epoch}
+    this.watch = new Float64Array(new SharedArrayBuffer(5 * 8));
+    this.watch[BOUND] = boundMs;
+    this.watchdog = null;
+  }
+
+  // open starts the compiler's API process, noting its pid for the watchdog: the API spawns it in
+  // its constructor (both 7.0's and 7.1's), through the spawn this wraps for that call alone.
+  open(cwd) {
+    const spawn = cp.spawn;
+    let child;
+    cp.spawn = function (...args) {
+      const c = spawn.apply(this, args);
+      if (!child) child = c;
+      return c;
+    };
+    syncBuiltinESMExports();
+    try {
+      this.api = new this.mods.sync.API({ cwd });
+    } finally {
+      cp.spawn = spawn;
+      syncBuiltinESMExports();
+    }
+    this.watch[PID] = child && child.pid ? child.pid : 0;
+    this.watch[STOPPED] = 0;
+    if (!this.watchdog) {
+      this.watchdog = new Worker(WATCHDOG, { eval: true, workerData: this.watch.buffer });
+      this.watchdog.unref();
+    }
+  }
+
+  // step marks progress: the bound counts from the last step.
+  step() {
+    this.watch[LAST] = Date.now();
+    this.watch[ARMED] = 1;
+  }
+
+  // rest disarms the watchdog between passes.
+  rest() {
+    this.watch[ARMED] = 0;
+  }
+
+  // stopped is whether the watchdog stopped the process since it was opened.
+  stopped() {
+    return this.watch[STOPPED] === 1;
   }
 
   async load() {
@@ -62,6 +134,7 @@ class Session {
       }
     }
     this.api = null;
+    this.watch[PID] = 0;
     this.projects.clear();
   }
 
@@ -70,9 +143,8 @@ class Session {
   // read any (kept: none, so the compiler's program and checker are the last snapshot's). A file
   // is new when the configuration's file list names it and the last snapshot did not hold it.
   project(cwd, configPath) {
-    const { sync } = this.mods;
     if (!this.api) {
-      this.api = new sync.API({ cwd });
+      this.open(cwd);
       this.projects.clear();
     }
     let st = this.projects.get(configPath);
@@ -97,6 +169,17 @@ class Session {
         if (!st.own.has(abs) && stamp(abs) !== null) created.push(abs);
       }
       if (changed.length + created.length + deleted.length > 0) changes = { changed, created, deleted };
+      // On Windows the compiler does not reliably follow a created or deleted file it is told of
+      // (7.0.2: a created script never entered the program; a deleted file stayed in it, even after
+      // invalidateAll), so a new process reads the project afresh, a new epoch.
+      if (process.platform === 'win32' && created.length + deleted.length > 0) {
+        const epoch = st.epoch + 1;
+        this.close();
+        this.open(cwd);
+        st = { own: new Map(), around, epoch };
+        this.projects.set(configPath, st);
+        changes = undefined;
+      }
     }
     const params = { openProjects: [configPath] };
     if (changes) params[this.entries.stable ? 'fileNotifications' : 'fileChanges'] = changes;
@@ -285,4 +368,4 @@ function modifierFlags(SK, MF, n) {
   return f;
 }
 
-module.exports = { apiEntries, Session, view };
+module.exports = { apiEntries, Session, view, boundMs };

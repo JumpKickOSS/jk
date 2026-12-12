@@ -639,20 +639,36 @@ async function extract(id, p) {
 // has read what changed since the last, then the same facts.
 async function extractNative(id, p, c, cwd, configPath) {
   const mods = await c.session.load();
-  const got = c.session.project(cwd, configPath);
-  if (!got) {
-    return { diagnostics: [{ severity: 'warning', code: 'node:facts', message: `TypeScript ${c.version} opened no project from ${rel(cwd, configPath)}, so the facts of ${p.member} stay syntactic` }] };
+  try {
+    c.session.step();
+    const got = c.session.project(cwd, configPath);
+    if (!got) {
+      return { diagnostics: [{ severity: 'warning', code: 'node:facts', message: `TypeScript ${c.version} opened no project from ${rel(cwd, configPath)}, so the facts of ${p.member} stay syntactic` }] };
+    }
+    let proj = projects.get(configPath);
+    if (!proj || proj.compiler !== c) {
+      proj = { compiler: c, builder: undefined };
+      projects.set(configPath, proj);
+    }
+    proj.facts = proj.facts || {};
+    const v = native.view(mods, c.version, got.proj);
+    // Each file is a step: the bound is on one file's questions, not on the whole project's.
+    const res = facts(v.ts, c.version, v.builder, v.options, got.epoch, p, () => {
+      c.session.step();
+      return cancelled.has(id);
+    }, proj.facts);
+    if (res) res.kept = got.kept;
+    return res;
+  } catch (err) {
+    if (!c.session.stopped()) throw err;
+    // The watchdog stopped a compiler that did not answer: the session goes, the next pass opens
+    // a new one, and this member's facts stay syntactic.
+    c.session.close();
+    projects.delete(configPath);
+    return { diagnostics: [{ severity: 'warning', code: 'node:facts', message: `TypeScript ${c.version}'s compiler API did not answer within ${Math.round(native.boundMs / 1000)} s, so its process was stopped and the facts of ${p.member} stay syntactic` }] };
+  } finally {
+    c.session.rest();
   }
-  let proj = projects.get(configPath);
-  if (!proj || proj.compiler !== c) {
-    proj = { compiler: c, builder: undefined };
-    projects.set(configPath, proj);
-  }
-  proj.facts = proj.facts || {};
-  const v = native.view(mods, c.version, got.proj);
-  const res = facts(v.ts, c.version, v.builder, v.options, got.epoch, p, () => cancelled.has(id), proj.facts);
-  if (res) res.kept = got.kept;
-  return res;
 }
 
 // checkCli runs the native tsc for one check and reads its errors.
