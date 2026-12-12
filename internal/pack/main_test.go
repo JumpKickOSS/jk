@@ -86,19 +86,22 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 	}
 	w.cfg = cfg
 	w.m = New(cfg)
-	shutDownAtEnd(t, w.m)
+	// The manager w holds when t ends: a restart (keep_test.go) replaced the first, and the
+	// replacement's host runs from t's directories (Windows cannot remove them under it).
+	shutDownAtEnd(t, func() *Manager { return w.m })
 	for _, p := range packs {
 		w.register(p, 0)
 	}
 	return w
 }
 
-// shutDownAtEnd shuts m down when t ends: what it runs in the background logs through t.
-func shutDownAtEnd(t *testing.T, m *Manager) {
+// shutDownAtEnd shuts down, when t ends, the manager m returns then: what it runs in the
+// background logs through t, and its hosts run from t's directories.
+func shutDownAtEnd(t *testing.T, m func() *Manager) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = m.Shutdown(ctx)
+		_ = m().Shutdown(ctx)
 	})
 }
 

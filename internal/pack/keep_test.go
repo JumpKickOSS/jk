@@ -50,6 +50,24 @@ func (w *ws) restart(meanwhile ...func()) {
 	}
 }
 
+// The manager a restart made is the one shut down when the test ends, its host with it: the
+// first's was, and the second's kept running from the test's directories, which Windows then
+// could not remove.
+func TestRestartedManagerIsShutDownAtTheEnd(t *testing.T) {
+	var w *ws
+	t.Run("restart", func(t *testing.T) {
+		w, _ = keptWS(t, "")
+		w.plan(w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"}))
+		w.restart()
+	})
+	w.m.mu.Lock()
+	closed := w.m.closed
+	w.m.mu.Unlock()
+	if !closed {
+		t.Fatal("the restarted manager was left running when its test ended")
+	}
+}
+
 func (w *ws) planFile() string {
 	return filepath.Join(w.cfg.PlanCacheDir, keepName(w.cfg.WorkspaceRoot, w.m.cfg.OutputRoot))
 }

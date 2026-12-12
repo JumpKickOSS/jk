@@ -133,7 +133,7 @@ func TestBenchBigTree(t *testing.T) {
 	for i, mode := range []string{protocol.StoreFiles, protocol.StorePacked} {
 		c := open(mode)
 		m := New(Config{WorkspaceRoot: src, OutputRoot: filepath.Join(tmp, "out"), Cache: c, Logf: t.Logf})
-		shutDownAtEnd(t, m)
+		shutDownAtEnd(t, func() *Manager { return m })
 		x := m.Executor(&Plan{}, RunOptions{})
 		o := protocol.OutputDecl{Name: "modules", Path: "node_modules", Kind: "dir", Base: protocol.BaseWorkspace, Store: mode}
 		pa := &PlannedAction{Action: protocol.Action{ID: "install", Outputs: []protocol.OutputDecl{o}}, Root: src, Dir: src, OutDir: filepath.Join(tmp, "out")}
