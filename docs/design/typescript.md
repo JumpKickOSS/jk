@@ -472,11 +472,25 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   is graded as TypeScript is. One it does not check is read by the same compiler: a name bound by
   scope or an import is `bound` (the binding is the language's, not a guess), a property access is
   `inferred`, and the file carries a gap saying why, so an answer resting on it is not complete.
-- *A pass after an edit* (step 4, in part). The core asks for every file of the member; the host
-  answers a file from its last pass while it and every file whose declarations it names are the
-  same source files the builder program kept (a file read again is a new one), so a body edit
-  reads the edited file and the files naming it again. A changed script or a module declaring
-  globals, or other options, reads everything again (`TestTSHostFactsReuse`). A pass after the
+- *A pass after an edit* (step 4, in part; JK-4A33C). The core asks for every file of the member;
+  the host answers a file from its last pass while it is the same source file the builder program
+  kept and nothing it reads changed what it exposes. An edited file is read again; when what it
+  exposes changed, so is every file importing it, directly or through others (the importers as the
+  checker resolves each import, so an `export *` chain and a module augmentation are followed). What
+  a file exposes is its text less the bodies of functions with a declared return type and, on
+  TypeScript 6, else its declaration file's signature (the builder's own `computeDtsSignature`, taken
+  in the program before the edit and in the new one); TypeScript 7's API emits no declarations, so
+  there a body edit under an inferred return type reads the importers again. A created or deleted
+  file re-resolves every kept file's imports (a new file an import finds, one gone); a changed script
+  or a module declaring globals or augmenting another, or other options, reads everything again
+  (`TestTSHostShapeCutoff`, each case on 6.0.3 and 7.0.2 against a cold host's fragments and errors;
+  `TestTSHostFactsReuse`). The host drops `stripInternal` and `removeComments`, which only shape an
+  emit it never makes and would hide from a signature an `@internal` type or an inherited comment.
+  The check's builder starts from the same signatures, so a body edit checks the edited file alone
+  (typeorm: 1 of 3,587 files, 0.2 s, where the builder's first edit after a cold check took its
+  text hash for a signature and checked every importer). Each fragment is written in one canonical
+  order (declarations and references by span, the symbol table in first use), so a file whose facts
+  did not change keeps its digest whatever the checker met first (`TestTSHostFactsCanonical`). A pass after the
   build's check, with nothing changed since, reads the check's own program and checker, not a new
   one's; a file's errors are the builder's (`TestTSHostFactsKeepTheChecksProgram`,
   `TestTSHostFactsErrorsAreTheChecks`). The call names the digests of the fragments jkd holds
@@ -594,8 +608,10 @@ each run's answer checked; peak of the host's process tree):
 | 7.0.2, `unstable/sync` | 0.26–0.29 s, 9–12 ms, 56–67 ms, 60–64 ms, 281–301 MiB | 4.08–4.11 s, 0.74–0.79 s, 0.98–1.01 s, 0.96–1.03 s, 1.56–1.66 GiB |
 | 7.1.1-rc, `sync` | 0.30–0.32 s, 16–21 ms, 75–77 ms, 76–80 ms, 293–300 MiB | 4.32–5.01 s, 0.87–1.21 s, 1.12–1.85 s, 1.10–1.34 s, 1.54–1.59 GiB |
 
-An edit reads the edited file and those naming it again (ky 29 of 31 reused, nest 1,177 of 1,201)
-on every compiler. On nest the native route's tree holds about 0.1 GiB more than 6.0's (the API
+A body edit reads the edited file alone where its shape is its text's (JK-4A33C); under an inferred
+return type, its importers too (on TypeScript 6 the declaration signature spares them). A change of
+the options or the installed tree starts a new compiler process: 7.0.2 keeps a session's first
+options through `invalidateAll` (probed with a new `noUnusedLocals`). On nest the native route's tree holds about 0.1 GiB more than 6.0's (the API
 client's decoded trees beside the native process); not cut here.
 
 Not built: facts of a project with references (JK-BEDVM), acquired `@types` and the runtime origin
