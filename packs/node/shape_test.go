@@ -130,9 +130,19 @@ func replaceIn(t *testing.T, dir, file, old, new string) map[string]string {
 // a `declare global`, a script and other options reach every file; a new file reaches the imports
 // that now find it, and a gone one the files that imported it. On TypeScript 6 the check after
 // each edit reports what a cold check reports, and a body edit's check checks one file.
-func TestTSHostShapeCutoff(t *testing.T) { forEachCompiler(t, testTSHostShapeCutoff) }
+func TestTSHostShapeCutoff(t *testing.T) {
+	forEachCompiler(t, func(t *testing.T, dir, version string) {
+		testTSHostShapeCutoff(t, dir, version, strings.HasPrefix(version, "typescript 6."))
+	})
+}
 
-func testTSHostShapeCutoff(t *testing.T, dir, version string) {
+// The same edits with no check between them on TypeScript 6: the pass makes the builder program
+// itself, and a file's errors are still those a cold pass reads, not those the last program kept.
+func TestTSHostShapeCutoffWithoutChecks(t *testing.T) {
+	testTSHostShapeCutoff(t, tsProject(t, 1, false), "typescript 6.", false)
+}
+
+func testTSHostShapeCutoff(t *testing.T, dir, version string, checks bool) {
 	write(t, dir, shapeFixture)
 	ts6 := strings.HasPrefix(version, "typescript 6.")
 	files := slices.Sorted(maps.Keys(shapeFixture))
@@ -167,7 +177,7 @@ func testTSHostShapeCutoff(t *testing.T, dir, version string) {
 			t.Fatal(err)
 		}
 	}
-	if ts6 {
+	if checks {
 		check()
 	}
 	_, last, _ := pass()
@@ -206,7 +216,7 @@ func testTSHostShapeCutoff(t *testing.T, dir, version string) {
 			write(t, dir, map[string]string{f: text})
 		}
 		var warmChecked []string
-		if ts6 {
+		if checks {
 			warmChecked = check()
 			if checked, _, _ := h.lastChecked(); e.walked6 == 1 && checked != 1 {
 				t.Errorf("%s: the check checked %d files, want 1", e.name, checked)
@@ -222,7 +232,7 @@ func testTSHostShapeCutoff(t *testing.T, dir, version string) {
 		}
 		cold()
 		var coldChecked []string
-		if ts6 {
+		if checks {
 			coldChecked = check()
 		}
 		fresh, freshDiags, _ := pass()

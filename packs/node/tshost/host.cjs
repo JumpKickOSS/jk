@@ -689,6 +689,11 @@ async function extract(id, p) {
   }
   const proj = projects.get(configPath);
   proj.facts = proj.facts || {};
+  // The builder reads what changed before a file's errors are asked: a file whose shape changed
+  // drops the errors it kept for the files importing it, which the pass then asks afresh. Each
+  // affected file is passed over here (its errors are computed when asked, by this pass or the
+  // next check), so a pass with no check before it reads no errors an edit made stale.
+  while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
   const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder, parsed.options));
   if (res) res.kept = kept;
   return res;
