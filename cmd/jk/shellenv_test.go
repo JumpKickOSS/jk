@@ -671,6 +671,8 @@ func TestHookEnvReadsCacheWithoutDaemon(t *testing.T) {
 
 func TestBaseEnviron(t *testing.T) {
 	java := "/old/jdk"
+	// PATH's entries are joined as the host joins them, as baseEnviron splits them.
+	both := "/jdk/bin" + string(os.PathListSeparator) + "/usr/bin"
 	for _, tc := range []struct {
 		name    string
 		environ []string
@@ -679,17 +681,14 @@ func TestBaseEnviron(t *testing.T) {
 		want    []string
 	}{
 		{"no diff", []string{"A=1", "PATH=/usr/bin"}, envDiff{}, false, []string{"A=1", "PATH=/usr/bin"}},
-		{"set by the hook, unset before", []string{"JAVA_HOME=/jdk", "PATH=/jdk/bin:/usr/bin", diffVar + "=x"},
+		{"set by the hook, unset before", []string{"JAVA_HOME=/jdk", "PATH=" + both, diffVar + "=x"},
 			envDiff{Prev: map[string]*string{"JAVA_HOME": nil}, Path: []string{"/jdk/bin"}}, false, []string{"PATH=/usr/bin"}},
-		{"set by the hook over the shell's", []string{"JAVA_HOME=/jdk", "PATH=/jdk/bin:/usr/bin"},
+		{"set by the hook over the shell's", []string{"JAVA_HOME=/jdk", "PATH=" + both},
 			envDiff{Prev: map[string]*string{"JAVA_HOME": &java}, Path: []string{"/jdk/bin"}}, false, []string{"PATH=/usr/bin", "JAVA_HOME=/old/jdk"}},
-		{"Windows names in any case", []string{"java_home=/jdk", "Path=/jdk/bin"},
-			envDiff{Prev: map[string]*string{"JAVA_HOME": nil}, Path: []string{"/jdk/bin"}}, true, []string{"Path="}},
+		{"Windows names in any case", []string{"java_home=/jdk", "Path=" + both},
+			envDiff{Prev: map[string]*string{"JAVA_HOME": nil}, Path: []string{"/jdk/bin"}}, true, []string{"Path=/usr/bin"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.windows && os.PathListSeparator != ':' {
-				t.Skip("the case's PATH uses ':'")
-			}
 			if got := baseEnviron(tc.environ, tc.diff, tc.windows); !slices.Equal(got, tc.want) {
 				t.Fatalf("baseEnviron = %q, want %q", got, tc.want)
 			}
