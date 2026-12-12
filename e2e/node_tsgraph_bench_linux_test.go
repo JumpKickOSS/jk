@@ -31,7 +31,8 @@ import (
 //     rename, each proven by the host's check); the host's resident size; jkd's own peak and time
 //     over 200 MiB across the round, and its idle with the graph loaded (held to the graph budgets
 //     of e2e/perf-budgets.toml under the metric prefix ts-graph, which has no budgets of its own:
-//     the bench reports the figures beside the Java graph's).
+//     the bench reports the figures beside the Java graph's); the host's resident size then, at
+//     rest.
 //   - tsserver: the project's own tsserver.js, its first references (the project's load
 //     included), references again, a rename, and references after the same body edit (reload).
 //
@@ -129,6 +130,7 @@ func TestNodeTSGraphBench(t *testing.T) {
 		s.add("jkd: over 200 MiB (s)", recorded["ts-graph.jkd-over-200"])
 		t.Log(jkdIdle(t, root, "ts-graph", time.Now(), 20*time.Second, 20*time.Second, recorded))
 		s.add("jkd: idle with the graph loaded (MiB)", recorded["ts-graph.jkd-idle"])
+		s.add("jk: host RSS at rest, 20-40 s after the round (MiB)", procMiB(t, hostPID, "VmRSS"))
 
 		// tsserver on the same Node and project.
 		ts := startTSServer(t, dir, node)
