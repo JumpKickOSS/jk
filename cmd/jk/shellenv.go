@@ -194,6 +194,9 @@ func (c *client) cmdHookEnv(ctx context.Context, inv *args.Invocation) int {
 			want, _ = c.projectEnv(ctx, dir, false, baseEnviron(c.environ(), old, c.windows))
 		}
 	}
+	if want != nil && len(want.Path) == 0 && len(want.Set) == 0 && len(want.Unset) == 0 {
+		want = nil // a project with nothing to activate changes nothing
+	}
 	key := ""
 	if want != nil {
 		b, _ := json.Marshal(want)

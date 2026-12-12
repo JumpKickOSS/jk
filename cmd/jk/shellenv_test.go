@@ -597,9 +597,9 @@ if set -q JK_TEST_VAR; echo "after_clear=$JK_TEST_VAR"; else; echo "after_clear=
 	})
 }
 
-// A prompt is answered from the workspace's cache without a daemon: what it activates, and
-// nothing when the shell already has it (the hook's own values are no hint that the cache was
-// computed for another environment).
+// A prompt is answered from the workspace's cache without a daemon: what it activates, nothing
+// when there is nothing to activate, and nothing when the shell already has it (the hook's own
+// values are no hint that the cache was computed for another environment).
 func TestHookEnvReadsCacheWithoutDaemon(t *testing.T) {
 	root := t.TempDir()
 	ws := filepath.Join(root, "ws")
@@ -631,6 +631,7 @@ func TestHookEnvReadsCacheWithoutDaemon(t *testing.T) {
 		want    string // "" for no output
 	}{
 		{"activates", active, []string{"PATH=/usr/bin"}, "export RT_HOME='" + toolHome + "'"},
+		{"nothing to activate", protocol.ToolchainEnv{}, []string{"PATH=/usr/bin"}, ""},
 		{"already active", active, []string{"PATH=" + toolBin + ":/usr/bin", "RT_HOME=" + toolHome, diffVar + "=" + applied}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
