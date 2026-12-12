@@ -476,7 +476,11 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   the host answers a file from its last pass while it is the same source file the builder program
   kept and nothing it reads changed what it exposes. An edited file is read again; when what it
   exposes changed, so is every file importing it, directly or through others (the importers as the
-  checker resolves each import, so an `export *` chain and a module augmentation are followed). What
+  checker resolves each import, so an `export *` chain and a module augmentation are followed): a
+  file can read a changed member through another file's types without naming the changed file, so
+  the rule of the files naming its declarations (before JK-4A33C) missed facts, and the cost is a
+  change of shape reaching far (typeorm: a method added to `OrmUtils` reads 3,032 of 3,294 files,
+  1.8 s, where that rule read 237). What
   a file exposes is its text less the bodies of functions with a declared return type and, on
   TypeScript 6, else its declaration file's signature (the builder's own `computeDtsSignature`, taken
   in the program before the edit and in the new one); TypeScript 7's API emits no declarations, so
@@ -488,7 +492,9 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   emit it never makes and would hide from a signature an `@internal` type or an inherited comment.
   The check's builder starts from the same signatures, so a body edit checks the edited file alone
   (typeorm: 1 of 3,587 files, 0.2 s, where the builder's first edit after a cold check took its
-  text hash for a signature and checked every importer). Each fragment is written in one canonical
+  text hash for a signature and checked every importer), and the importers a change of shape or a
+  deleted file reaches start from theirs, so a changed export checks where it reaches (typeorm: 43
+  to 50 files, not 3,032; `TestTSHostCheckAfterAShapeChange`). Each fragment is written in one canonical
   order (declarations and references by span, the symbol table in first use), so a file whose facts
   did not change keeps its digest whatever the checker met first (`TestTSHostFactsCanonical`). A pass after the
   build's check, with nothing changed since, reads the check's own program and checker, not a new
