@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/internal/bsp"
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
@@ -204,7 +205,8 @@ func (b *bspBackend) Run(ctx context.Context, job bsp.Job, on func(protocol.Diag
 	defer b.on.CompareAndSwap(l, nil)
 	req := &protocol.BuildRequest{SkipTests: job.Verb == "build"}
 	for _, d := range job.Dirs {
-		if rel, err := filepath.Rel(b.dir, d); err == nil {
+		// jkd names d by its real path; b.dir may be spelled through a link.
+		if rel, err := filepath.Rel(osfile.RealPath(b.dir), osfile.RealPath(d)); err == nil {
 			req.Members = append(req.Members, filepath.ToSlash(rel))
 		} else {
 			req.Members = append(req.Members, d)

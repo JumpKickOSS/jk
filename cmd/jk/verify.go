@@ -144,8 +144,8 @@ func (c *client) cmdVerify(ctx context.Context, inv *args.Invocation) int {
 	if err := copySourceTree(root, tree); err != nil {
 		return c.fail(con, verifyTitle, "copy "+root+": "+err.Error())
 	}
-	rel, err := filepath.Rel(root, dir)
-	if err != nil {
+	rel, ok := relUnder(root, dir)
+	if !ok {
 		rel = "."
 	}
 	req := c.buildRequest(inv)

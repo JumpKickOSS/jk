@@ -10,6 +10,7 @@ import (
 	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
@@ -284,14 +285,28 @@ func (c *client) agentsMode(all bool) string {
 	return ""
 }
 
+// relWithin is p relative to base when p is base or below it (relUnder), else p as it is.
 func relWithin(base, p string) string {
-	if r, err := filepath.Rel(base, p); err == nil && !strings.HasPrefix(r, "..") {
-		if r == "." {
-			return "."
-		}
+	if r, ok := relUnder(base, p); ok {
 		return r
 	}
 	return p
+}
+
+// relUnder is p relative to base when p is base or below it. They are compared as written, then
+// by their real paths: jkd names every directory by its real path (a workspace is one directory
+// however it is reached), while base is often the working directory as the person's shell spells
+// it ($PWD, through a link such as macOS's /var).
+func relUnder(base, p string) (string, bool) {
+	for i, pair := range [2][2]string{{base, p}, {osfile.RealPath(base), osfile.RealPath(p)}} {
+		if i == 1 && pair == [2]string{base, p} {
+			break
+		}
+		if r, err := filepath.Rel(pair[0], pair[1]); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			return r, true
+		}
+	}
+	return "", false
 }
 
 // projectError is an error's message without the RPC wrapping.
