@@ -22,8 +22,8 @@ import (
 // factsFixture is a TypeScript package with the shapes a rename must get right: an interface
 // method implemented by a class, an exported function re-exported (under its name and another),
 // imported by name, by default and through a namespace, a string-keyed access that names no
-// symbol, a local that shadows an export, and a plain JavaScript consumer the compiler does not
-// check.
+// symbol, a local that shadows an export, a hole in an array pattern, and a plain JavaScript
+// consumer the compiler does not check.
 var factsFixture = map[string]string{
 	"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","types":[],"allowJs":true,"outDir":"dist"},"include":["src"]}`,
 	"src/shapes.ts": `/** A shape that has an area. Measured in units. */
@@ -67,6 +67,7 @@ export function shadow(): number {
   return total;
 }
 `,
+	"src/holes.ts": "export const [, second] = [1, 2];\n",
 	"src/legacy.js": `import { total } from "./shapes.js";
 import * as m from "./shapes.js";
 
@@ -156,7 +157,7 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 	h := startTSHost(t, 512)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	res, err := h.extract(ctx, dir, "package.json", "src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js", "src/missing.ts")
+	res, err := h.extract(ctx, dir, "package.json", "src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js", "src/holes.ts", "src/missing.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 		t.Fatalf("diagnostics on a project that compiles: %+v", res.Diagnostics)
 	}
 	frags := decodeFacts(t, res)
-	if got := slices.Sorted(mapKeys(frags)); !slices.Equal(got, []string{"src/index.ts", "src/legacy.js", "src/shapes.ts", "src/use.ts"}) {
+	if got := slices.Sorted(mapKeys(frags)); !slices.Equal(got, []string{"src/holes.ts", "src/index.ts", "src/legacy.js", "src/shapes.ts", "src/use.ts"}) {
 		t.Fatalf("fragments for %q", got)
 	}
 	shapes, use, index, legacy := frags["src/shapes.ts"], frags["src/use.ts"], frags["src/index.ts"], frags["src/legacy.js"]
@@ -199,6 +200,11 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 	}
 	if d := declOf(shapes, symShapes+"Shape#"); d == nil || d.Doc != "A shape that has an area." || d.Span != graph.SpanOn(2, 18, 23) {
 		t.Errorf("Shape: %+v", d)
+	}
+	// A hole in an array pattern declares nothing; the name after it does (a local: the id scheme
+	// names no destructured binding).
+	if ds := frags["src/holes.ts"].Decls; len(ds) != 1 || ds[0].Name != "second" {
+		t.Errorf("the declarations around the hole: %+v", ds)
 	}
 	if d := declOf(use, symUse+"run()."); d == nil || d.Signature != "export function run(): string" {
 		t.Errorf("run: %+v", d)

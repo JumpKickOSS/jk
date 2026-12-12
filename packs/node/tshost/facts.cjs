@@ -701,11 +701,13 @@ function isAssignment(ts, k) {
 
 // isDeclarationNode is a node that declares a named symbol this extractor records.
 function isDeclarationNode(ts, n) {
+  // The native compiler's hole in an array pattern ([, b]) is a binding element with no name.
+  const named = () => !!n.name && ts.isIdentifier(n.name);
   return ts.isClassDeclaration(n) || ts.isClassExpression(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) ||
     ts.isEnumDeclaration(n) || ts.isEnumMember(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isMethodSignature(n) ||
     ts.isPropertyDeclaration(n) || ts.isPropertySignature(n) || ts.isGetAccessorDeclaration(n) || ts.isSetAccessorDeclaration(n) ||
-    ts.isConstructorDeclaration(n) || (ts.isParameter(n) && ts.isIdentifier(n.name)) || (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) ||
-    (ts.isBindingElement(n) && ts.isIdentifier(n.name)) || (ts.isModuleDeclaration(n) && ts.isIdentifier(n.name)) ||
+    ts.isConstructorDeclaration(n) || (ts.isParameter(n) && named()) || (ts.isVariableDeclaration(n) && named()) ||
+    (ts.isBindingElement(n) && named()) || (ts.isModuleDeclaration(n) && named()) ||
     (ts.isTypeParameterDeclaration(n)) || (ts.isPropertyAssignment(n) && n.parent && ts.isObjectLiteralExpression(n.parent)) ||
     (ts.isFunctionExpression(n) && !!n.name);
 }
