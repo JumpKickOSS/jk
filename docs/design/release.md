@@ -797,7 +797,7 @@ without being read.
 The build job is the release's own, on the same runner: the Java pack assembled, the checks, the
 plugin SDK staged, six platforms built twice and compared, the Windows executables taken out, and
 the files checked ("What was built": the six archives, `jk-pack-java-<v>.tar.gz`,
-`jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, at least six executables). A rehearsal
+`jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, the two Windows executables). A rehearsal
 differs in three things only: its version is `packs/java/jvm/jk.toml`'s; the pack is a snapshot
 build (`JK_RELEASE_SNAPSHOT_PACK=1`, `jk-dist sdk -allow-snapshot`), since only a checkout of the
 tag `v<v>` builds the release's; and its three artifact uploads, the `authenticode`, `publish` and

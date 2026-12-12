@@ -123,8 +123,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: go run ./internal/release/cmd/jk-dist windows-exes -site "$RUNNER_TEMP/site" -version "$VERSION" -out "$RUNNER_TEMP/windows-exes"
       # What the runbook's step 8 checks in the log, checked here for the release and the
-      # rehearsal alike: the six archives, the pack archive, the SDK's file list, SHA256SUMS, at
-      # least six executables for Authenticode.
+      # rehearsal alike: the six archives, the pack archive, the SDK's file list, SHA256SUMS, the
+      # two executables for Authenticode (jk.exe, one per Windows architecture).
       - name: What was built
         shell: bash
         env:
@@ -139,7 +139,7 @@ jobs:
             [ -s "$d/$f" ] || { echo "::error::no $f"; exit 1; }
           done
           n=$(find "$RUNNER_TEMP/windows-exes" -type f -iname '*.exe' | wc -l)
-          [ "$n" -ge 6 ] || { echo "::error::$n Windows executables, want at least 6"; exit 1; }
+          [ "$n" -eq 2 ] || { echo "::error::$n Windows executables, want 2 (jk.exe per Windows architecture)"; exit 1; }
           {
             echo "### jk $VERSION built$([ "$REHEARSAL" = true ] && echo ' (rehearsal: nothing uploaded)')"
             echo '```'
@@ -216,7 +216,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/exes"
           mapfile -t files < <(find . -type f -iname '*.exe' | LC_ALL=C sort)
-          [[ ${#files[@]} -ge 6 ]] || { echo "::error::${#files[@]} executables, want at least 6 (three per Windows architecture)"; exit 1; }
+          [[ ${#files[@]} -eq 2 ]] || { echo "::error::${#files[@]} executables, want 2 (jk.exe per Windows architecture)"; exit 1; }
           printf 'to sign: %s\n' "${files[@]}"
           {
             echo "files<<EOF_FILES"
