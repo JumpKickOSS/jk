@@ -706,7 +706,7 @@ Windows host failed tests in the first build and passed the second
 `pipeline.TestWorkspaceRunAcrossDaemons`); macOS failed `TestGoldenGoVerbs` (`agents`,
 `workspace_warning`) both times, the tests comparing `/var` with `/private/var`; the other Windows
 host failed `e2e.TestHousekeepingVerbs` both times (`jk cache nuke`'s rename of the cache directory,
-Access is denied). `jk.exe`'s Authenticode signature is valid on both Windows hosts. jk-examples'
+Access is denied: the client renamed while the stopping jkd still wrote into it; fixed since). `jk.exe`'s Authenticode signature is valid on both Windows hosts. jk-examples'
 `main` is at 0.72.0 (46 of 46 at its root with the release). The tap and the bucket hold 0.72.0; the
 formula installed and passed `brew test` on macOS arm64, the Scoop manifest was not tried (no Scoop
 on the Windows hosts). Not checked: the Sigstore bundles outside the workflow, and a Windows
@@ -2538,7 +2538,13 @@ survives crashes"). Done, each with a test that failed before:
   command go/packages and the Go pack's listings run, and that command's compiles); a clean stop
   ends what is left in it and waits for it to exit (`proc.StopTracking`), because Windows kills a
   go command without its compiles and refuses to remove a running process's working directory
-  (`TestStoppedDaemonLeavesNothingInTheTree`, JK-H4E45). `kill -9` of jkd mid-build left 0 of 55 processes (2 on `main`). The
+  (`TestStoppedDaemonLeavesNothingInTheTree`, JK-H4E45). A client's stop (`jk daemon stop`,
+  `cache nuke`, `restart`, `self update`) returns once jkd's process has exited (15 s bound), not
+  when jkd answered: jkd writes the plan bindings and digests into `<home>/cache` on its way out,
+  and a nuke moved the cache while it did, refused on Windows, a new cache left elsewhere
+  (`TestCacheNukeWaitsOutTheDaemon`, `TestHousekeepingVerbs`, JK-3E6YD). A directory moved aside
+  (the nuke, a toolchain's removal) waits out a holder of a file under it for 5 s on Windows, then
+  names it from the Restart Manager (`osfile.MoveAside`). `kill -9` of jkd mid-build left 0 of 55 processes (2 on `main`). The
   client says "jkd exited before it answered … its log is …". jkd closes every descriptor it
   inherited, and `jk` hands it none (a jkd under `flock` held the lock before).
 - *Memory.* Besides what follows, the machine's memory is read (branch `plan-cache`, above):

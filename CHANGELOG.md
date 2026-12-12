@@ -33,6 +33,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   nothing in a project with nothing to activate.
 - A `[java]` table (any pack's) in a home that lacks the pack says so: with `JK_HOME` at a fresh directory and the binary run from elsewhere, it said "[java]: not a jk.toml table". Now it says the java pack is not installed and that `jk self update <version>` installs the release, its packs with it (`jk pack install java` says the same). A pack put in the home's `packs` after the daemon started is named with `jk daemon restart`, and `jk pack install` of it stops (draining) a daemon that has not loaded it, so the next build uses it; before, the running daemon refused the table until `jk daemon stop`.
 - A build that writes a project's `jk-lock.toml` leaves the next build of the unchanged tree nothing to do. The Java pack planned that first build over the lock as its solve made it, whose order of a package's dependencies is the order its POM lists them, and the lock is written sorted, so the published POM's managed versions came out in another order once the lock was read back and the second build wrote the POM again (`loans:java:pom` in jk-examples' `javafx-desktop`). The plan now reads the lock it writes.
+- `jk cache nuke` deletes the cache only once the daemon's process has exited, and `jk daemon stop`
+  says the daemon stopped only then. They returned when it answered, and on its way out it writes
+  its plan bindings and digests into the cache: on Windows the nuke was refused ("Access is
+  denied"), elsewhere it left a new cache behind. A nuke waits for a draining daemon's jobs to
+  finish. On Windows, moving the cache or a toolchain aside waits up to 5 s for a process that holds
+  a file under it, then names that process.
 
 ## 0.72.0
 
