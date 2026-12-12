@@ -190,6 +190,12 @@ func TestHousekeepingVerbs(t *testing.T) {
 	if r := e.jk(dir, "cache", "nuke", "-y"); r.code != 0 || !strings.Contains(r.stdout, "Nuked") || dirExists(filepath.Join(e.home, "cache", "cas")) {
 		t.Fatalf("cache nuke -y: %s", r)
 	}
+	// Nothing is left: jkd writes its plan bindings and digests into the cache on its way out, and
+	// the nuke returned only once it had exited (before, a nuke on Windows was refused the rename
+	// while jkd held one of them; elsewhere jkd wrote a new cache after the old one went).
+	if left, _ := filepath.Glob(filepath.Join(e.home, "cache*")); len(left) != 0 {
+		t.Fatalf("the nuke left %v", left)
+	}
 	r = e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("build after nuke: %s", r)
