@@ -414,10 +414,15 @@ func testTSHostFactsErrorsAreTheChecks(t *testing.T, dir, _ string) {
 }
 
 // An answer of more fragments than the host writes in one piece (512) arrives whole: every file's
-// fragment, each with the facts it had alone.
+// fragment, each with the facts it had alone; on either compiler, whose answers go out the same way.
 func TestTSHostFactsInPieces(t *testing.T) {
 	const n = 1100
-	dir := tsProject(t, n, false)
+	for _, c := range tsCompilers {
+		t.Run(c.name, func(t *testing.T) { testTSHostFactsInPieces(t, seededProject(t, c.fixture, n, false), n) })
+	}
+}
+
+func testTSHostFactsInPieces(t *testing.T, dir string, n int) {
 	files := make([]string, n)
 	for i := range files {
 		files[i] = fmt.Sprintf("src/m%d.ts", i)
@@ -482,6 +487,34 @@ func TestTSHostFactsKeepTheChecksProgram(t *testing.T) {
 	if !slices.Equal(refsTo(again["src/use.ts"], symShapes+"total()."), refsTo(first["src/use.ts"], symShapes+"total().")) {
 		t.Error("the facts differ")
 	}
+}
+
+// On the native compiler a pass that finds nothing changed since the last takes a snapshot that
+// reads no change, so the compiler keeps the last snapshot's program and checker (its own, apart
+// from the check's tsc); an edit makes a new one, which the next pass keeps again.
+func TestTSHostFactsNativeKeepsTheLastProgram(t *testing.T) {
+	dir := seededProject(t, "ts", 1, false)
+	write(t, dir, factsFixture)
+	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js"}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := startTSHost(t, 512)
+	n := 0
+	pass := func(want string) {
+		t.Helper()
+		if _, err := h.extract(ctx, dir, files...); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if got := h.programOf(n); got != want {
+			t.Errorf("pass %d read %s, want %s", n, got, want)
+		}
+	}
+	pass("a new program")
+	pass("the last program")
+	appendFile(t, filepath.Join(dir, "src", "use.ts"), "export const more = 1;\n")
+	pass("a new program")
+	pass("the last program")
 }
 
 // programOf is the program the host's nth pass read, from its log line: "the last program" or

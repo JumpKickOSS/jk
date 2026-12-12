@@ -554,16 +554,25 @@ func TestTSHostChecksWarm(t *testing.T) {
 	}
 }
 
-// Idle after its work, the host collects once (giving back the pages a check's peak took), and not
-// while requests keep coming.
+// Idle after its work, the host collects once (giving back the pages a check's or a pass's peak
+// took), and not while requests keep coming; on either compiler (the native one's syntax trees and
+// fragments are this process's heap too).
 func TestTSHostCollectsWhenIdle(t *testing.T) {
-	dir := tsProject(t, 20, false)
+	for _, c := range []struct{ name, fixture string }{{"ts6", "ts6"}, {"ts7", "ts"}} {
+		t.Run(c.name, func(t *testing.T) { testTSHostCollectsWhenIdle(t, seededProject(t, c.fixture, 20, false)) })
+	}
+}
+
+func testTSHostCollectsWhenIdle(t *testing.T, dir string) {
 	h := startTSHost(t, 512)
 	ctx := context.Background()
 	collected := func() int { return strings.Count(h.stderr.String(), "tshost: idle: collected") }
 	for t0 := time.Now(); time.Since(t0) < 3*time.Second; {
 		if res, _, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
 			t.Fatalf("check: %+v %v", res, err)
+		}
+		if res, err := h.extract(ctx, dir, "src/m0.ts"); err != nil || len(res.Fragments)+len(res.Same) != 1 {
+			t.Fatalf("pass: %+v %v", res, err)
 		}
 	}
 	if n := collected(); n != 0 {

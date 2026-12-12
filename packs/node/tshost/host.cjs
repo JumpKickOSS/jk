@@ -650,7 +650,9 @@ async function extractNative(id, p, c, cwd, configPath) {
   }
   proj.facts = proj.facts || {};
   const v = native.view(mods, c.version, got.proj);
-  return facts(v.ts, c.version, v.builder, v.options, got.epoch, p, () => cancelled.has(id), proj.facts);
+  const res = facts(v.ts, c.version, v.builder, v.options, got.epoch, p, () => cancelled.has(id), proj.facts);
+  if (res) res.kept = got.kept;
+  return res;
 }
 
 // checkCli runs the native tsc for one check and reads its errors.

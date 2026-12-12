@@ -66,8 +66,9 @@ class Session {
   }
 
   // project is the tsconfig project at configPath in a snapshot that has read every change since
-  // the last one, with its epoch: a new one each time everything was read again. A file is new
-  // when the configuration's file list names it and the last snapshot did not hold it.
+  // the last one, with its epoch (a new one each time everything was read again) and whether it
+  // read any (kept: none, so the compiler's program and checker are the last snapshot's). A file
+  // is new when the configuration's file list names it and the last snapshot did not hold it.
   project(cwd, configPath) {
     const { sync } = this.mods;
     if (!this.api) {
@@ -76,6 +77,7 @@ class Session {
     }
     let st = this.projects.get(configPath);
     let changes;
+    const kept = !!st;
     const around = stamps(AROUND.map((f) => path.join(cwd, f)));
     if (!st || st.around !== around) {
       changes = st ? { invalidateAll: true } : undefined;
@@ -107,7 +109,7 @@ class Session {
       const s = stamp(f);
       if (s !== null) st.own.set(path.resolve(f), s);
     }
-    return { proj, epoch: st.epoch };
+    return { proj, epoch: st.epoch, kept: kept && !changes };
   }
 }
 
