@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
@@ -208,6 +209,7 @@ func (r *replayer) matches(want tline, got []byte) bool {
 	for _, p := range want.Vary {
 		w, g = dropPointer(w, p), dropPointer(g, p)
 	}
+	realJobDir(w)
 	trial := map[int64]int64{}
 	for k, v := range r.jobs {
 		trial[k] = v
@@ -265,6 +267,17 @@ func equalJobs(w, g any, key string, ids map[int64]int64) bool {
 		}
 	}
 	return reflect.DeepEqual(w, g)
+}
+
+// realJobDir: a recorded job-started's dir as this host's jkd names it, by its real path
+// (osfile.RealPath). The transcripts' directories are Unix paths that do not exist, which keep
+// their spelling on Unix; on Windows the same rooted path is on the current drive (C:\contract\app).
+func realJobDir(msg any) {
+	m, _ := msg.(map[string]any)
+	p, _ := m["params"].(map[string]any)
+	if dir, ok := p["dir"].(string); ok && p["type"] == protocol.EvJobStarted {
+		p["dir"] = osfile.RealPath(dir)
+	}
 }
 
 // dropPointer removes the member a JSON Pointer names.
