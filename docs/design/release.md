@@ -436,7 +436,9 @@ Under the jk home:
 <home>/versions/current         the version <home>/bin holds
 <home>/versions/previous        the one jk self rollback returns to
 <home>/bin/jk                   a copy of current's executable
+<home>/bin/jkx                  jk under the name that runs jk tool run (a symlink; a hard link on Windows)
 <home>/packs/                   current's packs
+<home>/activation/              the shell hook's cached activation, a file per workspace, rebuilt when stale
 ```
 
 Executables are copied in, and the running one is renamed aside first (`jk.old`). A jk in use keeps

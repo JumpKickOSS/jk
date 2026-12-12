@@ -6,6 +6,31 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+**Upgrading from 0.72.0.** 0.72.0's `jk self update` links no `jkx`: after it, `~/.jk/bin/jkx`
+appears at the next update or rollback, or run the installer again to have it now. The shell hook's
+cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing to delete.
+
+**Added.**
+- **`jkx`**, beside `jk`: `jkx <tool>` is `jk tool run <tool>`. The installers, `jk self update` and
+  `jk self rollback` link it (on Windows a hard link, which carries `jk.exe`'s signature); the
+  Homebrew formula links it and the Scoop manifest makes a shim.
+- In a Java project the shell hook also sets `GRAALVM_HOME` when any GraalVM with `native-image` is
+  installed, whichever JDK the project uses. A pack declares this on a toolchain feature
+  (`activate`, `supplement`: `protocol/schema/pack-describe.schema.json`).
+- **The shell hook needs no daemon.** A prompt reads the workspace's cached activation under
+  `~/.jk/activation`, else asks a running daemon, else computes it in its own process; it never
+  starts a daemon. 0.72.0's hook did nothing while no daemon ran.
+
+**Fixed.**
+- `jk activate powershell` printed nothing in 0.72.0. It prints the hook for Windows PowerShell 5.1,
+  as `pwsh` does for PowerShell 7. The PowerShell hook keeps `$LASTEXITCODE`, can be sourced twice,
+  and takes paths with a quote.
+- The bash hook takes `PROMPT_COMMAND` as an array (bash 5.1 and later) and as a string that starts
+  with `;`. The bash and zsh hooks take a jk home whose path has a quote, and an empty `PATH`; the
+  zsh hook keeps `$?`. The fish hook sets and erases its variables globally.
+- The hook computes a project's toolchains from the shell's environment as it was before the hook
+  changed it (the `JAVA_HOME` it set for the last project no longer steers the next), and prints
+  nothing in a project with nothing to activate.
 - A `[java]` table (any pack's) in a home that lacks the pack says so: with `JK_HOME` at a fresh directory and the binary run from elsewhere, it said "[java]: not a jk.toml table". Now it says the java pack is not installed and that `jk self update <version>` installs the release, its packs with it (`jk pack install java` says the same). A pack put in the home's `packs` after the daemon started is named with `jk daemon restart`, and `jk pack install` of it stops (draining) a daemon that has not loaded it, so the next build uses it; before, the running daemon refused the table until `jk daemon stop`.
 - A build that writes a project's `jk-lock.toml` leaves the next build of the unchanged tree nothing to do. The Java pack planned that first build over the lock as its solve made it, whose order of a package's dependencies is the order its POM lists them, and the lock is written sorted, so the published POM's managed versions came out in another order once the lock was read back and the second build wrote the POM again (`loans:java:pom` in jk-examples' `javafx-desktop`). The plan now reads the lock it writes.
 
