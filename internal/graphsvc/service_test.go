@@ -58,7 +58,8 @@ type fakeSource struct {
 	byDigest bool
 	same     int
 	// early reads the files before waiting on gate, as a pack reads its sources when the pass
-	// starts: an edit while it waits is not in its answer.
+	// starts: an edit while it waits is not in its answer. waitCalls sees such a call once its
+	// files are read.
 	early bool
 }
 
@@ -110,11 +111,19 @@ func (f *fakeSource) extract(ctx context.Context, pack string, p protocol.Extrac
 // fragments is the fake pack's answer. Typed, it hands over the same fragment value for a file
 // whose content did not change, as an extractor in process that keeps its answers does.
 func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.ExtractParams) (_ []*graph.Fragment, _ []protocol.Diagnostic, partial bool, _ error) {
+	// record makes the call seen by waitCalls (caller holds f.mu): at once, or with early once
+	// the files are read, so that an edit made after waitCalls returns is never in the answer.
+	record := func() {
+		f.calls = append(f.calls, p)
+		if f.called != nil {
+			close(f.called)
+			f.called = nil
+		}
+	}
 	f.mu.Lock()
-	f.calls = append(f.calls, p)
-	if f.called != nil {
-		close(f.called)
-		f.called = nil
+	early := f.early
+	if !early {
+		record()
 	}
 	fail, gate, ndiag, at, later := f.fail, f.gate, f.diags, f.diagAt, f.later
 	if !p.Quick && f.full != nil {
@@ -124,7 +133,6 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 			f.fullStarted = nil
 		}
 	}
-	early := f.early
 	f.mu.Unlock()
 	wait := func() error {
 		if gate != nil {
@@ -190,6 +198,9 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		f.mu.Unlock()
 	}
 	if early {
+		f.mu.Lock()
+		record()
+		f.mu.Unlock()
 		if err := wait(); err != nil {
 			return nil, nil, false, err
 		}
