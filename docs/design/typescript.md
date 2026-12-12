@@ -574,6 +574,16 @@ account of it). What does not carry over is the pass reading the check's own pro
 check is its `tsc` run as a process of its own, so the first pass after a build has a checker of
 its own to fill.
 
+*Bounded, and Windows.* The API is synchronous, so a compiler process that stops answering would
+block the host's one thread for good. The host notes the process's pid as the API starts it, marks
+progress at the snapshot and at every file, and a watchdog thread stops the process when a step
+outlives 120 s; the blocked read fails, the session is dropped, and the pass answers a warning, its
+member syntactic (`TestTSHostFactsNativeAPIThatHangs`). On Windows 7.0.2 does not follow a created
+or deleted file it is told of (probed: a new script never entered the program, a deleted file stayed
+in it even after `invalidateAll`; the path's form made no difference), so there a created or
+deleted file reads the project again in a new process, a new epoch (`TestTSHostFactsReuse` on the
+Windows lane).
+
 The host itself (`worker/extract` over every tracked code file, the member's own `tsconfig.json`;
 `hostbench.cjs` beside `run-host.sh` in the branch's scratch; three alternated rounds, load 1.8–3.0,
 each run's answer checked; peak of the host's process tree):

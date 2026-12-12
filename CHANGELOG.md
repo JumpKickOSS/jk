@@ -49,7 +49,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   compiler through it (7.1's `typescript/sync` too), so `jk code`, `-O jsonl` and MCP answer from
   the compiler the build type-checks with, and nothing is downloaded. A cold pass over nest's 1,201
   files takes 4.1 s on its 7.0.2, against 5.0–5.7 s on TypeScript 6.0.3 (`docs/design/typescript.md`,
-  section 8). A TypeScript 7 that exports no API stays syntactic, with a warning saying so.
+  section 8). A TypeScript 7 that exports no API stays syntactic, with a warning saying so. A
+  compiler API that stops answering ends the pass within 120 s, its process stopped, and the member
+  answers syntactic with a warning, never hanging a build or a question. On Windows a file created
+  or deleted since the last pass has the host read the project again in a new compiler process
+  (7.0.2 there does not follow such a file it is told of).
 - **Two typeorm files' exact TypeScript facts were marked partial** by 46 errors tsc does not
   report: binding a JSDoc link the check never resolves made the compiler record one. A file's
   errors are now the check's.
