@@ -17,6 +17,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -33,6 +34,10 @@ type fakeDaemon struct {
 	envAnswer protocol.EnvAskResult
 	// drainJobs is how many jobs a drain shutdown reports running.
 	drainJobs int
+	// linger is how many more times the daemon's process is seen alive once it answered a stop
+	// (-1: it never exits); lingering is called each time.
+	linger    int
+	lingering func()
 	// controls records job/suspend and job/resume, in order.
 	controls []string
 	// submit, when set, serves job/submit; else the build-stream transcript is replayed.
@@ -53,6 +58,28 @@ type fakeDaemon struct {
 }
 
 var hello = &protocol.HelloResult{Version: version, PID: 4242, StartedAt: 1_767_225_600_000, BuildID: "abcdef0123456789"}
+
+// alive stands in for the daemon's process: alive while it serves, and linger times after.
+func (f *fakeDaemon) alive(proc.Owner) bool {
+	f.mu.Lock()
+	if f.running {
+		f.mu.Unlock()
+		return true
+	}
+	if f.linger == 0 {
+		f.mu.Unlock()
+		return false
+	}
+	if f.linger > 0 {
+		f.linger--
+	}
+	hook := f.lingering
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return true
+}
 
 func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
 	f.mu.Lock()
@@ -288,6 +315,7 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 		homeDir:    t.TempDir(),
 		detectNerd: func() output.NerdCaps { return output.NerdNone },
 	}
+	h.c.daemonAlive = h.d.alive
 	return h
 }
 

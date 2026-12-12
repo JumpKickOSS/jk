@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/cmd/jk/internal/nerdfont"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/service"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/transport"
@@ -70,6 +71,8 @@ type client struct {
 	elevated bool
 	// otherDaemon stands in for transport.OtherDaemon (tests); nil asks the home.
 	otherDaemon func(home string) (transport.Other, bool)
+	// daemonAlive stands in for proc.Owner.Alive on the daemon a stop waits out (tests).
+	daemonAlive func(proc.Owner) bool
 
 	nerdOnce sync.Once
 	nerdCaps output.NerdCaps

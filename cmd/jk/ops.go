@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -229,8 +230,9 @@ func (c *client) cmdCacheClean(ctx context.Context, inv *args.Invocation) int {
 }
 
 // cmdCacheNuke empties <home>/cache. The daemon's memory points into it (plan caches, the code
-// graph, the packages it laid down), so the daemon is stopped first (its jobs finish), the tree is
-// deleted here, and the next command starts a fresh one.
+// graph, the packages it laid down) and it writes there on its way out, so the daemon is stopped
+// first (its jobs finish) and its process waited out, the tree is deleted here, and the next
+// command starts a fresh one.
 func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)
 	con := c.console(d)
@@ -266,14 +268,22 @@ func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 			return tui.ExitOK
 		}
 	}
-	if r := c.stop(ctx, false, con, false); !r.ok {
+	r := c.stop(ctx, false, con, false)
+	if r.ok && !r.stopped && !r.notRunning {
+		// Draining: its jobs finish, then it exits.
+		con.Hint(nukeDrainHint)
+		if err := c.awaitExit(ctx, r.owner, 0); err != nil {
+			r = stopOutcome{msg: err.Error()}
+		}
+	}
+	if !r.ok {
 		con.Fail("Cache", "the daemon did not stop: "+r.msg)
 		return tui.ExitFailure
 	}
 	// Move it aside first: a rename is atomic, so a daemon the next command starts never sees half
 	// a cache.
 	trash := dir + ".nuke-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	if err := os.Rename(dir, trash); err != nil {
+	if err := osfile.MoveAside(dir, trash, osfile.HeldWait); err != nil {
 		con.Fail("Cache", err.Error())
 		return tui.ExitFailure
 	}
@@ -288,6 +298,9 @@ func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Cache", fmt.Sprintf("Nuked %d files, %s freed", files, tui.Size(bytes))))
 	return tui.ExitOK
 }
+
+// nukeDrainHint is what jk cache nuke says while the daemon it stopped finishes its jobs.
+const nukeDrainHint = "waiting for the daemon's jobs to finish; `jk daemon stop -n` ends them"
 
 func dirSize(p string) (bytes, files int64) {
 	_ = filepath.Walk(p, func(_ string, fi os.FileInfo, err error) error {

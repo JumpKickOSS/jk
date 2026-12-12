@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/transport"
@@ -558,6 +559,8 @@ type stopOutcome struct {
 	abandoned bool
 	// notRunning means no daemon answered.
 	notRunning bool
+	// owner is the draining daemon's process, when ok but neither stopped nor notRunning.
+	owner proc.Owner
 }
 
 // notAnswering is what a dial that found a daemon but got no service says.
@@ -574,6 +577,8 @@ func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch boo
 		return stopOutcome{msg: notAnswering(err)}
 	}
 	defer d.Close()
+	// Read while it runs: a pid the OS hands on once it exits is not taken for it.
+	owner := proc.OwnerOf(hello.PID)
 	mode := "drain"
 	if now {
 		mode = "now"
@@ -584,17 +589,49 @@ func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch boo
 	}
 	if res.Jobs > 0 && !now {
 		if watch {
-			return c.drainOnTTY(ctx, d, hello, res.Jobs, con)
+			return c.drainOnTTY(ctx, d, hello, owner, res.Jobs, con)
 		}
 		var deadline time.Time
 		var s protocol.StatusResult
 		if d.Call(ctx, "daemon/status", protocol.StatusParams{}, &s) == nil && s.DrainDeadline > 0 {
 			deadline = time.UnixMilli(s.DrainDeadline)
 		}
-		return stopOutcome{msg: tui.DrainingMessage(res.Jobs, deadline), ok: true}
+		return stopOutcome{msg: tui.DrainingMessage(res.Jobs, deadline), ok: true, owner: owner}
+	}
+	if err := c.awaitExit(ctx, owner, daemonExitWait); err != nil {
+		return stopOutcome{msg: err.Error()}
 	}
 	return stopOutcome{msg: stoppedText(c.clock()().UnixMilli() - hello.StartedAt), ok: true, stopped: true}
 }
+
+// daemonExitWait bounds how long a stop waits for jkd's process to exit after it answered: on its
+// way out it closes what it keeps in the home (the plan bindings, the digests, the graph), and a
+// stop that returned before then let the next command delete or move a directory jkd still
+// writes in (Windows refuses to rename one a process holds a file under).
+var daemonExitWait = 15 * time.Second
+
+// awaitExit waits for the daemon o names to exit, for at most within (0: until ctx ends).
+func (c *client) awaitExit(ctx context.Context, o proc.Owner, within time.Duration) error {
+	alive := c.daemonAlive
+	if alive == nil {
+		alive = proc.Owner.Alive
+	}
+	deadline := time.Now().Add(within)
+	for alive(o) {
+		if within > 0 && !time.Now().Before(deadline) {
+			return fmt.Errorf("jkd (pid %d) answered the stop but was still running %s later", o.PID, within)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(exitPoll):
+		}
+	}
+	return nil
+}
+
+// exitPoll is how often awaitExit looks.
+const exitPoll = 20 * time.Millisecond
 
 func stoppedText(ranMs int64) string { return "Daemon stopped. Ran for " + tui.Uptime(ranMs) + "." }
 
@@ -604,7 +641,7 @@ const drainPoll = 200 * time.Millisecond
 // drainOnTTY watches a draining daemon on its probe connection (which it keeps serving until it
 // exits): the job count from daemon/status, the exit when the connection goes. Ctrl-X stops it
 // now; Ctrl-C leaves it draining.
-func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.HelloResult, jobs int, con *tui.Console) stopOutcome {
+func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.HelloResult, owner proc.Owner, jobs int, con *tui.Console) stopOutcome {
 	view := tui.NewDrainView(con, jobs, c.clock(), c.termSize())
 	var force, abandoned atomic.Bool
 	stopKeys := make(chan struct{})
@@ -679,6 +716,10 @@ func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.Hello
 			}
 		}
 		view.SetJobs(live)
+	}
+	if err := c.awaitExit(ctx, owner, daemonExitWait); err != nil {
+		view.Abandon()
+		return stopOutcome{msg: err.Error()}
 	}
 	t := con.OutTheme()
 	view.Settle(tui.Chip(t, tui.IconStop, tui.Work, "Daemon", stoppedText(c.clock()().UnixMilli()-hello.StartedAt)))
