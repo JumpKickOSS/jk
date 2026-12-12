@@ -595,7 +595,9 @@ async function answerExtract(id, p) {
     replyError(id, CANCELLED, 'cancelled');
     return;
   }
-  log(`extract ${p.member}: ${(res.fragments || []).length} of ${(p.files || []).length} files (${res.reused || 0} reused), ${res.kept ? 'the last program' : 'a new program'}, ${Date.now() - began} ms`);
+  const answered = (res.fragments || []).length + (res.same || []).length;
+  log(`extract ${p.member}: ${answered} of ${(p.files || []).length} files (${res.reused || 0} reused, ${(res.same || []).length} by digest), ${res.kept ? 'the last program' : 'a new program'}, ${Date.now() - began} ms`);
+  if (res.same && res.same.length === 0) delete res.same;
   delete res.reused;
   delete res.kept;
   if (res.fragments) replyFragments(id, res);

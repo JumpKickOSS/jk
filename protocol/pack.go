@@ -1413,6 +1413,11 @@ type ExtractParams struct {
 	// tier: modules nested in the member's tree that are not members, which no build compiles),
 	// saying Partial; a call without it answers them. A pack may ignore it.
 	Background bool `json:"background,omitempty"`
+	// Held are the digests (SHA-256 of the bytes, hex) of the fragments of the member's last
+	// answer from this pack that jkd holds, each still current for every file it covers: the pack
+	// may answer such a fragment, when its own is the same bytes, by its digest (ExtractResult's
+	// Same) rather than the bytes. A pack may ignore it.
+	Held []string `json:"held,omitempty"`
 }
 
 // ExtractResult carries graph fact fragments. Each fragment is one extractor's facts for one file
@@ -1424,4 +1429,7 @@ type ExtractResult struct {
 	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
 	// Partial: a Quick or Background call left files out; a call without them answers them.
 	Partial bool `json:"partial,omitempty"`
+	// Same are digests of the call's Held: fragments of this answer that are, byte for byte, ones
+	// jkd holds, not sent again.
+	Same []string `json:"same,omitempty"`
 }

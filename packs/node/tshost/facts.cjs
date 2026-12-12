@@ -38,6 +38,8 @@ const JS_FILE = /\.[cm]?jsx?$/;
 // tsc does not report to a file not yet checked. options are the project's compiler options and
 // epoch what else the cache's entries hold for (a new one when everything was read again).
 //
+// A fragment whose digest jkd says it holds (req.held) is answered by that digest (out.same).
+//
 // cache (the project's, kept by the host between passes) holds each file's fragment and errors
 // with the source files it names; a file's are reused while it and every file whose declarations
 // it names are the same source files the last pass read (the builder program makes a new one for
@@ -52,7 +54,14 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
   const byPath = new Map();
   const now = new Set(program.getSourceFiles());
   for (const sf of now) byPath.set(key(path.resolve(sf.fileName)), sf);
-  const out = { fragments: [], diagnostics: [], reused: 0 };
+  const out = { fragments: [], same: [], diagnostics: [], reused: 0 };
+  // held: the fragments jkd holds (sha256 of their bytes, hex), answered by digest when ours is
+  // the same text.
+  const held = new Set(req.held || []);
+  const answer = (e) => {
+    if (held.has(e.sum)) out.same.push(e.sum);
+    else out.fragments.push(e.text);
+  };
   const entries = cacheFor(ts, cache, version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options), now);
   const ids = new Ids(ts, checker, root, version, program);
   for (const rel of req.files) {
@@ -70,7 +79,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
     if (stripBom(bytes.toString('utf8')) !== sf.text) continue; // changed since the program read it
     const kept = entries.get(rel);
     if (kept && kept.sf === sf && kept.deps.every((d) => now.has(d))) {
-      out.fragments.push(kept.text);
+      answer(kept);
       out.diagnostics.push(...kept.diags);
       out.reused++;
       continue;
@@ -97,11 +106,13 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
     }
     // Kept as its text: a reused fragment is not written again, and the text holds a tenth of
     // the memory its objects do.
+    // Its digest is of the bytes jkd receives (the text in UTF-8), which Held names.
     const text = JSON.stringify(frag);
-    out.fragments.push(text);
-    out.diagnostics.push(...diags);
     f.deps.delete(sf);
-    entries.set(rel, { sf, deps: [...f.deps].filter((d) => now.has(d)), text, diags });
+    const e = { sf, deps: [...f.deps].filter((d) => now.has(d)), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags };
+    answer(e);
+    out.diagnostics.push(...diags);
+    entries.set(rel, e);
   }
   return out;
 }

@@ -2,6 +2,9 @@ package graphsvc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -50,6 +53,13 @@ type fakeSource struct {
 	cold []string
 	// called is closed at the next call (waitCalls), nil when nobody waits.
 	called chan struct{}
+	// byDigest answers through the wire form a fragment whose digest the call held by that
+	// digest (ExtractResult.Same); same counts them.
+	byDigest bool
+	same     int
+	// early reads the files before waiting on gate, as a pack reads its sources when the pass
+	// starts: an edit while it waits is not in its answer.
+	early bool
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -79,6 +89,21 @@ func (f *fakeSource) extract(ctx context.Context, pack string, p protocol.Extrac
 	}
 	r, err := graphwire.Result(frags, diags)
 	r.Partial = partial
+	if err == nil && f.byDigest {
+		var sent []json.RawMessage
+		for _, raw := range r.Fragments {
+			sum := sha256.Sum256(raw)
+			if h := hex.EncodeToString(sum[:]); slices.Contains(p.Held, h) {
+				r.Same = append(r.Same, h)
+				continue
+			}
+			sent = append(sent, raw)
+		}
+		r.Fragments = sent
+		f.mu.Lock()
+		f.same += len(r.Same)
+		f.mu.Unlock()
+	}
 	return r, err
 }
 
@@ -99,12 +124,21 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 			f.fullStarted = nil
 		}
 	}
+	early := f.early
 	f.mu.Unlock()
-	if gate != nil {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return nil, nil, false, ctx.Err()
+	wait := func() error {
+		if gate != nil {
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	if !early {
+		if err := wait(); err != nil {
+			return nil, nil, false, err
 		}
 	}
 	if fail != nil {
@@ -154,6 +188,11 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		}
 		f.held[key] = fr
 		f.mu.Unlock()
+	}
+	if early {
+		if err := wait(); err != nil {
+			return nil, nil, false, err
+		}
 	}
 	var diags []protocol.Diagnostic
 	for i := range ndiag {
@@ -479,6 +518,75 @@ func fileTier(t *testing.T, g *graph.Graph, p string) graph.Tier {
 		t.Fatalf("no file node %s", p)
 	}
 	return n.Tier
+}
+
+// A pack answers the fragments jkd holds by digest: the call names what jkd holds still current,
+// the facts of a file so answered stay, and one answered by digest that changed while the pass
+// ran keeps its facts and is read again by the next pass.
+func TestExactTierByDigest(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, fixture)
+	src := &fakeSource{root: root, exact: true, byDigest: true}
+	s := newService(t, state, src, nil)
+	ctx := context.Background()
+	if _, err := s.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if held := src.calls[0].Held; len(held) != 0 {
+		t.Fatalf("the first pass held %v", held)
+	}
+
+	writeFile(t, root, "b.go", "package m\n\nfunc World() string { return \"w\" }\n\nfunc Moon() {}\n")
+	v, err := s.Settled(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := src.callCount(); n != 2 || len(src.calls[1].Held) != 1 {
+		t.Fatalf("%d calls, the second holding %v (want a.go's fragment, not b.go's)", n, src.calls[len(src.calls)-1].Held)
+	}
+	if src.same != 1 {
+		t.Errorf("%d answered by digest, want 1", src.same)
+	}
+	for _, name := range []string{"Hello", "Moon"} {
+		if d, ok := findDecl(t, v.Graph, name); !ok || d.Tier != graph.Exact {
+			t.Errorf("%s %+v", name, d)
+		}
+	}
+
+	// a.go edited while a pass that read it holds: its fragment, answered by digest, is stale.
+	gate := make(chan struct{})
+	src.set(func(f *fakeSource) { f.gate, f.early = gate, true })
+	writeFile(t, root, "b.go", "package m\n\nfunc World() string { return \"w\" }\n")
+	mustGraph(t, s, root)
+	src.waitCalls(t, "the third pass", func(c []protocol.ExtractParams) bool { return len(c) >= 3 })
+	b, err := os.ReadFile(filepath.Join(root, "a.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "a.go", string(b)+"\nfunc Sun() {}\n")
+	mustGraph(t, s, root) // sees the edit: the member is pending again
+	next := make(chan struct{})
+	src.set(func(f *fakeSource) { f.gate, f.early = next, false })
+	close(gate)
+	// Between the stale answer and the pass after it, a.go's earlier exact facts are kept (listed
+	// stale), not dropped.
+	src.waitCalls(t, "the fourth pass", func(c []protocol.ExtractParams) bool { return len(c) >= 4 })
+	if v = mustGraph(t, s, root); !slices.ContainsFunc(v.Graph.Stale(), func(u graph.StaleUnit) bool { return u.Path == "a.go" }) {
+		t.Errorf("stale files %v, want a.go's kept exact facts among them", v.Graph.Stale())
+	}
+	src.set(func(f *fakeSource) { f.gate = nil })
+	close(next)
+	if v, err = s.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Hello", "Sun", "World"} {
+		if d, ok := findDecl(t, v.Graph, name); !ok || d.Tier != graph.Exact {
+			t.Errorf("after the stale answer: %s %+v", name, d)
+		}
+	}
+	if !v.Exact || len(v.Pending) != 0 {
+		t.Errorf("exact %v pending %v", v.Exact, v.Pending)
+	}
 }
 
 // The exact tier through the wire form (Extract) and handed over typed by a pack in process

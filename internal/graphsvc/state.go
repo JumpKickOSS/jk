@@ -301,7 +301,8 @@ type wsState struct {
 	ahead  bool
 	untold map[string]bool
 	// rawSeen are, per member and pack ("<dir>\x00<pack>"), the digests of the raw fragments
-	// of the last exact answer applied, with the files each covers (decodeNew).
+	// of the last exact answer applied, with the files each covers (decodeNew). An answer's map
+	// is replaced, never changed: a job keeps the one it named its held digests from.
 	rawSeen map[string]map[[32]byte][]string
 	// env is the environment exact passes run in: the last one an asker gave (WithEnv), kept
 	// in memory only (it may hold secrets); nil before any, which is Workspace.PackEnv's default.

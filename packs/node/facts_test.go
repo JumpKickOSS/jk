@@ -2,8 +2,11 @@ package nodepack
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -87,11 +90,65 @@ const (
 // extract asks the host for the exact facts of files under the project at dir (its workspace
 // root and member both dir).
 func (h *tsHost) extract(ctx context.Context, dir string, files ...string) (protocol.ExtractResult, error) {
+	return h.extractHeld(ctx, dir, nil, files...)
+}
+
+// extractHeld is extract naming the fragments jkd holds (ExtractParams.Held).
+func (h *tsHost) extractHeld(ctx context.Context, dir string, held []string, files ...string) (protocol.ExtractResult, error) {
 	h.n++
 	var res protocol.ExtractResult
 	err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: "x" + fmt.Sprint(h.n), Cwd: dir,
-		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files}}, &res)
+		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Held: held}}, &res)
 	return res, err
+}
+
+// digests are the SHA-256 digests (hex, sorted) of raw fragments, as jkd names what it holds.
+func digests(raw []json.RawMessage) []string {
+	var out []string
+	for _, r := range raw {
+		sum := sha256.Sum256(r)
+		out = append(out, hex.EncodeToString(sum[:]))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A fragment jkd holds is answered by its digest; one that changed, and one jkd does not hold,
+// with its bytes. Both compilers: the digest is of the text the shared extractor writes.
+func TestTSHostFactsByDigest(t *testing.T) { forEachCompiler(t, testTSHostFactsByDigest) }
+
+func testTSHostFactsByDigest(t *testing.T, dir, _ string) {
+	write(t, dir, factsFixture)
+	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js"}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := startTSHost(t, 512)
+	first, err := h.extract(ctx, dir, files...)
+	if err != nil || len(first.Fragments) != len(files) || len(first.Same) != 0 {
+		t.Fatalf("the first pass: %d fragments, %d by digest, %v", len(first.Fragments), len(first.Same), err)
+	}
+	held := digests(first.Fragments)
+	again, err := h.extractHeld(ctx, dir, held, files...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(slices.Values(again.Same)); len(again.Fragments) != 0 || !slices.Equal(got, held) {
+		t.Fatalf("all held: %d fragments, by digest %v, want %v", len(again.Fragments), got, held)
+	}
+	// use.ts, which nothing imports, edited; legacy.js's fragment not held.
+	appendFile(t, filepath.Join(dir, "src", "use.ts"), "export const more = 1;\n")
+	legacy := digests(first.Fragments[3:4])[0]
+	edited, err := h.extractHeld(ctx, dir, slices.DeleteFunc(slices.Clone(held), func(d string) bool { return d == legacy }), files...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decodeFacts(t, edited)
+	if len(edited.Fragments) != 2 || got["src/use.ts"] == nil || got["src/legacy.js"] == nil || len(edited.Same) != 2 {
+		t.Errorf("after an edit: %d fragments (%v), %d by digest", len(edited.Fragments), slices.Collect(maps.Keys(got)), len(edited.Same))
+	}
+	if declOf(got["src/use.ts"], symUse+"more.") == nil {
+		t.Error("the edit's declaration is missing")
+	}
 }
 
 func decodeFacts(t *testing.T, res protocol.ExtractResult) map[string]*graph.Fragment {
@@ -441,7 +498,7 @@ func (h *tsHost) programOf(n int) string {
 	}
 }
 
-var programLine = regexp.MustCompile(`extract \.: \d+ of \d+ files \(\d+ reused\), (the last program|a new program)`)
+var programLine = regexp.MustCompile(`extract \.: \d+ of \d+ files \(\d+ reused, \d+ by digest\), (the last program|a new program)`)
 
 // A member without a compiler or a project gets no exact facts and says so quietly; a native
 // TypeScript that exports no compiler API (neither 7.0's typescript/unstable/sync nor 7.1's
@@ -550,7 +607,7 @@ func testTSHostFactsShareTheSyntacticIDs(t *testing.T, dir, _ string) {
 	t.Logf("%d declarations compared", compared)
 }
 
-var extractedLine = regexp.MustCompile(`extract \.: (\d+) of \d+ files \((\d+) reused\)`)
+var extractedLine = regexp.MustCompile(`extract \.: (\d+) of \d+ files \((\d+) reused, (\d+) by digest\)`)
 
 // reusedLast is how many fragments the n-th pass the host logged reused, of how many it answered.
 func (h *tsHost) reusedLast(n int) (reused, answered int) {
