@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,20 +20,20 @@ import (
 // outlives an upgrade, its Cellar path does not), a variable's value as it was set (jk env). What a person reads names the project relative to where
 // they stand, so a directory they stand in is not named back to them by its other spelling.
 // macOS's temporary directory is under such a link (/var), which hid nothing there but was never
-// held on Linux; this test makes its own.
+// held on Linux; this test makes its own (a junction where Windows refuses a symbolic link).
 func TestPathsThroughALink(t *testing.T) {
 	e := newEnv(t)
 	homeReal := e.home + ".real"
 	if err := os.MkdirAll(homeReal, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(homeReal, e.home); err != nil {
-		t.Skipf("no symbolic links here: %v", err)
+	if err := dirLink(homeReal, e.home); err != nil {
+		t.Skipf("no symbolic links or junctions here: %v", err)
 	}
 	base := t.TempDir()
 	copyTree(t, filepath.Join("testdata", "tiny"), filepath.Join(base, "real", "tiny"))
 	link := filepath.Join(base, "link")
-	if err := os.Symlink(filepath.Join(base, "real"), link); err != nil {
+	if err := dirLink(filepath.Join(base, "real"), link); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(link, "tiny")
@@ -72,6 +73,16 @@ func TestPathsThroughALink(t *testing.T) {
 			}
 		}
 	}
+}
+
+// dirLink makes link lead to the directory target: a symbolic link, or where Windows refuses
+// one (it takes a privilege or developer mode), a junction, which takes neither.
+func dirLink(target, link string) error {
+	err := os.Symlink(target, link)
+	if err != nil && runtime.GOOS == "windows" {
+		err = osfile.MakeJunction(target, link)
+	}
+	return err
 }
 
 // absPaths is every string in v that is an absolute path (no line break), with where it is.

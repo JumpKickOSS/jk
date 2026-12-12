@@ -38,7 +38,11 @@ func TestPaths(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(short, "real"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	linked := os.Symlink(filepath.Join(short, "real"), link) == nil // Windows may refuse one
+	err := os.Symlink(filepath.Join(short, "real"), link)
+	if err != nil && runtime.GOOS == "windows" {
+		err = osfile.MakeJunction(filepath.Join(short, "real"), link) // a symbolic link takes a privilege there
+	}
+	linked := err == nil
 	t.Setenv(EnvHome, short)
 	tests := []struct {
 		name        string

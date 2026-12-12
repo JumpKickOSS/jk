@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -233,8 +234,12 @@ func TestJobDirIsReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(real, link); err != nil {
-		t.Skipf("no symbolic links here: %v", err)
+	err := os.Symlink(real, link)
+	if err != nil && runtime.GOOS == "windows" {
+		err = osfile.MakeJunction(real, link) // a symbolic link takes a privilege there
+	}
+	if err != nil {
+		t.Skipf("no symbolic links or junctions here: %v", err)
 	}
 	real = osfile.RealPath(real)
 	h := startDaemon(t, nil)
