@@ -78,6 +78,19 @@ func TestSuccessIsShortAndPointsAtDetails(t *testing.T) {
 	mustNotContain(t, md, "**exit", "## Failures", "## Failed steps", "## Warnings", "- failed", "- cancelled")
 }
 
+// The files are named as given, in the host's separators like the checkout above them: a Windows
+// report once named them C:/… beside a checkout C:\….
+func TestFilesNamedAsGiven(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ details, results string }{
+		{"/state/runs/3/details.jsonl", "/ws/target/jk-results.md"},
+		{`C:\state\runs\3\details.jsonl`, `C:\ws\target\jk-results.md`},
+	} {
+		md := Render(record(protocol.JobSucceeded, nil, nil), nil, RenderOptions{DetailsPath: c.details, ResultsPath: c.results})
+		mustContain(t, md, "- This report: `"+c.results+"`\n", "- Step log (JSONL, job events): `"+c.details+"`\n")
+	}
+}
+
 func TestHeaderNamesCheckoutTriggerAndSession(t *testing.T) {
 	t.Parallel()
 	r := record(protocol.JobSucceeded, nil, nil)

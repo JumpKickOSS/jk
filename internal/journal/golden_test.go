@@ -141,6 +141,14 @@ func scrub(s, tmp string) string {
 
 var tokensRE = regexp.MustCompile(tokensLabel + `[0-9]+`)
 
+// slashTmp spells a results file's paths under the test's directory with forward slashes, so its
+// golden holds on every host though the file names them in the host's separators.
+func slashTmp(s string) string {
+	return tmpPathRE.ReplaceAllStringFunc(s, func(p string) string { return strings.ReplaceAll(p, `\`, "/") })
+}
+
+var tmpPathRE = regexp.MustCompile("<tmp>[^`\\s]*")
+
 func golden(t *testing.T, name string, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", "golden", name)
@@ -209,7 +217,7 @@ func TestGoldenStreams(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			golden(t, tc.name+".results.md", scrub(string(md), tmp))
+			golden(t, tc.name+".results.md", slashTmp(scrub(string(md), tmp)))
 			latest, err := os.ReadFile(meta.LatestResults)
 			if err != nil {
 				t.Fatal(err)

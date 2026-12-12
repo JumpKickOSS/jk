@@ -572,11 +572,13 @@ func (v *view) files(sb *strings.Builder, opt RenderOptions) {
 	sb.WriteByte('\n')
 }
 
+// pathOr is p as given, in the host's separators as every other line names a directory (a
+// Windows report named its files C:/… beside its checkout's and anchors' C:\…), or fallback.
 func pathOr(p, fallback string) string {
 	if p == "" {
 		return fallback
 	}
-	return strings.ReplaceAll(p, "\\", "/")
+	return p
 }
 
 // ---- failures ----
