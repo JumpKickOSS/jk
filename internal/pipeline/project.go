@@ -38,8 +38,11 @@ func (p *Pipeline) managerFor(dir string) (*pack.Manager, error) {
 		_, m := e.current()
 		return m, nil
 	}
+	// A directory whose build files are several tools' that the wrapper rule does not decide is, to
+	// the project verbs, one with no workspace yet: what decides it is the jk.toml they write.
 	var nw *noWorkspaceError
-	if !errors.As(err, &nw) {
+	var tc *workspace.ToolChoiceError
+	if !errors.As(err, &nw) && !errors.As(err, &tc) {
 		return nil, err
 	}
 	dir = filepath.Clean(dir)
@@ -279,8 +282,9 @@ func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintPara
 }
 
 // ProjectImport answers project/import: the source is the file given, else the first file in Dir
-// that a pack's descriptor gives the role "import" (in the order its patterns are declared); that
-// pack imports it.
+// that a pack's descriptor gives the role "import" (in the order its patterns are declared), of
+// the tool the directory builds with where it holds several tools' build files; that pack imports
+// it.
 func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
 	var out protocol.ImportResult
 	// The asker's environment, as a job's: the pack host is started on a toolchain its homes
@@ -426,12 +430,39 @@ func (p *Pipeline) importer(in protocol.ImportParams) (string, string, error) {
 	}
 	// Reversed, so build.gradle.kts comes before build.gradle, as jk's import tries them.
 	sort.Sort(sort.Reverse(sort.StringSlice(names)))
-	for _, c := range cands {
-		for _, n := range names {
-			if ok, _ := filepath.Match(c.pattern, n); ok {
-				return c.pack, filepath.Join(in.Dir, n), nil
+	first := func(among []string) (string, string) {
+		for _, c := range cands {
+			for _, n := range names {
+				if ok, _ := filepath.Match(c.pattern, n); ok && (among == nil || slices.Contains(among, n)) {
+					return c.pack, n
+				}
 			}
 		}
+		return "", ""
+	}
+	// Build files of several tools: the import reads the one the directory builds with (the
+	// wrapper rule, workspace.BuildTool); where that rule picks none, the person names the file.
+	_, files, err := p.claims.BuildTool(in.Dir)
+	if tc := (*workspace.ToolChoiceError)(nil); errors.As(err, &tc) {
+		var choices []string
+		for _, tool := range tc.Packs {
+			if _, n := first(tc.Files[tool]); n != "" {
+				choices = append(choices, "jk import "+n)
+			}
+		}
+		if len(choices) > 1 {
+			return "", "", fmt.Errorf("%s: %s; name the file to import: %s", in.Dir, tc.Found, strings.Join(choices, " or "))
+		}
+	} else if err != nil {
+		return "", "", err
+	}
+	if files != nil {
+		if pk, n := first(files); n != "" {
+			return pk, filepath.Join(in.Dir, n), nil
+		}
+	}
+	if pk, n := first(nil); n != "" {
+		return pk, filepath.Join(in.Dir, n), nil
 	}
 	return "", "", fmt.Errorf("no build file to import in %s (looked for %s)", in.Dir, patterns(cands))
 }

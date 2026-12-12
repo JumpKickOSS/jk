@@ -47,7 +47,7 @@ build fails loudly naming the request.
 | `jk.toml` | JumpKick Java, as today. Its `pom.xml` is only what `jk import` reads. |
 | `pom.xml` only | the Maven harness |
 | `settings.gradle[.kts]` or `build.gradle[.kts]` only | the Gradle harness |
-| both Maven and Gradle files | The one whose wrapper is present wins (`mvnw` against `gradlew`, role `wrapper`). With both wrappers or neither, the build is refused, and the error names both files and how to choose (`pack = "maven"` in a `jk.toml`). |
+| both Maven and Gradle files | The one whose wrapper is present wins (`mvnw` against `gradlew`, role `wrapper`). With both wrappers or neither, the build is refused, and the error names both files and how to choose (`pack = "maven"` in a `jk.toml`). `jk import` is never stopped by this rule, since the `jk.toml` it writes is the choice: it imports the file it is given (`jk import pom.xml`) whatever else is there; given none, the file of the tool whose wrapper is there, and with both wrappers or neither it names the files to choose from (`internal/pipeline`, `TestImportBesideSeveralBuildTools`). |
 
 **The tool.** The project's wrapper is its pinned tool and is used as it is: `mvnw` (`mvnw.cmd`
 on Windows; `sh mvnw` when a checkout dropped the executable bit). The wrapper fetches its Maven

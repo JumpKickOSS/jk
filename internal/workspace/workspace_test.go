@@ -273,6 +273,58 @@ func TestBuildToolsRefused(t *testing.T) {
 	}
 }
 
+// TestBuildTool: the tool a directory builds with by its build files alone, the rule jk import
+// reads to choose a file; the refusal is a *ToolChoiceError carrying each tool's files.
+func TestBuildTool(t *testing.T) {
+	cases := []struct {
+		name      string
+		files     []string
+		pack      string
+		want      []string
+		found     string // the refusal's Found, or "" when a tool is chosen
+		choiceFor map[string][]string
+	}{
+		{"nothing", []string{"README.md"}, "", nil, "", nil},
+		{"one tool", []string{"pom.xml"}, "maven", []string{"pom.xml"}, "", nil},
+		{"one tool, its files", []string{"settings.gradle.kts", "build.gradle.kts"}, "gradle", []string{"settings.gradle.kts", "build.gradle.kts"}, "", nil},
+		{"maven wrapper", []string{"pom.xml", "build.gradle", "mvnw"}, "maven", []string{"pom.xml"}, "", nil},
+		{"gradle wrapper", []string{"pom.xml", "build.gradle", "gradlew.bat"}, "gradle", []string{"build.gradle"}, "", nil},
+		{"both wrappers", []string{"pom.xml", "build.gradle", "mvnw", "gradlew"}, "", nil, "each with its wrapper",
+			map[string][]string{"maven": {"pom.xml"}, "gradle": {"build.gradle"}}},
+		{"neither wrapper", []string{"pom.xml", "settings.gradle", "build.gradle"}, "", nil, "no wrapper of any",
+			map[string][]string{"maven": {"pom.xml"}, "gradle": {"settings.gradle", "build.gradle"}}},
+	}
+	claims := buildToolClaims(t)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{}
+			for _, f := range c.files {
+				files[f] = ""
+			}
+			writeTree(t, dir, files)
+			pack, got, err := claims.BuildTool(dir)
+			if c.found != "" {
+				var tc *ToolChoiceError
+				if !errors.As(err, &tc) {
+					t.Fatalf("got %q %v, %v; want a *ToolChoiceError", pack, got, err)
+				}
+				var we *Error
+				if !strings.Contains(tc.Found, c.found) || strings.Contains(tc.Found, ManifestName) || !errors.As(err, &we) || !strings.Contains(err.Error(), `pack = "`) {
+					t.Errorf("refusal: found %q, error %q", tc.Found, err)
+				}
+				if !reflect.DeepEqual(tc.Files, c.choiceFor) {
+					t.Errorf("files by tool %v, want %v", tc.Files, c.choiceFor)
+				}
+				return
+			}
+			if err != nil || pack != c.pack || !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("got %q %v, %v; want %q %v", pack, got, err, c.pack, c.want)
+			}
+		})
+	}
+}
+
 func TestInheritanceAndMemberRead(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{

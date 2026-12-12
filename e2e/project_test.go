@@ -261,6 +261,42 @@ func passedCases(t *testing.T, out string) int {
 	return n
 }
 
+// TestJavaImportBesideBothTools: a directory with Maven's and Gradle's build files and both
+// wrappers (spring-petclinic, spock-example) is one jk build refuses until a jk.toml chooses; jk
+// import is how that jk.toml is written. `jk import pom.xml` imports the POM; `jk import` with no
+// file says which files it could import. No Gradle runs.
+func TestJavaImportBesideBothTools(t *testing.T) {
+	packs := javaPacks(t)
+	parallel(t, jvmSlots)
+	e := newEnv(t)
+	e.vars = append(e.vars, "JK_PACKS="+packs, "JAVA_HOME="+jdkHome())
+	dir := filepath.Join(t.TempDir(), "both")
+	copyTree(t, filepath.Join("testdata", "gradlebuild"), dir)
+	writeAll(t, filepath.Join(dir, "pom.xml"), "<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>both</artifactId><version>1</version></project>\n")
+	writeAll(t, filepath.Join(dir, "mvnw"), "#!/bin/sh\nexit 3\n")
+	writeAll(t, filepath.Join(dir, "gradlew"), "#!/bin/sh\nexit 3\n")
+
+	r := e.jk(dir, "import", "--offline")
+	if r.code == 0 {
+		t.Fatalf("jk import with no file chose one of two tools: %s", r)
+	}
+	for _, w := range []string{"each with its wrapper", "jk import pom.xml", "jk import settings.gradle"} {
+		if !strings.Contains(r.stderr, w) {
+			t.Errorf("jk import's refusal lacks %q:\n%s", w, r)
+		}
+	}
+	if strings.Contains(r.stderr, "add a jk.toml") {
+		t.Errorf("jk import's refusal tells the person to write the jk.toml it writes:\n%s", r)
+	}
+	r = e.jk(dir, "import", "pom.xml", "--offline")
+	if r.code != 0 {
+		t.Fatalf("jk import pom.xml beside both tools' files and wrappers: %s", r)
+	}
+	if m := read(t, filepath.Join(dir, "jk.toml")); !strings.Contains(m, `name     = "both"`) {
+		t.Errorf("the jk.toml is not the POM's:\n%s", m)
+	}
+}
+
 // TestJavaImport imports a Maven build through the real jk and jkd: jk.toml in jkd's format,
 // refused over an existing one without --overwrite, a dry run that writes nothing, and the
 // imported project builds and its tests pass.

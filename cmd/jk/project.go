@@ -72,7 +72,7 @@ func (c *client) projectCommands() []*args.Command {
 		},
 		{
 			Name: "import", Help: "Write jk.toml from another build tool's files (those a harness reads)", OutputFormats: machineFormats,
-			Params: []args.Param{{Name: "file", Help: "The build file (default: the one found here)", Arity: args.ZeroOrOne}},
+			Params: []args.Param{{Name: "file", Help: "The build file (default: the one found here; of two tools', the one whose wrapper is here)", Arity: args.ZeroOrOne}},
 			Options: []args.Opt{
 				args.Value("<FILE>", "Path to write jk.toml", "-t", "--out"),
 				args.Value("<FILE>", "Path to write the import report", "-R", "--report"),

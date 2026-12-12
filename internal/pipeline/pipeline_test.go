@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -382,6 +383,95 @@ func TestImportRunsOnTheBuildsManager(t *testing.T) {
 	}
 	if strings.HasSuffix(m.OutputRoot(), filepath.Join("other", "target")) {
 		t.Errorf("an import writing elsewhere moved the outputs to %s", m.OutputRoot())
+	}
+}
+
+// TestImportBesideSeveralBuildTools: a directory holding two tools' build files is one `jk build`
+// refuses when both wrappers are there or neither (the person chooses with a jk.toml); jk import
+// is how that jk.toml is written, so it is never stopped by that rule. A file named is imported
+// whatever else is there; with no file named the import reads the file of the tool the wrapper
+// rule picks, and where it picks none the refusal is the import's own, naming the choices.
+func TestImportBesideSeveralBuildTools(t *testing.T) {
+	home, base := t.TempDir(), t.TempDir()
+	base, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JK_CEILING_DIRECTORIES", base)
+	importer := fakeInProcess("importer")
+	importer.Descriptor.Methods = []string{"project/import"}
+	importer.Descriptor.NativeFiles = []protocol.NativeFile{{Pattern: "pom.xml", Role: "import"}, {Pattern: "build.gradle*", Role: "import"}, {Pattern: "settings.gradle*", Role: "import"}}
+	maven := fakeInProcess("maven")
+	maven.Descriptor.NativeFiles = []protocol.NativeFile{{Pattern: "pom.xml", Role: "build"}, {Pattern: "mvnw", Role: "wrapper"}, {Pattern: "mvnw.cmd", Role: "wrapper"}}
+	gradle := fakeInProcess("gradle")
+	gradle.Descriptor.NativeFiles = []protocol.NativeFile{{Pattern: "settings.gradle*", Role: "build"}, {Pattern: "build.gradle*", Role: "build"}, {Pattern: "gradlew", Role: "wrapper"}, {Pattern: "gradlew.bat", Role: "wrapper"}}
+	p, err := New(Config{Home: home, HelperDir: t.TempDir(), InProcess: []InProcessPack{importer, maven, gradle}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	both := []string{"pom.xml", "build.gradle", "settings.gradle"}
+	cases := []struct {
+		name    string
+		files   []string
+		source  string   // the file named on the command line, or ""
+		want    string   // the file imported, or "" for a refusal
+		refusal []string // what the refusal says
+	}{
+		{"both wrappers, pom named", append(both, "mvnw", "gradlew"), "pom.xml", "pom.xml", nil},
+		{"both wrappers, gradle build named", append(both, "mvnw", "gradlew"), "build.gradle", "build.gradle", nil},
+		{"both wrappers, settings named", append(both, "mvnw", "gradlew"), "settings.gradle", "settings.gradle", nil},
+		{"neither wrapper, pom named", both, "pom.xml", "pom.xml", nil},
+		{"both wrappers, no file", append(both, "mvnw", "gradlew"), "", "",
+			[]string{"each with its wrapper", "jk import pom.xml", "jk import build.gradle", "pom.xml (maven)", "build.gradle (gradle)"}},
+		{"neither wrapper, no file", both, "", "",
+			[]string{"no wrapper of any", "jk import pom.xml", "jk import build.gradle"}},
+		{"kotlin script, no file", []string{"pom.xml", "build.gradle.kts", "settings.gradle.kts"}, "", "",
+			[]string{"jk import pom.xml", "jk import build.gradle.kts"}},
+		{"maven wrapper alone, no file", append(both, "mvnw"), "", "pom.xml", nil},
+		{"gradle wrapper alone, no file", append(both, "gradlew"), "", "build.gradle", nil},
+		{"gradle wrapper alone, pom named", append(both, "gradlew"), "pom.xml", "pom.xml", nil},
+		{"one tool, no wrapper, no file", []string{"pom.xml"}, "", "pom.xml", nil},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(base, fmt.Sprint(i))
+			files := map[string]string{}
+			for _, f := range c.files {
+				files[f] = "x\n"
+			}
+			writeFiles(t, dir, files)
+			in := protocol.ImportParams{Dir: dir}
+			if c.source != "" {
+				in.Source = filepath.Join(dir, c.source)
+			}
+			_, source, err := p.importer(in)
+			if c.want == "" {
+				if err == nil {
+					t.Fatalf("imported %s; want a refusal", source)
+				}
+				for _, w := range c.refusal {
+					if !strings.Contains(err.Error(), w) {
+						t.Errorf("refusal %q lacks %q", err, w)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if want := filepath.Join(dir, c.want); source != want {
+				t.Fatalf("imports %s, want %s", source, want)
+			}
+			// The import gets the pack manager it runs on: the directory's tools do not stop it.
+			if _, err := p.managerForImport(in, source); err != nil {
+				t.Fatalf("no manager for the import: %v", err)
+			}
+		})
+	}
+	// jk build in a directory of both tools and both wrappers is still refused.
+	if _, _, err := p.workspace(filepath.Join(base, "0")); err == nil || !strings.Contains(err.Error(), "each with its wrapper") {
+		t.Errorf("the build's rule changed: %v", err)
 	}
 }
 

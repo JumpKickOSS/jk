@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -576,15 +577,32 @@ func buildFilesOnly(native []nativeMatch) bool {
 	return true
 }
 
+// ToolChoiceError is a directory without a jk.toml holding build files (RoleBuild) of several
+// packs that the wrapper rule does not decide: each pack's wrapper is there, or none is. Its
+// message says how a build chooses (a jk.toml naming the pack); Found alone says what is there, for
+// a verb that chooses otherwise (jk import, by the file it is given).
+type ToolChoiceError struct {
+	Err   *Error              // the build's error: what is there and how a jk.toml chooses
+	Found string              // what is in the directory: the build files and wrappers
+	Packs []string            // the packs with build files there
+	Files map[string][]string // each pack's build files there
+}
+
+func (e *ToolChoiceError) Error() string { return e.Err.Error() }
+
+func (e *ToolChoiceError) Unwrap() error { return e.Err }
+
 // byWrapper is the one pack of cands (packs whose build files share dir) whose wrapper is in the
-// directory. Both tools' wrappers, or neither's, is an error that names the build files, the
-// wrappers and how to choose.
+// directory. Both tools' wrappers, or neither's, is a *ToolChoiceError that names the build files,
+// the wrappers and how to choose.
 func byWrapper(native []nativeMatch, cands []string, dir string) (string, error) {
 	var with, files, wrappers []string
+	byPack := map[string][]string{}
 	for _, n := range native {
 		switch {
 		case n.Role == RoleBuild && slices.Contains(cands, n.Pack):
 			files = append(files, n.File+" ("+n.Pack+")")
+			byPack[n.Pack] = append(byPack[n.Pack], n.File)
 		case n.Role == RoleWrapper && slices.Contains(cands, n.Pack):
 			if !slices.Contains(with, n.Pack) {
 				with = append(with, n.Pack)
@@ -596,10 +614,55 @@ func byWrapper(native []nativeMatch, cands []string, dir string) (string, error)
 		return with[0], nil
 	}
 	choose := fmt.Sprintf("add a %s with pack = %q (or %s) to choose the one that builds it", ManifestName, cands[0], quoteAll(cands[1:]))
+	e := &ToolChoiceError{Packs: cands, Files: byPack}
 	if len(with) == 0 {
-		return "", &Error{Pos: Pos{File: dir}, Msg: fmt.Sprintf("build files of several tools and no wrapper of any: %s; %s, or add that tool's wrapper", strings.Join(files, ", "), choose)}
+		e.Found = "build files of several tools and no wrapper of any: " + strings.Join(files, ", ")
+		e.Err = &Error{Pos: Pos{File: dir}, Msg: fmt.Sprintf("%s; %s, or add that tool's wrapper", e.Found, choose)}
+		return "", e
 	}
-	return "", &Error{Pos: Pos{File: dir}, Msg: fmt.Sprintf("build files of several tools, each with its wrapper: %s, wrappers %s; %s", strings.Join(files, ", "), strings.Join(wrappers, ", "), choose)}
+	e.Found = fmt.Sprintf("build files of several tools, each with its wrapper: %s, wrappers %s", strings.Join(files, ", "), strings.Join(wrappers, ", "))
+	e.Err = &Error{Pos: Pos{File: dir}, Msg: e.Found + "; " + choose}
+	return "", e
+}
+
+// BuildTool is the pack that builds dir as it is by its build files (RoleBuild) alone, as a
+// directory without a jk.toml is decided: the one pack with build files there; of several, the
+// one whose wrapper is there (a *ToolChoiceError when each one's is, or none is); "" when no build
+// file is there. files are that pack's build files in dir.
+func (c *Claims) BuildTool(dir string) (pack string, files []string, err error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	names := make([]string, 0, len(ents))
+	for _, e := range ents {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	native := c.matchNative(names)
+	var packs []string
+	for _, n := range native {
+		if n.Role == RoleBuild && !slices.Contains(packs, n.Pack) {
+			packs = append(packs, n.Pack)
+		}
+	}
+	switch len(packs) {
+	case 0:
+		return "", nil, nil
+	case 1:
+		pack = packs[0]
+	default:
+		if pack, err = byWrapper(native, packs, dir); err != nil {
+			return "", nil, err
+		}
+	}
+	for _, n := range native {
+		if n.Role == RoleBuild && n.Pack == pack {
+			files = append(files, n.File)
+		}
+	}
+	return pack, files, nil
 }
 
 func quoteAll(xs []string) string {
