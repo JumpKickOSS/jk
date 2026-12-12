@@ -63,6 +63,25 @@ type Claims struct {
 	packs []PackClaim
 	byID  map[string]int
 	lanes []string // opaque core tables: defaultLanes, then the extra lanes
+	// absent says why a table is named for a pack the claims lack (WithAbsent); nil knows nothing.
+	absent func(name string) string
+}
+
+// WithAbsent is c whose refusal of a name no pack claims asks why(name) first: a sentence saying
+// the pack of that name is not installed, or not loaded yet, and what gets it; "" for a name it
+// knows nothing of, which is refused as before.
+func (c *Claims) WithAbsent(why func(name string) string) *Claims {
+	out := *c
+	out.absent = why
+	return &out
+}
+
+// absentWhy is WithAbsent's sentence for name, or "".
+func (c *Claims) absentWhy(name string) string {
+	if c.absent == nil || c.IsPack(name) {
+		return ""
+	}
+	return c.absent(name)
 }
 
 // coreKeys are the top-level names the core owns and reads itself.

@@ -332,9 +332,26 @@ func TestCheckInstallerKeys(t *testing.T) {
 	if err := CheckInstallerKeys(root, []string{"AAA"}); err == nil || !strings.Contains(err.Error(), "install.ps1") {
 		t.Errorf("install.ps1 lacks AAA: %v", err)
 	}
-	if !strings.Contains(LDFlags("1.0.0", []string{"AAA", "BBB"}), "-X jumpkick.build/jk/internal/release.BuiltinKeys=AAA,BBB") ||
-		strings.Contains(LDFlags("1.0.0", nil), "BuiltinKeys") {
-		t.Errorf("LDFlags: %q", LDFlags("1.0.0", []string{"AAA", "BBB"}))
+	for _, c := range []struct {
+		keys, packs []string
+		want        []string
+		not         []string
+	}{
+		{[]string{"AAA", "BBB"}, []string{"java", "sql"},
+			[]string{"-X jumpkick.build/jk/internal/release.BuiltinKeys=AAA,BBB", "-X jumpkick.build/jk/internal/release.Packs=java,sql"}, nil},
+		{nil, nil, []string{"-X main.version=1.0.0"}, []string{"BuiltinKeys", "release.Packs"}},
+	} {
+		f := LDFlags("1.0.0", c.keys, c.packs)
+		for _, w := range c.want {
+			if !strings.Contains(f, w) {
+				t.Errorf("LDFlags(%v, %v) = %q, lacks %q", c.keys, c.packs, f, w)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(f, n) {
+				t.Errorf("LDFlags(%v, %v) = %q, has %q", c.keys, c.packs, f, n)
+			}
+		}
 	}
 }
 

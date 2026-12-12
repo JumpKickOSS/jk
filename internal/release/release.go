@@ -767,6 +767,23 @@ func pack(name string, es []Entry) ([]byte, error) {
 // (internal/release/dist does it from the keys it is given). A development build has none.
 var BuiltinKeys = ""
 
+// Packs are the packs this binary's release ships under its archive's packs/ (comma separated
+// names, a pack's jk.toml table among them), stamped by a release build as BuiltinKeys is. A home
+// without one of them was not installed from this release, and what reads a manifest says so. A
+// development build has none.
+var Packs = ""
+
+// ShippedPacks are Packs as a list.
+func ShippedPacks() []string {
+	var out []string
+	for _, p := range strings.Split(Packs, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // TrustedKeys reads the keys a home trusts: $JK_RELEASE_KEYS, then [release] trusted-keys lines
 // of <home>/config.toml, then BuiltinKeys.
 func TrustedKeys(home string, getenv func(string) string) (Keys, error) {

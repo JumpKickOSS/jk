@@ -4163,7 +4163,11 @@ stub's pin; `scripts/release/rehearse.sh` (was `dry-run.sh`) runs the runbook's 
 a local site (`docs/design/release.md`, the runbook and the pre-tag checklist). Tests:
 `TestPackPayload*`, `TestBuildPayload`, `TestStageSDK`, `TestHomebrewFormulaStructure`,
 `TestReleasePipeline` (a payload pack through `jk pack install` and both installers),
-`TestReleaseShipsJavaPack` (slow: a Java build through a first-use fetch). Not done: the tap and
+`TestReleaseShipsJavaPack` (slow: a Java build through a first-use fetch). A release binary
+records the packs it ships (`release.Packs`, stamped by `jk-dist`): a table named for one the home
+lacks says the pack is not installed and `jk self update <v>`; one put in the home after the daemon
+started says `jk daemon restart`, and `jk pack install` restarts a daemon without it
+(`TestReleaseNamesAPackTheHomeLacks`, `TestPackInstalledWhileTheDaemonRuns`). Not done: the tap and
 bucket repositories, the SDK on Central, everything the runbook lists under "What only the real
 release proves".
 

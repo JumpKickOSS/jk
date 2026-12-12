@@ -6,6 +6,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- A `[java]` table (any pack's) in a home that lacks the pack says so: with `JK_HOME` at a fresh directory and the binary run from elsewhere, it said "[java]: not a jk.toml table". Now it says the java pack is not installed and that `jk self update <version>` installs the release, its packs with it (`jk pack install java` says the same). A pack put in the home's `packs` after the daemon started is named with `jk daemon restart`, and `jk pack install` of it stops (draining) a daemon that has not loaded it, so the next build uses it; before, the running daemon refused the table until `jk daemon stop`.
 - A build that writes a project's `jk-lock.toml` leaves the next build of the unchanged tree nothing to do. The Java pack planned that first build over the lock as its solve made it, whose order of a package's dependencies is the order its POM lists them, and the lock is written sorted, so the published POM's managed versions came out in another order once the lock was read back and the second build wrote the POM again (`loans:java:pom` in jk-examples' `javafx-desktop`). The plan now reads the lock it writes.
 
 ## 0.72.0

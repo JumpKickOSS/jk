@@ -98,6 +98,18 @@ The second is how a package manager's install, which owns its files, reaches its
 - Homebrew keeps the archive in `libexec/` and links `bin/` into the prefix.
 - Scoop shims `bin\*.exe` and keeps `packs\` beside it.
 
+`jkd` reads these directories once, when it starts. A table named for a pack it did not load is
+refused at its line, saying why when it knows:
+- The pack is in one of the directories now: it came after this daemon started, and `jk daemon
+  restart` loads it. `jk pack install <pack>` stops (draining) a running daemon that lacks the pack,
+  so the next command starts one that has it.
+- The pack is one this release ships: the release build stamps the names of the packs its archives
+  carry into the binary (`release.Packs`, as it stamps `BuiltinKeys`). A home without it was not
+  installed from this release (a `JK_HOME` at a fresh directory, the binary run from elsewhere);
+  the message says the pack is not installed and that `jk self update <this version>` installs the
+  release, its packs with it. `jk pack install <pack>` says the same.
+- Otherwise the name is not jk.toml's (a development build records no packs).
+
 ### The Java pack on first use
 
 A pack directory with a `payload.json` is a stub (`internal/release/packpayload.go`). Its host runs

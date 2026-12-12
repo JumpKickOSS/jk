@@ -160,8 +160,9 @@ func buildRelease() (*releaseSite, error) {
 	if err := os.WriteFile(filepath.Join(s.dir, "install.sh"), b, 0o644); err != nil {
 		return nil, err
 	}
-	// The keys a release build stamps in are trusted with no JK_RELEASE_KEYS.
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", dist.LDFlags("2.0.0", []string{s.key}), "-o", s.stamped, "./cmd/jk")
+	// The keys a release build stamps in are trusted with no JK_RELEASE_KEYS; the packs it records
+	// are named when a home lacks one.
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", dist.LDFlags("2.0.0", []string{s.key}, []string{"fake", "fakep"}), "-o", s.stamped, "./cmd/jk")
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("building a stamped jk: %v\n%s", err, out)

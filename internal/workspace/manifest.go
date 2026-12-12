@@ -578,6 +578,9 @@ func (r *reader) unknown(prefix []string, key string, v any, where string) error
 		spell = "[" + strings.Join(full, ".") + "]"
 		what = "table"
 	}
+	if why := r.claims.absentWhy(key); why != "" {
+		return errorf(r.at(full...), "%s: %s", spell, why)
+	}
 	msg := spell + ": not a jk.toml " + what
 	if where != "" {
 		msg = where + " unknown key `" + key + "`"
@@ -657,7 +660,7 @@ func (r *reader) known(t map[string]any, path []string, where string, keys []str
 			r.m.Tables = append(r.m.Tables, r.table(strings.Join(full, "."), key, full))
 			continue
 		}
-		if ps := r.claims.hint(key); len(ps) > 0 {
+		if ps := r.claims.hint(key); len(ps) > 0 || r.claims.absentWhy(key) != "" {
 			return r.unknown(path, key, t[key], where)
 		}
 		all := append(slices.Clone(keys), r.claims.packIDs()...)

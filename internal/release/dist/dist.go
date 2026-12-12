@@ -249,11 +249,15 @@ func CheckPackVersion(dir string, files []string, version string) error {
 	return nil
 }
 
-// LDFlags are the link flags of a release binary.
-func LDFlags(version string, keys []string) string {
+// LDFlags are the link flags of a release binary: its version, the release keys it trusts and
+// the packs its archives ship.
+func LDFlags(version string, keys, packs []string) string {
 	f := "-s -w -buildid= -X main.version=" + version
 	if len(keys) > 0 {
 		f += " -X jumpkick.build/jk/internal/release.BuiltinKeys=" + strings.Join(keys, ",")
+	}
+	if len(packs) > 0 {
+		f += " -X jumpkick.build/jk/internal/release.Packs=" + strings.Join(packs, ",")
 	}
 	return f
 }
@@ -282,8 +286,8 @@ func CheckInstallerKeys(root string, keys []string) error {
 }
 
 // goBuild builds one command for one platform into out.
-func goBuild(ctx context.Context, dir, goos, goarch, version string, keys []string, pkg, out string) error {
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", LDFlags(version, keys), "-o", out, pkg)
+func goBuild(ctx context.Context, dir, goos, goarch, version string, keys, packs []string, pkg, out string) error {
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", LDFlags(version, keys, packs), "-o", out, pkg)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=", "GOAMD64=v1", "GOARM64=v8.0")
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -377,6 +381,10 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		}
 		packs = append(packs, pk)
 	}
+	var names []string
+	for _, pk := range packs {
+		names = append(names, pk.name)
+	}
 	work, err := os.MkdirTemp("", "jk-dist-")
 	if err != nil {
 		return nil, err
@@ -388,7 +396,7 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		for _, c := range release.Executables {
 			out := filepath.Join(work, goos+"-"+goarch, exe(goos, c))
 			o.logf("building %s for %s/%s", c, goos, goarch)
-			if err := goBuild(ctx, o.Root, goos, goarch, o.Version, o.Keys, "./cmd/"+c, out); err != nil {
+			if err := goBuild(ctx, o.Root, goos, goarch, o.Version, o.Keys, names, "./cmd/"+c, out); err != nil {
 				return nil, err
 			}
 			b, err := os.ReadFile(out)

@@ -215,6 +215,42 @@ func TestManifestErrors(t *testing.T) {
 	}
 }
 
+// A name no pack claims but WithAbsent knows (a pack this jk's release ships, missing from the
+// home, or one installed after the daemon started) says that, at the table, in place of "not a
+// jk.toml table"; a name it does not know, and a loaded pack's table, read as before.
+func TestManifestAbsentPack(t *testing.T) {
+	claims := testClaims(t).WithAbsent(func(name string) string {
+		if name == "sql" || name == "java" {
+			return "the " + name + " pack is not installed; `jk self update 9.9.9` installs it"
+		}
+		return ""
+	})
+	cases := []struct {
+		name, src, want string // want "" reads
+	}{
+		{"absent pack's table", "name = \"a\"\n\n[sql]\ndialect = \"postgres\"\n",
+			"jk.toml:3:2: [sql]: the sql pack is not installed; `jk self update 9.9.9` installs it"},
+		{"absent pack's key", "name = \"a\"\nsql.dialect = \"postgres\"\n",
+			"jk.toml:2:1: [sql]: the sql pack is not installed; `jk self update 9.9.9` installs it"},
+		{"absent pack under workspace", "[workspace]\nmembers = []\n[workspace.sql]\ndialect = \"postgres\"\n",
+			"jk.toml:3:12: [workspace.sql]: the sql pack is not installed; `jk self update 9.9.9` installs it"},
+		{"a name it does not know", "name = \"a\"\n[shiny-new-table]\na = 1\n",
+			"jk.toml:2:2: [shiny-new-table]: not a jk.toml table (a language's settings live under its pack's table: [dotnet], [go], [java], [node])"},
+		{"a loaded pack", "name = \"a\"\n[java]\nversion = 25\n", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ParseManifest("jk.toml", []byte(c.src), claims)
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("got %v, want it read", err)
+			case c.want != "" && (err == nil || err.Error() != c.want):
+				t.Fatalf("\n got %v\nwant %q", err, c.want)
+			}
+		})
+	}
+}
+
 func TestManifestEnvAndProfiles(t *testing.T) {
 	m := parse(t, `name = "a"
 [env]

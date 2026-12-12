@@ -299,6 +299,7 @@ func New(cfg Config) (*Pipeline, error) {
 	if p.claims, err = workspace.ClaimsFromDescriptors(nil, p.descs...); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
+	p.claims = p.claims.WithAbsent(p.absentPack)
 	p.registerToolchains()
 	return p, nil
 }

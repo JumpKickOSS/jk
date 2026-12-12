@@ -20,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/protocol"
 )
@@ -85,6 +86,28 @@ func (p *Pipeline) loadPacks() error {
 		}
 	}
 	return nil
+}
+
+// absentPack says why a manifest's table [id] names no pack this daemon loaded: a pack of that
+// name put in one of its pack directories since it started, which it loads when it restarts; or a
+// pack this jk's release ships that the home lacks, and the command that installs it. "" for a
+// name it knows nothing of.
+func (p *Pipeline) absentPack(id string) string {
+	for _, d := range p.disk {
+		if d.Pack == id {
+			return "" // loaded without a describe file, which its warning says
+		}
+	}
+	for _, dir := range p.cfg.Packs {
+		if at := filepath.Join(dir, id); isFile(filepath.Join(at, "pack.json")) {
+			return fmt.Sprintf("the %s pack in %s came after this daemon started; `jk daemon restart` loads it", id, at)
+		}
+	}
+	if slices.Contains(release.ShippedPacks(), id) {
+		return fmt.Sprintf("the %s pack is not installed (%s has no %s); `jk self update %s` installs this jk's release, its packs with it",
+			id, p.cfg.Home, filepath.Join("packs", id), p.cfg.Version)
+	}
+	return ""
 }
 
 // resolver is the pack managers' ToolchainResolver: the pipeline's bindings and discovery, and the

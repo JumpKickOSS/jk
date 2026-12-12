@@ -15,6 +15,28 @@ import (
 	"jumpkick.build/jk/internal/transport"
 )
 
+// casePack builds the toy pack in e2e/casepack and lays it down as packs/cases under packs: a
+// pack named cases whose members are directories holding cases.json.
+func casePack(t *testing.T, packs string) {
+	t.Helper()
+	packBin := filepath.Join(t.TempDir(), exe("case-pack"))
+	build := exec.Command("go", "build", "-o", packBin, "./e2e/casepack")
+	build.Dir = filepath.Dir(mustWd(t))
+	if b, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building the case pack: %v\n%s", err, b)
+	}
+	packDir := filepath.Join(packs, "cases")
+	mkdir(t, packDir)
+	copyFile(t, packBin, filepath.Join(packDir, exe("case-pack")), 0o755)
+	write(t, filepath.Join(packDir, "pack.json"), `{"pack": "cases", "describe": "describe.json",
+  "host": {"argv": ["${pack}/case-pack${exe}", "host"], "memory": {"defaultBytes": 67108864}}}`)
+	desc, err := exec.Command(packBin, "--describe").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(packDir, "describe.json"), string(desc))
+}
+
 // jkd's cost per test case (JK-DJ9N1): workers that report a million cases as fast as they can
 // (the toy pack in e2e/casepack), through the real jk and jkd, half as worker events as each case
 // finishes and half in a jk:jsonl report file jkd reads when the run ends (the Java pack's
@@ -29,22 +51,7 @@ import (
 func TestManyTestCases(t *testing.T) {
 	e := newEnv(t)
 	tmp := t.TempDir()
-	packBin := filepath.Join(tmp, "bin", exe("case-pack"))
-	build := exec.Command("go", "build", "-o", packBin, "./e2e/casepack")
-	build.Dir = filepath.Dir(mustWd(t))
-	if b, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the case pack: %v\n%s", err, b)
-	}
-	packDir := filepath.Join(tmp, "packs", "cases")
-	mkdir(t, packDir)
-	copyFile(t, packBin, filepath.Join(packDir, exe("case-pack")), 0o755)
-	write(t, filepath.Join(packDir, "pack.json"), `{"pack": "cases", "describe": "describe.json",
-  "host": {"argv": ["${pack}/case-pack${exe}", "host"], "memory": {"defaultBytes": 67108864}}}`)
-	desc, err := exec.Command(packBin, "--describe").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(packDir, "describe.json"), string(desc))
+	casePack(t, filepath.Join(tmp, "packs"))
 	// jkd's idle pass (the heap returned to the system, which each -O jsonl leg waits for) half a
 	// second after a job, not ten.
 	e.vars = append(e.vars, "JK_PACKS="+filepath.Join(tmp, "packs"), "JKD_MAINTAIN_AFTER=500ms")

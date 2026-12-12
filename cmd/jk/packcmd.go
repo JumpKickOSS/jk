@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
 )
 
 // jk pack: the packs on disk, and the payload of a release's pack fetched ahead of its first use
@@ -121,7 +123,11 @@ func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
 		}
 	}
 	if found == nil {
-		return c.fail(con, "Pack", fmt.Sprintf("no pack %q on disk (in %v)", id, c.packDirs()))
+		msg := fmt.Sprintf("no pack %q on disk (in %v)", id, c.packDirs())
+		if slices.Contains(release.ShippedPacks(), id) {
+			msg += fmt.Sprintf("; `jk self update %s` installs this jk's release, its packs with it", version)
+		}
+		return c.fail(con, "Pack", msg)
 	}
 	if found.Err != nil {
 		return c.fail(con, "Pack", found.Err.Error())
@@ -132,6 +138,7 @@ func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
 			return c.fail(con, "Pack", fmt.Sprintf("the %s pack in %s is complete as it is; it takes no archive", id, found.Dir))
 		}
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Pack", fmt.Sprintf("the %s pack in %s is complete as it is", id, found.Dir)))
+		c.restartWithout(ctx, con, id)
 		return tui.ExitOK
 	}
 	if from != "" {
@@ -152,11 +159,36 @@ func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
 	}
 	if d.Machine {
 		_ = output.NewPrinter(c.stdout).Emit("pack-install", output.F("pack", id), output.F("version", found.Payload.Version), output.F("dir", dir))
+		c.restartWithout(ctx, con, id)
 		return tui.ExitOK
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Pack", fmt.Sprintf("the %s pack %s is installed", id, found.Payload.Version)))
 	if c.boolSetting(inv, "verbose") {
 		con.Out(con.OutTheme().Dim("  " + dir))
 	}
+	c.restartWithout(ctx, con, id)
 	return tui.ExitOK
 }
+
+// restartWithout stops, once its jobs finish, a running daemon that has not loaded the pack id: a
+// daemon reads its pack directories when it starts, so one that started before the pack was there
+// refuses its table, and the next command starts one that loads it.
+func (c *client) restartWithout(ctx context.Context, con *tui.Console, id string) {
+	// A connect's hello names the daemon's packs (a probe's does not); none is started.
+	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect})
+	if err != nil {
+		return
+	}
+	d.Close()
+	if slices.Contains(hello.Packs, id) {
+		return
+	}
+	if r := c.stop(ctx, false, con, false); !r.ok {
+		con.Warn("Pack", fmt.Sprintf("the daemon started before the %s pack was installed and did not stop: %s; `jk daemon restart` loads it", id, r.msg))
+		return
+	}
+	con.Hint(fmt.Sprintf(packRestartHint, id))
+}
+
+// packRestartHint is what jk pack install says when it stopped a daemon that lacked the pack.
+const packRestartHint = "the daemon is stopping; the next command starts one with the %s pack"

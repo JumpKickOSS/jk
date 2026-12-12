@@ -26,6 +26,7 @@ import (
 
 	"jumpkick.build/jk/internal/gopack"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -714,5 +715,33 @@ func TestFetchedBodyServesPackage(t *testing.T) {
 	}
 	if hits.Load() != 2 {
 		t.Errorf("%d requests, want the other digest downloaded (and refused)", hits.Load())
+	}
+}
+
+// absentPack says why a table names no pack this daemon loaded: one put in its pack directories
+// since it started (a restart loads it), one this jk's release ships that the home lacks (the
+// command that installs it), nothing for a pack it loaded or a name it does not know.
+func TestAbsentPack(t *testing.T) {
+	home, dirs := t.TempDir(), t.TempDir()
+	was := release.Packs
+	release.Packs = "sql,java"
+	t.Cleanup(func() { release.Packs = was })
+	if err := os.MkdirAll(filepath.Join(dirs, "late"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs, "late", "pack.json"), []byte(`{"pack":"late"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := &Pipeline{cfg: Config{Home: home, Version: "9.9.9", Packs: []string{dirs}},
+		disk: []pack.Descriptor{{Pack: "java"}}}
+	for _, c := range []struct{ id, want string }{
+		{"sql", "the sql pack is not installed (" + home + " has no " + filepath.Join("packs", "sql") + "); `jk self update 9.9.9` installs this jk's release, its packs with it"},
+		{"late", "the late pack in " + filepath.Join(dirs, "late") + " came after this daemon started; `jk daemon restart` loads it"},
+		{"java", ""}, // loaded (without a describe file, which its own warning says)
+		{"shiny", ""},
+	} {
+		if got := p.absentPack(c.id); got != c.want {
+			t.Errorf("absentPack(%q)\n got %q\nwant %q", c.id, got, c.want)
+		}
 	}
 }
