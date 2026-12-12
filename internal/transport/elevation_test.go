@@ -13,7 +13,7 @@ import (
 // This process uses its own elevation's (Paths), and OtherPaths names the other's; outside
 // Windows there is one daemon, jkd.*, and no other.
 func TestPathsByElevation(t *testing.T) {
-	home := t.TempDir()
+	home := osfile.RealPath(t.TempDir()) // Paths names a home by its real path
 	plain, elevated := pathsFor(home, false), pathsFor(home, true)
 	if plain.Dir != elevated.Dir || plain.Dir != filepath.Join(home, "daemon") {
 		t.Fatalf("daemon directories %s and %s", plain.Dir, elevated.Dir)

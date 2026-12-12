@@ -69,7 +69,7 @@ func TestInstallService(t *testing.T) {
 	if code := h.run("daemon", "install-service"); code != 0 {
 		t.Fatalf("exit %d: %s %s", code, h.out.String(), h.err.String())
 	}
-	name := "jkd-" + service.ID(h.c.homeDir) + ".service"
+	name := "jkd-" + service.ID(h.c.serviceHome()) + ".service"
 	if got := f.commands(); got != "systemctl --user daemon-reload\nsystemctl --user enable --now "+name {
 		t.Fatalf("commands:\n%s", got)
 	}
@@ -80,8 +80,9 @@ func TestInstallService(t *testing.T) {
 	// systemd's quoting doubles a backslash (a Windows path, when this runs there).
 	sd := func(s string) string { return strings.ReplaceAll(s, `\`, `\\`) }
 	for _, want := range []string{
-		`ExecStart="` + sd(h.c.daemonExe) + `" "daemon" "run" "--home" "` + sd(h.c.homeDir) + `" "--idle-timeout" "0"`,
-		`Environment="JK_HOME=` + sd(h.c.homeDir) + `"`,
+		// The home by its real path, as the daemon and every client name it (transport.Paths).
+		`ExecStart="` + sd(h.c.daemonExe) + `" "daemon" "run" "--home" "` + sd(h.c.serviceHome()) + `" "--idle-timeout" "0"`,
+		`Environment="JK_HOME=` + sd(h.c.serviceHome()) + `"`,
 		`Environment="JK_PACKS=/packs"`,
 		"Restart=on-failure",
 	} {
@@ -165,7 +166,7 @@ func TestServiceRoutesStopAndRestart(t *testing.T) {
 			if code := h.run(c.argv...); code != 0 {
 				t.Fatalf("exit %d: %s %s", code, h.out.String(), h.err.String())
 			}
-			want := strings.ReplaceAll(c.want, "<unit>", "jkd-"+service.ID(h.c.homeDir)+".service")
+			want := strings.ReplaceAll(c.want, "<unit>", "jkd-"+service.ID(h.c.serviceHome())+".service")
 			if got := f.commands(); got != want {
 				t.Fatalf("commands %q, want %q", got, want)
 			}

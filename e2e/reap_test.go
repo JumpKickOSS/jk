@@ -395,7 +395,7 @@ func reapHome(home string, recorded []proc.Owner, logf func(string, ...any)) {
 		asked = conn.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "now", Wait: true}, &res) == nil
 		conn.Close()
 	}
-	if pid := transport.ReadPID(p); pid > 0 && servesHome(pid, home) {
+	if pid := transport.ReadPID(p); pid > 0 && servesHome(pid, p.Home) {
 		cands = append(cands, proc.OwnerOf(pid))
 	}
 	running := func() []proc.Owner {

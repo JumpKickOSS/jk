@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
@@ -218,6 +221,37 @@ func TestJobCancel(t *testing.T) {
 	}
 	if err := c.conn.Call(context.Background(), "job/cancel", protocol.CancelParams{}, nil); !rpc.IsCode(err, rpc.CodeInvalidParams) {
 		t.Fatalf("empty cancel: %v", err)
+	}
+}
+
+// TestJobDirIsReal: a job submitted from a directory reached through a symbolic link takes the
+// directory by its real path, as jkd names a workspace (its job-started record names it so), and
+// a cancel by either spelling of the directory finds it.
+func TestJobDirIsReal(t *testing.T) {
+	real := filepath.Join(t.TempDir(), "real")
+	if err := os.MkdirAll(filepath.Join(real, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	real = osfile.RealPath(real)
+	h := startDaemon(t, nil)
+	c := h.dial()
+	for _, tt := range []struct{ name, cancel string }{{"cancel through the link", link}, {"cancel by the real path", real}} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := selftest("l", SelftestArgs{Steps: 1, Block: true}, true)
+			p.Dir = filepath.Join(link, "app")
+			o := call[protocol.JobOutcome](t, c, "job/submit", p)
+			if got := call[protocol.CancelResult](t, c, "job/cancel", protocol.CancelParams{Dir: tt.cancel}); !got.Cancelled || !slices.Equal(got.Jobs, []int64{o.Job}) {
+				t.Fatalf("cancel by %s: %+v", tt.cancel, got)
+			}
+			_ = call[protocol.JobOutcome](t, c, "job/attach", protocol.AttachParams{Job: o.Job, FromSeq: 1})
+			if s := c.waitEvent(t, o.Job, ofType(protocol.EvJobStarted)).(*protocol.JobStarted); s.Dir != filepath.Join(real, "app") {
+				t.Errorf("job-started dir %s, want %s", s.Dir, filepath.Join(real, "app"))
+			}
+		})
 	}
 }
 

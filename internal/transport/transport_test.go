@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -29,7 +30,15 @@ func TestPaths(t *testing.T) {
 		t.Cleanup(func() { os.RemoveAll(d) })
 		short = d
 	}
+	short = osfile.RealPath(short) // macOS's /tmp and /var are links
 	long := filepath.Join(short, strings.Repeat("deep-directory-name/", 6))
+	// A home reached through a link is named by its real path, so a client that spells it
+	// through the link and one (or the daemon) that does not find the same socket.
+	link := filepath.Join(short, "link")
+	if err := os.Mkdir(filepath.Join(short, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linked := os.Symlink(filepath.Join(short, "real"), link) == nil // Windows may refuse one
 	t.Setenv(EnvHome, short)
 	tests := []struct {
 		name        string
@@ -41,6 +50,15 @@ func TestPaths(t *testing.T) {
 		{"explicit", short, short, true, false},
 		{"from JK_HOME", "", short, true, false},
 		{"long home moves the socket", long, long, false, true},
+	}
+	if linked {
+		tests = append(tests, struct {
+			name        string
+			home        string
+			wantHome    string
+			wantInHome  bool
+			checkLength bool
+		}{"through a link", filepath.Join(link, "jk"), filepath.Join(short, "real", "jk"), true, false})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

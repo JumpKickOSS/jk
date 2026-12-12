@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
@@ -519,6 +520,12 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 	}
 	if d.Draining() {
 		return nil, nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
+	}
+	if p.Dir != "" {
+		// The job's directory by its real path, as jkd names a workspace: every record of the
+		// job (job-started, the job list, the journal) names one directory one way, however
+		// the client's shell spelled it.
+		p.Dir = osfile.RealPath(p.Dir)
 	}
 	d.mu.Lock()
 	d.nextJob++

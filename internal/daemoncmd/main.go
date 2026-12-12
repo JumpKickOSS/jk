@@ -136,10 +136,9 @@ func run(args []string, version string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "jkd: %v\n", err)
 		return 2
 	}
-	h := *home
-	if h == "" {
-		h = transport.DefaultHome()
-	}
+	// The home by its real path, as its clients name it (transport.Paths): every path jkd
+	// reports under it (a run's transcript, an output tree) is real, as a workspace's are.
+	h := transport.Paths(*home).Home
 
 	if limit > 0 {
 		debug.SetMemoryLimit(limit)

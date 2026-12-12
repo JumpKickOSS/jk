@@ -14,7 +14,11 @@ import (
 
 // DaemonPaths are the files of the daemon of one jk home and one elevation.
 type DaemonPaths struct {
-	Home string // the jk home
+	// Home is the jk home by its real path (osfile.RealPath): every client and the daemon name
+	// one home one way however it was spelled (a JK_HOME through a link, macOS's /var), so they
+	// pick the same short socket, and every path the daemon reports under it is real, as the
+	// workspaces' paths are.
+	Home string
 	Dir  string // <home>/daemon, owner-only
 	// Elevated names the files of the daemon an elevated process of Windows starts and uses
 	// (jkd-elevated.*), beside those of the user's unelevated daemon (jkd.*). Always false
@@ -57,7 +61,7 @@ func DefaultHome() string {
 
 // Paths returns the files under home ("" means DefaultHome) of the daemon this process starts and
 // uses: on Windows, the elevated daemon's when this process runs elevated, else the unelevated
-// one's. It touches nothing on disk.
+// one's. It writes nothing: it reads the links on the way to home.
 func Paths(home string) DaemonPaths { return pathsFor(home, osfile.IsElevated()) }
 
 // OtherPaths are the files under home of the daemon of the other elevation, which this process
@@ -77,6 +81,7 @@ func pathsFor(home string, elevated bool) DaemonPaths {
 	if abs, err := filepath.Abs(home); err == nil {
 		home = abs
 	}
+	home = osfile.RealPath(home)
 	dir := filepath.Join(home, "daemon")
 	base, children := "jkd", "children"
 	if elevated {

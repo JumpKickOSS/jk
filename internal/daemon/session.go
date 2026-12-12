@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
@@ -350,7 +351,7 @@ func (s *session) cancel(p protocol.CancelParams) (any, error) {
 	case p.Dir != "":
 		var ids []int64
 		for _, j := range d.liveJobList() {
-			if under(j.Dir, p.Dir) {
+			if under(j.Dir, osfile.RealPath(p.Dir)) {
 				j.Cancel(errJobCancel)
 				ids = append(ids, j.ID)
 			}

@@ -31,7 +31,8 @@ func terminate(o proc.Owner) {
 	}
 }
 
-// servesHome reports whether pid's command line is jkd's for home: `--home <home>`.
+// servesHome reports whether pid's command line is jkd's for home: `--home <home>`, home as
+// transport.Paths names it (by its real path).
 func servesHome(pid int, home string) bool {
 	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
 		args := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
