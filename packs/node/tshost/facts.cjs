@@ -29,10 +29,14 @@ const JS_FILE = /\.[cm]?jsx?$/;
 
 // facts answers one worker/extract for the member at cwd: the fragments of the files asked that
 // the project's program holds, and the compiler's errors in them as diagnostics (each makes its
-// file's facts partial in the graph). ts and program are the compiler and the project's program
-// in the JavaScript API's names: TypeScript 6's own, or the native compiler's API as native.cjs
-// shows it; options are the project's compiler options and epoch what else the cache's entries
-// hold for (a new one when everything was read again).
+// file's facts partial in the graph). ts is the compiler in the JavaScript API's names:
+// TypeScript 6's own, or the native compiler's API as native.cjs shows it. builder gives the
+// project's program, whose checker binds the names, and each file's errors: TypeScript 6's
+// builder program (from the host), which keeps them across programs for the files an edit did
+// not affect, or the native view's program. A file's errors are asked before its names:
+// resolving a name the check never resolves (a JSDoc link) can add an error tsc does not report
+// to a file not yet checked. options are the project's compiler options and epoch what else the
+// cache's entries hold for (a new one when everything was read again).
 //
 // cache (the project's, kept by the host between passes) holds each file's fragment and errors
 // with the source files it names; a file's are reused while it and every file whose declarations
@@ -41,7 +45,8 @@ const JS_FILE = /\.[cm]?jsx?$/;
 // not the project. A changed file that is not a module or declares globals, or other options,
 // empties it. Only the program's source files count: the native compiler's view lists its own
 // files, not those of node_modules or the default library (a change there is a new epoch).
-function facts(ts, version, program, options, epoch, req, cancelled, cache) {
+function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
+  const program = builder.getProgram();
   const root = path.resolve(req.root);
   const checker = program.getTypeChecker();
   const byPath = new Map();
@@ -73,15 +78,8 @@ function facts(ts, version, program, options, epoch, req, cancelled, cache) {
     const diags = [];
     const js = JS_FILE.test(rel);
     const checked = !js || checkJs(sf, options);
-    const f = new FileFacts(ts, checker, ids, sf, rel, checked);
-    f.walk();
-    const frag = f.fragment(digest(bytes), version);
-    if (js && !checked) {
-      frag.files[0].gaps = [{ line: 1, text: firstLine(sf.text), why: 'plain JavaScript the compiler does not check (no checkJs, no // @ts-check): property accesses are inferred, not bound' }];
-    }
-    out.fragments.push(frag);
     if (checked) {
-      const ds = program.getSyntacticDiagnostics(sf).concat(program.getSemanticDiagnostics(sf));
+      const ds = builder.getSyntacticDiagnostics(sf).concat(builder.getSemanticDiagnostics(sf));
       for (const d of ds) {
         if (d.category !== ts.DiagnosticCategory.Error || !d.file || d.start === undefined) continue;
         const s = d.file.getLineAndCharacterOfPosition(d.start);
@@ -91,6 +89,13 @@ function facts(ts, version, program, options, epoch, req, cancelled, cache) {
         });
       }
     }
+    const f = new FileFacts(ts, checker, ids, sf, rel, checked);
+    f.walk();
+    const frag = f.fragment(digest(bytes), version);
+    if (js && !checked) {
+      frag.files[0].gaps = [{ line: 1, text: firstLine(sf.text), why: 'plain JavaScript the compiler does not check (no checkJs, no // @ts-check): property accesses are inferred, not bound' }];
+    }
+    out.fragments.push(frag);
     out.diagnostics.push(...diags);
     f.deps.delete(sf);
     entries.set(rel, { sf, deps: [...f.deps].filter((d) => now.has(d)), frag, diags });

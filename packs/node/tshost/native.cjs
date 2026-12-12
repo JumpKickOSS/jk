@@ -215,7 +215,10 @@ function view(mods, version, proj) {
     getSyntacticDiagnostics: (sf) => program.getSyntacticDiagnostics(sf.fileName).map((d) => diagnostic(d, sf)),
     getSemanticDiagnostics: (sf) => program.getSemanticDiagnostics(sf.fileName).map((d) => diagnostic(d, sf)),
   };
-  return { ts, program: prog, options: program.getCompilerOptions(), compiler: `typescript ${version}` };
+  // The builder facts.cjs reads the program and each file's errors from: the program itself (the
+  // native compiler keeps a file's errors in its own session).
+  const builder = { getProgram: () => prog, getSyntacticDiagnostics: prog.getSyntacticDiagnostics, getSemanticDiagnostics: prog.getSemanticDiagnostics };
+  return { ts, builder, options: program.getCompilerOptions(), compiler: `typescript ${version}` };
 }
 
 class Sym {

@@ -306,6 +306,112 @@ func testTSHostFactsDiagnosticsAndEdits(t *testing.T, dir, _ string) {
 	}
 }
 
+// A pass's errors are the check's: a JSDoc link the check never resolves ({@link Long.compare},
+// an instance method named as a static one) is resolved by the pass to bind it, and the compiler
+// then records an error tsc does not report; asked after the walk, the file's errors carried it.
+// Asked cold (no check before) and after a check, the pass reports none, as the check does; the
+// native compiler's too.
+func TestTSHostFactsErrorsAreTheChecks(t *testing.T) {
+	forEachCompiler(t, testTSHostFactsErrorsAreTheChecks)
+}
+
+func testTSHostFactsErrorsAreTheChecks(t *testing.T, dir, _ string) {
+	write(t, dir, map[string]string{"src/long.ts": `export declare class Long {
+  compare(other: Long): number;
+  /** An alias of {@link Long.compare} */
+  comp(other: Long): number;
+}
+`})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := startTSHost(t, 512)
+	res, err := h.extract(ctx, dir, "src/long.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Diagnostics) != 0 {
+		t.Errorf("a cold pass: %+v, want none", res.Diagnostics)
+	}
+	if decodeFacts(t, res)["src/long.ts"] == nil {
+		t.Fatal("no facts for src/long.ts")
+	}
+	r, evs, err := h.check(ctx, dir, `{"op":"check"}`)
+	if err != nil || r.Status != "succeeded" || len(diagnosticsOf(evs)) != 0 {
+		t.Fatalf("the check: %+v %v %+v", r, err, diagnosticsOf(evs))
+	}
+
+	h = startTSHost(t, 512)
+	if r, _, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || r.Status != "succeeded" {
+		t.Fatalf("the check: %+v %v", r, err)
+	}
+	if res, err = h.extract(ctx, dir, "src/long.ts"); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Diagnostics) != 0 {
+		t.Errorf("a pass after the check: %+v, want none", res.Diagnostics)
+	}
+}
+
+// A pass after a check of an unchanged project reads the check's program (its checker has
+// resolved every type the pass asks for), and so does a check after a pass; an edit makes a new
+// one, which the next pass keeps again. The facts are the same either way. (TypeScript 6 only:
+// the native compiler checks as its own tsc, a process apart from the API session facts read.)
+func TestTSHostFactsKeepTheChecksProgram(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, factsFixture)
+	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js"}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := startTSHost(t, 512)
+	check := func(want int) {
+		t.Helper()
+		if r, _, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || r.Status != "succeeded" {
+			t.Fatalf("the check: %+v %v", r, err)
+		}
+		if checked, _, _ := h.lastChecked(); want >= 0 && checked != want {
+			t.Errorf("the check read %d files, want %d", checked, want)
+		}
+	}
+	n := 0
+	pass := func(want string) map[string]*graph.Fragment {
+		t.Helper()
+		res, err := h.extract(ctx, dir, files...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if got := h.programOf(n); got != want {
+			t.Errorf("pass %d read %s, want %s", n, got, want)
+		}
+		return decodeFacts(t, res)
+	}
+	check(-1)
+	first := pass("the last program")
+	check(0)
+	appendFile(t, filepath.Join(dir, "src", "use.ts"), "export const more = 1;\n")
+	pass("a new program")
+	again := pass("the last program")
+	if !slices.Equal(refsTo(again["src/use.ts"], symShapes+"total()."), refsTo(first["src/use.ts"], symShapes+"total().")) {
+		t.Error("the facts differ")
+	}
+}
+
+// programOf is the program the host's nth pass read, from its log line: "the last program" or
+// "a new program".
+func (h *tsHost) programOf(n int) string {
+	h.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if m := programLine.FindAllStringSubmatch(h.stderr.String(), -1); len(m) >= n {
+			return m[n-1][1]
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("the host logged no pass %d:\n%s", n, h.stderr.String())
+		}
+	}
+}
+
+var programLine = regexp.MustCompile(`extract \.: \d+ of \d+ files \(\d+ reused\), (the last program|a new program)`)
+
 // A member without a compiler or a project gets no exact facts and says so quietly; a native
 // TypeScript that exports no compiler API (neither 7.0's typescript/unstable/sync nor 7.1's
 // typescript/sync) says so in a warning.

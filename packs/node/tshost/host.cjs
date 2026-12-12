@@ -364,8 +364,9 @@ async function check(ctx, spec) {
 
 // program is the project at configPath as the compiler c sees it now: its parsed configuration
 // and a builder program made from the last one this host made for it (a check's or a pass's),
-// so what did not change is not parsed or checked again. parsed is undefined when the
-// configuration could not be read (configDiags say why).
+// so what did not change is not parsed or checked again, or that last one itself when nothing
+// changed (kept). parsed is undefined when the configuration could not be read (configDiags say
+// why).
 function program(c, cwd, configPath) {
   const ts = c.ts;
   const configDiags = [];
@@ -390,10 +391,39 @@ function program(c, cwd, configPath) {
   host.getCurrentDirectory = () => cwd;
   host.getSourceFile = (fileName, settings, onError) => c.sourceFile(bucket, fileName, settings, onError);
   host.createHash = hash;
-  const builder = ts.createSemanticDiagnosticsBuilderProgram(parsed.fileNames, parsed.options, host, proj.builder,
-    ts.getConfigFileParsingDiagnostics(parsed), parsed.projectReferences);
+  const configFileDiags = ts.getConfigFileParsingDiagnostics(parsed);
+  const old = proj.builder && proj.builder.getProgram();
+  const next = ts.createProgram({
+    rootNames: parsed.fileNames, options: parsed.options, host, oldProgram: old,
+    configFileParsingDiagnostics: configFileDiags, projectReferences: parsed.projectReferences,
+  });
+  // Nothing changed: the last program stays, with its checker and what it has checked (a pass
+  // after the build's check reads the types the check resolved, not a second checker's).
+  if (old && same(old, next, configFileDiags)) return { parsed, builder: proj.builder, warm, kept: true, configDiags };
+  const builder = ts.createSemanticDiagnosticsBuilderProgram(next, host, proj.builder, configFileDiags);
   proj.builder = builder;
-  return { parsed, builder, warm, configDiags };
+  return { parsed, builder, warm, kept: false, configDiags };
+}
+
+// same is whether the program next is the program old again: the same root names, options and
+// references, and the same source files (the host's cache hands back a file's source file while
+// it is unchanged, so an edit, a new file or a changed resolution gives a different list).
+function same(old, next, configFileDiags) {
+  if (configFileDiags.length > 0 || old.getConfigFileParsingDiagnostics().length > 0) return false;
+  const a = old.getSourceFiles();
+  const b = next.getSourceFiles();
+  if (a.length !== b.length || a.some((sf, i) => sf !== b[i])) return false;
+  const ra = old.getRootFileNames();
+  const rb = next.getRootFileNames();
+  if (ra.length !== rb.length || ra.some((f, i) => f !== rb[i])) return false;
+  return optionsText(old.getCompilerOptions()) === optionsText(next.getCompilerOptions()) &&
+    JSON.stringify(old.getProjectReferences() || []) === JSON.stringify(next.getProjectReferences() || []);
+}
+
+// optionsText is compiler options as text, less the parsed configuration file they carry (a new
+// object on every parse; its text is what the options already say).
+function optionsText(o) {
+  return JSON.stringify(Object.keys(o).filter((k) => k !== 'configFile').sort().map((k) => [k, o[k]]));
 }
 
 async function checkApi(ctx, spec, c) {
@@ -516,8 +546,9 @@ async function answerExtract(id, p) {
     replyError(id, CANCELLED, 'cancelled');
     return;
   }
-  log(`extract ${p.member}: ${(res.fragments || []).length} of ${(p.files || []).length} files (${res.reused || 0} reused), ${Date.now() - began} ms`);
+  log(`extract ${p.member}: ${(res.fragments || []).length} of ${(p.files || []).length} files (${res.reused || 0} reused), ${res.kept ? 'the last program' : 'a new program'}, ${Date.now() - began} ms`);
   delete res.reused;
+  delete res.kept;
   reply(id, res);
   // Let a cancel, a report or a trim in before the next request.
   await new Promise((r) => setImmediate(r));
@@ -540,14 +571,16 @@ async function extract(id, p) {
   }
   if (!configPath) return note('info', `${p.member} has no tsconfig.json or jsconfig.json: its facts stay syntactic`);
   if (c instanceof NativeCompiler) return extractNative(id, p, c, cwd, configPath);
-  const { parsed, builder, configDiags } = program(c, cwd, configPath);
+  const { parsed, builder, kept, configDiags } = program(c, cwd, configPath);
   if (!parsed) {
     const ds = configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
     return note('warning', `${rel(cwd, configPath)} could not be read, so the facts of ${p.member} stay syntactic: ${ds.join('; ')}`);
   }
   const proj = projects.get(configPath);
   proj.facts = proj.facts || {};
-  return facts(c.ts, c.version, builder.getProgram(), parsed.options, 0, p, () => cancelled.has(id), proj.facts);
+  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts);
+  if (res) res.kept = kept;
+  return res;
 }
 
 // extractNative answers a pass from the native compiler's API: a snapshot of the project that
@@ -565,7 +598,7 @@ async function extractNative(id, p, c, cwd, configPath) {
   }
   proj.facts = proj.facts || {};
   const v = native.view(mods, c.version, got.proj);
-  return facts(v.ts, c.version, v.program, v.options, got.epoch, p, () => cancelled.has(id), proj.facts);
+  return facts(v.ts, c.version, v.builder, v.options, got.epoch, p, () => cancelled.has(id), proj.facts);
 }
 
 // checkCli runs the native tsc for one check and reads its errors.
