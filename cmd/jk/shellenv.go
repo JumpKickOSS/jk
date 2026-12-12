@@ -82,10 +82,13 @@ func syntaxFor(shell string) (shellSyntax, bool) {
 		fq := func(v string) string { return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'" }
 		return shellSyntax{func(k, v string) string {
 			if k == "PATH" {
+				if v == "" {
+					return "set -gx PATH"
+				}
 				return "set -gx PATH " + strings.Join(mapStrings(strings.Split(v, ":"), fq), " ")
 			}
 			return "set -gx " + k + " " + fq(v)
-		}, func(k string) string { return "set -e " + k }, ":"}, true
+		}, func(k string) string { return "set -eg " + k }, ":"}, true
 	case "pwsh", "powershell":
 		pq := func(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 		sep := ":"
@@ -209,19 +212,25 @@ func (c *client) cmdActivate(_ context.Context, inv *args.Invocation) int {
 	var script string
 	switch shell {
 	case "bash":
-		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH=` + q(bin) + `:"$PATH" ;; esac
+		script = `case ":${PATH:-}:" in *` + q(":"+bin+":") + `*) ;; *) export PATH=` + q(bin) + `"${PATH:+:$PATH}" ;; esac
 _jk_hook() { local s=$?; eval "$(` + q(exe) + ` hook-env -s bash 2>/dev/null)"; return $s; }
-case ";${PROMPT_COMMAND:-};" in *";_jk_hook;"*) ;; *) PROMPT_COMMAND="_jk_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac
+if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+  _jk_has=0; for _jk_p in ${PROMPT_COMMAND[@]+"${PROMPT_COMMAND[@]}"}; do [ "$_jk_p" = "_jk_hook" ] && _jk_has=1; done
+  [ "$_jk_has" = 0 ] && PROMPT_COMMAND=(_jk_hook ${PROMPT_COMMAND[@]+"${PROMPT_COMMAND[@]}"})
+  unset _jk_has _jk_p
+else
+  case ";${PROMPT_COMMAND:-};" in *";_jk_hook;"*) ;; *) PROMPT_COMMAND="_jk_hook${PROMPT_COMMAND:+;${PROMPT_COMMAND#;}}" ;; esac
+fi
 _jk_hook`
 	case "zsh":
-		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH=` + q(bin) + `:"$PATH" ;; esac
-_jk_hook() { eval "$(` + q(exe) + ` hook-env -s zsh 2>/dev/null)"; }
+		script = `case ":${PATH:-}:" in *` + q(":"+bin+":") + `*) ;; *) export PATH=` + q(bin) + `"${PATH:+:$PATH}" ;; esac
+_jk_hook() { local s=$?; eval "$(` + q(exe) + ` hook-env -s zsh 2>/dev/null)"; return $s; }
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _jk_hook
 add-zsh-hook chpwd _jk_hook
 _jk_hook`
 	case "fish":
-		script = `contains ` + fq(bin) + ` $PATH; or set -gx PATH ` + fq(bin) + ` $PATH
+		script = `contains -- ` + fq(bin) + ` $PATH; or set -gx PATH ` + fq(bin) + ` $PATH
 function _jk_hook --on-event fish_prompt --on-variable PWD
     ` + fq(exe) + ` hook-env -s fish 2>/dev/null | source
 end
@@ -243,7 +252,7 @@ _jk_hook`
 
 func (c *client) cmdDeactivate(_ context.Context, _ *args.Invocation) int {
 	fmt.Fprintln(c.stdout, "Remove the `jk activate` line from your shell's startup file, then start a new shell.\n"+
-		"In this shell, `eval \"$(jk hook-env --clear -s <shell>)\"` (PowerShell: `jk hook-env --clear -s pwsh | Out-String | Invoke-Expression`) undoes what the hook set.")
+		"In this shell, `eval \"$(jk hook-env --clear -s <shell>)\"` (fish: `jk hook-env --clear -s fish | source`; PowerShell: `jk hook-env --clear -s pwsh | Out-String | Invoke-Expression`) undoes what the hook set.")
 	return tui.ExitOK
 }
 

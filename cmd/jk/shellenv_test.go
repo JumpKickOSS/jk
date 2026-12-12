@@ -75,6 +75,98 @@ func TestHookLinesPowerShell(t *testing.T) {
 	}
 }
 
+func TestHookLinesFish(t *testing.T) {
+	syn, ok := syntaxFor("fish")
+	if !ok {
+		t.Fatal("syntaxFor(fish) = false")
+	}
+	env := map[string]string{"PATH": "/usr/bin:/bin", "JAVA_HOME": "/old/jdk"}
+	want := &protocol.ToolchainEnv{
+		Path:  []string{`/opt/O'Brien\jdk/bin`},
+		Set:   map[string]string{"JAVA_HOME": `/opt/O'Brien\jdk`},
+		Unset: []string{"JDK_JAVA_OPTIONS"},
+	}
+	got := strings.Join(hookLines(syn, envDiff{}, want, "k1", func(k string) string { return env[k] }), "\n")
+	for _, sub := range []string{
+		`set -gx JAVA_HOME '/opt/O\'Brien\\jdk'`,
+		`set -eg JDK_JAVA_OPTIONS`,
+		`set -gx PATH '/opt/O\'Brien\\jdk/bin' '/usr/bin' '/bin'`,
+	} {
+		if !strings.Contains(got, sub) {
+			t.Errorf("missing %q in:\n%s", sub, got)
+		}
+	}
+	// Leaving when PATH would otherwise be empty must not emit `set -gx PATH ''` (which adds `.`).
+	cleared := strings.Join(hookLines(syn, envDiff{Path: []string{"/jdk/bin"}, Key: "k1"}, nil, "", func(k string) string {
+		if k == "PATH" {
+			return "/jdk/bin"
+		}
+		return ""
+	}), "\n")
+	if !strings.Contains(cleared, "set -gx PATH\n") || strings.Contains(cleared, "set -gx PATH ''") {
+		t.Errorf("empty fish PATH:\n%s", cleared)
+	}
+	if !strings.Contains(cleared, "set -eg "+diffVar) {
+		t.Errorf("expected global-only erase for %s:\n%s", diffVar, cleared)
+	}
+}
+
+func TestActivateUnixScripts(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "O'Brien $x")
+	bin := filepath.Join(home, "bin")
+	q := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
+	fq := func(v string) string { return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'" }
+
+	for _, sh := range []string{"bash", "zsh"} {
+		t.Run(sh, func(t *testing.T) {
+			h := newHarness(t, nil)
+			h.c.homeDir = home
+			if code := h.run("activate", sh); code != 0 {
+				t.Fatalf("activate %s exit %d: %s", sh, code, h.err.String())
+			}
+			got := h.out.String()
+			for _, sub := range []string{
+				`case ":${PATH:-}:" in *` + q(":"+bin+":") + `*) ;; *) export PATH=` + q(bin) + `"${PATH:+:$PATH}" ;; esac`,
+				`local s=$?`,
+				`return $s`,
+			} {
+				if !strings.Contains(got, sub) {
+					t.Errorf("%s: missing %q in:\n%s", sh, sub, got)
+				}
+			}
+		})
+	}
+
+	t.Run("bash PROMPT_COMMAND array and scalar", func(t *testing.T) {
+		h := newHarness(t, nil)
+		if code := h.run("activate", "bash"); code != 0 {
+			t.Fatalf("activate bash exit %d: %s", code, h.err.String())
+		}
+		got := h.out.String()
+		for _, sub := range []string{
+			`declare -p PROMPT_COMMAND`,
+			`PROMPT_COMMAND=(_jk_hook`,
+			`${PROMPT_COMMAND#;}`,
+		} {
+			if !strings.Contains(got, sub) {
+				t.Errorf("bash: missing %q in:\n%s", sub, got)
+			}
+		}
+	})
+
+	t.Run("fish", func(t *testing.T) {
+		h := newHarness(t, nil)
+		h.c.homeDir = home
+		if code := h.run("activate", "fish"); code != 0 {
+			t.Fatalf("activate fish exit %d: %s", code, h.err.String())
+		}
+		got := h.out.String()
+		if !strings.Contains(got, `contains -- `+fq(bin)+` $PATH`) {
+			t.Errorf("fish: missing quoted `contains --` in:\n%s", got)
+		}
+	})
+}
+
 func TestActivateShells(t *testing.T) {
 	t.Run("pwsh and powershell match", func(t *testing.T) {
 		home := filepath.Join(t.TempDir(), "O'Brien")
@@ -288,4 +380,211 @@ $null = prompt
 			}
 		})
 	}
+}
+
+// TestActivateUnixExec executes the activation scripts emitted for bash, zsh and fish in every
+// installed Unix shell (skipped on Windows, where system32/bash.exe is WSL).
+func TestActivateUnixExec(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell execution test skipped on Windows")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
+	fq := func(v string) string { return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'" }
+
+	t.Run("bash", func(t *testing.T) {
+		bash, err := exec.LookPath("bash")
+		if err != nil {
+			t.Skip("bash not installed")
+		}
+		base := filepath.Join(t.TempDir(), "O'Brien $x")
+		if err := os.MkdirAll(filepath.Join(base, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fake := filepath.Join(base, "fake-jk")
+		fakeBody := "#!/bin/sh\n" +
+			"case \"${JK_TEST_MODE:-}\" in\n" +
+			"  set) echo \"export JK_TEST_VAR='from-hook'\" ;;\n" +
+			"  clear) echo \"unset JK_TEST_VAR\" ;;\n" +
+			"esac\n"
+		if err := os.WriteFile(fake, []byte(fakeBody), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarness(t, nil)
+		h.c.homeDir = base
+		if code := h.run("activate", "bash"); code != 0 {
+			t.Fatalf("activate bash exit %d: %s", code, h.err.String())
+		}
+		act := strings.ReplaceAll(h.out.String(), q(exe), q(fake))
+		actFile := filepath.Join(base, "activate.sh")
+		if err := os.WriteFile(actFile, []byte(act), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		driver := `set -u
+export JK_TEST_MODE=set
+# Empty PATH must not gain a trailing colon.
+PATH=""
+. ` + q(actFile) + `
+echo "empty_path=$PATH"
+echo "after_activate=$JK_TEST_VAR"
+
+# Leading semicolon in scalar PROMPT_COMMAND must not produce ;;.
+PROMPT_COMMAND=";other_cmd"
+. ` + q(actFile) + `
+echo "scalar_pc=$PROMPT_COMMAND"
+# Re-sourcing must not duplicate.
+. ` + q(actFile) + `
+echo "scalar_pc2=$PROMPT_COMMAND"
+
+# Array PROMPT_COMMAND must prepend without clobbering or duplicating, even with custom IFS.
+PROMPT_COMMAND=(first_cmd second_cmd)
+IFS=:
+. ` + q(actFile) + `
+. ` + q(actFile) + `
+IFS=$' \t\n'
+echo "array_pc=${PROMPT_COMMAND[*]}"
+
+# $? must survive _jk_hook.
+export JK_TEST_MODE=empty
+(exit 42); _jk_hook; echo "status=$?"
+
+export JK_TEST_MODE=clear
+_jk_hook
+echo "after_clear=${JK_TEST_VAR:-none}"
+`
+		out, err := exec.Command(bash, "--noprofile", "--norc", "-c", driver).CombinedOutput()
+		if err != nil {
+			t.Fatalf("bash failed: %v\noutput:\n%s\nscript:\n%s", err, out, act)
+		}
+		got := string(out)
+		for _, want := range []string{
+			"empty_path=" + filepath.Join(base, "bin") + "\n",
+			"after_activate=from-hook\n",
+			"scalar_pc=_jk_hook;other_cmd\n",
+			"scalar_pc2=_jk_hook;other_cmd\n",
+			"array_pc=_jk_hook first_cmd second_cmd\n",
+			"status=42\n",
+			"after_clear=none\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("bash: missing %q in output:\n%s", want, got)
+			}
+		}
+	})
+
+	t.Run("zsh", func(t *testing.T) {
+		zsh, err := exec.LookPath("zsh")
+		if err != nil {
+			t.Skip("zsh not installed")
+		}
+		base := filepath.Join(t.TempDir(), "O'Brien $x")
+		if err := os.MkdirAll(filepath.Join(base, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fake := filepath.Join(base, "fake-jk")
+		fakeBody := "#!/bin/sh\n" +
+			"case \"${JK_TEST_MODE:-}\" in\n" +
+			"  set) echo \"export JK_TEST_VAR='from-hook'\" ;;\n" +
+			"  clear) echo \"unset JK_TEST_VAR\" ;;\n" +
+			"esac\n"
+		if err := os.WriteFile(fake, []byte(fakeBody), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarness(t, nil)
+		h.c.homeDir = base
+		if code := h.run("activate", "zsh"); code != 0 {
+			t.Fatalf("activate zsh exit %d: %s", code, h.err.String())
+		}
+		act := strings.ReplaceAll(h.out.String(), q(exe), q(fake))
+		actFile := filepath.Join(base, "activate.zsh")
+		if err := os.WriteFile(actFile, []byte(act), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		driver := `setopt nounset
+export JK_TEST_MODE=set
+PATH=""
+source ` + q(actFile) + `
+echo "empty_path=$PATH"
+echo "after_activate=$JK_TEST_VAR"
+source ` + q(actFile) + `
+export JK_TEST_MODE=empty
+(exit 42); _jk_hook; echo "status=$?"
+export JK_TEST_MODE=clear
+_jk_hook
+echo "after_clear=${JK_TEST_VAR:-none}"
+`
+		out, err := exec.Command(zsh, "-f", "-c", driver).CombinedOutput()
+		if err != nil {
+			t.Fatalf("zsh failed: %v\noutput:\n%s\nscript:\n%s", err, out, act)
+		}
+		got := string(out)
+		for _, want := range []string{
+			"empty_path=" + filepath.Join(base, "bin") + "\n",
+			"after_activate=from-hook\n",
+			"status=42\n",
+			"after_clear=none\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("zsh: missing %q in output:\n%s", want, got)
+			}
+		}
+	})
+
+	t.Run("fish", func(t *testing.T) {
+		fish, err := exec.LookPath("fish")
+		if err != nil {
+			t.Skip("fish not installed")
+		}
+		base := filepath.Join(t.TempDir(), "O'Brien")
+		if err := os.MkdirAll(filepath.Join(base, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fake := filepath.Join(base, "fake-jk")
+		fakeBody := "#!/bin/sh\n" +
+			"case \"${JK_TEST_MODE:-}\" in\n" +
+			"  set) echo \"set -gx JK_TEST_VAR 'from-hook'\" ;;\n" +
+			"  clear) echo \"set -eg JK_TEST_VAR\" ;;\n" +
+			"esac\n"
+		if err := os.WriteFile(fake, []byte(fakeBody), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarness(t, nil)
+		h.c.homeDir = base
+		if code := h.run("activate", "fish"); code != 0 {
+			t.Fatalf("activate fish exit %d: %s", code, h.err.String())
+		}
+		act := strings.ReplaceAll(h.out.String(), fq(exe), fq(fake))
+		actFile := filepath.Join(base, "activate.fish")
+		if err := os.WriteFile(actFile, []byte(act), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		driver := `set -gx JK_TEST_MODE set
+source ` + fq(actFile) + `
+echo "after_activate=$JK_TEST_VAR"
+set -gx JK_TEST_MODE empty
+_jk_hook
+source ` + fq(actFile) + `
+set -gx JK_TEST_MODE clear
+_jk_hook
+if set -q JK_TEST_VAR; echo "after_clear=$JK_TEST_VAR"; else; echo "after_clear=none"; end
+`
+		cmd := exec.Command(fish, "--no-config", "-c", driver)
+		cmd.Env = append(os.Environ(), "HOME="+base, "XDG_CONFIG_HOME="+filepath.Join(base, "cfg"))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("fish failed: %v\noutput:\n%s\nscript:\n%s", err, out, act)
+		}
+		got := string(out)
+		for _, want := range []string{
+			"after_activate=from-hook\n",
+			"after_clear=none\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("fish: missing %q in output:\n%s", want, got)
+			}
+		}
+	})
 }
