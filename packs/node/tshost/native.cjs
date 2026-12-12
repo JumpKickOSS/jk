@@ -149,11 +149,18 @@ class Session {
     }
     let st = this.projects.get(configPath);
     let changes;
-    const kept = !!st;
     const around = stamps(AROUND.map((f) => path.join(cwd, f)));
+    let fresh = !st;
     if (!st || st.around !== around) {
-      changes = st ? { invalidateAll: true } : undefined;
-      st = { own: new Map(), around, epoch: st ? st.epoch + 1 : 0 };
+      // A changed configuration or tree: a new process reads the project afresh (7.0.2, told to
+      // invalidate everything, kept the compiler options it had read).
+      const epoch = st ? st.epoch + 1 : 0;
+      if (st) {
+        this.close();
+        this.open(cwd);
+        fresh = true;
+      }
+      st = { own: new Map(), around, epoch };
       this.projects.set(configPath, st);
     } else {
       const changed = [];
@@ -179,6 +186,7 @@ class Session {
         st = { own: new Map(), around, epoch };
         this.projects.set(configPath, st);
         changes = undefined;
+        fresh = true;
       }
     }
     const params = { openProjects: [configPath] };
@@ -192,7 +200,7 @@ class Session {
       const s = stamp(f);
       if (s !== null) st.own.set(path.resolve(f), s);
     }
-    return { proj, epoch: st.epoch, kept: kept && !changes };
+    return { proj, epoch: st.epoch, kept: !fresh && !changes };
   }
 }
 
