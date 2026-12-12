@@ -103,3 +103,5 @@ merge suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
 merge suites packs/java TestTestsRunOnTheirOwnLine
+batch longtmp cmd/jk TestActivatePowerShellExec
+batch longtmp cmd/jk TestActivateUnixExec/fish
