@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Store layout names.
@@ -257,7 +258,8 @@ func (st *store) place(tree, kind, id string) error {
 }
 
 // remove takes an install out of its name in one rename, then deletes it, so a half-deleted tree
-// never reads as an install.
+// never reads as an install. A tool still running from it holds its files: on Windows the rename
+// waits that out for a moment, then names the holder.
 func (st *store) remove(kind, id string) error {
 	dir, err := st.mkdir(trashDir)
 	if err != nil {
@@ -265,7 +267,7 @@ func (st *store) remove(kind, id string) error {
 	}
 	src := st.dir(kind, id)
 	dst := filepath.Join(dir, kind+"-"+id+"-"+randomTag())
-	if err := os.Rename(src, dst); err != nil {
+	if err := osfile.MoveAside(src, dst, osfile.HeldWait); err != nil {
 		return err
 	}
 	_ = os.Remove(st.usedPath(kind, id))
