@@ -427,7 +427,10 @@ function program(c, cwd, configPath) {
     getCurrentDirectory: () => cwd,
     onUnRecoverableConfigFileDiagnostic: (d) => configDiags.push(d),
   };
-  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true }, parseHost);
+  // The host emits nothing, so options that only shape what an emit leaves out are dropped:
+  // with them the declaration signatures by which the builder and the pass tell a change of shape
+  // would miss an @internal declaration's type, or the documentation a member inherits.
+  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true, stripInternal: false, removeComments: false }, parseHost);
   if (!parsed) return { configDiags };
   let proj = projects.get(configPath);
   if (!proj || proj.compiler !== c) {
@@ -490,13 +493,12 @@ function noteShapes(ts, proj, old, next, host) {
 }
 
 // dtsOf is the facts pass's view of the declaration signatures (facts.cjs, dts): undefined when
-// the compiler has none, or when the options leave out of a declaration file what another file's
-// facts read (its comments, the documentation a member inherits; its @internal declarations).
-function dtsOf(ts, proj, builder, options) {
+// the compiler has none.
+function dtsOf(ts, proj, builder) {
   const bs = ts.BuilderState;
   const shapes = proj.shapes || new Map();
   proj.shapes = new Map();
-  if (!bs || typeof bs.computeDtsSignature !== 'function' || !proj.host || options.removeComments || options.stripInternal) return undefined;
+  if (!bs || typeof bs.computeDtsSignature !== 'function' || !proj.host) return undefined;
   return {
     before: shapes,
     now: (sf) => {
@@ -694,7 +696,7 @@ async function extract(id, p) {
   // affected file is passed over here (its errors are computed when asked, by this pass or the
   // next check), so a pass with no check before it reads no errors an edit made stale.
   while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
-  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder, parsed.options));
+  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder));
   if (res) res.kept = kept;
   return res;
 }

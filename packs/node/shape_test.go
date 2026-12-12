@@ -284,3 +284,74 @@ func diagnosticTexts(ds []protocol.Diagnostic) []string {
 	slices.Sort(out)
 	return out
 }
+
+// Options that leave out of a declaration file something another file reads do not hide a change
+// of it from the check or the pass: with stripInternal an @internal declaration's type, with
+// removeComments the documentation a member inherits (the host emits nothing, so it drops both).
+// A body edit under an inferred return type still walks that file alone. (TypeScript 6: the
+// native compiler's shape is the text's.)
+func TestTSHostShapeCutoffDeclarationOptions(t *testing.T) {
+	for _, c := range []struct {
+		name, option, file, old, new, reader, want string
+	}{
+		{"stripInternal", `"stripInternal":true`, "src/i.ts", "hidden(x: number)", "hidden(x: string)", "src/iu.ts", "Argument of type"},
+		{"removeComments", `"removeComments":true`, "src/i.ts", "Measured once.", "Measured twice.", "src/iu.ts", "Measured twice."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := tsProject(t, 1, false)
+			write(t, dir, map[string]string{
+				"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","types":[],` + c.option + `},"include":["src"]}`,
+				"src/i.ts":      "/** @internal */\nexport function hidden(x: number): number {\n  return x;\n}\n\nexport class Base {\n  /** Measured once. */\n  size(): number {\n    return 1;\n  }\n}\n",
+				"src/iu.ts":     "import { hidden, Base } from \"./i.js\";\n\nexport const h = hidden(1);\n\nexport class Derived extends Base {\n  size(): number {\n    return 2;\n  }\n}\n",
+				"src/o.ts":      "export function inferred(x: number) {\n  return x + 1;\n}\n",
+				"src/ou.ts":     "import { inferred } from \"./o.js\";\n\nexport const o = inferred(1);\n",
+			})
+			files := []string{"src/i.ts", "src/iu.ts", "src/o.ts", "src/ou.ts"}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			h := startTSHost(t, 512)
+			passes := 0
+			pass := func() (protocol.ExtractResult, int) {
+				t.Helper()
+				res, err := h.extract(ctx, dir, files...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				passes++
+				reused, answered := h.reusedLast(passes)
+				return res, answered - reused
+			}
+			pass()
+			write(t, dir, replaceIn(t, dir, "src/o.ts", "return x + 1;", "void 0;\n  return x + 1;"))
+			if _, walked := pass(); walked != 1 {
+				t.Errorf("a body edit under an inferred return type walked %d files, want 1", walked)
+			}
+			check := func() []string {
+				t.Helper()
+				_, evs, err := h.check(ctx, dir, `{"op":"check"}`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return diagnosticTexts(diagnosticsOf(evs))
+			}
+			write(t, dir, replaceIn(t, dir, c.file, c.old, c.new))
+			warmChecked := check()
+			warm, _ := pass()
+			var r protocol.WorkerReport
+			if err := h.conn.Call(ctx, "worker/trim", protocol.TrimParams{MemoryWanted: true}, &r); err != nil {
+				t.Fatal(err)
+			}
+			if coldChecked := check(); !slices.Equal(warmChecked, coldChecked) {
+				t.Errorf("the check after the edit reports\n%v\na cold one\n%v", warmChecked, coldChecked)
+			}
+			fresh, _ := pass()
+			w, f := canonicalFacts(t, warm), canonicalFacts(t, fresh)
+			if w[c.reader] != f[c.reader] || !slices.Equal(diagnosticTexts(warm.Diagnostics), diagnosticTexts(fresh.Diagnostics)) {
+				t.Errorf("%s after the edit\n%s\n%v\nread afresh\n%s\n%v", c.reader, w[c.reader], warm.Diagnostics, f[c.reader], fresh.Diagnostics)
+			}
+			if !strings.Contains(f[c.reader], c.want) && !slices.ContainsFunc(fresh.Diagnostics, func(d protocol.Diagnostic) bool { return strings.Contains(d.Message, c.want) }) {
+				t.Errorf("%s read afresh has no %q: the edit changes nothing there", c.reader, c.want)
+			}
+		})
+	}
+}
