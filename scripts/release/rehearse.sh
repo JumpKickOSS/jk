@@ -111,6 +111,17 @@ refused() { # WHAT PATTERN -- command…: must fail and print PATTERN
   ok "$what refused: $(grep -m1 -- "$pat" <<<"$out" | cut -c1-240)"
 }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
+jkx_is_jk() { # HOME WHY: jkx beside jk in HOME/bin is jk (a link, else a copy), and runs as jk tool run
+  local h=$1 x=jkx j=jk
+  [ -e "$h/bin/jk.exe" ] && { x=jkx.exe; j=jk.exe; }
+  [ -e "$h/bin/$x" ] || fail "$2: no $x beside $j in $h/bin"
+  { [ "$h/bin/$x" -ef "$h/bin/$j" ] || cmp -s "$h/bin/$x" "$h/bin/$j"; } || fail "$2: $h/bin/$x is not $h/bin/$j"
+  if [ "$x" = jkx ]; then
+    [ "$(HOME="$h-user" JK_HOME="$h" "$h/bin/jkx" --help 2>&1)" = "$(HOME="$h-user" JK_HOME="$h" "$h/bin/jk" tool run --help 2>&1)" ] ||
+      fail "$2: jkx --help is not jk tool run --help"
+  fi
+  ok "$2: $x is $j"
+}
 assemble() { # DIR: the Java pack assembled in the checkout DIR with the pack's build home
   [ -n "${JK_PACK_BUILD_HOME:-}" ] || fail "assembling the Java pack in $1 needs JK_PACK_BUILD_HOME (a directory under /var/tmp)"
   local t0; t0=$(date +%s)
@@ -295,6 +306,7 @@ for h in "$A" "$A0"; do
 done
 ok "homes A and A0 run jk $P"
 cmp -s "$A/bin/jk" <(tar -xzOf "$R/$P/jk-$P-linux-amd64.tar.gz" bin/jk) || fail "home A's jk is not the $P archive's"
+prev_jkx=0; [ -e "$A/bin/jkx" ] && prev_jkx=1 # whether $P's installer, and so its update, links jkx
 run() { env HOME="$S/homes/a-user" JK_HOME="$A" JAVA_HOME="$JAVA_HOME" "${PREV_ENV[@]}" "$A/bin/jk" "$@"; }
 
 step "the plugin SDK staged for the Maven repository (jk-dist sdk; a snapshot build allowed: no tag here)"
@@ -395,6 +407,7 @@ B=$S/homes/b; mkdir -p "$S/homes/b-user"
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/b-user JK_HOME=$B sh
 jkb() { HOME=$S/homes/b-user JK_HOME=$B JAVA_HOME=$JAVA_HOME "$B/bin/jk" "$@"; }
 [ "$(jkb --version)" = "jk $V" ] && ok "home B runs jk $V"
+jkx_is_jk "$B" "install.sh"
 for f in packs/java/pack.json packs/java/describe.json packs/java/payload.json; do
   [ -e "$B/$f" ] || fail "home B has no $f"
 done
@@ -461,9 +474,11 @@ C=$S/homes/c; D=$S/homes/d
 HOME=$S/homes/c-user JK_HOME=$C JK_INSTALL_WITH=java pwsh -NoProfile -NonInteractive -File "$S/www/install.ps1"
 [ "$(JK_HOME=$C "$C/bin/jk" --version)" = "jk $V" ] && ok "home C runs jk $V"
 [ -f "$C/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "home C has the Java pack, installed with jk (JK_INSTALL_WITH=java)"
+jkx_is_jk "$C" "install.ps1"
 HOME=$S/homes/d-user JK_HOME=$D JK_INSTALL_PLATFORM=windows/amd64 pwsh -NoProfile -NonInteractive -File "$S/www/install.ps1"
 [ -e "$D/bin/jk.exe" ] || fail "home D has no jk.exe"
 tail -c 16 "$D/bin/jk.exe" | grep -q FAKE-PKCS7-BLOB && ok "home D's jk.exe is the swapped (signed) one"
+jkx_is_jk "$D" "install.ps1 (windows/amd64)"
 E=$S/homes/e
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/e-user JK_HOME=$E sh -s -- --with-java
 [ -f "$E/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "install.sh --with-java installed the Java pack"
@@ -484,14 +499,21 @@ run self update 2>&1 | tee "$S/work/update.log"
 grep -Eq "Updated jk $P (→|->) $V" "$S/work/update.log" || fail "the update did not say Updated jk $P → $V"
 [ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the update"
 ok "home A updated to $V"
+if [ "$prev_jkx" = 1 ]; then
+  jkx_is_jk "$A" "jk self update $P to $V"
+else
+  ok "jkx: $P's install.sh made none, and $P's jk self update links none (the next update or rollback does)"
+fi
 java_project "updated from $P"
 run self status
 run self rollback
 [ "$(run --version)" = "jk $P" ] || fail "home A did not roll back to $P"
 ok "home A rolled back to $P"
+jkx_is_jk "$A" "jk self rollback to $P"
 run self update
 [ "$(run --version)" = "jk $V" ] || fail "home A not on $V again"
 ok "home A on $V again"
+jkx_is_jk "$A" "jk self update to $V again"
 env HOME="$A0-user" JK_HOME="$A0" "${PREV_ENV[@]}" "$A0/bin/jk" self update
 [ "$(JK_HOME=$A0 "$A0/bin/jk" --version)" = "jk $V" ] || fail "home A0 did not update to $V"
 [ -e "$A0/pack-payloads" ] && fail "the update fetched a pack home A0 never used"
@@ -507,6 +529,7 @@ rm -rf "$A" "$S/homes/a-user"
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/a-user JK_HOME=$A sh
 [ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the installer"
 ok "home A deleted and installed again: jk $V"
+jkx_is_jk "$A" "install.sh again"
 java_project "installed again"
 
 step "$V's own update and rollback: $P's SHA256SUMS re-signed in SSH form with the throwaway key"
@@ -516,11 +539,13 @@ raw_sig "$R/$P/SHA256SUMS.sig" && fail "$P's SHA256SUMS.sig is still raw"
 run self update "$P" 2>&1 | tee "$S/work/update.log"
 grep -Eq "Updated jk $V (→|->) $P" "$S/work/update.log" || fail "the update did not say Updated jk $V → $P"
 [ "$(run --version)" = "jk $P" ] || fail "home A does not run jk $P after jk self update $P"
+jkx_is_jk "$A" "$V's jk self update to $P"
 cmp -s "$A/bin/jk" <(tar -xzOf "$R/$P/jk-$P-linux-amd64.tar.gz" bin/jk) || fail "home A's jk is not the $P archive's"
 ok "$V fetched, verified (SSH signature) and swapped in $P's published binary"
 run self status
 run self rollback
 [ "$(run --version)" = "jk $V" ] || fail "$P's jk self rollback did not return home A to $V"
+jkx_is_jk "$A" "$P's jk self rollback to $V"
 ok "$P's jk self rollback returned home A to $V"
 (cd "$S/work/updapp" && run build) >"$S/work/after-rollback.log" 2>&1 || { tail -30 "$S/work/after-rollback.log"; fail "jk $V did not build its project after the rollback"; }
 ok "jk $V built its project after the rollback"
