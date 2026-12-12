@@ -515,11 +515,8 @@ func sortedIDs(m []string) []string {
 
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
-// activation is the environment the project's toolchains give a shell: for each toolchain
-// request of its members (the member holding dir first), the install the toolchain service
-// selects without downloading (the lock's pin for the member honoured), activated under its
-// kind's descriptor (including feature and supplemental activations). Also writes the workspace's
-// cached activation file under <home>/activation/ so future prompts need not dial the daemon.
+// activation is the environment the project's toolchains give a shell (computeAndCacheActivation),
+// cached under <home>/activation/ for the prompts that follow.
 func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.ToolchainEnv, []string, error) {
 	e, loc, err := p.workspace(dir)
 	if err != nil {
@@ -532,6 +529,8 @@ func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.Toolch
 	if l, err := readLockCached(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
 		pins = l.Toolchains
 	}
-	env, notes := computeAndCacheActivation(ctx, p.cfg.Home, p.tools, w, dir, pins, jobHints(ctx))
+	in := activationInput{home: p.cfg.Home, tools: p.tools, pins: pins, hints: jobHints(ctx),
+		climb: workspace.ClimbNames(p.claims)}
+	env, notes := computeAndCacheActivation(ctx, in, w, dir)
 	return env, notes, nil
 }

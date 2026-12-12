@@ -22,20 +22,25 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// ActivationCache is the per-workspace cached shell activation written under
-// <home>/activation/<ws-key>.json. The daemon updates it when computing activation and bumps the
-// epoch when toolchains are installed or uninstalled; jk hook-env reads it directly on every
-// prompt without talking to the daemon while its stamps, epoch and referenced homes remain valid.
+// ActivationCache is a workspace's shell activation, kept in <home>/activation/<root key>.json for
+// jk hook-env to answer a prompt without a daemon or the packs' descriptors. It answers while
+// the epoch (bumped when jk installs or removes a toolchain), the manifests and lock, the marker
+// files on the way up from the directory asked about, and every toolchain home it names are as
+// they were.
 type ActivationCache struct {
-	Root    string                     `json:"root"`
-	Epoch   int64                      `json:"epoch"`
-	Stamps  []ActivationStamp          `json:"stamps,omitempty"`
+	Root   string            `json:"root"`
+	Epoch  int64             `json:"epoch"`
+	Stamps []ActivationStamp `json:"stamps,omitempty"`
+	// Climb is the names a workspace's search looks for in each directory (workspace.ClimbNames).
+	Climb []string `json:"climb,omitempty"`
+	// Seen is every file of those names found above a directory this workspace answered for:
+	// a directory with a file of them that is not here may be a workspace of its own.
+	Seen    []ActivationStamp          `json:"seen,omitempty"`
 	Default ActivationEntry            `json:"default"`
 	Members map[string]ActivationEntry `json:"members,omitempty"`
 }
 
-// ActivationStamp records one manifest, lock or native claim file whose change invalidates the
-// cached activation.
+// ActivationStamp is a file's or directory's size and modification time, or its absence.
 type ActivationStamp struct {
 	Path    string `json:"path"`
 	Missing bool   `json:"missing,omitempty"`
@@ -44,7 +49,7 @@ type ActivationStamp struct {
 }
 
 // ActivationEntry is the shell activation for one view of a workspace (its root or a member),
-// plus every toolchain home it references so hook-env can verify none were deleted.
+// and every toolchain home it names, which must still exist for it to answer.
 type ActivationEntry struct {
 	Env   protocol.ToolchainEnv `json:"env"`
 	Homes []string              `json:"homes,omitempty"`
@@ -59,7 +64,7 @@ func activationCachePath(home, root string) string {
 	return filepath.Join(activationDir(home), hex.EncodeToString(sum[:12])+".json")
 }
 
-// ReadActivationEpoch returns the monotonic epoch bumped whenever managed toolchains change.
+// ReadActivationEpoch is the epoch BumpActivationEpoch moves.
 func ReadActivationEpoch(home string) int64 {
 	b, err := os.ReadFile(activationEpochPath(home))
 	if err != nil {
@@ -69,8 +74,8 @@ func ReadActivationEpoch(home string) int64 {
 	return v
 }
 
-// BumpActivationEpoch advances <home>/activation/epoch so cached workspace activations refresh
-// on the next prompt after a toolchain install or uninstall.
+// BumpActivationEpoch moves <home>/activation/epoch, so no cached activation answers the next
+// prompt: jk installed or removed a toolchain.
 func BumpActivationEpoch(home string) {
 	if home == "" {
 		return
@@ -82,29 +87,20 @@ func BumpActivationEpoch(home string) {
 	_ = transport.WriteOwnerOnly(activationEpochPath(home), []byte(strconv.FormatInt(next, 10)+"\n"))
 }
 
-// ReadCachedActivation looks up a fresh cached activation for dir under home without dialing a
-// daemon or loading pack descriptors. It walks upward from dir to find the nearest cached
-// workspace root, checks epoch, manifest/lock stamps, and that every referenced toolchain home and
-// PATH directory still exists.
+// ReadCachedActivation is the cached activation for dir under home, without a daemon or the packs'
+// descriptors: the nearest cache file at or above dir, when it is still valid (ActivationCache) for
+// dir.
 func ReadCachedActivation(home, dir string) (*protocol.ToolchainEnv, bool) {
 	if home == "" || dir == "" {
 		return nil, false
 	}
 	realDir := osfile.RealPath(dir)
 	for d := realDir; ; {
-		b, err := os.ReadFile(activationCachePath(home, d))
-		if err == nil {
-			var c ActivationCache
-			if json.Unmarshal(b, &c) != nil || osfile.RealPath(c.Root) != d {
+		if c, ok := readActivationCache(home, d); ok {
+			if !c.valid(home) || !c.seenAll(realDir) {
 				return nil, false
 			}
-			if c.Epoch != ReadActivationEpoch(home) {
-				return nil, false
-			}
-			if !stampsValid(c.Stamps) {
-				return nil, false
-			}
-			entry := pickCachedEntry(&c, realDir)
+			entry := pickCachedEntry(c, realDir)
 			if !entryDirsExist(entry) {
 				return nil, false
 			}
@@ -119,16 +115,82 @@ func ReadCachedActivation(home, dir string) (*protocol.ToolchainEnv, bool) {
 	}
 }
 
-func stampsValid(stamps []ActivationStamp) bool {
-	for _, s := range stamps {
-		fi, err := os.Stat(s.Path)
-		if s.Missing {
-			if err == nil || !os.IsNotExist(err) {
+// readActivationCache reads root's cache file; false when there is none or it is not root's.
+func readActivationCache(home, root string) (*ActivationCache, bool) {
+	b, err := os.ReadFile(activationCachePath(home, root))
+	if err != nil {
+		return nil, false
+	}
+	var c ActivationCache
+	if json.Unmarshal(b, &c) != nil || osfile.RealPath(c.Root) != root {
+		return nil, false
+	}
+	return &c, true
+}
+
+// valid reports whether nothing c was computed from has moved.
+func (c *ActivationCache) valid(home string) bool {
+	return c.Epoch == ReadActivationEpoch(home) && stampsValid(c.Stamps)
+}
+
+// seenAll reports whether every file of the climb's names above dir (to the file system's root)
+// is one c has seen, as it was: no directory on the way may be a workspace c does not know of.
+func (c *ActivationCache) seenAll(dir string) bool {
+	seen := make(map[string]ActivationStamp, len(c.Seen))
+	for _, s := range c.Seen {
+		seen[s.Path] = s
+	}
+	for d := dir; ; {
+		for _, f := range workspace.ClimbFiles(d, c.Climb) {
+			if s, ok := seen[f]; !ok || stampOf(f) != s {
 				return false
 			}
-			continue
 		}
-		if err != nil || fi.Size() != s.Size || fi.ModTime().UnixNano() != s.ModUnix {
+		up := filepath.Dir(d)
+		if up == d {
+			return true
+		}
+		d = up
+	}
+}
+
+// climbSeen stamps every file of names at and above dir, and in the directories of members, which
+// are the workspace's whatever files of names they hold.
+func climbSeen(dir string, names []string, members []*workspace.Member) []ActivationStamp {
+	var out []ActivationStamp
+	have := map[string]bool{}
+	add := func(d string) {
+		for _, f := range workspace.ClimbFiles(d, names) {
+			if !have[f] {
+				have[f] = true
+				out = append(out, stampOf(f))
+			}
+		}
+	}
+	for _, m := range members {
+		add(osfile.RealPath(m.Dir))
+	}
+	for d := dir; ; {
+		add(d)
+		up := filepath.Dir(d)
+		if up == d {
+			return out
+		}
+		d = up
+	}
+}
+
+func stampOf(p string) ActivationStamp {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return ActivationStamp{Path: p, Missing: true}
+	}
+	return ActivationStamp{Path: p, Size: fi.Size(), ModUnix: fi.ModTime().UnixNano()}
+}
+
+func stampsValid(stamps []ActivationStamp) bool {
+	for _, s := range stamps {
+		if stampOf(s.Path) != s {
 			return false
 		}
 	}
@@ -141,16 +203,13 @@ func entryDirsExist(e ActivationEntry) bool {
 			return false
 		}
 	}
-	for _, p := range e.PathDirs() {
+	for _, p := range e.Env.Path {
 		if !dirExists(p) {
 			return false
 		}
 	}
 	return true
 }
-
-// PathDirs returns the PATH directories in e.Env.
-func (e ActivationEntry) PathDirs() []string { return e.Env.Path }
 
 func pickCachedEntry(c *ActivationCache, realDir string) ActivationEntry {
 	rel, err := filepath.Rel(osfile.RealPath(c.Root), realDir)
@@ -176,44 +235,45 @@ func pickCachedEntry(c *ActivationCache, realDir string) ActivationEntry {
 	return c.Default
 }
 
-func collectActivationStamps(w *workspace.Workspace) []ActivationStamp {
-	seen := map[string]bool{}
-	var paths []string
-	add := func(p string) {
-		p = filepath.Clean(p)
-		if !seen[p] {
-			seen[p] = true
-			paths = append(paths, p)
+// activationStamps stamps the root's manifest and lock, and each member's manifest and native
+// files.
+func activationStamps(w *workspace.Workspace) []ActivationStamp {
+	paths := []string{filepath.Join(w.Root, workspace.ManifestName), filepath.Join(w.Root, workspace.LockName)}
+	for _, m := range w.Members() {
+		paths = append(paths, filepath.Join(m.Dir, workspace.ManifestName))
+		for _, n := range m.Native {
+			paths = append(paths, filepath.Join(m.Dir, n.File))
 		}
 	}
-	add(filepath.Join(w.Root, workspace.ManifestName))
-	add(filepath.Join(w.Root, workspace.LockName))
-	for _, m := range w.Members() {
-		add(filepath.Join(m.Dir, workspace.ManifestName))
-		for _, n := range m.Native {
-			add(filepath.Join(m.Dir, n.File))
-		}
+	for i, p := range paths {
+		paths[i] = filepath.Clean(p)
 	}
 	sort.Strings(paths)
-	stamps := make([]ActivationStamp, 0, len(paths))
-	for _, p := range paths {
-		fi, err := os.Stat(p)
-		if err != nil {
-			if os.IsNotExist(err) {
-				stamps = append(stamps, ActivationStamp{Path: p, Missing: true})
-			}
-			continue
-		}
-		stamps = append(stamps, ActivationStamp{Path: p, Size: fi.Size(), ModUnix: fi.ModTime().UnixNano()})
+	paths = slices.Compact(paths)
+	stamps := make([]ActivationStamp, len(paths))
+	for i, p := range paths {
+		stamps[i] = stampOf(p)
 	}
 	return stamps
 }
 
-// computeAndCacheActivation computes the shell activation for dir in workspace w using tools (with
-// offline selection, lock pins, feature activations and supplemental features), writes the full
-// workspace's cache file under home, and returns the activation and notes for dir.
-func computeAndCacheActivation(ctx context.Context, home string, tools *toolchain.Service, w *workspace.Workspace, dir string, pins []workspace.ToolchainPin, hints toolchain.Hints) (*protocol.ToolchainEnv, []string) {
-	b := &binder{pins: pins}
+// activationInput is what computing a workspace's activation needs besides the workspace.
+type activationInput struct {
+	home  string
+	tools *toolchain.Service
+	pins  []workspace.ToolchainPin
+	hints toolchain.Hints
+	// climb is the names the workspace's search looks for (workspace.ClimbNames of the claims).
+	climb []string
+}
+
+// computeAndCacheActivation is the shell activation for dir in workspace w, and its notes: for
+// each toolchain request of w's members (the member holding dir first), the install selected
+// without downloading (the lock's pin honoured), activated with its features and supplements. It
+// writes w's cache file under in.home with the activation of every member.
+func computeAndCacheActivation(ctx context.Context, in activationInput, w *workspace.Workspace, dir string) (*protocol.ToolchainEnv, []string) {
+	tools, hints := in.tools, in.hints
+	b := &binder{pins: in.pins}
 	type selKey struct {
 		kind, req, pinID string
 	}
@@ -299,16 +359,17 @@ func computeAndCacheActivation(ctx context.Context, home string, tools *toolchai
 		return ActivationEntry{Env: out, Homes: homes}, notes
 	}
 
-	here := w.MemberAt(osfile.RealPath(dir))
+	realDir := osfile.RealPath(dir)
+	here := w.MemberAt(realDir)
 	cache := ActivationCache{
 		Root:    osfile.RealPath(w.Root),
-		Epoch:   ReadActivationEpoch(home),
-		Stamps:  collectActivationStamps(w),
+		Epoch:   ReadActivationEpoch(in.home),
+		Stamps:  activationStamps(w),
+		Climb:   in.climb,
+		Seen:    climbSeen(realDir, in.climb, allMembers),
 		Members: map[string]ActivationEntry{},
 	}
-	var wantEntry ActivationEntry
-	var wantNotes []string
-	wantEntry, wantNotes = evalFor(here)
+	wantEntry, wantNotes := evalFor(here)
 	if here == "" {
 		cache.Default = wantEntry
 	} else {
@@ -321,13 +382,35 @@ func computeAndCacheActivation(ctx context.Context, home string, tools *toolchai
 			cache.Members[m.ID], _ = evalFor(m.ID)
 		}
 	}
-	if home != "" {
-		if data, err := json.Marshal(cache); err == nil {
-			_ = transport.WriteOwnerOnly(activationCachePath(home, w.Root), append(data, '\n'))
-		}
+	if in.home != "" {
+		writeActivationCache(in.home, &cache, realDir)
 	}
 	env := wantEntry.Env
 	return &env, wantNotes
+}
+
+// writeActivationCache writes c, keeping what the root's earlier cache had seen when nothing else
+// of it moved (another directory of the same workspace was asked about), and removes the cache of
+// any directory between dir and the root: it is no workspace now, and would shadow this one.
+func writeActivationCache(home string, c *ActivationCache, dir string) {
+	if old, ok := readActivationCache(home, c.Root); ok && old.valid(home) &&
+		slices.Equal(old.Climb, c.Climb) && slices.Equal(old.Stamps, c.Stamps) {
+		have := map[string]bool{}
+		for _, s := range c.Seen {
+			have[s.Path] = true
+		}
+		for _, s := range old.Seen {
+			if !have[s.Path] && stampOf(s.Path) == s {
+				c.Seen = append(c.Seen, s)
+			}
+		}
+	}
+	for d := dir; d != c.Root && within(c.Root, d); d = filepath.Dir(d) {
+		_ = os.Remove(activationCachePath(home, d))
+	}
+	if data, err := json.Marshal(c); err == nil {
+		_ = transport.WriteOwnerOnly(activationCachePath(home, c.Root), append(data, '\n'))
+	}
 }
 
 // OfflineActivation computes the shell activation for dir in-process without starting a daemon or
@@ -375,8 +458,9 @@ func OfflineActivation(ctx context.Context, home, dir string, environ []string, 
 	if l, err := readLockCached(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
 		pins = l.Toolchains
 	}
-	hints := toolchain.Hints(environMap(environ))
-	return computeAndCacheActivation(ctx, home, tools, w, realDir, pins, hints)
+	in := activationInput{home: home, tools: tools, pins: pins, hints: toolchain.Hints(environMap(environ)),
+		climb: workspace.ClimbNames(claims)}
+	return computeAndCacheActivation(ctx, in, w, realDir)
 }
 
 func offlineDescriptors(home string, inProcess []InProcessPack, getenv func(string) string) []protocol.Descriptor {
