@@ -371,9 +371,8 @@ class FileFacts {
     this.sf = sf;
     this.rel = rel;
     this.checked = checked;
-    this.symbols = [];
-    this.symIndex = new Map();
-    this.decls = [];
+    this.decls = []; // symbol ids as text: fragment() indexes them
+
     this.refs = [];
     this.locals = new Map(); // ts.Symbol -> "local <n>"
     this.idCache = new Map(); // ts.Symbol -> id or null
@@ -386,16 +385,6 @@ class FileFacts {
   // dependOn records the files declaring s.
   dependOn(s) {
     for (const d of (s && s.declarations) || []) this.deps.add(d.getSourceFile());
-  }
-
-  sym(text) {
-    let i = this.symIndex.get(text);
-    if (i === undefined) {
-      i = this.symbols.length;
-      this.symbols.push(text);
-      this.symIndex.set(text, i);
-    }
-    return i;
   }
 
   // resolve follows an import or export alias to what it names.
@@ -452,9 +441,9 @@ class FileFacts {
   }
 
   ref(to, rel, node, grade, pos, end) {
-    const r = { to: this.sym(to), rel, file: 0, span: span(this.sf, pos === undefined ? node.getStart(this.sf) : pos, end === undefined ? node.getEnd() : end) };
+    const r = { to, rel, file: 0, span: span(this.sf, pos === undefined ? node.getStart(this.sf) : pos, end === undefined ? node.getEnd() : end) };
     const from = this.from[this.from.length - 1];
-    if (from) r.from = this.sym(from);
+    if (from) r.from = from;
     if (grade) r.grade = grade;
     this.refs.push(r);
   }
@@ -500,7 +489,7 @@ class FileFacts {
     if (!id) return null;
     // A declaration of a merged symbol (overloads, an interface and a namespace) declares the one
     // symbol: its id is the symbol's.
-    const d = { sym: this.sym(id), kind: '', name: own ? own[0] : 'constructor', file: 0 };
+    const d = { sym: id, kind: '', name: own ? own[0] : 'constructor', file: 0 };
     const [kind, sub] = kindOf(ts, n);
     d.kind = kind;
     if (sub) d.sub = sub;
@@ -510,7 +499,7 @@ class FileFacts {
     if (nameNode || ts.isConstructorDeclaration(n)) d.span = span(this.sf, nameStart, nameEnd);
     d.extent = span(this.sf, n.getStart(this.sf), n.getEnd());
     const parent = this.from[this.from.length - 1];
-    if (parent && !id.startsWith('local ')) d.parent = this.sym(parent);
+    if (parent && !id.startsWith('local ')) d.parent = parent;
     if (!id.startsWith('local ')) {
       const vis = this.visibility(n, s);
       if (vis) d.vis = vis;
@@ -685,22 +674,85 @@ class FileFacts {
         if (!prop || prop === own) continue;
         for (const id of this.idsOf(prop)) {
           if (id === from) continue;
-          this.refs.push({ from: this.sym(from), to: this.sym(id), rel: 'overrides', file: 0, span: span(this.sf, m.name.getStart(this.sf), m.name.getEnd()) });
+          this.refs.push({ to: id, rel: 'overrides', file: 0, span: span(this.sf, m.name.getStart(this.sf), m.name.getEnd()), from });
         }
       }
     }
   }
 
+  // fragment is the file's facts in one canonical order, whatever order the walk met them in (a
+  // union property's declarations come in the order the checker met them, which another file's
+  // edit can change): declarations and references sorted as internal/graph's Canonicalize sorts
+  // them, exact duplicates dropped, and the symbol table in first use over that order. An
+  // unchanged file's fragment so has the same bytes, and digest, after any pass.
   fragment(dg, version) {
     const frag = {
       unit: this.rel, tier: 'exact', extractor: EXTRACTOR, version: `typescript ${version}`,
       files: [{ path: this.rel, digest: dg, kind: 'code' }],
     };
-    if (this.symbols.length) frag.symbols = this.symbols;
-    if (this.decls.length) frag.decls = this.decls;
-    if (this.refs.length) frag.refs = this.refs;
+    const symbols = [];
+    const index = new Map();
+    const of = (s) => {
+      let i = index.get(s);
+      if (i === undefined) {
+        i = symbols.length;
+        symbols.push(s);
+        index.set(s, i);
+      }
+      return i;
+    };
+    const decls = this.decls.slice().sort(cmpDecl).map((d) => {
+      const o = { sym: of(d.sym), kind: d.kind, name: d.name, file: 0 };
+      if (d.sub) o.sub = d.sub;
+      if (d.span) o.span = d.span;
+      o.extent = d.extent;
+      if (d.parent) o.parent = of(d.parent);
+      if (d.vis) o.vis = d.vis;
+      if (d.sig) o.sig = d.sig;
+      if (d.doc) o.doc = d.doc;
+      if (d.tags) o.tags = d.tags;
+      return o;
+    });
+    const refs = [];
+    for (const r of this.refs.slice().sort(cmpRef)) {
+      const last = refs.length > 0 ? refs[refs.length - 1].r : undefined;
+      if (last && cmpRef(last, r) === 0) continue;
+      const o = { to: of(r.to), rel: r.rel, file: 0, span: r.span };
+      if (r.from) o.from = of(r.from);
+      if (r.grade) o.grade = r.grade;
+      refs.push({ r, o });
+    }
+    if (symbols.length) frag.symbols = symbols;
+    if (decls.length) frag.decls = decls;
+    if (refs.length) frag.refs = refs.map((x) => x.o);
     return frag;
   }
+}
+
+// cmpSpan orders spans as internal/graph does: start line and column, then end line and column.
+function cmpSpan(a, b) {
+  if (!a || !b) return a ? 1 : b ? -1 : 0;
+  const x = a.length === 3 ? [a[0], a[1], a[0], a[2]] : a;
+  const y = b.length === 3 ? [b[0], b[1], b[0], b[2]] : b;
+  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+
+function cmpStr(a, b) {
+  a = a || '';
+  b = b || '';
+  return a === b ? 0 : a < b ? -1 : 1;
+}
+
+// cmpDecl and cmpRef are internal/graph's cmpDecl and cmpRef on the host's records (one file).
+function cmpDecl(a, b) {
+  return cmpSpan(a.span, b.span) || cmpStr(a.sym, b.sym) || cmpStr(a.kind, b.kind) || cmpStr(a.sub, b.sub) ||
+    cmpStr(a.name, b.name) || cmpStr(a.vis, b.vis) || cmpSpan(a.extent, b.extent) || cmpStr(a.parent, b.parent) ||
+    cmpStr(a.sig, b.sig) || cmpStr(a.doc, b.doc) || cmpStr((a.tags || []).join('\0'), (b.tags || []).join('\0'));
+}
+
+function cmpRef(a, b) {
+  return cmpSpan(a.span, b.span) || cmpStr(a.from, b.from) || cmpStr(a.to, b.to) || cmpStr(a.rel, b.rel) || cmpStr(a.grade, b.grade);
 }
 
 // constructorKeyword is where a constructor's keyword starts: after its modifiers (the native
