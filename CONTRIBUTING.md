@@ -54,7 +54,9 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
   the CPUs) and one for tests that start JVMs (a slot per 3 GiB of free memory). `JK_E2E_PARALLEL`
   and `JK_E2E_JAVA_PARALLEL` size them, and `JK_E2E_SERIAL=1` runs one test at a time. A test
   calls `newEnv` (or `javaEnv`, `parallel`) first: work before it runs alone and holds back the
-  whole package, and a test that does more than a second of it fails. The tests share one Go
+  whole package, and a test that does more than a second of it fails. A measurement whose
+  subtests make envs one at a time on purpose (the session series, the scoreboard) calls
+  `alone(t)` at its top; without it, or `parallel`, they fail. The tests share one Go
   build cache; one that needs a cold one calls `coldGoCache`. The budgeted walls of the small
   builds (`e2e/walls_test.go`) are measured only with `JK_E2E_PERF=1`, which runs every test
   alone; `scripts/ci/e2e.sh` runs them so before the parallel suite.
