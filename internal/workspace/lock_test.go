@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -375,27 +377,35 @@ func TestDocumentPositionsAreTheParsers(t *testing.T) {
 
 // Reading a lock costs in proportion to its size: positions were once found by scanning the file
 // from its first byte for every key, so four times the rows cost sixteen times as long (a no-op
-// build re-reading the Java tree's lock spent 70–130 ms there). Timed as a ratio of two sizes,
-// the best of three each, so the machine's load cancels out.
+// build re-reading the Java tree's lock spent 70–130 ms there). Timed as a ratio of two sizes on
+// the parsing thread's own CPU clock with the collector held off, the best of five each, taken in
+// turn: a wall-clock ratio failed on a machine at load 19, whose scheduler preempts a 35 ms parse
+// every time and a 7 ms one seldom.
 func TestParseLockIsLinear(t *testing.T) {
 	if testing.Short() {
 		t.Skip("times two parses")
 	}
-	best := func(data []byte) time.Duration {
-		var b time.Duration
-		for range 3 {
-			s := time.Now()
-			if _, err := ParseLock("jk-lock.toml", data); err != nil {
-				t.Fatal(err)
-			}
-			if d := time.Since(s); b == 0 || d < b {
-				b = d
-			}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	cost := func(data []byte) time.Duration {
+		runtime.GC()
+		s := threadCPU()
+		if _, err := ParseLock("jk-lock.toml", data); err != nil {
+			t.Fatal(err)
 		}
-		return b
+		return threadCPU() - s
 	}
 	small, large := bigLock(t, 1000), bigLock(t, 4000)
-	ts, tl := best(small), best(large)
+	var ts, tl time.Duration
+	for i := range 5 {
+		if d := cost(small); i == 0 || d < ts {
+			ts = d
+		}
+		if d := cost(large); i == 0 || d < tl {
+			tl = d
+		}
+	}
 	t.Logf("%d bytes: %v; %d bytes: %v", len(small), ts, len(large), tl)
 	if tl > 9*ts {
 		t.Fatalf("four times the lock took %.1f times as long (linear is about 4, the old quadratic index 16)", float64(tl)/float64(ts))
