@@ -335,6 +335,10 @@ func testTSHostFactsErrorsAreTheChecks(t *testing.T, dir, _ string) {
 	if decodeFacts(t, res)["src/long.ts"] == nil {
 		t.Fatal("no facts for src/long.ts")
 	}
+	// A file outside the program: an answer with no fragments, still a well-formed one.
+	if res, err = h.extract(ctx, dir, "none.ts"); err != nil || len(res.Fragments) != 0 {
+		t.Fatalf("a file outside the program: %+v %v", res, err)
+	}
 	r, evs, err := h.check(ctx, dir, `{"op":"check"}`)
 	if err != nil || r.Status != "succeeded" || len(diagnosticsOf(evs)) != 0 {
 		t.Fatalf("the check: %+v %v %+v", r, err, diagnosticsOf(evs))
@@ -349,6 +353,33 @@ func testTSHostFactsErrorsAreTheChecks(t *testing.T, dir, _ string) {
 	}
 	if len(res.Diagnostics) != 0 {
 		t.Errorf("a pass after the check: %+v, want none", res.Diagnostics)
+	}
+}
+
+// An answer of more fragments than the host writes in one piece (512) arrives whole: every file's
+// fragment, each with the facts it had alone.
+func TestTSHostFactsInPieces(t *testing.T) {
+	const n = 1100
+	dir := tsProject(t, n, false)
+	files := make([]string, n)
+	for i := range files {
+		files[i] = fmt.Sprintf("src/m%d.ts", i)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := startTSHost(t, 512).extract(ctx, dir, files...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decodeFacts(t, res)
+	if len(res.Fragments) != n || len(got) != n {
+		t.Fatalf("%d fragments for %d files, %d decoded", len(res.Fragments), n, len(got))
+	}
+	for _, i := range []int{1, 511, 512, 513, 1024, n - 1} {
+		want := fmt.Sprintf("ts . . . `src/m%d`/f%d().", i-1, i-1)
+		if refs := refsTo(got[fmt.Sprintf("src/m%d.ts", i)], want); len(refs) == 0 {
+			t.Errorf("src/m%d.ts names no %s", i, want)
+		}
 	}
 }
 

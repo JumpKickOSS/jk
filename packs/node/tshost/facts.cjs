@@ -27,16 +27,16 @@ const EXTRACTOR = 'ts-exact';
 const CODE_FILE = /\.(d\.)?[cm]?[jt]sx?$/;
 const JS_FILE = /\.[cm]?jsx?$/;
 
-// facts answers one worker/extract for the member at cwd: the fragments of the files asked that
-// the project's program holds, and the compiler's errors in them as diagnostics (each makes its
-// file's facts partial in the graph). ts is the compiler in the JavaScript API's names:
-// TypeScript 6's own, or the native compiler's API as native.cjs shows it. builder gives the
-// project's program, whose checker binds the names, and each file's errors: TypeScript 6's
-// builder program (from the host), which keeps them across programs for the files an edit did
-// not affect, or the native view's program. A file's errors are asked before its names:
-// resolving a name the check never resolves (a JSDoc link) can add an error tsc does not report
-// to a file not yet checked. options are the project's compiler options and epoch what else the
-// cache's entries hold for (a new one when everything was read again).
+// facts answers one worker/extract for the member at cwd: the fragments (each as its JSON text)
+// of the files asked that the project's program holds, and the compiler's errors in them as
+// diagnostics (each makes its file's facts partial in the graph). ts is the compiler in the
+// JavaScript API's names: TypeScript 6's own, or the native compiler's API as native.cjs shows
+// it. builder gives the project's program, whose checker binds the names, and each file's
+// errors: TypeScript 6's builder program (from the host), which keeps them across programs for
+// the files an edit did not affect, or the native view's program. A file's errors are asked
+// before its names: resolving a name the check never resolves (a JSDoc link) can add an error
+// tsc does not report to a file not yet checked. options are the project's compiler options and
+// epoch what else the cache's entries hold for (a new one when everything was read again).
 //
 // cache (the project's, kept by the host between passes) holds each file's fragment and errors
 // with the source files it names; a file's are reused while it and every file whose declarations
@@ -70,7 +70,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
     if (stripBom(bytes.toString('utf8')) !== sf.text) continue; // changed since the program read it
     const kept = entries.get(rel);
     if (kept && kept.sf === sf && kept.deps.every((d) => now.has(d))) {
-      out.fragments.push(kept.frag);
+      out.fragments.push(kept.text);
       out.diagnostics.push(...kept.diags);
       out.reused++;
       continue;
@@ -95,10 +95,13 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache) {
     if (js && !checked) {
       frag.files[0].gaps = [{ line: 1, text: firstLine(sf.text), why: 'plain JavaScript the compiler does not check (no checkJs, no // @ts-check): property accesses are inferred, not bound' }];
     }
-    out.fragments.push(frag);
+    // Kept as its text: a reused fragment is not written again, and the text holds a tenth of
+    // the memory its objects do.
+    const text = JSON.stringify(frag);
+    out.fragments.push(text);
     out.diagnostics.push(...diags);
     f.deps.delete(sf);
-    entries.set(rel, { sf, deps: [...f.deps].filter((d) => now.has(d)), frag, diags });
+    entries.set(rel, { sf, deps: [...f.deps].filter((d) => now.has(d)), text, diags });
   }
   return out;
 }

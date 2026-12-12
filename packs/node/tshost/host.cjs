@@ -58,6 +58,23 @@ function replyError(id, code, message) {
   send({ jsonrpc: '2.0', id, error: { code, message } });
 }
 
+// replyFragments answers an extract whose fragments are JSON texts already: the message is
+// written in pieces, never as one string (a large project's would pass V8's longest), all in this
+// one turn of the thread, so no other message comes between them.
+function replyFragments(id, result) {
+  const rest = Object.assign({}, result);
+  delete rest.fragments;
+  const tail = JSON.stringify(rest).slice(1); // '}' or '"diagnostics":[...]}'
+  const frags = result.fragments;
+  let piece = '{"jsonrpc":"2.0","id":' + JSON.stringify(id) + ',"result":{"fragments":[';
+  for (let i = 0; i < frags.length; i += 512) {
+    piece += (i > 0 ? ',' : '') + frags.slice(i, i + 512).join(',');
+    process.stdout.write(piece);
+    piece = '';
+  }
+  process.stdout.write(piece + ']' + (tail === '}' ? '' : ',') + tail + '}\n');
+}
+
 function notify(method, params) {
   send({ jsonrpc: '2.0', method, params });
 }
@@ -549,7 +566,8 @@ async function answerExtract(id, p) {
   log(`extract ${p.member}: ${(res.fragments || []).length} of ${(p.files || []).length} files (${res.reused || 0} reused), ${res.kept ? 'the last program' : 'a new program'}, ${Date.now() - began} ms`);
   delete res.reused;
   delete res.kept;
-  reply(id, res);
+  if (res.fragments) replyFragments(id, res);
+  else reply(id, res);
   // Let a cancel, a report or a trim in before the next request.
   await new Promise((r) => setImmediate(r));
 }
