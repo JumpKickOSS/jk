@@ -52,13 +52,20 @@ func TestPaths(t *testing.T) {
 		{"long home moves the socket", long, long, false, true},
 	}
 	if linked {
+		// The real home is longer than short: its socket stays in it only while it fits (Windows'
+		// temporary directories are long, and an elevated daemon's socket name longer still).
+		realHome, sock := filepath.Join(short, "real", "jk"), "jkd.sock"
+		if osfile.IsElevated() {
+			sock = "jkd-elevated.sock"
+		}
+		fits := len(filepath.Join(realHome, "daemon", sock)) <= socketPathLimit(runtime.GOOS)
 		tests = append(tests, struct {
 			name        string
 			home        string
 			wantHome    string
 			wantInHome  bool
 			checkLength bool
-		}{"through a link", filepath.Join(link, "jk"), filepath.Join(short, "real", "jk"), true, false})
+		}{"through a link", filepath.Join(link, "jk"), realHome, fits, false})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
