@@ -328,14 +328,14 @@ func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Dura
 	if old := w.trimmed.Load(); old >= at || !w.trimmed.CompareAndSwap(old, at) {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	m.goBackground(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		if r, err := w.trim(ctx, p); err == nil {
 			m.logf("%s trimmed: %s resident", w.label, proc.FormatBytes(r.RSSBytes))
 		}
 		m.record(w)
-	}()
+	})
 }
 
 // giveBackWait is the most giveBack waits for the worker's answer.

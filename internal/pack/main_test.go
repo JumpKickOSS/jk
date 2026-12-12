@@ -86,15 +86,20 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 	}
 	w.cfg = cfg
 	w.m = New(cfg)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = w.m.Shutdown(ctx)
-	})
+	shutDownAtEnd(t, w.m)
 	for _, p := range packs {
 		w.register(p, 0)
 	}
 	return w
+}
+
+// shutDownAtEnd shuts m down when t ends: what it runs in the background logs through t.
+func shutDownAtEnd(t *testing.T, m *Manager) {
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = m.Shutdown(ctx)
+	})
 }
 
 // register writes <root>/packs/<name>/pack.json for the toy host and registers it.

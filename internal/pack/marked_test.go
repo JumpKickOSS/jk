@@ -43,6 +43,7 @@ func newMarkedRig(t *testing.T, opts ...action.Option) *markedRig {
 		t.Fatal(err)
 	}
 	m := New(Config{WorkspaceRoot: root, OutputRoot: filepath.Join(root, "home", "out"), Cache: c, Logf: t.Logf})
+	shutDownAtEnd(t, m)
 	return &markedRig{t: t, root: root, cas: st, cache: c, m: m}
 }
 

@@ -174,8 +174,12 @@ type Manager struct {
 	// lookup tries it first (reads.go).
 	lastReads sync.Map
 
-	stopReap context.CancelFunc
-	reapDone chan struct{}
+	// life ends at Shutdown (stop): the reap loop, and the worker/trim calls the manager sent on
+	// goroutines of its own (goBackground), counted in background, which Shutdown waits for.
+	life       context.Context
+	stop       context.CancelFunc
+	reapDone   chan struct{}
+	background sync.WaitGroup
 }
 
 // Pools are worker pools by "<pack>/<pool>", and the workers they started: per manager, or
@@ -296,7 +300,7 @@ func New(cfg Config) *Manager {
 	cfg.Pools.mu.Unlock()
 	m := &Manager{
 		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts,
-		stopReap: cancel, reapDone: make(chan struct{}),
+		life: ctx, stop: cancel, reapDone: make(chan struct{}),
 	}
 	m.keepPlans()
 	m.keepDigests()
@@ -421,9 +425,11 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if last {
 		pools = m.pools.all()
 	}
-	m.stopReap()
+	m.stop()
 	<-m.reapDone
 	var wg sync.WaitGroup
+	// No goroutine of the manager's outlives it: closed is set, so none starts after this.
+	wg.Go(m.background.Wait)
 	for _, p := range pools {
 		wg.Add(1)
 		go func() { defer wg.Done(); p.Shutdown() }()
@@ -520,9 +526,21 @@ const pressureGiveBackEvery = 30 * time.Second
 // it keeps warm (giveBack), each on its own goroutine.
 func (m *Manager) giveBackAll(why string) {
 	m.pools.live.Range(func(k, _ any) bool {
-		go m.giveBack(context.Background(), k.(*worker), why, pressureGiveBackEvery)
+		m.goBackground(func(ctx context.Context) { m.giveBack(ctx, k.(*worker), why, pressureGiveBackEvery) })
 		return true
 	})
+}
+
+// goBackground runs f on a goroutine of the manager's own: ctx ends at Shutdown, which returns
+// after f has. False, and f does not run, once the manager is shut down.
+func (m *Manager) goBackground(f func(ctx context.Context)) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return false
+	}
+	m.background.Go(func() { f(m.life) })
+	return true
 }
 
 // ShedFor ends idle hosts and workers as a pressure level asks: under a warning those idle
