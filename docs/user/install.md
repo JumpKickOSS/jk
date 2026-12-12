@@ -102,9 +102,10 @@ Point jkd at it with `JK_PACKS=<repo>/packs`.
 
 ## Shell integration
 
-`eval "$(jk activate zsh)"` keeps the project's toolchains on `PATH`; `jk shell` starts a shell
-with them; `jk deactivate` says how to remove the hook. `jk completion` writes completion scripts
-for bash, zsh, fish and pwsh.
+`eval "$(jk activate zsh)"` keeps the project's toolchains on `PATH` (PowerShell:
+`jk activate pwsh | Out-String | Invoke-Expression`, or `powershell` for Windows PowerShell 5.1);
+`jk shell` starts a shell with them; `jk deactivate` says how to remove the hook. `jk completion`
+writes completion scripts for bash, zsh, fish, pwsh and powershell.
 
 ## What is missing
 

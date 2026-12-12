@@ -28,16 +28,16 @@ import (
 // diffVar keeps what hook-env changed, to undo it on leaving the project.
 const diffVar = "__JK_DIFF"
 
-var shells = []string{"bash", "zsh", "fish", "pwsh"}
+var shells = []string{"bash", "zsh", "fish", "pwsh", "powershell"}
 
 func (c *client) shellCommands() []*args.Command {
-	shell := args.Param{Name: "shell", Help: "bash, zsh, fish or pwsh", Arity: args.ZeroOrOne, Choices: shells}
+	shell := args.Param{Name: "shell", Help: "bash, zsh, fish, pwsh or powershell", Arity: args.ZeroOrOne, Choices: shells}
 	return []*args.Command{
 		{Name: "activate", Help: "Print the shell hook that keeps the project's toolchains on PATH (eval \"$(jk activate zsh)\")",
 			Params: []args.Param{shell}, Run: c.cmdActivate},
 		{Name: "deactivate", Help: "How to remove jk's shell hook", Run: c.cmdDeactivate},
 		{Name: "hook-env", Hidden: true, Help: "Print the commands that bring a shell's environment to its project (the hook's)",
-			Options: []args.Opt{args.Value("<SHELL>", "bash, zsh, fish or pwsh", "-s", "--shell"),
+			Options: []args.Opt{args.Value("<SHELL>", "bash, zsh, fish, pwsh or powershell", "-s", "--shell"),
 				args.Flag("Only undo what an earlier call changed", "--clear")},
 			Run: c.cmdHookEnv},
 		{Name: "shell", Help: "Start a shell with the project's toolchains active", Run: c.cmdShell},
@@ -147,7 +147,7 @@ func (c *client) cmdHookEnv(ctx context.Context, inv *args.Invocation) int {
 	}
 	syn, ok := syntaxFor(shell)
 	if !ok {
-		fmt.Fprintln(c.stderr, "jk: hook-env takes -s bash, zsh, fish or pwsh")
+		fmt.Fprintln(c.stderr, "jk: hook-env takes -s bash, zsh, fish, pwsh or powershell")
 		return args.ExitUsage
 	}
 	env := c.envLookup()
@@ -171,27 +171,30 @@ func (c *client) cmdHookEnv(ctx context.Context, inv *args.Invocation) int {
 	return tui.ExitOK
 }
 
-func lookupEnv(c *client, k string) (string, bool) {
-	for _, kv := range c.environ() {
-		if name, v, ok := strings.Cut(kv, "="); ok && name == k {
-			return v, true
-		}
-	}
-	return "", false
-}
-
 func (c *client) cmdActivate(_ context.Context, inv *args.Invocation) int {
 	shell := ""
 	if pos := inv.Positionals(); len(pos) == 1 {
 		shell = pos[0]
 	}
-	if shell == "" {
+	noArg := shell == ""
+	if noArg {
 		shell = filepath.Base(c.envLookup()("SHELL"))
-		if _, ok := syntaxFor(shell); !ok {
-			fmt.Fprintln(c.stderr, "jk: name the shell: jk activate bash|zsh|fish|pwsh")
-			return args.ExitUsage
+	}
+	if !slices.Contains(shells, shell) {
+		fmt.Fprintln(c.stderr, "jk: name the shell: jk activate bash|zsh|fish|pwsh|powershell")
+		return args.ExitUsage
+	}
+	if noArg {
+		var hint string
+		switch shell {
+		case "pwsh", "powershell":
+			hint = fmt.Sprintf("Add this line to your PowerShell $PROFILE:\n  jk activate %s | Out-String | Invoke-Expression", shell)
+		case "fish":
+			hint = "Add this line to your shell's startup file (~/.config/fish/config.fish):\n  jk activate fish | source"
+		default:
+			hint = fmt.Sprintf("Add this line to your shell's startup file (~/.%src):\n  eval \"$(jk activate %s)\"", shell, shell)
 		}
-		fmt.Fprintf(c.stderr, "Add this line to your shell's startup file (~/.%src):\n  eval \"$(jk activate %s)\"\n", shell, shell)
+		fmt.Fprintln(c.stderr, hint)
 		return tui.ExitOK
 	}
 	bin := filepath.Join(c.jkHome(), "bin")
@@ -200,38 +203,47 @@ func (c *client) cmdActivate(_ context.Context, inv *args.Invocation) int {
 		exe = p
 	}
 	syn, _ := syntaxFor(shell)
+	q := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
+	fq := func(v string) string { return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'" }
+	pq := func(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 	var script string
 	switch shell {
 	case "bash":
-		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH='` + bin + `':"$PATH" ;; esac
-_jk_hook() { local s=$?; eval "$('` + exe + `' hook-env -s bash 2>/dev/null)"; return $s; }
+		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH=` + q(bin) + `:"$PATH" ;; esac
+_jk_hook() { local s=$?; eval "$(` + q(exe) + ` hook-env -s bash 2>/dev/null)"; return $s; }
 case ";${PROMPT_COMMAND:-};" in *";_jk_hook;"*) ;; *) PROMPT_COMMAND="_jk_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac
 _jk_hook`
 	case "zsh":
-		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH='` + bin + `':"$PATH" ;; esac
-_jk_hook() { eval "$('` + exe + `' hook-env -s zsh 2>/dev/null)"; }
+		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH=` + q(bin) + `:"$PATH" ;; esac
+_jk_hook() { eval "$(` + q(exe) + ` hook-env -s zsh 2>/dev/null)"; }
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _jk_hook
 add-zsh-hook chpwd _jk_hook
 _jk_hook`
 	case "fish":
-		script = `contains '` + bin + `' $PATH; or set -gx PATH '` + bin + `' $PATH
+		script = `contains ` + fq(bin) + ` $PATH; or set -gx PATH ` + fq(bin) + ` $PATH
 function _jk_hook --on-event fish_prompt --on-variable PWD
-    '` + exe + `' hook-env -s fish 2>/dev/null | source
+    ` + fq(exe) + ` hook-env -s fish 2>/dev/null | source
 end
 _jk_hook`
-	case "pwsh":
-		script = `if (-not (($Env:PATH -split '` + syn.sep + `') -contains '` + bin + `')) { $Env:PATH = '` + bin + syn.sep + `' + $Env:PATH }
-$global:_jkPrompt = $function:prompt
-function global:prompt { (& '` + exe + `' hook-env -s pwsh 2>$null) -join "` + "`n" + `" | Invoke-Expression; & $global:_jkPrompt }`
+	case "pwsh", "powershell":
+		script = `if (-not (($Env:PATH -split ` + pq(syn.sep) + `) -contains ` + pq(bin) + `)) { $Env:PATH = ` + pq(bin+syn.sep) + ` + $Env:PATH }
+function global:_jk_hook {
+    $ErrorActionPreference = 'Continue'
+    $_jk = (& ` + pq(exe) + ` hook-env -s pwsh 2>$null) -join "` + "`n" + `"
+    if ($_jk) { Invoke-Expression $_jk }
+}
+if (-not (Test-Path Variable:global:_jkPrompt)) { $global:_jkPrompt = $function:prompt }
+function global:prompt { $_jkCode = $global:LASTEXITCODE; _jk_hook; if ($null -ne $_jkCode) { $global:LASTEXITCODE = $_jkCode }; if ($global:_jkPrompt) { & $global:_jkPrompt } }
+_jk_hook`
 	}
 	fmt.Fprintln(c.stdout, script)
 	return tui.ExitOK
 }
 
 func (c *client) cmdDeactivate(_ context.Context, _ *args.Invocation) int {
-	fmt.Fprintln(c.stdout, "Remove the line `eval \"$(jk activate <shell>)\"` from your shell's startup file, then start a new shell.\n"+
-		"In this shell, `eval \"$(jk hook-env --clear -s <shell>)\"` undoes what the hook set.")
+	fmt.Fprintln(c.stdout, "Remove the `jk activate` line from your shell's startup file, then start a new shell.\n"+
+		"In this shell, `eval \"$(jk hook-env --clear -s <shell>)\"` (PowerShell: `jk hook-env --clear -s pwsh | Out-String | Invoke-Expression`) undoes what the hook set.")
 	return tui.ExitOK
 }
 
@@ -262,13 +274,13 @@ func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
 		}
 		sep := string(os.PathListSeparator)
 		var out []string
-		path := ""
+		pathKey, path := "PATH", ""
 		for _, kv := range environ {
 			k, v, _ := strings.Cut(kv, "=")
 			switch {
-			case k == "PATH":
-				path = v
-			case !set[k]:
+			case k == "PATH" || (c.windows && strings.EqualFold(k, "PATH")):
+				pathKey, path = k, v
+			case !envKeyIn(set, k, c.windows):
 				out = append(out, kv)
 			}
 		}
@@ -276,7 +288,7 @@ func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
 			out = append(out, k+"="+v)
 		}
 		parts := slices.DeleteFunc(strings.Split(path, sep), func(p string) bool { return slices.Contains(want.Path, p) })
-		out = append(out, "PATH="+strings.Join(append(slices.Clone(want.Path), parts...), sep))
+		out = append(out, pathKey+"="+strings.Join(append(slices.Clone(want.Path), parts...), sep))
 		environ = out
 		con.Err(con.ErrTheme().Dim("jk shell: " + strings.Join(want.Toolchains, ", ") + " active; exit to leave"))
 	}
@@ -294,6 +306,22 @@ func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitFailure
 	}
 	return tui.ExitOK
+}
+
+// envKeyIn reports whether k is in set (case-insensitively on Windows).
+func envKeyIn(set map[string]bool, k string, windows bool) bool {
+	if set[k] {
+		return true
+	}
+	if !windows {
+		return false
+	}
+	for s := range set {
+		if strings.EqualFold(s, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // hookLines undoes old (each variable back to its value before jk, its PATH entries out) and

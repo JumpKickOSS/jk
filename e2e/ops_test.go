@@ -439,25 +439,40 @@ echo "out=${JAVA_HOME:-none}"
 	}
 }
 
-// TestShellHookPowerShell is TestShellHook in PowerShell (pwsh, else Windows PowerShell 5.1):
-// jk activate pwsh's prompt hook puts the member's JDK on JAVA_HOME and first on PATH in the
-// project, and takes both away out of it.
+// TestShellHookPowerShell is TestShellHook in PowerShell (pwsh and Windows PowerShell 5.1):
+// jk activate pwsh / powershell puts the member's JDK on JAVA_HOME and first on PATH in the
+// project, handles unchanged prompts without error, survives re-sourcing, and takes both away
+// out of the project.
 func TestShellHookPowerShell(t *testing.T) {
-	ps, err := exec.LookPath("pwsh")
-	if err != nil {
-		if ps, err = exec.LookPath("powershell"); err != nil {
-			t.Skip("no PowerShell")
-		}
+	type psHost struct {
+		shell string
+		bin   string
+	}
+	var hosts []psHost
+	if p, err := exec.LookPath("pwsh"); err == nil {
+		hosts = append(hosts, psHost{shell: "pwsh", bin: p})
+	}
+	if p, err := exec.LookPath("powershell"); err == nil {
+		hosts = append(hosts, psHost{shell: "powershell", bin: p})
+	}
+	if len(hosts) == 0 {
+		t.Skip("no PowerShell")
 	}
 	e := javaEnv(t)
-	// A pwsh installed as a .NET tool (<dotnet>/tools/pwsh) is a shim that finds its runtime
-	// through DOTNET_ROOT, which the private environment drops: it names the runtime's directory,
-	// read and never written.
-	if root := dotnetRoot(ps); root != "" {
-		e.vars = append(e.vars, "DOTNET_ROOT="+root)
+	var runnable []psHost
+	for _, h := range hosts {
+		// A pwsh installed as a .NET tool (<dotnet>/tools/pwsh) is a shim that finds its runtime
+		// through DOTNET_ROOT, which the private environment drops: it names the runtime's directory,
+		// read and never written.
+		if root := dotnetRoot(h.bin); root != "" {
+			e.vars = append(e.vars, "DOTNET_ROOT="+root)
+		}
+		if r := e.run(t.TempDir(), nil, h.bin, "-NoProfile", "-NonInteractive", "-Command", "exit 0"); r.code == 0 {
+			runnable = append(runnable, h)
+		}
 	}
-	if r := e.run(t.TempDir(), nil, ps, "-NoProfile", "-NonInteractive", "-Command", "exit 0"); r.code != 0 {
-		t.Skipf("%s does not start in a private environment (a .NET tool shim wants DOTNET_ROOT): %s", ps, r)
+	if len(runnable) == 0 {
+		t.Skip("no PowerShell starts in a private environment (a .NET tool shim wants DOTNET_ROOT)")
 	}
 	dir := fixture(t, "javaapp")
 	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
@@ -465,39 +480,46 @@ func TestShellHookPowerShell(t *testing.T) {
 	}
 	jk := filepath.Join(bin, exe("jk"))
 	sep := string(os.PathListSeparator)
-	script := `$ErrorActionPreference = 'Stop'
+	for _, h := range runnable {
+		t.Run(h.shell, func(t *testing.T) {
+			script := `$ErrorActionPreference = 'Stop'
 $Env:PATH = '` + filepath.Join(e.home, "bin") + sep + `' + $Env:PATH
 $p0 = $Env:PATH
 function global:prompt { 'PS> ' }
-(& '` + jk + `' activate pwsh) -join "` + "`n" + `" | Invoke-Expression
-prompt | Out-Null
+& '` + jk + `' activate ` + h.shell + ` | Out-String | Invoke-Expression
 "in=$Env:JAVA_HOME"
 "path=$(($Env:PATH -split '` + sep + `')[0])"
+prompt | Out-Null
+& '` + jk + `' activate ` + h.shell + ` | Out-String | Invoke-Expression
+prompt | Out-Null
 Set-Location ([IO.Path]::GetPathRoot((Get-Location).Path))
+prompt | Out-Null
 prompt | Out-Null
 "out=$(if ($Env:JAVA_HOME) { $Env:JAVA_HOME } else { 'none' })"
 if ($Env:PATH -ne $p0) { "path changed: $Env:PATH" }
 `
-	r := e.run(dir, []string{"JAVA_HOME="}, ps, "-NoProfile", "-NonInteractive", "-Command", script)
-	if r.code != 0 {
-		t.Fatalf("PowerShell: %s", r)
-	}
-	var in, out, path string
-	for _, l := range strings.Split(strings.ReplaceAll(r.stdout, "\r", ""), "\n") {
-		switch {
-		case strings.HasPrefix(l, "in="):
-			in = strings.TrimPrefix(l, "in=")
-		case strings.HasPrefix(l, "out="):
-			out = strings.TrimPrefix(l, "out=")
-		case strings.HasPrefix(l, "path="):
-			path = strings.TrimPrefix(l, "path=")
-		}
-	}
-	if in == "" || !dirExists(in) || path != filepath.Join(in, "bin") {
-		t.Fatalf("in the project JAVA_HOME=%q, PATH starts %q:\n%s", in, path, r)
-	}
-	if out != "none" || strings.Contains(r.stdout, "path changed") {
-		t.Fatalf("out of the project JAVA_HOME=%q:\n%s", out, r)
+			r := e.run(dir, []string{"JAVA_HOME="}, h.bin, "-NoProfile", "-NonInteractive", "-Command", script)
+			if r.code != 0 {
+				t.Fatalf("%s: %s", h.shell, r)
+			}
+			var in, out, path string
+			for _, l := range strings.Split(strings.ReplaceAll(r.stdout, "\r", ""), "\n") {
+				switch {
+				case strings.HasPrefix(l, "in="):
+					in = strings.TrimPrefix(l, "in=")
+				case strings.HasPrefix(l, "out="):
+					out = strings.TrimPrefix(l, "out=")
+				case strings.HasPrefix(l, "path="):
+					path = strings.TrimPrefix(l, "path=")
+				}
+			}
+			if in == "" || !dirExists(in) || path != filepath.Join(in, "bin") {
+				t.Fatalf("in the project JAVA_HOME=%q, PATH starts %q:\n%s", in, path, r)
+			}
+			if out != "none" || strings.Contains(r.stdout, "path changed") {
+				t.Fatalf("out of the project JAVA_HOME=%q:\n%s", out, r)
+			}
+		})
 	}
 }
 

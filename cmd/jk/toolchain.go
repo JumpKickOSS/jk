@@ -297,7 +297,7 @@ func (c *client) packDescribes() []packDescribe {
 func (c *client) envLookup() func(string) string {
 	return func(k string) string {
 		for _, kv := range c.environ() {
-			if name, v, ok := strings.Cut(kv, "="); ok && name == k {
+			if name, v, ok := strings.Cut(kv, "="); ok && (name == k || (c.windows && strings.EqualFold(name, k))) {
 				return v
 			}
 		}
