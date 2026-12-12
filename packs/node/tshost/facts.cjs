@@ -1051,6 +1051,7 @@ function signature(ts, n, sf) {
 function docOf(ts, checker, s) {
   let text;
   try {
+    forgetInheritedDocs(ts, checker, s);
     text = ts.displayPartsToString(s.getDocumentationComment(checker)).trim();
   } catch {
     return '';
@@ -1059,6 +1060,48 @@ function docOf(ts, checker, s) {
   const m = /^(.*?[.!?])(\s|$)/s.exec(text);
   const first = (m ? m[1] : text).replace(/\s+/g, ' ');
   return first.length > 200 ? first.slice(0, 197) + '...' : first;
+}
+
+// forgetInheritedDocs drops the documentation a member without its own took from the same member
+// of its heritage, as the language service keeps it on the symbol: a file the builder program kept
+// keeps its symbols from the program before, and with them the text a base member had then.
+function forgetInheritedDocs(ts, checker, s) {
+  const seen = new Set();
+  const walk = (sym, depth) => {
+    if (!sym || seen.has(sym) || depth > 16 || !sym.declarations) return;
+    seen.add(sym);
+    if (sym.declarations.some((d) => ts.getJSDocCommentsAndTags(d).length > 0 && !hasInheritDoc(ts, d))) return;
+    sym.documentationComment = undefined;
+    for (const d of sym.declarations) {
+      const owner = d.parent;
+      if (!owner || !(ts.isClassLike(owner) || ts.isInterfaceDeclaration(owner)) || !owner.heritageClauses) continue;
+      for (const h of owner.heritageClauses) {
+        for (const e of h.types) {
+          let base;
+          try {
+            base = checker.getPropertyOfType(checker.getTypeAtLocation(e), sym.name);
+          } catch {
+            base = undefined;
+          }
+          walk(base, depth + 1);
+        }
+      }
+    }
+  };
+  // Through the native compiler a symbol's documentation is the compiler process's answer of the
+  // moment (native.cjs), and its view has no JSDoc helpers.
+  if (typeof ts.getJSDocCommentsAndTags !== 'function' || typeof ts.getJSDocTags !== 'function') return;
+  if (s.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Property | ts.SymbolFlags.Accessor)) {
+    try {
+      walk(s, 0);
+    } catch {
+      // a heritage the checker cannot type: the documentation as the symbol keeps it
+    }
+  }
+}
+
+function hasInheritDoc(ts, d) {
+  return ts.getJSDocTags(d).some((t) => t.tagName.text === 'inheritDoc' || t.tagName.text === 'inheritdoc');
 }
 
 // exportedSymbols are the symbols the file's module exports (resolved through its export aliases).
