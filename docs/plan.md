@@ -387,7 +387,13 @@ about 4.5 min: 76 tests pass, the Java ones skip without a pack). Unconfigured, 
 and the gate's summary lists it as not proven. The e2e harness takes prebuilt binaries
 (`JK_E2E_BIN`) without a `go` on PATH. Proof: `openForSync` in `internal/cas/fs_windows.go` opening
 without delete sharing turned the lane red (`TestSyncHandleLetsTheFileGo`, the sharing violation)
-while Linux stayed green.
+while Linux stayed green. Since 2026-12-12 (branch `tk-win-ci-reds`) every test there gets a TEMP
+spelled by an 8.3 short name, as a hosted runner's is (fsutil sets it on the run's own directory;
+the machine's 8.3 names may be off), so a test that holds a path jk prints by its real path against
+the short one fails there first; proof: `TestPackInstalledWhileTheDaemonRuns`,
+`TestReleaseNamesAPackTheHomeLacks`, `TestABuildDoesGraphWorkOnlyWhenGraphActive` and
+`TestElevatedRepositoryRefusal` red in the lane before their fix. A Windows-made Node seed
+(`JK_REMOTE_WINDOWS_NODE_SEED`) goes whole, so pnpm, Yarn and Bun's tests run as in CI's Windows jobs.
 
 **The packs' tests on Windows and macOS, branch `fix-win-npm` (2026-12-10).** The Gradle and
 node packs' unit tests, run only on Linux, failed on CI's macOS and Windows checks: they expected
