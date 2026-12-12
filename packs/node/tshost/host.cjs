@@ -483,6 +483,8 @@ function noteShapes(ts, proj, old, next, host) {
     } catch {
       sig = undefined;
     }
+    const info = infos.get(sf.resolvedPath);
+    if (info && sig !== undefined) info.signature = sig;
     if (!proj.shapes.has(fileKey(sf))) proj.shapes.set(fileKey(sf), sig);
   }
 }

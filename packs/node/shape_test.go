@@ -208,6 +208,9 @@ func testTSHostShapeCutoff(t *testing.T, dir, version string) {
 		var warmChecked []string
 		if ts6 {
 			warmChecked = check()
+			if checked, _, _ := h.lastChecked(); e.walked6 == 1 && checked != 1 {
+				t.Errorf("%s: the check checked %d files, want 1", e.name, checked)
+			}
 		}
 		warm, warmDiags, walked := pass()
 		want := e.walked7
