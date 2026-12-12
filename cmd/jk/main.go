@@ -46,7 +46,7 @@ var version = "0.0.0-dev"
 
 func main() {
 	prog := args.BaseName(os.Args[0])
-	if prog != "jkx" {
+	if prog != args.JkxName {
 		if code, ok := role(os.Args[1:]); ok {
 			os.Exit(code)
 		}

@@ -16,13 +16,17 @@ func BaseName(path string) string {
 	return strings.TrimSuffix(name, ".exe")
 }
 
-// JkxPrefix is what invoking the binary as "jkx" puts before the arguments.
+// JkxName is the program name that runs a tool: the binary invoked as it (a link beside jk, an
+// installer's shim) is `jk tool run`.
+const JkxName = "jkx"
+
+// JkxPrefix is what invoking the binary as JkxName puts before the arguments.
 var JkxPrefix = []string{"tool", "run"}
 
 // RewriteForProgramName makes an invocation as "jkx" exactly "jk tool run ...", --help included,
 // so the alias has one mental model. Any other program name returns args unchanged.
 func RewriteForProgramName(args []string, programName string) []string {
-	if programName != "jkx" {
+	if programName != JkxName {
 		return args
 	}
 	out := make([]string, 0, len(JkxPrefix)+len(args))

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -57,7 +58,7 @@ class Jk < Formula
   def install
     libexec.install Dir["*"]
     bin.install_symlink libexec/"bin/jk"
-    bin.install_symlink libexec/"bin/jk" => "jkx"
+    bin.install_symlink libexec/"bin/jk" => "` + args.JkxName + `"
   end
 
   def caveats
@@ -91,7 +92,8 @@ func Scoop(base, version string, sums Sums) (string, error) {
 		"description": Description,
 		"homepage":    Homepage,
 		"license":     License,
-		"bin":         []any{`bin\jk.exe`, []string{`bin\jk.exe`, "jkx", "tool run"}},
+		// A shim that runs jk as `jk tool run`, as the binary invoked as jkx does.
+		"bin": []any{`bin\jk.exe`, []string{`bin\jk.exe`, args.JkxName, strings.Join(args.JkxPrefix, " ")}},
 		"notes": "Update jk with scoop update, not jk self update: scoop owns these files. jk keeps its state in ~\\.jk (JK_HOME to move it). " +
 			"The Java pack's jars are fetched, verified, into ~\\.jk\\pack-payloads the first time a Java project needs them; jk pack install java fetches them now.",
 		"checkver": map[string]string{"url": base + "/latest/LATEST", "regex": `version ([\d.]+[-+0-9A-Za-z.]*)`},

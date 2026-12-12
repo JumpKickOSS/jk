@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -233,7 +234,7 @@ func TestManifests(t *testing.T) {
 	}
 	for _, want := range []string{`version "1.2.3"`, `url "https://example.test/releases/1.2.3/jk-1.2.3-darwin-arm64.tar.gz"`,
 		`url "https://example.test/releases/1.2.3/jk-1.2.3-linux-amd64.tar.gz"`, "sha256 \"" + strings.Repeat("a", 64) + "\"",
-		`license "Apache-2.0"`, "libexec.install", `bin.install_symlink libexec/"bin/jk" => "jkx"`, `shell_output("#{bin}/jk --version")`} {
+		`license "Apache-2.0"`, "libexec.install", `bin.install_symlink libexec/"bin/jk" => "` + args.JkxName + `"`, `shell_output("#{bin}/jk --version")`} {
 		if !strings.Contains(rb, want) {
 			t.Errorf("formula lacks %q:\n%s", want, rb)
 		}
@@ -268,7 +269,7 @@ func TestManifests(t *testing.T) {
 	}
 	if m.Version != "1.2.3" || m.Architecture["64bit"].URL != "https://example.test/releases/1.2.3/jk-1.2.3-windows-amd64.zip" ||
 		m.Architecture["arm64"].Hash != strings.Repeat("a", 64) ||
-		bin0 != `bin\jk.exe` || len(bin1) != 3 || bin1[0] != `bin\jk.exe` || bin1[1] != "jkx" || bin1[2] != "tool run" ||
+		bin0 != `bin\jk.exe` || len(bin1) != 3 || bin1[0] != `bin\jk.exe` || bin1[1] != args.JkxName || bin1[2] != strings.Join(args.JkxPrefix, " ") ||
 		m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
 		t.Errorf("scoop manifest: %+v\n%s", m, js)
 	}

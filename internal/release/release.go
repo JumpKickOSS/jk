@@ -45,6 +45,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/cli/args"
 )
 
 // DefaultBase is the release site.
@@ -517,8 +519,8 @@ func unpackFrom(data archiveReader, size int64, name, dir string) error {
 }
 
 // Activate makes an installed version current: its executables copied into <home>/bin (the one
-// there renamed aside first), its packs into <home>/packs, and the current and previous pointers
-// moved.
+// there renamed aside first) with jkx linked beside jk, its packs into <home>/packs, and the
+// current and previous pointers moved.
 func Activate(home, v string) error {
 	src := filepath.Join(versionsDir(home), v)
 	if _, err := os.Stat(filepath.Join(src, "bin")); err != nil {
@@ -541,11 +543,11 @@ func Activate(home, v string) error {
 		}
 		switch e.Name() {
 		case "jk":
-			if err := linkAlias(bin, "jk", "jkx"); err != nil {
+			if err := linkAlias(bin, "jk", args.JkxName); err != nil {
 				return err
 			}
 		case "jk.exe":
-			if err := linkAlias(bin, "jk.exe", "jkx.exe"); err != nil {
+			if err := linkAlias(bin, "jk.exe", args.JkxName+".exe"); err != nil {
 				return err
 			}
 		}
