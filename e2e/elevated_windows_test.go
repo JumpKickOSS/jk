@@ -242,8 +242,11 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 		return
 	}
 
-	want := []string{"dubious ownership", dir + ` belongs to BUILTIN\Administrators`, "jkd runs unelevated",
-		`make it yours from an elevated terminal: icacls "` + dir + `" /setowner "`, "/t /c /q; or name the changed files with --files"}
+	// The repository by its real path, as jkd names a job's directory (a hosted runner's TEMP is an
+	// 8.3 short name).
+	real := osfile.RealPath(dir)
+	want := []string{"dubious ownership", real + ` belongs to BUILTIN\Administrators`, "jkd runs unelevated",
+		`make it yours from an elevated terminal: icacls "` + real + `" /setowner "`, "/t /c /q; or name the changed files with --files"}
 	r := u.jk(dir, "selective", "resolve", "--since", "main", "--no-ansi")
 	if r.code == 0 || strings.Contains(r.stdout+r.stderr, "no git repository") {
 		t.Fatalf("the unelevated jk's selective resolve in a repository the elevated test made: %s", r)
@@ -255,7 +258,7 @@ func TestElevatedRepositoryRefusal(t *testing.T) {
 	}
 	c := elevatedMCP(u, dir)
 	text, isErr := c.tool("affected_tests", map[string]any{})
-	if !isErr || !strings.Contains(text, dir+` belongs to BUILTIN\Administrators`) || !strings.Contains(text, "/setowner") {
+	if !isErr || !strings.Contains(text, real+` belongs to BUILTIN\Administrators`) || !strings.Contains(text, "/setowner") {
 		t.Errorf("affected_tests: %q", text)
 	}
 
