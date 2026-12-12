@@ -174,10 +174,41 @@ function trim(p) {
     for (const c of compilers.values()) c.drop();
     compilers.clear();
   }
-  if (typeof global.gc === 'function') global.gc();
+  collect();
   const r = report();
   if (drop && inflight === 0) r.retire = true;
   return r;
+}
+
+// collect is a full collection that also gives the operating system back what the heap no longer
+// uses (V8's last-resort flavour: it compacts and releases the young generation's and the free
+// pages, where a plain one keeps them for the next allocation); about 0.25 s on typeorm's program.
+function collect() {
+  if (typeof global.gc !== 'function') return;
+  global.gc({ type: 'major', execution: 'sync', flavor: 'last-resort' });
+}
+
+// idleCollectMs is how long the host waits, idle, before collecting: a check or a pass leaves
+// the garbage of a second program (the one it replaced) and the pages it took, which V8 would
+// otherwise keep at their peak while the host waits for the next edit (on typeorm 1.2-1.36 GiB
+// resident, 0.8 GiB after it). The end of each request puts it off again; one running skips it.
+const idleCollectMs = 2000;
+let idleTimer;
+
+function idleLater() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (inflight > 0 || busy) return;
+    const before = process.memoryUsage.rss();
+    const began = Date.now();
+    collect();
+    log(`idle: collected, resident ${mib(before)} -> ${mib(process.memoryUsage.rss())} MiB, ${Date.now() - began} ms`);
+  }, idleCollectMs);
+  idleTimer.unref();
+}
+
+function mib(n) {
+  return Math.round(n / 1048576);
 }
 
 // CANCELLED is JSON-RPC's request-cancelled code (LSP's), answering a cancelled pass.
@@ -209,6 +240,7 @@ async function pump() {
   } finally {
     busy = false;
   }
+  idleLater();
 }
 
 function event(exec, type, fields) {

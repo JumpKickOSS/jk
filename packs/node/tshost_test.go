@@ -554,6 +554,28 @@ func TestTSHostChecksWarm(t *testing.T) {
 	}
 }
 
+// Idle after its work, the host collects once (giving back the pages a check's peak took), and not
+// while requests keep coming.
+func TestTSHostCollectsWhenIdle(t *testing.T) {
+	dir := tsProject(t, 20, false)
+	h := startTSHost(t, 512)
+	ctx := context.Background()
+	collected := func() int { return strings.Count(h.stderr.String(), "tshost: idle: collected") }
+	for t0 := time.Now(); time.Since(t0) < 3*time.Second; {
+		if res, _, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
+			t.Fatalf("check: %+v %v", res, err)
+		}
+	}
+	if n := collected(); n != 0 {
+		t.Fatalf("%d collections between requests", n)
+	}
+	for deadline := time.Now().Add(15 * time.Second); collected() == 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no collection when idle:\n%s", h.stderr.String())
+		}
+	}
+}
+
 func appendFile(t *testing.T, p, s string) {
 	t.Helper()
 	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
