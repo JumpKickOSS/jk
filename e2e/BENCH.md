@@ -11604,3 +11604,74 @@ replaced by their texts and facts sorted (15 files differ in raw bytes, by the o
 met their symbols), the diagnostics 46 against 0 (the JSDoc-link errors above); ky's 31 files
 equal. `jk code usages OrmUtils.mergeDeep` on a private home finds 58 sites, all bound, with each
 binary (12.18 s against 5.83 s). The rounds' renames were proven by the host's check each time.
+
+## Branch `tk-ts-shape-cutoff`: a TypeScript body edit reads the edited file alone (2026-12-12/13, JK-4A33C)
+
+`TestNodeTSGraphBench` as in "Branch `tk-ts-first-answer`" (typeorm and ky, Node 24.15.0), on the
+workstation under `jkd-heavy.lock`, one round a run, each run started once the 1-minute load was
+under 2 (typeorm 0.45-1.80, ky 0.74-1.97; other agents' jobs ran between runs), every build, answer
+and rename checked (`PASS`). Two arms alternated, the order rotated each round: base (1d1d04c8)
+and the tip (1acf7c97). Figures are min / median / max of three.
+
+**Losses first.**
+- **ky's rename is slower:** 0.305-0.384 s on base, 0.378-0.443 s on the tip (each way, three
+  rounds). The check after the rename computes the importers' declaration signatures in the
+  program before and the new one (about 50 ms more, 195 against 142 ms), and the pass reads 16
+  files where base read 4 (the importers a declaration file carries the change to, where base read
+  only the files naming the renamed declaration, a rule that missed facts).
+- **The host holds a little more:** typeorm 1,016-1,017 MiB after the facts against 1,004-1,009,
+  650-655 at rest against 629-635; ky's peak 354-359 against 335-353 MiB (the driver: 385-398
+  against 376-381).
+- typeorm's first exact answer reads 5.79-5.98 s against 5.74-6.18 s: inside the noise.
+
+| typeorm | base (1d1d04c8) | tip |
+|---|---|---|
+| jk: warm build after a body edit | 5.13 / 5.13 / 5.55 s | 0.486 / 0.489 / 0.492 s |
+| jk: exact answer after a body edit's build | 0.777 / 0.790 / 0.838 s | 0.319 / 0.325 / 0.329 s |
+| jk: first exact answer, no graph on disk | 5.74 / 5.78 / 6.18 s | 5.79 / 5.87 / 5.98 s |
+| jk: rename, proven (the faster way; the slower, per round) | 2.40-2.60 s; 5.57-6.17 s | 2.10-2.13 s; 5.89-5.97 s |
+| jk: host peak / after the facts / at rest | 1,339-1,392 / 1,004-1,009 / 629-635 MiB | 1,058-1,061 / 1,016-1,017 / 650-655 MiB |
+| jk: cold `jk build` | 5.94 / 5.99 / 6.42 s | 5.85 / 5.89 / 6.01 s |
+| jkd: peak / idle | 247-272 / 135-136 MiB | 248-268 / 135-136 MiB |
+
+| ky | base | tip |
+|---|---|---|
+| jk: warm build after a body edit | 0.244 / 0.248 / 0.248 s | 0.135 / 0.139 / 0.139 s |
+| jk: exact answer after a body edit's build | 0.149 / 0.152 / 0.159 s | 0.137 / 0.137 / 0.146 s |
+| jk: first exact answer, no graph on disk | 0.361 / 0.366 / 0.380 s | 0.351 / 0.375 / 0.379 s |
+| jk: rename, proven (both ways, three rounds) | 0.305-0.384 s | 0.378-0.443 s |
+| jk: host peak / at rest | 335-353 / 241-245 MiB | 354-359 / 247-257 MiB |
+
+ky's warm build after a body edit, 0.245 s after `tk-ts-first-answer`, lands at 0.139 s.
+
+**The host alone** (a driver speaking the worker contract: a cold check and pass, a statement
+inserted in a function body, the check and the pass again; three alternated rounds, load 0.5-0.9):
+
+| | typeorm: warm check, pass, files read again, peak | ky: the same |
+|---|---|---|
+| base | 3,032 of 3,587 files, 4.70-4.78 s; 366-367 ms; 43; 1,431-1,447 MiB | 16 of 236, 155-167 ms; 18-19 ms; 4; 376-381 MiB |
+| tip | 1 file, 170-175 ms; 106 ms; 1; 1,142-1,149 MiB | 1 file, 66-71 ms; 10 ms; 1; 385-398 MiB |
+
+**Where the time went.** Two causes, one in each consumer of the builder program. The pass reused a
+file's facts only while every file whose declarations it named was the same source file, so a body
+edit read the edited file and every file naming it again (typeorm 43, ky 4). The check's builder
+was made after a cold check with no last state, which stores each file's text hash as its
+signature, so the first edit compared a real declaration signature with a hash, took it for a
+change of shape and checked every importer's importers: 3,032 files, 4.7 s, for one statement. The
+host now takes each changed file's declaration signature in the program before (seeding the
+builder) and the facts pass compares it with the new one; a change of shape is followed through the
+importers as far as their declaration files carry it.
+
+**Why the bench said 237 and the spike 43.** `tk-ts-first-answer`'s logs
+(`t2-typeorm-tip-1.log`) show the pass after the body edit's build reading 43 files (3,251 reused,
+417 ms); the 237 (3,057 reused, 627 ms) is the pass after the rename, whose check line ("50 of
+3,587") comes just before it. The reading in that branch's notes put the rename's pass under the
+body edit.
+
+**The proof** (`scripts/drive.cjs` and `cmpfrag.cjs` in the branch's scratch): on typeorm a body
+edit, a method added to `OrmUtils` (a new export: 50 files checked, 51 read again, 0.42 s), a
+return type changed (`T` to `T | undefined`: 11 errors), a new import of a missing module, the
+module created, the module deleted; on ky a body edit, a type alias widened, a body edit with no
+check before the pass. After each, the warm check and pass against a cold host's (trimmed, checked
+and read afresh): every fragment canonically equal, every error the same (typeorm 3,294-3,295
+files, ky 31).
