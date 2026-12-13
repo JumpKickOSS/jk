@@ -185,7 +185,7 @@ func TestGoldenStreams(t *testing.T) {
 			m.Verb, m.Trigger, m.Session = "test", "mcp", "claude-code 3f9a"
 		}},
 		{"cancelled", "cancelled", func(m *Meta) { m.Verb = "test" }},
-		{"keep-going", "keep-going", func(m *Meta) { m.Request = &protocol.BuildRequest{KeepGoing: true} }},
+		{"keep-going", "keep-going", nil},
 		{"all-cached", "all-cached", nil},
 	}
 	for _, tc := range cases {

@@ -44,7 +44,7 @@ func TestLeasesBench(t *testing.T) {
 		return javaMain(argv)
 	}
 	build := []string{"-O", "jsonl", "build", "-S"}
-	test := []string{"-O", "jsonl", "test", "--continue"}
+	test := []string{"-O", "jsonl", "test"}
 	reset := func() {
 		stopAndWait(t, e)
 		// The action cache, the outputs and the compilers' incremental state: the measured

@@ -373,10 +373,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		// A submitter that streams only failed cases needs no replayed passing case: the
 		// containers carry the counts, the restored report each case.
 		ReplayCounts: job.Request.FailedCasesOnly})
-	mode := sched.FailFast
-	if req.KeepGoing {
-		mode = sched.KeepGoing
-	}
+	mode := schedMode(req)
 	r.x = x
 	defer x.Done()
 	schedStart := time.Now()
@@ -614,4 +611,15 @@ func releaseVerdict(ctx context.Context, w *workspace.Workspace, verb string, cu
 		}
 	}
 	return releasetree.Decide(ctx, w.Root, version, template, kind)
+}
+
+// schedMode is how a failure ends the job. By default it keeps going: one build reports every
+// failure that does not depend on another, so an agent or a person fixes them in one pass instead
+// of one build each, and a step that needs a failed one is not run (said so, with why). Failing
+// fast is asked for.
+func schedMode(req protocol.BuildRequest) sched.Mode {
+	if req.FailFast {
+		return sched.FailFast
+	}
+	return sched.KeepGoing
 }

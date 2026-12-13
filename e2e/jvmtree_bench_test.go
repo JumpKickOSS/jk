@@ -395,9 +395,9 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 			case "build": // -r: nothing from the action cache, as on a fresh home
 				return []string{"-O", "jsonl", "-r", "build", "-S"}
 			case "retest":
-				return []string{"-O", "jsonl", "-r", "test", "--continue"}
+				return []string{"-O", "jsonl", "-r", "test"}
 			}
-			a := []string{"-O", "jsonl", "test", "--continue"}
+			a := []string{"-O", "jsonl", "test"}
 			if len(members) > 0 {
 				a = append(a, "-X", "-m", strings.Join(members, ","))
 			}

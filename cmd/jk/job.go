@@ -33,7 +33,7 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 		Name: verb, Help: help, OutputFormats: machineFormats,
 		Options: []args.Opt{
 			args.Value("<MEMBERS>", "Only these members (comma-separated paths or names)", "-m", "--members").SplitOn(","),
-			args.Flag("Keep going after a member fails", "--continue"),
+			args.Flag("Stop at the first failure (default: run everything that does not depend on it)", "--fail-fast"),
 			args.Value("<NAME>", "Build with this [profiles.<name>] of the workspace", "-p", "--profile"),
 			args.Flag("Resolve dependencies again at the newest versions the manifests allow, and write the lock", "--update-lock"),
 		},
@@ -130,7 +130,7 @@ func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 		Offline:      c.boolSetting(inv, "offline"),
 		Force:        c.boolSetting(inv, "force"),
 		Verbose:      c.boolSetting(inv, "verbose"),
-		KeepGoing:    inv.IsSet("continue"),
+		FailFast:     inv.IsSet("fail-fast"),
 		SkipTests:    inv.IsSet("skip-tests") || c.skipTests,
 		StartupCache: inv.IsSet("aot-cache"),
 		Check:        inv.IsSet("check"),

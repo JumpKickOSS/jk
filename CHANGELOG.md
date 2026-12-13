@@ -21,6 +21,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `~/.jk/activation`, else asks a running daemon, else computes it in its own process; it never
   starts a daemon. 0.72.0's hook did nothing while no daemon ran.
 
+**Changed.**
+- **A build keeps going past a failure**: every failure that does not depend on another (independent
+  members, a TypeScript type error and a failing test) is in one verdict, and the steps a failure
+  kept from running are named with why (`N not run: …` in the agent report, a line in
+  `jk-results.md`). `--continue` is gone; `--fail-fast` stops at the first failure.
+
 **Fixed.**
 - After a body edit in a TypeScript project, the type-check and the code graph's exact pass read
   the edited file alone, not every file importing it: on typeorm the check after a body edit checks

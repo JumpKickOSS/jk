@@ -310,14 +310,16 @@ type SubmitParams struct {
 
 // BuildRequest holds the neutral settings of a build-shaped verb; a language's own go in Packs.
 type BuildRequest struct {
-	Members              []string `json:"members,omitempty"`
-	Offline              bool     `json:"offline,omitempty"`
-	Force                bool     `json:"force,omitempty"`
-	KeepGoing            bool     `json:"keepGoing,omitempty"`
-	Verbose              bool     `json:"verbose,omitempty"`
-	Workers              int      `json:"workers,omitempty"`
-	MaxMemberConcurrency int      `json:"maxMemberConcurrency,omitempty"`
-	SkipTests            bool     `json:"skipTests,omitempty"`
+	Members []string `json:"members,omitempty"`
+	Offline bool     `json:"offline,omitempty"`
+	Force   bool     `json:"force,omitempty"`
+	// FailFast stops the job at the first failure. Without it, everything that does not depend on
+	// a failed step runs, so one build reports every independent failure.
+	FailFast             bool `json:"failFast,omitempty"`
+	Verbose              bool `json:"verbose,omitempty"`
+	Workers              int  `json:"workers,omitempty"`
+	MaxMemberConcurrency int  `json:"maxMemberConcurrency,omitempty"`
+	SkipTests            bool `json:"skipTests,omitempty"`
 	// Check asks a verb that would rewrite sources (format) to verify instead: it reports what it
 	// would change and fails.
 	Check    bool `json:"check,omitempty"`

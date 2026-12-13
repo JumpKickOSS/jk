@@ -78,9 +78,9 @@
           "type": "boolean",
           "description": "Run every step, ignoring the action cache."
         },
-        "keepGoing": {
+        "failFast": {
           "type": "boolean",
-          "description": "Build the members that do not depend on a failed one."
+          "description": "Stop at the first failure: running steps are cancelled and nothing else starts. Without it, every step that does not depend on a failed one runs, so one build reports every independent failure."
         },
         "verbose": {
           "type": "boolean"

@@ -85,11 +85,11 @@ func TestManyTestCases(t *testing.T) {
 		}
 	}
 
-	// Both members fail: --continue, or the first to fail cancels the other's execution mid-suite.
+	// Both members fail, and each runs its whole suite (a failure stops nothing beside it).
 	// A small run first: the daemon, the pack host and the worker are up, and the one after
 	// measures what the cases cost.
 	suite(1000)
-	if r := e.jk(ws, "test", "--continue"); r.code != 4 {
+	if r := e.jk(ws, "test"); r.code != 4 {
 		t.Fatalf("warm-up run: want exit 4 (tests failed): %s", r)
 	}
 	base := daemonRSS(e.home)
@@ -101,7 +101,7 @@ func TestManyTestCases(t *testing.T) {
 	pid := transport.ReadPID(transport.Paths(e.home))
 	jkdCPU, clientCPU := pidCPU(pid), childrenCPU()
 	peak := sampleDaemon(e.home)
-	r := e.jk(ws, "test", "--continue")
+	r := e.jk(ws, "test")
 	top := peak.stop()
 	jkdCPU, clientCPU = pidCPU(pid)-jkdCPU, childrenCPU()-clientCPU
 	if r.code != 4 {
@@ -169,7 +169,7 @@ func TestManyTestCases(t *testing.T) {
 		heapReturned(t, e.home)
 		base := daemonRSS(e.home)
 		peak := sampleDaemon(e.home)
-		r := e.jk(ws, append(args, "test", "--continue")...)
+		r := e.jk(ws, append(args, "test")...)
 		top := peak.stop()
 		if r.code != 4 {
 			t.Fatalf("%v: want exit 4 (tests failed): exit %d\n%s", args, r.code, tail(r.stderr, 20))

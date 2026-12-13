@@ -544,3 +544,23 @@ func TestToolchainInstallForgetsTheKindsBindings(t *testing.T) {
 		t.Error("another kind's binding was dropped")
 	}
 }
+
+// A build keeps going past a failure unless asked to fail fast: independent members' failures
+// all reach one verdict (an agent fixed them one build each when the first failure stopped the
+// rest).
+func TestSchedModeKeepsGoingByDefault(t *testing.T) {
+	cases := []struct {
+		name string
+		req  protocol.BuildRequest
+		want sched.Mode
+	}{
+		{"default", protocol.BuildRequest{}, sched.KeepGoing},
+		{"a test run", protocol.BuildRequest{TestOnly: true, Tests: &protocol.TestSelection{Failures: "report"}}, sched.KeepGoing},
+		{"asked to fail fast", protocol.BuildRequest{FailFast: true}, sched.FailFast},
+	}
+	for _, c := range cases {
+		if got := schedMode(c.req); got != c.want {
+			t.Errorf("%s: mode %v, want %v", c.name, got, c.want)
+		}
+	}
+}

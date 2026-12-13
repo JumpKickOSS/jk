@@ -155,12 +155,12 @@ var realProjects = []realProject{
 		// The core alone: the extensions' and integration tests' builds read mockito-core's test
 		// fixtures, which the pack refuses in a jkd workspace (docs/scoreboard.md, ticket 7).
 		refTest: []string{":mockito-core:test", "--continue"},
-		jkTest:  []string{"-m", "mockito-core", "--continue"},
+		jkTest:  []string{"-m", "mockito-core"},
 		jkBuild: []string{"-m", "mockito-core"}},
 	{name: "hoplite", repo: "sksamuel/hoplite", ref: "v2.9.0", shape: "Gradle Kotlin DSL, multi-project, Kotlin", tool: "gradle", usages: "ConfigLoaderBuilder.addSource", java: 17,
 		// Some modules' tests start Testcontainers (Vault, Consul, LocalStack); the core's run.
 		refTest: []string{":hoplite-core:test", ":hoplite-yaml:test", ":hoplite-json:test", ":hoplite-toml:test", "--continue"},
-		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml", "--continue"},
+		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml"},
 		jkBuild: []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml"}},
 	{name: "spock-example", repo: "spockframework/spock-example", ref: "1b75e0e0d274406afa43fbcda8855de46b41262e", shape: "Gradle Groovy DSL, Groovy (Spock)", tool: "gradle", usages: "Publisher.send", java: 17, jkImport: "pom.xml"},
 	{name: "cobra", repo: "spf13/cobra", ref: "v1.10.1", shape: "Go, one module", tool: "go", usages: "Command.Execute", edit: "command.go"},
@@ -524,16 +524,13 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		res.Graph = askUsages(e, dir, logs, p.usages, markers)
 		return
 	}
-	// Every system runs every test it can: jk's --continue (it stops a member's other test steps
-	// after one fails), Maven's -fae, Gradle's --continue; go test runs every package anyway.
+	// Every system runs every test it can: jk does by default, Maven with -fae, Gradle with
+	// --continue; go test runs every package anyway.
 	jkTest := p.jkTest
 	if v := os.Getenv("JK_E2E_SCOREBOARD_JK_TEST"); v != "" {
 		jkTest = strings.Fields(v)
 	}
 	testArgs := append([]string{"-O", "jsonl", "test"}, jkTest...)
-	if !slices.Contains(testArgs, "--continue") {
-		testArgs = append(testArgs, "--continue")
-	}
 	// The test steps' events go to a file and are counted from it, line by line: guava's 1.7
 	// million cases held as text and maps took this test binary past 9 GiB.
 	events := filepath.Join(logs, "jk-test.events.jsonl")
@@ -1357,10 +1354,9 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 	if !st.OK || sbBuildOnly() {
 		return
 	}
-	oldTest := append([]string{"-O", "jsonl", "test"}, oldScope(p.jkTest)...)
-	if !slices.Contains(oldTest, "-c") {
-		oldTest = append(oldTest, "-c")
-	}
+	// The Java-only jk keeps going only when asked (-c); -m takes the same list.
+	oldTest := append([]string{"-O", "jsonl", "test"}, p.jkTest...)
+	oldTest = append(oldTest, "-c")
 	st, text = run("test", oldTest...)
 	st.Passed, st.Failed, st.Skipped = oldCases(text)
 	if os.Getenv("JK_E2E_SCOREBOARD_RETEST") == "1" {
@@ -1407,17 +1403,6 @@ func oldUsagesHead(text string) string {
 		}
 	}
 	return sbShort(strings.TrimSpace(text))
-}
-
-// oldScope is jkTest in the Java-only jk's flags (-m takes the same list; --continue is -c).
-func oldScope(args []string) []string {
-	out := slices.Clone(args)
-	for i, a := range out {
-		if a == "--continue" {
-			out[i] = "-c"
-		}
-	}
-	return out
 }
 
 // oldCases sums the Java-only jk's class-finish events.

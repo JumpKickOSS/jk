@@ -29,7 +29,7 @@ var (
 		Slow: []SlowCase{{Case: "slowOne()", DurationMs: 400}}, PassedOnRerun: true, ReplayedFrom: 1767225600000,
 	}
 	exBuildRequest = BuildRequest{
-		Members: []string{"app", "lib/core"}, Offline: true, Force: true, KeepGoing: true, Verbose: true,
+		Members: []string{"app", "lib/core"}, Offline: true, Force: true, FailFast: true, Verbose: true,
 		Workers: 4, MaxMemberConcurrency: 2, SkipTests: false, TestOnly: true, RerunTests: true,
 		Tests: &TestSelection{
 			Suites: []string{"integration"}, AllSuites: true, IncludeTags: []string{"fast"}, ExcludeTags: []string{"slow"},

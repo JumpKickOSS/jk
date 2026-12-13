@@ -457,7 +457,7 @@ func goldenGoVerbs(t *testing.T, e *env) {
 	}
 	for _, f := range recordsOf(recs, "step-finished") {
 		if f["step"] == "go:build" && (f["status"] != "failed" || !strings.Contains(fmt.Sprint(f["label"]), "exited with code 1")) ||
-			f["step"] == "go:test" && (f["status"] != "skipped" || f["label"] != "stopped after .:go:build failed") {
+			f["step"] == "go:test" && (f["status"] != "skipped" || f["label"] != "dependency .:go:build failed") {
 			t.Errorf("step-finished: %v", f)
 		}
 	}

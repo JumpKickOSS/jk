@@ -28,10 +28,10 @@
 //     key's file:line:col. A refused plan fails the job with its diagnostics.
 //  4. Run the plan's graph on the daemon's one shared sched.Scheduler (one budget of slots for
 //     every job) with the pack Executor as runner and cache; processes and workers take memory
-//     leases from one proc.Leases. Fail fast, or keep going when asked; cancel through the job's
-//     context. A suspended job starts nothing new and its exec actions' processes are stopped
-//     (SIGSTOP/SIGCONT to their process groups; threads suspended on Windows, vetted only);
-//     actions on shared workers finish (procGroup).
+//     leases from one proc.Leases. Keep going past a failure (what needs it is skipped), or fail
+//     fast when asked; cancel through the job's context. A suspended job starts nothing new and
+//     its exec actions' processes are stopped (SIGSTOP/SIGCONT to their process groups; threads
+//     suspended on Windows, vetted only); actions on shared workers finish (procGroup).
 //  5. Translate events into the client contract: plan, member-started/-finished, step-started,
 //     -progress, -waiting, -finished (with the action key, and restored for a cache hit), output,
 //     diagnostics, test cases and containers, progress with weights, and eta. The estimate prices

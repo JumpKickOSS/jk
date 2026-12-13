@@ -495,9 +495,6 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 	a.Tool = "jk " + a.Tip
 	build := append([]string{jk, "-O", "jsonl", "build", "-S"}, p.jkBuild...)
 	test := append([]string{jk, "-O", "jsonl", "test"}, orArgs(plan.jkTest, p.jkTest)...)
-	if !slices.Contains(test, "--continue") {
-		test = append(test, "--continue")
-	}
 	// The warm-up: what a user's earlier work on this project left in the home (every dependency,
 	// the JDKs, the learned memory), in another copy.
 	var fixes []func(string) string

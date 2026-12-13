@@ -727,7 +727,7 @@ func TestSelfHostJavaTests(t *testing.T) {
 	if which == "whole" {
 		e.timeout = 2 * time.Hour
 		rss = sampleTreeTo(e.home, seriesFile(t, "1"))
-		r := e.jk(tree, "-O", "jsonl", "test", "--continue")
+		r := e.jk(tree, "-O", "jsonl", "test")
 		t.Logf("jk test of the whole tree: exit %d after %v; %s", r.code, r.wall.Round(time.Second), rss.done())
 		logResting(t, e.home)
 		saveHeap(t, e.home, "1")
@@ -756,7 +756,7 @@ func TestSelfHostJavaTests(t *testing.T) {
 		}
 		for i := 2; i <= runs; i++ {
 			rss = sampleTreeTo(e.home, seriesFile(t, strconv.Itoa(i)))
-			r := e.jk(tree, "-O", "jsonl", "test", "--continue")
+			r := e.jk(tree, "-O", "jsonl", "test")
 			ran, cached := 0, 0
 			for k, s := range stepStatuses(t, r.stdout) {
 				if strings.HasSuffix(k, " java:test") {
@@ -776,7 +776,7 @@ func TestSelfHostJavaTests(t *testing.T) {
 	}
 	for _, m := range members {
 		rss = sampleTree(e.home)
-		r := e.jk(tree, "-O", "jsonl", "test", "--continue", "-m", m)
+		r := e.jk(tree, "-O", "jsonl", "test", "-m", m)
 		mem := rss.done()
 		if keep := os.Getenv("JK_E2E_SELFHOST_TESTS_OUT"); keep != "" {
 			_ = os.MkdirAll(keep, 0o755)

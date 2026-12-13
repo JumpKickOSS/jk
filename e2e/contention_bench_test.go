@@ -181,7 +181,7 @@ func TestContention(t *testing.T) {
 	}
 	cmds := map[string][]string{
 		"jk":      {"-O", "jsonl", "build", "-S"},
-		"assertj": {"-O", "jsonl", "test", "--continue"},
+		"assertj": {"-O", "jsonl", "test"},
 	}
 	jobs := func(s string) []string {
 		if s == "two" {
