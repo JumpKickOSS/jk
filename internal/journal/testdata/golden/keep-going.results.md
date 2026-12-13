@@ -8,6 +8,8 @@ tokens ≈ <n>
 
 Members: 3 (**1 failed**, 1 skipped)
 
+Next: 1 of 3 members passed; failed: `a`. After the fix, run the same call again: passing members replay from the cache.
+
 ## Files
 
 - This report: `<tmp>/ws/target/jk-results.md`

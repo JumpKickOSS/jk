@@ -64,6 +64,13 @@ func Render(rec *Record, tr *TestReport, opt RenderOptions) string {
 	tokensAt := v.headline(&head, outcome)
 	v.why(&head)
 	v.counts(&head)
+	if r := Rerun(rec, tr); r != nil {
+		call := ""
+		if r.Command != "" {
+			call = "`" + r.Command + "`"
+		}
+		head.WriteString("Next: " + rerunSentence(r, call, func(s string) string { return "`" + s + "`" }) + "\n\n")
+	}
 	v.files(&head, opt)
 
 	type section struct {

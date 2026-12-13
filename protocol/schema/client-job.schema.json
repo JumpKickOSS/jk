@@ -483,12 +483,56 @@
             "$ref": "common.schema.json#/$defs/HostTraffic"
           },
           "description": "The registry traffic jkd sent for the job, by host."
+        },
+        "rerun": {
+          "$ref": "#/$defs/Rerun",
+          "description": "What a failed job says to run next; absent on a job that did not fail, or failed with no member or test to blame."
         }
       },
       "required": [
         "job",
         "status",
         "exitCode"
+      ],
+      "additionalProperties": false
+    },
+    "Rerun": {
+      "description": "A failed job's next step: how many of its members passed, which failed, and the call that runs only its failed tests. A member that passed is not run again by a later job either: its steps replay from the cache, so the same job run again after the fix costs only what failed and what the fix touched.",
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many members the job ran."
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many of them passed."
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The members that failed, by path, as -m and the build tool's members take them."
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The failed tests as jk test's -S and the build tool's tests take them (<container>#<case>, or a container); empty when a failure is not a test's."
+        },
+        "command": {
+          "type": "string",
+          "description": "The call that runs only the failed tests, on the command line; absent with tests."
+        }
+      },
+      "required": [
+        "members",
+        "passed",
+        "failed"
       ],
       "additionalProperties": false
     },

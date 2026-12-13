@@ -381,7 +381,7 @@ func init() {
 		(*BackgroundWork)(nil), "BackgroundWork", (*GraphsMemory)(nil), "GraphsMemory", (*GraphMemory)(nil), "GraphMemory", (*ShutdownParams)(nil), "ShutdownParams", (*ShutdownResult)(nil), "ShutdownResult")
 	register(sJob, (*SubmitParams)(nil), "SubmitParams", (*BuildRequest)(nil), "BuildRequest",
 		(*TestSelection)(nil), "TestSelection", (*PublishRequest)(nil), "PublishRequest",
-		(*AuditRequest)(nil), "AuditRequest", (*GuardRequest)(nil), "GuardRequest", (*FormatRequest)(nil), "FormatRequest", (*AssembleRequest)(nil), "AssembleRequest", (*ImageRequest)(nil), "ImageRequest", (*JobOutcome)(nil), "JobOutcome", (*RunCommand)(nil), "RunCommand", (*AttachParams)(nil), "AttachParams",
+		(*AuditRequest)(nil), "AuditRequest", (*GuardRequest)(nil), "GuardRequest", (*FormatRequest)(nil), "FormatRequest", (*AssembleRequest)(nil), "AssembleRequest", (*ImageRequest)(nil), "ImageRequest", (*JobOutcome)(nil), "JobOutcome", (*RunCommand)(nil), "RunCommand", (*Rerun)(nil), "Rerun", (*AttachParams)(nil), "AttachParams",
 		(*CancelParams)(nil), "CancelParams", (*CancelResult)(nil), "CancelResult",
 		(*ControlParams)(nil), "ControlParams", (*ControlResult)(nil), "ControlResult")
 	register(sProject, (*ProjectInfoParams)(nil), "ProjectInfoParams", (*ProjectInfo)(nil), "ProjectInfo",

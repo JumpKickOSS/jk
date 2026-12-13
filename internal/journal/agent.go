@@ -29,8 +29,10 @@ import (
 //
 // Lines: E an error at a source line or of a step, T a failed test, W a notice the run went
 // without something, FIX an action the diagnostic itself names, N steps a failure kept from
-// running and why ("N not run: web node:test — dependency web:node:check failed"); every
-// failure that does not depend on another is in the same report. A quoted source row is two
+// running and why ("N not run: web node:test — dependency web:node:check failed"), NEXT what to
+// run next (Rerun: members passed of the total, the failed ones, the build tool's call that runs
+// only the failed tests, then the same call again); every failure that does not depend on another is in the
+// same report. A quoted source row is two
 // spaces, the line number, "|", a tab, then the line verbatim: an agent drops everything through
 // the first tab and has an Edit old_string, indentation included.
 
@@ -93,6 +95,9 @@ func AgentVerdict(rec *Record, tr *TestReport) string {
 	if !v.ok() {
 		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems}))
 		sb.WriteString(v.notRunLines())
+		if r := Rerun(rec, tr); r != nil {
+			sb.WriteString("NEXT " + rerunSentence(r, rerunCall(r), func(s string) string { return s }) + "\n")
+		}
 	}
 	return sb.String()
 }

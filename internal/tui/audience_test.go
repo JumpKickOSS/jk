@@ -150,3 +150,57 @@ func TestDiagnosticLookBySeverity(t *testing.T) {
 		}
 	}
 }
+
+// A failed run's rerun reaches a person as one hint under the settle line, the command alone,
+// in every human mode, and only when it fits a hint; -O jsonl carries the whole rerun on the
+// outcome. A run that passed, or a rerun with no call, leaves no hint.
+func TestRerunHint(t *testing.T) {
+	rerun := &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"},
+		Command: "jk test -S example.com/beta#TestHalf"}
+	failed := func(r *protocol.Rerun) *protocol.JobOutcome {
+		return &protocol.JobOutcome{Job: 7, Status: protocol.JobFailed, ExitCode: 4, Rerun: r}
+	}
+	live := output.Decision{Out: output.Caps{Mode: output.Interactive, Terminal: true, ANSI: true, Color: true, Live: true, Width: 100}}
+	const hint = "\n  note: rerun only the failed tests: jk test -S example.com/beta#TestHalf\n"
+	long := &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Command: "jk test -S " + strings.Repeat("x", 43) + "#TestHalf"}
+	for _, tc := range []struct {
+		name    string
+		d       output.Decision
+		th      Theme
+		outcome *protocol.JobOutcome
+		want    string // "" wants no note
+	}{
+		{"ansi live region", live, Theme{ANSI: true, Color: true, Wedge: true}, failed(rerun), hint},
+		{"ansi without progress", output.Decision{NoProgress: true, Out: live.Out}, Theme{ANSI: true, Color: true}, failed(rerun), hint},
+		{"plain pipe", plainDecision(false), Plain, failed(rerun), hint},
+		{"plain cadence", plainDecision(true), Plain, failed(rerun), hint},
+		{"a long call drops the words", plainDecision(false), Plain, failed(long), "\n  note: rerun: " + long.Command + "\n"},
+		{"a call past the budget: none", plainDecision(false), Plain,
+			failed(&protocol.Rerun{Members: 2, Command: "jk test -S " + strings.Repeat("x", 80)}), ""},
+		{"no call", plainDecision(false), Plain, failed(&protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}}), ""},
+		{"passed", plainDecision(false), Plain, &protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded, Rerun: rerun}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := audienceRun(t, tc.d, tc.th, false, tc.outcome)
+			if tc.want == "" {
+				if strings.Contains(got, "note: rerun") {
+					t.Errorf("a rerun hint where none belongs:\n%s", got)
+				}
+				return
+			}
+			if !strings.HasSuffix(strings.TrimRight(got, "\n")+"\n", tc.want) || strings.Count(got, "note:") != 1 {
+				t.Errorf("want one hint %q last:\n%s", tc.want, got)
+			}
+			for _, l := range strings.Split(got, "\n") {
+				if strings.Contains(l, "note: rerun") && term.Columns(l) > HintBudget {
+					t.Errorf("hint wider than %d columns: %q", HintBudget, l)
+				}
+			}
+		})
+	}
+	got := audienceRun(t, output.Decision{Machine: true}, Plain, false, failed(rerun))
+	if !strings.Contains(got, `"rerun":{"members":5,"passed":4,"failed":["beta"],"tests":["example.com/beta#TestHalf"],"command":"jk test -S example.com/beta#TestHalf"}`) ||
+		strings.Contains(got, `"hint"`) {
+		t.Errorf("-O jsonl: want the rerun on the outcome and no hint record:\n%s", got)
+	}
+}

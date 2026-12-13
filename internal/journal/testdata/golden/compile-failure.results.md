@@ -10,6 +10,8 @@ tokens ≈ <n>
 Members: 2 (**2 failed**)
 Diagnostics: **3 errors**, 1 warning
 
+Next: 0 of 2 members passed; failed: `core`, `app`. After the fix, run the same call again.
+
 ## Files
 
 - This report: `<tmp>/ws/target/jk-results.md`

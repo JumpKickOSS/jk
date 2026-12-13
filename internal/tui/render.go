@@ -128,6 +128,21 @@ func startTicker(period time.Duration, tick func()) (stop func()) {
 
 // ---- settle ----
 
+// rerunHint is the one hint a failed run leaves under its settle line: the command that runs only
+// its failed tests (protocol.Rerun), when it fits a hint; "" otherwise and on a run that did not
+// fail. The agent channels carry the rerun whole.
+func rerunHint(o *protocol.JobOutcome) string {
+	if o == nil || o.Status != protocol.JobFailed || o.Rerun == nil || o.Rerun.Command == "" {
+		return ""
+	}
+	for _, s := range []string{"rerun only the failed tests: " + o.Rerun.Command, "rerun the failed tests: " + o.Rerun.Command, "rerun: " + o.Rerun.Command} {
+		if HintFits(s) {
+			return s
+		}
+	}
+	return ""
+}
+
 // settlement is how a run ends on screen: the wedge and the exit code.
 type settlement struct {
 	wedge Wedge

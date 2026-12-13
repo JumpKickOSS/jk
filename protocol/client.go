@@ -484,6 +484,28 @@ type JobOutcome struct {
 	Run *RunCommand `json:"run,omitempty"`
 	// Network is the registry traffic jkd sent for the job, by host (HostTraffic).
 	Network []HostTraffic `json:"network,omitempty"`
+	// Rerun is what a failed job says to run next (Rerun); nil on a job that did not fail, or
+	// failed with no member or test to blame.
+	Rerun *Rerun `json:"rerun,omitempty"`
+}
+
+// Rerun is a failed job's next step: how many of its members passed, which failed, and the call
+// that runs only its failed tests. A member that passed is not run again by a later job either:
+// its steps replay from the cache, so the same job run again after the fix costs only what
+// failed and what the fix touched (a job naming the failed members alone costs the same).
+type Rerun struct {
+	// Members is how many members the job ran; Passed how many of them passed.
+	Members int `json:"members"`
+	Passed  int `json:"passed"`
+	// Failed are the members that failed, by path, as jk's -m and the build tool's members take
+	// them.
+	Failed []string `json:"failed"`
+	// Tests are the failed tests as jk test's -S and the build tool's tests take them
+	// (<container>#<case>, or a container): the call that runs only them. Empty when a failure
+	// is not a test's.
+	Tests []string `json:"tests,omitempty"`
+	// Command is that call on the command line ("jk test -S …"); empty with Tests.
+	Command string `json:"command,omitempty"`
 }
 
 // RunCommand is a built program as the client starts it.

@@ -50,6 +50,7 @@ var (
 		Job: 7, Status: JobFailed, ExitCode: ExitTestsFailed, BuildNumber: 27, DurationMs: 5120, Errors: 1, Noop: "", Warning: "config.toml does not parse",
 		DetailsPath: "/work/target/jk/runs/27/details.jsonl", ResultsPath: "/work/target/jk-results.md",
 		Error: &ErrorObject{Code: -32005, Message: "needs 6 GiB, budget is 4 GiB", Data: raw(`{"needBytes":6442450944,"budgetBytes":4294967296}`)},
+		Rerun: &Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"}, Command: "jk test -S example.com/beta#TestHalf"},
 	}
 	exInstall = Install{Home: "/opt/jdks/temurin-25.0.4", Toolchain: "toolchain:jdk:temurin-25.0.4", Version: "25.0.4", Vendor: "temurin", Platform: &exPlatform, Features: []string{"jmods"}}
 	// exToolchainKind is a kind described completely as data, every field set.

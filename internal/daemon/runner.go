@@ -92,6 +92,9 @@ type Recording interface {
 	DetailsPath() string
 	// ResultsPath is where the run's results file is written (the latest copy when there is one).
 	ResultsPath() string
+	// Rerun is what the job settling with out says to run next (protocol.Rerun), from the events
+	// consumed so far; nil when there is nothing to say.
+	Rerun(out protocol.JobOutcome) *protocol.Rerun
 	Consume(protocol.JobEvent)
 	Close() error
 }

@@ -660,6 +660,9 @@ func (l *liveRenderer) Finish(outcome *protocol.JobOutcome, err error) int {
 		lines = append(lines, "")
 	}
 	l.o.Console.Out(append(lines, s.wedge.Line(l.t, 0))...)
+	if h := rerunHint(l.run.outcome); h != "" {
+		l.o.Console.Hint(h)
+	}
 	l.o.Notify.finished(l.run, l.run.outcome)
 	return s.code
 }

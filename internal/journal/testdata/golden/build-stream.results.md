@@ -10,6 +10,8 @@ Members: 2 (**1 failed**)
 Tests: **1 failed** · 2 passed (3 total) · _took 12ms (test 1.6s)_
 Diagnostics: 1 warning
 
+Next: 1 of 2 members passed; failed: `app`. Rerun only the failed tests: `jk test -S app.MainTest#fails()`; once they pass, run the same call again: passing members replay from the cache.
+
 ## Files
 
 - This report: `<tmp>/ws/target/jk-results.md`

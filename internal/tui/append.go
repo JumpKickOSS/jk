@@ -433,6 +433,9 @@ func (a *appendRenderer) Finish(outcome *protocol.JobOutcome, err error) int {
 		above = append(above, "")
 	}
 	a.o.Console.Out(append(above, s.wedge.Line(a.t, 0))...)
+	if h := rerunHint(a.run.outcome); h != "" {
+		a.o.Console.Hint(h)
+	}
 	a.o.Notify.finished(a.run, a.run.outcome)
 	return s.code
 }

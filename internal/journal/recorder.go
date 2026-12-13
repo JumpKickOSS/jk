@@ -57,6 +57,19 @@ func (r *Recorder) ResultsPath() string { return filepath.Join(r.dir, ResultsFil
 // run cancelled before any step came to a result).
 func (r *Recorder) LatestResultsPath() string { return r.latest }
 
+// Rerun is what the job settling with out says to run next (journal.Rerun over the record so
+// far, which out settles): the daemon puts it on the outcome before job-finished is sent.
+func (r *Recorder) Rerun(out protocol.JobOutcome) *protocol.Rerun {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.acc == nil { // settled
+		return nil
+	}
+	rec := *r.rec
+	rec.Status, rec.State, rec.Error = out.Status, StateFinished, out.Error
+	return Rerun(&rec, &TestReport{Cases: r.acc.cases})
+}
+
 // Err is the first error the recorder hit writing the run. Recording is best-effort: an error
 // never reaches the job, but the daemon may log it.
 func (r *Recorder) Err() error {

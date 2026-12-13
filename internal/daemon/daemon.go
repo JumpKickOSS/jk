@@ -628,6 +628,9 @@ func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
 		if out.ResultsPath == "" {
 			out.ResultsPath = j.rec.ResultsPath()
 		}
+		if out.Rerun == nil {
+			out.Rerun = j.rec.Rerun(out)
+		}
 	}
 	finishStart := time.Now()
 	j.finish(out)

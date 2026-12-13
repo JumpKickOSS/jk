@@ -26,6 +26,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   members, a TypeScript type error and a failing test) is in one verdict, and the steps a failure
   kept from running are named with why (`N not run: …` in the agent report, a line in
   `jk-results.md`). `--continue` is gone; `--fail-fast` stops at the first failure.
+- **A red verdict says what to run next**: how many members passed of the total, which failed, the
+  call that reruns only the failed tests (`build(kind=test, tests=[…])` over MCP, `jk test -S …`
+  in `jk-results.md`, the `rerun` of `-O jsonl`'s outcome, one hint on a terminal), then the same
+  call again, whose passing members replay from the cache. Java's `-S <class>#<case>` takes a
+  case as a run names it (`adds()`).
 
 **Fixed.**
 - After a body edit in a TypeScript project, the type-check and the code graph's exact pass read

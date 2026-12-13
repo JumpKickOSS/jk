@@ -1,0 +1,249 @@
+package journal
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// five is a failed test run of five members, alpha to epsilon, each with a test step; members
+// named in failed failed, the rest passed.
+func five(verb string, failed ...string) *Record {
+	r := &Record{Workspace: "/w", Verb: verb, State: StateFinished, Status: protocol.JobFailed, ExitCode: 4}
+	for _, m := range []string{"alpha", "beta", "gamma", "delta", "epsilon"} {
+		st, step := "succeeded", StepRecord{Step: "go:test", Status: "succeeded", Tests: true}
+		for _, f := range failed {
+			if f == m {
+				st, step.Status = "failed", "failed"
+			}
+		}
+		r.Members = append(r.Members, MemberRecord{Member: m, Name: "example.com/" + m, Status: st,
+			Steps: []StepRecord{{Step: "go:build", Status: "succeeded"}, step}})
+	}
+	return r
+}
+
+func failedCase(member string, container []string, cs string) CaseRecord {
+	return CaseRecord{Member: member, Step: "go:test", Result: protocol.TestResult{
+		Test: protocol.TestID{Container: container, Case: cs}, Outcome: protocol.TestFailed, Message: "wrong"}}
+}
+
+func failedCases(cs ...CaseRecord) *TestReport { return &TestReport{Cases: cs} }
+
+func TestRerun(t *testing.T) {
+	t.Parallel()
+	compileError := func(r *Record, member string) *Record {
+		for i := range r.Members {
+			if r.Members[i].Member == member {
+				r.Members[i].Status = "failed"
+				r.Members[i].Steps[0].Status = "failed"
+				r.Members[i].Steps[1] = StepRecord{Step: "go:test", Status: "skipped", Label: "dependency " + member + ":go:build failed"}
+			}
+		}
+		r.ExitCode = 1
+		r.Diagnostics = append(r.Diagnostics, diagAt(member, "go:build", member+"/x.go", 3, 1, "undefined: y"))
+		return r
+	}
+	long := strings.Repeat("x", 120)
+	tests := []struct {
+		name string
+		rec  *Record
+		tr   *TestReport
+		want *protocol.Rerun
+	}{
+		{name: "a passing run says nothing", rec: func() *Record { r := five("test"); r.Status = protocol.JobSucceeded; return r }()},
+		{name: "a cancelled run says nothing", rec: func() *Record { r := five("test", "beta"); r.Status = protocol.JobCancelled; return r }()},
+		{name: "an interrupted run says nothing", rec: func() *Record { r := five("test", "beta"); r.State = StateIncomplete; return r }()},
+		{name: "a verb that judges no code says nothing", rec: five("install", "beta"),
+			tr: failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf"))},
+		{name: "one member's failed test", rec: five("test", "beta"),
+			tr: failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"},
+				Command: "jk test -S example.com/beta#TestHalf"}},
+		{name: "a build's failed tests rerun through test", rec: five("build", "beta", "delta"),
+			tr: failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf"), failedCase("delta", []string{"example.com/delta"}, "TestX"),
+				failedCase("delta", []string{"example.com/delta"}, "TestX")),
+			want: &protocol.Rerun{Members: 5, Passed: 3, Failed: []string{"beta", "delta"},
+				Tests: []string{"example.com/beta#TestHalf", "example.com/delta#TestX"}, Command: "jk test -S example.com/beta#TestHalf,example.com/delta#TestX"}},
+		// Not a test's failure: no call; the same call again is as cheap, as what passed replays.
+		{name: "a compile error names the member and no call", rec: compileError(five("build"), "alpha"),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"alpha"}}},
+		{name: "a compile error beside a failed test: no call", rec: compileError(five("test", "beta"), "alpha"),
+			tr:   failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf")),
+			want: &protocol.Rerun{Members: 5, Passed: 3, Failed: []string{"alpha", "beta"}}},
+		{name: "a failed test step with no failed case: no call", rec: five("test", "beta"),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}}},
+		{name: "a failed test step with no failed case beside one with: no call", rec: five("test", "beta", "delta"),
+			tr:   failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf")),
+			want: &protocol.Rerun{Members: 5, Passed: 3, Failed: []string{"beta", "delta"}}},
+		{name: "an error beside a failed test in its member: no call", rec: func() *Record {
+			r := five("test", "beta")
+			r.Diagnostics = []DiagRecord{diagAt("beta", "go:test", "beta/other_test.go", 4, 2, "undefined: z")}
+			return r
+		}(), tr: failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}}},
+		{name: "a failed member's non-test step: no call", rec: func() *Record {
+			r := five("test", "beta")
+			r.Members[1].Steps[0].Status = "failed"
+			return r
+		}(), tr: failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}}},
+		// A nested container's case cannot be named in its outermost one: the container is.
+		{name: "a nested case names its outermost container", rec: five("test", "beta"),
+			tr: failedCases(failedCase("beta", []string{"example.com/beta", "TestTable"}, "row_2")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"example.com/beta"},
+				Command: "jk test -S example.com/beta"}},
+		// A selection crosses containers with cases: one whole container makes every one whole.
+		{name: "beside a whole container every container is whole", rec: five("test", "beta", "gamma"),
+			tr: failedCases(failedCase("beta", []string{"example.com/beta", "TestTable"}, "row_2"), failedCase("gamma", []string{"example.com/gamma"}, "TestG")),
+			want: &protocol.Rerun{Members: 5, Passed: 3, Failed: []string{"beta", "gamma"}, Tests: []string{"example.com/beta", "example.com/gamma"},
+				Command: "jk test -S example.com/beta,example.com/gamma"}},
+		{name: "too many cases name their containers", rec: five("test", "beta"),
+			tr:   failedCases(failedCase("beta", []string{"c"}, long+"1"), failedCase("beta", []string{"c"}, long+"2")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"c"}, Command: "jk test -S c"}},
+		{name: "too many containers: no call", rec: five("test", "beta"),
+			tr:   failedCases(failedCase("beta", []string{long + "1"}, "a"), failedCase("beta", []string{long + "2"}, "b")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}}},
+		{name: "a failed test reported only as a diagnostic", rec: func() *Record {
+			r := five("test", "beta")
+			r.Diagnostics = []DiagRecord{{Member: "beta", Step: "go:test", Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityError,
+				Code: "test-failure", Message: "boom", Test: &protocol.TestID{Container: []string{"com.acme.CartTest"}, Case: "totals()"}}}}
+			return r
+		}(), want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"com.acme.CartTest#totals()"},
+			Command: "jk test -S com.acme.CartTest#totals()"}},
+		// Stopped by another's failure (--fail-fast): neither passed nor failed.
+		{name: "a stopped member is neither", rec: func() *Record {
+			r := five("test", "beta")
+			r.Members[2].Status = "cancelled"
+			return r
+		}(), tr: failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf")),
+			want: &protocol.Rerun{Members: 5, Passed: 3, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"},
+				Command: "jk test -S example.com/beta#TestHalf"}},
+		{name: "one member's compile error says nothing", rec: func() *Record {
+			r := compileError(five("build"), "alpha")
+			r.Members = r.Members[:1]
+			return r
+		}()},
+		{name: "one member's failed test gets its call", rec: func() *Record { r := five("test", "alpha"); r.Members = r.Members[:1]; return r }(),
+			tr: failedCases(failedCase("alpha", []string{"example.com/alpha"}, "TestA")),
+			want: &protocol.Rerun{Members: 1, Failed: []string{"alpha"}, Tests: []string{"example.com/alpha#TestA"},
+				Command: "jk test -S example.com/alpha#TestA"}},
+		{name: "a run-level failure blames no member", rec: func() *Record {
+			r := five("build")
+			r.Error = &protocol.ErrorObject{Message: "jk.toml: unknown key"}
+			return r
+		}()},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Rerun(tc.rec, tc.tr)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Rerun:\n got %+v\nwant %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The verdict's NEXT line and the results file's Next line say the same rerun, each in its
+// reader's form of the call: the build tool's arguments, the command line.
+func TestRerunWords(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		rec           *Record
+		tr            *TestReport
+		verdict, file string // "" wants no line
+	}{
+		{name: "failed tests", rec: five("test", "beta"), tr: failedCases(failedCase("beta", []string{"example.com/beta"}, "TestHalf")),
+			verdict: "\nNEXT 4 of 5 members passed; failed: beta. Rerun only the failed tests: build(kind=test, tests=[\"example.com/beta#TestHalf\"]); " +
+				"once they pass, run the same call again: passing members replay from the cache.\n",
+			file: "\nNext: 4 of 5 members passed; failed: `beta`. Rerun only the failed tests: `jk test -S example.com/beta#TestHalf`; " +
+				"once they pass, run the same call again: passing members replay from the cache.\n\n## Files"},
+		{name: "no call", rec: five("test", "beta"),
+			verdict: "\nNEXT 4 of 5 members passed; failed: beta. After the fix, run the same call again: passing members replay from the cache.\n",
+			file:    "\nNext: 4 of 5 members passed; failed: `beta`. After the fix, run the same call again: passing members replay from the cache.\n"},
+		{name: "none passed", rec: five("test", "alpha", "beta", "gamma", "delta", "epsilon"),
+			verdict: "\nNEXT 0 of 5 members passed; failed: alpha, beta, gamma, delta, epsilon. After the fix, run the same call again.\n"},
+		{name: "names are capped", rec: func() *Record {
+			r := five("test", "alpha", "beta", "gamma", "delta", "epsilon")
+			r.Members = append(r.Members, MemberRecord{Member: "zeta", Status: "failed"}, MemberRecord{Member: "eta", Status: "succeeded"})
+			return r
+		}(), verdict: "\nNEXT 1 of 7 members passed; failed: alpha, beta, gamma, delta, epsilon +1 more. After the fix"},
+		{name: "one member", rec: func() *Record { r := five("test", "alpha"); r.Members = r.Members[:1]; return r }(),
+			tr:      failedCases(failedCase("alpha", []string{"example.com/alpha"}, "TestA")),
+			verdict: "\nNEXT Rerun only the failed tests: build(kind=test, tests=[\"example.com/alpha#TestA\"]); once they pass, run the same call again.\n"},
+		{name: "a green run", rec: func() *Record {
+			r := five("test")
+			r.Status, r.ExitCode = protocol.JobSucceeded, 0
+			return r
+		}()},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := AgentVerdict(tc.rec, tc.tr)
+			md := Render(tc.rec, tc.tr, RenderOptions{})
+			if tc.verdict == "" {
+				if strings.Contains(v, "NEXT") || strings.Contains(md, "Next:") {
+					t.Errorf("a next step on a run that wants none:\n%s\n%s", v, md)
+				}
+				return
+			}
+			if !strings.Contains(v, tc.verdict) {
+				t.Errorf("verdict lacks %q:\n%s", tc.verdict, v)
+			}
+			if tc.file != "" && !strings.Contains(md, tc.file) {
+				t.Errorf("results file lacks %q:\n%s", tc.file, md)
+			}
+		})
+	}
+}
+
+// The recorder answers the rerun before job-finished, from the events so far and the outcome
+// about to be sent (the daemon puts it on that outcome), and nothing once the run is settled.
+func TestRecorderRerun(t *testing.T) {
+	t.Parallel()
+	j, _, tmp := openTest(t, Options{})
+	r, err := j.Begin(testMeta(tmp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := int64(0)
+	feed := func(e protocol.JobEvent) {
+		seq++
+		protocol.Stamp(e, 3, seq)
+		r.Consume(e)
+	}
+	feed(&protocol.JobStarted{Verb: "test", Dir: "/ws"})
+	feed(&protocol.Plan{Members: []protocol.PlanMember{{Member: "alpha", Name: "example.com/alpha"}, {Member: "beta", Name: "example.com/beta"}}})
+	for _, m := range []string{"alpha", "beta"} {
+		ref := protocol.StepRef{Member: m, Step: "go:test"}
+		feed(&protocol.StepStarted{StepRef: ref, Kind: "go:test"})
+		status := "succeeded"
+		if m == "beta" {
+			status = "failed"
+			feed(&protocol.TestCase{StepRef: ref, Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"example.com/beta"}, Case: "TestHalf"},
+				Outcome: protocol.TestFailed}})
+		}
+		feed(&protocol.StepFinished{StepRef: ref, Status: status})
+		feed(&protocol.MemberFinished{Member: m, Status: status})
+	}
+	out := protocol.JobOutcome{Job: 3, Status: protocol.JobFailed, ExitCode: 4}
+	want := &protocol.Rerun{Members: 2, Passed: 1, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"},
+		Command: "jk test -S example.com/beta#TestHalf"}
+	if got := r.Rerun(out); !reflect.DeepEqual(got, want) {
+		t.Errorf("before job-finished:\n got %+v\nwant %+v", got, want)
+	}
+	if got := r.Rerun(protocol.JobOutcome{Job: 3, Status: protocol.JobCancelled}); got != nil {
+		t.Errorf("a cancelled outcome: %+v", got)
+	}
+	out.Rerun = want
+	feed(&protocol.JobFinished{Outcome: out})
+	if got := r.Rerun(out); got != nil {
+		t.Errorf("after settling: %+v", got)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
