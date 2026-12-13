@@ -11792,7 +11792,7 @@ against plain's 22 s and lsp's 39 s; the series above warms the graph before the
    first, then the TypeScript type error, then the TypeScript test failures, one build each. Every
    member's failures in one verdict would have saved about 7 turns and 90k tokens a run.
 3. **The first question on a workspace with no graph** waits for the index and answers from syntax:
-   79 s, then 14 s for the exact answer, on typeorm here (bocabox measured 5.8 s for the first exact
+   79 s, then 14 s for the exact answer, on typeorm here (the 24-thread bench host measured 5.8 s for the first exact
    answer, `tk-ts-first-answer`). A user's first session meets this.
 4. **`rename` refuses an env anchor** ("no declaration in this workspace is env:…") and `usages`
    for it misses the TypeScript read through `env: NodeJS.ProcessEnv = process.env`, the README and
@@ -11806,8 +11806,8 @@ against plain's 22 s and lsp's 39 s; the series above warms the graph before the
 **Not verified:** a bigger model-independent spread (three runs a cell; the totals' differences of
 10-30% are inside one cell's spread for most tasks); other agents and models; TypeScript 7
 projects; harder (tier 2) tasks where the arms might differ on success; the LSP arm with a pause
-for the project to load, or a bridge with rename locations; daybreak's cold index time against
-bocabox's (not profiled).
+for the project to load, or a bridge with rename locations; this host's cold index time against
+the 24-thread bench host's (not profiled).
 
 **Commands** (base `/var/tmp/orch/tk-ts-agent-bench` on the bench host, the prepared typeorm and npm
 caches of "Branch `tk-ts-exact`" under its `src/`):
