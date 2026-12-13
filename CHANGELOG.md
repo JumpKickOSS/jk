@@ -35,6 +35,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   closure in it. `jk code usages` missed them and `jk code rename` left them under the old name, so
   its check failed and nothing was kept (typeorm's `ColumnMetadata.getEntityValue`: 86 of 92 uses).
   Delete `~/.jk/graph`: a stored graph keeps the gap until its files change.
+- `jk code rename` of an overloaded TypeScript function or method renames every signature; it
+  renamed one and its check failed. A string literal type naming a property (`C["k"]`, the key of
+  `Pick<C, "k">`) is a candidate the rename lists, as a string key is, and a rename whose build
+  failed names its candidates and how to apply them (`--also`).
 - `jk activate powershell` printed nothing in 0.72.0. It prints the hook for Windows PowerShell 5.1,
   as `pwsh` does for PowerShell 7. The PowerShell hook keeps `$LASTEXITCODE`, can be sourced twice,
   and takes paths with a quote.
