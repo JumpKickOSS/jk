@@ -301,16 +301,17 @@ func TestTypeCheckAction(t *testing.T) {
 
 func regexpMatch(re, s string) bool { return regexp.MustCompile(re).MatchString(s) }
 
-// Compile errors first: a member's tests follow its build and type-check as declared edges (not
-// the scheduler's luck), so a type error stops them; an order, never a key.
+// A member's tests follow its build as a declared edge (not the scheduler's luck), so a build
+// error stops them; an order, never a key. The type-check writes nothing the tests read: the tests
+// do not wait on it, and one build reports a type error and a failing test together.
 func TestTestsFollowCompile(t *testing.T) {
 	cases := []struct {
 		scripts string
 		deps    []string
 	}{
 		{`{"build":"tsc","test":"vitest run"}`, []string{"web:node:build"}},
-		{`{"build":"vite build","typecheck":"tsc --noEmit","test":"vitest run"}`, []string{"web:node:build", "web:node:check"}},
-		{`{"typecheck":"tsc --noEmit","test":"node --test"}`, []string{"web:node:check"}},
+		{`{"build":"vite build","typecheck":"tsc --noEmit","test":"vitest run"}`, []string{"web:node:build"}},
+		{`{"typecheck":"tsc --noEmit","test":"node --test"}`, nil},
 		{`{"test":"node --test"}`, nil},
 	}
 	for _, c := range cases {

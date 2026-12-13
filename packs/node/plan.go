@@ -228,7 +228,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		inputs = append(inputs, protocol.Input{Role: "upstream", Name: "upstream-" + u, Action: u + ":node:build", Output: um.out.Name()})
 	}
 	script := m.buildScript()
-	var compiled []string // the member's build and type-check, which its tests follow
+	var compiled []string // the member's build, which its tests follow
 	if m.root && m.cfg.Build == "" {
 		if _, ok := m.pj.Scripts[script]; ok && w.build && pc.verb != "test" {
 			diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:build",
@@ -275,7 +275,6 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			Message: fmt.Sprintf("%s: package.json has no %q script: nothing is built", m.label, script)})
 	}
 	if tc := m.typeCheckScript(); tc != "" && w.build && !m.root {
-		compiled = append(compiled, prefix+"check")
 		check := protocol.Action{
 			ID: prefix + "check", Member: m.id, Kind: KindCheck, Label: pmLabel(m.manager, tc), Stage: "compile",
 			Toolchain: tok, Inputs: inputs,
@@ -305,10 +304,11 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		t, tdiags, app := p.testAction(m, pc, pm, prefix, inputs, env)
 		diags = append(diags, tdiags...)
 		if t != nil {
-			// Compile errors first, as every pack: the tests start after the member's build and
-			// type-check passed, and do not run when one failed. A runner that transforms the
-			// sources itself (Vitest) does not need the build's files, so this is an order, not
-			// an input: it keys nothing.
+			// The tests start after the member's build passed and do not run when it failed: a
+			// runner may run the built files. A runner that transforms the sources itself
+			// (Vitest) does not need them, so this is an order, not an input: it keys nothing.
+			// The type-check writes nothing the tests could read, so they do not wait on it: a
+			// type error and a failing test are both reported by one build.
 			t.Deps = compiled
 			t.Cost = dirLock(m)
 			acts = append(acts, *t)
