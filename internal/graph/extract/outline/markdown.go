@@ -6,11 +6,14 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/envconfig"
 )
 
 // markdownFormat reads Markdown (*.md, *.markdown; forge templates among them: a pull request or
 // issue template): its headings as nested sections with their extents (fenced code is not read
-// for headings), and the files its links name by a relative path.
+// for headings), the files its links name by a relative path, and each word written as an
+// environment variable with an underscore (envconfig.EnvWords: prose, code spans and fenced code
+// alike) as a mention that links only to a variable some file sets or reads.
 var markdownFormat = format{
 	name: "markdown",
 	kind: func(p string) string {
@@ -42,6 +45,7 @@ func markdown(d *doc) {
 	fence := ""
 	for i, l := range d.lines {
 		t := strings.TrimSpace(l)
+		envWords(d, l, i+1)
 		if fence != "" {
 			if strings.HasPrefix(t, fence) {
 				fence = ""
@@ -109,4 +113,12 @@ func markdown(d *doc) {
 			sig: strings.Repeat("#", h.level) + " " + h.text})
 		stack = append(stack, open{h.level, sym})
 	}
+}
+
+// envWords records the words of line n written as environment variables as mentions.
+func envWords(d *doc, line string, n int) {
+	if !envconfig.MayHoldEnvWord([]byte(line)) {
+		return
+	}
+	envconfig.EnvWords([]byte(line), func(name string, start int) { d.envMention("", name, n, start+1) })
 }

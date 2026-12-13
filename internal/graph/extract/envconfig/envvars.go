@@ -13,6 +13,7 @@
 package envconfig
 
 import (
+	"bytes"
 	"path"
 	"regexp"
 	"strings"
@@ -57,6 +58,44 @@ var ambient = map[string]bool{
 // case, digits and underscores, with at least one letter.
 func IsEnvName(name string) bool {
 	return envNameRE().MatchString(name) && strings.ContainsAny(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+}
+
+// MayHoldEnvWord is a cheap test before EnvWords: text holds an underscore.
+func MayHoldEnvWord(text []byte) bool { return bytes.IndexByte(text, '_') >= 0 }
+
+// EnvWords calls f with each word of text written as an environment variable with an underscore
+// (SHOP_API_URL, not USD or GET: a bare upper-case word is too often something else) and its byte
+// offset. A word is bounded by what cannot be in a name: ${SHOP_X} and `SHOP_X` hold one,
+// %sSHOP_X and shop_X do not.
+func EnvWords(text []byte, f func(name string, start int)) {
+	ident := func(c byte) bool {
+		return c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+	}
+	for i := 0; i < len(text); {
+		if !ident(text[i]) {
+			i++
+			continue
+		}
+		j := i
+		for j < len(text) && ident(text[j]) {
+			j++
+		}
+		w := text[i:j]
+		if w[0] >= 'A' && w[0] <= 'Z' && w[len(w)-1] != '_' && bytes.IndexByte(w, '_') > 0 && upperWord(w) {
+			f(string(w), i)
+		}
+		i = j
+	}
+}
+
+// upperWord reports whether w holds no lower-case letter.
+func upperWord(w []byte) bool {
+	for _, c := range w {
+		if c >= 'a' && c <= 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // IsDotEnv reports whether a base name is a .env file: .env, .env.local, prod.env.

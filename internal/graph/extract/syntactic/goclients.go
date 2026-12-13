@@ -21,9 +21,10 @@ import (
 // in another, other clients (the generated ones of an OpenAPI spec).
 
 // goAnchorPkgs are the import paths a Go file names when it holds a form this package reads as an
-// anchor (Supersedes): the routers (goRouterOf), the clients, and os for the environment.
+// anchor (Supersedes): the routers (goRouterOf), the clients, and os for the environment; and a
+// test's Setenv (testing's).
 var goAnchorPkgs = []string{`"net/http"`, "github.com/gorilla/mux", "github.com/go-chi/chi", "github.com/gin-gonic/gin",
-	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`}
+	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`, ".Setenv("}
 
 // goClient is an HTTP client package a file imports.
 type goClient uint8

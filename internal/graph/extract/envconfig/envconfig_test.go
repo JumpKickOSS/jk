@@ -376,3 +376,24 @@ func TestIsEnvName(t *testing.T) {
 		}
 	}
 }
+
+// A word is written as an environment variable when it is upper case with an underscore inside
+// it, bounded by what cannot be in a name.
+func TestEnvWords(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		want []string
+	}{
+		{"SHOP_API_URL", []string{"SHOP_API_URL@0"}},
+		{"`SHOP_X` and ${SHOP_Y:-1} or $SHOP_Z.", []string{"SHOP_X@1", "SHOP_Y@15", "SHOP_Z@30"}},
+		{"SHOP_TIMEOUT_MS: %q is not", []string{"SHOP_TIMEOUT_MS@0"}},
+		{"USD GET _PRIVATE TRAILING_ shop_x Shop_X %sSHOP_X A_1", []string{"A_1@50"}},
+		{"", nil},
+	} {
+		var got []string
+		EnvWords([]byte(c.text), func(name string, start int) { got = append(got, fmt.Sprintf("%s@%d", name, start)) })
+		if !slices.Equal(got, c.want) {
+			t.Errorf("EnvWords(%q) = %q, want %q", c.text, got, c.want)
+		}
+	}
+}

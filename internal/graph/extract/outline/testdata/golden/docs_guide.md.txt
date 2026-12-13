@@ -1,8 +1,11 @@
 document
-decl section Shop 1-21
-decl section Shop/Install 5-15
-decl section Shop/Install/From source 12-15
-decl section Shop/Usage 16-20
-decl section Shop/License 21-21
+decl section Shop 1-24
+decl section Shop/Install 5-16
+decl section Shop/Install/From source 13-16
+decl section Shop/Usage 17-23
+decl section Shop/License 24-24
 file ../api/openapi.json 3:22 from file
-file CONTRIBUTING.md 14:21 from file
+env? SHOP_MODE 8 from file
+file CONTRIBUTING.md 15:21 from file
+env? SHOP_API_URL 20 from file
+env? SHOP_TIMEOUT_MS 22 from file

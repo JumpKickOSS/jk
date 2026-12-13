@@ -1,6 +1,7 @@
 package syntactic
 
 import (
+	"bytes"
 	"path"
 	"strings"
 
@@ -19,9 +20,12 @@ import (
 // Environment (graph.Declared): process.env.X and process.env["X"], import.meta.env.X (Vite's
 // MODE, DEV, PROD, SSR and BASE_URL are not variables), Bun.env.X, Deno.env.get("X") (set: a
 // definition), an assignment to one (a definition), destructuring ({ X, Y: y, Z = "" } =
-// process.env) and an alias of the object (const env = process.env; env.X). A name ConfigService
-// reads (configService.get("DB_URL")), written as a variable, is an inferred mention: it links
-// only to a variable some file sets or reads.
+// process.env) and an alias of the object (const env = process.env; env.X), a parameter among
+// them when its default or its type says it is one (env: NodeJS.ProcessEnv = process.env). A
+// name ConfigService reads (configService.get("DB_URL")), written as a variable, is an inferred
+// mention: it links only to a variable some file sets or reads. So is a name written as one with
+// an underscore in a string, a template's text, a regular expression or an object's key (an error
+// message, a test's environment).
 //
 // Routes served (graph.Declared when the router was made in this file by a framework's constructor,
 // graph.Inferred when only an import says the file uses one): Express, Koa's router, Fastify,
@@ -76,6 +80,8 @@ type tsAnchors struct {
 	pkgs      map[string]string // local name -> package specifier of an import or require
 	roles     map[string]tsRole
 	envAlias  map[string]bool
+	envParams bool              // a parameter of the file is the environment object (binding.env)
+	envAt     map[uint32]bool   // the start bytes of names a read or a definition was anchored at
 	consts    map[string]string // const NAME = "string"; "" when NAME is bound twice
 	serverPkg bool              // the file imports a server framework
 	clientPkg bool              // the file imports an HTTP client
@@ -141,7 +147,14 @@ func (g *tsWalker) unwrap(n *ts.Node) *ts.Node {
 func (g *tsWalker) isEnvObject(n *ts.Node) (vite, ok bool) {
 	switch g.typ(n) {
 	case "identifier":
-		return false, len(g.an.envAlias) > 0 && g.an.envAlias[string(g.raw(n))]
+		if len(g.an.envAlias) > 0 && g.an.envAlias[string(g.raw(n))] {
+			return false, true
+		}
+		if g.an.envParams {
+			bd := g.lookup(string(g.raw(n)))
+			return false, bd != nil && bd.env
+		}
+		return false, false
 	case "member_expression":
 		obj, prop := memberParts(n)
 		if !g.textIs(prop, "env") {
@@ -169,6 +182,63 @@ func (g *tsWalker) envRead(name string, vite bool, at *ts.Node, write bool) {
 		rel = graph.RelDefines
 	}
 	g.b.Anchor(g.from, graph.AnchorEnv, name, rel, graph.Declared, span(at))
+	g.envMarked(at)
+}
+
+// envMarked notes that a name at n was anchored, so envWords does not mention it again.
+func (g *tsWalker) envMarked(n *ts.Node) {
+	if g.an.envAt == nil {
+		g.an.envAt = map[uint32]bool{}
+	}
+	g.an.envAt[n.StartByte()] = true
+}
+
+// envParam reports whether a parameter is the environment object: its default is one
+// (env = process.env), or its type names it (NodeJS.ProcessEnv, ProcessEnv). A pattern
+// destructuring a default environment reads each name it takes.
+func (g *tsWalker) envParam(pattern, typ, value *ts.Node) bool {
+	env := false
+	if value != nil {
+		_, env = g.isEnvObject(g.unwrap(value))
+	}
+	if !env && typ != nil {
+		if c := g.named(typ); len(c) == 1 {
+			switch t := g.text(c[0]); t {
+			case "NodeJS.ProcessEnv", "ProcessEnv":
+				env = true
+			}
+		}
+	}
+	if !env {
+		return false
+	}
+	if g.typ(pattern) == "object_pattern" && value != nil {
+		g.declarator(pattern, value, false)
+		return false
+	}
+	g.an.envParams = true
+	return true
+}
+
+// envWords records each name written as an environment variable (envconfig.EnvWords) in the text
+// of a string, a template's literal part, a regular expression or an object's key at n as an
+// inferred mention: it links only to a variable some file sets or reads, so a constant's name in
+// a string says nothing until one does. A string a read was anchored at is not one.
+func (g *tsWalker) envWords(n *ts.Node) {
+	raw := g.raw(n)
+	if !envconfig.MayHoldEnvWord(raw) || g.an.envAt[n.StartByte()] {
+		return
+	}
+	base := n.StartPoint()
+	envconfig.EnvWords(raw, func(name string, start int) {
+		line, col := int(base.Row)+1, int(base.Column)+start+1
+		if nl := bytes.LastIndexByte(raw[:start], '\n'); nl >= 0 {
+			line += bytes.Count(raw[:start], []byte{'\n'})
+			col = start - nl
+		}
+		g.b.Mention(graph.Mention{From: g.from, Kind: graph.MentionAnchor, AnchorKind: graph.AnchorEnv, Text: name,
+			Span: graph.SpanOn(line, col, col+len(name))})
+	})
 }
 
 // envMember records obj.prop when obj is the environment object.
@@ -563,6 +633,7 @@ func (g *tsWalker) callAnchors(fn, arguments *ts.Node) {
 		if (name == "get" || name == "getOrThrow") && g.configReceiver(obj) {
 			if s, at, ok := g.stringValue(args[0]); ok && envconfig.IsEnvName(s) {
 				g.b.Mention(graph.Mention{From: g.from, Kind: graph.MentionAnchor, AnchorKind: graph.AnchorEnv, Text: s, Rel: graph.RelUses, Span: span(at)})
+				g.envMarked(at)
 			}
 			return
 		}

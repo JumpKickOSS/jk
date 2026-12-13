@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the version of every extractor in this package.
-const Version = "1"
+const Version = "2"
 
 // MaxBytes is how much of a file a scanner reads: past it, the rest of the file is one gap.
 const MaxBytes = 1 << 20

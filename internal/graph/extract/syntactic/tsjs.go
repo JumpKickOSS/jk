@@ -1343,11 +1343,14 @@ func (g *tsWalker) params(list *ts.Node) {
 			pattern, value = g.field(p, "left"), g.field(p, "right")
 		}
 		g.typeNode(typ, graph.RelTypeRef)
+		env := g.envParam(pattern, typ, value)
 		g.node(value, graph.RelRead)
 		g.patternDefaults(pattern)
 		t := g.typeQual(typ)
 		g.patternNames(pattern, func(id *ts.Node) {
-			g.local(id, p, graph.KindParameter, "", g.parent, t)
+			if bd := g.local(id, p, graph.KindParameter, "", g.parent, t); bd != nil && env {
+				bd.env = true
+			}
 		})
 	}
 }
@@ -1491,9 +1494,17 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 		g.nestedType(n, graph.RelTypeRef)
 	case "generic_type":
 		g.typeNode(n, graph.RelTypeRef)
-	case "property_identifier", "private_property_identifier", "statement_identifier", "string", "number",
-		"comment", "regex", "true", "false", "null", "undefined", "this", "super", "predefined_type",
-		"string_fragment", "escape_sequence", "html_comment", "hash_bang_line", "jsx_text", "import":
+	case "string":
+		for i := 0; i < n.ChildCount(); i++ {
+			if c := n.Child(i); g.typ(c) == "string_fragment" {
+				g.envWords(c)
+			}
+		}
+	case "string_fragment", "regex":
+		g.envWords(n)
+	case "property_identifier", "private_property_identifier", "statement_identifier", "number",
+		"comment", "true", "false", "null", "undefined", "this", "super", "predefined_type",
+		"escape_sequence", "html_comment", "hash_bang_line", "jsx_text", "import":
 	case "member_expression":
 		g.memberExpr(n, rel)
 	case "subscript_expression":
@@ -1607,8 +1618,11 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 			g.node(c, rel)
 		}
 	case "pair":
-		if k := g.field(n, "key"); g.typ(k) == "computed_property_name" {
+		switch k := g.field(n, "key"); g.typ(k) {
+		case "computed_property_name", "string":
 			g.node(k, graph.RelRead)
+		case "property_identifier":
+			g.envWords(k)
 		}
 		g.node(g.field(n, "value"), graph.RelRead)
 	case "jsx_opening_element", "jsx_self_closing_element":

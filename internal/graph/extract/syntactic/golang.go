@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/envconfig"
 	"jumpkick.build/jk/internal/graph/extract/ids"
 )
 
@@ -111,6 +112,8 @@ type goWalker struct {
 	clientSet   *goClient
 	clientBases map[string]string
 	consts      map[string]*string
+	// envAt are the string literals a read or a definition of a variable was anchored at.
+	envAt map[token.Pos]bool
 }
 
 func newGoWalker(b *base, o Options, p string) *goWalker {
@@ -1380,7 +1383,9 @@ func isType(e ast.Expr) bool {
 // expr walks an expression, emitting a fact for each name it uses.
 func (g *goWalker) expr(e ast.Expr, rel string) {
 	switch e := e.(type) {
-	case nil, *ast.BasicLit, *ast.BadExpr:
+	case nil, *ast.BadExpr:
+	case *ast.BasicLit:
+		g.envWords(e)
 	case *ast.Ident:
 		g.ident(e, rel)
 	case *ast.SelectorExpr:
@@ -1472,19 +1477,26 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 var envCalls = map[string]bool{"Getenv": false, "LookupEnv": false, "Setenv": true, "Unsetenv": false}
 
 // envCall records os.Getenv("NAME") and its kin as a declared use (or, for Setenv, a definition)
-// of the environment anchor NAME: the variable a manifest, a compose file or a workflow sets.
+// of the environment anchor NAME: the variable a manifest, a compose file or a workflow sets. In a
+// file that imports testing, x.Setenv("NAME", v) (testing's T, B and F) sets it too.
 func (g *goWalker) envCall(e *ast.CallExpr) {
 	sel, ok := e.Fun.(*ast.SelectorExpr)
 	if !ok || len(e.Args) == 0 {
 		return
 	}
 	x, ok := sel.X.(*ast.Ident)
-	if !ok || g.imports[x.Name] != "os" {
+	if !ok {
 		return
 	}
 	sets, ok := envCalls[sel.Sel.Name]
+	if !ok {
+		return
+	}
+	if g.imports[x.Name] != "os" && (sel.Sel.Name != "Setenv" || len(e.Args) != 2 || !g.importsPath("testing") || g.lookup(x.Name) == nil) {
+		return
+	}
 	lit, isLit := e.Args[0].(*ast.BasicLit)
-	if !ok || !isLit || lit.Kind != token.STRING {
+	if !isLit || lit.Kind != token.STRING {
 		return
 	}
 	name, err := strconv.Unquote(lit.Value)
@@ -1496,6 +1508,38 @@ func (g *goWalker) envCall(e *ast.CallExpr) {
 		rel = graph.RelDefines
 	}
 	g.b.Anchor(g.from, graph.AnchorEnv, name, rel, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
+	if g.envAt == nil {
+		g.envAt = map[token.Pos]bool{}
+	}
+	g.envAt[lit.Pos()] = true
+}
+
+// importsPath reports whether the file imports the package at path.
+func (g *goWalker) importsPath(path string) bool {
+	for _, p := range g.imports {
+		if p == path {
+			return true
+		}
+	}
+	return false
+}
+
+// envWords records each name written as an environment variable in a string literal
+// (envconfig.EnvWords) as an inferred mention, as TypeScript's: an error message, a test's table.
+// A literal a read was anchored at is not one; nor is a raw string over lines past its first.
+func (g *goWalker) envWords(lit *ast.BasicLit) {
+	if lit.Kind != token.STRING || g.envAt[lit.Pos()] || !envconfig.MayHoldEnvWord([]byte(lit.Value)) {
+		return
+	}
+	raw := []byte(lit.Value)
+	envconfig.EnvWords(raw, func(name string, start int) {
+		if bytes.IndexByte(raw[:start], '\n') >= 0 {
+			return
+		}
+		at := lit.Pos() + token.Pos(start)
+		g.b.Mention(graph.Mention{From: g.from, Kind: graph.MentionAnchor, AnchorKind: graph.AnchorEnv, Text: name,
+			Span: g.span(at, at+token.Pos(len(name)))})
+	})
 }
 
 // typeArg reports whether the index of x[i](…) reads as a type argument: a

@@ -385,6 +385,9 @@ type binding struct {
 	typeOwner string
 	// orig is the exported name of an import renamed by `as`.
 	orig string
+	// env marks a parameter that is the environment object (its default or its type says so):
+	// a member read through it reads a variable.
+	env bool
 }
 
 type scope struct {
