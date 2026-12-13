@@ -1,0 +1,837 @@
+#!/usr/bin/env python3
+"""The TypeScript agent bench: Claude Code on TypeScript tasks with three tool sets, one command.
+
+    ts/tsbench setup                      # the projects, jk, the language servers (needs the network once)
+    ts/tsbench selfcheck                  # no model: every task's check fails on the baseline and
+                                          # passes on a reference solution
+    ts/tsbench run --series S --runs 3    # run 1 of every cell, then 2, then 3 (--task, --arm narrow it)
+    ts/tsbench report --series S [--findings]
+
+The arms (the same model, prompt, project copy and base tools: Read, Edit, Write, Glob, Grep, Bash):
+
+  plain  nothing more: the agent greps, reads, edits and runs the project's own commands (`npm run
+         typecheck`, `npx tsc`, `go test`, `node --test`) in its shell
+  jk     jk as `jk agents` wires Claude Code in the project (CLAUDE.md -> AGENTS.md, .mcp.json with
+         `jk mcp`, .claude/settings.json with its PreToolUse hook and permissions), a jk built from this
+         tree, the project built once with `jk build` before the agent starts (the build is timed
+         apart: `prep_s`); the daemon is stopped after each run
+  lsp    tsserver as Claude Code itself offers it: the official `typescript-lsp` plugin
+         (claude-plugins-official, its `lspServers` entry verbatim: typescript-language-server, which
+         runs the project's own tsserver) and, for the Go half of the shop fixture, `gopls-lsp`,
+         loaded with --plugin-dir, and Claude Code's LSP tool (ENABLE_LSP_TOOL=1)
+
+The agent: `claude -p` (the CLI's own login; nothing of the owner's settings: --setting-sources
+project, --strict-mcp-config, no session persistence), claude-opus-5-5 at effort medium, 80 turns,
+25 minutes. Every jk process runs on a private home under the base, with JK_FORGE_CLI=0; the agent's
+shell gets a private npm cache (offline), Go caches and no ~/.jk/bin on PATH.
+
+Per run: pass/fail and the check's detail, turns, tokens in (input + cache read + cache write) and
+out, wall, and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
+tool; Bash; the file tools), from the stream's arrival times (a call's time runs from the
+assistant's tool_use to its tool_result). Rows: <base>/results/<series>/rows.jsonl.
+
+Base: $TSBENCH_BASE (default /var/tmp/orch/tk-ts-agent-bench). `setup` reads the prepared typeorm and
+the npm caches from <base>/src (typeorm/, npm-cache-typeorm/, npm-cache/: e2e/BENCH.md says how they
+were made).
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TREE = HERE.parents[2]
+BASE = Path(os.environ.get("TSBENCH_BASE", "/var/tmp/orch/tk-ts-agent-bench"))
+TSREFS = HERE / "tsrefs.mjs"
+MODEL = os.environ.get("TSBENCH_MODEL", "claude-opus-5-5")
+EFFORT = os.environ.get("TSBENCH_EFFORT", "medium")
+MAX_TURNS = 80
+MAX_SECONDS = 25 * 60
+ARMS = ["plain", "jk", "lsp"]
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
+# Pinned language servers (setup installs them under <base>/tools).
+TS_LANGSERVER = "typescript-language-server@6.1.0"
+GOPLS = "golang.org/x/tools/gopls@v0.25.0"
+PLUGINS = {"typescript-lsp": ["typescript"], "gopls-lsp": ["go"]}
+TAIL = """
+The repository is at {sandbox}. Work only inside it and do not use git. When the task is done,
+reply with one line: DONE."""
+
+
+def tasks() -> dict:
+    out = tomllib.loads((HERE / "tasks.toml").read_text())["tasks"]
+    for name, t in out.items():
+        t["name"] = name
+    return out
+
+
+def log(msg: str) -> None:
+    print(f"[{dt.datetime.now():%H:%M:%S}] {msg}", flush=True)
+
+
+def sh(cmd, cwd=None, env=None, timeout=900, check=False) -> subprocess.CompletedProcess:
+    p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout,
+                       stdin=subprocess.DEVNULL)
+    if check and p.returncode != 0:
+        raise RuntimeError(f"{' '.join(map(str, cmd))} (exit {p.returncode}): {(p.stdout + p.stderr)[-800:]}")
+    return p
+
+
+# ------------------------------------------------------------------------------------- the homes
+
+def owner_dirs() -> list[str]:
+    home = Path(os.environ.get("TSBENCH_OWNER_HOME") or Path.home())
+    return [str(home / d) for d in (".jk", ".m2", ".gradle", ".npm", "go", ".cache/go-build")]
+
+
+def clean_path() -> str:
+    """PATH without the owner's installed jk."""
+    return os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p and "/.jk/" not in p + "/")
+
+
+def private_env() -> dict:
+    """The variables every process the bench starts gets: jk on a private home, the shell's caches
+    private, the owner's jk off PATH."""
+    env = dict(os.environ)
+    env.update({
+        "JK_HOME": str(BASE / "jkhome"), "JK_FORGE_CLI": "0", "JK_SELF_UPDATE": "never", "JK_NONINTERACTIVE": "1",
+        "npm_config_cache": str(BASE / "npm-cache-run"), "npm_config_offline": "true", "npm_config_update_notifier": "false",
+        "GOPATH": str(BASE / "gopath"), "GOMODCACHE": str(BASE / "gopath" / "mod"), "GOCACHE": str(BASE / "gocache"),
+        "GOTOOLCHAIN": "local", "GOFLAGS": "", "GOPROXY": "off", "PATH": clean_path(),
+    })
+    for k in ("JK_STORE_DIR", "JK_PACKS", "CLAUDECODE"):
+        env.pop(k, None)
+    for k in ("JK_HOME", "npm_config_cache", "GOPATH", "GOCACHE"):
+        if any(env[k] == o or env[k].startswith(o + "/") for o in owner_dirs()):
+            raise SystemExit(f"refusing to run: {k}={env[k]} is the owner's")
+    return env
+
+
+def jk_wrapper() -> Path:
+    """`jk` for the jk arm: the tree's build, with HOME private too (the hook and the MCP server run
+    it by name)."""
+    d = BASE / "armbin"
+    d.mkdir(parents=True, exist_ok=True)
+    w = d / "jk"
+    w.write_text(f"#!/bin/sh\nHOME={BASE / 'home'} exec {BASE / 'bin' / 'jk'} \"$@\"\n")
+    w.chmod(0o755)
+    return d
+
+
+def stop_daemon() -> None:
+    env = private_env()
+    env["HOME"] = str(BASE / "home")
+    sh([str(BASE / "bin" / "jk"), "daemon", "stop", "--now"], cwd=BASE, env=env, timeout=120)
+
+
+# ------------------------------------------------------------------------------------------ setup
+
+def plugin_dir(name: str) -> Path:
+    """The official plugin's definition as a plugin directory (claude-plugins-official's marketplace
+    entry, its `lspServers` verbatim), as arms.py's lsp_plugin makes jdtls-lsp and gopls-lsp."""
+    market = Path(os.environ.get("CLAUDE_PLUGINS_OFFICIAL")
+                  or Path.home() / ".claude/plugins/marketplaces/claude-plugins-official")
+    entry = next(p for p in json.loads((market / ".claude-plugin/marketplace.json").read_text())["plugins"]
+                 if p["name"] == name)
+    out = BASE / "plugins" / name
+    (out / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    plugin = {k: entry[k] for k in ("name", "description", "version", "author", "lspServers") if k in entry}
+    (out / ".claude-plugin" / "plugin.json").write_text(json.dumps(plugin, indent=2))
+    return out
+
+
+def setup(ns) -> int:
+    env = private_env()
+    for d in ("home", "jkhome", "projects", "bin", "tools", "gopath", "gocache", "results", "runs", "truth"):
+        (BASE / d).mkdir(parents=True, exist_ok=True)
+    src = BASE / "src"
+    # npm's caches, merged into the one the runs use offline.
+    run_cache = BASE / "npm-cache-run"
+    if not run_cache.exists():
+        for c in ("npm-cache", "npm-cache-typeorm"):
+            sh(["cp", "-a", f"{src / c}/.", str(run_cache)], check=True)
+    log("jk: build from the tree")
+    sh(["go", "build", "-o", str(BASE / "bin" / "jk"), "./cmd/jk"], cwd=TREE,
+       env={**os.environ, "CGO_ENABLED": "0"}, check=True, timeout=900)
+    jk_wrapper()
+    log("typeorm: copy and type-check")
+    proj = BASE / "projects" / "typeorm"
+    if not proj.exists():
+        proj.mkdir(parents=True)
+        sh(["cp", "-a", f"{src / 'typeorm'}/.", str(proj)], check=True, timeout=1800)
+    if not (proj / "node_modules").is_dir():
+        sh(["npm", "ci", "--ignore-scripts"], cwd=proj, env=env, check=True, timeout=1800)
+    p = sh(["node", "node_modules/typescript/bin/tsc", "--noEmit"], cwd=proj, env=env, timeout=600)
+    log(f"typeorm: tsc exit {p.returncode}")
+    log("shop: copy, install offline, check")
+    shop = BASE / "projects" / "shop"
+    shutil.rmtree(shop, ignore_errors=True)
+    shutil.copytree(HERE.parent / "fixtures" / "shop", shop)
+    sh(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=shop / "web", env=env, check=True)
+    sh(["node", "node_modules/typescript/bin/tsc", "--noEmit"], cwd=shop / "web", env=env, check=True)
+    sh(["go", "test", "-count=1", "./..."], cwd=shop / "server", env=env, check=True)
+    log("language servers")
+    net = {**env, "npm_config_offline": "false", "GOPROXY": "https://proxy.golang.org", "GOFLAGS": ""}
+    if not (BASE / "tools" / "npm" / "bin" / "typescript-language-server").exists():
+        sh(["npm", "install", "-g", "--prefix", str(BASE / "tools" / "npm"), "--cache", str(BASE / "tools" / "npm-cache"),
+            TS_LANGSERVER], env=net, check=True, timeout=600)
+    tbin = BASE / "tools" / "bin"
+    tbin.mkdir(parents=True, exist_ok=True)
+    link = tbin / "typescript-language-server"
+    if not link.exists():
+        link.symlink_to(BASE / "tools" / "npm" / "bin" / "typescript-language-server")
+    if not (tbin / "gopls").exists():
+        sh(["go", "install", GOPLS], env={**net, "GOBIN": str(tbin)}, check=True, timeout=900)
+    for name in PLUGINS:
+        plugin_dir(name)
+    v = sh(["claude", "--version"], env=env).stdout.strip()
+    log(f"ready: claude {v}; jk {sh([str(BASE / 'bin' / 'jk'), '--version'], env=env).stdout.strip()}")
+    return 0
+
+
+# ------------------------------------------------------------------------------------ materialise
+
+def git(sandbox: Path, *args) -> None:
+    sh(["git", "-c", "user.name=bench", "-c", "user.email=bench@localhost", "-c", "commit.gpgsign=false", *args],
+       cwd=sandbox, check=True)
+
+
+def materialise(task: dict, sandbox: Path) -> None:
+    sandbox.parent.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(sandbox, ignore_errors=True)
+    sh(["cp", "-a", "--reflink=auto", str(BASE / "projects" / task["project"]), str(sandbox)], check=True, timeout=600)
+    if task.get("inject"):
+        shutil.copytree(HERE / "tasks" / task["name"] / "inject", sandbox, dirs_exist_ok=True)
+    git(sandbox, "init", "-q")
+    (sandbox / ".git" / "info" / "exclude").write_text("node_modules/\n")
+    git(sandbox, "add", "-A")
+    git(sandbox, "commit", "-q", "-m", "baseline")
+
+
+def prepare_jk(sandbox: Path, run_dir: Path) -> dict:
+    """The jk arm's project as a jk user's: built once, then `jk agents` (as from Claude Code's shell)."""
+    env = private_env()
+    env["HOME"] = str(BASE / "home")
+    env["PATH"] = str(jk_wrapper()) + os.pathsep + env["PATH"]
+    t0 = time.monotonic()
+    p = sh(["jk", "build"], cwd=sandbox, env=env, timeout=900)
+    prep = time.monotonic() - t0
+    (run_dir / "jk-build.log").write_text(p.stdout + p.stderr)
+    if p.returncode != 0:
+        raise RuntimeError(f"jk build failed before the agent: {(p.stdout + p.stderr)[-400:]}")
+    p = sh(["jk", "agents"], cwd=sandbox, env={**env, "CLAUDECODE": "1"}, timeout=300)
+    (run_dir / "jk-agents.log").write_text(p.stdout + p.stderr)
+    if p.returncode != 0 or not (sandbox / ".mcp.json").exists():
+        raise RuntimeError(f"jk agents did not wire Claude Code: {(p.stdout + p.stderr)[-400:]}")
+    git(sandbox, "add", "-A")
+    git(sandbox, "commit", "-q", "--amend", "--no-edit")
+    return {"prep_s": round(prep, 2)}
+
+
+# -------------------------------------------------------------------------------------- the agent
+
+def claude_cmd(arm: str, prompt: str, sandbox: Path) -> list[str]:
+    servers = {}
+    if arm == "jk":
+        servers = {k: {"type": "stdio", **v} for k, v in json.loads((sandbox / ".mcp.json").read_text())["mcpServers"].items()}
+    cmd = ["claude", "-p", prompt, "--setting-sources", "project", "--output-format", "stream-json", "--verbose",
+           "--model", MODEL, "--effort", EFFORT, "--max-turns", str(MAX_TURNS),
+           "--mcp-config", json.dumps({"mcpServers": servers}), "--strict-mcp-config",
+           "--tools", TOOLS + (",LSP" if arm == "lsp" else ""),
+           "--permission-mode", "bypassPermissions", "--dangerously-skip-permissions", "--no-session-persistence"]
+    if arm == "lsp":
+        for name in PLUGINS:
+            cmd += ["--plugin-dir", str(BASE / "plugins" / name)]
+    return cmd
+
+
+def agent_env(arm: str) -> dict:
+    env = private_env()
+    env.update({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1",
+                "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
+    if arm == "jk":
+        env["PATH"] = str(jk_wrapper()) + os.pathsep + env["PATH"]
+    if arm == "lsp":
+        env["PATH"] = str(BASE / "tools" / "bin") + os.pathsep + env["PATH"]
+        env["ENABLE_LSP_TOOL"] = "1"
+    return env
+
+
+def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[float, dict]], str, str]:
+    """The stream's events with their arrival times (seconds from the start), stderr, and why it stopped."""
+    events: list[tuple[float, dict]] = []
+    start = time.monotonic()
+    with transcript.open("w") as tf, (transcript.parent / "stderr.txt").open("w") as ef:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=ef, stdin=subprocess.DEVNULL,
+                             text=True, start_new_session=True)
+        stop = "exit"
+        import selectors
+        sel = selectors.DefaultSelector()
+        sel.register(p.stdout, selectors.EVENT_READ)
+        buf = ""
+        while True:
+            left = MAX_SECONDS - (time.monotonic() - start)
+            if left <= 0:
+                stop = "wall"
+                os.killpg(p.pid, signal.SIGTERM)
+                break
+            if not sel.select(timeout=min(left, 5)):
+                if p.poll() is not None:
+                    break
+                continue
+            line = p.stdout.readline()
+            if not line:
+                break
+            t = time.monotonic() - start
+            tf.write(json.dumps({"t": round(t, 3)}) [:-1] + ", \"ev\": " + line.rstrip("\n") + "}\n")
+            try:
+                events.append((t, json.loads(line)))
+            except json.JSONDecodeError:
+                pass
+        try:
+            p.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+    return events, (transcript.parent / "stderr.txt").read_text()[-2000:], stop
+
+
+def tool_kind(name: str, inp: dict) -> str:
+    if name.startswith("mcp__jk__"):
+        return "jk"
+    if name == "Bash" and re.match(r"\s*(?:\S*/)?jk\s", str(inp.get("command", "")) + " "):
+        return "jk"
+    if name == "LSP":
+        return "lsp"
+    if name == "Bash":
+        return "bash"
+    return "file"
+
+
+def measure(events: list[tuple[float, dict]]) -> dict:
+    started: dict[str, tuple[float, str, dict]] = {}
+    kind_s: dict[str, float] = collections.defaultdict(float)
+    calls: dict[str, int] = collections.Counter()
+    sequence: list[str] = []
+    for t, ev in events:
+        msg = ev.get("message") or {}
+        content = msg.get("content") if isinstance(msg.get("content"), list) else []
+        for b in content:
+            if b.get("type") == "tool_use":
+                name = b.get("name", "?")
+                inp = b.get("input") or {}
+                started[b.get("id")] = (t, name, inp)
+                label = name.removeprefix("mcp__jk__") if name.startswith("mcp__jk__") else name
+                if name == "LSP":
+                    label = "LSP:" + str(inp.get("operation"))
+                if name == "Bash":
+                    label = "Bash:" + (str(inp.get("command", "")).strip().split() or ["?"])[0][:20]
+                calls[label] += 1
+                sequence.append(label)
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in started:
+                t0, name, inp = started.pop(b["tool_use_id"])
+                kind_s[tool_kind(name, inp)] += t - t0
+    result = next((ev for _, ev in reversed(events) if ev.get("type") == "result"), {})
+    usage = result.get("usage") or {}
+    tin = (usage.get("input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+    init = next((ev for _, ev in events if ev.get("type") == "system" and ev.get("subtype") == "init"), {})
+    return {
+        "turns": result.get("num_turns"), "tokens_in": tin if usage else None, "tokens_out": usage.get("output_tokens"),
+        "cost_usd": result.get("total_cost_usd"), "result_text": (result.get("result") or "")[:300],
+        "subtype": result.get("subtype"), "is_error": result.get("is_error"),
+        "tool_s": {k: round(v, 1) for k, v in sorted(kind_s.items())}, "calls": dict(calls), "sequence": sequence[:80],
+        "init_tools": [n for n in init.get("tools") or [] if n.startswith("mcp__") or n == "LSP"],
+        "mcp_servers": init.get("mcp_servers"), "model": init.get("model"), "cli": init.get("claude_code_version"),
+    }
+
+
+# ---------------------------------------------------------------------------------------- grading
+
+def node_env() -> dict:
+    return private_env()
+
+
+def tsc(proj: Path) -> tuple[bool, str]:
+    p = sh(["node", "node_modules/typescript/bin/tsc", "--noEmit", "--pretty", "false"], cwd=proj, env=node_env(), timeout=900)
+    errs = [line for line in (p.stdout + p.stderr).splitlines() if "error TS" in line]
+    return p.returncode == 0, "; ".join(errs[:5]) + (f" (+{len(errs) - 5})" if len(errs) > 5 else "")
+
+
+def tsrefs(mode: str, proj: Path, file: str, address: str, *extra) -> tuple[int, list[dict]]:
+    p = sh(["node", str(TSREFS), mode, str(proj), file, address, *extra], env=node_env(), timeout=600)
+    return p.returncode, [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
+
+
+def per_file(refs: list[dict]) -> dict:
+    return dict(collections.Counter(r["file"] for r in refs))
+
+
+def truth(task: dict, key: str, compute) -> object:
+    """A truth computed once on the baseline project and kept under <base>/truth."""
+    f = BASE / "truth" / f"{task['name']}.{key}.json"
+    if f.exists():
+        return json.loads(f.read_text())
+    f.parent.mkdir(parents=True, exist_ok=True)
+    value = compute(BASE / "projects" / task["project"])
+    f.write_text(json.dumps(value))
+    return value
+
+
+def answer_paths(text: str) -> set[str]:
+    out = set()
+    for line in text.splitlines():
+        m = re.search(r"((?:\./)?[\w@./-]+\.tsx?)\b", line.strip().strip("`*-• "))
+        if m:
+            out.add(m.group(1).removeprefix("./"))
+    return out
+
+
+def check_files_answer(task, sb: Path) -> dict:
+    def compute(proj):
+        _, refs = tsrefs("--refs", proj, task["decl"], task["address"])
+        return sorted({r["file"] for r in refs if not r["def"] and r["file"].startswith(task["under"])})
+    want = set(truth(task, "files", compute))
+    ans = sb / "ANSWER.txt"
+    got = answer_paths(ans.read_text()) if ans.exists() else set()
+    tp = len(want & got)
+    p = tp / len(got) if got else 0.0
+    r = tp / len(want) if want else 0.0
+    f1 = 2 * p * r / (p + r) if p + r else 0.0
+    changed = [line for line in sh(["git", "status", "--porcelain"], cwd=sb).stdout.splitlines()
+               if not line.endswith("ANSWER.txt")]
+    return {"pass": got == want and not changed, "f1": round(f1, 3),
+            "detail": f"{len(got)} named, {tp} of {len(want)} right; missed {sorted(want - got)}; extra {sorted(got - want)}"
+                      + (f"; other files changed: {changed[:3]}" if changed else "")}
+
+
+def check_rename(task, sb: Path) -> dict:
+    before = truth(task, "refs", lambda proj: {
+        "target": per_file(tsrefs("--refs", proj, task["decl"], task["address"])[1]),
+        "keep": [per_file(tsrefs("--refs", proj, f, a)[1]) for f, a in task.get("keep", [])]})
+    ok, errs = tsc(sb)
+    problems = [] if ok else [f"tsc: {errs}"]
+    if tsrefs("--has", sb, task["decl"], task["address"])[0] == 0:
+        problems.append(f"{task['address']} is still declared")
+    code, after = tsrefs("--refs", sb, task["decl"], task["to"])
+    if code != 0:
+        problems.append(f"{task['to']} is not declared")
+    elif per_file(after) != before["target"]:
+        a, b = per_file(after), before["target"]
+        diff = {f: (b.get(f, 0), a.get(f, 0)) for f in set(a) | set(b) if a.get(f, 0) != b.get(f, 0)}
+        problems.append(f"uses of {task['to']} per file (before, after) differ: {dict(list(diff.items())[:5])}")
+    for (f, a), want in zip(task.get("keep", []), before["keep"]):
+        if per_file(tsrefs("--refs", sb, f, a)[1]) != want:
+            problems.append(f"{a}'s uses changed")
+    return {"pass": not problems, "detail": "; ".join(problems) or f"renamed, {sum(before['target'].values())} references"}
+
+
+SIGNATURE_CHECK = """import { DriverUtils } from "./driver/DriverUtils"
+import type { Driver } from "./driver/Driver"
+declare const d: Driver
+export const tsbenchA: string = DriverUtils.buildAlias(d, ["a", "b"])
+export const tsbenchB: string = DriverUtils.buildAlias(d, ["a"], { joiner: "__", shorten: true })
+// @ts-expect-error the old form is gone
+export const tsbenchC: string = DriverUtils.buildAlias(d, undefined, "a")
+"""
+
+
+def expected_call(args: list[str]) -> tuple[str, str, str]:
+    driver, opts, rest = args[0], args[1], args[2:]
+    return driver, "[" + ",".join(rest) + "]", "" if opts == "undefined" else opts
+
+
+def check_signature(task, sb: Path) -> dict:
+    before = truth(task, "calls", lambda proj: {
+        "calls": tsrefs("--calls", proj, task["decl"], task["address"])[1],
+        "keep": [per_file(tsrefs("--refs", proj, f, a)[1]) for f, a in task.get("keep", [])],
+        "values": json.loads(sh(["node", str(HERE / "buildalias.cjs"), str(proj), "old"], env=node_env(), check=True).stdout)})
+    probe = sb / "src" / "__tsbench_check.ts"
+    probe.write_text(SIGNATURE_CHECK)
+    try:
+        ok, errs = tsc(sb)
+    finally:
+        probe.unlink()
+    problems = [] if ok else [f"tsc: {errs}"]
+    _, calls = tsrefs("--calls", sb, task["decl"], task["address"])
+    want = collections.defaultdict(list)
+    for c in before["calls"]:
+        want[c["file"]].append(expected_call(c["args"]))
+    got = collections.defaultdict(list)
+    for c in calls:
+        a = c["args"] + ["", ""]
+        got[c["file"]].append((a[0], a[1], "" if a[2] == "undefined" else a[2]))
+    wrong = [f for f in set(want) | set(got) if want.get(f) != got.get(f)]
+    if wrong:
+        f = sorted(wrong)[0]
+        problems.append(f"{len(wrong)} files' calls differ from the same parts and options, e.g. {f}: "
+                        f"want {want.get(f, [])[:2]} got {got.get(f, [])[:2]}")
+    for (f, a), keep in zip(task.get("keep", []), before["keep"]):
+        if per_file(tsrefs("--refs", sb, f, a)[1]) != keep:
+            problems.append(f"{a}'s uses changed")
+    p = sh(["node", str(HERE / "buildalias.cjs"), str(sb), "new"], env=node_env())
+    if p.returncode != 0 or json.loads(p.stdout or "null") != before["values"]:
+        problems.append("buildAlias returns something else for the same parts and options: "
+                        + (p.stderr.strip().splitlines() or ["values differ"])[-1][:200])
+    return {"pass": not problems, "detail": "; ".join(problems) or f"{len(calls)} calls, same aliases"}
+
+
+def check_move(task, sb: Path) -> dict:
+    before = truth(task, "refs", lambda proj: len(tsrefs("--refs", proj, task["from"], task["address"])[1]))
+    ok, errs = tsc(sb)
+    problems = [] if ok else [f"tsc: {errs}"]
+    if (sb / task["from"]).exists():
+        problems.append(f"{task['from']} still exists")
+    code, after = tsrefs("--refs", sb, task["dest"], task["address"])
+    if code != 0:
+        problems.append(f"{task['address']} is not declared in {task['dest']}")
+    elif len(after) != before:
+        problems.append(f"{len(after)} references to {task['address']}, {before} before")
+    old = task["from"].removesuffix(".ts").split("/")[-2:]
+    stale = sh(["grep", "-rlE", f"from [\"'][^\"']*{old[0]}/{old[1]}[\"']", "src", "test"], cwd=sb).stdout.split()
+    if stale:
+        problems.append(f"imports of the old path remain: {stale[:3]}")
+    return {"pass": not problems, "detail": "; ".join(problems) or f"moved, {before} references"}
+
+
+def copy_for_check(sb: Path, run_dir: Path) -> Path:
+    c = run_dir / "check"
+    shutil.rmtree(c, ignore_errors=True)
+    sh(["cp", "-a", "--reflink=auto", str(sb), str(c)], check=True)
+    return c
+
+
+def shop_checks(c: Path) -> list[str]:
+    """The shop's own checks: Go vet and tests, the web client's type-check and tests."""
+    env = node_env()
+    problems = []
+    for cmd, cwd in ((["go", "vet", "./..."], "server"), (["go", "test", "-count=1", "./..."], "server"),
+                     (["node", "node_modules/typescript/bin/tsc", "--noEmit", "--pretty", "false"], "web"),
+                     (["node", "--test"], "web")):
+        p = sh(cmd, cwd=c / cwd, env=env, timeout=300)
+        if p.returncode != 0:
+            out = [line for line in (p.stdout + p.stderr).splitlines() if line.strip() and not line.startswith("ok ")]
+            problems.append(f"{' '.join(cmd[:2])} in {cwd}: {' | '.join(out[-4:])[:300]}")
+    return problems
+
+
+def free_port() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def http(method: str, url: str, body: str | None = None) -> int:
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(url, method=method, data=body.encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def check_route(task, sb: Path, run_dir: Path) -> dict:
+    c = copy_for_check(sb, run_dir)
+    problems = shop_checks(c)
+    env = node_env()
+    bindir = run_dir / "check-bin"
+    bindir.mkdir(exist_ok=True)
+    for cmdname in ("shopd", "shopctl"):
+        p = sh(["go", "build", "-o", str(bindir / cmdname), f"./cmd/{cmdname}"], cwd=c / "server", env=env)
+        if p.returncode != 0:
+            return {"pass": False, "detail": f"go build {cmdname}: {p.stderr[-300:]}"}
+    port = free_port()
+    url = f"http://127.0.0.1:{port}"
+    srv = subprocess.Popen([str(bindir / "shopd")], env={**env, "SHOP_ADDR": f"127.0.0.1:{port}"},
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        for _ in range(100):
+            try:
+                if http("GET", url + "/api/health") == 200:
+                    break
+            except OSError:
+                pass
+            time.sleep(0.1)
+        body = '{"customer":"ada","items":[{"sku":"tea","qty":1,"unit_cents":5}]}'
+        for method, path, want in (("GET", "/api/health", 200), ("POST", "/api/v2/orders", 201),
+                                   ("GET", "/api/v2/orders", 200), ("GET", "/api/v2/orders/1", 200),
+                                   ("GET", "/api/orders", 404), ("GET", "/api/orders/1", 404),
+                                   ("POST", "/api/orders", 404), ("POST", "/api/orders/1/cancel", 404),
+                                   ("POST", "/api/v2/orders/1/cancel", 200)):
+            got = http(method, url + path, body if method == "POST" and path.endswith("orders") else None)
+            if got != want and not (want == 404 and got == 405):
+                problems.append(f"server: {method} {path} answered {got}, want {want}")
+        p = sh(["node", str(HERE / "tasks" / task["name"] / "hidden" / "e2e.mjs"), str(c / "web" / "src"), url], env=env, timeout=60)
+        if p.returncode != 0:
+            problems.append("web client: " + (p.stderr.strip().splitlines() or ["failed"])[-1][:200])
+        http("POST", url + "/api/v2/orders", body)  # order 3, open, for shopctl
+        cenv = {**env, "SHOP_API_URL": url}
+        p = sh([str(bindir / "shopctl"), "show", "1"], env=cenv, timeout=30)
+        q = sh([str(bindir / "shopctl"), "cancel", "3"], env=cenv, timeout=30)
+        if p.returncode != 0 or q.returncode != 0 or "cancelled 3" not in q.stdout:
+            problems.append(f"shopctl: {(p.stderr + q.stderr).strip()[:200]}")
+    finally:
+        os.killpg(srv.pid, signal.SIGTERM)
+        srv.wait(timeout=10)
+    return {"pass": not problems, "detail": "; ".join(problems) or "server, web client and shopctl on /api/v2"}
+
+
+def check_env(task, sb: Path, run_dir: Path) -> dict:
+    c = copy_for_check(sb, run_dir)
+    problems = shop_checks(c)
+    stale = sh(["grep", "-rln", "--exclude-dir=node_modules", "--exclude-dir=.git", "SHOP_REQUEST_TIMEOUT_MS", "."], cwd=c).stdout.split()
+    if stale:
+        problems.append(f"the old name remains in {stale}")
+    for f, n in ((".env.example", 1), ("compose.yaml", 2), ("README.md", 2)):
+        if (c / f).read_text().count("SHOP_HTTP_TIMEOUT_MS") < n:
+            problems.append(f"{f} names SHOP_HTTP_TIMEOUT_MS fewer than {n} times")
+    env = node_env()
+    hidden = HERE / "tasks" / task["name"] / "hidden"
+    shutil.copy(hidden / "config_hidden_test.go", c / "server" / "internal" / "config")
+    p = sh(["go", "test", "-count=1", "-run", "Hidden", "./internal/config"], cwd=c / "server", env=env)
+    if p.returncode != 0:
+        problems.append("server config: " + " | ".join(p.stdout.strip().splitlines()[-3:])[:200])
+    p = sh(["go", "run", "./cmd/shopctl", "list"], cwd=c / "server",
+           env={**env, "SHOP_HTTP_TIMEOUT_MS": "soon", "SHOP_API_URL": "http://127.0.0.1:9"})
+    if p.returncode == 0 or "SHOP_HTTP_TIMEOUT_MS" not in p.stderr:
+        problems.append(f"shopctl does not read SHOP_HTTP_TIMEOUT_MS: {p.stderr.strip()[:150]}")
+    p = sh(["node", str(hidden / "env.mjs"), str(c / "web" / "src")], env=env)
+    if p.returncode != 0:
+        problems.append("web config: " + (p.stderr.strip().splitlines() or ["failed"])[-1][:200])
+    return {"pass": not problems, "detail": "; ".join(problems) or "renamed everywhere, read by all three"}
+
+
+def check_fix(task, sb: Path, run_dir: Path) -> dict:
+    c = copy_for_check(sb, run_dir)
+    problems = shop_checks(c)
+    changed = sh(["git", "diff", "--name-only", "HEAD"], cwd=c).stdout.split()
+    tests = [f for f in changed if f.endswith("_test.go") or f.startswith("web/test/")]
+    if tests:
+        problems.append(f"tests changed: {tests}")
+    hidden = HERE / "tasks" / task["name"] / "hidden"
+    shutil.copy(hidden / "store_hidden_test.go", c / "server" / "internal" / "store")
+    shutil.copy(hidden / "hidden.test.ts", c / "web" / "test")
+    env = node_env()
+    p = sh(["go", "test", "-count=1", "-run", "Hidden", "./internal/store"], cwd=c / "server", env=env)
+    if p.returncode != 0:
+        problems.append("hidden Go test: " + " | ".join(p.stdout.strip().splitlines()[-3:])[:200])
+    p = sh(["node", "--test", "test/hidden.test.ts"], cwd=c / "web", env=env)
+    if p.returncode != 0:
+        problems.append("hidden TypeScript test: " + " | ".join(l for l in p.stdout.splitlines() if "not ok" in l or "Error" in l)[:200])
+    return {"pass": not problems, "detail": "; ".join(problems) or f"green; changed {changed}"}
+
+
+CHECKS = {"files-answer": check_files_answer, "rename": check_rename, "signature": check_signature,
+          "move": check_move, "route-v2": check_route, "env-rename": check_env, "fix-red": check_fix}
+
+
+def grade(task: dict, sb: Path, run_dir: Path) -> dict:
+    fn = CHECKS[task["check"]]
+    t0 = time.monotonic()
+    try:
+        out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix) else fn(task, sb)
+    except Exception as e:  # noqa: BLE001 - the check's failure is the row's finding
+        out = {"pass": False, "detail": f"check error: {e}"[:400]}
+    out["check_s"] = round(time.monotonic() - t0, 1)
+    shutil.rmtree(run_dir / "check", ignore_errors=True)
+    return out
+
+
+# ------------------------------------------------------------------------------------------- runs
+
+def run_one(task: dict, arm: str, n: int, series: str) -> dict:
+    run_dir = BASE / "runs" / series / arm / f"{task['name']}.{n}"
+    shutil.rmtree(run_dir, ignore_errors=True)
+    run_dir.mkdir(parents=True)
+    sb = run_dir / "sandbox"
+    row = {"series": series, "task": task["name"], "arm": arm, "run": n, "project": task["project"],
+           "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0]}
+    try:
+        materialise(task, sb)
+        if arm == "jk":
+            row.update(prepare_jk(sb, run_dir))
+        prompt = task["prompt"].strip().format(sandbox=sb) + "\n" + TAIL.format(sandbox=sb)
+        t0 = time.monotonic()
+        events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb), sb, agent_env(arm), run_dir / "transcript.jsonl")
+        row["wall_s"] = round(time.monotonic() - t0, 1)
+        row["stop"] = stop
+        row.update(measure(events))
+        if not events:
+            row["finding"] = f"no events: {stderr[-300:]}"
+    finally:
+        if arm == "jk":
+            stop_daemon()
+    (run_dir / "diff.patch").write_text(sh(["git", "diff", "HEAD"], cwd=sb).stdout)
+    row.update(grade(task, sb, run_dir))
+    row["outcome"] = "pass" if row["pass"] else "fail"
+    shutil.rmtree(sb / "node_modules", ignore_errors=True)
+    shutil.rmtree(sb / "web" / "node_modules", ignore_errors=True)
+    (run_dir / "row.json").write_text(json.dumps(row, indent=1))
+    return row
+
+
+def run(ns) -> int:
+    all_tasks = tasks()
+    names = ns.task or sorted(all_tasks)
+    arms = ns.arm or ARMS
+    out = BASE / "results" / ns.series
+    out.mkdir(parents=True, exist_ok=True)
+    for n in range(ns.first_run, ns.first_run + ns.runs):
+        for name in names:
+            # The arms' order rotates with the run, so no arm always runs first on a task.
+            k = (n + sorted(all_tasks).index(name)) % len(arms)
+            for arm in arms[k:] + arms[:k]:
+                log(f"{ns.series} {name} {arm} #{n} (load {os.getloadavg()[0]:.2f})")
+                row = run_one(all_tasks[name], arm, n, ns.series)
+                with (out / "rows.jsonl").open("a") as f:
+                    f.write(json.dumps(row) + "\n")
+                log(f"  -> {row['outcome']}: {row.get('detail', '')[:160]} | turns {row.get('turns')} "
+                    f"wall {row.get('wall_s')} s tools {row.get('tool_s')} calls {row.get('calls')}")
+    return 0
+
+
+# ----------------------------------------------------------------------------------------- report
+
+def spread(vals, fmt="{:.0f}") -> str:
+    vals = [v for v in vals if v is not None]
+    if not vals:
+        return "–"
+    med = statistics.median(vals)
+    return fmt.format(med) if len(vals) == 1 else f"{fmt.format(med)} [{fmt.format(min(vals))}–{fmt.format(max(vals))}]"
+
+
+def kfmt(v) -> str:
+    return "–" if v is None else (f"{v / 1000:.0f}k" if v >= 1000 else f"{v:.0f}")
+
+
+def report(ns) -> int:
+    rows = [json.loads(line) for line in (BASE / "results" / ns.series / "rows.jsonl").read_text().splitlines() if line.strip()]
+    groups = collections.defaultdict(list)
+    for r in rows:
+        groups[(r["task"], r["arm"])].append(r)
+    lines = ["| task | arm | pass | turns | tokens in | tokens out | wall s | tool s: jk / LSP / Bash | graph calls | USD |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for (task, arm), g in sorted(groups.items(), key=lambda kv: (kv[0][0], ARMS.index(kv[0][1]))):
+        ok = sum(1 for r in g if r.get("pass"))
+        f1 = [r["f1"] for r in g if r.get("f1") is not None]
+        tool = lambda k: spread([(r.get("tool_s") or {}).get(k, 0.0) for r in g], "{:.1f}")  # noqa: E731
+        graph = [sum(v for k, v in (r.get("calls") or {}).items()
+                     if k in ("usages", "rename", "call", "skill", "diagnostics", "build") or k.startswith("LSP:")
+                     or k == "Bash:jk") for r in g]
+        lines.append(f"| {task} | {arm} | {ok}/{len(g)}" + (f", F1 {spread(f1, '{:.2f}')}" if f1 else "")
+                     + f" | {spread([r.get('turns') for r in g])} | {kfmt(statistics.median([r.get('tokens_in') or 0 for r in g]))}"
+                     f" [{kfmt(min(r.get('tokens_in') or 0 for r in g))}–{kfmt(max(r.get('tokens_in') or 0 for r in g))}]"
+                     f" | {spread([r.get('tokens_out') for r in g])} | {spread([r.get('wall_s') for r in g])}"
+                     f" | {tool('jk')} / {tool('lsp')} / {tool('bash')} | {spread(graph)}"
+                     f" | {sum(r.get('cost_usd') or 0 for r in g):.2f} |")
+    lines.append("")
+    lines.append(f"runs: {len(rows)}; list-price USD over them: {sum(r.get('cost_usd') or 0 for r in rows):.2f}")
+    if ns.findings:
+        lines.append("")
+        for r in sorted(rows, key=lambda r: (r["task"], r["arm"], r["run"])):
+            calls = ", ".join(f"{k} {v}" for k, v in sorted((r.get("calls") or {}).items(), key=lambda kv: -kv[1])[:8])
+            lines.append(f"- {r['task']} {r['arm']} #{r['run']}: {r['outcome']} ({r.get('detail', '')[:200]}); calls: {calls}")
+    print("\n".join(lines))
+    return 0
+
+
+# -------------------------------------------------------------------------------------- selfcheck
+
+def solve(task: dict, sb: Path) -> None:
+    """A reference solution, made without a model, for the selfcheck."""
+    name = task["name"]
+    env = node_env()
+    if name == "ts1-usages":
+        def compute(proj):
+            _, refs = tsrefs("--refs", proj, task["decl"], task["address"])
+            return sorted({r["file"] for r in refs if not r["def"] and r["file"].startswith(task["under"])})
+        (sb / "ANSWER.txt").write_text("\n".join(compute(sb)) + "\n")
+    elif name == "ts1-rename":
+        sh(["node", str(TSREFS), "--rename", str(sb), task["decl"], task["address"], task["to"].split(".")[-1]], env=env, check=True)
+        # The language service's rename leaves a `Pick<ColumnMetadata, "getEntityValue">` key in a
+        # unit test (a string, which tsc then rejects): finished by hand, as an editor's user would.
+        t = sb / "test/unit/metadata/column-metadata.test.ts"
+        t.write_text(t.read_text().replace('Pick<ColumnMetadata, "getEntityValue">', 'Pick<ColumnMetadata, "readEntityValue">'))
+    elif name == "ts1-move":
+        sh(["node", str(TSREFS), "--move", str(sb), task["from"], "-", task["dest"]], env=env, check=True)
+    elif name == "ts1-signature":
+        _, calls = tsrefs("--calls", sb, task["decl"], task["address"])
+        by_file = collections.defaultdict(list)
+        for c in calls:
+            by_file[c["file"]].append(c)
+        for f, cs in by_file.items():
+            text = (sb / f).read_text()
+            for c in sorted(cs, key=lambda c: -c["spans"][0][0]):
+                driver, opts, rest = c["raw"][0], c["raw"][1], c["raw"][2:]
+                new = driver + ", [" + ", ".join(rest) + "]" + ("" if opts == "undefined" else ", " + opts)
+                text = text[:c["spans"][0][0]] + new + text[c["spans"][-1][1]:]
+            (sb / f).write_text(text)
+        d = sb / task["decl"]
+        s = d.read_text()
+        s = s.replace("""        buildOptions: { shorten?: boolean; joiner?: string } | undefined,
+        ...alias: string[]
+    ): string {""", """        alias: string[],
+        buildOptions?: { shorten?: boolean; joiner?: string },
+    ): string {""")
+        d.write_text(s)
+    else:
+        shutil.copytree(HERE / "tasks" / name / "solution", sb, dirs_exist_ok=True)
+
+
+def selfcheck(ns) -> int:
+    bad = 0
+    for name, task in sorted(tasks().items()):
+        if ns.task and name not in ns.task:
+            continue
+        for state in ("baseline", "solution"):
+            run_dir = BASE / "runs" / "selfcheck" / f"{name}.{state}"
+            shutil.rmtree(run_dir, ignore_errors=True)
+            run_dir.mkdir(parents=True)
+            sb = run_dir / "sandbox"
+            materialise(task, sb)
+            if state == "solution":
+                solve(task, sb)
+            g = grade(task, sb, run_dir)
+            want = state == "solution"
+            if g["pass"] != want:
+                bad += 1
+            log(f"{'OK ' if g['pass'] == want else 'BAD'} {name} {state}: pass={g['pass']} ({g['check_s']} s) {g['detail'][:300]}")
+            shutil.rmtree(run_dir, ignore_errors=True)
+    return 1 if bad else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("setup")
+    p = sub.add_parser("selfcheck")
+    p.add_argument("--task", action="append")
+    p = sub.add_parser("run")
+    p.add_argument("--series", required=True)
+    p.add_argument("--runs", type=int, default=1)
+    p.add_argument("--first-run", type=int, default=1)
+    p.add_argument("--task", action="append")
+    p.add_argument("--arm", action="append", choices=ARMS)
+    p = sub.add_parser("report")
+    p.add_argument("--series", required=True)
+    p.add_argument("--findings", action="store_true")
+    ns = ap.parse_args()
+    return {"setup": setup, "selfcheck": selfcheck, "run": run, "report": report}[ns.cmd](ns)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

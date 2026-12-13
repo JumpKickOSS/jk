@@ -1,0 +1,117 @@
+# The TypeScript agent bench's tasks (e2e/agentbench/ts/tsbench). Each runs in a fresh copy of its
+# project, the same copy for every arm, and is graded by `check` (tsbench's CHECKS) with no model.
+#
+#   project  `typeorm` (typeorm @a68efba's packages/typeorm as an npm package, TypeScript 6.0.3),
+#            or `shop` (fixtures/shop: a Go orders API and its TypeScript client)
+#   tier     1: small (a question or one change, minutes)
+#   inject   tasks/<name>/inject/ is copied over the project before the baseline commit
+#   prompt   the user prompt; {sandbox} is the copy's path. Every prompt ends with tsbench's TAIL.
+#
+# The typeorm truths are the project's own language service's (tsrefs.mjs) on the baseline copy,
+# computed when a run is graded, never written by hand.
+
+[tasks.ts1-usages]
+project = "typeorm"
+tier = 1
+kind = "question"
+check = "files-answer"
+decl = "src/metadata/RelationMetadata.ts"
+address = "RelationMetadata.getEntityValue"
+under = "src/"
+prompt = """
+Which files under `src/` call the method `getEntityValue` of the class `RelationMetadata`
+(declared in `src/metadata/RelationMetadata.ts`)? `ColumnMetadata` and other classes have methods
+of the same name; calls to those do not count.
+
+Write the answer to {sandbox}/ANSWER.txt, one path per line relative to the repository root (as
+`src/metadata/RelationMetadata.ts`), and change no other file.
+"""
+
+[tasks.ts1-rename]
+project = "typeorm"
+tier = 1
+kind = "rename"
+check = "rename"
+decl = "src/metadata/ColumnMetadata.ts"
+address = "ColumnMetadata.getEntityValue"
+to = "ColumnMetadata.readEntityValue"
+keep = [["src/metadata/RelationMetadata.ts", "RelationMetadata.getEntityValue"]]
+prompt = """
+Rename the method `getEntityValue` of the class `ColumnMetadata` (in
+`src/metadata/ColumnMetadata.ts`) to `readEntityValue`, keeping its behaviour, and update every use
+of it in `src/` and `test/`. `RelationMetadata.getEntityValue` and other classes' methods of the same
+name are different methods and keep their names. The project must still type-check (`npm run typecheck`).
+"""
+
+[tasks.ts1-signature]
+project = "typeorm"
+tier = 1
+kind = "signature"
+check = "signature"
+decl = "src/driver/DriverUtils.ts"
+address = "DriverUtils.buildAlias"
+keep = [["src/query-builder/transformer/RawSqlResultsToEntityTransformer.ts", "RawSqlResultsToEntityTransformer.buildAlias"]]
+prompt = """
+Change the signature of `DriverUtils.buildAlias` (in `src/driver/DriverUtils.ts`) from
+
+    buildAlias(driver: Driver, buildOptions: { shorten?: boolean; joiner?: string } | undefined, ...alias: string[]): string
+
+to take the alias parts as one array and the options last and optional:
+
+    buildAlias(driver: Driver, alias: string[], buildOptions?: { shorten?: boolean; joiner?: string }): string
+
+Keep what it returns for the same parts and options, and update every caller so each builds the
+same alias as before. Other classes' `buildAlias` methods are not this one and stay as they are.
+The project must still type-check (`npm run typecheck`).
+"""
+
+[tasks.ts1-move]
+project = "typeorm"
+tier = 1
+kind = "move"
+check = "move"
+from = "src/util/DateUtils.ts"
+dest = "src/util/date/DateUtils.ts"
+address = "DateUtils"
+prompt = """
+Move the module `src/util/DateUtils.ts` to `src/util/date/DateUtils.ts` (a new directory) and
+update every import of it in `src/` and `test/`. Leave nothing at the old path: no file and no
+re-export. The project must still type-check (`npm run typecheck`).
+"""
+
+[tasks.poly1-route]
+project = "shop"
+tier = 1
+kind = "cross-language"
+check = "route-v2"
+prompt = """
+We are versioning the orders API. Every orders endpoint moves from `/api/orders…` to
+`/api/v2/orders…` (`/api/orders` becomes `/api/v2/orders`, `/api/orders/{id}/cancel` becomes
+`/api/v2/orders/{id}/cancel`, and so on); `/api/health` stays where it is. The Go server must stop
+serving the old orders paths. Update everything in the repository that calls these endpoints so it
+keeps working against the new server, and keep the checks green (Go tests, the web client's
+type-check and tests).
+"""
+
+[tasks.poly1-env]
+project = "shop"
+tier = 1
+kind = "cross-language"
+check = "env-rename"
+prompt = """
+Rename the environment variable `SHOP_REQUEST_TIMEOUT_MS` to `SHOP_HTTP_TIMEOUT_MS` everywhere it
+is set, read or documented in this repository; the old name is not read any more. Behaviour stays
+the same, and the checks stay green (Go tests, the web client's type-check and tests).
+"""
+
+[tasks.poly1-fix]
+project = "shop"
+tier = 1
+kind = "build-fix"
+check = "fix-red"
+inject = true
+prompt = """
+This repository's checks are red: the web client's type-check fails, and some of the Go and
+TypeScript tests fail. Find the causes and fix the source code so that the type-check and every
+test pass. Do not change the tests.
+"""
