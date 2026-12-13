@@ -30,6 +30,8 @@ type row struct {
 	remainingTests int
 	// override is the plain status a label set ("running 80 tests", "compiling 12 sources").
 	override string
+	// output is the step's process output, a failed tool step's only evidence in plain mode.
+	output []string
 }
 
 // memberState is what the run knows of one member.
@@ -50,7 +52,7 @@ type memberState struct {
 	testsRerun int
 	// block is the member's output to print as one piece: its diagnostics, in arrival order.
 	block []string
-	// output is its process output, kept for a plain pipe and a failed tool step.
+	// output is its process output that names no step.
 	output []string
 }
 
@@ -350,9 +352,12 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 	case *protocol.Output:
 		if ev.Member == "" && ev.Step == "" {
 			r.jobLevel = append(r.jobLevel, ev.Line)
-		} else {
+		} else if ev.Step == "" {
 			m := r.member(ev.Member)
 			m.output = append(m.output, ev.Line)
+		} else {
+			w := r.row(ev.Member, ev.Step)
+			w.output = append(w.output, ev.Line)
 		}
 	case *protocol.DiagnosticEvent:
 		d := ev.Diagnostic
@@ -448,6 +453,28 @@ const (
 )
 
 // isTestStep reports whether a row runs tests: its stage or kind says test.
+// toolEvidence is what a failed member shows of its process output: the output of its failed
+// steps that are not test runs (a failed tool's output is its only evidence; a failed test run has
+// its failed tests), after the output that names no step. Nil when no tool step of the member
+// failed: another member's failure, or this member's failed tests, print no raw output.
+func (r *Run) toolEvidence(member string) []string {
+	var out []string
+	failed := false
+	for _, w := range r.rows {
+		if w.member == member && w.state == rowFailed && !isTestStep(w) {
+			failed = true
+			out = append(out, w.output...)
+		}
+	}
+	if !failed {
+		return nil
+	}
+	if m := r.members[member]; m != nil {
+		out = append(append([]string(nil), m.output...), out...)
+	}
+	return out
+}
+
 func isTestStep(w *row) bool {
 	k := w.phaseKey()
 	return k == "test" || k == "tests" || strings.HasSuffix(w.kind, ":test")

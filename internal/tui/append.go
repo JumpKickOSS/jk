@@ -150,9 +150,9 @@ func (a *appendRenderer) memberFinished(ev *protocol.MemberFinished) {
 	m := a.run.members[ev.Member]
 	name := a.run.memberName(ev.Member)
 	block := a.blocks.take(a.t, name, ev.Member)
-	if m.status == "failed" && a.run.toolFailures > 0 && !a.o.Verbose {
+	if m.status == "failed" && !a.o.Verbose {
 		// No peek pane in plain mode: a failed tool's output is its only evidence.
-		block = append(append([]string(nil), m.output...), block...)
+		block = append(a.run.toolEvidence(ev.Member), block...)
 	}
 	if a.cadence {
 		a.deferred = append(a.deferred, block...)

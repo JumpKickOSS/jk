@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -346,5 +347,43 @@ func TestThemeForCaps(t *testing.T) {
 	got := ThemeFor(output.Caps{ANSI: true, Color: true, Links: true}, output.WedgeOnly)
 	if !got.ANSI || !got.Color || !got.Wedge || got.Pill || !got.Links {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A failed member shows the raw output of its failed tool steps only: a build that keeps going
+// past one member's failed tool prints no other member's, nor a failed test run's, output.
+func TestToolEvidence(t *testing.T) {
+	plan := &protocol.Plan{Members: []protocol.PlanMember{
+		{Member: "server", Steps: []protocol.PlanStep{{Step: "build", Kind: "x:build", Stage: "compile"}, {Step: "test", Kind: "x:test", Stage: "test"}}},
+		{Member: "web", Steps: []protocol.PlanStep{{Step: "check", Kind: "y:check", Stage: "compile"}, {Step: "test", Kind: "y:test", Stage: "test"}}},
+		{Member: "cli", Steps: []protocol.PlanStep{{Step: "test", Kind: "x:test", Stage: "test"}}},
+	}}
+	ref := func(m, s string) protocol.StepRef { return protocol.StepRef{Member: m, Step: s} }
+	r := NewRun("Build", time.Now)
+	for _, e := range []protocol.JobEvent{plan,
+		&protocol.Output{Member: "server", Step: "build", Line: "build: cannot link"},
+		&protocol.Output{Member: "server", Line: "server: no step"},
+		&protocol.StepFinished{StepRef: ref("server", "build"), Status: "failed"},
+		&protocol.Output{Member: "web", Step: "check", Line: "check: clean"},
+		&protocol.Output{Member: "web", Step: "test", Line: "test: 2 failed"},
+		&protocol.StepFinished{StepRef: ref("web", "check"), Status: "succeeded"},
+		&protocol.StepFinished{StepRef: ref("web", "test"), Status: "failed"},
+		&protocol.Output{Member: "cli", Step: "test", Line: "cli test: 1 failed"},
+		&protocol.StepFinished{StepRef: ref("cli", "test"), Status: "failed"},
+	} {
+		r.Apply(e)
+	}
+	cases := []struct {
+		member string
+		want   []string
+	}{
+		{"server", []string{"server: no step", "build: cannot link"}},
+		{"web", nil},
+		{"cli", nil},
+	}
+	for _, c := range cases {
+		if got := r.toolEvidence(c.member); !slices.Equal(got, c.want) {
+			t.Errorf("%s: evidence %q, want %q", c.member, got, c.want)
+		}
 	}
 }

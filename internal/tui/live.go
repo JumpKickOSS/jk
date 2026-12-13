@@ -171,7 +171,7 @@ func (l *liveRenderer) Event(e protocol.JobEvent) {
 			l.run.completedCount++
 			l.run.completions = append(l.run.completions, l.run.completionLine(l.t, m, l.run.completedCount))
 		}
-		if m.status == "failed" && l.run.toolFailures > 0 && !l.peekOpen {
+		if m.status == "failed" && l.run.toolEvidence(ev.Member) != nil && !l.peekOpen {
 			// A failed tool's output is its evidence: open the window (test failures have their own).
 			l.openPeek()
 		}
