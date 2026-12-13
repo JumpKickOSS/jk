@@ -11675,3 +11675,146 @@ module created, the module deleted; on ky a body edit, a type alias widened, a b
 check before the pass. After each, the warm check and pass against a cold host's (trimmed, checked
 and read afresh): every fragment canonically equal, every error the same (typeorm 3,294-3,295
 files, ky 31).
+
+## Branch `tk-ts-agent-bench`: an agent on TypeScript with jk, with tsserver, and with neither (2026-12-13, JK-0QB7C)
+
+**Method.** `e2e/agentbench/ts/tsbench` (its own command beside `bench`: the earlier harness's
+Claude Code driver gives each run a config directory with a copy of the login, which this bench may
+not make, and its arms are Java- and Go-shaped). One Claude Code run per cell: `claude -p` 2.1.346,
+`claude-opus-5-5`, effort medium (the earlier tiers' model and effort), the CLI's own login on the
+main subscription, `--setting-sources project`, `--strict-mcp-config`, no session persistence, 80
+turns, 25 minutes. Every arm has Read, Edit, Write, Glob, Grep and Bash, the same prompt and a
+fresh copy of the same project (git baseline, `node_modules` installed offline). Host: the signing
+host's WSL (Ubuntu 26.04, 8 CPUs, 12 GiB), one run at a time, load 0.5-2 at run starts; jk on a
+private home there, `JK_FORGE_CLI=0`, the owner's jk off PATH. The arms' order rotates per run.
+
+| arm | what the agent has beyond the base tools |
+|---|---|
+| plain | nothing: grep, read, edit, and the project's own commands in the shell (`npm run typecheck`, `go test`, `node --test`) |
+| jk | jk built from main 21f963bc as `jk agents` wires Claude Code (CLAUDE.md, `.mcp.json` with `jk mcp`, `.claude/settings.json` with its hook); before the agent starts, `jk build` and `jk code status --refresh` (timed apart: typeorm 0.1-2.5 s build, 11-25 s graph; the shop 0.1-2.5 s and 0.3-1.1 s) |
+| lsp | tsserver as Claude Code itself offers it: the official `typescript-lsp` plugin (its `lspServers` entry verbatim: typescript-language-server 6.1.0 running the project's own tsserver) and `gopls-lsp` (gopls 0.25.0), `--plugin-dir`, the LSP tool. Chosen over a bridge of our own because it is what an agent user gets: no rename and no code actions, diagnostics pushed after edits |
+
+**Tasks** (`ts/tasks.toml`; each graded without a model, its grader failing the untouched project and
+passing a reference solution made without a model: `tsbench selfcheck`, `TestTSAgentBenchSelfcheck`):
+
+- `ts1-usages` (typeorm @a68efba, 3,294 files, TypeScript 6.0.3): which files call
+  `RelationMetadata.getEntityValue`; `ColumnMetadata` has a same-name method (122 textual calls in 34
+  files, 14 files right). Pass: the exact set (the project's language service's references).
+- `ts1-rename`: `ColumnMetadata.getEntityValue` to `readEntityValue` (93 references in 27 files,
+  `src` and `test`), the decoy kept; a `Pick<ColumnMetadata, "getEntityValue">` key in a unit test is
+  a string tsserver's rename leaves. Pass: tsc clean, the new name's references per file equal the
+  old's, the decoy's unchanged.
+- `ts1-signature`: `DriverUtils.buildAlias(driver, options, ...alias)` to `(driver, alias[], options?)`,
+  38 calls in 9 files, another class's `buildAlias` a decoy. Pass: tsc clean with a probe of the new
+  form, every call's parts and options the same as before, the same aliases returned.
+- `ts1-move` (jk has no tool for it): `src/util/DateUtils.ts` to `src/util/date/`, 30 importers. Pass:
+  tsc clean, nothing at the old path, the references' count kept.
+- `poly1-route` (`fixtures/shop`: a Go orders API, its Go CLI client and a TypeScript client, written
+  as a small real service, not for jk's anchors): the orders endpoints move to `/api/v2/…`,
+  `/api/health` stays. Pass: Go and TypeScript checks, the old paths 404, the TypeScript client and
+  the CLI work against the running server.
+- `poly1-env`: `SHOP_REQUEST_TIMEOUT_MS` to `SHOP_HTTP_TIMEOUT_MS` (Go config and CLI, TypeScript
+  config, tests, `.env.example`, compose, README). Pass: no old name in the sources, the checks, the
+  Go config, the CLI and the TypeScript config read the new name and not the old.
+- `poly1-fix`: three planted faults (a TypeScript type error, a rounding fault a TypeScript test
+  catches, a Go store that forgets the cancel time). Pass: type-check and tests green, no test
+  changed, hidden tests green.
+
+**Results**, series `t1`, three runs per cell, median [min–max]; tokens in = input + cache read +
+cache write; tool s is the time inside tool calls (from the stream's arrival times); jk or LSP calls
+counts jk's MCP tools (build included) and LSP operations. USD is Claude Code's list price (the
+subscription was billed).
+
+| task | arm | pass | turns | tokens in | tokens out | wall s | tool s: jk / LSP / Bash | jk or LSP calls | USD |
+|---|---|---|---|---|---|---|---|---|---|
+| ts1-usages | plain | 2/3 (F1 0.96) | 6 [5–8] | 67k [55k–90k] | 1476 | 19 [14–20] | – / – / 0.7 | 0 | 0.34 |
+| | jk | 3/3 | 3 [3–3] | 32k [32k–32k] | 549 | 7 [7–8] | 0.2 / – / 0.5 | 1 | 0.15 |
+| | lsp | 3/3 | 7 [6–7] | 74k [68k–89k] | 1626 | 20 [20–22] | – / 0.5 / 0.6 | 1 | 0.34 |
+| ts1-rename | plain | 3/3 | 9 [7–11] | 96k [82k–140k] | 2598 | 50 [38–62] | – / – / 27.2 | 0 | 0.44 |
+| | jk | 3/3 | 7 [7–11] | 97k [96k–176k] | 2287 | 43 [40–92] | 8.7 / – / 11.7 | 3 | 0.49 |
+| | lsp | 3/3 | 8 [7–9] | 104k [83k–118k] | 2633 | 52 [37–52] | – / 0.5 / 26.0 | 1 | 0.46 |
+| ts1-signature | plain | 3/3 | 8 [7–11] | 111k [88k–179k] | 2593 | 47 [36–66] | – / – / 20.2 | 0 | 0.60 |
+| | jk | 3/3 | 7 [5–14] | 142k [90k–345k] | 2225 | 31 [27–62] | 0.2 / – / 8.9 | 1 | 0.82 |
+| | lsp | 3/3 | 7 [7–11] | 90k [84k–186k] | 2275 | 39 [28–46] | – / 0 / 16.1 | 0 | 0.48 |
+| ts1-move | plain | 3/3 | 5 [4–6] | 60k [48k–82k] | 720 | 16 [14–22] | – / – / 8.0 | 0 | 0.30 |
+| | jk | 3/3 | 5 [4–5] | 60k [55k–83k] | 824 | 25 [16–29] | 0 / – / 15.6 | 0 | 0.35 |
+| | lsp | 3/3 | 5 [4–5] | 50k [40k–65k] | 832 | 17 [16–17] | – / 0 / 8.2 | 0 | 0.21 |
+| poly1-route | plain | 3/3 | 6 [6–7] | 70k [68k–85k] | 1028 | 13 [13–17] | – / – / 2.8 | 0 | 0.30 |
+| | jk | 3/3 | 6 [6–7] | 75k [64k–92k] | 935 | 12 [12–13] | 0.6 / – / 0.6 | 2 | 0.29 |
+| | lsp | 3/3 | 6 [6–7] | 77k [77k–92k] | 1015 | 15 [14–15] | – / 0 / 2.7 | 0 | 0.32 |
+| poly1-env | plain | 3/3 | 4 [4–5] | 36k [36k–46k] | 761 | 10 [10–11] | – / – / 2.5 | 0 | 0.16 |
+| | jk | 3/3 | 6 [6–6] | 67k [55k–67k] | 908 | 11 [11–15] | 1.0 / – / 0.6 | 3 | 0.20 |
+| | lsp | 3/3 | 4 [4–4] | 40k [40k–40k] | 663 | 11 [9–11] | – / 0 / 2.8 | 0 | 0.16 |
+| poly1-fix | plain | 3/3 | 6 [5–8] | 77k [54k–102k] | 1135 | 17 [14–19] | – / – / 5.8 | 0 | 0.37 |
+| | jk | 3/3 | 13 [13–14] | 168k [162k–193k] | 1746 | 20 [19–21] | 1.5 / – / 0.9 | 6 | 0.49 |
+| | lsp | 3/3 | 5 [5–7] | 65k [58k–100k] | 975 | 15 [14–17] | – / 0 / 4.8 | 0 | 0.36 |
+
+Totals over the 21 runs of each arm: plain 20 of 21 passed, 1.67M tokens in, 528 s, 2.52 USD; jk
+21 of 21, 2.18M, 521 s, 2.79 USD; lsp 21 of 21, 1.64M, 484 s, 2.34 USD. A smoke series before it
+(`smoke`, `ts1-usages`, one run each) ran the jk arm on a graph that was not warm: the first
+`usages` took 79 s and answered from syntax only ("ask again"), the second 14 s, 109 s in all
+against plain's 22 s and lsp's 39 s; the series above warms the graph before the agent.
+
+**Reading.**
+- **Every arm passes nearly everything.** These tier-1 tasks do not separate the arms on success:
+  62 of 63 runs passed; the one failure is plain's usages answer missing `ColumnMetadata.ts`
+  (grep-filtered out). The differences are cost and time.
+- **jk wins the find-usages question clearly**: 3 turns, 7 s, 32k tokens, 0.15 USD against 6-7
+  turns, 19-20 s, 67-74k tokens and 0.34 USD for both others, and exact every time. That win
+  needs a warm graph: cold, on this 8-CPU host, the first answer cost 93 s of tool time.
+- **jk added nothing, or cost something, everywhere else.** Rename: level (43 s against 50 and 52,
+  tokens level), because jk's `rename` failed in all three runs and the agent finished by hand
+  (below). Signature change: faster (31 s against 47 and 39) but the most tokens and dollars (142k,
+  0.82 USD; one run took 14 turns and 345k). Move: jk has no tool; the agent used none; level.
+  Route: level (12-15 s, 6 turns each); jk's route anchors named none of the clients. Env rename:
+  jk lost (6 turns and 67k tokens against 4 and 36-40k) on a refused `rename` and an incomplete
+  `usages`, then the same grep and sed. Build-and-fix: jk lost (13 turns, 168k tokens, 20 s against
+  5-6 turns, 65-77k, 15-17 s): its build verdict showed one member's failure at a time, so the agent
+  built six times.
+- **tsserver through Claude Code's LSP tool added nothing.** The agent called it once in 6 of 21
+  runs (usages and rename on typeorm), and each first call came back before the server had loaded
+  the project: "Found 1 reference" (of 32) and "8 references across 1 file" (of 93), silently
+  partial. No agent asked again in this series; they grepped, or wrote their own script on the
+  compiler API. The lsp arm is plain's within noise (cheapest on move and signature by tokens).
+- **The ordinary agent already has a type checker.** In 16 of the 36 typeorm runs (all three arms)
+  the agent wrote a Node script on the project's own `typescript` package (`findRenameLocations`,
+  `getReferencesAtPosition`, a codemod over the AST) and ran it from the shell. That, not grep, is
+  the bar jk's TypeScript tools meet on these tasks.
+
+**Product gaps found** (not fixed here), ranked by what they would have changed in these runs:
+1. **The TypeScript rename and usages miss calls inside the declaring method's own body**: the 6
+   recursive calls `this.referencedColumn.getEntityValue(...)` in `ColumnMetadata.getEntityValue`
+   (usages: 86 sites where tsserver has 92). The rename's proof then failed and kept nothing, in
+   3 of 3 runs (7.5-10 s of tool time, then the agent's own edit). Fixed, jk's rename would have
+   been one call on this task (the `Pick<…, "getEntityValue">` key it also leaves is tsserver's gap
+   too; tsc names it).
+2. **The build verdict stops at the first failing member or stage** (poly1-fix): Go test failures
+   first, then the TypeScript type error, then the TypeScript test failures, one build each. Every
+   member's failures in one verdict would have saved about 7 turns and 90k tokens a run.
+3. **The first question on a workspace with no graph** waits for the index and answers from syntax:
+   79 s, then 14 s for the exact answer, on typeorm here (bocabox measured 5.8 s for the first exact
+   answer, `tk-ts-first-answer`). A user's first session meets this.
+4. **`rename` refuses an env anchor** ("no declaration in this workspace is env:…") and `usages`
+   for it misses the TypeScript read through `env: NodeJS.ProcessEnv = process.env`, the README and
+   the test strings: the agent paid two calls and then grepped (3 of 3 runs).
+5. **Route anchors find no client in an ordinary client**: a TypeScript client joining
+   `config.apiUrl + "/api"` in one file with `"/orders"` in another, and a Go client
+   `base + "/api/orders/" + id`, are not linked to the Go routes (`usages route:*`: 0 uses each).
+6. The fixed bytes of jk's MCP surface (instructions and six tool cards) were not separable from
+   the noise at equal turns here (poly1-route: 75k against 70k and 77k).
+
+**Not verified:** a bigger model-independent spread (three runs a cell; the totals' differences of
+10-30% are inside one cell's spread for most tasks); other agents and models; TypeScript 7
+projects; harder (tier 2) tasks where the arms might differ on success; the LSP arm with a pause
+for the project to load, or a bridge with rename locations; daybreak's cold index time against
+bocabox's (not profiled).
+
+**Commands** (base `/var/tmp/orch/tk-ts-agent-bench` on the bench host, the prepared typeorm and npm
+caches of "Branch `tk-ts-exact`" under its `src/`):
+
+```
+e2e/agentbench/ts/tsbench setup                       # jk from the tree, the projects, the language servers
+e2e/agentbench/ts/tsbench selfcheck                   # no model: each grader fails the baseline, passes a solution
+e2e/agentbench/ts/tsbench run --series t1 --runs 3    # 63 runs, about 45 minutes, 7.65 USD list price
+e2e/agentbench/ts/tsbench report --series t1 --findings
+```

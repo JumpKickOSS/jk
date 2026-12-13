@@ -770,7 +770,7 @@ def report(ns) -> int:
     groups = collections.defaultdict(list)
     for r in rows:
         groups[(r["task"], r["arm"])].append(r)
-    lines = ["| task | arm | pass | turns | tokens in | tokens out | wall s | tool s: jk / LSP / Bash | graph calls | USD |",
+    lines = ["| task | arm | pass | turns | tokens in | tokens out | wall s | tool s: jk / LSP / Bash | jk or LSP calls | USD |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     for (task, arm), g in sorted(groups.items(), key=lambda kv: (kv[0][0], ARMS.index(kv[0][1]))):
         ok = sum(1 for r in g if r.get("pass"))
