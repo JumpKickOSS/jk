@@ -13,8 +13,9 @@ The arms (the same model, prompt, project copy and base tools: Read, Edit, Write
          typecheck`, `npx tsc`, `go test`, `node --test`) in its shell
   jk     jk as `jk agents` wires Claude Code in the project (CLAUDE.md -> AGENTS.md, .mcp.json with
          `jk mcp`, .claude/settings.json with its PreToolUse hook and permissions), a jk built from this
-         tree, the project built once with `jk build` before the agent starts (the build is timed
-         apart: `prep_s`); the daemon is stopped after each run
+         tree, the project built once with `jk build` and its graph brought up to date (`jk code status
+         --refresh`) before the agent starts, both timed apart (`prep_s`); the daemon is stopped
+         after each run
   lsp    tsserver as Claude Code itself offers it: the official `typescript-lsp` plugin
          (claude-plugins-official, its `lspServers` entry verbatim: typescript-language-server, which
          runs the project's own tsserver) and, for the Go half of the shop fixture, `gopls-lsp`,
@@ -227,17 +228,24 @@ def prepare_jk(sandbox: Path, run_dir: Path) -> dict:
     env["PATH"] = str(jk_wrapper()) + os.pathsep + env["PATH"]
     t0 = time.monotonic()
     p = sh(["jk", "build"], cwd=sandbox, env=env, timeout=900)
-    prep = time.monotonic() - t0
+    build = time.monotonic() - t0
     (run_dir / "jk-build.log").write_text(p.stdout + p.stderr)
     if p.returncode != 0:
         raise RuntimeError(f"jk build failed before the agent: {(p.stdout + p.stderr)[-400:]}")
+    # The graph warm, as on a workspace whose daemon has answered before (the earlier harness's
+    # `graph build`): without it the first question activates the graph and waits for its first
+    # index (the smoke series measured that: 79 s to a syntactic answer on typeorm, then 14 s).
+    t0 = time.monotonic()
+    p = sh(["jk", "code", "status", "--refresh"], cwd=sandbox, env=env, timeout=900)
+    graph = time.monotonic() - t0
+    (run_dir / "jk-graph.log").write_text(p.stdout + p.stderr)
     p = sh(["jk", "agents"], cwd=sandbox, env={**env, "CLAUDECODE": "1"}, timeout=300)
     (run_dir / "jk-agents.log").write_text(p.stdout + p.stderr)
     if p.returncode != 0 or not (sandbox / ".mcp.json").exists():
         raise RuntimeError(f"jk agents did not wire Claude Code: {(p.stdout + p.stderr)[-400:]}")
     git(sandbox, "add", "-A")
     git(sandbox, "commit", "-q", "--amend", "--no-edit")
-    return {"prep_s": round(prep, 2)}
+    return {"prep_s": round(build + graph, 2), "prep_build_s": round(build, 2), "prep_graph_s": round(graph, 2)}
 
 
 # -------------------------------------------------------------------------------------- the agent
