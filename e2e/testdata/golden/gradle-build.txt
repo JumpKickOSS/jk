@@ -30,6 +30,7 @@ Test Failure in greeter > 1 test failed
  |     AssertionFailedError thrown at line 10
  +--
 jk: ! Test > Failed to test greeter -- failed - took <T>
+  note: rerun only the failed tests: jk test -S core
 
 == ansi: jk build --offline
 exit 1
