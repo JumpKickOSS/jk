@@ -117,7 +117,7 @@ func TestFixtureDecls(t *testing.T) {
 			t.Errorf("file %+v", f)
 		}
 	}
-	if strings.Join(paths, ",") != "mod/shapes/shapes.go,mod/shapes/shapes_test.go" {
+	if strings.Join(paths, ",") != "mod/shapes/chain.go,mod/shapes/shapes.go,mod/shapes/shapes_test.go" {
 		t.Errorf("files %v", paths)
 	}
 	tests := []struct {
@@ -205,6 +205,10 @@ func TestFixtureRefsAndRelations(t *testing.T) {
 		{"overrides", shapes, pkgSym + "Square#Area().", pkgSym + "Shape#Area().", graph.RelOverrides, 1},
 		{"embeds", shapes, pkgSym + "Circle#", pkgSym + "Named#", "embeds", 1},
 		{"promotes", shapes, pkgSym + "Circle#", pkgSym + "Named#Name().", "promotes", 1},
+		// A use of a declaration inside its own body: through the receiver, another value of the
+		// type and a closure (3), and a function calling itself.
+		{"method calling itself", shapes, pkgSym + "Link#Depth().", pkgSym + "Link#Depth().", graph.RelCall, 3},
+		{"function calling itself", shapes, pkgSym + "Count().", pkgSym + "Count().", graph.RelCall, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

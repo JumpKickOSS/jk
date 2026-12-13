@@ -30,6 +30,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   method added to typeorm's `OrmUtils`: the check checks 50 files, not 3,032; the pass reads 51). A TypeScript 7 project whose `tsconfig.json` changed is read with its new options
   (7.0.2 kept the first ones), and the facts of an unchanged file no longer change with the order the
   checker read the project in. The host keeps all this in memory: nothing to delete.
+- The code graph left out every use of a declaration inside its own body, in every language: a
+  recursive call, a method calling itself on `this` or on another value of its type, a call from a
+  closure in it. `jk code usages` missed them and `jk code rename` left them under the old name, so
+  its check failed and nothing was kept (typeorm's `ColumnMetadata.getEntityValue`: 86 of 92 uses).
+  Delete `~/.jk/graph`: a stored graph keeps the gap until its files change.
 - `jk activate powershell` printed nothing in 0.72.0. It prints the hook for Windows PowerShell 5.1,
   as `pwsh` does for PowerShell 7. The PowerShell hook keeps `$LASTEXITCODE`, can be sourced twice,
   and takes paths with a quote.

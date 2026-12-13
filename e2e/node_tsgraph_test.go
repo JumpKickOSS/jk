@@ -231,6 +231,40 @@ func TestNodeTSRename(t *testing.T) {
 		has(t, dir, "src/shapes.ts", []string{"  surface(): number;", "  surface(): number {", "sum += s.surface();", `"area " + s.surface()`}, []string{"area()"})
 	})
 
+	t.Run("a method and a function calling themselves: the calls in their own bodies are renamed, and the check passes", func(t *testing.T) {
+		dir := tsGraphProject(t, seed, "self")
+		writeFile(t, filepath.Join(dir, "src", "chain.ts"), `export class Link {
+  next?: Link;
+  depth(n: number): number {
+    if (n <= 0) return 0;
+    const other: Link = new Link();
+    const later = () => this.depth(n - 2);
+    return this.depth(n - 1) + other.depth(n - 1) + (this.next ? this.next.depth(n) : 0) + later();
+  }
+}
+
+export function count(n: number): number {
+  return n <= 0 ? 0 : 1 + count(n - 1);
+}
+
+export const deep = new Link().depth(3) + count(2);
+`)
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		e.tsHostLogWith(1)
+		r := e.jk(dir, "code", "rename", "Link.depth", "levels", "--no-check")
+		if r.code != 0 || !strings.Contains(r.stdout, "Renamed Link.depth to levels: 6 edits in 1 file") || !strings.Contains(r.stdout, "Checked by JumpKick") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		r = e.jk(dir, "code", "rename", "src/chain.count", "tally", "--no-check")
+		if r.code != 0 || !strings.Contains(r.stdout, "Renamed src/chain.count to tally: 3 edits in 1 file") || !strings.Contains(r.stdout, "Checked by JumpKick") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/chain.ts", []string{"  levels(n: number): number {", "() => this.levels(n - 2)", "this.levels(n - 1) + other.levels(n - 1)",
+			"this.next.levels(n)", "export function tally(n: number)", "1 + tally(n - 1)", "new Link().levels(3) + tally(2)"}, []string{"depth", "count"})
+	})
+
 	t.Run("a default export: the importer's own name stays", func(t *testing.T) {
 		dir := built(t, "default")
 		r := e.jk(dir, "code", "rename", "describe", "explain", "--no-check")

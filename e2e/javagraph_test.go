@@ -82,6 +82,11 @@ func TestJavaExactGraph(t *testing.T) {
 	exact("every overload", sum)
 	has("Area.of", sites, "Gallery.java:13", "Gallery.java:14", "Gallery.java:15", "Area.java:19", "Area.java:24")
 
+	// A method calling itself: the call in its own body is a use.
+	sum, sites = ask("usages", "Area.depth")
+	exact("a method calling itself", sum)
+	has("Area.depth", sites, "api/src/main/java/shapes/api/Area.java:29")
+
 	sum, sites = ask("usages", "Square.area")
 	exact("an implementation", sum)
 	has("Square.area through Shape.area", sites, "impl/src/main/java/shapes/impl/Gallery.java:22", "api/src/main/java/shapes/api/Shape.java:9")

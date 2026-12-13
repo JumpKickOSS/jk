@@ -24,8 +24,9 @@ import (
 // syntactic); a bare name matched to one declaration is inferred, to several
 // ambiguous (or dropped when the mention is Unique, as prose is); an anchor
 // mention links only to an anchor some file defines or uses, inferred; a
-// mention that matches nothing is dropped. An edge from a node to itself is
-// dropped.
+// mention that matches nothing is dropped, and so is one that matches only the
+// declaration it sits in. A reference the extractor bound to the declaration
+// it sits in (a recursive call) is an edge from that node to itself.
 //
 // Tiers: for each file, an exact fragment whose digest matches the file's
 // syntactic fragment supersedes the syntactic facts it covers: a syntactic

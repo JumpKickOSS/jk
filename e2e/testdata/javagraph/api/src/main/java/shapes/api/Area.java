@@ -23,4 +23,9 @@ public final class Area {
     public static double of(Shape... shapes) {
         return of(List.of(shapes));
     }
+
+    /** How deep a nesting of n goes, counted by calling itself. */
+    public static int depth(int n) {
+        return n <= 0 ? 0 : 1 + depth(n - 1);
+    }
 }

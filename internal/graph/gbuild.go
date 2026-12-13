@@ -101,7 +101,9 @@ func (b *gbuild) fileFacts(fs *fileState, ff *fileFacts, res [2]*fileRes, declar
 		if g == 0 {
 			g = r.tier.DefaultGrade()
 		}
-		if from != r.to && (from != fid || str(r.to) != FileID(p)) {
+		// A reference from a declaration to itself (a recursive call, a method calling itself
+		// on another receiver) is a use: a rename edits it. Only a file naming itself is dropped.
+		if from != fid || str(r.to) != FileID(p) {
 			b.edge(from, r.to, r.rel, g, fid, r.span, r.ctx)
 		}
 	}

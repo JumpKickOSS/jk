@@ -444,3 +444,56 @@ func TestLinkerRelinkChangesOnlyTheFile(t *testing.T) {
 		})
 	}
 }
+
+// A reference bound to the declaration it sits in (a recursive call, a call of the method on
+// another receiver of its type, one from a closure in its body) is a use of it: an edge from the
+// declaration to itself, in a base and in an overlay over one.
+func TestLinkerKeepsSelfReferences(t *testing.T) {
+	const walk = "lang . . . shop/Tree#walk()."
+	tree := func(digest string, lines ...int) *Fragment {
+		f := &Fragment{Unit: "shop/Tree.x", Tier: Exact, Extractor: "c", Version: "1",
+			Files: []File{{Path: "shop/Tree.x", Digest: digest, Kind: "code"}},
+			Decls: []Decl{
+				{Symbol: "lang . . . shop/Tree#", Kind: KindType, Name: "Tree", Span: SpanOn(1, 7, 11)},
+				{Symbol: walk, Kind: KindMethod, Name: "walk", Parent: "lang . . . shop/Tree#", Span: SpanOn(2, 3, 7)},
+			},
+		}
+		for _, l := range lines {
+			f.Refs = append(f.Refs, Ref{From: walk, To: walk, Rel: RelCall, Span: SpanOn(l, 10, 14)})
+		}
+		return f
+	}
+	user := &Fragment{Unit: "shop/Use.x", Tier: Exact, Extractor: "c", Version: "1", Files: file("shop/Use.x"),
+		Refs: []Ref{{To: walk, Rel: RelCall, Span: SpanOn(1, 1, 5)}}}
+	lines := func(g *Graph) []string {
+		var out []string
+		for _, e := range g.Occurrences(walk) {
+			out = append(out, e.From+" "+e.File+":"+e.Span.String())
+		}
+		slices.Sort(out)
+		return out
+	}
+	l := NewLinker("test")
+	for _, f := range []*Fragment{tree("sha256:1", 3, 4), user} {
+		if err := l.Put(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := l.Compact()
+	if err := l.Put(tree("sha256:2", 3, 5, 6)); err != nil {
+		t.Fatal(err)
+	}
+	over := l.Graph()
+	for _, c := range []struct {
+		name string
+		g    *Graph
+		want []string
+	}{
+		{"base", base, []string{"file:shop/Use.x shop/Use.x:1:1-5", walk + " shop/Tree.x:3:10-14", walk + " shop/Tree.x:4:10-14"}},
+		{"overlay", over, []string{"file:shop/Use.x shop/Use.x:1:1-5", walk + " shop/Tree.x:3:10-14", walk + " shop/Tree.x:5:10-14", walk + " shop/Tree.x:6:10-14"}},
+	} {
+		if got := lines(c.g); !slices.Equal(got, c.want) {
+			t.Errorf("%s: uses of walk:\n%s\nwant:\n%s", c.name, strings.Join(got, "\n"), strings.Join(c.want, "\n"))
+		}
+	}
+}
