@@ -337,7 +337,7 @@ def measure(events: list[tuple[float, dict]]) -> dict:
     calls: dict[str, int] = collections.Counter()
     sequence: list[str] = []
     for t, ev in events:
-        msg = ev.get("message") or {}
+        msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
         content = msg.get("content") if isinstance(msg.get("content"), list) else []
         for b in content:
             if b.get("type") == "tool_use":
