@@ -205,6 +205,8 @@ type pending struct {
 	Applied    []string    `json:"applied,omitempty"`
 	Said       []string    `json:"said,omitempty"`
 	At         time.Time   `json:"at"`
+	// Anchor says the rename was an anchor's: its candidates are applied without a build.
+	Anchor bool `json:"anchor,omitempty"`
 }
 
 func readPending(dir string) *pending {
@@ -248,8 +250,8 @@ func (p *pending) again() string {
 		b.WriteString("It left nothing to apply.")
 	} else {
 		b.WriteString("Left to apply with also:\n")
-		for _, c := range p.Candidates {
-			fmt.Fprintf(&b, "  %s %s %s:%d  %s\n", c.ID, c.Grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100)))
+		for _, l := range candidateLines(p.Candidates)[1:] {
+			b.WriteString(l + "\n")
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")

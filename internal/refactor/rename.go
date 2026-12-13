@@ -18,6 +18,9 @@ import (
 // again, prove the compiler's references are the planned ones, and run the edited members' tests
 // when asked. Any failure after the write undoes every file.
 func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, error) {
+	if id, ok := graph.ParseAnchor(r.Address); ok {
+		return e.renameAnchor(ctx, r, id)
+	}
 	start := time.Now()
 	v, sc, err := e.exactView(ctx, r, r.To)
 	if err != nil {
@@ -180,13 +183,21 @@ func (p *Plan) summaryLines() []string {
 }
 
 // candidateLines lists the uses matched by name only, which the rename did not edit.
-func (p *Plan) candidateLines() []string {
-	if len(p.Candidates) == 0 {
+func (p *Plan) candidateLines() []string { return candidateLines(p.Candidates) }
+
+// candidateLines lists cs, the uses a rename matched by name only and did not edit: each with its
+// grade, or "text" for a spelling no extractor read.
+func candidateLines(cs []Candidate) []string {
+	if len(cs) == 0 {
 		return nil
 	}
-	out := []string{fmt.Sprintf("Matched by name only, not edited (%d):", len(p.Candidates))}
-	for _, c := range p.Candidates {
-		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, c.Grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
+	out := []string{fmt.Sprintf("Matched by name only, not edited (%d):", len(cs))}
+	for _, c := range cs {
+		grade := c.Grade.String()
+		if c.Text {
+			grade = "text"
+		}
+		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
 	}
 	return out
 }
@@ -364,19 +375,23 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 		return "", err
 	}
 	e.keep(u)
-	run, err := e.build(ctx, r, nil)
-	if err != nil || !run.Success() {
-		u.undo()
-		if err != nil {
-			return "", err
+	checked := "no build: no compiler reads the name"
+	if !pend.Anchor {
+		run, err := e.build(ctx, r, nil)
+		if err != nil || !run.Success() {
+			u.undo()
+			if err != nil {
+				return "", err
+			}
+			return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","))
 		}
-		return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","))
+		checked = fmt.Sprintf("build #%d passed", run.BuildNumber)
 	}
 	u.forget()
 	pend.Applied = append(pend.Applied, applied...)
 	pend.Candidates = slices.DeleteFunc(pend.Candidates, func(c Candidate) bool { return slices.Contains(applied, c.ID) })
 	_ = writePending(e.stateDir(v.Root), pend)
-	out := fmt.Sprintf("Applied %s of the rename of %s to %s; build #%d passed.", strings.Join(applied, ","), pend.Address, pend.To, run.BuildNumber)
+	out := fmt.Sprintf("Applied %s of the rename of %s to %s; %s.", strings.Join(applied, ","), pend.Address, pend.To, checked)
 	if len(changed) > 0 {
 		out += " Skipped " + strings.Join(changed, ",") + ": the line changed since."
 	}
@@ -408,7 +423,14 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 			continue
 		case "declared", "inferred", "ambiguous":
 			for _, c := range cs {
-				if c.Grade.String() == part {
+				if c.Grade.String() == part && !c.Text {
+					pick(c)
+				}
+			}
+			continue
+		case "text":
+			for _, c := range cs {
+				if c.Text {
 					pick(c)
 				}
 			}
@@ -422,7 +444,7 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 			b, err2 = strconv.Atoi(strings.TrimPrefix(hi, "c"))
 		}
 		if err1 != nil || err2 != nil || b < a {
-			return nil, refuse("Nothing was edited: also takes ids (c1,c3), ranges (c2-c5), declared, inferred, ambiguous or all, not %q.", part)
+			return nil, refuse("Nothing was edited: also takes ids (c1,c3), ranges (c2-c5), declared, inferred, ambiguous, text or all, not %q.", part)
 		}
 		for i := a; i <= b; i++ {
 			j := slices.IndexFunc(cs, func(c Candidate) bool { return c.ID == "c"+strconv.Itoa(i) })

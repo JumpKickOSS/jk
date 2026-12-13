@@ -1,0 +1,11 @@
+services:
+  inventory:
+    build: ./svc
+    environment:
+      - INV_ADDR=:8090
+      - INV_REQUEST_TIMEOUT_MS=3000
+  ui:
+    build: ./ui
+    environment:
+      INV_API_URL: http://inventory:8090
+      INV_REQUEST_TIMEOUT_MS: "3000"

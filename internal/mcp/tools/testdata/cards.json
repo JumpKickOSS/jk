@@ -621,7 +621,7 @@
     },
     {
       "name": "rename",
-      "description": "Rename Type.method, a property (Type.field+get/set), Type or a.pkg to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise.",
+      "description": "Rename Type.method, a property (Type.field+get/set), Type, a.pkg, env:X to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -637,7 +637,7 @@
           },
           "also": {
             "type": "string",
-            "description": "Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all; a judgment one (SQL column, message key) only by its id."
+            "description": "Apply listed uses it did not edit: c1,c3 / c2-c5 / declared / inferred / all; a judgment one (SQL column, message key) by id."
           },
           "check": {
             "type": "boolean"

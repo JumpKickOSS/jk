@@ -1,0 +1,7 @@
+name = "polyglot"
+version = "0.1.0"
+
+# An inventory service in Go, its command-line client in Go, and a TypeScript client, written as
+# ordinary code: settings from the environment, clients that wrap their HTTP calls.
+[workspace]
+members = ["svc", "ui"]

@@ -943,14 +943,14 @@ func (s *Set) notAvailable(ctx context.Context, c *mcp.Call, name string, req Re
 	return mcp.ErrorText(text + " Edit these by hand:\n\n" + uses + "\n")
 }
 
-const renameDescription = "Rename Type.method, a property (Type.field+get/set), Type or a.pkg to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise."
+const renameDescription = "Rename Type.method, a property (Type.field+get/set), Type, a.pkg, env:X to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise."
 
 func (s *Set) renameTool() mcp.Tool {
 	spec := mcp.Spec{Name: "rename", Description: renameDescription,
 		Input: withGoal([]mcp.Prop{
 			mcp.P("address", mcp.String()),
 			mcp.P("to", mcp.String()),
-			mcp.P("also", mcp.String("Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all; a judgment one (SQL column, message key) only by its id.")),
+			mcp.P("also", mcp.String("Apply listed uses it did not edit: c1,c3 / c2-c5 / declared / inferred / all; a judgment one (SQL column, message key) by id.")),
 			mcp.P("check", mcp.Boolean()),
 			mcp.P("base_sha", mcp.String()),
 			mcp.P("dir", mcp.String()),
@@ -973,7 +973,7 @@ func (s *Set) renameTool() mcp.Tool {
 
 // alsoRE is rename's also: ids, ranges, or a class of uses.
 var alsoRE = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`^(?:all|declared|inferred|(?:[a-z]\d+(?:-[a-z]?\d+)?)(?:,[a-z]\d+(?:-[a-z]?\d+)?)*)$`)
+	return regexp.MustCompile(`^(?:all|declared|inferred|text|(?:[a-z]\d+(?:-[a-z]?\d+)?)(?:,[a-z]\d+(?:-[a-z]?\d+)?)*)$`)
 })
 
 func (s *Set) deleteTool() mcp.Tool {

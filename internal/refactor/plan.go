@@ -38,6 +38,9 @@ type Candidate struct {
 	Line   string      `json:"line"` // the line as it read, to apply it only while it still does
 	Old    string      `json:"old"`
 	New    string      `json:"new"`
+	// Text marks a spelling of the name that no extractor read (an anchor rename's text scan: a
+	// comment, a file of a kind no extractor reads).
+	Text bool `json:"text,omitempty"`
 }
 
 // site is an occurrence the proof expects at the new name: a renamed span, or one that does not
