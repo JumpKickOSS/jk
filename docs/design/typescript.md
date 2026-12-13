@@ -475,12 +475,16 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
 - *A pass after an edit* (step 4, in part; JK-4A33C). The core asks for every file of the member;
   the host answers a file from its last pass while it is the same source file the builder program
   kept and nothing it reads changed what it exposes. An edited file is read again; when what it
-  exposes changed, so is every file importing it, directly or through others (the importers as the
-  checker resolves each import, so an `export *` chain and a module augmentation are followed): a
-  file can read a changed member through another file's types without naming the changed file, so
-  the rule of the files naming its declarations (before JK-4A33C) missed facts, and the cost is a
-  change of shape reaching far (typeorm: a method added to `OrmUtils` reads 3,032 of 3,294 files,
-  1.8 s, where that rule read 237). What
+  exposes changed, so is every file importing it, and from there each file importing a file the
+  change reached whose own declaration signature changed or whose declaration file names a reached
+  file: what a file reads of another's exports is what that declaration file says, so one that is
+  the same and names none of them hands nothing on (`TestTSHostShapeReach`). Without declaration
+  files (TypeScript 7's API emits none) and for a deleted file, every file importing it directly
+  or through others (the importers as the checker resolves each import, so an `export *` chain and
+  a module augmentation are followed). The rule before JK-4A33C, the files naming the changed
+  file's declarations, missed facts: a file can read a changed member through another file's types
+  without naming the changed file (typeorm: a method added to `OrmUtils` read 237 files then; the
+  closure through every importer reads 3,032, the declaration files' reach 51, in 0.42 s). What
   a file exposes is its text less the bodies of functions with a declared return type and, on
   TypeScript 6, else its declaration file's signature (the builder's own `computeDtsSignature`, taken
   in the program before the edit and in the new one); TypeScript 7's API emits no declarations, so

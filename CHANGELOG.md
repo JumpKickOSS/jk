@@ -26,7 +26,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the edited file alone, not every file importing it: on typeorm the check after a body edit checks
   1 file of 3,587 and the pass reads 1 of 3,294. A change to what a file exposes (a signature, an
   export, a global, an augmentation, a file created or deleted, other options) still reads every
-  file it reaches. A TypeScript 7 project whose `tsconfig.json` changed is read with its new options
+  file it reaches, and only those: the importers whose declaration file carries the change (a
+  method added to typeorm's `OrmUtils`: the check checks 50 files, not 3,032; the pass reads 51). A TypeScript 7 project whose `tsconfig.json` changed is read with its new options
   (7.0.2 kept the first ones), and the facts of an unchanged file no longer change with the order the
   checker read the project in. The host keeps all this in memory: nothing to delete.
 - `jk activate powershell` printed nothing in 0.72.0. It prints the hook for Windows PowerShell 5.1,
