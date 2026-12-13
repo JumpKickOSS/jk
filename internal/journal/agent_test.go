@@ -117,6 +117,52 @@ func TestAgentVerdict(t *testing.T) {
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "notice", Message: "jk: warning: offline: no toolchain download"}}}
 			return r
 		}, want: []string{"W offline: no toolchain download\n"}},
+		// Two members failed on their own: both are in the verdict; the step that needs the failed
+		// build is named as not run, with why; a step skipped by no failure is not.
+		{name: "independent failures and what they kept from running", rec: func() *Record {
+			r := failed(base())
+			r.Members = []MemberRecord{
+				{Member: "server", Name: "example.com/shop/server", Status: "failed", Steps: []StepRecord{
+					{Step: "go:build", Status: "failed"},
+					{Step: "go:test", Status: "skipped", Label: "dependency server:go:build failed"}}},
+				{Member: "web", Name: "shop-web", Status: "failed", Steps: []StepRecord{
+					{Step: "node:check", Status: "failed"},
+					{Step: "node:test", Status: "failed", Tests: true}}},
+			}
+			r.Diagnostics = []DiagRecord{diagAt("server", "go:build", "calc/calc.go", 3, 37, "undefined: undefinedThing"),
+				diagAt("web", "node:check", "calc/dup.go", 2, 1, "Type 'string' is not assignable to type 'number'.")}
+			return r
+		}, tr: &TestReport{Cases: []CaseRecord{{Member: "web", Result: protocol.TestResult{
+			Test: protocol.TestID{Container: []string{"test/cart.test.ts"}, Case: "summary"}, Outcome: protocol.TestFailed, Message: "totals differ"}}}},
+			want: []string{"FAIL build " + filepath.Base(ws) + " · ",
+				"E calc/calc.go:3:37 undefined: undefinedThing\n",
+				"E calc/dup.go:2:1 Type 'string' is not assignable to type 'number'.\n",
+				"T test/cart.test.ts.summary\n  totals differ\n",
+				"N not run: example.com/shop/server go:test — dependency server:go:build failed\n"},
+			not: []string{"node:test: failed", "N not run: shop-web"}},
+		{name: "fail fast names what it stopped", rec: func() *Record {
+			r := failed(base())
+			r.Members = []MemberRecord{
+				{Member: "server", Name: "server", Status: "failed", Steps: []StepRecord{{Step: "go:test", Status: "failed"}}},
+				{Member: "web", Name: "web", Status: "cancelled", Steps: []StepRecord{
+					{Step: "node:check", Status: "cancelled", Label: "stopped after server:go:test failed"},
+					{Step: "node:test", Status: "skipped", Label: "stopped after server:go:test failed"}}},
+			}
+			return r
+		}, want: []string{"E server go:test: failed\n", "N stopped: web node:check — stopped after server:go:test failed\n",
+			"N not run: web node:test — stopped after server:go:test failed\n"}},
+		{name: "not-run lines are capped by cause", rec: func() *Record {
+			r := failed(base())
+			for i := range 5 {
+				m := string(rune('a' + i))
+				r.Members = append(r.Members, MemberRecord{Member: m, Name: m, Status: "failed", Steps: []StepRecord{
+					{Step: "compile", Status: "failed"},
+					{Step: "test", Status: "skipped", Label: "dependency " + m + ":compile failed"},
+					{Step: "jar", Status: "skipped", Label: "dependency " + m + ":compile failed"}}})
+			}
+			return r
+		}, want: []string{"N not run: a test, a jar — dependency a:compile failed\n", "N not run: c test, c jar — dependency c:compile failed\n",
+			"N +4 more not run: jk results\n"}, not: []string{"dependency d:compile"}},
 		{name: "cap with a continuation naming the next file", rec: func() *Record {
 			r := failed(base())
 			for i := 1; i <= 7; i++ {

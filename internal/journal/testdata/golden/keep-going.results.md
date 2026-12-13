@@ -19,7 +19,7 @@ Members: 3 (**1 failed**, 1 skipped)
 |---|---|---|---|
 | a | `compile` | FAILED | 297ms |
 
-_3 steps skipped._
+- not run: a `jar`, b `compile`, b `jar` — dependency a:compile failed
 
 ## Notes
 

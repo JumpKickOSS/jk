@@ -28,7 +28,9 @@ import (
 //	+3 more: jk results -A | diagnostics(file=calc/x.go)
 //
 // Lines: E an error at a source line or of a step, T a failed test, W a notice the run went
-// without something, FIX an action the diagnostic itself names. A quoted source row is two
+// without something, FIX an action the diagnostic itself names, N steps a failure kept from
+// running and why ("N not run: web node:test — dependency web:node:check failed"); every
+// failure that does not depend on another is in the same report. A quoted source row is two
 // spaces, the line number, "|", a tab, then the line verbatim: an agent drops everything through
 // the first tab and has an Edit old_string, indentation included.
 
@@ -90,6 +92,29 @@ func AgentVerdict(rec *Record, tr *TestReport) string {
 	}
 	if !v.ok() {
 		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems}))
+		sb.WriteString(v.notRunLines())
+	}
+	return sb.String()
+}
+
+// agentMaxNotRun caps the N lines: one per cause.
+const agentMaxNotRun = 3
+
+// notRunLines are the steps a failure kept from running, one N line per cause, so the agent
+// knows what this build did not check: a fix that turns the failure green runs them next time.
+func (v *agentView) notRunLines() string {
+	groups := v.notRun()
+	var sb strings.Builder
+	for i, g := range groups {
+		if i == agentMaxNotRun {
+			n := 0
+			for _, g := range groups[i:] {
+				n += len(g.steps)
+			}
+			fmt.Fprintf(&sb, "N +%d more not run: jk results\n", n)
+			break
+		}
+		sb.WriteString("N " + v.one(g.line(func(s string) string { return s })) + "\n")
 	}
 	return sb.String()
 }

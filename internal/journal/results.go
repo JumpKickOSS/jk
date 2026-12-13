@@ -864,6 +864,70 @@ func (v *view) failedStepRows() []stepRow {
 	return rows
 }
 
+// notRunGroup is the steps of a failed run that did not run to the end for one reason: skipped
+// because a step they need failed, or (failing fast) stopped by a failure elsewhere.
+type notRunGroup struct {
+	stopped bool        // cancelled while running, not skipped
+	why     string      // the scheduler's cause: "dependency a:compile failed"
+	steps   [][2]string // member label (empty when the run has one member) and step
+}
+
+// notRun groups the steps a failure kept from running by their cause, in record order. Nothing
+// on a run that passed or was cancelled, nor when no step failed (a refused plan skips every
+// step: the run's own error says why).
+func (v *view) notRun() []notRunGroup {
+	if v.succeeded || v.cancelled || v.incomplete || len(v.failedStepRows()) == 0 {
+		return nil
+	}
+	var groups []notRunGroup
+	at := map[string]int{}
+	for _, m := range v.r.Members {
+		for _, s := range m.Steps {
+			stopped := v.stoppedStep(s)
+			why := strings.TrimSpace(s.Label)
+			if (s.Status != "skipped" && !stopped) || why == "" {
+				continue
+			}
+			who := ""
+			if len(v.r.Members) > 1 {
+				who = v.memberLabel(m.Member)
+			}
+			k := strconv.FormatBool(stopped) + "\x00" + why
+			i, ok := at[k]
+			if !ok {
+				i = len(groups)
+				at[k] = i
+				groups = append(groups, notRunGroup{stopped: stopped, why: why})
+			}
+			groups[i].steps = append(groups[i].steps, [2]string{who, s.Step})
+		}
+	}
+	return groups
+}
+
+// line is the group as one line: "not run: web node:test — dependency web:node:check failed",
+// at most three steps named; mark dresses a step's name.
+func (g notRunGroup) line(mark func(string) string) string {
+	const named = 3
+	what := "not run"
+	if g.stopped {
+		what = "stopped"
+	}
+	steps := make([]string, 0, named)
+	for _, s := range g.steps[:min(named, len(g.steps))] {
+		who := mark(s[1])
+		if s[0] != "" {
+			who = s[0] + " " + who
+		}
+		steps = append(steps, who)
+	}
+	more := ""
+	if n := len(g.steps) - named; n > 0 {
+		more = fmt.Sprintf(" +%d more", n)
+	}
+	return what + ": " + strings.Join(steps, ", ") + more + " — " + g.why
+}
+
 func (v *view) failedSteps(limit int) (string, int) {
 	rows := v.failedStepRows()
 	stopped, cached, skipped := 0, 0, 0
@@ -895,6 +959,19 @@ func (v *view) failedSteps(limit int) (string, int) {
 		}
 		if left = len(rows) - shown; left > 0 {
 			fmt.Fprintf(&b.sb, "| … | +%d more | | |\n", left)
+		}
+		b.sb.WriteByte('\n')
+	}
+	// The steps a failure kept from running are named with why: a reader knows what this build
+	// did not check, not only how much.
+	if groups := v.notRun(); len(groups) > 0 {
+		for _, g := range groups {
+			if g.stopped {
+				stopped -= len(g.steps)
+			} else {
+				skipped -= len(g.steps)
+			}
+			b.sb.WriteString("- " + g.line(func(s string) string { return "`" + s + "`" }) + "\n")
 		}
 		b.sb.WriteByte('\n')
 	}
