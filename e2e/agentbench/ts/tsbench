@@ -677,7 +677,7 @@ def run_one(task: dict, arm: str, n: int, series: str) -> dict:
         materialise(task, sb)
         if arm == "jk":
             row.update(prepare_jk(sb, run_dir))
-        prompt = task["prompt"].strip().format(sandbox=sb) + "\n" + TAIL.format(sandbox=sb)
+        prompt = (task["prompt"].strip() + "\n" + TAIL).replace("{sandbox}", str(sb))
         t0 = time.monotonic()
         events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb), sb, agent_env(arm), run_dir / "transcript.jsonl")
         row["wall_s"] = round(time.monotonic() - t0, 1)
