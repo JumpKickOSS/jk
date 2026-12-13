@@ -628,6 +628,8 @@ class FileFacts {
       this.identifier(n);
     } else if (ts.isStringLiteral(n) && n.parent && ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n) {
       this.stringKey(n);
+    } else if (ts.isStringLiteral(n) && n.parent && n.parent.kind === ts.SyntaxKind.LiteralType) {
+      this.typeKey(n);
     } else if (ts.isStringLiteral(n) && n.parent && (ts.isImportDeclaration(n.parent) || ts.isExportDeclaration(n.parent)) && n.parent.moduleSpecifier === n) {
       this.moduleRef(n, ts.isImportDeclaration(n.parent) ? 'import' : 'exports');
     }
@@ -767,6 +769,50 @@ class FileFacts {
       return;
     }
     for (const id of this.idsOf(this.resolve(s))) this.ref(id, 'reference', n, 'inferred', n.getStart(this.sf) + 1, n.getEnd() - 1);
+  }
+
+  // typeKey records a string literal type that names a property of a type: the key of an indexed
+  // access (C["k"]), or a type argument whose type parameter is constrained to the keys of another
+  // argument (Pick<C, "k">), alone or in a union. A lead, as a string key is: the compiler rejects
+  // the old name after a rename, which the language service's own rename leaves.
+  typeKey(n) {
+    const ts = this.ts;
+    const SK = ts.SyntaxKind;
+    const checker = this.checker;
+    let t = n.parent;
+    let up = t.parent;
+    while (up && (up.kind === SK.UnionType || up.kind === SK.ParenthesizedType)) {
+      t = up;
+      up = up.parent;
+    }
+    if (!up) return;
+    let object;
+    if (up.kind === SK.IndexedAccessType && up.indexType === t) {
+      object = up.objectType;
+    } else if (up.kind === SK.TypeReference && up.typeArguments) {
+      const i = up.typeArguments.indexOf(t);
+      if (i < 0) return;
+      let target;
+      try {
+        target = this.resolve(checker.getSymbolAtLocation(up.typeName));
+      } catch {
+        return;
+      }
+      const decl = target && target.declarations && target.declarations.find((d) => d.typeParameters && d.typeParameters.length > i);
+      const c = decl && decl.typeParameters[i].constraint;
+      if (!c || c.kind !== SK.TypeOperator || c.operator !== SK.KeyOfKeyword || !c.type || c.type.kind !== SK.TypeReference || !ts.isIdentifier(c.type.typeName)) return;
+      const j = decl.typeParameters.findIndex((p) => p.name && p.name.text === c.type.typeName.text);
+      object = j >= 0 ? up.typeArguments[j] : undefined;
+    }
+    if (!object) return;
+    let prop;
+    try {
+      const ty = checker.getTypeAtLocation(object);
+      prop = ty && checker.getPropertyOfType(ty, n.text);
+    } catch {
+      return;
+    }
+    for (const id of this.idsOf(prop)) this.ref(id, 'reference', n, 'inferred', n.getStart(this.sf) + 1, n.getEnd() - 1);
   }
 
   // moduleRef records an import's or a re-export's module: the module's id.

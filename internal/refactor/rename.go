@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -71,7 +72,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 		if uerr := u.undo(); uerr != nil {
 			return "", fmt.Errorf("refactor: the rename did not compile, and undoing it failed: %w", uerr)
 		}
-		return "", e.notKept(ctx, run, "the edits")
+		return "", p.notTried(e.notKept(ctx, run, "the edits"))
 	}
 	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
 	if err != nil {
@@ -175,13 +176,29 @@ func (p *Plan) summaryLines() []string {
 	for _, m := range p.Moves {
 		out = append(out, "Moved "+m.From+" to "+m.To+".")
 	}
-	if len(p.Candidates) > 0 {
-		out = append(out, fmt.Sprintf("Matched by name only, not edited (%d):", len(p.Candidates)))
-		for _, c := range p.Candidates {
-			out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, c.Grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
-		}
+	return append(out, p.candidateLines()...)
+}
+
+// candidateLines lists the uses matched by name only, which the rename did not edit.
+func (p *Plan) candidateLines() []string {
+	if len(p.Candidates) == 0 {
+		return nil
+	}
+	out := []string{fmt.Sprintf("Matched by name only, not edited (%d):", len(p.Candidates))}
+	for _, c := range p.Candidates {
+		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, c.Grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
 	}
 	return out
+}
+
+// notTried adds to the refusal of a rename whose build failed the uses it matched by name only and
+// did not edit: the build may have needed them (a property a string names).
+func (p *Plan) notTried(err error) error {
+	var r *refusal
+	if len(p.Candidates) == 0 || !errors.As(err, &r) {
+		return err
+	}
+	return refuse("%s\n%s\nIf the build needs them, rename again with also=\"c1,c2\" (or all).", r.msg, strings.Join(p.candidateLines(), "\n"))
 }
 
 func label(id string) string {
@@ -213,8 +230,10 @@ func (p *Plan) prove(g *graph.Graph) (bool, string) {
 		}
 		want := slices.Clone(p.expect[rn.Old])
 		got := exactSites(g, rn.New)
-		if n, ok := g.Node(rn.New); ok && n.Declared() && n.Span.Start.Known() {
-			got = append(got, site{n.File, n.Span.Start})
+		if n, ok := g.Node(rn.New); ok && n.Declared() {
+			for _, d := range declSpans(g, n) {
+				got = append(got, site{d.File, d.Span.Start})
+			}
 		}
 		sortSites(want)
 		sortSites(got)
@@ -250,6 +269,22 @@ func checkedClean(before, after *graph.Graph, touched []string) (bool, string) {
 		}
 	}
 	return true, ""
+}
+
+// declSpans is the name of every declaration of n: its node's, and each other declaration of the
+// one symbol (an overload's signature, a declaration merged with another), which the graph keeps as
+// the edge containing it, at its name.
+func declSpans(g *graph.Graph, n graph.Node) []graph.Edge {
+	var out []graph.Edge
+	if n.File != "" && n.Span.Start.Known() {
+		out = append(out, graph.Edge{File: n.File, Span: n.Span})
+	}
+	for _, e := range g.Incoming(n.ID, graph.RelContains) {
+		if e.Grade == graph.Bound && e.File != "" && e.Span.Start.Known() && (e.File != n.File || e.Span != n.Span) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func exactSites(g *graph.Graph, id string) []site {

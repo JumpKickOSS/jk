@@ -446,8 +446,8 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			}
 			return nil
 		}
-		if n.File != "" && n.Span.Start.Known() {
-			if err := edit(n.File, n.Span, true); err != nil {
+		for _, d := range declSpans(g, n) {
+			if err := edit(d.File, d.Span, true); err != nil {
 				return err
 			}
 		}

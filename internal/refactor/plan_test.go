@@ -476,3 +476,47 @@ func TestCheckedClean(t *testing.T) {
 		}
 	}
 }
+
+// Every declaration of one symbol is renamed: an overloaded function's signatures and its body
+// (three declarations of one id), a call in its own body and a caller's; the proof over the graph
+// after the edit finds every one of them under the new id.
+func TestPlanOverloadsAndSelfUses(t *testing.T) {
+	const (
+		pickSrc = "package p\nfunc pick(s string) string\nfunc pick(n int) int\nfunc pick(x any) any { return pick(1) }\nfunc use() int { return pick(2) }\n"
+		sPick   = "lang . . . p/pick()."
+		sUse    = "lang . . . p/use()."
+	)
+	frag := func(tr *tree, body, name string) {
+		f := tr.file("p/pick.x", body, graph.Exact)
+		sym := "lang . . . p/" + name + "()."
+		for line := 2; line <= 4; line++ {
+			f.Decls = append(f.Decls, graph.Decl{Symbol: sym, Kind: graph.KindFunction, Name: name, Span: span(body, line, name, 0)})
+		}
+		f.Decls = append(f.Decls, graph.Decl{Symbol: sUse, Kind: graph.KindFunction, Name: "use", Span: span(body, 5, "use", 0)})
+		f.Refs = []graph.Ref{
+			{From: sym, To: sym, Rel: graph.RelCall, Span: span(body, 4, name, 1)},
+			{From: sUse, To: sym, Rel: graph.RelCall, Span: span(body, 5, name, 0)},
+		}
+	}
+	tr := &tree{t: t, root: t.TempDir()}
+	frag(tr, pickSrc, "pick")
+	p, err := planRename(tr.graph(), tr.root, langRules, "pick", "choose", noneBuilt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"p/pick.x:2:6-10 pick>choose",
+		"p/pick.x:3:6-10 pick>choose",
+		"p/pick.x:4:31-35 pick>choose",
+		"p/pick.x:4:6-10 pick>choose",
+		"p/pick.x:5:25-29 pick>choose",
+	}
+	if got := editLines(p); !slices.Equal(got, want) {
+		t.Fatalf("edits\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	after := &tree{t: t, root: t.TempDir()}
+	frag(after, strings.ReplaceAll(pickSrc, "pick", "choose"), "choose")
+	if ok, why := p.prove(after.graph()); !ok {
+		t.Errorf("the proof after the edit: %s", why)
+	}
+}

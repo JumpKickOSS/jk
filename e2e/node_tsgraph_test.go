@@ -265,6 +265,34 @@ export const deep = new Link().depth(3) + count(2);
 			"this.next.levels(n)", "export function tally(n: number)", "1 + tally(n - 1)", "new Link().levels(3) + tally(2)"}, []string{"depth", "count"})
 	})
 
+	t.Run("a method a Pick key names: the rename without the key fails naming it, and passes with it", func(t *testing.T) {
+		dir := tsGraphProject(t, seed, "picked")
+		writeFile(t, filepath.Join(dir, "src", "picked.ts"), `export class Col {
+  read(): number { return 1; }
+}
+
+export const ctx = { read: () => 2 } as Pick<Col, "read">;
+export const n = new Col().read() + ctx.read();
+`)
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		e.tsHostLogWith(1)
+		before := src(t, dir, "src/picked.ts")
+		r := e.jk(dir, "code", "rename", "Col.read", "value", "--no-check")
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Matched by name only, not edited (1):") || !strings.Contains(r.stdout+r.stderr, "src/picked.ts:5") {
+			t.Fatalf("rename without the key: %s", r)
+		}
+		if got := src(t, dir, "src/picked.ts"); got != before {
+			t.Errorf("picked.ts was not restored:\n%s", got)
+		}
+		r = e.jk(dir, "code", "rename", "Col.read", "value", "--also", "all", "--no-check")
+		if r.code != 0 || !strings.Contains(r.stdout, "Checked by JumpKick") {
+			t.Fatalf("rename with the key: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/picked.ts", []string{"  value(): number {", `{ value: () => 2 } as Pick<Col, "value">`, "new Col().value() + ctx.value()"}, []string{"read"})
+	})
+
 	t.Run("a default export: the importer's own name stays", func(t *testing.T) {
 		dir := built(t, "default")
 		r := e.jk(dir, "code", "rename", "describe", "explain", "--no-check")

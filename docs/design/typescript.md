@@ -462,7 +462,10 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   import, a re-export under another name); `call`, `read`, `write` (an object literal's property
   on a contextual type), `type`, `inherits`, `implements`, `overrides` (a member against the
   same-named member of each heritage type), `import` and `exports` (the name a re-export gives is
-  `inferred`); a string key (`o["k"]`) is an `inferred` reference to the property, never `bound`.
+  `inferred`); a string key (`o["k"]`) is an `inferred` reference to the property, never `bound`,
+  and so is a string literal type naming one (`C["k"]`, a key of `Pick<C, "k">` or of any type
+  parameter constrained to `keyof` another argument): the language service's rename leaves those,
+  and the compiler rejects the old name, so a rename lists them as candidates.
   Ids are the syntactic tier's (`ts . . . \`src/shapes\`/total().`), so a file's exact fragment
   replaces its syntactic one declaration for declaration and the syntactic tier's anchors
   (environment, routes) stay, held by the exact declaration. A declaration in a dependency is named
