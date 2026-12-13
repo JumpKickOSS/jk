@@ -30,6 +30,15 @@ class JUnitClassFilterTest {
     }
 
     @Test
+    void a_case_as_a_run_reports_it_selects_its_method() {
+        assertThat(JUnitClassFilter.methodArgs(List.of("mix.AdderTest#adds()", "mix.AdderTest#passes(int)[2]")))
+                .as("the verdict's rerun names a failed case as the run reported it")
+                .containsExactly(
+                        "--method=^(\\Qmix.AdderTest\\E(?:\\.[^.$]+)?)$#adds",
+                        "--method=^(\\Qmix.AdderTest\\E(?:\\.[^.$]+)?)$#passes");
+    }
+
+    @Test
     void the_launcher_hands_every_test_running_jvm_the_method_arguments() {
         JUnitLauncher launcher = new JUnitLauncher().withFork(classes(List.of("com.acme.FooTest#adds"), List.of()));
         assertThat(launcher.pullWorkerArgs(1, Path.of("classes")))

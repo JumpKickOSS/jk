@@ -133,12 +133,18 @@ public final class JUnitClassFilter {
         return (hash < 0 ? pattern : pattern.substring(0, hash)).trim();
     }
 
-    /** The method half of a pattern, or {@code *} for a pattern that names a whole class. */
+    /**
+     * The method half of a pattern, or {@code *} for a pattern that names a whole class. A case as
+     * a run reports it ({@code adds()}, {@code passes(int)[2]}) names its method: the parameter
+     * list and what follows it are dropped, so a failed case's name selects it again.
+     */
     static String methodPart(String pattern) {
         if (pattern.trim().startsWith(REGEX)) return "*";
         int hash = pattern.indexOf('#');
         if (hash < 0) return "*";
         String method = pattern.substring(hash + 1).trim();
+        int params = method.indexOf('(');
+        if (params >= 0) method = method.substring(0, params).trim();
         return method.isEmpty() ? "*" : method;
     }
 
