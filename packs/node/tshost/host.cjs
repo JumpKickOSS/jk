@@ -462,20 +462,33 @@ function program(c, cwd, configPath) {
 // noteShapes gives each file of the last program (old) that changed in next its declaration
 // signature in old: the hash of the declaration file the compiler would emit for it, with that
 // emit's errors, as TypeScript's builder computes a file's shape; computed while old and its
-// checker are at hand, for the changed files (and below, the importers a change of shape
-// reaches). It is the builder's last signature of the file
-// (a builder made with no last state, as after a cold check, stores a file's text hash instead,
-// so its first edit would look like a change of shape and its importers' importers would all be
-// checked again: 3,032 of typeorm's 3,587 files for one statement in a function's body), and the
-// facts pass's word on what the file exposed (proj.shapes, the first since the last pass). Only
-// with a compiler that has the builder's signature (its BuilderState, and the builder's state on
-// the builder program, as TypeScript 5 and 6 have them); otherwise nothing is noted, and the
-// builder and the pass do as they did.
+// checker are at hand. It is the builder's last signature of the file (a builder made with no last
+// state, as after a cold check, stores a file's text hash instead, so its first edit would look
+// like a change of shape and its importers' importers would all be checked again: 3,032 of
+// typeorm's 3,587 files for one statement in a function's body), and the facts pass's word on
+// what the file exposed (proj.shapes, the first since the last pass).
+//
+// Where a changed file's signature changed (or the file is gone), it follows the change through
+// the files importing it (the builder's map of who imports whom in old), each of which the facts
+// pass reads again (proj.reach): a file whose own signature changed, or whose declaration file
+// names a file the change reached, hands the change on to its importers; one whose declaration
+// file is the same and names none of them exposes nothing of it, so the files importing it read
+// nothing of the change through it (what they read of its exports is that declaration file). Each
+// file visited starts in the builder from its signature in old, so the builder, which compares the
+// signature it keeps, follows the change as far as it reaches and no further.
+//
+// Only with a compiler that has the builder's signature (its BuilderState, and the builder's state
+// on the builder program, as TypeScript 5 and 6 have them); otherwise nothing is noted, and the
+// pass reads every file importing a changed one at any depth. A signature that cannot be computed
+// makes the pass do the same (proj.reach is false until the pass).
 function noteShapes(ts, proj, old, next, host) {
   const bs = ts.BuilderState;
   const state = proj.builder.state;
   const infos = state && state.fileInfos;
-  if (!bs || typeof bs.computeDtsSignature !== 'function' || !(infos instanceof Map)) return;
+  if (!bs || typeof bs.computeDtsSignature !== 'function' || typeof ts.computeSignatureWithDiagnostics !== 'function' || !(infos instanceof Map)) {
+    proj.reach = false;
+    return;
+  }
   const sigOf = (program, sf) => {
     let sig;
     try {
@@ -487,50 +500,96 @@ function noteShapes(ts, proj, old, next, host) {
     }
     return sig;
   };
+  // dtsIn is sf's declaration file in program and its signature, from one emit.
+  const dtsIn = (program, sf) => {
+    let out;
+    try {
+      program.emit(sf, (fileName, text, _bom, _onError, _files, data) => {
+        out = { text, sig: ts.computeSignatureWithDiagnostics(program, sf, text, host, data) };
+      }, undefined, 2 /* EmitOnly.BuilderSignature */, undefined, true);
+    } catch {
+      out = undefined;
+    }
+    return out;
+  };
+  // names is whether a declaration file of sf names a module that resolves to one of paths.
+  const options = next.getCompilerOptions();
+  const names = (text, sf, paths) => {
+    for (const f of ts.preProcessFile(text, true, true).importedFiles) {
+      let r;
+      try {
+        r = ts.resolveModuleName(f.fileName, sf.fileName, options, host, undefined, undefined, sf.impliedNodeFormat).resolvedModule;
+      } catch {
+        return true;
+      }
+      const target = r && next.getSourceFile(r.resolvedFileName);
+      if (target && paths.has(target.resolvedPath)) return true;
+    }
+    return false;
+  };
   const importers = (p) => (state.referencedMap && typeof bs.getReferencedByPaths === 'function' ? bs.getReferencedByPaths(state, p) : []);
   proj.shapes = proj.shapes || new Map();
-  const seen = new Set();
+  if (proj.reach === undefined) proj.reach = new Set();
+  const reach = proj.reach;
+  const reached = new Set();
+  const memo = new Map();
   const queue = [];
   for (const sf of old.getSourceFiles()) {
     if (sf.isDeclarationFile || next.getSourceFileByPath(sf.resolvedPath) === sf) continue;
     if (old.isSourceFileFromExternalLibrary(sf) || old.isSourceFileDefaultLibrary(sf)) continue;
-    seen.add(sf.resolvedPath);
     const sig = sigOf(old, sf);
     const info = infos.get(sf.resolvedPath);
     if (info && sig !== undefined) info.signature = sig;
     if (!proj.shapes.has(fileKey(sf))) proj.shapes.set(fileKey(sf), sig);
     const now = next.getSourceFileByPath(sf.resolvedPath);
-    if (!now || (sig !== undefined && sigOf(next, now) !== sig)) queue.push(...importers(sf.resolvedPath));
+    if (!now) {
+      reached.add(sf.resolvedPath);
+      queue.push(...importers(sf.resolvedPath));
+    } else {
+      memo.set(sf.resolvedPath, { sig, d: dtsIn(next, now) });
+      queue.push(sf.resolvedPath);
+    }
   }
-  // The builder follows a change of shape through the importers whose own declaration signature
-  // changed, comparing each with the signature it keeps; after a cold check that is the file's
-  // version, which every computed signature differs from, so the first change of shape would reach
-  // every file importing it at any depth. The importers it will compare start from their signature
-  // in the program before, as far as the change reaches.
+  // A file is weighed again each time a file it imports is reached, until it is reached itself.
   while (queue.length > 0) {
     const p = queue.pop();
-    if (seen.has(p)) continue;
-    seen.add(p);
+    if (reached.has(p)) continue;
     const info = infos.get(p);
     const was = old.getSourceFileByPath(p);
     const now = next.getSourceFileByPath(p);
     if (!info || !was || !now || was.isDeclarationFile) continue;
-    const sig = info.signature !== undefined && info.signature !== info.version ? info.signature : sigOf(old, was);
-    if (sig === undefined) continue;
-    info.signature = sig;
-    if (sigOf(next, now) !== sig) queue.push(...importers(p));
+    let m = memo.get(p);
+    if (!m) {
+      if (reach) reach.add(fileKey(now));
+      const sig = info.signature !== undefined && info.signature !== info.version ? info.signature : sigOf(old, was);
+      if (sig !== undefined) info.signature = sig;
+      m = { sig, d: dtsIn(next, now) };
+      memo.set(p, m);
+    }
+    if (m.sig === undefined || m.d === undefined) {
+      proj.reach = false;
+      continue;
+    }
+    if (m.d.sig !== m.sig || names(m.d.text, now, reached)) {
+      reached.add(p);
+      queue.push(...importers(p));
+    }
   }
 }
 
 // dtsOf is the facts pass's view of the declaration signatures (facts.cjs, dts): undefined when
-// the compiler has none.
+// the compiler has none. reach is the files a change of shape reached since the last pass
+// (noteShapes), or undefined when the pass must follow it through every importer itself.
 function dtsOf(ts, proj, builder) {
   const bs = ts.BuilderState;
   const shapes = proj.shapes || new Map();
+  const reach = proj.reach || undefined;
   proj.shapes = new Map();
+  proj.reach = undefined;
   if (!bs || typeof bs.computeDtsSignature !== 'function' || !proj.host) return undefined;
   return {
     before: shapes,
+    reach,
     now: (sf) => {
       let sig;
       try {

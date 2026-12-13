@@ -124,10 +124,12 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts)
 //     change what any other file's names bind to: a script (no import or export) or a module
 //     declaring globals or augmenting another module;
 //   - an edited file's own;
-//   - the files that import, directly or through other files, a file whose shape changed (what
-//     another file can read of it: sameShape) or that is gone, as TypeScript's builder drops the
-//     errors of every file importing such a file's importers: a type reaches a file only through
-//     the files it imports (a type an imported file names from a third reaches it unnamed);
+//   - the files that import a file whose shape changed (what another file can read of it:
+//     sameShape), and those importing them as far as their declaration files carry the change
+//     (dts.reach, the host's: a file reads of another's exports what its declaration file says);
+//     without declaration files, or for a file that is gone, every file importing it directly or
+//     through others: a type reaches a file only through the files it imports (a type an imported
+//     file names from a third reaches it unnamed);
 //   - when a file is new or gone, the files whose imports now resolve elsewhere, and theirs.
 //
 // Only the program's source files count: the native compiler's view lists its own files, not
@@ -172,7 +174,11 @@ function invalidate(ts, program, checker, entries, now, edited, created, gone, d
   const roots = [];
   for (const [o, sf] of edited) {
     entries.delete(fileKey(sf));
-    if (!sameShape(ts, o, sf, dts)) roots.push(fileKey(sf));
+    if (sameShape(ts, o, sf, dts)) continue;
+    // The host followed the change through the files importing it as far as their declaration
+    // files carry it (dts.reach); without that, through every importer at any depth.
+    if (dts && dts.reach) for (const k of dts.reach) entries.delete(k);
+    else roots.push(fileKey(sf));
   }
   for (const sf of gone) {
     entries.delete(fileKey(sf));

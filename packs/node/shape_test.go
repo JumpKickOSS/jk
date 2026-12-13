@@ -453,3 +453,66 @@ func TestTSHostCheckAfterAShapeChange(t *testing.T) {
 		t.Errorf("the check after the deletion reports\n%v\na cold one\n%v", warm, cold)
 	}
 }
+
+// A change of shape is read again as far as declaration files carry it: the files importing the
+// changed one, and those importing them only where their declaration file names it (or a file it
+// reached). TypeScript 6: the native compiler emits no declaration files, so there the pass reads
+// every importer at any depth (TestTSHostShapeCutoff).
+func TestTSHostShapeReach(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	write(t, dir, map[string]string{
+		"src/a.ts":  "export interface A {\n  p: number;\n}\n\nexport function f(x: number): number {\n  return x;\n}\n",
+		"src/b.ts":  "import { f } from \"./a.js\";\n\nexport function g(): number {\n  return f(1);\n}\n",
+		"src/c.ts":  "import { g } from \"./b.js\";\n\nexport const c = g();\n",
+		"src/d.ts":  "import { c } from \"./c.js\";\n\nexport const d = c + 1;\n",
+		"src/t.ts":  "import type { A } from \"./a.js\";\n\nexport const t: A = { p: 1 };\n",
+		"src/tu.ts": "import { t } from \"./t.js\";\n\nexport const u = t.p;\n",
+		"src/tw.ts": "import { u } from \"./tu.js\";\n\nexport const w: number = u;\n",
+	})
+	files := []string{"src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/t.ts", "src/tu.ts", "src/tw.ts"}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := startTSHost(t, 512)
+	passes := 0
+	pass := func() (protocol.ExtractResult, int) {
+		t.Helper()
+		res, err := h.extract(ctx, dir, files...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		passes++
+		reused, answered := h.reusedLast(passes)
+		return res, answered - reused
+	}
+	pass()
+	// f's parameter: a, b and t (they import a), tu (t's declaration file names A); not c and d
+	// (b's declaration file names nothing of a), nor tw (tu's is the same and names neither).
+	// A's member: tw too, as u's type changes with it.
+	for _, c := range []struct {
+		name, old, new string
+		walked         int
+	}{
+		{"a function's parameter", "f(x: number)", "f(x: string)", 4},
+		{"an interface's member", "p: number;", "p: string;", 5},
+	} {
+		write(t, dir, replaceIn(t, dir, "src/a.ts", c.old, c.new))
+		warm, walked := pass()
+		if walked != c.walked {
+			t.Errorf("%s: the pass walked %d files, want %d", c.name, walked, c.walked)
+		}
+		var r protocol.WorkerReport
+		if err := h.conn.Call(ctx, "worker/trim", protocol.TrimParams{MemoryWanted: true}, &r); err != nil {
+			t.Fatal(err)
+		}
+		fresh, _ := pass()
+		w, f := canonicalFacts(t, warm), canonicalFacts(t, fresh)
+		for _, file := range files {
+			if w[file] != f[file] {
+				t.Errorf("%s: %s after the edit\n%s\nread afresh\n%s", c.name, file, w[file], f[file])
+			}
+		}
+		if !slices.Equal(diagnosticTexts(warm.Diagnostics), diagnosticTexts(fresh.Diagnostics)) {
+			t.Errorf("%s: errors after the edit\n%v\nread afresh\n%v", c.name, warm.Diagnostics, fresh.Diagnostics)
+		}
+	}
+}
