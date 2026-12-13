@@ -49,7 +49,7 @@ func summariesFromEdges(g *Graph) []string {
 			if sc != "local" {
 				add(RefScheme, sc)
 			}
-			if pkg != "" {
+			if pkg != "" && e.Grade.Grounded() {
 				add(UsedPackage, pkg)
 			}
 		}

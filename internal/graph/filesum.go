@@ -27,7 +27,10 @@ const (
 	RefScheme
 	// OwnPackage is the package of a symbol the file declares.
 	OwnPackage
-	// UsedPackage is the package of a symbol the file refers to.
+	// UsedPackage is the package of a symbol the file refers to by a grounded edge (bound or
+	// declared): a name the linker matched is a lead, not a use (an answer's coverage counts the
+	// packages that can use a target's by it, and a method call the checker could not type, matched
+	// by name into a module the file cannot import, made a whole module count).
 	UsedPackage
 )
 
@@ -137,7 +140,7 @@ func (g *Graph) summarize() {
 			if !t.local {
 				add(RefScheme, t.sc-1)
 			}
-			if t.pkg != 0 {
+			if t.pkg != 0 && Grade(r.Grade).Grounded() {
 				add(UsedPackage, t.pkg-1)
 			}
 		}

@@ -689,6 +689,20 @@ func TestUsagesCompletenessPerPackage(t *testing.T) {
 		t.Errorf("a broken file of a package that uses the target's: complete %v, coverage %+v", r.Complete, r.Coverage)
 	}
 
+	// A name match is no use: a broken package whose only edge into the target's package is one
+	// the linker inferred by name (jk's e2e/agentbench/ts/tasks: a method call on a value the
+	// checker could not type, matched to a method of jk's own module) still cannot use the target's.
+	guess := frag("tasks/guess.go", graph.Exact, "code")
+	guess.Files[0].Partial = true
+	guess.Decls = []graph.Decl{{Symbol: "go gomod example.com/tasks . `example.com/tasks`/Guess().", Kind: graph.KindFunction, Name: "Guess", Span: graph.SpanOn(3, 6, 11)}}
+	for _, g := range []graph.Grade{graph.Inferred, graph.Ambiguous} {
+		guess.Refs = []graph.Ref{{From: "go gomod example.com/tasks . `example.com/tasks`/Guess().", To: sMain, Rel: graph.RelCall, Grade: g, Span: graph.SpanOn(4, 6, 10)}}
+		r = Usages(build(t, run, main, task, guess), "Run")
+		if !r.Complete || r.Coverage.Partial != 0 {
+			t.Errorf("a broken package whose only use of the target's package is %v: complete %v, coverage %+v\n%s", g, r.Complete, r.Coverage, r.Text(0))
+		}
+	}
+
 	// A syntactic file counts whatever package it names: no type checker said what it uses.
 	syn := frag("tasks/other.go", graph.Syntactic, "code")
 	syn.Decls = []graph.Decl{{Symbol: "go gomod example.com/tasks . `example.com/tasks`/Other().", Kind: graph.KindFunction, Name: "Other", Span: graph.SpanOn(3, 6, 11)}}
