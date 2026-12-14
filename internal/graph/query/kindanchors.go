@@ -365,7 +365,7 @@ func (r KindAnchorsResult) groupedText(head string, full []string, budget int) s
 			parts = append(parts, fmt.Sprintf("%s %d", d, dirs[d]))
 		}
 		if len(ds) > sample {
-			parts = append(parts, "...")
+			parts = append(parts, "…")
 		}
 		lines = append(lines, fmt.Sprintf("Defined only in tests or files that are no code: %s, by directory: %s.",
 			count(len(rest), r.Kind), strings.Join(parts, ", ")))
