@@ -277,15 +277,24 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 		h.cmd.Env = append(os.Environ(), env...)
 	}
 	h.cmd.Stderr = h.stderr
-	in, err := h.cmd.StdinPipe()
+	// The pipes are the test's own, not StdoutPipe's: Wait closes those while the connection may
+	// still read one, and on Windows a close waits for a read pending on the pipe.
+	inR, in, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := h.cmd.StdoutPipe()
+	out, outW, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.cmd.Start(); err != nil {
+	h.cmd.Stdin, h.cmd.Stdout = inR, outW
+	h.cmd.WaitDelay = tsHostStopWait
+	err = h.cmd.Start()
+	_ = inR.Close()
+	_ = outW.Close()
+	if err != nil {
+		_ = in.Close()
+		_ = out.Close()
 		t.Fatal(err)
 	}
 	mux := rpc.NewMux()
@@ -296,14 +305,7 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 	}))
 	mux.Register("worker/report", rpc.Notification(func(context.Context, protocol.WorkerReport) {}))
 	h.conn = rpc.NewConn(out, in, rpc.Options{Handler: mux})
-	t.Cleanup(func() {
-		_ = h.conn.Close()
-		_ = h.cmd.Process.Kill()
-		_ = h.cmd.Wait()
-		if t.Failed() {
-			t.Logf("host stderr:\n%s", h.stderr.String())
-		}
-	})
+	t.Cleanup(func() { h.stop(in) })
 	var hello protocol.WorkerHelloResult
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -315,6 +317,52 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 		t.Fatalf("hello %+v", hello)
 	}
 	return h
+}
+
+// tsHostStopWait bounds each step of stopping a host in a test.
+const tsHostStopWait = 30 * time.Second
+
+// stop ends the host as jkd's stop does, each step bounded: end-of-input on its stdin, on which
+// it exits; a kill when it has not within tsHostStopWait; then its stdout reaches its end, and
+// only then is the connection closed. The connection is never closed first: on Windows closing
+// stdout's read end waits for the read pending on it, and when the cancel that is to end that
+// read misses (the read starts just after it) the close waits for a host that, its stdin still
+// open, never exits (JK-KKGTF). A step that does not end fails the test, saying what it waited
+// on, with the end of the host's stderr.
+func (h *tsHost) stop(in *os.File) {
+	t := h.t
+	var stuck []string
+	go func() { _ = in.Close() }()
+	waited := make(chan error, 1)
+	go func() { waited <- h.cmd.Wait() }()
+	select {
+	case <-waited:
+	case <-time.After(tsHostStopWait):
+		stuck = append(stuck, fmt.Sprintf("the host (pid %d) did not exit within %s of end-of-input on its stdin, so it was killed", h.cmd.Process.Pid, tsHostStopWait))
+		_ = h.cmd.Process.Kill()
+		select {
+		case <-waited:
+		case <-time.After(tsHostStopWait):
+			stuck = append(stuck, fmt.Sprintf("the killed host's Wait did not return within %s", tsHostStopWait))
+		}
+	}
+	select {
+	case <-h.conn.Done():
+	case <-time.After(tsHostStopWait):
+		stuck = append(stuck, fmt.Sprintf("the host's stdout did not reach its end within %s of it exiting (a process it started holds it?)", tsHostStopWait))
+	}
+	go func() { _ = h.conn.Close() }()
+	if len(stuck) > 0 {
+		t.Errorf("stopping the TypeScript host: %s; the end of its stderr:\n%s", strings.Join(stuck, "; "), tail(h.stderr.String(), 40))
+	} else if t.Failed() {
+		t.Logf("host stderr:\n%s", h.stderr.String())
+	}
+}
+
+// tail is the last n lines of s.
+func tail(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 // check runs a check of the project at dir and returns its result and events.
