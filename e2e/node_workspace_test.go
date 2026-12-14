@@ -423,8 +423,14 @@ func TestNodeTypeScript(t *testing.T) {
 			said = true
 		}
 	}
-	if got := casesIn(t, r.stdout); r.code != 0 || !said || !slices.Equal(got, []string{"ts-fixture test/math.test.ts adds passed"}) {
-		t.Errorf("after an edit to math: said %v, cases %v\n%s", said, got, r)
+	// The run reports the whole suite: text's test as replayed from the last pass.
+	if got, ran := casesIn(t, r.stdout), ranCasesIn(t, r.stdout); r.code != 0 || !said || !slices.Equal(sorted(got), []string{"ts-fixture test/math.test.ts adds passed", "ts-fixture test/text.test.ts shouts passed"}) ||
+		!slices.Equal(ran, []string{"ts-fixture test/math.test.ts adds passed"}) {
+		t.Errorf("after an edit to math: said %v, cases %v, ran %v\n%s", said, got, ran, r)
+	}
+	// Nothing changed since: the related run's pass is the suite's, replayed; no test runs.
+	if r = e.jk(dir, "test", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". node:test"] != "cached" || len(casesIn(t, r.stdout)) != 2 || len(ranCasesIn(t, r.stdout)) != 0 {
+		t.Errorf("with nothing changed: steps %v, cases %v, ran %v\n%s", stepStatuses(t, r.stdout), casesIn(t, r.stdout), ranCasesIn(t, r.stdout), r)
 	}
 	writeFile(t, math, "export const add = (a: number, b: number): number => a + b + 0;\n")
 	if r = e.jk(dir, "test", "--rerun", "-O", "jsonl"); len(casesIn(t, r.stdout)) != 2 {
@@ -680,4 +686,28 @@ func TestNodeModulesRestored(t *testing.T) {
 			t.Errorf("%s differs, and npm ci did not run: %v\n%s", c.name, st, r)
 		}
 	}
+}
+
+// ranCasesIn are the test cases of a -O jsonl run that ran in it: not replayed from an earlier run.
+func ranCasesIn(t *testing.T, out string) []string {
+	t.Helper()
+	var got []string
+	for _, ev := range events(t, out) {
+		if ev["type"] != "test-case" {
+			continue
+		}
+		res, _ := ev["result"].(map[string]any)
+		if res["replayedFrom"] != nil {
+			continue
+		}
+		id, _ := res["test"].(map[string]any)
+		var parts []string
+		if cs, ok := id["container"].([]any); ok {
+			for _, c := range cs {
+				parts = append(parts, fmt.Sprint(c))
+			}
+		}
+		got = append(got, strings.Join(append(parts, fmt.Sprint(id["case"]), fmt.Sprint(res["outcome"])), " "))
+	}
+	return got
 }

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/packsdk"
@@ -162,7 +163,9 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 			extra = append(extra, "--findRelatedTests")
 			extra = append(extra, changed...)
 		}
-		a.Key.Material = append(a.Key.Material, value("related", strings.Join(changed, "\n")))
+		// Keyed as the whole suite: the run's results carry the other tests from the last pass
+		// (collect), so its pass stands for the suite on these sources and the next build with
+		// nothing changed replays it rather than run the whole suite again.
 		shown := strings.Join(changed, ", ")
 		if len(changed) > 3 {
 			shown = strings.Join(changed[:3], ", ") + fmt.Sprintf(" and %d more", len(changed)-3)
@@ -359,8 +362,20 @@ func (m *member) selector(root, runner, file, cs string) *protocol.TestSelector 
 // pendingPass is a planned test action's source snapshot, recorded as the member's last pass
 // when its run's results show no failure.
 type pendingPass struct {
-	file string // the state file
-	snap snapshot
+	file    string // the state file
+	snap    snapshot
+	related bool // the run asks the runner's related mode: the last pass's other tests carry over
+}
+
+// lastPass is a member's last passing run: the sources it ran on and its results, which a run of
+// only the related tests carries over for the tests it did not run (their outcome replayed from
+// the run that had them). Outputs and messages are not kept: every result passed.
+type lastPass struct {
+	Snap       snapshot                       `json:"snap"`
+	At         int64                          `json:"at"`     // when it settled (Unix ms)
+	Report     string                         `json:"report"` // its reports' digest (reportDigest)
+	Cases      []protocol.TestResult          `json:"cases,omitempty"`
+	Containers []protocol.TestContainerResult `json:"containers,omitempty"`
 }
 
 // snapshot is a member's source files by member-relative path, each its content digest.
@@ -394,12 +409,13 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 		return nil, ""
 	}
 	state := stateFile(dir, m.dir)
-	last := readSnapshot(state)
+	lp := readLastPass(state)
 	now := takeSnapshot(m)
 	p.setPending(pc.root, m.id+":node:test", pendingPass{file: state, snap: now})
-	if last == nil || (pc.req != nil && (pc.req.RerunTests || pc.req.Force)) {
+	if lp == nil || (pc.req != nil && (pc.req.RerunTests || pc.req.Force)) {
 		return nil, ""
 	}
+	last := lp.Snap
 	var changed []string
 	for f, d := range now {
 		if last[f] != d {
@@ -423,6 +439,7 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 			return nil, f + " changed, which no import reaches"
 		}
 	}
+	p.setPending(pc.root, m.id+":node:test", pendingPass{file: state, snap: now, related: true})
 	return changed, ""
 }
 
@@ -450,20 +467,21 @@ func stateFile(cacheDir, memberDir string) string {
 	return filepath.Join(cacheDir, "tests", hex.EncodeToString(sum[:12])+".json")
 }
 
-func readSnapshot(file string) snapshot {
+// readLastPass is the member's last pass, nil when there is none or it cannot be read.
+func readLastPass(file string) *lastPass {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil
 	}
-	var s snapshot
-	if json.Unmarshal(b, &s) != nil {
+	var lp lastPass
+	if json.Unmarshal(b, &lp) != nil || lp.Snap == nil {
 		return nil
 	}
-	return s
+	return &lp
 }
 
-func writeSnapshot(file string, s snapshot) error {
-	b, err := json.Marshal(s)
+func writeLastPass(file string, lp *lastPass) error {
+	b, err := json.Marshal(lp)
 	if err != nil {
 		return err
 	}
@@ -555,9 +573,82 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 	}
 	if pending && passed(res) {
-		_ = writeSnapshot(pp.file, pp.snap) // a lost record costs a whole suite next time
+		// A related run carries the last pass's other files over; so does its replay from jk's
+		// cache (the same reports), which the next build with nothing changed answers with.
+		report := reportDigest(in.Reports)
+		lp := readLastPass(pp.file)
+		at := time.Now().UnixMilli()
+		if lp != nil && (pp.related || lp.Report == report) {
+			if lp.Report == report {
+				at = lp.At
+			}
+			res = carryOver(res, lp)
+		}
+		// A lost record costs a whole suite next time.
+		_ = writeLastPass(pp.file, &lastPass{Snap: pp.snap, At: at, Report: report, Cases: kept(res.Cases), Containers: res.Containers})
 	}
 	return res, nil
+}
+
+// reportDigest identifies a run by its reports' contents.
+func reportDigest(reports []string) string {
+	h := sha256.New()
+	for _, r := range reports {
+		b, err := os.ReadFile(r)
+		if err != nil {
+			continue
+		}
+		s := sha256.Sum256(b)
+		h.Write(s[:])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// carryOver adds to a related run's results the last pass's results of the test files it did not
+// run, their outcome replayed from that pass: the run then reports the whole suite, as the pass it
+// stands for. A file is a result's first two container levels (the member's label, the file).
+func carryOver(res protocol.CollectResult, lp *lastPass) protocol.CollectResult {
+	if lp == nil {
+		return res
+	}
+	ran := map[string]bool{}
+	for _, c := range res.Cases {
+		ran[testFile(c.Test.Container)] = true
+	}
+	for _, c := range res.Containers {
+		ran[testFile(c.Container)] = true
+	}
+	for _, c := range lp.Cases {
+		if !ran[testFile(c.Test.Container)] {
+			if c.ReplayedFrom == 0 {
+				c.ReplayedFrom = lp.At
+			}
+			res.Cases = append(res.Cases, c)
+		}
+	}
+	for _, c := range lp.Containers {
+		if !ran[testFile(c.Container)] {
+			if c.ReplayedFrom == 0 {
+				c.ReplayedFrom = lp.At
+			}
+			res.Containers = append(res.Containers, c)
+		}
+	}
+	return res
+}
+
+func testFile(container []string) string {
+	return strings.Join(container[:min(2, len(container))], "\x00")
+}
+
+// kept is a passing run's cases as the last pass keeps them: without their output.
+func kept(cases []protocol.TestResult) []protocol.TestResult {
+	out := make([]protocol.TestResult, len(cases))
+	for i, c := range cases {
+		c.Output, c.Message, c.Stack, c.Exception = "", "", "", ""
+		out[i] = c
+	}
+	return out
 }
 
 // passed reports whether results hold cases and no failed or aborted one.

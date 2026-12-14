@@ -303,7 +303,9 @@ when `packageManager` pins it), refused with the remedy otherwise; the build's `
 located diagnostics and its `outDir` as the output; a `typecheck` script as its own step; Vitest,
 Jest (`--json`), `node --test` and Mocha (exit status only) detected; `jk test -S` mapped to each
 runner's files and names; after a passing run, the files changed since it handed to `vitest related`
-or `jest --findRelatedTests`, the answer saying so; and (branch `tk-node-restore`, 2026-12-10, JK-2ZB5B)
+or `jest --findRelatedTests`, the answer saying so, its results carrying the last pass's other test
+files as replayed and its pass keyed as the whole suite's, so the next build with nothing changed
+replays it (it ran the whole suite again: JK-WRWM4); and (branch `tk-node-restore`, 2026-12-10, JK-2ZB5B)
 npm's tree restored from the cache in another checkout, as "Restoring `node_modules`" below says.
 Not built: the restore for pnpm, Yarn and Bun (each runs its install there), selection by import closure for `node --test`
 and Mocha, Mocha's reports. Measured on a TypeScript package (8 sources, 8 Vitest files, TypeScript

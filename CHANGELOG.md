@@ -157,6 +157,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- After an edit ran only the related Vitest or Jest tests, the next build with nothing changed ran
+  the whole suite again (Woodpecker CI: 140 tests). The related run's results now carry the last
+  pass's other test files as replayed, and its pass is the suite's: that build replays it. The
+  pack's record of the last pass changed format: the first test run after the update runs the
+  whole suite.
 - An answer that is not complete because a file was not read whole names the file, as it names a
   file only a parser read ("1 file was not read whole (…): web/.prettierrc.js"). It said how many.
 - `jk code status` counts as partial only code files not read whole: a file only the outline

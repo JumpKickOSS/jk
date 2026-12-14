@@ -176,10 +176,14 @@ func TestRelatedTests(t *testing.T) {
 				ta := testOf(res)
 				argv := strings.Join(ta.Run.Exec.Argv, " ")
 				related := ""
-				for _, k := range ta.Key.Material {
-					if k.Name == "related" {
-						related = strings.ReplaceAll(*k.Value, "\n", " ")
-					}
+				if _, after, ok := strings.Cut(argv, "vitest related "); ok {
+					related, _, _ = strings.Cut(after, " --run")
+				} else if _, after, ok := strings.Cut(argv, "--findRelatedTests "); ok {
+					related = after
+				}
+				// A related run is keyed as the whole suite: its pass stands for the suite.
+				if slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "related" }) {
+					t.Fatalf("step %d: a related run keyed apart from the whole suite: %+v", i, ta.Key.Material)
 				}
 				if related != s.related {
 					t.Fatalf("step %d: related %q, want %q (argv %s)", i, related, s.related, argv)
@@ -457,5 +461,85 @@ func TestCollectJUnitLeavesOutFileRuns(t *testing.T) {
 				t.Errorf("cases %v in %d containers, want %v in %d", got, len(res.Containers), c.want, c.containers)
 			}
 		})
+	}
+}
+
+// A related run's results carry the last pass's other test files, replayed from it, so the run
+// reports the whole suite and its pass, keyed as the whole suite's, is what the next build with
+// nothing changed replays (it ran the whole suite again: Woodpecker CI's 140 tests after a
+// one-file edit). Each step plans, then collects a report of the files it names.
+func TestRelatedRunCarriesTheOtherTests(t *testing.T) {
+	type step struct {
+		edit    map[string]string
+		related string   // the files asked about; "" for the whole suite
+		ran     []string // test files the report holds
+		pass    bool
+		want    []string // file#case, with "~" for a replayed one
+	}
+	steps := []step{
+		{ran: []string{"test/a.test.ts", "test/b.test.ts"}, pass: true, want: []string{"test/a.test.ts#a", "test/b.test.ts#b"}},
+		{edit: map[string]string{"src/a.ts": "2"}, related: "src/a.ts", ran: []string{"test/a.test.ts"}, pass: true,
+			want: []string{"test/a.test.ts#a", "~test/b.test.ts#b"}},
+		// Nothing changed: jk replays that run from its cache (the whole suite's key), and its
+		// reports collected again still carry the other file.
+		{ran: []string{"test/a.test.ts"}, pass: true, want: []string{"test/a.test.ts#a", "~test/b.test.ts#b"}},
+		// A failed related run carries nothing and records nothing.
+		{edit: map[string]string{"src/b.ts": "2"}, related: "src/b.ts", ran: []string{"test/b.test.ts"}, pass: false,
+			want: []string{"test/b.test.ts#b"}},
+		{related: "src/b.ts", ran: []string{"test/b.test.ts"}, pass: true, want: []string{"~test/a.test.ts#a", "test/b.test.ts#b"}},
+	}
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"vitest run"}}`, "package-lock.json": "{}",
+		"src/a.ts": "1", "src/b.ts": "1", "test/a.test.ts": "", "test/b.test.ts": ""})
+	p := New(Options{})
+	p.cacheDir = t.TempDir()
+	report := filepath.Join(t.TempDir(), "r.xml")
+	for i, s := range steps {
+		write(t, dir, s.edit)
+		ta := testOf(planTests(t, p, dir, nil))
+		argv := strings.Join(ta.Run.Exec.Argv, " ")
+		related := ""
+		if _, after, ok := strings.Cut(argv, "vitest related "); ok {
+			related, _, _ = strings.Cut(after, " --run")
+		}
+		if related != s.related {
+			t.Fatalf("step %d: related %q, want %q", i, related, s.related)
+		}
+		xml := ""
+		for _, f := range s.ran {
+			c := `<testcase name="` + strings.TrimSuffix(filepath.Base(f), ".test.ts") + `"/>`
+			if !s.pass {
+				c = `<testcase name="` + strings.TrimSuffix(filepath.Base(f), ".test.ts") + `"><failure message="no"/></testcase>`
+			}
+			xml += `<testsuite name="` + f + `">` + c + `</testsuite>`
+		}
+		if err := os.WriteFile(report, []byte("<testsuites>"+xml+"</testsuites>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ReportJUnit, Reports: []string{report}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range res.Cases {
+			mark := ""
+			if c.ReplayedFrom != 0 {
+				mark = "~"
+			}
+			got = append(got, mark+c.Test.Container[len(c.Test.Container)-1]+"#"+c.Test.Case)
+		}
+		slices.SortFunc(got, func(a, b string) int { return strings.Compare(strings.TrimPrefix(a, "~"), strings.TrimPrefix(b, "~")) })
+		if strings.Join(got, " ") != strings.Join(s.want, " ") {
+			t.Fatalf("step %d: cases %v, want %v", i, got, s.want)
+		}
+		replayed := 0
+		for _, c := range res.Containers {
+			if c.ReplayedFrom != 0 {
+				replayed++
+			}
+		}
+		if wantR := strings.Count(strings.Join(s.want, " "), "~"); replayed != wantR {
+			t.Fatalf("step %d: %d containers replayed, want %d: %+v", i, replayed, wantR, res.Containers)
+		}
 	}
 }
