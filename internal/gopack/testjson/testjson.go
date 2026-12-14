@@ -241,9 +241,7 @@ func Parse(r io.Reader) (*Result, error) {
 				Stack:    trimOutput(p.output.String()),
 			})
 		}
-		if p.cached {
-			c.Tier = "cached"
-		}
+		c.FromCache = p.cached
 		res.Containers = append(res.Containers, c)
 	}
 	return res, nil

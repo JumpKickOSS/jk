@@ -17,8 +17,9 @@ import (
 // capped, with the continuation past the cap. Ported from the Java engine's JkResultsAgent, keeping
 // its wording where it named no language (agents and the agent bench are tuned to it):
 //
-//	OK build tiny · 1.2s
-//	OK test shop · type-check, vet, 15 tests · 2.1s
+//	OK build tiny · ran go:build · 1.2s
+//	OK test shop · type-check, vet, 15 tests · ran go:test (3 of 15 tests); up to date: 2 steps, 12 tests · 2.1s
+//	OK test shop · type-check, vet, 15 tests · up to date: 3 steps, 15 tests · 0.4s
 //	FAIL build tiny · 1 error · 0.8s
 //	E calc/calc.go:3:33 undefined: undefinedThing
 //	  3|	func Add(a, b int) int { return a + undefinedThing }
@@ -210,7 +211,9 @@ func (v *agentView) headline() string {
 	if c != "" {
 		sb.WriteString(" · " + c)
 	}
-	if r.Noop != "" {
+	if w := v.work(); w != "" {
+		sb.WriteString(" · " + w)
+	} else if r.Noop != "" {
 		sb.WriteString(" · " + agentUpToDate)
 	}
 	if r.DurationMs > 0 {
@@ -267,10 +270,65 @@ func (v *agentView) counts() string {
 		return fmt.Sprintf("%d of %d failed%s", failed, total, skips)
 	case errors > 0:
 		return plural(errors, "error")
-	case total > 0 && v.r.Verb == "test":
+	case total > 0:
 		return plural(total, "test") + skips
 	}
 	return ""
+}
+
+// agentMaxRan caps the steps the headline names as run.
+const agentMaxRan = 3
+
+// work says what a passing run ran and what was up to date (its outcome kept from an earlier run
+// under the same inputs), so an agent knows the verdict covers the tree as it is and need not ask
+// again: "ran go:test (41 of 2894 tests); up to date: 4 steps, 2853 tests", "up to date: 5 steps,
+// 2894 tests". "" on a run that did not pass or recorded no steps.
+func (v *agentView) work() string {
+	if !v.ok() {
+		return ""
+	}
+	var ran []string
+	fresh := 0
+	for _, m := range v.r.Members {
+		for _, s := range m.Steps {
+			switch s.Status {
+			case "cached":
+				fresh++
+			case "succeeded":
+				if !slices.Contains(ran, s.Step) {
+					ran = append(ran, s.Step)
+				}
+			}
+		}
+	}
+	total, replayed := 0, 0
+	if t := v.r.Tests; t != nil {
+		total, replayed = t.Total, min(t.Replayed, t.Total)
+	}
+	var sb strings.Builder
+	if len(ran) > 0 {
+		sb.WriteString("ran " + strings.Join(ran[:min(len(ran), agentMaxRan)], ", "))
+		if n := len(ran) - agentMaxRan; n > 0 {
+			fmt.Fprintf(&sb, " +%d more", n)
+		}
+		if replayed > 0 && total > replayed {
+			fmt.Fprintf(&sb, " (%d of %d tests)", total-replayed, total)
+		}
+	}
+	var kept []string
+	if fresh > 0 {
+		kept = append(kept, plural(fresh, "step"))
+	}
+	if replayed > 0 {
+		kept = append(kept, plural(replayed, "test"))
+	}
+	if len(kept) > 0 {
+		if sb.Len() > 0 {
+			sb.WriteString("; ")
+		}
+		sb.WriteString(agentUpToDate + ": " + strings.Join(kept, ", "))
+	}
+	return sb.String()
 }
 
 // reason is the headline's " — why": the run-level error that decided a run with nothing else to

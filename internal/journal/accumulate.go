@@ -480,10 +480,11 @@ func (t *counter) result() []*containerCount {
 		if !ok {
 			continue
 		}
+		notRun := res.ReplayedFrom != 0 || res.FromCache
 		if !c.cases {
 			c.total, c.fail, c.skip = res.Tests, res.Failed, res.Skipped
 			c.pass = max(0, res.Tests-res.Failed-res.Skipped)
-			if res.ReplayedFrom != 0 {
+			if notRun {
 				c.replayed = res.Tests
 			} else {
 				c.ms = max(0, res.DurationMs)
@@ -497,9 +498,10 @@ func (t *counter) result() []*containerCount {
 			c.skip += s
 			c.pass += extra - f - s
 			c.total = res.Tests
-			if res.ReplayedFrom != 0 {
-				c.replayed = extra
-			}
+		}
+		if notRun {
+			// Its cases were reported one by one, as they passed in the earlier run.
+			c.replayed = c.total
 		}
 	}
 	return t.order

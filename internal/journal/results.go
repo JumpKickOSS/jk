@@ -1721,7 +1721,7 @@ func (v *view) slowest(limit int) (string, int) {
 		caseOrder = append(caseOrder, k)
 	}
 	for _, c := range v.tr.Containers {
-		if c.Result.ReplayedFrom != 0 {
+		if c.Result.ReplayedFrom != 0 || c.Result.FromCache {
 			continue // cached suites are not timed
 		}
 		cont := strings.Join(c.Result.Container, ".")

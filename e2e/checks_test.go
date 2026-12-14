@@ -37,7 +37,7 @@ func TestVerdictNamesTheChecksThatRan(t *testing.T) {
 	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")
-	if text, isErr := c.tool("build", map[string]any{"kind": "build"}); isErr || !strings.HasPrefix(text, "OK build tiny · vet · ") {
+	if text, isErr := c.tool("build", map[string]any{"kind": "build"}); isErr || !strings.HasPrefix(text, "OK build tiny · vet, 4 tests, 1 skipped · ") {
 		t.Errorf("MCP verdict: %q", text)
 	}
 	// A test run of Go runs no vet, and names none.

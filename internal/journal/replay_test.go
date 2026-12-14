@@ -94,3 +94,42 @@ func TestSettleDoesNotWaitForTheSync(t *testing.T) {
 		t.Fatal("Synced returned before the record was synced")
 	}
 }
+
+// TestCountTestsUpToDate: a test whose outcome was kept from an earlier run under the same inputs
+// counts as replayed, whether jk replayed its step (ReplayedFrom on its cases or its container) or
+// the test tool answered its container from its own cache (FromCache), with its cases reported one
+// by one or by the container's counts alone.
+func TestCountTestsUpToDate(t *testing.T) {
+	t.Parallel()
+	pass := func(cont, name string, from int64) CaseRecord {
+		return CaseRecord{Member: ".", Result: protocol.TestResult{Test: protocol.TestID{Container: []string{cont}, Case: name}, Outcome: protocol.TestPassed, ReplayedFrom: from}}
+	}
+	cont := func(name string, tests int, from int64, cached bool) ContainerRecord {
+		return ContainerRecord{Member: ".", Result: protocol.TestContainerResult{Container: []string{name}, Tests: tests, ReplayedFrom: from, FromCache: cached}}
+	}
+	tests := []struct {
+		name            string
+		cases           []CaseRecord
+		conts           []ContainerRecord
+		total, replayed int
+	}{
+		{name: "ran", cases: []CaseRecord{pass("a", "x", 0), pass("a", "y", 0)}, conts: []ContainerRecord{cont("a", 2, 0, false)}, total: 2},
+		{name: "replayed by jk, cases one by one", cases: []CaseRecord{pass("a", "x", base), pass("a", "y", base)},
+			conts: []ContainerRecord{cont("a", 2, base, false)}, total: 2, replayed: 2},
+		{name: "from the tool's cache, cases one by one", cases: []CaseRecord{pass("a", "x", 0), pass("b", "y", 0), pass("b", "z", 0)},
+			conts: []ContainerRecord{cont("a", 1, 0, true), cont("b", 2, 0, false)}, total: 3, replayed: 1},
+		{name: "from the tool's cache, counts alone", conts: []ContainerRecord{cont("a", 4, 0, true), cont("b", 2, 0, false)}, total: 6, replayed: 4},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			total, replayed := 0, 0
+			for _, c := range countTests(tc.cases, tc.conts) {
+				total += c.total
+				replayed += c.replayed
+			}
+			if total != tc.total || replayed != tc.replayed {
+				t.Fatalf("total %d, replayed %d; want %d, %d", total, replayed, tc.total, tc.replayed)
+			}
+		})
+	}
+}

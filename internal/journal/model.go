@@ -167,7 +167,8 @@ type DiagRecord struct {
 }
 
 // TestTotals are a job's test counts. Replayed counts the tests whose outcome was replayed from an
-// earlier run under the same inputs rather than run; they are inside the other counts.
+// earlier run under the same inputs rather than run, by jk or from the test tool's own cache
+// (TestContainerResult.FromCache); they are inside the other counts.
 type TestTotals struct {
 	Total         int   `json:"total"`
 	Passed        int   `json:"passed"`

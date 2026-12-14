@@ -121,19 +121,19 @@ func TestContainers(t *testing.T) {
 		r                      *Result
 		container              []string
 		tests, failed, skipped int
-		tier                   string
+		fromCache              bool
 	}{
 		// TestAdd, TestSub{ok,bad,nested{deep}}, ParallelA, ParallelB, Skipped, FuzzAdd{2 seeds}, ExampleAdd
-		{"package counts", all, []string{pass}, 10, 2, 1, ""},
-		{"subtest container", all, []string{pass, "TestSub"}, 3, 1, 0, ""},
-		{"nested container", all, []string{pass, "TestSub", "nested"}, 1, 0, 0, ""},
-		{"fuzz container", all, []string{pass, "FuzzAdd"}, 2, 0, 0, ""},
-		{"panicking package", all, []string{panics}, 2, 1, 0, ""},
-		{"package with no tests", all, []string{"example.com/fx/notests"}, 0, 0, 0, ""},
-		{"package that fails to compile", all, []string{"example.com/fx/broken"}, 0, 1, 0, ""},
-		{"test file that fails to compile", all, []string{"example.com/fx/brokentest"}, 0, 1, 0, ""},
-		{"vet failure in go test", all, []string{"example.com/fx/vetbad"}, 0, 1, 0, ""},
-		{"cached package", cached, []string{bench}, 2, 0, 0, "cached"},
+		{"package counts", all, []string{pass}, 10, 2, 1, false},
+		{"subtest container", all, []string{pass, "TestSub"}, 3, 1, 0, false},
+		{"nested container", all, []string{pass, "TestSub", "nested"}, 1, 0, 0, false},
+		{"fuzz container", all, []string{pass, "FuzzAdd"}, 2, 0, 0, false},
+		{"panicking package", all, []string{panics}, 2, 1, 0, false},
+		{"package with no tests", all, []string{"example.com/fx/notests"}, 0, 0, 0, false},
+		{"package that fails to compile", all, []string{"example.com/fx/broken"}, 0, 1, 0, false},
+		{"test file that fails to compile", all, []string{"example.com/fx/brokentest"}, 0, 1, 0, false},
+		{"vet failure in go test", all, []string{"example.com/fx/vetbad"}, 0, 1, 0, false},
+		{"cached package", cached, []string{bench}, 2, 0, 0, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -141,8 +141,8 @@ func TestContainers(t *testing.T) {
 			if c == nil {
 				t.Fatalf("no container %v", tt.container)
 			}
-			if c.Tests != tt.tests || c.Failed != tt.failed || c.Skipped != tt.skipped || c.Tier != tt.tier {
-				t.Errorf("got tests=%d failed=%d skipped=%d tier=%q, want %d %d %d %q", c.Tests, c.Failed, c.Skipped, c.Tier, tt.tests, tt.failed, tt.skipped, tt.tier)
+			if c.Tests != tt.tests || c.Failed != tt.failed || c.Skipped != tt.skipped || c.FromCache != tt.fromCache {
+				t.Errorf("got tests=%d failed=%d skipped=%d fromCache=%v, want %d %d %d %v", c.Tests, c.Failed, c.Skipped, c.FromCache, tt.tests, tt.failed, tt.skipped, tt.fromCache)
 			}
 		})
 	}

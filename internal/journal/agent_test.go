@@ -45,19 +45,45 @@ func TestAgentVerdict(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{name: "ok", rec: base, want: []string{"OK build " + filepath.Base(ws) + " · 1.2s\n"}, not: []string{"E "}},
+		{name: "ok", rec: base, want: []string{"OK build " + filepath.Base(ws) + " · ran go:build · 1.2s\n"}, not: []string{"E "}},
 		// The checks that ran are named, before the tests: an agent need not run them again.
 		{name: "ok names the checks", rec: func() *Record {
 			r := base()
 			r.Verb, r.Checks, r.Tests = "test", []string{"type-check", "vet"}, &TestTotals{Total: 15, Passed: 15}
 			return r
-		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check, vet, 15 tests · 1.2s\n"}},
+		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check, vet, 15 tests · ran go:build · 1.2s\n"}},
 		{name: "ok names the checks of a build", rec: func() *Record { r := base(); r.Checks = []string{"vet"}; return r },
-			want: []string{"OK build " + filepath.Base(ws) + " · vet · 1.2s\n"}},
+			want: []string{"OK build " + filepath.Base(ws) + " · vet · ran go:build · 1.2s\n"}},
+		// What ran and what was up to date (kept from an earlier run under the same inputs, by jk or
+		// by the test tool's own cache): an agent knows the verdict covers its edit.
+		{name: "ok names what ran and what was up to date", rec: func() *Record {
+			r := base()
+			r.Members[0].Steps = []StepRecord{{Step: "go:test", Status: "succeeded", Tests: true}}
+			r.Members = append(r.Members, MemberRecord{Member: "web", Status: "succeeded", Steps: []StepRecord{
+				{Step: "node:build", Status: "cached"}, {Step: "node:check", Status: "cached"}, {Step: "node:test", Status: "cached", Tests: true}}})
+			r.Checks, r.Tests = []string{"type-check"}, &TestTotals{Total: 2894, Passed: 2882, Skipped: 12, Replayed: 2853}
+			return r
+		}, want: []string{"OK build " + filepath.Base(ws) + " · type-check, 2894 tests, 12 skipped · ran go:test (41 of 2894 tests); up to date: 3 steps, 2853 tests · 1.2s\n"}},
+		{name: "ok caps the steps it names", rec: func() *Record {
+			r := base()
+			r.Members[0].Steps = []StepRecord{{Step: "a", Status: "succeeded"}, {Step: "b", Status: "succeeded"}, {Step: "c", Status: "succeeded"},
+				{Step: "d", Status: "succeeded"}, {Step: "e", Status: "succeeded"}, {Step: "f", Status: "skipped"}}
+			return r
+		}, want: []string{" · ran a, b, c +2 more · 1.2s\n"}},
 		// A failed run shows its problems, not the checks.
 		{name: "failed names no checks", rec: func() *Record { r := failed(base()); r.Checks = []string{"vet"}; return r },
 			not: []string{"vet"}},
-		{name: "up to date", rec: func() *Record { r := base(); r.Noop = "up to date: 4 steps"; return r },
+		// Everything up to date: the verdict still names the checks, the tests and the steps it
+		// covers, so an agent does not run the build again to see them run.
+		{name: "up to date", rec: func() *Record {
+			r := base()
+			r.Verb, r.Noop, r.Checks = "test", "up to date", []string{"type-check"}
+			r.Members[0].Steps[0].Status = "cached"
+			r.Members[0].Steps = append(r.Members[0].Steps, StepRecord{Step: "go:test", Status: "cached", Tests: true})
+			r.Tests = &TestTotals{Total: 15, Passed: 15, Replayed: 15}
+			return r
+		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check, 15 tests · up to date: 2 steps, 15 tests · 1.2s\n"}},
+		{name: "up to date without steps", rec: func() *Record { r := base(); r.Members = nil; r.Noop = "up to date"; return r },
 			want: []string{"OK build " + filepath.Base(ws) + " · up to date · 1.2s"}},
 		{name: "suspended", rec: func() *Record { r := base(); r.DurationMs, r.SuspendedMs = 61200, 60000; return r },
 			want: []string{" · 1.2s · suspended 1m 00s"}},

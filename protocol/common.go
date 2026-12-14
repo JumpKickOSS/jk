@@ -172,4 +172,7 @@ type TestContainerResult struct {
 	Slow          []SlowCase `json:"slow,omitempty"`
 	PassedOnRerun bool       `json:"passedOnRerun,omitempty"`
 	ReplayedFrom  int64      `json:"replayedFrom,omitempty"`
+	// FromCache marks a container whose outcome the test tool answered from its own cache of an
+	// earlier run under the same inputs, without running its tests (go test's "(cached)").
+	FromCache bool `json:"fromCache,omitempty"`
 }

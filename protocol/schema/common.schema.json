@@ -472,6 +472,10 @@
         },
         "replayedFrom": {
           "$ref": "#/$defs/EpochMillis"
+        },
+        "fromCache": {
+          "type": "boolean",
+          "description": "The test tool answered the container from its own cache of an earlier run under the same inputs, without running its tests."
         }
       },
       "required": [

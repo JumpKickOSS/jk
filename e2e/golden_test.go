@@ -424,7 +424,7 @@ func goldenGoVerbs(t *testing.T, e *env) {
 			calc = jobj(c["result"])
 		}
 	}
-	if calc["tier"] != "cached" || jnum(calc["tests"]) != 4 || jnum(calc["skipped"]) != 1 || jnum(calc["failed"]) != 0 {
+	if calc["fromCache"] != true || jnum(calc["tests"]) != 4 || jnum(calc["skipped"]) != 1 || jnum(calc["failed"]) != 0 {
 		t.Errorf("the calc container: %v", calc)
 	}
 	// The steps' table and the usage errors.
