@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -438,16 +439,6 @@ func holdDeleting(t *testing.T, path string) (release func()) {
 	return func() { held.Close() }
 }
 
-// connectWhileDeleting connects to home's daemon once and says what it came to, and whether file
-// (one being deleted when it began) was gone by then.
-func connectWhileDeleting(home, file string) string {
-	got := classifyConnect(Connect(context.Background(), home, transportTCP))
-	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
-		return got + "; gone"
-	}
-	return got + "; still being deleted"
-}
-
 // classifyConnect names what a connection attempt came to.
 func classifyConnect(c net.Conn, err error) string {
 	switch {
@@ -464,6 +455,11 @@ func classifyConnect(c net.Conn, err error) string {
 // token; another handle keeps the file's name a moment longer) is waited out, not taken for an
 // answer: the client found "Access is denied" and failed. Once the file is gone the
 // client reports no daemon, as it does for a missing file, and Dial goes on to spawn or wait.
+//
+// No clock decides it: the hold is released from inside the client's wait (waitingOutDelete), on
+// its second sight of the denial, so the client is known to have retried while the file was being
+// deleted; the bound is widened past any scheduler stall, and the open that ends the wait must be
+// the one that found the file gone, not the bound giving up.
 func TestDaemonFileBeingDeletedIsWaitedOut(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -490,14 +486,35 @@ func TestDaemonFileBeingDeletedIsWaitedOut(t *testing.T) {
 			}()
 			file := tc.file(Paths(home))
 			release := holdDeleting(t, file)
-			const hold = 60 * time.Millisecond
-			done := make(chan string, 1)
-			go func() { done <- connectWhileDeleting(home, file) }()
-			time.Sleep(hold)
-			release()
-			got := <-done
+			var once sync.Once
+			defer once.Do(release)
+			seen := 0
+			oldHook, oldWithin := waitingOutDelete, deletingWithin
+			t.Cleanup(func() { waitingOutDelete, deletingWithin = oldHook, oldWithin })
+			deletingWithin = time.Minute
+			waitingOutDelete = func(path string) {
+				if path != file {
+					return
+				}
+				if seen++; seen == 2 {
+					once.Do(release)
+				}
+			}
+			c, err := Connect(context.Background(), home, transportTCP)
+			got := classifyConnect(c, err)
+			if _, serr := os.Lstat(file); errors.Is(serr, os.ErrNotExist) {
+				got += "; gone"
+			} else {
+				got += "; still being deleted"
+			}
 			if got != "no answer; gone" {
 				t.Fatalf("connect while the %s was being deleted: %s, want no answer once it is gone", tc.name, got)
+			}
+			if seen < 2 {
+				t.Fatalf("the client saw the %s being deleted %d times, want it to wait (2 or more)", tc.name, seen)
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("connect while the %s was being deleted: %v, want the wait to end on the file gone", tc.name, err)
 			}
 		})
 	}

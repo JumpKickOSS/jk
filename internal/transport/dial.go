@@ -255,7 +255,13 @@ func (e *notMine) Error() string { return e.err.Error() }
 func (e *notMine) Unwrap() error { return e.err }
 
 // deletingWithin bounds how long a daemon file may stay in the middle of its deletion (readOwned).
-const deletingWithin = 100 * time.Millisecond
+// A deletion that outlasts it reads as no daemon, as the file once gone does: Dial then spawns or
+// keeps polling, so the bound only saves a round. A var so a test can take the clock out.
+var deletingWithin = 100 * time.Millisecond
+
+// waitingOutDelete, when set (tests), is called each time readOwned finds path being deleted and
+// is about to try it again: the moment a test can end the deletion without racing the bound.
+var waitingOutDelete func(path string)
 
 // readOwned reads a daemon file through one handle (openDaemonFile: it shares delete and
 // follows no link), failing with a notMine unless this user owns the file it is open on and check
@@ -271,6 +277,9 @@ func readOwned(path string, check func(*os.File) error) ([]byte, error) {
 		f, err := openDaemonFile(path)
 		if err != nil {
 			if deleting(err) && time.Now().Before(deadline) {
+				if waitingOutDelete != nil {
+					waitingOutDelete(path)
+				}
 				time.Sleep(time.Millisecond)
 				continue
 			}
