@@ -265,7 +265,7 @@ export const deep = new Link().depth(3) + count(2);
 			"this.next.levels(n)", "export function tally(n: number)", "1 + tally(n - 1)", "new Link().levels(3) + tally(2)"}, []string{"depth", "count"})
 	})
 
-	t.Run("a method a Pick key names: the rename without the key fails naming it, and passes with it", func(t *testing.T) {
+	t.Run("a method a Pick key names: the key is an exact use, renamed with the calls in one call", func(t *testing.T) {
 		dir := tsGraphProject(t, seed, "picked")
 		writeFile(t, filepath.Join(dir, "src", "picked.ts"), `export class Col {
   read(): number { return 1; }
@@ -278,17 +278,10 @@ export const n = new Col().read() + ctx.read();
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
 		e.tsHostLogWith(1)
-		before := src(t, dir, "src/picked.ts")
 		r := e.jk(dir, "code", "rename", "Col.read", "value", "--no-check")
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Matched by name only, not edited (1):") || !strings.Contains(r.stdout+r.stderr, "src/picked.ts:5") {
-			t.Fatalf("rename without the key: %s", r)
-		}
-		if got := src(t, dir, "src/picked.ts"); got != before {
-			t.Errorf("picked.ts was not restored:\n%s", got)
-		}
-		r = e.jk(dir, "code", "rename", "Col.read", "value", "--also", "all", "--no-check")
-		if r.code != 0 || !strings.Contains(r.stdout, "Checked by JumpKick") {
-			t.Fatalf("rename with the key: %s\n%s", r, e.jkdLogTail())
+		if r.code != 0 || !strings.Contains(r.stdout, "Renamed Col.read to value: 5 edits in 1 file") || !strings.Contains(r.stdout, "Checked by JumpKick") ||
+			strings.Contains(r.stdout, "by name only") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/picked.ts", []string{"  value(): number {", `{ value: () => 2 } as Pick<Col, "value">`, "new Col().value() + ctx.value()"}, []string{"read"})
 	})
@@ -303,38 +296,29 @@ export const n = new Col().read() + ctx.read();
 		has(t, dir, "src/use.ts", []string{`import show, {`, "return show(new shapes.Square(3))"}, nil)
 	})
 
-	t.Run("a property read by a string key: the key is a candidate, and the check refuses the rename without it", func(t *testing.T) {
+	t.Run("a property read by a string key: the check refuses the rename without the key, so it is taken by name and said", func(t *testing.T) {
 		dir := built(t, "keyed")
-		keys := src(t, dir, "src/keys.ts")
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "src/keys.ts:6") {
-			t.Fatalf("rename without the key: %s", r)
-		}
-		if got := src(t, dir, "src/keys.ts"); got != keys {
-			t.Errorf("keys.ts was not restored:\n%s", got)
-		}
-		r = e.jk(dir, "code", "rename", "Counter.count", "amount", "--also", "all", "--no-check")
-		if r.code != 0 || !strings.Contains(r.stdout, "Checked by JumpKick") {
-			t.Fatalf("rename with the key: %s", r)
+		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Counter.count to amount:",
+			"Edited by name only (1), as without them after the edits the build failed:", "c1 inferred src/keys.ts:6", "Checked by JumpKick: build #") ||
+			strings.Contains(r.stdout, "Not done") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/keys.ts", []string{"  amount: number;", `return c.amount + c["amount"];`}, []string{"count"})
 	})
 
-	t.Run("with no type-check step, the facts after the edit are the check", func(t *testing.T) {
+	t.Run("with no type-check step, the facts after the edit are the check: they refuse the edits without the key, so it is taken by name", func(t *testing.T) {
 		dir := tsGraphProject(t, seed, "unchecked")
 		pj := filepath.Join(dir, "package.json")
 		writeFile(t, pj, strings.Replace(read(t, pj), `"scripts": { "typecheck": "tsc --noEmit" },`, "", 1))
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
-		keys := src(t, dir, "src/keys.ts")
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "the compiler reports problems in src/keys.ts") {
+		if r.code != 0 || !strings.Contains(r.stdout, "Edited by name only (1), as without them the build passed, but the compiler's references are not the planned ones (the compiler reports problems in src/keys.ts") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
-		if got := src(t, dir, "src/keys.ts"); got != keys {
-			t.Errorf("keys.ts was not restored:\n%s", got)
-		}
+		has(t, dir, "src/keys.ts", []string{`return c.amount + c["amount"];`}, []string{"count"})
 	})
 }
 

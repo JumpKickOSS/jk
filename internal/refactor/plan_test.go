@@ -174,8 +174,8 @@ func TestPlanMethodFamily(t *testing.T) {
 			t.Errorf("%s: edits\n%s\nwant\n%s", address, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 		// The proof expects the second call on Use's line 3 after the first one grew it by 3.
-		if !slices.Contains(p.expect[sSqArea], site{"p/Use.x", graph.Pos{Line: 3, Col: 53}}) {
-			t.Errorf("%s: Sq.area's expected sites %v", address, p.expect[sSqArea])
+		if !slices.Contains(p.expected(sSqArea, p.Edits), site{"p/Use.x", graph.Pos{Line: 3, Col: 53}}) {
+			t.Errorf("%s: Sq.area's expected sites %v", address, p.expected(sSqArea, p.Edits))
 		}
 	}
 }
@@ -204,9 +204,9 @@ func TestPlanUnboundUsesInAnExactFileAreCandidates(t *testing.T) {
 	if len(p.Candidates) != 1 || p.Candidates[0].Path != "p/Keys.x" || p.Candidates[0].Span != span(keySrc, 3, "area", 0) {
 		t.Errorf("candidates %+v, want the string key alone", p.Candidates)
 	}
-	for _, s := range p.expect[sSqArea] {
+	for _, s := range p.expected(sSqArea, p.Edits) {
 		if s.path == "p/Keys.x" {
-			t.Errorf("the proof expects an unbound use: %v", p.expect[sSqArea])
+			t.Errorf("the proof expects an unbound use: %v", p.expected(sSqArea, p.Edits))
 		}
 	}
 }
@@ -261,8 +261,8 @@ func TestPlanTypeWithConstructorsAndFile(t *testing.T) {
 			t.Errorf("constructor %s became %s", r.Old, r.New)
 		}
 	}
-	if !slices.Contains(p.expect[sSqCtor], site{"p/Box.x", graph.Pos{Line: 5, Col: 11}}) {
-		t.Errorf("Sq(int)'s expected sites %v", p.expect[sSqCtor])
+	if !slices.Contains(p.expected(sSqCtor, p.Edits), site{"p/Box.x", graph.Pos{Line: 5, Col: 11}}) {
+		t.Errorf("Sq(int)'s expected sites %v", p.expected(sSqCtor, p.Edits))
 	}
 }
 
@@ -516,7 +516,33 @@ func TestPlanOverloadsAndSelfUses(t *testing.T) {
 	}
 	after := &tree{t: t, root: t.TempDir()}
 	frag(after, strings.ReplaceAll(pickSrc, "pick", "choose"), "choose")
-	if ok, why := p.prove(after.graph()); !ok {
+	if ok, why := p.prove(after.graph(), p.Edits, nil); !ok {
 		t.Errorf("the proof after the edit: %s", why)
+	}
+}
+
+// The proof expects each site where the edits written leave it: moved by every edit before it on
+// its line, a candidate taken with the plan's edits included, and under a moved file's new path.
+func TestPlanExpectedAfterTheEditsWritten(t *testing.T) {
+	p := &Plan{expect: map[string][]site{"x": {{"a.x", graph.Pos{Line: 1, Col: 20}}, {"b.x", graph.Pos{Line: 2, Col: 3}}}},
+		Moves: []Move{{From: "b.x", To: "c.x"}}}
+	planned := map[string][]Edit{"a.x": {{Path: "a.x", Span: graph.SpanOn(1, 1, 5), Old: "area", New: "surface"}}}
+	key := Candidate{Path: "a.x", Span: graph.SpanOn(1, 10, 14), Old: "area", New: "surface"}
+	later := Candidate{Path: "a.x", Span: graph.SpanOn(1, 30, 34), Old: "area", New: "surface"}
+	for _, c := range []struct {
+		name  string
+		taken []Candidate
+		want  []site
+	}{
+		{"the plan's edits", nil, []site{{"a.x", graph.Pos{Line: 1, Col: 23}}, {"c.x", graph.Pos{Line: 2, Col: 3}}}},
+		{"with a key taken before the site", []Candidate{key}, []site{{"a.x", graph.Pos{Line: 1, Col: 26}}, {"c.x", graph.Pos{Line: 2, Col: 3}}}},
+		{"with a key taken after it", []Candidate{later}, []site{{"a.x", graph.Pos{Line: 1, Col: 23}}, {"c.x", graph.Pos{Line: 2, Col: 3}}}},
+	} {
+		if got := p.expected("x", withTaken(planned, c.taken)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if len(planned["a.x"]) != 1 {
+		t.Errorf("taking candidates changed the plan's edits: %v", planned)
 	}
 }

@@ -1,0 +1,7 @@
+name = "envtable"
+version = "0.1.0"
+
+# A Go service configured from the environment, whose test sets the environment from a table of
+# names: a rename of a variable must edit the table, which names it in a string only.
+[workspace]
+members = ["svc"]

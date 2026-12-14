@@ -44,6 +44,13 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   call again, whose passing members replay from the cache. Java's `-S <class>#<case>` takes a
   case as a run names it (`adds()`).
 
+- **`jk code rename` takes, in one call, the uses its proof needs**, for a symbol and an `env:`
+  variable alike: when the planned edits fail the build, the compiler's references or the tests,
+  it tries once more with the uses matched by name only, keeps that if it proves and lists each one
+  it took; else every file is restored (failing tests too: `--no-check` skips them). A TypeScript
+  string literal type naming a property (`C["k"]`, `Pick<C, "k">`) is an exact use, renamed with
+  the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
+
 **Fixed.**
 - **A red TypeScript or JavaScript member's rerun names the failed test files and cases**
   (Vitest, Jest, `node --test`): `jk test -S 'packages/delivery/test/retry.test.ts#doubles each
@@ -67,9 +74,7 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   its check failed and nothing was kept (typeorm's `ColumnMetadata.getEntityValue`: 86 of 92 uses).
   Delete `~/.jk/graph`: a stored graph keeps the gap until its files change.
 - `jk code rename` of an overloaded TypeScript function or method renames every signature; it
-  renamed one and its check failed. A string literal type naming a property (`C["k"]`, the key of
-  `Pick<C, "k">`) is a candidate the rename lists, as a string key is, and a rename whose build
-  failed names its candidates and how to apply them (`--also`).
+  renamed one and its check failed.
 - `jk activate powershell` printed nothing in 0.72.0. It prints the hook for Windows PowerShell 5.1,
   as `pwsh` does for PowerShell 7. The PowerShell hook keeps `$LASTEXITCODE`, can be sourced twice,
   and takes paths with a quote.

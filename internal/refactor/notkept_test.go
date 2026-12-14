@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/mcp/tools"
 )
 
@@ -45,38 +44,6 @@ func TestNotKeptSaysWhyTheBuildDidNotPass(t *testing.T) {
 		var r *refusal
 		if !errors.As(c.err, &r) {
 			t.Fatalf("%s: %v is not a refusal", c.name, c.err)
-		}
-		for _, w := range c.want {
-			if !strings.Contains(r.msg, w) {
-				t.Errorf("%s: lacks %q:\n%s", c.name, w, r.msg)
-			}
-		}
-		for _, n := range c.not {
-			if strings.Contains(r.msg, n) {
-				t.Errorf("%s: says %q:\n%s", c.name, n, r.msg)
-			}
-		}
-	}
-}
-
-// A rename whose build failed names the uses it matched by name only and did not edit, with the
-// way to apply them: the build may have needed them. Without such uses the refusal is the build's.
-func TestNotKeptNamesTheCandidates(t *testing.T) {
-	e := New(Config{Journal: verdictJournal{}})
-	failed := e.notKept(context.Background(), tools.Run{Status: "failed"}, "the edits")
-	p := &Plan{Candidates: []Candidate{{ID: "c1", Grade: graph.Inferred, Path: "test/keys.ts", Span: graph.SpanOn(13, 39, 43), Line: `} as Pick<Col, "read">`}}}
-	for _, c := range []struct {
-		name      string
-		plan      *Plan
-		want, not []string
-	}{
-		{"with candidates", p, []string{"Nothing was kept: after the edits the build failed", "E Square.java:22:12",
-			"Matched by name only, not edited (1):", `  c1 inferred test/keys.ts:13  } as Pick<Col, "read">`, `rename again with also="c1,c2" (or all)`}, nil},
-		{"without", &Plan{}, []string{"Nothing was kept"}, []string{"Matched by name only", "also="}},
-	} {
-		var r *refusal
-		if !errors.As(c.plan.notTried(failed), &r) {
-			t.Fatalf("%s: not a refusal", c.name)
 		}
 		for _, w := range c.want {
 			if !strings.Contains(r.msg, w) {

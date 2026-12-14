@@ -22,10 +22,21 @@ from the design below:
 - A file of a built member without exact facts for its content refuses the plan; a file no build
   compiles (guard sources, templates) is a candidate. Text candidates (`RenameText`), prose
   (`RenameMentions`), package renames and type moves are not built and are refused with that said.
-- `check` runs the edited members' tests; there is no guard run.
+- `check` runs the edited members' tests, and they are part of the proof: a rename whose tests
+  fail is not kept. There is no guard run.
 - A use the compiler did not bind (graded `inferred` or `ambiguous`) is a candidate even in a file
   with exact facts (a TypeScript string key, the new name a re-export gives, a dynamic Groovy call),
-  never an edit, and the proof does not expect it (branch `tk-ts-exact`).
+  never a planned edit, and the proof does not expect it (branch `tk-ts-exact`).
+- **One call (JK-0QA07, `internal/refactor/trial.go`).** When the planned edits do not prove (the
+  check build fails, the compiler's references differ, or with `check` the tests fail) and
+  candidates remain, the rename writes the planned edits with every candidate and proves that
+  once more; it is kept if it proves, and its answer lists each site it took by name only
+  ("Edited by name only (N), as without them …"). When neither attempt proves, every file is
+  restored and the refusal says why each failed, for a symbol and an anchor alike: nothing that
+  failed its proof is kept, a failing test included (`check=false` proves a rename without its
+  tests). A cancelled run judged nothing and is not tried again. A rename proven by its planned
+  edits costs one proof; the second costs another check build (a symbol), graph refresh (an
+  anchor) and test run.
 - TypeScript and JavaScript (branch `tk-ts-exact`, JK-QT4XD): the same engine on the TypeScript
   host's exact facts (`docs/design/typescript.md` section 8). The build after the edit runs the
   member's type-check on the host when it has one; where it has none, the proof also refuses an
@@ -33,7 +44,8 @@ from the design below:
   `TestNodeTSRename`: an export through its re-exports, a namespace import and a JavaScript
   consumer (the importer's own names, a shadowing local and a string key stay); an interface
   method with its implementation (MCP); a default export; a property read by a string key, refused
-  by the check until `also` takes the key; the same refused by the facts with no type-check step.
+  by the check without the key and kept with it, taken by name; the same refused by the facts with
+  no type-check step; a `Pick` key, an exact use renamed with the calls.
 - Move, pull up and extract interface are not built (the tools answer that they are not
   available, with the uses to edit by hand).
 

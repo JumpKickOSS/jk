@@ -2,7 +2,6 @@ package refactor
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -16,7 +15,8 @@ import (
 
 // rename is the rename tool: build, plan from exact facts, write with an undo record, build
 // again, prove the compiler's references are the planned ones, and run the edited members' tests
-// when asked. Any failure after the write undoes every file.
+// when asked; when that fails and uses matched by name only remain, once more with them (attempt).
+// Any failure after the write undoes every file.
 func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	if id, ok := graph.ParseAnchor(r.Address); ok {
 		return e.renameAnchor(ctx, r, id)
@@ -41,84 +41,58 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if len(p.Edits) == 0 {
 		return "", refuse("Nothing was edited: no exact occurrence of %s spells its name.", r.Address)
 	}
+	var chosen []Candidate
 	if strings.TrimSpace(r.Also) != "" {
-		chosen, err := chooseAlso(p.Candidates, r.Also)
-		if err != nil {
+		if chosen, err = chooseAlso(p.Candidates, r.Also); err != nil {
 			return "", err
-		}
-		for _, c := range chosen {
-			p.Edits[c.Path] = append(p.Edits[c.Path], Edit{Path: c.Path, Span: c.Span, Old: c.Old, New: c.New})
 		}
 		p.Candidates = slices.DeleteFunc(p.Candidates, func(c Candidate) bool {
 			return slices.ContainsFunc(chosen, func(x Candidate) bool { return x.ID == c.ID })
 		})
 	}
-	u, err := apply(root, e.stateDir(root), p.Edits, p.Moves)
-	if err != nil {
-		return "", err
-	}
-	e.keep(u)
-	touched := touchedPaths(p.Edits, p.Moves)
-	if sc.members != nil {
-		for _, m := range members(v.Members, touched) {
-			if !slices.Contains(sc.members, m) {
-				sc = buildScope{} // an edit outside the scope (it cannot be): check everything
+	p.Edits = withTaken(p.Edits, chosen)
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: p.Candidates,
+		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
+			touched := touchedPaths(edits, p.Moves)
+			scope := sc
+			for _, m := range members(v.Members, touched) {
+				if scope.members != nil && !slices.Contains(scope.members, m) {
+					scope = buildScope{} // an edit outside the scope (a candidate's): check everything
+				}
 			}
-		}
-	}
-	run, err := e.build(ctx, r, sc.members)
+			run, err := e.build(ctx, r, scope.members)
+			if err != nil {
+				return proof{}, err
+			}
+			if !run.Success() {
+				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
+			}
+			after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+			if err != nil {
+				return proof{}, err
+			}
+			proven, why := p.prove(after.Graph, edits, append(slices.Clone(chosen), taken...))
+			if proven {
+				proven, why = checkedClean(v.Graph, after.Graph, touched)
+			}
+			if !proven {
+				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
+			}
+			return proof{ok: true, checked: fmt.Sprintf("build #%d%s passed; the compiler finds the new name at every planned site and the old one nowhere", run.BuildNumber, scope.describe())}, nil
+		}})
 	if err != nil {
-		u.undo()
 		return "", err
 	}
-	if !run.Success() {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the rename did not compile, and undoing it failed: %w", uerr)
-		}
-		return "", p.notTried(e.notKept(ctx, run, "the edits"))
+	left := p.Candidates
+	if len(out.taken) > 0 {
+		left = nil
 	}
-	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
-	if err != nil {
-		u.undo()
-		return "", err
-	}
-	proven, why := p.prove(after.Graph)
-	if proven {
-		proven, why = checkedClean(v.Graph, after.Graph, touched)
-	}
-	if !proven {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the proof failed (%s), and undoing it failed: %w", why, uerr)
-		}
-		return "", refuse("Nothing was kept: the build passed, but the compiler's references are not the planned ones (%s), so every file was restored.", why)
-	}
-	u.forget()
-	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: p.Candidates, Said: p.summaryLines(), At: time.Now()}); err != nil {
+	p.Candidates = left
+	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
-	var b strings.Builder
-	b.WriteString(p.render())
-	fmt.Fprintf(&b, "Checked by JumpKick: build #%d%s passed; the compiler finds the new name at every planned site and the old one nowhere (%s).", run.BuildNumber, sc.describe(), since(start))
-	if r.Check {
-		ms := members(v.Members, touched)
-		test, err := e.job(ctx, tools.JobSpec{Kind: "test", Dir: r.Dir, Members: ms, Session: r.Session, Goal: r.Goal})
-		switch {
-		case err != nil:
-			fmt.Fprintf(&b, " The tests of %s did not run: %v.", strings.Join(ms, ", "), err)
-		case test.Success():
-			n := 0
-			if test.Tests != nil {
-				n = test.Tests.Passed
-			}
-			fmt.Fprintf(&b, " Tests of %s: %d passed (build #%d).", strings.Join(ms, ", "), n, test.BuildNumber)
-		default:
-			fmt.Fprintf(&b, "\nThe tests of the edited members failed (the rename is kept; it compiles and is proven):\n%s", e.failText(ctx, test))
-		}
-	}
-	if len(p.Candidates) > 0 {
-		b.WriteString("\nNot done: the uses listed above as c… were matched by name only and not edited; apply them with also=\"c1,c2\" (or all).")
-	}
-	return b.String(), nil
+	return out.render(p.summaryLines(), left, start,
+		"Not done: the uses listed above as c… were matched by name only and not edited; apply them with also=\"c1,c2\" (or all)."), nil
 }
 
 func normAddress(a string) string { return strings.TrimSpace(strings.ReplaceAll(a, "#", ".")) }
@@ -202,16 +176,6 @@ func candidateLines(cs []Candidate) []string {
 	return out
 }
 
-// notTried adds to the refusal of a rename whose build failed the uses it matched by name only and
-// did not edit: the build may have needed them (a property a string names).
-func (p *Plan) notTried(err error) error {
-	var r *refusal
-	if len(p.Candidates) == 0 || !errors.As(err, &r) {
-		return err
-	}
-	return refuse("%s\n%s\nIf the build needs them, rename again with also=\"c1,c2\" (or all).", r.msg, strings.Join(p.candidateLines(), "\n"))
-}
-
 func label(id string) string {
 	s, err := graph.ParseSymbol(id)
 	if err != nil {
@@ -228,8 +192,10 @@ func clip(s string, n int) string {
 }
 
 // prove checks the graph after the rename's build: every renamed symbol's new id has exactly
-// the planned sites, its old id none, and a renamed type's members their uses.
-func (p *Plan) prove(g *graph.Graph) (bool, string) {
+// the planned sites, its old id none, and a renamed type's members their uses. edits are what was
+// written: the plan's with the candidates taken, whose sites the compiler may bind at the new id
+// or not (they were matched by name).
+func (p *Plan) prove(g *graph.Graph, edits map[string][]Edit, taken []Candidate) (bool, string) {
 	for _, rn := range p.Renames {
 		if rn.Old != rn.New {
 			if n, ok := g.Node(rn.Old); ok && n.Declared() {
@@ -239,13 +205,21 @@ func (p *Plan) prove(g *graph.Graph) (bool, string) {
 				return false, fmt.Sprintf("%s is still used at %s:%d", label(rn.Old), occ[0].path, occ[0].pos.Line)
 			}
 		}
-		want := slices.Clone(p.expect[rn.Old])
+		want := p.expected(rn.Old, edits)
 		got := exactSites(g, rn.New)
 		if n, ok := g.Node(rn.New); ok && n.Declared() {
 			for _, d := range declSpans(g, n) {
 				got = append(got, site{d.File, d.Span.Start})
 			}
 		}
+		var byName []site
+		for _, c := range taken {
+			if c.Symbol == rn.Old {
+				byName = append(byName, site{c.Path, c.Span.Start})
+			}
+		}
+		byName = p.moved(byName, edits)
+		got = slices.DeleteFunc(got, func(s site) bool { return slices.Contains(byName, s) && !slices.Contains(want, s) })
 		sortSites(want)
 		sortSites(got)
 		want, got = slices.Compact(want), slices.Compact(got)

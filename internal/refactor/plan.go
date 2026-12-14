@@ -61,8 +61,8 @@ type Plan struct {
 	Moves   []Move
 	// Candidates are name matches no type checker confirmed, numbered c1….
 	Candidates []Candidate
-	// expect is, by old symbol id, the sites the proof expects for its new id (in the files'
-	// edited text, a moved file under its new path); count, by old id of a member of a renamed
+	// expect is, by old symbol id, the sites the proof expects for its new id, where they are
+	// before the edits (expected gives them after); count, by old id of a member of a renamed
 	// type, how many exact occurrences it had.
 	expect map[string][]site
 	count  map[string]int
@@ -332,7 +332,6 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			p.Moves = append(p.Moves, Move{From: n.File, To: dst})
 		}
 	}
-	p.expectMoved()
 	return p, nil
 }
 
@@ -566,23 +565,26 @@ func exactFile(g *graph.Graph, p string) bool {
 	return ok && n.Tier == graph.Exact
 }
 
-// expectMoved moves the proof's expected sites to their columns after the edits on their line,
-// and to a moved file's new path.
-func (p *Plan) expectMoved() {
-	moved := map[string]string{}
-	for _, m := range p.Moves {
-		moved[m.From] = m.To
-	}
-	for id, ss := range p.expect {
-		out := make([]site, len(ss))
-		for i, s := range ss {
-			out[i] = site{path: s.path, pos: shift(p.Edits[s.path], s.pos)}
-			if to, ok := moved[s.path]; ok {
-				out[i].path = to
+// expected is the sites the proof expects for the new id of old: each where the edits (sorted,
+// those of the plan and any candidates taken with them) leave it on its line, a moved file's under
+// its new path.
+func (p *Plan) expected(old string, edits map[string][]Edit) []site {
+	return p.moved(p.expect[old], edits)
+}
+
+// moved is sites after edits: each column moved by the edits before it on its line, a moved
+// file's path its new one.
+func (p *Plan) moved(sites []site, edits map[string][]Edit) []site {
+	out := make([]site, len(sites))
+	for i, s := range sites {
+		out[i] = site{path: s.path, pos: shift(edits[s.path], s.pos)}
+		for _, m := range p.Moves {
+			if m.From == s.path {
+				out[i].path = m.To
 			}
 		}
-		p.expect[id] = out
 	}
+	return out
 }
 
 // shift is pos after the edits es (sorted) on its line.

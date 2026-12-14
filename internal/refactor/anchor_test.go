@@ -228,19 +228,26 @@ func TestAnchorProof(t *testing.T) {
 		l.Put(f)
 		return l.Graph()
 	}
-	p := &anchorPlan{oldID: "env:A_B", newID: "env:C_D", Edits: map[string][]Edit{"a.env": {
-		{Path: "a.env", Span: graph.SpanOn(1, 1, 4), Old: "A_B", New: "C_D"}, {Path: "a.env", Span: graph.SpanOn(2, 1, 4), Old: "A_B", New: "C_D"}}}}
+	planned := map[string][]Edit{"a.env": {
+		{Path: "a.env", Span: graph.SpanOn(1, 1, 4), Old: "A_B", New: "C_D"}, {Path: "a.env", Span: graph.SpanOn(2, 1, 4), Old: "A_B", New: "C_D"}}}
+	p := &anchorPlan{oldID: "env:A_B", newID: "env:C_D", Edits: planned, planned: planned}
+	// A candidate taken with the edits (line 3) may be read at the new name, or not.
+	taken := []Candidate{{Path: "a.env", Span: graph.SpanOn(3, 1, 4), Old: "A_B", New: "C_D"}}
 	for _, c := range []struct {
-		g    *graph.Graph
-		ok   bool
-		want string
+		g     *graph.Graph
+		taken []Candidate
+		ok    bool
+		want  string
 	}{
-		{frag("C_D", "C_D"), true, ""},
-		{frag("C_D", "A_B"), false, "env:A_B is still set at a.env:2"},
-		{frag("C_D"), false, "env:C_D: 2 sites planned, 1 found; planned but not found a.env:2:1"},
-		{frag("C_D", "C_D", "C_D"), false, "found but not planned a.env:3:1"},
+		{frag("C_D", "C_D"), nil, true, ""},
+		{frag("C_D", "A_B"), nil, false, "env:A_B is still set at a.env:2"},
+		{frag("C_D"), nil, false, "env:C_D: 2 sites planned, 1 found; planned but not found a.env:2:1"},
+		{frag("C_D", "C_D", "C_D"), nil, false, "found but not planned a.env:3:1"},
+		{frag("C_D", "C_D", "C_D"), taken, true, ""},
+		{frag("C_D", "C_D"), taken, true, ""},
+		{frag("C_D"), taken, false, "planned but not found a.env:2:1"},
 	} {
-		ok, why := p.prove(c.g)
+		ok, why := p.prove(c.g, withTaken(planned, c.taken), c.taken)
 		if ok != c.ok || !strings.Contains(why, c.want) {
 			t.Errorf("prove = %v %q, want %v %q", ok, why, c.ok, c.want)
 		}

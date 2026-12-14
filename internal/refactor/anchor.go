@@ -41,6 +41,7 @@ type anchorPlan struct {
 	oldID, newID string
 	old          string
 	Edits        map[string][]Edit
+	planned      map[string][]Edit // Edits before any candidate was taken: the sites the proof requires
 	defs, uses   int
 	Candidates   []Candidate
 }
@@ -146,6 +147,7 @@ func planAnchorRename(g *graph.Graph, root string, files []string, address, id, 
 	for path := range p.Edits {
 		sortEdits(p.Edits[path])
 	}
+	p.planned = p.Edits
 	return p, nil
 }
 
@@ -197,22 +199,27 @@ func sortEdits(es []Edit) {
 }
 
 // prove checks the graph after the edits: the new name is set or read at every planned site and
-// nowhere else, and the old one is set or read nowhere.
-func (p *anchorPlan) prove(g *graph.Graph) (bool, string) {
+// nowhere else, and the old one is set or read nowhere. edits are what was written: the plan's
+// with the candidates taken, which the extractors may read at the new name or not (they were
+// matched by name).
+func (p *anchorPlan) prove(g *graph.Graph, edits map[string][]Edit, taken []Candidate) (bool, string) {
 	for _, e := range g.Occurrences(p.oldID) {
 		if e.Grade.Grounded() {
 			return false, fmt.Sprintf("%s is still %s at %s:%d", p.oldID, verbOf(e.Rel), e.File, e.Span.Line())
 		}
 	}
-	var want, got []site
-	for path, es := range p.Edits {
+	var want, got, byName []site
+	for path, es := range p.planned {
 		for _, e := range es {
-			want = append(want, site{path, shift(es, e.Span.Start)})
+			want = append(want, site{path, shift(edits[path], e.Span.Start)})
 		}
 	}
+	for _, c := range taken {
+		byName = append(byName, site{c.Path, shift(edits[c.Path], c.Span.Start)})
+	}
 	for _, e := range g.Occurrences(p.newID) {
-		if e.Grade.Grounded() && e.File != "" {
-			got = append(got, site{e.File, e.Span.Start})
+		if s := (site{e.File, e.Span.Start}); e.Grade.Grounded() && e.File != "" && (!slices.Contains(byName, s) || slices.Contains(want, s)) {
+			got = append(got, s)
 		}
 	}
 	sortSites(want)
@@ -284,65 +291,37 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 		}
 		return "", err
 	}
+	var chosen []Candidate
 	if strings.TrimSpace(r.Also) != "" {
-		chosen, err := chooseAlso(p.Candidates, r.Also)
-		if err != nil {
+		if chosen, err = chooseAlso(p.Candidates, r.Also); err != nil {
 			return "", err
-		}
-		for _, c := range chosen {
-			p.Edits[c.Path] = append(p.Edits[c.Path], Edit{Path: c.Path, Span: c.Span, Old: c.Old, New: c.New})
-			sortEdits(p.Edits[c.Path])
 		}
 		p.Candidates = slices.DeleteFunc(p.Candidates, func(c Candidate) bool {
 			return slices.ContainsFunc(chosen, func(x Candidate) bool { return x.ID == c.ID })
 		})
+		p.Edits = withTaken(p.Edits, chosen)
 	}
-	u, err := apply(root, e.stateDir(root), p.Edits, nil)
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, cands: p.Candidates,
+		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
+			after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+			if err != nil {
+				return proof{}, err
+			}
+			if ok, why := p.prove(after.Graph, edits, append(slices.Clone(chosen), taken...)); !ok {
+				return proof{fail: failure{why: fmt.Sprintf("the graph after the edits does not read the new name at every planned site (%s)", why)}}, nil
+			}
+			return proof{ok: true, checked: fmt.Sprintf("the graph after the edits sets or reads %s at every planned site and %s nowhere; no build: no compiler reads the name", p.newID, id)}, nil
+		}})
 	if err != nil {
 		return "", err
 	}
-	e.keep(u)
-	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
-	if err != nil {
-		u.undo()
-		return "", err
+	if len(out.taken) > 0 {
+		p.Candidates = nil
 	}
-	if ok, why := p.prove(after.Graph); !ok {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the proof failed (%s), and undoing it failed: %w", why, uerr)
-		}
-		return "", refuse("Nothing was kept: the graph after the edits does not read the new name at every planned site (%s), so every file was restored.", why)
-	}
-	u.forget()
 	said := p.lines()
 	if err := writePending(e.stateDir(root), &pending{Address: id, To: p.To, Candidates: p.Candidates, Said: said, At: time.Now(), Anchor: true}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
-	var b strings.Builder
-	for _, l := range said {
-		b.WriteString(l)
-		b.WriteByte('\n')
-	}
-	fmt.Fprintf(&b, "Checked by JumpKick: the graph after the edits sets or reads %s at every planned site and %s nowhere (%s; no build: no compiler reads the name).", p.newID, id, since(start))
-	if r.Check {
-		touched := touchedPaths(p.Edits, nil)
-		ms := members(v.Members, touched)
-		test, err := e.job(ctx, tools.JobSpec{Kind: "test", Dir: r.Dir, Members: ms, Session: r.Session, Goal: r.Goal})
-		switch {
-		case err != nil:
-			fmt.Fprintf(&b, " The tests of %s did not run: %v.", strings.Join(ms, ", "), err)
-		case test.Success():
-			n := 0
-			if test.Tests != nil {
-				n = test.Tests.Passed
-			}
-			fmt.Fprintf(&b, " Tests of %s: %d passed (build #%d).", strings.Join(ms, ", "), n, test.BuildNumber)
-		default:
-			fmt.Fprintf(&b, "\nThe tests of the edited members failed (the rename is kept):\n%s", e.failText(ctx, test))
-		}
-	}
-	if len(p.Candidates) > 0 {
-		b.WriteString("\nNot done: the places listed above as c… name it in text only and were not edited; apply them with also=\"c1,c2\" (or all).")
-	}
-	return b.String(), nil
+	return out.render(said, p.Candidates, start,
+		"Not done: the places listed above as c… name it in text only and were not edited; apply them with also=\"c1,c2\" (or all)."), nil
 }

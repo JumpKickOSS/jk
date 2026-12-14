@@ -2376,6 +2376,16 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   proves the edits from the graph read again; no build runs. Places matched by name only and other
   whole-word spellings are candidates (`--also`). Other anchor kinds are refused by name
   (`TestEnvAnchorRenameAcrossLanguages`).
+- A rename in one call (JK-0QA07, `internal/refactor/trial.go`), for a symbol and an anchor alike:
+  the proof is the check build and the compiler's references (a symbol) or the graph read again
+  (an anchor) and, with `check`, the edited members' tests. When the planned edits fail it and
+  candidates remain, the rename writes them with every candidate and proves once more; it keeps
+  that and lists each site it took by name, or restores every file and says why both failed (a
+  failing test too; `check=false` proves without the tests). A rename proven first time costs one
+  proof. A TypeScript string literal type naming a property (an indexed access's key, a type
+  argument constrained to `keyof`, as in `Pick<C, "k">`) is a `bound` reference, edited and
+  expected by the proof (`TestEnvAnchorRenameTakesTheUsesItsTestsNeed`, `TestNodeTSRename`,
+  `TestAttemptTriesTheCandidatesOnce`, `TestTSHostFactsTypeKeys`).
 - A prefix applied in another file (JK-K86NF; `graph.Mounts`, `tsmounts.go`, `gomounts.go`,
   `javamounts.go`, envconfig's `contextPaths`): each extractor records the mounts its file makes
   (`MountFact`: a router key, a prefix, the key it is mounted on, unknown for a computed prefix,
