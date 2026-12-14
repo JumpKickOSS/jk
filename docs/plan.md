@@ -2408,6 +2408,20 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   pass's problems 46 to 8 (`//go:build tools` and the like, which no build sets); index 1.3 s
   and the Go exact pass ~46 s cold, unchanged. Not read: a method inherited through a class of
   another module that itself inherits it, `EventSource` streams (`_subscribe`).
+- Complete answers on Woodpecker CI (JK-VZJFE). A file's exact pass follows its language: a pack
+  says which sources it builds (`graph.suffixes`), and a file goes to the nearest member holding
+  it with a pack taking its name (`web/web.go`, a Go file in the node member, to the Go member
+  around it); a code file no member holding it takes is one no build compiles (`docs/`, its own
+  package, no member). The Go exact pass groups custom tags only while the union builds, per
+  directory, what each tag set builds alone with no name declared twice, and reads a file that
+  redeclares its package's names (a `man.go` with its own `main`) as the program `go run` builds
+  of it: named files, the directory's import path and module (`passplan.go`). A package whose
+  every file a tag leaves out is no problem. An input inside another action's in-tree output is
+  that output (`treeInputs`): the Go build waits for the web build whose `dist/` it embeds (it
+  raced it: a missing input in one of three builds after a UI edit). On Woodpecker: Go answers
+  Complete (were "Not complete": 2 syntactic, 5 partial files, 8 problems); TypeScript answers
+  keep 3 files outside the tsconfig project (`.prettierrc.js`, `eslint.config.js`,
+  `components.d.ts`) as their reason, the 14 docs and root scripts named as no build's.
 - Environment usages and rename (JK-67K0B): a TypeScript read through a parameter whose default or
   type is the environment (`env = process.env`, `env: NodeJS.ProcessEnv`), a Go test's `Setenv`,
   and the name in a string or Markdown (inferred) are usages of `env:NAME`. `jk code rename
