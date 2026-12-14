@@ -70,6 +70,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   constant (`pathRepo = "%s/api/repos/%d"`, the leading `%s` the base address; `url.Parse` and
   `.String()` between) links to the server's route. On Woodpecker CI 88 of its 131 API routes
   gain a web client use and 77 a Go SDK use; none had one.
+- **Requests written as text are route uses.** A string written whole as a method and a URL
+  (`"GET http://shop.test/api/orders"`, a fake fetch's key), a table row of a method and a path (a
+  Go test's `{"POST", "/api/orders", body, 201}`, `["GET", "/orders/7"]`, `{ method, url }`), and
+  a curl command or a `GET /path` in a Markdown file or a shell script link, inferred, to the route
+  they fit, so `usages route:…` lists the test fixtures and README examples a route's move has to
+  change. Delete `~/.jk/graph`.
 - **Page globals** (`global:NAME`): `window.NAME = …` in a string a server renders (a template)
   defines it, inferred; the browser code's `window.NAME` reads it (names written as constants:
   `WOODPECKER_USER`, `__APP_STATE__`).
@@ -162,6 +168,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - On Windows, stopping a pack host or worker (the TypeScript host, a JVM worker) could wait for
   ever when a write to its stdin was pending: the daemon closed the connection before it ended the
   process tree. The tree is now ended whatever the close does.
+- A string key a type checker reads as a property (`{ "GET /api/orders": … }`) lost its route or
+  env use once the type-checked pass landed: only the checker's own anchor fact at the same place
+  replaces the parser's now.
 - On Windows, `job/suspend` could suspend an unrelated process: a process keeps its parent's pid
   after that parent exits, and the pid goes to new processes. A child jk started is now suspended
   with the processes of its job object, and any other tree is walked only through processes

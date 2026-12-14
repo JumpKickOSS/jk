@@ -1525,6 +1525,7 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 				g.envWords(c)
 			}
 		}
+		g.routeString(n)
 	case "string_fragment", "regex":
 		g.envWords(n)
 	case "property_identifier", "private_property_identifier", "statement_identifier", "number",
@@ -1685,6 +1686,9 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 		}
 	case "import_statement", "export_statement":
 		g.stmt(n, &g.modRoot, false)
+	case "array", "object":
+		g.routeRow(n)
+		g.children(n)
 	default:
 		g.children(n)
 	}

@@ -27,10 +27,11 @@ import (
 // anchor (Supersedes): the routers (goRouterOf), the clients, and os for the environment; and a
 // test's Setenv (testing's), and a string starting with '/' or with a base address's verb before
 // one (a path, or a Sprintf format of one, a client wrapper of another file may be called with),
-// and a page global a rendered script sets (window.NAME =).
+// and a page global a rendered script sets (window.NAME =), and a request written as text
+// (routetext.go: "GET /x").
 var goAnchorPkgs = []string{`"net/http"`, "github.com/gorilla/mux", "github.com/go-chi/chi", "github.com/gin-gonic/gin",
 	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`, ".Setenv(", `"/`,
-	`"%s/`, `"%v/`, "window."}
+	`"%s/`, `"%v/`, "window.", `"GET `, `"POST `, `"PUT `, `"PATCH `, `"DELETE `}
 
 // goClient is an HTTP client package a file imports.
 type goClient uint8

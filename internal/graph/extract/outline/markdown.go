@@ -46,6 +46,7 @@ func markdown(d *doc) {
 	for i, l := range d.lines {
 		t := strings.TrimSpace(l)
 		envWords(d, l, i+1)
+		d.routeWords("", l, i+1)
 		if fence != "" {
 			if strings.HasPrefix(t, fence) {
 				fence = ""

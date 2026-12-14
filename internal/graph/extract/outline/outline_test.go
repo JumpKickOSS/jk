@@ -14,7 +14,7 @@ import (
 
 // facts renders a fragment's facts one per line: "decl <sub> <a/b/name> <line>-<end>",
 // "anchor <kind> <rel> <name> <line>:<col> from <name>", "file <path> <line>:<col> from <name>",
-// "env? <name> <line>", "gap <line> <why>".
+// "env? <name> <line>", "route? <METHOD /path> <line>:<col>-<end>", "gap <line> <why>".
 func facts(t *testing.T, f *graph.Fragment) []string {
 	t.Helper()
 	if err := f.Validate(); err != nil {
@@ -45,6 +45,12 @@ func facts(t *testing.T, f *graph.Fragment) []string {
 		switch m.Kind {
 		case graph.MentionFile:
 			out = append(out, fmt.Sprintf("file %s %d:%d from %s", m.Text, m.Span.Start.Line, m.Span.Start.Col, from(m.From)))
+		case graph.MentionAnchor:
+			if m.AnchorKind == graph.AnchorRoute {
+				out = append(out, fmt.Sprintf("route? %s %d:%d-%d from %s", m.Text, m.Span.Start.Line, m.Span.Start.Col, m.Span.End.Col, from(m.From)))
+				continue
+			}
+			out = append(out, fmt.Sprintf("env? %s %d from %s", m.Text, m.Span.Start.Line, from(m.From)))
 		default:
 			out = append(out, fmt.Sprintf("env? %s %d from %s", m.Text, m.Span.Start.Line, from(m.From)))
 		}

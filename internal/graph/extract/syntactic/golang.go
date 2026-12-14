@@ -1409,6 +1409,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 	case *ast.BasicLit:
 		g.envWords(e)
 		g.pageGlobals(e)
+		g.routeString(e)
 	case *ast.Ident:
 		g.ident(e, rel)
 	case *ast.SelectorExpr:
@@ -1644,6 +1645,7 @@ func typeShaped(e ast.Expr) bool {
 // literal walks a composite literal's elements; owner is the struct type
 // its keys name fields of, "" when not known.
 func (g *goWalker) literal(elts []ast.Expr, owner string) {
+	g.routeRow(elts)
 	for _, c := range elts {
 		g.literalPart(c, owner)
 	}

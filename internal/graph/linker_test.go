@@ -99,6 +99,37 @@ func TestLinkerIgnoresStaleExactFacts(t *testing.T) {
 	}
 }
 
+// A type checker's facts at the place of a syntactic anchor mention (a string key the checker
+// reads as a property) supersede a name mention there, not the anchor mention: only an exact
+// anchor mention at the same place does.
+func TestLinkerExactKeepsSyntacticAnchorMentions(t *testing.T) {
+	defs := &Fragment{Unit: "api.go", Tier: Syntactic, Extractor: "scan", Version: "1", Files: file("api.go"),
+		Anchors: []AnchorFact{{Kind: AnchorRoute, Name: "GET /orders", Rel: RelDefines, Grade: Declared, Span: LineSpan(1)},
+			{Kind: AnchorEnv, Name: "TOKEN", Rel: RelDefines, Grade: Declared, Span: LineSpan(2)}}}
+	syn := &Fragment{Unit: "t.ts", Tier: Syntactic, Extractor: "scan", Version: "1", Files: file("t.ts"),
+		Mentions: []Mention{
+			{Kind: MentionAnchor, AnchorKind: AnchorRoute, Text: "GET /orders", Span: SpanOn(2, 5, 20)},
+			{Kind: MentionAnchor, AnchorKind: AnchorEnv, Text: "TOKEN", Span: SpanOn(3, 5, 10)},
+			{Kind: MentionName, Text: "orders", Span: SpanOn(4, 5, 11)},
+		}}
+	ex := &Fragment{Unit: "u", Tier: Exact, Extractor: "c", Version: "1", Files: file("t.ts"),
+		Refs: []Ref{{From: "", To: "lang . . . T#key.", Rel: RelReference, Grade: Bound, Span: SpanOn(2, 5, 20)},
+			{From: "", To: "lang . . . T#orders.", Rel: RelReference, Grade: Bound, Span: SpanOn(4, 5, 11)}},
+		Mentions: []Mention{{Kind: MentionAnchor, AnchorKind: AnchorEnv, Text: "TOKEN", Span: SpanOn(3, 5, 10)}},
+	}
+	g := link(t, defs, syn, ex)
+	var got []string
+	for _, e := range g.FileEdges("t.ts") {
+		if AnchorKindOf(e.To) != "" {
+			got = append(got, e.To+" "+e.Grade.String())
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"env:TOKEN inferred", "route:GET /orders inferred"}; !slices.Equal(got, want) {
+		t.Errorf("anchor edges of t.ts = %v, want %v", got, want)
+	}
+}
+
 func TestLinkerAnchorMentions(t *testing.T) {
 	defs := &Fragment{Unit: "app.yml", Tier: Syntactic, Extractor: "cfg", Version: "1", Files: file("app.yml"),
 		Anchors: []AnchorFact{

@@ -434,6 +434,8 @@ func TestSupersedes(t *testing.T) {
 		{"p/g.go", "package p\n\nimport \"example.com/m/api\"\n\nfunc G() { api.Get(\"/orders\") }\n", false},
 		// a Sprintf format of a path behind a base address
 		{"p/h.go", "package p\n\nconst pathRepo = \"%s/api/repos/%d\"\n", false},
+		// a request written as text (routetext.go)
+		{"p/i_test.go", "package p\n\nvar fake = map[string]int{\"GET http://x.test/api/orders\": 200}\n", false},
 		{"web/a.ts", "export const x = 1;\n", false},
 	} {
 		if got := Supersedes(x(tt.path), []byte(tt.src)); got != tt.want {
@@ -766,6 +768,43 @@ func TestPageGlobalAnchors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := anchorLines(extract(t, testOptions, tt.path, []byte(tt.src)), graph.AnchorGlobal)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Requests written as text (routetext.go): a string written whole as a method and a URL, and a
+// table's row of a method and a path, in Go and TypeScript; what is not one, and a line whose
+// route the code itself defines or requests, gives none.
+func TestRouteText(t *testing.T) {
+	goHead := "package p\n\nimport (\n\t\"net/http\"\n\t\"testing\"\n)\n\n"
+	tests := []struct {
+		name, path, src string
+		want            []string
+	}{
+		{"go table rows", "p/api_test.go", goHead + "func TestA(t *testing.T) {\n\tcases := []struct{ method, path, body string; code int }{\n" +
+			"\t\t{\"POST\", \"/api/orders\", `{}`, 201},\n\t\t{\"GET\", \"/api/orders/7\", \"\", 404},\n\t\t{http.MethodPost, \"/api/orders/1/cancel\", \"\", 200},\n" +
+			"\t\t{method: \"get\", path: \"/api/carts\"},\n\t}\n\t_ = cases\n}\n",
+			[]string{"requests GET /api/carts 13:25", "requests GET /api/orders/7 11:11", "requests POST /api/orders 10:12", "requests POST /api/orders/1/cancel 12:21"}},
+		{"go row with a computed base", "p/b_test.go", goHead + "var rows = [][2]string{{\"DELETE\", srvURL + \"/api/orders/1\"}}\n",
+			[]string{"requests DELETE /api/orders/1 8:35"}},
+		{"go whole strings", "p/c.go", "package p\n\nvar fake = map[string]int{\n\t\"GET http://shop.test/api/orders\": 200,\n\t\"POST /api/orders?x=1\": 201,\n}\n",
+			[]string{"requests GET /api/orders 4:2", "requests POST /api/orders 5:2"}},
+		{"go not requests", "p/d.go", goHead + "var a = []string{\"GET\", \"POST\"}\nvar b = struct{ m, p string }{\"GET\", \"orders\"}\nvar c = \"get /x\"\nvar d = \"GET me a /x\"\nvar e = [2]string{\"Get\", \"/x\"}\n", nil},
+		{"go mux pattern defines, not requests", "p/e.go", goHead + "func H(mux *http.ServeMux) {\n\tmux.HandleFunc(\"GET /api/orders\", nil)\n}\n",
+			[]string{"defines GET /api/orders 9:18 declared from=H()."}},
+		{"ts fake fetch keys", "web/test/o.test.ts", "const routes = {\n  \"GET http://shop.test/api/orders\": [200, []],\n  'POST http://shop.test/api/orders/1/cancel': [200, {}],\n  \"GET\": 1,\n};\n",
+			[]string{"requests GET /api/orders 2:3", "requests POST /api/orders/1/cancel 3:3"}},
+		{"ts rows", "web/test/r.test.ts", "const cases = [\n  [\"GET\", \"/api/orders/7\", 404],\n  { method: \"post\", url: `/api/orders/${id}/cancel` },\n  [\"GET\", \"POST\"],\n  { method: \"GET\", headers: {} },\n];\n",
+			[]string{"requests GET /api/orders/7 2:11", "requests POST /api/orders/{}/cancel 3:26"}},
+		{"ts client call keeps its own fact", "web/c.ts", "import axios from 'axios';\naxios({ method: 'put', url: '/api/carts/1' });\n",
+			[]string{"requests PUT /api/carts/1 2:29"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := anchorLines(extract(t, testOptions, tt.path, []byte(tt.src)), graph.AnchorRoute)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}

@@ -727,6 +727,10 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 	exSyms := map[string]bool{}
 	exDeclAt := map[Pos]string{}
 	exOcc := map[Pos]bool{}
+	// exAnchorOcc are the places of the exact tier's anchor mentions: only one of those
+	// supersedes a syntactic anchor mention. A type checker's declaration or reference at the
+	// same place (a string key "GET /orders" is a property to it) says nothing of the anchor.
+	exAnchorOcc := map[Pos]bool{}
 	seenAnchor := map[AnchorFact]bool{}
 	for _, f := range ex {
 		i := fileIndex(f, ps)
@@ -753,6 +757,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 				c.mention(m, Exact)
 				if m.Span.Start.Col > 0 {
 					exOcc[m.Span.Start] = true
+					exAnchorOcc[m.Span.Start] = m.Kind == MentionAnchor || exAnchorOcc[m.Span.Start]
 				}
 			}
 		}
@@ -798,6 +803,12 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 		c.decl(td.d, td.t)
 	}
 	superseded := func(sp Span) bool { return sp.Start.Col > 0 && exOcc[sp.Start] }
+	supersededMention := func(m Mention) bool {
+		if m.Kind == MentionAnchor {
+			return m.Span.Start.Col > 0 && exAnchorOcc[m.Span.Start]
+		}
+		return superseded(m.Span)
+	}
 	for _, f := range syn {
 		i := fileIndex(f, ps)
 		for _, r := range f.Refs {
@@ -807,7 +818,7 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 			}
 		}
 		for _, m := range f.Mentions {
-			if m.File == i && !superseded(m.Span) {
+			if m.File == i && !supersededMention(m) {
 				m.From = re(m.From)
 				c.mention(m, f.Tier)
 			}

@@ -49,6 +49,7 @@ func shell(d *doc) {
 			}
 		}
 		d.shellFiles(fn, l, n)
+		d.routeWords(fn, l, n)
 	}
 }
 

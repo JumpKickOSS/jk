@@ -193,6 +193,8 @@ func (f ExtractorFunc) Extract(p string, src []byte) (*Fragment, error) {
 // A Builder collects one file's fragment. Every fact is on file 0.
 type Builder struct {
 	f Fragment
+	// routeText are the route mentions read off a string's text alone ([Builder.RouteText]).
+	routeText []Mention
 }
 
 // NewBuilder starts the fragment of the file at path with content src, of kind
@@ -233,9 +235,42 @@ func (b *Builder) Mount(m MountFact) { m.File = 0; b.f.Mounts = append(b.f.Mount
 // Request adds a request through a client wrapper.
 func (b *Builder) Request(r RequestFact) { r.File = 0; b.f.Requests = append(b.f.Requests, r) }
 
+// RouteText adds a request of a route read off text alone, with no call that makes it: "GET
+// /orders" written whole, a table's row of a method and a path, a curl line in a document. It
+// links, inferred, only to a route some file defines (as every request does), and it is dropped
+// when its line holds a route fact read off the code itself (a definition, a client's request, a
+// request through a client wrapper), which says more about the same text.
+func (b *Builder) RouteText(from, text string, span Span) {
+	b.routeText = append(b.routeText, Mention{From: from, Kind: MentionAnchor, AnchorKind: AnchorRoute, Text: text,
+		Rel: RelUses, Span: span})
+}
+
 // Build is the canonical fragment.
 func (b *Builder) Build() *Fragment {
 	f := b.f.Clone()
+	if len(b.routeText) > 0 {
+		taken := map[int]bool{}
+		for _, a := range f.Anchors {
+			if a.Kind == AnchorRoute {
+				taken[a.Span.Line()] = true
+			}
+		}
+		for _, m := range f.Mentions {
+			if m.AnchorKind == AnchorRoute {
+				taken[m.Span.Line()] = true
+			}
+		}
+		for _, r := range f.Requests {
+			taken[r.Span.Line()] = true
+		}
+		seen := map[Span]bool{}
+		for _, m := range b.routeText {
+			if !taken[m.Span.Line()] && !seen[m.Span] {
+				seen[m.Span] = true
+				f.Mentions = append(f.Mentions, m)
+			}
+		}
+	}
 	f.Canonicalize()
 	return f
 }
