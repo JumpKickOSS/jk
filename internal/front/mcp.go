@@ -406,6 +406,23 @@ func (m *mcpBackends) Verdict(_ context.Context, r tools.Run) (string, error) {
 	return text, nil
 }
 
+// FailedTests names a failed run's failed tests as a rerun of only them takes them, or, where no
+// test failed, its failed members (a refactoring compares two attempts' failures by them).
+func (m *mcpBackends) FailedTests(_ context.Context, r tools.Run) ([]string, error) {
+	rec, tr, err := m.records(r)
+	if err != nil {
+		return nil, err
+	}
+	rr := journal.Rerun(rec, tr)
+	if rr == nil {
+		return nil, nil
+	}
+	if len(rr.Tests) > 0 {
+		return rr.Tests, nil
+	}
+	return rr.Failed, nil
+}
+
 func (m *mcpBackends) Diagnostics(_ context.Context, r tools.Run, file string, limit int) (string, error) {
 	rec, tr, err := m.records(r)
 	if err != nil {

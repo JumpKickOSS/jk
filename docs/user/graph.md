@@ -102,8 +102,8 @@ Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a stat
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. `rename` edits every use the compiler
 bound, runs the edited members' tests, and lists uses no compiler saw as `c1, c2, …` to apply with
 `--also` / `also=`. When the build or the tests fail without them, it tries once more with them all
-and keeps that if it passes, naming each one it edited by name; else nothing is kept
-(`--no-check` / `check=false` leaves the tests out). Each MCP edit takes `base_sha` and ends with `new_sha` ([mcp.md](mcp.md)).
+and keeps that if it builds and its tests pass or fail less, naming each one it edited by name.
+Nothing is kept only when neither builds; failing tests keep the rename and show their verdict. Each MCP edit takes `base_sha` and ends with `new_sha` ([mcp.md](mcp.md)).
 
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename

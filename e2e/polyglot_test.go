@@ -136,10 +136,13 @@ func TestKindListingNamesUseSites(t *testing.T) {
 // strings): the rename's planned edits (.env.example, compose, the Go read) prove from the graph,
 // but the tests fail without the table, which is matched by name only; so the rename tries again
 // with every such use edited, its tests pass, and it is kept in one call, naming each site it took
-// by name. A test that fails whatever the name (red before the rename) fails both attempts: every
-// file is restored, and the answer says so and how to rename without the tests.
+// by name. Tests never restore a rename the graph proves: a test red whatever the name stays red
+// and the rename is kept, with the candidates when they fixed some failures, without them when
+// they changed none.
 func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 	e := newEnv(t)
+	settings := func(dir string) string { return filepath.Join(dir, "svc", "settings") }
+	red := "package settings\n\nimport \"testing\"\n\nfunc TestRed(t *testing.T) { t.Fatal(\"red before any rename\") }\n"
 
 	t.Run("the table is taken by name, and the tests pass", func(t *testing.T) {
 		dir := fixture(t, "envtable")
@@ -157,23 +160,33 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 		}
 	})
 
-	t.Run("a test red whatever the name: restored, then kept without the tests", func(t *testing.T) {
+	t.Run("a test red whatever the name: the candidates fix the others, kept with them, red", func(t *testing.T) {
 		dir := fixture(t, "envtable")
-		write(t, filepath.Join(dir, "svc", "settings", "red_test.go"), "package settings\n\nimport \"testing\"\n\nfunc TestRed(t *testing.T) { t.Fatal(\"red before any rename\") }\n")
-		before := read(t, filepath.Join(dir, "svc", "settings", "settings.go"))
+		write(t, filepath.Join(settings(dir), "red_test.go"), red)
 		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
-		if r.code == 0 || !containsInOrder(r.stdout+r.stderr,
-			"Nothing was kept: the tests of svc failed (build #", "; edited with the 2 uses matched by name only too, the tests of svc failed (build #", "; so every file was restored.",
-			"TestRed", "rename again with check=false", "Matched by name only, edited in the second attempt and restored (2):") {
+		if r.code != 0 || !containsInOrder(r.stdout,
+			"Edited by name only (2), as without them the tests of svc failed (build #", "Checked by JumpKick: the graph after the edits",
+			"The tests of svc failed (the rename is kept", "TestRed", "run the tests again") ||
+			strings.Contains(r.stdout, "TestTimeout") || strings.Contains(r.stdout, "same call") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
-		if got := read(t, filepath.Join(dir, "svc", "settings", "settings.go")); got != before {
-			t.Errorf("settings.go was not restored:\n%s", got)
+		if b := read(t, filepath.Join(settings(dir), "settings_test.go")); !strings.Contains(b, "APP_HTTP_TIMEOUT_MS") {
+			t.Errorf("the table was not kept:\n%s", b)
 		}
-		r = e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS", "--no-check")
-		if r.code != 0 || !containsInOrder(r.stdout, "Renamed env:APP_TIMEOUT_MS to APP_HTTP_TIMEOUT_MS: 3 edits in 3 files",
-			"Matched by name only, not edited (2):", "Checked by JumpKick: the graph after the edits", "Not done:") {
-			t.Fatalf("rename without the tests: %s\n%s", r, e.jkdLogTail())
+	})
+
+	t.Run("a test red whatever the name, and candidates that change nothing: kept without them, red", func(t *testing.T) {
+		dir := fixture(t, "envtable")
+		write(t, filepath.Join(settings(dir), "settings_test.go"), "package settings\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestTimeout(t *testing.T) {\n\tt.Setenv(\"APP_TIMEOUT_MS\", \"250\")\n\tif got := Timeout(); got != 250*time.Millisecond {\n\t\tt.Fatalf(\"Timeout() = %v, want 250ms\", got)\n\t}\n}\n")
+		write(t, filepath.Join(settings(dir), "red_test.go"), red)
+		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
+		if r.code != 0 || !containsInOrder(r.stdout, "Renamed env:APP_TIMEOUT_MS to APP_HTTP_TIMEOUT_MS: 4 edits in 4 files",
+			"Matched by name only, not edited (1):", "Checked by JumpKick: the graph after the edits", "The tests of svc failed (the rename is kept", "TestRed",
+			"Edited with the 1 use matched by name only too, the tests failed as they did without them (build #", "Not done:") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		if b := read(t, filepath.Join(settings(dir), "settings.go")); !strings.Contains(b, `os.Getenv("APP_HTTP_TIMEOUT_MS")`) || !strings.Contains(b, "// Timeout is how long a request may take: APP_TIMEOUT_MS") {
+			t.Errorf("settings.go is not the planned edits alone:\n%s", b)
 		}
 	})
 }

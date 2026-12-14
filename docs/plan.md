@@ -2378,11 +2378,11 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   (`TestEnvAnchorRenameAcrossLanguages`).
 - A rename in one call (JK-0QA07, `internal/refactor/trial.go`), for a symbol and an anchor alike:
   the proof is the check build and the compiler's references (a symbol) or the graph read again
-  (an anchor) and, with `check`, the edited members' tests. When the planned edits fail it and
-  candidates remain, the rename writes them with every candidate and proves once more; it keeps
-  that and lists each site it took by name, or restores every file and says why both failed (a
-  failing test too; `check=false` proves without the tests). A rename proven first time costs one
-  proof. A TypeScript string literal type naming a property (an indexed access's key, a type
+  (an anchor). When the planned edits fail it, or with `check` their tests fail, and candidates
+  remain, the rename writes them with every candidate and tries once more; it keeps that (listing
+  each site it took by name) when it proves and its tests pass or fail fewer of the same, else the
+  planned edits with their test verdict. Only a failed proof restores every file, saying why both
+  attempts failed. A rename proven and passing first time costs one proof. A TypeScript string literal type naming a property (an indexed access's key, a type
   argument constrained to `keyof`, as in `Pick<C, "k">`) is a `bound` reference, edited and
   expected by the proof (`TestEnvAnchorRenameTakesTheUsesItsTestsNeed`, `TestNodeTSRename`,
   `TestAttemptTriesTheCandidatesOnce`, `TestTSHostFactsTypeKeys`).

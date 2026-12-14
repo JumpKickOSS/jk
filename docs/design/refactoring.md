@@ -22,21 +22,25 @@ from the design below:
 - A file of a built member without exact facts for its content refuses the plan; a file no build
   compiles (guard sources, templates) is a candidate. Text candidates (`RenameText`), prose
   (`RenameMentions`), package renames and type moves are not built and are refused with that said.
-- `check` runs the edited members' tests, and they are part of the proof: a rename whose tests
-  fail is not kept. There is no guard run.
+- `check` runs the edited members' tests. They are not part of the proof (a test may be red for a
+  reason the rename did not cause): a rename whose tests fail is kept, with their verdict. There is
+  no guard run.
 - A use the compiler did not bind (graded `inferred` or `ambiguous`) is a candidate even in a file
   with exact facts (a TypeScript string key, the new name a re-export gives, a dynamic Groovy call),
   never a planned edit, and the proof does not expect it (branch `tk-ts-exact`).
 - **One call (JK-0QA07, `internal/refactor/trial.go`).** When the planned edits do not prove (the
-  check build fails, the compiler's references differ, or with `check` the tests fail) and
-  candidates remain, the rename writes the planned edits with every candidate and proves that
-  once more; it is kept if it proves, and its answer lists each site it took by name only
-  ("Edited by name only (N), as without them …"). When neither attempt proves, every file is
-  restored and the refusal says why each failed, for a symbol and an anchor alike: nothing that
-  failed its proof is kept, a failing test included (`check=false` proves a rename without its
-  tests). A cancelled run judged nothing and is not tried again. A rename proven by its planned
-  edits costs one proof; the second costs another check build (a symbol), graph refresh (an
-  anchor) and test run.
+  check build fails or the compiler's references differ; for an anchor, the graph read again) and
+  candidates remain, the rename writes the planned edits with every candidate and proves that once
+  more; it is kept if it proves, and its answer lists each site it took by name only ("Edited by
+  name only (N), as without them …"). When neither proves, every file is restored and the refusal
+  says why each failed, for a symbol and an anchor alike. Failing tests never restore a proven
+  rename; they choose between the attempts: when the planned edits prove but their tests fail, the
+  candidates are tried, and kept when their tests pass or fail a strict subset of the same tests
+  (the journal's failed tests by name, else the counts); else the planned edits are written back
+  and kept with their verdict, and the answer says the candidates did not help. A cancelled run
+  judged nothing and is not tried again. A rename proven (and, with `check`, passing) by its planned
+  edits costs one proof; the second attempt costs another check build (a symbol) or graph refresh
+  (an anchor), and a test run.
 - TypeScript and JavaScript (branch `tk-ts-exact`, JK-QT4XD): the same engine on the TypeScript
   host's exact facts (`docs/design/typescript.md` section 8). The build after the edit runs the
   member's type-check on the host when it has one; where it has none, the proof also refuses an

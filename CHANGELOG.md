@@ -46,8 +46,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 
 - **`jk code rename` takes, in one call, the uses its proof needs**, for a symbol and an `env:`
   variable alike: when the planned edits fail the build, the compiler's references or the tests,
-  it tries once more with the uses matched by name only, keeps that if it proves and lists each one
-  it took; else every file is restored (failing tests too: `--no-check` skips them). A TypeScript
+  it tries once more with the uses matched by name only and keeps that, listing each one it took,
+  if it proves and its tests pass or fail less. Only a failed proof restores the files; failing
+  tests keep the rename with their verdict. A TypeScript
   string literal type naming a property (`C["k"]`, `Pick<C, "k">`) is an exact use, renamed with
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 

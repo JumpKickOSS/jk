@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,23 +14,33 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 )
 
-// scriptedJobs runs each test job with the next status of its script.
+// scriptedJobs runs each test job with the next result of its script.
 type scriptedJobs struct {
 	tools.Jobs
-	statuses []string
-	runs     []tools.Run
+	script []testRun
+	runs   []tools.Run
+	failed map[int64][]string
+}
+
+// testRun is a scripted test job: its status, the tests it failed, and how many tests it ran.
+type testRun struct {
+	status string
+	failed []string
+	total  int
 }
 
 func (j *scriptedJobs) Submit(_ context.Context, spec tools.JobSpec) (int64, error) {
-	st := "succeeded"
-	if len(j.statuses) > 0 {
-		st, j.statuses = j.statuses[0], j.statuses[1:]
+	tr := testRun{status: "succeeded", total: 3}
+	if len(j.script) > 0 {
+		tr, j.script = j.script[0], j.script[1:]
 	}
-	r := tools.Run{BuildNumber: int64(len(j.runs) + 7), Status: st, Kind: spec.Kind}
-	if st == "succeeded" {
-		r.Tests = &tools.TestTotals{Total: 3, Passed: 3}
-	}
+	r := tools.Run{BuildNumber: int64(len(j.runs) + 7), Status: tr.status, Kind: spec.Kind,
+		Tests: &tools.TestTotals{Total: tr.total, Passed: tr.total - len(tr.failed), Failed: len(tr.failed)}}
 	j.runs = append(j.runs, r)
+	if j.failed == nil {
+		j.failed = map[int64][]string{}
+	}
+	j.failed[r.BuildNumber] = tr.failed
 	return int64(len(j.runs)), nil
 }
 
@@ -46,58 +55,83 @@ func (j scriptedJournal) FindJob(_ context.Context, id int64) (tools.Run, bool, 
 	return j.jobs.runs[id-1], true, nil
 }
 
-func (scriptedJournal) Verdict(_ context.Context, r tools.Run) (string, error) {
-	if r.Kind == "test" {
-		return "FAIL test svc · 1 failed\nF TestLoad: timeout 3000, want 250\n", nil
-	}
-	return "FAIL build app · 1 error\nE keys.ts:5:12 no property read\n", nil
+func (j scriptedJournal) FailedTests(_ context.Context, r tools.Run) ([]string, error) {
+	return j.jobs.failed[r.BuildNumber], nil
 }
 
-// A rename is kept when it proves; when its planned edits do not and uses matched by name only
-// remain, it is tried once more with them all, kept if that proves, with the sites it took by name
-// said; when neither proves (the build, the compiler's references or, with check, the tests), every
-// file is restored and the answer says why each failed. A cancelled run is not tried again; a
-// rename that proves first time costs one proof.
+func (scriptedJournal) Verdict(_ context.Context, r tools.Run) (string, error) {
+	if r.Kind == "test" {
+		return "FAIL test svc · 1 failed\nF TestLoad: timeout 3000, want 250\nNEXT Rerun only the failed tests: build(kind=test, tests=[\"svc#TestLoad\"]); once they pass, run the same call again.\n", nil
+	}
+	return "FAIL build app · 1 error\nE keys.ts:5:12 no property read\nNEXT After the fix, run the same call again.\n", nil
+}
+
+// A rename is kept when it proves and restored when it does not: when its planned edits do not
+// prove and uses matched by name only remain, it is tried once more with them all and kept if that
+// proves, with the sites it took by name said; when neither proves every file is restored and the
+// answer says why each failed. Failing tests never restore it: they choose between the planned
+// edits and the edits with the candidates, which are kept when their tests pass or fail fewer of
+// the same; else the planned edits are kept with their verdict, and the answer says the candidates
+// did not help. A cancelled run is not tried again; a rename that proves (and passes) first time
+// costs one proof.
 func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 	const orig = "read(); x[\"read\"]\n"
+	const planned1, both = "value(); x[\"read\"]\n", "value(); x[\"value\"]\n"
 	planned := map[string][]Edit{"a.ts": {{Path: "a.ts", Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}}
 	cands := []Candidate{{ID: "c1", Path: "a.ts", Span: graph.SpanOn(1, 12, 16), Grade: graph.Inferred, Line: strings.TrimSuffix(orig, "\n"), Old: "read", New: "value"}}
 	built := proof{fail: failure{why: "after the edits the build failed", detail: "E keys.ts:5:12 no property read"}}
 	refs := proof{fail: failure{why: "the build passed, but the compiler's references are not the planned ones (x)"}}
 	cancelled := proof{fail: failure{why: "the build after the edits was cancelled before it finished", cancelled: true}}
 	ok := proof{ok: true, checked: "build #9 passed"}
+	pass := testRun{status: "succeeded", total: 3}
+	none := testRun{status: "succeeded"}
+	red := testRun{status: "failed", failed: []string{"svc#TestLoad", "svc#TestRed"}, total: 3}
+	lessRed := testRun{status: "failed", failed: []string{"svc#TestRed"}, total: 3}
+	otherRed := testRun{status: "failed", failed: []string{"svc#TestOther"}, total: 3}
 	for _, c := range []struct {
 		name     string
 		cands    []Candidate
 		check    bool
 		proofs   []proof
-		tests    []string // the test jobs' statuses, in order
-		proves   int      // calls of the prover
-		file     string   // a.ts after
-		want     []string // in the answer or the refusal
+		tests    []testRun
+		proves   int    // calls of the prover
+		file     string // a.ts after
+		want     []string
 		not      []string
 		refusing bool
 	}{
-		{"proven first time: one proof, the candidates left", cands, false, []proof{ok}, nil, 1, "value(); x[\"read\"]\n",
+		{"proven first time: one proof, the candidates left", cands, false, []proof{ok}, nil, 1, planned1,
 			[]string{"Checked by JumpKick: build #9 passed", "Not done"}, []string{"by name only ("}, false},
-		{"proven first time with its tests passing", cands, true, []proof{ok}, []string{"succeeded"}, 1, "value(); x[\"read\"]\n",
-			[]string{"Tests of .: 3 passed (build #7)."}, []string{"by name only ("}, false},
-		{"the build fails without the candidates and passes with them", cands, false, []proof{built, ok}, nil, 2, "value(); x[\"value\"]\n",
+		{"proven first time with its tests passing", cands, true, []proof{ok}, []testRun{pass}, 1, planned1,
+			[]string{"Tests of the workspace: 3 passed (build #7)."}, []string{"by name only ("}, false},
+		{"no test ran: said so, not as 0 passed", cands, true, []proof{ok}, []testRun{none}, 1, planned1,
+			[]string{"No tests of the workspace ran (build #7)."}, []string{"0 passed"}, false},
+		{"the build fails without the candidates and passes with them", cands, false, []proof{built, ok}, nil, 2, both,
 			[]string{"Edited by name only (1), as without them after the edits the build failed:", `  c1 inferred a.ts:1  read(); x["read"]`, "Checked by JumpKick: build #9 passed"}, []string{"Not done"}, false},
-		{"the tests fail without the candidates and pass with them", cands, true, []proof{ok, ok}, []string{"failed", "succeeded"}, 2, "value(); x[\"value\"]\n",
-			[]string{"Edited by name only (1), as without them the tests of . failed (build #7):", "Tests of .: 3 passed (build #8)."}, nil, false},
+		{"the build passes only with the candidates, whose tests fail: kept, with the verdict", cands, true, []proof{built, ok}, []testRun{red}, 2, both,
+			[]string{"Edited by name only (1)", "The tests of the workspace failed (the rename is kept", "F TestLoad"}, nil, false},
+		{"the tests fail without the candidates and pass with them", cands, true, []proof{ok, ok}, []testRun{red, pass}, 2, both,
+			[]string{"Edited by name only (1), as without them the tests of the workspace failed (build #7):", "Tests of the workspace: 3 passed (build #8)."}, []string{"Not done"}, false},
+		{"the candidates fix some failing tests: kept with them, and what still fails", cands, true, []proof{ok, ok}, []testRun{red, lessRed}, 2, both,
+			[]string{"Edited by name only (1), as without them the tests of the workspace failed (build #7):", "The tests of the workspace failed (the rename is kept", "run the tests again."},
+			[]string{"same call", "Not done"}, false},
+		{"the same tests fail with the candidates: the planned edits kept, with their verdict", cands, true, []proof{ok, ok}, []testRun{red, red}, 2, planned1,
+			[]string{"The tests of the workspace failed (the rename is kept", "F TestLoad", "run the tests again.",
+				"Edited with the 1 use matched by name only too, the tests failed as they did without them (build #8); so they were not kept.", "Not done"},
+			[]string{"same call", "Edited by name only ("}, false},
+		{"other tests fail with the candidates: the planned edits kept", cands, true, []proof{ok, ok}, []testRun{red, otherRed}, 2, planned1,
+			[]string{"so they were not kept.", "Not done"}, []string{"Edited by name only ("}, false},
+		{"the candidates break the build: the planned edits kept, red", cands, true, []proof{ok, built}, []testRun{red}, 2, planned1,
+			[]string{"The tests of the workspace failed (the rename is kept", "Edited with the 1 use matched by name only too, after the edits the build failed; so they were not kept."}, nil, false},
+		{"the tests fail with no candidates: kept, with the verdict", nil, true, []proof{ok}, []testRun{red}, 1, planned1,
+			[]string{"The tests of the workspace failed (the rename is kept", "F TestLoad"}, []string{"Nothing was kept", "not kept"}, false},
 		{"neither builds: restored, both said", cands, false, []proof{built, built}, nil, 2, orig,
 			[]string{"Nothing was kept: after the edits the build failed; edited with the 1 use matched by name only too, after the edits the build failed; so every file was restored.",
-				"E keys.ts:5:12", "Matched by name only, edited in the second attempt and restored (1):", "  c1 inferred a.ts:1"}, []string{"check=false"}, true},
+				"E keys.ts:5:12", "Matched by name only, edited in the second attempt and restored (1):", "  c1 inferred a.ts:1"}, nil, true},
 		{"the references fail, then the build: restored", cands, false, []proof{refs, built}, nil, 2, orig,
 			[]string{"Nothing was kept: the build passed, but the compiler's references are not the planned ones (x); edited with the 1 use matched by name only too, after the edits the build failed;"}, nil, true},
-		{"the tests fail both times: restored, as a failed build is", cands, true, []proof{ok, ok}, []string{"failed", "failed"}, 2, orig,
-			[]string{"Nothing was kept: the tests of . failed (build #7); edited with the 1 use matched by name only too, the tests of . failed (build #8); so every file was restored.",
-				"F TestLoad: timeout 3000, want 250", "rename again with check=false"}, nil, true},
 		{"no candidates: one attempt, restored", nil, false, []proof{built}, nil, 1, orig,
 			[]string{"Nothing was kept: after the edits the build failed, so every file was restored.", "E keys.ts:5:12"}, []string{"second attempt"}, true},
-		{"the tests fail with no candidates: restored", nil, true, []proof{ok}, []string{"failed"}, 1, orig,
-			[]string{"Nothing was kept: the tests of . failed (build #7), so every file was restored.", "F TestLoad", "check=false"}, nil, true},
 		{"cancelled: not tried again", cands, false, []proof{cancelled}, nil, 1, orig,
 			[]string{"was cancelled before it finished, so every file was restored; nothing says the edits are wrong, so ask again."}, []string{"second attempt"}, true},
 	} {
@@ -107,7 +141,7 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 			if err := os.WriteFile(fn, []byte(orig), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			jobs := &scriptedJobs{statuses: c.tests}
+			jobs := &scriptedJobs{script: c.tests}
 			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
 			var takes [][]Candidate
 			tr := trial{r: tools.RefactorRequest{Address: "Col.read", To: "value", Check: c.check}, root: root,
@@ -128,7 +162,11 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 			case err != nil:
 				t.Fatal(err)
 			default:
-				text = out.render([]string{"Renamed Col.read to value: 1 edit in 1 file."}, slices.DeleteFunc(slices.Clone(c.cands), func(Candidate) bool { return len(out.taken) > 0 }), time.Now(), "Not done: c1 is left.")
+				left := c.cands
+				if len(out.taken) > 0 {
+					left = nil
+				}
+				text = out.render([]string{"Renamed Col.read to value: 1 edit in 1 file."}, left, time.Now(), "Not done: c1 is left.")
 			}
 			if (r != nil) != c.refusing {
 				t.Errorf("refused %v, want %v:\n%s", r != nil, c.refusing, text)

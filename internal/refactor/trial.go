@@ -12,14 +12,19 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 )
 
-// A rename is kept only when it proves, whatever it renames. The proof is the compiler's for a
-// symbol (the check build passes and its references are the planned ones) and the graph's for an
-// anchor, which no compiler reads (the extractors read the new name at every planned site), and,
-// when check is set, the edited members' tests passing. When the planned edits do not prove and
-// uses matched by name only remain (the candidates), the rename tries once more with every
-// candidate edited too and keeps that if it proves, its answer naming each site it took by name.
-// When neither proves, every file is restored and the answer says why each failed. A run that was
-// cancelled judged nothing: it is not tried again.
+// A rename is kept when it proves, whatever it renames, and restored when it does not. The proof
+// is the compiler's for a symbol (the check build passes and its references are the planned ones)
+// and the graph's for an anchor, which no compiler reads (the extractors read the new name at every
+// planned site). When the planned edits do not prove and uses matched by name only remain (the
+// candidates), the rename tries once more with every candidate edited too, and keeps that if it
+// proves, naming each site it took by name; when neither proves every file is restored and the
+// answer says why each failed.
+//
+// The edited members' tests (check) are not part of the proof: a test may be red for a reason the
+// rename did not cause. They choose between the two attempts. When the planned edits prove but
+// tests fail and candidates remain, the rename tries them: it keeps the attempt with them when its
+// tests pass, or fail fewer of the same; else it keeps the planned edits, with their verdict, and
+// says the candidates did not help. A cancelled run judged nothing: no second attempt follows it.
 
 // proof is what a prover found after the edits were written.
 type proof struct {
@@ -36,8 +41,6 @@ type failure struct {
 	// cancelled: the run was cancelled before it judged anything; the answer says to ask again,
 	// and no second attempt is made.
 	cancelled bool
-	// tests: the edited members' tests failed (what proves before them held).
-	tests bool
 }
 
 // buildFailure is the failure of a check build that did not pass after what ("the edits").
@@ -62,14 +65,10 @@ func (f failure) after() string {
 }
 
 func (f failure) trailer() string {
-	var b strings.Builder
-	if f.detail != "" {
-		b.WriteString("\n" + f.detail)
+	if f.detail == "" {
+		return ""
 	}
-	if f.tests {
-		b.WriteString("\nIf these tests failed before the rename, rename again with check=false: the rename is then proven without them.")
-	}
-	return b.String()
+	return "\n" + f.detail
 }
 
 // trial is a rename ready to write: its planned edits and moves, the candidates it may take,
@@ -86,98 +85,217 @@ type trial struct {
 	prove func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error)
 }
 
-// outcome is a kept rename.
-type outcome struct {
-	taken   []Candidate // the candidates its edits include, when the planned edits alone did not prove
-	first   failure     // why the planned edits alone did not prove, when taken
-	checked string
-	tests   string // the tests' sentence (with its leading space or newline), "" without check
+// tested is what the edited members' tests said of an attempt.
+type tested struct {
+	ran     bool      // a test job ran to a verdict (passed or failed)
+	passed  bool      // it passed
+	run     tools.Run // its record
+	label   string    // the members, for the answer
+	failed  []string  // the failed tests (or members) by name, when the journal names them
+	nFailed int       // how many tests failed, when it counts them
+	note    string    // the sentence when no verdict came (did not run, cancelled)
 }
 
-// attempt writes t's planned edits and proves them; when that fails and candidates remain, it
-// writes them with every candidate and proves that. It returns the kept rename, or the refusal
-// that says why nothing was kept.
+// written is one attempt on disk: its undo record, its proof and its tests.
+type written struct {
+	u     *undoRec
+	edits map[string][]Edit
+	taken []Candidate
+	proof proof
+	tests tested
+}
+
+// outcome is a kept rename.
+type outcome struct {
+	taken   []Candidate // the candidates its edits include, when the planned edits alone fell short
+	first   string      // why the planned edits alone fell short, when taken
+	checked string
+	tests   string // the tests' sentence or verdict (with its leading space or newline), "" without check
+	dropped string // the candidates tried and not kept, and why ("" when none were)
+}
+
+// attempt writes t's planned edits and proves them; when they do not prove, or their tests fail,
+// and candidates remain, it tries them too. It returns the kept rename, or the refusal that says
+// why nothing was kept.
 func (e *Engine) attempt(ctx context.Context, t trial) (outcome, error) {
-	out, f, err := e.try(ctx, t, nil)
-	if err != nil || f == nil {
-		return out, err
-	}
-	if f.cancelled || len(t.cands) == 0 {
-		return outcome{}, f.refusal()
-	}
-	e.log.Info("refactor: the planned edits did not prove, trying with the candidates", "address", t.r.Address, "candidates", len(t.cands), "why", f.why)
-	out, f2, err := e.try(ctx, t, t.cands)
+	a1, err := e.write(ctx, t, nil)
 	if err != nil {
 		return outcome{}, err
 	}
-	if f2 == nil {
-		out.first = *f
-		return out, nil
+	if !a1.proof.ok {
+		f := a1.proof.fail
+		if f.cancelled || len(t.cands) == 0 {
+			return outcome{}, f.refusal()
+		}
+		e.log.Info("refactor: the planned edits did not prove, trying with the candidates", "address", t.r.Address, "candidates", len(t.cands), "why", f.why)
+		a2, err := e.write(ctx, t, t.cands)
+		if err != nil {
+			return outcome{}, err
+		}
+		if a2.proof.ok {
+			a2.u.forget()
+			return e.kept(ctx, t, a2, f.why, ""), nil
+		}
+		f2 := a2.proof.fail
+		if f2.cancelled {
+			return outcome{}, f2.refusal()
+		}
+		lines := candidateLines(t.cands)
+		lines[0] = fmt.Sprintf("Matched by name only, edited in the second attempt and restored (%d):", len(t.cands))
+		return outcome{}, refuse("Nothing was kept: %s; edited with the %d use%s matched by name only too, %s; so every file was restored.%s\n%s",
+			f.why, len(t.cands), plural(len(t.cands)), f2.why, f2.trailer(), strings.Join(lines, "\n"))
 	}
-	if f2.cancelled {
-		return outcome{}, f2.refusal()
+	if !a1.tests.ran || a1.tests.passed || len(t.cands) == 0 {
+		a1.u.forget()
+		return e.kept(ctx, t, a1, "", ""), nil
 	}
-	lines := candidateLines(t.cands)
-	lines[0] = fmt.Sprintf("Matched by name only, edited in the second attempt and restored (%d):", len(t.cands))
-	return outcome{}, refuse("Nothing was kept: %s; edited with the %d use%s matched by name only too, %s; so every file was restored.%s\n%s",
-		f.why, len(t.cands), plural(len(t.cands)), f2.why, f2.trailer(), strings.Join(lines, "\n"))
+	// Proven, its tests red: the candidates may be what the tests need.
+	e.log.Info("refactor: the tests failed after the planned edits, trying with the candidates", "address", t.r.Address, "candidates", len(t.cands))
+	failed1 := fmt.Sprintf("the tests of %s failed (build #%d)", a1.tests.label, a1.tests.run.BuildNumber)
+	if err := a1.u.undo(); err != nil {
+		return outcome{}, fmt.Errorf("refactor: undoing the planned edits to try the candidates: %w", err)
+	}
+	a2, err := e.write(ctx, t, t.cands)
+	if err != nil {
+		return outcome{}, err
+	}
+	n := fmt.Sprintf("%d use%s matched by name only", len(t.cands), plural(len(t.cands)))
+	var dropped string
+	switch {
+	case !a2.proof.ok:
+		dropped = fmt.Sprintf("Edited with the %s too, %s; so they were not kept.", n, a2.proof.fail.why)
+	case a2.tests.ran && (a2.tests.passed || fewer(a2.tests, a1.tests)):
+		a2.u.forget()
+		return e.kept(ctx, t, a2, failed1, ""), nil
+	default:
+		if a2.tests.ran {
+			dropped = fmt.Sprintf("Edited with the %s too, the tests failed as they did without them (build #%d); so they were not kept.", n, a2.tests.run.BuildNumber)
+		} else {
+			dropped = fmt.Sprintf("Edited with the %s too, the tests did not give a verdict (%s); so they were not kept.", n, strings.TrimSuffix(strings.TrimSpace(a2.tests.note), "."))
+		}
+		if err := a2.u.undo(); err != nil {
+			return outcome{}, fmt.Errorf("refactor: undoing the candidates, which did not help: %w", err)
+		}
+	}
+	// Back to the planned edits, proven before: written again as they were.
+	u, err := apply(t.root, e.stateDir(t.root), a1.edits, t.moves)
+	if err != nil {
+		return outcome{}, fmt.Errorf("refactor: writing the planned edits again after the candidates did not help: %w", err)
+	}
+	e.keep(u)
+	u.forget()
+	return e.kept(ctx, t, a1, "", dropped), nil
 }
 
-// try writes t's edits with taken, proves them and, with check, runs the edited members' tests.
-// Unless all of that holds, every file is restored and the failure says why.
-func (e *Engine) try(ctx context.Context, t trial, taken []Candidate) (outcome, *failure, error) {
+// fewer reports whether b's tests failed fewer than a's, and none that a's did not: the
+// candidates fixed some and broke none. By name when the journal names them, else by count.
+func fewer(b, a tested) bool {
+	if len(a.failed) > 0 && len(b.failed) > 0 {
+		for _, f := range b.failed {
+			if !slices.Contains(a.failed, f) {
+				return false
+			}
+		}
+		return len(b.failed) < len(a.failed)
+	}
+	return b.nFailed > 0 && a.nFailed > 0 && b.nFailed < a.nFailed
+}
+
+// write writes t's edits with taken, proves them and, when proven and asked, runs the edited
+// members' tests. Unless proven, every file is restored before it returns.
+func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written, error) {
 	edits := withTaken(t.edits, taken)
 	u, err := apply(t.root, e.stateDir(t.root), edits, t.moves)
 	if err != nil {
-		return outcome{}, nil, err
+		return written{}, err
 	}
 	e.keep(u)
-	pr, err := t.prove(ctx, edits, taken)
-	var tests string
-	if err == nil && pr.ok && t.r.Check {
-		tests, pr.fail, err = e.testEdited(ctx, t, touchedPaths(edits, t.moves))
-		pr.ok = pr.fail.why == ""
+	w := written{u: u, edits: edits, taken: taken}
+	w.proof, err = t.prove(ctx, edits, taken)
+	if err == nil && w.proof.ok && t.r.Check {
+		w.tests, err = e.testEdited(ctx, t, touchedPaths(edits, t.moves))
 	}
 	if err != nil {
 		if uerr := u.undo(); uerr != nil {
-			return outcome{}, nil, fmt.Errorf("refactor: %w, and undoing the rename failed: %w", err, uerr)
+			return written{}, fmt.Errorf("refactor: %w, and undoing the rename failed: %w", err, uerr)
 		}
-		return outcome{}, nil, err
+		return written{}, err
 	}
-	if !pr.ok {
+	if !w.proof.ok {
 		if uerr := u.undo(); uerr != nil {
-			return outcome{}, nil, fmt.Errorf("refactor: %s, and undoing it failed: %w", pr.fail.why, uerr)
+			return written{}, fmt.Errorf("refactor: %s, and undoing it failed: %w", w.proof.fail.why, uerr)
 		}
-		if pr.fail.run != nil {
-			pr.fail.detail = e.failText(ctx, *pr.fail.run)
+		if w.proof.fail.run != nil {
+			w.proof.fail.detail = e.verdictIn(ctx, *w.proof.fail.run)
 		}
-		return outcome{}, &pr.fail, nil
 	}
-	u.forget()
-	return outcome{taken: taken, checked: pr.checked, tests: tests}, nil, nil
+	return w, nil
 }
 
-// testEdited runs the tests of the members whose files the rename edited: the sentence that says
-// they passed or did not run, or the failure when they failed.
-func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (string, failure, error) {
+// kept is the outcome of the attempt w left on disk: first is why the planned edits alone fell
+// short when w took candidates, dropped the candidates tried and not kept. Its tests' verdict is
+// read now, from the files as kept.
+func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
+	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped}
+	ts := w.tests
+	switch {
+	case !t.r.Check:
+	case ts.note != "":
+		out.tests = ts.note
+	case ts.passed && ts.run.Tests != nil && ts.run.Tests.Total > 0:
+		out.tests = fmt.Sprintf(" Tests of %s: %d passed (build #%d).", ts.label, ts.run.Tests.Passed, ts.run.BuildNumber)
+	case ts.passed:
+		out.tests = fmt.Sprintf(" No tests of %s ran (build #%d).", ts.label, ts.run.BuildNumber)
+	default:
+		out.tests = fmt.Sprintf("\nThe tests of %s failed (the rename is kept: its proof holds, and a test may fail for a reason the rename did not cause):\n%s",
+			ts.label, e.verdictIn(ctx, ts.run))
+	}
+	return out
+}
+
+// testEdited runs the tests of the members whose files the rename edited.
+func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tested, error) {
 	ms := members(t.members, touched)
+	label := strings.Join(ms, ", ")
+	if label == "" || label == "." {
+		label = "the workspace"
+	}
 	test, err := e.job(ctx, tools.JobSpec{Kind: "test", Dir: t.r.Dir, Members: ms, Session: t.r.Session, Goal: t.r.Goal})
 	switch {
 	case err != nil:
 		if ctx.Err() != nil {
-			return "", failure{}, err
+			return tested{}, err
 		}
-		return fmt.Sprintf(" The tests of %s did not run: %v.", strings.Join(ms, ", "), err), failure{}, nil
-	case test.Success():
-		n := 0
-		if test.Tests != nil {
-			n = test.Tests.Passed
-		}
-		return fmt.Sprintf(" Tests of %s: %d passed (build #%d).", strings.Join(ms, ", "), n, test.BuildNumber), failure{}, nil
+		return tested{label: label, note: fmt.Sprintf(" The tests of %s did not run: %v.", label, err)}, nil
 	case test.Cancelled():
-		return "", failure{why: fmt.Sprintf("the tests of %s were cancelled before they finished", strings.Join(ms, ", ")), run: &test, cancelled: true}, nil
+		return tested{label: label, run: test, note: fmt.Sprintf(" The tests of %s were cancelled before they finished (build #%d).", label, test.BuildNumber)}, nil
 	}
-	return "", failure{why: fmt.Sprintf("the tests of %s failed (build #%d)", strings.Join(ms, ", "), test.BuildNumber), run: &test, tests: true}, nil
+	ts := tested{ran: true, passed: test.Success(), run: test, label: label}
+	if !ts.passed {
+		if test.Tests != nil {
+			ts.nFailed = test.Tests.Failed
+		}
+		if ft, ok := e.cfg.Journal.(failedTests); ok {
+			ts.failed, _ = ft.FailedTests(ctx, test)
+		}
+	}
+	return ts, nil
+}
+
+// failedTests is a journal that names a failed run's failed tests (or, where no test failed,
+// its failed members), as a rerun of only them takes them.
+type failedTests interface {
+	FailedTests(ctx context.Context, r tools.Run) ([]string, error)
+}
+
+// verdictIn is a run's verdict inside a rename's answer: its next step names the build or the
+// tests to run again, never "the same call", which there would read as the rename.
+func (e *Engine) verdictIn(ctx context.Context, run tools.Run) string {
+	again := "build again"
+	if run.Kind == "test" {
+		again = "run the tests again"
+	}
+	return strings.ReplaceAll(e.failText(ctx, run), "run the same call again", again)
 }
 
 // withTaken is edits with the candidates taken edited too, each file's sorted.
@@ -199,18 +317,18 @@ func withTaken(edits map[string][]Edit, taken []Candidate) map[string][]Edit {
 }
 
 // takenLines say which sites a kept rename took by name only, and why: the planned edits alone
-// did not prove.
+// fell short.
 func (o outcome) takenLines() []string {
 	if len(o.taken) == 0 {
 		return nil
 	}
 	lines := candidateLines(o.taken)
-	lines[0] = fmt.Sprintf("Edited by name only (%d), as without them %s:", len(o.taken), o.first.why)
+	lines[0] = fmt.Sprintf("Edited by name only (%d), as without them %s:", len(o.taken), o.first)
 	return lines
 }
 
 // render is a kept rename's answer: the body lines, the sites taken by name, what proved it, the
-// tests, and, when candidates are left to apply, notDone.
+// tests, the candidates tried and dropped, and, when candidates are left to apply, notDone.
 func (o outcome) render(body []string, left []Candidate, start time.Time, notDone string) string {
 	var b strings.Builder
 	for _, l := range body {
@@ -220,6 +338,9 @@ func (o outcome) render(body []string, left []Candidate, start time.Time, notDon
 		b.WriteString(l + "\n")
 	}
 	fmt.Fprintf(&b, "Checked by JumpKick: %s (%s).%s", o.checked, since(start), o.tests)
+	if o.dropped != "" {
+		b.WriteString("\n" + o.dropped)
+	}
 	if len(left) > 0 {
 		b.WriteString("\n" + notDone)
 	}
