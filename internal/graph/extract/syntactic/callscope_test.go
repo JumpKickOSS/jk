@@ -1,0 +1,112 @@
+package syntactic
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// What a call sees inside the functions around it: their parameters and receiver, the variables
+// declared before it in its blocks (Go: before it everywhere; TypeScript: before it in its own
+// function, anywhere outside), the function it is in, and whether a literal inside that holds it.
+func TestCallScope(t *testing.T) {
+	tests := []struct {
+		name, path, src string
+		use             [2]any   // the called name and its occurrence
+		scope           []string // "name:type", outermost first
+		encl            string   // the word the enclosing declaration's name is ("" for none)
+		inLit           bool
+	}{
+		{name: "go method: receiver, parameters, results, variables before the call", path: "a.go",
+			src:   "package p\n\nfunc (s *S) Run(c context.Context, n int) (err error) {\n\tx := 1\n\tvar y Y\n\tf(x)\n\tz := 2\n\t_ = z\n}\n",
+			use:   [2]any{"f", 0},
+			scope: []string{"s:*S", "c:context.Context", "n:int", "err:error", "x:", "y:Y"}, encl: "Run"},
+		{name: "go: a range's variables and an if's init are seen inside them only", path: "a.go",
+			src:   "package p\n\nfunc F(xs []int) {\n\tfor i, v := range xs {\n\t\tif ok := v > 0; ok {\n\t\t\tg(i)\n\t\t}\n\t}\n}\n",
+			use:   [2]any{"g", 0},
+			scope: []string{"xs:[]int", "i:", "v:", "ok:"}, encl: "F"},
+		{name: "go: a goroutine's literal sees the function's names and says so", path: "a.go",
+			src:   "package p\n\nfunc F(ctx context.Context) {\n\tgo func(n int) { h(n) }(1)\n}\n",
+			use:   [2]any{"h", 0},
+			scope: []string{"ctx:context.Context", "n:int"}, encl: "F", inLit: true},
+		{name: "go: a package-level literal has no enclosing declaration", path: "a.go",
+			src:   "package p\n\nvar f = func(a int) { g(a) }\n",
+			use:   [2]any{"g", 0},
+			scope: []string{"a:int"}},
+		{name: "ts: parameters with their types, a const before, a function declared after, imports", path: "a.ts",
+			src:   "import { A, B as C } from './m'\nimport * as ns from './n'\nexport function run(ctx: Ctx, n = 1) {\n  const x: number = 2\n  go(x)\n  let later = 3\n  function helper() {}\n}\n",
+			use:   [2]any{"go", 0},
+			scope: []string{"A:", "C:", "ns:", "run:", "ctx:Ctx", "n:", "x:number", "helper:"}, encl: "run"},
+		{name: "ts: an arrow function bound to a variable is its name; a callback inside is a literal", path: "a.ts",
+			src:   "const handler = (req: Req) => {\n  items.forEach((it) => { send(it) })\n}\n",
+			use:   [2]any{"send", 0},
+			scope: []string{"handler:", "req:Req", "it:"}, encl: "handler", inLit: true},
+		{name: "ts: a method", path: "a.ts",
+			src:   "class S {\n  find(step: Step) {\n    const { a, b: c } = step\n    this.go(a)\n  }\n}\n",
+			use:   [2]any{"go", 0},
+			scope: []string{"S:", "step:Step", "a:", "c:"}, encl: "find"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, cs, err := SignatureSyntax(tc.path, []byte(tc.src), nil, []int{at(tc.src, tc.use[0].(string), tc.use[1].(int))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := cs[0]
+			if c.Kind != UseCall || !c.Scoped {
+				t.Fatalf("not a scoped call: %+v", c)
+			}
+			var got []string
+			for _, l := range c.Scope {
+				got = append(got, l.Name+":"+l.Type)
+			}
+			if !slices.Equal(got, tc.scope) {
+				t.Errorf("scope %q, want %q", got, tc.scope)
+			}
+			wantEncl := -1
+			if tc.encl != "" {
+				wantEncl = at(tc.src, tc.encl, 0)
+			}
+			if c.Encl != wantEncl || c.InLiteral != tc.inLit {
+				t.Errorf("encl %d in literal %v, want %d %v", c.Encl, c.InLiteral, wantEncl, tc.inLit)
+			}
+		})
+	}
+}
+
+func TestTopNamesAndFuncBody(t *testing.T) {
+	goSrc := "package p\n\nimport \"context\"\n\nvar V, W = 1, 2\n\nconst K = 3\n\ntype T struct{}\n\nfunc F() { x := context.TODO(); go func() { _ = context.TODO() }(); _ = x }\n\nfunc (T) M() {}\n"
+	got := TopNames("a.go", []byte(goSrc))
+	for _, n := range []string{"V", "W", "K", "T", "F"} {
+		if !got[n] {
+			t.Errorf("go top names lack %s: %v", n, got)
+		}
+	}
+	if got["M"] || got["context"] || got["x"] {
+		t.Errorf("go top names: %v", got)
+	}
+	tsSrc := "import { A } from './a'\nexport const x = 1\nfunction f() { const y = 2 }\nclass C {}\n"
+	got = TopNames("a.ts", []byte(tsSrc))
+	for _, n := range []string{"A", "x", "f", "C"} {
+		if !got[n] {
+			t.Errorf("ts top names lack %s: %v", n, got)
+		}
+	}
+	if got["y"] {
+		t.Errorf("ts top names: %v", got)
+	}
+	body, lits, ok := FuncBody("a.go", []byte(goSrc), at(goSrc, "F", 0))
+	text := goSrc[body.Start:body.End]
+	if !ok || !strings.HasPrefix(text, "{ x := context.TODO()") || !strings.HasSuffix(text, "}") || len(lits) != 1 ||
+		!strings.HasPrefix(goSrc[lits[0].Start:lits[0].End], "func() { _ = context.TODO() }") {
+		t.Errorf("FuncBody = %q, %v, %v", text, lits, ok)
+	}
+	if _, _, ok := FuncBody("a.go", []byte(goSrc), at(goSrc, "V", 0)); ok {
+		t.Errorf("a variable has a body")
+	}
+	tsF := "function f(a) {\n  g(() => a)\n  return a\n}\n"
+	body, lits, ok = FuncBody("a.ts", []byte(tsF), at(tsF, "f", 0))
+	if !ok || !strings.HasPrefix(tsF[body.Start:body.End], "{\n  g(") || len(lits) != 1 || tsF[lits[0].Start:lits[0].End] != "() => a" {
+		t.Errorf("ts FuncBody = %q, %v, %v", tsF[body.Start:body.End], lits, ok)
+	}
+}

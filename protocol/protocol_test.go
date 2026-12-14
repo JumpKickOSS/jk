@@ -412,7 +412,7 @@ func init() {
 	}
 	register(sPack, (*DescribeParams)(nil), "DescribeParams", (*Descriptor)(nil), "Descriptor", (*VerbAlias)(nil), "VerbAlias", (*PackCache)(nil), "PackCache",
 		(*ManifestUse)(nil), "ManifestUse", (*NativeFile)(nil), "NativeFile", (*ToolchainKindDecl)(nil), "ToolchainKindDecl",
-		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*RefactorFileMoves)(nil), "RefactorFileMoves", (*RefactorFileName)(nil), "RefactorFileName", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
+		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*RefactorFileMoves)(nil), "RefactorFileMoves", (*RefactorFileName)(nil), "RefactorFileName", (*RefactorPlaceholder)(nil), "RefactorPlaceholder", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
 		(*PackShutdownParams)(nil), "ShutdownParams", (*PackShutdownResult)(nil), "ShutdownResult",
 		(*ToolchainLevel)(nil), "ToolchainLevel", (*ToolchainVendors)(nil), "ToolchainVendors",
 		(*ToolchainDiscovery)(nil), "ToolchainDiscovery", (*PathProbe)(nil), "PathProbe",

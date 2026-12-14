@@ -97,6 +97,7 @@ type tested struct {
 	failed  []string  // the failed tests (or members) by name, when the journal names them
 	nFailed int       // how many tests failed, when it counts them
 	note    string    // the sentence when no verdict came (did not run, cancelled)
+	cut     bool      // they ran past the deadline and were cancelled
 }
 
 // written is one attempt on disk: its undo record, its proof and its tests.
@@ -115,6 +116,8 @@ type outcome struct {
 	checked string
 	tests   string // the tests' sentence or verdict (with its leading space or newline), "" without check
 	dropped string // the candidates tried and not kept, and why ("" when none were)
+	// testsCut: the tests ran past the deadline and were cancelled; the answer says how to run them.
+	testsCut bool
 }
 
 // attempt writes t's planned edits and proves them; when they do not prove, or their tests fail,
@@ -239,7 +242,7 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 // short when w took candidates, dropped the candidates tried and not kept. Its tests' verdict is
 // read now, from the files as kept.
 func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
-	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped}
+	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped, testsCut: w.tests.cut}
 	ts := w.tests
 	switch {
 	case !t.r.Check || w.proof.untested:
@@ -256,14 +259,54 @@ func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped st
 	return out
 }
 
-// testEdited runs the tests of the members whose files the rename edited.
+// DefaultTestDeadline is how long a refactoring's tests may run inside its call: past it they are
+// cancelled, and the answer says what was proven (the compile) and how to run them.
+const DefaultTestDeadline = 90 * time.Second
+
+// testDeadline is the engine's deadline for a refactoring's tests.
+func (e *Engine) testDeadline() time.Duration {
+	if e.cfg.TestDeadline > 0 {
+		return e.cfg.TestDeadline
+	}
+	return DefaultTestDeadline
+}
+
+// testEdited runs the tests of the members whose files the rename edited, for at most the test
+// deadline: past it the run is cancelled and its answer says so, with the call that runs them.
 func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tested, error) {
 	ms := members(t.members, touched)
 	label := strings.Join(ms, ", ")
 	if label == "" || label == "." {
 		label = "the workspace"
 	}
-	test, err := e.job(ctx, tools.JobSpec{Kind: "test", Dir: t.r.Dir, Members: ms, Session: t.r.Session, Goal: t.r.Goal, Env: t.r.Env})
+	spec := tools.JobSpec{Kind: "test", Dir: t.r.Dir, Members: ms, Session: t.r.Session, Goal: t.r.Goal, Env: t.r.Env}
+	id, err := e.cfg.Jobs.Submit(ctx, spec)
+	var test tools.Run
+	if err == nil {
+		deadline := e.testDeadline()
+		wctx, cancel := context.WithTimeout(ctx, deadline)
+		err = e.cfg.Jobs.Wait(wctx, id)
+		cancel()
+		if err != nil && ctx.Err() == nil && wctx.Err() != nil {
+			// Past the deadline: cancel the run and wait for its record.
+			if _, cerr := e.cfg.Jobs.Cancel(ctx, id); cerr != nil {
+				return tested{}, cerr
+			}
+			if err := e.cfg.Jobs.Wait(ctx, id); err != nil {
+				return tested{}, err
+			}
+			run, _, _ := e.cfg.Journal.FindJob(ctx, id)
+			return tested{label: label, run: run, cut: true, note: fmt.Sprintf(" The tests of %s ran past %s and were cancelled (build #%d): they prove nothing either way. To run them: build().",
+				label, deadline.Round(time.Second), run.BuildNumber)}, nil
+		}
+		if err == nil {
+			var ok bool
+			test, ok, err = e.cfg.Journal.FindJob(ctx, id)
+			if err == nil && !ok {
+				err = fmt.Errorf("refactor: job %d has no record", id)
+			}
+		}
+	}
 	switch {
 	case err != nil:
 		if ctx.Err() != nil {

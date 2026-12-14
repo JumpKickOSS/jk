@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/protocol"
 )
 
 const (
@@ -187,7 +188,8 @@ new Plain().join(", ", "a", "b")
 		{name: "the bench's mistake: a destructured parameter called by a name it does not have", address: "Utils.build", params: []string{"driver", "alias"},
 			refused: "driver is a new parameter; say what every call passes for it: \"driver <- <expression>\". Parameter 1 `{ max }: Driver` has no name; to keep it, give 1. If you meant one Utils.build declares, keep it by its name or position.\nUtils.build declares (keep one by its name or position):\n  1  { max }: Driver  (no name: give 1 or { max })"},
 		{name: "the bench's second mistake: the new parameter passed as its own argument", address: "Utils.build", params: []string{"driver: Driver <- driver", "alias"},
-			refused: "the argument \"driver\" reads driver, the new parameter itself, which 1 file whose calls would pass it cannot see (src/use.ts). Each call evaluates the argument where it is: name old parameters, or what every call can see. Parameter 1 `{ max }: Driver` has no name; to keep it, give 1."},
+			refused: "Nothing was edited: 4 calls see nothing to pass for driver: the argument \"driver\" reads driver, which they do not see, and no other value of type Driver is in scope there: src/use.ts:2,3,9. Parameter 1 `{ max }: Driver` has no name; to keep it, give 1.\n" +
+				`Say what they pass after "else", as the last alternative: signature(address="Utils.build", params=["driver: Driver <- driver else <expression they see>", "alias"])`},
 		{name: "an argument naming what the calls see", address: "Utils.build", params: []string{"1", "n: number <- x.length", "opts", "alias"},
 			lib: strings.Replace(sigLib, "    opts: { j?: string } | undefined,\n", "    n: number,\n    opts: { j?: string } | undefined,\n", 1),
 			use: `import { Utils, Plain } from "./lib"
@@ -273,7 +275,9 @@ func TestSignatureProof(t *testing.T) {
 func TestSignatureNeedsTheLanguage(t *testing.T) {
 	tr, g := sigTree(t)
 	for _, reads := range []bool{false, true} {
-		_, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, func(string) bool { return reads })
+		_, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, func(string) *protocol.RefactorRules {
+			return &protocol.RefactorRules{Signatures: reads}
+		})
 		if refused := err != nil && strings.Contains(err.Error(), "does not change the parameters"); refused == reads {
 			t.Errorf("reads %v: %v", reads, err)
 		}
@@ -488,7 +492,8 @@ func TestPlanSignatureGo(t *testing.T) {
 			refused: "Service.Append declares (keep one by its name or position):\n  1  context.Context  (no name here: give 1 or ctx, its name in the other declarations)\n  2  *model.Step  (no name here: give 2 or step, its name in the other declarations)"},
 		{name: "an argument naming a package no file imports",
 			address: "Service.Append", params: []string{"ctx", "step", "n int <- nowhere.N"},
-			refused: `the argument "nowhere.N" reads nowhere, which 1 file whose calls would pass it cannot see (use/use.go).`},
+			refused: "Nothing was edited: 1 call sees nothing to pass for n: the argument \"nowhere.N\" reads nowhere, which it does not see, and no other value of type int is in scope there: use/use.go:11 (in use.Run).\n" +
+				`Say what they pass after "else", as the last alternative: signature(address="Service.Append", params=["ctx", "step", "n int <- nowhere.N else <expression they see>"])`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -124,21 +124,38 @@ func (o *sigParams) declared() string {
 
 // parseSigItems reads params against the old list: each item an old parameter kept (its name,
 // its position from 1, or a destructured one's pattern), a declaration of one under an old
-// parameter's name or pattern (its calls pass what they passed), or a declaration with the
-// argument every call passes after " <- ".
-func parseSigItems(params []string, o *sigParams) ([]sigItem, error) {
+// parameter's name or pattern (its calls pass what they passed), a declaration with what calls
+// pass after " <- " (alternatives separated by " else "), or "..." for every old parameter the
+// list does not name otherwise, in order. A new parameter declared with no argument passes, at
+// each call, the caller's own value of its type, where fallback (the pack's value for a caller
+// without one) gives one for the type; else it is refused with the call to ask instead.
+func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamDecl) string) ([]sigItem, error) {
 	if len(params) == 1 && strings.TrimSpace(params[0]) == "" {
 		params = nil
 	}
 	used := map[int]string{}
 	var items []sigItem
+	rest := -1
 	for _, s := range params {
+		if strings.TrimSpace(s) == sigRest {
+			if rest >= 0 {
+				return nil, refuse("Nothing was edited: %q appears twice in params; it stands for every old parameter not named otherwise.", sigRest)
+			}
+			rest = len(items)
+			continue
+		}
 		it := sigItem{spec: s, from: -1}
 		decl, arg, has := strings.Cut(s, sigSpecSep)
 		decl = strings.TrimSpace(decl)
 		it.arg, it.hasArg = strings.TrimSpace(arg), has
 		if has && it.arg == "" {
 			return nil, refuse("Nothing was edited: %q gives no argument after %q.", s, strings.TrimSpace(sigSpecSep))
+		}
+		if has {
+			it.alts = splitAlts(it.arg)
+			if slices.Contains(it.alts, "") {
+				return nil, refuse("Nothing was edited: %q has an empty alternative around %q.", s, strings.TrimSpace(sigElse))
+			}
 		}
 		if _, err := strconv.Atoi(decl); err == nil {
 			if it.from = o.index(decl); it.from < 0 {
@@ -168,8 +185,19 @@ func parseSigItems(params []string, o *sigParams) ([]sigItem, error) {
 				if name == "" {
 					name = d.Pattern
 				}
-				return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.%s If you meant one %s declares, keep it by its name or position.\n%s",
-					name, decl+sigSpecSep+"<expression>", o.guessLine(name), o.address, o.declared())
+				if fb := fallback(d); fb != "" && d.Name != "" {
+					// Each call passes its caller's own value of the type, else the fallback.
+					it.own, it.hasArg, it.arg, it.alts = true, true, d.Name, []string{d.Name}
+				} else {
+					fixed := slices.Clone(params)
+					for i, x := range fixed {
+						if x == s {
+							fixed[i] = decl + sigSpecSep + "<expression>"
+						}
+					}
+					return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.%s If you meant one %s declares, keep it by its name or position.\n%s\nTry: %s",
+						name, decl+sigSpecSep+"<expression>", o.guessLine(name), o.address, o.declared(), sigCall(o.address, fixed))
+				}
 			}
 		}
 		if it.from >= 0 {
@@ -182,6 +210,15 @@ func parseSigItems(params []string, o *sigParams) ([]sigItem, error) {
 			}
 		}
 		items = append(items, it)
+	}
+	if rest >= 0 {
+		var fill []sigItem
+		for i := range o.items {
+			if _, ok := used[i]; !ok {
+				fill = append(fill, sigItem{spec: strconv.Itoa(i + 1), from: i, variadic: o.items[i].Variadic})
+			}
+		}
+		items = slices.Insert(items, rest, fill...)
 	}
 	return items, nil
 }
@@ -248,10 +285,12 @@ type sigScope struct {
 	scanned bool
 	// lang is a file of the language edited, for its standard library.
 	lang string
+	// tops is, by file (or by directory where its files share a scope), the top-level names.
+	tops map[string]map[string]bool
 }
 
 func newSigScope(root string) *sigScope {
-	return &sigScope{root: root, names: map[string]map[string]bool{}, dirs: map[string]map[string]bool{}, imports: map[string][]string{}}
+	return &sigScope{root: root, names: map[string]map[string]bool{}, dirs: map[string]map[string]bool{}, imports: map[string][]string{}, tops: map[string]map[string]bool{}}
 }
 
 func (sc *sigScope) fileNames(p string, src []byte) map[string]bool {
@@ -314,16 +353,24 @@ func (sc *sigScope) learn(p string, src []byte) {
 }
 
 // resolve is the package paths name is imported as: those the files learnt give, else those the
-// workspace's files give, else the standard library's of that name.
+// workspace's files give, else the standard library's of that name. Where several are, the
+// standard library's one is it, as goimports takes it.
 func (sc *sigScope) resolve(name string) []string {
-	if ps := sc.imports[name]; len(ps) > 0 {
-		return ps
+	ps := sc.imports[name]
+	if len(ps) == 0 {
+		sc.scan()
+		ps = sc.imports[name]
 	}
-	sc.scan()
-	if ps := sc.imports[name]; len(ps) > 0 {
-		return ps
+	if len(ps) == 0 {
+		return syntactic.StdPackages(sc.lang, name)
 	}
-	return syntactic.StdPackages(sc.lang, name)
+	if len(ps) > 1 {
+		std := syntactic.StdPackages(sc.lang, name)
+		if in := slices.DeleteFunc(slices.Clone(ps), func(p string) bool { return !slices.Contains(std, p) }); len(in) == 1 {
+			return in
+		}
+	}
+	return ps
 }
 
 // scan learns every source file's imports in the workspace (once).
@@ -369,52 +416,6 @@ func (sc *sigScope) scan() {
 			sc.imports[k] = ps
 		}
 	}
-}
-
-// checkArgs refuses, before any edit, an argument that names what a call it would be written
-// into cannot see (the new parameter itself, a name the function's body has): each call file
-// that lacks it is named.
-func (p *sigPlan) checkArgs(o *sigParams, sc *sigScope, callFiles map[string][]byte) error {
-	olds := map[string]bool{}
-	for _, n := range o.names {
-		if n != "" {
-			olds[n] = true
-		}
-	}
-	news := map[string]bool{}
-	for _, it := range p.items {
-		if it.from < 0 && it.d.Name != "" {
-			news[it.d.Name] = true
-		}
-	}
-	paths := make([]string, 0, len(callFiles))
-	for f := range callFiles {
-		paths = append(paths, f)
-	}
-	slices.Sort(paths)
-	for _, it := range p.items {
-		if !it.hasArg {
-			continue
-		}
-		for _, n := range freeNames(it.arg, olds) {
-			var lack []string
-			for _, f := range paths {
-				if !sc.sees(f, callFiles[f], n) {
-					lack = append(lack, f)
-				}
-			}
-			if len(lack) == 0 {
-				continue
-			}
-			what := n.name
-			if news[n.name] {
-				what = n.name + ", the new parameter itself"
-			}
-			return refuse("Nothing was edited: the argument %q reads %s, which %d file%s whose calls would pass it cannot see (%s). Each call evaluates the argument where it is: name old parameters, or what every call can see.%s\n%s",
-				it.arg, what, len(lack), plural(len(lack)), strings.Join(firstN(lack, 4), ", "), o.guessLine(n.name), o.declared())
-		}
-	}
-	return nil
 }
 
 // qualifiers is the qualifiers written in s (x of x.y, outside quotes, not itself after a dot).
@@ -490,10 +491,13 @@ func (p *sigPlan) fixImports(path string, src []byte, fe *fileEdits, sc *sigScop
 		byName[im.Name] = im.Path
 		byPath[im.Path] = im.Name
 	}
+	// The qualifiers the edits bring in: one the file wrote before (an import, or a local whose
+	// member a kept argument reads: pipeline.ID) means what it meant.
+	had := syntactic.Qualifiers(path, src)
 	var quals []string
 	for _, e := range fe.es {
 		for _, q := range qualifiers(e.new) {
-			if !slices.Contains(quals, q) {
+			if !slices.Contains(quals, q) && had[q] == 0 {
 				quals = append(quals, q)
 			}
 		}
@@ -510,7 +514,7 @@ func (p *sigPlan) fixImports(path string, src []byte, fe *fileEdits, sc *sigScop
 			continue // a local name (a parameter, a variable), or what the check will name
 		}
 		if len(ps) > 1 {
-			return refuse("Nothing was edited: %s names more than one package in this workspace (%s); import the one you mean in %s first.", q, strings.Join(firstN(ps, 3), ", "), p.primaryFile)
+			return refuse("Nothing was edited: %s names more than one package in this workspace (%s); import the one you mean in %s first.", q, strings.Join(firstN(ps, 3), ", "), p.targets[0].primaryFile)
 		}
 		switch pp := ps[0]; {
 		case pp == own && own != "":

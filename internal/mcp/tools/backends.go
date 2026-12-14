@@ -465,10 +465,12 @@ type RefactorRequest struct {
 	Methods string
 	Switch  bool
 	Check   bool
-	// Params is a signature change's new parameters, in order.
-	Params  []string
-	Session string
-	Goal    string
+	// Params is a signature change's new parameters, in order; Propagate gives a new one to the
+	// functions around the calls whose callers had none to pass, and so on up (bounded).
+	Params    []string
+	Propagate bool
+	Session   string
+	Goal      string
 	// Env is the calling client's environment (mcp.Call.Env), nil for none: the refactoring's
 	// check build, its test run and the graph passes it waits for run in it.
 	Env map[string]string

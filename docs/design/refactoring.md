@@ -78,12 +78,7 @@ from the design below:
   give it; a declaration retyping one is written at each declaration under that declaration's own
   name for it (`_`, `ctx`), and as its type alone in a list of types alone. Every refusal about the
   list lists the old parameters in order with how to keep each, and names the one a missing name
-  most likely meant (`driver` for `{ maxAliasLength }: Driver`). An argument that names what a call
-  it is written into cannot see (the new parameter itself, a name of the function's body: the
-  bench's `driver: Driver <- driver`, 81 compile errors after the edit) is refused before any edit,
-  with the files that lack it: a name is seen when the call's file writes it, a file of its Go
-  package does, it is a global of the language, or a qualifier the workspace or Go's standard
-  library imports. Go files then import what the new texts qualify (under the file's own name for
+  most likely meant (`driver` for `{ maxAliasLength }: Driver`). Go files import what the new texts qualify (under the file's own name for
   the package, none in the package itself; in gofmt's place) and drop an import only the replaced
   texts used. Generated files (`// Code generated … DO NOT EDIT.`) declaring a type that has every
   method of an interface in the family, the method's parameter types written alike, are in the
@@ -99,6 +94,44 @@ from the design below:
   needs the old id to vanish and the new one to take every site), constructors, `@param` tags,
   methods satisfying an interface outside the workspace (Go's `String()` for `fmt.Stringer`: no
   fact says so, and nothing refuses it).
+- **The argument per call (JK-51V6Y, `internal/refactor/sigchoice.go`).** Each call passes what
+  it sees, as an IDE's change signature does. `decl <- a else b else …` gives alternatives, the
+  first whose names the call sees taken; a name is seen when it is the call's own (the receiver,
+  parameters and results of the function around it, variables declared before it in its blocks;
+  `syntactic.Call.Scope`, read by the same parse), a top-level name of its package or file, an
+  import, a resolvable qualifier or a global of the language. When none is seen and the argument
+  is a bare name, the call's one local of the new parameter's type (by text, its qualifier mapped
+  to its package) is passed: `ctx context.Context <- ctx` passes a function's `c context.Context`.
+  Else the pack's placeholder for the type (`RefactorRules.Placeholders`; Go's `context.Context`
+  is `context.TODO()`, the value Go documents for "not yet threaded") is passed and the answer
+  lists those calls by function; a type with no placeholder refuses before any edit, naming the
+  calls and the call to copy with `else <expression they see>`. A new parameter written without
+  `<-` is its own name when the pack has a placeholder for its type. The answer says which calls
+  got which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where no
+  context.Context is in scope (below)`). Several addresses (`a, b`) change in one call, one
+  family each, the same list; `"..."` stands for the old parameters not named. `propagate`
+  threads the parameter up: a function around a placeholder call is given it too (same item,
+  `"..."` for its own parameters) and its callers choose theirs, at most 4 rounds and 16
+  functions. It stops at what cannot take a parameter without breaking its callers, each named
+  in the answer: an entry point by the pack's `Entry` patterns (main, init, Test*), a function
+  used as a value (a handler table, a `go`/`defer` value, net/rpc's reflection), a call inside a
+  function literal (a goroutine, a callback: its signature is its caller's), generated files,
+  and a function nothing in the workspace calls (called by name at run time, as net/rpc's server
+  methods are). A function given the parameter passes it where its body passed the placeholder.
+  The proof is the check build (every dependent package compiled, tests included, none run);
+  `check` also runs the affected tests within 90 s, cancelled past it with what proves nothing
+  said. The answer ends `Nothing is left: … Not run: the tests … Not searched: …` or `Left: …`
+  (placeholder calls in functions that could take the parameter; generated files to
+  regenerate). Rejected: propagating by default (it rewrites handlers' and RPC methods'
+  contracts the compiler accepts but a runtime calls by name); inferring interface
+  assignability without types (`*gin.Context` passed for `context.Context` is the stated
+  alternative's choice, proven by the compiler). On Woodpecker's wp-logstore-ctx (four methods of
+  `log.Service`, `store.Store` with them, two implementations, two mockery mocks) it is one call,
+  `address="log.Service.LogFind, log.Service.LogAppend, log.Service.LogDelete,
+  log.Service.StepFinished"`, `params=["ctx context.Context <- ctx else c", "..."]`, `propagate`:
+  30 declarations and 46 calls in 14 files, 6.2 s on a warm daemon, the signatures the
+  reference's; the bench's check passes once the three bodies that use the context (the addon
+  client's `call` and the datastore's `Context(ctx)`) are written by hand.
 
 **A file moved (branch `tk-rename-file`, JK-QX0RM, `internal/refactor/movefile.go`).** `rename`
 of a `file:` address moves the file (agents ask for a move this way; no verb or card of its own).

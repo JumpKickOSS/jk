@@ -836,6 +836,11 @@
           "type": "boolean",
           "description": "jkd changes the parameters of the language's functions and methods (the signature refactoring): its syntactic tier reads their parameter and argument lists."
         },
+        "placeholders": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/RefactorPlaceholder"},
+          "description": "The values a change of parameters passes for a new parameter of a type at a call whose caller has no value of that type in scope: what the call did before, the parameter not yet threaded through its caller."
+        },
         "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."},
         "fileMoves": {"$ref": "#/$defs/RefactorFileMoves", "description": "What moving one of the language's source files means (a rename of a file: address); absent, jkd moves none of its files."},
         "proves": {"type": "boolean", "description": "The pack's exact tier proves a refactoring's change of one member's files once written (extract with prove): a change it proves is kept with no build of the member and no tests, one it refutes is restored, and one it cannot tell is proven by the member's build."}
@@ -855,6 +860,16 @@
         "package": {"type": "string", "description": "How the line naming a file's namespace starts: imports go after it when a file has none."},
         "implicit": {"type": "array", "items": {"type": "string"}, "description": "The namespaces every file sees without an import."}
       },
+      "additionalProperties": false
+    },
+    "RefactorPlaceholder": {
+      "description": "The value a call passes for a new parameter of type (written with its package's path for a qualifier) when its caller has none.",
+      "type": "object",
+      "properties": {
+        "type": {"type": "string", "minLength": 1},
+        "value": {"type": "string", "minLength": 1}
+      },
+      "required": ["type", "value"],
       "additionalProperties": false
     },
     "RefactorFileMoves": {

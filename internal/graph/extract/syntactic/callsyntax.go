@@ -85,6 +85,23 @@ type Call struct {
 	// Open and Close delimit the argument list's text, as ParamList's do.
 	Open, Close int
 	Args        []Arg
+	// Scoped says Scope and Encl were read (a call of a language whose scopes this reads): Scope
+	// is the names declared inside the functions around the call that it sees, outermost first
+	// (a later one shadows an earlier one of its name); Encl is the name offset of the innermost
+	// named function declaration around it, -1 for none.
+	Scoped bool
+	Scope  []Local
+	Encl   int
+	// InLiteral says the call is inside a function literal within Encl's body (a callback, a
+	// goroutine), which may run after Encl returns.
+	InLiteral bool
+}
+
+// Local is a name declared inside a function that a call there sees: a parameter, a named result,
+// a receiver, or a variable declared before the call in a block around it. Type is its type as
+// written, "" when it is not written (inferred from a value).
+type Local struct {
+	Name, Type string
 }
 
 // SignatureLanguage reports whether the file at p is in a language whose lists this reads.
@@ -442,6 +459,8 @@ func (r *tsSig) use(root *ts.Node, off int) Call {
 			}
 			c.Args = append(c.Args, Arg{Range: Range{int(a.StartByte()), int(a.EndByte())}, Spread: r.typ(a) == "spread_element"})
 		}
+		c.Scoped = true
+		c.Scope, c.Encl, c.InLiteral = r.scopeAt(p)
 		return c
 	case t == "member_expression" && same(r.field(p, "object"), e):
 		if prop := r.field(p, "property"); prop != nil {
@@ -586,6 +605,8 @@ func goSignatureSyntax(p string, src []byte, decls, uses []int) ([]ParamList, []
 		if call.Ellipsis.IsValid() && len(c.Args) > 0 {
 			c.Args[len(c.Args)-1].End = off(call.Ellipsis) + len("...")
 		}
+		c.Scoped = true
+		c.Scope, c.Encl, c.InLiteral = goScopeAt(a.stack, call.Pos(), src, off)
 		cs = append(cs, c)
 	}
 	return ps, cs, nil

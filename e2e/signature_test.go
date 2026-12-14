@@ -90,7 +90,7 @@ func TestNodeTSSignature(t *testing.T) {
 	t.Run("the bench's change: a rest parameter to an array, reordered, the options last and optional", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "rest")
-		r := e.jk(dir, "code", "signature", "Util.build", "n", "alias: string[] <- [alias]", "opts?: { j?: string }", "--no-check")
+		r := e.jk(dir, "code", "signature", "Util.build", "n", "alias: string[] <- [alias]", "opts?: { j?: string }")
 		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of Util.build to (n: number, alias: string[], opts?: { j?: string }): 1 declaration and 2 calls in 2 files.") ||
 			!strings.Contains(r.stdout, "Checked by JumpKick: the project type-checks: the TypeScript host checked again the 2 files the change can reach, of 3; the compiler finds Util.build used at every site it was") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
@@ -117,7 +117,7 @@ func TestNodeTSSignature(t *testing.T) {
 	t.Run("a parameter added with a default: the value use is listed as not done and the change kept", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "value")
-		r := e.jk(dir, "code", "signature", "src/lib.area", "w", "h", "scale = 1 <- 1", "--no-check")
+		r := e.jk(dir, "code", "signature", "src/lib.area", "w", "h", "scale = 1 <- 1")
 		if r.code != 0 || !containsInOrder(r.stdout, "1 declaration and 3 calls in 2 files", "Not done: edit these by hand (1):", "src/use.ts:13  used as a value", "Checked by JumpKick") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
@@ -129,7 +129,7 @@ func TestNodeTSSignature(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "restored", "export const typed: (w: number, h: number) => number = area;\n")
 		lib, use := read(t, filepath.Join(dir, "src", "lib.ts")), read(t, filepath.Join(dir, "src", "use.ts"))
-		r := e.jk(dir, "code", "signature", "src/lib.area", "w", "h", "scale: number <- 2", "--no-check")
+		r := e.jk(dir, "code", "signature", "src/lib.area", "w", "h", "scale: number <- 2")
 		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, "Nothing was kept: after the edits src/use.ts:15 has an error it did not have: Type '(w: number, h: number, scale: number) => number' is not assignable", "Expected 3 or more, but got 2, so every file was restored", "Not edited, and maybe why (2):", "used as a value") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
@@ -142,19 +142,20 @@ func TestNodeTSSignature(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "destructured")
 		lib := read(t, filepath.Join(dir, "src", "lib.ts"))
-		r := e.jk(dir, "code", "signature", "label", "opts", "bits: string[] <- [bits]", "--no-check")
+		r := e.jk(dir, "code", "signature", "label", "opts", "bits: string[] <- [bits]")
 		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, `opts is a new parameter; say what every call passes for it`, "label declares (keep one by its name or position):",
 			"1  { max }: { max: number }  (no name: give 1 or { max })", "2  ...bits: string[]") {
 			t.Fatalf("signature: %s", r)
 		}
-		r = e.jk(dir, "code", "signature", "label", "opts: { max: number } <- opts", "bits: string[] <- [bits]", "--no-check")
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, `the argument "opts" reads opts, the new parameter itself, which 1 file whose calls would pass it cannot see (src/use.ts).`) {
+		r = e.jk(dir, "code", "signature", "label", "opts: { max: number } <- opts", "bits: string[] <- [bits]")
+		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, `Nothing was edited: 1 call sees nothing to pass for opts: the argument "opts" reads opts, which it does not see, and no other value of type { max: number } is in scope there: src/use.ts:14.`,
+			`signature(address="label", params=["opts: { max: number } <- opts else <expression they see>", "bits: string[] <- [bits]"])`) {
 			t.Fatalf("signature: %s", r)
 		}
 		if read(t, filepath.Join(dir, "src", "lib.ts")) != lib {
 			t.Errorf("a refusal edited lib.ts")
 		}
-		r = e.jk(dir, "code", "signature", "label", "1", "bits: string[] <- [bits]", "--no-check")
+		r = e.jk(dir, "code", "signature", "label", "1", "bits: string[] <- [bits]")
 		if r.code != 0 || !containsInOrder(r.stdout, "1 declaration and 1 call in 2 files", "Checked by JumpKick", "Nothing is left: the compiler finds every declaration and call it found before, each edited.") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
@@ -165,11 +166,11 @@ func TestNodeTSSignature(t *testing.T) {
 	t.Run("a parameter removed, and a new one refused without its argument", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "removed")
-		r := e.jk(dir, "code", "signature", "greet", "name", "loud: boolean", "--no-check")
+		r := e.jk(dir, "code", "signature", "greet", "name", "loud: boolean")
 		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, `loud is a new parameter; say what every call passes for it: "loud: boolean <- <expression>"`) {
 			t.Fatalf("signature: %s", r)
 		}
-		r = e.jk(dir, "code", "signature", "greet", "name", "--no-check")
+		r = e.jk(dir, "code", "signature", "greet", "name")
 		if r.code != 0 || !strings.Contains(r.stdout, "Checked by JumpKick") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
@@ -221,7 +222,7 @@ func TestGoSignature(t *testing.T) {
 	t.Run("a parameter added to a function of grouped parameters, at every call across packages and in its test", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
-		r := e.jk(dir, "code", "signature", "calc.Add", "a", "b", "c int <- 0", "--no-check")
+		r := e.jk(dir, "code", "signature", "calc.Add", "a", "b", "c int <- 0")
 		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of calc.Add to (a int, b int, c int)") || !strings.Contains(r.stdout, "Checked by JumpKick") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
@@ -236,7 +237,7 @@ func TestGoSignature(t *testing.T) {
 	t.Run("an interface method and the method that satisfies it change together, with the calls through each", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
-		r := e.jk(dir, "code", "signature", "Shape.Area", "base int <- 0", "scale", "--no-check")
+		r := e.jk(dir, "code", "signature", "Shape.Area", "base int <- 0", "scale")
 		if r.code != 0 || !strings.Contains(r.stdout, "2 declarations and 2 calls in 1 file") || !strings.Contains(r.stdout, "With it (overrides):") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
@@ -255,7 +256,7 @@ func TestGoSignature(t *testing.T) {
 			"mocks/mock_store.go": "// Code generated by mockery; DO NOT EDIT.\n\npackage mocks\n\nimport \"context\"\n\n// MockStore is a Store.\ntype MockStore struct{ F any }\n\n// Put calls F.\nfunc (_m *MockStore) Put(ctx context.Context, key string) error {\n\tif f, ok := _m.F.(func(context.Context, string) error); ok {\n\t\treturn f(ctx, key)\n\t}\n\treturn nil\n}\n",
 			"cmd/other/keep.go":   "package main\n\nimport (\n\t\"context\"\n\n\tstore \"example.com/tiny/calc\"\n)\n\n// Keep puts key in s.\nfunc Keep(s store.Store, key string) error { return s.Put(context.Background(), key) }\n",
 		})
-		r := e.jk(dir, "code", "signature", "store.Store.Put", "ctx", "key", "at time.Time <- time.Now()", "--no-check")
+		r := e.jk(dir, "code", "signature", "store.Store.Put", "ctx", "key", "at time.Time <- time.Now()")
 		if r.code != 0 || !containsInOrder(r.stdout, "Changed the parameters of store.Store.Put (calc.Store.Put) to (context.Context, string, at time.Time): 3 declarations and 1 call in 3 files.",
 			`Imported "time" in 3 files`, "Generated file edited", "mocks/mock_store.go", "Checked by JumpKick") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
@@ -274,11 +275,58 @@ func TestGoSignature(t *testing.T) {
 		}
 	})
 
+	// The agent bench's wp-logstore-ctx in small, over MCP in one call: a context added to every
+	// method of a service interface, its implementation and generated mock; callers with a context
+	// of their own pass it (a web framework's context, which is one, by the stated alternative), a
+	// helper with none is given it and its handler passes the handler's, a goroutine's literal and
+	// an RPC method nothing calls get the placeholder, and the test keeps compiling.
+	t.Run("a context through an interface, its implementation and mock, handlers and a helper, in one call over MCP", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := start(t, map[string]string{
+			"logsvc/service.go":            "package logsvc\n\n// Service keeps steps' logs.\ntype Service interface {\n\tFind(step int) (string, error)\n\tDelete(step int) error\n}\n",
+			"logsvc/file.go":               "package logsvc\n\n// File keeps logs in files.\ntype File struct{}\n\n// Find reads step's log.\nfunc (File) Find(step int) (string, error) { return \"\", nil }\n\n// Delete removes step's log.\nfunc (File) Delete(step int) error { return nil }\n",
+			"logsvc/mocks/mock_service.go": "// Code generated by mockery; DO NOT EDIT.\n\npackage mocks\n\n// MockService is a Service.\ntype MockService struct{ Err error }\n\n// Find returns Err.\nfunc (m *MockService) Find(step int) (string, error) { return \"\", m.Err }\n\n// Delete returns Err.\nfunc (m *MockService) Delete(step int) error { return m.Err }\n",
+			"web/web.go":                   "package web\n\nimport \"context\"\n\n// Context is a request's, and a context.\ntype Context struct {\n\tcontext.Context\n\tStep int\n}\n",
+			"api/api.go":                   "package api\n\nimport (\n\t\"context\"\n\n\t\"example.com/tiny/logsvc\"\n\t\"example.com/tiny/web\"\n)\n\n// S is the log service.\nvar S logsvc.Service = logsvc.File{}\n\n// Update reads step's log.\nfunc Update(ctx context.Context, step int) error {\n\t_, err := S.Find(step)\n\treturn err\n}\n\n// Get serves a log.\nfunc Get(c *web.Context) {\n\t_, _ = S.Find(c.Step)\n}\n\n// Routes are the handlers.\nvar Routes = []func(*web.Context){Get, Del}\n\nfunc deleteAll(step int) error {\n\tgo func() { _ = S.Delete(step + 1) }()\n\treturn S.Delete(step)\n}\n\n// Del deletes a log.\nfunc Del(c *web.Context) {\n\t_ = deleteAll(c.Step)\n}\n\n// Server is called by a runtime, by name.\ntype Server struct{}\n\n// Find reads step's log.\nfunc (Server) Find(step int, out *string) (err error) {\n\t*out, err = S.Find(step)\n\treturn err\n}\n",
+			"api/api_test.go":              "package api\n\nimport (\n\t\"testing\"\n\n\t\"example.com/tiny/logsvc/mocks\"\n)\n\nfunc TestFind(t *testing.T) {\n\tS = &mocks.MockService{}\n\tif _, err := S.Find(1); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
+		})
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		out, isErr := c.tool("call", map[string]any{"tool": "signature", "args": map[string]any{
+			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
+			"propagate": true, "dir": dir}})
+		if isErr || !containsInOrder(out, "Changed the parameters of logsvc.Service.Find", "Threaded through api.deleteAll",
+			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Left: regenerating the generated files above. Not run: the tests") {
+			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
+		}
+		for p, want := range map[string][]string{
+			"logsvc/service.go":            {"Find(ctx context.Context, step int) (string, error)", "Delete(ctx context.Context, step int) error", "import \"context\""},
+			"logsvc/file.go":               {"func (File) Find(ctx context.Context, step int) (string, error)", "func (File) Delete(ctx context.Context, step int) error"},
+			"logsvc/mocks/mock_service.go": {"func (m *MockService) Find(ctx context.Context, step int) (string, error)"},
+			"api/api.go": {"func Update(ctx context.Context, step int) error {\n\t_, err := S.Find(ctx, step)", "_, _ = S.Find(c, c.Step)",
+				"func deleteAll(ctx context.Context, step int) error {\n\tgo func() { _ = S.Delete(context.TODO(), step + 1) }()\n\treturn S.Delete(ctx, step)",
+				"_ = deleteAll(c, c.Step)", "*out, err = S.Find(context.TODO(), step)"},
+			"api/api_test.go": {"S.Find(context.TODO(), 1)", "\"context\"\n"},
+		} {
+			s := src(t, dir, p)
+			for _, w := range want {
+				if !strings.Contains(s, w) {
+					t.Errorf("%s lacks %q:\n%s", p, w, s)
+				}
+			}
+		}
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Errorf("build after: %s", r)
+		}
+	})
+
 	t.Run("a function value is not done; the build fails and every file is restored", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, map[string]string{"cmd/other/value.go": "package main\n\nimport \"example.com/tiny/calc\"\n\nvar mul func(int, int) int = calc.Mul\n"})
 		before := src(t, dir, "calc/calc.go")
-		r := e.jk(dir, "code", "signature", "calc.Mul", "a", "b", "c int <- 1", "--no-check")
+		r := e.jk(dir, "code", "signature", "calc.Mul", "a", "b", "c int <- 1")
 		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, "Nothing was kept", "every file was restored", "cmd/other/value.go:5  used as a value") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}

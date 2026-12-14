@@ -303,7 +303,10 @@ var RefactorRules = &protocol.RefactorRules{
 	Entry:      []string{"main", "init", "Test*", "Benchmark*", "Example*", "Fuzz*"},
 	Comments:   []string{"//"},
 	Signatures: true,
-	FileMoves:  fileMoves,
+	// A new context parameter's caller with no context to pass: context.TODO() is the standard
+	// library's value for a function not yet extended to accept one.
+	Placeholders: []protocol.RefactorPlaceholder{{Type: "context.Context", Value: "context.TODO()"}},
+	FileMoves:    fileMoves,
 }
 
 // fileMoves is what moving a Go file means: a file is its directory's package, so it moves only

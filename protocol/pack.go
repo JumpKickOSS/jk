@@ -500,6 +500,10 @@ type RefactorRules struct {
 	// Signatures says jkd changes the parameters of the language's functions and methods (the
 	// signature refactoring): its syntactic tier reads their parameter and argument lists.
 	Signatures bool `json:"signatures,omitempty"`
+	// Placeholders are the values a change of parameters passes for a new parameter of a type at
+	// a call whose caller has no value of that type in scope: what the call did before, the
+	// parameter not yet threaded through its caller.
+	Placeholders []RefactorPlaceholder `json:"placeholders,omitempty"`
 	// Moves says how the language spells what moving a member between types edits (the move
 	// refactoring); absent, jkd moves none of its members.
 	Moves *RefactorMoves `json:"moves,omitempty"`
@@ -510,6 +514,14 @@ type RefactorRules struct {
 	// written (ExtractParams.Prove): a change it proves is kept with no build of the member and no
 	// tests, one it refutes is restored, and one it cannot tell is proven by the member's build.
 	Proves bool `json:"proves,omitempty"`
+}
+
+// RefactorPlaceholder is the value a call passes for a new parameter of Type (written with its
+// package's path for a qualifier: "context.Context") when its caller has none (Go's
+// "context.TODO()").
+type RefactorPlaceholder struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
 }
 
 // RefactorFileMoves is what moving a language's source file means.

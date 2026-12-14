@@ -1001,14 +1001,15 @@ func (s *Set) pullUpTool() mcp.Tool {
 }
 
 // signatureDescription is the signature card: the one place the params syntax is said.
-const signatureDescription = "Change a function's parameters at its declarations and every call; proves it. params: the new list, each an old one's name or position (1 is the first), or a declaration + \" <- arg\", arg what calls pass, old names standing for their arguments."
+const signatureDescription = "Change parameters at declarations and calls (address: one or a,b); proven by compiling. params: new list, each an old one's name or position, \"...\" the rest, or a declaration + \" <- arg\" (old names stand for their arguments; \"a else b\": the first a call sees)."
 
 func (s *Set) signatureTool() mcp.Tool {
 	spec := mcp.Spec{Name: "signature", Description: signatureDescription,
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("address", mcp.String()),
 			mcp.P("params", mcp.Strings()),
-			mcp.P("check", mcp.Boolean()),
+			mcp.P("propagate", mcp.Boolean("Also give it to callers with none to pass")),
+			mcp.P("check", mcp.Boolean("Also run tests, 90 s at most")),
 			mcp.P("dir", mcp.String()),
 		}, "address", "params")}
 	return s.refactorTool(spec, "signature", func(c *mcp.Call) (RefactorRequest, error) {
@@ -1034,7 +1035,7 @@ func (s *Set) signatureTool() mcp.Tool {
 		if len(params) == 0 {
 			params = []string{""}
 		}
-		return RefactorRequest{Address: address, Params: params, Check: c.FlagOr("check", true)}, nil
+		return RefactorRequest{Address: address, Params: params, Propagate: c.Flag("propagate"), Check: c.Flag("check")}, nil
 	})
 }
 

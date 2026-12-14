@@ -348,8 +348,9 @@ var exampleResults = map[string][]any{
 	}, &Descriptor{
 		Pack: "golang", Version: "1.0.0", Depth: DepthIntercept, Contract: ContractVersion,
 		Manifest: ManifestUse{Toolchain: "go"}, Resolution: "none",
-		Graph: &GraphSupport{Exact: true, Languages: []string{"go"}, Refactor: &RefactorRules{Schemes: []string{"go"},
-			FileMoves: &RefactorFileMoves{InDirectory: "a file is its directory's package", Names: []RefactorFileName{{Pattern: `_test\.go$`, What: "a test file"}}}}},
+		Graph: &GraphSupport{Exact: true, Languages: []string{"go"}, Refactor: &RefactorRules{Schemes: []string{"go"}, Signatures: true,
+			Placeholders: []RefactorPlaceholder{{Type: "context.Context", Value: "context.TODO()"}},
+			FileMoves:    &RefactorFileMoves{InDirectory: "a file is its directory's package", Names: []RefactorFileName{{Pattern: `_test\.go$`, What: "a test file"}}}}},
 	}},
 	"toolchain/discover": {&DiscoverResult{Globs: []string{"~/.jdks/*", "/usr/lib/jvm/*"}, EnvVars: []string{"JAVA_HOME"}, OnPath: []string{"java"}}},
 	"toolchain/inspect":  {&InspectResult{Installs: []Install{exInstall}}},

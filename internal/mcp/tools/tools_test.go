@@ -81,8 +81,11 @@ var (
 	// Lowered to the cards' wording (14,711 bytes). Raised to 15,587 for signature (476 bytes),
 	// set by the owner's coordinator on its one-call result against 9 turns and 137-183k tokens
 	// of the agent bench's ts1-signature (series t2). Raised to 15,604 by the 17 bytes of " (1 is
-	// the first)" on signature's positions, so none is read as counted from 0 (JK-TYQ90).
-	everyTool = mcptest.Ceiling{Limit: 15_604, Headroom: 400}
+	// the first)" on signature's positions, so none is read as counted from 0 (JK-TYQ90). Raised
+	// to 15,757 by the 155 bytes of signature's several addresses, "...", "a else b", propagate and
+	// the opt-in check (15,202 to 15,357 bytes): on the agent bench's wp-logstore-ctx they make the
+	// change one call where agents made 3 to 9 and finished none (JK-51V6Y).
+	everyTool = mcptest.Ceiling{Limit: 15_757, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -677,7 +680,7 @@ func TestRefactorPassesThrough(t *testing.T) {
 		if res.IsError || len(f.reqs) != n+1 {
 			t.Fatalf("signature params %v: %+v", tc.params, res)
 		}
-		if got := f.reqs[n]; got.Op != "signature" || !slices.Equal(got.Params, tc.want) || !got.Check || got.Address != "Shop.total" {
+		if got := f.reqs[n]; got.Op != "signature" || !slices.Equal(got.Params, tc.want) || got.Check || got.Propagate || got.Address != "Shop.total" {
 			t.Errorf("signature request %+v", got)
 		}
 	}

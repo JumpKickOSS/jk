@@ -386,6 +386,9 @@ func ImportEdits(p string, src []byte, add []Import, drop []string) []TextEdit {
 		return append(out, TextEdit{Range{off(kept.Pos()), off(kept.End())}, "import (\n\t" + body + "\n)"})
 	}
 	at := off(f.Name.End())
+	if len(lines) == 1 {
+		return append(out, TextEdit{Range{at, at}, "\n\nimport " + lines[0]})
+	}
 	return append(out, TextEdit{Range{at, at}, "\n\nimport (\n\t" + strings.Join(lines, "\n\t") + "\n)"})
 }
 

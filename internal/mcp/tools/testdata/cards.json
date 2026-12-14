@@ -881,7 +881,7 @@
     },
     {
       "name": "signature",
-      "description": "Change a function's parameters at its declarations and every call; proves it. params: the new list, each an old one's name or position (1 is the first), or a declaration + \" <- arg\", arg what calls pass, old names standing for their arguments.",
+      "description": "Change parameters at declarations and calls (address: one or a,b); proven by compiling. params: new list, each an old one's name or position, \"...\" the rest, or a declaration + \" <- arg\" (old names stand for their arguments; \"a else b\": the first a call sees).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -894,8 +894,13 @@
               "type": "string"
             }
           },
+          "propagate": {
+            "type": "boolean",
+            "description": "Also give it to callers with none to pass"
+          },
           "check": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Also run tests, 90 s at most"
           },
           "dir": {
             "type": "string"

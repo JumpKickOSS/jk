@@ -98,13 +98,15 @@ func (c *client) codeCommand() *args.Command {
 		},
 	}
 	signature := &args.Command{
-		Name: "signature", Help: "Change a function's parameters at its declarations and every call; proven", OutputFormats: machineFormats,
-		Params: []args.Param{{Name: "address", Help: "The function or method", Arity: args.One},
-			{Name: "param", Help: "The new parameters in order: an old one's name or position, or a declaration, then \" <- \" and what every call passes (old names stand for their arguments) for a new or reshaped one; \"\" for none", Arity: args.OneOrMore}},
-		Options: []args.Opt{args.Flag("Do not run the edited members' tests after", "--no-check")},
+		Name: "signature", Help: "Change a function's parameters at its declarations and every call; proven by compiling", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "address", Help: "The function or method (several: separated by commas)", Arity: args.One},
+			{Name: "param", Help: "The new parameters in order: an old one's name or position, \"...\" for the rest, or a declaration, then \" <- \" and what calls pass (old names stand for their arguments; \"a else b\": the first a call sees) for a new or reshaped one; \"\" for none", Arity: args.OneOrMore}},
+		Options: []args.Opt{
+			args.Flag("Give a new parameter to the callers that have none to pass, up their callers", "--propagate"),
+			args.Flag("Also run the affected tests after (90 s at most)", "--check")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()
-			return c.cmdCodeTool(ctx, inv, "Signature", "signature", map[string]any{"address": p[0], "params": p[1:], "check": !inv.IsSet("no-check")})
+			return c.cmdCodeTool(ctx, inv, "Signature", "signature", map[string]any{"address": p[0], "params": p[1:], "propagate": inv.IsSet("propagate"), "check": inv.IsSet("check")})
 		},
 	}
 	extract := &args.Command{

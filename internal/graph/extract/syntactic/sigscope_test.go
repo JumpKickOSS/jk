@@ -111,7 +111,11 @@ func TestImportEdits(t *testing.T) {
 		{"no imports",
 			"package p\n\nfunc f() {}\n",
 			[]Import{{Name: "time", Path: "time"}}, nil,
-			"package p\n\nimport (\n\t\"time\"\n)\n\nfunc f() {}\n"},
+			"package p\n\nimport \"time\"\n\nfunc f() {}\n"},
+		{"no imports, two added",
+			"package p\n\nfunc f() {}\n",
+			[]Import{{Name: "context", Path: "context"}, {Name: "time", Path: "time"}}, nil,
+			"package p\n\nimport (\n\t\"context\"\n\t\"time\"\n)\n\nfunc f() {}\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -45,6 +45,8 @@ type Config struct {
 	// NoBuild, when set, reports whether a workspace file is one a passing compile of the tests
 	// left without facts (no build compiles it): it does not keep the facts from being fresh.
 	NoBuild func(root, p string) bool
+	// TestDeadline caps a refactoring's test run inside its call (0: DefaultTestDeadline).
+	TestDeadline time.Duration
 }
 
 // Engine implements tools.Refactor.
