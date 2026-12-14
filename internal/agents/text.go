@@ -85,7 +85,6 @@ func Section(caps Caps, packs []Pack) string {
 	b.WriteString("| test, fix what the verdict names, rerun | `build()` | `jk test -a` |\n")
 	b.WriteString("| some tests / one suite | `build(tests=[T])` / `build(suites=[s])` | `-S T` / `-s s` |\n")
 	b.WriteString("| build | `build(kind=build)` | `jk -a build` |\n")
-	b.WriteString("| every error of the last run | `diagnostics()` | `jk results -A` |\n")
 	if caps.Rename {
 		b.WriteString("| who uses `T.m`, `T.f`, `T`, `env:NAME` / rename it | `usages` / `rename` | `jk code usages` |\n")
 	} else {

@@ -169,7 +169,7 @@ func TestAgentVerdict(t *testing.T) {
 				r.Diagnostics = append(r.Diagnostics, diagAt(".", "go:build", "p"+string(rune('a'+i))+"/x.go", i, 1, "error "+string(rune('a'+i))))
 			}
 			return r
-		}, want: []string{"7 errors", "+2 more: jk results -A | diagnostics(file=pg/x.go)\n"}},
+		}, want: []string{"7 errors", "+2 more: jk results -A | skill(tool=\"diagnostics\", args={\"file\":\"pg/x.go\"})\n"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -206,7 +206,7 @@ func TestAgentProblems(t *testing.T) {
 		t.Errorf("file filter:\n%s", got)
 	}
 	got = AgentProblems(r, nil, "a/f.go", 2)
-	if !strings.Contains(got, "+5 more: diagnostics(file=a/f.go, limit=200)") {
+	if !strings.Contains(got, `+5 more: skill(tool="diagnostics", args={"file":"a/f.go","limit":200})`) {
 		t.Errorf("file cap:\n%s", got)
 	}
 	if got := AgentProblems(nil, nil, "", 0); got != "0 diagnostics\n" {

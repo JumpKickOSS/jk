@@ -186,7 +186,7 @@ func mcpAgentLoop(t *testing.T, e *env) {
 	for _, x := range list["tools"].([]any) {
 		names = append(names, x.(map[string]any)["name"].(string))
 	}
-	for _, want := range []string{"build", "diagnostics", "usages"} {
+	for _, want := range []string{"build", "usages"} {
 		if !strings.Contains(" "+strings.Join(names, " ")+" ", " "+want+" ") {
 			t.Errorf("tools/list lacks %s: %v", want, names)
 		}

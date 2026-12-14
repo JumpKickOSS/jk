@@ -19,12 +19,14 @@ loaded; a session idle for 24 hours ends.
 
 ## The default list
 
-`tools/list` returns six tools, because every card is paid for on every agent turn:
+`tools/list` returns five tools, because every card is paid for on every agent turn:
 
-`build`, `diagnostics`, `usages`, `rename`, `skill`, `call`
+`build`, `usages`, `rename`, `skill`, `call`
 
 (`deps` left the default list at wave D's integration: a project of a harness that edits no
-dependencies, a Go module say, was shown it on every turn; `call(tool="deps", …)` reaches it.)
+dependencies, a Go module say, was shown it on every turn; `call(tool="deps", …)` reaches it.
+`diagnostics` left it after no agent of some 70 bench runs called it: the verdict carries the first
+problems and its `+K more:` line names `skill(tool="diagnostics", args={…})` for the rest.)
 
 A tool whose backend this daemon lacks is not listed and not callable. `tools/list` with
 `{"extended": true}` lists every tool served.
@@ -56,25 +58,26 @@ From `internal/mcp/tools/testdata/sizes.txt` (a test fixture; \* is on the defau
 
 | Tool | Card bytes | | Tool | Card bytes |
 |---|---|---|---|---|
-| skill\* | 285 | | why | 255 |
-| status | 190 | | outdated | 339 |
-| cancel | 306 | | update | 653 |
-| bind | 175 | | graph | 317 |
-| project | 265 | | deps\* | 555 |
-| history | 640 | | workspace | 292 |
-| flaky | 450 | | config | 290 |
-| slowest | 502 | | toolchain | 526 |
-| diagnostics\* | 273 | | usages\* | 717 |
-| details | 762 | | rename\* | 711 |
-| build\* | 650 | | query | 367 |
-| run | 984 | | read | 427 |
-| publish | 581 | | find | 438 |
-| delete | 517 | | move | 645 |
-| pull_up | 530 | | extract_interface | 741 |
+| skill\* | 313 | | update | 653 |
+| call\* | 225 | | graph | 317 |
+| status | 185 | | deps | 555 |
+| cancel | 306 | | workspace | 292 |
+| bind | 175 | | config | 290 |
+| project | 301 | | toolchain | 526 |
+| history | 676 | | usages\* | 804 |
+| flaky | 450 | | rename\* | 703 |
+| slowest | 502 | | query | 445 |
+| diagnostics | 273 | | read | 505 |
+| details | 716 | | find | 545 |
+| build\* | 650 | | delete | 488 |
+| run | 945 | | move | 616 |
+| publish | 581 | | pull_up | 501 |
+| why | 255 | | extract_interface | 712 |
+| outdated | 339 | |  |  |
 
-The default `tools/list` is 3,208 bytes (3,088 pinned); every tool together 14,424 bytes. As the
-fixture wires jkd (26 tools), all of them are 11,751 bytes and the instructions 958 bytes (924
-pinned).
+The default `tools/list` is 2,711 bytes (2,639 pinned); every tool together 14,886 bytes. As the
+fixture wires jkd (27 tools), all of them are 12,339 bytes and the instructions 939 bytes (905
+pinned; 106 in a project whose `AGENTS.md` holds jk's section).
 
 ## Safe edits: `base_sha` and `new_sha`
 

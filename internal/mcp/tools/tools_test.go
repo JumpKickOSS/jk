@@ -64,8 +64,9 @@ var cardCeilings = map[string]mcptest.Ceiling{
 var (
 	// anyCard holds every card without one of its own: run is the largest (984).
 	anyCard = mcptest.Ceiling{Limit: 1_024, Headroom: 32}
-	// listingCeiling is the default tools/list reply, paid on every turn.
-	listingCeiling = mcptest.Ceiling{Limit: 3_600, Headroom: 200}
+	// listingCeiling is the default tools/list reply, paid on every turn. Lowered
+	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes).
+	listingCeiling = mcptest.Ceiling{Limit: 2_920, Headroom: 200}
 	// instructionsCeiling is initialize's instructions, the playbook every host shows.
 	instructionsCeiling = mcptest.Ceiling{Limit: 1_000, Headroom: 40}
 	// loopDescription is a default card's description.
@@ -200,7 +201,7 @@ func TestDefaultAndExtendedLists(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("tools %v", names)
 	}
-	if !slices.Equal(set.Default(), []string{"build", "diagnostics", "usages", "rename", "skill", "call"}) {
+	if !slices.Equal(set.Default(), []string{"build", "usages", "rename", "skill", "call"}) {
 		t.Errorf("default %v", set.Default())
 	}
 	for _, name := range []string{"rename", "delete", "move", "pull_up", "extract_interface", "deps", "update", "build", "toolchain"} {
@@ -284,7 +285,7 @@ func TestUnservedToolsAreNotListed(t *testing.T) {
 			t.Errorf("%s is listed with no backend", gone)
 		}
 	}
-	if !slices.Equal(set.Default(), []string{"build", "diagnostics", "usages", "skill", "call"}) {
+	if !slices.Equal(set.Default(), []string{"build", "usages", "skill", "call"}) {
 		t.Errorf("default %v", set.Default())
 	}
 	for _, pinned := range []bool{false, true} {

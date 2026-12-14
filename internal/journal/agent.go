@@ -25,7 +25,7 @@ import (
 //	T example.com/tiny/calc.TestBroken
 //	  broken on purpose
 //	  at calc/fail_test.go:5
-//	+3 more: jk results -A | diagnostics(file=calc/x.go)
+//	+3 more: jk results -A | skill(tool="diagnostics", args={"file":"calc/x.go"})
 //
 // Lines: E an error at a source line or of a step, T a failed test, W a notice the run went
 // without something, FIX an action the diagnostic itself names, N steps a failure kept from
@@ -66,7 +66,7 @@ type agentOptions struct {
 
 // AgentVerdict is the headline report of a settled run: "OK …" or "FAIL …" (or "CANCELLED …"),
 // and on a run that did not pass one block per problem, at most AgentMaxProblems, with
-// "+N more: jk results -A | diagnostics" past the cap. tr may be nil.
+// "+N more: jk results -A | skill(tool=\"diagnostics\", args={})" past the cap. tr may be nil.
 func AgentVerdict(rec *Record, tr *TestReport) string {
 	if rec == nil {
 		return ""
@@ -353,12 +353,12 @@ func nextLine(opt agentOptions, file string) string {
 	case nextMarkdown:
 		return "jk results"
 	case nextFile:
-		return fmt.Sprintf("diagnostics(file=%s, limit=%d)", opt.file, AgentMaxAll)
+		return fmt.Sprintf(`skill(tool="diagnostics", args={"file":%q,"limit":%d})`, opt.file, AgentMaxAll)
 	}
 	if file != "" {
-		return "jk results -A | diagnostics(file=" + file + ")"
+		return fmt.Sprintf(`jk results -A | skill(tool="diagnostics", args={"file":%q})`, file)
 	}
-	return "jk results -A | diagnostics"
+	return `jk results -A | skill(tool="diagnostics", args={})`
 }
 
 func (v *agentView) compileBlocks(opt agentOptions, blocks, files *[]string) {

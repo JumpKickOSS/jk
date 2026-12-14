@@ -35,6 +35,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   host showed again on every turn. The section gains the two facts only the instructions had:
   `rename` first, and `skill(tool=…)` for the tools off the list. Run `jk agents` (or a build) to
   rewrite the section.
+- **`diagnostics` is off the default MCP tool list** (2,985 to 2,711 bytes a request): no agent of
+  some 70 TypeScript bench runs called it. A verdict's `+K more:` line names the call that gives
+  every problem, `skill(tool="diagnostics", args={…})`; `jk results -A` is unchanged.
 - **A kind's anchor listing names the use sites.** `jk code usages 'route:*'` and MCP `usages`
   of `route:*`, `env:*` or any anchor kind give each anchor's uses as file:line with the enclosing
   declaration (5 an anchor, 40 in all, the rest counted), not only counts; `jk code usages` now

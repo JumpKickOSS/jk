@@ -36,9 +36,10 @@ func javaLike() Pack {
 	return Pack{Name: "lang", Section: "- Lang: settings under `[lang]`; never run `mk`.", Deny: []string{"mk", "mkw"}}
 }
 
-// sectionCeiling is the earlier system's budget, with its headroom: the section is read on every
-// session start.
-var sectionCeiling = mcptest.Ceiling{Limit: 1_600, Headroom: 64}
+// sectionCeiling is the section's budget, with its headroom: the section is in an agent's context
+// on every request. The earlier system's 1,600, lowered when the diagnostics row left (1,531 to
+// 1,463 bytes with every shipped pack).
+var sectionCeiling = mcptest.Ceiling{Limit: 1_536, Headroom: 64}
 
 // The earlier system's budget: the section is read on every session start.
 func TestSectionBudgetAndContent(t *testing.T) {

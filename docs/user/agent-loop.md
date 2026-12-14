@@ -30,7 +30,7 @@ E src/web/server.x:3:8 undefined: handler
 - `FIX …`: an edit the diagnostic itself names.
 - Under a problem: two spaces, the line number, `|`, a tab, then the source line verbatim. Drop
   everything up to the tab and you have an Edit tool's `old_string`, indentation included.
-- At most five problems on the headline report, then `+K more: jk results -A | diagnostics(…)`.
+- At most five problems on the headline report, then `+K more: jk results -A | skill(tool="diagnostics", args={…})`.
   `jk results -A` and `diagnostics()` give up to 200, with three source lines each.
 - `· up to date` means nothing was left to run.
 

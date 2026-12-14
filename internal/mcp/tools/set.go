@@ -14,8 +14,11 @@ import (
 // reading order; usages, the one graph question that answers in a call what
 // grep and reads take turns to approximate; and rename, which makes in one
 // call the edits a rename takes a turn each for. Every card is paid on every
-// turn, so a set lists only the ones it serves ([Set.Default]).
-var Default = []string{"build", "diagnostics", "usages", "rename", "skill", "call"}
+// turn, so a set lists only the ones it serves ([Set.Default]). diagnostics is
+// off it: the verdict carries the first problems, and its line past the cap
+// names the skill(tool=…) call that gives the rest (no agent of the TypeScript
+// bench's series t1 and t2 called it, in some 70 runs).
+var Default = []string{"build", "usages", "rename", "skill", "call"}
 
 // serves reports whether the tool named name has a backend in this set. A tool
 // whose backend the daemon lacks would only ever answer "not available", while
