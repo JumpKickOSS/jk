@@ -12681,3 +12681,295 @@ e2e/agentbench/ts/tsbench run --series wp2 --runs 2 --arm jk-new --task wp-cron-
   --task wp-admin-revoke --task wp-forge-name --task wp-logstore-ctx --task wp-prerelease-env \
   --task wp-workflow-order
 ```
+
+## Branch `tk-bench-t6`: series t6, the nine tasks again, jk at ab104046 against 383969fc and plain, all three the same hour (2026-12-14, JK-0QB7C)
+
+The remeasure after the day's product work on `main` (383969fc..ab104046, 40 commits: the `web/dist`
+embed race, TypeScript files outside tsconfig read exactly, `find route:*`, the first-question wait,
+`signature` fixes (destructured TypeScript parameters, Go interface methods with unnamed parameters,
+imports, alias addresses, refusals that list the declared parameters), `rename` of a `file:` address
+moving the file with an in-host proof, a failed exact pass no longer saying "ask again", and a
+`build()` that runs and reports only what an edit affects). Unlike t5, **all three arms ran in the
+same session**, three runs a cell, the arms interleaved within each task (the harness rotates the
+order by run). t4's harness, model and host: `claude -p` 2.1.346, `claude-opus-5-5`, effort medium,
+the main subscription's login, the bench host's WSL (8 CPUs, 12 GiB), one run at a time, turn cap 80,
+25 minutes. Arms: plain; jk-old = 383969fc (t5's jk); jk-new = ab104046. **Both jk arms were built
+afresh on fresh private homes**, each warmed once per project (`tsbench warm`, as t4), so neither
+carried a day of history; both used the Java pack built from 383969fc (`packs/java` did not change
+to ab104046; the TypeScript host is embedded in the binary). `tsbench selfcheck` on the bench host
+before the series: the nine tasks, 18 of 18 OK. 81 runs, all passed, 6.78 USD, 07:33-08:27, load
+1.0-5.2 at run starts.
+
+"Tokens in" is input + cache read + cache write; "first request" is the first model call's
+context (system prompt, tools, AGENTS.md, the task) before any tool ran; "prep" is jk's `jk build`
+and `jk code status --refresh` before the agent, outside the wall. Medians with [min–max].
+
+| task | arm | pass | turns | tokens in | out | cache read / write | wall s | tool s: jk / Bash | prep s | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ts1-signature | plain | 3/3 | 10 [7–10] | 140k [81k–140k] | 4k [2k–4k] | 124k [71k–126k] / 13k [10k–16k] | 62 [37–63] | – / 24.6 [16.0–25.2] | – | 2 [1–3] | 7490 [7489–7491] | 0.59 |
+|  | jk-old | 3/3 | 9 [7–11] | 102k [76k–156k] | 2k [1k–3k] | 94k [70k–136k] / 8k [6k–19k] | 51 [44–94] | 29.6 [21.7–55.5] / 7.9 [7.4–8.3] | 26 [22–55] | 1 [1–2] | 9383 [9382–9383] | 0.44 |
+|  | jk-new | 3/3 | 6 [6–8] | 67k [65k–97k] | 1k [1k–1k] | 61k [52k–90k] / 7k [6k–14k] | 59 [42–66] | 18.9 [3.2–45.6] / 9.2 [0.7–45.7] | 24 [21–42] | 1 [0–3] | 9382 [9381–9384] | 0.33 |
+| poly1-env | plain | 3/3 | 4 [4–5] | 36k [36k–47k] | 1k [1k–1k] | 32k [32k–42k] / 4k [4k–5k] | 11 [10–11] | – / 2.9 [2.9–3.5] | – | 1 [1–2] | 7368 [7366–7369] | 0.17 |
+|  | jk-old | 3/3 | 3 [3–4] | 31k [31k–42k] | 0k [0k–0k] | 27k [27k–38k] / 4k [4k–4k] | 10 [6–13] | 3.5 [1.6–8.1] / 0.4 [0.4–0.5] | 2 [1–2] | 0 [0–1] | 9259 [9258–9259] | 0.13 |
+|  | jk-new | 3/3 | 3 | 31k [31k–31k] | 0k [0k–0k] | 27k [27k–27k] / 4k [4k–4k] | 6 [6–11] | 1.7 [1.6–6.6] / 0.4 | 2 [1–2] | 0 | 9260 [9260–9261] | 0.13 |
+| poly1-fix | plain | 3/3 | 6 [5–6] | 69k [55k–76k] | 1k [1k–1k] | 60k [46k–62k] / 9k [9k–14k] | 16 [14–16] | – / 4.6 [4.4–4.7] | – | 2 [2–4] | 7322 [7322–7325] | 0.35 |
+|  | jk-old | 3/3 | 7 [6–7] | 79k [59k–86k] | 1k [1k–1k] | 71k [52k–76k] / 8k [7k–10k] | 12 [10–12] | 1.1 [1.0–1.1] / 0.7 [0.5–1.7] | 2 [2–3] | 2 | 9216 [9215–9218] | 0.30 |
+|  | jk-new | 3/3 | 6 | 83k [65k–85k] | 1k [1k–1k] | 74k [56k–75k] / 9k [9k–10k] | 11 [11–11] | 0.9 / 1.4 [0.5–1.8] | 2 [2–2] | 2 | 9216 [9215–9217] | 0.32 |
+| poly1-route | plain | 3/3 | 7 [6–8] | 91k [75k–102k] | 1k [1k–1k] | 81k [65k–92k] / 10k [10k–10k] | 17 [15–17] | – / 2.6 [2.5–3.0] | – | 1 [1–2] | 7438 [7438–7441] | 0.36 |
+|  | jk-old | 3/3 | 7 [6–8] | 90k [78k–100k] | 1k [1k–1k] | 82k [69k–93k] / 8k [8k–9k] | 13 [12–18] | 1.1 [0.6–1.4] / 0.6 [0.5–0.7] | 1 [1–1] | 1 | 9331 [9329–9332] | 0.30 |
+|  | jk-new | 3/3 | 8 [6–8] | 103k [72k–108k] | 1k [1k–1k] | 95k [66k–98k] / 8k [7k–9k] | 18 [13–18] | 0.5 [0.5–1.4] / 2.1 [0.6–2.2] | 1 [1–1] | 2 [1–2] | 9332 [9331–9333] | 0.31 |
+| ts1-rename | plain | 3/3 | 7 | 74k [72k–78k] | 2k [2k–2k] | 67k [64k–70k] / 7k [7k–8k] | 37 [28–37] | – / 16.4 [10.7–16.4] | – | 2 [1–2] | 7396 [7395–7396] | 0.33 |
+|  | jk-old | 3/3 | 3 [2–3] | 32k [20k–33k] | 0k [0k–0k] | 28k [16k–28k] / 4k [4k–5k] | 15 [14–19] | 10.1 [9.5–10.1] / 0.4 [0.0–2.4] | 18 [15–52] | 0 | 9288 [9287–9289] | 0.14 |
+|  | jk-new | 3/3 | 3 [2–3] | 32k [20k–32k] | 0k [0k–0k] | 28k [16k–28k] / 4k [4k–4k] | 15 [14–19] | 10.0 [9.7–10.0] / 0.4 [0.0–1.3] | 44 [20–66] | 0 | 9290 [9288–9290] | 0.13 |
+| ts1-usages | plain | 3/3 | 5 [5–6] | 55k [44k–67k] | 1k [1k–1k] | 50k [40k–57k] / 5k [4k–10k] | 16 [16–18] | – / 2.6 [1.4–5.4] | – | 0 | 7441 [7439–7442] | 0.26 |
+|  | jk-old | 3/3 | 3 | 31k [31k–31k] | 1k [1k–1k] | 27k [27k–27k] / 4k [4k–4k] | 8 [7–27] | 0.3 [0.2–19.8] / 0.5 | 34 [17–49] | 0 | 9336 [9335–9336] | 0.15 |
+|  | jk-new | 3/3 | 3 [3–4] | 31k [31k–45k] | 1k [1k–1k] | 27k [27k–39k] / 4k [4k–5k] | 10 [8–24] | 0.3 [0.2–11.5] / 0.7 [0.5–2.8] | 35 [28–58] | 0 | 9336 [9336–9338] | 0.17 |
+| ts1-move | plain | 3/3 | 5 [4–5] | 43k [34k–63k] | 1k [1k–1k] | 40k [30k–53k] / 3k [3k–10k] | 20 [18–20] | – / 8.5 [7.9–9.2] | – | 1 | 7349 [7347–7349] | 0.22 |
+|  | jk-old | 3/3 | 5 [4–6] | 66k [42k–72k] | 1k [1k–1k] | 57k [38k–59k] / 7k [5k–14k] | 21 [18–34] | 0.0 [0.0–13.9] / 9.3 [8.0–11.8] | 25 [22–35] | 1 | 9239 [9238–9241] | 0.29 |
+|  | jk-new | 3/3 | 3 [2–3] | 32k [20k–32k] | 0k [0k–0k] | 27k [16k–27k] / 4k [4k–4k] | 15 [14–49] | 2.6 [2.5–46.5] / 7.4 [0.0–7.8] | 37 [22–56] | 1 [0–1] | 9240 [9239–9241] | 0.13 |
+| go1-edit-ask-bonus | plain | 3/3 | 3 | 30k [29k–30k] | 1k [1k–1k] | 24k [24k–25k] / 5k [5k–6k] | 9 [8–10] | – / 0.7 [0.7–1.8] | – | 1 | 7507 [7507–7508] | 0.20 |
+|  | jk-old | 3/3 | 5 | 47k [46k–47k] | 1k [1k–1k] | 41k [39k–41k] / 6k [6k–6k] | 10 [9–11] | 0.7 [0.4–0.9] / 0.5 [0.5–0.7] | 1 [0–1] | 1 | 9413 [9411–9414] | 0.23 |
+|  | jk-new | 3/3 | 5 | 46k [46k–46k] | 1k [1k–1k] | 39k [39k–40k] / 6k [6k–6k] | 11 [10–12] | 0.8 [0.8–0.9] / 0.5 [0.5–0.6] | 0 [0–1] | 1 | 9414 [9413–9415] | 0.23 |
+| smoke-rename-field | plain | 3/3 | 4 | 34k [34k–34k] | 1k [1k–1k] | 30k [30k–30k] / 3k [3k–4k] | 9 [8–12] | – / 0.9 | – | 1 | 7333 [7330–7333] | 0.16 |
+|  | jk-old | 3/3 | 6 [5–8] | 64k [53k–81k] | 1k [1k–2k] | 59k [48k–74k] / 5k [4k–7k] | 16 [9–19] | 4.4 [1.2–4.9] / 0.8 [0.5–2.4] | 2 [1–79] | 1 | 9430 [9430–9431] | 0.22 |
+|  | jk-new | 3/3 | 5 [5–6] | 54k [53k–65k] | 1k [1k–1k] | 49k [49k–60k] / 5k [4k–5k] | 8 [8–12] | 0.5 [0.4–1.5] / 0.5 [0.5–0.7] | 1 [1–5] | 1 | 9431 [9429–9432] | 0.19 |
+
+
+Totals (27 runs an arm): plain 1.67M tokens in, 38k out, 555 s, 150 turns, 2.64 USD; jk-old 1.63M,
+24k, 535 s, 144 turns, 2.21 USD; jk-new 1.42M, 20k, 504 s, 126 turns, 1.93 USD. The seven TypeScript
+and polyglot tasks (21 an arm): plain 1.47M, 498 s, 129 turns, 2.29 USD; jk-old 1.29M, 459 s, 110
+turns, 1.76 USD; jk-new 1.11M, 442 s, 95 turns, 1.52 USD. The Java and Go tasks (6 an arm): plain
+0.19M, 56 s, 21 turns, 0.35 USD; jk-old 0.34M, 76 s, 34 turns; jk-new 0.31M, 62 s, 31 turns, 0.42
+USD. Preparation outside the wall: jk-old 469 s, jk-new 475 s over 27 runs (poly1-fix starts red by
+design: its 3 preparations a jk arm exit 1).
+
+**Solid (ranges do not overlap), jk-new against plain:** ts1-rename on turns, tokens, wall and USD
+(2-3 turns, 20-32k, 14-19 s against 7, 72-78k, 28-37 s); ts1-move on turns, tokens and USD (2-3,
+20-32k against 4-5, 34-63k); poly1-env on turns, tokens and USD (3, 31k against 4-5, 36-47k);
+ts1-usages on turns (3-4 against 5-6); poly1-fix on wall (11 s against 14-16); ts1-signature on USD
+(0.33 against 0.59 for three runs; tokens 65-97k against 81-140k, overlapping by one run).
+**Plain wins, solid:** go1-edit-ask-bonus on turns, tokens, wall and USD (3 turns, 29-30k, 8-10 s
+against 5, 46k, 10-12 s) and smoke-rename-field on turns and tokens (4, 34k against 5-6, 53-65k).
+poly1-route: nothing solid, jk-new's medians the worst of the three (8 turns, 103k, 18 s).
+**Solid, jk-new against jk-old:** ts1-move on turns, tokens and USD; nothing else.
+
+**What the fixes did on these tasks**
+- **`rename(address="file:…")` moves the file (ts1-move): 3 of 3 runs in one call**, "Moved
+  src/util/DateUtils.ts to src/util/date/DateUtils.ts: 31 edits in 31 files … Checked by JumpKick:
+  the TypeScript host re-resolved all 13429 imports as before and type-checked the 31 changed files:
+  no new error". The task fell from 5 turns and 66k tokens (jk-old, whose one agent that tried it
+  got "no declaration … is file:src/util/DateUtils.ts" and then used mv and sed, as the other two
+  did from the start) to 3 turns and 32k. Two of three agents still ran `npm run typecheck` in the
+  shell after the proof (7.4-7.8 s). The proof took 2.5 s and 2.6 s in runs 1 and 3 and **46.5 s in
+  run 2**; the daemon log shows the TypeScript worker "idle: collected" and "trimmed" seconds before
+  the call, then nothing until the answer. That suggests the proof rebuilt the program cold, but the
+  cause was not traced.
+- **`signature` (ts1-signature): 3 of 3 runs succeeded, none in one call.** Two agents first wrote
+  `"driver"` for the destructured parameter and got "driver is a new parameter … Parameter 1 `{
+  maxAliasLength }: Driver` has no name; to keep it, give 1", and gave `"1"` next. One wrote `"0"`
+  and got the declared list ("1 { maxAliasLength }: Driver (no name: give 1 or { maxAliasLength })
+  …"). One of the three then passed `alias: string[] <- alias` (the agent's error, rejected by the
+  proof: "Argument of type 'string' is not assignable …") and succeeded on its third call. Calls a
+  run: 2, 3, 2. jk-old (the refusal without the list): 2 of 3 succeeded, in 4 and 3 calls; the
+  third wrote `"driver: Driver <- driver"`, got 43 type errors and wrote its own codemod. jk-new's
+  67k [65k–97k] tokens against jk-old's 102k [76k–156k] and plain's 140k [81k–140k]. Its wall is
+  no better (59 s against 62): the successful call takes 12-45 s (the proof's type-check; 45 s on
+  the first run of the series).
+- **First request: identical across the jk arms** (9,382 against 9,383 on ts1-signature, 9,260
+  against 9,259 on poly1-env), 1,870-1,900 tokens above plain's on every task.
+- **`build()` repeated right after a green verdict with no edit between: 0 in 27 jk-new runs**
+  (jk-old 0). But on poly1-route, **2 of 3 jk-new agents re-ran `npx tsc --noEmit && node --test` in
+  the shell after a green `build()`** whose verdict was "OK test sandbox · type-check, 15 tests · ran
+  go:test (7 of 15 tests); up to date: 3 steps, 8 tests". The web steps were cache hits: the three
+  runs' edits were byte-identical (same digests of `web/src/orders.ts` and `web/test/orders.test.ts`),
+  so runs 2 and 3 found run 1's results in the shared home. Correct, but the agents read "up to date"
+  as "not checked". jk-old's verdict ("OK test sandbox · type-check, 15 tests · 1.2s") prompted no
+  shell re-check. This is the poly1-route difference (8 turns and 103-108k in those two runs).
+  Whether a user's home would hit the same way is not something these runs show.
+- `env:` rename (poly1-env): jk-new made no `build(kind=check)` after the rename (jk-old 1 of 3, as
+  in t4 and t5); every agent in both arms grepped once after the rename for the old name.
+
+**Losses against plain, with their cause in the transcripts**
+- **go1-edit-ask-bonus (solid):** plain's agents read every Go file in one shell call and wrote the
+  function, its test and `go test` in a second (3 turns). jk's read in two or three calls, then
+  called `build()` as its own turn ("OK test sandbox · 4 tests · ran go:test · 571ms"): 5 turns, plus
+  the ~1,900 fixed tokens carried by every request. No graph tool was used.
+- **smoke-rename-field (solid):** `rename(Account.owner)` did the task ("9 edits in 3 files … With
+  it: getOwner → getHolder, setOwner → setHolder"). Every jk agent then grepped `owner` and renamed
+  the constructor's parameter `owner` with sed (not part of the task), then built: 5-6 turns against
+  plain's 4. Same as t4 and t5.
+- ts1-usages: one jk-new run asked the same `usages` twice and got the same answer (4 turns, 45k).
+
+**Graph answers followed by a search for the same name** (a Grep or a grep/rg/find in the shell
+whose pattern holds the queried name, later in the run; the transcript count): jk-new 17 of 26 graph
+calls (jk-old 15 of 25). Nearly all are a check after an edit tool: ts1-signature 7 of 7, poly1-env 3
+of 3, smoke-rename-field 3 of 3, ts1-rename 2 of 3, ts1-move 2 of 3. Question tools: ts1-usages 0
+of 4 and poly1-route 0 of 3. poly1-route's `usages("route:*")` lists five routes but no
+`/api/orders` client use, so every agent grepped `orders` instead.
+
+**Not verified:** differences of 10-30% (three runs a cell); why one file-move proof took 46.5 s;
+whether the "up to date" re-checks happen outside a bench whose runs repeat byte-identical edits on
+one home; other models and agents; Windows and macOS.
+
+**Commands** (base `/var/tmp/orch/tk-ts-agent-bench` on the bench host; the 0b3a16a8 and e81c2933
+builds and homes deleted, 383969fc rebuilt into the jk-old slot on a fresh home):
+
+```
+e2e/agentbench/ts/tsbench setup --jk jk-old=383969fc --jk jk-new=ab104046 --project typeorm
+e2e/agentbench/ts/tsbench selfcheck --task ts1-signature --task ts1-rename --task ts1-usages --task ts1-move \
+  --task poly1-env --task poly1-fix --task poly1-route --task go1-edit-ask-bonus --task smoke-rename-field
+e2e/agentbench/ts/tsbench warm --arm jk-old --arm jk-new --task ts1-usages --task poly1-env \
+  --task go1-edit-ask-bonus --task smoke-rename-field
+e2e/agentbench/ts/tsbench run --series t6 --runs 3 --arm plain --arm jk-old --arm jk-new \
+  --task ts1-signature --task poly1-env --task poly1-fix --task poly1-route --task ts1-rename \
+  --task ts1-usages --task ts1-move --task go1-edit-ask-bonus --task smoke-rename-field
+```
+
+## Branch `tk-bench-t6`: series wp3, Woodpecker CI, plain against jk at 383969fc and ab104046, all three the same afternoon (2026-12-14, JK-0QB7C)
+
+wp1's seven tasks (`e2e/agentbench/ts/woodpecker/README.md`) on t6's harness, model, host and
+settings, right after t6 (08:27-12:41). **Three arms, three runs a cell, interleaved**: plain (rerun
+today, not wp1's rows); jk-old = 383969fc (wp2's jk); jk-new = ab104046. Both jk arms were built
+afresh on fresh private homes and warmed once on one parent (`warm --task wp-cron-enabled`, as in
+wp1/wp2); the jk arm's baseline holds the README's `jk.toml`, as before. Before the series: the Go
+cache of every parent re-checked for the plain arm (7-22 s a parent: warm) and `tsbench selfcheck`
+on the seven tasks, 14 of 14 OK. 63 runs, all passed, 21.84 USD; no run hit the turn or time cap
+(most 40 turns, longest 887 s); load 0.9-5.2 at run starts; host memory peaked at 5.6 GiB.
+
+| task | arm | pass | turns | tokens in | out | cache read / write | wall s | tool s: jk / Bash | prep s | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wp-cron-enabled | plain | 3/3 | 12 [10–15] | 168k [132k–247k] | 3k [3k–5k] | 155k [119k–230k] / 14k [12k–16k] | 77 [46–98] | – / 46.8 [18.8–53.8] | – | 3 [2–7] | 7428 [7427–7428] | 0.64 |
+|  | jk-old | 3/3 | 11 [9–11] | 178k [125k–180k] | 3k [2k–3k] | 163k [112k–165k] / 14k [13k–15k] | 109 [92–203] | 82.4 [70.8–180.0] / 0.9 [0.6–2.4] | 66 [24–67] | 2 [1–2] | 9325 [9324–9326] | 0.58 |
+|  | jk-new | 3/3 | 7 [5–8] | 89k [74k–125k] | 1k [1k–2k] | 81k [63k–108k] / 11k [8k–16k] | 85 [60–195] | 66.2 [45.9–182.5] / 0.7 [0.6–0.8] | 72 [72–85] | 1 | 9325 [9325–9326] | 0.42 |
+| wp-cli-auth | plain | 3/3 | 10 [8–14] | 142k [102k–222k] | 6k [5k–6k] | 128k [90k–205k] / 14k [12k–16k] | 76 [61–239] | – / 27.2 [20.5–183.6] | – | 4 [3–8] | 7600 [7598–7601] | 0.76 |
+|  | jk-old | 3/3 | 11 [10–11] | 149k [146k–155k] | 4k [4k–5k] | 136k [134k–144k] / 12k [11k–13k] | 229 [171–284] | 189.6 [130.7–232.8] / 1.4 [1.1–10.2] | 93 [40–170] | 3 [3–4] | 9496 [9494–9497] | 0.64 |
+|  | jk-new | 3/3 | 10 [10–11] | 150k [108k–157k] | 4k [4k–5k] | 135k [97k–146k] / 11k [11k–15k] | 117 [110–196] | 78.2 [59.8–149.4] / 1.7 [1.0–14.0] | 151 [130–155] | 3 [3–4] | 9495 [9495–9497] | 0.64 |
+| wp-admin-revoke | plain | 3/3 | 17 [12–26] | 472k [260k–718k] | 12k [9k–14k] | 438k [235k–682k] / 34k [24k–36k] | 187 [112–276] | – / 66.3 [44.0–177.9] | – | 5 [3–8] | 7667 [7667–7668] | 1.70 |
+|  | jk-old | 3/3 | 12 [11–13] | 275k [226k–308k] | 8k [7k–8k] | 249k [202k–283k] / 25k [24k–26k] | 115 [109–143] | 56.4 [40.6–70.3] / 1.9 [1.1–3.0] | 54 [43–63] | 2 [1–4] | 9563 [9562–9564] | 1.19 |
+|  | jk-new | 3/3 | 11 [10–11] | 198k [187k–234k] | 6k [6k–7k] | 180k [170k–212k] / 19k [17k–22k] | 108 [103–113] | 51.9 [43.9–58.5] / 1.9 [1.3–1.9] | 99 [63–108] | 1 | 9565 | 0.95 |
+| wp-forge-name | plain | 3/3 | 22 [19–25] | 449k [394k–603k] | 7k [6k–9k] | 424k [370k–570k] / 25k [24k–33k] | 140 [132–162] | – / 88.6 [81.7–127.6] | – | 5 | 7463 [7462–7463] | 1.34 |
+|  | jk-old | 3/3 | 12 [11–17] | 257k [232k–353k] | 3k [3k–4k] | 235k [216k–333k] / 20k [16k–22k] | 116 [80–134] | 76.3 [52.1–95.4] / 1.0 [1.0–11.9] | 76 [72–92] | 2 [1–3] | 9355 [9355–9356] | 0.82 |
+|  | jk-new | 3/3 | 12 [11–16] | 235k [228k–341k] | 3k [3k–4k] | 217k [208k–323k] / 18k [18k–19k] | 103 [80–147] | 74.3 [54.0–102.7] / 2.1 [1.0–13.1] | 105 [75–130] | 2 [1–2] | 9356 [9354–9356] | 0.78 |
+| wp-logstore-ctx | plain | 3/3 | 27 [25–31] | 920k [869k–932k] | 14k [12k–14k] | 877k [820k–892k] / 43k [40k–48k] | 195 [150–210] | – / 72.7 [44.6–83.6] | – | 6 [4–8] | 7485 [7484–7485] | 2.36 |
+|  | jk-old | 3/3 | 23 [22–27] | 676k [606k–866k] | 12k [11k–13k] | 639k [570k–826k] / 37k [35k–40k] | 179 [158–181] | 58.4 [51.5–76.5] / 6.3 [1.7–10.6] | 68 [61–104] | 4 [2–5] | 9385 [9385–9386] | 2.04 |
+|  | jk-new | 3/3 | 33 [24–40] | 966k [702k–1274k] | 12k [12k–14k] | 929k [666k–1226k] / 37k [37k–48k] | 188 [166–887] | 59.8 [48.7–775.4] / 5.6 [5.3–19.9] | 108 [105–110] | 5 [5–6] | 9384 | 2.30 |
+| wp-prerelease-env | plain | 3/3 | 10 [9–15] | 171k [169k–392k] | 5k [4k–8k] | 149k [149k–362k] / 22k [20k–30k] | 78 [71–102] | – / 36.4 [30.4–45.4] | – | 3 [2–4] | 7490 [7489–7491] | 1.03 |
+|  | jk-old | 3/3 | 9 [8–9] | 214k [146k–224k] | 4k [4k–5k] | 187k [129k–196k] / 27k [17k–28k] | 82 [75–151] | 36.8 [36.7–113.3] / 1.4 [0.9–1.5] | 85 [63–88] | 1 | 9386 [9385–9387] | 0.95 |
+|  | jk-new | 3/3 | 8 [7–9] | 158k [124k–172k] | 4k [4k–4k] | 139k [108k–144k] / 19k [16k–28k] | 73 [72–239] | 41.5 [38.9–203.9] / 0.8 [0.6–0.9] | 88 [76–89] | 1 | 9388 [9387–9388] | 0.82 |
+| wp-workflow-order | plain | 3/3 | 10 [8–13] | 137k [100k–174k] | 4k [3k–5k] | 123k [89k–159k] / 14k [11k–15k] | 63 [61–78] | – / 31.5 [18.2–38.4] | – | 3 [2–3] | 7369 [7368–7370] | 0.64 |
+|  | jk-old | 3/3 | 10 [10–12] | 160k [117k–182k] | 4k [4k–4k] | 147k [105k–169k] / 13k [12k–14k] | 171 [107–195] | 140.7 [73.0–156.9] / 0.8 [0.7–2.0] | 119 [50–160] | 3 [2–3] | 9264 [9263–9265] | 0.63 |
+|  | jk-new | 3/3 | 10 [9–10] | 131k [108k–147k] | 4k [4k–4k] | 120k [97k–132k] / 12k [11k–15k] | 141 [111–147] | 108.1 [74.9–114.2] / 1.4 [0.8–1.8] | 166 [156–178] | 3 [2–3] | 9265 [9265–9266] | 0.60 |
+
+Totals (21 runs an arm): plain 7.77M tokens in, 150k out, 2,613 s, 338 turns, 8.48 USD; jk-old
+5.77M, 115k, 3,085 s, 269 turns, 6.85 USD; jk-new 5.91M, 108k, 3,440 s, 272 turns, 6.52 USD. jk's
+time in its own tools: jk-old 2,021 s, jk-new 2,433 s (one 685 s `signature` call, below). Preparation
+outside the wall: jk-old 1,658 s (build 1,269, graph 389), jk-new 2,320 s (build 1,888, graph 432).
+jk-old's is shorter because **4 of its 21 preparation builds failed on the `web/dist` race** in 12-16 s
+(jk-new: 0 of 21). Against plain, jk-new spends 24% fewer tokens, 20% fewer turns and 23% less USD,
+and **32% more wall** (2,613 s, 3,440 s). Without each arm's longest run (jk-new 887 s, plain 276 s)
+it is 2,554 s against 2,338 s, 9% more.
+
+**Per task, jk-new against plain (solid only where ranges do not overlap)**
+- wp-cron-enabled: solid on turns and tokens (5-8, 74-125k against 10-15, 132-247k); wall overlaps
+  (60-195 s against 46-98); USD 0.42 against 0.64.
+- wp-admin-revoke: solid on turns, tokens and USD (10-11, 187-234k, 0.95 against 12-26, 260-718k,
+  1.70); wall 103-113 s against 112-276. Also solid on USD against jk-old.
+- wp-forge-name: solid on turns, tokens and USD (11-16, 228-341k, 0.78 against 19-25, 394-603k,
+  1.34); wall 80-147 against 132-162.
+- wp-prerelease-env: inside the spread (8, 158k, 73 s against 10, 171k, 78 s medians).
+- wp-cli-auth: inside the spread on turns and tokens (10, 150k against 10, 142k); wall 117 s
+  against 76 (overlapping).
+- wp-logstore-ctx: inside the spread, jk-new's medians the worst of the three (33 turns, 966k, 188 s
+  against plain's 27, 920k, 195 s; one run 40 turns, 1.27M, 887 s, below).
+- **wp-workflow-order: plain wins on wall, solid** (61-78 s against 111-147 s); turns and tokens
+  level (10, 131k against 10, 137k).
+
+**jk-new against jk-old:** solid only on wp-cron-enabled turns (5-8 against 9-11) and
+wp-admin-revoke USD. jk-new's builds were green first time in every run, with no race
+(jk-old: 9 of 21 runs had a red `build()`, 7 of them the `web/dist` embed race: "embed
+dist/index.html: no such file or directory"; 2-3 minutes each, then a second build).
+
+### What the jk agents did after each jk answer
+
+- **`build()`**: 48 calls in 21 jk-new runs, 0 repeated after a green verdict without an edit (every
+  second build followed an edit and ran its tests: "ran go:test (19 of 2585 tests); up to date: 4
+  steps, 2566 tests · 15.7s"). One verdict was red on its own merits (wp-workflow-order run 2: a vitest
+  assertion in the agent's sort, fixed, then 6.8 s green). The first build of a run took 24-204 s
+  (median 60). It runs the whole affected set, below.
+- **wp-admin-revoke**: 3 of 3 asked `usages(Admins.IsAdmin)`: "7 sites in 3 files (all verified)
+  … Complete: a type checker read every file a build compiles …". The answer no longer lists ignored
+  `web/dist` files or tag problems (wp1). Every agent still grepped afterwards (6-8 searches a run,
+  plain 8-20) for the admin environment variable, the Vue page and the docs, which the Go answer
+  does not cover.
+- **wp-forge-name**: 2 of 3 asked `usages("route:* ")` and got "[!] TRUNCATED: showing 71 of 225
+  lines (~2000-token budget). Raise the token budget to 6351 … Narrow the glob. 182 route anchors";
+  neither asked again nor used `find route:*`. One asked `usages(model.Forge)` ("108 sites in 17
+  files"). All three then grepped `forge` across `server/` and `web/src` (5-9 searches a run against
+  plain's 13-17) and edited by hand.
+- **wp-logstore-ctx (`signature` on Go)**: 3 of 3 jk-new agents read the card and called it; **4 of
+  9 calls succeeded, no run finished the task by `signature`**. Runs 1 and 2: one call each,
+  `"ctx context.Context <- ctx"` (or `<- c`), refused: "the argument "ctx" reads ctx, the new
+  parameter itself, which 3 files whose calls would pass it cannot see … Each call evaluates the
+  argument where it is". Both then did the change by hand (33 and 24 turns). Run 3: the same refusal,
+  then `<- context.TODO()` succeeded ("7 declarations and 16 calls in 12 files … With it (overrides):
+  RPC.LogFind(), … MockStore.LogFind() … Imported "context" in 10 files … Generated files edited").
+  **That call took 684.7 s**: the proof's compile passed in 11 s, then the workspace's tests ran 11 m
+  07 s because `addon.TestRPCRoundTrip.log_find` hung on the changed mock until Go's 10-minute
+  test timeout. The answer reported it plainly ("The tests of the workspace failed (the rename is
+  kept …) … test timed out after 10m0s … NEXT Rerun only the failed tests"). Three more calls with
+  `check: false` succeeded in 9-25 s (LogAppend, LogDelete, StepFinished). Two failed: "context
+  names more than one package in this workspace (context, …/cli/context); import the one you mean
+  first", and `<- c` for a function whose callers have no `c` ("undefined: c", restored). The run
+  ended at 40 turns, 1.27M tokens, 887 s, the series' largest. jk-old: 2 calls in 3 runs, 0
+  succeeded. Unnamed interface parameters, the added import and the alias address (wp2's failures)
+  did not recur.
+- wp-cron-enabled, wp-cli-auth, wp-prerelease-env, wp-workflow-order: no graph question in 12 jk-new
+  runs (none in jk-old's either); grep, sed and python edits, then `build()`.
+
+**Graph answers followed by a search for the same name:** jk-new 14 of 16 (jk-old 6 of 7). The two
+not counted are forge-name's route listings, whose query (`route:* `) names nothing the count can
+match. Those agents grepped `forge` as well.
+
+### Gaps, ranked by what they cost jk-new against plain in t6 and wp3
+
+1. **A web-only edit runs Woodpecker's Go tests** (wp-workflow-order: 2,772 of 2,905 tests in the
+   first `build()`, 75-114 s of jk time, wall 111-147 s against plain's 61-78 s, solid). By design
+   since b228b674: the Go package `web` embeds `web/dist`, so the Go test step is keyed on the web
+   build's output, and a UI change changes the bundle. Plain ran one vitest file. The same holds
+   for every task that touches a `.vue` file, and it is most of jk-new's 32% wall deficit here:
+   first builds 24-204 s, total `build()` time 1,684 s in 21 runs.
+2. **`signature`'s proof runs the workspace's tests inside the call, with no bound but Go's
+   10-minute default** (one call 684.7 s). On Go, the refusal for an argument callers cannot see (3
+   calls in 3 runs) sent two of three agents back to hand edits, worth 24-33 turns and 0.7-1.0M tokens
+   a run. Only `context.TODO()` got past it.
+3. **Agents search after a graph answer** (jk-new 31 of 42 graph calls across t6 and wp3, jk-old
+   21 of 32; in t6 mostly a check after an edit tool). On Woodpecker the Go answers are complete but the tasks also need the Vue page, the TS
+   type and the docs. Route listings are truncated at 182 anchors, and no agent narrowed or raised
+   the budget, or used `find route:*`.
+4. **jk's fixed bytes and its separate `build()` turn** on small Go/Java tasks (t6
+   go1-edit-ask-bonus and smoke-rename-field, plain solid). The first request is 1,860-1,900 tokens
+   above plain's on every task, identical between the two jk commits.
+5. **The "up to date" wording read as "not checked"** (t6 poly1-route: 2 of 3 jk-new agents re-ran
+   tsc and node tests after a green verdict made of cache hits).
+6. **A proof's speed varies** (t6 ts1-move: one TypeScript move proof 46.5 s against 2.5 s, cause
+   not traced) and `signature`'s successful TypeScript call takes 12-45 s.
+
+**Not verified:** differences of 10-30% (three runs a cell); whether the Go tests a web-only edit
+re-runs are all the ones whose packages embed `web` (the package graph was not checked); why the
+one move proof was slow; whether `signature`'s test run could have been skipped or bounded (no arm
+without it); what main's later commits change (a40d1d1e and after: route text uses, verdict wording
+"passed before on identical inputs", field rename taking parameters; not measured here); other
+models and agents; Windows and macOS.
+
+**Commands** (base `/var/tmp/orch/tk-bench-large/base` on the bench host; 383969fc's wp2 build and
+home deleted and rebuilt fresh in the jk-old slot):
+
+```
+e2e/agentbench/ts/tsbench setup --jk jk-old=383969fc --jk jk-new=ab104046 --project woodpecker
+e2e/agentbench/ts/tsbench selfcheck --task wp-cron-enabled --task wp-cli-auth --task wp-admin-revoke \
+  --task wp-forge-name --task wp-logstore-ctx --task wp-prerelease-env --task wp-workflow-order
+e2e/agentbench/ts/tsbench warm --arm jk-old --arm jk-new --task wp-cron-enabled
+e2e/agentbench/ts/tsbench run --series wp3 --runs 3 --arm plain --arm jk-old --arm jk-new \
+  --task wp-cron-enabled --task wp-cli-auth --task wp-admin-revoke --task wp-forge-name \
+  --task wp-logstore-ctx --task wp-prerelease-env --task wp-workflow-order
+```
