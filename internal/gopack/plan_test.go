@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/protocol"
@@ -301,12 +300,13 @@ func TestPlanActions(t *testing.T) {
 		t.Errorf("test closure %v", got)
 	}
 	// A passed test step replays without go when its key holds: the key holds every file of the
-	// tree by content (what the go command's test log could name) and the job's environment.
+	// tree (what the go command's test log could name), as one tree input, and the job's
+	// environment.
 	if got := inputPaths(test, "test-data"); len(got) != 0 {
-		t.Errorf("test data %v (the tree is key material)", got)
+		t.Errorf("test data %v (the tree is one input)", got)
 	}
-	if !slices.ContainsFunc(test.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "tree" && strings.HasPrefix(k.Digest, "sha256:") }) {
-		t.Errorf("the tree is not keyed: %+v", test.Key.Material)
+	if !slices.ContainsFunc(test.Inputs, func(in protocol.Input) bool { return in.Role == "tree" && in.Tree && in.Path == "." }) {
+		t.Errorf("the tree is not keyed: %+v", test.Inputs)
 	}
 	if test.Cacheable != nil || test.Tests == nil || test.Tests.Results != "native" || len(test.Reports) != 1 || test.Reports[0] != (protocol.Report{Output: "report", Format: FormatTestJSON}) {
 		t.Errorf("test reporting %+v cacheable %v", test.Tests, test.Cacheable)
@@ -350,7 +350,7 @@ func TestPlanTestSelection(t *testing.T) {
 	for _, k := range a.Key.Material {
 		names = append(names, k.Name)
 	}
-	if !slices.Equal(names, []string{"goenv", "race", "short", "run", "tree"}) {
+	if !slices.Equal(names, []string{"goenv", "race", "short", "run"}) {
 		t.Errorf("key material %v", names)
 	}
 	// A container selector that names another package plans no test for lib, and a narrowed test
@@ -718,21 +718,11 @@ func TestTestStepReplays(t *testing.T) {
 	if slices.Contains(vars, "PWD") {
 		t.Errorf("PWD keyed: %v", vars)
 	}
-	tree := func(a *protocol.Action) string {
-		for _, k := range a.Key.Material {
-			if k.Name == "tree" {
-				return k.Digest
-			}
-		}
-		return ""
-	}
-	before := tree(a)
-	if before == "" {
-		t.Fatalf("the tree is not keyed: %+v", a.Key.Material)
-	}
-	// Any file of the tree moves it, one no package compiles too (a test may read it).
-	if got := tree(actionByID(res, "planmod:go:test")); got != before {
-		t.Fatalf("the same tree keyed twice differently")
+	// The member's module root, where go checks what a test read, is keyed whole, as a tree input
+	// digested when the step is about to run (internal/treekey; any file of it, one no package
+	// compiles too: a test may read it).
+	if !slices.ContainsFunc(a.Inputs, func(in protocol.Input) bool { return in.Role == "tree" && in.Tree && in.Path == "." && in.Base == "" }) {
+		t.Fatalf("the module root is not keyed: %+v", a.Inputs)
 	}
 	res, _ = planFixture(t, "test", &protocol.BuildRequest{Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-count=1"]}`)}}, "")
 	if a := actionByID(res, "planmod:go:test"); a == nil || a.Cacheable == nil || *a.Cacheable {
@@ -745,117 +735,6 @@ func TestTestStepReplays(t *testing.T) {
 		if got := a != nil && (a.Cacheable == nil || *a.Cacheable); got != replays {
 			t.Errorf("GOFLAGS=%s: replayable %v, want %v", flags, got, replays)
 		}
-	}
-}
-
-// TestTreeItem: the test step's tree key moves with any file's content, not with jk's own output
-// tree under a root with a jk.toml (every build writes there), and not with .git.
-func TestTreeItem(t *testing.T) {
-	root := t.TempDir()
-	put := func(rel, body string) {
-		t.Helper()
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	key := func() string {
-		t.Helper()
-		k, ok := treeItem(outputTree(root), root)
-		if !ok {
-			t.Fatal("tree not keyed")
-		}
-		return k.Digest
-	}
-	put("go.mod", "module m\n")
-	put("data/golden.txt", "a\n")
-	a := key()
-	put("target/lib/jk-results.md", "out\n")
-	put(".git/HEAD", "ref\n")
-	if key() == a {
-		t.Fatal("without a jk.toml, target/ is the project's own: keyed")
-	}
-	put("jk.toml", "[project]\n")
-	b := key()
-	put("target/lib/jk-results.md", "out again\n")
-	put(".git/HEAD", "ref2\n")
-	if key() != b {
-		t.Error("jk's output tree or .git moved the key")
-	}
-	put("data/golden.txt", "b\n")
-	c := key()
-	if c == b {
-		t.Error("a data file's content did not move the key")
-	}
-	// What go's test cache checks of a path it read moves the key too: a modification time alone,
-	// a mode, an empty directory (a listing), a symbolic link's destination outside the tree.
-	golden := filepath.Join(root, "data", "golden.txt")
-	if err := os.Chtimes(golden, time.Now(), time.Now().Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	d := key()
-	if d == c {
-		t.Error("a modification time alone did not move the key")
-	}
-	// Read-only: the one mode change Windows has (no execute bit there; go's test cache sees it).
-	if err := os.Chmod(golden, 0o444); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(golden, 0o644) })
-	e := key()
-	if e == d {
-		t.Error("a mode did not move the key")
-	}
-	if err := os.Mkdir(filepath.Join(root, "data", "empty"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f := key()
-	if f == e {
-		t.Error("an empty directory did not move the key")
-	}
-	outside := filepath.Join(t.TempDir(), "elsewhere.txt")
-	if err := os.WriteFile(outside, []byte("x\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(root, "data", "link.txt")); err != nil {
-		t.Skip("no symbolic links here:", err)
-	}
-	g := key()
-	if err := os.WriteFile(outside, []byte("y\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if key() == g {
-		t.Error("a symbolic link's destination changed and the key held")
-	}
-}
-
-// TestTestTreeCoversModuleRoot: the tree keyed is the member's module root, where go checks what
-// a test read, wherever it lies; the rest of the workspace is not (go does not check it either).
-func TestTestTreeCoversModuleRoot(t *testing.T) {
-	ws, mod := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(mod, "data.txt"), []byte("a"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	pc := &planCtx{root: ws, dir: mod}
-	a, ok := pc.testTreeItem()
-	if !ok {
-		t.Fatal("not keyed")
-	}
-	if err := os.WriteFile(filepath.Join(mod, "data.txt"), []byte("b"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := pc.testTreeItem()
-	if b.Digest == a.Digest {
-		t.Error("the module root outside the workspace is not keyed")
-	}
-	if err := os.WriteFile(filepath.Join(ws, "other.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if c, _ := pc.testTreeItem(); c.Digest != b.Digest {
-		t.Error("a file of the workspace outside the module moved the key")
 	}
 }
 

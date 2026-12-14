@@ -1244,10 +1244,18 @@ type Input struct {
 	// Exclude drops a glob's matches that match one of these patterns (same syntax, same base);
 	// a directory a pattern matches, or one whose pattern ends in "/**", is not walked. A glob
 	// never walks into a declared output that lies in the tree (base member or workspace).
-	Exclude   []string `json:"exclude,omitempty"`
-	Action    string   `json:"action,omitempty"`
-	Output    string   `json:"output,omitempty"`
-	Interface bool     `json:"interface,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
+	// Tree, with Path, keys the directory at Path whole, as a test runner's own result cache
+	// checks what a test read: every entry by path, type, mode, size, modification time and
+	// content (internal/treekey), .git directories left out. Each declared in-tree output of
+	// another action under it is keyed as that output instead (and orders this action after its
+	// writer). It is digested when the action is about to run, after the actions it follows, and
+	// neither handed to the run nor checked after it; a tree of more than 100,000 entries keeps
+	// the action's result out of the cache.
+	Tree      bool   `json:"tree,omitempty"`
+	Action    string `json:"action,omitempty"`
+	Output    string `json:"output,omitempty"`
+	Interface bool   `json:"interface,omitempty"`
 	// State, with Action and no Output, is that action's state directory (an action that asks
 	// for State) as a hint: it is not keyed, it is absent while the action has none, and the pack
 	// must check whatever it reads there against its keyed inputs (an incremental compiler reads

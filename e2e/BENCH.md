@@ -5569,7 +5569,7 @@ Now a run is kept only when go's own cache answered every package of it (`test/c
 `PWD`, every entry of the member's module root by stat and content, a link by what it leads to.
 So the second unchanged run is go's `(cached)` and the third replays without go. Tests:
 `TestGoTestReplayAgreesWithGo` (fails on the code above for `COLUMNS`, the link and `GOFLAGS`;
-holds jk to go's answer for a file outside the module), `TestNotAnsweredByGo`, `TestTreeItem`,
+holds jk to go's answer for a file outside the module), `TestNotAnsweredByGo`, `TestDigest`,
 `TestTestFlagsCacheable`, `TestCollectUncacheableIsNotStored`.
 
 The tree key costs, on helm's 1,821 entries, 44 ms on first sight and 17–19 ms after (stat

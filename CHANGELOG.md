@@ -157,6 +157,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- After an edit to a web member whose bundle a Go package embeds (Woodpecker CI's `web/dist`), the
+  next build with nothing changed ran the Go tests through go again: their tree was keyed when the
+  step was planned, before the web build rewrote the bundle. A pack now names such a tree as one
+  input (`tree` on an input, `protocol/schema/pack-plan.schema.json`), which jkd digests when the
+  step is about to run, every other action's in-tree output under it keyed as that output.
 - After an edit ran only the related Vitest or Jest tests, the next build with nothing changed ran
   the whole suite again (Woodpecker CI: 140 tests). The related run's results now carry the last
   pass's other test files as replayed, and its pass is the suite's: that build replays it. The

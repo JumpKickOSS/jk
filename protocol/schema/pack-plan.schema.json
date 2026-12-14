@@ -394,6 +394,10 @@
           },
           "description": "With glob: matches to drop, in the glob's syntax and base; a directory a pattern matches (or a pattern ending in /** names) is not walked. A glob never walks into a declared in-tree output."
         },
+        "tree": {
+          "type": "boolean",
+          "description": "With path, a directory: keyed whole as a test runner's own result cache checks what a test read (every entry by path, type, mode, size, modification time and content; .git directories left out), each declared in-tree output of another action under it as that output (this action runs after its writer). Digested when the action is about to run; not handed to the run nor checked after it. More than 100,000 entries keeps the result out of the cache."
+        },
         "action": {
           "type": "string",
           "minLength": 1

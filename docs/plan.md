@@ -2165,10 +2165,12 @@ go while its key holds, from the second unchanged run (JK-3X7S9, 2026-12-07): an
 package passed is kept, whether go ran its tests or answered them from its own cache
 (`test/collect` says `uncacheable` for a failure or a package with no end), under a key holding
 more than go's check reads (every variable but `PWD`, every entry of the member's module root by
-stat and content, a link by what it leads to; `.git` and jk's `target/` left out); a flag go never
+stat and content, a link by what it leads to; `.git` and jk's `target/` left out; digested when the
+step is about to run, another step's output inside it, a web member's bundle, keyed as that output,
+JK-WRWM4); a flag go never
 caches under (outside its cacheable set, in the step's flags or `GOFLAGS`: `-count`, `-shuffle`,
 profiles) keeps it from being replayed (`TestGoTestReplayAgreesWithGo`, `TestNotPassedWhole`,
-`TestTestFlagsCacheable`, `TestTreeItem`). Until then a run was kept only when go's cache had
+`TestTestFlagsCacheable`, `TestDigest` in `internal/treekey`). Until then a run was kept only when go's cache had
 answered every package, so an unchanged second build went back through go and through every package
 whose go check had moved where jk's key had not: 52 s on a Mac (graphsvc's tests read `.git`), minutes on
 Windows (`e2e/BENCH.md`, "A second build with nothing changed"). Files outside

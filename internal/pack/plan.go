@@ -594,7 +594,11 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 // are at planning (a Go package's //go:embed of the bundle the web member's build writes into
 // web/dist): read as paths, they were whatever was on disk while the other member's build
 // replaced them, a race that failed the build with a missing input or ran it on half a bundle.
-// The inputs of one output under one role become one.
+// The inputs of one output under one role become one. A tree input (Input.Tree) stays, and every
+// other action's in-tree output under it becomes an input of the same role: the tree is digested
+// without them when the action is about to run (prepare), and they are keyed as what their writer
+// produced, so the digest holds whatever that writer puts there, and a build that rewrote them
+// after the tree was last keyed does not move the key on the next.
 func treeInputs(actions map[string]*PlannedAction) {
 	type tree struct{ action, output, path string }
 	var trees []tree
@@ -613,7 +617,24 @@ func treeInputs(actions map[string]*PlannedAction) {
 	for _, pa := range actions {
 		var ins []protocol.Input
 		have := map[string]bool{}
+		var under []protocol.Input // the outputs inside its tree inputs
 		for i, in := range pa.Inputs {
+			if in.Tree {
+				dir, _ := pa.inputBase(in.Base)
+				root := filepath.Clean(filepath.Join(dir, filepath.FromSlash(in.Path)))
+				for _, o := range trees {
+					if o.action != pa.ID && strings.HasPrefix(o.path, root+sep) {
+						if k := in.Role + "\x00" + o.action + "/" + o.output; !have[k] {
+							have[k] = true
+							under = append(under, protocol.Input{Role: in.Role, Action: o.action, Output: o.output})
+						}
+					}
+				}
+				if ins != nil {
+					ins = append(ins, in)
+				}
+				continue
+			}
 			t := -1
 			if in.Path != "" {
 				dir, _ := pa.inputBase(in.Base)
@@ -636,6 +657,10 @@ func treeInputs(actions map[string]*PlannedAction) {
 				ins = append(ins, protocol.Input{Role: in.Role, Action: trees[t].action, Output: trees[t].output})
 			}
 		}
+		if ins == nil && len(under) > 0 {
+			ins = slices.Clone(pa.Inputs)
+		}
+		ins = append(ins, under...)
 		if ins != nil {
 			pa.Inputs = ins
 		}

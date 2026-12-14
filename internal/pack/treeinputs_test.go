@@ -42,6 +42,16 @@ func TestTreeInputs(t *testing.T) {
 			want: []protocol.Input{{Role: "source", Path: "web/distribution/a.go"}, {Role: "source", Path: "web/cache/x"}},
 		},
 		{
+			name: "a tree holding the bundle stays, and keys the bundle as the output",
+			in:   []protocol.Input{{Role: "env", Env: "HOME"}, {Role: "tree", Path: ".", Tree: true}},
+			want: []protocol.Input{{Role: "env", Env: "HOME"}, {Role: "tree", Path: ".", Tree: true}, {Role: "tree", Action: "web:node:build", Output: "dist"}},
+		},
+		{
+			name: "a tree beside the bundle: unchanged",
+			in:   []protocol.Input{{Role: "tree", Path: "server", Tree: true}},
+			want: []protocol.Input{{Role: "tree", Path: "server", Tree: true}},
+		},
+		{
 			name: "nothing inside an output: unchanged",
 			in:   []protocol.Input{{Role: "source", Path: "main.go"}, {Role: "env", Env: "HOME"}},
 			want: []protocol.Input{{Role: "source", Path: "main.go"}, {Role: "env", Env: "HOME"}},
@@ -68,5 +78,5 @@ func TestTreeInputs(t *testing.T) {
 
 func sameInput(a, b protocol.Input) bool {
 	return a.Role == b.Role && a.Path == b.Path && a.Glob == b.Glob && a.Action == b.Action && a.Output == b.Output &&
-		a.Env == b.Env && a.Base == b.Base
+		a.Env == b.Env && a.Base == b.Base && a.Tree == b.Tree
 }

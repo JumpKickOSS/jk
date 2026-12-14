@@ -481,6 +481,44 @@ func TestNodeGoWorkspace(t *testing.T) {
 	}
 }
 
+// TestGoEmbedsTheWebBundle: a Go module whose package embeds the bundle the web member below it
+// builds into web/dist (Woodpecker CI's shape). An edit to the page rebuilds the bundle and runs
+// the Go tests that embed it after it, on the new bundle; the next build with nothing changed runs
+// nothing: the Go tests' tree is keyed when they are about to run, the bundle as the build's
+// output (keyed when planned, the rewritten bundle moved it, and every web edit cost one more pass
+// through go).
+func TestGoEmbedsTheWebBundle(t *testing.T) {
+	needNode(t)
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	writeFile(t, filepath.Join(dir, "jk.toml"), "[workspace]\nmembers = [\".\", \"web\"]\n")
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/app\n\ngo 1.24\n")
+	writeFile(t, filepath.Join(dir, "web/web.go"), "// Package web serves the bundle.\npackage web\n\nimport \"embed\"\n\n//go:embed all:dist\nvar files embed.FS\n\n// Page is the bundle's page.\nfunc Page() string { b, _ := files.ReadFile(\"dist/index.html\"); return string(b) }\n")
+	writeFile(t, filepath.Join(dir, "web/web_test.go"), "package web\n\nimport (\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestPage(t *testing.T) {\n\tif !strings.Contains(Page(), \"hello\") {\n\t\tt.Fatal(Page())\n\t}\n}\n")
+	writeFile(t, filepath.Join(dir, "web/dist/index.html"), "placeholder hello\n")
+	writeFile(t, filepath.Join(dir, "web/package.json"), `{ "name": "web", "version": "1.0.0", "private": true, "scripts": { "build": "node build.mjs" } }
+`)
+	writeFile(t, filepath.Join(dir, "web/package-lock.json"), `{ "name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "web", "version": "1.0.0" } } }
+`)
+	writeFile(t, filepath.Join(dir, "web/build.mjs"), "import fs from \"node:fs\";\nfs.rmSync(\"dist\", { recursive: true, force: true });\nfs.mkdirSync(\"dist\", { recursive: true });\nfs.copyFileSync(\"index.html\", \"dist/index.html\");\n")
+	writeFile(t, filepath.Join(dir, "web/index.html"), "<p>hello</p>\n")
+
+	if r := e.jk(dir, "test", "-O", "jsonl"); r.code != 0 {
+		t.Fatalf("jk test: %s", r)
+	}
+	writeFile(t, filepath.Join(dir, "web/index.html"), "<p>hello again</p>\n")
+	r := e.jk(dir, "test", "-O", "jsonl")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st["web node:build"] != "succeeded" || st[". go:test"] != "succeeded" {
+		t.Fatalf("an edit to the page: steps %v\n%s", st, r)
+	}
+	r = e.jk(dir, "test", "-O", "jsonl")
+	for step, s := range stepStatuses(t, r.stdout) {
+		if s != "cached" {
+			t.Errorf("nothing changed, and %s ran (%s)", step, s)
+		}
+	}
+}
+
 // TestNodeRefusals: what the node pack refuses to plan, each in a person's two modes with its
 // remedy whole (a golden) and as one error record in -O jsonl: a pnpm lock with no pnpm on PATH
 // and no pin for corepack, and a package installed by a workspace root that no member holds.

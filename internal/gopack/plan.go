@@ -5,22 +5,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -529,7 +526,7 @@ func treeDigest(dir string, files []string) string {
 	lines := make([]string, 0, len(files))
 	for _, f := range files {
 		rel, _ := filepath.Rel(dir, f)
-		lines = append(lines, filepath.ToSlash(rel)+"\x00"+fileSum(f)+"\n")
+		lines = append(lines, filepath.ToSlash(rel)+"\x00"+treekey.FileSum(f)+"\n")
 	}
 	slices.Sort(lines)
 	h := sha256.New()
@@ -537,47 +534,6 @@ func treeDigest(dir string, files []string) string {
 		h.Write([]byte(l))
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
-}
-
-// fileSums remembers the digests of files outside the member (a local replace's) and of the test
-// step's tree (treeItem) while their stamps hold, so a plan re-reads only what moved (review P2).
-// Bounded at twice treeLimit (about 200 bytes an entry), past which it starts again.
-var fileSums struct {
-	sync.Mutex
-	m map[string]stampedSum
-}
-
-type stampedSum struct {
-	stamp fstamp.Stamp
-	sum   string
-}
-
-func fileSum(f string) string {
-	st, _, err := fstamp.Stat(f)
-	if err != nil {
-		return "unreadable"
-	}
-	fileSums.Lock()
-	e, ok := fileSums.m[f]
-	fileSums.Unlock()
-	if ok && e.stamp == st {
-		return e.sum
-	}
-	b, err := os.ReadFile(f)
-	if err != nil {
-		return "unreadable"
-	}
-	h := sha256.Sum256(b)
-	sum := hex.EncodeToString(h[:])
-	if !st.RacyNow(time.Now()) {
-		fileSums.Lock()
-		if fileSums.m == nil || len(fileSums.m) > 2*treeLimit {
-			fileSums.m = map[string]stampedSum{}
-		}
-		fileSums.m[f] = stampedSum{stamp: st, sum: sum}
-		fileSums.Unlock()
-	}
-	return sum
 }
 
 // local reports whether a package's files are part of the build's inputs: the module's own, or
@@ -986,6 +942,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(variants...), true)...)
 	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
 	inputs = append(inputs, pc.testEnvInputs()...)
+	// The module root, where go's test cache checks what a test read (a package's module root).
+	inputs = append(inputs, protocol.Input{Role: "tree", Path: ".", Tree: true})
 	args := append([]string{"test", "-json"}, pc.tags()...)
 	str := func(s string) *string { return &s }
 	var extra []protocol.KeyItem
@@ -1015,11 +973,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		label = fmt.Sprintf("test (%d packages)", len(tested))
 	}
 	var cacheable *bool
-	tree, treeOK := pc.testTreeItem()
-	if treeOK {
-		extra = append(extra, tree)
-	}
-	if !treeOK || !testFlagsCacheable(pc.req.TestFlags) || !testFlagsCacheable(pc.goFlags()) {
+	if !testFlagsCacheable(pc.req.TestFlags) || !testFlagsCacheable(pc.goFlags()) {
 		no := false
 		cacheable = &no
 	}
@@ -1055,11 +1009,13 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 //     set or not as the plan saw it, but PWD (go sets it to the package directory for each test
 //     binary) (testEnvInputs), and every entry of the member's module root (nested modules
 //     included) by path, type, mode, size, modification time and content, a symbolic link by its
-//     target and what it leads to, a directory by its mode and listing (treeItem). Left out of the
-//     tree: .git directories and jk's own output tree, which every build and git command writes; a
-//     test that opens a file under .git or jk's target is the one in-module read jk does not see
-//     change. Any key change sends the step back to go, which answers from its own cache what it
-//     can.
+//     target and what it leads to, a directory by its mode and listing (a tree input,
+//     protocol.Input.Tree). Left out of the tree: .git directories and jk's own output tree, which
+//     every build and git command writes; a test that opens a file under .git or jk's target is
+//     the one in-module read jk does not see change. Another action's output written into the
+//     tree (a web member's bundle under web/dist, which a Go package embeds) is keyed as that
+//     output, by content, and the step runs after it. Any key change sends the step back to go,
+//     which answers from its own cache what it can.
 //   - A run is kept when every package passed or has no test files (test/collect,
 //     notPassedWhole), whether go ran the tests or answered them from its cache. Asking for go's
 //     "(cached)" answer as well cost an unchanged second build a pass through go, and through
@@ -1073,9 +1029,11 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // So jk never replays a pass under inputs go would check and find changed, but in the .git/target
 // case above; a file outside the module root that a test reads (under HOME or a temporary
 // directory, say) is as unchecked by jk as by go, and so are the network and the clock. The tree is
-// key material, digested when the step is planned: a suite that writes into its own tree (helm's
-// tests rewrite a chart archive under cmd/helm/testdata) moves its own key on every run, so its
-// next run goes through go again. jk test --rerun runs it whatever the key says.
+// digested when the step is about to run, after the actions it follows (digested when the step was
+// planned, a web build's new bundle moved the next build's key: one more pass through go after
+// every web edit, JK-WRWM4): a suite that writes into its own tree (helm's tests rewrite a chart
+// archive under cmd/helm/testdata) moves its own key on every run, so its next run goes through go
+// again. jk test --rerun runs it whatever the key says.
 
 // testEnvInputs are the job's environment variables as env inputs: a test may read any of them.
 func (pc *planCtx) testEnvInputs() []protocol.Input {
@@ -1087,101 +1045,6 @@ func (pc *planCtx) testEnvInputs() []protocol.Input {
 	}
 	return in
 }
-
-// treeLimit bounds the entries treeItem digests: a larger tree makes the test step run every time.
-const treeLimit = 100_000
-
-// outputTree is jk's output tree when it lies in the workspace: <root>/target under a root with a
-// jk.toml (jkd's rule, workspace.OutputDir); "" when the outputs live under jk's home.
-func outputTree(root string) string {
-	if _, err := os.Stat(filepath.Join(root, "jk.toml")); err == nil {
-		return filepath.Join(root, "target")
-	}
-	return ""
-}
-
-// testTreeItem is the test step's tree key: the member's module root, nested modules and all,
-// which is where go's test cache checks what a test read (a package's module root); the
-// workspace root when the member names no directory. jk's own output tree is left out.
-func (pc *planCtx) testTreeItem() (protocol.KeyItem, bool) {
-	dir := pc.dir
-	if dir == "" {
-		dir = pc.root
-	}
-	return treeItem(outputTree(pc.root), dir)
-}
-
-// treeItem is the key item of every entry under the roots: a regular file by its stat (type and
-// mode, size, modification time: what go's test cache checks) and content, a symbolic link by its
-// target and the stat and content of what it leads to, a directory by its mode (its listing is
-// its entries' lines, an empty one included). .git directories and jk's own
-// output tree (skip) are left out. ok is false for a tree that cannot be read or has more than
-// treeLimit entries. Contents come from fileSum's stamp memo: an unchanged tree is stat-ed, not
-// read.
-func treeItem(skip string, roots ...string) (protocol.KeyItem, bool) {
-	var lines []string
-	n := 0
-	for i, root := range roots {
-		err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if n++; n > treeLimit {
-				return errTreeTooLarge
-			}
-			rel, _ := filepath.Rel(root, p)
-			rel = fmt.Sprintf("%d:%s", i, filepath.ToSlash(rel))
-			if de.IsDir() && (de.Name() == ".git" && p != root || skip != "" && p == skip) {
-				return filepath.SkipDir
-			}
-			info, err := de.Info()
-			if err != nil {
-				return err
-			}
-			switch {
-			case de.IsDir():
-				// By its mode: its listing is its entries' lines. Not its modification time, which
-				// moves when jk's own output tree beside it comes or goes, or a file is made and
-				// removed again (what a test that lists it sees is the same).
-				lines = append(lines, rel+fmt.Sprintf("\x00dir %x\n", uint32(info.Mode())))
-			case de.Type()&fs.ModeSymlink != 0:
-				t, _ := os.Readlink(p)
-				line := rel + "\x00link:" + t + " " + statLine(info)
-				if fi, err := os.Stat(p); err != nil {
-					line += " -> err"
-				} else {
-					line += " -> " + statLine(fi)
-					if fi.Mode().IsRegular() {
-						line += " " + fileSum(p)
-					}
-				}
-				lines = append(lines, line+"\n")
-			case de.Type().IsRegular():
-				lines = append(lines, rel+"\x00"+statLine(info)+" "+fileSum(p)+"\n")
-			default:
-				lines = append(lines, rel+"\x00other "+statLine(info)+"\n")
-			}
-			return nil
-		})
-		if err != nil {
-			return protocol.KeyItem{}, false
-		}
-	}
-	slices.Sort(lines)
-	h := sha256.New()
-	for _, l := range lines {
-		h.Write([]byte(l))
-	}
-	return protocol.KeyItem{Name: "tree", Digest: "sha256:" + hex.EncodeToString(h.Sum(nil))}, true
-}
-
-// statLine is what go's test cache keys of a path it checks (hashWriteStat): size, mode, and
-// modification time to the nanosecond.
-func statLine(fi fs.FileInfo) string {
-	return fmt.Sprintf("%d %x %d", fi.Size(), uint32(fi.Mode()), fi.ModTime().UnixNano())
-}
-
-var errTreeTooLarge = errors.New("tree too large to key")
 
 // testReplayIgnored are the variables a test cannot read as the job has them: PWD, which the go
 // command sets to the package's directory for each test binary.

@@ -26,6 +26,7 @@ import (
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -335,6 +336,9 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if p.untreed != "" {
+		return false, nil
+	}
 	tPrep = time.Now()
 	want := action.Want{Toolchains: p.spec.Toolchains}
 	r, ok := c.Restorable(ctx, p.spec.Key, want)
@@ -594,6 +598,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if st.unrestorable != "" && p.uncacheable == "" {
 		p.uncacheable = st.unrestorable
 	}
+	if p.untreed != "" && p.uncacheable == "" {
+		p.uncacheable = p.untreed
+	}
 	x.setResults(pa.ID, outs)
 	if quarantined {
 		x.m.logf("action %s: not cached: its quarantined tests failed", pa.ID)
@@ -675,6 +682,8 @@ type prepared struct {
 	// settled are the test containers the worker may leave out (passed under this key before);
 	// leftOut those it did.
 	settled, leftOut []string
+	// untreed says why a tree input could not be keyed: the action neither hits nor is stored.
+	untreed string
 }
 
 // inputCheck is one file input as its key holds it.
@@ -810,6 +819,19 @@ func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, e
 			return nil, fmt.Errorf("%s: an input relative to the workspace root, and jkd has none", pa.ID)
 		}
 		switch {
+		case in.Tree:
+			// Digested now, after the actions it follows wrote into it; the plan's in-tree
+			// outputs under it are keyed as outputs (treeInputs), jkd's output root not at all.
+			dir, prefix := pa.inputBase(in.Base)
+			root := filepath.Join(dir, filepath.FromSlash(in.Path))
+			d, err := treekey.Digest(root, func(abs string) bool { return pa.skip[abs] })
+			if err != nil {
+				p.untreed = fmt.Sprintf("its tree %s%s could not be keyed: %v", prefix, in.Path, err)
+				d = "untreed"
+			}
+			if err := add(in.Role, prefix+in.Path, d); err != nil {
+				return nil, err
+			}
 		case in.Path != "":
 			dir, prefix := pa.inputBase(in.Base)
 			abs := filepath.Join(dir, filepath.FromSlash(in.Path))

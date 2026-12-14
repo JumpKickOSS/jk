@@ -234,9 +234,13 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		if in.Version != "" && in.Package == "" {
 			v.bad(a.ID, "%s: version goes with package", where)
 		}
+		if in.Tree && in.Path == "" {
+			v.bad(a.ID, "%s: tree goes with path", where)
+		}
 		switch {
 		case in.Path != "":
-			if !action.IsSafeRelative(in.Path) {
+			// A tree may be its base itself.
+			if !action.IsSafeRelative(in.Path) && !(in.Tree && in.Path == ".") {
 				v.bad(a.ID, "%s: path %q must be relative to its base, without . or ..", where, in.Path)
 			}
 		case in.Glob != "":

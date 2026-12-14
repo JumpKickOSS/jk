@@ -20,6 +20,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/treekey"
 )
 
 // listCache keeps the last go list answer per member, so a plan of an unchanged tree does not pay
@@ -44,7 +45,7 @@ type listEntry struct {
 	heads  map[string]string // the listing-relevant head of each local Go file (goHead)
 	dirs   map[string]string // what go list reads of each stamped directory (dirListing, embedListing)
 	embeds map[string]bool   // directories an embed pattern reaches: a name added or removed re-lists
-	sums   map[string]string // the content digest of each module and workspace file (fileSum)
+	sums   map[string]string // the content digest of each module and workspace file (treekey.FileSum)
 	pkgs   []*golist.Package
 }
 
@@ -263,7 +264,7 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []
 		switch filepath.Base(p) {
 		case "go.mod", "go.sum", "go.work", "go.work.sum":
 			// Moved: listed again. Racy, its stamp unchanged: its content says.
-			if stamps[i] != e.stamps[i] || e.sums == nil || fileSum(p) != e.sums[p] {
+			if stamps[i] != e.stamps[i] || e.sums == nil || treekey.FileSum(p) != e.sums[p] {
 				return nil, nil, nil, false
 			}
 			continue
@@ -466,14 +467,14 @@ func holdsGo(dir string) bool {
 	return found
 }
 
-// moduleSums are fileSum (plan.go: read again while racy) of the module and workspace files among
+// moduleSums are treekey.FileSum (read again while racy) of the module and workspace files among
 // paths that can be read.
 func moduleSums(paths []string) map[string]string {
 	out := map[string]string{}
 	for _, p := range paths {
 		switch filepath.Base(p) {
 		case "go.mod", "go.sum", "go.work", "go.work.sum":
-			if s := fileSum(p); s != "unreadable" {
+			if s := treekey.FileSum(p); s != "unreadable" {
 				out[p] = s
 			}
 		}
