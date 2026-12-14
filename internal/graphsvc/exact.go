@@ -327,7 +327,7 @@ func (st *wsState) takePending() []exactJob {
 	var jobs []exactJob
 	byMember := map[string][]string{}
 	for p := range st.files {
-		d := memberOf(st.ws.Members, p)
+		d := exactMemberOf(st.ws, p)
 		if m := st.members[d]; m != nil && m.Pending {
 			byMember[d] = append(byMember[d], p)
 		}

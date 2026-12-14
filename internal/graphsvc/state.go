@@ -1161,7 +1161,7 @@ func (st *wsState) ensureLinker() []string {
 				kept = append(kept, ref)
 			} else {
 				lostExact = true
-				if m := st.members[memberOf(st.ws.Members, p)]; m != nil {
+				if m := st.members[exactMemberOf(st.ws, p)]; m != nil {
 					m.Pending = true
 				}
 			}
@@ -1385,7 +1385,7 @@ func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 		}
 	}
 	for p := range touched {
-		if m := st.members[memberOf(w.Members, p)]; m != nil {
+		if m := st.members[exactMemberOf(w, p)]; m != nil {
 			m.Pending = true
 		}
 	}
@@ -1399,7 +1399,7 @@ func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 			continue
 		}
 		var packs []string
-		if m := st.members[memberOf(w.Members, p)]; m != nil {
+		if m := st.members[exactMemberOf(w, p)]; m != nil {
 			packs = m.Packs
 		}
 		kept := rec.Exact[:0]
@@ -1977,7 +1977,7 @@ func (st *wsState) status(w Workspace) Status {
 		byDir[d] = ms
 	}
 	for p, rec := range st.files {
-		ms := byDir[memberOf(w.Members, p)]
+		ms := byDir[exactMemberOf(w, p)]
 		if ms == nil {
 			continue
 		}

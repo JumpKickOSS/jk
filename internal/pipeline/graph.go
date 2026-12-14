@@ -58,6 +58,12 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			}
 			out.Unextracted[d.Pack] = *d.Graph.Unextracted
 		}
+		if d.Graph != nil && len(d.Graph.Suffixes) > 0 {
+			if out.Suffixes == nil {
+				out.Suffixes = map[string][]string{}
+			}
+			out.Suffixes[d.Pack] = slices.Clone(d.Graph.Suffixes)
+		}
 		if d.Graph != nil && d.Graph.Refactor != nil {
 			if out.Refactor == nil {
 				out.Refactor = map[string]*protocol.RefactorRules{}

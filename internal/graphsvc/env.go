@@ -103,7 +103,7 @@ func (st *wsState) syncEnv(w Workspace) bool {
 // hasExact reports whether some file of member dir has exact facts from pack. Caller holds st.mu.
 func (st *wsState) hasExact(w Workspace, dir, pack string) bool {
 	for p, rec := range st.files {
-		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }) && memberOf(w.Members, p) == dir {
+		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }) && exactMemberOf(w, p) == dir {
 			return true
 		}
 	}
@@ -114,7 +114,7 @@ func (st *wsState) hasExact(w Workspace, dir, pack string) bool {
 func (st *wsState) dropExact(w Workspace, dir, pack string) bool {
 	changed := false
 	for p, rec := range st.files {
-		if len(rec.Exact) == 0 || memberOf(w.Members, p) != dir {
+		if len(rec.Exact) == 0 || exactMemberOf(w, p) != dir {
 			continue
 		}
 		i := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack })

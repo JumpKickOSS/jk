@@ -286,8 +286,8 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		// exact pass runs go list and the type checker in the asker's environment, as far as it
 		// changes the facts or where the go command finds modules: not "*" (planEnv's), since
 		// the core keys the facts on what it hands over and every shell differs in TERM or PWD.
-		Graph: &protocol.GraphSupport{Exact: true, Languages: []string{"go"}, SkipDirs: []string{"testdata", "vendor"},
-			Env: GraphEnv, Refactor: RefactorRules},
+		Graph: &protocol.GraphSupport{Exact: true, Languages: []string{"go"}, Suffixes: []string{".go"},
+			SkipDirs: []string{"testdata", "vendor"}, Env: GraphEnv, Refactor: RefactorRules},
 	}
 }
 

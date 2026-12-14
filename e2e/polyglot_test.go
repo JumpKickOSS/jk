@@ -202,7 +202,9 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 // through get, do and url.Parse, and the web client's class extends another module's default
 // export, whose _get hands the path to _request and fetch. A page global the server's rendered
 // script sets links to the browser code that reads it. The member's [go] tags reach the exact
-// pass: the package only -tags test builds is read without a problem.
+// pass: the package only -tags test builds is read without a problem. A Go file in the web
+// member, mains behind man and generate tags, and the documentation site's TypeScript leave an
+// answer complete or named.
 func TestRouteAnchorsThroughDeeperClients(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "routesdeep")
@@ -247,5 +249,31 @@ func TestRouteAnchorsThroughDeeperClients(t *testing.T) {
 	r = e.jk(dir, "-O", "jsonl", "code", "usages", "route:GET /api/repos/{}")
 	if note := fmt.Sprint(summaryOf(t, r, "graph-usages")["note"]); strings.Contains(note, "build constraints") || strings.Contains(note, "member . reported") {
 		t.Errorf("the exact pass did not read the member as its builds do: %s", note)
+	}
+
+	// A Go file inside the node member (web/web.go, which serves the built UI) is read by the Go
+	// member's exact pass; a man.go and docs.go that are mains of their own beside cmd/cli's
+	// main.go are read as the programs go run builds of them; tools.go is no problem. An answer
+	// about a Go symbol they use is complete and lists them.
+	r = e.jk(dir, "-O", "jsonl", "code", "usages", "Template")
+	u := summaryOf(t, r, "graph-usages")
+	for _, f := range []string{"web/web.go", "cmd/cli/app.go", "cmd/cli/man.go"} {
+		if sitesOf(t, r.stdout, f) == 0 {
+			t.Errorf("no use of Template in %s:\n%s", f, r)
+		}
+	}
+	if u["complete"] != true || strings.Contains(fmt.Sprint(u["note"]), "reported") {
+		t.Errorf("usages of a Go symbol used in another member's directory and in tagged mains is not complete: %v\n%s", u["completeness"], u["note"])
+	}
+	r = e.jk(dir, "-O", "jsonl", "code", "usages", "newApp")
+	if sitesOf(t, r.stdout, "cmd/cli/man.go") == 0 || sitesOf(t, r.stdout, "cmd/cli/docs.go") == 0 {
+		t.Errorf("the mains of man.go and docs.go do not use their package's newApp:\n%s", r)
+	}
+	// The documentation site's TypeScript, outside every member that builds TypeScript, is read
+	// by a parser only and named so: no build compiles it.
+	r = e.jk(dir, "-O", "jsonl", "code", "usages", "DeepClient")
+	if c := fmt.Sprint(summaryOf(t, r, "graph-usages")["completeness"]); !strings.Contains(c, "no build compiles") || !strings.Contains(c, "docs/src/site.ts") ||
+		strings.Contains(c, "only syntactic facts (no type checker read them), so a use there may be missed or matched by name: docs/") {
+		t.Errorf("docs/src/site.ts is not named as a file no build compiles: %s", c)
 	}
 }

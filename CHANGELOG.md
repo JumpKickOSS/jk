@@ -132,6 +132,13 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **A file's exact pass follows its language.** A pack says which sources it builds
+  (`graph.suffixes` in its descriptor: the Go pack `.go`, the node pack TypeScript, JavaScript and
+  `.vue`), and a file goes to the exact pass of the nearest member holding it that builds its
+  language: Go files in a node member (Woodpecker CI's `web/web.go`, which serves the built UI)
+  are read by the Go member around it, so every Go answer there is complete. A code file no member
+  holding it builds (a documentation site's TypeScript outside the node members) is one no build
+  compiles: named as read by a parser only, no longer keeping a TypeScript answer incomplete.
 - **The Go exact pass reads tagged mains as the go command builds them.** Files behind custom
   tags are grouped only while the tags together build, in each package, what each builds alone
   and no name twice (`man` and `generate` files of one `package main` were one pass with three

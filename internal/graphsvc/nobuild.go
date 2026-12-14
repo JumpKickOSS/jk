@@ -144,7 +144,7 @@ func (st *wsState) noBuild(p string) bool {
 	if rec := st.files[p]; rec != nil && slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.NoFacts && r.Digest == rec.Digest }) {
 		return true // its pack says no build compiles it
 	}
-	if st.leftOut(p) {
+	if st.leftOut(p) || untaken(st.ws, p) {
 		return true
 	}
 	if len(st.roots) == 0 {

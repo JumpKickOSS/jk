@@ -410,6 +410,13 @@ type GraphSupport struct {
 	Syntactic bool     `json:"syntactic,omitempty"`
 	Exact     bool     `json:"exact,omitempty"`
 	Languages []string `json:"languages,omitempty"`
+	// Suffixes are the file name endings (".x") of the sources the pack's builds compile and its
+	// exact tier reads; none: any file of the members it builds. A file is read by the exact pass
+	// of the nearest member holding it that has a pack taking its name (a file of another
+	// language inside a member, as a server's embed of the UI it serves, goes to the member
+	// around it that builds that language), and a code file no member holding it takes, each of
+	// their packs saying what it takes, is one no build compiles.
+	Suffixes []string `json:"suffixes,omitempty"`
 	// SkipDirs are directory names that hold no sources of the members this pack builds
 	// (vendored dependencies, say): the graph does not walk them there. The core skips no
 	// directory by name besides hidden ones and its own output directory.

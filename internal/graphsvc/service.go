@@ -80,6 +80,11 @@ type Workspace struct {
 	// Unextracted are, by pack, the sources its members compile that no extractor reads
 	// (graph.unextracted): answers count them as unread.
 	Unextracted map[string]protocol.UnextractedSources
+	// Suffixes are, by pack, the file name endings of the sources it builds and reads exactly
+	// (graph.suffixes); a pack without: every file of its members. They decide which member's
+	// exact pass reads a file ([exactMemberOf]) and that a file no member takes is one no build
+	// compiles.
+	Suffixes map[string][]string
 }
 
 // Member is one member of a workspace.
@@ -1076,6 +1081,61 @@ func memberOf(members []Member, p string) string {
 		}
 	}
 	return best
+}
+
+// exactMemberOf is the member (by Dir) whose exact pass reads the slash path p: the nearest
+// member holding p that takes it ([Workspace.takes]), else the one holding it (memberOf).
+func exactMemberOf(w Workspace, p string) string {
+	if len(w.Suffixes) == 0 {
+		return memberOf(w.Members, p)
+	}
+	d, ok := takerOf(w, p)
+	if !ok {
+		return memberOf(w.Members, p)
+	}
+	return d
+}
+
+// takerOf is the nearest member holding p that takes it; ok false when none does.
+func takerOf(w Workspace, p string) (dir string, ok bool) {
+	bestLen := -1
+	for _, m := range w.Members {
+		d := cleanDir(m.Dir)
+		if d != "." && p != d && !strings.HasPrefix(p, d+"/") {
+			continue
+		}
+		n := len(d)
+		if d == "." {
+			n = 0
+		}
+		if n > bestLen && w.takes(m, p) {
+			dir, bestLen, ok = d, n, true
+		}
+	}
+	return dir, ok
+}
+
+// takes reports whether a pack of m builds file p: a pack that says nothing of its sources'
+// names takes every file, one that does takes the names ending so.
+func (w Workspace) takes(m Member, p string) bool {
+	for _, pk := range m.Packs {
+		sfx, ok := w.Suffixes[pk]
+		if !ok || slices.ContainsFunc(sfx, func(s string) bool { return strings.HasSuffix(p, s) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// untaken reports whether no member holding p builds it, at least one holding it and each of
+// their packs saying what it takes: a file of a language none of them builds (a documentation
+// site's scripts in a workspace that builds only its server).
+func untaken(w Workspace, p string) bool {
+	if len(w.Suffixes) == 0 || memberOf(w.Members, p) == "" {
+		return false
+	}
+	_, ok := takerOf(w, p)
+	return !ok
 }
 
 func cleanDir(d string) string {

@@ -716,6 +716,14 @@
             "type": "string"
           }
         },
+        "suffixes": {
+          "type": "array",
+          "description": "File name endings (.x) of the sources the pack's builds compile and its exact tier reads; absent: any file of its members. A file goes to the exact pass of the nearest member holding it with a pack taking its name; a code file no member holding it takes is one no build compiles.",
+          "items": {
+            "type": "string",
+            "pattern": "^\\.[^/]+$"
+          }
+        },
         "skipDirs": {
           "type": "array",
           "description": "Directory names that hold no sources of the members this pack builds: the graph does not walk them there.",

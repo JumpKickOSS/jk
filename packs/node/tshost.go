@@ -156,9 +156,12 @@ func tsHostLaunch(plat protocol.Platform, path string, budget int64) protocol.Wo
 //
 // The descriptor jkd reads before describing the pack (an in-process pack's static one) declares
 // it too: a pack that could not write its host answers a pass with the pool it does not have.
-// node_modules holds no member's own sources: the graph does not walk it.
+// node_modules holds no member's own sources: the graph does not walk it. A file of another
+// language in a member (a Go server's embed.go beside the UI it serves) is not the pack's: the
+// member around it that builds that language reads it.
 var tsGraph = &protocol.GraphSupport{
 	Exact: true, Languages: []string{"typescript", "javascript"}, SkipDirs: []string{"node_modules"},
+	Suffixes: tsSuffixes,
 	Env:      []string{"NODE_PATH"},
 	Worker:   &protocol.GraphWorker{Pool: PoolTS, ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
 	Refactor: tsRefactor,
@@ -245,8 +248,7 @@ func tsCheckEstimate(dir, out string) int64 {
 			}
 			return nil
 		}
-		switch filepath.Ext(d.Name()) {
-		case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue":
+		if slices.Contains(tsSuffixes, filepath.Ext(d.Name())) {
 			n++
 		}
 		if n >= tsEstimateFiles {
@@ -256,6 +258,10 @@ func tsCheckEstimate(dir, out string) int64 {
 	})
 	return 512<<20 + int64(n)<<20
 }
+
+// tsSuffixes are the endings of the sources the TypeScript host reads (a declaration file's .d.ts
+// ends .ts).
+var tsSuffixes = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue"}
 
 // tsEstimateFiles bounds the count behind tsCheckEstimate.
 const tsEstimateFiles = 20000
