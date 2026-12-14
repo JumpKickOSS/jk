@@ -12252,3 +12252,128 @@ e2e/agentbench/ts/tsbench run --series jg1 --runs 3 --arm plain --arm jk-new --t
   --task go1-edit-ask-bonus --task cl-impact-ispackage --task j1-edit-ask-containsonce --task smoke-rename-field
 e2e/agentbench/ts/tsbench report --series t3 --findings
 ```
+
+## Branch `bench-merged`: series t4, TypeScript and polyglot again, jk at e81c2933 against 0b3a16a8 and plain (2026-12-14, JK-0QB7C)
+
+On t3's harness, model and settings: `claude -p` 2.1.346, `claude-opus-5-5`, effort
+medium, the main subscription's login, the bench host's WSL (8 CPUs, 12 GiB), one run at a time,
+each jk on a private home warmed once per project before the series (`tsbench warm`), the turn cap
+80 and the 25-minute cap of every task. The harness is `bench-merged`: t3's tsbench with the
+Woodpecker tasks of `tk-bench-large` cherry-picked onto it (`tsbench selfcheck`: 25 tasks, 50 of 50
+OK on the workstation; the seven Woodpecker tasks again on the bench host, 14 of 14 OK). USD is the
+list price (the subscription was billed). "Solid" means the ranges do not overlap; three runs
+cannot resolve 10-30%.
+
+**jk-new is e81c2933, not the `signature` batch.** Local `main` had not moved past e81c2933 when
+the series started (the next batch, with `signature`, `.vue` files and route-client links, waits on
+a build-performance fix). So t4 measures the six commits 0b3a16a8..e81c2933 (MCP instructions point
+at the AGENTS.md section, `diagnostics` off the default list, tighter cards; a green verdict names
+the checks that ran; `target/` ignores itself; a test selection matching nothing fails), and its
+ts1-signature rows are a control: no jk arm has a signature tool.
+
+jk-old is t3's jk-new (its build, home and Java pack moved to the jk-old slot; the cf368b05 build
+and home were deleted). jk-new reuses the Java pack built from 0b3a16a8 (`packs/java` did not change
+between the two commits). 85 runs (ts1-signature's jk cells 5 runs), all passed, 8.42 USD.
+"First request" is the context of the agent's first model call (input, cache read and cache write):
+the system prompt, tool list, AGENTS.md and the task's prompt, before any tool ran.
+
+| task | arm | pass | turns | tokens in | wall s | tool s: jk / Bash | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|
+| ts1-signature | plain | 3/3 | 9 [9–10] | 129k [118k–158k] | 46 [34–70] | – / 16.9 | 2 [1–2] | 7,490 | 0.61 |
+| | jk-old | 5/5 | 9 [6–10] | 140k [107k–208k] | 40 [30–168] | 0.3 / 15.0 | 2 [1–3] | 9,734 | 1.10 |
+| | jk-new | 5/5 | 10 [8–12] | 204k [93k–249k] | 52 [43–70] | 7.2 / 23.0 | 2 [1–4] | 9,346 | 1.19 |
+| poly1-env | plain | 3/3 | 4 [4–5] | 36k [36k–45k] | 11 [10–11] | – / 2.5 | 1 [1–2] | 7,367 | 0.16 |
+| | jk-old | 3/3 | 3 [3–5] | 32k [32k–55k] | 7 [7–12] | 2.4 / 0.5 | 0 [0–2] | 9,609 | 0.14 |
+| | jk-new | 3/3 | 3 [3–4] | 31k [31k–42k] | 9 [6–14] | 4.3 / 0.4 | 0 [0–1] | 9,222 | 0.13 |
+| poly1-fix | plain | 3/3 | 6 [6–7] | 75k [75k–86k] | 17 [14–19] | – / 4.9 | 4 [3–5] | 7,323 | 0.37 |
+| | jk-old | 3/3 | 6 [5–6] | 69k [68k–83k] | 11 [10–13] | 0.9 / 0.5 | 2 | 9,566 | 0.31 |
+| | jk-new | 3/3 | 6 [5–6] | 68k [67k–75k] | 10 [10–12] | 0.9 / 0.5 | 2 | 9,179 | 0.30 |
+| poly1-route | plain | 3/3 | 6 [6–7] | 73k [70k–97k] | 16 [13–17] | – / 2.5 | 1 | 7,439 | 0.34 |
+| | jk-old | 3/3 | 6 [6–9] | 77k [68k–106k] | 14 [10–18] | 0.8 / 0.5 | 1 [1–2] | 9,681 | 0.30 |
+| | jk-new | 3/3 | 6 [6–7] | 75k [72k–86k] | 13 [12–14] | 0.7 / 0.6 | 1 | 9,293 | 0.27 |
+| ts1-rename | plain | 3/3 | 7 [7–8] | 77k [74k–86k] | 41 [30–44] | – / 17.2 | 2 [1–3] | 7,395 | 0.35 |
+| | jk-old | 3/3 | 3 [2–3] | 33k [21k–33k] | 21 [17–28] | 12.7 / 1.0 | 0 | 9,640 | 0.14 |
+| | jk-new | 3/3 | 3 [2–3] | 32k [20k–32k] | 16 [14–26] | 9.9 / 0.5 | 0 | 9,252 | 0.13 |
+| ts1-usages | plain | 3/3 | 6 [4–7] | 55k [52k–68k] | 23 [12–26] | – / 7.1 | 0 | 7,440 | 0.29 |
+| | jk-old | 3/3 | 3 | 32k | 8 [7–9] | 0.2 / 0.6 | 0 | 9,687 | 0.15 |
+| | jk-new | 3/3 | 3 | 31k | 7 [7–8] | 0.4 / 0.5 | 0 | 9,299 | 0.14 |
+| ts1-move | plain | 3/3 | 4 [3–5] | 51k [46k–68k] | 17 [15–17] | – / 7.8 | 1 | 7,348 | 0.34 |
+| | jk-old | 3/3 | 5 | 58k [56k–58k] | 18 [17–22] | 0.0 / 8.8 | 1 | 9,590 | 0.22 |
+| | jk-new | 3/3 | 5 [5–7] | 54k [53k–74k] | 25 [22–33] | 0.3 / 9.9 | 1 [1–2] | 9,203 | 0.23 |
+| go1-edit-ask-bonus | plain | 3/3 | 4 | 40k [40k–41k] | 10 [10–11] | – / 0.8 | 1 | 7,508 | 0.21 |
+| | jk-old | 3/3 | 5 | 48k [47k–48k] | 10 [10–11] | 0.4 / 0.5 | 1 | 9,763 | 0.24 |
+| | jk-new | 3/3 | 5 | 45k [45k–46k] | 9 [9–11] | 0.6 / 0.5 | 1 | 9,375 | 0.21 |
+| smoke-rename-field | plain | 3/3 | 4 [4–5] | 34k [34k–44k] | 10 [9–13] | – / 0.9 | 1 | 7,332 | 0.17 |
+| | jk-old | 3/3 | 5 | 57k [56k–57k] | 10 [8–11] | 0.3 / 0.5 | 1 | 9,817 | 0.20 |
+| | jk-new | 3/3 | 6 [5–7] | 65k [52k–77k] | 12 [9–12] | 0.4 / 0.5 | 1 [1–2] | 9,431 | 0.20 |
+
+Totals over runs 1-3 (27 runs an arm): plain 1.81M tokens in, 567 s, 155 turns, 2.84 USD; jk-old
+1.78M, 554 s, 137 turns, 2.41 USD; jk-new 1.78M, 486 s, 143 turns, 2.28 USD. The seven TypeScript
+and polyglot tasks alone (21 runs an arm): plain 1.58M, 504 s, 130 turns, 2.47 USD; jk-old 1.47M,
+494 s, 107 turns, 1.97 USD; jk-new 1.45M, 423 s, 110 turns, 1.86 USD. The two Java/Go tasks (6 an
+arm): plain 0.23M, 63 s, 25 turns; jk-old 0.31M, 60 s, 30 turns; jk-new 0.33M, 63 s, 33 turns.
+jk's preparation (`jk build`, `jk code status --refresh`) is outside these: 253 s (jk-old) and
+276 s (jk-new) over 27 runs.
+
+**The answers t4 was run for**
+
+- **Fixed tokens a request: down 387, not 430-477.** The first request is 386-388 tokens smaller
+  in jk-new than in jk-old on every one of the nine tasks (9,734 → 9,346 on ts1-signature, 9,609 →
+  9,222 on poly1-env, 9,817 → 9,431 on smoke-rename-field), with a spread of 1-3 tokens inside a
+  cell. jk-new's first request is still 1,855-2,100 tokens above plain's on the same task. The
+  measured drop is below the predicted range; whether the rest is in bytes Claude Code loads later
+  (a tool's full schema on first use) was not checked.
+- **The redundant `build(kind=check)` after a green test run: gone on poly1-env, not everywhere.**
+  On poly1-env no jk-new run built after a green test (jk-old: 1 of 3, `build()` then
+  `build(kind=check)`); one jk-new run called `build(kind=check)` once after the rename, whose proof
+  had already run the tests. The green verdict now names its checks ("OK test sandbox · type-check,
+  15 tests"); on poly1-route no jk-new run followed it with a check (jk-old 1 of 3). On the Java
+  fixture the verdict names none ("OK test sandbox · up to date · 44ms") and one jk-new run then
+  called `build(kind=build)`.
+- **ts1-signature (control, no signature tool on either jk):** every jk agent made one `usages`
+  call (38 sites in 8 files, the same answer in both arms), then wrote its own codemod in the shell.
+  One jk-new run asked `skill(topic="change signature")` and got "No skill topic". jk-new's median
+  is the worst of the three (204k tokens against plain's 129k and jk-old's 140k), with ranges
+  overlapping all round (93-249k, 118-158k, 107-208k), as in t2: the codemod's variance, not jk.
+  jk-new's 7.2 s of jk time is its final `build(kind=check)`, which now runs the type-check
+  (6.3-6.9 s; jk-old's said "10.8 s" once and "up to date" once).
+
+**Per task, jk-new against plain (solid only where ranges do not overlap)**: ts1-rename solid on
+turns, tokens and wall (2-3 turns, 20-32k, 14-26 s against 7-8, 74-86k, 30-44 s); ts1-usages solid
+on turns and tokens (3 and 31k against 4-7 and 52-68k), wall better (7-8 s against 12-26); poly1-fix
+solid on wall (10-12 s against 14-19); poly1-env better medians (3 turns, 31k, 9 s against 4, 36k,
+11 s), overlapping; poly1-route level. Plain wins smoke-rename-field on tokens, solid (34-44k
+against 52-77k: the rename leaves the Thymeleaf `${account.owner}`, as in jg1, and every jk agent
+grepped and fixed it with sed), go1-edit-ask-bonus on tokens, solid (40-41k against 45-46k: no jk
+tool but `build` was called; the fixed bytes), and ts1-move on wall, solid (15-17 s against 22-33,
+below).
+
+**Where jk-new measured worse than jk-old**
+- **ts1-move, wall solid** (22-33 s against 17-22): every jk-new agent (3 of 3) opened with
+  `rename(address="file:src/util/DateUtils.ts", to="src/util/date/DateUtils.ts")` and got "Nothing
+  was edited: no declaration in this workspace is file:src/util/DateUtils.ts", then moved the file
+  with `mv` and sed as jk-old's agents did from the start (no jk-old agent called rename). jk-new's
+  AGENTS.md section adds "Rename: `rename` first, no `usages` before it", and the instructions say
+  "Rename or move a method, field …, type or package"; a file move is not one of those, and
+  `rename` has no file move for TypeScript. One wasted call and 5-10 s a run.
+- smoke-rename-field: 65k [52k–77k] tokens against jk-old's 57k [56k–57k], overlapping; one run
+  read jk.toml and the file list after its sed, one built twice.
+- ts1-signature's medians (above), not attributable.
+
+**Not verified:** differences of 10-30% (three runs a cell); where the other 40-90 of the predicted
+430-477 fixed tokens went (only the first request was measured; a schema loaded on first use is
+not in it); whether the AGENTS.md line, the instructions or the card made jk-new's agents call
+`rename` for a file move (no arm without the line was run); `signature` (not on this commit); the
+LSP arm; other models and agents; Windows and macOS.
+
+**Commands** (base `/var/tmp/orch/tk-ts-agent-bench` on the bench host, t3's base reused):
+
+```
+e2e/agentbench/ts/tsbench setup --jk jk-new=e81c2933 --project typeorm
+e2e/agentbench/ts/tsbench warm --arm jk-old --arm jk-new --task ts1-usages --task poly1-env \
+  --task go1-edit-ask-bonus --task smoke-rename-field
+e2e/agentbench/ts/tsbench run --series t4 --runs 3 --arm plain --arm jk-old --arm jk-new \
+  --task ts1-signature --task poly1-env --task poly1-fix --task poly1-route --task ts1-rename \
+  --task ts1-usages --task ts1-move --task go1-edit-ask-bonus --task smoke-rename-field
+e2e/agentbench/ts/tsbench run --series t4 --runs 5 --arm jk-old --arm jk-new --task ts1-signature
+```
