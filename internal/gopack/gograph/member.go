@@ -1172,43 +1172,56 @@ type otherPass struct {
 	named  []string        // a program's files, listed by name (planPasses)
 }
 
-// modulePath is the module path go.mod in dir declares; "" when it declares none.
-func modulePath(dir string) string {
+// mainModule is the module go.mod in dir declares, as the go command describes a main module;
+// nil when it declares none.
+func mainModule(dir string) *packages.Module {
 	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
-		return ""
+		return nil
 	}
+	m := &packages.Module{Main: true, Dir: dir, GoMod: filepath.Join(dir, "go.mod")}
 	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(strings.TrimSpace(line))
-		if len(f) < 2 || f[0] != "module" {
+		f := strings.Fields(line)
+		if len(f) < 2 {
 			continue
 		}
-		if p, err := strconv.Unquote(f[1]); err == nil {
-			return p
+		v := f[1]
+		if u, err := strconv.Unquote(v); err == nil {
+			v = u
 		}
-		return f[1]
+		switch f[0] {
+		case "module":
+			m.Path = v
+		case "go":
+			m.GoVersion = v
+		}
 	}
-	return ""
+	if m.Path == "" {
+		return nil
+	}
+	return m
 }
 
 // asPackage gives the package the go command lists for files named on its command line
-// (command-line-arguments) the import path of their directory dir in module mod, so the facts
-// of a program of named files are about the package its directory is: its uses of the other
-// files' declarations are of the symbols the package's own pass declares.
+// (command-line-arguments, of no module) the import path of their directory dir in module mod,
+// and the module, so the facts of a program of named files are about the package its directory
+// is: its uses of the other files' declarations are of the symbols the package's own pass
+// declares.
 func asPackage(roots []*packages.Package, mod, dir string) error {
 	for _, p := range roots {
 		if p.PkgPath != "command-line-arguments" {
 			continue
 		}
-		path := modulePath(mod)
+		m := mainModule(mod)
 		rel, err := filepath.Rel(mod, dir)
-		if path == "" || err != nil || strings.HasPrefix(rel, "..") {
+		if m == nil || err != nil || strings.HasPrefix(rel, "..") {
 			return fmt.Errorf("files named in %s: no module path in %s", dir, filepath.Join(mod, "go.mod"))
 		}
+		path := m.Path
 		if rel != "." {
 			path += "/" + filepath.ToSlash(rel)
 		}
-		p.PkgPath, p.ID = path, path
+		p.PkgPath, p.ID, p.Module = path, path, m
 	}
 	return nil
 }

@@ -432,8 +432,11 @@ func TestMemberPrograms(t *testing.T) {
 			t.Errorf("%s: no exact facts (passes %v)", f, m.LastPasses())
 		}
 	}
-	calls := map[string]string{"cli/man.go": "`example.com/ci/cli`/newApp().", "cli/docs.go": "`example.com/ci/cli`/newApp().",
-		"server/man.go": "`example.com/ci/server`/app().", "server/gen.go": "`example.com/ci/server`/app()."}
+	// Of the module's package, as the host pass names it ("std" would be the go command's
+	// command-line-arguments, of no module).
+	const ci = "go gomod example.com/ci . `example.com/ci/"
+	calls := map[string]string{"cli/man.go": ci + "cli`/newApp().", "cli/docs.go": ci + "cli`/newApp().",
+		"server/man.go": ci + "server`/app().", "server/gen.go": ci + "server`/app()."}
 	for _, f := range res.Fragments {
 		for _, part := range f.SplitByFile() {
 			want, ok := calls[part.Files[0].Path]
@@ -443,7 +446,7 @@ func TestMemberPrograms(t *testing.T) {
 			if part.Files[0].Partial {
 				t.Errorf("%s: partial", part.Files[0].Path)
 			}
-			if !slices.ContainsFunc(part.Refs, func(r graph.Ref) bool { return strings.HasSuffix(r.To, want) }) {
+			if !slices.ContainsFunc(part.Refs, func(r graph.Ref) bool { return r.To == want }) {
 				t.Errorf("%s: no use of %s in %v", part.Files[0].Path, want, part.Refs)
 			}
 			delete(calls, part.Files[0].Path)
