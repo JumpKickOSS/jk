@@ -745,3 +745,100 @@ func TestAbsentPack(t *testing.T) {
 		}
 	}
 }
+
+// A bare kind no plan of this daemon bound (a worker pool's toolchain for a graph question before
+// any build) resolves to the install a build would choose without downloading: the newest on this
+// machine; with none installed, the error says so and what installs one, and an install made
+// after it is found by the next call. The kind then keeps the install it was given, as a bound
+// one does (JK-7Y9NK).
+func TestBareKindResolvesWithoutABinding(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	d := staticDescriptor(t, runtimes)
+	desc, _ := json.Marshal(d)
+	packs := filepath.Join(root, "packs")
+	writeFiles(t, filepath.Join(packs, "acme"), map[string]string{
+		"pack.json":     `{"pack":"acme","describe":"describe.json","host":{"argv":["${toolchain}/bin/acme"],"toolchain":"acmert","memory":{"defaultBytes":1048576}}}`,
+		"describe.json": string(desc),
+	})
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{packs}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	ctx := context.Background()
+	install := func(v string) string {
+		dir := filepath.Join(runtimes, "acme-"+v)
+		writeFiles(t, dir, map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": v + "\n"})
+		return dir
+	}
+	for _, c := range []struct {
+		name    string
+		install []string // installed before the call
+		token   string
+		want    string // the home's base name; "" an error naming the kind and the remedy
+	}{
+		{"nothing installed", nil, "acmert", ""},
+		{"two installed since: the newest", []string{"3.1.0", "3.9.1"}, "acmert", "acme-3.9.1"},
+		{"a kind no pack declares", nil, "nokind", ""},
+		{"the chosen install's token, after it", nil, "toolchain:acmert:3.9.1", "acme-3.9.1"},
+		{"the same kind again", []string{"4.0.0"}, "acmert", "acme-3.9.1"},
+	} {
+		for _, v := range c.install {
+			install(v)
+		}
+		home, err := p.resolveToolchain(ctx, c.token)
+		switch {
+		case c.want == "" && err == nil:
+			t.Errorf("%s: resolved %s to %s", c.name, c.token, home)
+		case c.want == "":
+			if c.token == "acmert" && (!strings.Contains(err.Error(), "no acmert is installed") || !strings.Contains(err.Error(), "jk toolchain install acmert")) {
+				t.Errorf("%s: the error names no remedy: %v", c.name, err)
+			}
+		case err != nil || filepath.Base(home) != c.want:
+			t.Errorf("%s: %s resolved to %q (%v), want %s", c.name, c.token, home, err, c.want)
+		}
+	}
+}
+
+// The toolchain of a worker pool's exact pass of a member no plan of this daemon bound is the
+// install a build would bind for the member's request in its manifest, chosen among those
+// installed; a member that asks for none, or one nothing installed satisfies, leaves it to the
+// resolver's any install of the kind (JK-7Y9NK).
+func TestGraphToolchainFollowsTheMemberRequest(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	for _, v := range []string{"3.1.0", "3.9.1", "4.2.0"} {
+		writeFiles(t, filepath.Join(runtimes, "acme-"+v), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": v + "\n"})
+	}
+	d := staticDescriptor(t, runtimes)
+	desc, _ := json.Marshal(d)
+	packs := filepath.Join(root, "packs")
+	writeFiles(t, filepath.Join(packs, "acme"), map[string]string{
+		"pack.json":     `{"pack":"acme","describe":"describe.json","host":{"argv":["${toolchain}/bin/acme"],"toolchain":"acmert","memory":{"defaultBytes":1048576}}}`,
+		"describe.json": string(desc),
+	})
+	t.Setenv("JK_CEILING_DIRECTORIES", root)
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{packs}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	for _, c := range []struct {
+		name, manifest, want string
+	}{
+		{"a request", "[acme]\nversion = \"3\"\n", "toolchain:acmert:3.9.1"},
+		{"no request", "[acme]\n", ""},
+		{"a request nothing installed satisfies", "[acme]\nversion = \"7\"\n", ""},
+	} {
+		ws := filepath.Join(root, strings.ReplaceAll(c.name, " ", "-"))
+		writeFiles(t, ws, map[string]string{"jk.toml": "name = \"w\"\n" + c.manifest})
+		e, _, err := p.workspace(ws)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := p.graphToolchain(context.Background(), e, ws, ".", "acmert"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

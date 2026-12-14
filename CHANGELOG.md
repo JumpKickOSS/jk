@@ -84,6 +84,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   which no test case ran fails after the run (exit 2); a case in one member of several still
   passes. The node pack runs a directory selector's test files with `node --test` (it failed the
   directory as a test) and no longer counts a file in which no test ran as a passing case.
+- **A graph question before any build gets TypeScript's exact facts.** On a fresh daemon the
+  TypeScript pass failed with "toolchain node is not bound to an install" until a build had bound
+  one, and the failure stayed until the daemon restarted. The pass now takes the Node a build
+  would choose without downloading (the member's request and the lock's pin, else any installed);
+  with none installed the answer says so and what installs one, and a failed pass is asked again
+  by the next question after a passing build, or after 30 s.
 - **A red TypeScript or JavaScript member's rerun names the failed test files and cases**
   (Vitest, Jest, `node --test`): `jk test -S 'packages/delivery/test/retry.test.ts#doubles each
   attempt'`, where it named the member, which selected no test. The command is quoted for a shell

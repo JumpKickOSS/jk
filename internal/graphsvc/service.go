@@ -875,10 +875,16 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 		return nil, nil, err
 	}
 	st.bg, st.loopBg = false, false // a question's pass does not yield to jobs
+	passed := s.passedUnder(st.root)
 	for _, m := range st.members {
 		if m.Deferred {
 			// What the background pass left (memberRec.Deferred): a question reads it.
 			m.Deferred, m.Pending = false, true
+		}
+		if m.Err != "" && !m.Pending && !st.running[m.Dir] && retryFailed(m.ExactAt, passed, s.cfg.Now()) {
+			// A pass that failed (a toolchain not found, a checker that died) is not the files'
+			// answer: a question asks it again once a build passed since, or after a while.
+			m.Pending = true
 		}
 	}
 	st.kick()
@@ -1196,4 +1202,15 @@ func (s *Service) InMemory() int {
 		st.mu.Unlock()
 	}
 	return n
+}
+
+// failedRetry is how long a member's failed exact pass stands before a question asks it again,
+// when no build passed since it.
+const failedRetry = 30 * time.Second
+
+// retryFailed reports whether a question asks again an exact pass that failed at failed: a build
+// passed in the workspace since (it may have bound the toolchain or written what the pass lacked),
+// or failedRetry has gone by.
+func retryFailed(failed, passed, now time.Time) bool {
+	return passed.After(failed) || now.Sub(failed) >= failedRetry
 }

@@ -562,7 +562,9 @@ func (b *binder) installed(ctx context.Context, h *pack.Host, kind string, hints
 // job or a pack host started on (a full token), or of any install of a kind (a bare kind). A token
 // neither names is looked for as binding found it: in jk's store, then by discovery reading the
 // job's home variables (jobHints) as well as jkd's, so an install the client's environment alone
-// names resolves in a daemon run that bound nothing (a plan cache hit).
+// names resolves in a daemon run that bound nothing (a plan cache hit). A bare kind nothing bound
+// takes the install a build would choose without downloading (selectInstalled): a graph question
+// before any build runs its pass on it (JK-7Y9NK).
 func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, error) {
 	p.mu.Lock()
 	home, ok := p.homes[token]
@@ -578,19 +580,51 @@ func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, 
 	if ok {
 		return home, nil
 	}
-	if kind, identity, err := toolchain.ParseToken(token); err == nil {
-		if inst, ok := p.tools.Lookup(kind, identity); ok {
-			return inst.Home, nil
+	kind, identity, err := toolchain.ParseToken(token)
+	if err != nil {
+		if _, ok := p.tools.Descriptor(token); !ok {
+			return "", fmt.Errorf("toolchain %s is not bound to an install", token)
 		}
-		if xs, err := p.tools.AvailableFor(ctx, kind, true, jobHints(ctx)); err == nil {
-			for _, x := range xs {
-				if x.Token() == token {
-					return x.Home, nil
-				}
+		inst, err := p.selectInstalled(ctx, token, "", nil)
+		if err != nil {
+			return "", err
+		}
+		return inst.Home, nil
+	}
+	if inst, ok := p.tools.Lookup(kind, identity); ok {
+		return inst.Home, nil
+	}
+	if xs, err := p.tools.AvailableFor(ctx, kind, true, jobHints(ctx)); err == nil {
+		for _, x := range xs {
+			if x.Token() == token {
+				return x.Home, nil
 			}
 		}
 	}
 	return "", fmt.Errorf("toolchain %s is not bound to an install", token)
+}
+
+// selectInstalled is the install of kind a build would bind for request (any install when empty)
+// and the lock's pin, chosen as the binder chooses but never downloading: on this machine
+// (discovery, reading the job's home variables as well as jkd's) or in jk's store. Its token
+// resolves to it from then on, as a bound one does. When none is installed, the error says so and
+// what installs one.
+func (p *Pipeline) selectInstalled(ctx context.Context, kind, request string, pin *toolchain.Pin) (toolchain.Installed, error) {
+	sel, err := p.tools.Select(ctx, toolchain.Request{Kind: kind, Requirement: request, Pin: pin, Offline: true, Hints: jobHints(ctx)})
+	if err == nil && sel.Installed == nil {
+		err = errors.New("nothing installed satisfies it")
+	}
+	if err != nil {
+		want := kind
+		if request != "" {
+			want += " " + request
+		}
+		return toolchain.Installed{}, fmt.Errorf("no %s is installed on this machine or in jk's store (%v); a build installs the one it binds, or `jk toolchain install %s`", want, err, strings.TrimSpace(kind+" "+request))
+	}
+	p.mu.Lock()
+	p.homes[sel.Installed.Token()] = sel.Installed.Home
+	p.mu.Unlock()
+	return *sel.Installed, nil
 }
 
 // jobHints is the job's environment as toolchain discovery's hints: the client's that submitted

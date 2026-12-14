@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -82,7 +85,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 				// The pack's checker is a worker of one of its pools: on the member's toolchain of
 				// the pool's kind, the process its builds use.
 				params.Root = loc.Root
-				return mgr.ExtractOnWorker(ctx, pack, func(kind string) string { return e.boundToolchain(params.Member, kind) }, params)
+				return mgr.ExtractOnWorker(ctx, pack, func(kind string) string { return g.p.graphToolchain(ctx, e, loc.Root, params.Member, kind) }, params)
 			}
 			h, err := mgr.Host(pack)
 			if err != nil {
@@ -120,6 +123,46 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 		}
 	}
 	return out, nil
+}
+
+// graphToolchain is the toolchain of kind an exact pass of member runs on: the one its last plan
+// bound, else the install a build would bind without downloading (selectInstalled) for the
+// member's request of the kind in its manifest and the lock's pin; "" when it asks for none or
+// nothing installed satisfies it: the resolver then takes any install of the kind, and when there
+// is none its error says so in the answer. A question before any build gets exact facts
+// (JK-7Y9NK).
+func (p *Pipeline) graphToolchain(ctx context.Context, e *wsEntry, root, member, kind string) string {
+	if t := e.boundToolchain(member, kind); t != "" || kind == "" {
+		return t
+	}
+	w, _ := e.current()
+	if w == nil {
+		return ""
+	}
+	request := ""
+	for _, m := range w.Members() {
+		if m.ID != member {
+			continue
+		}
+		for _, t := range m.Toolchains {
+			if t.Kind == kind {
+				request = t.Request
+				break
+			}
+		}
+	}
+	var pin *toolchain.Pin
+	if l, err := readLockCached(filepath.Join(root, workspace.LockName)); err == nil && l != nil {
+		pin = (&binder{pins: l.Toolchains}).pinFor(kind, member)
+	}
+	if request == "" && pin == nil {
+		return ""
+	}
+	inst, err := p.selectInstalled(ctx, kind, request, pin)
+	if err != nil {
+		return ""
+	}
+	return inst.Token()
 }
 
 // boundToolchain is the toolchain token of kind member's last plan bound (its own before a role's), "" when no plan of this
