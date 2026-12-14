@@ -152,6 +152,10 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 				v.bad(a.ID, "output %s: a pack at depth observe keeps only digests (store digest)", o.Name)
 			}
 		case protocol.StoreDigest:
+			if o.Marker != "" && (o.Kind != "dir" || (o.Base != protocol.BaseMember && o.Base != protocol.BaseWorkspace) ||
+				!action.IsSafeRelative(o.Marker) || !markerInside(a.Outputs, o)) {
+				v.bad(a.ID, "output %s: a store digest output judged by a marker is a directory in the source tree (kind dir, base member or workspace) holding it, or one beside such a directory of the action", o.Name)
+			}
 		case protocol.StoreMarked:
 			switch {
 			case v.desc.Depth == protocol.DepthObserve:
@@ -164,8 +168,8 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		default:
 			v.bad(a.ID, "output %s: store %q (files, packed, digest or marked)", o.Name, o.Store)
 		}
-		if o.Marker != "" && o.Store != protocol.StoreMarked {
-			v.bad(a.ID, "output %s: a marker is store marked's", o.Name)
+		if o.Marker != "" && o.Store != protocol.StoreMarked && o.Store != protocol.StoreDigest {
+			v.bad(a.ID, "output %s: a marker is store marked's or store digest's", o.Name)
 		}
 		if o.KeepTimes && o.Store != protocol.StorePacked {
 			v.bad(a.ID, "output %s: keepTimes needs store packed (the archive holds the times)", o.Name)
@@ -535,11 +539,11 @@ func (v *validator) planned(id string, mine map[string]*protocol.Action) *protoc
 	return nil
 }
 
-// markerInside reports whether marked output o's marker lies strictly inside one marked output of
-// outs with o's base.
+// markerInside reports whether output o's marker lies strictly inside one output of outs with o's
+// store and base.
 func markerInside(outs []protocol.OutputDecl, o protocol.OutputDecl) bool {
 	for _, m := range outs {
-		if m.Store == protocol.StoreMarked && m.Base == o.Base && strings.HasPrefix(o.Marker, m.Path+"/") {
+		if m.Store == o.Store && m.Base == o.Base && strings.HasPrefix(o.Marker, m.Path+"/") {
 			return true
 		}
 	}

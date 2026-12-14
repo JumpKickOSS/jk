@@ -178,13 +178,13 @@ func TestInstallRestorable(t *testing.T) {
 	}{
 		{"npm workspace", nil, "modules node_modules marked; modules-1 packages/lib/node_modules marked; modules-2 packages/web/node_modules marked", ""},
 		{"root prepare", map[string]string{"package.json": `{"name":"mono","private":true,"workspaces":["packages/*"],"scripts":{"prepare":"husky"}}`},
-			"modules node_modules/.package-lock.json digest", `package.json has a "prepare" script`},
+			"modules node_modules digest; modules-1 packages/lib/node_modules digest; modules-2 packages/web/node_modules digest", `package.json has a "prepare" script`},
 		{"package postinstall", map[string]string{"packages/lib/package.json": `{"name":"@mono/lib","scripts":{"postinstall":"node gen.js"}}`},
-			"modules node_modules/.package-lock.json digest", `packages/lib/package.json has a "postinstall" script`},
+			"modules node_modules digest; modules-1 packages/lib/node_modules digest; modules-2 packages/web/node_modules digest", `packages/lib/package.json has a "postinstall" script`},
 		{"package executables", map[string]string{"packages/lib/package.json": `{"name":"@mono/lib","bin":{"greet":"cli.js"}}`},
-			"modules node_modules/.package-lock.json digest", "packages/lib/package.json names executables"},
+			"modules node_modules digest; modules-1 packages/lib/node_modules digest; modules-2 packages/web/node_modules digest", "packages/lib/package.json names executables"},
 		{"package executables directory", map[string]string{"packages/lib/package.json": `{"name":"@mono/lib","directories":{"bin":"bin"}}`},
-			"modules node_modules/.package-lock.json digest", "packages/lib/package.json names executables"},
+			"modules node_modules digest; modules-1 packages/lib/node_modules digest; modules-2 packages/web/node_modules digest", "packages/lib/package.json names executables"},
 		{"root build script", map[string]string{"package.json": `{"name":"mono","private":true,"workspaces":["packages/*"],"scripts":{"build":"tsc -b"},"bin":{"x":"x.js"}}`},
 			"modules node_modules marked; modules-1 packages/lib/node_modules marked; modules-2 packages/web/node_modules marked", ""},
 	}
@@ -202,7 +202,7 @@ func TestInstallRestorable(t *testing.T) {
 			var got []string
 			for _, o := range a.Outputs {
 				got = append(got, o.Name+" "+o.Path+" "+o.Store)
-				if o.Store == protocol.StoreMarked && (o.Marker != "node_modules/.package-lock.json" || !o.Optional || o.Kind != "dir") {
+				if o.Marker != "node_modules/.package-lock.json" || !o.Optional || o.Kind != "dir" {
 					t.Errorf("output %+v", o)
 				}
 			}

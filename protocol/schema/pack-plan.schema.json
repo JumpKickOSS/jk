@@ -560,11 +560,11 @@
             "digest",
             "marked"
           ],
-          "description": "How the cache keeps it. files (default): a blob per file, and a list of the tree's links. packed: the tree as one archive blob, links and executable bits kept. digest: only its digest; a hit needs it still on disk, and jkd never clears it before a run, so the tool updates it in place. marked: a directory kept file by file with its links, junctions and empty directories, judged by its marker file alone: a hit keeps the tree when the marker has its stored digest, else removes it and restores the stored one (copied or cloned, never hard-linked), the marker last; never cleared before a run."
+          "description": "How the cache keeps it. files (default): a blob per file, and a list of the tree's links. packed: the tree as one archive blob, links and executable bits kept. digest: only its digest (a directory in the source tree with a marker: the marker's); a hit needs it still on disk, and jkd never clears it before a run, so the tool updates it in place. marked: a directory kept file by file with its links, junctions and empty directories, judged by its marker file alone: a hit keeps the tree when the marker has its stored digest, else removes it and restores the stored one (copied or cloned, never hard-linked), the marker last; never cleared before a run."
         },
         "marker": {
           "type": "string",
-          "description": "Store marked only: the marker file, relative to the output's base as path is, inside one marked output of the action. Outputs naming one marker are judged, cleared and restored together."
+          "description": "Store marked, or store digest for a directory in the source tree: the file it is judged by, relative to the output's base as path is, inside one output of the action of the same store. Outputs naming one marker are judged (and, marked, cleared and restored) together. A digest directory's digest is its marker's: the tools' later writes under it are not a change of it."
         },
         "optional": {
           "type": "boolean"

@@ -450,9 +450,18 @@ var installLifecycle = []string{"preinstall", "install", "postinstall", "prepubl
 // project's own packages have install scripts or executables: the scripts run, and the executables
 // are made executable, outside node_modules, which no restore would do (why says so). The other
 // managers keep the marker's digest alone: pnpm and Bun lay their trees down from their own stores
-// (links and clones), and Yarn's trees carry state outside them.
+// (links and clones), and Yarn's trees carry state outside them. Their node_modules trees are still
+// the install's outputs, judged by the marker (store digest with a marker): a tool's cache under
+// them (Vitest's, Vite's) is no change of the install, nor of a tree input holding them (a Go
+// module's tests whose web member sits inside it). Yarn's Plug'n'Play has no tree: its marker alone.
 func installOutputs(m *member, marker string) ([]protocol.OutputDecl, string) {
 	digest := []protocol.OutputDecl{{Name: "modules", Path: marker, Kind: "file", Base: protocol.BaseMember, Store: protocol.StoreDigest, Optional: true}}
+	if strings.HasPrefix(marker, "node_modules/") {
+		digest = []protocol.OutputDecl{{Name: "modules", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreDigest, Marker: marker, Optional: true}}
+		for i, d := range m.installs {
+			digest = append(digest, protocol.OutputDecl{Name: fmt.Sprintf("modules-%d", i+1), Path: d + "/node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreDigest, Marker: marker, Optional: true})
+		}
+	}
 	if m.manager.Name != "npm" {
 		return digest, ""
 	}

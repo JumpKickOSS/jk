@@ -196,7 +196,7 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 		if pa.detached(o.Name) || o.Store == protocol.StoreMarked {
 			continue
 		}
-		if !currentOne(outs[o.Name]) {
+		if !pa.currentOne(o, outs[o.Name]) {
 			if o.Store == protocol.StoreDigest {
 				return false, false, nil
 			}
@@ -373,8 +373,15 @@ func makeLinksAs(lines []string, root string) error {
 	return nil
 }
 
-// currentOne reports whether an output on disk already has its recorded digest.
-func currentOne(o OutputInfo) bool {
+// byMarker reports whether output o is a store digest directory judged by its marker: its digest
+// is the marker's.
+func byMarker(o protocol.OutputDecl) bool { return o.Store == protocol.StoreDigest && o.Marker != "" }
+
+// currentOne reports whether output decl is on disk with its recorded digest o.
+func (pa *PlannedAction) currentOne(decl protocol.OutputDecl, o OutputInfo) bool {
+	if byMarker(decl) && o.Content != absent {
+		return markerDigest(pa.markerPath(decl)) == o.Content
+	}
 	if o.Content == absent {
 		_, err := os.Lstat(o.Path)
 		return err != nil
@@ -418,6 +425,11 @@ func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.
 			if err := collectMarked(pa, o, &info, &st); err != nil {
 				return st, err
 			}
+			outs[o.Name] = info
+			continue
+		}
+		if byMarker(o) {
+			info.Content = markerDigest(pa.markerPath(o))
 			outs[o.Name] = info
 			continue
 		}

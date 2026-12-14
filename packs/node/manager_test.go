@@ -113,10 +113,11 @@ func TestManagerInstalls(t *testing.T) {
 				t.Errorf("install %q, want %q", got, c.argv)
 			}
 			// npm's tree is restored from the cache, judged by its marker; the other managers'
-			// trees are their own stores', kept by the marker's digest.
+			// trees are their own stores', kept by the marker's digest, and still judged by it
+			// (Yarn's Plug'n'Play has no tree: its marker alone).
 			if o := install.Outputs[0]; !o.Optional || (o.Store == protocol.StoreMarked) != (c.name == "npm") ||
-				(o.Store == protocol.StoreMarked && (o.Path != "node_modules" || o.Marker != c.marker)) ||
-				(o.Store == protocol.StoreDigest && o.Path != c.marker) {
+				(strings.HasPrefix(c.marker, "node_modules/") && (o.Path != "node_modules" || o.Kind != "dir" || o.Marker != c.marker)) ||
+				(!strings.HasPrefix(c.marker, "node_modules/") && (o.Path != c.marker || o.Marker != "")) {
 				t.Errorf("install output %+v, want the marker %s", o, c.marker)
 			}
 			if !slices.ContainsFunc(install.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "manager" && *k.Value == c.identity }) {

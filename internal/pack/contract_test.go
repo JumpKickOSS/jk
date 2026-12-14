@@ -203,9 +203,23 @@ func TestValidateDepthAndBases(t *testing.T) {
 		{"observe keeps no marked tree", protocol.DepthObserve, act(func(a *protocol.Action) {
 			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/m"}}
 		}), "observe keeps only digests"},
-		{"a marker without store marked", protocol.DepthDelegate, act(func(a *protocol.Action) {
+		{"a marker of store files", protocol.DepthDelegate, act(func(a *protocol.Action) {
 			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Marker: "node_modules/m"}}
-		}), "a marker is store marked's"},
+		}), "a marker is store marked's or store digest's"},
+		{"a digest tree judged by its marker", protocol.DepthObserve, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreDigest, Marker: "node_modules/.modules.yaml"},
+				{Name: "nm2", Path: "packages/a/node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreDigest, Marker: "node_modules/.modules.yaml"}}
+		}), ""},
+		{"a digest file with a marker", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules/.modules.yaml", Kind: "file", Base: protocol.BaseMember, Store: protocol.StoreDigest, Marker: "node_modules/.modules.yaml"}}
+		}), "judged by a marker is a directory"},
+		{"a digest tree whose marker is outside it", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreDigest, Marker: "pnpm-lock.yaml"}}
+		}), "judged by a marker is a directory"},
+		{"a digest marker inside a marked tree only", protocol.DepthDelegate, act(func(a *protocol.Action) {
+			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/m"},
+				{Name: "w", Path: "w/node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreDigest, Marker: "node_modules/m"}}
+		}), "judged by a marker is a directory"},
 		{"a report cannot be marked", protocol.DepthDelegate, act(func(a *protocol.Action) {
 			a.Outputs = []protocol.OutputDecl{{Name: "r", Path: "r", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "r/m"}}
 			a.Reports = []protocol.Report{{Output: "r", Format: protocol.ReportJSONL}}

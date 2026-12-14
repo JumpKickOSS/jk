@@ -333,7 +333,10 @@ that change nothing written (cache, offline, log level, progress, fund, audit â€
 Node's, and the platform with its C library. Not restored (store digest, `npm ci` runs, an `info`
 diagnostic says why): a root or workspace package with an install script of its own (npm runs it
 in the package, outside `node_modules`) or a workspace package with `bin` (npm makes its targets
-executable, outside the tree).
+executable, outside the tree). Then, and with pnpm, Bun and Yarn (their trees come from their own
+stores), the trees are kept by digest only, still judged by the manager's marker: a tool's cache
+under them (Vitest's, Vite's) changes neither the install nor a tree input holding it, a Go
+module's tests around a web member (JK-WRWM4).
 
 The shape, measured on btrfs (a restore into an empty place; `e2e/BENCH.md`):
 

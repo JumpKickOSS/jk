@@ -69,3 +69,61 @@ func TestTreeInputKey(t *testing.T) {
 		t.Error("a modification time alone did not move the key")
 	}
 }
+
+// TestDigestTreeJudgedByMarker: a store digest directory judged by its marker (a pnpm install's
+// node_modules) has the marker's digest: a test runner's cache written under it later leaves it
+// current, a new install (the marker rewritten) or a removed tree does not.
+func TestDigestTreeJudgedByMarker(t *testing.T) {
+	dir := t.TempDir()
+	put := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("node_modules/.modules.yaml", "lock 1\n")
+	put("node_modules/vitest/index.js", "x\n")
+	o := protocol.OutputDecl{Name: "modules", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember,
+		Store: protocol.StoreDigest, Marker: "node_modules/.modules.yaml", Optional: true}
+	pa := &PlannedAction{Dir: dir, Root: dir, Action: protocol.Action{ID: "web:node:install", Outputs: []protocol.OutputDecl{o}}}
+	outs := map[string]OutputInfo{"modules": {Path: pa.outputPath(o), Kind: o.Kind}}
+	if _, err := collect(pa, outs, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := outs["modules"]
+	if got.Content != markerDigest(filepath.Join(dir, "node_modules", ".modules.yaml")) {
+		t.Fatalf("the tree's digest %q is not its marker's", got.Content)
+	}
+	put("node_modules/.vite/vitest/results.json", "{}\n")
+	put("node_modules/vitest/index.js", "y\n")
+	if !pa.currentOne(o, got) {
+		t.Error("a write under the tree, its marker unchanged, made it stale")
+	}
+	put("node_modules/.modules.yaml", "lock 2\n")
+	if pa.currentOne(o, got) {
+		t.Error("a new install (its marker rewritten) left it current")
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	if pa.currentOne(o, got) {
+		t.Error("a removed tree is current")
+	}
+	// A tree the install did not make (a workspace package with nothing of its own) is absent
+	// while it stays absent, whatever the marker beside it says.
+	none := OutputInfo{Path: filepath.Join(dir, "packages", "a", "node_modules"), Content: absent}
+	sub := protocol.OutputDecl{Name: "modules-1", Path: "packages/a/node_modules", Kind: "dir", Base: protocol.BaseMember,
+		Store: protocol.StoreDigest, Marker: "node_modules/.modules.yaml", Optional: true}
+	put("node_modules/.modules.yaml", "lock 2\n")
+	if !pa.currentOne(sub, none) {
+		t.Error("an absent tree with the marker present is not current")
+	}
+	put("packages/a/node_modules/x/index.js", "x\n")
+	if pa.currentOne(sub, none) {
+		t.Error("an absent tree that appeared is current")
+	}
+}

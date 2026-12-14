@@ -162,6 +162,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   step was planned, before the web build rewrote the bundle. A pack now names such a tree as one
   input (`tree` on an input, `protocol/schema/pack-plan.schema.json`), which jkd digests when the
   step is about to run, every other action's in-tree output under it keyed as that output.
+- With pnpm, Bun or Yarn, a Go module holding the web member ran its tests through go again after
+  every Vitest run, and every build walked the 30,000 files of the member's `node_modules` (93% of
+  Woodpecker CI's module tree, 0.2 s a build, 0.9 s after a daemon start): Vitest writes its cache
+  under `node_modules`, which belonged to the Go tests' tree. The install's `node_modules` is now
+  its output, judged by the manager's marker (a store digest directory may name a marker:
+  `protocol/schema/pack-plan.schema.json`), and a tree input keys it as that output.
 - After an edit ran only the related Vitest or Jest tests, the next build with nothing changed ran
   the whole suite again (Woodpecker CI: 140 tests). The related run's results now carry the last
   pass's other test files as replayed, and its pass is the suite's: that build replays it. The

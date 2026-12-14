@@ -1278,7 +1278,10 @@ const (
 	StorePacked = "packed"
 	// StoreDigest: only the output's digest is recorded. A hit needs the output on disk to have
 	// it still; otherwise the action runs. jkd never clears such an output before a run, so the
-	// tool that owns it updates it in place (an installer, an incremental compiler).
+	// tool that owns it updates it in place (an installer, an incremental compiler). A directory
+	// in the source tree may name a marker (OutputDecl.Marker): its digest is then the marker's,
+	// and the tools' later writes under it (a test runner's cache in node_modules) are not a
+	// change of it, to it or to a tree input holding it.
 	StoreDigest = "digest"
 	// StoreMarked: a directory kept file by file, with its links, directory junctions and empty
 	// directories, and judged by one marker file (OutputDecl.Marker) rather than by its whole
@@ -1304,8 +1307,9 @@ type OutputDecl struct {
 	// Store is how the cache keeps it: "files" (default), "packed", "digest" or "marked"
 	// (StoreFiles…).
 	Store string `json:"store,omitempty"`
-	// Marker is store marked's marker file, relative to the output's base as Path is; it lies in
-	// one marked output of the action. Outputs naming one marker are judged, cleared and restored
+	// Marker is the file a store marked output, or a store digest directory in the source tree,
+	// is judged by, relative to the output's base as Path is; it lies in one output of the action
+	// of the same store. Outputs naming one marker are judged (and, marked, cleared and restored)
 	// together.
 	Marker    string         `json:"marker,omitempty"`
 	Optional  bool           `json:"optional,omitempty"`
