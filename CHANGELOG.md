@@ -62,6 +62,13 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- TypeScript's exact tier reads a file where an editor does: the member's project, the projects it
+  references (a solution's `tsconfig.app.json`), the nearest project that includes the file, else
+  an inferred program of the member's loose files (an `eslint.config.js`, a `components.d.ts`)
+  with the nearest configuration's resolution. Their uses of the project's symbols are bound; a
+  member with no `tsconfig.json` is read in an inferred program too. Only a file no program reads
+  stays syntactic, named. A pass on a Vue member's TypeScript alone no longer parses the member
+  again (Woodpecker CI: 575 to 65 ms, 210 MiB less).
 - **Go route groups follow scope**: a group variable redeclared in a nested block or closure is
   another group, and `Group("")` carries its receiver's prefix (Woodpecker's
   `/api/repos/{}/cron/{}` was `/api/repos/cron/{}`: 36 of its routes had wrong paths).

@@ -16,8 +16,8 @@
 // file it does not check is read by the same binder: names bound through scopes and imports are
 // bound, but a property access resolves only as far as inference reaches, so those references
 // are inferred (leads, not facts) and the file carries a gap saying so: no answer over it calls
-// itself complete. A file outside the tsconfig project (jsconfig.json for JavaScript), or of a
-// member with neither, keeps the syntactic tier's facts.
+// itself complete. Which program reads a file is the host's: the member's project, the projects
+// it references, the nearest project that includes the file, else an inferred program (host.cjs).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -44,7 +44,7 @@ const JS_FILE = /\.[cm]?jsx?$/;
 // component's generated code back to the component: its facts are those whose names map to the
 // same names in it (its script blocks and its template's expressions), and a declaration in a
 // component's generated code that maps nowhere is no declaration of the graph's. out.read names
-// the components answered.
+// the components answered, out.answered every file answered.
 //
 // cache (the project's, kept by the host between passes) holds each file's fragment and errors,
 // reused while the file is the same source file the last pass read and nothing it can read has
@@ -61,13 +61,14 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
   const byPath = new Map();
   const now = new Set(program.getSourceFiles());
   for (const sf of now) byPath.set(fileKey(sf), sf);
-  const out = { fragments: [], same: [], diagnostics: [], reused: 0, read: [] };
+  const out = { fragments: [], same: [], diagnostics: [], reused: 0, read: [], answered: [] };
   // held: the fragments jkd holds (sha256 of their bytes, hex), answered by digest when ours is
   // the same text.
   const held = new Set(req.held || []);
-  const answer = (e) => {
+  const answer = (e, rel) => {
     if (held.has(e.sum)) out.same.push(e.sum);
     else out.fragments.push(e.text);
+    out.answered.push(rel);
   };
   const entries = cacheFor(ts, program, checker, cache, version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options), now, dts);
   const ids = new Ids(ts, checker, root, version, program);
@@ -89,7 +90,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     if (vm) out.read.push(rel);
     const kept = entries.get(key(abs));
     if (kept && kept.sf === sf) {
-      answer(kept);
+      answer(kept, rel);
       out.diagnostics.push(...kept.diags);
       out.reused++;
       continue;
@@ -121,7 +122,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     // Its digest is of the bytes jkd receives (the text in UTF-8), which Held names.
     const text = JSON.stringify(frag);
     const e = { sf, imports: importsOf(checker, sf), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags };
-    answer(e);
+    answer(e, rel);
     out.diagnostics.push(...diags);
     entries.set(key(abs), e);
   }
@@ -1364,4 +1365,4 @@ function throwSite(stack, tsRoot, hostDir) {
   return { compiler: false, fn: first };
 }
 
-module.exports = { facts, moduleName, symbolText, fileKey, throwSite };
+module.exports = { facts, moduleName, symbolText, fileKey, throwSite, CODE_FILE };

@@ -933,3 +933,91 @@ let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () =>
 		}
 	}
 }
+
+// A file of the member is read where an editor reads it: in the member's project, in a project
+// it references (a solution's), in the nearest project that includes it, else in an inferred
+// program (the member's loose files, with the nearest configuration's resolution; JavaScript
+// read, not checked). Each one's uses of the project's symbols are bound; only a file no program
+// can read (a component without its tooling) keeps the syntactic tier's facts.
+func TestTSHostFactsOutsideTheProject(t *testing.T) {
+	const greet = "ts . . . `src/lib`/greet()."
+	opts := `"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","types":[]`
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  map[string]string // file -> its uses of greet; "" a fragment with none
+		gaps  []string          // files whose fragment carries a gap
+	}{
+		{
+			name: "a solution: the member's project references the one that includes the sources",
+			files: map[string]string{
+				"tsconfig.json":     `{"compilerOptions":{` + opts + `},"files":[],"references":[{"path":"./tsconfig.app.json"}]}`,
+				"tsconfig.app.json": `{"compilerOptions":{` + opts + `,"composite":true},"include":["src"]}`,
+			},
+			want: map[string]string{"src/lib.ts": "", "src/main.ts": "call@2:1 import@1:10"},
+		},
+		{
+			name: "loose files: a script, a declaration file and a configuration in JavaScript",
+			files: map[string]string{
+				"tools/gen.ts":      "import { greet } from \"../src/lib.js\";\ngreet(\"gen\");\n",
+				"globals.d.ts":      "import type { greet } from \"./src/lib.js\";\nexport type Greet = typeof greet;\n",
+				"scripts/build.mjs": "import { greet } from \"../src/lib.js\";\ngreet(\"build\");\n",
+			},
+			want: map[string]string{"src/lib.ts": "", "src/main.ts": "call@2:1 import@1:10", "tools/gen.ts": "call@2:1 import@1:10", "globals.d.ts": "import@1:15 type@2:28", "scripts/build.mjs": "call@2:1 import@1:10"},
+			gaps: []string{"scripts/build.mjs"},
+		},
+		{
+			name: "a nested project no one references",
+			files: map[string]string{
+				"sub/tsconfig.json": `{"compilerOptions":{` + opts + `},"include":["*.ts"]}`,
+				"sub/x.ts":          "import { greet } from \"../src/lib.js\";\ngreet(\"x\");\n",
+			},
+			want: map[string]string{"src/lib.ts": "", "sub/x.ts": "call@2:1 import@1:10"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := seededProject(t, "ts6", 1, false)
+			files := map[string]string{
+				"src/lib.ts":  "export function greet(name: string): string {\n  return \"hi \" + name;\n}\n",
+				"src/main.ts": "import { greet } from \"./lib.js\";\ngreet(\"main\");\n",
+				"Widget.vue":  "<script setup lang=\"ts\">\nimport { greet } from \"./src/lib.js\";\ngreet(\"widget\");\n</script>\n",
+			}
+			maps.Copy(files, tc.files)
+			write(t, dir, files)
+			h := startTSHost(t, 512)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			asked := slices.Sorted(maps.Keys(tc.want))
+			res, err := h.extract(ctx, dir, append(asked, "Widget.vue")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The component no program reads is named, and nothing else is said.
+			if len(res.Diagnostics) != 1 || !strings.Contains(res.Diagnostics[0].Message, "1 of 1 Vue components of . keep syntactic facts") {
+				t.Errorf("diagnostics: %+v", res.Diagnostics)
+			}
+			frags := decodeFacts(t, res)
+			for f, want := range tc.want {
+				frag := frags[f]
+				if frag == nil {
+					t.Errorf("%s: not read", f)
+					continue
+				}
+				if got := strings.Join(refsTo(frag, greet), " "); got != want {
+					t.Errorf("%s: uses of greet %q, want %q", f, got, want)
+				}
+				if gap := len(frag.Files[0].Gaps) > 0; gap != slices.Contains(tc.gaps, f) {
+					t.Errorf("%s: gaps %+v", f, frag.Files[0].Gaps)
+				}
+			}
+			if len(frags) != len(tc.want) {
+				t.Errorf("read %v, want %v", slices.Sorted(maps.Keys(frags)), asked)
+			}
+			// The next pass reads the same from the programs it kept.
+			again, err := h.extract(ctx, dir, asked...)
+			if err != nil || len(again.Fragments) != len(res.Fragments) {
+				t.Errorf("the next pass: %d fragments, %v; want %d", len(again.Fragments), err, len(res.Fragments))
+			}
+		})
+	}
+}

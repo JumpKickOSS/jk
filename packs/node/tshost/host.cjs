@@ -10,8 +10,10 @@
 // Requests are executions (worker/execute) whose spec names an op, and exact graph passes
 // (worker/extract). Ops:
 //   check {project}: `tsc --noEmit [-p project]`; its diagnostics as jk diagnostics.
-// A pass reads the facts of the member's tsconfig.json (else jsconfig.json) project from the same
-// compiler session and program a check of that project keeps (facts.cjs).
+// A pass reads each file's facts (facts.cjs) where an editor's language service reads the file: in
+// the member's tsconfig.json (else jsconfig.json) project, from the same compiler session and
+// program a check of that project keeps; else in a project that one references, at any depth;
+// else in the nearest project that includes it; else in an inferred program (extract).
 //
 // A compiler with a JavaScript API (TypeScript 6 and older) runs in this process, warm. The native
 // compiler (TypeScript 7) runs as `tsc` from this process per check, its errors read from its
@@ -30,7 +32,7 @@ const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { createRequire } = require('node:module');
 
-const { facts, fileKey, throwSite } = require('./facts.cjs');
+const { facts, fileKey, throwSite, CODE_FILE } = require('./facts.cjs');
 const native = require('./native.cjs');
 const vue = require('./vue.cjs');
 
@@ -359,7 +361,12 @@ class ApiCompiler {
     const ignored = new Set(['configFilePath', 'configFile', 'outDir', 'rootDir', 'declarationDir', 'tsBuildInfoFile', 'noEmit',
       'composite', 'incremental', 'declaration', 'declarationMap', 'sourceMap', 'inlineSourceMap', 'emitDeclarationOnly', 'outFile',
       'pathsBasePath', 'baseUrl', 'paths', 'rootDirs', 'types', 'typeRoots', 'skipLibCheck', 'skipDefaultLibCheck', 'listFiles',
-      'listEmittedFiles', 'pretty', 'project', 'watch', 'extendedDiagnostics', 'diagnostics', 'generateTrace']);
+      'listEmittedFiles', 'pretty', 'project', 'watch', 'extendedDiagnostics', 'diagnostics', 'generateTrace',
+      // which files are roots, and which are checked: an inferred program shares its project's files,
+      // a project read through its Vue tooling (any extension a root) the plain one's
+      'allowJs', 'checkJs', 'maxNodeModuleJsDepth', 'allowNonTsExtensions',
+      // what the checker reports, not how a file binds
+      'noImplicitAny', 'noUnusedLocals', 'noUnusedParameters', 'noImplicitReturns']);
     const key = JSON.stringify(Object.keys(options).filter((k) => !ignored.has(k)).sort().map((k) => [k, options[k]]));
     let b = this.buckets.get(key);
     if (!b) {
@@ -439,7 +446,12 @@ async function check(ctx, spec) {
 // reads, the components (*.vue) among its files, and maps their generated code back to them; it
 // is a project of its own beside the plain one a `tsc --noEmit` check reads, which never holds a
 // component.
-function program(c, cwd, configPath, vt) {
+//
+// With inferred (an editor's inferred project: the member's files no project includes), the
+// program is inferred.roots read with the options of the project at configPath (null: none, the
+// defaults), JavaScript allowed and unchecked; one per configuration, a project of its own. With
+// want, a configuration's files that want refuses build no program (built false).
+function program(c, cwd, configPath, vt, inferred, want) {
   const ts = c.ts;
   const configDiags = [];
   const parseHost = {
@@ -453,15 +465,21 @@ function program(c, cwd, configPath, vt) {
   // The host emits nothing, so options that only shape what an emit leaves out are dropped:
   // with them the declaration signatures by which the builder and the pass tell a change of shape
   // would miss an @internal declaration's type, or the documentation a member inherits.
-  const projKey = vt ? configPath + '\0vue' : configPath;
+  const projKey = inferred ? (configPath || cwd) + '\0inferred' : vt ? configPath + '\0vue' : configPath;
   let proj = projects.get(projKey);
   if (!proj || proj.compiler !== c || vt && proj.vue.tooling !== vt) {
     proj = { compiler: c, builder: undefined, vue: vt ? vue.project(ts, vt, configPath) : undefined };
     projects.set(projKey, proj);
   }
-  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true, stripInternal: false, removeComments: false }, parseHost,
-    undefined, undefined, proj.vue && proj.vue.extraFileExtensions);
+  const emitless = { noEmit: true, stripInternal: false, removeComments: false };
+  let parsed = configPath ? ts.getParsedCommandLineOfConfigFile(configPath, emitless, parseHost,
+    undefined, undefined, proj.vue && proj.vue.extraFileExtensions) : { options: Object.assign(defaultInferred(ts), emitless), errors: [] };
   if (!parsed) return { configDiags };
+  if (inferred) {
+    parsed = { options: inferredOptions(parsed.options), fileNames: inferred.roots, errors: [] };
+  } else if (want && !want(parsed)) {
+    return { parsed, built: false, configDiags };
+  }
   // A component is a root file only where the compiler takes any extension (as tsserver does for
   // files of mixed content).
   if (proj.vue) parsed.options.allowNonTsExtensions = true;
@@ -479,12 +497,40 @@ function program(c, cwd, configPath, vt) {
   });
   // Nothing changed: the last program stays, with its checker and what it has checked (a pass
   // after the build's check reads the types the check resolved, not a second checker's).
-  if (old && same(old, next, configFileDiags)) return { parsed, proj, builder: proj.builder, warm, kept: true, configDiags };
+  if (old && same(old, next, configFileDiags)) return { parsed, proj, builder: proj.builder, warm, kept: true, built: true, configDiags };
   if (old) noteShapes(ts, proj, old, next, host);
   const builder = ts.createSemanticDiagnosticsBuilderProgram(next, host, proj.builder, configFileDiags);
   proj.builder = builder;
   proj.host = host;
-  return { parsed, proj, builder, warm, kept: false, configDiags };
+  return { parsed, proj, builder, warm, kept: false, built: true, configDiags };
+}
+
+// inferredOptions are a project's options as an inferred program of the files it does not include
+// reads them: its module resolution, paths, libraries and types, JavaScript allowed (a loose
+// script is a root) and not checked unless the file asks (// @ts-check), none of the project's
+// lint (an implicit any, an unused name, a missing return: an editor's inferred project reports
+// none of them, and they leave every name bound), and nothing that ties the files to the
+// configuration's own list (composite, a root directory).
+function inferredOptions(o) {
+  const out = Object.assign({}, o, {
+    allowJs: true, checkJs: false, noEmit: true,
+    noImplicitAny: false, noUnusedLocals: false, noUnusedParameters: false, noImplicitReturns: false,
+  });
+  for (const k of ['configFile', 'configFilePath', 'composite', 'rootDir', 'tsBuildInfoFile', 'incremental', 'declaration', 'declarationMap', 'emitDeclarationOnly', 'outFile']) delete out[k];
+  return out;
+}
+
+// defaultInferred are the options of an inferred program with no configuration to read: as an
+// editor infers them for loose files, modules resolved as a bundler resolves them.
+function defaultInferred(ts) {
+  const MRK = ts.ModuleResolutionKind;
+  const bundler = MRK.Bundler !== undefined;
+  return {
+    allowJs: true, checkJs: false, target: ts.ScriptTarget.ESNext, jsx: ts.JsxEmit.Preserve,
+    module: bundler ? ts.ModuleKind.ESNext : ts.ModuleKind.CommonJS, moduleResolution: bundler ? MRK.Bundler : MRK.NodeJs,
+    allowSyntheticDefaultImports: true, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true,
+    allowImportingTsExtensions: bundler, maxNodeModuleJsDepth: 0,
+  };
 }
 
 // noteShapes gives each file of the last program (old) that changed in next its declaration
@@ -781,10 +827,13 @@ async function answerExtract(id, p) {
     return;
   }
   const answered = (res.fragments || []).length + (res.same || []).length;
-  log(`extract ${p.member}: ${answered} of ${(p.files || []).length} files (${res.reused || 0} reused, ${(res.same || []).length} by digest), ${res.kept ? 'the last program' : 'a new program'}, ${Date.now() - began} ms`);
+  const programs = res.programs && res.programs.length > 1 ? ` (${res.programs.join(', ')})` : '';
+  log(`extract ${p.member}: ${answered} of ${(p.files || []).length} files (${res.reused || 0} reused, ${(res.same || []).length} by digest), ${res.kept ? 'the last program' : 'a new program'}${programs}, ${Date.now() - began} ms`);
   if (res.same && res.same.length === 0) delete res.same;
   delete res.reused;
   delete res.kept;
+  delete res.programs;
+  delete res.answered;
   if (res.fragments) replyFragments(id, p.exec, res);
   else reply(id, res);
   // Let a cancel, a report or a trim in before the next request.
@@ -829,36 +878,114 @@ async function extract(id, p) {
       break;
     }
   }
-  if (!configPath) return note('info', `${p.member} has no tsconfig.json or jsconfig.json: its facts stay syntactic`);
+  if (c instanceof NativeCompiler && !configPath) return note('info', `${p.member} has no tsconfig.json or jsconfig.json: its facts stay syntactic`);
   if (c instanceof NativeCompiler) return withComponents(await extractNative(id, p, c, cwd, configPath), p, `TypeScript ${c.version} is the native compiler, which the Vue tooling cannot read through`);
   let vt = components(p) ? vue.tooling(cwd) : { missing: 'none asked' };
-  let got;
-  if (!vt.missing) {
-    try {
-      got = program(c, cwd, configPath, vt);
-    } catch (err) {
-      // Tooling this host cannot drive (another major version, say): the components stay
-      // syntactic and the rest of the member exact, from the plain program.
-      projects.delete(configPath + '\0vue');
-      vt = { missing: `the project's Vue tooling (@vue/language-core ${vt.version}) failed: ${err && err.message ? err.message : err}` };
+  // open is the project at cfg's program, through the project's Vue tooling when it is asked for
+  // components and has it.
+  const open = (cfg, want) => {
+    if (!vt.missing) {
+      try {
+        return program(c, cwd, cfg, vt, undefined, want);
+      } catch (err) {
+        // Tooling this host cannot drive (another major version, say): the components stay
+        // syntactic and the rest of the member exact, from the plain program.
+        projects.delete(cfg + '\0vue');
+        vt = { missing: `the project's Vue tooling (@vue/language-core ${vt.version}) failed: ${err && err.message ? err.message : err}` };
+      }
     }
-  }
-  if (!got) got = program(c, cwd, configPath);
-  const { parsed, proj, builder, kept, configDiags } = got;
-  if (!parsed) {
-    const ds = configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
+    return program(c, cwd, cfg, undefined, undefined, want);
+  };
+  const left = new Set((p.files || []).filter((f) => CODE_FILE.test(f)));
+  const out = { fragments: [], same: [], diagnostics: [], reused: 0, read: [], kept: true, programs: [] };
+  const held = new Set(); // the files of the programs read (fileKey): none is a loose file
+  // take reads the facts of the files left that got's program holds; false when cancelled.
+  const take = (got, what) => {
+    const { parsed, proj, builder, kept } = got;
+    proj.facts = proj.facts || {};
+    // The builder reads what changed before a file's errors are asked: a file whose shape changed
+    // drops the errors it kept for the files importing it, which the pass then asks afresh. Each
+    // affected file is passed over here (its errors are computed when asked, by this pass or the
+    // next check), so a pass with no check before it reads no errors an edit made stale.
+    while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
+    const maps = proj.vue ? new vue.Maps(c.ts, proj.vue.language) : undefined;
+    const res = facts(c.ts, c.version, builder, parsed.options, 0, Object.assign({}, p, { files: [...left] }), () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder), maps);
+    if (!res) return false;
+    for (const f of res.answered) left.delete(f);
+    for (const sf of builder.getProgram().getSourceFiles()) held.add(fileKey(sf));
+    out.fragments.push(...res.fragments);
+    out.same.push(...res.same);
+    out.diagnostics.push(...res.diagnostics);
+    out.read.push(...res.read);
+    out.reused += res.reused;
+    out.kept = out.kept && kept;
+    out.programs.push(`${what} ${res.answered.length}`);
+    return true;
+  };
+  const root = configPath ? open(configPath) : null;
+  if (root && !root.parsed) {
+    const ds = root.configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
     return note('warning', `${rel(cwd, configPath)} could not be read, so the facts of ${p.member} stay syntactic: ${ds.join('; ')}`);
   }
-  proj.facts = proj.facts || {};
-  // The builder reads what changed before a file's errors are asked: a file whose shape changed
-  // drops the errors it kept for the files importing it, which the pass then asks afresh. Each
-  // affected file is passed over here (its errors are computed when asked, by this pass or the
-  // next check), so a pass with no check before it reads no errors an edit made stale.
-  while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
-  const maps = proj.vue ? new vue.Maps(c.ts, proj.vue.language) : undefined;
-  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder), maps);
-  if (res) res.kept = kept;
-  return withComponents(res, p, vt.missing, proj.vue && proj.vue.tooling.version);
+  // project reads the files left of the project at cfg and of those it references, depth first,
+  // each once; a project other than the member's builds a program only when it includes a file
+  // left, as an editor opens a project for a file it includes.
+  const opened = new Set();
+  const project = (cfg, got) => {
+    if (opened.has(cfg)) return true;
+    opened.add(cfg);
+    if (left.size === 0) return true;
+    if (!got) {
+      if (!fs.existsSync(cfg)) return true;
+      got = open(cfg, (parsed) => parsed.fileNames.some((f) => left.has(rel(p.root, path.resolve(cwd, f)))));
+      if (!got.parsed) {
+        const ds = got.configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
+        out.diagnostics.push({ severity: 'warning', code: 'node:facts', message: `${rel(p.root, cfg)} could not be read, so the files only it includes stay syntactic: ${ds.join('; ')}` });
+        return true;
+      }
+    }
+    if (got.built && !take(got, rel(p.root, cfg))) return false;
+    for (const ref of got.parsed.projectReferences || []) {
+      if (!project(c.ts.resolveProjectReferencePath(ref), undefined)) return false;
+    }
+    return true;
+  };
+  if (root && !project(configPath, root)) return null;
+  // The nearest project of each file left, then an inferred program per nearest configuration
+  // of what no project includes (components need their project's tooling: they stay unread).
+  for (const f of [...left]) {
+    const cfg = nearestConfig(path.join(p.root, f), cwd);
+    if (cfg && left.has(f) && !project(cfg, undefined)) return null;
+  }
+  const loose = new Map();
+  for (const f of left) {
+    const abs = path.join(p.root, f);
+    // A file a program holds that it did not answer changed since the program read it: the next
+    // pass reads it there.
+    if (f.endsWith('.vue') || held.has(fileKey({ fileName: abs })) || !fs.existsSync(abs)) continue;
+    const cfg = nearestConfig(abs, cwd) || configPath;
+    if (!loose.has(cfg)) loose.set(cfg, []);
+    loose.get(cfg).push(abs);
+  }
+  for (const [cfg, roots] of loose) {
+    const got = program(c, cwd, cfg, undefined, { roots: roots.sort() });
+    if (!got.parsed) continue; // its project's configuration could not be read: said above
+    if (!take(got, `inferred ${cfg ? rel(p.root, cfg) : p.member}`)) return null;
+  }
+  return withComponents(out, p, vt.missing, root && root.proj.vue && root.proj.vue.tooling.version);
+}
+
+// nearestConfig is the tsconfig.json, else jsconfig.json, nearest above file, no higher than the
+// member's directory cwd; null when none.
+function nearestConfig(file, cwd) {
+  const top = path.resolve(cwd);
+  for (let dir = path.dirname(path.resolve(file)); ; dir = path.dirname(dir)) {
+    for (const name of ['tsconfig.json', 'jsconfig.json']) {
+      const f = path.join(dir, name);
+      if (fs.existsSync(f)) return f;
+    }
+    if (dir === top || !dir.startsWith(top + path.sep)) return null;
+  }
 }
 
 // components says whether a pass asks for a component (*.vue).

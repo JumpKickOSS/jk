@@ -459,8 +459,23 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   about 12,000 modules, in `tsc` too.
 - *The compiler.* The project's own TypeScript, never a jk-provisioned one, since its facts must
   agree with the verdict the build gives: 6.x and earlier through their JavaScript API, in the
-  host; TypeScript 7 through its native API (below, "TypeScript 7.0's own API"). A member with
-  neither `tsconfig.json` nor `jsconfig.json` stays syntactic with a note.
+  host; TypeScript 7 through its native API (below, "TypeScript 7.0's own API").
+- *Which program reads a file* (6.x JS API): where an editor's language service reads it. The
+  member's `tsconfig.json` (else `jsconfig.json`) project first; then the projects it references
+  (`references`, at any depth, each with what it `extends`), so a solution's files are read in
+  their own project; then the nearest configuration above the file, when it includes it; else an
+  inferred program, as tsserver's inferred project: the member's loose files (an `eslint.config.js`,
+  a `components.d.ts`, a script under `tools/`) as roots, with the nearest configuration's module
+  resolution, paths, libraries and types (none: a bundler's resolution), JavaScript allowed and
+  not checked. A project other than the member's builds a program only when it includes a file
+  asked. An inferred program shares its project's parsed files, and a project read through its
+  Vue tooling the plain project's (allowJs, checkJs and allowNonTsExtensions change no parse or
+  bind). On Woodpecker CI's web member the inferred program of its 3 loose files costs 8–11% of a
+  cold pass (3.11 to 3.38 s, 3.84 to 4.25 s in a noisier series) and 13% of its peak (737 to 830
+  MiB), and the host's peak after an edit's pass falls (950 to 835 MiB: the plain program shares
+  the Vue one's files); on typeorm (4 loose files of 3,297), about 1% and nothing. Only a file no program reads keeps the syntactic tier's facts, named (a
+  component without its project's Vue tooling). The native compiler reads the member's project
+  alone; a member without a configuration stays syntactic there, with a note.
 - *The facts.* Declarations (classes, interfaces, type aliases, enums, functions, methods,
   properties, parameter properties, accessors, namespaces, variables) with visibility, signature,
   JSDoc and extent; references graded `bound` when the checker names the declaration, through

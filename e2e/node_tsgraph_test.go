@@ -387,3 +387,29 @@ func sum0(sum []map[string]any) map[string]any {
 	}
 	return sum[0]
 }
+
+// A file of the member that its tsconfig.json does not include (a script under tools/, a
+// declaration file beside the configuration) is read in an inferred program, as an editor reads
+// it: its uses of the project's exports are bound sites and the answer over them is complete.
+func TestNodeTSGraphLooseFiles(t *testing.T) {
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := tsHostProject(t, seed, "loose", 2, false)
+	writeFile(t, filepath.Join(dir, "tools", "report.ts"), "import { f1 } from \"../src/m1.js\";\n\nconsole.log(f1(2));\ndeclare const console: { log(x: unknown): void };\n")
+	writeFile(t, filepath.Join(dir, "globals.d.ts"), "import type { f0 } from \"./src/m0.js\";\nexport type F0 = typeof f0;\n")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+	}
+	_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "f1")
+	sites := map[string]string{}
+	for _, rec := range recordsOf(recs, "graph-site") {
+		sites[fmt.Sprintf("%v:%v", rec["file"], rec["line"])] = fmt.Sprint(rec["grade"])
+	}
+	sum := recordsOf(recs, "graph-usages")
+	if len(sum) != 1 || sum[0]["tier"] != "exact" || sum[0]["complete"] != true || sites["tools/report.ts:3"] != "bound" {
+		t.Errorf("usages f1 with a loose script: %v\nsites %v\n%s", sum, sites, e.jkdLogTail())
+	}
+	if r := e.jk(dir, "code", "usages", "f0"); r.code != 0 || !strings.Contains(r.stdout, "globals.d.ts:2") {
+		t.Errorf("jk code usages f0 with a loose declaration file: %s", r)
+	}
+}
