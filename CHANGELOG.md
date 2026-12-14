@@ -95,6 +95,14 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   as run (`fromCache` on a test container), and so does a case jk replayed under a suite whose
   test files report alone (Vitest, Jest), where the whole suite counted as run. A build's verdict
   counts its tests too.
+- **A field's rename takes the parameters and locals assigned to it** (`rename`, `jk code
+  rename`): a constructor's, a setter's or a builder's parameter (or a local) of the field's name
+  whose whole value is assigned to it (`this.owner = owner`) is renamed with it where the new name
+  is free in its scope, and so is a record's compact constructor's parameter, which the
+  component's name declares (that rename failed before). The answer says so, `With it: owner →
+  holder (parameters of Account(String,long) and Account.setOwner(String), assigned to it)`, and
+  names each other one of that name in the type it left, with why. Java and TypeScript (a pack's
+  companion with `assigned`); not Go, whose exact facts have no locals.
 - **A passing verdict says what holds, then how it was verified** (MCP `build`, `jk results -A`):
   `OK test shop · type-check and 2882 tests pass, 12 skipped · 41 ran now; 2853 passed before on
   identical inputs`, and when nothing ran `all passed before on identical inputs`, where it said

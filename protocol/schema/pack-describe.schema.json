@@ -878,14 +878,15 @@
       "additionalProperties": false
     },
     "RefactorCompanion": {
-      "description": "A sibling declaration renamed with a declaration of kind of; name with {name} for the declaration's name and {Name} for it with its first letter upper-cased.",
+      "description": "A sibling declaration renamed with a declaration of kind of; name with {name} for the declaration's name and {Name} for it with its first letter upper-cased. With assigned, a parameter or local within the parent whose whole value is assigned to the declaration: a write of it, text the RE2 pattern assigned matches whole, then the local's read ending the expression.",
       "type": "object",
       "required": ["of", "kind", "name"],
       "properties": {
         "of": {"type": "string"},
         "kind": {"type": "string"},
         "name": {"type": "string"},
-        "parentSubkind": {"type": "string"}
+        "parentSubkind": {"type": "string"},
+        "assigned": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     },

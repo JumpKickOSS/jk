@@ -84,6 +84,14 @@ type Plan struct {
 	docs  int
 	named []Candidate
 	rules *protocol.RefactorRules
+	// Left are the parameters and locals named for a renamed field that did not go with it, each
+	// with why (companions with Assigned).
+	Left []LeftLocal
+}
+
+// LeftLocal is a parameter or local a rename left as it is: Name in In, for Why.
+type LeftLocal struct {
+	Name, In, Why string
 }
 
 // Rename is one symbol a plan renames.
@@ -91,7 +99,8 @@ type Rename struct {
 	Old, New string // symbol ids
 	Name, To string
 	Kind     graph.DeclKind
-	Why      string // "" for the address's own; "overload", "override", "accessor", "constructor"
+	Why      string // "" for the address's own; "overload", "override", "accessor", "constructor", or how a local goes with a field
+	In       string // a local's: the declaration it is in
 }
 
 // refusal is a plan's refusal: nothing is written and the answer says why.
@@ -283,11 +292,13 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		}
 		add(n, to, why)
 	}
-	// Companions: a field's accessors, each renamed with its own family.
-	if kind == graph.KindField && r != nil {
+	fs := newFiles(root)
+	// Companions: a field's accessors, each renamed with its own family, and the parameters and
+	// locals whose value is assigned to it.
+	if r != nil && len(nodes) == 1 {
 		parent, _ := g.Node(nodes[0].Parent)
 		for _, c := range r.Companions {
-			if c.Of != string(kind) || c.ParentSubkind != "" && c.ParentSubkind != parent.Subkind {
+			if c.Of != string(kind) || c.Assigned != "" || c.ParentSubkind != "" && c.ParentSubkind != parent.Subkind {
 				continue
 			}
 			want, now := companionName(c.Name, name), companionName(c.Name, to)
@@ -297,6 +308,10 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 				}
 			}
 		}
+		p.assigned(g, fs, nodes[0], parent, r, to, func(n graph.Node, now, in, how string) {
+			add(n, now, how)
+			p.Renames[len(p.Renames)-1].In = in
+		})
 	}
 	// Families: every override up and down, within the workspace.
 	for i := 0; i < len(p.Renames); i++ {
@@ -328,7 +343,6 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		return nil, err
 	}
 
-	fs := newFiles(root)
 	if err := p.sites(g, fs, nodes[0], built); err != nil {
 		return nil, err
 	}
@@ -371,8 +385,8 @@ func labelOf(g *graph.Graph, id string) string {
 // clashes refuses a new name a sibling or a related type already declares.
 func (p *Plan) clashes(g *graph.Graph) error {
 	for _, rn := range p.Renames {
-		if rn.Why == "constructor" {
-			continue
+		if rn.Why == "constructor" || rn.In != "" {
+			continue // a local's new name was checked free in its scope (assigned)
 		}
 		n, _ := g.Node(rn.Old)
 		owners := []string{n.Parent}

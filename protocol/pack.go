@@ -559,6 +559,13 @@ type RefactorCompanion struct {
 	Name string `json:"name"`
 	// ParentSubkind, when set, limits the companion to parents of that subkind.
 	ParentSubkind string `json:"parentSubkind,omitempty"`
+	// Assigned makes the companion not a sibling but a parameter or local (Kind "parameter",
+	// "variable") declared within the parent whose whole value is assigned to the declaration
+	// (a constructor's or a setter's this.owner = owner): on one line, a write of the declaration,
+	// then text this RE2 pattern matches whole (`\s*=\s*`), then a read of the local that ends the
+	// expression (nothing, or ; , ) } after it). One whose new name is declared in its scope
+	// already, or not so assigned, is left as it is and named in the answer.
+	Assigned string `json:"assigned,omitempty"`
 }
 
 // PackEventParams: pack/event (pack → jkd), progress of the request that passed Token.

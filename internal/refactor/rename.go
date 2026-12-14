@@ -155,13 +155,39 @@ func (p *Plan) summaryLines() []string {
 	}
 	out = append(out, what+").")
 	var also []string
+	type localsOf struct{ name, to, word, how string }
+	var order []localsOf
+	in := map[localsOf][]string{}
 	for _, rn := range p.Renames[1:] {
-		if rn.Why != "constructor" {
+		switch {
+		case rn.In != "":
+			k := localsOf{rn.Name, rn.To, localWord(rn.Kind), rn.Why}
+			if in[k] == nil {
+				order = append(order, k)
+			}
+			in[k] = append(in[k], rn.In)
+		case rn.Why != "constructor":
 			also = append(also, fmt.Sprintf("%s → %s (%s)", label(rn.Old), rn.To, rn.Why))
 		}
 	}
+	// The parameters and locals that went with a field, one entry per name and kind:
+	// "owner → holder (parameters of Account(String,long) and Account.setOwner(String), assigned to it)".
+	for _, k := range order {
+		word := k.word
+		if len(in[k]) > 1 {
+			word += "s"
+		}
+		also = append(also, fmt.Sprintf("%s → %s (%s of %s, %s)", k.name, k.to, word, andList(in[k]), k.how))
+	}
 	if len(also) > 0 {
 		out = append(out, "With it: "+strings.Join(also, ", ")+".")
+	}
+	if len(p.Left) > 0 {
+		var left []string
+		for _, l := range p.Left {
+			left = append(left, fmt.Sprintf("%s in %s (%s)", l.Name, l.In, l.Why))
+		}
+		out = append(out, "Left as they are: "+strings.Join(left, ", ")+".")
 	}
 	paths := make([]string, 0, len(p.Edits))
 	for path := range p.Edits {
@@ -231,6 +257,22 @@ func candidateItems(cs []Candidate) []string {
 		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
 	}
 	return out
+}
+
+// andList is items joined by commas, the last by "and".
+func andList(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// localWord is what an answer calls a local of kind k.
+func localWord(k graph.DeclKind) string {
+	if k == graph.KindParameter {
+		return "parameter"
+	}
+	return "local"
 }
 
 func label(id string) string {
