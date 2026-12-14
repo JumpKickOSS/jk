@@ -3,12 +3,15 @@ package refactor
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 )
@@ -73,7 +76,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 			}
 			proven, why := p.prove(after.Graph, edits, append(slices.Clone(chosen), taken...))
 			if proven {
-				proven, why = checkedClean(v.Graph, after.Graph, touched)
+				proven, why = checkedClean(v.Graph, after.Graph, touched, after.Stopped, fileReader(v.Root))
 			}
 			if !proven {
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
@@ -244,16 +247,40 @@ func (p *Plan) prove(g *graph.Graph, edits map[string][]Edit, taken []Candidate)
 
 // checkedClean is the proof's second half where a member's build runs no check of its own (a
 // package with no type-check step): every edited file the compiler read whole before the edit it
-// still reads whole, so the facts after it report no problem the edit made.
-func checkedClean(before, after *graph.Graph, touched []string) (bool, string) {
+// still reads whole, so the facts after it report no problem the edit made. A file the graph's
+// last parse of a limit cut short (stopped, a busy machine) says nothing either way: it is read
+// again, whole, under no indexing limit (read gives its content); where that cannot be done the
+// reason says the parse stopped, never that the file has problems.
+func checkedClean(before, after *graph.Graph, touched, stopped []string, read func(p string) ([]byte, error)) (bool, string) {
 	for _, p := range touched {
 		was, ok := before.Node(graph.FileID(p))
 		now, ok2 := after.Node(graph.FileID(p))
-		if ok && ok2 && !was.Partial && now.Partial {
+		if !ok || !ok2 || was.Partial || !now.Partial {
+			continue
+		}
+		if !slices.Contains(stopped, p) {
 			return false, "the compiler reports problems in " + p + ", which it did not before the edit"
+		}
+		src, err := read(p)
+		if err != nil {
+			return false, fmt.Sprintf("the graph's parse of %s stopped at its limit, and reading it again failed (%v)", p, err)
+		}
+		whole, known, err := syntactic.ReadsWhole(p, src)
+		switch {
+		case err != nil:
+			return false, fmt.Sprintf("the graph's parse of %s stopped at its limit, and so did reading it again (%v)", p, err)
+		case !known:
+			return false, "the graph's parse of " + p + " stopped at its limit, so whether the edit left a problem in it is unknown"
+		case !whole:
+			return false, "the parser reports a syntax error in " + p + ", which it did not before the edit"
 		}
 	}
 	return true, ""
+}
+
+// fileReader reads a workspace path (slash-separated, relative to root).
+func fileReader(root string) func(p string) ([]byte, error) {
+	return func(p string) ([]byte, error) { return os.ReadFile(filepath.Join(root, filepath.FromSlash(p))) }
 }
 
 // declSpans is the name of every declaration of n: its node's, and each other declaration of the

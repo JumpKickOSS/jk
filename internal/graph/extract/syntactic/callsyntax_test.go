@@ -3,6 +3,8 @@ package syntactic
 import (
 	"strings"
 	"testing"
+
+	ts "github.com/odvcencio/gotreesitter"
 )
 
 // at is the offset of the n-th (from 0) occurrence of word in src as a whole word.
@@ -158,9 +160,36 @@ func TestParamName(t *testing.T) {
 		{"a.java", "int x", "", false, false},
 	}
 	for _, tc := range tests {
-		name, variadic, ok := ParamName(tc.path, tc.text)
+		name, variadic, ok, err := ParamName(tc.path, tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if name != tc.name || variadic != tc.variadic || ok != tc.ok {
 			t.Errorf("ParamName(%s, %q) = %q, %v, %v; want %q, %v, %v", tc.path, tc.text, name, variadic, ok, tc.name, tc.variadic, tc.ok)
 		}
+	}
+}
+
+// A parse a limit cut short is an error that says so, never a list read off the partial tree
+// ("no function is declared"); the seam stops every parse at once, whatever the machine's load
+// (the gate's checks at load 60 cut the indexing limit's parse short).
+func TestSignatureSyntaxStoppedParse(t *testing.T) {
+	src := "class U {\n  static build(a: string) { return a }\n}\nU.build('x')\n"
+	flag := uint32(1)
+	sigParser = func(p *ts.Parser) { p.SetCancellationFlag(&flag) }
+	t.Cleanup(func() { sigParser = nil })
+	for _, p := range []string{"a.ts", "a.tsx", "a.js"} {
+		ps, cs, err := SignatureSyntax(p, []byte(src), []int{at(src, "build", 0)}, []int{at(src, "build", 1)})
+		if err == nil || !strings.Contains(err.Error(), "its parse stopped before the end of the file") || ps != nil || cs != nil {
+			t.Errorf("%s: %v %v %v", p, ps, cs, err)
+		}
+	}
+	// A parameter's name is not read off a stopped parse either.
+	if _, _, ok, err := ParamName("a.ts", "x: number"); ok || err == nil || !strings.Contains(err.Error(), "its parse stopped") {
+		t.Errorf("ParamName read a stopped parse: %v %v", ok, err)
+	}
+	// Go reads with go/parser, which no limit stops.
+	if _, _, err := SignatureSyntax("a.go", []byte("package p\n\nfunc F(a int) {}\n"), []int{at("package p\n\nfunc F(a int) {}\n", "F", 0)}, nil); err != nil {
+		t.Errorf("go: %v", err)
 	}
 }

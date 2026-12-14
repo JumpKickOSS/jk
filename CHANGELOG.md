@@ -27,7 +27,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   passes, in terms of the old parameters). TypeScript, JavaScript and Go. Proven by the check build
   and the compiler's references, or every file restored; uses it cannot rewrite (a value, `.call`,
   a spread) are listed as not done. AGENTS.md's section and an MCP session's instructions
-  name it in a Go, TypeScript or JavaScript workspace.
+  name it in a Go, TypeScript or JavaScript workspace. It reads the files it edits whole, under no
+  indexing time limit, and a parse cut short anyway refuses saying so.
+- **A rename on a busy machine is no longer refused for problems the compiler never reported**:
+  an edited file whose graph parse its time limit cut short is parsed again whole before the
+  proof judges it.
 - **`jk code rename env:OLD NEW`** renames an environment variable everywhere it is set or read by
   its literal name (`.env`, compose, workflows, Go, TypeScript), proves the edits from the graph,
   and lists the places matched only by name as candidates (`--also`).

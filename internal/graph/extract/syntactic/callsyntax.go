@@ -2,11 +2,13 @@ package syntactic
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"path"
 	"strings"
+	"time"
 
 	ts "github.com/odvcencio/gotreesitter"
 )
@@ -129,59 +131,110 @@ func SignatureSyntax(p string, src []byte, decls, uses []int) ([]ParamList, []Ca
 }
 
 // ParamName is the name a parameter declared as text would have in the language of the file p,
-// and whether it takes the rest of the arguments; ok is false when text is not one parameter.
-func ParamName(p, text string) (name string, variadic, ok bool) {
+// and whether it takes the rest of the arguments; ok is false when text is not one parameter. err
+// is a parse a limit stopped, which says nothing about text.
+func ParamName(p, text string) (name string, variadic, ok bool, err error) {
 	switch l := sigLang(p); l {
 	case 0:
-		return "", false, false
+		return "", false, false, nil
 	case langGo:
 		src := "package p\nfunc f(" + text + ") {}\n"
-		f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
-		if err != nil || len(f.Decls) != 1 {
-			return "", false, false
+		f, perr := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
+		if perr != nil || len(f.Decls) != 1 {
+			return "", false, false, nil
 		}
 		fn, isFn := f.Decls[0].(*ast.FuncDecl)
 		if !isFn || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
-			return "", false, false
+			return "", false, false, nil
 		}
 		fd := fn.Type.Params.List[0]
 		_, variadic = fd.Type.(*ast.Ellipsis)
-		return fd.Names[0].Name, variadic, true
+		return fd.Names[0].Name, variadic, true, nil
 	default:
 		src := []byte("function f(" + text + ") {}\n")
 		tree, lang, release, err := parseFor(l, src)
 		if err != nil {
-			return "", false, false
+			return "", false, false, err
 		}
 		defer release()
 		root := tree.RootNode()
 		if root == nil || root.HasError() {
-			return "", false, false
+			return "", false, false, nil
 		}
 		r := &tsSig{src: src, lang: lang}
 		pl := r.decl(root, len("function "))
 		if !pl.Found || len(pl.Items) != 1 {
-			return "", false, false
+			return "", false, false, nil
 		}
-		return pl.Items[0].Name, pl.Items[0].Variadic, true
+		return pl.Items[0].Name, pl.Items[0].Variadic, true, nil
 	}
 }
 
-// parseFor parses src with the tree-sitter grammar of l, in a parse slot, under the default
-// deadline for its size.
+// ReadsWhole reports whether the file p holding src parses with no syntax error, read whole under
+// [signatureParseLimit], not the indexing limit: a refactoring's check of a file the graph's last
+// parse of was cut short. known is false for a language this does not parse, or a parse a limit
+// stopped anyway (err then says so).
+func ReadsWhole(p string, src []byte) (whole, known bool, err error) {
+	switch l := sigLang(p); l {
+	case 0:
+		return false, false, nil
+	case langGo:
+		_, err := parser.ParseFile(token.NewFileSet(), p, src, parser.SkipObjectResolution)
+		return err == nil, true, nil
+	default:
+		tree, _, release, err := parseFor(l, src)
+		if err != nil {
+			return false, false, err
+		}
+		defer release()
+		root := tree.RootNode()
+		return root != nil && !root.HasError() && !tree.ParseStoppedEarly(), true, nil
+	}
+}
+
+// signatureParseLimit is the CPU time a parse of a file a change of parameters edits may take:
+// far past the indexing limit ([Options.DeadlineFor]), which a busy machine or a large file can
+// reach. A change acts on a handful of files and must read each whole; the bound only keeps a
+// pathological file from holding the change for ever.
+const signatureParseLimit = time.Minute
+
+// sigParser, when set (by a test), is applied to each parser before its parse.
+var sigParser func(*ts.Parser)
+
+// parseFor parses src with the tree-sitter grammar of l, in a parse slot, under
+// [signatureParseLimit]. A tree a limit (time, memory, work, cancellation) cut short is an error
+// that says so: nothing is read off a partial tree.
 func parseFor(l language, src []byte) (*ts.Tree, *ts.Language, func(), error) {
 	lang := grammar(l)
 	release := acquireSlot(len(src))
 	parser := ts.NewParser(lang)
-	tree, err := parseTree(parser, src, Options{}.DeadlineFor(len(src)))
-	if err != nil || tree == nil {
-		release()
-		if err == nil {
-			err = errors.New("the parse gave no tree")
+	if sigParser != nil {
+		sigParser(parser)
+	}
+	tree, err := parseTree(parser, src, signatureParseLimit)
+	switch {
+	case err == nil && tree == nil:
+		err = errors.New("the parse gave no tree")
+	case err == nil && limitStopped(tree):
+		err = fmt.Errorf("its parse stopped before the end of the file (%s)", stopReason(tree))
+	}
+	if err != nil {
+		if tree != nil {
+			tree.Release()
 		}
+		release()
 		return nil, nil, nil, err
 	}
 	return tree, lang, func() { tree.Release(); release() }, nil
+}
+
+// stopReason is why a limit stopped a parse, in words.
+func stopReason(tree *ts.Tree) string {
+	r := tree.ParseStopReason()
+	if r == ts.ParseStopAccepted || r == ts.ParseStopNone {
+		r = tree.RetryStopReason()
+	}
+	return "stopped: " + string(r)
 }
 
 // tsSig reads lists off a TypeScript, TSX or JavaScript tree.

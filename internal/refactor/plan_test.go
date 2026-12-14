@@ -1,6 +1,7 @@
 package refactor
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -449,29 +450,44 @@ func TestBuiltMembersLeavesOutFilesNoBuildCompiles(t *testing.T) {
 }
 
 // The proof refuses an edited file the compiler reads whole before the edit and not after it; a
-// file that was not read whole before, or that was not edited, does not count.
+// file that was not read whole before, or that was not edited, does not count. A file the graph's
+// parse of was cut short by its limit (stopped) is read again whole: it passes when it parses, is
+// refused for its syntax error when it does not, and where it cannot be read again the reason
+// says the parse stopped, never that the compiler reports problems.
 func TestCheckedClean(t *testing.T) {
+	files := []string{"a.x", "b.x", "c.ts", "d.ts"}
 	graphOf := func(partial ...string) *graph.Graph {
 		tr := &tree{t: t, root: t.TempDir()}
-		for _, p := range []string{"a.x", "b.x"} {
+		for _, p := range files {
 			f := tr.file(p, "x\n", graph.Exact)
 			f.Files[0].Partial = slices.Contains(partial, p)
 		}
 		return tr.graph()
 	}
+	src := map[string]string{"c.ts": "export function f(a: number) { return a }\n", "d.ts": "export function f(a: number { return a }\n"}
+	read := func(p string) ([]byte, error) {
+		if s, ok := src[p]; ok {
+			return []byte(s), nil
+		}
+		return nil, fmt.Errorf("no file %s", p)
+	}
 	for _, c := range []struct {
-		name          string
-		before, after []string
-		touched       []string
-		ok            bool
+		name                   string
+		before, after, stopped []string
+		touched                []string
+		ok                     bool
+		why                    string
 	}{
-		{"clean before and after", nil, nil, []string{"a.x"}, true},
-		{"an edited file now has problems", nil, []string{"a.x"}, []string{"a.x"}, false},
-		{"it had them before", []string{"a.x"}, []string{"a.x"}, []string{"a.x"}, true},
-		{"a file not edited", nil, []string{"b.x"}, []string{"a.x"}, true},
+		{"clean before and after", nil, nil, nil, []string{"a.x"}, true, ""},
+		{"an edited file now has problems", nil, []string{"a.x"}, nil, []string{"a.x"}, false, "the compiler reports problems in a.x"},
+		{"it had them before", []string{"a.x"}, []string{"a.x"}, nil, []string{"a.x"}, true, ""},
+		{"a file not edited", nil, []string{"b.x"}, nil, []string{"a.x"}, true, ""},
+		{"stopped, and it parses whole", nil, []string{"c.ts"}, []string{"c.ts"}, []string{"c.ts"}, true, ""},
+		{"stopped, and a syntax error", nil, []string{"d.ts"}, []string{"d.ts"}, []string{"d.ts"}, false, "the parser reports a syntax error in d.ts"},
+		{"stopped, in a language not read again", nil, []string{"a.x"}, []string{"a.x"}, []string{"a.x"}, false, "the graph's parse of a.x stopped at its limit"},
 	} {
-		ok, why := checkedClean(graphOf(c.before...), graphOf(c.after...), c.touched)
-		if ok != c.ok || (!ok && !strings.Contains(why, "a.x")) {
+		ok, why := checkedClean(graphOf(c.before...), graphOf(c.after...), c.touched, c.stopped, read)
+		if ok != c.ok || !strings.Contains(why, c.why) {
 			t.Errorf("%s: %v %q", c.name, ok, why)
 		}
 	}

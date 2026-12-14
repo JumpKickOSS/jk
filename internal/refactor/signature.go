@@ -111,7 +111,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 			}
 			proven, why := p.prove(after.Graph)
 			if proven {
-				proven, why = checkedClean(v.Graph, after.Graph, touched)
+				proven, why = checkedClean(v.Graph, after.Graph, touched, after.Stopped, fileReader(v.Root))
 			}
 			if !proven {
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
@@ -272,7 +272,7 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 		}
 		lists, calls, err := syntactic.SignatureSyntax(path, src, dOff, uOff)
 		if err != nil {
-			return nil, refuse("Nothing was edited: %s did not parse (%v).", path, err)
+			return nil, refuse("Nothing was edited: %s was not read whole: %v.", path, err)
 		}
 		reads[path] = read{lists, calls, w.decls, w.uses}
 	}
@@ -413,7 +413,10 @@ func parseSigItems(params []string, old syntactic.ParamList, path string, text f
 			it.from = i
 			it.variadic = old.Items[i].Variadic
 		} else {
-			name, variadic, ok := syntactic.ParamName(path, decl)
+			name, variadic, ok, err := syntactic.ParamName(path, decl)
+			if err != nil {
+				return nil, refuse("Nothing was edited: %q was not read whole: %v.", decl, err)
+			}
 			if !ok {
 				return nil, refuse("Nothing was edited: %q is not one parameter's declaration (nor an old parameter's name or position: %s).", decl, oldList(old, text))
 			}
