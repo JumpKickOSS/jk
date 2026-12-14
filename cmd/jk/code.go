@@ -62,8 +62,8 @@ func (c *client) codeCommand() *args.Command {
 		},
 	}
 	rename := &args.Command{
-		Name: "rename", Help: "Rename (or, qualified, move) Type.method, Type.field, Type, a package or env:NAME; proven", OutputFormats: machineFormats,
-		Params: []args.Param{{Name: "address", Help: "What to rename", Arity: args.One}, {Name: "to", Help: "Its new name", Arity: args.One}},
+		Name: "rename", Help: "Rename (or, qualified, move) Type.method, Type.field, Type, a package or env:NAME, or move file:PATH; proven", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "address", Help: "What to rename", Arity: args.One}, {Name: "to", Help: "Its new name (a file's: its new path)", Arity: args.One}},
 		Options: []args.Opt{
 			args.Value("<IDS>", "Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all", "--also"),
 			args.Flag("Do not run the edited members' tests after", "--no-check")},

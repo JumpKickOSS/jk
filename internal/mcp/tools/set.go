@@ -178,7 +178,7 @@ func (s *Set) Instructions(project string) string {
 	}
 	b.WriteString("Who uses a method, field, type or column: usages(address=\"Type.method\"), once, before any search; its second line says whether it is complete. ")
 	if s.refac.Available("rename") {
-		b.WriteString("Rename or move a method, field (with its getter and setter), type or package: rename(goal=\"<the task>\", address=\"Type.field\", to=\"newName\") first, no usages call before it; it edits every use, compiles and tests. Uses it lists unapplied: repeat with also=\"c1,c3\". ")
+		b.WriteString("Rename or move a method, field (with getter and setter), type, package, file: rename(goal=\"<the task>\", address=\"Type.field\", to=\"newName\") first, no usages call before it; it edits every use, compiles and tests. Uses it lists unapplied: repeat with also=\"c1,c3\". ")
 		b.WriteString("A complete answer is final: do not grep, read or re-run to check it; when rename says the task is done, it is. ")
 	} else {
 		b.WriteString("A complete answer is final: do not grep, read or re-run to check it. ")

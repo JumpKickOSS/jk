@@ -21,6 +21,7 @@ Run, read the verdict, edit, rerun. The verdict is the whole answer; scrape noth
 | every problem, with lines | `jk results -A` | `skill(tool="diagnostics", args={})` |
 | who calls or uses a symbol, and whether that is complete (`transitive`: all reaching it) | `jk code usages T.m` | `usages(address=T.m)` |
 | rename a function, field or type (topic code) | | `rename(address=T.m, to=new)` |
+| move a file or directory and fix what imports it | | `rename(address=file:src/a.ts, to=src/lib/a.ts)` |
 | one skill topic | `jk skill <topic>` | `skill(topic=…)` |
 
 A package is named as the project's language names it (topic dependencies).

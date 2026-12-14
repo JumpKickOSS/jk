@@ -621,7 +621,7 @@
     },
     {
       "name": "rename",
-      "description": "Rename Type.method, a property (Type.field+get/set), Type, a.pkg, env:X to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise.",
+      "description": "Rename Type.method, Type.field+get/set, Type, a.pkg, env:X, file:path to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise.",
       "inputSchema": {
         "type": "object",
         "properties": {
