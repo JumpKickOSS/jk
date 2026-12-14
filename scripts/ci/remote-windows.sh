@@ -67,9 +67,11 @@ want() { case " ${lanes[*]} " in *" $1 "*) return 0 ;; esac; return 1; }
 # The packages with a _windows.go file, or whose tests are about paths, files and processes; and
 # the packs' (each finds tools and joins paths for the job's platform, and their tests broke on
 # Windows and macOS unseen when only Linux ran them), but packs/java's own, whose tests read the
-# Java tree (not copied) or start JVMs.
+# Java tree (not copied) or start JVMs. internal/graphsvc is here for its clock: a test that
+# ordered two events by their times passed everywhere but on a Windows runner.
 units=(cmd/jk cmd/jk/internal/nerdfont internal/action internal/cas internal/creds internal/daemon
-  internal/devloop internal/front internal/fstamp internal/fswatch internal/graph internal/httpapi
+  internal/devloop internal/front internal/fstamp internal/fswatch internal/graph internal/graphsvc
+  internal/httpapi
   internal/journal internal/mcp internal/osfile internal/pack internal/proc internal/service
   internal/term internal/toolchain internal/transport internal/trust internal/workspace
   packs/gradle packs/java/javatest packs/jvmtool packs/maven packs/node packs/sql
