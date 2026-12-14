@@ -280,7 +280,7 @@ func (p *pending) again() string {
 	}
 	b.WriteByte('\n')
 	for _, l := range p.Said {
-		if strings.HasPrefix(l, "  c") || strings.HasPrefix(l, "Matched by name") {
+		if strings.HasPrefix(l, "  c") || strings.HasPrefix(l, "Matched by name") || strings.HasPrefix(l, "In comments") {
 			continue
 		}
 		b.WriteString(l + "\n")
@@ -289,7 +289,7 @@ func (p *pending) again() string {
 		b.WriteString("It left nothing to apply.")
 	} else {
 		b.WriteString("Left to apply with also:\n")
-		for _, l := range candidateLines(p.Candidates)[1:] {
+		for _, l := range candidateItems(p.Candidates) {
 			b.WriteString(l + "\n")
 		}
 	}

@@ -105,6 +105,18 @@ bound, runs the edited members' tests, and lists uses no compiler saw as `c1, c2
 and keeps that if it builds and its tests pass or fail less, naming each one it edited by name.
 Nothing is kept only when neither builds; failing tests keep the rename and show their verdict. Each MCP edit takes `base_sha` and ends with `new_sha` ([mcp.md](mcp.md)).
 
+A template's expressions are uses matched by name (`internal/graph/extract/templates`): `${account.owner}`,
+`*{owner}` under `th:object`, `th:field` (a property names its field and its `getX`/`isX`
+accessors), Go's `{{.Total}}`, `{{range .Items}}`, `{{$o.Total}}` (fields or methods of Go
+declarations), and `{{ account.owner }}`, in `.html`, `.jsp`, `.ftl`, `.tmpl`, `.gotmpl`, `.gohtml`,
+`.mustache` and `.hbs` files. A rename lists them as candidates, which its tests can call for; one
+read off a value named for the member's type (`account` for `Account.owner`) it edits with the
+planned edits, saying so. A comment or document writing the name as a use (`Ledger.post`,
+`ledger.post`, `{@link Account#getOwner}`, `[Statement.Total]`; a type's name as a word) is listed
+apart, "In comments", never taken on a test's evidence, and applied with `also=comments`. A
+declaration's own doc comment that opens with its name (`// Total is …`) is edited with it. Not
+read: a message key (`#{…}`), a page's script, a SQL column (its own anchor).
+
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename
 (`TestGoRefactor`); delete for Go is not tested end to end; Go's rules

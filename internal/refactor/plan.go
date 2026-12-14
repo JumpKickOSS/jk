@@ -41,7 +41,19 @@ type Candidate struct {
 	// Text marks a spelling of the name that no extractor read (an anchor rename's text scan: a
 	// comment, a file of a kind no extractor reads).
 	Text bool `json:"text,omitempty"`
+	// Where is "template" for a use a template's expression reads, "comment" for the name in a
+	// comment or a document (never taken on a test's evidence), "" for a use in code.
+	Where string `json:"where,omitempty"`
+	// Named marks a template use read off a value named for the renamed member's type
+	// (${account.owner} for Account.owner): taken with the planned edits.
+	Named bool `json:"named,omitempty"`
 }
+
+// Where values.
+const (
+	inTemplate = "template"
+	inComment  = "comment"
+)
 
 // site is an occurrence the proof expects at the new name: a renamed span, or one that does not
 // spell the name (this(…), super(…)) and stays where it is.
@@ -67,6 +79,11 @@ type Plan struct {
 	expect map[string][]site
 	count  map[string]int
 	decls  int
+	// docs counts the edits of a declaration's own doc comment that opens with its name; named
+	// are the template uses taken with the planned edits (Candidate.Named).
+	docs  int
+	named []Candidate
+	rules *protocol.RefactorRules
 }
 
 // Rename is one symbol a plan renames.
@@ -242,7 +259,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		return nil, refuse("Nothing was edited: %s is already named %s.", address, to)
 	}
 
-	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, count: map[string]int{}}
+	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, count: map[string]int{}, rules: r}
 	seen := map[string]bool{}
 	add := func(n graph.Node, newName, why string) {
 		if seen[n.ID] {
@@ -318,6 +335,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	if err := p.importClash(g); err != nil {
 		return nil, err
 	}
+	p.inComments(g, fs, root, rules)
 	// A type whose file is named after it takes the file with it.
 	if isTypeKind(kind) && r != nil && slices.Contains(r.FileNamedAfter, string(graph.KindType)) {
 		n := nodes[0]
@@ -471,16 +489,28 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			// A use the compiler did not bind is matched by name wherever it is: in a file with
 			// exact facts (a string key, a dynamic call) a candidate, never an edit, and the
 			// proof does not count it.
-			if !exactFile(g, e.File) && built(e.File) {
+			if !exactFile(g, e.File) && built(e.File) && codeFile(g, e.File) {
 				blind = append(blind, e.File)
 				continue
 			}
 			text, _ := fs.text(e.File, e.Span)
 			line, _ := fs.line(e.File, e.Span.Start.Line)
+			c := Candidate{Path: e.File, Span: e.Span, Grade: e.Grade, Symbol: rn.Old, Line: line, Old: oldText, New: rn.To}
+			if q, ok := templateUse(e.Context); ok {
+				// A template reads a property by its name, its accessors by theirs (owner for getOwner).
+				if text != oldText {
+					if c.Old, c.New, ok = propertyForm(p.rules, text, oldText, rn.To); !ok {
+						continue
+					}
+				}
+				c.Where, c.Named = inTemplate, q != "" && strings.EqualFold(q, ownerName(g, n))
+				p.Candidates = append(p.Candidates, c)
+				continue
+			}
 			if text != oldText {
 				continue
 			}
-			p.Candidates = append(p.Candidates, Candidate{Path: e.File, Span: e.Span, Grade: e.Grade, Symbol: rn.Old, Line: line, Old: oldText, New: rn.To})
+			p.Candidates = append(p.Candidates, c)
 		}
 	}
 	// A renamed type's members get new ids; their uses do not change, and the proof counts them.
@@ -509,21 +539,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		return refuse("Nothing was edited: %d file%s that may use %s %s no exact facts for %s content (%s): it did not compile, or changed since the build. Fix or build it, then ask again.",
 			len(blind), plural(len(blind)), p.Address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], map[bool]string{true: "its", false: "their"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
 	}
-	slices.SortFunc(p.Candidates, func(a, b Candidate) int {
-		if c := strings.Compare(a.Path, b.Path); c != 0 {
-			return c
-		}
-		if a.Span.Start.Less(b.Span.Start) {
-			return -1
-		}
-		if b.Span.Start.Less(a.Span.Start) {
-			return 1
-		}
-		return 0
-	})
-	for i := range p.Candidates {
-		p.Candidates[i].ID = fmt.Sprintf("c%d", i+1)
-	}
+	numberCandidates(p.Candidates)
 	for path := range p.Edits {
 		es := p.Edits[path]
 		slices.SortFunc(es, func(a, b Edit) int {
@@ -610,4 +626,23 @@ func firstN(s []string, n int) []string {
 		return append(slices.Clone(s[:n]), "…")
 	}
 	return s
+}
+
+// numberCandidates sorts cs by place and numbers them c1….
+func numberCandidates(cs []Candidate) {
+	slices.SortFunc(cs, func(a, b Candidate) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		if a.Span.Start.Less(b.Span.Start) {
+			return -1
+		}
+		if b.Span.Start.Less(a.Span.Start) {
+			return 1
+		}
+		return 0
+	})
+	for i := range cs {
+		cs[i].ID = fmt.Sprintf("c%d", i+1)
+	}
 }

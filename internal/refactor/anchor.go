@@ -129,21 +129,7 @@ func planAnchorRename(g *graph.Graph, root string, files []string, address, id, 
 			p.Candidates = append(p.Candidates, Candidate{Path: f, Span: s, Grade: graph.Inferred, Text: true, Line: line, Old: old, New: to})
 		}
 	}
-	slices.SortFunc(p.Candidates, func(a, b Candidate) int {
-		if c := strings.Compare(a.Path, b.Path); c != 0 {
-			return c
-		}
-		if a.Span.Start.Less(b.Span.Start) {
-			return -1
-		}
-		if b.Span.Start.Less(a.Span.Start) {
-			return 1
-		}
-		return 0
-	})
-	for i := range p.Candidates {
-		p.Candidates[i].ID = fmt.Sprintf("c%d", i+1)
-	}
+	numberCandidates(p.Candidates)
 	for path := range p.Edits {
 		sortEdits(p.Edits[path])
 	}

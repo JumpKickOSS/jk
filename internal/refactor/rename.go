@@ -53,8 +53,18 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 			return slices.ContainsFunc(chosen, func(x Candidate) bool { return x.ID == c.ID })
 		})
 	}
+	// A template use read off a value named for the type goes with the planned edits.
+	for _, c := range p.Candidates {
+		if c.Named {
+			p.named = append(p.named, c)
+		}
+	}
+	p.Candidates = slices.DeleteFunc(p.Candidates, func(c Candidate) bool { return c.Named })
+	chosen = append(chosen, p.named...)
 	p.Edits = withTaken(p.Edits, chosen)
-	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: p.Candidates,
+	// The trial never takes a comment: a test says nothing of prose.
+	inCode := slices.DeleteFunc(slices.Clone(p.Candidates), func(c Candidate) bool { return c.Where == inComment })
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode,
 		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
 			touched := touchedPaths(edits, p.Moves)
 			scope := sc
@@ -88,14 +98,21 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	}
 	left := p.Candidates
 	if len(out.taken) > 0 {
-		left = nil
+		left = slices.DeleteFunc(slices.Clone(left), func(c Candidate) bool { return c.Where != inComment })
 	}
 	p.Candidates = left
 	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
-	return out.render(p.summaryLines(), left, start,
-		"Not done: the uses listed above as c… were matched by name only and not edited; apply them with also=\"c1,c2\" (or all)."), nil
+	return out.render(p.summaryLines(), left, start, notDone(left)), nil
+}
+
+// notDone is the closing line of a rename that left candidates.
+func notDone(left []Candidate) string {
+	if !slices.ContainsFunc(left, func(c Candidate) bool { return c.Where != inComment }) {
+		return "Not done: the comments listed above still name the old name; apply them with also=\"comments\" (or ids)."
+	}
+	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with also=\"c1,c2\" (or all)."
 }
 
 func normAddress(a string) string { return strings.TrimSpace(strings.ReplaceAll(a, "#", ".")) }
@@ -128,8 +145,12 @@ func (p *Plan) summaryLines() []string {
 		n += len(es)
 	}
 	var out []string
-	what := fmt.Sprintf("Renamed %s to %s: %d edit%s in %d file%s (%d declaration%s, %d use%s).", p.Address, p.To, n, plural(n), len(p.Edits), plural(len(p.Edits)), p.decls, plural(p.decls), n-p.decls, plural(n-p.decls))
-	out = append(out, what)
+	uses := n - p.decls - p.docs
+	what := fmt.Sprintf("Renamed %s to %s: %d edit%s in %d file%s (%d declaration%s, %d use%s", p.Address, p.To, n, plural(n), len(p.Edits), plural(len(p.Edits)), p.decls, plural(p.decls), uses, plural(uses))
+	if p.docs > 0 {
+		what += fmt.Sprintf(", %d doc comment%s opening with the name", p.docs, plural(p.docs))
+	}
+	out = append(out, what+").")
 	var also []string
 	for _, rn := range p.Renames[1:] {
 		if rn.Why != "constructor" {
@@ -156,23 +177,53 @@ func (p *Plan) summaryLines() []string {
 	for _, m := range p.Moves {
 		out = append(out, "Moved "+m.From+" to "+m.To+".")
 	}
+	if len(p.named) > 0 {
+		lines := candidateLines(p.named)
+		lines[0] = fmt.Sprintf("Edited by name only (%d), each in a template read off a value named for its type:", len(p.named))
+		out = append(out, lines...)
+	}
 	return append(out, p.candidateLines()...)
 }
 
 // candidateLines lists the uses matched by name only, which the rename did not edit.
 func (p *Plan) candidateLines() []string { return candidateLines(p.Candidates) }
 
-// candidateLines lists cs, the uses a rename matched by name only and did not edit: each with its
-// grade, or "text" for a spelling no extractor read.
+// candidateLines lists cs, the uses a rename matched by name only and did not edit, under a header
+// each: those in code and templates, then those in comments. Each has its grade ("text" for a
+// spelling no extractor read, "template" for a template's expression).
 func candidateLines(cs []Candidate) []string {
-	if len(cs) == 0 {
-		return nil
+	var uses, prose []Candidate
+	for _, c := range cs {
+		if c.Where == inComment {
+			prose = append(prose, c)
+		} else {
+			uses = append(uses, c)
+		}
 	}
-	out := []string{fmt.Sprintf("Matched by name only, not edited (%d):", len(cs))}
+	var out []string
+	if len(uses) > 0 {
+		out = append(out, fmt.Sprintf("Matched by name only, not edited (%d):", len(uses)))
+		out = append(out, candidateItems(uses)...)
+	}
+	if len(prose) > 0 {
+		out = append(out, fmt.Sprintf("In comments, not edited (%d):", len(prose)))
+		out = append(out, candidateItems(prose)...)
+	}
+	return out
+}
+
+// candidateItems is one line for each of cs.
+func candidateItems(cs []Candidate) []string {
+	out := make([]string, 0, len(cs))
 	for _, c := range cs {
 		grade := c.Grade.String()
-		if c.Text {
+		switch {
+		case c.Text:
 			grade = "text"
+		case c.Where == inTemplate:
+			grade += " template"
+		case c.Where == inComment:
+			grade = "comment"
 		}
 		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
 	}
@@ -424,7 +475,7 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 			continue
 		case "declared", "inferred", "ambiguous":
 			for _, c := range cs {
-				if c.Grade.String() == part && !c.Text {
+				if c.Grade.String() == part && !c.Text && c.Where != inComment {
 					pick(c)
 				}
 			}
@@ -432,6 +483,13 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 		case "text":
 			for _, c := range cs {
 				if c.Text {
+					pick(c)
+				}
+			}
+			continue
+		case "comments":
+			for _, c := range cs {
+				if c.Where == inComment {
 					pick(c)
 				}
 			}
@@ -445,7 +503,7 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 			b, err2 = strconv.Atoi(strings.TrimPrefix(hi, "c"))
 		}
 		if err1 != nil || err2 != nil || b < a {
-			return nil, refuse("Nothing was edited: also takes ids (c1,c3), ranges (c2-c5), declared, inferred, ambiguous, text or all, not %q.", part)
+			return nil, refuse("Nothing was edited: also takes ids (c1,c3), ranges (c2-c5), declared, inferred, ambiguous, text, comments or all, not %q.", part)
 		}
 		for i := a; i <= b; i++ {
 			j := slices.IndexFunc(cs, func(c Candidate) bool { return c.ID == "c"+strconv.Itoa(i) })

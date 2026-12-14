@@ -35,6 +35,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **`jk code rename env:OLD NEW`** renames an environment variable everywhere it is set or read by
   its literal name (`.env`, compose, workflows, Go, TypeScript), proves the edits from the graph,
   and lists the places matched only by name as candidates (`--also`).
+- **A rename follows templates and lists comments.** A template's expressions (`${account.owner}`,
+  `th:field="*{owner}"`, Go's `{{.Total}}`) are uses by name in the graph; `rename` takes one its
+  tests need, and one read off a value named for the type (`account` for `Account.owner`) at once.
+  Comments naming the symbol (`Ledger.post`, `{@link Account#getOwner}`, `[Statement.Total]`) are
+  listed apart and applied with `also=comments`; a doc comment opening with the old name is edited.
 - **Route requests through client wrappers.** A function or method that requests its parameter
   (`api.get(path)` over `fetch(base + "/api" + path)`, Go's `call(method, base+"/api/orders/"+id)`)
   is a client wrapper: the routes its callers pass, in any file, link to the server's route with

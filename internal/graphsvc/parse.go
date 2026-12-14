@@ -22,6 +22,7 @@ import (
 	"jumpkick.build/jk/internal/graph/extract/envconfig"
 	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/graph/extract/templates"
 )
 
 // parseRequest is what a parse helper is given on its standard input (one JSON object): the
@@ -70,6 +71,9 @@ func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) 
 		return err
 	}
 	if err := outline.Register(r); err != nil {
+		return err
+	}
+	if err := templates.Register(r); err != nil {
 		return err
 	}
 	if err := registerCompiledOnly(r, req.CompiledOnly); err != nil {

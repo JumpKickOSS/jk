@@ -926,7 +926,7 @@ func (s *Set) renameTool() mcp.Tool {
 			return RefactorRequest{}, err
 		}
 		if also := c.Str("also"); also != "" && !alsoRE().MatchString(strings.ReplaceAll(also, " ", "")) {
-			return RefactorRequest{}, mcp.InvalidParams("also takes ids (c1,c3), ranges (c2-c5), declared, inferred or all")
+			return RefactorRequest{}, mcp.InvalidParams("also takes ids (c1,c3), ranges (c2-c5), declared, inferred, comments or all")
 		}
 		return RefactorRequest{Address: address, To: to, Also: c.Str("also"), Check: c.FlagOr("check", true)}, nil
 	})
@@ -934,7 +934,7 @@ func (s *Set) renameTool() mcp.Tool {
 
 // alsoRE is rename's also: ids, ranges, or a class of uses.
 var alsoRE = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`^(?:all|declared|inferred|text|(?:[a-z]\d+(?:-[a-z]?\d+)?)(?:,[a-z]\d+(?:-[a-z]?\d+)?)*)$`)
+	return regexp.MustCompile(`^(?:all|declared|inferred|ambiguous|text|comments|(?:[a-z]\d+(?:-[a-z]?\d+)?)(?:,[a-z]\d+(?:-[a-z]?\d+)?)*)$`)
 })
 
 func (s *Set) deleteTool() mcp.Tool {

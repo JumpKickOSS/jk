@@ -365,7 +365,7 @@ func TestShiftAndSplice(t *testing.T) {
 }
 
 func TestChooseAlso(t *testing.T) {
-	cs := []Candidate{{ID: "c1", Grade: graph.Inferred}, {ID: "c2", Grade: graph.Ambiguous}, {ID: "c3", Grade: graph.Inferred}}
+	cs := []Candidate{{ID: "c1", Grade: graph.Inferred}, {ID: "c2", Grade: graph.Ambiguous}, {ID: "c3", Grade: graph.Inferred}, {ID: "c4", Grade: graph.Inferred, Where: inComment}}
 	for _, c := range []struct {
 		also string
 		want []string
@@ -374,7 +374,8 @@ func TestChooseAlso(t *testing.T) {
 		{"c1-c2", []string{"c1", "c2"}},
 		{"c2-3", []string{"c2", "c3"}},
 		{"inferred", []string{"c1", "c3"}},
-		{"all", []string{"c1", "c2", "c3"}},
+		{"comments", []string{"c4"}},
+		{"all", []string{"c1", "c2", "c3", "c4"}},
 	} {
 		got, err := chooseAlso(cs, c.also)
 		var ids []string

@@ -613,7 +613,7 @@ func TestGraphTools(t *testing.T) {
 		want string
 	}{
 		{"rename", map[string]any{"address": "Shop.total"}, "requires arguments.to\n"},
-		{"rename", map[string]any{"address": "Shop.total", "to": "sum", "also": "everything"}, "also takes ids (c1,c3), ranges (c2-c5), declared, inferred or all\n"},
+		{"rename", map[string]any{"address": "Shop.total", "to": "sum", "also": "everything"}, "also takes ids (c1,c3), ranges (c2-c5), declared, inferred, comments or all\n"},
 		{"delete", map[string]any{"address": "Shop.total", "kind": "package"}, "kind is method, field or type\n"},
 		{"move", map[string]any{"address": "Shop.total"}, "requires arguments.to\n"},
 		{"usages", map[string]any{}, "requires arguments.address\n"},

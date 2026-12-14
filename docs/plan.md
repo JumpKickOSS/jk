@@ -2415,6 +2415,16 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   proves the edits from the graph read again; no build runs. Places matched by name only and other
   whole-word spellings are candidates (`--also`). Other anchor kinds are refused by name
   (`TestEnvAnchorRenameAcrossLanguages`).
+- Uses no compiler checks (JK-NZNVR; `internal/graph/extract/templates`, `internal/refactor/byname.go`):
+  a template's expressions (`${a.b}`, `*{b}` under `th:object`, Go's `{{.A.B}}`, `{{ a.b }}`) are
+  name mentions (context `template <value>`), inferred or ambiguous, never exact; a property names
+  its field and `getX`/`isX`, and a rename matches its accessor's property form through the pack's
+  companions. Template uses are candidates the trial may take; one read off a value named for the
+  member's type is taken with the planned edits. Comments and documents writing the name as a use
+  (`Owner.name`, `owner.name`, `Owner#name`, `[Owner.Name]`; a type's name as a word) are candidates
+  "in comments", which the trial never takes (`also=comments`); a declaration's own doc comment
+  opening with its name is edited (`TestGoRenameTakesTheTemplateItsTestNeeds`,
+  `TestJavaRenameFollowsItsTemplateAndListsComments`, `TestPlanTemplateUses`, `TestPlanInComments`).
 - A rename in one call (JK-0QA07, `internal/refactor/trial.go`), for a symbol and an anchor alike:
   the proof is the check build and the compiler's references (a symbol) or the graph read again
   (an anchor). When the planned edits fail it, or with `check` their tests fail, and candidates
