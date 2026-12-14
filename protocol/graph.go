@@ -138,6 +138,10 @@ type GraphUsagesResult struct {
 // it in Text.
 const GraphCompleteLine = "Complete: "
 
+// GraphSearchedLine begins the last line of a graph answer about uses: what it searched and what
+// it did not. A person's terminal leaves it out with a complete answer's completeness line.
+const GraphSearchedLine = "Searched: "
+
 // GraphFindParams: graph/find (client → jkd).
 type GraphFindParams struct {
 	Dir     string   `json:"dir"`

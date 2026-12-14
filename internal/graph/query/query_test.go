@@ -105,14 +105,20 @@ func TestUsages(t *testing.T) {
 	}
 	check(t, "usages of an overloaded method", r.Text(0), `Usages of Shop.total() (2 overloads): 2 sites in 1 file (all verified); 1 holder: 1 in main sources, 0 in tests.
 Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x; interface calls need type-checked facts.
-  Cart.checkout()  a/Cart.x:4,5`)
+Declared at a/Shop.x:3, a/Shop.x:6.
+  Cart.checkout()  a/Cart.x:4,5
+Searched: 4 files that could use it (4 .x).`)
 	check(t, "usages of a type", Usages(g, sShop).Text(0), `Usages of Shop: 1 site in 1 file (0 verified, 1 unverified: matched by name only).
 Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x; lines marked (inferred) or (ambiguous) were matched by name.
+Declared at a/Shop.x:1.
 inferred:
-  README.md  README.md:3 (inferred)`)
+  README.md  README.md:3 (inferred)
+Searched: 4 files that could use it (4 .x).`)
 	check(t, "unused", Usages(g, "Shop#items").Text(0), `Usages of Shop.items: 0 sites in 0 files.
 Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x.
-Nothing uses it.`)
+Declared at a/Shop.x:9.
+Nothing uses it.
+Searched: 4 files that could use it (4 .x).`)
 	check(t, "unknown", Usages(g, "Shop.totl").Text(0), `No node matching 'Shop.totl' found.
 Closest names:
   Shop.total(+1)  a/Shop.x:3
@@ -842,5 +848,29 @@ func TestUsagesNamesDynamicCalls(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A module's default export answers to its file's name, as its importers call it: a single-file
+// component StepList.vue is StepList; a name some declaration has is that declaration.
+func TestResolveDefaultExportByFileName(t *testing.T) {
+	comp := frag("web/StepList.vue", graph.Exact, "code")
+	comp.Decls = []graph.Decl{{Symbol: "web . . . web/StepList#default.", Kind: graph.KindVariable, Subkind: "component", Name: "default", Span: graph.SpanOn(1, 1, 2)}}
+	page := frag("web/Page.vue", graph.Exact, "code")
+	page.Decls = []graph.Decl{{Symbol: "web . . . web/Page#default.", Kind: graph.KindVariable, Subkind: "component", Name: "default", Span: graph.SpanOn(1, 1, 2)}}
+	page.Refs = []graph.Ref{{From: "web . . . web/Page#default.", To: "web . . . web/StepList#default.", Rel: graph.RelReference, Span: graph.SpanOn(4, 8, 16)}}
+	g := build(t, comp, page)
+	for q, want := range map[string]string{"StepList": "web . . . web/StepList#default.", "steplist": "web . . . web/StepList#default.", "Nothing": "", "StepList.x": ""} {
+		nodes, _ := Resolve(g, q)
+		got := ""
+		if len(nodes) == 1 {
+			got = nodes[0].ID
+		}
+		if got != want || len(nodes) > 1 {
+			t.Errorf("Resolve(%q) = %v, want %q", q, nodes, want)
+		}
+	}
+	if got := Usages(g, "StepList").Text(0); !strings.Contains(got, "web/Page.vue:4") {
+		t.Errorf("usages of a component by its file's name:\n%s", got)
 	}
 }

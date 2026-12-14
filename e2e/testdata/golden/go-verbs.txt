@@ -57,6 +57,7 @@ exit 0
 -- stdout
 
 Usages of example.com/tiny/calc.Add(): 2 sites in 2 files (all verified); 2 holders: 1 in main sources, 1 in tests.
+Declared at calc/calc.go:5.
   example.com/tiny/calc.TestAdd()  calc/calc_test.go:10
   example.com/tiny/cmd/tiny.main()  cmd/tiny/main.go:10
   note: tier exact: type-checked facts
@@ -66,6 +67,7 @@ exit 0
 -- stdout
 
 Usages of example.com/tiny/calc.Add(): 2 sites in 2 files (all verified); 2 holders: 1 in main sources, 1 in tests.
+Declared at calc/calc.go:5.
   example.com/tiny/calc.TestAdd()  calc/calc_test.go:10
   example.com/tiny/cmd/tiny.main()  cmd/tiny/main.go:10
 
@@ -74,9 +76,11 @@ exit 0
 -- stdout
 
 Usages of example.com/tiny/calc.Add(): 2 sites in 2 files (all verified); 2 holders: 1 in main sources, 1 in tests.
-Complete: a type checker read every file that could use it, and every edge counted is bound or declared. 1 file was not searched: go.mod (no graph extractor reads its kind).
+Complete: a type checker read every file that could use it, and every edge counted is bound or declared.
+Declared at calc/calc.go:5.
   example.com/tiny/calc.TestAdd()  calc/calc_test.go:10
   example.com/tiny/cmd/tiny.main()  cmd/tiny/main.go:10
+Searched: 4 files that could use it (4 .go). Not searched: go.mod (no graph extractor reads its kind).
   note: tier exact: type-checked facts
 
 == plain: jk code status --no-ansi

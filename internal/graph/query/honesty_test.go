@@ -96,8 +96,15 @@ func TestUsagesThroughInterface(t *testing.T) {
 	}
 	check(t, "usages through an interface", r.Text(0), `Usages of Store.put(): 1 site in 1 file (all verified); 1 holder: 1 in main sources, 0 in tests.
 Complete: a type checker read every file that could use it, and every edge counted is bound or declared.
+Declared at i/all.x:5.
 through Putter.put() (an interface or supertype method it implements; such a call may dispatch here):
-  Use.run()  i/all.x:12`)
+  Use.run()  i/all.x:12
+Searched: 1 file that could use it (1 .x).`)
+	// The interface method's answer names the declarations that implement it: a change of its
+	// signature edits them.
+	if got := Usages(g, sPutterPut).Text(0); !strings.Contains(got, "Declared at i/all.x:2; implemented by 2: Store.put() i/all.x:5, Other.put() i/all.x:8.") {
+		t.Errorf("an interface method's implementations:\n%s", got)
+	}
 	im := Impact(g, 0, sStorePut)
 	var got []string
 	for _, d := range im.Dependents {

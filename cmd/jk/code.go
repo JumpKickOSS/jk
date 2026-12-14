@@ -163,8 +163,9 @@ func (c *client) codeCall(ctx context.Context, inv *args.Invocation, title, meth
 }
 
 // printAnswer is the person's view: the rendered answer, then the note as a hint. A complete
-// answer's completeness line is left out but under -v: a person needs to hear when an answer is
-// not complete, not each time it is (agents read it in the answer's text).
+// answer's completeness line, and the line that says what it searched, are left out but under
+// -v: a person needs to hear when an answer is not complete, not each time it is (agents read
+// them in the answer's text).
 func (c *client) printAnswer(con *tui.Console, inv *args.Invocation, text, note string, tier protocol.GraphAnswerTier) {
 	verbose := c.boolSetting(inv, "verbose")
 	if tier.MemoryWaitMs > 0 {
@@ -174,8 +175,13 @@ func (c *client) printAnswer(con *tui.Console, inv *args.Invocation, text, note 
 				(time.Duration(tier.MemoryWaitMs) * time.Millisecond).Round(100*time.Millisecond))}, verbose)
 	}
 	var lines []string
+	complete := false
 	for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
 		if !verbose && strings.HasPrefix(l, protocol.GraphCompleteLine) {
+			complete = true
+			continue
+		}
+		if complete && strings.HasPrefix(l, protocol.GraphSearchedLine) {
 			continue
 		}
 		lines = append(lines, l)

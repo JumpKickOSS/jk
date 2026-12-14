@@ -51,7 +51,8 @@ func TestUnsearchedFilesAreCounted(t *testing.T) {
 		t.Errorf("unsearched %d, want 9: %+v", u.Coverage.Unsearched, u.Coverage)
 	}
 	text := u.Text(0)
-	if !strings.Contains(text, "9 files were not searched: 1 .md, 1 .proto, 1 .sh, 1 .tf, … (read at the outline tier only, which records no references), docs/notes.txt, go.mod (no graph extractor reads its kind), data/big.json, deploy/big.yml (over the size bound).") {
+	// The answer ends with what it searched and what it did not.
+	if !strings.HasSuffix(text, "\nSearched: 2 files that could use it (2 .go). Not searched: 1 .md, 1 .proto, 1 .sh, 1 .tf, … (read at the outline tier only, which records no references); docs/notes.txt, go.mod (no graph extractor reads its kind); data/big.json, deploy/big.yml (over the size bound).") {
 		t.Errorf("the answer does not say what was not searched:\n%s", text)
 	}
 	if !u.Complete || !strings.HasPrefix(strings.Split(text, "\n")[1], "Complete:") {

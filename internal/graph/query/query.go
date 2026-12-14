@@ -64,6 +64,12 @@ type gaps struct {
 	// ([graph.File.Gaps]) among those an anchor answer rests on: the files that name the anchor
 	// and every file of their series (the migrations that build a schema).
 	unfollowed []fileGaps
+	// searchedLast: the answer ends with what it searched and what not ([gaps.searchedLine]), so
+	// its completeness line leaves the files not searched to it.
+	searchedLast bool
+	// exts counts the files searched by extension; otherLangs the code files of other
+	// languages, which cannot name a symbol of the answer's, by extension.
+	exts, otherLangs map[string]int
 }
 
 // fileGaps are one file's gaps.
@@ -265,10 +271,26 @@ const outlineFilesKey = "query.outlineFiles"
 // unsearchedLine says how many files the answer did not search and why: by reason, the
 // commonest first, each with its files when there are at most two, else their commonest
 // extensions (the base name when a file has none: Makefile, Dockerfile).
+// unsearchedUnlessLast is [gaps.unsearchedLine] for a completeness line: "" when the answer ends
+// with its searched line, which says it.
+func (gp *gaps) unsearchedUnlessLast(c graph.Coverage) string {
+	if gp.searchedLast {
+		return ""
+	}
+	return gp.unsearchedLine(c)
+}
+
 func (gp *gaps) unsearchedLine(c graph.Coverage) string {
 	if c.Unsearched == 0 {
 		return ""
 	}
+	return fmt.Sprintf("%s %s not searched: %s", count(c.Unsearched, "file"),
+		map[bool]string{true: "was", false: "were"}[c.Unsearched == 1], strings.Join(gp.unsearchedGroups(), ", "))
+}
+
+// unsearchedGroups are the files not searched by why, most first: "253 .md, 161 .json, … (why)",
+// or the paths of a group of one or two.
+func (gp *gaps) unsearchedGroups() []string {
 	whys := slices.Collect(maps.Keys(gp.unsearched))
 	slices.SortFunc(whys, func(a, b string) int {
 		return cmp.Or(cmp.Compare(len(gp.unsearched[b]), len(gp.unsearched[a])), strings.Compare(a, b))
@@ -282,32 +304,64 @@ func (gp *gaps) unsearchedLine(c graph.Coverage) string {
 		}
 		kinds := map[string]int{}
 		for _, f := range files {
-			k := path.Ext(f)
-			if k == "" {
-				k = path.Base(f)
-			}
-			kinds[k]++
+			kinds[extOf(f)]++
 		}
-		exts := slices.Collect(maps.Keys(kinds))
-		slices.SortFunc(exts, func(a, b string) int { return cmp.Or(cmp.Compare(kinds[b], kinds[a]), strings.Compare(a, b)) })
-		var parts []string
-		for i, e := range exts {
-			if i == 4 {
-				parts = append(parts, "…")
-				break
-			}
-			parts = append(parts, fmt.Sprintf("%d %s", kinds[e], e))
-		}
-		groups = append(groups, strings.Join(parts, ", ")+" ("+why+")")
+		groups = append(groups, byKind(kinds)+" ("+why+")")
 	}
-	return fmt.Sprintf("%s %s not searched: %s", count(c.Unsearched, "file"),
-		map[bool]string{true: "was", false: "were"}[c.Unsearched == 1], strings.Join(groups, ", "))
+	return groups
 }
 
 const sample = 5
 
-func (gp *gaps) count(c *graph.Coverage, g *graph.Graph, path string, tier graph.Tier, partial bool) {
+// extOf is a file's kind as an answer counts files: its extension, else its base name.
+func extOf(p string) string {
+	if e := path.Ext(p); e != "" {
+		return e
+	}
+	return path.Base(p)
+}
+
+// searchedLine is the last line of an answer about uses: the files it searched by kind and how,
+// and the kinds it did not, so "complete" says over what.
+func (gp *gaps) searchedLine(c graph.Coverage) string {
+	s := protocol.GraphSearchedLine + count(c.Files, "file") + " that could use it"
+	if len(gp.exts) > 0 {
+		s += " (" + byKind(gp.exts) + ")"
+	}
+	var not []string
+	if len(gp.otherLangs) > 0 {
+		not = append(not, byKind(gp.otherLangs)+" (other languages, whose code cannot name it)")
+	}
+	if c.Unsearched > 0 {
+		not = append(not, gp.unsearchedGroups()...)
+	}
+	if len(not) > 0 {
+		s += ". Not searched: " + strings.Join(not, "; ")
+	}
+	return s + "."
+}
+
+// byKind is file counts by kind, most first: "837 .go, 90 .vue, …".
+func byKind(m map[string]int) string {
+	kinds := slices.Collect(maps.Keys(m))
+	slices.SortFunc(kinds, func(a, b string) int { return cmp.Or(cmp.Compare(m[b], m[a]), strings.Compare(a, b)) })
+	var parts []string
+	for i, e := range kinds {
+		if i == 4 {
+			parts = append(parts, "…")
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", m[e], e))
+	}
+	return strings.Join(parts, ", ")
+}
+func (gp *gaps) count(c *graph.Coverage, g *graph.Graph, p string, tier graph.Tier, partial bool) {
+	path := p
 	c.Files++
+	if gp.exts == nil {
+		gp.exts = map[string]int{}
+	}
+	gp.exts[extOf(p)]++
 	if g.NoBuild(path) {
 		// No build compiles it: its parser's facts are final, and a parse that stopped early in a
 		// file no compiler reads (a fixture of broken source) is no gap either.
@@ -417,6 +471,10 @@ func scopedCoverage(g *graph.Graph, targets []graph.Node, schemes ...string) (gr
 	exts := map[string]bool{}
 	for _, f := range files {
 		if len(f.schemes) > 0 && !slices.ContainsFunc(f.schemes, func(s string) bool { return slices.Contains(schemes, s) }) {
+			if gp.otherLangs == nil {
+				gp.otherLangs = map[string]int{}
+			}
+			gp.otherLangs[extOf(f.path)]++
 			continue
 		}
 		if len(f.schemes) == 0 && !langs[path.Ext(f.path)] {
@@ -604,7 +662,7 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		if c.NoBuild == 0 {
 			s = protocol.GraphCompleteLine + "a type checker read every file that could " + what + ", and every edge counted is bound or declared."
 		}
-		for _, l := range []string{gp.noBuildLine(c), gp.unsearchedLine(c)} {
+		for _, l := range []string{gp.noBuildLine(c), gp.unsearchedUnlessLast(c)} {
 			if l != "" {
 				s += " " + strings.ToUpper(l[:1]) + l[1:] + "."
 			}
@@ -672,7 +730,7 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 	if l := gp.noBuildLine(c); l != "" {
 		why = append(why, l)
 	}
-	if l := gp.unsearchedLine(c); l != "" {
+	if l := gp.unsearchedUnlessLast(c); l != "" {
 		why = append(why, l)
 	}
 	return "Not complete: " + strings.Join(why, "; ") + "."
@@ -828,6 +886,18 @@ func Resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 		slices.SortFunc(overloads, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
 		return nil, overloads[:min(len(overloads), 8)]
 	}
+	if len(nodes) == 0 && owner == "" && !hasSig {
+		// A module's default export answers to its file's name, as its importers call it (a
+		// single-file component PipelineStepList.vue is PipelineStepList where it is used).
+		defs, _ := g.Find("default", 0)
+		for _, n := range defs {
+			base := path.Base(n.File)
+			if n.Type == graph.SymbolNode && n.Declared() && !isLocal(n.ID) && n.Parent == "" &&
+				strings.EqualFold(strings.TrimSuffix(base, path.Ext(base)), want) {
+				nodes = append(nodes, n)
+			}
+		}
+	}
 	slices.SortFunc(nodes, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
 	if len(nodes) == 0 && leaf != "" {
 		near, _ := g.Prefix(leaf[:min(3, len(leaf))], 40)
@@ -925,10 +995,21 @@ type UsagesResult struct {
 	Complete             bool
 	Closest              []graph.Node
 	gaps                 gaps
+	// Wire are the JSON properties the targets are on the wire (json:<Type>.<name>, a tagged
+	// field's), and Mirrors the declarations of the same property in other types, matched by that
+	// name: the fields that define the same anchor and the properties of that name of a type of a
+	// like name (another language's type of the same message, a client's). MirrorRows are their
+	// uses, as Rows.
+	Wire       []graph.Node
+	Mirrors    []graph.Node
+	MirrorRows []Usage
 	// hist is, for an anchor in files that apply in turn (migrations), what their order leaves.
 	hist *anchorHist
 	// read is, for an anchor nothing uses, what the graph read.
 	read searched
+	// implementations are the declarations that override a target, as "Label file:line", by
+	// file.
+	implementations []string
 }
 
 // anchorHist is an anchor's history as an answer shows it ([graph.Graph.AnchorHistory]).
@@ -953,16 +1034,24 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.Targets, r.Closest = Resolve(g, q)
 	}
 	isTarget := map[string]bool{}
+	impl := map[string]bool{}
 	for _, t := range r.Targets {
 		isTarget[t.ID] = true
 		for _, u := range g.Occurrences(t.ID) {
 			// A method that overrides the target is an implementation, not a use (find
-			// implements= and the through rows answer for those).
+			// implements= and the through rows answer for those); the answer names it with the
+			// declarations.
 			if u.Rel != graph.RelOverrides {
 				r.Sites = append(r.Sites, u)
+			} else if n, ok := g.Node(u.From); ok && !impl[n.ID] {
+				impl[n.ID] = true
+				r.implementations = append(r.implementations, n.Label()+" "+location(n))
 			}
 		}
 	}
+	slices.SortFunc(r.implementations, func(a, b string) int {
+		return strings.Compare(a[strings.LastIndexByte(a, ' ')+1:], b[strings.LastIndexByte(b, ' ')+1:])
+	})
 	via := map[string]bool{}
 	for _, t := range r.Targets {
 		for _, e := range g.Outgoing(t.ID, graph.RelOverrides) {
@@ -1076,8 +1165,12 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 			}
 		}
 	} else {
-		r.Coverage, r.gaps = scopedCoverage(g, r.Targets, schemesOf(r.Targets)...)
+		r.Wire, r.Mirrors = wireMirrors(g, r.Targets)
+		r.MirrorRows = mirrorRows(g, r.Mirrors)
+		all := slices.Concat(r.Targets, r.Mirrors)
+		r.Coverage, r.gaps = scopedCoverage(g, all, schemesOf(all)...)
 		r.gaps.addOutlineUnsearched(&r.Coverage, g)
+		r.gaps.searchedLast = true
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
 	}
 	r.gaps.countMarked(g, r.Sites)
@@ -1208,9 +1301,12 @@ func (r UsagesResult) Text(budget int) string {
 	}
 	lines := []string{head + ".",
 		completeness(r.Tally, r.Coverage, r.gaps, "use it")}
+	if l := r.declaredLine(); l != "" {
+		lines = append(lines, l)
+	}
 	if len(r.Sites) == 0 {
 		lines = append(lines, "Nothing uses it.")
-		return strings.Join(lines, "\n")
+		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
 	}
 	leads, through := false, ""
 	for _, u := range r.Rows {
@@ -1227,7 +1323,218 @@ func (r UsagesResult) Text(budget int) string {
 		}
 		lines = append(lines, row)
 	}
-	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or narrow the question.")
+	lines = append(lines, r.wireLines()...)
+	return cutKeepingLast(lines, r.gaps.searchedLine(r.Coverage), budgetOr(budget), "Raise the budget, or narrow the question.")
+}
+
+// declaredLine says where the targets are declared and, for methods, which declarations
+// implement (override) them, at most [sample] each: the places a change of the target edits
+// besides its uses.
+func (r UsagesResult) declaredLine() string {
+	var at []string
+	for _, t := range r.Targets {
+		if t.Declared() && t.File != "" && len(at) < sample {
+			at = append(at, location(t))
+		}
+	}
+	if len(at) == 0 {
+		return ""
+	}
+	if len(r.Targets) > len(at) {
+		at = append(at, "…")
+	}
+	s := "Declared at " + strings.Join(at, ", ")
+	var impl []string
+	n := 0
+	for _, e := range r.implementations {
+		n++
+		if len(impl) < sample {
+			impl = append(impl, e)
+		}
+	}
+	if n > 0 {
+		if n > len(impl) {
+			impl = append(impl, "…")
+		}
+		s += fmt.Sprintf("; implemented by %d: %s", n, strings.Join(impl, ", "))
+	}
+	return s + "."
+}
+
+// cutKeepingLast is lines under a budget of tokens, then last: a cut falls in lines, and last
+// (what the answer searched, one line) always ends it.
+func cutKeepingLast(lines []string, last string, budget int, hint string) string {
+	return graph.CutLines(lines, budget, hint) + "\n" + last
+}
+
+// wireLines are the answer's lines about the targets' JSON names: each mirror with its
+// declaration and its uses, or that no other type declares the property.
+func (r UsagesResult) wireLines() []string {
+	if len(r.Wire) == 0 {
+		return nil
+	}
+	names := make([]string, len(r.Wire))
+	props := map[string]bool{}
+	for i, w := range r.Wire {
+		names[i] = w.ID
+		_, p := wireParts(w.ID)
+		props[p] = true
+	}
+	if len(r.Mirrors) == 0 {
+		return []string{fmt.Sprintf("On the wire it is %s; no other type declares that property (a type of a like name, or a field of the same JSON name).", strings.Join(names, ", "))}
+	}
+	lines := []string{fmt.Sprintf("On the wire it is %s, the same property as (matched by name):", strings.Join(names, ", "))}
+	for _, m := range r.Mirrors {
+		n := 0
+		for _, u := range r.MirrorRows {
+			if u.Target.ID == m.ID {
+				n += len(u.Lines)
+			}
+		}
+		lines = append(lines, fmt.Sprintf("  %s  %s, %s:", m.Label(), location(m), count(n, "use")))
+		for _, u := range r.MirrorRows {
+			if u.Target.ID == m.ID {
+				lines = append(lines, "    "+u.Holder.Label()+"  "+u.File+":"+joinLines(u.Lines)+mark(u.Grade))
+			}
+		}
+	}
+	return lines
+}
+
+// wireParts splits a JSON anchor's id into its type and property.
+func wireParts(id string) (typ, prop string) {
+	key := strings.TrimPrefix(id, graph.AnchorJSON+":")
+	i := strings.LastIndexByte(key, '.')
+	if i < 0 {
+		return "", key
+	}
+	return key[:i], key[i+1:]
+}
+
+// wireMirrors are the JSON anchors the field or property targets are on the wire, and the other
+// declarations of the same property: a field that defines one of those anchors (another
+// language's or a client's copy of the type), and a field or property of the anchor's property
+// name in a type whose name is the anchor's type's, or holds it or is held by it (Forge,
+// PipelineWorkflow for Workflow). A target defines its anchors (a tagged field); a target that
+// defines none (a property of another language's type) is on the wire as the anchor its own type
+// and name key, or one of its name whose type is of a like name.
+func wireMirrors(g *graph.Graph, targets []graph.Node) (wire, mirrors []graph.Node) {
+	isTarget := map[string]bool{}
+	for _, t := range targets {
+		isTarget[t.ID] = true
+	}
+	seenW, seenM := map[string]bool{}, map[string]bool{}
+	addW := func(id string) {
+		if n, ok := g.Node(id); ok && !seenW[id] {
+			seenW[id] = true
+			wire = append(wire, n)
+		}
+	}
+	addM := func(n graph.Node) {
+		if !isTarget[n.ID] && !seenM[n.ID] {
+			seenM[n.ID] = true
+			mirrors = append(mirrors, n)
+		}
+	}
+	for _, t := range targets {
+		if t.Type != graph.SymbolNode || t.Kind != graph.KindField && t.Kind != graph.KindProperty {
+			continue
+		}
+		own := false
+		for _, e := range g.Outgoing(t.ID, graph.RelDefines) {
+			if graph.AnchorKindOf(e.To) == graph.AnchorJSON {
+				own = true
+				addW(e.To)
+			}
+		}
+		if !own {
+			owner := parentName(g, t)
+			if owner == "" {
+				continue
+			}
+			g.IDPrefix(graph.AnchorJSON+":", func(a graph.Node) bool {
+				if typ, p := wireParts(a.ID); p == t.Name && likeNames(typ, owner) {
+					addW(a.ID)
+				}
+				return true
+			})
+		}
+	}
+	for _, w := range wire {
+		for _, e := range g.Incoming(w.ID, graph.RelDefines) {
+			if n, ok := g.Node(e.From); ok && n.Type == graph.SymbolNode {
+				addM(n)
+			}
+		}
+		typ, prop := wireParts(w.ID)
+		cands, _ := g.Find(prop, 500)
+		for _, c := range cands {
+			if c.Type == graph.SymbolNode && (c.Kind == graph.KindField || c.Kind == graph.KindProperty) && c.Name == prop &&
+				likeNames(typ, parentName(g, c)) {
+				addM(c)
+			}
+		}
+	}
+	slices.SortFunc(mirrors, func(a, b graph.Node) int { return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.ID, b.ID)) })
+	return wire, mirrors
+}
+
+// parentName is the name of the declaration n is a member of; "" for none.
+func parentName(g *graph.Graph, n graph.Node) string {
+	if n.Parent == "" {
+		return ""
+	}
+	p, ok := g.Node(n.Parent)
+	if !ok {
+		return ""
+	}
+	return p.Name
+}
+
+// likeNames reports whether two type names may name one message: equal but for case, or one
+// holding the other (Workflow, PipelineWorkflow), the shorter of three letters at least.
+func likeNames(a, b string) bool {
+	a, b = graph.Fold(a), graph.Fold(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return a == b || len(a) >= 3 && strings.Contains(b, a)
+}
+
+// mirrorRows are the uses of mirrors by holder and file, as [Usages] rows them.
+func mirrorRows(g *graph.Graph, mirrors []graph.Node) []Usage {
+	var rows []Usage
+	for _, m := range mirrors {
+		at := map[[2]string]int{}
+		for _, e := range g.Occurrences(m.ID) {
+			if e.Rel == graph.RelOverrides || e.Rel == graph.RelDefines {
+				continue
+			}
+			k := [2]string{e.From, e.File}
+			i, ok := at[k]
+			if !ok {
+				holder, _ := g.Node(e.From)
+				i = len(rows)
+				at[k] = i
+				rows = append(rows, Usage{Holder: holder, Target: m, File: e.File, Rel: e.Rel, Grade: e.Grade})
+			}
+			u := &rows[i]
+			if l := e.Span.Line(); l > 0 && !slices.Contains(u.Lines, l) {
+				u.Lines = append(u.Lines, l)
+			}
+			u.Grade = weaker(u.Grade, e.Grade)
+		}
+	}
+	for i := range rows {
+		slices.Sort(rows[i].Lines)
+	}
+	slices.SortStableFunc(rows, func(a, b Usage) int {
+		return cmp.Or(strings.Compare(a.Target.ID, b.Target.ID), cmpBool(TestPath(a.File), TestPath(b.File)), strings.Compare(a.File, b.File))
+	})
+	return rows
 }
 
 // historyOf is id's history for an answer; nil when no file of a series ended it.
@@ -1853,13 +2160,13 @@ func (r AnchorsResult) Text(budget int) string {
 }
 
 // TestPath reports whether the file at p is a test source by its path, as most build layouts
-// name them: a directory test, tests, testFixtures, it or __tests__ on the way, or a base name
-// ending _test, Test, Tests, IT, .test or .spec before its extension.
+// name them: a directory test, tests, testFixtures, fixtures, testdata, it or __tests__ on the
+// way, or a base name ending _test, Test, Tests, IT, .test or .spec before its extension.
 func TestPath(p string) bool {
 	dir, base := path.Split(p)
 	for _, seg := range strings.Split(dir, "/") {
 		switch seg {
-		case "test", "tests", "testFixtures", "testfixtures", "it", "__tests__":
+		case "test", "tests", "testFixtures", "testfixtures", "fixtures", "testdata", "it", "__tests__":
 			return true
 		}
 	}

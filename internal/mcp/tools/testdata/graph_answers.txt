@@ -1,7 +1,9 @@
 == usages {"address":"Shop.total"} (isError false)
 Usages of Shop.total() (2 overloads): 2 sites in 1 file (all verified); 1 holder: 1 in main sources, 0 in tests.
 Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; interface calls need type-checked facts.
+Declared at a/Shop.x:3, a/Shop.x:6.
   Cart.checkout()  a/Cart.x:4,5
+Searched: 3 files that could use it (3 .x).
 == usages {"address":"Shop.total","transitive":true} (isError false)
 Every caller that reaches Shop.total(+1): 1 in 1 file (1 in main sources, 0 in tests), as far as the facts reach: the chain ends after 1 hop.
 Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; interface calls need type-checked facts.
@@ -28,7 +30,9 @@ No node matching 'Nope.nothing' found.
 == usages {"address":"Shop","token_budget":1} (isError false)
 Usages of Shop: 0 sites in 0 files.
 Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+Declared at a/Shop.x:1.
 Nothing uses it.
+Searched: 3 files that could use it (3 .x).
 == find {"kind":"method","name":"*"} (isError false)
 4 matches
 Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
@@ -116,7 +120,9 @@ rename is not available yet in this jk: nothing was edited. Edit these by hand:
 
 Usages of Shop.total() (2 overloads): 2 sites in 1 file (all verified); 1 holder: 1 in main sources, 0 in tests.
 Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; interface calls need type-checked facts.
+Declared at a/Shop.x:3, a/Shop.x:6.
   Cart.checkout()  a/Cart.x:4,5
+Searched: 3 files that could use it (3 .x).
 
 == extract_interface {"address":"Shop","to":"Totals"} (isError true)
 extract_interface is not available yet in this jk: nothing was edited. Make the edit by hand.
