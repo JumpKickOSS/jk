@@ -4,6 +4,8 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.runtime.InstallPlans;
@@ -13,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -22,19 +25,207 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ShippingTest {
 
+    /**
+     * A workspace member's shipped POM resolves {@code [workspace.java.dependencies]} catalog
+     * entries and sibling coordinates across compile, provided and test scopes, folds the root's
+     * platform BOMs, omits {@code [publish] skip = true} test-only siblings, keeps siblings out of
+     * {@code <dependencyManagement>}, and qualifies the member and its sibling edges with {@code
+     * -SNAPSHOT} outside a release build.
+     */
     @Test
-    void aSiblingBecomesADependencyOfThePom() {
-        String bare = "<project>\n  <artifactId>b</artifactId>\n</project>\n";
-        assertThat(Shipping.withSiblings(bare, List.of("g:a:1.0")))
-                .contains("  <dependencies>\n    <dependency>\n      <groupId>g</groupId>\n"
-                        + "      <artifactId>a</artifactId>\n      <version>1.0</version>\n    </dependency>\n  </dependencies>\n"
-                        + "</project>");
-        String withDeps =
-                "<project>\n  <dependencies>\n    <dependency><artifactId>x</artifactId></dependency>\n  </dependencies>\n</project>\n";
-        String out = Shipping.withSiblings(withDeps, List.of("g:a:1.0"));
-        assertThat(out.indexOf("<artifactId>a</artifactId>")).isLessThan(out.indexOf("<artifactId>x</artifactId>"));
-        assertThat(out.split("<dependencies>", -1)).hasSize(2);
-        assertThat(Shipping.withSiblings(bare, List.of())).isEqualTo(bare);
+    void aWorkspaceMembersPomResolvesCatalogAndSiblingDependencies(@TempDir Path dir) throws Exception {
+        Members members = workspaceMembers(dir);
+        Lockfile lock = LockfileReader.parse("""
+                version = 1
+                generated-by = "jk 0.72.0"
+                resolution-algorithm = "pubgrub-v1"
+
+                [[artifact]]
+                name     = "com.zaxxer:HikariCP:jar:"
+                version  = "7.1.0"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:%1$s"
+                scopes   = ["main", "runtime"]
+                deps     = ["org.slf4j:slf4j-api:jar:"]
+
+                [[artifact]]
+                name     = "org.slf4j:slf4j-api:jar:"
+                version  = "2.0.20"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:%1$s"
+                scopes   = ["main", "runtime"]
+
+                [[artifact]]
+                name     = "org.postgresql:postgresql:jar:"
+                version  = "42.7.15"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:%1$s"
+                scopes   = ["provided"]
+
+                [[artifact]]
+                name     = "org.junit.jupiter:junit-jupiter:jar:"
+                version  = "6.1.3"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:%1$s"
+                scopes   = ["test"]
+                """.formatted("0".repeat(64)));
+        Resolutions.Resolved resolved = new Resolutions.Resolved(
+                lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+        Members.Member app = members.get("app");
+
+        String snapPom = Shipping.pom(members.shipped(app), resolved, members.siblingCoordinates());
+        assertThat(snapPom).contains("<version>1.2.0-SNAPSHOT</version>");
+        int mgmtStart = snapPom.indexOf("<dependencyManagement>");
+        int mgmtEnd = snapPom.indexOf("</dependencyManagement>");
+        assertThat(mgmtStart).isGreaterThan(0);
+        assertThat(mgmtEnd).isGreaterThan(mgmtStart);
+        String mgmt = snapPom.substring(mgmtStart, mgmtEnd);
+        String declared = snapPom.substring(snapPom.indexOf("  <dependencies>\n", mgmtEnd));
+
+        assertThat(mgmt)
+                .contains("<artifactId>demo-bom</artifactId>")
+                .contains("<scope>import</scope>")
+                .contains("<artifactId>HikariCP</artifactId>\n        <version>7.1.0</version>")
+                .contains("<artifactId>slf4j-api</artifactId>\n        <version>2.0.20</version>")
+                .doesNotContain("<artifactId>core</artifactId>")
+                .doesNotContain("<artifactId>otel</artifactId>");
+
+        assertThat(declared)
+                .contains("""
+                    <dependency>
+                      <groupId>com.example</groupId>
+                      <artifactId>core</artifactId>
+                      <version>1.2.0-SNAPSHOT</version>
+                    </dependency>
+                """)
+                .contains("""
+                    <dependency>
+                      <groupId>com.zaxxer</groupId>
+                      <artifactId>HikariCP</artifactId>
+                      <version>7.1.0</version>
+                    </dependency>
+                """)
+                .contains("""
+                    <dependency>
+                      <groupId>com.example</groupId>
+                      <artifactId>otel</artifactId>
+                      <version>1.2.0-SNAPSHOT</version>
+                      <scope>provided</scope>
+                    </dependency>
+                """)
+                .contains("""
+                    <dependency>
+                      <groupId>org.postgresql</groupId>
+                      <artifactId>postgresql</artifactId>
+                      <version>42.7.15</version>
+                      <scope>provided</scope>
+                    </dependency>
+                """)
+                .contains("""
+                    <dependency>
+                      <groupId>org.junit.jupiter</groupId>
+                      <artifactId>junit-jupiter</artifactId>
+                      <version>6.1.3</version>
+                      <scope>test</scope>
+                    </dependency>
+                """)
+                .doesNotContain("<artifactId>testkit</artifactId>")
+                .doesNotContain("workspace:");
+
+        String releasePom = Rpc.scoped(
+                J.obj("request", J.obj("release", true)),
+                () -> Shipping.pom(members.shipped(app), resolved, members.siblingCoordinates()));
+        String releaseDeclared =
+                releasePom.substring(releasePom.indexOf("  <dependencies>\n", releasePom.indexOf("</dependencyManagement>")));
+        assertThat(releasePom).contains("<artifactId>app</artifactId>\n  <version>1.2.0</version>");
+        assertThat(releaseDeclared)
+                .contains("<artifactId>core</artifactId>\n      <version>1.2.0</version>")
+                .contains("<artifactId>otel</artifactId>\n      <version>1.2.0</version>\n      <scope>provided</scope>")
+                .doesNotContain("-SNAPSHOT");
+
+        // A member whose only compile dependency is a sibling still gets top-level <dependencies>
+        // outside <dependencyManagement> when the root folds a platform BOM.
+        Members.Member thin = members.get("thin");
+        String thinPom = Shipping.pom(members.shipped(thin), resolved, members.siblingCoordinates());
+        int thinMgmtEnd = thinPom.indexOf("</dependencyManagement>");
+        assertThat(thinMgmtEnd).isGreaterThan(0);
+        assertThat(thinPom.substring(0, thinMgmtEnd)).doesNotContain("<artifactId>core</artifactId>");
+        assertThat(thinPom.substring(thinMgmtEnd))
+                .contains("  <dependencies>\n    <dependency>\n      <groupId>com.example</groupId>\n"
+                        + "      <artifactId>core</artifactId>\n      <version>1.2.0-SNAPSHOT</version>\n    </dependency>\n  </dependencies>");
+    }
+
+    private static Members workspaceMembers(Path dir) throws Exception {
+        Map<String, Object> catalog = J.obj(
+                "HikariCP", "com.zaxxer:HikariCP:7.1.0",
+                "postgresql", "org.postgresql:postgresql:42.7.15",
+                "junit-jupiter", "6.1.3");
+        Map<String, Object> rootTables = J.obj(
+                "java",
+                J.obj(
+                        "group", "com.example",
+                        "platform-dependencies", J.obj("demo-bom", "org.demo:demo-bom:1.0.0")),
+                "workspace.java",
+                J.obj("dependencies", catalog));
+        List<Object> workspace = List.of(
+                J.obj("member", "core", "name", "core", "packs", List.of("java")),
+                J.obj("member", "otel", "name", "otel", "packs", List.of("java")),
+                J.obj("member", "testkit", "name", "testkit", "packs", List.of("java")),
+                J.obj("member", "app", "name", "app", "packs", List.of("java")),
+                J.obj("member", "thin", "name", "thin", "packs", List.of("java")));
+        Members members = new Members(() -> "s");
+        readWorkspaceMember(members, dir, workspace, rootTables, "core", "");
+        readWorkspaceMember(members, dir, workspace, rootTables, "otel", "");
+        readWorkspaceMember(members, dir, workspace, rootTables, "testkit", "[publish]\nskip = true\n");
+        readWorkspaceMember(
+                members,
+                dir,
+                workspace,
+                rootTables,
+                "app",
+                """
+                [java.dependencies]
+                core.workspace = true
+                HikariCP.workspace = true
+
+                [java.provided-dependencies]
+                otel.workspace = true
+                postgresql.workspace = true
+
+                [java.test-dependencies]
+                testkit.workspace = true
+                junit-jupiter.workspace = true
+                """);
+        readWorkspaceMember(
+                members,
+                dir,
+                workspace,
+                rootTables,
+                "thin",
+                """
+                [java.dependencies]
+                core.workspace = true
+                """);
+        return members;
+    }
+
+    private static void readWorkspaceMember(
+            Members members,
+            Path dir,
+            List<Object> workspace,
+            Map<String, Object> rootTables,
+            String name,
+            String body)
+            throws Exception {
+        Path d = Files.createDirectories(dir.resolve(name));
+        Files.writeString(d.resolve("jk.toml"), "name = \"" + name + "\"\n[java]\nversion = 25\n" + body);
+        Map<String, Object> r = members.read(J.obj(
+                "member", name,
+                "dir", d.toString(),
+                "version", "1.2.0",
+                "workspace", workspace,
+                "rootTables", rootTables));
+        assertThat(J.maps(r, "diagnostics")).as("%s", r.get("diagnostics")).isEmpty();
     }
 
     @Test
