@@ -214,7 +214,9 @@ var exampleParams = map[string][]any{
 	"graph/extract": {&ExtractParams{Root: "/work", Token: "g1", Tier: "exact", Member: "app", Files: []string{"src/main/java/app/Main.java"}}},
 	"worker/extract": {&WorkerExtractParams{Exec: "e4", Cwd: "/work/web", ExtractParams: ExtractParams{Root: "/work", Tier: "exact", Member: "web", Files: []string{"web/src/main.ts"}}},
 		&WorkerExtractParams{Exec: "e5", Cwd: "/work/web", ExtractParams: ExtractParams{Root: "/work", Tier: "exact", Member: "web", Files: []string{"web/src/util.ts"},
-			Moves: []PathMove{{From: "web/src/util.ts", To: "web/src/lib/util.ts"}}}}},
+			Moves: []PathMove{{From: "web/src/util.ts", To: "web/src/lib/util.ts"}}}},
+		&WorkerExtractParams{Exec: "e6", Cwd: "/work/web", ExtractParams: ExtractParams{Root: "/work", Tier: "exact", Member: "web", Files: []string{"web/src/util.ts"},
+			Moves: []PathMove{{From: "web/src/util.ts", To: "web/src/lib/util.ts"}}, Prove: true}}},
 	"pack/event": {
 		&PackEventParams{Token: "r1", Type: "progress", Done: ptr(int64(3)), Total: 10},
 		&PackEventParams{Token: "r1", Type: "label", Text: "solving 120 packages"},
@@ -428,7 +430,8 @@ var exampleResults = map[string][]any{
 	}, Diagnostics: []Diagnostic{exDiag}, Reads: &PlanReads{Files: []string{"/work/go.work"}}, AppliedTests: []string{TestSelectionContainers, TestSelectionCases}}},
 	"test/collect": {&CollectResult{Cases: []TestResult{exTestResult}, Containers: []TestContainerResult{exContainer}, Diagnostics: []Diagnostic{exDiag}}},
 	"graph/extract": {&ExtractResult{Fragments: []json.RawMessage{exFragment}, Diagnostics: []Diagnostic{exDiag}},
-		&ExtractResult{Edits: []SpanEdit{{Path: "web/src/main.ts", Line: 1, Col: 22, EndLine: 1, EndCol: 30, Old: "./util", New: "./lib/util"}}}},
+		&ExtractResult{Edits: []SpanEdit{{Path: "web/src/main.ts", Line: 1, Col: 22, EndLine: 1, EndCol: 30, Old: "./util", New: "./lib/util"}}},
+		&ExtractResult{MoveProof: &MoveProof{Verdict: MoveProven, Said: "3 imports re-resolved, 2 files type-checked"}}},
 	"worker/extract": {&ExtractResult{Fragments: []json.RawMessage{exFragment}, Partial: true}},
 	"pack/shutdown":  {&PackShutdownResult{}},
 

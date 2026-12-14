@@ -71,6 +71,10 @@
           "items": {"$ref": "#/$defs/PathMove"},
           "minItems": 1,
           "description": "Asks no facts: the pack answers the edits moving each from to its to needs in the member's files (the result's edits), from the compiler state its exact tier reads; files are then the paths moved. Sent only to a pack whose rules declare fileMoves.edits."
+        },
+        "prove": {
+          "type": "boolean",
+          "description": "With moves: the moves and the edits the pack answered for them are written; the pack answers whether the tree holds as it did (the result's moveProof), from what it kept of the tree before them."
         }
       },
       "required": [
@@ -112,7 +116,19 @@
           "type": "array",
           "items": {"$ref": "#/$defs/SpanEdit"},
           "description": "The answer to a call with moves: every edit the moves need."
-        }
+        },
+        "moveProof": {"$ref": "#/$defs/MoveProof"}
+      },
+      "additionalProperties": false
+    },
+    "MoveProof": {
+      "description": "The answer to a call with prove: proven (the moved tree means what the tree before it did; said is how, in a few words), refuted (why says how it does not) or unknown (the pack cannot tell, why says why; jkd proves the move another way).",
+      "type": "object",
+      "required": ["verdict"],
+      "properties": {
+        "verdict": {"type": "string", "enum": ["proven", "refuted", "unknown"]},
+        "said": {"type": "string"},
+        "why": {"type": "string"}
       },
       "additionalProperties": false
     },

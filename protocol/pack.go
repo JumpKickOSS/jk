@@ -1480,7 +1480,29 @@ type ExtractParams struct {
 	// Files are then the paths moved. A pack whose rules say nothing of file moves
 	// (RefactorRules.FileMoves) is not asked.
 	Moves []PathMove `json:"moves,omitempty"`
+	// Prove, with Moves, says the moves and the edits the pack answered for them are written: the
+	// pack answers whether the tree holds as it did (ExtractResult.MoveProof), from what it kept
+	// of the tree before them.
+	Prove bool `json:"prove,omitempty"`
 }
+
+// MoveProof is a pack's answer to a call with Prove.
+type MoveProof struct {
+	// Verdict is "proven" (the moved tree means what the tree before it did), "refuted" (it does
+	// not: Why says how) or "unknown" (the pack cannot tell: Why says why; jkd proves the move
+	// another way).
+	Verdict string `json:"verdict"`
+	// Said is how a proven move was proven, in a few words, for the answer.
+	Said string `json:"said,omitempty"`
+	Why  string `json:"why,omitempty"`
+}
+
+// MoveProof verdicts.
+const (
+	MoveProven  = "proven"
+	MoveRefuted = "refuted"
+	MoveUnknown = "unknown"
+)
 
 // PathMove is a file or directory moved: workspace-relative, slash-separated paths.
 type PathMove struct {
@@ -1514,4 +1536,6 @@ type ExtractResult struct {
 	Same []string `json:"same,omitempty"`
 	// Edits answer a call with Moves: every edit the moves need, none for a file that needs none.
 	Edits []SpanEdit `json:"edits,omitempty"`
+	// MoveProof answers a call with Prove.
+	MoveProof *MoveProof `json:"moveProof,omitempty"`
 }

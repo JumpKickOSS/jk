@@ -239,6 +239,9 @@
           "type": "array",
           "items": {"$ref": "pack-graph.schema.json#/$defs/PathMove"},
           "minItems": 1
+        },
+        "prove": {
+          "type": "boolean"
         }
       },
       "required": [
