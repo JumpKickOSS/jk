@@ -209,3 +209,27 @@ func TestFreshWait(t *testing.T) {
 		t.Errorf("another member set: %v", w)
 	}
 }
+
+// One deadline per question: a compile it started is waited on until freshWait after the question
+// was asked, whatever it waited before (the exact pass); one already running, until its own
+// deadline but at least the budget.
+func TestFreshDeadline(t *testing.T) {
+	const budget = 3 * time.Second
+	asked := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name    string
+		started time.Duration // from asked
+		wait    time.Duration
+		want    time.Duration // from asked
+	}{
+		{"started by the question at once", 0, 8 * time.Second, 8 * time.Second},
+		{"started by the question after its 3 s wait for the pass", 3 * time.Second, 8 * time.Second, 8 * time.Second},
+		{"started by the question, a quick member", 2 * time.Second, budget, budget},
+		{"running since before: its own deadline", -2 * time.Second, 8 * time.Second, 6 * time.Second},
+		{"running long before: the budget", -20 * time.Second, 8 * time.Second, budget},
+	} {
+		if got := freshDeadline(asked, asked.Add(c.started), c.wait, budget).Sub(asked); got != c.want {
+			t.Errorf("%s: %v after the question, want %v", c.name, got, c.want)
+		}
+	}
+}

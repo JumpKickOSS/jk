@@ -124,8 +124,9 @@ type Config struct {
 	// call back into the Service. Exact passes that replace facts without file changes do not
 	// call it.
 	OnRefresh func(root string, before, after *graph.Graph, changed []string)
-	// AnswerWait is how long [Service.Answer] waits for a pending exact pass before it answers
-	// from what is ready: 0 is [DefaultAnswerWait], negative never waits. It does not wait at
+	// AnswerWait is how long after a question was asked ([WithAsked], else the call)
+	// [Service.Answer] waits for a pending exact pass before it answers from what is ready: the
+	// refresh counts against it. 0 is [DefaultAnswerWait], negative never waits. It does not wait at
 	// all when the pass is expected to take longer than what is left of it (the member's last
 	// recorded pass of the same kind); with no such record, AnswerWait bounds the wait alone.
 	AnswerWait time.Duration
@@ -746,14 +747,15 @@ func (s *Service) Graph(ctx context.Context, dir string) (View, error) {
 }
 
 // Answer is the graph a question should be answered from, without blocking on the exact tier:
-// Graph, then, while an exact pass is pending, wait at most Config.AnswerWait for it (not at
-// all when the pass is expected to take longer than that; with no earlier pass to estimate from,
-// the bound alone), then return what is ready. No pass pending, or one that fails (no
-// toolchain), answers at once. The view
-// says which tier answered (View.Tier), the pending passes with their progress (View.Passes) and,
+// Graph, then, while an exact pass is pending, wait for it until Config.AnswerWait after the
+// question was asked ([WithAsked]; the refresh counts against it), not at all when the pass is
+// expected to take longer than what is left (with no earlier pass to estimate from, the bound
+// alone), then return what is ready. No pass pending, or one that fails (no toolchain), answers
+// at once. The view says which tier answered (View.Tier), the pending passes with their progress (View.Passes) and,
 // in View.Note, that asking again returns the exact answer once the pass lands. Graph is
 // immediate, so asking again is cheap: the refresh is a walk and a stat per file.
 func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
+	asked := AskedOf(ctx)
 	graph.Nudge() // a question reads the mapped graph after this returns
 	st, release, err := s.refresh(ctx, dir, nil)
 	if err != nil {
@@ -777,8 +779,10 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 			wait, afterBuild = bw, true
 		}
 	}
+	// One deadline for the question, from when it was asked: the refresh before (a first index
+	// takes seconds) counts against it, so a slow index leaves no wait beside it.
 	start := time.Now()
-	deadline := start.Add(wait)
+	deadline := asked.Add(wait)
 	for {
 		st.mu.Lock()
 		v := st.view()
@@ -809,6 +813,23 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 			return v, ErrClosed
 		}
 	}
+}
+
+type askedCtxKey struct{}
+
+// WithAsked is ctx saying the question arrived at t: every [Service.Answer] made for it waits
+// until one deadline counted from t, not each its own from when it was called, so the steps of
+// one question (the refresh, a compile it waits for, the answer after it) share the bound.
+func WithAsked(ctx context.Context, t time.Time) context.Context {
+	return context.WithValue(ctx, askedCtxKey{}, t)
+}
+
+// AskedOf is when ctx's question arrived (WithAsked), else now.
+func AskedOf(ctx context.Context) time.Time {
+	if t, ok := ctx.Value(askedCtxKey{}).(time.Time); ok {
+		return t
+	}
+	return time.Now()
 }
 
 // afterBuildSaid: a wait after a build shorter than this goes unsaid (a pass that was all but

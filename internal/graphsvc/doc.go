@@ -24,9 +24,10 @@
 // # Answering: which tier, and how long a question waits
 //
 // A question goes through [Service.Answer]. It refreshes (a walk and a stat per file, then the
-// changed files' syntactic facts: milliseconds), and if an exact pass is pending it waits for
-// the pass at most Config.AnswerWait (default 3 s), and not at all when the pass is expected to
-// take longer than that: the expectation is the member's last pass of the same kind (the first
+// changed files' syntactic facts: milliseconds; a first index, seconds), and if an exact pass is
+// pending it waits for the pass until Config.AnswerWait (default 3 s) after the question was asked
+// (WithAsked: the refresh counts against it, and so do the other waits of the same question),
+// and not at all when the pass is expected to take longer than what is left: the expectation is the member's last pass of the same kind (the first
 // pass of a daemon reads every package, later ones only what changed) and is persisted, so a
 // cold first index after a restart is known to be slow and is not waited for. With no earlier
 // pass to estimate from (the workspace's first index) the bound alone holds: a small package's

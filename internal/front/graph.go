@@ -39,6 +39,9 @@ type graphs struct {
 // view is the workspace's graph after a refresh, for a question: it waits for a pending exact
 // pass only within the service's answer budget, and says which tier answered (graphsvc.Answer).
 func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (graphsvc.View, error) {
+	// Every wait of the question (for the exact pass, a compile, the pass after it) ends by one
+	// deadline counted from now.
+	ctx = graphsvc.WithAsked(ctx, time.Now())
 	actx := graphsvc.WithEnv(ctx, env)
 	if g.tests != nil {
 		// A first index (jk's Java tree: 8 s) names the members it expects uncompiled once it has

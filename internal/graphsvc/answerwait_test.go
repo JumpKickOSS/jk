@@ -66,6 +66,26 @@ func TestAnswerWait(t *testing.T) {
 		}
 	})
 
+	t.Run("the wait counts from when the question was asked", func(t *testing.T) {
+		// A first index that took the whole bound (jk's own tree on a loaded 4-core runner: 5 to
+		// 27 s) leaves no wait for a pass that only started once it ended.
+		root := t.TempDir()
+		writeTree(t, root, fixture)
+		gate := make(chan struct{})
+		defer close(gate)
+		src := &fakeSource{root: root, exact: true, gate: gate}
+		s := open(t, src)
+		start := time.Now()
+		v, err := s.Answer(WithAsked(ctx, start.Add(-bound)), root)
+		wall := time.Since(start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wall > quick || len(v.Passes) != 1 || !v.Passes[0].First || v.Tier == "exact" {
+			t.Errorf("answer past the question's deadline: %v, tier %q, passes %+v", wall, v.Tier, v.Passes)
+		}
+	})
+
 	t.Run("a pass that fails answers at once with the reason", func(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, fixture)

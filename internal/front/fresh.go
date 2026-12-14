@@ -170,7 +170,7 @@ func (f *freshener) bring(ctx context.Context, v graphsvc.View, refresh func() (
 	f.mu.Lock()
 	wait, last := f.waitFor(r)
 	f.mu.Unlock()
-	t := time.NewTimer(max(f.budget, wait-time.Since(r.started)))
+	t := time.NewTimer(time.Until(freshDeadline(graphsvc.AskedOf(ctx), r.started, wait, f.budget)))
 	defer t.Stop()
 	select {
 	case <-r.done:
@@ -225,6 +225,24 @@ func freshWait(last, budget, longer time.Duration) time.Duration {
 		return longer
 	}
 	return max(budget, min(last+last/4, longer))
+}
+
+// freshDeadline is when a question asked at asked stops waiting on a compile started at started
+// that is waited on for wait from its start (freshWait): the question's one deadline, counted from
+// when it was asked, so what it waited before (the exact pass) is part of it. A compile already
+// running when the question came is waited on until its own deadline, but at least budget.
+func freshDeadline(asked, started time.Time, wait, budget time.Duration) time.Time {
+	if started.Before(asked) {
+		return maxTime(asked.Add(budget), started.Add(wait))
+	}
+	return asked.Add(max(budget, wait))
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 func wallKey(root string, members []string) string {
