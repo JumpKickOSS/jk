@@ -2,6 +2,7 @@ package syntactic
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"testing"
@@ -462,5 +463,21 @@ func TestGoMountFacts(t *testing.T) {
 	}
 	if want := []string{"go:example.com/m/api.Register#0"}; !slices.Equal(got, want) {
 		t.Errorf("mounts %q, want %q", got, want)
+	}
+}
+
+// A router variable follows lexical scope as a group's prefix does: a router a nested block makes
+// under a parameter's name keys the routes declared on it there, and the parameter's key holds
+// again after the block.
+func TestGoRouterKeysFollowScope(t *testing.T) {
+	src := "package p\n\nimport \"github.com/gin-gonic/gin\"\n\nfunc Routes(e *gin.RouterGroup) {\n\t{\n\t\te := gin.New()\n\t\te.GET(\"/a\", h)\n\t}\n\te.GET(\"/b\", h)\n}\n"
+	f := extract(t, testOptions, "p/routes.go", []byte(src))
+	got := map[string]string{}
+	for _, a := range f.Anchors {
+		got[a.Name] = a.Scope
+	}
+	want := map[string]string{"GET /a": "go:example.com/m/p.Routes~e", "GET /b": "go:example.com/m/p.Routes#0"}
+	if !maps.Equal(got, want) {
+		t.Errorf("route keys %v, want %v", got, want)
 	}
 }

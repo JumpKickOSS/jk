@@ -210,6 +210,41 @@ func TestGoRouteAnchors(t *testing.T) {
 			[]string{"defines * /health 11:16 declared from=Routes().", "defines GET /api/orders/{} 10:18 declared from=Routes().", "defines HEAD /api/orders/{} 10:18 declared from=Routes()."}},
 		{"echo and fiber", head("github.com/labstack/echo/v4", "github.com/gofiber/fiber/v2") + "func Routes(e *echo.Echo, app *fiber.App) {\n\te.POST(\"/users\", create)\n\tapp.Get(\"/users/:id\", show)\n}\n",
 			[]string{"defines GET /users/{} 10:11 declared from=Routes().", "defines POST /users 9:10 declared from=Routes()."}},
+		// A group follows lexical scope: repo redeclared in a nested block (Woodpecker's
+		// server/router/api.go) is another group, Group("") its receiver's prefix, and the outer
+		// repo is itself again after the block.
+		{"a group shadowed in a nested block", head("github.com/gin-gonic/gin") + `func Routes(e *gin.RouterGroup) {
+	api := e.Group("/api")
+	{
+		repo := api.Group("/repos")
+		{
+			repo.GET("", list)
+			base := repo.Group("/:repo_id")
+			{
+				repo := base.Group("")
+				{
+					repo.GET("/cron", crons)
+				}
+			}
+			repo.POST("/repair", repair)
+		}
+	}
+}
+`, []string{"defines GET /api/repos 12:14 declared from=Routes().", "defines GET /api/repos/{}/cron 17:16 declared from=Routes().",
+			"defines POST /api/repos/repair 20:15 declared from=Routes()."}},
+		// Look-alikes: a closure's parameter and a local of a nested block named as a group are not
+		// the group.
+		{"a parameter or a local shadowing a group", head("github.com/gin-gonic/gin") + `func Routes(r *gin.Engine, debug bool) {
+	v1 := r.Group("/v1")
+	register := func(v1 *gin.RouterGroup) { v1.GET("/x", h) }
+	register(r.Group("/v2"))
+	if debug {
+		v1 := other()
+		v1.GET("/z", h)
+	}
+	v1.GET("/y", h)
+}
+`, []string{"defines GET /v1/y 15:10 declared from=Routes().", "defines GET /x 9:50 declared from=Routes().", "defines GET /z 13:11 declared from=Routes()."}},
 		// Calls of another file's methods with a path: requests only if a client wrapper resolves them.
 		{"no router imported", head("strings") + "func f(m M) {\n\tm.Get(\"/x\", 1)\n\tm.HandleFunc(\"/y\", h)\n}\n",
 			[]string{"requests * /x 8:8 via go:example.com/m/p.M.Get#0", "requests * /y 9:15 via go:example.com/m/p.M.HandleFunc#0"}},

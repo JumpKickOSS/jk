@@ -93,21 +93,22 @@ func usesCgo(path string) bool {
 }
 
 // planPasses assigns remaining's files (workspace-relative) to passes; hostCgo is whether cgo is
-// on for this platform's builds.
-func planPasses(root string, remaining map[string]bool, plats []string, hostCgo bool) []*passSpec {
+// on for this platform's builds, base the member's own build tags, which every pass sets.
+func planPasses(root string, remaining map[string]bool, plats []string, hostCgo bool, base []string) []*passSpec {
 	host, arch := runtime.GOOS, runtime.GOARCH
+	base = union(nil, base)
 	var cands []*passSpec
 	if hostCgo {
-		cands = append(cands, &passSpec{name: "CGO_ENABLED=0", goos: host, goarch: arch})
+		cands = append(cands, &passSpec{name: "CGO_ENABLED=0", goos: host, goarch: arch, tags: base})
 	}
 	for _, goos := range plats {
-		cands = append(cands, &passSpec{name: "GOOS=" + goos, goos: goos, goarch: passArch(goos, arch)})
+		cands = append(cands, &passSpec{name: "GOOS=" + goos, goos: goos, goarch: passArch(goos, arch), tags: base})
 	}
 	if !hostCgo {
-		cands = append(cands, &passSpec{name: "cgo", goos: host, goarch: arch, cgo: true, source: true})
+		cands = append(cands, &passSpec{name: "cgo", goos: host, goarch: arch, cgo: true, source: true, tags: base})
 	}
 	for _, goos := range plats {
-		cands = append(cands, &passSpec{name: "GOOS=" + goos + " cgo", goos: goos, goarch: passArch(goos, arch), cgo: true, source: true})
+		cands = append(cands, &passSpec{name: "GOOS=" + goos + " cgo", goos: goos, goarch: passArch(goos, arch), cgo: true, source: true, tags: base})
 	}
 	rels := make([]string, 0, len(remaining))
 	for f := range remaining {
@@ -134,7 +135,7 @@ func planPasses(root string, remaining map[string]bool, plats []string, hostCgo 
 			}
 		}
 		if !placed {
-			f.tags = BuildTags(root, map[string]bool{rel: true})
+			f.tags = slices.DeleteFunc(BuildTags(root, map[string]bool{rel: true}), func(t string) bool { return slices.Contains(base, t) })
 			if len(f.tags) > 0 {
 				left = append(left, f)
 			}
@@ -146,7 +147,7 @@ func planPasses(root string, remaining map[string]bool, plats []string, hostCgo 
 			out = append(out, c)
 		}
 	}
-	return append(out, tagGroups(left, plats, host, arch, hostCgo)...)
+	return append(out, tagGroups(left, plats, host, arch, hostCgo, base)...)
 }
 
 // tagTarget is a platform a tag group may run on, and cgo as its platform passes have it.
@@ -159,7 +160,7 @@ type tagTarget struct {
 // platform: this one for a file some set of its tags builds here, else the first of plats where
 // one does (cgo off there unless the file needs it). A file no set of its tags builds on any of
 // them stays syntactic.
-func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo bool) []*passSpec {
+func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo bool, base []string) []*passSpec {
 	targets := []tagTarget{{host, arch, hostCgo}}
 	for _, goos := range plats {
 		targets = append(targets, tagTarget{goos, passArch(goos, arch), false})
@@ -167,7 +168,7 @@ func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo b
 	var placed []*constrained
 	for _, f := range left {
 		f.at = slices.IndexFunc(targets, func(t tagTarget) bool {
-			need, _ := fewestTags(f, t.goos, t.goarch, t.cgo)
+			need, _ := fewestTags(f, t.goos, t.goarch, t.cgo, base)
 			return need != nil
 		})
 		if f.at >= 0 {
@@ -178,7 +179,7 @@ func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo b
 	var out []*passSpec
 	for len(left) > 0 && len(out) < maxTagPasses {
 		tt := targets[left[0].at]
-		g := &passSpec{goos: tt.goos, goarch: tt.goarch, cgo: tt.cgo, files: map[string]bool{}}
+		g := &passSpec{goos: tt.goos, goarch: tt.goarch, cgo: tt.cgo, tags: base, files: map[string]bool{}}
 		var in []*constrained
 		var rest []*constrained
 		for _, f := range left {
@@ -186,7 +187,7 @@ func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo b
 				rest = append(rest, f)
 				continue
 			}
-			need, cgo := fewestTags(f, tt.goos, tt.goarch, tt.cgo)
+			need, cgo := fewestTags(f, tt.goos, tt.goarch, tt.cgo, base)
 			try := &passSpec{goos: tt.goos, goarch: tt.goarch, cgo: g.cgo || cgo, tags: union(g.tags, need)}
 			ctx := try.context()
 			if !f.builtBy(ctx) || slices.ContainsFunc(in, func(o *constrained) bool { return !o.builtBy(ctx) }) {
@@ -214,10 +215,10 @@ func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo b
 	return out
 }
 
-// fewestTags is the smallest subset of f's custom tags that builds it on goos/arch (with cgo as
-// given, else with cgo on and true); nil when none does. Subsets are tried by size, up to 2^10 of
-// them.
-func fewestTags(f *constrained, goos, arch string, cgoOn bool) ([]string, bool) {
+// fewestTags is the smallest subset of f's custom tags that builds it on goos/arch with the base
+// tags (with cgo as given, else with cgo on and true); nil when none does. Subsets are tried by
+// size, up to 2^10 of them.
+func fewestTags(f *constrained, goos, arch string, cgoOn bool, base []string) ([]string, bool) {
 	tags := f.tags
 	if len(tags) > 10 {
 		tags = tags[:10]
@@ -234,7 +235,7 @@ func fewestTags(f *constrained, goos, arch string, cgoOn bool) ([]string, bool) 
 			if best != nil && len(set) >= len(best) {
 				continue
 			}
-			s := &passSpec{goos: goos, goarch: arch, cgo: cgo, tags: set}
+			s := &passSpec{goos: goos, goarch: arch, cgo: cgo, tags: union(base, set)}
 			if f.builtBy(s.context()) {
 				best = set
 			}

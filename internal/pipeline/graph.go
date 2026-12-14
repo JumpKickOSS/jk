@@ -79,8 +79,16 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 		}
 		return pack.SelectEnv(envNames[name], env)
 	}
+	// A pass reads the member as its builds do: the pack gets its manifest tables, as member/read
+	// does, whether or not a plan has read the member.
+	tables := func(params *protocol.ExtractParams, pack string) {
+		if r, err := w.MemberRead(params.Member, pack); err == nil {
+			params.Tables, params.RootTables = r.Tables, r.RootTables
+		}
+	}
 	if len(out.ExactPacks) > 0 && mgr != nil {
 		out.Extract = func(ctx context.Context, pack string, params protocol.ExtractParams) (protocol.ExtractResult, error) {
+			tables(&params, pack)
 			if workers[pack] {
 				// The pack's checker is a worker of one of its pools: on the member's toolchain of
 				// the pool's kind, the process its builds use.
@@ -117,6 +125,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 					return graphsvc.Typed{}, true, err
 				}
 				params.Root = loc.Root // as the contract's call names it (pack.Host)
+				tables(&params, pack)
 				frags, diags, partial, err := fx.ExtractFragments(ctx, params)
 				return graphsvc.Typed{Fragments: frags, Diagnostics: diags, Partial: partial}, true, err
 			}

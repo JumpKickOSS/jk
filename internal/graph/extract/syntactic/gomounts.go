@@ -112,34 +112,40 @@ func (g *goWalker) scopeOf(x ast.Expr) string {
 	return ""
 }
 
-// routeVar keys v := chi.NewRouter() (and the other routers' makers) by the function and v, or
-// by its return when the function returns v; and a group v := r.Group("/x") by r's key.
+// routeVar keys v = chi.NewRouter() (and the other routers' makers) by the function and v, or
+// by its return when the function returns v; and a group v = r.Group("/x") by r's key.
 func (g *goWalker) routeVar(lhs, rhs []ast.Expr) {
+	if name, scope, ok := g.varScope(lhs, rhs); ok {
+		g.setScope(name, scope)
+	}
+}
+
+// varScope is the variable an assignment gives a router or a group and the router's key.
+func (g *goWalker) varScope(lhs, rhs []ast.Expr) (string, string, bool) {
 	if g.scopeBase == "" || len(lhs) != 1 || len(rhs) != 1 {
-		return
+		return "", "", false
 	}
 	id, ok := lhs[0].(*ast.Ident)
 	call, isCall := rhs[0].(*ast.CallExpr)
 	if !ok || !isCall {
-		return
+		return "", "", false
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
-		return
+		return "", "", false
 	}
 	if goRouterMakers[g.pkgRouter(sel.X)][sel.Sel.Name] {
 		if g.returned[id.Name] {
-			g.setScope(id.Name, g.scopeBase+"#return")
-		} else {
-			g.setScope(id.Name, g.scopeBase+"~"+id.Name)
+			return id.Name, g.scopeBase + "#return", true
 		}
-		return
+		return id.Name, g.scopeBase + "~" + id.Name, true
 	}
 	if sel.Sel.Name == "Group" {
 		if s := g.scopeOf(sel.X); s != "" {
-			g.setScope(id.Name, s)
+			return id.Name, s, true
 		}
 	}
+	return "", "", false
 }
 
 // funcKey is the key prefix of the package function a call names: F of this package or pkg.F of

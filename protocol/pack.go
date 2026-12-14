@@ -1429,6 +1429,11 @@ type ExtractParams struct {
 	// may answer such a fragment, when its own is the same bytes, by its digest (ExtractResult's
 	// Same) rather than the bytes. A pack may ignore it.
 	Held []string `json:"held,omitempty"`
+	// Tables and RootTables are the member's and the workspace root's manifest tables for this
+	// pack, as member/read's: the pack reads the files the way the member's builds do (build
+	// tags, flags), whether or not a plan read the member first.
+	Tables     json.RawMessage `json:"tables,omitempty"`
+	RootTables json.RawMessage `json:"rootTables,omitempty"`
 }
 
 // ExtractResult carries graph fact fragments. Each fragment is one extractor's facts for one file

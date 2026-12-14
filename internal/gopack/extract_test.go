@@ -9,39 +9,55 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/gopack/gograph"
 	"jumpkick.build/jk/protocol"
 )
 
-// One extractor per member, kept while its inputs hold, made anew when one changes.
+// One extractor per member, kept while its inputs hold, made anew when one changes: the go
+// binary, the environment, the directory, and the build flags and tags the member builds with.
 func TestGraphMemberKept(t *testing.T) {
+	type in struct {
+		member, bin string
+		env, flags  []string
+		tags        []string
+		root, dir   string
+	}
+	base := in{".", "go", []string{"GOTOOLCHAIN=local"}, nil, nil, "/r", "/r"}
+	get := func(p *Pack, i in) *gograph.Member {
+		return p.graphMember(i.member, i.bin, i.env, i.flags, i.tags, i.root, i.dir)
+	}
 	p := New(Options{})
-	a := p.graphMember(".", "go", []string{"GOTOOLCHAIN=local"}, "/r", "/r")
+	a := get(p, base)
+	with := func(f func(*in)) in { i := base; f(&i); return i }
 	for _, tc := range []struct {
 		name               string
-		member, bin        string
-		env                []string
-		root, dir          string
+		in                 in
 		same               bool
 		wantEnvContainsKey string
 	}{
-		{"same inputs", ".", "go", []string{"GOTOOLCHAIN=local"}, "/r", "/r", true, ""},
-		{"another go binary", ".", "/opt/go/bin/go", []string{"GOTOOLCHAIN=local"}, "/r", "/r", false, ""},
-		{"another environment", ".", "go", []string{"GOTOOLCHAIN=local", "GOCACHEPROG=x"}, "/r", "/r", false, "GOCACHEPROG"},
-		{"another directory", ".", "go", []string{"GOTOOLCHAIN=local"}, "/r", "/r/sub", false, ""},
+		{"same inputs", base, true, ""},
+		{"another go binary", with(func(i *in) { i.bin = "/opt/go/bin/go" }), false, ""},
+		{"another environment", with(func(i *in) { i.env = []string{"GOTOOLCHAIN=local", "GOCACHEPROG=x"} }), false, "GOCACHEPROG"},
+		{"another directory", with(func(i *in) { i.dir = "/r/sub" }), false, ""},
+		{"build tags", with(func(i *in) { i.tags = []string{"test", "sqlite"} }), false, ""},
+		{"trimpath", with(func(i *in) { i.flags = []string{"-trimpath"} }), false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := New(Options{})
-			first := p.graphMember(".", "go", []string{"GOTOOLCHAIN=local"}, "/r", "/r")
-			got := p.graphMember(tc.member, tc.bin, tc.env, tc.root, tc.dir)
+			first := get(p, base)
+			got := get(p, tc.in)
 			if (got == first) != tc.same {
 				t.Errorf("kept %v, want %v", got == first, tc.same)
 			}
 			if tc.wantEnvContainsKey != "" && !strings.Contains(strings.Join(got.Env, " "), tc.wantEnvContainsKey) {
 				t.Errorf("env %v", got.Env)
 			}
+			if !slices.Equal(got.Tags, tc.in.tags) || !slices.Equal(got.BuildFlags, tc.in.flags) {
+				t.Errorf("tags %v flags %v, want %v %v", got.Tags, got.BuildFlags, tc.in.tags, tc.in.flags)
+			}
 		})
 	}
-	if b := p.graphMember("other", "go", []string{"GOTOOLCHAIN=local"}, "/r", "/r/other"); b == a {
+	if b := get(p, with(func(i *in) { i.member, i.dir = "other", "/r/other" })); b == a {
 		t.Error("two members share an extractor")
 	}
 }
@@ -154,5 +170,66 @@ func TestCacheProgStarts(t *testing.T) {
 	}
 	if err := cacheProgStarts(filepath.Join(dir, "no-such-helper") + " -dir x"); err == nil || !strings.Contains(err.Error(), "no-such-helper") {
 		t.Errorf("missing: %v", err)
+	}
+}
+
+// The exact pass reads the member as its builds do with the [go] tables the call hands it (no
+// plan has read the member): a package whose files all need -tags test is read with tags =
+// ["test"], and without them the pass says build constraints exclude it.
+func TestExtractReadsTheMembersTags(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	root := t.TempDir()
+	for p, body := range map[string]string{
+		"go.mod":              "module m\n\ngo 1.22\n",
+		"a.go":                "package m\n\nfunc A() {}\n",
+		"scenarios/s.go":      "//go:build test\n\npackage scenarios\n\nfunc S() {}\n",
+		"scenarios/t_test.go": "//go:build test\n\npackage scenarios\n\nimport \"testing\"\n\nfunc TestS(t *testing.T) { S() }\n",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	files := []string{"a.go", "scenarios/s.go", "scenarios/t_test.go"}
+	for _, tc := range []struct {
+		name     string
+		tables   string
+		excluded bool
+	}{
+		{"the member's tags", `{"go":{"tags":["test"]}}`, false},
+		{"no tags", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := New(Options{})
+			if _, err := p.describe(ctx, protocol.DescribeParams{Offline: true}); err != nil {
+				t.Fatal(err)
+			}
+			params := protocol.ExtractParams{Root: root, Tier: "exact", Member: ".", Files: files}
+			if tc.tables != "" {
+				params.Tables = json.RawMessage(tc.tables)
+			}
+			frags, diags, _, err := p.ExtractFragments(ctx, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			excluded := false
+			for _, d := range diags {
+				excluded = excluded || strings.Contains(d.Message, "build constraints exclude")
+			}
+			host := false
+			for _, f := range frags {
+				for _, fl := range f.Files {
+					host = host || fl.Path == "scenarios/s.go"
+				}
+			}
+			if excluded != tc.excluded || !host {
+				t.Errorf("excluded %v (want %v), scenarios/s.go read %v: %v", excluded, tc.excluded, host, diags)
+			}
+		})
 	}
 }

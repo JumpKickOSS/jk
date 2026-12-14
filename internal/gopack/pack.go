@@ -339,27 +339,36 @@ func (p *Pack) describe(ctx context.Context, in protocol.DescribeParams) (protoc
 
 // ---- members ----
 
-func (p *Pack) memberRead(ctx context.Context, in protocol.MemberReadParams) (protocol.MemberReadResult, error) {
-	// The root's [go] table first, then the member's: a key the member writes wins.
+// readConfig is a member's [go] table: the root's first, then the member's, a key the member
+// writes winning.
+func readConfig(rootTables, tables json.RawMessage) (Config, error) {
 	var cfg Config
 	for _, src := range []struct {
 		what string
 		raw  json.RawMessage
-	}{{"the workspace root's tables", in.RootTables}, {"tables", in.Tables}} {
+	}{{"the workspace root's tables", rootTables}, {"tables", tables}} {
 		if len(src.raw) == 0 {
 			continue
 		}
-		var tables map[string]json.RawMessage
-		if err := json.Unmarshal(src.raw, &tables); err != nil {
-			return protocol.MemberReadResult{}, rpc.Errorf(rpc.CodeInvalidParams, "%s: %v", src.what, err)
+		var t map[string]json.RawMessage
+		if err := json.Unmarshal(src.raw, &t); err != nil {
+			return cfg, rpc.Errorf(rpc.CodeInvalidParams, "%s: %v", src.what, err)
 		}
-		if raw, ok := tables["go"]; ok {
+		if raw, ok := t["go"]; ok {
 			dec := json.NewDecoder(strings.NewReader(string(raw)))
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&cfg); err != nil {
-				return protocol.MemberReadResult{}, rpc.Errorf(rpc.CodeInvalidParams, "[go] table: %v", err)
+				return cfg, rpc.Errorf(rpc.CodeInvalidParams, "[go] table: %v", err)
 			}
 		}
+	}
+	return cfg, nil
+}
+
+func (p *Pack) memberRead(ctx context.Context, in protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+	cfg, err := readConfig(in.RootTables, in.Tables)
+	if err != nil {
+		return protocol.MemberReadResult{}, err
 	}
 	res, st, err := p.readMember(in.Root, in.Member, in.Dir, cfg)
 	if err != nil {
@@ -573,6 +582,17 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 			return out, rpc.Errorf(rpc.CodeInvalidParams, "unknown report format %q", format)
 		}
 	}
+	if format == FormatBuildJSON || format == FormatTestJSON {
+		p.mu.Lock()
+		st := p.members[in.Member]
+		p.mu.Unlock()
+		dir := filepath.Join(in.Root, filepath.FromSlash(in.Member))
+		var tags []string
+		if st != nil {
+			dir, tags = st.dir, st.config.Tags
+		}
+		out.Diagnostics = excludedNames(dir, tags, out.Diagnostics)
+	}
 	return out, nil
 }
 
@@ -657,8 +677,9 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 		member = "."
 	}
 	var dir string
+	var cfg Config
 	if st := p.members[member]; st != nil {
-		dir = st.dir
+		dir, cfg = st.dir, st.config
 	}
 	offline := p.offline
 	p.mu.Unlock()
@@ -681,7 +702,25 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 		}
 		env = append(env, "GOCACHEPROG="+graphProg)
 	}
-	m := p.graphMember(member, p.goBinFor(member), env, root, dir)
+	// The pass loads the packages as the member's builds do: its tags, -trimpath and cgo setting
+	// (planCtx.tags, planCtx.env), so it reads the files they build and its listing hits the
+	// export data they compiled. The [go] tables come with the call (a plan need not have read
+	// the member first).
+	if len(in.Tables) > 0 || len(in.RootTables) > 0 {
+		c, err := readConfig(in.RootTables, in.Tables)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		cfg = c
+	}
+	if cfg.Cgo != nil {
+		env = append(env, "CGO_ENABLED="+cgoValue(*cfg.Cgo))
+	}
+	var flags []string
+	if cfg.Trimpath {
+		flags = append(flags, "-trimpath")
+	}
+	m := p.graphMember(member, p.goBinFor(member), env, flags, cfg.Tags, root, dir)
 	extract := m.Extract
 	switch {
 	case in.Background:
@@ -700,8 +739,8 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 
 // graphMember is the member's extractor, made anew when the go binary, the environment, the
 // workspace root or the member's directory changed since the last call.
-func (p *Pack) graphMember(member, goBin string, env []string, root, dir string) *gograph.Member {
-	key := strings.Join(append([]string{goBin, root, dir}, env...), "\x00")
+func (p *Pack) graphMember(member, goBin string, env, flags, tags []string, root, dir string) *gograph.Member {
+	key := strings.Join(append(append(append([]string{goBin, root, dir}, env...), flags...), "-tags="+strings.Join(tags, ",")), "\x00")
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if g := p.graphs[member]; g != nil && g.key == key {
@@ -710,9 +749,17 @@ func (p *Pack) graphMember(member, goBin string, env []string, root, dir string)
 	if p.graphs == nil {
 		p.graphs = map[string]*memberGraph{}
 	}
-	g := &memberGraph{key: key, m: &gograph.Member{GoBin: goBin, Env: env, Root: root, Dir: dir}}
+	g := &memberGraph{key: key, m: &gograph.Member{GoBin: goBin, Env: env, BuildFlags: flags, Tags: slices.Clone(tags), Root: root, Dir: dir}}
 	p.graphs[member] = g
 	return g.m
+}
+
+// cgoValue is CGO_ENABLED's value for cgo on or off.
+func cgoValue(on bool) string {
+	if on {
+		return "1"
+	}
+	return "0"
 }
 
 // memberGraph is one member's exact extractor and the inputs it was made for.

@@ -79,40 +79,125 @@ func (g *goWalker) prefixOf(x ast.Expr) string {
 	return ""
 }
 
-// routeGroup records v := r.Group("/api") (gin, echo, fiber) and v := r.PathPrefix("/api").Subrouter()
+// routeGroup records v = r.Group("/api") (gin, echo, fiber) and v = r.PathPrefix("/api").Subrouter()
 // (gorilla) as the prefix v's routes carry.
 func (g *goWalker) routeGroup(lhs []ast.Expr, rhs []ast.Expr) {
+	if name, p, ok := g.groupPrefix(lhs, rhs); ok {
+		g.setPrefix(name, p)
+	}
+}
+
+func (g *goWalker) setPrefix(name, p string) {
+	if g.routePrefix == nil {
+		g.routePrefix = map[string]string{}
+	}
+	g.routePrefix[name] = p
+}
+
+// groupPrefix is the variable an assignment gives a group and the prefix the group carries: its
+// receiver's and the literal; Group("") is the receiver's own prefix.
+func (g *goWalker) groupPrefix(lhs []ast.Expr, rhs []ast.Expr) (string, string, bool) {
 	if len(lhs) != 1 || len(rhs) != 1 || g.routers()&^goNetHTTP == 0 {
-		return
+		return "", "", false
 	}
 	id, ok := lhs[0].(*ast.Ident)
 	if !ok {
-		return
+		return "", "", false
 	}
 	call, ok := rhs[0].(*ast.CallExpr)
 	if !ok {
-		return
+		return "", "", false
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
-		return
+		return "", "", false
 	}
 	if sel.Sel.Name == "Subrouter" {
 		if inner, ok := sel.X.(*ast.CallExpr); ok {
 			call = inner
 			if sel, ok = inner.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != "PathPrefix" {
-				return
+				return "", "", false
 			}
 		}
 	}
 	if (sel.Sel.Name != "Group" && sel.Sel.Name != "PathPrefix") || len(call.Args) == 0 {
+		return "", "", false
+	}
+	p, _, ok := stringArg(call.Args[0])
+	if !ok || p != "" && !strings.HasPrefix(p, "/") {
+		return "", "", false
+	}
+	return id.Name, strings.TrimSuffix(g.prefixOf(sel.X), "/") + p, true
+}
+
+// routeBind is what a name meant to the route reading before a declaration of a nested scope
+// shadowed it (a := in a block or closure, a closure's parameter), restored when the scope ends.
+type routeBind struct {
+	name                string
+	prefix, scope       string
+	hadPrefix, hadScope bool
+}
+
+// push starts a scope (base.push) and the route bindings it may shadow.
+func (g *goWalker) push(fn bool) {
+	g.base.push(fn)
+	g.routeFrames = append(g.routeFrames, len(g.routeUndo))
+}
+
+// pop ends a scope, restoring the route bindings its declarations shadowed.
+func (g *goWalker) pop() {
+	if n := len(g.routeFrames); n > 0 {
+		at := g.routeFrames[n-1]
+		g.routeFrames = g.routeFrames[:n-1]
+		for i := len(g.routeUndo) - 1; i >= at; i-- {
+			b := g.routeUndo[i]
+			if b.hadPrefix {
+				g.routePrefix[b.name] = b.prefix
+			} else {
+				delete(g.routePrefix, b.name)
+			}
+			if b.hadScope {
+				g.setScope(b.name, b.scope)
+			} else {
+				delete(g.routeScope, b.name)
+			}
+		}
+		g.routeUndo = g.routeUndo[:at]
+	}
+	g.base.pop()
+}
+
+// shadowRoute declares name in the current scope: whatever group or router an outer name of
+// that spelling was, this one is none until it is given one.
+func (g *goWalker) shadowRoute(name string) {
+	if name == "_" || len(g.routeFrames) == 0 || g.routers() == 0 {
 		return
 	}
-	if p, _, ok := stringArg(call.Args[0]); ok && strings.HasPrefix(p, "/") {
-		if g.routePrefix == nil {
-			g.routePrefix = map[string]string{}
+	p, hp := g.routePrefix[name]
+	sc, hs := g.routeScope[name]
+	g.routeUndo = append(g.routeUndo, routeBind{name: name, prefix: p, scope: sc, hadPrefix: hp, hadScope: hs})
+	delete(g.routePrefix, name)
+	delete(g.routeScope, name)
+}
+
+// routeDefine reads v := … : the group or router v is (its receiver read in the scope around),
+// then v declared in the current scope with it.
+func (g *goWalker) routeDefine(lhs, rhs []ast.Expr) {
+	if g.routers() == 0 {
+		return
+	}
+	gname, prefix, grouped := g.groupPrefix(lhs, rhs)
+	vname, scope, scoped := g.varScope(lhs, rhs)
+	for _, l := range lhs {
+		if id, ok := l.(*ast.Ident); ok {
+			g.shadowRoute(id.Name)
 		}
-		g.routePrefix[id.Name] = strings.TrimSuffix(g.prefixOf(sel.X), "/") + p
+	}
+	if grouped {
+		g.setPrefix(gname, prefix)
+	}
+	if scoped {
+		g.setScope(vname, scope)
 	}
 }
 
@@ -206,6 +291,7 @@ func (g *goWalker) routeCall(e *ast.CallExpr) func() {
 			return nil
 		}
 		param := fn.Type.Params.List[0].Names[0].Name
+		g.routeLit = fn // its parameter is the router the Route call gives it, not a shadow
 		if g.routePrefix == nil {
 			g.routePrefix = map[string]string{}
 		}

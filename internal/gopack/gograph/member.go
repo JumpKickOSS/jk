@@ -72,6 +72,9 @@ type Member struct {
 	Env []string
 	// BuildFlags are passed to every go list.
 	BuildFlags []string
+	// Tags are the member's build tags (its builds' -tags): every pass lists with them, the
+	// platform and tag passes with theirs added.
+	Tags []string
 	// Root is the workspace root (fragment paths are relative to it); Dir the member's directory.
 	Root, Dir string
 	// Platforms are the GOOS values of the extra passes, in order; nil is [DefaultPlatforms]
@@ -112,7 +115,7 @@ type modAnswer struct {
 // files' paths and contents, the module's go.mod, go.sum and go.work, and the environment. ok
 // is false when go.mod replaces a module with a local directory (whose files would also count).
 func (m *Member) modFingerprint(mod string, want map[string]bool) (fp [32]byte, ok bool) {
-	h := newKey("module", strings.Join(append(slices.Clone(m.Env), m.BuildFlags...), "\x00"), strings.Join(m.Platforms, ","))
+	h := newKey("module", strings.Join(append(slices.Clone(m.Env), m.hostFlags()...), "\x00"), strings.Join(m.Platforms, ","))
 	for _, name := range []string{"go.mod", "go.sum", "go.work"} {
 		b, err := os.ReadFile(filepath.Join(mod, name))
 		if err != nil {
@@ -475,6 +478,15 @@ func (m *Member) env(extra ...string) []string {
 	return env
 }
 
+// hostFlags are the host pass's build flags: BuildFlags and the member's tags.
+func (m *Member) hostFlags() []string {
+	flags := slices.Clone(m.BuildFlags)
+	if len(m.Tags) > 0 {
+		flags = append(flags, "-tags="+strings.Join(m.Tags, ","))
+	}
+	return flags
+}
+
 // list runs go list (through go/packages, no type-checking) in dir.
 func (m *Member) list(ctx context.Context, dir string, mode packages.LoadMode, env, flags, patterns []string) ([]*packages.Package, error) {
 	cfg := &packages.Config{Context: ctx, Mode: mode, Dir: dir, Env: env, BuildFlags: flags, Tests: true}
@@ -676,7 +688,7 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		return nil, nil, nil
 	}
 	env := m.env()
-	roots, err := m.list(ctx, mod, listMode|packages.NeedCompiledGoFiles|packages.NeedExportFile, env, m.BuildFlags, patterns)
+	roots, err := m.list(ctx, mod, listMode|packages.NeedCompiledGoFiles|packages.NeedExportFile, env, m.hostFlags(), patterns)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -691,7 +703,7 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 			return nil, nil, err
 		}
 	}
-	envKey := strings.Join(append(slices.Clone(m.Env), m.BuildFlags...), "\x00")
+	envKey := strings.Join(append(slices.Clone(m.Env), m.hostFlags()...), "\x00")
 	if listed != nil {
 		built := map[string]bool{}
 		rs := &runState{root: m.Root}
@@ -1144,7 +1156,7 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 		}
 	}
 	var passes []*otherPass
-	for _, s := range planPasses(m.Root, remaining, plats, m.hostCgo(ctx)) {
+	for _, s := range planPasses(m.Root, remaining, plats, m.hostCgo(ctx), m.Tags) {
 		env := []string{"CGO_ENABLED=0"}
 		if s.cgo {
 			env[0] = "CGO_ENABLED=1"

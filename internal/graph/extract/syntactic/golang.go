@@ -107,6 +107,11 @@ type goWalker struct {
 	routeScope map[string]string
 	scopeBase  string
 	returned   map[string]bool
+	// The route bindings nested scopes shadowed, by scope (goroutes.go: push, pop), and the
+	// closure a chi Route call gives its router.
+	routeUndo   []routeBind
+	routeFrames []int
+	routeLit    *ast.FuncLit
 	// The clients the file imports (nil until asked), the base URLs client variables carry and
 	// the file's string constants (nil until asked; goclients.go).
 	clientSet   *goClient
@@ -1475,6 +1480,13 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 		g.literal(e.Elts, owner)
 	case *ast.FuncLit:
 		g.push(true)
+		if e != g.routeLit && e.Type.Params != nil {
+			for _, f := range e.Type.Params.List {
+				for _, id := range f.Names {
+					g.shadowRoute(id.Name)
+				}
+			}
+		}
 		g.params(e.Type.Params)
 		g.params(e.Type.Results)
 		if e.Body != nil {
@@ -1626,8 +1638,7 @@ func (g *goWalker) literalPart(c ast.Expr, owner string) {
 }
 
 func (g *goWalker) shortVar(n *ast.AssignStmt) {
-	g.routeGroup(n.Lhs, n.Rhs)
-	g.routeVar(n.Lhs, n.Rhs)
+	g.routeDefine(n.Lhs, n.Rhs)
 	g.clientVar(n.Lhs, n.Rhs)
 	urls := g.urlTexts(n.Lhs, n.Rhs)
 	defer g.setURLs(n.Lhs, urls, true)

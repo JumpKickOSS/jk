@@ -324,6 +324,42 @@ func TestTagPassReportsTypeErrors(t *testing.T) {
 
 // ExtractHost answers the files this platform builds, from the host pass alone, says it left the
 // others, and is no answer a later Extract reuses: that one reads every file, as a cold one does.
+// The member's tags are its builds' (jk.toml's [go] tags): the host pass reads a file only they
+// build as the build does, from export data, and no tag pass is planned for it; a file that needs
+// another tag as well gets a tag pass with both.
+func TestMemberTags(t *testing.T) {
+	goBin := needGo(t)
+	root, files := memberTree(t)
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root, Platforms: []string{other}, Tags: []string{"integration"}}
+	ctx := context.Background()
+	quick, err := m.ExtractHost(ctx, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byFile(t, quick.Fragments)["disc/tagged.go"] == nil {
+		t.Error("the host pass with the member's tags does not read disc/tagged.go")
+	}
+	res, err := m.Extract(ctx, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range res.Diagnostics {
+		t.Errorf("diagnostic: %+v", d)
+	}
+	var names []string
+	for _, p := range m.LastPasses() {
+		names = append(names, p.Pass)
+	}
+	slices.Sort(names)
+	if want := []string{"GOOS=" + other, "GOOS=" + other + " -tags=bench,integration", "host"}; !slices.Equal(names, want) {
+		t.Errorf("passes %v, want %v", names, want)
+	}
+}
+
 func TestExtractHostFirst(t *testing.T) {
 	goBin := needGo(t)
 	root, files := memberTree(t)

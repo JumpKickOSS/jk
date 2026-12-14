@@ -57,6 +57,14 @@
             "pattern": "^[0-9a-f]{64}$"
           },
           "description": "The digests (SHA-256 of the bytes, hex) of the fragments of the member's last answer from this pack that jkd holds, each still current for every file it covers: the pack may answer such a fragment, when its own is the same bytes, by its digest (the result's same) rather than the bytes. A pack may ignore it."
+        },
+        "tables": {
+          "type": "object",
+          "description": "The member's jk.toml subtrees for this pack, as member/read's: the pack reads the files the way the member's builds do (build tags, flags)."
+        },
+        "rootTables": {
+          "type": "object",
+          "description": "The same tables of the workspace root's jk.toml, when the member is not the root, as member/read's."
         }
       },
       "required": [

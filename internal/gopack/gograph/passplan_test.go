@@ -27,6 +27,7 @@ func TestPlanPasses(t *testing.T) {
 		name    string
 		files   map[string]string
 		hostCgo bool
+		base    []string            // the member's own tags
 		want    map[string][]string // pass name -> files
 	}{
 		{
@@ -120,6 +121,34 @@ func TestPlanPasses(t *testing.T) {
 			hostCgo: true,
 			want:    map[string][]string{"-tags=sqlite_vtable": {"a/vt.go"}},
 		},
+		{
+			// The member builds with -tags=test: a file of another platform that needs it is
+			// listed there with it, not as a tags group of its own.
+			name: "the member's tags are every pass's",
+			files: map[string]string{
+				"a/t_" + other + ".go": "//go:build test\n\npackage a\n",
+			},
+			base: []string{"test"},
+			want: map[string][]string{"GOOS=" + other: {"a/t_" + other + ".go"}},
+		},
+		{
+			name: "a tag group adds to the member's tags",
+			files: map[string]string{
+				"a/it.go": "//go:build test && integration\n\npackage a\n",
+			},
+			base: []string{"test", "sqlite"},
+			want: map[string][]string{"-tags=integration,sqlite,test": {"a/it.go"}},
+		},
+		{
+			// A look-alike: a file the member's tags exclude stays excluded where no pass
+			// drops them.
+			name: "a file the member's tags exclude",
+			files: map[string]string{
+				"a/notest.go": "//go:build !test\n\npackage a\n",
+			},
+			base: []string{"test"},
+			want: map[string][]string{},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,7 +161,12 @@ func TestPlanPasses(t *testing.T) {
 				remaining[p] = true
 			}
 			got := map[string][]string{}
-			for _, s := range planPasses(root, remaining, plats, tc.hostCgo) {
+			for _, s := range planPasses(root, remaining, plats, tc.hostCgo, tc.base) {
+				for _, b := range tc.base {
+					if !slices.Contains(s.tags, b) {
+						t.Errorf("%s: tags %v lack the member's %s", s.name, s.tags, b)
+					}
+				}
 				var fs []string
 				for f := range s.files {
 					fs = append(fs, f)

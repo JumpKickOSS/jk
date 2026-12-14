@@ -682,11 +682,7 @@ func (pc *planCtx) env(target *protocol.Platform) map[string]string {
 		env["GOOS"], env["GOARCH"] = target.OS, target.Arch
 	}
 	if pc.config.Cgo != nil {
-		if *pc.config.Cgo {
-			env["CGO_ENABLED"] = "1"
-		} else {
-			env["CGO_ENABLED"] = "0"
-		}
+		env["CGO_ENABLED"] = cgoValue(*pc.config.Cgo)
 	}
 	return env
 }

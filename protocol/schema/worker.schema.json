@@ -228,6 +228,12 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           }
+        },
+        "tables": {
+          "type": "object"
+        },
+        "rootTables": {
+          "type": "object"
         }
       },
       "required": [

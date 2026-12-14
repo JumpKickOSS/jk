@@ -48,6 +48,14 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   keep the parser's facts and answers say why they are not complete. Delete `~/.jk/graph`.
 
 **Changed.**
+- **Go route groups follow scope**: a group variable redeclared in a nested block or closure is
+  another group, and `Group("")` carries its receiver's prefix (Woodpecker's
+  `/api/repos/{}/cron/{}` was `/api/repos/cron/{}`: 36 of its routes had wrong paths).
+- **The Go exact pass reads a member as its builds do**: its `[go] tags`, `trimpath` and `cgo`,
+  handed with each `graph/extract` (Woodpecker's `tags = ["test", "sqlite"]`: 46 problems to 8).
+- **`undefined: X` names an excluded file**: when a file of the package declares `X` behind a
+  build constraint that custom tags would satisfy, the error names the file and the tags, and
+  `[go] tags`. No tag is guessed.
 - **Shorter MCP tool cards**: `goal`'s description says once what it said twice, and `skill`,
   `usages` and its `address` lose repeated words; no parameter goes. The default `tools/list`
   2,711 to 2,608 bytes (2,639 to 2,536 pinned); every tool 14,886 to 14,711.
