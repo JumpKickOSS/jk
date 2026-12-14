@@ -55,6 +55,25 @@ func (h *tsHost) moveEdits(ctx context.Context, dir string, moves ...protocol.Pa
 	return res, err
 }
 
+// moveProof asks the host whether the moves, written with their edits, hold.
+func (h *tsHost) moveProof(ctx context.Context, dir string, moves ...protocol.PathMove) protocol.MoveProof {
+	h.t.Helper()
+	h.n++
+	var files []string
+	for _, m := range moves {
+		files = append(files, m.From)
+	}
+	var res protocol.ExtractResult
+	if err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: fmt.Sprint("p", h.n), Cwd: dir,
+		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Moves: moves, Prove: true}}, &res); err != nil {
+		h.t.Fatal(err)
+	}
+	if res.MoveProof == nil {
+		h.t.Fatalf("no proof: %+v", res)
+	}
+	return *res.MoveProof
+}
+
 // editLines are a move's edits as "path: old -> new", sorted.
 func editLines(es []protocol.SpanEdit) []string {
 	var out []string
@@ -153,6 +172,12 @@ func TestTSHostMoveEdits(t *testing.T) {
 		t.Fatalf("edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
 	}
 	applyMove(t, dir, res.Edits, mv)
+	if pr := h.moveProof(ctx, dir, mv); pr.Verdict != protocol.MoveProven || !strings.Contains(pr.Said, "re-resolved all 9 imports as before and type-checked the 7 changed files: no new error") {
+		t.Fatalf("proof: %+v", pr)
+	}
+	if pr := h.moveProof(ctx, dir, mv); pr.Verdict != protocol.MoveUnknown {
+		t.Fatalf("a proof with nothing kept of the tree before: %+v", pr)
+	}
 	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
 		t.Fatalf("check after the move: %v %+v %+v", err, res, diagnosticsOf(evs))
 	}
@@ -179,6 +204,9 @@ func TestTSHostMoveEdits(t *testing.T) {
 		t.Fatalf("directory edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
 	}
 	applyMove(t, dir, res.Edits, dm)
+	if pr := h.moveProof(ctx, dir, dm); pr.Verdict != protocol.MoveProven {
+		t.Fatalf("directory proof: %+v", pr)
+	}
 	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
 		t.Fatalf("check after the directory move: %v %+v %+v", err, res, diagnosticsOf(evs))
 	}
@@ -219,5 +247,74 @@ func TestTSHostMoveEditsComponents(t *testing.T) {
 	want = []string{`src/use.ts: ./components/Badge.vue -> ./ui/Badge.vue`}
 	if got := editLines(res.Edits); !slices.Equal(got, want) {
 		t.Fatalf("component edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
+	}
+}
+
+// The proof of a move refutes one that changes what an import nobody edited resolves to: a file
+// moved beside a directory of its name takes "./lib" from the directory's index, and one moved
+// into the first directory of a paths alias takes the alias's import from the file it named. A
+// move that changes nothing else is proven, and a new error in a changed file refutes it.
+func TestTSHostMoveProof(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","types":[],"noEmit":true,` +
+			`"paths":{"@app/*":["./src/overrides/*","./src/*"]}},"include":["src"]}`,
+		"src/lib/index.ts":      "export const fromIndex = 1;\n",
+		"src/e.ts":              "import { fromIndex } from \"./lib\";\nexport const e = fromIndex;\n",
+		"src/dates.ts":          "export const day = 1;\n",
+		"src/f.ts":              "import { day } from \"@app/dates\";\nexport const f = day;\n",
+		"src/tools/other.ts":    "export const fromIndex = 2;\nexport const day = 2;\n",
+		"src/tools/use.ts":      "import { day } from \"./other\";\nexport const u: number = day;\n",
+		"src/overrides/keep.ts": "export const keep = 1;\n",
+	})
+	h := startTSHost(t, 512)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	for _, c := range []struct {
+		name string
+		mv   protocol.PathMove
+		then map[string]string // written after the edits, before the proof
+		want string            // verdict
+		why  string
+	}{
+		{"a file shadows a directory's index", protocol.PathMove{From: "src/tools/other.ts", To: "src/lib.ts"}, nil, protocol.MoveRefuted,
+			"an import in src/e.ts resolves to src/lib.ts, where it resolved to src/lib/index.ts"},
+		{"a file takes a paths alias's import", protocol.PathMove{From: "src/tools/other.ts", To: "src/overrides/dates.ts"}, nil, protocol.MoveRefuted,
+			"an import in src/f.ts resolves to src/overrides/dates.ts, where it resolved to src/dates.ts"},
+		{"a new error in a changed file", protocol.PathMove{From: "src/tools/other.ts", To: "src/util/other.ts"},
+			map[string]string{"src/tools/use.ts": "import { day } from \"../util/other\";\nexport const u: string = day;\n"}, protocol.MoveRefuted,
+			"src/tools/use.ts:2 has an error it did not have"},
+		{"a plain move", protocol.PathMove{From: "src/tools/other.ts", To: "src/util/other.ts"}, nil, protocol.MoveProven, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			snap := map[string][]byte{}
+			_ = filepath.WalkDir(filepath.Join(dir, "src"), func(p string, d os.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					b, _ := os.ReadFile(p)
+					snap[p] = b
+				}
+				return nil
+			})
+			defer func() { // the tree as it was, for the next case
+				_ = os.RemoveAll(filepath.Join(dir, "src"))
+				for p, b := range snap {
+					_ = os.MkdirAll(filepath.Dir(p), 0o755)
+					_ = os.WriteFile(p, b, 0o644)
+				}
+			}()
+			res, err := h.moveEdits(ctx, dir, c.mv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			applyMove(t, dir, res.Edits, c.mv)
+			write(t, dir, c.then)
+			pr := h.moveProof(ctx, dir, c.mv)
+			if pr.Verdict != c.want || !strings.Contains(pr.Why, c.why) {
+				t.Fatalf("proof %+v, want %s with %q (edits %v)", pr, c.want, c.why, editLines(res.Edits))
+			}
+		})
 	}
 }

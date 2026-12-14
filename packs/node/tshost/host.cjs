@@ -35,7 +35,7 @@ const { createRequire } = require('node:module');
 const { facts, fileKey, throwSite, CODE_FILE } = require('./facts.cjs');
 const native = require('./native.cjs');
 const vue = require('./vue.cjs');
-const { moveEdits } = require('./move.cjs');
+const { moveEdits, moveProof } = require('./move.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
 
@@ -865,7 +865,10 @@ function passFailure(err, p) {
 }
 
 async function extract(id, p) {
-  if (p.moves) return moveEdits(p, { compilerFor, isNative: (c) => c instanceof NativeCompiler, program, nearestConfig });
+  if (p.moves) {
+    const h = { compilerFor, isNative: (c) => c instanceof NativeCompiler, program, nearestConfig };
+    return p.prove ? moveProof(p, h) : moveEdits(p, h);
+  }
   const cwd = p.cwd || process.cwd();
   const c = compilerFor(cwd);
   const note = (severity, message) => ({ diagnostics: [{ severity, code: 'node:facts', message }] });
