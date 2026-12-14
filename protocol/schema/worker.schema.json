@@ -229,6 +229,10 @@
             "pattern": "^[0-9a-f]{64}$"
           }
         },
+        "heldBases": {
+          "type": "array",
+          "items": {"$ref": "pack-graph.schema.json#/$defs/HeldBasis"}
+        },
         "tables": {
           "type": "object"
         },

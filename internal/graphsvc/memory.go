@@ -111,7 +111,7 @@ func (st *wsState) tableBytes() int64 {
 		for _, refs := range [][]fragRef{r.Syn, r.Exact} {
 			n += int64(cap(refs)) * int64(unsafe.Sizeof(fragRef{}))
 			for _, f := range refs {
-				n += int64(len(f.Unit) + len(f.Key) + len(f.Digest) + len(f.Blob))
+				n += int64(len(f.Unit) + len(f.Key) + len(f.Digest) + len(f.Blob) + len(f.Basis))
 			}
 		}
 	}
@@ -135,9 +135,6 @@ func (st *wsState) tableBytes() int64 {
 	n += int64(cap(st.unread)) * int64(unsafe.Sizeof(graph.UnreadFile{}))
 	for _, u := range st.unread {
 		n += int64(len(u.Path) + len(u.Reason))
-	}
-	for _, seen := range st.rawSeen {
-		n += mapBytes(len(seen), 32+int64(unsafe.Sizeof([]string(nil))))
 	}
 	return n
 }

@@ -545,6 +545,45 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   (`TestTSHostFactsByDigest`, `TestExactTierByDigest`). Two seconds idle, the host runs one
   compacting collection, giving back the pages its peak took. Not built: the core asking for the
   changed files alone.
+- *A pass on a host that has just started* (JK-R1H4J). A host ended while idle, given back under
+  memory pressure, or started by a daemon that just started holds no facts, and read all of
+  typeorm's 3,288 files again after a rename or a signature change (6 s of the call's 10). Each
+  answer now names its *basis* (`ExtractResult.Bases`): one identity of every input a program's
+  facts are a function of, the host's own code, the compiler's root and version, the options, the
+  root names and project references, the installed tree's records (`node_modules/.package-lock.json`
+  and the other managers' state, and each `package.json`, from the project's directory to the
+  filesystem's root), the workspace root, and the path and text digest of every source file the
+  program holds, the lib and `node_modules` declaration files among them. jkd keeps with each
+  fragment the digest it came as and that basis (`table.json`, so a daemon that starts still has
+  them) and sends them back beside `Held` (`ExtractParams.HeldBases`), leaving out a file the pass
+  located a problem in (an answer by digest carries no diagnostics). The host records the basis of
+  the first program it makes for a project, the tree before the change as the proof builds it; on
+  the first pass it takes jkd's fragments held under that basis as the facts of that program's
+  files, without reading them, then runs the usual rule above from that program to the pass's:
+  the files the change reaches are read again, a created or deleted file re-resolves each kept
+  file's imports (a held one's imports as the first program resolved them, against the pass's),
+  and other options read everything again.
+
+  Why it is sound. A file's facts are a function of the program's inputs, and the basis names every
+  one: two programs of one basis are the same program, so a fragment read under a basis is the
+  fragment the host would read under it now, byte for byte (each is written in one canonical order).
+  The host asserts nothing else: the held fragment is only answered by its digest (`Same`), so jkd
+  keeps what it already holds, and a digest jkd does not name now, or names under another basis, is
+  read again. From the first program on, the rule is the warm host's, whose soundness is above. A
+  moved file is a deleted file and a created one: the deleted file's importers, directly and
+  through others, are read again, the moved file is new and read, and each held file whose imports
+  resolve elsewhere now is read; a held fragment of the old path is not asked for. Where no basis
+  can be named the host reads every file, as before: TypeScript 7's native compiler (its programs
+  hold no file versions), a project with Vue components, a host whose first program is already the
+  tree after the edit (an edit by hand with no proof before the pass), and the first pass after the
+  host's code or the compiler changed.
+
+  Rejected: holding the facts in the host across its restart (a file per project the host would
+  write and trust, with the same identity question, and a second store beside jkd's); keying a held
+  fragment on its own file's digest and its imports' (a file reads its importees' declaration files
+  transitively, globals and the lib, so that key is the basis in pieces, and gets a module
+  augmentation wrong); keeping the host alive longer by a blanket timer (memory: 0.8 GiB resident
+  idle on typeorm, for every project an agent ever touched).
 - *The skipped directory.* `node_modules` is named in the pack's `graph.skipDirs`: no member's own
   sources are there.
 

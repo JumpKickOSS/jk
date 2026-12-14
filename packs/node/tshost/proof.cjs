@@ -29,6 +29,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { resolvedOf: importsOf } = require('./facts.cjs');
+
 // proveChange answers p (p.prove: {edits, moves}) through the host's own functions h:
 // compilerFor, isNative, program, nearestConfig, projectOf.
 //
@@ -433,26 +435,6 @@ function sameImports(was, now, after, canon, rel, cfg) {
     imports += is.length;
   }
   return { imports };
-}
-
-// importsOf is the module each import of sf resolves to in prog (its file name; null for none),
-// in the order the file holds them; undefined when prog does not say. An import the compiler made
-// (tslib's) is left out.
-function importsOf(prog, sf) {
-  const out = [];
-  for (const lit of sf.imports || []) {
-    if (lit.pos < 0 || lit.end < 0) continue;
-    let r;
-    if (typeof prog.getResolvedModuleFromModuleSpecifier === 'function') {
-      r = prog.getResolvedModuleFromModuleSpecifier(lit, sf);
-    } else if (typeof prog.getResolvedModule === 'function') {
-      r = prog.getResolvedModule(sf, lit.text, prog.getModeForUsageLocation(sf, lit));
-    } else {
-      return undefined;
-    }
-    out.push(r && r.resolvedModule && r.resolvedModule.resolvedFileName ? r.resolvedModule.resolvedFileName : null);
-  }
-  return out;
 }
 
 module.exports = { proveChange, applied, undone, lineMap };

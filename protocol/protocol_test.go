@@ -464,7 +464,7 @@ func init() {
 	register(sIde, (*IdeModelParams)(nil), "IdeModelParams", (*IdeModelResult)(nil), "IdeModelResult", (*IdeModel)(nil), "IdeModel",
 		(*SyncParams)(nil), "SyncParams", (*SyncResult)(nil), "SyncResult", (*SyncCounts)(nil), "SyncCounts")
 	register(sExport, (*ExportParams)(nil), "ExportParams", (*ExportResult)(nil), "ExportResult")
-	register(sGraph, (*ExtractParams)(nil), "ExtractParams", (*ExtractResult)(nil), "ExtractResult", (*PathMove)(nil), "PathMove", (*SpanEdit)(nil), "SpanEdit", (*Change)(nil), "Change", (*Proof)(nil), "Proof")
+	register(sGraph, (*ExtractParams)(nil), "ExtractParams", (*ExtractResult)(nil), "ExtractResult", (*PathMove)(nil), "PathMove", (*SpanEdit)(nil), "SpanEdit", (*Change)(nil), "Change", (*Proof)(nil), "Proof", (*FactBasis)(nil), "FactBasis", (*HeldBasis)(nil), "HeldBasis")
 	register(sAgents, (*AgentsSetupParams)(nil), "AgentsSetupParams", (*AgentsSetupResult)(nil), "AgentsSetupResult",
 		(*AgentsFileChange)(nil), "AgentsFileChange", (*AgentsSkillParams)(nil), "AgentsSkillParams", (*AgentsSkillResult)(nil), "AgentsSkillResult")
 	register(sWorker, (*WorkerLaunch)(nil), "WorkerLaunch", (*MemorySpec)(nil), "MemorySpec",

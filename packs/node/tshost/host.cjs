@@ -33,7 +33,7 @@ const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { createRequire } = require('node:module');
 
-const { facts, fileKey, throwSite, CODE_FILE } = require('./facts.cjs');
+const { facts, fileKey, throwSite, resolvedAll, optionsKey, CODE_FILE } = require('./facts.cjs');
 const native = require('./native.cjs');
 const vue = require('./vue.cjs');
 const { moveEdits } = require('./move.cjs');
@@ -511,6 +511,11 @@ function program(c, cwd, configPath, vt, inferred, want, overlay) {
   // Nothing changed: the last program stays, with its checker and what it has checked (a pass
   // after the build's check reads the types the check resolved, not a second checker's).
   if (old && same(old, next, configFileDiags)) return { parsed, proj, builder: proj.builder, warm, kept: true, built: true, configDiags };
+  // The first program of the project is where the shapes noted until the first pass start from:
+  // that pass may take the facts jkd holds of it (facts.cjs, seed) rather than read every file.
+  // Kept of it until then: its identity, its source files (those changed since are the only ones
+  // no later program shares) and where each file's imports resolve.
+  if (!old && !proj.facts) proj.first = firstOf(c, proj, next, cwd);
   const shapes = old ? noteShapes(ts, proj, old, next, host) : undefined;
   const builder = ts.createSemanticDiagnosticsBuilderProgram(next, host, proj.builder, configFileDiags);
   proj.builder = builder;
@@ -721,6 +726,88 @@ function same(old, next, configFileDiags) {
     JSON.stringify(old.getProjectReferences() || []) === JSON.stringify(next.getProjectReferences() || []);
 }
 
+// firstOf is what the first pass needs of a project's first program (facts.cjs, seed), or
+// undefined when it has no identity (basisOf).
+// A failure here costs the first pass its seed, never the check or pass that made the program.
+function firstOf(c, proj, program, cwd) {
+  try {
+    const basis = basisOf(c, proj, program, cwd);
+    if (basis === undefined) return undefined;
+    return { basis, files: new Set(program.getSourceFiles()), options: optionsKey(program.getCompilerOptions()), resolved: resolvedAll(program) };
+  } catch (err) {
+    log(`the first program's basis: ${err && err.stack ? err.stack : err}`);
+    return undefined;
+  }
+}
+
+// basisOf is the identity of what the facts of program's files are read from (protocol
+// FactBasis): every input a file's facts depend on, so that two programs of equal bases give
+// every file the same facts, byte for byte (facts.cjs writes them canonically). It covers this
+// host's own code (the extractor), the compiler (its package and version), the options, roots and
+// references, every source file the program read (default library and installed declarations
+// included) by its path and content hash, and the installed trees' records in the member's
+// directory and above it (a dependency's id names its package and version, read from its
+// package.json, which the program does not hold); a pass adds the workspace root, from which ids
+// name files (rooted). undefined when a file has no content hash (one the host did not read
+// itself) or the program was made through the Vue tooling (its generated files and maps are the
+// tooling's): no basis is named.
+function basisOf(c, proj, program, cwd) {
+  if (proj.vue) return undefined;
+  const files = [];
+  for (const sf of program.getSourceFiles()) {
+    if (typeof sf.version !== 'string') return undefined;
+    files.push(sf.resolvedPath + '\0' + sf.version);
+  }
+  files.sort();
+  const h = crypto.createHash('sha256');
+  h.update([hostCode(), c.root, c.version, optionsText(program.getCompilerOptions()),
+    JSON.stringify(program.getRootFileNames()), JSON.stringify(program.getProjectReferences() || []), around(cwd)].join('\0'));
+  h.update('\0' + files.join('\n'));
+  return h.digest('hex').slice(0, 32);
+}
+
+// INSTALLED are the records each package manager keeps of the tree it installed.
+const INSTALLED = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.yarn-state.yml',
+  'node_modules/.yarn-integrity', 'bun.lock', 'bun.lockb', 'package.json'];
+
+// rooted is a basis (basisOf) of a pass under the workspace root.
+function rooted(basis, root) {
+  return basis === undefined ? undefined : crypto.createHash('sha256').update(basis + '\0' + path.resolve(root)).digest('hex').slice(0, 32);
+}
+
+// around is the content hash of the installed trees' records in cwd and every directory above
+// it, where a dependency of the member resolves from.
+function around(cwd) {
+  const h = crypto.createHash('sha256');
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    for (const f of INSTALLED) {
+      let b;
+      try {
+        b = fs.readFileSync(path.join(dir, f));
+      } catch {
+        continue;
+      }
+      h.update(`${dir}/${f}\0${b.length}\0`).update(b);
+    }
+    if (path.dirname(dir) === dir) break;
+  }
+  return h.digest('hex');
+}
+
+let hostCodeHash;
+
+// hostCode is the hash of this host's own files: another extractor is another basis.
+function hostCode() {
+  if (hostCodeHash === undefined) {
+    const h = crypto.createHash('sha256');
+    for (const f of fs.readdirSync(__dirname).filter((n) => n.endsWith('.cjs')).sort()) {
+      h.update(f + '\0').update(fs.readFileSync(path.join(__dirname, f))).update('\0');
+    }
+    hostCodeHash = h.digest('hex');
+  }
+  return hostCodeHash;
+}
+
 // optionsText is compiler options as text, less the parsed configuration file they carry (a new
 // object on every parse; its text is what the options already say).
 function optionsText(o) {
@@ -855,10 +942,16 @@ async function answerExtract(id, p) {
     return;
   }
   const answered = (res.fragments || []).length + (res.same || []).length;
-  const programs = res.programs && res.programs.length > 1 ? ` (${res.programs.join(', ')})` : '';
-  log(`extract ${p.member}: ${answered} of ${(p.files || []).length} files (${res.reused || 0} reused, ${(res.same || []).length} by digest), ${res.kept ? 'the last program' : 'a new program'}${programs}, ${Date.now() - began} ms`);
+  const programs = res.programs && res.programs.length > 0 ? ` (${res.programs.join(', ')})` : '';
+  const seeded = res.seeded ? `, ${res.seeded} held as before` : '';
+  const factsMs = res.factsMs !== undefined ? ` (facts ${res.factsMs} ms, affected ${res.affectedMs} ms)` : '';
+  log(`extract ${p.member}: ${answered} of ${(p.files || []).length} files (${res.reused || 0} reused${seeded}, ${(res.same || []).length} by digest), ${res.kept ? 'the last program' : 'a new program'}${programs}, ${Date.now() - began} ms${factsMs}`);
   if (res.same && res.same.length === 0) delete res.same;
+  if (res.bases && res.bases.length === 0) delete res.bases;
   delete res.reused;
+  delete res.seeded;
+  delete res.factsMs;
+  delete res.affectedMs;
   delete res.kept;
   delete res.programs;
   delete res.answered;
@@ -915,7 +1008,8 @@ async function extract(id, p) {
   let vt = components(p) ? vue.tooling(cwd) : { missing: 'none asked' };
   // open is the project at cfg's program, through the project's Vue tooling when it is asked for
   // components and has it.
-  const open = (cfg, want) => {
+  const open = (cfg, want) => timed(() => openOf(cfg, want));
+  const openOf = (cfg, want) => {
     if (!vt.missing) {
       try {
         return program(c, cwd, cfg, vt, undefined, want);
@@ -929,7 +1023,7 @@ async function extract(id, p) {
     return program(c, cwd, cfg, undefined, undefined, want);
   };
   const left = new Set((p.files || []).filter((f) => CODE_FILE.test(f)));
-  const out = { fragments: [], same: [], diagnostics: [], reused: 0, read: [], kept: true, programs: [] };
+  const out = { fragments: [], same: [], diagnostics: [], reused: 0, seeded: 0, read: [], kept: true, programs: [], bases: [], factsMs: 0, affectedMs: 0 };
   const held = new Set(); // the files of the programs read (fileKey): none is a loose file
   // take reads the facts of the files left that got's program holds; false when cancelled.
   const take = (got, what) => {
@@ -938,11 +1032,27 @@ async function extract(id, p) {
     // The builder reads what changed before a file's errors are asked: a file whose shape changed
     // drops the errors it kept for the files importing it, which the pass then asks afresh. Each
     // affected file is passed over here (its errors are computed when asked, by this pass or the
-    // next check), so a pass with no check before it reads no errors an edit made stale.
-    while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
+    // next check), so a pass with no check before it reads no errors an edit made stale. A
+    // builder that keeps no file's errors (a host's first program, with no check yet) has none to
+    // go stale: on typeorm passing over its 3,587 files took 0.5 s, left to the next check.
+    const t0 = Date.now();
+    const errs = builder.state && builder.state.semanticDiagnosticsPerFile;
+    if (!(errs instanceof Map) || errs.size > 0) while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
+    out.affectedMs += Date.now() - t0;
     const maps = proj.vue ? new vue.Maps(c.ts, proj.vue.language) : undefined;
-    const res = facts(c.ts, c.version, builder, parsed.options, 0, Object.assign({}, p, { files: [...left] }), () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder), maps);
+    // The first pass of a host that has just started may take what jkd holds of the project's
+    // first program (facts.cjs, seed).
+    const first = proj.first && Object.assign({}, proj.first, { basis: rooted(proj.first.basis, p.root) });
+    proj.first = undefined;
+    const now = first && first.files.size === builder.getProgram().getSourceFiles().length && builder.getProgram().getSourceFiles().every((sf) => first.files.has(sf))
+      ? first.basis : rooted(basisOf(c, proj, builder.getProgram(), cwd), p.root);
+    const began = Date.now();
+    const res = facts(c.ts, c.version, builder, parsed.options, 0, Object.assign({}, p, { files: [...left] }), () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder), maps,
+      { id: now, first });
+    out.factsMs += Date.now() - began;
     if (!res) return false;
+    if (res.basis && res.basis.files.length > 0) out.bases.push(res.basis);
+    out.seeded += res.seeded;
     for (const f of res.answered) left.delete(f);
     for (const sf of builder.getProgram().getSourceFiles()) held.add(fileKey(sf));
     out.fragments.push(...res.fragments);
@@ -951,7 +1061,7 @@ async function extract(id, p) {
     out.read.push(...res.read);
     out.reused += res.reused;
     out.kept = out.kept && kept;
-    out.programs.push(`${what} ${res.answered.length}`);
+    out.programs.push(`${what} ${res.answered.length} in ${got.ms} ms`);
     return true;
   };
   const root = configPath ? open(configPath) : null;
@@ -1000,11 +1110,19 @@ async function extract(id, p) {
     loose.get(cfg).push(abs);
   }
   for (const [cfg, roots] of loose) {
-    const got = program(c, cwd, cfg, undefined, { roots: roots.sort() });
+    const got = timed(() => program(c, cwd, cfg, undefined, { roots: roots.sort() }));
     if (!got.parsed) continue; // its project's configuration could not be read: said above
     if (!take(got, `inferred ${cfg ? rel(p.root, cfg) : p.member}`)) return null;
   }
   return withComponents(out, p, vt.missing, root && root.proj.vue && root.proj.vue.tooling.version);
+}
+
+// timed is f's answer, a program (host.cjs, program), with the milliseconds it took to make (ms).
+function timed(f) {
+  const began = Date.now();
+  const got = f();
+  got.ms = Date.now() - began;
+  return got;
 }
 
 // nearestConfig is the tsconfig.json, else jsconfig.json, nearest above file, no higher than the

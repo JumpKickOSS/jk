@@ -58,6 +58,11 @@
           },
           "description": "The digests (SHA-256 of the bytes, hex) of the fragments of the member's last answer from this pack that jkd holds, each still current for every file it covers: the pack may answer such a fragment, when its own is the same bytes, by its digest (the result's same) rather than the bytes. A pack may ignore it."
         },
+        "heldBases": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/HeldBasis"},
+          "description": "The fragments of held whose files the pack's answers said what they were read from (the result's bases), by that basis: the pack may answer one by its digest without reading the file again where it can show that the file's facts are the same now as under the basis. jkd leaves out a file it holds problems for (a diagnostic located in it). A pack may ignore it."
+        },
         "tables": {
           "type": "object",
           "description": "The member's jk.toml subtrees for this pack, as member/read's: the pack reads the files the way the member's builds do (build tags, flags)."
@@ -112,12 +117,37 @@
           },
           "description": "Digests of the call's held: fragments of this answer that are, byte for byte, ones jkd holds, not sent again."
         },
+        "bases": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/FactBasis"},
+          "description": "What the facts of the files this answer covers (by fragment or by digest) were read from, where the pack can name it: an identity the pack makes of everything those facts depend on, so that equal identities mean equal facts. jkd hands each file's back with its fragment (heldBases). A pack may leave it out."
+        },
         "edits": {
           "type": "array",
           "items": {"$ref": "#/$defs/SpanEdit"},
           "description": "The answer to a call with moves: every edit the moves need."
         },
         "proof": {"$ref": "#/$defs/Proof"}
+      },
+      "additionalProperties": false
+    },
+    "FactBasis": {
+      "description": "What the facts of some files of an answer were read from.",
+      "type": "object",
+      "required": ["id", "files"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "description": "The pack's identity of the basis: opaque to jkd, equal only for equal inputs."},
+        "files": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "The answer's files read under it (workspace-relative, slash-separated)."}
+      },
+      "additionalProperties": false
+    },
+    "HeldBasis": {
+      "description": "Fragments jkd holds that an answer read under one basis.",
+      "type": "object",
+      "required": ["id", "files"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "description": "The basis's identity, as the pack named it."},
+        "files": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "description": "Each file held under it: its path to the digest of the fragment holding its facts (one of held)."}
       },
       "additionalProperties": false
     },

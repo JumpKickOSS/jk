@@ -1505,6 +1505,12 @@ type ExtractParams struct {
 	// may answer such a fragment, when its own is the same bytes, by its digest (ExtractResult's
 	// Same) rather than the bytes. A pack may ignore it.
 	Held []string `json:"held,omitempty"`
+	// HeldBases are the fragments of Held whose files the pack's answers said what they were read
+	// from (ExtractResult.Bases), by that basis: the pack may answer one by its digest without
+	// reading the file again where it can show that the file's facts are the same now as under the
+	// basis (nothing they depend on changed since). jkd leaves out a file it holds problems for (a
+	// diagnostic located in it), whose problems an answer by digest would drop. A pack may ignore it.
+	HeldBases []HeldBasis `json:"heldBases,omitempty"`
 	// Tables and RootTables are the member's and the workspace root's manifest tables for this
 	// pack, as member/read's: the pack reads the files the way the member's builds do (build
 	// tags, flags), whether or not a plan read the member first.
@@ -1521,6 +1527,23 @@ type ExtractParams struct {
 	// before; Files are the paths the change edited and moved. Only a pack whose rules say it
 	// proves (RefactorRules.Proves) is asked.
 	Prove *Change `json:"prove,omitempty"`
+}
+
+// FactBasis is what the facts of some files of an answer were read from (ExtractResult.Bases).
+type FactBasis struct {
+	// ID is the pack's identity of the basis: opaque to jkd, equal only for equal inputs.
+	ID string `json:"id"`
+	// Files are the answer's files read under it (workspace-relative, slash-separated).
+	Files []string `json:"files"`
+}
+
+// HeldBasis is fragments jkd holds that an answer read under one basis (ExtractParams.HeldBases).
+type HeldBasis struct {
+	// ID is the basis's identity, as the pack named it (FactBasis.ID).
+	ID string `json:"id"`
+	// Files are the files held under it: each file's path to the digest of the fragment holding
+	// its facts (SHA-256 of the bytes, hex; one of Held).
+	Files map[string]string `json:"files"`
 }
 
 // Change is what a refactoring wrote: its edits (by the path each file had before any move) and
@@ -1579,6 +1602,12 @@ type ExtractResult struct {
 	// Same are digests of the call's Held: fragments of this answer that are, byte for byte, ones
 	// jkd holds, not sent again.
 	Same []string `json:"same,omitempty"`
+	// Bases say what the facts of the files this answer covers (by fragment or by digest) were read
+	// from, where the pack can name it: an identity the pack makes of everything those facts
+	// depend on (every file its compiler read, with its content, its settings, the compiler and the
+	// pack's own extractor), so that equal identities mean equal facts. jkd hands each file's back
+	// with its fragment (ExtractParams.HeldBases). A pack may leave it out.
+	Bases []FactBasis `json:"bases,omitempty"`
 	// Edits answer a call with Moves: every edit the moves need, none for a file that needs none.
 	Edits []SpanEdit `json:"edits,omitempty"`
 	// Proof answers a call with Prove.

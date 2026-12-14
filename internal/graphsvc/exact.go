@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -36,11 +37,13 @@ type exactJob struct {
 	// what the builds compiled (ExtractParams.Background).
 	bg bool
 	// held is, per pack, the digests of its last answer's fragments still current for every
-	// file each covers (ExtractParams.Held): the pack may answer those by digest. heldFrom is
-	// that last answer's digests with the files each covers, as the job was taken: an answer
+	// file each covers (ExtractParams.Held): the pack may answer those by digest; heldBases those
+	// of them the answer named a basis for (ExtractParams.HeldBases). heldFrom is that last
+	// answer's digests with the files each covers, as the job was taken (lastAnswer): an answer
 	// by digest is read against it, whatever replaced the member's since (an environment change).
-	held     map[string][]string
-	heldFrom map[string]map[[32]byte][]string
+	held      map[string][]string
+	heldBases map[string][]protocol.HeldBasis
+	heldFrom  map[string]map[[32]byte][]string
 }
 
 // packResult is one pack's answer to an exact job.
@@ -60,6 +63,8 @@ type packResult struct {
 	// that is no longer current for them: they changed during the pass and are pending again, so
 	// their facts stay as they are.
 	stale map[string]bool
+	// bases are, by file, the basis the answer said its facts were read from (ExtractResult.Bases).
+	bases map[string]string
 }
 
 // decodeNew decodes r's fragments except those byte-identical to a fragment of the member's last
@@ -69,7 +74,7 @@ type packResult struct {
 //
 // The fragments the pack answered by digest (r.Same, of the call's Held) are the same bytes as
 // ones of held, the answer the call named them from.
-func (st *wsState) decodeNew(dir, pack string, r protocol.ExtractResult, held map[[32]byte][]string, pr *packResult) error {
+func (st *wsState) decodeNew(pack string, r protocol.ExtractResult, held map[[32]byte][]string, pr *packResult) error {
 	sums := make([][32]byte, len(r.Fragments), len(r.Fragments)+len(r.Same))
 	for i, raw := range r.Fragments {
 		sums[i] = sha256.Sum256(raw)
@@ -83,13 +88,28 @@ func (st *wsState) decodeNew(dir, pack string, r protocol.ExtractResult, held ma
 		}
 		sums = append(sums, d)
 	}
-	return st.takeNew(dir, pack, sums, len(r.Fragments), held, pr, func(i int) (*graph.Fragment, error) { return graphwire.Decode(r.Fragments[i]) })
+	if err := st.takeNew(pack, sums, len(r.Fragments), held, pr, func(i int) (*graph.Fragment, error) { return graphwire.Decode(r.Fragments[i]) }); err != nil {
+		return err
+	}
+	for _, b := range r.Bases {
+		if b.ID == "" {
+			continue
+		}
+		if pr.bases == nil {
+			pr.bases = map[string]string{}
+		}
+		for _, p := range b.Files {
+			pr.bases[p] = b.ID
+		}
+	}
+	return nil
 }
 
 // takeTyped is decodeNew for fragments a pack in this process handed over typed: each is
 // identified by the digest of its binary form (fragments are canonical), so an unchanged one is
-// recognised without relinking it. Caller does not hold st.mu.
-func (st *wsState) takeTyped(dir, pack string, frags []*graph.Fragment, pr *packResult) error {
+// recognised without relinking it; last is the member's last answer (lastAnswer). Caller does not
+// hold st.mu.
+func (st *wsState) takeTyped(pack string, frags []*graph.Fragment, last map[[32]byte][]string, pr *packResult) error {
 	sums := make([][32]byte, len(frags))
 	for i, f := range frags {
 		b, err := f.MarshalBinary()
@@ -98,14 +118,15 @@ func (st *wsState) takeTyped(dir, pack string, frags []*graph.Fragment, pr *pack
 		}
 		sums[i] = sha256.Sum256(b)
 	}
-	return st.takeNew(dir, pack, sums, len(sums), nil, pr, func(i int) (*graph.Fragment, error) { return frags[i], nil })
+	return st.takeNew(pack, sums, len(sums), last, pr, func(i int) (*graph.Fragment, error) { return frags[i], nil })
 }
 
 // takeNew keeps in pr the fragments (got by index) whose digest is not one of the member's last
-// answer from pack still current for every file it covers; the others' files are marked kept.
-// The digests from index sent on came without their bytes (answered by digest): each must be one
-// of held, and one no longer current marks its files stale.
-func (st *wsState) takeNew(dir, pack string, sums [][32]byte, sent int, held map[[32]byte][]string, pr *packResult, get func(i int) (*graph.Fragment, error)) error {
+// answer from pack (held, as the job was taken: lastAnswer) still current for every file it
+// covers; the others' files are marked kept. The digests from index sent on came without their
+// bytes (answered by digest): each must be one of held, and one no longer current marks its files
+// stale.
+func (st *wsState) takeNew(pack string, sums [][32]byte, sent int, held map[[32]byte][]string, pr *packResult, get func(i int) (*graph.Fragment, error)) error {
 	for _, h := range sums[sent:] {
 		if _, ok := held[h]; !ok {
 			return fmt.Errorf("same %x: not a digest the call held", h)
@@ -115,13 +136,8 @@ func (st *wsState) takeNew(dir, pack string, sums [][32]byte, sent int, held map
 	covers := make([][]string, len(sums))
 	reuse := make([]bool, len(sums))
 	st.mu.Lock()
-	prev := st.rawSeen[dir+"\x00"+pack]
 	for i, h := range sums {
-		from := prev
-		if i >= sent {
-			from = held
-		}
-		if paths, ok := from[h]; ok {
+		if paths, ok := held[h]; ok {
 			covers[i], reuse[i] = paths, st.currentFacts(paths, pack)
 		}
 	}
@@ -268,7 +284,7 @@ func (st *wsState) exactLoop(ctx context.Context) {
 				pr := packResult{pack: pack}
 				if len(j.files) > 0 && turnErr == nil {
 					params := protocol.ExtractParams{Tier: "exact", Member: j.dir, Files: j.files, Env: j.env[pack], Quick: j.quick[pack], Background: j.bg,
-						Held: j.held[pack]}
+						Held: j.held[pack], HeldBases: j.heldBases[pack]}
 					t0 := time.Now()
 					typed := false
 					if w.ExtractFragments != nil {
@@ -277,7 +293,7 @@ func (st *wsState) exactLoop(ctx context.Context) {
 						t1 := time.Now()
 						if typed && pr.err == nil {
 							pr.diags, pr.partial = r.Diagnostics, r.Partial
-							pr.err = st.takeTyped(j.dir, pack, r.Fragments, &pr)
+							pr.err = st.takeTyped(pack, r.Fragments, j.heldFrom[pack], &pr)
 						}
 						if typed {
 							inPack, decoding = inPack+t1.Sub(t0), decoding+time.Since(t1)
@@ -289,7 +305,7 @@ func (st *wsState) exactLoop(ctx context.Context) {
 						t1 := time.Now()
 						if pr.err == nil {
 							pr.diags, pr.partial = r.Diagnostics, r.Partial
-							pr.err = st.decodeNew(j.dir, pack, r, j.heldFrom[pack], &pr)
+							pr.err = st.decodeNew(pack, r, j.heldFrom[pack], &pr)
 						}
 						inPack, decoding = inPack+t1.Sub(t0), decoding+time.Since(t1)
 					}
@@ -344,11 +360,12 @@ func (st *wsState) takePending() []exactJob {
 		files := byMember[d]
 		slices.Sort(files)
 		j := exactJob{dir: d, builds: builds, packs: slices.Clone(m.Packs), files: files, env: map[string]map[string]string{}, key: map[string]string{},
-			quick: map[string]bool{}, bg: st.loopBg, held: map[string][]string{}, heldFrom: map[string]map[[32]byte][]string{}}
+			quick: map[string]bool{}, bg: st.loopBg, held: map[string][]string{}, heldBases: map[string][]protocol.HeldBasis{}, heldFrom: map[string]map[[32]byte][]string{}}
 		for _, pack := range j.packs {
 			j.env[pack], j.key[pack] = st.passEnv(pack)
 			j.quick[pack] = st.passes[d] == 0 && !st.hasExact(st.ws, d, pack)
-			j.held[pack], j.heldFrom[pack] = st.heldDigests(d, pack), st.rawSeen[d+"\x00"+pack]
+			j.heldFrom[pack] = st.lastAnswer(files, pack)
+			j.held[pack], j.heldBases[pack] = st.heldOf(j.heldFrom[pack], pack)
 		}
 		jobs = append(jobs, j)
 		m.Pending = false
@@ -358,18 +375,52 @@ func (st *wsState) takePending() []exactJob {
 	return jobs
 }
 
-// heldDigests are the digests (hex, sorted) of the member's last answer from pack whose files all still
-// hold that answer's facts for their current content: what a pass may answer by digest. Caller
-// holds st.mu.
-func (st *wsState) heldDigests(dir, pack string) []string {
+// lastAnswer is the member's last answer from pack, as far as its facts are laid in: the digest
+// of each fragment its files name (fragRef.Raw) with the files that name it. files are the
+// member's. Caller holds st.mu.
+func (st *wsState) lastAnswer(files []string, pack string) map[[32]byte][]string {
+	out := map[[32]byte][]string{}
+	for _, p := range files {
+		rec := st.files[p]
+		if rec == nil {
+			continue
+		}
+		if k := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }); k >= 0 && rec.Exact[k].Raw != (rawDigest{}) {
+			out[rec.Exact[k].Raw] = append(out[rec.Exact[k].Raw], p)
+		}
+	}
+	return out
+}
+
+// heldOf are the digests (hex, sorted) of the fragments of last whose files all still hold its
+// facts for their current content (what a pass may answer by digest), and of those, the ones whose
+// files the answer named a basis for, by basis. Caller holds st.mu.
+func (st *wsState) heldOf(last map[[32]byte][]string, pack string) ([]string, []protocol.HeldBasis) {
 	var out []string
-	for h, paths := range st.rawSeen[dir+"\x00"+pack] {
-		if st.currentFacts(paths, pack) {
-			out = append(out, hex.EncodeToString(h[:]))
+	byBasis := map[string]map[string]string{}
+	for h, paths := range last {
+		if !st.currentFacts(paths, pack) {
+			continue
+		}
+		d := hex.EncodeToString(h[:])
+		out = append(out, d)
+		for _, p := range paths {
+			rec := st.files[p]
+			k := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack })
+			if b := rec.Exact[k].Basis; b != "" {
+				if byBasis[b] == nil {
+					byBasis[b] = map[string]string{}
+				}
+				byBasis[b][p] = d
+			}
 		}
 	}
 	slices.Sort(out)
-	return out
+	var bases []protocol.HeldBasis
+	for _, b := range slices.Sorted(maps.Keys(byBasis)) {
+		bases = append(bases, protocol.HeldBasis{ID: b, Files: byBasis[b]})
+	}
+	return out, bases
 }
 
 // currentFacts reports whether every file of paths holds pack's exact facts for its current content.
@@ -477,7 +528,20 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 		}
 		st.noteUnasked(j.dir, pr.pack, parts)
-		st.rawSeen[j.dir+"\x00"+pr.pack] = pr.seen
+		// What each file's facts are named by in the next pass's call: the fragment holding them
+		// (Held) and the basis they were read under (HeldBases), none for a file with a problem.
+		rawOf := map[string]rawDigest{}
+		for h, paths := range pr.seen {
+			for _, p := range paths {
+				rawOf[p] = h
+			}
+		}
+		mark := func(ref *fragRef, p string) {
+			ref.Raw, ref.Basis = rawOf[p], ""
+			if !problem[p] {
+				ref.Basis = pr.bases[p]
+			}
+		}
 		// The parts to lay in, chosen in order; their binary forms are stored on every core
 		// (3,294 of them took 0.4 s one at a time); then linked in order.
 		type put struct {
@@ -497,6 +561,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 			idx := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pr.pack })
 			if pr.kept[p] && parts[p] == nil && idx >= 0 && rec.Exact[idx].Digest == rec.Digest {
+				mark(&rec.Exact[idx], p)
 				continue // the same fragment as last time, still current
 			}
 			if pr.stale[p] && parts[p] == nil {
@@ -536,6 +601,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				continue
 			}
 			if idx >= 0 && rec.Exact[idx].Blob == blob && rec.Exact[idx].Digest == rec.Digest {
+				mark(&rec.Exact[idx], p)
 				continue // the same facts (fragments encode canonically): nothing to relink
 			}
 			st.units[unit] = blob
@@ -546,6 +612,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 			ref := fragRef{Unit: unit, Pack: pr.pack, Digest: rec.Digest, Blob: blob,
 				NoFacts: len(part.Decls)+len(part.Refs)+len(part.Mentions)+len(part.Anchors) == 0}
+			mark(&ref, p)
 			if ref.NoFacts != (idx >= 0 && rec.Exact[idx].NoFacts) {
 				st.noBuildFiles, st.leftDirs = nil, nil
 			}

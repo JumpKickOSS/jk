@@ -9,6 +9,9 @@ func raw(s string) json.RawMessage { return json.RawMessage(s) }
 // exFragment is the compiler's view of one file (graphwire's test holds the typed form).
 var exFragment = raw(`{"unit":"app","tier":"exact","extractor":"javac","version":"25","files":[{"path":"src/main/java/app/Main.java","digest":"sha256:9f2c","kind":"code"}],"symbols":["java maven app 1.0 app/Main#","java maven app 1.0 app/Main#run().","java maven lib 2.1 lib/Shop#total(+1)."],"decls":[{"sym":0,"kind":"type","sub":"class","name":"Main","vis":"public","span":[3,14,18],"extent":[3,1,20,2]},{"sym":1,"kind":"method","name":"run","vis":"public","span":[12,15,18],"parent":0,"sig":"public void run()","tags":["Override"]}],"refs":[{"from":1,"to":2,"rel":"call","span":[13,9,14]}],"mentions":[{"from":0,"kind":"qualified","text":"app.Base","rel":"inherits","span":[3,27,31]}],"anchors":[{"from":1,"kind":"env","name":"APP_HOME","rel":"uses","grade":"declared","span":[14,30,40]}]}`)
 
+// exHeld is a fragment's digest jkd holds (ExtractParams.Held).
+const exHeld = "3b5d2a6e1f0c9b8a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"
+
 var (
 	exPlatform = Platform{OS: "linux", Arch: "amd64", Variant: "v3", Libc: "glibc"}
 	exLocation = Location{File: "src/main/java/app/Main.java", Line: 12, Col: 5, EndLine: 12, EndCol: 17}
@@ -213,6 +216,9 @@ var exampleParams = map[string][]any{
 	"test/collect":  {&CollectParams{Root: "/work", Action: "app:go:test", Member: "app", Format: "go-test-json", Reports: []string{"/work/out/app/test.json"}}},
 	"graph/extract": {&ExtractParams{Root: "/work", Token: "g1", Tier: "exact", Member: "app", Files: []string{"src/main/java/app/Main.java"}}},
 	"worker/extract": {&WorkerExtractParams{Exec: "e4", Cwd: "/work/web", ExtractParams: ExtractParams{Root: "/work", Tier: "exact", Member: "web", Files: []string{"web/src/main.ts"}}},
+		&WorkerExtractParams{Exec: "e7", Cwd: "/work/web", ExtractParams: ExtractParams{Root: "/work", Tier: "exact", Member: "web", Files: []string{"web/src/main.ts", "web/src/util.ts"},
+			Held:      []string{exHeld},
+			HeldBases: []HeldBasis{{ID: "5d1c0e7a9b3f4e21", Files: map[string]string{"web/src/util.ts": exHeld}}}}},
 		&WorkerExtractParams{Exec: "e5", Cwd: "/work/web", ExtractParams: ExtractParams{Root: "/work", Tier: "exact", Member: "web", Files: []string{"web/src/util.ts"},
 			Moves: []PathMove{{From: "web/src/util.ts", To: "web/src/lib/util.ts"}}}},
 		&WorkerExtractParams{Exec: "e6", Cwd: "/work/web", ExtractParams: ExtractParams{Root: "/work", Tier: "exact", Member: "web", Files: []string{"web/src/util.ts", "web/src/main.ts"},
@@ -435,8 +441,10 @@ var exampleResults = map[string][]any{
 	"graph/extract": {&ExtractResult{Fragments: []json.RawMessage{exFragment}, Diagnostics: []Diagnostic{exDiag}},
 		&ExtractResult{Edits: []SpanEdit{{Path: "web/src/main.ts", Line: 1, Col: 22, EndLine: 1, EndCol: 30, Old: "./util", New: "./lib/util"}}},
 		&ExtractResult{Proof: &Proof{Verdict: ProofProven, Said: "the project type-checks: 2 files checked again, no new error"}}},
-	"worker/extract": {&ExtractResult{Fragments: []json.RawMessage{exFragment}, Partial: true}},
-	"pack/shutdown":  {&PackShutdownResult{}},
+	"worker/extract": {&ExtractResult{Fragments: []json.RawMessage{exFragment}, Partial: true},
+		&ExtractResult{Fragments: []json.RawMessage{exFragment}, Same: []string{exHeld},
+			Bases: []FactBasis{{ID: "8a0f2c6d1e9b7a35", Files: []string{"web/src/main.ts", "web/src/util.ts"}}}}},
+	"pack/shutdown": {&PackShutdownResult{}},
 
 	"worker/hello": {&WorkerHelloResult{Contract: ContractVersion, PID: 777, Runtime: "temurin-25.0.4", Concurrency: 4}},
 	"worker/execute": {&ExecuteResult{Exec: "e1", Status: "succeeded", ExitCode: ptr(0),

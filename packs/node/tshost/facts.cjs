@@ -54,7 +54,14 @@ const JS_FILE = /\.[cm]?jsx?$/;
 // JavaScript API): before, the declaration signature of each file that changed since the last
 // pass as the program before the change saw it (the host notes it while that program is at hand),
 // and now(sf), the signature of sf in this program; undefined on the native compiler.
-function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts, maps) {
+//
+// basis (protocol FactBasis), when the host can name one: id, this program's identity (host.cjs,
+// basisOf), which the answer names for every file it answers (out.basis); and first, the first
+// program the host made of the project, when no pass has read it yet (a host that has just
+// started), from which dts's notes start. A cache that holds nothing yet is then seeded with the
+// fragments jkd holds under first's identity (req.heldBases), each its file's facts in that
+// program; from there the cache reads again what any pass after a change would (seed).
+function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts, maps, basis) {
   const program = builder.getProgram();
   const root = path.resolve(req.root);
   const checker = program.getTypeChecker();
@@ -70,7 +77,10 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     else out.fragments.push(e.text);
     out.answered.push(rel);
   };
-  const entries = cacheFor(ts, program, checker, cache, version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options), now, dts);
+  const k = version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options);
+  const first = basis && basis.first;
+  out.seeded = first ? seed(cache, k, first, req, held, root, options) : 0;
+  const entries = cacheFor(ts, program, checker, cache, k, now, dts, first);
   const ids = new Ids(ts, checker, root, version, program);
   for (const rel of req.files) {
     if (cancelled()) return null;
@@ -89,7 +99,8 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     if (stripBom(bytes.toString('utf8')) !== (vm ? vm.src : sf.text)) continue; // changed since the program read it
     if (vm) out.read.push(rel);
     const kept = entries.get(key(abs));
-    if (kept && kept.sf === sf) {
+    // A seeded entry has no text: answered only by the digest jkd holds.
+    if (kept && kept.sf === sf && (kept.text !== undefined || held.has(kept.sum))) {
       answer(kept, rel);
       out.diagnostics.push(...kept.diags);
       out.reused++;
@@ -126,6 +137,76 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     out.diagnostics.push(...diags);
     entries.set(key(abs), e);
   }
+  // A seeded entry's imports are as this program resolves them, as a read entry's are.
+  const unread = [...entries.values()].filter((e) => e.imports === undefined && now.has(e.sf));
+  const theirs = importsOfAll(checker, unread.map((e) => e.sf.imports || []));
+  unread.forEach((e, i) => {
+    e.imports = theirs[i];
+  });
+  if (basis && basis.id) out.basis = { id: basis.id, files: out.answered.slice() };
+  return out;
+}
+
+// seed fills cache, when it holds nothing yet, with the fragments jkd holds of files under the
+// identity of the project's first program (first.basis; req.heldBases): equal identities mean
+// equal inputs, so each such fragment is its file's facts in first. It answers how many it took.
+// cacheFor then weighs every change from first to this program as it weighs one between two
+// passes: the edited files and what their change of shape reaches are read again, everything
+// once a script, a global or an augmentation changed or the options did. The fragments' errors
+// are none: jkd holds a file with problems under no basis.
+function seed(cache, k, first, req, held, root, options) {
+  if (!cache || cache.seen) return 0;
+  const group = (req.heldBases || []).find((b) => b.id === first.basis);
+  if (!group || first.options !== optionsKey(options)) return 0;
+  const byKey = new Map();
+  for (const sf of first.files) byKey.set(fileKey(sf), sf);
+  cache.key = k;
+  cache.entries = new Map();
+  cache.seen = first.files;
+  for (const [rel, sum] of Object.entries(group.files || {})) {
+    if (!held.has(sum)) continue;
+    const sf = byKey.get(key(path.join(root, ...rel.split('/'))));
+    if (!sf) continue;
+    cache.entries.set(fileKey(sf), { sf, sum, diags: [], imports: undefined, resolved: first.resolved.get(fileKey(sf)) });
+  }
+  return cache.entries.size;
+}
+
+// optionsKey is compiler options as text, less the parsed configuration file they carry (as the
+// host's basis has them).
+function optionsKey(o) {
+  return JSON.stringify(Object.keys(o).filter((k) => k !== 'configFile').sort().map((k) => [k, o[k]]));
+}
+
+// resolvedOf is where each of sf's module specifiers resolves in program (a file name; null for
+// none), in the order the file holds them; undefined when the compiler does not say. An import the
+// compiler made (tslib's) is left out.
+function resolvedOf(program, sf) {
+  const out = [];
+  for (const lit of sf.imports || []) {
+    if (lit.pos < 0 || lit.end < 0) continue;
+    let r;
+    if (typeof program.getResolvedModuleFromModuleSpecifier === 'function') {
+      r = program.getResolvedModuleFromModuleSpecifier(lit, sf);
+    } else if (typeof program.getResolvedModule === 'function') {
+      r = program.getResolvedModule(sf, lit.text, program.getModeForUsageLocation(sf, lit));
+    } else {
+      return undefined;
+    }
+    out.push(r && r.resolvedModule && r.resolvedModule.resolvedFileName ? r.resolvedModule.resolvedFileName : null);
+  }
+  return out;
+}
+
+// resolvedAll is resolvedOf for every source file of program, by file key, joined as text; a
+// file the compiler does not say for is left out.
+function resolvedAll(program) {
+  const out = new Map();
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile) continue;
+    const r = resolvedOf(program, sf);
+    if (r) out.set(fileKey(sf), r.join('\n'));
+  }
   return out;
 }
 
@@ -146,7 +227,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
 //
 // Only the program's source files count: the native compiler's view lists its own files, not
 // those of node_modules or the default library (a change there is a new epoch).
-function cacheFor(ts, program, checker, cache, k, now, dts) {
+function cacheFor(ts, program, checker, cache, k, now, dts, first) {
   if (!cache) return new Map();
   const before = cache.seen;
   let global = cache.key !== k || !before;
@@ -173,7 +254,7 @@ function cacheFor(ts, program, checker, cache, k, now, dts) {
     cache.key = k;
     cache.entries = new Map();
   } else if (edited.length + created.length + gone.length > 0) {
-    invalidate(ts, program, checker, cache.entries, now, edited, created, gone, dts);
+    invalidate(ts, program, checker, cache.entries, now, edited, created, gone, dts, first);
   }
   if (dts) dts.before.clear();
   cache.seen = now;
@@ -182,7 +263,7 @@ function cacheFor(ts, program, checker, cache, k, now, dts) {
 
 // invalidate drops from entries what an edit, a new file or a gone one may have changed
 // (cacheFor).
-function invalidate(ts, program, checker, entries, now, edited, created, gone, dts) {
+function invalidate(ts, program, checker, entries, now, edited, created, gone, dts, first) {
   const roots = [];
   for (const [o, sf] of edited) {
     entries.delete(fileKey(sf));
@@ -199,15 +280,26 @@ function invalidate(ts, program, checker, entries, now, edited, created, gone, d
   if (created.length + gone.length > 0) {
     // What an import resolves to may change with the files there are (a module made where an
     // import found none, or found an index file); a referenced file by path is not followed.
+    // A seeded entry (no imports read) compares where its specifiers resolve in the first
+    // program and in this one: a resolution that changed is an import that may now bind elsewhere
+    // (an ambient module comes or goes only with a script or an augmentation, which reads
+    // everything again).
     const kept = [...entries].filter(([, e]) => now.has(e.sf));
-    const nodes = kept.map(([, e]) => e.sf.imports || []);
-    const again = importsOfAll(checker, nodes);
-    kept.forEach(([k, e], i) => {
-      if ((e.sf.referencedFiles && e.sf.referencedFiles.length > 0) || again[i].join('\n') !== e.imports.join('\n')) {
+    const read = kept.filter(([, e]) => e.imports !== undefined);
+    const again = importsOfAll(checker, read.map(([, e]) => e.sf.imports || []));
+    const moved = (e, i) => {
+      if (e.imports !== undefined) return again[i].join('\n') !== e.imports.join('\n');
+      const r = resolvedOf(program, e.sf);
+      return e.resolved === undefined || r === undefined || r.join('\n') !== e.resolved;
+    };
+    let i = 0;
+    for (const [k, e] of kept) {
+      const changed = moved(e, e.imports !== undefined ? i++ : -1);
+      if ((e.sf.referencedFiles && e.sf.referencedFiles.length > 0) || changed) {
         entries.delete(k);
         roots.push(k);
       }
-    });
+    }
   }
   if (roots.length === 0) return;
   // Who imports whom, in this program: each file's imports (a kept entry's are what they were).
@@ -215,7 +307,7 @@ function invalidate(ts, program, checker, entries, now, edited, created, gone, d
   const unread = [];
   for (const sf of now) {
     const e = entries.get(fileKey(sf));
-    if (e && e.sf === sf) addImporter(importers, fileKey(sf), e.imports);
+    if (e && e.sf === sf && e.imports !== undefined) addImporter(importers, fileKey(sf), e.imports);
     else unread.push(sf);
   }
   const theirs = importsOfAll(checker, unread.map((sf) => sf.imports || []));
@@ -1365,4 +1457,4 @@ function throwSite(stack, tsRoot, hostDir) {
   return { compiler: false, fn: first };
 }
 
-module.exports = { facts, moduleName, symbolText, fileKey, throwSite, CODE_FILE };
+module.exports = { facts, moduleName, symbolText, fileKey, throwSite, resolvedOf, resolvedAll, optionsKey, CODE_FILE };

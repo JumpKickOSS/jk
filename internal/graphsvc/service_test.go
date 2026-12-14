@@ -57,6 +57,9 @@ type fakeSource struct {
 	// digest (ExtractResult.Same); same counts them.
 	byDigest bool
 	same     int
+	// basis, when set, is the basis every answer names for the files it covers
+	// (ExtractResult.Bases).
+	basis string
 	// early reads the files before waiting on gate, as a pack reads its sources when the pass
 	// starts: an edit while it waits is not in its answer. waitCalls sees such a call once its
 	// files are read.
@@ -107,6 +110,15 @@ func (f *fakeSource) extract(ctx context.Context, pack string, p protocol.Extrac
 		f.mu.Lock()
 		f.same += len(r.Same)
 		f.mu.Unlock()
+	}
+	if err == nil && f.basis != "" {
+		b := protocol.FactBasis{ID: f.basis}
+		for _, fr := range frags {
+			for _, file := range fr.Files {
+				b.Files = append(b.Files, file.Path)
+			}
+		}
+		r.Bases = []protocol.FactBasis{b}
 	}
 	return r, err
 }
@@ -606,6 +618,69 @@ func TestExactTierByDigest(t *testing.T) {
 	}
 	if !v.Exact || len(v.Pending) != 0 {
 		t.Errorf("exact %v pending %v", v.Exact, v.Pending)
+	}
+}
+
+// The basis a pack names for its answer's files goes back with each fragment held of them
+// (ExtractParams.HeldBases): not for a file the answer located a problem in (an answer by digest
+// drops problems), not for one changed since, and also from a daemon that starts (the table keeps
+// what each file's facts were read from).
+func TestExactTierHeldBases(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, fixture)
+	src := &fakeSource{root: root, exact: true, byDigest: true, basis: "b1", diagAt: "b.go"}
+	s := newService(t, state, src, nil)
+	ctx := context.Background()
+	if _, err := s.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if c := src.calls[0]; len(c.Held) != 0 || len(c.HeldBases) != 0 {
+		t.Fatalf("the first pass held %v %v", c.Held, c.HeldBases)
+	}
+	digestOf := func(c protocol.ExtractParams, path string) string {
+		t.Helper()
+		for _, b := range c.HeldBases {
+			if d, ok := b.Files[path]; ok {
+				if !slices.Contains(c.Held, d) {
+					t.Errorf("%s held under %s by %s, which Held does not name", path, b.ID, d)
+				}
+				return b.ID
+			}
+		}
+		return ""
+	}
+	writeFile(t, root, "c.go", "package m\n\nfunc C() {}\n")
+	if _, err := s.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	second := src.calls[len(src.calls)-1]
+	if len(second.Held) != 2 || digestOf(second, "a.go") != "b1" || digestOf(second, "b.go") != "" {
+		t.Fatalf("the second pass held %v under %+v; want a.go's and b.go's fragments, only a.go's under b1", second.Held, second.HeldBases)
+	}
+	waitPersisted(t, s)
+
+	src2 := &fakeSource{root: root, exact: true, byDigest: true, basis: "b2"}
+	s2 := newService(t, state, src2, nil)
+	writeFile(t, root, "c.go", "package m\n\nfunc C() {}\n\nfunc D() {}\n")
+	if _, err := s2.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if len(src2.calls) == 0 {
+		t.Fatal("no pass after the restart")
+	}
+	after := src2.calls[0]
+	if digestOf(after, "a.go") != "b1" || digestOf(after, "c.go") != "" || len(after.Held) != 2 {
+		t.Fatalf("after a restart: held %v under %+v; want a.go's and b.go's, a.go's under b1, not c.go's (edited)", after.Held, after.HeldBases)
+	}
+	if _, err := s2.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "c.go", "package m\n\nfunc C() {}\n")
+	if _, err := s2.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if last := src2.calls[len(src2.calls)-1]; digestOf(last, "a.go") != "b2" {
+		t.Errorf("a.go held under %+v after b2's answer, want b2", last.HeldBases)
 	}
 }
 

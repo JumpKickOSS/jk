@@ -3,6 +3,7 @@ package graphsvc
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,6 +83,31 @@ type fragRef struct {
 	// build compiles it (the go command's testdata and _ directories, a file only the ignore tag
 	// builds): its syntactic facts are final, as a file outside every source root (nobuild.go).
 	NoFacts bool `json:"noFacts,omitempty"`
+	// Raw is the digest of the pack's fragment that holds an exact fragment's facts, as the pack
+	// answered it (SHA-256 of its bytes; of its binary form for a pack in this process): the
+	// fragments of the member's last answer, which the next pass names as held
+	// (ExtractParams.Held), are those its files name, kept with the table so a daemon that starts
+	// holds them too. Zero when not known (facts from a build report).
+	Raw rawDigest `json:"raw,omitzero"`
+	// Basis is what the pack said the facts were read from (ExtractResult.Bases), handed back with
+	// the fragment (ExtractParams.HeldBases); "" when it said nothing, or the answer located a
+	// problem in the file (an answer by digest carries no problems).
+	Basis string `json:"basis,omitempty"`
+}
+
+// rawDigest is a raw fragment's SHA-256 digest, written as hex.
+type rawDigest [32]byte
+
+func (d rawDigest) MarshalText() ([]byte, error) {
+	return []byte(hex.EncodeToString(d[:])), nil
+}
+
+func (d *rawDigest) UnmarshalText(b []byte) error {
+	if hex.DecodedLen(len(b)) != len(d) {
+		return fmt.Errorf("raw digest %q: not 32 bytes of hex", b)
+	}
+	_, err := hex.Decode(d[:], b)
+	return err
 }
 
 // memberRec is a member with an exact tier and its last exact pass.
@@ -316,10 +342,6 @@ type wsState struct {
 	// after applying some files); untold are the files they touched, for the next OnRefresh.
 	ahead  bool
 	untold map[string]bool
-	// rawSeen are, per member and pack ("<dir>\x00<pack>"), the digests of the raw fragments
-	// of the last exact answer applied, with the files each covers (decodeNew). An answer's map
-	// is replaced, never changed: a job keeps the one it named its held digests from.
-	rawSeen map[string]map[[32]byte][]string
 	// env is the environment exact passes run in: the last one an asker gave (WithEnv), kept
 	// in memory only (it may hold secrets); nil before any, which is Workspace.PackEnv's default.
 	env map[string]string
@@ -382,7 +404,7 @@ func newState(s *Service, root string) *wsState {
 	close(idle)
 	return &wsState{svc: s, root: root, dir: s.stateDirOf(root), files: map[string]*fileRec{},
 		members: map[string]*memberRec{}, units: map[string]string{}, running: map[string]bool{},
-		started: map[string]time.Time{}, runKeys: map[string]map[string]string{}, passes: map[string]int{}, rawSeen: map[string]map[[32]byte][]string{}, idle: idle, walked: -1}
+		started: map[string]time.Time{}, runKeys: map[string]map[string]string{}, passes: map[string]int{}, idle: idle, walked: -1}
 }
 
 // synUnit is the unit of extractor x's fragment of path: "outline:" for the outline tier, else
@@ -510,7 +532,6 @@ func (st *wsState) unload(reason string) {
 	st.linker, st.graph, st.mounts, st.scoped = nil, nil, nil, nil
 	st.reg, st.regKey = nil, ""
 	st.ahead, st.untold = false, nil
-	clear(st.rawSeen)
 	// The walk's caches stay (sniff results, the no-build files, report lines): a few words a
 	// file, and rebuilding them reads files again (a reload took 530 ms at p50 against 120).
 	st.measure()

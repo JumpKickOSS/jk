@@ -98,11 +98,17 @@ func (h *tsHost) extract(ctx context.Context, dir string, files ...string) (prot
 
 // extractHeld is extract naming the fragments jkd holds (ExtractParams.Held).
 func (h *tsHost) extractHeld(ctx context.Context, dir string, held []string, files ...string) (protocol.ExtractResult, error) {
+	return h.extractBased(ctx, dir, held, nil, files...)
+}
+
+// extractBased is extractHeld naming also what each held fragment was read under
+// (ExtractParams.HeldBases).
+func (h *tsHost) extractBased(ctx context.Context, dir string, held []string, bases []protocol.HeldBasis, files ...string) (protocol.ExtractResult, error) {
 	h.n++
 	exec := "x" + fmt.Sprint(h.n)
 	var res protocol.ExtractResult
 	err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: exec, Cwd: dir,
-		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Held: held}}, &res)
+		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Held: held, HeldBases: bases}}, &res)
 	// The fragments come first in fragments events, as jkd takes them (pack.worker.extract).
 	var streamed []json.RawMessage
 	h.mu.Lock()

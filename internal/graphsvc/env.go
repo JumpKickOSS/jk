@@ -100,7 +100,6 @@ func (st *wsState) syncEnv(w Workspace) bool {
 				continue
 			}
 			delete(m.Env, pack)
-			delete(st.rawSeen, dir+"\x00"+pack)
 			if st.dropExact(w, dir, pack) {
 				changed = true
 			}
