@@ -61,8 +61,13 @@ there is no boundary, this document says so.
   - No tool argument sets a job's environment. A job an MCP call starts runs in the environment
     its client program sent in the `Jk-Env` header: `jk mcp` sends the one the agent host started
     it with, which is what a `jk build` from the agent's shell carries (the operator channel above),
-    and which nothing the model reads can change after the start. Without the header, and for jobs
-    started over HTTP, the daemon's minimal environment (`internal/pipeline/doc.go`); an `env` in a
+    and which nothing the model reads can change after the start. It is fixed for the MCP session
+    when it opens (a request with another one is refused); a refactoring's check build and test
+    run, `run`, and the graph's passes for the call run in it too. `Jk-Env` is refused on a request
+    that carries `Origin` (a page in a browser), and bounded (4096 variables, 256 KiB; no `=` or
+    NUL in a name, no NUL in a value). Its values are not logged, not in a refusal, not in the
+    journal or a job's HTTP representation; the session log keeps a digest. Without the header,
+    and for jobs started over HTTP, the daemon's minimal environment (`internal/pipeline/doc.go`); an `env` in a
     `POST /api/jobs` body is dropped, and so is `build.audit.source` (the advisory database a test points the audit at; from a request it would send the lock's package list where the request says).
   - `config set` and presets are refused, and `disk` cannot `nuke`.
   - Toolchain uninstall asks a person through the decision queue, when the agent host supports

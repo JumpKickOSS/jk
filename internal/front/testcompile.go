@@ -35,6 +35,9 @@ import (
 // the index makes first names the files (ensureFor adopts the run, the question's members first)
 // or, naming none, cancels it (drop).
 type testCompiles struct {
+	// envOf is the environment a workspace's graph runs its passes in (graphsvc.Service.Env):
+	// the compile runs in it. nil: jkd's minimal one.
+	envOf     func(root string) map[string]string
 	jobs      tools.Jobs
 	journal   tools.Journal // nil: outcomes name the job only
 	testKinds func() []string
@@ -409,7 +412,11 @@ func (t *testCompiles) run(root string, r *testRun) {
 			members, goal = first, "compile the tests a graph question touches, for exact facts"
 		}
 		t.mu.Unlock()
-		id, err := t.jobs.Submit(ctx, tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal})
+		spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal}
+		if t.envOf != nil {
+			spec.Env = t.envOf(root)
+		}
+		id, err := t.jobs.Submit(ctx, spec)
 		if err != nil {
 			end("not started: " + err.Error())
 			return

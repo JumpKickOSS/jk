@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	"jumpkick.build/jk/internal/graph"
@@ -16,11 +17,15 @@ import (
 // dependencies are found and fetched from, a settings file the home directory locates), so an
 // exact pass runs in the environment of whoever the facts are for, as a build runs in its
 // client's. A question
-// carries its asker's environment on its context ([WithEnv]: jk code sends the client's, a
-// refresh after a build carries the build's); the workspace keeps the last one it was given and
-// runs every pass in it, so a question without one (MCP, HTTP) takes the facts of the last asker
-// that sent one, and before any did, jkd's minimal environment (what Workspace.PackEnv makes of
-// nil). Only the part a pack's descriptor asks for reaches the pack (Workspace.PackEnv).
+// carries its asker's environment on its context ([WithEnv]: jk code sends the client's, an MCP
+// call the one its client sent in Jk-Env, a refresh after a build carries the build's); the
+// workspace keeps the last one it was given and runs every pass in it, so a question without one
+// (HTTP, an MCP client that sent none) takes the facts of the last asker that sent one, and before
+// any did, jkd's minimal environment (what Workspace.PackEnv makes of nil). Only the part a pack's
+// descriptor asks for reaches the pack (Workspace.PackEnv). The builds jkd starts for the graph
+// (the compile a question needs, the tests' background compile) run in the same environment
+// ([Service.Env]), so what they compile is what the asker's own build would. The facts stay one
+// set per workspace whoever asks: askers whose keyed parts differ, alternating, re-run the passes.
 //
 // That part's digest is the identity of the pack's exact facts of a member (memberRec.Env,
 // persisted: digests, never values). A question whose environment gives another digest drops
@@ -133,4 +138,24 @@ func (st *wsState) dropExact(w Workspace, dir, pack string) bool {
 		changed = true
 	}
 	return changed
+}
+
+// setEnv records env as root's last asker's environment (Env).
+func (s *Service) setEnv(root string, env map[string]string) {
+	s.envMu.Lock()
+	defer s.envMu.Unlock()
+	if s.envs == nil {
+		s.envs = map[string]map[string]string{}
+	}
+	s.envs[filepath.Clean(root)] = env
+}
+
+// Env is the environment the workspace at root runs its exact passes in, its last asker's (nil
+// before any asker gave one, or after a restart: jkd's minimal one). The builds jkd starts for the
+// graph (the compile a question needs, the tests' background compile) run in it too, so they
+// compile what the asker's own build would, under the same keys and tool caches.
+func (s *Service) Env(root string) map[string]string {
+	s.envMu.Lock()
+	defer s.envMu.Unlock()
+	return maps.Clone(s.envs[filepath.Clean(root)])
 }

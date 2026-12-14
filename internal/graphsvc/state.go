@@ -635,6 +635,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	st.noBuildFiles, st.leftDirs = nil, nil
 	if env := envOf(ctx); env != nil {
 		st.env = env
+		st.svc.setEnv(st.root, env)
 	}
 	if !st.loaded {
 		st.load()

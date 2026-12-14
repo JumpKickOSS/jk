@@ -30,8 +30,13 @@ type Session struct {
 	revision Revision
 	modes    ElicitModes
 	created  time.Time
+	// envDigest is the identity of the environment the session was opened with ("" for none,
+	// env.go); fixed for its life.
+	envDigest string
 
 	mu       sync.Mutex
+	env      map[string]string // its values; nil for none, or while envLost
+	envLost  bool              // reloaded from the session log: the values are not known yet
 	dir      string
 	root     string // the workspace: the pin, else the first bind
 	lastSeen time.Time
@@ -219,6 +224,8 @@ type StoredSession struct {
 	Modes    ElicitModes `json:"elicitation"`
 	Created  int64       `json:"createdAt"`
 	LastSeen int64       `json:"lastSeenAt"`
+	// EnvDigest is the identity of the session's environment (env.go): never its values.
+	EnvDigest string `json:"envDigest,omitempty"`
 	// Version is the server version that stored it. A session another version
 	// stored is not answered: its client listed that version's tools, so the
 	// 404 sends it to initialize again.
@@ -230,7 +237,7 @@ func (s *Session) stored(version string) StoredSession {
 	defer s.mu.Unlock()
 	return StoredSession{ID: s.id, Tag: s.tag, Client: s.client, Project: s.project, Dir: s.dir, Root: s.root,
 		Revision: s.revision, Modes: s.modes, Created: s.created.UnixMilli(), LastSeen: s.lastSeen.UnixMilli(),
-		Version: version}
+		EnvDigest: s.envDigest, Version: version}
 }
 
 func sessionOf(st StoredSession) *Session {
@@ -250,7 +257,8 @@ func sessionOf(st StoredSession) *Session {
 		root = st.Dir
 	}
 	return &Session{id: st.ID, tag: tag, client: st.Client, project: st.Project, dir: st.Dir, root: root, revision: rev,
-		modes: st.Modes, created: time.UnixMilli(st.Created), lastSeen: time.UnixMilli(st.LastSeen), scope: newScope()}
+		modes: st.Modes, created: time.UnixMilli(st.Created), lastSeen: time.UnixMilli(st.LastSeen), scope: newScope(),
+		envDigest: st.EnvDigest, envLost: st.EnvDigest != ""}
 }
 
 // SessionStore keeps sessions beyond the server's table (the daemon's session
@@ -325,7 +333,7 @@ func (t *sessions) drop(id string) {
 }
 
 // open mints a session for a client that sent initialize.
-func (t *sessions) open(client, project string, rev Revision, modes ElicitModes) (*Session, error) {
+func (t *sessions) open(client, project string, rev Revision, modes ElicitModes, env map[string]string) (*Session, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
@@ -342,7 +350,7 @@ func (t *sessions) open(client, project string, rev Revision, modes ElicitModes)
 			continue
 		}
 		s := &Session{id: id, client: strings.TrimSpace(client), project: project, dir: project, root: project, revision: rev,
-			modes: modes, created: now, lastSeen: now, scope: newScope()}
+			modes: modes, created: now, lastSeen: now, scope: newScope(), env: env, envDigest: envDigest(env)}
 		for digits := tagHexDigits; digits <= idHexDigits; digits++ {
 			s.tag = id[:digits]
 			if !t.labelTaken(s.Label()) {

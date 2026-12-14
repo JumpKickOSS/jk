@@ -1,6 +1,7 @@
 package front
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,14 +46,30 @@ func TestStartedWithoutPortWaitsOutASilentStart(t *testing.T) {
 	}
 }
 
-// An app run start begins gets the daemon's minimal environment less its secrets: an agent can
-// start one, and a service-installed daemon holds a whole shell's environment.
+// An app run start begins gets the environment of the client that asked (an agent's, sent by
+// jk mcp), else the daemon's minimal one, less jk's own secrets either way: a service-installed
+// daemon holds a whole shell's environment, and an agent's may hold the remote cache's token.
 func TestAppEnvKeepsTheDaemonsSecrets(t *testing.T) {
 	t.Setenv("JK_CACHE_REMOTE_TOKEN", "canary-remote")
 	t.Setenv("SOME_CLOUD_SECRET", "canary-cloud")
-	for _, kv := range appEnv() {
-		if strings.HasPrefix(kv, "JK_CACHE_REMOTE_TOKEN=") || strings.HasPrefix(kv, "SOME_CLOUD_SECRET=") {
-			t.Errorf("an app's environment holds %s", kv)
-		}
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"the daemon's", nil, ""},
+		{"the agent's", map[string]string{"JK_CACHE_REMOTE_TOKEN": "canary-agent", "E2E_MARK": "agent"}, "E2E_MARK=agent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := appEnv(tc.env)
+			for _, kv := range got {
+				if strings.HasPrefix(kv, "JK_CACHE_REMOTE_TOKEN=") || strings.HasPrefix(kv, "SOME_CLOUD_SECRET=") {
+					t.Errorf("an app's environment holds %s", kv)
+				}
+			}
+			if tc.want != "" && !slices.Contains(got, tc.want) {
+				t.Errorf("%v lacks %s", got, tc.want)
+			}
+		})
 	}
 }

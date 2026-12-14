@@ -172,7 +172,7 @@ type exchange struct {
 	retryAfter time.Duration
 	// revision governs batches.
 	revision Revision
-	// env is the client's environment (EnvHeader), nil when it sent none.
+	// env is the environment the exchange's calls run in (its session's, env.go), nil for none.
 	env map[string]string
 }
 
@@ -348,7 +348,7 @@ func (s *Server) initialize(ex *exchange, params map[string]any) (any, error) {
 	if info, ok := params["clientInfo"].(map[string]any); ok {
 		client, _ = info["name"].(string)
 	}
-	sess, err := s.sessions.open(client, ex.pin, rev, modes)
+	sess, err := s.sessions.open(client, ex.pin, rev, modes, ex.env)
 	if err != nil {
 		var full *errFull
 		if errors.As(err, &full) {
@@ -484,7 +484,7 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 			}
 		}
 	}
-	res, err := tool.Call(ctx, c)
+	res, err := tool.Call(WithEnv(ctx, c.env), c)
 	if err != nil {
 		var e *Error
 		if errors.As(err, &e) {

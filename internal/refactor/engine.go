@@ -85,6 +85,9 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	defer e.mu.Unlock()
 	e.wrote = nil
 	defer func() { e.wrote = nil }()
+	// The graph passes it waits for and the proofs the packs give run in the caller's environment,
+	// as its check build and test run do (r.Env): the agent's, the one its build() ran in.
+	ctx = graphsvc.WithEnv(ctx, r.Env)
 	var text string
 	var err error
 	switch r.Op {
@@ -126,7 +129,7 @@ func (e *Engine) build(ctx context.Context, r tools.RefactorRequest, members []s
 	if e.cfg.TestKinds != nil {
 		skip = e.cfg.TestKinds()
 	}
-	return e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, MembersOnly: len(members) > 0, Session: r.Session, Goal: r.Goal})
+	return e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, MembersOnly: len(members) > 0, Session: r.Session, Goal: r.Goal, Env: r.Env})
 }
 
 func (e *Engine) job(ctx context.Context, spec tools.JobSpec) (tools.Run, error) {

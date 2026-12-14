@@ -263,7 +263,7 @@ func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tes
 	if label == "" || label == "." {
 		label = "the workspace"
 	}
-	test, err := e.job(ctx, tools.JobSpec{Kind: "test", Dir: t.r.Dir, Members: ms, Session: t.r.Session, Goal: t.r.Goal})
+	test, err := e.job(ctx, tools.JobSpec{Kind: "test", Dir: t.r.Dir, Members: ms, Session: t.r.Session, Goal: t.r.Goal, Env: t.r.Env})
 	switch {
 	case err != nil:
 		if ctx.Err() != nil {

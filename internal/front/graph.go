@@ -12,6 +12,7 @@ import (
 	"jumpkick.build/jk/internal/graphapi"
 	"jumpkick.build/jk/internal/graphask"
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
@@ -120,10 +121,11 @@ func (g *graphs) reader() graphapi.Reader {
 	}
 }
 
-// Graph is tools.Graphs. An MCP question carries no environment: it is answered in the
-// workspace's last asker's (graphsvc.WithEnv).
+// Graph is tools.Graphs. An MCP question carries its client's environment (mcp.EnvOf: jk mcp's
+// is the agent's) as jk code carries the shell's: the exact passes it needs run in it. A
+// question without one is answered in the workspace's last asker's (graphsvc.WithEnv).
 func (g *graphs) Graph(ctx context.Context, dir string) (tools.GraphView, error) {
-	v, err := g.view(ctx, dir, nil)
+	v, err := g.view(ctx, dir, mcp.EnvOf(ctx))
 	if err != nil {
 		var re *rpc.Error
 		if errors.As(err, &re) {

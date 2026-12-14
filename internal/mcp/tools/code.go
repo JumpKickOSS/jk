@@ -854,7 +854,7 @@ func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (R
 		if err != nil {
 			return mcp.Result{}, err
 		}
-		req.Op, req.Dir, req.Session, req.Goal = op, dir, c.Label(), c.Str(goalArg)
+		req.Op, req.Dir, req.Session, req.Goal, req.Env = op, dir, c.Label(), c.Str(goalArg), c.Env()
 		if c.Has("base_sha") {
 			if s.b.Graphs == nil {
 				return mcp.Result{}, mcp.InvalidParams("base_sha needs the code graph, which this jk daemon lacks")

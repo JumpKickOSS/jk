@@ -533,6 +533,11 @@ type Service struct {
 	// tallyHook, in tests, is a loaded workspace's tally in place of measuring it.
 	tallyHook atomic.Pointer[func(st *wsState) Tally]
 
+	// envs is each workspace's last asker's environment, by root, as wsState.env holds it: read
+	// by the builds jkd starts for the graph (Env) without waiting for a refresh's lock.
+	envMu sync.Mutex
+	envs  map[string]map[string]string
+
 	mu     sync.Mutex
 	closed bool
 	ws     map[string]*wsState

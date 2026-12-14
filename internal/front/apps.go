@@ -3,13 +3,16 @@ package front
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/devloop"
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/minenv"
 	"jumpkick.build/jk/internal/proc"
@@ -109,7 +112,10 @@ func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, 
 		_, _ = old.p.Wait()
 	}
 	d := s.m.d()
-	j, err := d.Submit(protocol.SubmitParams{Origin: "mcp", Verb: "run", Dir: r.Dir, Build: &protocol.BuildRequest{}, Trigger: "mcp", Detach: true})
+	// The build and the program run in the calling agent's environment, as jk run from its shell
+	// would (less jk's own secrets); in jkd's minimal one when the call carried none.
+	env := agentEnv(mcp.EnvOf(ctx))
+	j, err := d.Submit(protocol.SubmitParams{Origin: "mcp", Verb: "run", Dir: r.Dir, Build: &protocol.BuildRequest{}, Env: env, Trigger: "mcp", Detach: true})
 	if err != nil {
 		return "", true, opsErr(err)
 	}
@@ -133,7 +139,7 @@ func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, 
 		return "FAIL: the project builds no program to run", true, nil
 	}
 	a := &app{argv: append(append([]string(nil), out.Run.Argv...), r.Args...), start: time.Now()}
-	p, err := proc.Start(context.Background(), proc.Spec{Argv: a.argv, Env: appEnv(), Dir: r.Dir, Label: out.Run.Program,
+	p, err := proc.Start(context.Background(), proc.Spec{Argv: a.argv, Env: appEnv(env), Dir: r.Dir, Label: out.Run.Program,
 		Stdout: a.add, Stderr: a.add})
 	if err != nil {
 		return "FAIL: " + err.Error(), true, nil
@@ -253,4 +259,13 @@ func (s *apps) stopAll() {
 // appEnv is a started app's environment: the daemon's minimal one less every one of jk's own
 // secrets (internal/secrets: the remote cache's token, a repository's login). A daemon installed as
 // a service holds the installing shell's whole environment, and run start is open to an agent.
-func appEnv() []string { return secrets.WithoutOwn(minenv.ForChildren(os.Environ()), nil) }
+func appEnv(env map[string]string) []string {
+	if env == nil {
+		return secrets.WithoutOwn(minenv.ForChildren(os.Environ()), nil)
+	}
+	out := make([]string, 0, len(env))
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, k+"="+env[k])
+	}
+	return secrets.WithoutOwn(out, nil)
+}

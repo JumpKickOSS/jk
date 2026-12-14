@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -68,6 +69,8 @@ func TestTestCompilesYield(t *testing.T) {
 	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
 	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
 	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
+	asker := map[string]string{"GOFLAGS": "-tags=a"}
+	tc.envOf = func(root string) map[string]string { return map[string]map[string]string{"/ws": asker}[root] }
 	user, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "build"}) // a build is running
 	line := tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x", "impl/src/test/B.x"}}, nil)
 	if !strings.Contains(line, "started compiling the tests of 1 member") || !strings.Contains(line, "2 files") {
@@ -79,7 +82,8 @@ func TestTestCompilesYield(t *testing.T) {
 	}
 	jobs.settle(user)
 	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 2 })
-	if s := jobs.submitted[1]; s.Kind != "build" || len(s.Members) != 1 || s.Members[0] != "impl" || len(s.SkipKinds) != 1 || s.SkipKinds[0] != "x:test" || s.Workers != testCompileWorkers {
+	if s := jobs.submitted[1]; s.Kind != "build" || len(s.Members) != 1 || s.Members[0] != "impl" || len(s.SkipKinds) != 1 || s.SkipKinds[0] != "x:test" || s.Workers != testCompileWorkers ||
+		!maps.Equal(s.Env, asker) { // the graph's environment (its last asker's), as the fresh compile
 		t.Errorf("its job: %+v", s)
 	}
 	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}, nil); !strings.Contains(line, "is compiling") {

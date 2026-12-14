@@ -2,6 +2,7 @@ package front
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -111,5 +113,39 @@ func TestGraphAnswersWithoutWaitingForTheExactPass(t *testing.T) {
 	u, err = r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: root, Query: "Hello"})
 	if err != nil || u.Tier != "exact" || len(u.Passes) != 0 || u.AskAgainMs != 0 || u.Note != "tier exact: type-checked facts" {
 		t.Errorf("answer after the pass: tier %q passes %+v note %q err %v", u.Tier, u.Passes, u.Note, err)
+	}
+}
+
+// An agent's graph question carries its call's environment (mcp.EnvOf), as jk code carries its
+// shell's: the workspace's passes, and the builds jkd starts for the graph, run in it. One with
+// none keeps the last asker's.
+func TestGraphQuestionCarriesTheAgentsEnvironment(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module m\n", "a.go": "package m\n\nfunc Hello() {}\n"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := &gatedSource{root: root, gate: make(chan struct{})}
+	close(src.gate)
+	svc := graphsvc.New(graphsvc.Config{StateDir: t.TempDir()}, src)
+	t.Cleanup(func() { svc.Close() })
+	g := &graphs{svc: svc}
+	agent := map[string]string{"GOFLAGS": "-tags=agent", "GOMODCACHE": "/agent/mod"}
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want map[string]string
+	}{
+		{"none yet", context.Background(), nil},
+		{"the agent's", mcp.WithEnv(context.Background(), agent), agent},
+		{"none: the last asker's", context.Background(), agent},
+	} {
+		if _, err := g.Graph(tc.ctx, root); err != nil {
+			t.Fatal(err)
+		}
+		if got := svc.Env(root); !maps.Equal(got, tc.want) {
+			t.Errorf("%s: the graph's environment %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

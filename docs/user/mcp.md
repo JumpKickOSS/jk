@@ -10,13 +10,17 @@ The protocol code is `internal/mcp`; the tools are `internal/mcp/tools`.
   `dir`, and no token lands in the agent's configuration. It starts the daemon if needed, finds
   it again after a restart, and re-opens the session if the daemon forgot it
   (`cmd/jk/internal/mcpbridge`). Every request also carries the agent's environment (`Jk-Env`):
-  a `build` runs in it and is keyed on it, as `jk build` from the agent's shell would be, so the
-  agent's builds share the tool caches its shell names (a Go module cache, npm's store). This is
-  what `jk agents` registers.
+  every job a call causes runs in it and is keyed on it, as from the agent's shell (`build`, a
+  refactoring's check build and test run, `run`, the graph's exact passes and the compiles jkd
+  starts for them), so they share the tool caches its shell names (a Go module cache, npm's store).
+  It is fixed for the session when it opens; `jk mcp` sends it again after a daemon restart. This
+  is what `jk agents` registers.
 - **HTTP `/mcp`** on the daemon's loopback address (Streamable HTTP, behind the daemon's token;
   `jk status` shows the URL). A session opened without a project is unpinned: pass `dir` (the
   project root) on the first call, which binds the session; `bind` switches it. A request without
-  `Jk-Env` starts its jobs in the daemon's minimal environment.
+  `Jk-Env` starts its jobs in the daemon's minimal environment. A session keeps the environment it
+  was opened with: a later request with another `Jk-Env` is refused (400), so open a new session.
+  `Jk-Env` is refused on a request with an `Origin` header, and bounded (4096 variables, 256 KiB).
 
 Revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25 are spoken. At most 256 sessions are
 loaded; a session idle for 24 hours ends.

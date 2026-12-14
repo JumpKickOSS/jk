@@ -396,6 +396,7 @@ func Start(cfg Config) (*Front, error) {
 			m := &mcpBackends{f: f}
 			f.graphs.tests = newTestCompiles(m, m, func() []string { return sk.StageKinds("test") }, log)
 			f.graphs.fresh = newFreshener(m, m, func() []string { return sk.StageKinds("test") }, log)
+			f.graphs.tests.envOf, f.graphs.fresh.envOf = f.graphs.svc.Env, f.graphs.svc.Env
 		}
 		cfg.Daemon.SetGraph(f.graphs.reader())
 	}

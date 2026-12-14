@@ -43,6 +43,9 @@ const freshLonger = 8 * time.Second
 // graphask.Ask.Off skips the step, as does one whose scope no change touches (a map lookup: no
 // latency when nothing is stale).
 type freshener struct {
+	// envOf is the environment a workspace's graph runs its passes in (graphsvc.Service.Env):
+	// the compile runs in it. nil: jkd's minimal one.
+	envOf     func(root string) map[string]string
 	jobs      tools.Jobs
 	journal   tools.Journal
 	testKinds func() []string
@@ -268,6 +271,9 @@ func memberList(ms []string) string {
 // start submits the build of scope's members and watches it. Caller holds f.mu.
 func (f *freshener) start(root, key string, members []string, files int, scope map[string][]string) *freshRun {
 	spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, Session: "jkd graph", Goal: "compile what a graph question needs"}
+	if f.envOf != nil {
+		spec.Env = f.envOf(root)
+	}
 	// Compile only. Test sources are compiled where a changed file is one (their stage's steps
 	// skipped, so nothing runs); else the build skips the tests altogether.
 	tests := false

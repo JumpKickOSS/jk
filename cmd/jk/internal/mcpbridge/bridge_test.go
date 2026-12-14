@@ -913,3 +913,26 @@ func decodeID(body string) string {
 	_ = json.Unmarshal([]byte(body), &m)
 	return string(m.ID)
 }
+
+// A daemon that forgot the session (restarted without its values, or another daemon): the bridge
+// opens a new one, and the repeated initialize carries the environment as every request does, so
+// the new session has it.
+func TestEnvHeaderOnRenewal(t *testing.T) {
+	e := &fakeJkd{forgotten: map[string]bool{"ab12": true}, renewed: "0.51.0"}
+	d := newDaemon(t, e.handle)
+	env := map[string]string{"GOMODCACHE": "/m"}
+	want := base64.StdEncoding.EncodeToString(func() []byte { b, _ := json.Marshal(env); return b }())
+	serve(t, Config{Discover: d.discover, Env: env}, hello, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+	inits := 0
+	for _, r := range d.requests() {
+		if r.env != want {
+			t.Errorf("a request without the environment: %.120s", r.body)
+		}
+		if strings.Contains(r.body, `"initialize"`) {
+			inits++
+		}
+	}
+	if inits != 2 {
+		t.Errorf("%d initializes, want the client's and the renewal's", inits)
+	}
+}

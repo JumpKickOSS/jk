@@ -469,6 +469,9 @@ type RefactorRequest struct {
 	Params  []string
 	Session string
 	Goal    string
+	// Env is the calling client's environment (mcp.Call.Env), nil for none: the refactoring's
+	// check build, its test run and the graph passes it waits for run in it.
+	Env map[string]string
 }
 
 // RefactorResult is the refactoring's answer, already worded for the agent:

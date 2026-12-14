@@ -83,6 +83,9 @@ func TestExactPassRunsInTheAskersEnvironment(t *testing.T) {
 		t.Fatalf("first pass: %q", v.Note)
 	}
 	wantEnv(map[string]string{"GOPATH": "/min"})
+	if e := s.Env(root); e != nil {
+		t.Fatalf("Env before any asker gave one: %v", e)
+	}
 
 	alice := map[string]string{"GOFLAGS": "-tags=a", "TERM": "xterm", "SECRET": "s3"}
 	v := settled(WithEnv(bg, alice))
@@ -97,6 +100,10 @@ func TestExactPassRunsInTheAskersEnvironment(t *testing.T) {
 	settled(bg)
 	if n := src.callCount(); n != 2 {
 		t.Fatalf("%d calls: an unkeyed variable or no environment re-ran the pass", n)
+	}
+	// Env, what jkd's own builds for the graph run in, is the last asker's whole environment.
+	if e := s.Env(root); !maps.Equal(e, map[string]string{"GOFLAGS": "-tags=a", "TERM": "screen"}) {
+		t.Fatalf("Env %v, want the last asker's", e)
 	}
 
 	// Bob's GOFLAGS differ: alice's facts are gone at once, even while his pass is held.

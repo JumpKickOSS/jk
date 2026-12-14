@@ -2225,7 +2225,9 @@ it, a variable keyed as unset is removed from the process (and named in `worker/
 `unset`), and a submit without one (HTTP) gets jkd's minimal environment. An MCP call carries the
 environment of its client in `Jk-Env` (`jk mcp` sends the agent's, so `build()` is the build `jk
 build` from the agent's shell is: dropped, the agent's Go module cache and proxy cost Woodpecker's
-first `build()` a recompile and every Go test, JK-7PA8R); a call without one gets the minimal one. jkd is spawned with
+first `build()` a recompile and every Go test, JK-7PA8R); a refactoring's check build and test run,
+`run`, the graph's passes and the compiles jkd starts for the graph run in it too; it is the
+session's, fixed at initialize; a call without one gets the minimal one. jkd is spawned with
 that minimal environment (`internal/minenv`: PATH, HOME, temp, locale, session, `JK_*`, the Go
 runtime's knobs), and pack hosts and shared workers get the same, never one client's shell. Which
 variables are keyed is the pack's to declare: env inputs, plus, for Go, the effective `go env`

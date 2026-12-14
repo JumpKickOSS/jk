@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -166,6 +170,55 @@ func TestMCPOverStdio(t *testing.T) {
 	t.Run("an agent's loop", func(t *testing.T) { mcpAgentLoop(t, e.sub(t)) })
 	t.Run("reaches off-list tools", func(t *testing.T) { mcpReachesOffListTools(t, e.sub(t)) })
 	t.Run("builds in the agent's environment", func(t *testing.T) { mcpBuildsInTheAgentsEnv(t, e.sub(t)) })
+	t.Run("a refactoring's proof runs in the agent's environment", func(t *testing.T) { mcpProofsInTheAgentsEnv(t, e.sub(t)) })
+	t.Run("run starts the program in the agent's environment", func(t *testing.T) { mcpRunInTheAgentsEnv(t, e.sub(t)) })
+}
+
+// agentMCP is a `jk mcp` session in dir started with the env's variables and extra (the agent's
+// environment), initialized.
+func (e *env) agentMCP(t *testing.T, dir string, extra ...string) *mcpClient {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(bin, exe("jk")), "mcp")
+	cmd.Dir = dir
+	cmd.Env = append(append([]string{}, e.vars...), extra...)
+	cmd.SysProcAttr = e.attr
+	if err := e.checkEnv(cmd.Env); err != nil {
+		t.Fatal(err)
+	}
+	c := startMCP(t, cmd)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	return c
+}
+
+// runRecords are the workspace's history records, oldest first.
+func (e *env) runRecords(t *testing.T, dir string) []runRecord {
+	t.Helper()
+	var out []runRecord
+	for n := 1; ; n++ {
+		r := e.jk(dir, "-O", "jsonl", "history", "show", strconv.Itoa(n))
+		if r.code != 0 {
+			return out
+		}
+		for _, line := range strings.Split(r.stdout, "\n") {
+			var rec runRecord
+			if json.Unmarshal([]byte(line), &rec) == nil && rec.Type == "history-record" {
+				out = append(out, rec)
+			}
+		}
+	}
+}
+
+type runRecord struct {
+	Type    string `json:"type"`
+	Job     int64  `json:"job"`
+	Verb    string `json:"verb"`
+	Trigger string `json:"trigger"`
+	Status  string `json:"status"`
+	Tests   *struct {
+		Total, Passed, Failed, Replayed int
+	} `json:"tests"`
 }
 
 // mcpBuildsInTheAgentsEnv: a build an agent starts over `jk mcp` runs in the environment the agent
@@ -177,19 +230,52 @@ func mcpBuildsInTheAgentsEnv(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	write(t, filepath.Join(dir, "calc", "agent_test.go"), "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
 		"func TestAgentsEnv(t *testing.T) {\n\tif v := os.Getenv(\"E2E_AGENT_MARK\"); v != \"agent\" {\n\t\tt.Fatalf(\"E2E_AGENT_MARK=%q\", v)\n\t}\n}\n")
-	cmd := exec.Command(filepath.Join(bin, exe("jk")), "mcp")
-	cmd.Dir = dir
-	cmd.Env = append(append([]string{}, e.vars...), "E2E_AGENT_MARK=agent")
-	cmd.SysProcAttr = e.attr
-	if err := e.checkEnv(cmd.Env); err != nil {
-		t.Fatal(err)
-	}
-	c := startMCP(t, cmd)
-	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
-	c.notify("notifications/initialized")
+	// A variable no test reads, whose value must reach no log, record or HTTP answer.
+	const secret = "e2e-agent-env-value-9f3c1d"
+	c := e.agentMCP(t, dir, "E2E_AGENT_MARK=agent", "E2E_AGENT_SECRET="+secret)
 	if text, isErr := c.tool("build", map[string]any{"kind": "test"}); isErr || !strings.HasPrefix(text, "OK test tiny ·") {
 		t.Fatalf("build in the agent's environment: %q\nstderr: %s", text, c.stderrText())
+	}
+
+	// The environment is the job's, never shown: not in the record jk history shows, the job's
+	// HTTP representation and event stream, its history route, nor any file under the home
+	// (the daemon log, the journal, the session log).
+	hist := e.jk(dir, "-O", "jsonl", "history", "show", "1")
+	var job int64
+	for _, line := range strings.Split(hist.stdout, "\n") {
+		var rec struct {
+			Type string `json:"type"`
+			Job  int64  `json:"job"`
+		}
+		if json.Unmarshal([]byte(line), &rec) == nil && rec.Type == "history-record" {
+			job = rec.Job
+		}
+	}
+	if job == 0 {
+		t.Fatalf("no history record: %s", hist)
+	}
+	h := e.httpClient(e.status())
+	seen := map[string]string{"jk history show -O jsonl": hist.stdout + hist.stderr}
+	for _, path := range []string{"/api/jobs/" + strconv.FormatInt(job, 10), "/api/jobs/" + strconv.FormatInt(job, 10) + "/events",
+		"/api/history?dir=" + url.QueryEscape(dir)} {
+		_, b := h.do(http.MethodGet, path, nil, true)
+		seen[path] = string(b)
+	}
+	_ = filepath.WalkDir(e.home, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if b, err := os.ReadFile(p); err == nil {
+				seen[p] = string(b)
+			}
+		}
+		return nil
+	})
+	for where, text := range seen {
+		if strings.Contains(text, secret) {
+			t.Errorf("the agent's environment shows in %s", where)
+		}
+	}
+	if len(seen) < 5 {
+		t.Errorf("read only %d places", len(seen))
 	}
 }
 
@@ -417,5 +503,95 @@ func mcpReachesOffListTools(t *testing.T, e *env) {
 	}
 	if text, isErr = c.tool("call", map[string]any{"tool": "bind", "args": map[string]any{"dir": dir}}); isErr {
 		t.Errorf("bind through call: %q", text)
+	}
+}
+
+// mcpProofsInTheAgentsEnv: after an agent's build(), a rename and a signature change it makes run
+// their check build and their test run in the agent's environment, as its build() ran: the test
+// that reads a variable only the agent's environment holds passes there, and the proof's test run
+// replays the tests of the packages the change left alone from the go command's cache (go keys a
+// test's result on the variables it read; the edited package's test may run, or replay too when
+// its test binary came out the same). Run in jkd's minimal environment (a module cache, a proxy
+// or flags the agent named, dropped), the test fails and nothing is replayed: wp3's 685 s
+// signature call.
+func mcpProofsInTheAgentsEnv(t *testing.T, e *env) {
+	dir := fixture(t, "tiny")
+	write(t, filepath.Join(dir, "calc", "agent_test.go"), "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
+		"func TestAgentsEnv(t *testing.T) {\n\tif v := os.Getenv(\"E2E_AGENT_MARK\"); v != \"agent\" {\n\t\tt.Fatalf(\"E2E_AGENT_MARK=%q\", v)\n\t}\n}\n")
+	if err := os.MkdirAll(filepath.Join(dir, "extra"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "extra", "extra.go"), "package extra\n\n// Twice is 2n.\nfunc Twice(n int) int { return 2 * n }\n")
+	write(t, filepath.Join(dir, "extra", "extra_test.go"), "package extra\n\nimport \"testing\"\n\n"+
+		"func TestTwice(t *testing.T) {\n\tif Twice(2) != 4 {\n\t\tt.Fatal(\"2*2\")\n\t}\n}\n")
+	c := e.agentMCP(t, dir, "E2E_AGENT_MARK=agent")
+	if text, isErr := c.tool("build", map[string]any{"kind": "test"}); isErr || !strings.HasPrefix(text, "OK test tiny ·") {
+		t.Fatalf("build(): %q\nstderr: %s", text, c.stderrText())
+	}
+	// proofRun is the last test run a refactoring made: every test but the edited package's one
+	// replayed, none failed.
+	proofRun := func(what string, before int) {
+		t.Helper()
+		recs := e.runRecords(t, dir)
+		var last *runRecord
+		for i := before; i < len(recs); i++ {
+			if recs[i].Verb == "test" {
+				last = &recs[i]
+			}
+		}
+		if last == nil || last.Tests == nil {
+			t.Fatalf("%s: no test run after the build(): %+v", what, recs[before:])
+		}
+		if last.Tests.Failed != 0 || last.Tests.Replayed < last.Tests.Total-1 {
+			t.Errorf("%s's test run: %d tests, %d replayed, %d failed; want at least all but the edited package's 1 replayed",
+				what, last.Tests.Total, last.Tests.Replayed, last.Tests.Failed)
+		}
+	}
+	n := len(e.runRecords(t, dir))
+	out, isErr := c.tool("rename", map[string]any{"address": "extra.Twice", "to": "Double", "check": true})
+	if isErr || !strings.Contains(out, "Renamed") || strings.Contains(out, "Not done") {
+		t.Fatalf("rename: %s\n%s", out, e.jkdLogTail())
+	}
+	proofRun("rename", n)
+	n = len(e.runRecords(t, dir))
+	out, isErr = c.tool("signature", map[string]any{"address": "extra.Double", "params": []string{"n", "k int <- 2"}, "check": true})
+	if isErr || !strings.Contains(out, "Changed the parameters of extra.Double") {
+		t.Fatalf("signature: %s\n%s", out, e.jkdLogTail())
+	}
+	proofRun("signature", n)
+}
+
+// mcpRunInTheAgentsEnv: run's build and the program it starts get the agent's environment, as
+// jk run from its shell would.
+func mcpRunInTheAgentsEnv(t *testing.T, e *env) {
+	dir := fixture(t, "duo")
+	write(t, filepath.Join(dir, "app", "main.go"), `// Command app says its mark and serves.
+package main
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+)
+
+func main() {
+	fmt.Println("mark=" + os.Getenv("E2E_AGENT_MARK"))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("listening on", ln.Addr())
+	_ = http.Serve(ln, nil)
+}
+`)
+	c := e.agentMCP(t, dir, "E2E_AGENT_MARK=agent")
+	text, isErr := c.tool("run", map[string]any{"action": "start", "timeout_s": 120})
+	if isErr || !strings.HasPrefix(text, "READY") {
+		t.Fatalf("run start: %q\n%s", text, c.stderrText())
+	}
+	defer c.tool("run", map[string]any{"action": "stop"})
+	if text, _ := c.tool("run", map[string]any{"action": "logs", "request": "mark"}); !strings.Contains(text, "mark=agent") {
+		t.Errorf("the program's environment is not the agent's: %q", text)
 	}
 }

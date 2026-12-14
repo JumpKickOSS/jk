@@ -1,8 +1,6 @@
 package mcp
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,37 +21,10 @@ const (
 	// ProtocolHeader is the revision the session negotiated, sent by the
 	// client on every request after initialize.
 	ProtocolHeader = "MCP-Protocol-Version"
-	// EnvHeader is the client's environment (`jk mcp` sends the agent's), as
-	// standard base64 of a JSON object of names to values: the jobs a call
-	// starts run in it and are keyed on it, as a job jk submits from the same
-	// shell is (Call.Env). A request without it starts jobs in the daemon's
-	// minimal environment.
+	// EnvHeader is the client's environment (`jk mcp` sends the agent's): the
+	// session's, fixed at initialize (env.go).
 	EnvHeader = "Jk-Env"
 )
-
-// parseEnv is an EnvHeader value as the variables it carries; nil for an
-// empty value.
-func parseEnv(v string) (map[string]string, error) {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return nil, nil
-	}
-	raw, err := base64.StdEncoding.DecodeString(v)
-	if err != nil {
-		return nil, fmt.Errorf("not base64: %v", err)
-	}
-	var env map[string]string
-	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, fmt.Errorf("not a JSON object of strings: %v", err)
-	}
-	return env, nil
-}
-
-// EncodeEnv is env as an EnvHeader value.
-func EncodeEnv(env map[string]string) string {
-	b, _ := json.Marshal(env)
-	return base64.StdEncoding.EncodeToString(b)
-}
 
 // writeLimit bounds one write to a response stream, so a client that stops
 // reading cannot hold a call forever.
@@ -145,9 +116,14 @@ func (s *Server) servePost(w http.ResponseWriter, r *http.Request) {
 		}
 		pin = abs
 	}
-	env, err := parseEnv(r.Header.Get(EnvHeader))
+	env, sent, err := parseEnv(r.Header.Get(EnvHeader))
 	if err != nil {
 		http.Error(w, "invalid "+EnvHeader+": "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if sent && (r.Header.Get("Origin") != "" || len(r.Header.Values(EnvHeader)) > 1) {
+		// A browser never sends it; a client sends it once.
+		http.Error(w, EnvHeader+" is refused on a request with an Origin header or with more than one "+EnvHeader, http.StatusBadRequest)
 		return
 	}
 	claimed := strings.TrimSpace(r.Header.Get(SessionHeader))
@@ -158,6 +134,16 @@ func (s *Server) servePost(w http.ResponseWriter, r *http.Request) {
 		if sess != nil {
 			rev = sess.revision
 		}
+	}
+	if sess != nil {
+		e, err := sess.useEnv(env, sent)
+		if errors.Is(err, errEnvLost) {
+			sess = nil // answered as unknown: its client opens a new session and sends it again
+		} else if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		env = e
 	}
 	ex := &exchange{session: sess, pin: pin, revision: rev, env: env}
 	if claimed != "" && sess == nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -379,27 +380,33 @@ func TestHTTPSessionAnnouncesItsWorkspaceOnce(t *testing.T) {
 	}
 }
 
-// The environment a client sends (Jk-Env: jk mcp sends the agent's) reaches the call, and through
-// it the jobs the call starts; a request without one has none, and a malformed one is refused.
-func TestHTTPEnvReachesTheCall(t *testing.T) {
+// envHarness is a server with an "env" tool that answers its call's environment, and the
+// environment the context its tool runs under carries (mcp.EnvOf).
+func envServer(t *testing.T, opt mcp.Options) *mcp.Server {
 	h := newHarness()
 	h.cat.tools = append(h.cat.tools, fakeTool{mcp.Spec{Name: "env", Description: "Env.", Input: mcp.ObjectOf(nil)},
-		func(_ context.Context, c *mcp.Call) (mcp.Result, error) {
+		func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 			if c.Env() == nil {
-				return mcp.Text("env=none"), nil
+				return mcp.Text("env=none ctx=" + fmt.Sprint(mcp.EnvOf(ctx))), nil
 			}
 			d := c.WithArgs(map[string]any{}) // a call made from this one keeps its environment
-			return mcp.Text(fmt.Sprintf("env=%v derived=%v", c.Env(), d.Env())), nil
+			return mcp.Text(fmt.Sprintf("env=%v derived=%v ctx=%v", c.Env(), d.Env(), mcp.EnvOf(ctx))), nil
 		}})
-	s := newServer(t, h, mcp.Options{})
+	return newServer(t, h, opt)
+}
+
+// The environment a client sends (Jk-Env: jk mcp sends the agent's) reaches the call and the
+// context its tool runs under, and through them the jobs the call causes; none sent is none.
+func TestHTTPEnvReachesTheCall(t *testing.T) {
+	s := envServer(t, mcp.Options{})
+	agent := map[string]string{"GOFLAGS": "-tags=x", "GOMODCACHE": "/m"}
 	for _, tc := range []struct {
 		name string
 		env  map[string]string
 		want string
 	}{
-		{"none sent", nil, "env=none"},
-		{"the agent's", map[string]string{"GOFLAGS": "-tags=x", "GOMODCACHE": "/m"},
-			"env=map[GOFLAGS:-tags=x GOMODCACHE:/m] derived=map[GOFLAGS:-tags=x GOMODCACHE:/m]"},
+		{"none sent", nil, "env=none ctx=map[]"},
+		{"the agent's", agent, "env=map[GOFLAGS:-tags=x GOMODCACHE:/m] derived=map[GOFLAGS:-tags=x GOMODCACHE:/m] ctx=map[GOFLAGS:-tags=x GOMODCACHE:/m]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, hc := mcptest.NewHTTP(t, s)
@@ -410,13 +417,127 @@ func TestHTTPEnvReachesTheCall(t *testing.T) {
 			}
 		})
 	}
-	_, hc := mcptest.NewHTTP(t, s)
-	for _, bad := range []string{"%%%", "WyJhIl0="} { // not base64; a JSON array
-		if status, _, body := hc.Post(initBody, map[string]string{mcp.EnvHeader: bad}); status != 400 || !strings.Contains(body, "invalid Jk-Env") {
-			t.Errorf("%q: %d %s", bad, status, body)
-		}
-	}
 	if got := mcp.EncodeEnv(map[string]string{"A": "1"}); got != "eyJBIjoiMSJ9" {
 		t.Errorf("EncodeEnv %q", got)
+	}
+}
+
+// A Jk-Env that is malformed, too large, on a browser's request (Origin) or sent twice is
+// refused before anything runs, and the refusal quotes no name or value.
+func TestHTTPEnvRefusals(t *testing.T) {
+	s := envServer(t, mcp.Options{})
+	many := map[string]string{}
+	for i := range 4097 {
+		many[fmt.Sprintf("V%d", i)] = "x"
+	}
+	const secret = "s3cr3t-value"
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		twice   bool
+		want    string
+	}{
+		{"not base64", map[string]string{mcp.EnvHeader: "%%%"}, false, "not standard base64"},
+		{"a JSON array", map[string]string{mcp.EnvHeader: "WyJhIl0="}, false, "not a JSON object of strings"},
+		{"a name with =", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"A=B": secret})}, false, "a name is empty or holds '=' or NUL"},
+		{"a name with NUL", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"A\x00": secret})}, false, "a name is empty or holds '=' or NUL"},
+		{"an empty name", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"": secret})}, false, "a name is empty"},
+		{"a value with NUL", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"A": secret + "\x00"})}, false, "a value holds NUL"},
+		{"too many", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(many)}, false, "more than 4096 variables"},
+		{"too large", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"A": strings.Repeat("x", 300<<10)})}, false, "over 256 KiB"},
+		{"from a browser", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"A": secret}), "Origin": "http://127.0.0.1:1"}, false, "refused on a request with an Origin header"},
+		{"sent twice", map[string]string{mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"A": secret})}, true, "more than one Jk-Env"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, hc := mcptest.NewHTTP(t, s)
+			var status int
+			var body string
+			if tc.twice {
+				req, _ := http.NewRequest(http.MethodPost, hc.URL, strings.NewReader(initBody))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Add(mcp.EnvHeader, tc.headers[mcp.EnvHeader])
+				req.Header.Add(mcp.EnvHeader, tc.headers[mcp.EnvHeader])
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				status, body = resp.StatusCode, string(b)
+			} else {
+				status, _, body = hc.Post(initBody, tc.headers)
+			}
+			if status != 400 || !strings.Contains(body, tc.want) {
+				t.Errorf("%d %s, want 400 %q", status, body, tc.want)
+			}
+			if strings.Contains(body, secret) || strings.Contains(body, "A=B") {
+				t.Errorf("the refusal quotes the environment: %s", body)
+			}
+		})
+	}
+}
+
+// A session's environment is the one it was opened with: a later request may leave the header
+// out or repeat it, never change it (refused), so one session's jobs never run in two
+// environments. After a restart the session log holds only its digest: the same environment
+// sent again gives it back; a request without it is an unknown session (its client opens a new
+// one, sending it); another environment is refused.
+func TestHTTPEnvIsTheSessions(t *testing.T) {
+	store := &memStore{m: map[string]mcp.StoredSession{}}
+	s1 := envServer(t, mcp.Options{Store: store})
+	agent := map[string]string{"GOMODCACHE": "/m"}
+	want := "env=map[GOMODCACHE:/m] derived=map[GOMODCACHE:/m] ctx=map[GOMODCACHE:/m]"
+	c, hc := mcptest.NewHTTP(t, s1)
+	hc.Env = agent
+	c.Initialize(nil)
+	id := hc.Session()
+	hc.Env = nil
+	if r := c.Tool("env", nil); r.Text != want {
+		t.Errorf("header left out: %q", r.Text)
+	}
+	hc.Env = agent
+	if r := c.Tool("env", nil); r.Text != want {
+		t.Errorf("header repeated: %q", r.Text)
+	}
+	other := map[string]string{mcp.SessionHeader: id, mcp.EnvHeader: mcp.EncodeEnv(map[string]string{"GOMODCACHE": "/other"})}
+	if status, _, body := hc.Post(`{"jsonrpc":"2.0","id":9,"method":"ping"}`, other); status != 400 || !strings.Contains(body, "differs from the environment this session was opened with") {
+		t.Errorf("another environment: %d %s", status, body)
+	}
+	// A session opened without one cannot take one later.
+	c0, h0 := mcptest.NewHTTP(t, s1)
+	c0.Initialize(nil)
+	if status, _, _ := h0.Post(`{"jsonrpc":"2.0","id":9,"method":"ping"}`, map[string]string{mcp.SessionHeader: h0.Session(), mcp.EnvHeader: mcp.EncodeEnv(agent)}); status != 400 {
+		t.Errorf("an environment on a session opened without one: %d", status)
+	}
+	for _, st := range store.m {
+		b, _ := json.Marshal(st)
+		if strings.Contains(string(b), "/m") || strings.Contains(string(b), "GOMODCACHE") {
+			t.Errorf("the session log holds the environment: %s", b)
+		}
+	}
+
+	// A restart: the session is reloaded from the log.
+	restart := func() (*mcptest.Client, *mcptest.HTTP) {
+		s := envServer(t, mcp.Options{Store: store})
+		c, h := mcptest.NewHTTP(t, s)
+		h.SetSession(id)
+		return c, h
+	}
+	_, h2 := restart()
+	if status, _, _ := h2.Post(`{"jsonrpc":"2.0","id":9,"method":"ping"}`, map[string]string{mcp.SessionHeader: id}); status != 404 {
+		t.Errorf("reloaded, no environment sent: %d, want 404 (open a new session)", status)
+	}
+	_, h3 := restart()
+	if status, _, _ := h3.Post(`{"jsonrpc":"2.0","id":9,"method":"ping"}`, other); status != 400 {
+		t.Errorf("reloaded, another environment: %d", status)
+	}
+	c4, h4 := restart()
+	h4.Env = agent
+	if r := c4.Tool("env", nil); r.Text != want {
+		t.Errorf("reloaded, the same environment: %q", r.Text)
+	}
+	h4.Env = nil
+	if r := c4.Tool("env", nil); r.Text != want {
+		t.Errorf("reloaded, then left out: %q", r.Text)
 	}
 }

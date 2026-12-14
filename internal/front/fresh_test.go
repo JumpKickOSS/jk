@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -90,6 +91,13 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 	j := journalOf{failed: map[int64]bool{}}
 	f := newFreshener(jobs, j, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
 	f.budget, f.longer = 300*time.Millisecond, 300*time.Millisecond
+	asker := map[string]string{"GOFLAGS": "-tags=a"}
+	f.envOf = func(r string) map[string]string {
+		if r == root {
+			return asker
+		}
+		return nil
+	}
 	refreshed := graphsvc.View{Root: root, Tier: "exact"}
 	refresh := func() (graphsvc.View, error) { return refreshed, nil }
 	ask := func(a graphask.Ask, changed map[string][]string) (graphsvc.View, string) {
@@ -121,7 +129,9 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 	if !strings.HasSuffix(line, "; no tests run).") {
 		t.Errorf("line %q", line)
 	}
-	if s := jobs.submits()[0]; !slices.Equal(s.Members, []string{"a"}) || !s.SkipTests || len(s.SkipKinds) != 0 || s.Dir != root {
+	// It runs in the environment the graph's passes run in (its last asker's), so it compiles
+	// under the keys the asker's own build uses.
+	if s := jobs.submits()[0]; !slices.Equal(s.Members, []string{"a"}) || !s.SkipTests || len(s.SkipKinds) != 0 || s.Dir != root || !maps.Equal(s.Env, asker) {
 		t.Errorf("the build: %+v", s)
 	}
 
