@@ -132,6 +132,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **A member that reads another member's in-tree output waits for it.** An action's input inside
+  another action's in-tree output (a Go package's `//go:embed` of the bundle the web member's
+  build writes into `web/dist`) is that output: the action runs after the one that writes it and is
+  keyed on what it wrote. On Woodpecker CI an edit to the web UI made `jk build` race the two
+  members: 3 of 3 builds warned that `web/dist` changed while the Go tests ran, one failed with
+  a missing input; none since.
 - **A file's exact pass follows its language.** A pack says which sources it builds
   (`graph.suffixes` in its descriptor: the Go pack `.go`, the node pack TypeScript, JavaScript and
   `.vue`), and a file goes to the exact pass of the nearest member holding it that builds its

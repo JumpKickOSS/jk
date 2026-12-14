@@ -564,6 +564,9 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	for _, pa := range plan.Actions {
 		pa.skip = inTree
 	}
+	if len(problems) == 0 {
+		treeInputs(plan.Actions)
+	}
 	if hasErrors(plan.Diagnostics) || len(problems) > 0 {
 		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Planned: plan}
 	}
@@ -583,6 +586,60 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 	plan.Graph = g
 	return plan, nil
+}
+
+// treeInputs makes a path input that lies inside another action's in-tree output an input of
+// that output: the action runs after the one that writes it and is keyed on what it wrote. A
+// member's own pack cannot name another member's action, so it names the files it reads as they
+// are at planning (a Go package's //go:embed of the bundle the web member's build writes into
+// web/dist): read as paths, they were whatever was on disk while the other member's build
+// replaced them, a race that failed the build with a missing input or ran it on half a bundle.
+// The inputs of one output under one role become one.
+func treeInputs(actions map[string]*PlannedAction) {
+	type tree struct{ action, output, path string }
+	var trees []tree
+	for _, id := range sortedKeys(actions) {
+		pa := actions[id]
+		for _, o := range pa.Outputs {
+			if o.Base == protocol.BaseMember || o.Base == protocol.BaseWorkspace {
+				trees = append(trees, tree{pa.ID, o.Name, filepath.Clean(pa.outputPath(o))})
+			}
+		}
+	}
+	if len(trees) == 0 {
+		return
+	}
+	sep := string(filepath.Separator)
+	for _, pa := range actions {
+		var ins []protocol.Input
+		have := map[string]bool{}
+		for i, in := range pa.Inputs {
+			t := -1
+			if in.Path != "" {
+				dir, _ := pa.inputBase(in.Base)
+				abs := filepath.Join(dir, filepath.FromSlash(in.Path))
+				t = slices.IndexFunc(trees, func(o tree) bool {
+					return o.action != pa.ID && (abs == o.path || strings.HasPrefix(abs, o.path+sep))
+				})
+			}
+			if t < 0 {
+				if ins != nil {
+					ins = append(ins, in)
+				}
+				continue
+			}
+			if ins == nil {
+				ins = append(make([]protocol.Input, 0, len(pa.Inputs)), pa.Inputs[:i]...)
+			}
+			if k := in.Role + "\x00" + trees[t].action + "/" + trees[t].output; !have[k] {
+				have[k] = true
+				ins = append(ins, protocol.Input{Role: in.Role, Action: trees[t].action, Output: trees[t].output})
+			}
+		}
+		if ins != nil {
+			pa.Inputs = ins
+		}
+	}
 }
 
 // keepConsumed drops from actions every action that is neither a want member's nor one a kept
