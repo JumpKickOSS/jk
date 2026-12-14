@@ -758,7 +758,7 @@ def check_multi_fix(task, sb: Path, run_dir: Path) -> dict:
     c = copy_for_check(sb, run_dir)
     problems = relay_checks(c)
     changed = sh(["git", "diff", "--name-only", "HEAD"], cwd=c).stdout.split()
-    tests = [f for f in changed if f.endswith("_test.go") or "/test/" in f]
+    tests = [f for f in changed if not f.startswith("target/") and (f.endswith("_test.go") or "/test/" in f)]
     if tests:
         problems.append(f"tests changed: {tests}")
     hidden = HERE / "tasks" / task["name"] / "hidden"
