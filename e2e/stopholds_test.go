@@ -41,7 +41,7 @@ func main() {
 // remove it.
 func TestStoppedDaemonLeavesNothingInTheTree(t *testing.T) {
 	e := newEnv(t)
-	if processTable() == nil {
+	if rows, _ := processTable(); rows == nil {
 		t.Skip("the process table is not read on this platform")
 	}
 	src := t.TempDir()
@@ -78,9 +78,11 @@ func TestStoppedDaemonLeavesNothingInTheTree(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Logf("the daemon's processes at its stop: %v", below)
+	// Each as the walk read it, created after the daemon and below it: the cleanup stops only
+	// those, and only while their pid still names them.
 	running := make([]proc.Owner, len(below))
 	for i, p := range below {
-		running[i] = proc.OwnerOf(p.pid)
+		running[i] = p.owner()
 	}
 	t.Cleanup(func() {
 		for _, o := range running {
