@@ -119,6 +119,15 @@ func TestCountTestsUpToDate(t *testing.T) {
 		{name: "from the tool's cache, cases one by one", cases: []CaseRecord{pass("a", "x", 0), pass("b", "y", 0), pass("b", "z", 0)},
 			conts: []ContainerRecord{cont("a", 1, 0, true), cont("b", 2, 0, false)}, total: 3, replayed: 1},
 		{name: "from the tool's cache, counts alone", conts: []ContainerRecord{cont("a", 4, 0, true), cont("b", 2, 0, false)}, total: 6, replayed: 4},
+		{name: "replayed by jk, files under a suite with no record of its own",
+			cases: []CaseRecord{
+				{Member: "web", Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"web", "a.test.ts"}, Case: "x"}, Outcome: protocol.TestPassed, ReplayedFrom: base}},
+				{Member: "web", Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"web", "b.test.ts"}, Case: "y"}, Outcome: protocol.TestPassed}},
+			},
+			conts: []ContainerRecord{
+				{Member: "web", Result: protocol.TestContainerResult{Container: []string{"web", "a.test.ts"}, Tests: 1, ReplayedFrom: base}},
+				{Member: "web", Result: protocol.TestContainerResult{Container: []string{"web", "b.test.ts"}, Tests: 1}},
+			}, total: 2, replayed: 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

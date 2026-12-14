@@ -348,6 +348,9 @@ func (s *spill) count(c *counter) {
 		} else {
 			cc.pass++
 		}
+		if e.meta&metaReplayed != 0 {
+			cc.replayed++
+		}
 		cc.ms += int64(e.ms)
 	}
 }

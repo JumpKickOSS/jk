@@ -450,6 +450,11 @@ func (t *counter) addCase(cr *CaseRecord) {
 	c := t.get(cr.Member, outermost(cr.Result.Test.Container))
 	c.cases = true
 	c.total++
+	if cr.Result.ReplayedFrom != 0 {
+		// Replayed one by one: what counts when its outermost container reports nothing of its
+		// own (a test file under a suite, a related run's other files).
+		c.replayed++
+	}
 	switch cr.Result.Outcome {
 	case protocol.TestFailed:
 		c.fail++

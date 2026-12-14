@@ -79,7 +79,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   test shop · type-check, 2894 tests · ran go:test (41 of 2894 tests); up to date: 3 steps, 2853
   tests`, and when nothing ran `up to date: 5 steps, 2894 tests`, where it said only `up to date`.
   A test the test tool answered from its own cache (go test's `(cached)`) counts as up to date, not
-  as run (`fromCache` on a test container). A build's verdict counts its tests too.
+  as run (`fromCache` on a test container), and so does a case jk replayed under a suite whose
+  test files report alone (Vitest, Jest), where the whole suite counted as run. A build's verdict
+  counts its tests too.
 - TypeScript's exact tier reads a file where an editor does: the member's project, the projects it
   references (a solution's `tsconfig.app.json`), the nearest project that includes the file, else
   an inferred program of the member's loose files (an `eslint.config.js`, a `components.d.ts`)
