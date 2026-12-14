@@ -1,0 +1,349 @@
+package refactor
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/protocol"
+)
+
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for p, body := range files {
+		fn := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(fn), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fn, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A move's target is a path from the workspace root: a bare name keeps the directory, a target
+// ending in a separator or naming a directory keeps the name, a file's target without an extension
+// takes the file's; a directory renamed to a path that does not exist takes that path. What would
+// leave the workspace, overwrite a file, change an extension or go nowhere is refused.
+func TestMoveTarget(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"src/util/DateUtils.ts": "x", "src/util/pad.ts": "x", "src/lib/keep.ts": "x", "README.md": "x"})
+	for _, c := range []struct {
+		address, to string
+		from, dest  string
+		isDir       bool
+		refusal     string
+	}{
+		{"file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
+		{"file:src/util/DateUtils.ts", "file:src/util/date/DateUtils.ts", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
+		{"file:./src/util/DateUtils.ts", `src\util\date\DateUtils.ts`, "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
+		{"file:src/util/DateUtils.ts", "Dates.ts", "src/util/DateUtils.ts", "src/util/Dates.ts", false, ""},
+		{"file:src/util/DateUtils.ts", "Dates", "src/util/DateUtils.ts", "src/util/Dates.ts", false, ""},
+		{"file:src/util/DateUtils.ts", "src/util/date/", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
+		{"file:src/util/DateUtils.ts", "src/lib", "src/util/DateUtils.ts", "src/lib/DateUtils.ts", false, ""},
+		{"file:src/util/DateUtils.ts", "src/util/date/DateUtils", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
+		{"file:src/util/", "src/utils/", "src/util", "src/utils", true, ""},
+		{"file:src/util", "src/lib", "src/util", "src/lib/util", true, ""},
+		{"file:src/util", "helpers", "src/util", "src/helpers", true, ""},
+		{"file:src/util/DateUtils.ts", "src/util/pad.ts", "", "", false, "src/util/pad.ts exists already"},
+		{"file:src/util/DateUtils.ts", "src/util/DateUtils.tsx", "", "", false, "would change its extension (.ts to .tsx)"},
+		{"file:src/util/DateUtils.ts", "../out/DateUtils.ts", "", "", false, "is not under the workspace root"},
+		{"file:src/util/DateUtils.ts", "src/util/", "", "", false, "is already at src/util/DateUtils.ts"},
+		{"file:src/util/Nope.ts", "src/x.ts", "", "", false, "no file src/util/Nope.ts in this workspace"},
+		{"file:src/util", "src/util/inner", "", "", true, "cannot move into itself"},
+		{"file:../elsewhere.ts", "x.ts", "", "", false, "is not a file under the workspace root"},
+	} {
+		t.Run(c.address+" "+c.to, func(t *testing.T) {
+			from, dest, isDir, err := moveTarget(root, c.address, c.to)
+			if c.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refusal) {
+					t.Fatalf("got %q %q %v, want a refusal with %q", from, dest, err, c.refusal)
+				}
+				return
+			}
+			if err != nil || from != c.from || dest != c.dest || isDir != c.isDir {
+				t.Fatalf("got %q %q %v %v, want %q %q %v", from, dest, isDir, err, c.from, c.dest, c.isDir)
+			}
+		})
+	}
+	abs := filepath.Join(root, "src", "util", "DateUtils.ts")
+	if from, dest, _, err := moveTarget(root, "file:"+abs, filepath.Join(root, "src", "x", "D.ts")); err != nil || from != "src/util/DateUtils.ts" || dest != "src/x/D.ts" {
+		t.Fatalf("absolute paths: %q %q %v", from, dest, err)
+	}
+}
+
+// goLikeMoves is a pack's rules for files that belong to their directory, whose names' suffixes
+// mean something.
+var goLikeMoves = &protocol.RefactorFileMoves{
+	InDirectory: "a file belongs to its directory's package; move its declarations instead.",
+	Names: []protocol.RefactorFileName{
+		{Pattern: `^[_.]`, What: "a file the build ignores"},
+		{Pattern: `_test\.go$`, What: "a test file"},
+		{Pattern: `_(linux|windows)(_(amd64|arm64))?(_test)?\.go$|_(amd64|arm64)(_test)?\.go$`, What: "a build constraint"},
+	},
+}
+
+// What a pack's rules allow: a file of a pack that says nothing of moves is refused, a directory
+// where the pack moves only files, a file leaving its directory where it belongs there, and a new
+// name that changes what a name's suffix means; each refusal says what to do.
+func TestMoveAllowed(t *testing.T) {
+	edits := &protocol.RefactorFileMoves{Edits: true, Directories: true}
+	for _, c := range []struct {
+		name     string
+		pack     string
+		fm       *protocol.RefactorFileMoves
+		from, to string
+		isDir    bool
+		refusal  string
+	}{
+		{"a module moves anywhere", "node", edits, "src/a.ts", "lib/x/a.ts", false, ""},
+		{"a directory of modules", "node", edits, "src/util", "src/lib", true, ""},
+		{"within its directory", "golang", goLikeMoves, "pkg/a.go", "pkg/b.go", false, ""},
+		{"a constraint kept", "golang", goLikeMoves, "pkg/a_linux.go", "pkg/b_linux.go", false, ""},
+		{"a test kept", "golang", goLikeMoves, "pkg/a_linux_test.go", "pkg/b_linux_test.go", false, ""},
+		{"another directory", "golang", goLikeMoves, "pkg/a.go", "other/a.go", false, "Nothing was moved: a file belongs to its directory's package; move its declarations instead."},
+		{"a test no longer", "golang", goLikeMoves, "pkg/a_test.go", "pkg/a.go", false, `"_test.go" marks a test file`},
+		{"a test made", "golang", goLikeMoves, "pkg/a.go", "pkg/a_test.go", false, `"_test.go" would mark a test file`},
+		{"a constraint changed", "golang", goLikeMoves, "pkg/a_linux.go", "pkg/a_windows.go", false, `"_linux.go" marks a build constraint`},
+		{"ignored", "golang", goLikeMoves, "pkg/a.go", "pkg/_a.go", false, "would mark a file the build ignores"},
+		{"a directory where files move alone", "golang", goLikeMoves, "pkg", "pkg2", true, "moves files, not directories"},
+		{"a pack with no word on moves", "java", nil, "src/A.java", "src/B.java", false, "the java pack says nothing of what moving its files means"},
+		{"a file no pack builds", "", nil, "docs/a.md", "docs/b/a.md", false, ""},
+		{"a directory no pack builds", "", nil, "docs", "doc", true, "no pack of the workspace root moves directories"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := moveAllowed(graphsvc.FileOwner{Member: ".", Pack: c.pack}, c.fm, c.from, c.to, c.isDir)
+			switch {
+			case c.refusal == "" && err != nil:
+				t.Fatalf("refused: %v", err)
+			case c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)):
+				t.Fatalf("got %v, want a refusal with %q", err, c.refusal)
+			case c.refusal != "" && strings.Count(err.Error(), "\n") > 0:
+				t.Fatalf("a refusal of more than one line: %q", err)
+			}
+		})
+	}
+}
+
+// The mentions a move leaves are the old path's spellings at a path's boundaries, from the root
+// and from the mentioning file's directory, with and without the extension (a file) or followed
+// by more path (a directory); not another file of the same stem, not a longer name, not the new
+// path's own spelling.
+func TestPathMentions(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"README.md":           "See src/util/DateUtils.ts and `src/util/DateUtils`.\nNot src/util/DateUtils.spec.ts or src/util/DateUtilsX.ts.\n",
+		"jest.config.js":      "module.exports = { setup: '<rootDir>/src/util/DateUtils' };\n",
+		"src/other/notes.txt": "../util/DateUtils is here\n",
+		"src/index.ts":        "export * from './util/date/DateUtils';\n",
+		"docs/moved.md":       "The new home: src/util/date/DateUtils.ts\n",
+	})
+	paths := []string{"README.md", "docs/moved.md", "jest.config.js", "src/index.ts", "src/other/notes.txt"}
+	got := pathMentions(root, paths, "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false)
+	var lines []string
+	for _, c := range got {
+		lines = append(lines, c.ID+" "+c.Path+":"+strconv.Itoa(c.Span.Start.Line)+":"+strconv.Itoa(c.Span.Start.Col)+" "+c.Old+" -> "+c.New)
+	}
+	want := []string{
+		"c1 README.md:1:5 src/util/DateUtils.ts -> src/util/date/DateUtils.ts",
+		"c2 README.md:1:32 src/util/DateUtils -> src/util/date/DateUtils",
+		"c3 jest.config.js:1:38 src/util/DateUtils -> src/util/date/DateUtils",
+		"c4 src/other/notes.txt:1:1 ../util/DateUtils -> ../util/date/DateUtils",
+	}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("mentions:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	if !got[0].Text || got[0].Line != "See src/util/DateUtils.ts and `src/util/DateUtils`." {
+		t.Fatalf("candidate %+v", got[0])
+	}
+
+	// A directory: its path followed by more of one.
+	writeFiles(t, root, map[string]string{"tsconfig.paths.json": `{"x": ["src/util/*"], "y": "src/utility"}`})
+	got = pathMentions(root, []string{"tsconfig.paths.json"}, "src/util", "src/lib", true)
+	if len(got) != 1 || got[0].Old != "src/util" || got[0].New != "src/lib" || got[0].Span.Start.Col != 9 {
+		t.Fatalf("directory mentions %+v", got)
+	}
+}
+
+// moveGraphs is the graph service as a rename of a file asks it: the walk, the owner (by the
+// file's extension) and the pack's edits.
+type moveGraphs struct {
+	root  string
+	rules map[string]*protocol.RefactorRules // by extension
+	edits []protocol.SpanEdit
+	asked []protocol.PathMove
+}
+
+func (g *moveGraphs) Settled(context.Context, string) (graphsvc.View, error) {
+	return graphsvc.View{Root: g.root}, nil
+}
+
+func (g *moveGraphs) Files(context.Context, string) (string, []graphsvc.Member, []string, error) {
+	var paths []string
+	_ = filepath.WalkDir(g.root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			r, _ := filepath.Rel(g.root, p)
+			paths = append(paths, filepath.ToSlash(r))
+		}
+		return nil
+	})
+	return g.root, []graphsvc.Member{{Dir: "."}}, paths, nil
+}
+
+func (g *moveGraphs) OwnerOf(_ context.Context, _ string, p string) (graphsvc.FileOwner, error) {
+	out := graphsvc.FileOwner{Root: g.root, Member: ".", Members: []graphsvc.Member{{Dir: "."}}}
+	if r, ok := g.rules[filepath.Ext(p)]; ok {
+		out.Pack, out.Rules = strings.TrimPrefix(filepath.Ext(p), "."), r
+	}
+	return out, nil
+}
+
+func (g *moveGraphs) MoveEdits(_ context.Context, _, _, _ string, moves []protocol.PathMove) (protocol.ExtractResult, error) {
+	g.asked = moves
+	return protocol.ExtractResult{Edits: g.edits}, nil
+}
+
+// A rename of a file: address moves the file with the pack's edits and proves it with a build of
+// its member; a failed build restores every file (and says so when the member does not build
+// without the move either); a file that belongs to its directory moves within it, with no edits
+// asked; a file no pack builds just moves; each leaves the old path's other mentions as
+// candidates, which the same call with also applies.
+func TestRenameFile(t *testing.T) {
+	ts := &protocol.RefactorRules{FileMoves: &protocol.RefactorFileMoves{Edits: true, Directories: true}}
+	gol := &protocol.RefactorRules{FileMoves: goLikeMoves}
+	tree := map[string]string{
+		"src/util/DateUtils.ts": "import { pad } from './pad';\nexport const d = pad;\n",
+		"src/util/pad.ts":       "export const pad = 1;\n",
+		"src/a.ts":              "import { d } from './util/DateUtils';\n",
+		"README.md":             "Dates live in src/util/DateUtils.ts.\n",
+		"pkg/a.go":              "package pkg\n",
+	}
+	edits := []protocol.SpanEdit{
+		{Path: "src/a.ts", Line: 1, Col: 20, EndLine: 1, EndCol: 36, Old: "./util/DateUtils", New: "./util/date/DateUtils"},
+		{Path: "src/util/DateUtils.ts", Line: 1, Col: 22, EndLine: 1, EndCol: 27, Old: "./pad", New: "../pad"},
+	}
+	for _, c := range []struct {
+		name, address, to string
+		builds            []testRun
+		want, not         []string
+		after             map[string]string // path: content, "" for gone
+		refusing          bool
+	}{
+		{"a module with its importers", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", []testRun{{status: "succeeded"}},
+			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "  src/a.ts:1", "  src/util/date/DateUtils.ts:1",
+				"Mentions of the old path, not edited (1):", "  c1 text README.md:1  Dates live in src/util/DateUtils.ts.", "Checked by JumpKick: build #7 of the workspace root passed", "Not done: the mentions"},
+			nil, map[string]string{"src/util/DateUtils.ts": "", "src/util/date/DateUtils.ts": "import { pad } from '../pad';\nexport const d = pad;\n",
+				"src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},
+		{"the build fails: restored", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", []testRun{{status: "failed"}, {status: "succeeded"}},
+			[]string{"Nothing was kept: after the move the build failed, so every file was restored.", "E keys.ts:5:12"}, nil,
+			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"], "src/util/date/DateUtils.ts": "", "src/a.ts": tree["src/a.ts"]}, true},
+		{"the build fails without the move too", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", []testRun{{status: "failed"}, {status: "failed"}},
+			[]string{"Nothing was moved: the workspace root does not build without the move either, so every file was restored; fix this first:"}, nil,
+			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"]}, true},
+		{"within its directory", "file:pkg/a.go", "b.go", []testRun{{status: "succeeded"}},
+			[]string{"Moved pkg/a.go to pkg/b.go: no file names it.", "Checked by JumpKick: build #7 of the workspace root passed"}, []string{"Not done"},
+			map[string]string{"pkg/a.go": "", "pkg/b.go": "package pkg\n"}, false},
+		{"out of its directory", "file:pkg/a.go", "other/a.go", nil,
+			[]string{"Nothing was moved: a file belongs to its directory's package"}, nil, map[string]string{"pkg/a.go": "package pkg\n"}, true},
+		{"a file no pack builds", "file:README.md", "docs/README.md", nil,
+			[]string{"Moved README.md to docs/README.md: no file names it.", "Checked by JumpKick: no build: no pack builds README.md"}, nil,
+			map[string]string{"README.md": "", "docs/README.md": tree["README.md"]}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, tree)
+			g := &moveGraphs{root: root, rules: map[string]*protocol.RefactorRules{".ts": ts, ".go": gol}, edits: edits}
+			jobs := &scriptedJobs{script: c.builds}
+			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.IsError != c.refusing {
+				t.Fatalf("IsError %v:\n%s", res.IsError, res.Text)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(res.Text, w) {
+					t.Errorf("answer lacks %q:\n%s", w, res.Text)
+				}
+			}
+			for _, n := range c.not {
+				if strings.Contains(res.Text, n) {
+					t.Errorf("answer has %q:\n%s", n, res.Text)
+				}
+			}
+			for p, want := range c.after {
+				b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+				if want == "" {
+					if err == nil {
+						t.Errorf("%s is still there", p)
+					}
+					continue
+				}
+				if string(b) != want {
+					t.Errorf("%s reads %q, want %q", p, b, want)
+				}
+			}
+			if c.name == "a module with its importers" {
+				if !slices.Equal(g.asked, []protocol.PathMove{{From: "src/util/DateUtils.ts", To: "src/util/date/DateUtils.ts"}}) {
+					t.Fatalf("asked %+v", g.asked)
+				}
+				if !slices.Contains(res.Files, "src/util/date/DateUtils.ts") || slices.Contains(res.Files, "src/util/DateUtils.ts") {
+					t.Fatalf("files %v", res.Files)
+				}
+				// The mention, applied with also.
+				res, err = e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to, Also: "c1"})
+				if err != nil || res.IsError {
+					t.Fatalf("also: %v %s", err, res.Text)
+				}
+				if b, _ := os.ReadFile(filepath.Join(root, "README.md")); string(b) != "Dates live in src/util/date/DateUtils.ts.\n" {
+					t.Fatalf("README.md after also: %q", b)
+				}
+				// Asked again: already done.
+				res, _ = e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to})
+				if !strings.Contains(res.Text, "Already renamed file:src/util/DateUtils.ts") {
+					t.Fatalf("again: %s", res.Text)
+				}
+			}
+			if c.name == "the build fails: restored" {
+				if _, err := os.Stat(filepath.Join(root, "src", "util", "date")); err == nil {
+					t.Fatal("the directory the move made is still there")
+				}
+			}
+		})
+	}
+}
+
+// A directory moves with every file under it, and the old one goes.
+func TestRenameFileDirectory(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"src/util/a.ts": "a\n", "src/util/deep/b.ts": "b\n", "src/util/data.json": "{}\n", "src/main.ts": "import './util/a';\n"})
+	g := &moveGraphs{root: root, rules: map[string]*protocol.RefactorRules{"": {FileMoves: &protocol.RefactorFileMoves{Edits: true, Directories: true}}},
+		edits: []protocol.SpanEdit{{Path: "src/main.ts", Line: 1, Col: 9, EndLine: 1, EndCol: 17, Old: "./util/a", New: "./lib/a"}}}
+	jobs := &scriptedJobs{}
+	e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+	res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "file:src/util/", To: "src/lib/"})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %s", err, res.Text)
+	}
+	if !strings.Contains(res.Text, "Moved src/util to src/lib (3 files): 1 edit in 1 file.") {
+		t.Fatalf("answer:\n%s", res.Text)
+	}
+	for _, p := range []string{"src/lib/a.ts", "src/lib/deep/b.ts", "src/lib/data.json"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "src", "util")); err == nil {
+		t.Error("src/util is still there")
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "src", "main.ts")); string(b) != "import './lib/a';\n" {
+		t.Errorf("main.ts %q", b)
+	}
+}

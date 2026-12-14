@@ -21,6 +21,9 @@ import (
 // when asked; when that fails and uses matched by name only remain, once more with them (attempt).
 // Any failure after the write undoes every file.
 func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, error) {
+	if isFileAddress(r.Address) {
+		return e.renameFile(ctx, r)
+	}
 	if id, ok := graph.ParseAnchor(r.Address); ok {
 		return e.renameAnchor(ctx, r, id)
 	}

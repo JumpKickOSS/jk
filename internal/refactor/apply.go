@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -117,11 +118,23 @@ func apply(root, state string, edits map[string][]Edit, moves []Move) (*undoRec,
 			dst = to
 		}
 		fn := filepath.Join(root, filepath.FromSlash(dst))
+		src := filepath.Join(root, filepath.FromSlash(f.Path))
+		if dst != f.Path && strings.EqualFold(dst, f.Path) {
+			// A change of case only: on a file system that ignores case the two names are one
+			// file, which a write then a remove would delete.
+			if err := cas.WriteFileAtomic(src, next[f.Path], f.Mode); err != nil {
+				return nil, errors.Join(err, u.undo())
+			}
+			if err := os.Rename(src, fn); err != nil {
+				return nil, errors.Join(err, u.undo())
+			}
+			continue
+		}
 		if err := cas.WriteFileAtomic(fn, next[f.Path], f.Mode); err != nil {
 			return nil, errors.Join(err, u.undo())
 		}
 		if dst != f.Path {
-			if err := os.Remove(filepath.Join(root, filepath.FromSlash(f.Path))); err != nil {
+			if err := os.Remove(src); err != nil {
 				return nil, errors.Join(err, u.undo())
 			}
 		}
@@ -215,6 +228,14 @@ func (u *undoRec) undo() error {
 	for _, c := range u.Created {
 		if err := os.Remove(filepath.Join(u.root, filepath.FromSlash(c))); err != nil && !os.IsNotExist(err) {
 			errs = append(errs, err)
+		}
+	}
+	// The directories the write made for them, once empty (a remove fails on one that is not).
+	for _, c := range u.Created {
+		for d := path.Dir(c); d != "." && d != "/"; d = path.Dir(d) {
+			if os.Remove(filepath.Join(u.root, filepath.FromSlash(d))) != nil {
+				break
+			}
 		}
 	}
 	for _, f := range u.Files {

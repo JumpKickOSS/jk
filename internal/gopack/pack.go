@@ -303,7 +303,27 @@ var RefactorRules = &protocol.RefactorRules{
 	Entry:      []string{"main", "init", "Test*", "Benchmark*", "Example*", "Fuzz*"},
 	Comments:   []string{"//"},
 	Signatures: true,
+	FileMoves:  fileMoves,
 }
+
+// fileMoves is what moving a Go file means: a file is its directory's package, so it moves only
+// within the directory, where nothing names it; its name's suffixes are build constraints and
+// tests, and a leading _ or . has the go command ignore it, so a new name keeps each.
+var fileMoves = &protocol.RefactorFileMoves{
+	InDirectory: "a Go file belongs to its directory's package; moving it to another directory moves each of its declarations to another package, which jk does not do for Go: move them by hand, or rename the file within its directory.",
+	Names: []protocol.RefactorFileName{
+		{Pattern: `^[_.]`, What: "a file the go command ignores"},
+		{Pattern: `_test\.go$`, What: "a test file"},
+		{Pattern: `_(` + goOS + `)(_(` + goArch + `))?(_test)?\.go$|_(` + goArch + `)(_test)?\.go$`, What: "a build constraint"},
+	},
+}
+
+// goOS and goArch are the values of GOOS and GOARCH a file name's suffix constrains a build to
+// (go/build's lists).
+const (
+	goOS   = "aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|nacl|netbsd|openbsd|plan9|solaris|wasip1|windows|zos"
+	goArch = "386|amd64|amd64p32|arm|armbe|arm64|arm64be|loong64|mips|mipsle|mips64|mips64le|mips64p32|mips64p32le|ppc|ppc64|ppc64le|riscv|riscv64|s390|s390x|sparc|sparc64|wasm"
+)
 
 // describedPlatform is the platform pack/describe named; zero before it (KindDecl then uses the
 // host's).
