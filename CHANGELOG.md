@@ -21,6 +21,14 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `~/.jk/activation`, else asks a running daemon, else computes it in its own process; it never
   starts a daemon. 0.72.0's hook did nothing while no daemon ran.
 
+- **`jk code rename env:OLD NEW`** renames an environment variable everywhere it is set or read by
+  its literal name (`.env`, compose, workflows, Go, TypeScript), proves the edits from the graph,
+  and lists the places matched only by name as candidates (`--also`).
+- **Route requests through client wrappers.** A function or method that requests its parameter
+  (`api.get(path)` over `fetch(base + "/api" + path)`, Go's `call(method, base+"/api/orders/"+id)`)
+  is a client wrapper: the routes its callers pass, in any file, link to the server's route with
+  the wrapper's prefix and method. Go clients also read `url.JoinPath` and `path.Join`.
+
 **Changed.**
 - **A build keeps going past a failure**: every failure that does not depend on another (independent
   members, a TypeScript type error and a failing test) is in one verdict, and the steps a failure
@@ -33,6 +41,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   case as a run names it (`adds()`).
 
 **Fixed.**
+- `jk code usages env:NAME` found no TypeScript read through a parameter that is the environment
+  (`env = process.env`), no Go test's `Setenv`, and not the name in strings or Markdown. Delete
+  `~/.jk/graph`: the graph's fragment format and extractors changed.
 - After a body edit in a TypeScript project, the type-check and the code graph's exact pass read
   the edited file alone, not every file importing it: on typeorm the check after a body edit checks
   1 file of 3,587 and the pass reads 1 of 3,294. A change to what a file exposes (a signature, an

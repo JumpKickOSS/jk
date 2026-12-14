@@ -2341,7 +2341,35 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   variable), a constant of the file; a URI template's `{id}` is a variable. A Go client links to
   the Java server in the routes fixture (`TestRouteLinksClientsToJavaServer`). Not read: URLs built
   with `url.URL`, `url.JoinPath`, a lambda or `UriComponentsBuilder`, JAX-RS's client API, OkHttp
-  and Apache's clients, a base configured in another file.
+  and Apache's clients, a base configured in another file (now read through a client wrapper:
+  below).
+- Client wrappers (branch `tk-anchors-polyglot`, JK-ZEBDD; `clientwrap.go`, `goclientwrap.go`,
+  `tsclientwrap.go`, `graph.Mounts`): a function or method that makes a request of its parameter
+  (a URL built from it as above; in Go also `url.JoinPath`, `path.Join` and a local variable given
+  one) is a client wrapper, keyed as a mount is (`go:<package>.<Func>#<place>`,
+  `ts:<module>#<Class>.<method>#<place>`), with the prefix it puts before the parameter and the
+  method it fixes or takes from another parameter (`{ method }`, `...init`). Its file records a
+  client mount (`MountFact.Client`); a call passing a path to a wrapper of another file is a
+  `RequestFact`, which the mount table makes a route request under the wrapper's prefix, through a
+  chain of wrappers, inferred; one no wrapper resolves links nothing. Calls are found through a
+  relative import, a namespace import, `this.method`, a field or variable typed or made with the
+  class, a parameter property, and an exported axios or ky instance. A request in another file is
+  kept only with a literal `/` in the path its caller passes, so a parameter passed on to a
+  helper is no request. On the bench's shop fixture every route's TypeScript and Go client links
+  to the Go server (`TestRouteAnchorsThroughClientWrappers`); on this repository the syntactic
+  route links went from 7 to 86 and on GitNexus from 58 to 109, none lost; typeorm has no
+  server and gains nothing. The extraction of typeorm's TypeScript costs 3% more (1.39 s to
+  1.44 s); a cold index of typeorm (2.4 s) and of this repository (7.2 s) did not move. Not read: a
+  default-export wrapper, an object literal's methods, an untyped client parameter, an interface's
+  methods, a wrapper whose parameter goes to the query, a path passed on with no `/` of its own.
+- Environment usages and rename (JK-67K0B): a TypeScript read through a parameter whose default or
+  type is the environment (`env = process.env`, `env: NodeJS.ProcessEnv`), a Go test's `Setenv`,
+  and the name in a string or Markdown (inferred) are usages of `env:NAME`. `jk code rename
+  env:OLD NEW` edits every place that sets or reads it by its literal name in every language and
+  file (`.env`, compose, a workflow, Go, TypeScript), refuses a new name already set or read, and
+  proves the edits from the graph read again; no build runs. Places matched by name only and other
+  whole-word spellings are candidates (`--also`). Other anchor kinds are refused by name
+  (`TestEnvAnchorRenameAcrossLanguages`).
 - A prefix applied in another file (JK-K86NF; `graph.Mounts`, `tsmounts.go`, `gomounts.go`,
   `javamounts.go`, envconfig's `contextPaths`): each extractor records the mounts its file makes
   (`MountFact`: a router key, a prefix, the key it is mounted on, unknown for a computed prefix,
