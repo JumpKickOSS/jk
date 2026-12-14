@@ -121,6 +121,7 @@ func (st *wsState) repend(jobs []exactJob) {
 	for _, j := range jobs {
 		delete(st.running, j.dir)
 		delete(st.started, j.dir)
+		delete(st.runKeys, j.dir)
 		if m := st.members[j.dir]; m != nil {
 			m.Pending = true
 		}

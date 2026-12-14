@@ -266,6 +266,9 @@ type wsState struct {
 	started    map[string]time.Time // when each running member's pass started
 	passes     map[string]int       // exact passes landed per member in this process
 	idle       chan struct{}        // closed while the worker is not running
+	// runKeys are each running member's pass's environment identities, by pack (exactJob.key):
+	// a question in the same environment while it runs waits for it instead of queueing another.
+	runKeys map[string]map[string]string
 	// settled is when the worker last stopped with no member pending: every pass had landed.
 	settled time.Time
 	used    time.Time // the last question (the linker's idle drop, the quiet drop)
@@ -371,7 +374,7 @@ func newState(s *Service, root string) *wsState {
 	close(idle)
 	return &wsState{svc: s, root: root, dir: s.stateDirOf(root), files: map[string]*fileRec{},
 		members: map[string]*memberRec{}, units: map[string]string{}, running: map[string]bool{},
-		started: map[string]time.Time{}, passes: map[string]int{}, rawSeen: map[string]map[[32]byte][]string{}, idle: idle, walked: -1}
+		started: map[string]time.Time{}, runKeys: map[string]map[string]string{}, passes: map[string]int{}, rawSeen: map[string]map[[32]byte][]string{}, idle: idle, walked: -1}
 }
 
 // synUnit is the unit of extractor x's fragment of path: "outline:" for the outline tier, else

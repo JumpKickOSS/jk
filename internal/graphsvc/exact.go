@@ -229,6 +229,7 @@ func (st *wsState) stopWorking() {
 	}
 	clear(st.running)
 	clear(st.started)
+	clear(st.runKeys)
 	close(st.idle)
 	st.svc.releaseIfDone(st)
 }
@@ -347,7 +348,7 @@ func (st *wsState) takePending() []exactJob {
 		}
 		jobs = append(jobs, j)
 		m.Pending = false
-		st.running[d] = true
+		st.running[d], st.runKeys[d] = true, j.key
 	}
 	slices.SortFunc(jobs, func(a, b exactJob) int { return strings.Compare(a.dir, b.dir) })
 	return jobs
@@ -390,6 +391,7 @@ func (st *wsState) currentFacts(paths []string, pack string) bool {
 func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) {
 	delete(st.running, j.dir)
 	delete(st.started, j.dir)
+	delete(st.runKeys, j.dir)
 	m := st.members[j.dir]
 	if m == nil {
 		return // no longer a member with an exact tier

@@ -2,6 +2,7 @@ package graphsvc
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"strings"
 	"testing"
@@ -178,5 +179,56 @@ func TestExactPassRunsInTheAskersEnvironment(t *testing.T) {
 	wantEnv2 := src2.lastCall(t).Env
 	if !maps.Equal(wantEnv2, map[string]string{"GOFLAGS": "-tags=a"}) {
 		t.Fatalf("alice's pass after a restart got %v", wantEnv2)
+	}
+}
+
+// A question in the environment of the pass running (the member's first, so no facts carry an
+// identity yet) waits for that pass instead of queueing another behind it: the pass's facts, or
+// its failure, land as this asker's. Before, every question during a first pass queued a second
+// pass, and a failure was followed at once by a doomed pass and an answer saying "ask again".
+// A question in another environment still queues its own.
+func TestQuestionDuringPassInItsEnvironment(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		fail  error
+		other map[string]string // the second asker's environment
+		calls int
+	}{
+		{"the pass lands", nil, map[string]string{"GOFLAGS": "-tags=x"}, 1},
+		{"the pass fails", errors.New("the compiler failed"), map[string]string{"GOFLAGS": "-tags=x"}, 1},
+		{"another environment", nil, map[string]string{"GOFLAGS": "-tags=y"}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTree(t, root, fixture)
+			gate := make(chan struct{})
+			src := &fakeSource{root: root, exact: true, fail: c.fail, gate: gate}
+			s := New(Config{StateDir: t.TempDir(), AnswerWait: -1, BuildWait: -1}, envSource{src})
+			t.Cleanup(func() { s.Close() })
+			ctx := context.Background()
+			asker := map[string]string{"GOFLAGS": "-tags=x", "HOME": "/a"}
+			if _, err := s.Answer(WithEnv(ctx, asker), root); err != nil {
+				t.Fatal(err)
+			}
+			src.waitCalls(t, "the first pass", func(cs []protocol.ExtractParams) bool { return len(cs) == 1 })
+			v, err := s.Answer(WithEnv(ctx, c.other), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(v.Passes) != 1 || !v.Passes[0].Running {
+				t.Errorf("the answer during the pass: passes %+v", v.Passes)
+			}
+			close(gate)
+			v, err = s.Settled(WithEnv(ctx, c.other), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := src.callCount(); n != c.calls {
+				t.Errorf("%d passes, want %d", n, c.calls)
+			}
+			if (c.fail == nil) != v.Exact {
+				t.Errorf("exact %v, failed %v", v.Exact, v.Failed)
+			}
+		})
 	}
 }

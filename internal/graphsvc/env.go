@@ -89,6 +89,11 @@ func (st *wsState) syncEnv(w Workspace) bool {
 			if have, ok := m.Env[pack]; ok && have == want {
 				continue
 			}
+			if st.running[dir] && st.runKeys[dir][pack] == want {
+				// The pass running reads it in this environment (its facts, or its failure,
+				// land as this asker's): another queued behind it would only repeat it.
+				continue
+			}
 			delete(m.Env, pack)
 			delete(st.rawSeen, dir+"\x00"+pack)
 			if st.dropExact(w, dir, pack) {
