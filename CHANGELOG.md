@@ -29,6 +29,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   a spread) are listed as not done. AGENTS.md's section and an MCP session's instructions
   name it in a Go, TypeScript or JavaScript workspace. It reads the files it edits whole, under no
   indexing time limit, and a parse cut short anyway refuses saying so.
+- **`signature` finishes more changes in one call.** A destructured parameter is kept by its
+  position or its pattern, a Go parameter written as its type alone by its implementations' name;
+  a refusal lists the declared parameters and how to keep each; an argument the calls cannot see
+  (the new parameter itself) is refused before any edit. Go files gain and lose the imports the new
+  list needs, an address may use an import's name, and generated mocks change with the interface.
 - **A rename on a busy machine is no longer refused for problems the compiler never reported**:
   an edited file whose graph parse its time limit cut short is parsed again whole before the
   proof judges it.

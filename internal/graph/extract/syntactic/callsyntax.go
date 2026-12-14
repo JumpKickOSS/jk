@@ -29,9 +29,13 @@ type Range struct{ Start, End int }
 // Param is one declared parameter.
 type Param struct {
 	Range
-	Name     string // "" for a pattern (a destructured parameter)
+	Name     string // "" for a pattern (a destructured parameter) or a parameter written as its type alone
 	Variadic bool   // it takes the rest of the arguments
 	Optional bool   // a call may leave it out (marked optional, or with a default)
+	// Pattern is where its name or destructuring pattern is written (a rest parameter's dots
+	// included); empty for a parameter written as its type alone. Type is where its type is
+	// written, empty when it has none.
+	Pattern, Type Range
 	// Decl is the parameter declared alone, where its range is not that ("a int" of a, b int);
 	// "" when it is the range's text.
 	Decl string
@@ -130,43 +134,53 @@ func SignatureSyntax(p string, src []byte, decls, uses []int) ([]ParamList, []Ca
 	return ps, cs, nil
 }
 
-// ParamName is the name a parameter declared as text would have in the language of the file p,
-// and whether it takes the rest of the arguments; ok is false when text is not one parameter. err
-// is a parse a limit stopped, which says nothing about text.
-func ParamName(p, text string) (name string, variadic, ok bool, err error) {
+// ParamDecl is one parameter's declaration read alone: its name ("" for a pattern), the texts of
+// its name or pattern and of its type ("" when it has none), and whether it takes the rest of the
+// arguments.
+type ParamDecl struct {
+	Name, Pattern, Type string
+	Variadic            bool
+}
+
+// ReadParam reads text as one parameter's declaration in the language of the file p; ok is false
+// when text is not one named parameter. err is a parse a limit stopped, which says nothing about
+// text.
+func ReadParam(p, text string) (d ParamDecl, ok bool, err error) {
 	switch l := sigLang(p); l {
 	case 0:
-		return "", false, false, nil
+		return ParamDecl{}, false, nil
 	case langGo:
 		src := "package p\nfunc f(" + text + ") {}\n"
 		f, perr := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
 		if perr != nil || len(f.Decls) != 1 {
-			return "", false, false, nil
+			return ParamDecl{}, false, nil
 		}
 		fn, isFn := f.Decls[0].(*ast.FuncDecl)
 		if !isFn || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
-			return "", false, false, nil
+			return ParamDecl{}, false, nil
 		}
 		fd := fn.Type.Params.List[0]
-		_, variadic = fd.Type.(*ast.Ellipsis)
-		return fd.Names[0].Name, variadic, true, nil
+		_, variadic := fd.Type.(*ast.Ellipsis)
+		at := func(n ast.Node) string { return src[n.Pos()-1 : n.End()-1] }
+		return ParamDecl{Name: fd.Names[0].Name, Pattern: fd.Names[0].Name, Type: at(fd.Type), Variadic: variadic}, true, nil
 	default:
 		src := []byte("function f(" + text + ") {}\n")
 		tree, lang, release, err := parseFor(l, src)
 		if err != nil {
-			return "", false, false, err
+			return ParamDecl{}, false, err
 		}
 		defer release()
 		root := tree.RootNode()
 		if root == nil || root.HasError() {
-			return "", false, false, nil
+			return ParamDecl{}, false, nil
 		}
 		r := &tsSig{src: src, lang: lang}
 		pl := r.decl(root, len("function "))
 		if !pl.Found || len(pl.Items) != 1 {
-			return "", false, false, nil
+			return ParamDecl{}, false, nil
 		}
-		return pl.Items[0].Name, pl.Items[0].Variadic, true, nil
+		it := pl.Items[0]
+		return ParamDecl{Name: it.Name, Pattern: string(src[it.Pattern.Start:it.Pattern.End]), Type: string(src[it.Type.Start:it.Type.End]), Variadic: it.Variadic}, true, nil
 	}
 }
 
@@ -319,7 +333,7 @@ func (r *tsSig) params(fn *ts.Node) ParamList {
 	if list == nil {
 		if one := r.field(fn, "parameter"); one != nil {
 			return ParamList{Found: true, Open: int(one.StartByte()), Close: int(one.EndByte()), Insert: int(one.StartByte()),
-				Items: []Param{{Range: Range{int(one.StartByte()), int(one.EndByte())}, Name: r.text(one)}}, Whole: true, Bare: true}
+				Items: []Param{{Range: Range{int(one.StartByte()), int(one.EndByte())}, Name: r.text(one), Pattern: Range{int(one.StartByte()), int(one.EndByte())}}}, Whole: true, Bare: true}
 		}
 		return ParamList{Why: "its parameter list did not parse"}
 	}
@@ -345,9 +359,16 @@ func (r *tsSig) params(fn *ts.Node) ParamList {
 		case "required_parameter", "optional_parameter":
 			pat = r.field(c, "pattern")
 			pr.Optional = r.typ(c) == "optional_parameter" || r.field(c, "value") != nil
+			if ta := r.field(c, "type"); ta != nil && ta.NamedChildCount() > 0 {
+				t := ta.NamedChild(0)
+				pr.Type = Range{int(t.StartByte()), int(t.EndByte())}
+			}
 		case "assignment_pattern":
 			pat = r.field(c, "left")
 			pr.Optional = true
+		}
+		if pat != nil {
+			pr.Pattern = Range{int(pat.StartByte()), int(pat.EndByte())}
 		}
 		if r.typ(pat) == "this" {
 			pl.Insert = int(c.EndByte())
@@ -480,8 +501,9 @@ func goSignatureSyntax(p string, src []byte, decls, uses []int) ([]ParamList, []
 		for _, fd := range ft.Params.List {
 			_, variadic := fd.Type.(*ast.Ellipsis)
 			typ := string(src[off(fd.Type.Pos()):off(fd.Type.End())])
+			tr := Range{off(fd.Type.Pos()), off(fd.Type.End())}
 			if len(fd.Names) == 0 {
-				pl.Items = append(pl.Items, Param{Range: Range{off(fd.Pos()), off(fd.End())}, Variadic: variadic})
+				pl.Items = append(pl.Items, Param{Range: Range{off(fd.Pos()), off(fd.End())}, Variadic: variadic, Type: tr})
 				continue
 			}
 			if len(fd.Names) > 1 {
@@ -489,7 +511,7 @@ func goSignatureSyntax(p string, src []byte, decls, uses []int) ([]ParamList, []
 			}
 			for _, nm := range fd.Names {
 				r := Range{off(nm.Pos()), off(fd.End())}
-				pr := Param{Range: r, Name: nm.Name, Variadic: variadic}
+				pr := Param{Range: r, Name: nm.Name, Variadic: variadic, Pattern: Range{off(nm.Pos()), off(nm.End())}, Type: tr}
 				if len(fd.Names) > 1 {
 					pr.Range = Range{off(nm.Pos()), off(nm.End())}
 					pr.Decl = nm.Name + " " + typ

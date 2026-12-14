@@ -1,0 +1,733 @@
+package refactor
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/graph/query"
+)
+
+// What a change of parameters needs beyond the lists: how the new list's items address the old
+// parameters (by name, by position, a destructured one by its pattern, an unnamed one by the name
+// the family's other declarations give it), what a refusal lists, whether an argument names what
+// the calls can see, which imports the edited files then need or no longer use, which generated
+// declarations implement the interface too, and an address written with an import's name.
+
+// sigParams is the old list as the new list's items address it.
+type sigParams struct {
+	address string
+	path    string            // the primary declaration's file
+	items   []syntactic.Param // the primary declaration's
+	texts   []string          // each one's text
+	// names is the name each is known by: its own, else the one the family's other declarations
+	// give it ("" for none); elsewhere marks the latter.
+	names     []string
+	elsewhere []bool
+	pats      []string // a destructured one's pattern, spaces folded; "" otherwise
+	patTexts  []string // the same as written
+	types     []string // each one's type as written, "" for none
+}
+
+// guess is the old parameter without a name whose type name is written as name ("driver" for
+// "{ maxAliasLength }: Driver"), or -1: what a name it does not have most likely meant.
+func (o *sigParams) guess(name string) int {
+	if name == "" {
+		return -1
+	}
+	for i, t := range o.types {
+		if o.names[i] != "" || t == "" {
+			continue
+		}
+		w := strings.TrimRight(t, "[]?*")
+		if j := strings.LastIndexAny(w, ".*[ (<"); j >= 0 {
+			w = w[j+1:]
+		}
+		if strings.EqualFold(w, name) {
+			return i
+		}
+	}
+	return -1
+}
+
+// guessLine is what the refusal of name says first when guess finds the parameter meant.
+func (o *sigParams) guessLine(name string) string {
+	i := o.guess(name)
+	if i < 0 {
+		return ""
+	}
+	return fmt.Sprintf(" Parameter %d `%s` has no name; to keep it, give %d.", i+1, strings.Join(strings.Fields(o.texts[i]), " "), i+1)
+}
+
+// fold is s with its runs of spaces made one, and none next to brackets and punctuation.
+func fold(s string) string {
+	var b strings.Builder
+	f := strings.Fields(s)
+	for i, w := range f {
+		if i > 0 {
+			prev := f[i-1][len(f[i-1])-1]
+			if !strings.ContainsRune("{[(,:;", rune(prev)) && !strings.ContainsRune("}])},:;", rune(w[0])) {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteString(w)
+	}
+	return b.String()
+}
+
+// index is the old parameter spec addresses (its position from 1, its name, its pattern), or -1.
+func (o *sigParams) index(spec string) int {
+	if k, err := strconv.Atoi(spec); err == nil {
+		if k >= 1 && k <= len(o.items) {
+			return k - 1
+		}
+		return -1
+	}
+	if i := slices.Index(o.names, spec); i >= 0 && spec != "" {
+		return i
+	}
+	if f := fold(spec); f != "" {
+		if i := slices.Index(o.pats, f); i >= 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// declared is the old parameters in order, as a refusal lists them, with how to keep each.
+func (o *sigParams) declared() string {
+	if len(o.items) == 0 {
+		return o.address + " declares no parameter."
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s declares (keep one by its name or position):", o.address)
+	for i := range o.items {
+		fmt.Fprintf(&b, "\n  %d  %s", i+1, clip(strings.Join(strings.Fields(o.texts[i]), " "), 100))
+		switch {
+		case o.pats[i] != "":
+			fmt.Fprintf(&b, "  (no name: give %d or %s)", i+1, strings.Join(strings.Fields(o.patTexts[i]), " "))
+		case o.elsewhere[i]:
+			fmt.Fprintf(&b, "  (no name here: give %d or %s, its name in the other declarations)", i+1, o.names[i])
+		case o.names[i] == "":
+			fmt.Fprintf(&b, "  (no name: give %d)", i+1)
+		}
+	}
+	return b.String()
+}
+
+// parseSigItems reads params against the old list: each item an old parameter kept (its name,
+// its position from 1, or a destructured one's pattern), a declaration of one under an old
+// parameter's name or pattern (its calls pass what they passed), or a declaration with the
+// argument every call passes after " <- ".
+func parseSigItems(params []string, o *sigParams) ([]sigItem, error) {
+	if len(params) == 1 && strings.TrimSpace(params[0]) == "" {
+		params = nil
+	}
+	used := map[int]string{}
+	var items []sigItem
+	for _, s := range params {
+		it := sigItem{spec: s, from: -1}
+		decl, arg, has := strings.Cut(s, sigSpecSep)
+		decl = strings.TrimSpace(decl)
+		it.arg, it.hasArg = strings.TrimSpace(arg), has
+		if has && it.arg == "" {
+			return nil, refuse("Nothing was edited: %q gives no argument after %q.", s, strings.TrimSpace(sigSpecSep))
+		}
+		if _, err := strconv.Atoi(decl); err == nil {
+			if it.from = o.index(decl); it.from < 0 {
+				return nil, refuse("Nothing was edited: %s has no parameter %s.\n%s", o.address, decl, o.declared())
+			}
+			it.variadic = o.items[it.from].Variadic
+		} else if i := o.index(decl); i >= 0 {
+			it.from = i
+			it.variadic = o.items[i].Variadic
+		} else {
+			d, ok, err := syntactic.ReadParam(o.path, decl)
+			if err != nil {
+				return nil, refuse("Nothing was edited: %q was not read whole: %v.", decl, err)
+			}
+			if !ok {
+				return nil, refuse("Nothing was edited: %q is no parameter of %s, nor one named parameter's declaration.\n%s\nA new parameter is \"declaration%sargument\".", decl, o.address, o.declared(), sigSpecSep)
+			}
+			it.decl, it.d, it.variadic = decl, d, d.Variadic
+			key := d.Name
+			if key == "" {
+				key = d.Pattern
+			}
+			if i := o.index(key); i >= 0 {
+				it.from = i
+			} else if !has {
+				name := d.Name
+				if name == "" {
+					name = d.Pattern
+				}
+				return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.%s If you meant one %s declares, keep it by its name or position.\n%s",
+					name, decl+sigSpecSep+"<expression>", o.guessLine(name), o.address, o.declared())
+			}
+		}
+		if it.from >= 0 {
+			if prev, dup := used[it.from]; dup {
+				return nil, refuse("Nothing was edited: %q and %q are both the old parameter %d `%s`.", prev, s, it.from+1, o.texts[it.from])
+			}
+			used[it.from] = s
+			if !has && it.variadic != o.items[it.from].Variadic {
+				return nil, refuse("Nothing was edited: %q changes whether %s takes the rest of the arguments; say what every call passes for it after %q.", s, o.texts[it.from], strings.TrimSpace(sigSpecSep))
+			}
+		}
+		items = append(items, it)
+	}
+	return items, nil
+}
+
+// freeName is a name an argument reads that is no old parameter's.
+type freeName struct {
+	name string
+	qual bool // a member is read through it (name.x)
+}
+
+// freeNames is the names tmpl reads that are not in olds: each word outside quotes, not a member
+// after a dot, not a key before a colon, not part of a number.
+func freeNames(tmpl string, olds map[string]bool) []freeName {
+	var out []freeName
+	seen := map[string]bool{}
+	for i := 0; i < len(tmpl); {
+		c := tmpl[i]
+		switch {
+		case c == '"' || c == '\'' || c == '`':
+			j := i + 1
+			for j < len(tmpl) && tmpl[j] != c {
+				if tmpl[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			i = min(j+1, len(tmpl))
+		case c >= '0' && c <= '9':
+			for i < len(tmpl) && (isWordByte(tmpl[i]) || tmpl[i] == '.') {
+				i++
+			}
+		case isWordStart(c):
+			j := i + 1
+			for j < len(tmpl) && isWordByte(tmpl[j]) {
+				j++
+			}
+			word := tmpl[i:j]
+			before := strings.TrimRight(tmpl[:i], " \t")
+			after := strings.TrimLeft(tmpl[j:], " \t")
+			member := strings.HasSuffix(before, ".") && !strings.HasSuffix(before, "...") || strings.HasSuffix(before, "?.")
+			key := strings.HasPrefix(after, ":") && !strings.HasPrefix(after, ":=") && !strings.HasSuffix(before, "?")
+			if !member && !key && !olds[word] && !seen[word] {
+				seen[word] = true
+				out = append(out, freeName{word, strings.HasPrefix(tmpl[j:], ".")})
+			}
+			i = j
+		default:
+			i++
+		}
+	}
+	return out
+}
+
+// sigScope answers what a file's code can name: its own names, its package's other files' (in a
+// language whose files share a scope by directory), its language's globals, and the packages the
+// workspace imports by name.
+type sigScope struct {
+	root  string
+	names map[string]map[string]bool // by file
+	dirs  map[string]map[string]bool // by directory, its files' names (a language that shares them)
+	// imports is, by the name code uses it by, each package path imported under it: first the
+	// primary declaration's file's, then the edited files', then the workspace's.
+	imports map[string][]string
+	scanned bool
+	// lang is a file of the language edited, for its standard library.
+	lang string
+}
+
+func newSigScope(root string) *sigScope {
+	return &sigScope{root: root, names: map[string]map[string]bool{}, dirs: map[string]map[string]bool{}, imports: map[string][]string{}}
+}
+
+func (sc *sigScope) fileNames(p string, src []byte) map[string]bool {
+	if ns, ok := sc.names[p]; ok {
+		return ns
+	}
+	if src == nil {
+		src, _ = os.ReadFile(filepath.Join(sc.root, filepath.FromSlash(p)))
+	}
+	ns, _ := syntactic.Names(p, src)
+	sc.names[p] = ns
+	return ns
+}
+
+// sees reports whether code placed in the file p (holding src) can name name.
+func (sc *sigScope) sees(p string, src []byte, n freeName) bool {
+	if syntactic.Global(p, n.name) || sc.fileNames(p, src)[n.name] {
+		return true
+	}
+	if !syntactic.Qualified(p) {
+		return false
+	}
+	dir := path.Dir(p)
+	ns, ok := sc.dirs[dir]
+	if !ok {
+		ns = map[string]bool{}
+		ents, _ := os.ReadDir(filepath.Join(sc.root, filepath.FromSlash(dir)))
+		for _, e := range ents {
+			q := path.Join(dir, e.Name())
+			if e.IsDir() || path.Ext(q) != path.Ext(p) {
+				continue
+			}
+			for k := range sc.fileNames(q, nil) {
+				ns[k] = true
+			}
+		}
+		sc.dirs[dir] = ns
+	}
+	if ns[n.name] {
+		return true
+	}
+	return n.qual && len(sc.resolve(n.name)) == 1
+}
+
+// learn records the imports of the file p holding src.
+func (sc *sigScope) learn(p string, src []byte) {
+	_, imps, ok := syntactic.Imports(p, src)
+	if !ok {
+		return
+	}
+	sc.lang = p
+	for _, im := range imps {
+		if im.Name == "_" || im.Name == "." {
+			continue
+		}
+		if !slices.Contains(sc.imports[im.Name], im.Path) {
+			sc.imports[im.Name] = append(sc.imports[im.Name], im.Path)
+		}
+	}
+}
+
+// resolve is the package paths name is imported as: those the files learnt give, else those the
+// workspace's files give, else the standard library's of that name.
+func (sc *sigScope) resolve(name string) []string {
+	if ps := sc.imports[name]; len(ps) > 0 {
+		return ps
+	}
+	sc.scan()
+	if ps := sc.imports[name]; len(ps) > 0 {
+		return ps
+	}
+	return syntactic.StdPackages(sc.lang, name)
+}
+
+// scan learns every source file's imports in the workspace (once).
+func (sc *sigScope) scan() {
+	if sc.scanned {
+		return
+	}
+	sc.scanned = true
+	learnt := map[string][]string{}
+	_ = filepath.WalkDir(sc.root, func(full string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if full != sc.root && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" || name == "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(sc.root, full)
+		p := filepath.ToSlash(rel)
+		if !syntactic.Qualified(p) {
+			return nil
+		}
+		src, err := os.ReadFile(full)
+		if err != nil {
+			return nil
+		}
+		_, imps, ok := syntactic.Imports(p, src)
+		if !ok {
+			return nil
+		}
+		for _, im := range imps {
+			if im.Name != "_" && im.Name != "." && !slices.Contains(learnt[im.Name], im.Path) {
+				learnt[im.Name] = append(learnt[im.Name], im.Path)
+			}
+		}
+		return nil
+	})
+	for k, ps := range learnt {
+		if len(sc.imports[k]) == 0 {
+			sc.imports[k] = ps
+		}
+	}
+}
+
+// checkArgs refuses, before any edit, an argument that names what a call it would be written
+// into cannot see (the new parameter itself, a name the function's body has): each call file
+// that lacks it is named.
+func (p *sigPlan) checkArgs(o *sigParams, sc *sigScope, callFiles map[string][]byte) error {
+	olds := map[string]bool{}
+	for _, n := range o.names {
+		if n != "" {
+			olds[n] = true
+		}
+	}
+	news := map[string]bool{}
+	for _, it := range p.items {
+		if it.from < 0 && it.d.Name != "" {
+			news[it.d.Name] = true
+		}
+	}
+	paths := make([]string, 0, len(callFiles))
+	for f := range callFiles {
+		paths = append(paths, f)
+	}
+	slices.Sort(paths)
+	for _, it := range p.items {
+		if !it.hasArg {
+			continue
+		}
+		for _, n := range freeNames(it.arg, olds) {
+			var lack []string
+			for _, f := range paths {
+				if !sc.sees(f, callFiles[f], n) {
+					lack = append(lack, f)
+				}
+			}
+			if len(lack) == 0 {
+				continue
+			}
+			what := n.name
+			if news[n.name] {
+				what = n.name + ", the new parameter itself"
+			}
+			return refuse("Nothing was edited: the argument %q reads %s, which %d file%s whose calls would pass it cannot see (%s). Each call evaluates the argument where it is: name old parameters, or what every call can see.%s\n%s",
+				it.arg, what, len(lack), plural(len(lack)), strings.Join(firstN(lack, 4), ", "), o.guessLine(n.name), o.declared())
+		}
+	}
+	return nil
+}
+
+// qualifiers is the qualifiers written in s (x of x.y, outside quotes, not itself after a dot).
+func qualifiers(s string) []string {
+	var out []string
+	for _, n := range freeNames(s, nil) {
+		if n.qual && !slices.Contains(out, n.name) {
+			out = append(out, n.name)
+		}
+	}
+	return out
+}
+
+// requalify is s with each qualifier in to written as its value ("" drops it with its dot).
+func requalify(s string, to map[string]string) string {
+	if len(to) == 0 {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch {
+		case c == '"' || c == '\'' || c == '`':
+			j := i + 1
+			for j < len(s) && s[j] != c {
+				if s[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			j = min(j+1, len(s))
+			b.WriteString(s[i:j])
+			i = j
+		case isWordStart(c) && (i == 0 || !isWordByte(s[i-1])):
+			j := i + 1
+			for j < len(s) && isWordByte(s[j]) {
+				j++
+			}
+			word := s[i:j]
+			before := strings.TrimRight(s[:i], " \t")
+			if v, ok := to[word]; ok && strings.HasPrefix(s[j:], ".") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "...")) {
+				if v == "" {
+					j++
+				} else {
+					b.WriteString(v)
+				}
+			} else {
+				b.WriteString(word)
+			}
+			i = j
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
+}
+
+// fixImports makes the edited file p (src before, its edits in fe) import what the new texts
+// name through a qualifier the workspace imports, under the file's own name for the package (or
+// none in the package itself), and drop the imports only the replaced texts used.
+func (p *sigPlan) fixImports(path string, src []byte, fe *fileEdits, sc *sigScope) error {
+	if !syntactic.Qualified(path) || len(fe.es) == 0 {
+		return nil
+	}
+	pkg, imps, ok := syntactic.Imports(path, src)
+	if !ok {
+		return nil
+	}
+	own := syntactic.PackagePath(p.root, path)
+	byName, byPath := map[string]string{}, map[string]string{}
+	for _, im := range imps {
+		byName[im.Name] = im.Path
+		byPath[im.Path] = im.Name
+	}
+	var quals []string
+	for _, e := range fe.es {
+		for _, q := range qualifiers(e.new) {
+			if !slices.Contains(quals, q) {
+				quals = append(quals, q)
+			}
+		}
+	}
+	slices.Sort(quals)
+	to := map[string]string{}
+	var add []syntactic.Import
+	for _, q := range quals {
+		if byName[q] != "" {
+			continue
+		}
+		ps := sc.resolve(q)
+		if len(ps) == 0 {
+			continue // a local name (a parameter, a variable), or what the check will name
+		}
+		if len(ps) > 1 {
+			return refuse("Nothing was edited: %s names more than one package in this workspace (%s); import the one you mean in %s first.", q, strings.Join(firstN(ps, 3), ", "), p.primaryFile)
+		}
+		switch pp := ps[0]; {
+		case pp == own && own != "":
+			to[q] = ""
+		case byPath[pp] != "":
+			to[q] = byPath[pp]
+		case q == pkg && own == "":
+			// The file's own package, its path unknown: the qualifier is the package's name.
+			to[q] = ""
+		default:
+			add = append(add, syntactic.Import{Name: q, Path: pp, Explicit: q != syntactic.AssumedName(pp)})
+			byName[q], byPath[pp] = pp, q
+		}
+	}
+	if len(to) > 0 {
+		for i := range fe.es {
+			fe.es[i].new = requalify(fe.es[i].new, to)
+		}
+	}
+	final := []byte(fe.text(syntactic.Range{Start: 0, End: len(src)}))
+	before, after := syntactic.Qualifiers(path, src), syntactic.Qualifiers(path, final)
+	var drop []string
+	for _, im := range imps {
+		if im.Name == "_" || im.Name == "." || im.Path == "C" {
+			continue
+		}
+		if before[im.Name] > 0 && after[im.Name] == 0 {
+			drop = append(drop, im.Path)
+		}
+	}
+	for _, e := range syntactic.ImportEdits(path, src, add, drop) {
+		fe.add(e.Start, e.End, e.New)
+	}
+	for _, im := range add {
+		p.imports = append(p.imports, sigImport{path: path, pkg: im.Path, added: true})
+	}
+	for _, d := range drop {
+		p.imports = append(p.imports, sigImport{path: path, pkg: d})
+	}
+	return nil
+}
+
+// sigImport is an import a change added to or dropped from a file.
+type sigImport struct {
+	path, pkg string
+	added     bool
+}
+
+// importLines is what the answer says of the imports changed: each package with its files.
+func (p *sigPlan) importLines() []string {
+	type key struct {
+		pkg   string
+		added bool
+	}
+	files := map[key][]string{}
+	var keys []key
+	for _, im := range p.imports {
+		k := key{im.pkg, im.added}
+		if files[k] == nil {
+			keys = append(keys, k)
+		}
+		files[k] = append(files[k], im.path)
+	}
+	var out []string
+	for _, k := range keys {
+		verb := "Dropped the import of"
+		if k.added {
+			verb = "Imported"
+		}
+		out = append(out, fmt.Sprintf("%s %q in %d file%s: %s.", verb, k.pkg, len(files[k]), plural(len(files[k])), strings.Join(firstN(files[k], 4), ", ")))
+	}
+	return out
+}
+
+// generatedImpls is the methods generated files declare that implement an interface method of
+// the family though no fact says so (a generated mock in a package that does not import the
+// interface's): a method of the same name whose type declares every method of the interface, its
+// parameter types written as the interface method's are.
+func generatedImpls(g *graph.Graph, root string, family []graph.Node, seen map[string]bool) []graph.Node {
+	gen := map[string]bool{}
+	isGen := func(p string) bool {
+		v, ok := gen[p]
+		if !ok {
+			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+			v = err == nil && syntactic.Generated(b)
+			gen[p] = v
+		}
+		return v
+	}
+	var out []graph.Node
+	for _, n := range family {
+		iface, ok := g.Node(n.Parent)
+		if !ok || iface.Kind != graph.KindInterface {
+			continue
+		}
+		want := map[string]bool{}
+		for _, m := range g.Members(iface.ID) {
+			if m.Kind == graph.KindMethod {
+				want[m.Name] = true
+			}
+		}
+		types := paramTypes(g, root, n)
+		if types == nil {
+			continue
+		}
+		cands, _ := g.Find(n.Name, 0)
+		for _, c := range cands {
+			if seen[c.ID] || !c.Declared() || c.Kind != graph.KindMethod || c.Parent == "" || c.Parent == iface.ID || !isGen(c.File) {
+				continue
+			}
+			owner, ok := g.Node(c.Parent)
+			if !ok || owner.Kind == graph.KindInterface {
+				continue
+			}
+			has := map[string]bool{}
+			for _, m := range g.Members(owner.ID) {
+				has[m.Name] = true
+			}
+			all := true
+			for m := range want {
+				all = all && has[m]
+			}
+			if !all || !slices.Equal(paramTypes(g, root, c), types) {
+				continue
+			}
+			seen[c.ID] = true
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// paramTypes is the parameter types n's declaration writes, spaces folded; nil when unread.
+func paramTypes(g *graph.Graph, root string, n graph.Node) []string {
+	ds := declSpans(g, n)
+	if len(ds) == 0 {
+		return nil
+	}
+	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(ds[0].File)))
+	if err != nil {
+		return nil
+	}
+	o, _ := offsetOf(src, lineStarts(src), ds[0].Span.Start)
+	lists, _, err := syntactic.SignatureSyntax(ds[0].File, src, []int{o}, nil)
+	if err != nil || len(lists) != 1 || !lists[0].Found {
+		return nil
+	}
+	out := []string{}
+	for _, it := range lists[0].Items {
+		out = append(out, fold(string(src[it.Type.Start:it.Type.End])))
+	}
+	return out
+}
+
+// aliasResolve reads an address whose first name is a package's import name somewhere in the
+// workspace (service_log.Service.LogAppend) as the package's own: the one declaration it then
+// names, with that address.
+func aliasResolve(g *graph.Graph, sc *sigScope, address string) ([]graph.Node, string) {
+	q, rest, ok := strings.Cut(address, ".")
+	if !ok || rest == "" {
+		return nil, ""
+	}
+	ps := sc.resolve(q)
+	if len(ps) != 1 {
+		return nil, ""
+	}
+	parts := strings.Split(ps[0], "/")
+	for k := range parts {
+		want := strings.Join(parts[k:], "/") + "." + rest
+		nodes, _ := query.Resolve(g, want)
+		nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
+		if len(nodes) == 1 {
+			return nodes, syntactic.AssumedName(ps[0]) + "." + rest
+		}
+	}
+	return nil, ""
+}
+
+// forwards rewrites, inside a generated declaration's body, what passes its own parameters on:
+// a call whose arguments are exactly its old parameters' names in order, and a function type
+// whose parameter types are exactly its old ones.
+func (p *sigPlan) forwards(path string, src []byte, declOff int, l syntactic.ParamList, fe *fileEdits, newNames, newTypes []string) {
+	calls, types := syntactic.BodyLists(path, src, declOff)
+	var oldNames, oldTypes []string
+	for _, it := range l.Items {
+		oldNames = append(oldNames, it.Name)
+		oldTypes = append(oldTypes, fold(string(src[it.Type.Start:it.Type.End])))
+	}
+	if len(oldNames) == 0 {
+		return
+	}
+	for _, c := range calls {
+		if len(c.Args) != len(oldNames) || newNames == nil {
+			continue
+		}
+		same := true
+		var ranges []syntactic.Range
+		for i, a := range c.Args {
+			same = same && string(src[a.Start:a.End]) == oldNames[i]
+			ranges = append(ranges, a.Range)
+		}
+		if same {
+			fe.list(ranges, c.Open, c.Close, c.Open, newNames, false, false)
+		}
+	}
+	for _, t := range types {
+		if len(t.Items) != len(oldTypes) || newTypes == nil {
+			continue
+		}
+		same := true
+		var ranges []syntactic.Range
+		for i, it := range t.Items {
+			same = same && it.Name == "" && fold(string(src[it.Type.Start:it.Type.End])) == oldTypes[i]
+			ranges = append(ranges, it.Range)
+		}
+		if same {
+			fe.list(ranges, t.Open, t.Close, t.Open, newTypes, t.Whole, false)
+		}
+	}
+}

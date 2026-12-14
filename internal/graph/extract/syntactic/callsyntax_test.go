@@ -144,28 +144,31 @@ func TestSignatureSyntax(t *testing.T) {
 	}
 }
 
-func TestParamName(t *testing.T) {
+func TestReadParam(t *testing.T) {
 	tests := []struct {
-		path, text, name string
-		variadic, ok     bool
+		path, text string
+		want       ParamDecl
+		ok         bool
 	}{
-		{"a.ts", "alias: string[]", "alias", false, true},
-		{"a.ts", "buildOptions?: { shorten?: boolean; joiner?: string }", "buildOptions", false, true},
-		{"a.ts", "...xs: string[]", "xs", true, true},
-		{"a.js", "n = 1", "n", false, true},
-		{"a.ts", "a: number, b: number", "", false, false},
-		{"a.go", "ctx context.Context", "ctx", false, true},
-		{"a.go", "xs ...string", "xs", true, true},
-		{"a.go", "a, b int", "", false, false},
-		{"a.java", "int x", "", false, false},
+		{"a.ts", "alias: string[]", ParamDecl{Name: "alias", Pattern: "alias", Type: "string[]"}, true},
+		{"a.ts", "buildOptions?: { shorten?: boolean; joiner?: string }", ParamDecl{Name: "buildOptions", Pattern: "buildOptions", Type: "{ shorten?: boolean; joiner?: string }"}, true},
+		{"a.ts", "...xs: string[]", ParamDecl{Name: "xs", Pattern: "...xs", Type: "string[]", Variadic: true}, true},
+		{"a.ts", "{ maxAliasLength }: Driver", ParamDecl{Pattern: "{ maxAliasLength }", Type: "Driver"}, true},
+		{"a.js", "n = 1", ParamDecl{Name: "n", Pattern: "n"}, true},
+		{"a.ts", "a: number, b: number", ParamDecl{}, false},
+		{"a.go", "ctx context.Context", ParamDecl{Name: "ctx", Pattern: "ctx", Type: "context.Context"}, true},
+		{"a.go", "xs ...string", ParamDecl{Name: "xs", Pattern: "xs", Type: "...string", Variadic: true}, true},
+		{"a.go", "a, b int", ParamDecl{}, false},
+		{"a.go", "context.Context", ParamDecl{}, false},
+		{"a.java", "int x", ParamDecl{}, false},
 	}
 	for _, tc := range tests {
-		name, variadic, ok, err := ParamName(tc.path, tc.text)
+		got, ok, err := ReadParam(tc.path, tc.text)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name != tc.name || variadic != tc.variadic || ok != tc.ok {
-			t.Errorf("ParamName(%s, %q) = %q, %v, %v; want %q, %v, %v", tc.path, tc.text, name, variadic, ok, tc.name, tc.variadic, tc.ok)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("ReadParam(%s, %q) = %+v, %v; want %+v, %v", tc.path, tc.text, got, ok, tc.want, tc.ok)
 		}
 	}
 }
@@ -185,8 +188,8 @@ func TestSignatureSyntaxStoppedParse(t *testing.T) {
 		}
 	}
 	// A parameter's name is not read off a stopped parse either.
-	if _, _, ok, err := ParamName("a.ts", "x: number"); ok || err == nil || !strings.Contains(err.Error(), "its parse stopped") {
-		t.Errorf("ParamName read a stopped parse: %v %v", ok, err)
+	if _, ok, err := ReadParam("a.ts", "x: number"); ok || err == nil || !strings.Contains(err.Error(), "its parse stopped") {
+		t.Errorf("ReadParam read a stopped parse: %v %v", ok, err)
 	}
 	// Go reads with go/parser, which no limit stops.
 	if _, _, err := SignatureSyntax("a.go", []byte("package p\n\nfunc F(a int) {}\n"), []int{at("package p\n\nfunc F(a int) {}\n", "F", 0)}, nil); err != nil {

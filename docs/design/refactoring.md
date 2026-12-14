@@ -72,7 +72,30 @@ from the design below:
   after; where a member has no type-check step, `checkedClean`. A failed proof restores every file
   and the refusal lists the not-done uses that may be why. On the agent bench's `ts1-signature`
   (typeorm, 38 calls in 8 files plus the declaration) it is one call: 6.2 s on a warm daemon, the
-  task's hidden check passing. Not built: Java (its ids carry the parameter types, so the proof
+  task's hidden check passing. An item addresses an old parameter by its name, its position (`1`
+  is the first), a destructured one also by its pattern (`{ maxAliasLength }`), and one written as
+  its type alone (Go's `Put(context.Context, string)`) by the name the family's other declarations
+  give it; a declaration retyping one is written at each declaration under that declaration's own
+  name for it (`_`, `ctx`), and as its type alone in a list of types alone. Every refusal about the
+  list lists the old parameters in order with how to keep each, and names the one a missing name
+  most likely meant (`driver` for `{ maxAliasLength }: Driver`). An argument that names what a call
+  it is written into cannot see (the new parameter itself, a name of the function's body: the
+  bench's `driver: Driver <- driver`, 81 compile errors after the edit) is refused before any edit,
+  with the files that lack it: a name is seen when the call's file writes it, a file of its Go
+  package does, it is a global of the language, or a qualifier the workspace or Go's standard
+  library imports. Go files then import what the new texts qualify (under the file's own name for
+  the package, none in the package itself; in gofmt's place) and drop an import only the replaced
+  texts used. Generated files (`// Code generated … DO NOT EDIT.`) declaring a type that has every
+  method of an interface in the family, the method's parameter types written alike, are in the
+  family though no fact links them (a mockery mock in a package that does not import the
+  interface's); in a generated declaration a call passing exactly its old parameters and a function
+  type of exactly its old types are rewritten too (mockery's `Called` and its `returnFunc`); the
+  answer names those files to regenerate for the rest (the expecter). An address written with an
+  import's name (`service_log.Service.LogAppend`) is read as the package's. On Woodpecker CI,
+  `service_log.Service.LogAppend` gaining `now time.Time <- time.Now()` is one call: 7 declarations
+  (two interfaces, one of types alone, four implementations, two of them mocks), 14 calls in 12
+  files, `time` imported in 9, `go build` and `go vet` clean, 11.5 s on a warm daemon. Not built:
+  a new parameter whose TypeScript type needs an import where it is declared, Java (its ids carry the parameter types, so the proof
   needs the old id to vanish and the new one to take every site), constructors, `@param` tags,
   methods satisfying an interface outside the workspace (Go's `String()` for `fmt.Stringer`: no
   fact says so, and nothing refuses it).

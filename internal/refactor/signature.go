@@ -39,7 +39,8 @@ type sigItem struct {
 	decl     string // its declaration, "" to keep the old one's
 	arg      string // what every call passes, in terms of the old names; "" for what it passed
 	hasArg   bool
-	variadic bool // the new declaration takes the rest of the arguments
+	variadic bool                // the new declaration takes the rest of the arguments
+	d        syntactic.ParamDecl // the declaration read, when decl is given
 }
 
 // sigSite is a use the change did not edit, and why.
@@ -53,14 +54,19 @@ type sigSite struct {
 // sigPlan is a change of parameters computed from exact facts, before anything is written.
 type sigPlan struct {
 	address string
-	primary graph.Node
-	family  []graph.Node // primary first
-	items   []sigItem
-	edits   map[string][]Edit
-	decls   int
-	calls   int
-	named   int
-	notDone []sigSite
+	// read is the address the declaration was found by, when address is written with a
+	// package's import name: the package's own.
+	read        string
+	root        string
+	primaryFile string
+	primary     graph.Node
+	family      []graph.Node // primary first
+	items       []sigItem
+	edits       map[string][]Edit
+	decls       int
+	calls       int
+	named       int
+	notDone     []sigSite
 	// lines is, by file, the lines of the declarations and calls edited.
 	lines map[string][]int
 	// olds is the primary declaration's old parameters' texts, for the answer.
@@ -68,6 +74,12 @@ type sigPlan struct {
 	// uses is, by family id and file, how many exact uses (not its declarations) it had: the
 	// proof expects the same after.
 	uses map[string]map[string]int
+	// names is, by old position, the name an argument refers to it by ("" for none).
+	names []string
+	// imports is what the change imported and dropped; generated, the generated files whose
+	// declarations it edited (their implementations of the interface, found by their methods).
+	imports   []sigImport
+	generated []string
 }
 
 // signature is the signature tool: build, plan from exact facts, write with an undo record,
@@ -131,8 +143,13 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 // the files under root. built reports whether the member holding a file has exact facts.
 func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool, readsLists func(id string) bool) (*sigPlan, error) {
 	address = normAddress(address)
+	sc := newSigScope(root)
 	nodes, closest := query.Resolve(g, address)
 	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
+	readAs := ""
+	if len(nodes) == 0 {
+		nodes, readAs = aliasResolve(g, sc, address)
+	}
 	if len(nodes) == 0 {
 		msg := "Nothing was edited: no declaration in this workspace is " + address + "."
 		if len(closest) > 0 {
@@ -154,7 +171,7 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 	if readsLists != nil && !readsLists(primary.ID) {
 		return nil, refuse("Nothing was edited: jkd does not change the parameters of %s's language yet; change it by hand.", address)
 	}
-	p := &sigPlan{address: address, primary: primary, edits: map[string][]Edit{}, uses: map[string]map[string]int{}, lines: map[string][]int{}}
+	p := &sigPlan{address: address, read: readAs, root: root, primary: primary, edits: map[string][]Edit{}, uses: map[string]map[string]int{}, lines: map[string][]int{}}
 	// The family: every override up and down, within the workspace, changes with it.
 	seen := map[string]bool{primary.ID: true}
 	p.family = []graph.Node{primary}
@@ -174,6 +191,11 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 				return nil, refuse("Nothing was edited: %s overrides or implements %s, which is outside the workspace; its parameters cannot change with it.", labelOf(g, id), other)
 			}
 			p.family = append(p.family, n)
+		}
+		if i == len(p.family)-1 {
+			// Generated implementations no fact links (a mock in a package that does not import
+			// the interface's), and then their own overrides.
+			p.family = append(p.family, generatedImpls(g, root, p.family, seen)...)
 		}
 	}
 
@@ -292,13 +314,61 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 		}
 		return string(srcs[path][prm.Start:prm.End])
 	}
-	items, err := parseSigItems(params, old, primaryDecl.File, func(prm syntactic.Param) string { return oldText(primaryDecl.File, prm) })
+	p.primaryFile = primaryDecl.File
+	shown := address
+	if readAs != "" {
+		shown = readAs
+	}
+	o := &sigParams{address: shown, path: primaryDecl.File, items: old.Items}
+	for i, prm := range old.Items {
+		o.texts = append(o.texts, oldText(primaryDecl.File, prm))
+		name, elsewhere := prm.Name, false
+		if name == "_" {
+			name = ""
+		}
+		if name == "" && prm.Pattern == (syntactic.Range{}) {
+			// Written as its type alone: the name the other declarations give it, when they
+			// agree on one.
+			for _, path := range paths {
+				for _, l := range reads[path].lists {
+					if l.Found && len(l.Items) == len(old.Items) {
+						if n := l.Items[i].Name; n != "" && n != "_" && name == "" {
+							name, elsewhere = n, true
+						}
+					}
+				}
+			}
+		}
+		o.names = append(o.names, name)
+		o.elsewhere = append(o.elsewhere, elsewhere)
+		pat := ""
+		if prm.Name == "" && prm.Pattern != (syntactic.Range{}) {
+			pat = string(srcs[primaryDecl.File][prm.Pattern.Start:prm.Pattern.End])
+		}
+		o.pats = append(o.pats, fold(pat))
+		o.types = append(o.types, string(srcs[primaryDecl.File][prm.Type.Start:prm.Type.End]))
+		o.patTexts = append(o.patTexts, pat)
+	}
+	p.names = o.names
+	items, err := parseSigItems(params, o)
 	if err != nil {
 		return nil, err
 	}
 	p.items = items
-	for _, prm := range old.Items {
-		p.olds = append(p.olds, oldText(primaryDecl.File, prm))
+	p.olds = o.texts
+	for _, path := range paths {
+		sc.learn(path, srcs[path])
+	}
+	callFiles := map[string][]byte{}
+	for _, path := range paths {
+		for _, c := range reads[path].calls {
+			if c.Kind == syntactic.UseCall {
+				callFiles[path] = srcs[path]
+			}
+		}
+	}
+	if err := p.checkArgs(o, sc, callFiles); err != nil {
+		return nil, err
 	}
 
 	// The edits, a file at a time: calls innermost first (an argument holding another call is
@@ -343,14 +413,21 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 			if !l.Found {
 				return nil, refuse("Nothing was edited: %s:%d: %s.", path, d.Span.Start.Line, l.Why)
 			}
-			texts, err := p.newDecl(old, l, func(prm syntactic.Param) string {
+			texts, names, types, err := p.newDecl(old, l, func(prm syntactic.Param) string {
 				if prm.Decl != "" {
 					return prm.Decl
 				}
 				return fe.text(prm.Range)
-			}, path, d.Span.Start.Line)
+			}, func(r syntactic.Range) string { return string(src[r.Start:r.End]) }, path, d.Span.Start.Line)
 			if err != nil {
 				return nil, err
+			}
+			if syntactic.Generated(src) {
+				o, _ := offsetOf(src, lineStarts(src), d.Span.Start)
+				p.forwards(path, src, o, l, fe, names, types)
+				if !slices.Contains(p.generated, path) {
+					p.generated = append(p.generated, path)
+				}
 			}
 			var ranges []syntactic.Range
 			for _, prm := range l.Items {
@@ -360,6 +437,9 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 				p.decls++
 				p.lines[path] = append(p.lines[path], d.Span.Start.Line)
 			}
+		}
+		if err := p.fixImports(path, src, fe, sc); err != nil {
+			return nil, err
 		}
 		if es := fe.edits(path); len(es) > 0 {
 			p.edits[path] = es
@@ -386,92 +466,68 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 	return p, nil
 }
 
-// parseSigItems reads params against the old list: each item an old parameter kept (its name, or
-// its position from 1), a declaration under an old parameter's name (its calls pass what they
-// passed), or a declaration with the argument every call passes after " <- ".
-func parseSigItems(params []string, old syntactic.ParamList, path string, text func(syntactic.Param) string) ([]sigItem, error) {
-	if len(params) == 1 && strings.TrimSpace(params[0]) == "" {
-		params = nil
-	}
-	used := map[int]string{}
-	var items []sigItem
-	for _, s := range params {
-		it := sigItem{spec: s, from: -1}
-		decl, arg, has := strings.Cut(s, sigSpecSep)
-		decl = strings.TrimSpace(decl)
-		it.arg, it.hasArg = strings.TrimSpace(arg), has
-		if has && it.arg == "" {
-			return nil, refuse("Nothing was edited: %q gives no argument after %q.", s, strings.TrimSpace(sigSpecSep))
-		}
-		if k, err := strconv.Atoi(decl); err == nil {
-			if k < 1 || k > len(old.Items) {
-				return nil, refuse("Nothing was edited: %s has no parameter %d; it declares %s.", "the function", k, oldList(old, text))
-			}
-			it.from = k - 1
-			it.variadic = old.Items[k-1].Variadic
-		} else if i := slices.IndexFunc(old.Items, func(p syntactic.Param) bool { return p.Name != "" && p.Name == decl }); i >= 0 {
-			it.from = i
-			it.variadic = old.Items[i].Variadic
-		} else {
-			name, variadic, ok, err := syntactic.ParamName(path, decl)
-			if err != nil {
-				return nil, refuse("Nothing was edited: %q was not read whole: %v.", decl, err)
-			}
-			if !ok {
-				return nil, refuse("Nothing was edited: %q is not one parameter's declaration (nor an old parameter's name or position: %s).", decl, oldList(old, text))
-			}
-			it.decl, it.variadic = decl, variadic
-			if i := slices.IndexFunc(old.Items, func(p syntactic.Param) bool { return p.Name != "" && p.Name == name }); i >= 0 {
-				it.from = i
-			} else if !has {
-				return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.", name, decl+sigSpecSep+"<expression>")
-			}
-		}
-		if it.from >= 0 {
-			if prev, dup := used[it.from]; dup {
-				return nil, refuse("Nothing was edited: %q and %q are both the old parameter %s.", prev, s, text(old.Items[it.from]))
-			}
-			used[it.from] = s
-			if !has && it.variadic != old.Items[it.from].Variadic {
-				return nil, refuse("Nothing was edited: %q changes whether %s takes the rest of the arguments; say what every call passes for it after %q.", s, text(old.Items[it.from]), strings.TrimSpace(sigSpecSep))
-			}
-		}
-		items = append(items, it)
-	}
-	return items, nil
-}
-
-// oldList is the old parameters as a refusal lists them: each with its position.
-func oldList(old syntactic.ParamList, text func(syntactic.Param) string) string {
-	if len(old.Items) == 0 {
-		return "none"
-	}
-	var out []string
-	for i, p := range old.Items {
-		out = append(out, fmt.Sprintf("%d `%s`", i+1, text(p)))
-	}
-	return strings.Join(out, ", ")
-}
-
 // newDecl is the new list's items' texts at declaration l, whose own parameters' texts text
-// gives: a kept parameter keeps the text it has there.
-func (p *sigPlan) newDecl(old, l syntactic.ParamList, text func(syntactic.Param) string, path string, line int) ([]string, error) {
+// gives (raw reads the file): a kept parameter keeps the text it has there; a declared one is
+// written under the name this declaration gives the parameter it replaces, and as its type alone
+// in a list of types alone. names and types are the new list's names and types there (nil when
+// one has none), what a generated body forwarding the parameters passes on.
+func (p *sigPlan) newDecl(old, l syntactic.ParamList, text func(syntactic.Param) string, raw func(syntactic.Range) string, path string, line int) (texts, names, types []string, err error) {
 	if len(l.Items) != len(old.Items) {
-		return nil, refuse("Nothing was edited: %s:%d declares %d parameters where %s declares %d; change them by hand.", path, line, len(l.Items), p.address, len(old.Items))
+		return nil, nil, nil, refuse("Nothing was edited: %s:%d declares %d parameters where %s declares %d; change them by hand.", path, line, len(l.Items), p.address, len(old.Items))
 	}
-	var out []string
+	typesOnly := len(l.Items) > 0
+	for _, it := range l.Items {
+		typesOnly = typesOnly && it.Pattern == (syntactic.Range{})
+	}
 	for _, it := range p.items {
+		var name, typ string
 		switch {
 		case it.from >= 0 && it.decl == "":
-			out = append(out, text(l.Items[it.from]))
+			k := l.Items[it.from]
+			texts = append(texts, text(k))
+			name, typ = k.Name, raw(k.Type)
 		default:
-			if it.from >= 0 && old.Items[it.from].Name != "" && l.Items[it.from].Name != old.Items[it.from].Name {
-				return nil, refuse("Nothing was edited: %s:%d names its parameter %d %s, not %s; change it by hand.", path, line, it.from+1, l.Items[it.from].Name, old.Items[it.from].Name)
+			name, typ = it.d.Name, it.d.Type
+			t := it.decl
+			switch {
+			case typesOnly:
+				if typ == "" {
+					return nil, nil, nil, refuse("Nothing was edited: %s:%d writes its parameters as types alone, and %q gives no type.", path, line, it.decl)
+				}
+				t, name = typ, ""
+			case it.from >= 0 && it.d.Name != "" && l.Items[it.from].Name != "" && l.Items[it.from].Name != it.d.Name:
+				// This declaration's own name for the parameter (an implementation's ctx, _).
+				name = l.Items[it.from].Name
+				t = renameFirst(it.decl, it.d.Name, name)
 			}
-			out = append(out, it.decl)
+			texts = append(texts, t)
+		}
+		names = append(names, name)
+		types = append(types, typ)
+	}
+	for _, n := range names {
+		if n == "" || n == "_" {
+			names = nil
+			break
 		}
 	}
-	return out, nil
+	for _, t := range types {
+		if t == "" {
+			types = nil
+			break
+		}
+	}
+	return texts, names, types, nil
+}
+
+// renameFirst is decl with the first whole word that is from written as to.
+func renameFirst(decl, from, to string) string {
+	for i := 0; i+len(from) <= len(decl); i++ {
+		if decl[i:i+len(from)] == from && (i == 0 || !isWordByte(decl[i-1])) && (i+len(from) == len(decl) || !isWordByte(decl[i+len(from)])) {
+			return decl[:i] + to + decl[i+len(from):]
+		}
+	}
+	return decl
 }
 
 // newArgs is a call's new arguments, or why the call is not edited. argText is an argument's
@@ -495,8 +551,8 @@ func (p *sigPlan) newArgs(old syntactic.ParamList, c syntactic.Call, argText fun
 		passed[k] = append(passed[k], a)
 	}
 	name := func(i int) string {
-		if old.Items[i].Name != "" {
-			return old.Items[i].Name
+		if p.names[i] != "" {
+			return p.names[i]
 		}
 		return "parameter " + strconv.Itoa(i+1)
 	}
@@ -524,7 +580,7 @@ func (p *sigPlan) newArgs(old syntactic.ParamList, c syntactic.Call, argText fun
 		}
 		vals := map[string]sigVal{}
 		for i, prm := range old.Items {
-			if prm.Name == "" {
+			if p.names[i] == "" {
 				continue
 			}
 			v := sigVal{variadic: prm.Variadic}
@@ -533,7 +589,7 @@ func (p *sigPlan) newArgs(old syntactic.ParamList, c syntactic.Call, argText fun
 				v.spread = v.spread || a.Spread
 			}
 			v.absent = len(passed[i]) == 0 && !prm.Variadic
-			vals[prm.Name] = v
+			vals[p.names[i]] = v
 		}
 		text, why := substitute(it.arg, vals)
 		if why != "" {
@@ -807,8 +863,12 @@ func (p *sigPlan) summaryLines() []string {
 		}
 		texts = append(texts, strings.Join(strings.Fields(t), " "))
 	}
+	addr := p.address
+	if p.read != "" {
+		addr += " (" + p.read + ")"
+	}
 	out := []string{fmt.Sprintf("Changed the parameters of %s to (%s): %d declaration%s and %d call%s in %d file%s.",
-		p.address, clip(strings.Join(texts, ", "), 160), p.decls, plural(p.decls), p.calls, plural(p.calls), len(p.edits), plural(len(p.edits)))}
+		addr, clip(strings.Join(texts, ", "), 160), p.decls, plural(p.decls), p.calls, plural(p.calls), len(p.edits), plural(len(p.edits)))}
 	var also []string
 	for _, n := range p.family[1:] {
 		also = append(also, label(n.ID))
@@ -829,6 +889,10 @@ func (p *sigPlan) summaryLines() []string {
 			lines = append(lines, strconv.Itoa(l))
 		}
 		out = append(out, "  "+path+":"+strings.Join(lines, ","))
+	}
+	out = append(out, p.importLines()...)
+	if len(p.generated) > 0 {
+		out = append(out, fmt.Sprintf("Generated file%s edited (declarations and what forwards their parameters; regenerate to match the rest): %s.", plural(len(p.generated)), strings.Join(firstN(p.generated, 4), ", ")))
 	}
 	if len(p.notDone) > 0 {
 		out = append(out, p.notDoneLines("Not done: edit these by hand")...)
