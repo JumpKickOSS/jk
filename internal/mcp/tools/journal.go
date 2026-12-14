@@ -209,9 +209,6 @@ func (s *Set) flakyTool() mcp.Tool {
 			return mcp.Result{}, err
 		}
 		test := c.Str("test")
-		if test == "" {
-			test = c.Str("class")
-		}
 		var data map[string]any
 		switch {
 		case !slices.Contains(actions, action):

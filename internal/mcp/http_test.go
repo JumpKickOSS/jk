@@ -159,10 +159,10 @@ func TestHTTPBindsAreTheSessionsOwn(t *testing.T) {
 	if r := b.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/b") {
 		t.Errorf("b: %q", r.Text)
 	}
-	// An anonymous call has no bind to fall back on.
+	// An anonymous call has no bind to fall back on: echo's required dir is missing.
 	anon, h := mcptest.NewHTTP(t, s)
 	h.SetSession("")
-	if r := anon.Tool("echo", nil); !strings.Contains(r.Text, "dir= ") {
+	if r := anon.Tool("echo", nil); !r.IsError || !strings.HasPrefix(r.Text, `echo: dir: required`) {
 		t.Errorf("anonymous: %q", r.Text)
 	}
 }

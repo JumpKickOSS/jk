@@ -18,6 +18,11 @@
 //
 // A tool's refused argument ([InvalidParams]) is a result flagged isError
 // that the model reads and corrects; an unknown tool is a protocol error.
+// Before a tool runs, its call's arguments are held to its schema: one it does
+// not take (neither on its card nor among its [Spec.Quiet]), a required one
+// missing, or one of a form its decoder cannot read is refused that way in one
+// line naming the argument, the declared one it was likely meant as, and every
+// one the tool takes. Nothing is ever taken in place of what was sent.
 //
 // # Sessions
 //

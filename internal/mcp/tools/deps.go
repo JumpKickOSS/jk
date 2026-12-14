@@ -28,7 +28,7 @@ func (s *Set) depsTool() mcp.Tool {
 		mcp.P("dir", mcp.String()),
 		mcp.P("preview", mcp.Boolean()),
 	}
-	spec := mcp.Spec{Name: "deps", Description: depsDescription, Input: withGoal(props)}
+	spec := mcp.Spec{Name: "deps", Description: depsDescription, Input: withGoal(props), Quiet: waitArgs()}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		action := strings.ToLower(c.Action("add"))
 		if action == "lock" {
@@ -56,7 +56,7 @@ func (s *Set) depsTool() mcp.Tool {
 		if s.b.Deps == nil {
 			return mcp.ErrorText(unavailable("deps") + "\n"), nil
 		}
-		names := packageNames(c, "packages", "coords")
+		names := packageNames(c, "packages")
 		if len(names) == 0 {
 			return mcp.Result{}, mcp.InvalidParams("deps: %s requires packages (name[@version])", action)
 		}
@@ -119,14 +119,10 @@ func (s *Set) afterEdit(ctx context.Context, c *mcp.Call, refusal string, notes 
 	return res, nil
 }
 
-// packageNames is the list argument key, or its older spelling alias, trimmed.
-func packageNames(c *mcp.Call, key, alias string) []string {
-	names := c.List(key)
-	if len(names) == 0 && alias != "" {
-		names = c.List(alias)
-	}
+// packageNames is the list argument key, trimmed.
+func packageNames(c *mcp.Call, key string) []string {
 	var out []string
-	for _, n := range names {
+	for _, n := range c.List(key) {
 		if n = strings.TrimSpace(n); n != "" {
 			out = append(out, n)
 		}
@@ -140,9 +136,6 @@ func (s *Set) whyTool() mcp.Tool {
 		Input:       mcp.ObjectOf([]mcp.Prop{mcp.P("package", mcp.String()), mcp.P("dir", mcp.String())})}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		name := strings.TrimSpace(c.Str("package"))
-		if name == "" {
-			name = strings.TrimSpace(c.Str("coord"))
-		}
 		if name == "" {
 			return mcp.Result{}, mcp.InvalidParams("why requires arguments.package")
 		}
@@ -209,7 +202,7 @@ func (s *Set) updateTool() mcp.Tool {
 		mcp.P("apply", mcp.Boolean("Write and relock (default: preview)")),
 	}
 	spec := mcp.Spec{Name: "update", Description: "Move pinned dependencies to their newest version on the same major (major=true: past it), then relock; previews unless apply=true.",
-		Input: withGoal(props)}
+		Input: withGoal(props), Quiet: waitArgs()}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		dir, err := c.RequiredDir()
 		if err != nil {
@@ -218,7 +211,7 @@ func (s *Set) updateTool() mcp.Tool {
 		if s.b.Deps == nil {
 			return mcp.ErrorText(unavailable("update") + "\n"), nil
 		}
-		named := packageNames(c, "deps", "packages")
+		named := packageNames(c, "deps")
 		preview := !c.Flag("apply")
 		plan, err := s.b.Deps.Update(ctx, DepsUpdate{Dir: dir, Packages: named, Major: c.Flag("major"), Preview: preview})
 		if err != nil {

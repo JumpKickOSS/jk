@@ -34,7 +34,7 @@ var toolPages = map[string]string{
 // promotion (list_changed) is not used: hosts handle it badly.
 func (s *Set) skillTool() mcp.Tool {
 	spec := mcp.Spec{Name: "skill", Description: skillDescription, ReadOnly: true,
-		Input: mcp.ObjectOf([]mcp.Prop{mcp.P("topic", mcp.String()), mcp.P("tool", mcp.String()), mcp.P("args", mcp.AnyObject())})}
+		Input: mcp.ObjectOf([]mcp.Prop{mcp.P("topic", mcp.String()), mcp.P("tool", mcp.String()), mcp.P("args", mcp.AnyObject())}), Forward: "tool"}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if name := strings.TrimSpace(c.Str("tool")); name != "" {
 			return s.reach(ctx, c, name)
@@ -112,7 +112,7 @@ func (s *Set) delegate(ctx context.Context, c *mcp.Call, name string) (mcp.Resul
 // asks before it.
 func (s *Set) callTool() mcp.Tool {
 	spec := mcp.Spec{Name: "call", Description: callDescription,
-		Input: mcp.ObjectOf([]mcp.Prop{mcp.P("tool", mcp.String()), mcp.P("args", mcp.AnyObject())}, "tool")}
+		Input: mcp.ObjectOf([]mcp.Prop{mcp.P("tool", mcp.String()), mcp.P("args", mcp.AnyObject())}, "tool"), Forward: "tool"}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		name := spaceOrDash().ReplaceAllString(strings.ToLower(strings.TrimSpace(c.Str("tool"))), "_")
 		if s.byName[name] == nil || name == "call" || name == "skill" {

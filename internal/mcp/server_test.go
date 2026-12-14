@@ -85,7 +85,7 @@ func newHarness() *harness {
 		}}
 	// slow parks until released or cancelled, sending progress; a cancel runs
 	// its hook, which releases it with "cancelled".
-	slow := fakeTool{mcp.Spec{Name: "slow", Description: "Slow.", Input: mcp.ObjectOf(nil)},
+	slow := fakeTool{mcp.Spec{Name: "slow", Description: "Slow.", Input: mcp.ObjectOf([]mcp.Prop{mcp.P("hook", mcp.Boolean())})},
 		func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 			cancelled := make(chan struct{})
 			var once sync.Once
@@ -108,7 +108,8 @@ func newHarness() *harness {
 				}
 			}
 		}}
-	ask := fakeTool{mcp.Spec{Name: "ask", Description: "Ask.", Input: mcp.ObjectOf(nil)},
+	ask := fakeTool{mcp.Spec{Name: "ask", Description: "Ask.",
+		Input: mcp.ObjectOf([]mcp.Prop{mcp.P("url", mcp.Boolean()), mcp.P("wait_ms", mcp.Integer())})},
 		func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 			q := mcp.Elicitation{Message: "Proceed?", Schema: mcp.ObjectOf([]mcp.Prop{mcp.P("ok", mcp.Boolean())}, "ok")}
 			if c.Flag("url") {

@@ -40,15 +40,24 @@ func buildDescription(kinds []string) string {
 	return "Build and wait; the reply is the verdict. kind=" + k + "; jid=N waits; id=<id> rereads."
 }
 
-// jobFields are the job fields a build call may carry, as the decoder reads them.
-var jobFields = map[string]string{
-	"kind": "string", "dir": "string", "members": "list", "tests": "list", "suites": "list",
-	"include_tags": "list", "exclude_tags": "list", "affected": "bool", "skip_tests": "bool", "deadline_s": "int",
-	"check": "bool",
+// waitArgs are the quiet arguments of a tool that starts a job and parks for its verdict:
+// wait=false answers at once with the job's id, timeout_s bounds the park.
+func waitArgs() []mcp.Prop {
+	return []mcp.Prop{mcp.P("wait", mcp.Boolean()), mcp.P("timeout_s", mcp.Integer())}
 }
 
-// runFields are the arguments build and the job tools read themselves.
-var runFields = []string{goalArg, "wait", "timeout_s", "jid", "id", "decision", "action"}
+// jobArgs are build's quiet arguments: the job fields its card leaves out (the skill's pages name
+// them), then wait and timeout_s.
+func jobArgs() []mcp.Prop {
+	return append([]mcp.Prop{
+		mcp.P("check", mcp.Boolean()),
+		mcp.P("include_tags", mcp.Strings()),
+		mcp.P("exclude_tags", mcp.Strings()),
+		mcp.P("affected", mcp.Boolean()),
+		mcp.P("skip_tests", mcp.Boolean()),
+		mcp.P("deadline_s", mcp.Integer("0 = no deadline")),
+	}, waitArgs()...)
+}
 
 func (s *Set) buildTool() mcp.Tool {
 	props := []mcp.Prop{
@@ -65,7 +74,7 @@ func (s *Set) buildTool() mcp.Tool {
 	if s.b.Jobs != nil {
 		kinds = s.b.Jobs.JobKinds()
 	}
-	return &tool{mcp.Spec{Name: "build", Description: buildDescription(kinds), Input: withGoal(props)}, s.build}
+	return &tool{mcp.Spec{Name: "build", Description: buildDescription(kinds), Input: withGoal(props), Quiet: jobArgs()}, s.build}
 }
 
 func (s *Set) build(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
@@ -93,9 +102,6 @@ func (s *Set) buildJob(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 	return s.runJob(ctx, c, "")
 }
 
-// publishArgs are what the publish tool reads besides upload.
-var publishArgs = []string{goalArg, "dir", "members", "skip_tests", "wait", "timeout_s", "decision"}
-
 // publishTool is the old tool's publish: a dry run unless upload=true, which sends the members'
 // signed files to the repository the project names, under the login jkd holds for it.
 func (s *Set) publishTool() mcp.Tool {
@@ -107,7 +113,7 @@ func (s *Set) publishTool() mcp.Tool {
 	}
 	spec := mcp.Spec{Name: "publish",
 		Description: "Dry-run the publish (tests, signed files); upload=true sends them to the project's repository under jkd's stored login.",
-		Input:       withGoal(props)}
+		Input:       withGoal(props), Quiet: append(waitArgs(), mcp.P("decision", mcp.String()))}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if s.b.Jobs == nil {
 			return mcp.ErrorText(unavailable("publish") + "\n"), nil
@@ -117,9 +123,6 @@ func (s *Set) publishTool() mcp.Tool {
 			if k != "upload" {
 				rest[k] = v
 			}
-		}
-		if unknown := c.WithArgs(rest).Unknown(publishArgs...); len(unknown) > 0 {
-			return mcp.Result{}, mcp.InvalidParams("publish does not take %s", strings.Join(unknown, ", "))
 		}
 		job, err := decodeJob(c.WithArgs(rest), "publish")
 		if err != nil {
@@ -197,61 +200,11 @@ func failed(err error) (mcp.Result, error) {
 	return mcp.ErrorText(withNewline(err.Error())), nil
 }
 
-// decodeJob reads a call's arguments as the job they ask for. A field in
-// neither the job's set nor the tool's own is refused by name.
+// decodeJob reads a call's arguments as the job they ask for; the server has held them to the
+// tool's schema.
 func decodeJob(c *mcp.Call, pinnedKind string) (JobSpec, error) {
-	var unknown []string
-	for k := range c.Args {
-		if k == "modules" {
-			return JobSpec{}, mcp.InvalidParams("unknown field modules: write members")
-		}
-		if _, ok := jobFields[k]; !ok && !slices.Contains(runFields, k) {
-			unknown = append(unknown, k)
-		}
-	}
-	if len(unknown) > 0 {
-		slices.Sort(unknown)
-		noun := "unknown field "
-		if len(unknown) > 1 {
-			noun = "unknown fields "
-		}
-		return JobSpec{}, mcp.InvalidParams("%s%s", noun, strings.Join(unknown, ", "))
-	}
-	for k, typ := range jobFields {
-		v, ok := c.Args[k]
-		if !ok || v == nil {
-			continue
-		}
-		switch typ {
-		case "string":
-			if _, ok := v.(string); !ok {
-				return JobSpec{}, mcp.InvalidParams("%s must be a string", k)
-			}
-		case "list":
-			switch l := v.(type) {
-			case string:
-			case []any:
-				for _, x := range l {
-					if _, ok := x.(string); !ok {
-						return JobSpec{}, mcp.InvalidParams("%s must be strings", k)
-					}
-				}
-			default:
-				return JobSpec{}, mcp.InvalidParams("%s must be a string array", k)
-			}
-		case "bool":
-			if _, ok := mcp.ParseBool(v); !ok {
-				return JobSpec{}, mcp.InvalidParams("%s must be true or false", k)
-			}
-		case "int":
-			n, ok := c.Int(k)
-			if !ok {
-				return JobSpec{}, mcp.InvalidParams("%s must be an integer", k)
-			}
-			if n < 0 {
-				return JobSpec{}, mcp.InvalidParams("%s must be >= 0 (0 = no deadline)", k)
-			}
-		}
+	if n, ok := c.Int("deadline_s"); ok && n < 0 {
+		return JobSpec{}, mcp.InvalidParams("deadline_s must be >= 0 (0 = no deadline)")
 	}
 	dir, err := c.RequiredDir()
 	if err != nil {
@@ -596,15 +549,10 @@ func (s *Set) runTool() mcp.Tool {
 		mcp.P("lines", mcp.Integer("logs: at most this many (default 60, max 400)")),
 		mcp.P("log", mcp.String("logs: a file the app writes, tailed after stdout and stderr")),
 	}
-	allowed := []string{"action", "dir", "port", "args", "timeout_s", "request", "lines", "log", goalArg}
-	spec := mcp.Spec{Name: "run", Description: runDescription, Input: mcp.ObjectOf(props, "action"), Paths: []string{"log"}}
+	spec := mcp.Spec{Name: "run", Description: runDescription, Input: mcp.ObjectOf(props, "action"), Paths: []string{"log"},
+		Quiet: []mcp.Prop{mcp.P("timeout_s", mcp.Integer()), mcp.P(goalArg, goal())},
+		Hints: map[string]string{"kind": "run starts the app; builds and tests are build(kind=…)"}}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
-		if c.Has("kind") {
-			return mcp.Result{}, mcp.InvalidParams("run starts the app; builds and tests are build(kind=…)")
-		}
-		if unknown := c.Unknown(allowed...); len(unknown) > 0 {
-			return mcp.Result{}, mcp.InvalidParams("run does not take %s", strings.Join(unknown, ", "))
-		}
 		action := c.Action("")
 		switch action {
 		case "start", "logs", "stop":

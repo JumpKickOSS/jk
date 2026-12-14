@@ -102,6 +102,9 @@ type Schema struct {
 	Items       *Schema
 	Properties  []Prop
 	Required    []string
+	// Soft are the required names a call is not refused without: the card asks for them so an
+	// agent passes them (goal). Not on the card.
+	Soft []string
 }
 
 // Prop is one named property of an object [Schema].

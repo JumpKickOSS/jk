@@ -28,6 +28,16 @@ type Spec struct {
 	// relative to the call's dir when not absolute: the server holds them to
 	// [Options.Confine] before the tool runs. Not on the card.
 	Paths []string
+	// Quiet are arguments the tool reads that its card leaves out to stay short (a skill page
+	// names them): taken and checked like Input's, named when a call is refused, not on the card.
+	// A call with an argument in neither is refused before the tool runs.
+	Quiet []Prop
+	// Forward is the argument naming another tool whose arguments go in args (call, skill): an
+	// argument refused here that the named tool takes is said to belong inside args.
+	Forward string
+	// Hints say what an argument the tool does not take means, for one agents are known to
+	// send: its refusal says the hint in place of the nearest name. Not on the card.
+	Hints map[string]string
 }
 
 // Card is the tools/list row; a pinned session's card has no dir.

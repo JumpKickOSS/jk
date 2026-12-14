@@ -349,6 +349,7 @@ func TestBuildVerdicts(t *testing.T) {
 		if !strings.HasPrefix(res.Text, "FAIL build ") || !strings.Contains(res.Text, "E src/app/main.x:3:8") {
 			t.Errorf("failed verdict: %+v", res)
 		}
+		buildTakes := "build takes goal, kind, dir, members, tests, suites, jid, id, decision (also check, include_tags, exclude_tags, affected, skip_tests, deadline_s, wait, timeout_s).\n"
 		for _, tc := range []struct {
 			args map[string]any
 			want string
@@ -356,12 +357,12 @@ func TestBuildVerdicts(t *testing.T) {
 			// The kinds are the backend's (one list, the pipeline's): gate is not one (D1).
 			{map[string]any{"kind": "gate"}, "kind=gate is not a job this jkd runs; build takes test, build, compile, check, vet, lint, package, dist\n"},
 			{map[string]any{"kind": "bogus"}, "kind=bogus is not a job this jkd runs; build takes test, build, compile, check, vet, lint, package, dist\n"},
-			{map[string]any{"modules": []any{"api"}}, "unknown field modules: write members\n"},
-			{map[string]any{"classes": []any{"ShopTest"}}, "unknown field classes\n"},
-			{map[string]any{"aot_cache": true}, "unknown field aot_cache\n"},
-			{map[string]any{"x": 1, "y": 2}, "unknown fields x, y\n"},
-			{map[string]any{"members": 3}, "members must be a string array\n"},
-			{map[string]any{"skip_tests": "maybe"}, "skip_tests must be true or false\n"},
+			{map[string]any{"modules": []any{"api"}}, "build: modules: unknown argument; did you mean members? " + buildTakes},
+			{map[string]any{"classes": []any{"ShopTest"}}, "build: classes: unknown argument; did you mean tests? " + buildTakes},
+			{map[string]any{"aot_cache": true}, "build: aot_cache: unknown argument. " + buildTakes},
+			{map[string]any{"x": 1, "y": 2}, "build: x, y: unknown arguments. " + buildTakes},
+			{map[string]any{"members": 3}, `build: members: expected a list of strings, as "members": ["…"]; got 3.` + "\n"},
+			{map[string]any{"skip_tests": "maybe"}, `build: skip_tests: expected true or false, as "skip_tests": true; got "maybe".` + "\n"},
 			{map[string]any{"deadline_s": -1}, "deadline_s must be >= 0 (0 = no deadline)\n"},
 		} {
 			if res := c.Tool("build", tc.args); !res.IsError || res.Text != tc.want {
@@ -552,11 +553,11 @@ func TestJournalTools(t *testing.T) {
 	if res := c.Tool("flaky", map[string]any{"action": "release"}); !res.IsError || !strings.Contains(res.Text, "release requires test") {
 		t.Errorf("flaky release without test: %+v", res)
 	}
-	if res := c.Tool("flaky", map[string]any{"action": "issue", "class": "ShopTest"}); !res.IsError || !strings.Contains(res.Text, "issue requires issue") {
+	if res := c.Tool("flaky", map[string]any{"action": "issue", "test": "ShopTest"}); !res.IsError || !strings.Contains(res.Text, "issue requires issue") {
 		t.Errorf("flaky issue: %+v", res)
 	}
-	if res := c.Tool("flaky", map[string]any{"action": "show", "class": "ShopTest"}); res.IsError || r.journal.flaky[len(r.journal.flaky)-1].Test != "ShopTest" {
-		t.Errorf("flaky show via class alias: %+v", res)
+	if res := c.Tool("flaky", map[string]any{"action": "show", "test": "ShopTest"}); res.IsError || r.journal.flaky[len(r.journal.flaky)-1].Test != "ShopTest" {
+		t.Errorf("flaky show: %+v", res)
 	}
 }
 
@@ -616,13 +617,13 @@ func TestGraphTools(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"rename", map[string]any{"address": "Shop.total"}, "requires arguments.to\n"},
+		{"rename", map[string]any{"address": "Shop.total"}, `rename: to: required, as "to": "…". rename takes goal, address, to, also, check, base_sha, dir.` + "\n"},
 		{"rename", map[string]any{"address": "Shop.total", "to": "sum", "also": "everything"}, "also takes ids (c1,c3), ranges (c2-c5), declared, inferred, comments or all\n"},
-		{"delete", map[string]any{"address": "Shop.total", "kind": "package"}, "kind is method, field or type\n"},
-		{"move", map[string]any{"address": "Shop.total"}, "requires arguments.to\n"},
-		{"usages", map[string]any{}, "requires arguments.address\n"},
-		{"read", map[string]any{"address": "Shop", "view": "all"}, "view is content, structure or headline\n"},
-		{"query", map[string]any{}, "requires arguments.question\n"},
+		{"delete", map[string]any{"address": "Shop.total", "kind": "package"}, `delete: kind: expected one of method, field, type, as "kind": "method"; got "package".` + "\n"},
+		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, via, base_sha, dir.` + "\n"},
+		{"usages", map[string]any{}, `usages: address: required, as "address": "…" (` + addressDescription + `). usages takes address, transitive, max_hops, token_budget, fresh, dir.` + "\n"},
+		{"read", map[string]any{"address": "Shop", "view": "all"}, `read: view: expected one of content, structure, headline, as "view": "content"; got "all".` + "\n"},
+		{"query", map[string]any{}, `query: question: required, as "question": "…". query takes question, token_budget, fresh, dir.` + "\n"},
 	} {
 		if res := c.Tool(tc.name, tc.args); !res.IsError || res.Text != tc.want {
 			t.Errorf("%s %v: %+v, want %q", tc.name, tc.args, res, tc.want)
@@ -672,7 +673,7 @@ func TestRefactorPassesThrough(t *testing.T) {
 		n := len(f.reqs)
 		res := c.Tool("signature", map[string]any{"address": "Shop.total", "params": tc.params, "dir": r.dir})
 		if tc.bad {
-			if !res.IsError || !strings.HasPrefix(res.Text, "params is a list of strings") {
+			if !res.IsError || !strings.Contains(res.Text, "params is a list of strings") && !strings.HasPrefix(res.Text, "signature: params: expected a list of strings") {
 				t.Errorf("signature params %v: %+v", tc.params, res)
 			}
 			continue
@@ -853,8 +854,8 @@ func TestDepsTools(t *testing.T) {
 			t.Errorf("a bare name: %+v %+v", res, r.deps.edits)
 		}
 		n := len(r.jobs.all())
-		if res := c.Tool("deps", map[string]any{"coords": []any{"g:a"}, "preview": true}); res.Text != "added maven:g:a 1.0\npreview\n" || len(r.jobs.all()) != n {
-			t.Errorf("preview via coords alias, no relock: %+v", res)
+		if res := c.Tool("deps", map[string]any{"packages": []any{"g:a"}, "preview": true}); res.Text != "added maven:g:a 1.0\npreview\n" || len(r.jobs.all()) != n {
+			t.Errorf("preview, no relock: %+v", res)
 		}
 		if res := c.Tool("deps", map[string]any{"action": "pin", "packages": []any{"g:a"}}); !res.IsError || !strings.Contains(res.Text, "name@version") {
 			t.Errorf("pin without a version: %+v", res)
@@ -983,7 +984,7 @@ func TestSkillReachesOffListTools(t *testing.T) {
 		if res := c.Tool("skill", map[string]any{"tool": "history", "args": `{"limit": 1}`}); string(res.Msg.Result) != string(direct.Msg.Result) {
 			t.Errorf("args as text: %+v", res)
 		}
-		if res := c.Tool("skill", map[string]any{"tool": "history", "args": []any{1}}); !res.IsError || !strings.Contains(res.Text, "args must be an object") {
+		if res := c.Tool("skill", map[string]any{"tool": "history", "args": []any{1}}); !res.IsError || !strings.HasPrefix(res.Text, `skill: args: expected an object, as "args": {…}; got [1].`) {
 			t.Errorf("args not an object: %+v", res)
 		}
 		if res := c.Tool("skill", map[string]any{"tool": "nope"}); !res.IsError || !strings.Contains(res.Text, "no tool nope; tools: skill, call, status, cancel") {
@@ -1084,10 +1085,10 @@ func TestRunTool(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{map[string]any{"kind": "test"}, "run starts the app; builds and tests are build(kind=…)\n"},
-		{map[string]any{"action": "start", "verbose": true}, "run does not take verbose\n"},
-		{map[string]any{}, "run needs action: start, logs or stop\n"},
-		{map[string]any{"action": "restart"}, "action is start, logs or stop\n"},
+		{map[string]any{"kind": "test"}, "run: kind: unknown argument; run starts the app; builds and tests are build(kind=…). run takes action, dir, port, args, request, lines, log (also timeout_s, goal).\n"},
+		{map[string]any{"action": "start", "verbose": true}, "run: verbose: unknown argument. run takes action, dir, port, args, request, lines, log (also timeout_s, goal).\n"},
+		{map[string]any{}, `run: action: required, as "action": "start". run takes action, dir, port, args, request, lines, log (also timeout_s, goal).` + "\n"},
+		{map[string]any{"action": "restart"}, `run: action: expected one of start, logs, stop, as "action": "start"; got "restart".` + "\n"},
 	} {
 		if res := c.Tool("run", tc.args); !res.IsError || res.Text != tc.want {
 			t.Errorf("run %v: %+v", tc.args, res)

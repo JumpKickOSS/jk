@@ -444,6 +444,9 @@ func (s *Server) callTool(ctx context.Context, ex *exchange, m *message) (any, e
 // bound to it first (bind binds explicitly), a refused argument becomes a
 // result flagged isError, and the text is cut to the backstop.
 func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, error) {
+	if why := s.refuseArgs(tool.Spec(), c); why != "" {
+		return ErrorText(withNewline(why)), nil
+	}
 	if d, _ := c.Args["dir"].(string); strings.TrimSpace(d) != "" {
 		abs, err := s.opt.ResolveDir(d)
 		if err != nil {
@@ -499,6 +502,32 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		res.Text = cutText(res.Text, s.opt.MaxTextBytes)
 	}
 	return res, nil
+}
+
+// refuseArgs is why c's arguments do not fit spec ([argRefusal]); "" when they fit. A tool that
+// forwards to another (call, skill) says that the other's arguments go inside args, and what
+// the other would say of them.
+func (s *Server) refuseArgs(spec Spec, c *Call) string {
+	pinned := c.session != nil && c.session.Pinned()
+	if spec.Forward != "" {
+		named := strings.NewReplacer("-", "_", " ", "_").Replace(strings.ToLower(strings.TrimSpace(c.Str(spec.Forward))))
+		if target, ok := s.tools[named]; ok {
+			if unknown := spec.unknown(c.Args); len(unknown) > 0 {
+				name := target.Spec().Name
+				misplaced := map[string]any{}
+				for _, k := range unknown {
+					misplaced[k] = c.Args[k]
+				}
+				why := fmt.Sprintf("%s: %s: not an argument of %s; %s's arguments go inside args, as %s(%s=%q, args={…}).",
+					spec.Name, strings.Join(unknown, ", "), spec.Name, name, spec.Name, spec.Forward, name)
+				if inner := target.Spec().unknown(misplaced); len(inner) > 0 {
+					why += " " + target.Spec().unknownRefusal(inner, pinned)
+				}
+				return why
+			}
+		}
+	}
+	return argRefusal(spec, c.Args, pinned, c.BoundDir() != "")
 }
 
 // confine is nil when abs may be used by c: inside its session's workspace or a declared root.

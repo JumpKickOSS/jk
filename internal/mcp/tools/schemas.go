@@ -14,7 +14,7 @@ const (
 
 // goal is the argument naming the task a call serves, on the tools that start
 // work. Required in the schema so an agent passes it, but a call without it
-// is never refused.
+// is never refused ([mcp.Schema.Soft]).
 func goal() mcp.Schema {
 	return mcp.String("the task, under eight words, repeated word for word until it changes")
 }
@@ -22,7 +22,9 @@ func goal() mcp.Schema {
 // withGoal is props with goal first, required with the names given.
 func withGoal(props []mcp.Prop, required ...string) mcp.Schema {
 	all := append([]mcp.Prop{mcp.P(goalArg, goal())}, props...)
-	return mcp.ObjectOf(all, append([]string{goalArg}, required...)...)
+	s := mcp.ObjectOf(all, append([]string{goalArg}, required...)...)
+	s.Soft = []string{goalArg}
+	return s
 }
 
 func dirOnly(description string) mcp.Schema {
