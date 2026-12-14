@@ -110,6 +110,23 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 					scope = buildScope{}
 				}
 			}
+			// The pack's proof in place of the build, where it gives one.
+			if m, pk, ok := proverOf(v, scope.members, p.primary.ID); ok {
+				if pr, decided := e.packProof(ctx, r.Dir, m, pk, "the edits", edits, nil); decided {
+					if !pr.ok {
+						return pr, nil
+					}
+					proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, p.prove)
+					if err != nil {
+						return proof{}, err
+					}
+					if !proven {
+						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
+					}
+					pr.checked += fmt.Sprintf("; the compiler finds %s used at every site it was", p.address)
+					return pr, nil
+				}
+			}
 			run, err := e.build(ctx, r, scope.members)
 			if err != nil {
 				return proof{}, err
@@ -117,13 +134,9 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 			if !run.Success() {
 				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
 			}
-			after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+			proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, p.prove)
 			if err != nil {
 				return proof{}, err
-			}
-			proven, why := p.prove(after.Graph)
-			if proven {
-				proven, why = checkedClean(v.Graph, after.Graph, touched, after.Stopped, fileReader(v.Root))
 			}
 			if !proven {
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
@@ -141,7 +154,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 		}
 		return "", err
 	}
-	return out.render(p.summaryLines(), nil, start, ""), nil
+	return out.render(p.summaryLines(), nil, start, "", p.done()), nil
 }
 
 // planSignature computes the change of address's parameters to params from g's exact facts and
@@ -901,10 +914,21 @@ func (p *sigPlan) summaryLines() []string {
 	}
 	if len(p.notDone) > 0 {
 		out = append(out, p.notDoneLines("Not done: edit these by hand")...)
-	} else if len(p.generated) == 0 {
-		out = append(out, "Every declaration and call was edited; nothing is left to do by hand.")
 	}
 	return out
+}
+
+// done is the closing line of a kept change: every proof of it reads the compiler's uses after it,
+// the same in every file as before; what is left, if anything; and what was not searched.
+func (p *sigPlan) done() string {
+	const unsearched = " Not searched: calls by a name built at run time or through apply/bind, files jk does not read."
+	switch {
+	case len(p.notDone) > 0:
+		return fmt.Sprintf("Left: the %d use%s under Not done above.", len(p.notDone), plural(len(p.notDone))) + unsearched
+	case len(p.generated) > 0:
+		return "Left: regenerating the generated files above." + unsearched
+	}
+	return "Nothing is left: the compiler finds every declaration and call it found before, each edited." + unsearched
 }
 
 // notDoneLines lists the uses the change did not edit, under head.

@@ -36,12 +36,6 @@ type fileMover interface {
 	MoveEdits(ctx context.Context, dir, member, pack string, moves []protocol.PathMove) (protocol.ExtractResult, error)
 }
 
-// moveProver is the graph service asking a pack whether a written move holds
-// (graphsvc.Service.MoveProof).
-type moveProver interface {
-	MoveProof(ctx context.Context, dir, member, pack string, moves []protocol.PathMove) (protocol.MoveProof, error)
-}
-
 // isFileAddress reports whether a rename's address names a file.
 func isFileAddress(a string) bool { return strings.HasPrefix(strings.TrimSpace(a), "file:") }
 
@@ -108,23 +102,15 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	build := own.Pack != "" && fm2 != nil
 	var failed *tools.Run
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves,
-		prove: func(ctx context.Context, _ map[string][]Edit, _ []Candidate) (proof, error) {
+		prove: func(ctx context.Context, written map[string][]Edit, _ []Candidate) (proof, error) {
 			if !build {
 				return proof{ok: true, untested: true, checked: "no build: no pack builds " + from}, nil
 			}
 			// The pack's own proof first, where it gives one: exact for a move, and seconds
 			// cheaper than the member's check build.
-			if mp, ok := e.cfg.Graphs.(moveProver); ok && fm2.Edits {
-				pr, err := mp.MoveProof(ctx, r.Dir, own.Member, own.Pack, []protocol.PathMove{{From: from, To: to}})
-				switch {
-				case err != nil:
-					e.log.Info("refactor: the pack's move proof failed, building", "pack", own.Pack, "err", err)
-				case pr.Verdict == protocol.MoveProven:
-					return proof{ok: true, untested: true, checked: pr.Said}, nil
-				case pr.Verdict == protocol.MoveRefuted:
-					return proof{fail: failure{why: "after the move " + pr.Why}}, nil
-				default:
-					e.log.Info("refactor: the pack cannot prove the move, building", "pack", own.Pack, "why", pr.Why)
+			if own.Rules.Proves {
+				if pr, ok := e.packProof(ctx, r.Dir, own.Member, own.Pack, "the move", written, moves); ok {
+					return pr, nil
 				}
 			}
 			run, err := e.build(ctx, r, []string{own.Member})
@@ -159,7 +145,10 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
 	body = append(body, mentionLines(cands)...)
-	return out.render(body, cands, start, "Not done: the mentions of the old path listed above are not imports and were not edited; apply them with also=\"c1,c2\" (or all)."), nil
+	const unsearched = " Not searched: paths built at run time, files jk does not read (ignored, binary or over 1 MiB)."
+	return out.render(body, cands, start,
+		"Not done: the mentions of the old path listed above are not imports and were not edited; apply them with also=\"c1,c2\" (or all)."+unsearched,
+		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
 }
 
 func orRoot(m string) string {

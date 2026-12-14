@@ -69,6 +69,9 @@ var tsVueSource string
 //go:embed tshost/move.cjs
 var tsMoveSource string
 
+//go:embed tshost/proof.cjs
+var tsProofSource string
+
 // tsHostFiles are the host's program as it is written: its main file (the contract it speaks
 // filled in) first, then the files it requires, by name.
 func tsHostFiles() [][2]string {
@@ -78,6 +81,7 @@ func tsHostFiles() [][2]string {
 		{"native.cjs", tsNativeSource},
 		{"vue.cjs", tsVueSource},
 		{"move.cjs", tsMoveSource},
+		{"proof.cjs", tsProofSource},
 	}
 }
 
@@ -178,7 +182,8 @@ var tsGraph = &protocol.GraphSupport{
 // it declares (a module is its path, not a type's name). Every use a rename edits spells the name:
 // a default import, a renamed import and a destructuring use another name, and are left as they
 // are. A file or a directory moves anywhere in its member, the host saying what that edits
-// (tshost/move.cjs).
+// (tshost/move.cjs). The host proves a change once written (tshost/proof.cjs), from the program
+// its last check or pass kept.
 var tsRefactor = &protocol.RefactorRules{
 	Schemes:    []string{"ts"},
 	Identifier: `#?[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}_$]*`,
@@ -195,6 +200,7 @@ var tsRefactor = &protocol.RefactorRules{
 	UsesSpellName: true,
 	Signatures:    true,
 	FileMoves:     &protocol.RefactorFileMoves{Edits: true, Directories: true},
+	Proves:        true,
 }
 
 // tsCheckSpec is the host's request for a check.

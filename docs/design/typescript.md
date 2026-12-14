@@ -554,9 +554,9 @@ bound, through `jk code`, `-O jsonl` and MCP, offline on the seed (`TestNodeTSAn
 7.0 package answers at the exact tier, complete, every site bound (`TestNodeTS7AnswersExact`).
 
 *Rename* (`docs/design/refactoring.md`): `jk code rename` and MCP `rename` plan from these facts
-and keep the edit only once the build's type-check of the edited tree on the host passes; a
-member with no type-check step is proven by the facts after the edit (no edited file newly
-reported). An aliased import or re-export keeps its own name (`export { total as sum }` becomes
+and keep the edit only once the host's proof of the edited tree holds (no file the change can
+reach has a new error: `docs/design/refactoring.md`, "A pack's proof"), or, where the host cannot
+tell, the build's type-check of the edited tree on the host passes. An aliased import or re-export keeps its own name (`export { total as sum }` becomes
 `export { sumAreas as sum }`), as tsserver's rename does by default.
 
 **TypeScript 7.0's own API** (branch `tk-ts70-exact`, 2026-12-12, JK-3XAH3). What was true on

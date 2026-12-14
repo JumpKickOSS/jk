@@ -308,6 +308,8 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 	if err := writePending(e.stateDir(root), &pending{Address: id, To: p.To, Candidates: p.Candidates, Said: said, At: time.Now(), Anchor: true}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
+	const unsearched = " Not searched: names built at run time, files jk does not read."
 	return out.render(said, p.Candidates, start,
-		"Not done: the places listed above as c… name it in text only and were not edited; apply them with also=\"c1,c2\" (or all)."), nil
+		"Not done: the places listed above as c… name it in text only and were not edited; apply them with also=\"c1,c2\" (or all)."+unsearched,
+		"Nothing is left: no file jk reads sets, reads or spells the old name."+unsearched), nil
 }

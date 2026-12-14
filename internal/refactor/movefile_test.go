@@ -178,12 +178,15 @@ type moveGraphs struct {
 	rules map[string]*protocol.RefactorRules // by extension
 	edits []protocol.SpanEdit
 	asked []protocol.PathMove
-	proof *protocol.MoveProof // nil: the pack cannot tell
+	proof *protocol.Proof // nil: the pack cannot tell
+	// proved is the change the pack was last asked to prove.
+	proved *protocol.Change
 }
 
-func (g *moveGraphs) MoveProof(context.Context, string, string, string, []protocol.PathMove) (protocol.MoveProof, error) {
+func (g *moveGraphs) Prove(_ context.Context, _, _, _ string, ch protocol.Change) (protocol.Proof, error) {
+	g.proved = &ch
 	if g.proof == nil {
-		return protocol.MoveProof{Verdict: protocol.MoveUnknown, Why: "kept nothing"}, nil
+		return protocol.Proof{Verdict: protocol.ProofUnknown, Why: "kept nothing"}, nil
 	}
 	return *g.proof, nil
 }
@@ -223,7 +226,7 @@ func (g *moveGraphs) MoveEdits(_ context.Context, _, _, _ string, moves []protoc
 // asked; a file no pack builds just moves; each leaves the old path's other mentions as
 // candidates, which the same call with also applies.
 func TestRenameFile(t *testing.T) {
-	ts := &protocol.RefactorRules{FileMoves: &protocol.RefactorFileMoves{Edits: true, Directories: true}}
+	ts := &protocol.RefactorRules{FileMoves: &protocol.RefactorFileMoves{Edits: true, Directories: true}, Proves: true}
 	gol := &protocol.RefactorRules{FileMoves: goLikeMoves}
 	tree := map[string]string{
 		"src/util/DateUtils.ts": "import { pad } from './pad';\nexport const d = pad;\n",
@@ -236,11 +239,11 @@ func TestRenameFile(t *testing.T) {
 		{Path: "src/a.ts", Line: 1, Col: 20, EndLine: 1, EndCol: 36, Old: "./util/DateUtils", New: "./util/date/DateUtils"},
 		{Path: "src/util/DateUtils.ts", Line: 1, Col: 22, EndLine: 1, EndCol: 27, Old: "./pad", New: "../pad"},
 	}
-	proven := &protocol.MoveProof{Verdict: protocol.MoveProven, Said: "every import re-resolved as before"}
-	refuted := &protocol.MoveProof{Verdict: protocol.MoveRefuted, Why: "an import in src/e.ts resolves to src/lib.ts"}
+	proven := &protocol.Proof{Verdict: protocol.ProofProven, Said: "every import re-resolved as before"}
+	refuted := &protocol.Proof{Verdict: protocol.ProofRefuted, Why: "an import in src/e.ts resolves to src/lib.ts"}
 	for _, c := range []struct {
 		name, address, to string
-		proof             *protocol.MoveProof
+		proof             *protocol.Proof
 		builds            []testRun
 		want, not         []string
 		after             map[string]string // path: content, "" for gone
@@ -284,6 +287,14 @@ func TestRenameFile(t *testing.T) {
 			}
 			if c.proof != nil && len(jobs.runs) > 0 {
 				t.Errorf("the pack's proof ran %d jobs", len(jobs.runs))
+			}
+			if c.proof != nil {
+				// The pack is asked to prove the change as written: both edits, by the paths
+				// before the move, and the move.
+				if g.proved == nil || len(g.proved.Edits) != 2 || g.proved.Edits[0].Path != "src/a.ts" || g.proved.Edits[1].Path != "src/util/DateUtils.ts" ||
+					!slices.Equal(g.proved.Moves, []protocol.PathMove{{From: "src/util/DateUtils.ts", To: "src/util/date/DateUtils.ts"}}) {
+					t.Errorf("asked to prove %+v", g.proved)
+				}
 			}
 			if res.IsError != c.refusing {
 				t.Fatalf("IsError %v:\n%s", res.IsError, res.Text)

@@ -8,7 +8,8 @@
 // compiler from the project's node_modules and nothing else.
 //
 // Requests are executions (worker/execute) whose spec names an op, and exact graph passes
-// (worker/extract), one of which may ask instead what moving files edits (move.cjs). Ops:
+// (worker/extract), one of which may ask instead what moving files edits (move.cjs), or whether a
+// refactoring's change, written, holds (proof.cjs). Ops:
 //   check {project}: `tsc --noEmit [-p project]`; its diagnostics as jk diagnostics.
 // A pass reads each file's facts (facts.cjs) where an editor's language service reads the file: in
 // the member's tsconfig.json (else jsconfig.json) project, from the same compiler session and
@@ -35,7 +36,8 @@ const { createRequire } = require('node:module');
 const { facts, fileKey, throwSite, CODE_FILE } = require('./facts.cjs');
 const native = require('./native.cjs');
 const vue = require('./vue.cjs');
-const { moveEdits, moveProof } = require('./move.cjs');
+const { moveEdits } = require('./move.cjs');
+const { proveChange } = require('./proof.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
 
@@ -499,11 +501,19 @@ function program(c, cwd, configPath, vt, inferred, want) {
   // Nothing changed: the last program stays, with its checker and what it has checked (a pass
   // after the build's check reads the types the check resolved, not a second checker's).
   if (old && same(old, next, configFileDiags)) return { parsed, proj, builder: proj.builder, warm, kept: true, built: true, configDiags };
-  if (old) noteShapes(ts, proj, old, next, host);
+  const shapes = old ? noteShapes(ts, proj, old, next, host) : undefined;
   const builder = ts.createSemanticDiagnosticsBuilderProgram(next, host, proj.builder, configFileDiags);
   proj.builder = builder;
   proj.host = host;
-  return { parsed, proj, builder, warm, kept: false, built: true, configDiags };
+  return { parsed, proj, builder, warm, kept: false, built: true, configDiags, shapes };
+}
+
+// projectOf is what this host keeps of the project at configPath with the compiler c (its last
+// builder program, a check's or a pass's, and that builder's compiler host), undefined when it
+// holds no program of it.
+function projectOf(c, configPath) {
+  const proj = projects.get(configPath);
+  return proj && proj.compiler === c && proj.builder ? proj : undefined;
 }
 
 // inferredOptions are a project's options as an inferred program of the files it does not include
@@ -556,13 +566,17 @@ function defaultInferred(ts) {
 // on the builder program, as TypeScript 5 and 6 have them); otherwise nothing is noted, and the
 // pass reads every file importing a changed one at any depth. A signature that cannot be computed
 // makes the pass do the same (proj.reach is false until the pass).
+//
+// It answers the files this change can reach (files: their resolved paths, the changed files
+// among them), the set a refactoring's proof checks again (proof.cjs), or whole when it could not
+// follow the change, and every file may read it.
 function noteShapes(ts, proj, old, next, host) {
   const bs = ts.BuilderState;
   const state = proj.builder.state;
   const infos = state && state.fileInfos;
   if (!bs || typeof bs.computeDtsSignature !== 'function' || typeof ts.computeSignatureWithDiagnostics !== 'function' || !(infos instanceof Map)) {
     proj.reach = false;
-    return;
+    return { whole: true };
   }
   const sigOf = (program, sf) => {
     let sig;
@@ -609,6 +623,7 @@ function noteShapes(ts, proj, old, next, host) {
   const reached = new Set();
   const memo = new Map();
   const queue = [];
+  let lost = !state.referencedMap || typeof bs.getReferencedByPaths !== 'function';
   for (const sf of old.getSourceFiles()) {
     if (sf.isDeclarationFile || next.getSourceFileByPath(sf.resolvedPath) === sf) continue;
     if (old.isSourceFileFromExternalLibrary(sf) || old.isSourceFileDefaultLibrary(sf)) continue;
@@ -643,6 +658,7 @@ function noteShapes(ts, proj, old, next, host) {
     }
     if (m.sig === undefined || m.d === undefined) {
       proj.reach = false;
+      lost = true;
       continue;
     }
     if (m.d.sig !== m.sig || names(m.d.text, now, reached)) {
@@ -650,6 +666,7 @@ function noteShapes(ts, proj, old, next, host) {
       queue.push(...importers(p));
     }
   }
+  return lost ? { whole: true } : { files: new Set(memo.keys()) };
 }
 
 // dtsOf is the facts pass's view of the declaration signatures (facts.cjs, dts): undefined when
@@ -865,9 +882,9 @@ function passFailure(err, p) {
 }
 
 async function extract(id, p) {
-  if (p.moves) {
-    const h = { compilerFor, isNative: (c) => c instanceof NativeCompiler, program, nearestConfig };
-    return p.prove ? moveProof(p, h) : moveEdits(p, h);
+  if (p.prove || p.moves) {
+    const h = { compilerFor, isNative: (c) => c instanceof NativeCompiler, program, nearestConfig, projectOf };
+    return p.prove ? proveChange(p, h) : moveEdits(p, h);
   }
   const cwd = p.cwd || process.cwd();
   const c = compilerFor(cwd);

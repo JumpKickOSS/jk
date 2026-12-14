@@ -506,6 +506,10 @@ type RefactorRules struct {
 	// FileMoves says what moving one of the language's source files means (a rename of a file:
 	// address); absent, jkd moves none of its files.
 	FileMoves *RefactorFileMoves `json:"fileMoves,omitempty"`
+	// Proves says the pack's exact tier proves a refactoring's change of one member's files once
+	// written (ExtractParams.Prove): a change it proves is kept with no build of the member and no
+	// tests, one it refutes is restored, and one it cannot tell is proven by the member's build.
+	Proves bool `json:"proves,omitempty"`
 }
 
 // RefactorFileMoves is what moving a language's source file means.
@@ -1499,28 +1503,38 @@ type ExtractParams struct {
 	// Files are then the paths moved. A pack whose rules say nothing of file moves
 	// (RefactorRules.FileMoves) is not asked.
 	Moves []PathMove `json:"moves,omitempty"`
-	// Prove, with Moves, says the moves and the edits the pack answered for them are written: the
-	// pack answers whether the tree holds as it did (ExtractResult.MoveProof), from what it kept
-	// of the tree before them.
-	Prove bool `json:"prove,omitempty"`
+	// Prove, when set, asks no facts: a refactoring wrote this change to the member's files, and
+	// the pack answers whether the tree after it holds as the tree before did (ExtractResult.Proof),
+	// comparing with the compiler state of its last answer for the member, which was the tree
+	// before; Files are the paths the change edited and moved. Only a pack whose rules say it
+	// proves (RefactorRules.Proves) is asked.
+	Prove *Change `json:"prove,omitempty"`
 }
 
-// MoveProof is a pack's answer to a call with Prove.
-type MoveProof struct {
-	// Verdict is "proven" (the moved tree means what the tree before it did), "refuted" (it does
-	// not: Why says how) or "unknown" (the pack cannot tell: Why says why; jkd proves the move
-	// another way).
+// Change is what a refactoring wrote: its edits (by the path each file had before any move) and
+// its file moves.
+type Change struct {
+	Edits []SpanEdit `json:"edits,omitempty"`
+	Moves []PathMove `json:"moves,omitempty"`
+}
+
+// Proof is a pack's answer to a call with Prove.
+type Proof struct {
+	// Verdict is "proven" (the tree after the change holds as the tree before did), "refuted" (it
+	// does not: Why says where) or "unknown" (the pack cannot tell: Why says why; jkd proves the
+	// change another way).
 	Verdict string `json:"verdict"`
-	// Said is how a proven move was proven, in a few words, for the answer.
+	// Said is what a proven change was proven by, one clause for the answer ("the project
+	// type-checks: 99 files checked again, no new error").
 	Said string `json:"said,omitempty"`
 	Why  string `json:"why,omitempty"`
 }
 
-// MoveProof verdicts.
+// Proof verdicts.
 const (
-	MoveProven  = "proven"
-	MoveRefuted = "refuted"
-	MoveUnknown = "unknown"
+	ProofProven  = "proven"
+	ProofRefuted = "refuted"
+	ProofUnknown = "unknown"
 )
 
 // PathMove is a file or directory moved: workspace-relative, slash-separated paths.
@@ -1555,6 +1569,6 @@ type ExtractResult struct {
 	Same []string `json:"same,omitempty"`
 	// Edits answer a call with Moves: every edit the moves need, none for a file that needs none.
 	Edits []SpanEdit `json:"edits,omitempty"`
-	// MoveProof answers a call with Prove.
-	MoveProof *MoveProof `json:"moveProof,omitempty"`
+	// Proof answers a call with Prove.
+	Proof *Proof `json:"proof,omitempty"`
 }

@@ -116,16 +116,13 @@ component are rewritten the same way, each specifier resolved as the compiler re
 pack moves a file only within its directory (a package), keeping the name's meaning (`_test`, a
 `_GOOS`/`_GOARCH` constraint, a leading `_` or `.`); elsewhere it refuses in one line. The edits
 and the move are written with an undo record and proven, or every file is restored. Where the
-pack gives a proof (`graph/extract` with `moves` and `prove`; the node pack's host keeps, from the
-edits call, what each import of each file of its programs resolved to and the errors of the files
-the move changes), the proof is the pack's and nothing else runs: in each program, every import of
-every file resolves to the module it did before (the moved file at its new path), the program
-holds the same files, and the moved and edited files have no error they did not have. That is
-exact for a move, whose edits change only specifiers: a file shadowing a directory's index, or
-taking a `paths` alias's import, is refuted. Where it cannot tell (an edited component, a native
-TypeScript, a host that kept nothing), the member's check build proves it, as a rename's; a
-failed build restores every file, and says so when the member does not build without the move
-either. The old path's other spellings in the workspace's files (documents,
+pack proves changes (see "A pack's proof" below), a move is proven as a rename is, and also every
+import of every file resolves to the module it did before (the moved file at its new path): a file
+shadowing a directory's index, or taking a `paths` alias's import, is refuted. A move whose edits
+are all inside string literals (its specifiers) checks again only the changed files: every import
+resolving as before, every name binds as before. Where it cannot tell,
+the member's check build proves it, as a rename's; a failed build restores every file, and says so
+when the member does not build without the move either. The old path's other spellings in the workspace's files (documents,
 configuration strings, from the root or from the file's directory, with or without the
 extension) are candidates, applied with `also`. On the agent bench's `ts1-move` (typeorm,
 `src/util/DateUtils.ts` to `src/util/date/DateUtils.ts`): one call, 31 edits in 31 files, the
@@ -134,6 +131,43 @@ imports re-resolved, the 31 changed files type-checked), where the member's chec
 15.8 s of a 19.3 s call (1,428 of 3,587 files checked again, the moved module's importers changing
 shape) and a cold `tsc --noEmit` takes 16 s. Not built: a move between members, a native TypeScript (7) compiler,
 a member with no tsconfig.json or jsconfig.json, Go directory moves.
+
+**A pack's proof (JK-TYQ90; `internal/refactor/prove.go`, `packs/node/tshost/proof.cjs`).** A
+pack whose rules say `proves` is asked, once a rename's, a signature change's or a move's edits are
+written, whether they hold (`graph/extract` with `prove`, the change's edits and moves), in place
+of the check build, where the build would cover one member and the pack is that member's and the
+symbol's language's. The node pack's TypeScript host holds the program of its last check or exact
+pass, which is the tree the change was planned from; it makes the program after from it, as the
+next check would, and answers:
+
+- *unknown* when it holds no program from before, or the program after differs from the one before
+  by anything but the change (a file changed since, a file that came or went), or a file the change
+  touched is in none of the member's programs; also for the native TypeScript (7) compiler;
+- *refuted* when a file the change can reach has an error it did not have before (an error is the
+  same before and after by its code and line, the lines the change's own edits moved mapped back),
+  or, for a move, an import resolves to another module than it did;
+- *proven* otherwise.
+
+The files a change can reach are the changed files and every file importing a file whose
+declaration signature changed, or whose declaration file names a file the change reached
+(`noteShapes`, the same walk that tells the exact pass what to read again). A file outside that set
+reads nothing the change made: what a module offers its importers is its declaration file and what
+that names. Where the walk cannot follow (a changed script, declaration file, module augmentation or
+`declare global`; a compiler without the builder's signatures) every file of the program is checked
+again. The set is checked by the compiler itself, file by file, as `tsc --noEmit` does, so the proof
+holds what the project's type-check would say of the edited tree relative to the tree before; a
+project with no type-check step is type-checked all the same. After the pack's proof, the graph's
+check runs as after a build (the compiler's references are the planned ones). Proven: the change is
+kept, with no build and no tests. Refuted: every file is restored, and the host takes back its
+programs of the tree before, so the attempt with the uses matched by name is proven from them too.
+Unknown: the check build proves it, as without the pack.
+
+What it costs is what a narrow check costs: a signature change of typeorm's `DriverUtils.buildAlias`
+reaches 99 of 3,297 files (1.5 s), but a rename of `ColumnMetadata.getEntityValue` changes the
+declaration file of a class most files read, and its proof checks about 2,300 files again (9 s), close
+to the whole project's check. A proof sound for a rename without checking (every reference renamed,
+the names unique) does not hold in TypeScript: a template literal type builds a property's name
+from pieces no reference names.
 
 **Its cost on jk's own tree (2026-12-11, JK-9A06T; `e2e/BENCH.md`, "Branch `tk-rename-loss`").** A
 wide rename on a just-built tree (tests not compiled) is two builds on two chains: the first

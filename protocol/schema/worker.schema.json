@@ -241,7 +241,7 @@
           "minItems": 1
         },
         "prove": {
-          "type": "boolean"
+          "$ref": "pack-graph.schema.json#/$defs/Change"
         }
       },
       "required": [

@@ -92,7 +92,7 @@ func TestNodeTSSignature(t *testing.T) {
 		dir := built(t, "rest")
 		r := e.jk(dir, "code", "signature", "Util.build", "n", "alias: string[] <- [alias]", "opts?: { j?: string }", "--no-check")
 		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of Util.build to (n: number, alias: string[], opts?: { j?: string }): 1 declaration and 2 calls in 2 files.") ||
-			!strings.Contains(r.stdout, "Checked by JumpKick: build #") {
+			!strings.Contains(r.stdout, "Checked by JumpKick: the project type-checks: the TypeScript host checked again the 2 files the change can reach, of 3; the compiler finds Util.build used at every site it was") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/lib.ts", []string{"    n: number,\n    alias: string[],\n    opts?: { j?: string }\n  ): string {"}, []string{"...alias"})
@@ -125,12 +125,12 @@ func TestNodeTSSignature(t *testing.T) {
 		has(t, dir, "src/use.ts", []string{"area(2, 3, 1) + area(4, area(1, 1, 1), 1)", "export const pick = area;"}, nil)
 	})
 
-	t.Run("a required parameter the value use's type refuses: the check fails, every file is restored", func(t *testing.T) {
+	t.Run("a required parameter the value use's type refuses: the host's proof fails, every file is restored", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "restored", "export const typed: (w: number, h: number) => number = area;\n")
 		lib, use := read(t, filepath.Join(dir, "src", "lib.ts")), read(t, filepath.Join(dir, "src", "use.ts"))
 		r := e.jk(dir, "code", "signature", "src/lib.area", "w", "h", "scale: number <- 2", "--no-check")
-		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, "Nothing was kept: after the edits the build failed, so every file was restored", "Not edited, and maybe why (2):", "used as a value") {
+		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, "Nothing was kept: after the edits src/use.ts:15 has an error it did not have: Type '(w: number, h: number, scale: number) => number' is not assignable", "Expected 3 or more, but got 2, so every file was restored", "Not edited, and maybe why (2):", "used as a value") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
 		if read(t, filepath.Join(dir, "src", "lib.ts")) != lib || read(t, filepath.Join(dir, "src", "use.ts")) != use {
@@ -155,7 +155,7 @@ func TestNodeTSSignature(t *testing.T) {
 			t.Errorf("a refusal edited lib.ts")
 		}
 		r = e.jk(dir, "code", "signature", "label", "1", "bits: string[] <- [bits]", "--no-check")
-		if r.code != 0 || !containsInOrder(r.stdout, "1 declaration and 1 call in 2 files", "nothing is left to do by hand", "Checked by JumpKick") {
+		if r.code != 0 || !containsInOrder(r.stdout, "1 declaration and 1 call in 2 files", "Checked by JumpKick", "Nothing is left: the compiler finds every declaration and call it found before, each edited.") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/lib.ts", []string{"export function label({ max }: { max: number }, bits: string[]): string {"}, nil)

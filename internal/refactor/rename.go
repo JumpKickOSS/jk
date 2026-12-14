@@ -76,6 +76,24 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 					scope = buildScope{} // an edit outside the scope (a candidate's): check everything
 				}
 			}
+			refs := func(g *graph.Graph) (bool, string) { return p.prove(g, edits, append(slices.Clone(chosen), taken...)) }
+			// The pack's proof in place of the build, where it gives one.
+			if m, pk, ok := proverOf(v, scope.members, p.Renames[0].Old); ok {
+				if pr, decided := e.packProof(ctx, r.Dir, m, pk, "the edits", edits, p.Moves); decided {
+					if !pr.ok {
+						return pr, nil
+					}
+					proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, refs)
+					if err != nil {
+						return proof{}, err
+					}
+					if !proven {
+						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
+					}
+					pr.checked += "; the compiler finds the new name at every planned site and the old one nowhere"
+					return pr, nil
+				}
+			}
 			run, err := e.build(ctx, r, scope.members)
 			if err != nil {
 				return proof{}, err
@@ -83,13 +101,9 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 			if !run.Success() {
 				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
 			}
-			after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+			proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, refs)
 			if err != nil {
 				return proof{}, err
-			}
-			proven, why := p.prove(after.Graph, edits, append(slices.Clone(chosen), taken...))
-			if proven {
-				proven, why = checkedClean(v.Graph, after.Graph, touched, after.Stopped, fileReader(v.Root))
 			}
 			if !proven {
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
@@ -107,15 +121,55 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
-	return out.render(p.summaryLines(), left, start, notDone(left)), nil
+	return out.render(p.summaryLines(), left, start, notDone(left), renameDone(v.Graph, p.Renames)), nil
 }
+
+// renameUnsearched is what a symbol's rename does not read, after its closing line.
+const renameUnsearched = " Not searched: strings, names built at run time, comments that do not write it as a use, files jk does not read."
 
 // notDone is the closing line of a rename that left candidates.
 func notDone(left []Candidate) string {
 	if !slices.ContainsFunc(left, func(c Candidate) bool { return c.Where != inComment }) {
-		return "Not done: the comments listed above still name the old name; apply them with also=\"comments\" (or ids)."
+		return "Not done: the comments listed above still name the old name; apply them with also=\"comments\" (or ids)." + renameUnsearched
 	}
-	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with also=\"c1,c2\" (or all)."
+	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with also=\"c1,c2\" (or all)." + renameUnsearched
+}
+
+// renameDone is the closing line of a rename that left nothing to apply: what its proof showed
+// (every proof of a symbol's rename reads the compiler's references after it), the declarations g
+// holds that keep the old name, which an agent searching the text finds next, and what was not
+// searched.
+func renameDone(g *graph.Graph, rs []Rename) string {
+	renamed := map[string]bool{}
+	for _, r := range rs {
+		renamed[r.Old] = true
+	}
+	var others []string
+	n := 0
+	name := rs[0].Name
+	nodes, _ := g.Find(name, 0)
+	for _, nd := range nodes {
+		if nd.Name != name || nd.Kind == "" || renamed[nd.ID] {
+			continue
+		}
+		n++
+		if f := nd.File; f != "" && !slices.Contains(others, f) && len(others) < 2 {
+			others = append(others, f)
+		}
+	}
+	keep := ""
+	if n > 0 {
+		verb := "keep"
+		if n == 1 {
+			verb = "keeps"
+		}
+		keep = fmt.Sprintf("; %d other declaration%s named %s %s it (%s", n, plural(n), name, verb, strings.Join(others, ", "))
+		if n > len(others) {
+			keep += ", …"
+		}
+		keep += ")"
+	}
+	return "Nothing is left: the compiler finds no use of the old name" + keep + "." + renameUnsearched
 }
 
 func normAddress(a string) string { return strings.TrimSpace(strings.ReplaceAll(a, "#", ".")) }

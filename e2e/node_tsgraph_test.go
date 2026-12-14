@@ -200,12 +200,14 @@ func TestNodeTSRename(t *testing.T) {
 		dir := built(t, "exported")
 		_, before := e.tsHostLog()
 		r := e.jk(dir, "code", "rename", "src/shapes.total", "sumAreas", "--no-check")
-		if r.code != 0 || !strings.Contains(r.stdout, "Renamed src/shapes.total to sumAreas: 8 edits in 4 files") || !strings.Contains(r.stdout, "Checked by JumpKick") {
+		if r.code != 0 || !strings.Contains(r.stdout, "Renamed src/shapes.total to sumAreas: 8 edits in 4 files") ||
+			!strings.Contains(r.stdout, "Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
+			!strings.Contains(r.stdout, "Nothing is left: the compiler finds no use of the old name") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
-		// The rename's build checked the edited tree on the host.
-		if _, after := e.tsHostLogWith(len(before) + 1); checksOf(after, "exported") != checksOf(before, "exported")+1 {
-			t.Errorf("the host checked the edited tree %d times", checksOf(after, "exported")-checksOf(before, "exported"))
+		// The host proved the edited tree from its program before: no build checked it.
+		if _, after := e.tsHostLog(); checksOf(after, "exported") != checksOf(before, "exported") {
+			t.Errorf("the edited tree was checked %d times besides the proof", checksOf(after, "exported")-checksOf(before, "exported"))
 		}
 		has(t, dir, "src/shapes.ts", []string{"export function sumAreas(shapes: Shape[])"}, []string{"total"})
 		has(t, dir, "src/index.ts", []string{`export { sumAreas, Square } from "./shapes.js";`, `export { sumAreas as sum } from "./shapes.js";`}, nil)
@@ -226,7 +228,7 @@ func TestNodeTSRename(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "NOTES.md"), "The shapes live in src/shapes.ts.\n")
 		r := e.jk(dir, "code", "rename", "file:src/shapes.ts", "src/geo/shapes.ts", "--no-check")
 		if r.code != 0 || !strings.Contains(r.stdout, "Moved src/shapes.ts to src/geo/shapes.ts: 5 edits in 3 files.") ||
-			!strings.Contains(r.stdout, "Checked by JumpKick: the TypeScript host re-resolved all ") || !strings.Contains(r.stdout, "type-checked the 4 changed files: no new error") ||
+			!strings.Contains(r.stdout, "Checked by JumpKick: every import (") || !strings.Contains(r.stdout, ") resolves as before, and the project type-checks: the TypeScript host checked again the ") ||
 			!strings.Contains(r.stdout, "c1 text NOTES.md:1") {
 			t.Fatalf("move: %s\n%s", r, e.jkdLogTail())
 		}
@@ -334,12 +336,13 @@ export const n = new Col().read() + ctx.read();
 		has(t, dir, "src/use.ts", []string{`import show, {`, "return show(new shapes.Square(3))"}, nil)
 	})
 
-	t.Run("a property read by a string key: the check refuses the rename without the key, so it is taken by name and said", func(t *testing.T) {
+	t.Run("a property read by a string key: the host's proof refuses the rename without the key, so it is taken by name, proven again with no build, and said", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "keyed")
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Counter.count to amount:",
-			"Edited by name only (1), as without them after the edits the build failed:", "c1 inferred src/keys.ts:6", "Checked by JumpKick: build #") ||
+			"Edited by name only (1), as without them after the edits src/keys.ts:6 has an error it did not have:", "c1 inferred src/keys.ts:6",
+			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
 			strings.Contains(r.stdout, "Not done") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
@@ -375,7 +378,7 @@ export const n = new Col().read() + ctx.read();
 			[]string{"this.owner"})
 	})
 
-	t.Run("with no type-check step, the facts after the edit are the check: they refuse the edits without the key, so it is taken by name", func(t *testing.T) {
+	t.Run("with no type-check step, the host's proof type-checks the change all the same: it refuses the edits without the key, so it is taken by name", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := tsGraphProject(t, seed, "unchecked")
 		pj := filepath.Join(dir, "package.json")
@@ -384,7 +387,7 @@ export const n = new Col().read() + ctx.read();
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
-		if r.code != 0 || !strings.Contains(r.stdout, "Edited by name only (1), as without them the build passed, but the compiler's references are not the planned ones (the compiler reports problems in src/keys.ts") {
+		if r.code != 0 || !strings.Contains(r.stdout, "Edited by name only (1), as without them after the edits src/keys.ts:6 has an error it did not have:") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/keys.ts", []string{`return c.amount + c["amount"];`}, []string{"count"})

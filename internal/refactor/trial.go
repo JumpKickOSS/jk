@@ -330,9 +330,10 @@ func (o outcome) takenLines() []string {
 	return lines
 }
 
-// render is a kept rename's answer: the body lines, the sites taken by name, what proved it, the
-// tests, the candidates tried and dropped, and, when candidates are left to apply, notDone.
-func (o outcome) render(body []string, left []Candidate, start time.Time, notDone string) string {
+// render is a kept refactoring's answer: the body lines, the sites taken by name, what proved it,
+// the tests, the candidates tried and dropped, and its closing line: notDone when candidates are
+// left to apply, else done (each saying, after it, what was not searched).
+func (o outcome) render(body []string, left []Candidate, start time.Time, notDone, done string) string {
 	var b strings.Builder
 	for _, l := range body {
 		b.WriteString(l + "\n")
@@ -344,8 +345,11 @@ func (o outcome) render(body []string, left []Candidate, start time.Time, notDon
 	if o.dropped != "" {
 		b.WriteString("\n" + o.dropped)
 	}
-	if len(left) > 0 {
+	switch {
+	case len(left) > 0:
 		b.WriteString("\n" + notDone)
+	case done != "":
+		b.WriteString("\n" + done)
 	}
 	return b.String()
 }

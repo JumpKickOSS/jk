@@ -166,7 +166,7 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 				if len(out.taken) > 0 {
 					left = nil
 				}
-				text = out.render([]string{"Renamed Col.read to value: 1 edit in 1 file."}, left, time.Now(), "Not done: c1 is left.")
+				text = out.render([]string{"Renamed Col.read to value: 1 edit in 1 file."}, left, time.Now(), "Not done: c1 is left.", "Nothing is left.")
 			}
 			if (r != nil) != c.refusing {
 				t.Errorf("refused %v, want %v:\n%s", r != nil, c.refusing, text)

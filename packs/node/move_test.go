@@ -69,23 +69,26 @@ func (h *tsHost) moveEdits(ctx context.Context, dir string, moves ...protocol.Pa
 	return res, err
 }
 
-// moveProof asks the host whether the moves, written with their edits, hold.
-func (h *tsHost) moveProof(ctx context.Context, dir string, moves ...protocol.PathMove) protocol.MoveProof {
+// prove asks the host whether the change, written, holds.
+func (h *tsHost) prove(ctx context.Context, dir string, ch protocol.Change) protocol.Proof {
 	h.t.Helper()
 	h.n++
 	var files []string
-	for _, m := range moves {
-		files = append(files, m.From)
+	for _, e := range ch.Edits {
+		files = append(files, e.Path)
+	}
+	for _, m := range ch.Moves {
+		files = append(files, m.From, m.To)
 	}
 	var res protocol.ExtractResult
 	if err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: fmt.Sprint("p", h.n), Cwd: dir,
-		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Moves: moves, Prove: true}}, &res); err != nil {
+		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Prove: &ch}}, &res); err != nil {
 		h.t.Fatal(err)
 	}
-	if res.MoveProof == nil {
+	if res.Proof == nil {
 		h.t.Fatalf("no proof: %+v", res)
 	}
-	return *res.MoveProof
+	return *res.Proof
 }
 
 // editLines are a move's edits as "path: old -> new", sorted.
@@ -200,11 +203,13 @@ func moveEditsOf(t *testing.T, fold bool) {
 		t.Fatalf("edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
 	}
 	applyMove(t, dir, res.Edits, mv)
-	if pr := h.moveProof(ctx, dir, mv); pr.Verdict != protocol.MoveProven || !strings.Contains(pr.Said, "re-resolved all 9 imports as before and type-checked the 7 changed files: no new error") {
+	ch := protocol.Change{Edits: res.Edits, Moves: []protocol.PathMove{mv}}
+	if pr := h.prove(ctx, dir, ch); pr.Verdict != protocol.ProofProven || !strings.Contains(pr.Said, "every import (9) resolves as before, and the project type-checks: the TypeScript host checked again the 8 files the change can reach") {
 		t.Fatalf("proof: %+v", pr)
 	}
-	if pr := h.moveProof(ctx, dir, mv); pr.Verdict != protocol.MoveUnknown {
-		t.Fatalf("a proof with nothing kept of the tree before: %+v", pr)
+	// The host's program is the tree after the change now: a second proof of it cannot tell.
+	if pr := h.prove(ctx, dir, ch); pr.Verdict != protocol.ProofUnknown || !strings.Contains(pr.Why, "the program is not the tree before the change") {
+		t.Fatalf("a proof from the tree after: %+v", pr)
 	}
 	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
 		t.Fatalf("check after the move: %v %+v %+v", err, res, diagnosticsOf(evs))
@@ -232,7 +237,7 @@ func moveEditsOf(t *testing.T, fold bool) {
 		t.Fatalf("directory edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
 	}
 	applyMove(t, dir, res.Edits, dm)
-	if pr := h.moveProof(ctx, dir, dm); pr.Verdict != protocol.MoveProven {
+	if pr := h.prove(ctx, dir, protocol.Change{Edits: res.Edits, Moves: []protocol.PathMove{dm}}); pr.Verdict != protocol.ProofProven {
 		t.Fatalf("directory proof: %+v", pr)
 	}
 	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
@@ -334,20 +339,24 @@ func proveMoves(t *testing.T, dir string, fold bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	for _, c := range []struct {
-		name string
-		mv   protocol.PathMove
-		then map[string]string // written after the edits, before the proof
-		want string            // verdict
-		why  string
+		name   string
+		mv     protocol.PathMove
+		extra  []protocol.SpanEdit // edits of the change beside the move's
+		behind map[string]string   // written after the change, not part of it
+		want   string              // verdict
+		why    string
 	}{
-		{"a file shadows a directory's index", protocol.PathMove{From: "src/tools/other.ts", To: "src/lib.ts"}, nil, protocol.MoveRefuted,
+		{"a file shadows a directory's index", protocol.PathMove{From: "src/tools/other.ts", To: "src/lib.ts"}, nil, nil, protocol.ProofRefuted,
 			"an import in src/e.ts resolves to src/lib.ts, where it resolved to src/lib/index.ts"},
-		{"a file takes a paths alias's import", protocol.PathMove{From: "src/tools/other.ts", To: "src/overrides/Dates.ts"}, nil, protocol.MoveRefuted,
+		{"a file takes a paths alias's import", protocol.PathMove{From: "src/tools/other.ts", To: "src/overrides/Dates.ts"}, nil, nil, protocol.ProofRefuted,
 			"an import in src/f.ts resolves to src/overrides/Dates.ts, where it resolved to src/Dates.ts"},
 		{"a new error in a changed file", protocol.PathMove{From: "src/tools/other.ts", To: "src/util/other.ts"},
-			map[string]string{"src/tools/use.ts": "import { day } from \"../util/other\";\nexport const u: string = day;\n"}, protocol.MoveRefuted,
+			[]protocol.SpanEdit{{Path: "src/tools/use.ts", Line: 2, Col: 17, EndLine: 2, EndCol: 23, Old: "number", New: "string"}}, nil, protocol.ProofRefuted,
 			"src/tools/use.ts:2 has an error it did not have"},
-		{"a plain move", protocol.PathMove{From: "src/tools/other.ts", To: "src/util/other.ts"}, nil, protocol.MoveProven, ""},
+		{"a file changed beside the change", protocol.PathMove{From: "src/tools/other.ts", To: "src/util/other.ts"},
+			nil, map[string]string{"src/overrides/keep.ts": "export const keep = 2;\n"}, protocol.ProofUnknown,
+			"src/overrides/keep.ts changed since this host last read it"},
+		{"a plain move", protocol.PathMove{From: "src/tools/other.ts", To: "src/util/other.ts"}, nil, nil, protocol.ProofProven, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			snap := map[string][]byte{}
@@ -369,9 +378,9 @@ func proveMoves(t *testing.T, dir string, fold bool) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			applyMove(t, dir, res.Edits, c.mv)
-			write(t, dir, c.then)
-			pr := h.moveProof(ctx, dir, c.mv)
+			applyMove(t, dir, append(slices.Clone(res.Edits), c.extra...), c.mv)
+			write(t, dir, c.behind)
+			pr := h.prove(ctx, dir, protocol.Change{Edits: append(res.Edits, c.extra...), Moves: []protocol.PathMove{c.mv}})
 			if pr.Verdict != c.want || !strings.Contains(pr.Why, c.why) {
 				t.Fatalf("proof %+v, want %s with %q (edits %v)", pr, c.want, c.why, editLines(res.Edits))
 			}

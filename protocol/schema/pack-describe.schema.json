@@ -837,7 +837,8 @@
           "description": "jkd changes the parameters of the language's functions and methods (the signature refactoring): its syntactic tier reads their parameter and argument lists."
         },
         "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."},
-        "fileMoves": {"$ref": "#/$defs/RefactorFileMoves", "description": "What moving one of the language's source files means (a rename of a file: address); absent, jkd moves none of its files."}
+        "fileMoves": {"$ref": "#/$defs/RefactorFileMoves", "description": "What moving one of the language's source files means (a rename of a file: address); absent, jkd moves none of its files."},
+        "proves": {"type": "boolean", "description": "The pack's exact tier proves a refactoring's change of one member's files once written (extract with prove): a change it proves is kept with no build of the member and no tests, one it refutes is restored, and one it cannot tell is proven by the member's build."}
       },
       "additionalProperties": false
     },

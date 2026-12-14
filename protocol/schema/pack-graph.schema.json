@@ -73,8 +73,8 @@
           "description": "Asks no facts: the pack answers the edits moving each from to its to needs in the member's files (the result's edits), from the compiler state its exact tier reads; files are then the paths moved. Sent only to a pack whose rules declare fileMoves.edits."
         },
         "prove": {
-          "type": "boolean",
-          "description": "With moves: the moves and the edits the pack answered for them are written; the pack answers whether the tree holds as it did (the result's moveProof), from what it kept of the tree before them."
+          "$ref": "#/$defs/Change",
+          "description": "Asks no facts: a refactoring wrote this change to the member's files, and the pack answers whether the tree after it holds as the tree before did (the result's proof), comparing with the compiler state of its last answer for the member; files are the paths the change edited and moved. Sent only to a pack whose rules declare proves."
         }
       },
       "required": [
@@ -117,12 +117,21 @@
           "items": {"$ref": "#/$defs/SpanEdit"},
           "description": "The answer to a call with moves: every edit the moves need."
         },
-        "moveProof": {"$ref": "#/$defs/MoveProof"}
+        "proof": {"$ref": "#/$defs/Proof"}
       },
       "additionalProperties": false
     },
-    "MoveProof": {
-      "description": "The answer to a call with prove: proven (the moved tree means what the tree before it did; said is how, in a few words), refuted (why says how it does not) or unknown (the pack cannot tell, why says why; jkd proves the move another way).",
+    "Change": {
+      "description": "What a refactoring wrote: its edits (by the path each file had before any move) and its file moves.",
+      "type": "object",
+      "properties": {
+        "edits": {"type": "array", "items": {"$ref": "#/$defs/SpanEdit"}},
+        "moves": {"type": "array", "items": {"$ref": "#/$defs/PathMove"}}
+      },
+      "additionalProperties": false
+    },
+    "Proof": {
+      "description": "The answer to a call with prove: proven (the tree after the change holds as the tree before did; said is what proved it, one clause for the answer), refuted (why says where it does not) or unknown (the pack cannot tell, why says why; jkd proves the change another way).",
       "type": "object",
       "required": ["verdict"],
       "properties": {

@@ -32,8 +32,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **`jk code signature <function> <param>…`** (MCP `signature`, off the default list) changes a
   function's parameters at its declarations, its overrides and implementations, and every call, in
   one call: keep, remove, reorder, retype and add (`scale: number <- 1`, the argument every call
-  passes, in terms of the old parameters). TypeScript, JavaScript and Go. Proven by the check build
-  and the compiler's references, or every file restored; uses it cannot rewrite (a value, `.call`,
+  passes, in terms of the old parameters; a position counts from 1). TypeScript, JavaScript and Go.
+  Proven by the check build and the compiler's references, or every file restored; uses it cannot rewrite (a value, `.call`,
   a spread) are listed as not done. AGENTS.md's section and an MCP session's instructions
   name it in a Go, TypeScript or JavaScript workspace. It reads the files it edits whole, under no
   indexing time limit, and a parse cut short anyway refuses saying so.
@@ -42,6 +42,15 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   a refusal lists the declared parameters and how to keep each; an argument the calls cannot see
   (the new parameter itself) is refused before any edit. Go files gain and lose the imports the new
   list needs, an address may use an import's name, and generated mocks change with the interface.
+- **The TypeScript host proves a rename, a signature change or a move itself**, with no build and no
+  tests: it type-checks again the files the change can reach in its warm program and requires no
+  error the tree did not have (a move: also every import resolving as before). Where it cannot tell,
+  the check build proves it as before. The pack contract's `prove` carries the change's edits and
+  moves; `proof` replaces `moveProof`, and a descriptor's refactoring rules say `proves`.
+- **A refactoring's answer ends in one line** saying that nothing is left and why (the compiler finds
+  no use of the old name; every declaration and call edited; no file spells the old path), which
+  other declarations keep a renamed name, and what was not searched (strings, names built at run
+  time, files jk does not read).
 - **A rename on a busy machine is no longer refused for problems the compiler never reported**:
   an edited file whose graph parse its time limit cut short is parsed again whole before the
   proof judges it.

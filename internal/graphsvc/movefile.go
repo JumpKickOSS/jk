@@ -2,7 +2,6 @@ package graphsvc
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -60,36 +59,9 @@ func (s *Service) OwnerOf(ctx context.Context, dir, p string) (FileOwner, error)
 // MoveEdits asks pack the edits that moving each of moves needs in member's files (graph/extract
 // with Moves), in the environment its next exact pass would run in.
 func (s *Service) MoveEdits(ctx context.Context, dir, member, pack string, moves []protocol.PathMove) (protocol.ExtractResult, error) {
-	return s.askMove(ctx, dir, member, pack, moves, false)
-}
-
-// MoveProof asks pack whether moves, and the edits it answered for them, written, leave the tree
-// meaning what it did (graph/extract with Moves and Prove); unknown when it cannot tell.
-func (s *Service) MoveProof(ctx context.Context, dir, member, pack string, moves []protocol.PathMove) (protocol.MoveProof, error) {
-	r, err := s.askMove(ctx, dir, member, pack, moves, true)
-	if err != nil {
-		return protocol.MoveProof{}, err
-	}
-	if r.MoveProof == nil {
-		return protocol.MoveProof{Verdict: protocol.MoveUnknown, Why: "the " + pack + " pack gave no proof"}, nil
-	}
-	return *r.MoveProof, nil
-}
-
-func (s *Service) askMove(ctx context.Context, dir, member, pack string, moves []protocol.PathMove, prove bool) (protocol.ExtractResult, error) {
-	w, st, err := s.resolve(ctx, dir)
-	if err != nil {
-		return protocol.ExtractResult{}, err
-	}
-	if w.Extract == nil || !slices.Contains(w.ExactPacks, pack) {
-		return protocol.ExtractResult{}, fmt.Errorf("the %s pack has no exact tier here to ask what a move edits", pack)
-	}
-	st.mu.Lock()
-	env := packEnv(w, pack, st.env)
-	st.mu.Unlock()
 	files := make([]string, 0, len(moves))
 	for _, m := range moves {
 		files = append(files, m.From)
 	}
-	return w.Extract(ctx, pack, protocol.ExtractParams{Root: w.Root, Tier: "exact", Member: member, Files: files, Env: env, Moves: moves, Prove: prove})
+	return s.askExact(ctx, dir, pack, "what a move edits", protocol.ExtractParams{Tier: "exact", Member: member, Files: files, Moves: moves})
 }
