@@ -445,7 +445,7 @@ type Graphs interface {
 
 // RefactorRequest is one refactoring call.
 type RefactorRequest struct {
-	Op      string // rename, delete, move, pull-up, extract-interface
+	Op      string // rename, delete, move, pull-up, extract-interface, signature
 	Dir     string
 	Address string
 	To      string
@@ -455,6 +455,8 @@ type RefactorRequest struct {
 	Methods string
 	Switch  bool
 	Check   bool
+	// Params is a signature change's new parameters, in order.
+	Params  []string
 	Session string
 	Goal    string
 }

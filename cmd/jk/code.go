@@ -97,6 +97,16 @@ func (c *client) codeCommand() *args.Command {
 			return c.cmdCodeTool(ctx, inv, "Pull up", "pull_up", map[string]any{"address": inv.Positionals()[0], "to": value(inv, "to")})
 		},
 	}
+	signature := &args.Command{
+		Name: "signature", Help: "Change a function's parameters at its declarations and every call; proven", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "address", Help: "The function or method", Arity: args.One},
+			{Name: "param", Help: "The new parameters in order: an old one's name or position, or a declaration, then \" <- \" and what every call passes (old names stand for their arguments) for a new or reshaped one; \"\" for none", Arity: args.OneOrMore}},
+		Options: []args.Opt{args.Flag("Do not run the edited members' tests after", "--no-check")},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			p := inv.Positionals()
+			return c.cmdCodeTool(ctx, inv, "Signature", "signature", map[string]any{"address": p[0], "params": p[1:], "check": !inv.IsSet("no-check")})
+		},
+	}
 	extract := &args.Command{
 		Name: "extract-interface", Help: "Create an interface from a type's public methods and switch the uses that need only them", OutputFormats: machineFormats,
 		Params: []args.Param{{Name: "address", Help: "The type", Arity: args.One}, {Name: "to", Help: "The new interface", Arity: args.One}},
@@ -128,8 +138,8 @@ func (c *client) codeCommand() *args.Command {
 		Run:     c.cmdCodeStatus,
 	}
 	return &args.Command{
-		Name: "code", Help: "Ask the code graph (usages, find, read, query, outline, impact, status) and refactor (rename, delete, move, pull-up, extract-interface)",
-		Subcommands: []*args.Command{usages, find, read, query, outline, impact, status, rename, del, move, pullUp, extract},
+		Name: "code", Help: "Ask the code graph (usages, find, read, query, outline, impact, status) and refactor (rename, delete, move, pull-up, extract-interface, signature)",
+		Subcommands: []*args.Command{usages, find, read, query, outline, impact, status, rename, del, move, pullUp, extract, signature},
 	}
 }
 

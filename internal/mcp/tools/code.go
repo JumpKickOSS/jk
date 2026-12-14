@@ -979,6 +979,44 @@ func (s *Set) pullUpTool() mcp.Tool {
 	})
 }
 
+// signatureDescription is the signature card: the one place the params syntax is said.
+const signatureDescription = "Change a function's parameters at its declarations and every call; proves it. params: the new list, each an old one's name or position, or a declaration + \" <- arg\", arg what calls pass, old names standing for their arguments."
+
+func (s *Set) signatureTool() mcp.Tool {
+	spec := mcp.Spec{Name: "signature", Description: signatureDescription,
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("address", mcp.String()),
+			mcp.P("params", mcp.Strings()),
+			mcp.P("check", mcp.Boolean()),
+			mcp.P("dir", mcp.String()),
+		}, "address", "params")}
+	return s.refactorTool(spec, "signature", func(c *mcp.Call) (RefactorRequest, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		var params []string
+		switch v := c.Args["params"].(type) {
+		case []any:
+			for _, x := range v {
+				p, ok := x.(string)
+				if !ok {
+					return RefactorRequest{}, mcp.InvalidParams("params is a list of strings")
+				}
+				params = append(params, p)
+			}
+		case []string:
+			params = v
+		default:
+			return RefactorRequest{}, mcp.InvalidParams("params is a list of strings, one parameter each ([] for none)")
+		}
+		if len(params) == 0 {
+			params = []string{""}
+		}
+		return RefactorRequest{Address: address, Params: params, Check: c.FlagOr("check", true)}, nil
+	})
+}
+
 func (s *Set) extractInterfaceTool() mcp.Tool {
 	spec := mcp.Spec{Name: "extract_interface",
 		Description: "Create interface `to` from public methods of type `address`, which implements it; switches each variable, parameter, field and return type that uses only them, proves it compiles, and lists every other use with its reason, at file:line.",

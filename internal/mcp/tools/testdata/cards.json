@@ -878,6 +878,34 @@
           "to"
         ]
       }
+    },
+    {
+      "name": "signature",
+      "description": "Change a function's parameters at its declarations and every call; proves it. params: the new list, each an old one's name or position, or a declaration + \" <- arg\", arg what calls pass, old names standing for their arguments.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "check": {
+            "type": "boolean"
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "params"
+        ]
+      }
     }
   ]
 }

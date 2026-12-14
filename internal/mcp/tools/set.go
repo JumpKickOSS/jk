@@ -41,7 +41,7 @@ func (s *Set) serves(name string) bool {
 	case "publish":
 		p, ok := s.b.Jobs.(Publishes)
 		return ok && p.Publishes()
-	case "rename", "delete", "move":
+	case "rename", "delete", "move", "signature":
 		return s.refac.Available(name)
 	case "pull_up":
 		return s.refac.Available("pull-up")
@@ -119,6 +119,7 @@ func New(b Backends) *Set {
 		s.moveTool(),
 		s.pullUpTool(),
 		s.extractInterfaceTool(),
+		s.signatureTool(),
 	}
 	for _, t := range s.tools {
 		s.catalog = append(s.catalog, t.Spec().Name)
@@ -234,7 +235,7 @@ func (s *Set) makePrompts() []mcp.Prompt {
 
 // names reports whether text names, as a word, a tool of the full set that unserved accepts.
 func (s *Set) names(text string, unserved func(string) bool) bool {
-	for _, name := range []string{"deps", "why", "outdated", "update", "graph", "run", "rename", "delete", "move", "pull_up", "extract_interface"} {
+	for _, name := range []string{"deps", "why", "outdated", "update", "graph", "run", "rename", "delete", "move", "pull_up", "extract_interface", "signature"} {
 		if unserved(name) && regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).MatchString(text) {
 			return true
 		}

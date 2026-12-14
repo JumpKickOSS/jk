@@ -1,0 +1,166 @@
+package syntactic
+
+import (
+	"strings"
+	"testing"
+)
+
+// at is the offset of the n-th (from 0) occurrence of word in src as a whole word.
+func at(src, word string, n int) int {
+	for o := 0; o+len(word) <= len(src); o++ {
+		if src[o:o+len(word)] != word || o > 0 && isIdentByte(src[o-1]) || o+len(word) < len(src) && isIdentByte(src[o+len(word)]) {
+			continue
+		}
+		if n == 0 {
+			return o
+		}
+		n--
+	}
+	return -1
+}
+
+func TestSignatureSyntax(t *testing.T) {
+	type want struct {
+		params []string // each parameter's text, name and flags: "text|name|v|o"
+		bad    bool
+	}
+	tests := []struct {
+		name, path, src string
+		decl            [2]any // word, occurrence
+		params          []string
+		whole, bare     bool
+		uses            [][2]any
+		calls           []string // per use: kind and its args' texts ("call: a | b", "value: why", "named")
+	}{
+		{name: "ts static method with a pattern and a rest parameter", path: "a.ts",
+			src:    "class D {\n  static f(\n    { m }: Drv,\n    o: { a?: boolean; b?: string } | undefined,\n    ...xs: string[]\n  ): string { return '' }\n}\nD.f(d, undefined, a, b)\nD.f(d, { b: \"_\" }, ...parts)\nconst g = D.f\nD.f.call(null, d, undefined)\n",
+			decl:   [2]any{"f", 0},
+			params: []string{"{ m }: Drv||-|-", "o: { a?: boolean; b?: string } | undefined|o|-|-", "...xs: string[]|xs|v|-"},
+			uses:   [][2]any{{"f", 1}, {"f", 2}, {"f", 3}, {"f", 4}},
+			calls:  []string{"call: d | undefined | a | b", "call: d | { b: \"_\" } | ...parts*", "value: used as a value", "value: called through .call"}},
+		{name: "ts this parameter, optional and default", path: "a.ts",
+			src:    "function f(this: X, a?: number, b = 2) {}\nf(1)\nf<number>(1, 2)\nexport { f }\n",
+			decl:   [2]any{"f", 0},
+			params: []string{"a?: number|a|-|o", "b = 2|b|-|o"},
+			uses:   [][2]any{{"f", 1}, {"f", 2}, {"f", 3}},
+			calls:  []string{"call: 1", "call: 1 | 2", "named"}},
+		{name: "ts overload signatures and their implementation", path: "a.ts",
+			src:    "export function f(a: string): string;\nexport function f(a: number): number;\nexport function f(a: any): any { return a }\nclass C {\n  m(x: string): void;\n  m(x: any) {}\n}\nf(1)\n",
+			decl:   [2]any{"f", 1},
+			params: []string{"a: number|a|-|-"},
+			uses:   [][2]any{{"f", 3}, {"m", 0}, {"m", 1}},
+			calls:  []string{"call: 1", "named", "named"}},
+		{name: "js arrow function, bare parameter", path: "a.js",
+			src:    "const f = x => x\nf(1)\n",
+			decl:   [2]any{"f", 0},
+			params: []string{"x|x|-|-"}, whole: true, bare: true,
+			uses:  [][2]any{{"f", 1}},
+			calls: []string{"call: 1"}},
+		{name: "ts interface method", path: "a.ts",
+			src:    "interface I {\n  run(a: string, b: number): void\n}\nfunction use(i: I) { i.run('x', 1) }\n",
+			decl:   [2]any{"run", 0},
+			params: []string{"a: string|a|-|-", "b: number|b|-|-"},
+			uses:   [][2]any{{"run", 1}},
+			calls:  []string{"call: 'x' | 1"}},
+		{name: "go function, grouped and variadic", path: "a.go",
+			src:    "package p\n\nfunc F(a, b int, xs ...string) {}\n\nfunc g() {\n\tF(1, 2, \"x\", \"y\")\n\tF(1, 2, ys...)\n\th := F\n\t_ = h\n}\n",
+			decl:   [2]any{"F", 0},
+			params: []string{"a int|a|-|-", "b int|b|-|-", "xs ...string|xs|v|-"}, whole: true,
+			uses:  [][2]any{{"F", 1}, {"F", 2}, {"F", 3}},
+			calls: []string{"call: 1 | 2 | \"x\" | \"y\"", "call: 1 | 2 | ys...*", "value: used as a value"}},
+		{name: "go method and interface method", path: "a.go",
+			src:    "package p\n\ntype I interface {\n\tRun(n int) error\n}\n\ntype T struct{}\n\nfunc (T) Run(n int) error { return nil }\n\nfunc g(t T) { _ = t.Run(3) }\n",
+			decl:   [2]any{"Run", 0},
+			params: []string{"n int|n|-|-"},
+			uses:   [][2]any{{"Run", 2}},
+			calls:  []string{"call: 3"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := at(tc.src, tc.decl[0].(string), tc.decl[1].(int))
+			var uses []int
+			for _, u := range tc.uses {
+				uses = append(uses, at(tc.src, u[0].(string), u[1].(int)))
+			}
+			ps, cs, err := SignatureSyntax(tc.path, []byte(tc.src), []int{d}, uses)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pl := ps[0]
+			if !pl.Found {
+				t.Fatalf("no list: %s", pl.Why)
+			}
+			var got []string
+			for _, p := range pl.Items {
+				text := tc.src[p.Start:p.End]
+				if p.Decl != "" {
+					text = p.Decl
+				}
+				f := func(b bool, s string) string {
+					if b {
+						return s
+					}
+					return "-"
+				}
+				got = append(got, text+"|"+p.Name+"|"+f(p.Variadic, "v")+"|"+f(p.Optional, "o"))
+			}
+			if strings.Join(got, "\n") != strings.Join(tc.params, "\n") {
+				t.Errorf("params:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tc.params, "\n"))
+			}
+			if pl.Whole != tc.whole || pl.Bare != tc.bare {
+				t.Errorf("whole, bare = %v, %v", pl.Whole, pl.Bare)
+			}
+			if !pl.Bare && (tc.src[pl.Open-1] != '(' || tc.src[pl.Close] != ')') {
+				t.Errorf("list at %d..%d: %q", pl.Open, pl.Close, tc.src[pl.Open:pl.Close])
+			}
+			for i, c := range cs {
+				var s string
+				switch c.Kind {
+				case UseCall:
+					var args []string
+					for _, a := range c.Args {
+						x := tc.src[a.Start:a.End]
+						if a.Spread {
+							x += "*"
+						}
+						args = append(args, x)
+					}
+					s = "call: " + strings.Join(args, " | ")
+					if tc.src[c.Open-1] != '(' || tc.src[c.Close] != ')' {
+						t.Errorf("use %d: argument list at %d..%d", i, c.Open, c.Close)
+					}
+				case UseValue:
+					s = "value: " + c.Why
+				default:
+					s = "named"
+				}
+				if s != tc.calls[i] {
+					t.Errorf("use %d: %s, want %s", i, s, tc.calls[i])
+				}
+			}
+		})
+	}
+}
+
+func TestParamName(t *testing.T) {
+	tests := []struct {
+		path, text, name string
+		variadic, ok     bool
+	}{
+		{"a.ts", "alias: string[]", "alias", false, true},
+		{"a.ts", "buildOptions?: { shorten?: boolean; joiner?: string }", "buildOptions", false, true},
+		{"a.ts", "...xs: string[]", "xs", true, true},
+		{"a.js", "n = 1", "n", false, true},
+		{"a.ts", "a: number, b: number", "", false, false},
+		{"a.go", "ctx context.Context", "ctx", false, true},
+		{"a.go", "xs ...string", "xs", true, true},
+		{"a.go", "a, b int", "", false, false},
+		{"a.java", "int x", "", false, false},
+	}
+	for _, tc := range tests {
+		name, variadic, ok := ParamName(tc.path, tc.text)
+		if name != tc.name || variadic != tc.variadic || ok != tc.ok {
+			t.Errorf("ParamName(%s, %q) = %q, %v, %v; want %q, %v, %v", tc.path, tc.text, name, variadic, ok, tc.name, tc.variadic, tc.ok)
+		}
+	}
+}

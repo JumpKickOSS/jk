@@ -52,6 +52,30 @@ from the design below:
   no type-check step; a `Pick` key, an exact use renamed with the calls.
 - Move, pull up and extract interface are not built (the tools answer that they are not
   available, with the uses to edit by hand).
+- **Change of parameters (branch `tk-change-signature`, `internal/refactor/signature.go`).** The
+  `signature` tool and `jk code signature`: the new list in order, each item an old parameter (its
+  name or position), a declaration under an old name (its calls pass what they passed), or
+  `decl <- arg` with what every call passes, old names standing for what each call passed (a rest
+  parameter's arguments joined by commas). Which declarations and calls change is the exact
+  facts' answer: the family over `overrides` either way (refused when a member is outside the
+  workspace, as a rename is), each declaration's name (overload signatures included, refused when
+  they differ in count or names), and every bound use. Where the lists begin and end is not in the
+  fragments and is read at the time of the change from the files it edits, by the syntactic
+  tier's parsers (`syntactic.SignatureSyntax`: go/parser for Go, tree-sitter for TypeScript, TSX
+  and JavaScript): a parse of each file touched, milliseconds each, rather than argument spans in
+  every fragment of every build (no fragment format change) or a pack round trip. Lists are
+  rewritten item by item so their layout stays (one per line, a trailing comma); a call inside
+  another's argument is rewritten innermost first. Uses that are no call (a value, `.call`/`.apply`/
+  `.bind`, a spread into fixed parameters, a tagged template, a use matched by name only) are not
+  edited and are listed as not done; names in imports, exports, comments and type queries need no
+  edit. The proof is the check build and, per family member and file, the same count of bound uses
+  after; where a member has no type-check step, `checkedClean`. A failed proof restores every file
+  and the refusal lists the not-done uses that may be why. On the agent bench's `ts1-signature`
+  (typeorm, 38 calls in 8 files plus the declaration) it is one call: 6.2 s on a warm daemon, the
+  task's hidden check passing. Not built: Java (its ids carry the parameter types, so the proof
+  needs the old id to vanish and the new one to take every site), constructors, `@param` tags,
+  methods satisfying an interface outside the workspace (Go's `String()` for `fmt.Stringer`: no
+  fact says so, and nothing refuses it).
 
 **Its cost on jk's own tree (2026-12-11, JK-9A06T; `e2e/BENCH.md`, "Branch `tk-rename-loss`").** A
 wide rename on a just-built tree (tests not compiled) is two builds on two chains: the first

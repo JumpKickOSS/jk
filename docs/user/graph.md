@@ -110,6 +110,29 @@ Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 (`TestGoRefactor`); delete for Go is not tested end to end; Go's rules
 declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not available for Go.
 
+**Changing a function's parameters**: `jk code signature <address> <param>…`, MCP `signature`\*
+(`address`, `params`, `check`). The params are the new list in order; each is one of:
+
+- an old parameter's name, or its position from 1 (a destructured one has no name): kept as
+  declared, every call passing what it passed;
+- a declaration under an old parameter's name (`opts?: Options`): retyped or made optional, every
+  call passing what it passed;
+- a declaration, then ` <- `, then what every call passes for it (`scale: number <- 1`), where an
+  old parameter's name stands for what that call passed for it, and a parameter that took the
+  rest of the arguments for all of them separated by commas (`alias: string[] <- [alias]` turns
+  `f(d, o, "a", "b")` into `f(d, ["a", "b"], …)`).
+
+An old parameter no item names is removed, with its argument at every call. The function's
+overrides and implementations (an interface method and the methods that implement or satisfy it)
+change with it, and every call of any of them. A use that is no call it can rewrite is not edited
+and is listed as not done: the function passed or assigned as a value, a call through `call`,
+`apply` or `bind`, a list spread into its parameters, a call that leaves out a parameter its new
+argument needs, a use matched by name only. The edits are proven as a rename's (the check build
+passes and the compiler finds the function used, in each file, as often as before) or every file
+is restored, and the answer lists the not-done uses either way. TypeScript and JavaScript
+(`e2e/signature_test.go` `TestNodeTSSignature`) and Go (`TestGoSignature`); not Java yet.
+Constructors are refused, and documentation comments (`@param`) are not edited.
+
 ## What is missing
 
 - **Extract interface** is a `jk code` verb and an MCP tool card, but jkd's engine does not serve

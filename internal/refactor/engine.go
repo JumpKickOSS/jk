@@ -71,9 +71,9 @@ func New(cfg Config) *Engine {
 	return &Engine{cfg: cfg, log: log}
 }
 
-// Available is true for rename, delete, move and pull up.
+// Available is true for rename, delete, move, pull up and signature.
 func (e *Engine) Available(op string) bool {
-	return e != nil && e.cfg.Graphs != nil && e.cfg.Jobs != nil && e.cfg.Journal != nil && (op == "rename" || op == "delete" || op == "move" || op == "pull-up")
+	return e != nil && e.cfg.Graphs != nil && e.cfg.Jobs != nil && e.cfg.Journal != nil && (op == "rename" || op == "delete" || op == "move" || op == "pull-up" || op == "signature")
 }
 
 // Refactor runs one refactoring.
@@ -96,6 +96,8 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 		text, err = e.move(ctx, r)
 	case "pull-up":
 		text, err = e.pullUp(ctx, r)
+	case "signature":
+		text, err = e.signature(ctx, r)
 	}
 	var ref *refusal
 	if errors.As(err, &ref) {
@@ -184,7 +186,7 @@ func (e *Engine) exactView(ctx context.Context, r tools.RefactorRequest, to stri
 		return v, sc, nil
 	}
 	var sc buildScope
-	if r.Op == "rename" {
+	if scoped(r.Op) {
 		if f, ok := e.cfg.Graphs.(fileLister); ok {
 			return e.exactViewOverlapped(ctx, r, to, f)
 		}
@@ -196,6 +198,10 @@ func (e *Engine) exactView(ctx context.Context, r tools.RefactorRequest, to stri
 	v, err := e.exactViewOf(ctx, r, sc.members)
 	return v, sc, err
 }
+
+// scoped reports whether a refactoring builds only the members whose files spell the names it
+// changes: a rename's, and a change of parameters, whose every use spells the function's name.
+func scoped(op string) bool { return op == "rename" || op == "signature" }
 
 // indexer tells whether a workspace's graph is indexed (in memory or on disk), so asking it is
 // not a first index (graphsvc.Service.Indexed).
@@ -223,7 +229,7 @@ func (e *Engine) freshView(ctx context.Context, r tools.RefactorRequest, to stri
 		return graphsvc.View{}, buildScope{}, false
 	}
 	var sc buildScope
-	if r.Op == "rename" {
+	if scoped(r.Op) {
 		sc = scopeFor(v, r.Address, to)
 	}
 	var noBuild func(string) bool

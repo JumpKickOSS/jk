@@ -21,6 +21,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `~/.jk/activation`, else asks a running daemon, else computes it in its own process; it never
   starts a daemon. 0.72.0's hook did nothing while no daemon ran.
 
+- **`jk code signature <function> <param>…`** (MCP `signature`, off the default list) changes a
+  function's parameters at its declarations, its overrides and implementations, and every call, in
+  one call: keep, remove, reorder, retype and add (`scale: number <- 1`, the argument every call
+  passes, in terms of the old parameters). TypeScript, JavaScript and Go. Proven by the check build
+  and the compiler's references, or every file restored; uses it cannot rewrite (a value, `.call`,
+  a spread) are listed as not done.
 - **`jk code rename env:OLD NEW`** renames an environment variable everywhere it is set or read by
   its literal name (`.env`, compose, workflows, Go, TypeScript), proves the edits from the graph,
   and lists the places matched only by name as candidates (`--also`).

@@ -310,6 +310,16 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**Change of parameters, branch `tk-change-signature` (2026-12-13).** `jk code signature` and the
+MCP `signature` tool (extended list) change a function's parameters at its declarations, its
+family over `overrides` and every bound call, in one call, for TypeScript, JavaScript and Go
+(`internal/refactor/signature.go`; the lists' spans read at the time of the change by
+`syntactic.SignatureSyntax`, no fragment change). Proven as a rename (check build, the same bound
+uses per file) or restored; uses it cannot rewrite are listed as not done. The bench's
+`ts1-signature` on typeorm is one call of 6.2 s with its hidden check passing. Not built: Java,
+constructors. The card does not fit the extended tools/list ceiling (14,900 bytes of 15,300 with
+its headroom; 15,362 with it): `TestBudgets` fails until the owner raises it or words are cut.
+
 **Kept reports, branch `tk-delegate-reports` (2026-12-10, JK-QRDJS).** An exec's report may be
 kept in place (`Report.kept` with a `current` pattern over its output lines, `internal/pack/
 keptreports.go`): jkd does not clear it before the run, then keeps what the run wrote, or all of

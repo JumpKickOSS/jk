@@ -1,4 +1,4 @@
-default tools/list 2608 bytes (pinned 2536), every tool 14711 bytes
+default tools/list 2608 bytes (pinned 2536), every tool 15187 bytes
 * skill              card  299  description 107
 * call               card  225  description  76
   status             card  185  description  67
@@ -30,5 +30,6 @@ default tools/list 2608 bytes (pinned 2536), every tool 14711 bytes
   move               card  616  description 202
   pull_up            card  501  description 137
   extract_interface  card  712  description 236
+  signature          card  475  description 226
 as jkd wires it (no app backend; rename and delete): 27 tools (skill, call, status, cancel, bind, project, history, flaky, slowest, diagnostics, details, build, publish, why, outdated, update, graph, deps, workspace, config, toolchain, usages, rename, query, read, find, delete)
 as jkd wires it: default tools/list 2608 bytes (pinned 2536), every tool 12164 bytes, instructions 939 bytes (pinned 905)

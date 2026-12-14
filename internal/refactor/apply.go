@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/graph"
 )
 
 // undoRec is what a write left to undo it: every file's bytes before the write, and the files it
@@ -128,36 +129,74 @@ func apply(root, state string, edits map[string][]Edit, moves []Move) (*undoRec,
 	return u, nil
 }
 
-// spliced is b with edits (sorted, each on one line with byte columns) applied.
+// spliced is b with edits (byte columns; an edit may span lines) applied.
 func spliced(b []byte, edits []Edit) ([]byte, error) {
 	if len(edits) == 0 {
 		return b, nil
 	}
-	lines := strings.SplitAfter(string(b), "\n")
-	byLine := map[int][]Edit{}
+	starts := lineStarts(b)
+	type at struct {
+		s, t int
+		e    Edit
+	}
+	var es []at
 	for _, e := range edits {
-		byLine[e.Span.Start.Line] = append(byLine[e.Span.Start.Line], e)
-	}
-	for n, es := range byLine {
-		if n < 1 || n > len(lines) {
-			return nil, fmt.Errorf("line %d is past the end", n)
+		s, ok1 := offsetOf(b, starts, e.Span.Start)
+		t, ok2 := offsetOf(b, starts, e.Span.End)
+		if !ok1 || !ok2 || t < s {
+			return nil, fmt.Errorf("line %d is past the end", e.Span.Start.Line)
 		}
-		l := lines[n-1]
-		// Right to left, so earlier columns hold.
-		slices.SortFunc(es, func(a, b Edit) int { return b.Span.Start.Col - a.Span.Start.Col })
-		for i, e := range es {
-			if i > 0 && e.Span.End.Col > es[i-1].Span.Start.Col {
-				return nil, fmt.Errorf("line %d: overlapping edits", n)
-			}
-			s, t := e.Span.Start.Col-1, e.Span.End.Col-1
-			if s < 0 || t > len(l) || l[s:t] != e.Old {
-				return nil, fmt.Errorf("line %d no longer reads %q at column %d", n, e.Old, e.Span.Start.Col)
-			}
-			l = l[:s] + e.New + l[t:]
+		if string(b[s:t]) != e.Old {
+			return nil, fmt.Errorf("line %d no longer reads %q at column %d", e.Span.Start.Line, e.Old, e.Span.Start.Col)
 		}
-		lines[n-1] = l
+		es = append(es, at{s, t, e})
 	}
-	return []byte(strings.Join(lines, "")), nil
+	// Right to left, so earlier offsets hold.
+	slices.SortStableFunc(es, func(x, y at) int { return y.s - x.s })
+	out := slices.Clone(b)
+	for i, x := range es {
+		if i > 0 && x.t > es[i-1].s {
+			return nil, fmt.Errorf("line %d: overlapping edits", x.e.Span.Start.Line)
+		}
+		out = append(out[:x.s:x.s], append([]byte(x.e.New), out[x.t:]...)...)
+	}
+	return out, nil
+}
+
+// lineStarts is the byte offset each line of b starts at.
+func lineStarts(b []byte) []int {
+	out := []int{0}
+	for i, c := range b {
+		if c == '\n' {
+			out = append(out, i+1)
+		}
+	}
+	return out
+}
+
+// offsetOf is the byte offset of p (1-based line, 1-based byte column) in b.
+func offsetOf(b []byte, starts []int, p graph.Pos) (int, bool) {
+	if p.Line < 1 || p.Line > len(starts) || p.Col < 1 {
+		return 0, false
+	}
+	o := starts[p.Line-1] + p.Col - 1
+	end := len(b)
+	if p.Line < len(starts) {
+		end = starts[p.Line] // the line's newline is its last byte
+	}
+	if o > end {
+		return 0, false
+	}
+	return o, true
+}
+
+// posOf is the position of byte offset o in b (1-based line, 1-based byte column).
+func posOf(starts []int, o int) graph.Pos {
+	i, found := slices.BinarySearch(starts, o)
+	if !found {
+		i--
+	}
+	return graph.Pos{Line: i + 1, Col: o - starts[i] + 1}
 }
 
 func (u *undoRec) save() error {

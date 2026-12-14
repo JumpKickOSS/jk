@@ -12,7 +12,7 @@
 // skill(tool=X, args={…}) calls a read-only X (call(tool=X, args={…}) one that writes) on the same session (a host lets the model
 // call only the tools it listed, and no host can send extended): status, cancel, bind, project, history, flaky, details, run, why,
 // outdated, workspace, config, toolchain, query, read, find, delete, move,
-// pull_up, extract_interface.
+// pull_up, extract_interface, signature.
 //
 // The cards and answer formats are the Java server's wherever they did not
 // name a language, because agents and the agent bench are tuned to them:
@@ -27,7 +27,7 @@
 // name or by the neutral symbol id and state completeness from the graph's
 // tally and coverage, never more than the facts allow.
 //
-// The refactoring tools (rename, delete, move, pull_up, extract_interface)
+// The refactoring tools (rename, delete, move, pull_up, extract_interface, signature)
 // validate their arguments and go to a [Refactor]; with none ([NoRefactor])
 // they answer that the edit is not available yet, edit nothing, and list the
 // uses to edit by hand from the graph.

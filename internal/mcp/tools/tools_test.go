@@ -199,7 +199,7 @@ func TestDefaultAndExtendedLists(t *testing.T) {
 	}
 	want := []string{"skill", "call", "status", "cancel", "bind", "project", "history", "flaky", "slowest", "diagnostics", "details", "build", "run",
 		"publish", "why", "outdated", "update", "graph", "deps", "workspace", "config", "toolchain", "usages", "rename", "query", "read", "find", "delete",
-		"move", "pull_up", "extract_interface"}
+		"move", "pull_up", "extract_interface", "signature"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools %v", names)
 	}
@@ -637,6 +637,32 @@ func TestRefactorPassesThrough(t *testing.T) {
 	}
 	if got := f.reqs[0]; got.Op != "rename" || got.Also != "c1,c3" || !got.Check || got.Goal != "rename total" || got.Dir != r.dir {
 		t.Errorf("request %+v", got)
+	}
+	// signature takes the new parameters as a list, each item whole (a type may hold commas).
+	for _, tc := range []struct {
+		params any
+		want   []string
+		bad    bool
+	}{
+		{[]any{"1", "alias: string[] <- [alias]", "opts?: { a?: Map<string, number> }"}, []string{"1", "alias: string[] <- [alias]", "opts?: { a?: Map<string, number> }"}, false},
+		{[]any{}, []string{""}, false},
+		{"a, b", nil, true},
+		{[]any{1}, nil, true},
+	} {
+		n := len(f.reqs)
+		res := c.Tool("signature", map[string]any{"address": "Shop.total", "params": tc.params, "dir": r.dir})
+		if tc.bad {
+			if !res.IsError || !strings.HasPrefix(res.Text, "params is a list of strings") {
+				t.Errorf("signature params %v: %+v", tc.params, res)
+			}
+			continue
+		}
+		if res.IsError || len(f.reqs) != n+1 {
+			t.Fatalf("signature params %v: %+v", tc.params, res)
+		}
+		if got := f.reqs[n]; got.Op != "signature" || !slices.Equal(got.Params, tc.want) || !got.Check || got.Address != "Shop.total" {
+			t.Errorf("signature request %+v", got)
+		}
 	}
 	// delete has no engine in the fake: it is not served at all (D2).
 	if res := c.Tool("delete", map[string]any{"address": "Shop.items"}); res.Err == nil || !strings.Contains(res.Err.Message, "unknown tool: delete") {

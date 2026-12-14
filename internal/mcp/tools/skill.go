@@ -22,7 +22,7 @@ const callDescription = "Run a tool that writes, by name: tool=, args= (skill(to
 // tool's name, the topic answers.
 var toolPages = map[string]string{
 	"usages": "code", "rename": "code", "delete": "code", "move": "code", "pull_up": "code",
-	"extract_interface": "code", "flaky": "tests",
+	"extract_interface": "code", "signature": "code", "flaky": "tests",
 }
 
 // skillTool is the skill, and the in-band route to every tool: a host lets

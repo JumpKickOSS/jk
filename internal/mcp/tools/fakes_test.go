@@ -397,7 +397,7 @@ func (f *fakeApps) Run(_ context.Context, r AppRequest) (string, bool, error) {
 
 type fakeRefactor struct{ reqs []RefactorRequest }
 
-func (f *fakeRefactor) Available(op string) bool { return op == "rename" }
+func (f *fakeRefactor) Available(op string) bool { return op == "rename" || op == "signature" }
 func (f *fakeRefactor) Refactor(_ context.Context, r RefactorRequest) (RefactorResult, error) {
 	f.reqs = append(f.reqs, r)
 	return RefactorResult{Text: "Renamed Shop.total to sum: 3 uses in 2 files. Checked by JumpKick: OK test. The task is done."}, nil
