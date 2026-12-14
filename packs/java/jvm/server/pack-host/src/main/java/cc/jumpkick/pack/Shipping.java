@@ -622,8 +622,7 @@ final class Shipping {
      * and the lock in hand.
      */
     static String pom(JkBuild shipped, Resolutions.Resolved r, Set<String> siblingCoordinates) {
-        return new String(
-                InstallPlans.renderedPomBytes(shipped, r.lock(), siblingCoordinates), StandardCharsets.UTF_8);
+        return new String(InstallPlans.renderedPomBytes(shipped, r.lock(), siblingCoordinates), StandardCharsets.UTF_8);
     }
 
     /** Where a publish goes, the login's realm, and the signing key; or why it cannot go. */
