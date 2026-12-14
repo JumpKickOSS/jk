@@ -831,7 +831,8 @@ final class Members {
     /**
      * The module and version selector (null for none) the workspace root's catalog, {@code
      * [workspace.java.dependencies]}, gives {@code name}: {@code "group:artifact:version"},
-     * {@code "group:artifact"}, or a table with {@code module} and {@code version}; or, as the
+     * {@code "group:artifact"}, a table with {@code module} and {@code version}, or jk's table with
+     * {@code group}, {@code name} (the key when absent) and {@code version} or {@code git}; or, as the
      * Java jk wrote it ({@code jspecify = "1.0.1"}, {@code { version = "1.0.1" }}), a version
      * whose module is the library {@code name} names in the catalog of libraries {@code dir} reads
      * (jk's short names). Null when the root names no such entry, or a library name no catalog on
@@ -845,6 +846,7 @@ final class Members {
                 ? v
                 : entry instanceof Map<?, ?> t
                                 && !(t.get("module") instanceof String)
+                                && !(t.get("group") instanceof String)
                                 && t.get("version") instanceof String v
                         ? v
                         : null;
@@ -860,6 +862,10 @@ final class Members {
             version = parts.length == 3 ? parts[2] : null;
         } else if (entry instanceof Map<?, ?> table && table.get("module") instanceof String m && m.contains(":")) {
             module = m;
+            version = table.get("version") instanceof String v ? v : null;
+        } else if (entry instanceof Map<?, ?> table && table.get("group") instanceof String g && !g.isBlank()) {
+            // jk's own table form: { group, name (the key when absent), version or git, exclude }.
+            module = g + ":" + (table.get("name") instanceof String a && !a.isBlank() ? a : name);
             version = table.get("version") instanceof String v ? v : null;
         } else {
             return null;

@@ -143,6 +143,42 @@ class MembersTest {
     }
 
     /**
+     * jk's own table form of a catalog entry, {@code { group, name, version, exclude }} with the
+     * key as the artifact when {@code name} is absent, is the catalog's pin as the string forms are.
+     */
+    @Test
+    void aWorkspaceReferenceTakesACatalogTable(@TempDir Path dir) throws Exception {
+        Path member = Files.createDirectories(dir.resolve("api"));
+        Files.writeString(
+                member.resolve("jk.toml"),
+                "name = \"api\"\n[java]\nversion = 25\n[java.dependencies]\nhamcrest.workspace = true\n"
+                        + "[java.test-dependencies]\njupiter.workspace = true\n");
+        Map<String, Object> catalog = J.obj(
+                "hamcrest", J.obj("group", "org.hamcrest", "version", "3.0"),
+                "jupiter",
+                        J.obj(
+                                "group", "org.junit.jupiter",
+                                "name", "junit-jupiter",
+                                "version", "6.1.3",
+                                "exclude", List.of("org.apiguardian:apiguardian-api")));
+        Map<String, Object> r = new Members(() -> "s")
+                .read(J.obj(
+                        "member",
+                        "api",
+                        "dir",
+                        member.toString(),
+                        "version",
+                        "0.1.0",
+                        "rootTables",
+                        J.obj("workspace.java", J.obj("dependencies", catalog))));
+        assertThat(J.maps(r, "diagnostics")).isEmpty();
+        Map<String, Object> params = J.obj("rootTables", J.obj("workspace.java", J.obj("dependencies", catalog)));
+        assertThat(Members.catalogEntry(params, "jupiter", member))
+                .containsExactly("org.junit.jupiter:junit-jupiter", "6.1.3");
+        assertThat(Members.catalogEntry(params, "hamcrest", member)).containsExactly("org.hamcrest:hamcrest", "3.0");
+    }
+
+    /**
      * A workspace's catalog names libraries by jk's short names
      * ({@code junit-jupiter = "6.1.3"}, {@code { version = … }}), whose module the catalog of
      * libraries gives; a short name no catalog knows stays a refusal.
