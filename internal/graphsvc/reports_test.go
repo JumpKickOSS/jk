@@ -579,3 +579,19 @@ func TestStreamLines(t *testing.T) {
 		t.Errorf("lines %q, err %v", got, err)
 	}
 }
+
+// A note quotes a checker's first problem by its first line, at most 200 bytes: a type
+// checker's chain of reasons is not the note's to repeat.
+func TestDiagHead(t *testing.T) {
+	long := strings.Repeat("é", 150)
+	for _, tc := range []struct{ in, want string }{
+		{"web/a.ts: Cannot find module './X.vue'.", "web/a.ts: Cannot find module './X.vue'."},
+		{"web/eslint.config.js: Argument of type 'A' is not assignable.\n  Type 'B' is not assignable to type 'C'.\n    Types of property 'rules' are incompatible.", "web/eslint.config.js: Argument of type 'A' is not assignable."},
+		{"  \n", ""},
+		{long, strings.Repeat("é", 100) + "…"},
+	} {
+		if got := diagHead(tc.in); got != tc.want {
+			t.Errorf("diagHead(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
@@ -1790,7 +1791,7 @@ func (st *wsState) view() View {
 			a, wait := st.failedAgain(d, m, builds, st.svc.cfg.Now())
 			notes = append(notes, failedNote(d, m.Err, a, wait))
 		} else if m.Diagnostics > 0 {
-			notes = append(notes, fmt.Sprintf("the exact pass of member %s reported %d problem%s (first: %s); facts the checker could not bind are missing", d, m.Diagnostics, plural(m.Diagnostics), m.FirstDiag))
+			notes = append(notes, fmt.Sprintf("the exact pass of member %s reported %d problem%s (first: %s); facts the checker could not bind are missing", d, m.Diagnostics, plural(m.Diagnostics), diagHead(m.FirstDiag)))
 		}
 	}
 	built, stale, never := st.reportState()
@@ -2055,4 +2056,18 @@ func pipeOrdered[R any](window int, produce func(emit func(func() R)) error, app
 	}
 	wg.Wait()
 	return perr
+}
+
+// diagHead is a checker's message as a note quotes it: its first line, at most 200 bytes (a
+// type checker's chain of reasons runs over many lines that say nothing of the facts missing).
+func diagHead(msg string) string {
+	msg, _, _ = strings.Cut(strings.TrimSpace(msg), "\n")
+	if len(msg) > 200 {
+		i := 200
+		for i > 0 && !utf8.RuneStart(msg[i]) {
+			i--
+		}
+		msg = msg[:i] + "…"
+	}
+	return strings.TrimSpace(msg)
 }
