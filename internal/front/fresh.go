@@ -18,18 +18,18 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 )
 
-// freshBudget is how long a question waits for the compile that brings its stale facts up to
-// date before it answers from the facts it has, when no earlier compile of its members says how
-// long one takes. On jk's tree a one-file body edit compiles and its facts land in 0.4–0.9 s
+// freshBudget is the least a question waits for the compile that brings its stale facts up to
+// date before it answers from the facts it has (freshWait says how long beyond it). On jk's tree a one-file body edit compiles and its facts land in 0.4–0.9 s
 // (e2e/BENCH.md, "Fresh facts on ask"); commons-lang's StringUtils, whose dependents recompile
 // with it, in 1.8-2.2 s on a 32-thread host (JK-WD1MD): 3 s leaves room for a busier machine,
 // as the wait for an exact pass does, and stays well under an agent's patience for one call.
 const freshBudget = 3 * time.Second
 
-// freshLonger is the most a question waits on a compile its members' last one says will take
-// longer than freshBudget (that wall and a margin): a member whose one-file edit recompiles its
-// dependents (commons-lang's StringUtils) takes several seconds, and an answer that came back from
-// the facts before it sent the agent to grep (JK-WD1MD).
+// freshLonger is the most a question waits on a compile: when no earlier compile of its members
+// says how long one takes, or theirs took longer than freshBudget (that wall and a margin). A
+// member whose one-file edit recompiles its dependents (commons-lang's StringUtils) takes several
+// seconds, and an answer that came back from the facts before it sent the agent to grep
+// (JK-WD1MD).
 const freshLonger = 8 * time.Second
 
 // freshener is the step every graph question goes through before it is answered (graphs.view):
@@ -207,12 +207,23 @@ func (f *freshener) bring(ctx context.Context, v graphsvc.View, refresh func() (
 	return nv, line
 }
 
-// waitFor is how long from its start run r is waited on: the budget, or the members' last passing
-// compile's wall and a margin when that is longer, at most f.longer (a question asked later still
-// waits the budget); with that wall (0 when none is known). Caller holds f.mu.
+// waitFor is how long from its start run r is waited on, with the members' last passing compile's
+// wall (0 when none is known). Caller holds f.mu.
 func (f *freshener) waitFor(r *freshRun) (time.Duration, time.Duration) {
 	last := f.walls[wallKey(r.root, r.members)]
-	return max(f.budget, min(last+last/4+250*time.Millisecond, f.longer)), last
+	return freshWait(last, f.budget, f.longer), last
+}
+
+// freshWait is how long a compile is waited on from its start, given the members' last passing
+// compile's wall: that and a quarter more, at least budget and at most longer; longer when no
+// compile of theirs is known (the first after jkd starts: commons-lang's took 4.3-5.0 s, and an
+// answer from the facts before it costs the agent another request, more than the wait). A question
+// asked while the compile runs waits at least budget whatever this says.
+func freshWait(last, budget, longer time.Duration) time.Duration {
+	if last <= 0 {
+		return longer
+	}
+	return max(budget, min(last+last/4, longer))
 }
 
 func wallKey(root string, members []string) string {

@@ -89,7 +89,7 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 	jobs := newGateJobs()
 	j := journalOf{failed: map[int64]bool{}}
 	f := newFreshener(jobs, j, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
-	f.budget = 300 * time.Millisecond
+	f.budget, f.longer = 300*time.Millisecond, 300*time.Millisecond
 	refreshed := graphsvc.View{Root: root, Tier: "exact"}
 	refresh := func() (graphsvc.View, error) { return refreshed, nil }
 	ask := func(a graphask.Ask, changed map[string][]string) (graphsvc.View, string) {
@@ -177,48 +177,34 @@ func write(t *testing.T, p, text string) {
 	}
 }
 
-// A member whose last compile took longer than the budget is waited on for that long and a
-// margin (at most f.longer); past that the line says how long the last one took and the call that
-// waits for it.
-func TestFreshWaitsAsLongAsTheLastCompile(t *testing.T) {
-	root := t.TempDir()
-	write(t, filepath.Join(root, "A.x"), "hex()\n")
-	jobs := newGateJobs()
-	f := newFreshener(jobs, journalOf{failed: map[int64]bool{}}, nil, slog.New(slog.DiscardHandler))
-	f.budget, f.longer = 100*time.Millisecond, 2*time.Second
-	refresh := func() (graphsvc.View, error) { return graphsvc.View{Root: root, Tier: "exact"}, nil }
-	ask := func() (graphsvc.View, string) {
-		v := graphsvc.View{Root: root, Tier: "mixed", Changed: map[string][]string{".": {"A.x"}}}
-		return f.bring(graphask.With(context.Background(), graphask.Ask{Names: []string{"hex"}}), v, refresh)
-	}
-	for i, c := range []struct {
-		name  string
-		after time.Duration // the job settles this long after its submit; 0: not in the test
-		exact bool
-		says  string
+// How long a compile is waited on: as long as f.longer when no compile of its members is known
+// (the first after jkd starts), else their last one's wall and a quarter more, between the budget
+// and f.longer.
+func TestFreshWait(t *testing.T) {
+	const budget, longer = 3 * time.Second, 8 * time.Second
+	for _, c := range []struct {
+		name       string
+		last, want time.Duration
 	}{
-		{"no wall known: the budget", 400 * time.Millisecond, false, "ask again in a few seconds, or build(jid=1) waits for it."},
-		{"the last took 400ms: waited for", 400 * time.Millisecond, true, "jkd compiled member . for this answer"},
-		{"not done within that wait: said", 0, false, "its last compile took 400ms: ask again then, or build(jid=3) waits for it."},
+		{"none known: the most", 0, longer},
+		{"a quick member: the budget", 800 * time.Millisecond, budget},
+		{"commons-lang's StringUtils", 4 * time.Second, 5 * time.Second},
+		{"past the most: the most", 20 * time.Second, longer},
 	} {
-		id := int64(i + 1)
-		write(t, filepath.Join(root, "A.x"), "hex() "+strings.Repeat("/", i+1)+"\n")
-		if c.after > 0 {
-			go func() {
-				waitFor(t, "the submit", func() bool { return len(jobs.submits()) == int(id) })
-				time.Sleep(c.after)
-				jobs.open(id)
-			}()
+		if got := freshWait(c.last, budget, longer); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
-		v, line := ask()
-		if (v.Tier == "exact") != c.exact || !strings.Contains(line, c.says) {
-			t.Errorf("%s: tier %s, %q", c.name, v.Tier, line)
-		}
-		if c.after > 0 && !c.exact {
-			waitFor(t, "the job", func() bool { _, l := ask(); return strings.Contains(l, "compiled") || l == "" })
-		}
-		if c.after == 0 {
-			jobs.open(id)
-		}
+	}
+	f := newFreshener(nil, nil, nil, slog.New(slog.DiscardHandler))
+	r := &freshRun{root: "/w", members: []string{"a"}}
+	if w, last := f.waitFor(r); w != freshLonger || last != 0 {
+		t.Errorf("nothing known: %v, %v", w, last)
+	}
+	f.walls[wallKey("/w", []string{"a"})] = 4 * time.Second
+	if w, last := f.waitFor(r); w != 5*time.Second || last != 4*time.Second {
+		t.Errorf("a wall known: %v, %v", w, last)
+	}
+	if w, _ := f.waitFor(&freshRun{root: "/w", members: []string{"a", "b"}}); w != freshLonger {
+		t.Errorf("another member set: %v", w)
 	}
 }

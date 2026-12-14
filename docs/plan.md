@@ -3462,8 +3462,8 @@ Branch `fresh` (worker D2; `e2e/BENCH.md` "Fresh facts on ask", shared machine, 
 - *Fresh on ask.* Every graph question (graph/*, `jk code`, the MCP graph tools) first builds the
   members a build gave facts whose files changed since and that the question touches (files that
   spell the question's name, or its file), compile only (tests skipped, or compiled and not run
-  when a changed file is a test source), within 3 s, or the members' last such compile's wall and
-  a quarter more when that is longer, at most 8 s (`internal/front/fresh.go`; JK-WD1MD:
+  when a changed file is a test source), within the members' last such compile's wall and a
+  quarter more, between 3 s and 8 s, and 8 s when none is known yet (the first after jkd starts) (`internal/front/fresh.go`; JK-WD1MD:
   commons-lang's StringUtils recompiles in 1.8-5 s): inside it the answer is exact and says what
   was built; past it the earlier facts answer, say the changed files match by name only and name
   the call that waits for the compile (`build(jid=N)`), and the compile goes on; a failed
