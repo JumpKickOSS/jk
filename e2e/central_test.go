@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/base64"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"mime"
@@ -199,4 +200,192 @@ key-file = "` + filepath.ToSlash(keyFile) + `"
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Missing signature for file: app-0.1.0.pom") {
 		t.Fatalf("jk publish to a Portal that fails the deployment: %s", r)
 	}
+}
+
+// TestJavaCentralPortalWorkspacePom verifies that a workspace member installed locally (snapshot)
+// and published (release) carries both its [workspace.java.dependencies] catalog pins and its
+// workspace siblings in top-level <dependencies> (not nested inside <dependencyManagement>),
+// preserves sibling scopes (compile and provided), and omits [publish] skip = true test-only
+// siblings.
+func TestJavaCentralPortalWorkspacePom(t *testing.T) {
+	var stores javatest.Stores
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		stores = javatest.Seed(t, dir, nil)
+		return stores
+	})
+	repo := newLoopbackRepo(t)
+	dir := filepath.Join(t.TempDir(), "ws")
+	writeFile := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, p, body)
+	}
+	repoToml := `
+[java.repositories.corp]
+url = "` + repo.srv.URL + `/maven/"
+groups = ["com.corp.none"]
+`
+	writeFile("jk.toml", `name = "ws"
+version = "0.1.0"
+
+[workspace]
+members = ["core", "ext", "app", "testkit"]
+
+[java]
+group = "com.example"
+version = 25
+
+[workspace.java.dependencies]
+commons-lang3 = "3.21.0"
+junit-jupiter = "6.1.3"
+
+[java.publish]
+repository = "corp"
+url = "https://example.invalid/ws"
+
+[[java.publish.licenses]]
+name = "Apache-2.0"
+
+[publish]
+sign = false
+`)
+	writeFile("core/jk.toml", `name = "core"
+description = "Core module"
+`+repoToml)
+	writeFile("core/src/main/java/com/example/core/Core.java", `package com.example.core;
+public class Core {
+    public static String tag() { return "core"; }
+}
+`)
+	writeFile("ext/jk.toml", `name = "ext"
+description = "Optional extension"
+`+repoToml)
+	writeFile("ext/src/main/java/com/example/ext/Ext.java", `package com.example.ext;
+public class Ext {}
+`)
+	writeFile("testkit/jk.toml", `name = "testkit"
+description = "Internal test helper"
+
+[publish]
+skip = true
+`)
+	writeFile("testkit/src/main/java/com/example/testkit/Kit.java", `package com.example.testkit;
+public class Kit {}
+`)
+	writeFile("app/jk.toml", `name = "app"
+description = "Workspace consumer"
+
+[java.dependencies]
+core.workspace = true
+commons-lang3.workspace = true
+
+[java.provided-dependencies]
+ext.workspace = true
+
+[java.test-dependencies]
+testkit.workspace = true
+junit-jupiter.workspace = true
+`+repoToml)
+	writeFile("app/src/main/java/com/example/app/App.java", `package com.example.app;
+import com.example.core.Core;
+import org.apache.commons.lang3.StringUtils;
+public class App {
+    public static String greet() { return StringUtils.capitalize(Core.tag()); }
+}
+`)
+
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build -S: %s", r)
+	}
+
+	assertPom := func(label string, pomBytes []byte, wantSiblingVersion string) {
+		t.Helper()
+		type pomDep struct {
+			GroupID    string `xml:"groupId"`
+			ArtifactID string `xml:"artifactId"`
+			Version    string `xml:"version"`
+			Scope      string `xml:"scope"`
+		}
+		type pomDoc struct {
+			Version              string `xml:"version"`
+			DependencyManagement struct {
+				Dependencies []pomDep `xml:"dependencies>dependency"`
+			} `xml:"dependencyManagement"`
+			Dependencies []pomDep `xml:"dependencies>dependency"`
+		}
+		var doc pomDoc
+		if err := xml.Unmarshal(pomBytes, &doc); err != nil {
+			t.Fatalf("%s: parse POM XML: %v\n%s", label, err, pomBytes)
+		}
+		if doc.Version != wantSiblingVersion {
+			t.Errorf("%s: project <version> = %q, want %q\n%s", label, doc.Version, wantSiblingVersion, pomBytes)
+		}
+
+		var managedCommons, managedSibling bool
+		for _, d := range doc.DependencyManagement.Dependencies {
+			if d.GroupID == "org.apache.commons" && d.ArtifactID == "commons-lang3" && d.Version == "3.21.0" {
+				managedCommons = true
+			}
+			if d.ArtifactID == "core" || d.ArtifactID == "ext" {
+				managedSibling = true
+			}
+		}
+		if !managedCommons {
+			t.Errorf("%s: <dependencyManagement> missing commons-lang3:3.21.0:\n%s", label, pomBytes)
+		}
+		if managedSibling {
+			t.Errorf("%s: <dependencyManagement> unexpectedly contains a workspace sibling:\n%s", label, pomBytes)
+		}
+
+		var hasCore, hasExt, hasCommons, hasJunit, hasTestkit bool
+		for _, d := range doc.Dependencies {
+			switch {
+			case d.GroupID == "com.example" && d.ArtifactID == "core" && d.Version == wantSiblingVersion && d.Scope == "":
+				hasCore = true
+			case d.GroupID == "com.example" && d.ArtifactID == "ext" && d.Version == wantSiblingVersion && d.Scope == "provided":
+				hasExt = true
+			case d.GroupID == "org.apache.commons" && d.ArtifactID == "commons-lang3" && d.Version == "3.21.0" && d.Scope == "":
+				hasCommons = true
+			case d.GroupID == "org.junit.jupiter" && d.ArtifactID == "junit-jupiter" && d.Version == "6.1.3" && d.Scope == "test":
+				hasJunit = true
+			case d.ArtifactID == "testkit":
+				hasTestkit = true
+			}
+		}
+		if !hasCore || !hasExt || !hasCommons || !hasJunit || hasTestkit {
+			t.Errorf("%s: top-level <dependencies> core=%v ext(provided)=%v commons=%v junit=%v testkit=%v\n%s",
+				label, hasCore, hasExt, hasCommons, hasJunit, hasTestkit, pomBytes)
+		}
+	}
+
+	// 1. jk install -S: snapshot POM in private ~/.m2.
+	if r := e.jk(dir, "install", "-S", "-m", "app"); r.code != 0 {
+		t.Fatalf("jk install -S -m app: %s", r)
+	}
+	snapPom, err := os.ReadFile(filepath.Join(stores.M2, "com", "example", "app", "0.1.0-SNAPSHOT", "app-0.1.0-SNAPSHOT.pom"))
+	if err != nil {
+		t.Fatalf("read installed snapshot POM: %v", err)
+	}
+	assertPom("jk install", snapPom, "0.1.0-SNAPSHOT")
+
+	// 2. jk publish -S: release POM pushed to loopback Maven repository.
+	e.stdin = shipPass
+	r := e.jk(dir, "repo", "login", "corp", "--url", repo.srv.URL+"/maven", "-s", shipUser)
+	e.stdin = ""
+	if r.code != 0 {
+		t.Fatalf("jk repo login corp: %s", r)
+	}
+	if r := e.jk(dir, "publish", "-S", "-m", "app"); r.code != 0 {
+		t.Fatalf("jk publish -S -m app: %s", r)
+	}
+	repo.mu.Lock()
+	relPom := append([]byte(nil), repo.files["/maven/com/example/app/0.1.0/app-0.1.0.pom"]...)
+	repo.mu.Unlock()
+	if len(relPom) == 0 {
+		t.Fatalf("published repository has no /maven/com/example/app/0.1.0/app-0.1.0.pom; paths=%v", repo.paths())
+	}
+	assertPom("jk publish", relPom, "0.1.0")
 }

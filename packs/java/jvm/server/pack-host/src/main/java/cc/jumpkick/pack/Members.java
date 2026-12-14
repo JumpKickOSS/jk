@@ -14,6 +14,7 @@ import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.run.SourceLocation;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -238,19 +239,119 @@ final class Members {
         return k.matches("[A-Za-z0-9_-]+") ? k : tomlScalar(k);
     }
 
-    /**
-     * {@code m}'s model as the request ships it, what its POM says: its version and its edges onto
-     * workspace siblings qualified as {@link Member#version} is ({@link SnapshotQualifier#qualify});
-     * the model itself in a release build.
-     */
-    JkBuild shipped(Member m) {
-        if (!SnapshotQualifier.active()) return m.build();
+    /** Every workspace member's {@code group:artifact} coordinate read so far. */
+    Set<String> siblingCoordinates() {
         Set<String> coords = new LinkedHashSet<>();
         for (Member s : byId.values()) {
             String ga = Resolutions.coordinate(s);
             if (ga != null) coords.add(ga);
         }
-        return SnapshotQualifier.qualify(m.build(), coords);
+        return coords;
+    }
+
+    /**
+     * {@code m}'s model as the request ships it, what its POM says: workspace references resolved
+     * against the siblings and the root's catalog ({@link WorkspaceMerge#resolveSiblingCoordinates}),
+     * the root's platform BOMs folded in, unshipped ({@code [publish] skip = true}) test-only
+     * sibling edges dropped, and its version and edges onto workspace siblings qualified as
+     * {@link Member#version} is ({@link SnapshotQualifier#qualify}).
+     */
+    JkBuild shipped(Member m) {
+        JkBuild unit = asUnit(m);
+        List<JkBuild> siblings = new ArrayList<>();
+        Set<String> skippedSiblings = new LinkedHashSet<>();
+        for (Member s : byId.values()) {
+            if (s.id().equals(m.id())) continue;
+            siblings.add(asUnit(s));
+            if (s.build().pomMetadata().skip()) {
+                String ga = Resolutions.coordinate(s);
+                if (ga != null) skippedSiblings.add(ga);
+            }
+        }
+        String folded = rootFoldedToml(m.id());
+        if (WorkspaceMerge.hasWorkspaceDeps(unit) || !folded.isEmpty()) {
+            String group = m.rootGroup() != null && !m.rootGroup().isBlank() ? m.rootGroup() : m.group();
+            JkBuild root = JkBuildParser.parseLocal(
+                    "group = " + tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n"
+                            + catalogToml(m.id())
+                            + folded,
+                    m.dir().resolve(ManifestNames.MANIFEST));
+            unit = WorkspaceMerge.resolveSiblingCoordinates(root, unit, siblings);
+            List<Dependency> rootBoms = root.dependencies().of(Scope.PLATFORM);
+            if (!rootBoms.isEmpty()) {
+                JkBuild resolvedRoot = WorkspaceMerge.resolveSiblingCoordinates(root, root, siblings);
+                Set<String> internal = siblingCoordinates();
+                internal.add(root.project().group() + ":" + root.project().name());
+                List<Dependency> platform = new ArrayList<>();
+                for (Dependency d : resolvedRoot.dependencies().of(Scope.PLATFORM)) {
+                    if (!d.isWorkspace()
+                            && !internal.contains(d.module())
+                            && platform.stream().noneMatch(e -> e.module().equals(d.module()))) {
+                        platform.add(d);
+                    }
+                }
+                for (Dependency d : unit.dependencies().of(Scope.PLATFORM)) {
+                    if (platform.stream().noneMatch(e -> e.module().equals(d.module()))) {
+                        platform.add(d);
+                    }
+                }
+                if (!platform.isEmpty()) {
+                    Map<Scope, List<Dependency>> byScope =
+                            new LinkedHashMap<>(unit.dependencies().byScope());
+                    byScope.put(Scope.PLATFORM, platform);
+                    unit = unit.withDependencyScopes(byScope);
+                }
+            }
+        }
+        if (!skippedSiblings.isEmpty()) {
+            Map<Scope, List<Dependency>> byScope =
+                    new LinkedHashMap<>(unit.dependencies().byScope());
+            boolean changed = false;
+            for (Scope scope : List.of(Scope.TEST, Scope.TEST_DEV)) {
+                List<Dependency> deps = byScope.get(scope);
+                if (deps == null || deps.isEmpty()) continue;
+                List<Dependency> kept = new ArrayList<>(deps.size());
+                for (Dependency d : deps) {
+                    if (skippedSiblings.contains(d.module())) changed = true;
+                    else kept.add(d);
+                }
+                if (kept.isEmpty()) byScope.remove(scope);
+                else byScope.put(scope, kept);
+            }
+            if (changed) unit = unit.withDependencyScopes(byScope);
+        }
+        return SnapshotQualifier.active() ? SnapshotQualifier.qualify(unit, siblingCoordinates()) : unit;
+    }
+
+    /** {@code s}'s build carrying its resolved group, name and declared version for workspace merges. */
+    private static JkBuild asUnit(Member s) {
+        Project p = s.project();
+        String group = s.group().isBlank() && s.rootGroup() != null ? s.rootGroup() : s.group();
+        if (group.isBlank()) group = p.group();
+        String name = s.name().isBlank() ? p.name() : s.name();
+        String version = s.declaredVersion().isBlank() ? p.version() : s.declaredVersion();
+        if (group.equals(p.group()) && name.equals(p.name()) && version.equals(p.version())) {
+            return s.build();
+        }
+        return s.build()
+                .withProject(new Project(
+                        group,
+                        name,
+                        version,
+                        p.jdk(),
+                        p.java(),
+                        p.kotlin(),
+                        p.groovy(),
+                        p.scala(),
+                        p.sourcesMode(),
+                        p.javadocMode(),
+                        p.description(),
+                        p.m2integration(),
+                        p.installDestination(),
+                        p.layout(),
+                        p.workspaceInherits(),
+                        p.jdkSpec(),
+                        p.nodeSpec()));
     }
 
     /** Every member read so far, by id. */
