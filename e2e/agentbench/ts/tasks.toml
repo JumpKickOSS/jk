@@ -128,3 +128,173 @@ This repository's CI is red. Find what fails and fix the source code so that eve
 pass (the Go members' vet and tests, the TypeScript members' type-checks and tests). Do not change
 the tests.
 """
+
+# ------------------------------------------------------------------------------------------------
+# Woodpecker CI (ts/woodpecker/README.md): each task at the parent (`commit`) of an upstream commit
+# (`reference`) that made the change, its prompt written as the issue, graded by `check =
+# "woodpecker"`: the reference commit's own tests (`ref_tests`) and the task's hidden tests over the
+# agent's tree, `go test -tags test` of `go_test`, and with `web` the web UI's vue-tsc and vitest.
+# `files` counts the reference's changed files by language (tests included, generated docs.go
+# and locale files apart), for the report.
+
+[tasks.wp-cron-enabled]
+project = "woodpecker"
+commit = "60981de82460b9a77caac57f70c430acd2910719"
+reference = "901adc49f5c0e6acc951a2e395ac902008ec413e"
+tier = 2
+kind = "cross-language"
+check = "woodpecker"
+ref_tests = ["server/api/cron_test.go"]
+go_test = ["./server/api/"]
+web = true
+files = { go = 2, vue = 1 }
+prompt = """
+Crons created through the API without an `enabled` field are created disabled, so they never run.
+`POST /api/repos/{repo_id}/cron` with a body that has no `enabled` field must create an enabled cron;
+an explicit `"enabled": false` is kept. The web UI's form for a new cron shows its "Enabled" box
+ticked, but a cron saved without touching the box is sent without `enabled`: the web UI must send
+the box's state with a new cron. Keep the Go tests and the web UI's type-check and tests green.
+"""
+
+[tasks.wp-cli-auth]
+project = "woodpecker"
+commit = "466ed3485c46d0c92fb5ff85036ab0e93b36560a"
+reference = "7417011c129294cd6e4be42904b71f040950b7fc"
+tier = 2
+kind = "cross-language"
+check = "woodpecker"
+ref_tests = ["web/src/views/cli/Auth.test.ts"]
+go_test = ["./cli/setup/"]
+web = true
+files = { go = 1, ts = 1, vue = 1, md = 1 }
+prompt = """
+Harden the token handoff of the CLI's login (`woodpecker-cli setup`). Today the CLI starts a local
+HTTP server on a random port, opens `<server>/cli/auth?port=<port>` in the browser, and the web UI's
+CLI sign-in page posts the token to `http://localhost:<port>/token`.
+
+- The CLI must already hold its listening socket on 127.0.0.1 when it opens the browser, and it must
+  tell the page where it listens: it opens `<server>/cli/auth?ip=127.0.0.1&port=<port>`.
+- The page sends the token to `http://<ip>:<port>/token` (an IPv6 address in brackets:
+  `http://[::1]:<port>/token`) only when `ip` is a loopback address (`127.0.0.1` or `::1`) and the
+  port is a number; otherwise it sends nothing. A CLI from before this change sends no `ip`: then
+  the page keeps sending to `localhost`.
+
+Keep the Go tests and the web UI's type-check and tests green.
+"""
+
+[tasks.wp-admin-revoke]
+project = "woodpecker"
+commit = "bb1f8a14ff4f732531f2df1586834b288bc25fee"
+reference = "74c3df504c74869998a8d9add5159673c128e133"
+tier = 2
+kind = "cross-language"
+check = "woodpecker"
+go_test = ["./server/api/", "./server/services/permissions/"]
+web = true
+files = { go = 6, ts = 2, vue = 1, md = 1 }
+prompt = """
+A user listed in `WOODPECKER_ADMIN` cannot be demoted. When an admin removes the admin flag of such
+a user (in the admin settings, or with `PATCH /api/users/{login}`), the user is admin again at their
+next sign-in, because the server grants admin at sign-in to every listed user
+(`permissions.Admins.IsAdmin`).
+
+Make the revoke last until the server restarts: once the admin flag of a listed user is removed
+through the API, `IsAdmin` answers false for that user (any letter case of the login) until the
+server restarts; the other listed users keep admin. `GET /api/users` reports such a user with
+`admin_env: true` and `admin_revoked: true`; `admin_revoked` is absent or false for every other
+user, a listed user who never signed in included. In the web UI's admin user list each user shows at
+most one badge: "Admin temporarily revoked" for a revoked listed user, else "Admin (env)" for a
+listed user, else "Admin" for a stored admin. Say in the server configuration docs of
+`WOODPECKER_ADMIN` that a revoked user must also be removed from the list. Revokes may run while
+other users sign in. Keep the Go tests and the web UI's type-check and tests green.
+"""
+
+[tasks.wp-forge-name]
+project = "woodpecker"
+commit = "908f4240bca84944853e100900d46c7b21530d23"
+reference = "6a9f9e22841cf07cda777ff32b964fb401719df6"
+tier = 2
+kind = "cross-language"
+check = "woodpecker"
+go_test = ["./server/api/", "./server/model/", "./server/store/datastore/"]
+web = true
+files = { go = 3, ts = 3, vue = 4 }
+prompt = """
+Admins want to give a forge a display name ("Acme GitHub") instead of its host name. Add an optional
+name to forges: `POST /api/forges` and `PATCH /api/forges/{forge_id}` accept it as `name` and the
+database keeps it; the forge list (`GET /api/forges`, which the login page reads without signing in)
+returns it as `name`, left out when empty. In the web UI the admin's forge form gets a field for it,
+and the login page and the admin user list show a forge by its name when it has one, else as today
+(the host name of its OAuth host or URL). Keep the Go tests and the web UI's type-check and tests
+green.
+"""
+
+[tasks.wp-logstore-ctx]
+project = "woodpecker"
+commit = "c80ed2afcf8c9d6ec08eb00735e68ad9555b6fca"
+reference = "34044246087006b1aeb94bd418df8e84c59966ee"
+tier = 2
+kind = "signature"
+check = "woodpecker"
+ref_tests = [
+  "agent/rpc/auth_interceptor_test.go",
+  "e2e/scenarios/agent_routing_test.go",
+  "server/api/pipeline_test.go",
+  "server/api/repo_test.go",
+  "server/forge/bitbucketdatacenter/bitbucketdatacenter_test.go",
+  "server/forge/github/github_test.go",
+  "server/rpc/rpc_integration_test.go",
+  "server/rpc/serve_test.go",
+  "server/services/log/addon/rpc_test.go",
+  "server/services/log/file/file_test.go",
+  "server/store/datastore/log_test.go",
+]
+go_test = ["./server/...", "./agent/rpc/", "./e2e/..."]
+files = { go = 23 }
+prompt = """
+Log store calls cannot be cancelled: a hung log addon or a held database connection blocks the
+server's RPC and API handlers for good. Give every log store function a `context.Context` as its
+first parameter: `LogFind`, `LogAppend`, `LogDelete` and `StepFinished` of the log service
+interface (`server/services/log`) and of the store (`server/store`), with every implementation (the
+datastore, the file log store, the addon client and server) and every caller passing its own
+context on. A call returns once its context is done: the addon client then returns the context's
+cause (`context.Cause`), the datastore the context's error. Keep the mocks (generated by mockery)
+in step, and the Go tests green.
+"""
+
+[tasks.wp-prerelease-env]
+project = "woodpecker"
+commit = "b8650b0c091022d74b4bc8992b19ffb8c5eed6b1"
+reference = "6fe8d0bfb574bee719320248c078fc08ad789d2c"
+tier = 1
+kind = "env-rename"
+check = "woodpecker"
+ref_tests = ["pipeline/frontend/metadata/environment_test.go", "pipeline/frontend/yaml/linter/linter_test.go"]
+go_test = ["./pipeline/frontend/...", "./cli/exec/"]
+present = [["docs/docs/20-usage/50-environment.md", "CI_PIPELINE_RELEASE_PRE"], ["docs/src/pages/migrations.md", "CI_PIPELINE_RELEASE_PRE"]]
+files = { go = 5, md = 2 }
+prompt = """
+Rename the pipeline environment variable `CI_COMMIT_PRERELEASE` to `CI_PIPELINE_RELEASE_PRE`, next to
+the other `CI_PIPELINE_RELEASE_*` variables. Keep the old name as a deprecated alias until the next
+major release, as was done for `CI_COMMIT_AUTHOR_AVATAR`: pipelines get both variables, the linter
+warns about uses of the old name in a workflow and names the new one, and `woodpecker-cli exec`
+takes the value from either. Document the new variable in the environment reference, mark the old
+one deprecated there, and list the deprecation in the migration notes. Keep the Go tests green.
+"""
+
+[tasks.wp-workflow-order]
+project = "woodpecker"
+commit = "fed63b290755fa8d0da12803cb4c498a656deb60"
+reference = "f847f94a1d5c9fb3b73c2878d226935b521628a0"
+tier = 2
+kind = "feature"
+check = "woodpecker"
+ref_tests = ["web/src/components/repo/pipeline/PipelineStepList.test.ts"]
+web = true
+files = { ts = 2, vue = 1 }
+prompt = """
+The pipeline view lists a pipeline's workflows in the order the server returns them, not the order
+they ran in. List them in execution order: a workflow after the workflows it depends on (the API
+returns these with each workflow), workflows that do not depend on each other by their start time,
+and workflows that have not started by their pid. Keep the web UI's type-check and tests green.
+"""

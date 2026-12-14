@@ -1,0 +1,8 @@
+# What a jk user writes once for Woodpecker (the jk arms' baseline; tsbench prepare_jk): the web UI
+# is a member beside the Go module, and the Go tests need the build tags upstream's Makefile gives
+# them when cgo is on (`test`, and `sqlite` for the database tests).
+[workspace]
+members = [".", "web"]
+
+[go]
+tags = ["test", "sqlite"]

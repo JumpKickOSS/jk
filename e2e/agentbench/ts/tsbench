@@ -46,6 +46,13 @@ answer not being an error). Rows: <base>/results/<series>/rows.jsonl.
 Base: $TSBENCH_BASE (default /var/tmp/orch/tk-ts-agent-bench). `setup` reads the prepared typeorm and
 the npm caches from <base>/src (typeorm/, npm-cache-typeorm/, npm-cache/: e2e/BENCH.md says how they
 were made).
+
+The `woodpecker` tasks (ts/woodpecker/README.md) run on Woodpecker CI, a real Go server, CLI and SDK
+with a Vue/TypeScript web UI, each task at the parent of the upstream commit it re-enacts (`commit`),
+graded by that commit's own tests (`ref_tests`) and hidden tests of the task, and solved for the
+selfcheck by the commit itself (`reference`). `setup --project woodpecker` clones the repository
+into <base>/src/woodpecker.git, and for each parent installs the web UI's dependencies with pnpm
+and downloads the Go modules (the network once); runs are offline.
 """
 from __future__ import annotations
 
@@ -83,6 +90,11 @@ TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 TS_LANGSERVER = "typescript-language-server@6.1.0"
 GOPLS = "golang.org/x/tools/gopls@v0.25.0"
 PLUGINS = {"typescript-lsp": ["typescript"], "gopls-lsp": ["go"]}
+# Woodpecker CI (Apache-2.0), fetched by setup; each task pins its own commit.
+WOODPECKER_URL = "https://github.com/woodpecker-ci/woodpecker.git"
+# pnpm for projects that pin it (packageManager): this one, never the pinned one (no download at
+# run time: manage-package-manager-versions is off).
+PNPM = "pnpm@12.28.0"
 TAIL = """
 The repository is at {sandbox}. Work only inside it and do not use git. When the task is done,
 reply with one line: DONE."""
@@ -127,8 +139,16 @@ def private_env(arm: str = "") -> dict:
         "JK_HOME": str(BASE / (f"jkhome-{arm}" if arm in JK_ARMS else "jkhome")), "JK_FORGE_CLI": "0", "JK_SELF_UPDATE": "never", "JK_NONINTERACTIVE": "1",
         "npm_config_cache": str(BASE / "npm-cache-run"), "npm_config_offline": "true", "npm_config_update_notifier": "false",
         "GOPATH": str(BASE / "gopath"), "GOMODCACHE": str(BASE / "gopath" / "mod"), "GOCACHE": str(BASE / "gocache"),
-        "GOTOOLCHAIN": "local", "GOFLAGS": "", "GOPROXY": "off", "PATH": clean_path(),
+        "GOTOOLCHAIN": "local", "GOFLAGS": "", "GOPROXY": "off",
+        "PATH": str(BASE / "tools" / "pnpm" / "bin") + os.pathsep + clean_path(),
     })
+    # pnpm's store, caches and state under the base (never the owner's ~/.cache or ~/.local),
+    # offline, and the installed pnpm whatever version a project pins.
+    for prefix in ("npm_config_", "pnpm_config_"):
+        env.update({prefix + "store_dir": str(BASE / "pnpm-store"), prefix + "cache_dir": str(BASE / "pnpm-cache"),
+                    prefix + "state_dir": str(BASE / "pnpm-state"), prefix + "offline": "true",
+                    prefix + "manage_package_manager_versions": "false"})
+    env["PNPM_HOME"] = str(BASE / "pnpm-home")
     for k in ("JK_STORE_DIR", "JK_PACKS", "CLAUDECODE"):
         env.pop(k, None)
     if arm in JK_ARMS and (BASE / f"packs-{arm}" / "java" / "lib").is_dir():
@@ -187,7 +207,7 @@ def setup(ns) -> int:
     src = BASE / "src"
     # npm's caches, merged into the one the runs use offline.
     run_cache = BASE / "npm-cache-run"
-    if not run_cache.exists():
+    if not run_cache.exists() and set(ns.project or ["typeorm", "shop", "relay"]) & {"typeorm", "shop", "relay"}:
         for c in ("npm-cache", "npm-cache-typeorm"):
             sh(["cp", "-a", f"{src / c}/.", str(run_cache)], check=True)
     for spec in ns.jk or []:
@@ -208,32 +228,39 @@ def setup(ns) -> int:
         for d in (arm_home(arm), BASE / f"jkhome-{arm}"):
             d.mkdir(parents=True, exist_ok=True)
         jk_wrapper(arm)
-    log("typeorm: copy and type-check")
-    proj = BASE / "projects" / "typeorm"
-    if not proj.exists():
-        proj.mkdir(parents=True)
-        sh(["cp", "-a", f"{src / 'typeorm'}/.", str(proj)], check=True, timeout=1800)
-    if not (proj / "node_modules").is_dir():
-        sh(["npm", "ci", "--ignore-scripts"], cwd=proj, env=env, check=True, timeout=1800)
-    p = sh(["node", "node_modules/typescript/bin/tsc", "--noEmit"], cwd=proj, env=env, timeout=600)
-    log(f"typeorm: tsc exit {p.returncode}")
-    log("shop: copy, install offline, check")
-    shop = BASE / "projects" / "shop"
-    shutil.rmtree(shop, ignore_errors=True)
-    shutil.copytree(HERE.parent / "fixtures" / "shop", shop)
-    sh(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=shop / "web", env=env, check=True)
-    sh(["node", "node_modules/typescript/bin/tsc", "--noEmit"], cwd=shop / "web", env=env, check=True)
-    sh(["go", "test", "-count=1", "./..."], cwd=shop / "server", env=env, check=True)
-    log("relay: copy, install offline, check")
-    relay = BASE / "projects" / "relay"
-    shutil.rmtree(relay, ignore_errors=True)
-    shutil.copytree(HERE.parent / "fixtures" / "relay", relay)
-    for m in RELAY_TS:
-        sh(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=relay / m, env=env, check=True)
-    if problems := relay_checks(relay):
-        raise RuntimeError(f"relay is not green: {problems}")
+    projects = ns.project or ["typeorm", "shop", "relay", "woodpecker"]
+    net = {**env, "npm_config_offline": "false", "pnpm_config_offline": "false",
+           "GOPROXY": "https://proxy.golang.org", "GOFLAGS": ""}
+    if "typeorm" in projects:
+        log("typeorm: copy and type-check")
+        proj = BASE / "projects" / "typeorm"
+        if not proj.exists():
+            proj.mkdir(parents=True)
+            sh(["cp", "-a", f"{src / 'typeorm'}/.", str(proj)], check=True, timeout=1800)
+        if not (proj / "node_modules").is_dir():
+            sh(["npm", "ci", "--ignore-scripts"], cwd=proj, env=env, check=True, timeout=1800)
+        p = sh(["node", "node_modules/typescript/bin/tsc", "--noEmit"], cwd=proj, env=env, timeout=600)
+        log(f"typeorm: tsc exit {p.returncode}")
+    if "shop" in projects:
+        log("shop: copy, install offline, check")
+        shop = BASE / "projects" / "shop"
+        shutil.rmtree(shop, ignore_errors=True)
+        shutil.copytree(HERE.parent / "fixtures" / "shop", shop)
+        sh(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=shop / "web", env=env, check=True)
+        sh(["node", "node_modules/typescript/bin/tsc", "--noEmit"], cwd=shop / "web", env=env, check=True)
+        sh(["go", "test", "-count=1", "./..."], cwd=shop / "server", env=env, check=True)
+    if "relay" in projects:
+        log("relay: copy, install offline, check")
+        relay = BASE / "projects" / "relay"
+        shutil.rmtree(relay, ignore_errors=True)
+        shutil.copytree(HERE.parent / "fixtures" / "relay", relay)
+        for m in RELAY_TS:
+            sh(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=relay / m, env=env, check=True)
+        if problems := relay_checks(relay):
+            raise RuntimeError(f"relay is not green: {problems}")
+    if "woodpecker" in projects:
+        setup_woodpecker(env, net)
     log("language servers")
-    net = {**env, "npm_config_offline": "false", "GOPROXY": "https://proxy.golang.org", "GOFLAGS": ""}
     if not (BASE / "tools" / "npm" / "bin" / "typescript-language-server").exists():
         sh(["npm", "install", "-g", "--prefix", str(BASE / "tools" / "npm"), "--cache", str(BASE / "tools" / "npm-cache"),
             TS_LANGSERVER], env=net, check=True, timeout=600)
@@ -256,6 +283,52 @@ def setup(ns) -> int:
     return 0
 
 
+def project_dir(task: dict) -> Path:
+    """A task's prepared project: one per project, or one per commit for a project at a pinned commit."""
+    if task.get("commit"):
+        return BASE / "projects" / f"{task['project']}-{task['commit'][:10]}"
+    return BASE / "projects" / task["project"]
+
+
+def mirror() -> Path:
+    return BASE / "src" / "woodpecker.git"
+
+
+def setup_woodpecker(env: dict, net: dict) -> None:
+    """Woodpecker at every parent commit a task names: the sources (git archive), web/dist's
+    placeholder (the Go server embeds web/dist; upstream CI writes the same file), the web UI's
+    dependencies (pnpm, frozen lockfile), the Go modules, and every test binary compiled once so
+    the shared Go cache holds the dependencies (go-sqlite3's cgo above all)."""
+    pnpm_bin = BASE / "tools" / "pnpm" / "bin" / "pnpm"
+    if not pnpm_bin.exists():
+        sh(["npm", "install", "-g", "--prefix", str(BASE / "tools" / "pnpm"), "--cache", str(BASE / "tools" / "npm-cache"),
+            PNPM], env={**net, "npm_config_store_dir": "", "pnpm_config_store_dir": ""}, check=True, timeout=600)
+    m = mirror()
+    if not m.exists():
+        log("woodpecker: clone")
+        m.parent.mkdir(parents=True, exist_ok=True)
+        sh(["git", "clone", "--bare", "--quiet", WOODPECKER_URL, str(m)], env=net, check=True, timeout=1800)
+    wtasks = [t for t in tasks().values() if t["project"] == "woodpecker"]
+    for rev in sorted({t["commit"] for t in wtasks} | {t["reference"] for t in wtasks}):
+        if sh(["git", "cat-file", "-e", rev + "^{commit}"], cwd=m).returncode != 0:
+            sh(["git", "fetch", "--quiet", "origin", rev], cwd=m, env=net, check=True, timeout=900)
+    for commit in sorted({t["commit"] for t in wtasks}):
+        d = project_dir({"project": "woodpecker", "commit": commit})
+        if (d / ".tsbench-ready").exists():
+            continue
+        log(f"woodpecker @{commit[:10]}: sources, pnpm install, go mod download, test binaries")
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+        archive = subprocess.run(["git", "archive", commit], cwd=m, capture_output=True, check=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(d)], input=archive, check=True)
+        (d / "web" / "dist").mkdir(parents=True, exist_ok=True)
+        (d / "web" / "dist" / "index.html").write_text("test\n")
+        sh(["pnpm", "install", "--frozen-lockfile"], cwd=d / "web", env=net, check=True, timeout=1800)
+        sh(["go", "mod", "download"], cwd=d, env=net, check=True, timeout=1800)
+        sh(["go", "test", "-tags", "test sqlite", "-count=1", "-run", "^$", "./..."], cwd=d, env=env, check=True, timeout=3600)
+        (d / ".tsbench-ready").write_text(commit + "\n")
+
+
 # ------------------------------------------------------------------------------------ materialise
 
 def git(sandbox: Path, *args) -> None:
@@ -266,7 +339,8 @@ def git(sandbox: Path, *args) -> None:
 def materialise(task: dict, sandbox: Path, arm: str = "") -> None:
     sandbox.parent.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(sandbox, ignore_errors=True)
-    sh(["cp", "-a", "--reflink=auto", str(BASE / "projects" / task["project"]), str(sandbox)], check=True, timeout=600)
+    sh(["cp", "-a", "--reflink=auto", str(project_dir(task)), str(sandbox)], check=True, timeout=600)
+    (sandbox / ".tsbench-ready").unlink(missing_ok=True)
     if task.get("inject"):
         shutil.copytree(HERE / "tasks" / task["name"] / "inject", sandbox, dirs_exist_ok=True)
     if javago.is_mine(task) and arm not in JK_ARMS:
@@ -277,11 +351,15 @@ def materialise(task: dict, sandbox: Path, arm: str = "") -> None:
     git(sandbox, "commit", "-q", "-m", "baseline")
 
 
-def prepare_jk(sandbox: Path, run_dir: Path, arm: str, task: dict | None = None) -> dict:
+def prepare_jk(task: dict, sandbox: Path, run_dir: Path, arm: str) -> dict:
     """A jk arm's project as a jk user's: built once, then `jk agents` (as from Claude Code's shell)."""
     env = agent_env(arm, task)
     env["HOME"] = str(arm_home(arm))
     env["PATH"] = str(jk_wrapper(arm)) + os.pathsep + env["PATH"]
+    # What a jk user writes once for the project (ts/<project>/jk.toml), part of the baseline.
+    manifest = HERE / task["project"] / "jk.toml"
+    if manifest.exists():
+        shutil.copy(manifest, sandbox / "jk.toml")
     t0 = time.monotonic()
     p = sh(["jk", "build"], cwd=sandbox, env=env, timeout=900)
     build = time.monotonic() - t0
@@ -389,10 +467,12 @@ def tool_kind(name: str, inp: dict) -> str:
 
 
 # A build or test run in the shell: the projects' own checks, or jk's.
-CHECK_RE = re.compile(r"\b(?:go\s+(?:test|vet|build)|tsc\b|npm\s+(?:run\s+)?(?:test|typecheck|build)\b|npx\s+tsc|"
+CHECK_RE = re.compile(r"\b(?:go\s+(?:test|vet|build)|tsc\b|vue-tsc\b|vitest\b|"
+                      r"(?:npm|pnpm)\s+(?:run\s+)?(?:test|typecheck|build|lint)\b|npx\s+tsc|"
                       r"node\s+(?:\S+\s+)*--test|jk\s+(?:build|test)\b|mvn\b|javac\b)")
 # A run of some tests only: a selection (jk's -S, go's -run, node's name pattern or test files).
-SCOPED_RE = re.compile(r"jk\s+test\s+.*-S\b|mvn\b.*-Dtest=|go\s+test\b.*\s-run[=\s]|--test-name-pattern|node\s+(?:\S+\s+)*--test\s+\S*test\S*\.ts")
+SCOPED_RE = re.compile(r"jk\s+test\s+.*-S\b|mvn\b.*-Dtest=|go\s+test\b.*\s-run[=\s]|--test-name-pattern|"
+                       r"node\s+(?:\S+\s+)*--test\s+\S*test\S*\.ts|vitest\s+(?:run\s+)?\S*(?:test\S*\.ts|-t\b)")
 OFFER = "Rerun only the failed tests:"
 
 
@@ -786,9 +866,64 @@ def check_multi_fix(task, sb: Path, run_dir: Path) -> dict:
     return {"pass": not problems, "detail": "; ".join(problems) or f"green; changed {changed}"}
 
 
+def mirror_show(rev: str, path: str) -> bytes:
+    return subprocess.run(["git", "show", f"{rev}:{path}"], cwd=mirror(), capture_output=True, check=True).stdout
+
+
+def failed_lines(out: str) -> str:
+    """The lines that say what failed: Go's FAIL and compile errors, vitest's failed files and
+    assertions (not Vue's warnings, which quote components)."""
+    keep = []
+    for line in out.splitlines():
+        t = line.strip()
+        if t.startswith(("at <", "[Vue warn]")):
+            continue
+        if re.search(r"^(--- FAIL|FAIL|panic:)|\.go:\d+:\d+: |^\S+_test\.go:\d+:|Error Trace|Error:|"
+                     r"AssertionError|^×|^✗| FAIL |Test Files .*failed", t):
+            keep.append(t)
+    return " | ".join(keep[:8])[:500]
+
+
+def check_woodpecker(task, sb: Path, run_dir: Path) -> dict:
+    """A Woodpecker task: the upstream commit's own tests (`ref_tests`, as the reference commit has
+    them) and the task's hidden tests (tasks/<name>/hidden/, at their repository paths) over the
+    agent's tree, then the Go tests of `go_test` (-tags 'test sqlite', upstream's Makefile's with cgo), and, when
+    `web` is set, the web UI's type-check (vue-tsc) and its whole vitest suite; `present` files must
+    hold their text, and `absent` patterns match no Go or TypeScript source."""
+    c = copy_for_check(sb, run_dir)
+    for rel in task.get("ref_tests", []):
+        (c / rel).parent.mkdir(parents=True, exist_ok=True)
+        (c / rel).write_bytes(mirror_show(task["reference"], rel))
+    hidden = HERE / "tasks" / task["name"] / "hidden"
+    if hidden.is_dir():
+        shutil.copytree(hidden, c, dirs_exist_ok=True)
+    env = node_env()
+    problems = []
+    if task.get("go_test"):
+        p = sh(["go", "test", "-tags", "test sqlite", "-count=1", *task["go_test"]], cwd=c, env=env, timeout=1200)
+        if p.returncode != 0:
+            problems.append("go test: " + failed_lines(p.stdout + p.stderr))
+    if task.get("web"):
+        p = sh(["pnpm", "exec", "vue-tsc", "--noEmit"], cwd=c / "web", env=env, timeout=600)
+        if p.returncode != 0:
+            problems.append("vue-tsc: " + "; ".join(line for line in (p.stdout + p.stderr).splitlines() if "error TS" in line)[:400])
+        p = sh(["pnpm", "exec", "vitest", "run", "--reporter=dot"], cwd=c / "web", env=env, timeout=600)
+        if p.returncode != 0:
+            problems.append("vitest: " + failed_lines(p.stdout + p.stderr))
+    for rel, text in task.get("present", []):
+        if text not in ((c / rel).read_text() if (c / rel).exists() else ""):
+            problems.append(f"{rel} does not name {text}")
+    for pattern in task.get("absent", []):
+        p = sh(["grep", "-rlP", "--include=*.go", "--include=*.ts", "--include=*.vue", "--exclude-dir=node_modules",
+                "--exclude-dir=.git", "--exclude-dir=dist", pattern, "."], cwd=c)
+        if p.stdout.strip():
+            problems.append(f"{pattern} remains in {p.stdout.split()[:4]}")
+    return {"pass": not problems, "detail": "; ".join(problems) or "the commit's tests and the hidden tests pass"}
+
+
 CHECKS = {"files-answer": check_files_answer, "rename": check_rename, "signature": check_signature,
           "move": check_move, "route-v2": check_route, "env-rename": check_env, "fix-red": check_fix,
-          "multi-fix": check_multi_fix}
+          "multi-fix": check_multi_fix, "woodpecker": check_woodpecker}
 
 
 def grade(task: dict, sb: Path, run_dir: Path) -> dict:
@@ -798,7 +933,7 @@ def grade(task: dict, sb: Path, run_dir: Path) -> dict:
         if fn is None:
             out = javago.check(task, sb, run_dir, BASE, agent_env("plain", task), copy_for_check)
         else:
-            out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix, check_multi_fix) else fn(task, sb)
+            out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix, check_multi_fix, check_woodpecker) else fn(task, sb)
     except Exception as e:  # noqa: BLE001 - the check's failure is the row's finding
         out = {"pass": False, "detail": f"check error: {e}"[:400]}
     out["check_s"] = round(time.monotonic() - t0, 1)
@@ -818,7 +953,7 @@ def run_one(task: dict, arm: str, n: int, series: str) -> dict:
     try:
         materialise(task, sb, arm)
         if arm in JK_ARMS:
-            row.update(prepare_jk(sb, run_dir, arm, task))
+            row.update(prepare_jk(task, sb, run_dir, arm))
             row["jk_commit"] = (jk_bin(arm).parent / "commit").read_text().strip()
         prompt = (task["prompt"].strip() + "\n" + TAIL).replace("{sandbox}", str(sb))
         t0 = time.monotonic()
@@ -849,7 +984,7 @@ MODULE_DIRS = ("node_modules", "web/node_modules", *(f"{m}/node_modules" for m i
 def restore_modules(task: dict, sb: Path) -> None:
     """The project's node_modules back into a kept sandbox (a run drops them once graded)."""
     for rel in MODULE_DIRS:
-        src = BASE / "projects" / task["project"] / rel
+        src = project_dir(task) / rel
         if src.is_dir() and not (sb / rel).exists():
             sh(["cp", "-a", "--reflink=auto", str(src), str(sb / rel)], check=True, timeout=600)
 
@@ -1024,6 +1159,11 @@ def solve(task: dict, sb: Path) -> None:
         buildOptions?: { shorten?: boolean; joiner?: string },
     ): string {""")
         d.write_text(s)
+    elif task.get("reference"):
+        # The upstream commit itself, applied to its parent.
+        diff = subprocess.run(["git", "diff", "--binary", task["commit"], task["reference"]], cwd=mirror(),
+                              capture_output=True, check=True).stdout
+        subprocess.run(["git", "apply", "--whitespace=nowarn"], cwd=sb, input=diff, check=True)
     else:
         shutil.copytree(HERE / "tasks" / name / "solution", sb, dirs_exist_ok=True)
 
@@ -1032,6 +1172,9 @@ def selfcheck(ns) -> int:
     bad = 0
     for name, task in sorted(tasks().items()):
         if ns.task and name not in ns.task:
+            continue
+        if not ns.task and not project_dir(task).is_dir():
+            log(f"--- {name}: left out, its project is not prepared (setup --project {task['project']})")
             continue
         for state in ("baseline", "solution"):
             run_dir = BASE / "runs" / "selfcheck" / f"{name}.{state}"
@@ -1045,7 +1188,7 @@ def selfcheck(ns) -> int:
             want = state == "solution"
             if g["pass"] != want:
                 bad += 1
-            log(f"{'OK ' if g['pass'] == want else 'BAD'} {name} {state}: pass={g['pass']} ({g['check_s']} s) {g['detail'][:300]}")
+            log(f"{'OK ' if g['pass'] == want else 'BAD'} {name} {state}: pass={g['pass']} ({g['check_s']} s) {g['detail'][:1200]}")
             shutil.rmtree(run_dir, ignore_errors=True)
     return 1 if bad else 0
 
@@ -1066,7 +1209,7 @@ def warm(ns) -> int:
             run_dir.mkdir(parents=True)
             try:
                 materialise(task, run_dir / "sandbox", arm)
-                r = prepare_jk(run_dir / "sandbox", run_dir, arm, task)
+                r = prepare_jk(task, run_dir / "sandbox", run_dir, arm)
                 log(f"warm {arm} {task['project']}: {r}")
             finally:
                 stop_daemon(arm)
@@ -1080,6 +1223,8 @@ def main() -> int:
     p = sub.add_parser("setup")
     p.add_argument("--jk", action="append", metavar="ARM=REV", help="build a jk arm from a commit of this repository")
     p.add_argument("--javago", action="store_true", help="also the Java and Go tasks' tools and projects (javago.py)")
+    p.add_argument("--project", action="append", choices=["typeorm", "shop", "relay", "woodpecker"],
+                   help="prepare only these projects (default: all)")
     p = sub.add_parser("selfcheck")
     p.add_argument("--task", action="append")
     p = sub.add_parser("run")
