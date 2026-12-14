@@ -152,8 +152,8 @@ func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget
 		r := query.FileAnchors(g, lineSuffix().ReplaceAllString(p, ""))
 		return r.Text(budget), &r.Coverage
 	}
-	if kind, glob, ok := strings.Cut(address, ":"); ok && graph.AnchorKinds[kind] && strings.ContainsAny(glob, "*?") {
-		return anchorsOfKind(g, kind, glob, budget), nil
+	if kind, glob, ok := query.KindGlob(address); ok {
+		return query.AnchorsOfKind(g, kind, glob).Text(budget), nil
 	}
 	if id, ok := graph.ParseAnchor(address); ok && g.Has(id) {
 		address = id
@@ -173,71 +173,11 @@ func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget
 	return r.Text(budget), &r.Coverage
 }
 
-// anchorsOfKind lists the anchors of kind whose key matches glob, with
-// their counts and first definition.
-func anchorsOfKind(g *graph.Graph, kind, glob string, budget int) string {
-	re := globRE(strings.TrimSpace(glob))
-	type row struct {
-		id, line string
-	}
-	var rows []row
-	var t graph.Tally
-	g.IDPrefix(kind+":", func(n graph.Node) bool {
-		key := strings.TrimPrefix(n.ID, kind+":")
-		if !re.MatchString(key) && !re.MatchString(n.Name) {
-			return true
-		}
-		defs, uses, first := 0, 0, ""
-		for _, e := range g.Incoming(n.ID) {
-			t.Add(e.Grade)
-			if e.Rel == graph.RelDefines {
-				if defs == 0 && e.File != "" {
-					first = "  " + e.File + ":" + strconv.Itoa(e.Span.Line())
-				}
-				defs++
-			} else if e.Rel != graph.RelDrops {
-				uses++
-			}
-		}
-		rows = append(rows, row{n.ID, fmt.Sprintf("%s  %s, %s%s", n.ID, plural(defs, "definition"), plural(uses, "use"), first)})
-		return true
-	})
-	lines := []string{fmt.Sprintf("%s matching %s.", plural(len(rows), kind+" anchor"), glob)}
-	if len(rows) == 0 {
-		return lines[0]
-	}
-	if !t.Grounded() {
-		lines = append(lines, "Some counts include uses matched by name (inferred); usages(address=<anchor>) grades each.")
-	}
-	for _, r := range rows {
-		lines = append(lines, "  "+r.line)
-	}
-	return graph.CutLines(lines, budget, "Narrow the glob.")
-}
-
 func plural(n int, noun string) string {
 	if n == 1 {
 		return "1 " + noun
 	}
 	return strconv.Itoa(n) + " " + noun + "s"
-}
-
-// globRE is a whole-text glob of '*' and '?', case ignored.
-func globRE(glob string) *regexp.Regexp {
-	var b strings.Builder
-	b.WriteString("(?i)^")
-	for _, r := range glob {
-		switch r {
-		case '*':
-			b.WriteString(".*")
-		case '?':
-			b.WriteString(".")
-		default:
-			b.WriteString(regexp.QuoteMeta(string(r)))
-		}
-	}
-	b.WriteString("$")
-	return regexp.MustCompile(b.String())
 }
 
 func deref(r *mcp.Result) mcp.Result {

@@ -82,6 +82,12 @@ func TestReader(t *testing.T) {
 	if err != nil || len(a.Sites) == 0 {
 		t.Errorf("anchor usages %+v %v", a, err)
 	}
+	// A kind's listing names its anchors as targets, every edge as a site, and each use in its text.
+	k, err := r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: wsRoot, Query: "env:*"})
+	if err != nil || len(k.Targets) != 1 || k.Targets[0].ID != "env:APP_PORT" || len(k.Sites) != 2 || k.Note == "" ||
+		!strings.Contains(k.Text, "env:APP_PORT  1 definition, 1 use  .env:1\n    run.sh:2") {
+		t.Errorf("a kind's listing %+v %v", k, err)
+	}
 	fa, err := r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: wsRoot, Query: "file:" + filepath.Join(wsRoot, ".env")})
 	if err != nil || !strings.HasPrefix(fa.Text, "STALE .env\n") || len(fa.Sites) == 0 || fa.Sites[0].File != "run.sh" {
 		t.Errorf("file usages %+v %v", fa, err)

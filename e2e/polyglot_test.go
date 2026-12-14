@@ -79,3 +79,55 @@ func TestRouteAnchorsThroughClientWrappers(t *testing.T) {
 		}
 	}
 }
+
+// A kind's listing (route:*) names each route's request sites with the declaration they are in,
+// not only counts: the Go command's and the TypeScript UI's requests through their client
+// wrappers, so an agent that never asks for one route still sees its clients. Each channel
+// carries them: jk code usages in text, -O jsonl (every site a record), and MCP usages.
+func TestKindListingNamesUseSites(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "polyglot")
+	const head = "route anchors matching *, each with where it is used:"
+	wants := []string{
+		"  route:GET /api/items  1 definition, 2 uses  svc/cmd/invd/main.go:18",
+		"invctl.main()  svc/cmd/invctl/main.go:22 (inferred)", "ItemsApi.list()  ui/src/items.ts:13 (inferred)",
+		"  route:POST /api/items/{}/reserve  1 definition, 2 uses  svc/cmd/invd/main.go:20",
+		"invctl.main()  svc/cmd/invctl/main.go:26 (inferred)", "ItemsApi.reserve()  ui/src/items.ts:21 (inferred)",
+	}
+	listed := func(channel, text string) {
+		t.Helper()
+		if !strings.Contains(text, head) || !containsInOrder(text, wants...) {
+			t.Errorf("%s of route:*:\n%s", channel, text)
+		}
+	}
+
+	r := e.jk(dir, "code", "usages", "route:*")
+	if r.code != 0 {
+		t.Fatalf("jk code usages route:*:\n%s", r)
+	}
+	listed("jk code usages", r.stdout)
+
+	r = e.jk(dir, "-O", "jsonl", "code", "usages", "route:*")
+	uses := map[string]bool{}
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] == "graph-site" && ev["rel"] != "defines" {
+			uses[ev["target"].(string)+" "+ev["file"].(string)] = true
+		}
+	}
+	for _, want := range []string{"route:GET /api/items svc/cmd/invctl/main.go", "route:GET /api/items ui/src/items.ts",
+		"route:POST /api/items/{}/reserve ui/src/items.ts"} {
+		if !uses[want] {
+			t.Errorf("-O jsonl lacks the site %q: %v\n%s", want, uses, r.stdout)
+		}
+	}
+	if sum := summaryOf(t, r, "graph-usages"); sum["complete"] == true || sum["sites"] == float64(0) {
+		t.Errorf("-O jsonl summary: %v", sum)
+	}
+
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	text, _ := c.tool("usages", map[string]any{"address": "route:*"})
+	listed("MCP usages", text)
+}

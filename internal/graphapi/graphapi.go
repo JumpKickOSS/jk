@@ -145,6 +145,20 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 		}
 		return out, nil
 	}
+	if kind, glob, ok := query.KindGlob(p.Query); ok {
+		// A kind's listing: every anchor of the kind the glob matches, with its use sites. The
+		// text bounds them; the sites carry every edge.
+		k := query.AnchorsOfKind(g, kind, glob)
+		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(k.Tally), Text: k.Text(p.Budget)}
+		out.Note, out.GraphAnswerTier = v.Note, v.Tier // as MCP: no coverage of its own
+		for _, a := range k.Anchors {
+			out.Targets = append(out.Targets, Sym(a.Anchor))
+		}
+		for _, e := range k.Edges {
+			out.Sites = append(out.Sites, site(e))
+		}
+		return out, nil
+	}
 	q := p.Query
 	if id, ok := graph.ParseAnchor(q); ok && g.Has(id) {
 		q = id

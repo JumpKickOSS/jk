@@ -2317,6 +2317,12 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   `prefixUrl` from this file. A route anchor links a TypeScript client to a Go server in one
   workspace through `jk code`, `-O jsonl`, MCP `usages`, `find` and `route:*`, and the stale-anchor
   push after an edit (`TestRouteLinksTypeScriptClientToGoServer`, `TestRouteAnchorsAfterAnEdit`).
+- A kind's listing (`usages route:*`, `env:SHOP_*`, any anchor kind; `query.AnchorsOfKind`, shared by
+  `jk code usages` and MCP `usages`) names each anchor's use sites as file:line with the
+  declaration holding them, not only counts: at most 5 an anchor and 40 in all, each cut said with
+  its count and the `usages(address=…)` that names the rest; `-O jsonl` carries every site
+  (JK-BHHAW, `TestKindListingNamesUseSites`). Before, agents on the bench's poly1-route listed the
+  routes, never asked for one, and grepped for the clients.
 - Java servers (branch `tk-routes-more`, JK-SARKG; `javaroutes.go`): Spring MVC and WebFlux
   annotations (the type's `@RequestMapping` joined to the method's `@GetMapping` and kin or
   `@RequestMapping(method = …)`), JAX-RS and Jakarta REST (`@Path` and the method annotations; a

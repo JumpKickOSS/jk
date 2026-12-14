@@ -16,9 +16,10 @@ used:
   Cart.checkout()  a/Cart.x:7 (inferred)
 An inferred use was matched by text and nothing checked it; declared ones are read from annotations and definition files.
 == usages {"address":"env:*"} (isError false)
-1 env anchor matching *.
-Some counts include uses matched by name (inferred); usages(address=<anchor>) grades each.
+1 env anchor matching *, each with where it is used:
+A use marked (inferred) was matched by text and nothing checked it.
   env:TOKEN  1 definition, 1 use  app.env:1
+    Cart.checkout()  a/Cart.x:7 (inferred)
 == usages {"address":"file:a/Cart.x:7"} (isError false)
 a/Cart.x: 1 anchor, each with the other places that name it:
   L7 env:TOKEN: app.env:1

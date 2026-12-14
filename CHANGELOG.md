@@ -30,6 +30,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the wrapper's prefix and method. Go clients also read `url.JoinPath` and `path.Join`.
 
 **Changed.**
+- **A kind's anchor listing names the use sites.** `jk code usages 'route:*'` and MCP `usages`
+  of `route:*`, `env:*` or any anchor kind give each anchor's uses as file:line with the enclosing
+  declaration (5 an anchor, 40 in all, the rest counted), not only counts; `jk code usages` now
+  answers a kind's listing at all, and `-O jsonl` emits every site.
 - **A build keeps going past a failure**: every failure that does not depend on another (independent
   members, a TypeScript type error and a failing test) is in one verdict, and the steps a failure
   kept from running are named with why (`N not run: …` in the agent report, a line in
