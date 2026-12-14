@@ -11818,3 +11818,199 @@ e2e/agentbench/ts/tsbench selfcheck                   # no model: each grader fa
 e2e/agentbench/ts/tsbench run --series t1 --runs 3    # 63 runs, about 45 minutes, 7.65 USD list price
 e2e/agentbench/ts/tsbench report --series t1 --findings
 ```
+
+## Branch `tk-ts-agent-bench2`: the TypeScript agent bench again, jk before a day of fixes against jk after (2026-12-13, JK-0QB7C, JK-XQDV3)
+
+**What changed between the two jks.** jk-old is main 21f963bc, the jk of series t1 above. jk-new is
+main cf368b05. In between: a use inside its declaration's own body is a graph edge; rename covers
+overloads and string-literal type keys; a build keeps going past a failure and names what did not
+run; a red verdict ends with a NEXT line ("4 of 5 members passed; failed: … Rerun only the failed
+tests: build(kind=test, tests=[…]); once they pass, run the same call again"); env anchors are read
+through parameters, `Setenv` and strings, and `rename env:X` works; route requests through client
+wrappers link to the server's routes.
+
+**Method.** Series t1's harness, model and settings: `claude -p` 2.1.346, `claude-opus-5-5`,
+effort medium, the main subscription's login, the same host (the bench host's WSL, 8 CPUs,
+12 GiB), one run at a time, load 0.8-4.8 at run starts. The changes:
+- **Two jk arms, one per commit** (`tsbench setup --jk jk-old=21f963bc --jk jk-new=cf368b05`). Each
+  is built from `git archive` of its commit and runs on its own private home. Both homes were warmed
+  once on each project before the series (a prepared copy built, indexed and dropped).
+- **Each arm against plain, and jk-new against the jk before it.** The LSP arm ran only on the new
+  task. In t1 it behaved like plain on all seven tasks.
+- **What the agent did, per run:** builds and test runs (jk's build tool, `jk build|test`, and the
+  projects' own `go test`, `tsc`, `npm test`, `node --test` in the shell); scoped runs (a test
+  selection); whether a verdict offered the scoped rerun and whether the agent then made one; every
+  jk call with the head of its answer (a rename succeeded when its answer is not an error); and, on
+  the anchor tasks, the `usages`/`rename` calls on an `env:`/`route:` address and how many of the
+  reference solution's files their answers named.
+
+**New task `multi1-fix`** (`fixtures/relay`, a webhook-delivery monorepo of five members, written as
+an ordinary one: `services/gateway` and `services/delivery` in Go, `packages/routing`,
+`packages/format` and `apps/console` in TypeScript, each with its own checks). Two independent faults
+are planted in `services/delivery`:
+- a backoff exponent off by one, caught by one of five retry tests that sleep for real (about 2.5 s
+  green, 8 s red in jk's job; the failed test alone takes 1.5 s);
+- a signature tolerance that accepts future-dated signatures.
+
+The prompt says only that CI is red. Pass: every member's checks green, no test changed, and hidden
+tests of both functions green (`tsbench selfcheck` covers it).
+
+The red member was first TypeScript. A probe before any agent ran showed jk-new's offer there
+naming the whole member, `jk test -S @relay/delivery`. A node test's container has two levels
+(package, file), so the rerun names the container whole: no cheaper than the member again. The red
+member was moved to Go, where the offer names the two failed cases.
+
+**Results**, series t2, runs 1-3 per cell (ts1-signature's jk cells 1-5: repeated because their
+medians differed), median [min-max]. Tokens in = input + cache read + cache write; USD is the list
+price (the subscription was billed). Builds counts jk's build calls plus the projects' own checks
+in the shell.
+
+| task | arm | pass | turns | tokens in | wall s | tool s: jk / Bash | builds and test runs | USD |
+|---|---|---|---|---|---|---|---|---|
+| ts1-usages | plain | 3/3 | 5 [4–5] | 51k [44k–69k] | 14 [14–17] | – / 0.5 | 0 | 0.30 |
+| | jk-old | 3/3 | 3 [3–4] | 32k [32k–46k] | 8 [6–27] | 0.2 / 0.6 | 0 | 0.17 |
+| | jk-new | 3/3 | 3 [3–3] | 32k [32k–32k] | 8 [7–19] | 0.4 / 0.5 | 0 | 0.15 |
+| ts1-rename | plain | 3/3 | 8 [6–8] | 87k [69k–89k] | 30 [25–37] | – / 9.9 | 1 [1–2] | 0.37 |
+| | jk-old | 3/3 | 9 [7–9] | 134k [98k–171k] | 72 [41–86] | 8.8 / 29.3 | 2 [2–4] | 0.53 |
+| | jk-new | 3/3 | 3 [3–3] | 33k [33k–33k] | 21 [19–27] | 15.0 / 0 | 0 | 0.16 |
+| ts1-signature | plain | 3/3 | 9 [8–12] | 137k [103k–177k] | 59 [40–80] | – / 18.2 | 3 [3–4] | 0.64 |
+| | jk-old | 5/5 | 8 [5–13] | 116k [78k–260k] | 34 [26–52] | 0.5 / 10.8 | 2 [1–2] | 1.03 |
+| | jk-new | 5/5 | 9 [6–13] | 183k [123k–246k] | 47 [28–73] | 0.2 / 17.4 | 1 [1–3] | 1.39 |
+| ts1-move | plain | 3/3 | 6 [5–7] | 74k [62k–75k] | 19 [17–32] | – / 9.0 | 1 [1–2] | 0.30 |
+| | jk-old | 3/3 | 5 [5–5] | 59k [58k–79k] | 16 [16–25] | 0 / 7.8 | 1 | 0.28 |
+| | jk-new | 3/3 | 5 [5–5] | 57k [56k–81k] | 18 [17–19] | 0 / 7.9 | 1 | 0.28 |
+| poly1-route | plain | 3/3 | 6 [5–8] | 78k [57k–98k] | 16 [14–17] | – / 2.7 | 2 [1–2] | 0.36 |
+| | jk-old | 3/3 | 8 [6–10] | 88k [76k–121k] | 15 [13–17] | 0.9 / 0.6 | 1 [1–3] | 0.30 |
+| | jk-new | 3/3 | 7 [7–8] | 86k [84k–87k] | 13 [12–17] | 0.6 / 0.6 | 1 | 0.32 |
+| poly1-env | plain | 3/3 | 4 [4–5] | 36k [35k–47k] | 12 [8–13] | – / 2.9 | 1 [1–2] | 0.16 |
+| | jk-old | 3/3 | 6 [5–7] | 53k [53k–81k] | 10 [9–12] | 1.0 / 0.5 | 1 [1–2] | 0.20 |
+| | jk-new | 3/3 | 6 [5–6] | 57k [45k–57k] | 8 [6–10] | 1.4 / 0 | 2 [1–2] | 0.18 |
+| poly1-fix | plain | 3/3 | 5 [5–5] | 59k [56k–62k] | 13 [13–14] | – / 4.4 | 3 [2–3] | 0.36 |
+| | jk-old | 3/3 | 11 [9–14] | 153k [130k–174k] | 18 [15–20] | 1.4 / 0.7 | 6 [3–8] | 0.45 |
+| | jk-new | 3/3 | 6 [6–6] | 80k [68k–84k] | 13 [9–13] | 0.9 / 0.5 | 2 | 0.32 |
+| multi1-fix | plain | 3/3 | 6 [5–6] | 66k [53k–67k] | 23 [22–26] | – / 11.5 | 2 | 0.30 |
+| | jk-old | 3/3 | 8 [7–9] | 89k [76k–90k] | 21 [20–26] | 8.2 / 0.5 | 4 | 0.35 |
+| | jk-new | 3/3 | 5 [5–5] | 61k [59k–61k] | 14 [13–19] | 8.5 / 0.5 | 2 | 0.27 |
+| | lsp | 3/3 | 6 [5–6] | 70k [54k–75k] | 21 [20–28] | – / 11.9 | 2 [2–3] | 0.34 |
+
+Totals over runs 1-3 (24 runs an arm, 8 tasks): plain 24 of 24 passed, 1.75M tokens in, 578 s,
+2.78 USD; jk-old 24 of 24, 2.24M, 599 s, 2.84 USD; jk-new 24 of 24, 1.75M, 424 s, 2.45 USD. 79 runs
+in all, 9.52 USD list price.
+
+On t1's seven tasks the series reproduces t1: jk-old (the same commit as t1's jk) 1.98M tokens and
+532 s against t1's 2.18M and 521 s; plain 1.56M and 506 s against 1.67M and 528 s. jk-new's 1.57M
+and 378 s on the same 21 runs is plain's tokens in 25% less wall.
+
+**What the agents did with the new lines and tools**
+
+| task | arm | rerun offered / taken (runs) | jk rename ok / calls | anchor queries a run | reference files the anchor answers named |
+|---|---|---|---|---|---|
+| multi1-fix | jk-new | 3 / 0 | – | – | – |
+| ts1-rename | jk-old | – | 0 / 3 | – | – |
+| | jk-new | – | 3 / 6 | – | – |
+| poly1-env | jk-old | – | 0 / 2 | 1 | 0 [0–4] of 9 |
+| | jk-new | 3 / 0 | 6 / 6 | 2 | 9 of 9 |
+| poly1-route | jk-old | – | – | 1 | 1 of 6 |
+| | jk-new | – | – | 1-2 | 1 of 6 |
+
+- **The NEXT line on multi1-fix** was offered in 3 of 3 runs and taken in none. Both failures were in
+  the first verdict, with their messages (`waits [200ms 400ms 800ms], want [100ms 200ms 400ms]`,
+  `Verify at 1699999000 (tolerance 300) = true, want false`). The agent fixed both and made "the
+  same call again" once, green: 2 builds a run. Under jk-old the same first verdict, without the
+  line, led to the same two fixes. Then the agent ran the build again, and then `kind=check` and
+  `kind=vet`, in 3 of 3 runs (4 builds, 3 more turns). The line's "once they pass, run the same
+  call again" is the likely reason the jk-new agents stopped at one green build. This is inferred:
+  nothing else in the green verdicts or the tool cards differs. No agent in any arm ran a single
+  test. The scoped rerun's saving (1.5 s against 8 s) was never needed, because one reading of
+  the verdict fixed everything.
+- **Keep-going on poly1-fix.** jk-new's first verdict named the type error and the Go and TypeScript
+  test failures together: 2 builds in 3 of 3 runs, against jk-old's 3-8 builds one failure at a time
+  (the Go tests, then `FAIL check shop-web · 1 error`, then the TypeScript tests).
+- **Rename on ts1-rename** (the self-use edges). The first `rename` in each jk-new run rewrote every
+  call, the six recursive ones included, and its proof failed on
+  `test/unit/metadata/column-metadata.test.ts`. The three `} as Pick<ColumnMetadata,
+  "getEntityValue">` keys were listed as "Matched by name only, not edited (3): c1 inferred … If the
+  build needs them, rename again with also=…", so nothing was kept (7-8 s). The agent called
+  again with `also: "all"`: 96 edits in 27 files, proven, kept (8-13 s). That is 3 turns in all, no
+  shell. jk-old's rename failed on the six recursive calls in 3 of 3 runs, as in t1, and the agent
+  finished in the shell (41-86 s). The string-literal type key change did not cover this
+  `Pick<…, "…">` key: it stayed an inferred candidate.
+- **Env rename on poly1-env.** jk-new's `rename env:SHOP_REQUEST_TIMEOUT_MS` succeeded in 3 of 3
+  runs: 7 edits in 6 files. It listed 11 more as candidates: the README, two error messages, the Go
+  test's table of variables (set through a loop), and the TypeScript test's environment objects. It
+  kept a red tree ("The tests of the edited members failed (the rename is kept)", with a NEXT line).
+  The agent applied `also: "all"` and was green: two calls, no grep for the rename itself (one
+  `Grep` to check). jk-old refused it in the 2 runs that tried ("no declaration in this workspace is env:…"),
+  and its agents grepped and edited, as in t1.
+- **Routes on poly1-route.** Both jk arms' agents called `usages route:*` and nothing narrower. The
+  listing's counts changed: `GET /api/orders` 3 uses against 1, `POST /api/orders/{}/cancel` 2
+  against 0. But it names only the definitions' file, so the agents grepped for the clients in both
+  arms. Asked directly (a probe, not an agent), jk-new's `usages route:GET /api/orders` names
+  `OrdersApi.list() web/src/orders.ts:66` and `shopctl.run() server/cmd/shopctl/main.go:49`;
+  jk-old names only a test.
+
+**Reading, per task** (jk-new against jk-old, then against plain; "solid" means the ranges do not
+overlap; three runs cannot resolve a difference of 10-30%):
+- **ts1-rename: jk-new wins, solid.** Against jk-old: 3 turns and 33k tokens against 7-9 and
+  98-171k, 21 s against 72 s (41-86). Against plain: turns and tokens solid (3 against 6-8,
+  33k against 69-89k), wall 21 [19-27] against 30 [25-37] (overlapping).
+- **poly1-fix: jk-new wins against jk-old, solid** (6 turns against 9-14, 80k against 130-174k).
+  Against plain it is level on wall (13 s each) and still costs more tokens (68-84k against
+  56-62k, solid). The verdict's fixed bytes and a read of the results are the difference.
+- **multi1-fix: jk-new wins against jk-old, solid** (5 turns against 7-9, 59-61k against 76-90k).
+  Against plain: faster (13-19 s against 22-26 s, solid), tokens level (59-61k against 53-67k).
+  The LSP arm is plain's.
+- **poly1-env: jk-new against jk-old is inside the spread** (8 s against 10, 57k against 53k).
+  The rename now works but costs the same turns as the grep it replaced. Against plain: still
+  more tokens (45-57k against 35-47k, nearly solid) and turns (5-6 against 4-5); wall slightly
+  lower, inside the spread.
+- **poly1-route: inside the spread everywhere** (13-16 s, 78-88k tokens).
+- **ts1-usages: no change** (the same answer; 3 turns, 32k). The win against plain stands as in t1
+  (32k against 44-69k).
+- **ts1-move: no change** (no jk tool; all arms 5-6 turns).
+- **ts1-signature: no attributable difference.** jk-new's median is worse (183k tokens, 47 s
+  against jk-old's 116k and 34 s over five runs each), but the ranges overlap almost entirely
+  (123-246k against 78-260k). jk's part was the same in both arms: one `usages`, the same 38
+  sites in 8 files, the first 2,500 characters of the answer identical. The rest is the agent's
+  own codemod in the shell, which varies run to run.
+
+**Where jk-new measured worse than jk-old:** ts1-signature's medians, which are not attributable
+(above). ts1-rename's jk tool time, 15 s against 8.8 s: two rename calls of 7-13 s each against
+one failed call. The run's wall is still a third of jk-old's. poly1-env's tokens, 57k against 53k,
+inside the spread. ts1-move's wall, 18 s against 16 s, inside the spread, with no jk tool called.
+Nothing solid.
+
+**Product gaps that remain**, ranked by what they would have changed in these runs:
+1. **A rename keeps a red tree or fails its proof on uses it only lists.** On ts1-rename the
+   `Pick<ColumnMetadata, "getEntityValue">` keys are inferred candidates, so the first call is
+   rolled back (7-8 s, a turn) in 3 of 3 runs. On poly1-env the Go test's variable table and the
+   TypeScript test's environment objects are candidates, so the first call keeps failing tests.
+   Each cost one extra call and turn in every run. Fixed, both tasks would take one call.
+2. **On a TypeScript member the scoped rerun is the whole member** (`jk test -S @relay/delivery`):
+   no cheaper than running it again. It names cases only where the container has one level (Go,
+   Java). Not met by an agent here, because the task's red member is Go.
+3. **`usages route:*` gives counts, not sites.** No agent asked for a single route, so the
+   client-wrapper links (which work: `web/src/orders.ts:66`, `server/cmd/shopctl/main.go:49`) were
+   never seen. The agents grepped as in t1.
+4. **Against plain, jk still costs tokens on the small shop tasks** (poly1-env 57k against 36k,
+   poly1-fix 80k against 59k, poly1-route 86k against 78k): the MCP surface's fixed bytes and the
+   extra turns.
+5. A Go test failure's location drops the package directory (`at services/delivery/retry_test.go:44`
+   for `services/delivery/internal/retry/retry_test.go`) in both jks. The agents opened the right
+   file anyway.
+
+**Not verified:** a difference of 10-30% (three runs a cell; only the cells called solid above
+are outside their spread); whether agents take the scoped rerun when a fix needs more than one try
+(every multi1 run fixed both faults from the first verdict); the LSP arm on the seven t1 tasks
+(skipped, as planned); other models and agents; the first index's cost (the homes were warm).
+
+**Commands** (base `/var/tmp/orch/tk-ts-agent-bench` on the bench host, series t1's base reused):
+
+```
+e2e/agentbench/ts/tsbench setup --jk jk-old=21f963bc --jk jk-new=cf368b05
+e2e/agentbench/ts/tsbench selfcheck                     # 16 of 16 OK
+e2e/agentbench/ts/tsbench run --series t2 --runs 3 --arm plain --arm jk-old --arm jk-new
+e2e/agentbench/ts/tsbench run --series t2 --runs 3 --task multi1-fix --arm lsp
+e2e/agentbench/ts/tsbench run --series t2 --first-run 4 --runs 2 --task ts1-signature --arm jk-old --arm jk-new
+e2e/agentbench/ts/tsbench report --series t2 --findings
+```
