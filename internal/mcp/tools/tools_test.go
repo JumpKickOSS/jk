@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/mcptest"
@@ -116,7 +117,7 @@ func TestBudgets(t *testing.T) {
 		for _, b := range []Backends{{Refactor: refac}, {Refactor: refac, Deps: &fakeDeps{}, Jobs: newFakeJobs(&fakeJournal{}), Journal: &fakeJournal{}}} {
 			set := New(b)
 			for _, pinned := range []bool{false, true} {
-				in := set.Instructions(pinned)
+				in := set.Instructions(project(pinned))
 				instructionsCeiling.Check(t, fmt.Sprintf("instructions (pinned %v, deps %v, rename %v)", pinned, b.Deps != nil, refac.Available("rename")), len(in))
 				if !strings.Contains(in, `usages(address="Type.method")`) || !strings.Contains(in, "do not grep, read or re-run to check it") {
 					t.Errorf("instructions lost the graph call: %s", in)
@@ -135,9 +136,54 @@ func TestBudgets(t *testing.T) {
 					t.Errorf("pinned %v instructions: %s", pinned, in)
 				}
 			}
-			if strings.Contains(set.Instructions(false), "rename(") != refac.Available("rename") {
+			if strings.Contains(set.Instructions(""), "rename(") != refac.Available("rename") {
 				t.Errorf("rename sentence must follow its availability")
 			}
+		}
+	}
+}
+
+// project is the project a session is pinned to, "" when it is not: one
+// without jk's AGENTS.md section, so it gets the whole playbook.
+func project(pinned bool) string {
+	if pinned {
+		return "/pinned"
+	}
+	return ""
+}
+
+// A session pinned to a project whose AGENTS.md holds jk's section is pointed
+// at it, and the section carries every fact the playbook does; one without the
+// section, or with an AGENTS.md of the project's own only, gets the playbook.
+func TestInstructionsDeferToTheGuide(t *testing.T) {
+	set := New(Backends{Refactor: &fakeRefactor{}, Jobs: newFakeJobs(&fakeJournal{}), Journal: &fakeJournal{}})
+	bare, own, guided := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(own, agents.GuideFile), []byte("# AGENTS.md\n\nProject rules.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	section := agents.Section(agents.Caps{Rename: true}, nil)
+	if _, err := agents.SyncGuide(guided, section); err != nil {
+		t.Fatal(err)
+	}
+	full := set.Instructions(project(true))
+	for _, dir := range []string{bare, own} {
+		if got := set.Instructions(dir); got != full {
+			t.Errorf("%s: got %q, want the playbook", dir, got)
+		}
+	}
+	got := set.Instructions(guided)
+	if got != GuidedInstructions || !strings.Contains(got, "AGENTS.md") || !strings.Contains(got, "build()") {
+		t.Errorf("guided instructions: %q", got)
+	}
+	if len(got) > 120 {
+		t.Errorf("guided instructions are %d bytes: one line, the section has the rest", len(got))
+	}
+	// What the playbook says, the section says: the loop, usages before any search and final when
+	// complete, rename first, done when rename says so, and the route to the tools off the list.
+	for _, want := range []string{"`build()`", "`usages`", "answer is final", "`rename` first, no `usages` before it",
+		"`rename` says the task is done", "`skill(topic=…)`", "`skill(tool=…)`"} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the section lacks %q, which the playbook it stands for says:\n%s", want, section)
 		}
 	}
 }
@@ -185,8 +231,8 @@ func TestCardsGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "cards.json", b.String()+"\n")
-	golden(t, "instructions.txt", New(Backends{}).Instructions(false)+"\n\n"+New(Backends{}).Instructions(true)+"\n\n"+
-		New(everyBackend()).Instructions(false)+"\n")
+	golden(t, "instructions.txt", New(Backends{}).Instructions("")+"\n\n"+New(Backends{}).Instructions(project(true))+"\n\n"+
+		New(everyBackend()).Instructions("")+"\n")
 	var sizes strings.Builder
 	fmt.Fprintf(&sizes, "default tools/list %d bytes (pinned %d), every tool %d bytes\n", len(s.Listing(false, false)),
 		len(s.Listing(false, true)), len(s.Listing(true, false)))
@@ -206,7 +252,7 @@ func TestCardsGolden(t *testing.T) {
 	}
 	fmt.Fprintf(&sizes, "as jkd wires it (no app backend; rename and delete): %d tools (%s)\n", len(servedNames), strings.Join(servedNames, ", "))
 	fmt.Fprintf(&sizes, "as jkd wires it: default tools/list %d bytes (pinned %d), every tool %d bytes, instructions %d bytes (pinned %d)\n",
-		len(ss.Listing(false, false)), len(ss.Listing(false, true)), len(ss.Listing(true, false)), len(served.Instructions(false)), len(served.Instructions(true)))
+		len(ss.Listing(false, false)), len(ss.Listing(false, true)), len(ss.Listing(true, false)), len(served.Instructions("")), len(served.Instructions(project(true))))
 	golden(t, "sizes.txt", sizes.String())
 }
 
@@ -242,7 +288,7 @@ func TestUnservedToolsAreNotListed(t *testing.T) {
 		t.Errorf("default %v", set.Default())
 	}
 	for _, pinned := range []bool{false, true} {
-		in := set.Instructions(pinned)
+		in := set.Instructions(project(pinned))
 		if strings.Contains(in, "deps") || strings.Contains(in, "rename") || strings.Contains(in, "change dependencies") {
 			t.Errorf("instructions name an unserved tool: %s", in)
 		}

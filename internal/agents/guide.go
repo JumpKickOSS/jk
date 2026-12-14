@@ -114,6 +114,17 @@ func SyncGuide(root, section string) (Change, error) {
 	return Inserted, writeFile(path, blk+nl+text)
 }
 
+// HasGuide reports whether root's AGENTS.md holds jk's section: an agent working there reads the
+// playbook in it, so an MCP server need not send it again.
+func HasGuide(root string) bool {
+	data, err := os.ReadFile(filepath.Join(root, GuideFile))
+	if err != nil {
+		return false
+	}
+	_, _, ok, err := span(string(data))
+	return ok && err == nil
+}
+
 // RefreshGuide rewrites jk's section only where AGENTS.md already has one (what a build does);
 // unpaired markers are left alone.
 func RefreshGuide(root, section string) (Change, error) {

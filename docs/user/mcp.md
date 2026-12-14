@@ -40,6 +40,10 @@ Hosts let a model call only what `tools/list` returned. The in-band route to eve
 The server instructions name a few off-list tools this way (`history`, `details`, `cancel`,
 `read`). `skill(topic=…)` returns one skill page; `skill()` the core page.
 
+A session pinned to a project whose `AGENTS.md` holds jk's section (`jk agents` writes it) gets one
+line of instructions instead, pointing at that section: the section carries the same playbook, and
+a host shows the model both on every turn.
+
 Tools in the full catalog: skill, call, status, cancel, bind, project, history, flaky, slowest,
 diagnostics, details, build, run, publish, why, outdated, update, graph, deps, new, import, ide,
 export, workspace, config, toolchain, explain, disk, affected_tests, doctor, machine, usages,

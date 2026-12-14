@@ -70,14 +70,17 @@ type Caps struct {
 
 // Section is jk's AGENTS.md section: a "to do X, call Y" table, the MCP tool first and the CLI as
 // fallback, then the rules, then each pack's lines. Its MCP column names only tools on the
-// default tools/list that caps says are served. It speaks of the workbench alone: what only a
+// default tools/list that caps says are served, and skill(tool=…) for the rest. It is the MCP
+// server's playbook too: a session pinned to a project whose AGENTS.md holds it is sent one line
+// of instructions instead of the playbook again (tools.Set.Instructions), so every fact those
+// instructions carry is here. It speaks of the workbench alone: what only a
 // harness does (editing dependencies, packaging, publishing) is in that harness's lines, so it
 // appears only in a project of that harness.
 func Section(caps Caps, packs []Pack) string {
 	var b strings.Builder
 	b.WriteString("## JumpKick\n\n")
 	b.WriteString("**JumpKick** (`jk`) builds, tests and indexes this project: `jk` MCP tools first, the CLI as fallback.\n")
-	b.WriteString("JumpKick rewrites this section; put project rules outside the markers.\n\n")
+	b.WriteString("jk rewrites this section; put project rules outside the markers.\n\n")
 	b.WriteString("| To | MCP | CLI |\n|---|---|---|\n")
 	b.WriteString("| test, fix what the verdict names, rerun | `build()` | `jk test -a` |\n")
 	b.WriteString("| some tests / one suite | `build(tests=[T])` / `build(suites=[s])` | `-S T` / `-s s` |\n")
@@ -88,13 +91,16 @@ func Section(caps Caps, packs []Pack) string {
 	} else {
 		b.WriteString("| who uses `T.m`, `T.f`, `T`, `env:NAME` | `usages` | `jk code usages` |\n")
 	}
-	b.WriteString("| anything else | `skill(topic=…)` | `jk skill <topic>` |\n\n")
+	b.WriteString("| anything else / any tool | `skill(topic=…)` / `skill(tool=…)` | `jk skill <topic>` |\n\n")
 	if caps.Rename {
 		b.WriteString("- Done when `build()` is OK, or when `rename` says the task is done (it ran the tests).\n")
 	} else {
 		b.WriteString("- Done when `build()` is OK.\n")
 	}
 	b.WriteString("  `· up to date`: nothing was left to run. A `W` saying an input moved: rerun.\n")
+	if caps.Rename {
+		b.WriteString("- Rename: `rename` first, no `usages` before it.\n")
+	}
 	b.WriteString("- A complete `usages` answer is final: do not grep, re-read or re-test to check it.\n")
 	for _, p := range packs {
 		if p.Section != "" {

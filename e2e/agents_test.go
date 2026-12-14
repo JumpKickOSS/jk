@@ -111,8 +111,12 @@ func TestAgentsWiring(t *testing.T) {
 	}
 
 	// MCP: the dependency tools are listed and answer from the Java pack.
+	// The section is the playbook: the instructions only point at it.
 	c := e.mcp(dir)
-	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	if instr, _ := init["instructions"].(string); !strings.HasPrefix(instr, "The playbook is the JumpKick section of AGENTS.md.") || len(instr) > 120 {
+		t.Errorf("instructions in a project with jk's section: %q, want one line pointing at it", instr)
+	}
 	c.notify("notifications/initialized")
 	list := c.call("tools/list", map[string]any{"extended": true})
 	b, _ := json.Marshal(list)

@@ -37,8 +37,8 @@ func (c *catalog) Default() []string { return c.def }
 func (c *catalog) Prompts() []mcp.Prompt {
 	return []mcp.Prompt{{Name: "fix", Description: "build then edit", Text: "build then edit"}}
 }
-func (c *catalog) Instructions(pinned bool) string {
-	if pinned {
+func (c *catalog) Instructions(project string) string {
+	if project != "" {
 		return "pinned playbook"
 	}
 	return "playbook: pass dir"

@@ -64,6 +64,9 @@ func (s *Session) Modes() ElicitModes { return s.modes }
 // Pinned reports whether the session was opened for one project.
 func (s *Session) Pinned() bool { return s.project != "" }
 
+// Project is the project the session was opened for, or "" when it is not pinned.
+func (s *Session) Project() string { return s.project }
+
 // Label is "<client> <tag>", or the bare tag when the client named itself
 // nothing.
 func (s *Session) Label() string {

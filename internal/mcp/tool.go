@@ -129,9 +129,10 @@ type Catalog interface {
 	// Default is the names the default tools/list answers, in reading order;
 	// empty means every tool.
 	Default() []string
-	// Instructions is the playbook initialize answers; a pinned session's
+	// Instructions is the playbook initialize answers for a session pinned to
+	// project, or for an unpinned one when project is "": a pinned session's
 	// mentions no dir.
-	Instructions(pinned bool) string
+	Instructions(project string) string
 	// Resources is resources/list.
 	Resources() []Resource
 	// ReadResource is resources/read; c carries the reader's session (and so

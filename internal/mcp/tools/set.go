@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/mcp"
 )
 
@@ -149,7 +150,16 @@ func (s *Set) Tool(name string) mcp.Tool { return s.byName[name] }
 // the graph calls whole: a model that sees only this still calls them first,
 // with their arguments. It names no language and no build tool: what a
 // language adds is the harness's, in AGENTS.md and the skill's pages.
-func (s *Set) Instructions(pinned bool) string {
+//
+// A session pinned to a project whose AGENTS.md holds jk's section (`jk agents`
+// wrote it, and every host it wires reads it) gets [GuidedInstructions]
+// instead: the section carries every fact of the playbook, and the host shows
+// the model both texts on every turn.
+func (s *Set) Instructions(project string) string {
+	if project != "" && agents.HasGuide(project) {
+		return GuidedInstructions
+	}
+	pinned := project != ""
 	var b strings.Builder
 	if s.byName["deps"] != nil {
 		b.WriteString("Build, test and change dependencies with these jk tools, not the build tool's commands. ")
@@ -175,6 +185,11 @@ func (s *Set) Instructions(pinned bool) string {
 	}
 	return strings.TrimSpace(b.String())
 }
+
+// GuidedInstructions is the instructions of a session whose project's
+// AGENTS.md holds jk's section ([agents.Section]): where the playbook is, and
+// the loop.
+const GuidedInstructions = "The playbook is the JumpKick section of AGENTS.md. Loop: build() returns the verdict → edit → build()."
 
 // reachable is the off-list tools the instructions name as examples of what
 // skill(tool=…) reaches: the ones an agent most often needs and could not

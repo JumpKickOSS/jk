@@ -366,7 +366,7 @@ func (s *Server) initialize(ex *exchange, params map[string]any) (any, error) {
 	)
 	return Obj("protocolVersion", string(rev), "capabilities", caps,
 		"serverInfo", Obj("name", s.opt.Name, "version", s.opt.Version),
-		"instructions", s.opt.Catalog.Instructions(sess.Pinned())), nil
+		"instructions", s.opt.Catalog.Instructions(sess.Project())), nil
 }
 
 // listTools answers the default list, or every tool when the server is set to
