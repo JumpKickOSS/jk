@@ -71,16 +71,42 @@ func npmCI(t *testing.T, e *env, dir string) {
 // A graph question before any build, on a fresh home and daemon, gets the exact tier of a
 // TypeScript package: the pass resolves its Node as a build would (here from PATH), not only
 // through what an earlier plan bound, and the first question waits for that pass (the answer's
-// bound, graphsvc.DefaultAnswerWait), so its own answer is exact (JK-7Y9NK).
+// bound, graphsvc.DefaultAnswerWait), so its own answer is exact (JK-7Y9NK). How long the answer
+// waits is graphsvc's to prove (TestAnswerWait); whether the pass lands inside it is the
+// machine's: on a loaded 4-core runner Node's start and TypeScript's first check of the package
+// took past the bound. So a first answer that is not exact must name the pass, running, the
+// member's first, not failed, and the next question must be exact.
 func TestNodeTSGraphExactBeforeAnyBuild(t *testing.T) {
 	seed := tsHostSeed(t)
 	e := tsHostEnv(t, seed)
 	dir := tsGraphProject(t, seed, "first")
 	npmCI(t, e, dir)
 	start := time.Now()
-	tsExactTotal(t, e, dir, "the first question, before any build")
-	t.Logf("the first question answered exact in %v", time.Since(start).Round(time.Millisecond))
+	exact, sum, out := tsUsagesOfTotal(t, e, dir)
+	wall := time.Since(start).Round(time.Millisecond)
+	if exact {
+		t.Logf("the first question answered exact in %v", wall)
+	} else {
+		if !runningFirstPass(sum) {
+			t.Fatalf("the first question, before any build: the answer is neither exact nor beside its running pass (summary %v):\n%s\n%s", sum, out, e.jkdLogTail())
+		}
+		t.Logf("the first question answered in %v beside its running pass (%v): the pass outlasted the wait", wall, sum["passes"])
+		tsExactTotal(t, e, dir, "the question after a first answer that named its running pass")
+	}
 	tsExactTotal(t, e, dir, "a question after it")
+}
+
+// runningFirstPass reports whether an answer's summary names member .'s first exact pass,
+// running, and says to ask again (no failure).
+func runningFirstPass(sum map[string]any) bool {
+	passes, _ := sum["passes"].([]any)
+	if len(passes) != 1 {
+		return false
+	}
+	p, _ := passes[0].(map[string]any)
+	note := fmt.Sprint(sum["note"])
+	return p["member"] == "." && p["running"] == true && p["first"] == true &&
+		strings.Contains(note, "ask again") && !strings.Contains(note, "failed")
 }
 
 // jk code status --refresh before any build, on a fresh home and daemon, starts an exact pass of
