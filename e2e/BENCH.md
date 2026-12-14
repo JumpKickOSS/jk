@@ -12519,3 +12519,87 @@ e2e/agentbench/ts/tsbench run --series wp1 --runs 3 --arm plain --arm jk-new --t
   --task wp-cli-auth --task wp-admin-revoke --task wp-forge-name --task wp-logstore-ctx \
   --task wp-prerelease-env --task wp-workflow-order
 ```
+
+## Branch `bench-merged`: series t5, the same tasks with jk at 383969fc, `signature` included (2026-12-14, JK-0QB7C)
+
+Local `main` moved to 383969fc after t4 and wp1 (the integ7 and integ8 batches: `signature`; a first
+question answered exact; large TypeScript answers; Vue single-file components read; Go tags and
+route groups in the exact pass; route clients through wrappers and Sprintf constants; transitive
+usages main sources first within 4,000 tokens; an unknown suite refused; rename follows templates
+and comments; ignored files are no source). t5 runs that jk alone, as jk-new (a fresh build and
+home, warmed as t4's, the Java pack rebuilt from 383969fc because `packs/java` changed), on t4's
+nine tasks with t4's counts (3 runs, 5 on ts1-signature). Plain and jk-old (0b3a16a8) are not run
+again: the comparison is against t4's rows of the same day, host and harness, three hours earlier
+(load 1-3 at run starts in both). 29 runs, all passed, 2.43 USD.
+
+| task | jk-new (383969fc) | pass | turns | tokens in | wall s | tool s: jk / Bash | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|
+| ts1-signature | | 5/5 | 9 [8–11] | 148k [88k–169k] | 44 [30–80] | 12.8 / 9.9 | 2 [1–3] | 9,382 | 0.81 |
+| poly1-env | | 3/3 | 3 [3–4] | 31k [31k–42k] | 9 [8–12] | 2.3 / 0.5 | 1 [0–1] | 9,258 | 0.14 |
+| poly1-fix | | 3/3 | 6 | 80k [62k–83k] | 10 | 0.9 / 0.5 | 2 | 9,217 | 0.30 |
+| poly1-route | | 3/3 | 6 | 74k [70k–74k] | 11 [11–14] | 0.5 / 0.5 | 1 | 9,330 | 0.25 |
+| ts1-rename | | 3/3 | 3 [2–3] | 32k [20k–33k] | 23 [13–25] | 9.8 / 7.4 | 1 [0–1] | 9,288 | 0.15 |
+| ts1-usages | | 3/3 | 3 | 31k | 7 [7–8] | 0.2 / 0.5 | 0 | 9,335 | 0.15 |
+| ts1-move | | 3/3 | 5 | 54k [53k–55k] | 18 [18–33] | 0.2 / 8.2 | 1 | 9,240 | 0.21 |
+| go1-edit-ask-bonus | | 3/3 | 5 [4–5] | 46k [35k–47k] | 10 [8–11] | 0.5 / 0.6 | 1 | 9,413 | 0.22 |
+| smoke-rename-field | | 3/3 | 6 [5–8] | 64k [52k–87k] | 10 [10–14] | 0.4 / 0.5 | 1 [1–2] | 9,432 | 0.20 |
+
+Totals over runs 1-3 (27 runs): 1.65M tokens in, 474 s, 140 turns, 2.13 USD (t4: plain 1.81M, 567 s,
+155 turns, 2.84 USD; jk at 0b3a16a8 1.78M, 554 s, 137 turns, 2.41; jk at e81c2933 1.78M, 486 s,
+143 turns, 2.28). The seven TypeScript and polyglot tasks: 1.32M, 410 s, 107 turns, 1.70 USD (t4
+plain 1.58M, 504 s, 130 turns, 2.47 USD). Preparation outside: 288 s.
+
+**`signature` on ts1-signature: found 5 of 5, did the change 2 of 5, cost no less than plain.** Every
+agent reached it as `call(tool="signature", …)` on its first turn (one read its card first with
+`skill(tool="signature")`). The declaration's first parameter is destructured, `{ maxAliasLength }:
+Driver`, so it has no name; every agent called it `driver` and got "Nothing was edited: driver is a
+new parameter; say what every call passes for it". Four then wrote `"driver: Driver <- driver"`,
+which the tool took as a new parameter whose argument is the expression `driver`: "Nothing was
+kept: after the edits the build failed … Cannot find name 'driver'" (81 errors). Run 3 renamed the
+destructured parameter in the source by hand and the third call succeeded ("1 declaration and 38
+calls in 9 files"); run 4 asked with `"0"`, got "the function has no parameter 0; it declares 1
+`{ maxAliasLength }: Driver`, 2 …, 3 `...alias: string[]`", and succeeded with `"1"` on its third
+call. Runs 1, 2 and 5 wrote their own codemod in the shell after two failed calls, as t4's agents
+did after `usages`. The rest parameter's `alias: string[] <- [...alias]` worked where it was used.
+Against plain (t4): 9 [8–11] turns, 148k [88k–169k] tokens, 44 [30–80] s against 9 [9–10], 129k
+[118k–158k], 46 [34–70]: inside the spread; the two successful runs were among the cheapest of any arm
+(88k and 96k tokens, 30 and 39 s, 8 turns).
+
+**Fixed tokens:** the first request is 36 tokens larger than e81c2933's on every task (9,382 against
+9,346 on ts1-signature; 9,258 against 9,222 on poly1-env): the line that advertises `signature`.
+Against 0b3a16a8 the net drop is 351.
+
+**The other tasks against t4's jk-new (e81c2933):** inside the spread on every task. ts1-move: 2 of
+3 agents still opened with `rename(address="file:src/util/DateUtils.ts")` and got "no declaration
+… is file:src/util/DateUtils.ts" (3 of 3 in t4). smoke-rename-field: `rename` now edits the
+template too ("9 edits in 3 files", against 8 in 2), and every agent still grepped `owner`, then
+renamed the constructor's parameter `owner` with sed (it is not part of the task; the template no
+longer needed it): 64k [52k–87k] tokens against plain's 34k [34k–44k], plain still ahead, solid.
+poly1-env: one run called `build(kind=check)` after the rename (as in t4).
+
+**Gaps this series adds**, ranked by what they cost here:
+1. **`signature` cannot name a destructured parameter, and its first refusal does not list the
+   parameters** (5 of 5 runs failed their first call, 3 of 5 never succeeded, 2-3 wasted calls and a
+   shell codemod after them). The second refusal ("has no parameter 0; it declares 1 …, 2 …, 3 …")
+   is what made run 4 succeed; the first one could say the same. And `"name: T <- name"` for a
+   parameter that exists under no name compiles a reference to an unbound `name`.
+2. **A file move is asked of `rename`** (5 of 6 ts1-move runs across t4 and t5), which has none for
+   TypeScript: one wasted call a run.
+3. **The rename's own result is redone by hand** on the Java fixture (the constructor parameter,
+   the grep after a complete rename): plain is cheaper there, as in jg1.
+
+**Not verified:** plain and jk-old were not rerun beside 383969fc (their t4 rows stand in); the
+Woodpecker "after" is the next section; differences of 10-30%.
+
+**Commands** (base as t4's):
+
+```
+JK_PACK_BUILD_HOME=<private> packs/java/assemble.sh             # on the workstation; packs/ copied to <base>/packs-jk-new
+e2e/agentbench/ts/tsbench setup --jk jk-new=383969fc --project typeorm
+e2e/agentbench/ts/tsbench warm --arm jk-new --task ts1-usages --task poly1-env --task go1-edit-ask-bonus \
+  --task smoke-rename-field
+e2e/agentbench/ts/tsbench run --series t5 --runs 3 --arm jk-new --task ts1-signature --task poly1-env \
+  --task poly1-fix --task poly1-route --task ts1-rename --task ts1-usages --task ts1-move \
+  --task go1-edit-ask-bonus --task smoke-rename-field
+e2e/agentbench/ts/tsbench run --series t5 --runs 5 --arm jk-new --task ts1-signature
+```
