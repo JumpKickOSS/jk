@@ -7,21 +7,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
+import cc.jumpkick.model.Project;
+import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.wire.runtime.ModuleOutcome;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * What a member ships: the POM outside a jk workspace names its siblings, the verbs ask for the
- * docs pair where jk's did, and an install keeps jk's slot policy over the action's own files.
+ * What a member ships: its POM names its catalog pins and siblings as written, a member naming a
+ * sibling that is never shipped is refused, the verbs ask for the docs pair where jk's did, and an install keeps jk's slot policy over the action's own files.
  */
 class ShippingTest {
 
@@ -155,6 +161,72 @@ class ShippingTest {
                 .contains(
                         "  <dependencies>\n    <dependency>\n      <groupId>com.example</groupId>\n"
                                 + "      <artifactId>core</artifactId>\n      <version>1.2.0-SNAPSHOT</version>\n    </dependency>\n  </dependencies>");
+    }
+
+    /** The version a member's POM declares for a catalog reference is the one its lock resolved. */
+    @Test
+    void aCatalogReferenceShipsAtItsLockedVersion(@TempDir Path dir) throws Exception {
+        Members members = workspaceMembers(dir);
+        Lockfile lock = LockfileReader.parse("""
+                version = 1
+                generated-by = "jk 0.72.0"
+                resolution-algorithm = "pubgrub-v1"
+
+                [[artifact]]
+                name     = "com.zaxxer:HikariCP:jar:"
+                version  = "7.1.1"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:%1$s"
+                scopes   = ["main", "runtime"]
+                """.formatted("0".repeat(64)));
+        Resolutions.Resolved resolved = new Resolutions.Resolved(
+                lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+        String pom = Shipping.pom(members.shipped(members.get("app")), resolved, members.siblingCoordinates());
+        String declared = pom.substring(pom.indexOf("  <dependencies>\n", pom.indexOf("</dependencyManagement>")));
+        assertThat(declared)
+                .contains("<artifactId>HikariCP</artifactId>\n      <version>7.1.1</version>")
+                .doesNotContain("7.1.0");
+    }
+
+    /**
+     * A member whose export, main or runtime edges name a {@code [publish] skip = true} sibling is
+     * refused by jk install and jk publish, one line per sibling: its POM would send every consumer
+     * after an artifact never shipped. Test and provided edges are no consumer's to resolve.
+     */
+    @Test
+    void aMemberNamingASkippedSiblingIsNotShipped() {
+        Map<String, String> skipped = Map.of("com.example:kit", "kit", "com.example:fixtures", "fixtures");
+        record Case(String name, Scope scope, String module, List<String> want) {}
+        String kit = "app depends on kit, which [publish] skip keeps out of jk publish, so nothing that uses app"
+                + " could resolve it; remove skip from kit's jk.toml, or make kit a [java.test-dependencies] entry"
+                + " of app";
+        for (Case c : List.of(
+                new Case("main", Scope.MAIN, "com.example:kit", List.of(kit)),
+                new Case("export", Scope.EXPORT, "com.example:kit", List.of(kit)),
+                new Case("runtime", Scope.RUNTIME, "com.example:kit", List.of(kit)),
+                new Case("provided", Scope.PROVIDED, "com.example:kit", List.of()),
+                new Case("test", Scope.TEST, "com.example:kit", List.of()),
+                new Case("a shipped sibling", Scope.MAIN, "com.example:core", List.of()))) {
+            Map<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+            byScope.put(c.scope(), List.of(new Dependency(c.module(), VersionSelector.parse("=1.0.0"))));
+            JkBuild shipped =
+                    new JkBuild(new Project("com.example", "app", "1.0.0", 25), new JkBuild.Dependencies(byScope));
+            assertThat(Shipping.unshippable("app", shipped, skipped, "publish"))
+                    .as(c.name())
+                    .isEqualTo(c.want());
+        }
+        Map<Scope, List<Dependency>> both = new EnumMap<>(Scope.class);
+        both.put(
+                Scope.MAIN,
+                List.of(
+                        new Dependency("com.example:kit", VersionSelector.parse("=1.0.0")),
+                        new Dependency("com.example:fixtures", VersionSelector.parse("=1.0.0"))));
+        both.put(Scope.RUNTIME, List.of(new Dependency("com.example:kit", VersionSelector.parse("=1.0.0"))));
+        JkBuild shipped = new JkBuild(new Project("com.example", "app", "1.0.0", 25), new JkBuild.Dependencies(both));
+        assertThat(Shipping.unshippable("app", shipped, skipped, "install"))
+                .extracting(l -> l.substring(0, l.indexOf(',')))
+                .containsExactly("app depends on fixtures", "app depends on kit");
+        assertThat(Shipping.unshippable("app", shipped, Map.of(), "install")).isEmpty();
     }
 
     private static Members workspaceMembers(Path dir) throws Exception {

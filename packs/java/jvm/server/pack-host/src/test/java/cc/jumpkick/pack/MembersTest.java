@@ -3,10 +3,17 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.VersionSelector;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -373,5 +380,232 @@ class MembersTest {
                 "[env]\nscope = [\"SPRING_*\"]\n",
                 "[env]\nscope = [\"LIB_*\"]\n");
         assertThat(own.build().build().env().scope()).containsExactly("LIB_*");
+    }
+
+    /** One case of {@link #aMemberShipsWhatItsPomSays}: the workspace, and the scopes of one member's shipped model. */
+    private record ShipCase(
+            String name,
+            Map<String, Object> rootJava,
+            Map<String, Object> catalog,
+            Map<String, String> members,
+            String member,
+            boolean release,
+            Map<Scope, List<String>> want) {}
+
+    /**
+     * {@link Members#shipped}, the model a member's POM is written from, case by case: each
+     * {@code workspace = true} reference resolved in the scope it is written in (a catalog entry to
+     * its coordinate, its own and the edge's exclusions and the edge's optional kept; a sibling to
+     * its coordinate at its own version, with {@code -SNAPSHOT} outside a release), the root's BOMs
+     * ahead of the member's own, none naming a member and none twice, and a test edge onto a
+     * {@code [publish] skip = true} sibling left out while a main edge onto one stays (Shipping
+     * refuses that member).
+     */
+    @Test
+    void aMemberShipsWhatItsPomSays(@TempDir Path dir) throws Exception {
+        Map<String, Object> catalog = J.obj(
+                "lang3",
+                "org.apache.commons:commons-lang3:3.21.0",
+                "jspecify",
+                "org.jspecify:jspecify:1.0.1",
+                "lombok",
+                "org.projectlombok:lombok:1.18.48",
+                "junit",
+                J.obj(
+                        "group", "org.junit.jupiter",
+                        "name", "junit-jupiter",
+                        "version", "6.1.3",
+                        "exclude", List.of("org.apiguardian:apiguardian-api")));
+        List<ShipCase> cases = List.of(
+                new ShipCase(
+                        "a member naming nothing of the workspace ships as read",
+                        J.obj("group", "g"),
+                        Map.of(),
+                        Map.of("app", "[java.dependencies]\nlib = \"x:lib:1.0\"\n"),
+                        "app",
+                        true,
+                        Map.of(Scope.MAIN, List.of("x:lib:1.0"))),
+                new ShipCase(
+                        "catalog references keep their scope, optional and exclusions",
+                        J.obj("group", "g"),
+                        catalog,
+                        Map.of(
+                                "app",
+                                "[java.dependencies]\nlang3 = { workspace = true, exclude = [\"x:y\"] }\n"
+                                        + "[java.export-dependencies]\njspecify.workspace = true\n"
+                                        + "[java.runtime-dependencies]\njspecify = { workspace = true, optional = true }\n"
+                                        + "[java.provided-dependencies]\nlombok.workspace = true\n"
+                                        + "[java.test-dependencies]\njunit.workspace = true\n"),
+                        "app",
+                        false,
+                        Map.of(
+                                Scope.MAIN, List.of("org.apache.commons:commons-lang3:3.21.0 exclude [x:y]"),
+                                Scope.EXPORT, List.of("org.jspecify:jspecify:1.0.1"),
+                                Scope.RUNTIME, List.of("org.jspecify:jspecify:1.0.1 optional"),
+                                Scope.PROVIDED, List.of("org.projectlombok:lombok:1.18.48"),
+                                Scope.TEST,
+                                        List.of(
+                                                "org.junit.jupiter:junit-jupiter:6.1.3 exclude [org.apiguardian:apiguardian-api]"))),
+                new ShipCase(
+                        "sibling edges keep their scope and take the sibling's version, a snapshot's outside a release",
+                        J.obj("group", "g"),
+                        Map.of(),
+                        Map.of(
+                                "core",
+                                "",
+                                "ext",
+                                "",
+                                "rt",
+                                "",
+                                "kit",
+                                "",
+                                "app",
+                                "[java.dependencies]\ncore.workspace = true\n"
+                                        + "[java.runtime-dependencies]\nrt.workspace = true\n"
+                                        + "[java.provided-dependencies]\next.workspace = true\n"
+                                        + "[java.test-dependencies]\nkit.workspace = true\n"),
+                        "app",
+                        false,
+                        Map.of(
+                                Scope.MAIN, List.of("g:core:2.0.0-SNAPSHOT"),
+                                Scope.RUNTIME, List.of("g:rt:2.0.0-SNAPSHOT"),
+                                Scope.PROVIDED, List.of("g:ext:2.0.0-SNAPSHOT"),
+                                Scope.TEST, List.of("g:kit:2.0.0-SNAPSHOT"))),
+                new ShipCase(
+                        "a release ships the siblings' declared versions",
+                        J.obj("group", "g"),
+                        Map.of(),
+                        Map.of("core", "", "app", "[java.dependencies]\ncore.workspace = true\n"),
+                        "app",
+                        true,
+                        Map.of(Scope.MAIN, List.of("g:core:2.0.0"))),
+                new ShipCase(
+                        "a test edge onto a skipped sibling is left out, a main one is not",
+                        J.obj("group", "g"),
+                        catalog,
+                        Map.of(
+                                "kit",
+                                "[publish]\nskip = true\n",
+                                "fixtures",
+                                "[publish]\nskip = true\n",
+                                "app",
+                                "[java.dependencies]\nfixtures.workspace = true\n"
+                                        + "[java.test-dependencies]\nkit.workspace = true\njunit.workspace = true\n"),
+                        "app",
+                        true,
+                        Map.of(
+                                Scope.MAIN, List.of("g:fixtures:2.0.0"),
+                                Scope.TEST,
+                                        List.of(
+                                                "org.junit.jupiter:junit-jupiter:6.1.3 exclude [org.apiguardian:apiguardian-api]"))),
+                new ShipCase(
+                        "the root's BOMs come first, never one naming a member, never one twice",
+                        J.obj(
+                                "group",
+                                "g",
+                                "platform-dependencies",
+                                J.obj(
+                                        "a-bom", "org.junit:junit-bom:6.1.3",
+                                        "b-bom", "g:bom:2.0.0",
+                                        "c-bom", "org.mockito:mockito-bom:4.11.0")),
+                        Map.of(),
+                        Map.of(
+                                "bom",
+                                "",
+                                "app",
+                                "[java.platform-dependencies]\nown = \"com.acme:own-bom:1.0\"\n"
+                                        + "again = \"org.mockito:mockito-bom:5.0.0\"\n"),
+                        "app",
+                        true,
+                        Map.of(
+                                Scope.PLATFORM,
+                                List.of(
+                                        "org.junit:junit-bom:6.1.3",
+                                        "org.mockito:mockito-bom:4.11.0",
+                                        "com.acme:own-bom:1.0"))));
+        for (ShipCase c : cases) {
+            Path ws = Files.createDirectories(dir.resolve(c.name().replaceAll("[^a-z]+", "-")));
+            List<Object> workspace = new ArrayList<>();
+            for (String name : c.members().keySet())
+                workspace.add(J.obj("member", name, "name", name, "packs", List.of("java")));
+            Map<String, Object> rootTables =
+                    J.obj("java", c.rootJava(), "workspace.java", J.obj("dependencies", c.catalog()));
+            Members members = new Members(() -> "s");
+            for (Map.Entry<String, String> e : new TreeMap<>(c.members()).entrySet()) {
+                Path d = Files.createDirectories(ws.resolve(e.getKey()));
+                Files.writeString(
+                        d.resolve("jk.toml"), "name = \"" + e.getKey() + "\"\n[java]\nversion = 25\n" + e.getValue());
+                Map<String, Object> r = members.read(J.obj(
+                        "member",
+                        e.getKey(),
+                        "dir",
+                        d.toString(),
+                        "version",
+                        e.getKey().equals(c.member()) ? "1.2.0" : "2.0.0",
+                        "workspace",
+                        workspace,
+                        "rootTables",
+                        rootTables));
+                assertThat(J.maps(r, "diagnostics"))
+                        .as("%s: %s", c.name(), e.getKey())
+                        .isEmpty();
+            }
+            Members.Member m = members.get(c.member());
+            JkBuild shipped = c.release()
+                    ? Rpc.scoped(J.obj("request", J.obj("release", true)), () -> members.shipped(m))
+                    : members.shipped(m);
+            Map<Scope, List<String>> got = new EnumMap<>(Scope.class);
+            for (Map.Entry<Scope, List<Dependency>> e :
+                    shipped.dependencies().byScope().entrySet()) {
+                if (e.getValue().isEmpty()) continue;
+                List<String> line = new ArrayList<>();
+                for (Dependency d : e.getValue()) line.add(described(d));
+                got.put(e.getKey(), line);
+            }
+            assertThat(got).as(c.name()).isEqualTo(c.want());
+            assertThat(shipped.project().version()).as(c.name()).isEqualTo(c.release() ? "1.2.0" : "1.2.0-SNAPSHOT");
+            if (c.release()
+                    && c.catalog().isEmpty()
+                    && !c.rootJava().containsKey("platform-dependencies")
+                    && c.members().size() == 1) {
+                assertThat(shipped).as("%s: the model as read", c.name()).isSameAs(m.build());
+            }
+        }
+    }
+
+    /** Which siblings {@code [publish] skip = true} keeps out, by coordinate, the member itself never among them. */
+    @Test
+    void theSkippedSiblingsAreNamedByCoordinate(@TempDir Path dir) throws Exception {
+        List<Object> workspace = List.of(
+                J.obj("member", "kit", "name", "kit", "packs", List.of("java")),
+                J.obj("member", "app", "name", "app", "packs", List.of("java")));
+        Members members = new Members(() -> "s");
+        for (String name : List.of("kit", "app")) {
+            Path d = Files.createDirectories(dir.resolve(name));
+            Files.writeString(
+                    d.resolve("jk.toml"), "name = \"" + name + "\"\n[java]\nversion = 25\n[publish]\nskip = true\n");
+            members.read(J.obj(
+                    "member",
+                    name,
+                    "dir",
+                    d.toString(),
+                    "version",
+                    "1.0",
+                    "workspace",
+                    workspace,
+                    "rootTables",
+                    J.obj("java", J.obj("group", "g"))));
+        }
+        assertThat(members.skippedSiblings(members.get("app"))).isEqualTo(Map.of("g:kit", "kit"));
+        assertThat(members.skippedSiblings(members.get("kit"))).isEqualTo(Map.of("g:app", "app"));
+    }
+
+    /** A dependency as the cases above spell it: coordinate and version, then optional and exclusions. */
+    private static String described(Dependency d) {
+        String v = d.version() instanceof VersionSelector.Exact ex
+                ? ex.version()
+                : d.version().raw();
+        return d.module() + ":" + v + (d.optional() ? " optional" : "")
+                + (d.exclusions().isEmpty() ? "" : " exclude " + d.exclusions());
     }
 }

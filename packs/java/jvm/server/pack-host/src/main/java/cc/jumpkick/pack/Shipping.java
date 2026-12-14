@@ -9,12 +9,14 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.ReleasePlatform;
 import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JavadocMode;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Jlink;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.SourcesMode;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.runtime.InstallPlans;
@@ -30,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -94,6 +97,7 @@ final class Shipping {
             List<Object> runtimeDeps,
             String mainClass,
             Set<String> siblingCoordinates,
+            Map<String, String> skippedSiblings,
             List<Object> testGates,
             List<Object> siblingClasspath) {}
 
@@ -169,9 +173,39 @@ final class Shipping {
                             m.name() + ": [publish] skip = true; not " + (ask.install() ? "installed" : "published")));
             return out;
         }
+        List<String> refused = unshippable(m.name(), c.shipped(), c.skippedSiblings(), verb);
+        if (!refused.isEmpty()) {
+            for (String message : refused) diags.add(J.obj("severity", "error", "message", message));
+            return out;
+        }
         Map<String, Object> coord = J.obj("group", m.group(), "name", m.name(), "version", m.version());
         if (ask.install()) out.add(install(c, prefix, coord, ship));
         if (ask.publish()) publish(c, prefix, stem, meta, coord, ship, request, diags, out);
+        return out;
+    }
+
+    /**
+     * Why member {@code name} cannot be shipped by {@code verb}: one line for each sibling its
+     * export, main or runtime edges name ({@code shipped}, the model its POM is written from) that
+     * {@code [publish] skip = true} keeps out ({@code skipped}, {@code group:artifact} to name). A
+     * consumer resolving its POM would look for an artifact never installed or published. A test
+     * or provided edge is no consumer's to resolve.
+     */
+    static List<String> unshippable(String name, JkBuild shipped, Map<String, String> skipped, String verb) {
+        if (skipped.isEmpty()) return List.of();
+        Set<String> named = new TreeSet<>();
+        for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)) {
+            for (Dependency d : shipped.dependencies().of(scope)) {
+                String other = skipped.get(d.module());
+                if (other != null) named.add(other);
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (String other : named) {
+            out.add(name + " depends on " + other + ", which [publish] skip keeps out of jk " + verb
+                    + ", so nothing that uses " + name + " could resolve it; remove skip from " + other
+                    + "'s jk.toml, or make " + other + " a [java.test-dependencies] entry of " + name);
+        }
         return out;
     }
 
@@ -617,9 +651,8 @@ final class Shipping {
     }
 
     /**
-     * The POM of a member outside a jk workspace: jk's install POM over its shipped model
-     * ({@link Members#shipped}, with workspace catalog and sibling edges resolved and qualified)
-     * and the lock in hand.
+     * A member's POM: jk's install POM over its shipped model ({@link Members#shipped}: workspace
+     * catalog and sibling edges resolved, qualified as the request ships it) and the lock in hand.
      */
     static String pom(JkBuild shipped, Resolutions.Resolved r, Set<String> siblingCoordinates) {
         return new String(InstallPlans.renderedPomBytes(shipped, r.lock(), siblingCoordinates), StandardCharsets.UTF_8);

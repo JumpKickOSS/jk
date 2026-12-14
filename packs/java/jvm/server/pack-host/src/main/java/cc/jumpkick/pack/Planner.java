@@ -658,6 +658,7 @@ final class Planner {
                         : List.of(),
                 mainClass(m),
                 members.siblingCoordinates(),
+                members.skippedSiblings(m),
                 gates,
                 siblingClasspath(m));
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));

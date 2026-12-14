@@ -259,15 +259,10 @@ final class Members {
     JkBuild shipped(Member m) {
         JkBuild unit = asUnit(m);
         List<JkBuild> siblings = new ArrayList<>();
-        Set<String> skippedSiblings = new LinkedHashSet<>();
         for (Member s : byId.values()) {
-            if (s.id().equals(m.id())) continue;
-            siblings.add(asUnit(s));
-            if (s.build().pomMetadata().skip()) {
-                String ga = Resolutions.coordinate(s);
-                if (ga != null) skippedSiblings.add(ga);
-            }
+            if (!s.id().equals(m.id())) siblings.add(asUnit(s));
         }
+        Set<String> skippedSiblings = skippedSiblings(m).keySet();
         String folded = rootFoldedToml(m.id());
         if (WorkspaceMerge.hasWorkspaceDeps(unit) || !folded.isEmpty()) {
             String group = m.rootGroup() != null && !m.rootGroup().isBlank() ? m.rootGroup() : m.group();
@@ -321,6 +316,20 @@ final class Members {
             if (changed) unit = unit.withDependencyScopes(byScope);
         }
         return SnapshotQualifier.active() ? SnapshotQualifier.qualify(unit, siblingCoordinates()) : unit;
+    }
+
+    /**
+     * The siblings of {@code m} that {@code [publish] skip = true} keeps out of jk install and jk
+     * publish: their {@code group:artifact}, in name order, to their names.
+     */
+    Map<String, String> skippedSiblings(Member m) {
+        Map<String, String> out = new TreeMap<>();
+        for (Member s : byId.values()) {
+            if (s.id().equals(m.id()) || !s.build().pomMetadata().skip()) continue;
+            String ga = Resolutions.coordinate(s);
+            if (ga != null) out.put(ga, s.name());
+        }
+        return out;
     }
 
     /** {@code s}'s build carrying its resolved group, name and declared version for workspace merges. */
