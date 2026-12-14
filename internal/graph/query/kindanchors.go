@@ -56,7 +56,7 @@ func AnchorsOfKind(g *graph.Graph, kind, glob string) KindAnchorsResult {
 	r := KindAnchorsResult{Kind: kind, Glob: glob}
 	lg := strings.ToLower(glob)
 	g.IDPrefix(kind+":", func(n graph.Node) bool {
-		if key := strings.TrimPrefix(n.ID, kind+":"); !globMatch(lg, strings.ToLower(key)) && !globMatch(lg, strings.ToLower(n.Name)) {
+		if !kindMatch(n, kind, lg) {
 			return true
 		}
 		a := KindAnchor{Anchor: n}
@@ -103,6 +103,13 @@ func AnchorsOfKind(g *graph.Graph, kind, glob string) KindAnchorsResult {
 	})
 	slices.SortFunc(r.Anchors, func(x, y KindAnchor) int { return strings.Compare(x.Anchor.ID, y.Anchor.ID) })
 	return r
+}
+
+// kindMatch reports whether anchor n of kind has a key or display name the lower-cased glob lg
+// matches.
+func kindMatch(n graph.Node, kind, lg string) bool {
+	key := strings.TrimPrefix(n.ID, kind+":")
+	return globMatch(lg, strings.ToLower(key)) || globMatch(lg, strings.ToLower(n.Name))
 }
 
 func firstLine(u Usage) int {

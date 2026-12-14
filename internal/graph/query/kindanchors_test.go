@@ -108,3 +108,33 @@ func TestAnchorsOfKindBudget(t *testing.T) {
 		t.Errorf("a cut listing must say so:\n%s", text)
 	}
 }
+
+// find and usages agree on a kind's address: find lists the anchors usages lists ("route:*",
+// by key or display name, case ignored), an anchor's id finds that anchor, and a plain glob still
+// matches anchors by display name only.
+func TestFindAnchorsAsUsagesLists(t *testing.T) {
+	g := build(t, routes(3, 1)...)
+	for _, tc := range []struct {
+		pattern string
+		want    int
+	}{
+		{"route:*", 3},
+		{"route:get /r0?", 3},
+		{"route:GET /r01", 1},
+		{"route:*r02", 1},
+		{"env:*", 0},
+		{"GET /r0*", 3},
+		{"route:nothing*", 0},
+	} {
+		f := Find(g, tc.pattern)
+		k, glob, isKind := KindGlob(tc.pattern)
+		if len(f.Anchors) != tc.want {
+			t.Errorf("find %q: %d anchors, want %d", tc.pattern, len(f.Anchors), tc.want)
+		}
+		if isKind {
+			if u := AnchorsOfKind(g, k, glob); len(u.Anchors) != len(f.Anchors) {
+				t.Errorf("find %q: %d anchors, usages lists %d", tc.pattern, len(f.Anchors), len(u.Anchors))
+			}
+		}
+	}
+}

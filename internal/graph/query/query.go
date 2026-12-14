@@ -1375,6 +1375,15 @@ func find(g *graph.Graph, pattern string, given []graph.Node, kinds []graph.Decl
 	r := FindResult{Pattern: pattern, Kinds: kinds, defs: map[string][2]int{}, firstDef: map[string]string{}}
 	glob := strings.ToLower(pattern)
 	qual, leaf, isDotted := dotted(pattern)
+	// A kind's address ("route:*", "env:SHOP_*") matches the anchors of the kind as usages lists
+	// them: by key or display name; an anchor's id names that anchor.
+	kind, kglob, isKind := KindGlob(pattern)
+	kglob = strings.ToLower(kglob)
+	if isKind {
+		isDotted = false
+	}
+	exact, isID := g.Node(strings.TrimSpace(pattern))
+	isID = isID && exact.Type == graph.AnchorNode
 	var nsNames map[string]string // namespace symbol -> its declared name ("" when none)
 	keep := func(n graph.Node) bool {
 		if isLocal(n.ID) {
@@ -1396,14 +1405,30 @@ func find(g *graph.Graph, pattern string, given []graph.Node, kinds []graph.Decl
 			}
 			return qualifiedMatch(g, n.ID, qual, nsNames)
 		case graph.AnchorNode:
-			return len(kinds) == 0 && globMatch(glob, graph.Fold(n.Name))
+			switch {
+			case len(kinds) > 0:
+				return false
+			case isKind:
+				return strings.HasPrefix(n.ID, kind+":") && kindMatch(n, kind, kglob)
+			case isID:
+				return n.ID == exact.ID
+			}
+			return globMatch(glob, graph.Fold(n.Name))
 		}
 		return false
 	}
 	var cands []graph.Node
-	if given != nil {
+	switch {
+	case given != nil:
 		cands = given
-	} else {
+	case isKind:
+		g.IDPrefix(kind+":", func(n graph.Node) bool {
+			cands = append(cands, n)
+			return true
+		})
+	case isID:
+		cands = []graph.Node{exact}
+	default:
 		cands = candidates(g, glob, keep)
 		if isDotted {
 			seen := map[string]bool{}

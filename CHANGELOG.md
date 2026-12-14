@@ -132,6 +132,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- `jk code find 'route:*'` (MCP `find`) lists the anchors `usages` lists for the same address: a
+  kind's glob matches an anchor's key or display name, and an anchor's id finds it. It found none
+  (Woodpecker CI: 0 against the 131 routes `usages 'route:*'` lists).
 - **A member that reads another member's in-tree output waits for it.** An action's input inside
   another action's in-tree output (a Go package's `//go:embed` of the bundle the web member's
   build writes into `web/dist`) is that output: the action runs after the one that writes it and is
