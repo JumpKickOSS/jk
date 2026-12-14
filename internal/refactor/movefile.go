@@ -36,6 +36,12 @@ type fileMover interface {
 	MoveEdits(ctx context.Context, dir, member, pack string, moves []protocol.PathMove) (protocol.ExtractResult, error)
 }
 
+// moveProver is the graph service asking a pack whether a written move holds
+// (graphsvc.Service.MoveProof).
+type moveProver interface {
+	MoveProof(ctx context.Context, dir, member, pack string, moves []protocol.PathMove) (protocol.MoveProof, error)
+}
+
 // isFileAddress reports whether a rename's address names a file.
 func isFileAddress(a string) bool { return strings.HasPrefix(strings.TrimSpace(a), "file:") }
 
@@ -104,7 +110,22 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves,
 		prove: func(ctx context.Context, _ map[string][]Edit, _ []Candidate) (proof, error) {
 			if !build {
-				return proof{ok: true, checked: "no build: no pack builds " + from}, nil
+				return proof{ok: true, untested: true, checked: "no build: no pack builds " + from}, nil
+			}
+			// The pack's own proof first, where it gives one: exact for a move, and seconds
+			// cheaper than the member's check build.
+			if mp, ok := e.cfg.Graphs.(moveProver); ok && fm2.Edits {
+				pr, err := mp.MoveProof(ctx, r.Dir, own.Member, own.Pack, []protocol.PathMove{{From: from, To: to}})
+				switch {
+				case err != nil:
+					e.log.Info("refactor: the pack's move proof failed, building", "pack", own.Pack, "err", err)
+				case pr.Verdict == protocol.MoveProven:
+					return proof{ok: true, untested: true, checked: pr.Said}, nil
+				case pr.Verdict == protocol.MoveRefuted:
+					return proof{fail: failure{why: "after the move " + pr.Why}}, nil
+				default:
+					e.log.Info("refactor: the pack cannot prove the move, building", "pack", own.Pack, "why", pr.Why)
+				}
 			}
 			run, err := e.build(ctx, r, []string{own.Member})
 			if err != nil {

@@ -178,6 +178,14 @@ type moveGraphs struct {
 	rules map[string]*protocol.RefactorRules // by extension
 	edits []protocol.SpanEdit
 	asked []protocol.PathMove
+	proof *protocol.MoveProof // nil: the pack cannot tell
+}
+
+func (g *moveGraphs) MoveProof(context.Context, string, string, string, []protocol.PathMove) (protocol.MoveProof, error) {
+	if g.proof == nil {
+		return protocol.MoveProof{Verdict: protocol.MoveUnknown, Why: "kept nothing"}, nil
+	}
+	return *g.proof, nil
 }
 
 func (g *moveGraphs) Settled(context.Context, string) (graphsvc.View, error) {
@@ -228,42 +236,54 @@ func TestRenameFile(t *testing.T) {
 		{Path: "src/a.ts", Line: 1, Col: 20, EndLine: 1, EndCol: 36, Old: "./util/DateUtils", New: "./util/date/DateUtils"},
 		{Path: "src/util/DateUtils.ts", Line: 1, Col: 22, EndLine: 1, EndCol: 27, Old: "./pad", New: "../pad"},
 	}
+	proven := &protocol.MoveProof{Verdict: protocol.MoveProven, Said: "every import re-resolved as before"}
+	refuted := &protocol.MoveProof{Verdict: protocol.MoveRefuted, Why: "an import in src/e.ts resolves to src/lib.ts"}
 	for _, c := range []struct {
 		name, address, to string
+		proof             *protocol.MoveProof
 		builds            []testRun
 		want, not         []string
 		after             map[string]string // path: content, "" for gone
 		refusing          bool
 	}{
-		{"a module with its importers", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", []testRun{{status: "succeeded"}},
+		{"a module with its importers", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "succeeded"}},
 			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "  src/a.ts:1", "  src/util/date/DateUtils.ts:1",
 				"Mentions of the old path, not edited (1):", "  c1 text README.md:1  Dates live in src/util/DateUtils.ts.", "Checked by JumpKick: build #7 of the workspace root passed", "Not done: the mentions"},
 			nil, map[string]string{"src/util/DateUtils.ts": "", "src/util/date/DateUtils.ts": "import { pad } from '../pad';\nexport const d = pad;\n",
 				"src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},
-		{"the build fails: restored", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", []testRun{{status: "failed"}, {status: "succeeded"}},
+		{"the build fails: restored", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "failed"}, {status: "succeeded"}},
 			[]string{"Nothing was kept: after the move the build failed, so every file was restored.", "E keys.ts:5:12"}, nil,
 			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"], "src/util/date/DateUtils.ts": "", "src/a.ts": tree["src/a.ts"]}, true},
-		{"the build fails without the move too", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", []testRun{{status: "failed"}, {status: "failed"}},
+		{"the build fails without the move too", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "failed"}, {status: "failed"}},
 			[]string{"Nothing was moved: the workspace root does not build without the move either, so every file was restored; fix this first:"}, nil,
 			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"]}, true},
-		{"within its directory", "file:pkg/a.go", "b.go", []testRun{{status: "succeeded"}},
+		{"within its directory", "file:pkg/a.go", "b.go", nil, []testRun{{status: "succeeded"}},
 			[]string{"Moved pkg/a.go to pkg/b.go: no file names it.", "Checked by JumpKick: build #7 of the workspace root passed"}, []string{"Not done"},
 			map[string]string{"pkg/a.go": "", "pkg/b.go": "package pkg\n"}, false},
-		{"out of its directory", "file:pkg/a.go", "other/a.go", nil,
+		{"out of its directory", "file:pkg/a.go", "other/a.go", nil, nil,
 			[]string{"Nothing was moved: a file belongs to its directory's package"}, nil, map[string]string{"pkg/a.go": "package pkg\n"}, true},
-		{"a file no pack builds", "file:README.md", "docs/README.md", nil,
+		{"proven by the pack: no build, no tests", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", proven, nil,
+			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "Checked by JumpKick: every import re-resolved as before ("},
+			[]string{"build #", "Tests"}, map[string]string{"src/util/DateUtils.ts": "", "src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},
+		{"refuted by the pack: restored, no build", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", refuted, nil,
+			[]string{"Nothing was kept: after the move an import in src/e.ts resolves to src/lib.ts, so every file was restored."}, []string{"build #"},
+			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"], "src/util/date/DateUtils.ts": "", "src/a.ts": tree["src/a.ts"]}, true},
+		{"a file no pack builds", "file:README.md", "docs/README.md", nil, nil,
 			[]string{"Moved README.md to docs/README.md: no file names it.", "Checked by JumpKick: no build: no pack builds README.md"}, nil,
 			map[string]string{"README.md": "", "docs/README.md": tree["README.md"]}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeFiles(t, root, tree)
-			g := &moveGraphs{root: root, rules: map[string]*protocol.RefactorRules{".ts": ts, ".go": gol}, edits: edits}
+			g := &moveGraphs{root: root, rules: map[string]*protocol.RefactorRules{".ts": ts, ".go": gol}, edits: edits, proof: c.proof}
 			jobs := &scriptedJobs{script: c.builds}
 			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
-			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to})
+			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to, Check: true})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if c.proof != nil && len(jobs.runs) > 0 {
+				t.Errorf("the pack's proof ran %d jobs", len(jobs.runs))
 			}
 			if res.IsError != c.refusing {
 				t.Fatalf("IsError %v:\n%s", res.IsError, res.Text)

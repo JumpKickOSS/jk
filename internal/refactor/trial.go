@@ -31,6 +31,9 @@ type proof struct {
 	ok      bool
 	checked string  // proven: what proved it, after "Checked by JumpKick: "
 	fail    failure // not proven
+	// untested: the proof is whole without the edited members' tests (a move the pack proved
+	// exactly): none run.
+	untested bool
 }
 
 // failure is why an attempt did not prove: a clause (after "Nothing was kept: ") and the failed
@@ -212,7 +215,7 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 	e.keep(u)
 	w := written{u: u, edits: edits, taken: taken}
 	w.proof, err = t.prove(ctx, edits, taken)
-	if err == nil && w.proof.ok && t.r.Check {
+	if err == nil && w.proof.ok && t.r.Check && !w.proof.untested {
 		w.tests, err = e.testEdited(ctx, t, touchedPaths(edits, t.moves))
 	}
 	if err != nil {
@@ -239,7 +242,7 @@ func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped st
 	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped}
 	ts := w.tests
 	switch {
-	case !t.r.Check:
+	case !t.r.Check || w.proof.untested:
 	case ts.note != "":
 		out.tests = ts.note
 	case ts.passed && ts.run.Tests != nil && ts.run.Tests.Total > 0:
