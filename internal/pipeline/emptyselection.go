@@ -116,7 +116,21 @@ func unknownSuites(unknown, known []string) string {
 	default:
 		msg += "; no member here has a named suite"
 	}
-	return msg + containerHint(unknown) + "; nothing was run"
+	return msg + suiteHints(unknown) + "; nothing was run"
+}
+
+// guardSuite is the suite name of the guard's own tests ([test] guard-suites), which run under
+// jk guard, never under jk test.
+const guardSuite = "guard"
+
+// suiteHints is what a refusal of suites adds for those that are not suites a test run takes: the
+// selection that runs a test container, and the verb that runs the guard's tests.
+func suiteHints(suites []string) string {
+	h := containerHint(suites)
+	if slices.Contains(suites, guardSuite) {
+		h += "; the guard's tests run under jk guard, not jk test: build(kind=guard) (CLI: jk guard)"
+	}
+	return h
 }
 
 // containerHint is, when some of the suites asked for read as test containers or cases (a class,

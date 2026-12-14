@@ -29,6 +29,8 @@ func TestUnappliedSelection(t *testing.T) {
 		// A suite that reads as a test container: the refusal says the selection that runs it.
 		{&protocol.TestSelection{Suites: []string{"TestParse"}}, []string{"pack go does not apply the test selection's suites",
 			`TestParse reads as a test container, which tests selects: build(tests=["TestParse"]) (CLI: -S TestParse)`}},
+		{&protocol.TestSelection{Suites: []string{"guard"}}, []string{"pack go does not apply the test selection's suites",
+			"the guard's tests run under jk guard, not jk test: build(kind=guard) (CLI: jk guard)"}},
 	}
 	for _, c := range cases {
 		got := unappliedSelection(plan, c.sel)

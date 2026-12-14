@@ -72,8 +72,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **An unknown test suite is refused by jkd in every pack's words**: a pack answers the suites no
   member has (`PlanResult.unknownSuites`, with `suites`), and the refusal lists the suites there
   are; a name that reads as a test container or case (`-s StringUtilsContainsTest`) gives the
-  selection that runs it (`build(tests=[…])`, CLI `-S`). A suite unknown beside a known one is
-  now refused too.
+  selection that runs it (`build(tests=[…])`, CLI `-S`), and `-s guard` points to `jk guard`. A
+  suite unknown beside a known one is now refused too.
 - **A question after an edit waits for the compile that verifies it**: as long as the member's
   last such compile took and a quarter more, between 3 s and 8 s, and 8 s when none is known yet
   (was 2 s); past that the answer leads with it (before its first line, and as `lead` on

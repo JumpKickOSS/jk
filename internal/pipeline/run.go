@@ -614,7 +614,7 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
 	}
 	msg := strings.Join(lines, "; ") + ": nothing was run, since every test would run instead of the ones asked for"
 	if suites {
-		msg += containerHint(sel.Suites)
+		msg += suiteHints(sel.Suites)
 	}
 	return msg
 }
