@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -1001,7 +1002,7 @@ func (g *goWalker) typeDecl(n *ast.GenDecl, local bool) {
 		switch t := spec.Type.(type) {
 		case *ast.StructType:
 			if sub == "struct" {
-				g.structFields(owner, t)
+				g.structFields(owner, spec.Name.Name, t)
 			} else {
 				g.typeExpr(t)
 			}
@@ -1050,7 +1051,7 @@ func isBareGeneric(t ast.Expr) bool {
 
 func isIdent(e ast.Expr) bool { _, ok := e.(*ast.Ident); return ok }
 
-func (g *goWalker) structFields(owner graph.Symbol, st *ast.StructType) {
+func (g *goWalker) structFields(owner graph.Symbol, typeName string, st *ast.StructType) {
 	if st.Fields == nil {
 		return
 	}
@@ -1089,11 +1090,50 @@ func (g *goWalker) structFields(owner graph.Symbol, st *ast.StructType) {
 			if first == "" {
 				first = s
 			}
+			if len(fd.Names) == 1 {
+				g.fieldTag(s, typeName, fd.Tag)
+			}
 		}
 		g.from = first
 		g.typeExpr(ft)
 	}
 	g.from = os
+}
+
+// fieldTag records what a field's tag names outside the code: its JSON property (json:"name") as
+// the definition of the anchor json:<Type>.<name>, the name another language's type gives the same
+// property on the wire; and the environment variable it is read from (env:"NAME", as the env and
+// kong packages read it) as a declared use of that variable.
+func (g *goWalker) fieldTag(field, typeName string, tag *ast.BasicLit) {
+	if tag == nil || tag.Kind != token.STRING {
+		return
+	}
+	raw, err := strconv.Unquote(tag.Value)
+	if err != nil {
+		return
+	}
+	for _, key := range []string{"json", "env"} {
+		v, ok := reflect.StructTag(raw).Lookup(key)
+		if !ok {
+			continue
+		}
+		name, _, _ := strings.Cut(v, ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		// The name's place in the tag: after key:" in the literal (a raw string has no escapes).
+		at := strings.Index(tag.Value, key+`:"`+name)
+		if at < 0 {
+			continue
+		}
+		start := tag.Pos() + token.Pos(at+len(key)+2)
+		sp := g.span(start, start+token.Pos(len(name)))
+		if key == "json" {
+			g.b.Anchor(field, graph.AnchorJSON, typeName+"."+name, graph.RelDefines, graph.Declared, sp)
+		} else {
+			g.b.Anchor(field, graph.AnchorEnv, name, graph.RelUses, graph.Declared, sp)
+		}
+	}
 }
 
 func (g *goWalker) interfaceElems(owner graph.Symbol, it *ast.InterfaceType) {
@@ -1510,7 +1550,8 @@ var envCalls = map[string]bool{"Getenv": false, "LookupEnv": false, "Setenv": tr
 
 // envCall records os.Getenv("NAME") and its kin as a declared use (or, for Setenv, a definition)
 // of the environment anchor NAME: the variable a manifest, a compose file or a workflow sets. In a
-// file that imports testing, x.Setenv("NAME", v) (testing's T, B and F) sets it too.
+// file that imports testing, x.Setenv("NAME", v) (testing's T, B and F) sets it too. A flag of
+// urfave/cli that takes its value from variables, cli.EnvVars("NAME", "OLD_NAME"), uses each.
 func (g *goWalker) envCall(e *ast.CallExpr) {
 	sel, ok := e.Fun.(*ast.SelectorExpr)
 	if !ok || len(e.Args) == 0 {
@@ -1520,6 +1561,12 @@ func (g *goWalker) envCall(e *ast.CallExpr) {
 	if !ok {
 		return
 	}
+	if sel.Sel.Name == "EnvVars" && strings.HasPrefix(g.imports[x.Name], "github.com/urfave/cli") {
+		for _, a := range e.Args {
+			g.envLit(a, false)
+		}
+		return
+	}
 	sets, ok := envCalls[sel.Sel.Name]
 	if !ok {
 		return
@@ -1527,7 +1574,13 @@ func (g *goWalker) envCall(e *ast.CallExpr) {
 	if g.imports[x.Name] != "os" && (sel.Sel.Name != "Setenv" || len(e.Args) != 2 || !g.importsPath("testing") || g.lookup(x.Name) == nil) {
 		return
 	}
-	lit, isLit := e.Args[0].(*ast.BasicLit)
+	g.envLit(e.Args[0], sets)
+}
+
+// envLit records the string literal a as a declared use (or, sets, a definition) of the
+// environment anchor it names; anything but a string literal names none.
+func (g *goWalker) envLit(a ast.Expr, sets bool) {
+	lit, isLit := a.(*ast.BasicLit)
 	if !isLit || lit.Kind != token.STRING {
 		return
 	}

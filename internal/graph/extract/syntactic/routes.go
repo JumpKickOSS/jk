@@ -46,6 +46,13 @@ func mountPrefix(p string) string {
 	return strings.TrimPrefix(serverRoute("M", "", "/"+strings.TrimPrefix(p, "/")), "M ")
 }
 
+// computedPort reports whether a URL's host with a computed part is a literal host and a computed
+// port ("localhost:" and a hole): the path after it is still the literal one.
+func computedPort(host string) bool {
+	h, port, ok := strings.Cut(host, ":")
+	return ok && h != "" && !strings.Contains(h, hole) && strings.Trim(port, "0123456789"+hole) == ""
+}
+
 // hole stands for a part of a URL the code computes, in the text clientPath reads.
 const hole = "\x00"
 
@@ -66,7 +73,7 @@ func clientPath(url string) string {
 	for _, scheme := range []string{"https://", "http://", "//"} {
 		if rest, ok := strings.CutPrefix(u, scheme); ok {
 			i := strings.IndexByte(rest, '/')
-			if i < 0 || strings.Contains(rest[:i], hole) && !strings.HasPrefix(rest, hole) {
+			if i < 0 || strings.Contains(rest[:i], hole) && !strings.HasPrefix(rest, hole) && !computedPort(rest[:i]) {
 				return ""
 			}
 			u = rest[i:]

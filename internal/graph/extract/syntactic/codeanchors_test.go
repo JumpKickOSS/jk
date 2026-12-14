@@ -163,6 +163,9 @@ func TestTSRouteRequests(t *testing.T) {
 			[]string{"requests * /api/carts 3:7", "requests DELETE /api/orders/{} 2:7", "requests GET /api/items/{} 4:7", "requests GET /api/orders 1:7"}},
 		{"fetch with a host and a const", "web/c.ts", "const ORDERS = '/api/orders';\nfetch('https://shop.example.com/api/users/1');\nfetch(`${ORDERS}/${id}`);\nfetch(ORDERS + '/new', { method: 'post' });\n",
 			[]string{"requests GET /api/orders/{} 3:7", "requests GET /api/users/1 2:7", "requests POST /api/orders/new 4:7"}},
+		// A base held in a const that is a scheme and host (a loopback with a computed port).
+		{"fetch to a base const of a host", "web/auth.ts", "async function send(port: string) {\n  const address = `http://localhost:${port}`;\n  await fetch(`${address}/token`, { method: 'POST' });\n}\n",
+			[]string{"requests POST /token 3:15"}},
 		{"computed or relative", "web/c.ts", "fetch(url);\nfetch(`${a}${b}`);\nfetch('orders');\nfetch(`/${x}`);\n", nil},
 		{"shadowed fetch", "web/c.ts", "function f(fetch) { fetch('/api/x'); }\n", nil},
 		{"axios", "web/c.ts", "import axios from 'axios';\naxios.get('/api/orders');\naxios.post(`/api/orders/${id}/pay`, body);\naxios({ method: 'put', url: '/api/carts/1' });\naxios('/api/ping');\n",
