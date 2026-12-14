@@ -234,6 +234,11 @@
         },
         "rootTables": {
           "type": "object"
+        },
+        "moves": {
+          "type": "array",
+          "items": {"$ref": "pack-graph.schema.json#/$defs/PathMove"},
+          "minItems": 1
         }
       },
       "required": [

@@ -836,7 +836,8 @@
           "type": "boolean",
           "description": "jkd changes the parameters of the language's functions and methods (the signature refactoring): its syntactic tier reads their parameter and argument lists."
         },
-        "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."}
+        "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."},
+        "fileMoves": {"$ref": "#/$defs/RefactorFileMoves", "description": "What moving one of the language's source files means (a rename of a file: address); absent, jkd moves none of its files."}
       },
       "additionalProperties": false
     },
@@ -852,6 +853,27 @@
         "staticImport": {"type": "string", "description": "The line importing a type's member: {name} is the type's qualified name, the separator and the member's name."},
         "package": {"type": "string", "description": "How the line naming a file's namespace starts: imports go after it when a file has none."},
         "implicit": {"type": "array", "items": {"type": "string"}, "description": "The namespaces every file sees without an import."}
+      },
+      "additionalProperties": false
+    },
+    "RefactorFileMoves": {
+      "description": "What moving a language's source file means.",
+      "type": "object",
+      "properties": {
+        "edits": {"type": "boolean", "description": "The pack's exact tier answers the edits a move needs (graph/extract with moves): the specifiers naming the file in its importers, and the moved file's own."},
+        "directories": {"type": "boolean", "description": "A directory moves too, with everything under it (with edits)."},
+        "inDirectory": {"type": "string", "description": "A file belongs to its directory (its package) and moves only within it: a move elsewhere is refused with this line, which says what to do instead."},
+        "names": {"type": "array", "items": {"$ref": "#/$defs/RefactorFileName"}, "description": "The parts of a file's base name that give it meaning: a move whose new name matches one other than the old name does is refused."}
+      },
+      "additionalProperties": false
+    },
+    "RefactorFileName": {
+      "description": "A part of a file's base name with a meaning: pattern (RE2) finds it, what says what it means.",
+      "type": "object",
+      "required": ["pattern", "what"],
+      "properties": {
+        "pattern": {"type": "string", "minLength": 1},
+        "what": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     },

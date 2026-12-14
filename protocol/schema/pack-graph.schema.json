@@ -65,6 +65,12 @@
         "rootTables": {
           "type": "object",
           "description": "The same tables of the workspace root's jk.toml, when the member is not the root, as member/read's."
+        },
+        "moves": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/PathMove"},
+          "minItems": 1,
+          "description": "Asks no facts: the pack answers the edits moving each from to its to needs in the member's files (the result's edits), from the compiler state its exact tier reads; files are then the paths moved. Sent only to a pack whose rules declare fileMoves.edits."
         }
       },
       "required": [
@@ -101,7 +107,37 @@
             "pattern": "^[0-9a-f]{64}$"
           },
           "description": "Digests of the call's held: fragments of this answer that are, byte for byte, ones jkd holds, not sent again."
+        },
+        "edits": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/SpanEdit"},
+          "description": "The answer to a call with moves: every edit the moves need."
         }
+      },
+      "additionalProperties": false
+    },
+    "PathMove": {
+      "description": "A file or directory moved: workspace-relative, slash-separated paths.",
+      "type": "object",
+      "required": ["from", "to"],
+      "properties": {
+        "from": {"type": "string", "minLength": 1},
+        "to": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "SpanEdit": {
+      "description": "Replaces old, from line:col up to endLine:endCol (1-based; columns count bytes) of the file at path (workspace-relative, slash-separated, before any move), with new.",
+      "type": "object",
+      "required": ["path", "line", "col", "endLine", "endCol", "old", "new"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "line": {"type": "integer", "minimum": 1},
+        "col": {"type": "integer", "minimum": 1},
+        "endLine": {"type": "integer", "minimum": 1},
+        "endCol": {"type": "integer", "minimum": 1},
+        "old": {"type": "string"},
+        "new": {"type": "string"}
       },
       "additionalProperties": false
     }

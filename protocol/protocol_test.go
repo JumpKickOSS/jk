@@ -412,7 +412,7 @@ func init() {
 	}
 	register(sPack, (*DescribeParams)(nil), "DescribeParams", (*Descriptor)(nil), "Descriptor", (*VerbAlias)(nil), "VerbAlias", (*PackCache)(nil), "PackCache",
 		(*ManifestUse)(nil), "ManifestUse", (*NativeFile)(nil), "NativeFile", (*ToolchainKindDecl)(nil), "ToolchainKindDecl",
-		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
+		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*RefactorFileMoves)(nil), "RefactorFileMoves", (*RefactorFileName)(nil), "RefactorFileName", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
 		(*PackShutdownParams)(nil), "ShutdownParams", (*PackShutdownResult)(nil), "ShutdownResult",
 		(*ToolchainLevel)(nil), "ToolchainLevel", (*ToolchainVendors)(nil), "ToolchainVendors",
 		(*ToolchainDiscovery)(nil), "ToolchainDiscovery", (*PathProbe)(nil), "PathProbe",
@@ -464,7 +464,7 @@ func init() {
 	register(sIde, (*IdeModelParams)(nil), "IdeModelParams", (*IdeModelResult)(nil), "IdeModelResult", (*IdeModel)(nil), "IdeModel",
 		(*SyncParams)(nil), "SyncParams", (*SyncResult)(nil), "SyncResult", (*SyncCounts)(nil), "SyncCounts")
 	register(sExport, (*ExportParams)(nil), "ExportParams", (*ExportResult)(nil), "ExportResult")
-	register(sGraph, (*ExtractParams)(nil), "ExtractParams", (*ExtractResult)(nil), "ExtractResult")
+	register(sGraph, (*ExtractParams)(nil), "ExtractParams", (*ExtractResult)(nil), "ExtractResult", (*PathMove)(nil), "PathMove", (*SpanEdit)(nil), "SpanEdit")
 	register(sAgents, (*AgentsSetupParams)(nil), "AgentsSetupParams", (*AgentsSetupResult)(nil), "AgentsSetupResult",
 		(*AgentsFileChange)(nil), "AgentsFileChange", (*AgentsSkillParams)(nil), "AgentsSkillParams", (*AgentsSkillResult)(nil), "AgentsSkillResult")
 	register(sWorker, (*WorkerLaunch)(nil), "WorkerLaunch", (*MemorySpec)(nil), "MemorySpec",

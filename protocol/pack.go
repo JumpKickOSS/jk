@@ -503,6 +503,31 @@ type RefactorRules struct {
 	// Moves says how the language spells what moving a member between types edits (the move
 	// refactoring); absent, jkd moves none of its members.
 	Moves *RefactorMoves `json:"moves,omitempty"`
+	// FileMoves says what moving one of the language's source files means (a rename of a file:
+	// address); absent, jkd moves none of its files.
+	FileMoves *RefactorFileMoves `json:"fileMoves,omitempty"`
+}
+
+// RefactorFileMoves is what moving a language's source file means.
+type RefactorFileMoves struct {
+	// Edits: the pack's exact tier answers the edits a move needs (ExtractParams.Moves): the
+	// specifiers that name the file in the files importing it, and the moved file's own.
+	Edits bool `json:"edits,omitempty"`
+	// Directories: a directory moves too, with everything under it (with Edits).
+	Directories bool `json:"directories,omitempty"`
+	// InDirectory, when set, says a file belongs to its directory (its package) and moves only
+	// within it: a move elsewhere is refused with this line, which says what to do instead.
+	InDirectory string `json:"inDirectory,omitempty"`
+	// Names are the parts of a file's base name that give it meaning (a build constraint, a test
+	// file): a move whose new name matches one of them other than the old name does is refused.
+	Names []RefactorFileName `json:"names,omitempty"`
+}
+
+// RefactorFileName is a part of a file's base name with a meaning: Pattern (RE2) finds it, What
+// says what it means ("a test file").
+type RefactorFileName struct {
+	Pattern string `json:"pattern"`
+	What    string `json:"what"`
 }
 
 // RefactorMoves is a language's spelling of qualified uses and imports, for moving members.
@@ -1450,6 +1475,29 @@ type ExtractParams struct {
 	// tags, flags), whether or not a plan read the member first.
 	Tables     json.RawMessage `json:"tables,omitempty"`
 	RootTables json.RawMessage `json:"rootTables,omitempty"`
+	// Moves, when set, asks no facts: the pack answers the edits moving each From to its To needs
+	// in the member's files (ExtractResult.Edits), from the compiler state its exact tier reads;
+	// Files are then the paths moved. A pack whose rules say nothing of file moves
+	// (RefactorRules.FileMoves) is not asked.
+	Moves []PathMove `json:"moves,omitempty"`
+}
+
+// PathMove is a file or directory moved: workspace-relative, slash-separated paths.
+type PathMove struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// SpanEdit replaces Old, from Line:Col up to EndLine:EndCol (1-based; columns count bytes) of
+// the file at Path (workspace-relative, slash-separated, as it is before any move), with New.
+type SpanEdit struct {
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Col     int    `json:"col"`
+	EndLine int    `json:"endLine"`
+	EndCol  int    `json:"endCol"`
+	Old     string `json:"old"`
+	New     string `json:"new"`
 }
 
 // ExtractResult carries graph fact fragments. Each fragment is one extractor's facts for one file
@@ -1464,4 +1512,6 @@ type ExtractResult struct {
 	// Same are digests of the call's Held: fragments of this answer that are, byte for byte, ones
 	// jkd holds, not sent again.
 	Same []string `json:"same,omitempty"`
+	// Edits answer a call with Moves: every edit the moves need, none for a file that needs none.
+	Edits []SpanEdit `json:"edits,omitempty"`
 }
