@@ -30,7 +30,7 @@ const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { createRequire } = require('node:module');
 
-const { facts, fileKey } = require('./facts.cjs');
+const { facts, fileKey, throwSite } = require('./facts.cjs');
 const native = require('./native.cjs');
 const vue = require('./vue.cjs');
 
@@ -795,16 +795,20 @@ async function answerExtract(id, p) {
 const PASS_FAILED = -32603;
 
 // passFailure is what a pass that threw says, in one line: the error and the function it was in,
-// TypeScript's own when the compiler threw (an import chain of about 12,000 modules overflows
-// TypeScript 6's stack, in tsc too), with what shows it outside jk.
+// the compiler's failure on the project when its stack was thrown inside the project's TypeScript
+// package (throwSite: an import chain of about 12,000 modules overflows TypeScript 6's stack, in
+// tsc too), with what shows it outside jk; else the host's own failure.
 function passFailure(err, p) {
   const what = err && err.name && err.message ? `${err.name}: ${err.message}` : String(err);
-  const frames = String((err && err.stack) || '').split('\n').filter((l) => /^\s+at /.test(l));
-  const top = frames[0] || '';
-  const fn = /^\s+at (?:async )?([\w$.<>]+) /.exec(top);
-  const where = fn ? ` in ${fn[1]}` : '';
-  const c = compilerFor(p.cwd || process.cwd());
-  if (c && /[\\/]typescript[\\/]lib[\\/]/.test(top)) {
+  let c = null;
+  try {
+    c = compilerFor(p.cwd || process.cwd());
+  } catch {
+    // no compiler to blame
+  }
+  const site = throwSite(err && err.stack, c ? c.root : '', __dirname);
+  const where = site.fn ? ` in ${site.fn}` : '';
+  if (c && site.compiler) {
     return `TypeScript ${c.version}'s compiler failed on ${p.member === '.' ? 'this project' : p.member} (${what}${where}); \`tsc --noEmit\` there shows whether it fails on its own`;
   }
   return `the TypeScript host's exact pass failed (${what}${where})`;

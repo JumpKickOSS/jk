@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -826,6 +827,7 @@ func testTSHostFactsReuse(t *testing.T, dir, _ string) {
 // 12,000 modules, as tsc does on the same project) answers an error of one line saying what threw
 // and where, so jkd counts the pass failed and says why, rather than an answer with no facts and
 // a stack trace as a diagnostic, which read as a pass that landed (JK-1X0FS). The host lives on.
+// The function named differs by platform (TestTSHostThrowSite holds the recorded stacks).
 func TestTSHostFactsCompilerThatThrows(t *testing.T) {
 	const n = 13000
 	dir := seededProject(t, "ts6", n, false)
@@ -846,5 +848,88 @@ func TestTSHostFactsCompilerThatThrows(t *testing.T) {
 	}
 	if !strings.Contains(h.stderr.String(), "extract .: failed after") {
 		t.Errorf("the host logged no failure:\n%s", h.stderr.String())
+	}
+}
+
+// Where a pass threw decides whose failure it is, by the frames' files, on every platform: inside
+// the project's TypeScript package the compiler's, in the host's own files the host's. Recorded
+// stacks: a stack overflow surfaces in TypeScript's parser on Linux and in String.replace under
+// its path functions on Windows (gate integ6), with native and Node frames passed over.
+func TestTSHostThrowSite(t *testing.T) {
+	node := needNodeOnPath(t)
+	script, err := writeTSHost(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		winTS   = `C:\Users\bryan\AppData\Local\Temp\jkrw-5f7ad\28\TEMPOR~1\TestTSHostFactsCompilerThatThrows4073198102\001\proj\node_modules\typescript`
+		winHost = `C:\Users\bryan\.jk\cache\packs\node\tshost\0123456789abcdef`
+		linTS   = "/var/tmp/orch/p/pchain/node_modules/typescript"
+		linHost = "/home/u/.jk/cache/packs/node/tshost/0123456789abcdef"
+	)
+	cases := []struct {
+		name, stack, ts, host string
+		compiler              bool
+		fn                    string
+	}{
+		{"windows: String.replace under TypeScript's path functions", `RangeError: Maximum call stack size exceeded
+    at String.replace (<anonymous>)
+    at Object.toFileNameLowerCase [as getCanonicalFileName] (` + winTS + `\lib\typescript.js:3375:46)
+    at getCanonicalFileName (` + winTS + `\lib\typescript.js:129467:17)
+    at toPath (` + winTS + `\lib\typescript.js:9002:10)
+    at resolveModuleName (` + winTS + `\lib\typescript.js:45049:47)`, winTS, winHost, true, "Object.toFileNameLowerCase"},
+		{"windows: the parser", `RangeError: Maximum call stack size exceeded
+    at parseMemberExpressionRest (` + winTS + `\lib\typescript.js:36992:37)`, winTS, winHost, true, "parseMemberExpressionRest"},
+		{"windows: the root spelled in another case and with slashes", `RangeError: Maximum call stack size exceeded
+    at String.replace (<anonymous>)
+    at toPath (` + winTS + `\lib\typescript.js:9002:10)`, strings.ReplaceAll(strings.ToLower(winTS), `\`, "/"), winHost, true, "toPath"},
+		{"linux: the parser", `RangeError: Maximum call stack size exceeded
+    at createIdentifier (` + linTS + `/lib/typescript.js:34107:28)
+    at parseIdentifier (` + linTS + `/lib/typescript.js:34146:12)`, linTS, linHost, true, "createIdentifier"},
+		{"linux: TypeScript's statSync", `RangeError: Maximum call stack size exceeded
+    at statSync (` + linTS + `/lib/typescript.js:8412:22)`, linTS, linHost, true, "statSync"},
+		{"linux: Node's own frames first", `RangeError: Maximum call stack size exceeded
+    at Object.statSync (node:fs:1658:25)
+    at fileSystemEntryExists (` + linTS + `/lib/typescript.js:8615:20)`, linTS, linHost, true, "fileSystemEntryExists"},
+		{"the host's own code", `TypeError: Cannot read properties of undefined (reading 'kind')
+    at walk (` + linHost + `/facts.cjs:410:12)
+    at facts (` + linHost + `/facts.cjs:120:5)
+    at extract (` + linHost + `/host.cjs:805:15)`, linTS, linHost, false, "walk"},
+		{"the host's own code calling TypeScript", `TypeError: x is not a function
+    at Array.map (<anonymous>)
+    at facts (` + winHost + `\facts.cjs:120:5)
+    at getTypeAtLocation (` + winTS + `\lib\typescript.js:1:1)`, winTS, winHost, false, "facts"},
+		{"no frame with a file", "RangeError: Maximum call stack size exceeded\n    at String.replace (<anonymous>)", linTS, linHost, false, "String.replace"},
+		{"no compiler", "Error: boom\n    at walk (" + linHost + "/facts.cjs:1:1)", "", linHost, false, "walk"},
+	}
+	type in struct{ Stack, TS, Host string }
+	var ins []in
+	for _, c := range cases {
+		ins = append(ins, in{c.stack, c.ts, c.host})
+	}
+	b, err := json.Marshal(ins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := filepath.Join(filepath.Dir(script), "facts.cjs")
+	cmd := exec.Command(node, "-e", `const { throwSite } = require(process.argv[1]);
+let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () =>
+  console.log(JSON.stringify(JSON.parse(s).map((c) => throwSite(c.Stack, c.TS, c.Host)))));`, facts)
+	cmd.Stdin = strings.NewReader(string(b))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []struct {
+		Compiler bool
+		Fn       string
+	}
+	if err := json.Unmarshal(out, &got); err != nil || len(got) != len(cases) {
+		t.Fatalf("%s: %v", out, err)
+	}
+	for i, c := range cases {
+		if got[i].Compiler != c.compiler || got[i].Fn != c.fn {
+			t.Errorf("%s: compiler %v in %q, want %v in %q", c.name, got[i].Compiler, got[i].Fn, c.compiler, c.fn)
+		}
 	}
 }

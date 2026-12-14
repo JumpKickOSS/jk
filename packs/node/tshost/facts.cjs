@@ -1337,4 +1337,31 @@ function exportedSymbols(ts, checker, sf) {
   return out;
 }
 
-module.exports = { facts, moduleName, symbolText, fileKey };
+// throwSite reads a thrown error's stack: whether it was thrown inside the TypeScript package at
+// tsRoot (the compiler's failure on the project) rather than in the host's own files under hostDir,
+// and the function it was in. The first frame whose file is in either decides; frames in neither
+// (a native function, `<anonymous>`, Node's own `node:` modules) are passed over, since where a
+// stack overflow surfaces differs by platform (String.replace under TypeScript's path functions on
+// Windows, TypeScript's parser on Linux). Paths compare with separators as "/" and case folded,
+// so a Windows path matches however it was spelled; a frame in some node_modules/typescript/ also
+// counts as the compiler's. fn is the deciding frame's function, else the first frame's.
+function throwSite(stack, tsRoot, hostDir) {
+  const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const under = (file, dir) => dir !== '' && (file === dir || file.startsWith(dir + '/'));
+  const ts = norm(tsRoot);
+  const host = norm(hostDir);
+  let first = '';
+  for (const line of String(stack || '').split('\n')) {
+    const m = /^\s+at (?:async )?(?:(.+?) \((.*)\)|(.*))$/.exec(line);
+    if (!m) continue;
+    const fn = (m[1] || '').replace(/ \[as [^\]]*\]$/, ''); // V8's "Object.f [as g]"
+    const loc = m[2] !== undefined ? m[2] : m[3];
+    first = first || fn;
+    const file = norm(loc.replace(/:\d+:\d+$/, '').replace(/^file:\/\/\/?/, ''));
+    if (under(file, ts) || file.includes('/node_modules/typescript/')) return { compiler: true, fn: fn || first };
+    if (under(file, host)) return { compiler: false, fn: fn || first };
+  }
+  return { compiler: false, fn: first };
+}
+
+module.exports = { facts, moduleName, symbolText, fileKey, throwSite };
