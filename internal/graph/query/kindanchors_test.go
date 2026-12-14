@@ -101,11 +101,71 @@ A use marked (inferred) was matched by text and nothing checked it.
 	}
 }
 
-// Under a small budget the listing is cut and says so.
-func TestAnchorsOfKindBudget(t *testing.T) {
-	text := AnchorsOfKind(build(t, routes(12, 4)...), "route", "*").Text(60)
-	if !strings.HasPrefix(text, "[!] TRUNCATED: showing") || !strings.Contains(text, "Narrow the glob.") {
-		t.Errorf("a cut listing must say so:\n%s", text)
+// Past its budget a listing is grouped, not cut: the anchors the sources define by their keys'
+// leading segments (a route's path), each group with its counts and the address that lists it
+// whole, a group of one by its id; the anchors only tests define by directory; and the budget
+// that shows every one. Every anchor is in some group's count.
+func TestAnchorsOfKindGrouped(t *testing.T) {
+	srv := frag("srv/api.x", graph.Syntactic, "code")
+	add := func(f *graph.Fragment, r string) {
+		f.Anchors = append(f.Anchors, graph.AnchorFact{Kind: graph.AnchorRoute, Name: r, Rel: graph.RelDefines, Grade: graph.Declared, Span: graph.LineSpan(len(f.Anchors) + 1)})
+	}
+	for i := range 30 {
+		add(srv, fmt.Sprintf("GET /api/repos/{repo}/r%02d", i))
+	}
+	for i := range 12 {
+		add(srv, fmt.Sprintf("POST /api/users/u%02d", i))
+	}
+	add(srv, "GET /healthz")
+	add(srv, "GET /api/forges")
+	add(srv, "POST /api/forges")
+	mock := frag("srv/fixtures/mock.x", graph.Syntactic, "code")
+	for i := range 5 {
+		add(mock, fmt.Sprintf("GET /v4/projects/%d", i))
+	}
+	g := build(t, srv, mock)
+	r := AnchorsOfKind(g, "route", "*")
+	if len(r.Anchors) != 50 {
+		t.Fatalf("%d anchors, want 50", len(r.Anchors))
+	}
+	text := r.Text(400)
+	for _, s := range []string{
+		"50 route anchors matching *: with their uses they take ~",
+		"so they are grouped by path; each group's question lists it whole:",
+		"  /api/repos/{}  30 routes, 0 uses (30 with none): usages(address=route:/api/repos/{}*)",
+		"  /api/users  12 routes, 0 uses (12 with none): usages(address=route:/api/users*)",
+		"  /api/forges  2 routes, 0 uses (2 with none): usages(address=route:/api/forges)",
+		"  route:GET /healthz  0 uses\n",
+		"Defined only in tests or files that are no code: 5 routes, by directory: srv/fixtures 5.",
+		"Every one of the 50 route anchors: raise the token budget to ",
+	} {
+		if !strings.Contains(text, s) {
+			t.Errorf("grouped listing lacks %q:\n%s", s, text)
+		}
+	}
+	if strings.Contains(text, "TRUNCATED") || strings.Contains(text, "r07") {
+		t.Errorf("a grouped listing names no anchor of a group and is not cut:\n%s", text)
+	}
+	// The address a group gives lists that group whole.
+	if got := AnchorsOfKind(g, "route", "/api/repos/{}*"); len(got.Anchors) != 30 {
+		t.Errorf("route:/api/repos/{}* lists %d routes, want 30", len(got.Anchors))
+	}
+	if got, ok := Listing(g, "route:/api/forges"); !ok || len(got.Anchors) != 2 {
+		t.Errorf("route:/api/forges lists %d routes, want 2", len(got.Anchors))
+	}
+	// Within its budget a listing is whole, the routes the sources define first.
+	if whole := r.Text(20000); strings.Contains(whole, "grouped") || strings.Index(whole, "/v4/projects") < strings.Index(whole, "/healthz") {
+		t.Errorf("a listing within its budget is whole, sources first:\n%s", whole)
+	}
+}
+
+// A route's glob that starts at its path matches every method of it.
+func TestRouteGlobByPath(t *testing.T) {
+	g := build(t, shop()...)
+	for glob, want := range map[string]int{"/api/orders*": 3, "/api/orders": 2, "/API/ORDERS/*": 1, "GET /api/*": 3, "/nothing*": 0} {
+		if got := AnchorsOfKind(g, "route", glob); len(got.Anchors) != want {
+			t.Errorf("route:%s lists %d routes, want %d", glob, len(got.Anchors), want)
+		}
 	}
 }
 
@@ -176,10 +236,10 @@ A use marked (inferred) was matched by text and nothing checked it.
   route:GET /api/orders/{}  1 definition, 1 use  srv/api.x:3
     web/src/orders.x:5 (inferred)
   route:GET /api/unused  1 definition, 0 uses  srv/api.x:4
-    no use found in the 4 files the graph read (3 code)
   route:POST /api/orders  1 definition, 2 uses  srv/api.x:2
     web/src/orders.x:4 (inferred)
-    web/test/orders.test.x:4 (inferred)`},
+    web/test/orders.test.x:4 (inferred)
+0 uses: no use found in the 4 files the graph read (3 code).`},
 		// A path alone is a request of any method; a concrete segment fits a variable.
 		{"route:/api/orders", true, `No route is named /api/orders; a request of it reaches 2 routes, each with where it is used:
 A use marked (inferred) was matched by text and nothing checked it.

@@ -3,6 +3,7 @@ package query
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,11 @@ type KindAnchor struct {
 	Defs, Uses int
 	FirstDef   string  // "file:line" of its first definition; "" when no file defines it
 	Sites      []Usage // its uses by holder and file: grounded first, then by file and line
+	// Where ranks its best definition's file as [siteRank] does: 0 a source (or no definition),
+	// 1 a test, 2 a file that is no code. A listing shows the anchors the sources define first.
+	Where int
+	// defDir is the directory of its first definition.
+	defDir string
 }
 
 // KindAnchorsResult is the anchors of a kind whose key or name match a glob, or the routes a
@@ -120,7 +126,7 @@ type searched struct{ files, code int }
 
 // add lists anchor n with its definitions and uses.
 func (r *KindAnchorsResult) add(g *graph.Graph, n graph.Node) {
-	a := KindAnchor{Anchor: n}
+	a := KindAnchor{Anchor: n, Where: -1}
 	at := map[[2]string]int{}
 	for _, e := range g.Incoming(n.ID) {
 		if e.Rel == graph.RelContains {
@@ -132,6 +138,10 @@ func (r *KindAnchorsResult) add(g *graph.Graph, n graph.Node) {
 		case graph.RelDefines:
 			if a.Defs == 0 && e.File != "" {
 				a.FirstDef = e.File + ":" + strconv.Itoa(e.Span.Line())
+				a.defDir = path.Dir(e.File)
+			}
+			if w := siteRank(g, e.File); a.Where < 0 || w < a.Where {
+				a.Where = w
 			}
 			a.Defs++
 			continue
@@ -153,6 +163,7 @@ func (r *KindAnchorsResult) add(g *graph.Graph, n graph.Node) {
 		}
 		u.Grade = weaker(u.Grade, e.Grade)
 	}
+	a.Where = max(a.Where, 0)
 	for i := range a.Sites {
 		slices.Sort(a.Sites[i].Lines)
 	}
@@ -167,9 +178,12 @@ func (r *KindAnchorsResult) add(g *graph.Graph, n graph.Node) {
 	r.Anchors = append(r.Anchors, a)
 }
 
-// finish sorts the anchors and, when one has no use, counts what the graph read.
+// finish sorts the anchors (those a source defines first, so a cut keeps them; then by id) and,
+// when one has no use, counts what the graph read.
 func (r *KindAnchorsResult) finish(g *graph.Graph) {
-	slices.SortFunc(r.Anchors, func(x, y KindAnchor) int { return strings.Compare(x.Anchor.ID, y.Anchor.ID) })
+	slices.SortFunc(r.Anchors, func(x, y KindAnchor) int {
+		return cmp.Or(cmp.Compare(x.Where, y.Where), strings.Compare(x.Anchor.ID, y.Anchor.ID))
+	})
 	if slices.ContainsFunc(r.Anchors, func(a KindAnchor) bool { return a.Uses == 0 }) {
 		r.Read = searchedFiles(g)
 	}
@@ -215,7 +229,16 @@ func (s searched) noUseLine() string {
 // matches.
 func kindMatch(n graph.Node, kind, lg string) bool {
 	key := strings.TrimPrefix(n.ID, kind+":")
-	return globMatch(lg, strings.ToLower(key)) || globMatch(lg, strings.ToLower(n.Name))
+	if globMatch(lg, strings.ToLower(key)) || globMatch(lg, strings.ToLower(n.Name)) {
+		return true
+	}
+	// A route's glob that starts at its path is every method's: route:/api/forges* lists GET
+	// /api/forges and DELETE /api/forges/{} alike.
+	if kind == graph.AnchorRoute && strings.HasPrefix(lg, "/") {
+		_, p, ok := strings.Cut(key, " ")
+		return ok && globMatch(lg, strings.ToLower(p))
+	}
+	return false
 }
 
 func firstLine(u Usage) int {
@@ -227,7 +250,9 @@ func firstLine(u Usage) int {
 
 // Text renders the listing under a budget of tokens: per anchor its counts and first
 // definition, then its use sites (file:line with the enclosing declaration), at most
-// [KindSitesPerAnchor] an anchor and [KindSitesInAll] in all, each cut said with its count.
+// [KindSitesPerAnchor] an anchor and [KindSitesInAll] in all, each cut said with its count. A
+// listing past the budget is grouped instead ([KindAnchorsResult.groups]): each group with its
+// counts and the narrower question that lists it whole, so no anchor is dropped unsaid.
 func (r KindAnchorsResult) Text(budget int) string {
 	head := fmt.Sprintf("%s matching %s", count(len(r.Anchors), r.Kind+" anchor"), r.Glob)
 	if r.Request != "" {
@@ -240,7 +265,7 @@ func (r KindAnchorsResult) Text(budget int) string {
 	if !r.Tally.Grounded() {
 		lines = append(lines, "A use marked (inferred) was matched by text and nothing checked it.")
 	}
-	shown, cutUses, cutAnchors := 0, 0, 0
+	shown, cutUses, cutAnchors, unused := 0, 0, 0, 0
 	for _, a := range r.Anchors {
 		row := "  " + a.Anchor.ID + "  " + count(a.Defs, "definition") + ", " + count(a.Uses, "use")
 		if a.FirstDef != "" {
@@ -248,7 +273,7 @@ func (r KindAnchorsResult) Text(budget int) string {
 		}
 		lines = append(lines, row)
 		if a.Uses == 0 {
-			lines = append(lines, "    "+r.Read.noUseLine())
+			unused++
 		}
 		n := min(len(a.Sites), KindSitesPerAnchor, KindSitesInAll-shown)
 		for _, u := range a.Sites[:n] {
@@ -268,7 +293,213 @@ func (r KindAnchorsResult) Text(budget int) string {
 		lines = append(lines, fmt.Sprintf("%s in %s not shown (at most %d in a listing): usages(address=<anchor>) names them.",
 			count(cutUses, "place"), count(cutAnchors, "anchor"), KindSitesInAll))
 	}
-	return graph.CutLines(lines, budgetOr(budget), "Narrow the glob.")
+	if unused > 0 {
+		lines = append(lines, "0 uses: "+r.Read.noUseLine()+".")
+	}
+	b := budgetOr(budget)
+	if r.Request != "" || len(r.Anchors) < 2 || len(strings.Join(lines, "\n")) <= graph.BudgetBytes(b) {
+		return graph.CutLines(lines, b, "Narrow the glob.")
+	}
+	return r.groupedText(head, lines, b)
+}
+
+// kindGroups is the most groups a listing past a budget of tokens shows: about a line of 100
+// bytes each, and at least 10.
+func kindGroups(budget int) int { return max(10, graph.BudgetBytes(budget)/100-4) }
+
+// kindGroup is anchors of a listing that share a key prefix (a route's path), or the anchors
+// only tests or files that are no code define.
+type kindGroup struct {
+	prefix  []string // the key's leading segments the group shares
+	anchors []KindAnchor
+	// whole is set when every anchor's key is the prefix: a route's methods of one path.
+	whole bool
+}
+
+// groupedText is the listing past its budget: the anchors the sources define grouped by their
+// keys' leading segments, each group with its counts and the glob that lists it whole; then the
+// anchors defined only in tests or files that are no code, by directory.
+func (r KindAnchorsResult) groupedText(head string, full []string, budget int) string {
+	var main, rest []KindAnchor
+	for _, a := range r.Anchors {
+		if a.Where == 0 {
+			main = append(main, a)
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	whole := (len(strings.Join(full, "\n")) + 2) / graph.CharsPerToken
+	lines := []string{fmt.Sprintf("%s: with their uses they take ~%d tokens, past this answer's %d, so they are grouped by %s; each group's question lists it whole:",
+		head, whole, budget, r.groupedBy())}
+	for _, gr := range groupAnchors(main, r.Kind, kindGroups(budget)) {
+		uses, unused := 0, 0
+		for _, a := range gr.anchors {
+			uses += a.Uses
+			if a.Uses == 0 {
+				unused++
+			}
+		}
+		if len(gr.anchors) == 1 {
+			a := gr.anchors[0]
+			lines = append(lines, fmt.Sprintf("  %s  %s", a.Anchor.ID, count(a.Uses, "use")))
+			continue
+		}
+		row := fmt.Sprintf("  %s  %s, %s", r.groupLabel(gr.prefix), count(len(gr.anchors), r.Kind), count(uses, "use"))
+		if unused > 0 {
+			row += fmt.Sprintf(" (%d with none)", unused)
+		}
+		lines = append(lines, row+": usages(address="+r.groupGlob(gr)+")")
+	}
+	if len(rest) > 0 {
+		dirs := map[string]int{}
+		for _, a := range rest {
+			dirs[a.defDir]++
+		}
+		ds := make([]string, 0, len(dirs))
+		for d := range dirs {
+			ds = append(ds, d)
+		}
+		slices.SortFunc(ds, func(x, y string) int { return cmp.Or(cmp.Compare(dirs[y], dirs[x]), strings.Compare(x, y)) })
+		parts := make([]string, 0, min(len(ds), sample))
+		for _, d := range ds[:min(len(ds), sample)] {
+			parts = append(parts, fmt.Sprintf("%s %d", d, dirs[d]))
+		}
+		if len(ds) > sample {
+			parts = append(parts, "...")
+		}
+		lines = append(lines, fmt.Sprintf("Defined only in tests or files that are no code: %s, by directory: %s.",
+			count(len(rest), r.Kind), strings.Join(parts, ", ")))
+	}
+	lines = append(lines, fmt.Sprintf("Every one of the %s: raise the token budget to %d.", count(len(r.Anchors), r.Kind+" anchor"), whole))
+	return graph.CutLines(lines, budget, "Ask for one group.")
+}
+
+// groupedBy names what a kind's groups share.
+func (r KindAnchorsResult) groupedBy() string {
+	if r.Kind == graph.AnchorRoute {
+		return "path"
+	}
+	return "key prefix"
+}
+
+// groupKey is the part of an anchor's key a group shares a prefix of, split into segments: a
+// route's path by '/', any other key at '_', '.', '-' and '/' (each segment keeps its separator).
+func groupKey(kind string, n graph.Node) []string {
+	key := strings.TrimPrefix(n.ID, kind+":")
+	if kind == graph.AnchorRoute {
+		if _, p, ok := strings.Cut(key, " "); ok {
+			key = p
+		}
+	}
+	var segs []string
+	start := 0
+	for i := 1; i < len(key); i++ {
+		if strings.IndexByte("/_.-", key[i]) >= 0 && (kind != graph.AnchorRoute || key[i] == '/') {
+			segs = append(segs, key[start:i])
+			start = i
+		}
+	}
+	return append(segs, key[start:])
+}
+
+// groupLabel is a group's prefix as a person reads it.
+func (r KindAnchorsResult) groupLabel(prefix []string) string {
+	if len(prefix) == 0 {
+		return "(other)"
+	}
+	return strings.Join(prefix, "")
+}
+
+// groupGlob is the address that lists a group whole: its prefix's glob, or a route path's
+// every method.
+func (r KindAnchorsResult) groupGlob(gr kindGroup) string {
+	if gr.whole {
+		return r.Kind + ":" + strings.Join(gr.prefix, "")
+	}
+	return r.Kind + ":" + strings.Join(gr.prefix, "") + "*"
+}
+
+// groupAnchors splits anchors into at most limit groups by their keys' leading segments:
+// the largest group is split by its next segment while the groups stay within the limit, and a
+// group whose anchors share their next segment too takes it into its prefix.
+func groupAnchors(as []KindAnchor, kind string, limit int) []kindGroup {
+	if len(as) == 0 {
+		return nil
+	}
+	keys := make([][]string, len(as))
+	idx := map[string]int{}
+	for i, a := range as {
+		keys[i] = groupKey(kind, a.Anchor)
+		idx[a.Anchor.ID] = i
+	}
+	groups := []kindGroup{{anchors: as}}
+	// extend takes into a group's prefix every segment all its anchors share.
+	extend := func(gr *kindGroup) {
+		defer func() {
+			gr.whole = !slices.ContainsFunc(gr.anchors, func(a KindAnchor) bool { return len(keys[idx[a.Anchor.ID]]) != len(gr.prefix) })
+		}()
+		for {
+			d := len(gr.prefix)
+			var next string
+			for i, a := range gr.anchors {
+				k := keys[idx[a.Anchor.ID]]
+				if len(k) <= d {
+					return
+				}
+				if i == 0 {
+					next = k[d]
+				} else if k[d] != next {
+					return
+				}
+			}
+			gr.prefix = append(slices.Clone(gr.prefix), next)
+		}
+	}
+	extend(&groups[0])
+	for {
+		// The largest group that splits into more than one part within the limit.
+		best, parts := -1, []kindGroup(nil)
+		for gi, gr := range groups {
+			if len(gr.anchors) < 2 || best >= 0 && len(gr.anchors) <= len(groups[best].anchors) {
+				continue
+			}
+			d := len(gr.prefix)
+			var split []kindGroup
+			at := map[string]int{}
+			for _, a := range gr.anchors {
+				k := keys[idx[a.Anchor.ID]]
+				seg := ""
+				if len(k) > d {
+					seg = k[d]
+				}
+				i, ok := at[seg]
+				if !ok {
+					i = len(split)
+					at[seg] = i
+					p := slices.Clone(gr.prefix)
+					if seg != "" {
+						p = append(p, seg)
+					}
+					split = append(split, kindGroup{prefix: p})
+				}
+				split[i].anchors = append(split[i].anchors, a)
+			}
+			if len(split) > 1 && len(groups)-1+len(split) <= limit {
+				best, parts = gi, split
+			}
+		}
+		if best < 0 {
+			break
+		}
+		for i := range parts {
+			extend(&parts[i])
+		}
+		groups = slices.Concat(groups[:best], parts, groups[best+1:])
+	}
+	slices.SortFunc(groups, func(x, y kindGroup) int {
+		return strings.Compare(strings.Join(x.prefix, ""), strings.Join(y.prefix, ""))
+	})
+	return groups
 }
 
 // siteText is a use row: the declaration holding it (none for a file), its file and lines.
