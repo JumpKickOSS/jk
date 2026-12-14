@@ -16,7 +16,7 @@ const (
 // work. Required in the schema so an agent passes it, but a call without it
 // is never refused.
 func goal() mcp.Schema {
-	return mcp.String("the task this call serves, under eight words; repeat it word for word until the task changes")
+	return mcp.String("the task, under eight words, repeated word for word until it changes")
 }
 
 // withGoal is props with goal first, required with the names given.

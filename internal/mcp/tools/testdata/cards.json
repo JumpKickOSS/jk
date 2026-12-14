@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "skill",
-      "description": "How to use jk: the loop and the verdict. topic= one page. tool= any tool's card, listed or not, which says how to run it.",
+      "description": "How to use jk (loop, verdict). topic= one page; tool= any tool's card, listed or not, saying how to run it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -251,7 +251,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+            "description": "the task, under eight words, repeated word for word until it changes"
           },
           "kind": {
             "type": "string"
@@ -347,7 +347,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+            "description": "the task, under eight words, repeated word for word until it changes"
           },
           "dir": {
             "type": "string"
@@ -416,7 +416,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+            "description": "the task, under eight words, repeated word for word until it changes"
           },
           "dir": {
             "type": "string"
@@ -474,7 +474,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+            "description": "the task, under eight words, repeated word for word until it changes"
           },
           "action": {
             "type": "string",
@@ -586,13 +586,13 @@
     },
     {
       "name": "usages",
-      "description": "Who calls Type.method or uses a field, type or anchor, at file:line, and if that is complete. transitive=true: all that reach it. Call it before any search.",
+      "description": "Who calls or uses address, at file:line, and whether that is complete; transitive=true: all that reach it. Call it before any search.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "address": {
             "type": "string",
-            "description": "Type.method, Type.field, Type, a symbol id, file:<path> (the anchors it names), or an anchor, adding the uses no compiler checks (scripts, SQL, YAML, CI): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key, image:repo, port:N, job:j; route:* lists a kind's."
+            "description": "Type.method, Type.field, Type, a symbol id, file:<path> (its anchors), or an anchor, for uses no compiler checks (scripts, SQL, YAML, CI): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key, image:repo, port:N, job:j; route:* lists a kind."
           },
           "transitive": {
             "type": "boolean"
@@ -627,7 +627,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+            "description": "the task, under eight words, repeated word for word until it changes"
           },
           "address": {
             "type": "string"

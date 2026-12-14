@@ -30,6 +30,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the wrapper's prefix and method. Go clients also read `url.JoinPath` and `path.Join`.
 
 **Changed.**
+- **Shorter MCP tool cards**: `goal`'s description says once what it said twice, and `skill`,
+  `usages` and its `address` lose repeated words; no parameter goes. The default `tools/list`
+  2,711 to 2,608 bytes (2,639 to 2,536 pinned); every tool 14,886 to 14,711.
 - **`target/` ignores itself**: jk writes `target/.gitignore` (`*`) when it sets up a project's
   output tree, so `git status`, ripgrep and an agent's Grep and Glob no longer list jk's results,
   reports and binaries. (A plain `grep -r` or `find` still does: they read no ignore file.)

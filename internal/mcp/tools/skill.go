@@ -13,7 +13,7 @@ import (
 	"jumpkick.build/jk/internal/mcp"
 )
 
-const skillDescription = "How to use jk: the loop and the verdict. topic= one page. tool= any tool's card, listed or not, which says how to run it."
+const skillDescription = "How to use jk (loop, verdict). topic= one page; tool= any tool's card, listed or not, saying how to run it."
 
 // callDescription is the route to an off-list tool that writes.
 const callDescription = "Run a tool that writes, by name: tool=, args= (skill(tool=) shows its card)."

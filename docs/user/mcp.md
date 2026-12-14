@@ -58,25 +58,25 @@ From `internal/mcp/tools/testdata/sizes.txt` (a test fixture; \* is on the defau
 
 | Tool | Card bytes | | Tool | Card bytes |
 |---|---|---|---|---|
-| skill\* | 313 | | update | 653 |
+| skill\* | 299 | | update | 629 |
 | call\* | 225 | | graph | 317 |
-| status | 185 | | deps | 555 |
+| status | 185 | | deps | 531 |
 | cancel | 306 | | workspace | 292 |
 | bind | 175 | | config | 290 |
 | project | 301 | | toolchain | 526 |
-| history | 676 | | usages\* | 804 |
-| flaky | 450 | | rename\* | 703 |
+| history | 676 | | usages\* | 763 |
+| flaky | 450 | | rename\* | 679 |
 | slowest | 502 | | query | 445 |
 | diagnostics | 273 | | read | 505 |
 | details | 716 | | find | 545 |
-| build\* | 650 | | delete | 488 |
+| build\* | 626 | | delete | 488 |
 | run | 945 | | move | 616 |
-| publish | 581 | | pull_up | 501 |
+| publish | 557 | | pull_up | 501 |
 | why | 255 | | extract_interface | 712 |
 | outdated | 339 | |  |  |
 
-The default `tools/list` is 2,711 bytes (2,639 pinned); every tool together 14,886 bytes. As the
-fixture wires jkd (27 tools), all of them are 12,339 bytes and the instructions 939 bytes (905
+The default `tools/list` is 2,608 bytes (2,536 pinned); every tool together 14,711 bytes. As the
+fixture wires jkd (27 tools), all of them are 12,164 bytes and the instructions 939 bytes (905
 pinned; 106 in a project whose `AGENTS.md` holds jk's section).
 
 ## Safe edits: `base_sha` and `new_sha`

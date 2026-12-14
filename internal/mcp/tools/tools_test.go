@@ -57,16 +57,17 @@ func golden(t *testing.T, name, got string) {
 // bytes under it, so one more true sentence fits without a re-base, and a
 // re-base is a reviewable line. Measured sizes are in testdata/sizes.txt.
 var cardCeilings = map[string]mcptest.Ceiling{
-	"build": {Limit: 664, Headroom: 12}, "deps": {Limit: 565, Headroom: 8}, "rename": {Limit: 760, Headroom: 48},
-	"update": {Limit: 953, Headroom: 32}, "publish": {Limit: 600, Headroom: 16},
+	"build": {Limit: 638, Headroom: 12}, "deps": {Limit: 539, Headroom: 8}, "rename": {Limit: 727, Headroom: 48},
+	"update": {Limit: 661, Headroom: 32}, "publish": {Limit: 573, Headroom: 16},
 }
 
 var (
 	// anyCard holds every card without one of its own: run is the largest (984).
 	anyCard = mcptest.Ceiling{Limit: 1_024, Headroom: 32}
 	// listingCeiling is the default tools/list reply, paid on every turn. Lowered
-	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes).
-	listingCeiling = mcptest.Ceiling{Limit: 2_920, Headroom: 200}
+	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes), and with
+	// the cards' wording (2,608).
+	listingCeiling = mcptest.Ceiling{Limit: 2_808, Headroom: 200}
 	// instructionsCeiling is initialize's instructions, the playbook every host shows.
 	instructionsCeiling = mcptest.Ceiling{Limit: 1_000, Headroom: 40}
 	// loopDescription is a default card's description.
@@ -75,7 +76,8 @@ var (
 	// [mcp.Options.AllTools] sends on every turn. Raised from 15,000 at wave D's
 	// integration for call (the route to off-list tools that write, so skill can be
 	// read-only) and the read-only marks; the default list fell by 287 bytes with it.
-	everyTool = mcptest.Ceiling{Limit: 15_300, Headroom: 400}
+	// Lowered to the cards' wording (14,711 bytes).
+	everyTool = mcptest.Ceiling{Limit: 15_111, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
