@@ -26,7 +26,8 @@ func TestUsagesTransitiveMainSourcesFirst(t *testing.T) {
 		"chain.go": "package chain\n\n// Set is a set of flags.\ntype Set struct{}\n\n// Wrap wraps s.\nfunc (Set) Wrap(s string) string { return \"[\" + s + \"]\" }\n\n" +
 			"// Usage is the usage text.\nfunc Usage() string { return Set{}.Wrap(\"usage\") }\n\n" +
 			"// Print prints the usage.\nfunc Print() string { return Usage() }\n\n" +
-			"// Fail fails with the usage.\nfunc Fail() string { return Print() }\n",
+			"// Fail fails with the usage.\nfunc Fail() string { return Print() }\n\n" +
+			"// Hooks names Usage as a value: a dependent, not a caller.\nvar Hooks = []func() string{Usage}\n",
 	}
 	var tests strings.Builder
 	tests.WriteString("package chain\n\nimport \"testing\"\n")
@@ -71,6 +72,14 @@ func TestUsagesTransitiveMainSourcesFirst(t *testing.T) {
 	full, _ := c.tool("usages", map[string]any{"address": "Set.Wrap", "transitive": true, "token_budget": need})
 	if n := strings.Count(full, "TestWrapsTheUsageTextOfCase"); n != 60 || strings.Contains(full, "Shown in part") || strings.Contains(full, "TRUNCATED") {
 		t.Errorf("token_budget=%s lists %d of 60 test callers:\n%s", m[1], n, full)
+	}
+
+	// A top-level function's transitive usages are its callers too, as a method's: Hooks, which
+	// names Usage as a value, is not one.
+	fn, _ := c.tool("usages", map[string]any{"address": "Usage", "transitive": true})
+	if !strings.Contains(fn, "Every caller that reaches ") || !strings.Contains(fn, "Print()") || !strings.Contains(fn, "Fail()") ||
+		strings.Contains(fn, "Hooks") {
+		t.Errorf("usages transitive of a top-level function: want its callers only:\n%s", fn)
 	}
 
 	r := e.jk(dir, "code", "usages", "-t", "--budget", "400", "Set.Wrap")

@@ -174,11 +174,12 @@ func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget
 		address = id
 	}
 	if transitive {
-		// A method's transitive usages are its callers, and theirs (the old engine's answer);
-		// anything else's are everything that depends on it.
+		// A callable's transitive usages (a method's, a constructor's, a top-level function's) are
+		// its callers, and theirs (the old engine's answer for a method; Java has no other
+		// callable); anything else's are everything that depends on it.
 		r := query.Impact(g, maxHops, address)
 		if nodes, _ := query.Resolve(g, address); len(nodes) > 0 && !slices.ContainsFunc(nodes, func(n graph.Node) bool {
-			return n.Kind != graph.KindMethod && n.Kind != graph.KindConstructor
+			return !callable(n.Kind)
 		}) {
 			r = query.Callers(g, maxHops, address)
 		}
@@ -186,6 +187,11 @@ func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget
 	}
 	r := query.Usages(g, address)
 	return r.Text(budget), &r.Coverage
+}
+
+// callable reports whether a declaration of kind k is called: its transitive usages are callers.
+func callable(k graph.DeclKind) bool {
+	return k == graph.KindMethod || k == graph.KindConstructor || k == graph.KindFunction
 }
 
 func plural(n int, noun string) string {

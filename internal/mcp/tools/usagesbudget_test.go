@@ -3,6 +3,7 @@ package tools
 import (
 	"testing"
 
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/mcp"
 )
 
@@ -39,6 +40,18 @@ func TestWithNoteLeads(t *testing.T) {
 	} {
 		if got := withNote("Usages of X\nComplete: …", c.v, nil).Text; got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A transitive usages answer follows calls for every callable, a top-level function's included.
+func TestCallable(t *testing.T) {
+	for k, want := range map[graph.DeclKind]bool{
+		graph.KindMethod: true, graph.KindConstructor: true, graph.KindFunction: true,
+		graph.KindType: false, graph.KindField: false, graph.KindVariable: false, graph.KindConstant: false,
+	} {
+		if callable(k) != want {
+			t.Errorf("callable(%s) = %v, want %v", k, !want, want)
 		}
 	}
 }

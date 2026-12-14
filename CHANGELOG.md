@@ -120,6 +120,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- `usages` with `transitive=true` (`jk code usages -t`) of a top-level function (Go, TypeScript)
+  answers its callers, as for a method, not everything that names it.
 - `jk test -s <suite>` (and the build tool's `suites`) on node members no longer comes back green
   with no test run: their tests belong to no named suite, so the job is refused before it runs,
   saying so (exit 2).
