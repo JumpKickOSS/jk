@@ -169,7 +169,11 @@ resolutions when the resolve answers. `docs/design/early.md` has the whole flow.
 `request.tests` carries `jk test`'s selection (`suites`, `allSuites`, `includeTags`,
 `excludeTags`, `containers`, `cases`). Answer `appliedTests` in `plan/actions` with the parts your
 plan honoured. A job whose selection sets a part that a pack planning test actions did not list
-fails, naming the pack and the parts, rather than run every test.
+fails, naming the pack and the parts, rather than run every test. Answer `unmatchedTests` with the
+`containers` that name no test of the members you planned tests for (none when you planned no
+tests, or cannot tell): a container every pack lists fails the job before it runs, naming it. A
+job whose selection ran no test case at all fails after the run whatever the packs said, so report
+no stand-in case for a test file in which no test ran.
 
 ### Your request section
 

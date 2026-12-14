@@ -3,6 +3,7 @@ package nodepack
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"jumpkick.build/jk/packsdk/junit"
@@ -45,6 +46,9 @@ func collectJUnit(label, dir string, files []string, sel selectFunc) (protocol.C
 			return out, err
 		}
 		for _, s := range suites {
+			if s.Cases = slices.DeleteFunc(s.Cases, func(c junit.Case) bool { return fileRun(c, dir) }); len(s.Cases)+len(s.Suites) == 0 {
+				continue
+			}
 			if filepath.IsAbs(s.Name) && dir != "" {
 				if rel, err := filepath.Rel(dir, s.Name); err == nil && !strings.HasPrefix(rel, "..") {
 					s.Name = filepath.ToSlash(rel)
@@ -54,4 +58,27 @@ func collectJUnit(label, dir string, files []string, sel selectFunc) (protocol.C
 		}
 	}
 	return out, nil
+}
+
+// fileRun reports whether c is node --test's stand-in for a test file in which no test ran,
+// passing: named for the file itself, relative to the directory the runner ran in (the member's,
+// dir), as a run whose name pattern matched none of its tests, or a file that defines none, has
+// it. It is no test case, so it is left out: a selection that ran nothing must not read as one
+// that passed. A file that failed to load stays, failed.
+func fileRun(c junit.Case, dir string) bool {
+	if c.Failure != nil || c.Error != nil || c.Skipped != nil || c.File == "" {
+		return false
+	}
+	if c.Name == c.File {
+		return true
+	}
+	if dir == "" || filepath.IsAbs(c.Name) {
+		return false
+	}
+	file := filepath.Clean(c.File)
+	if filepath.Join(dir, filepath.FromSlash(c.Name)) == file {
+		return true
+	}
+	real, err := filepath.EvalSymlinks(dir) // the runner's working directory is the real one
+	return err == nil && filepath.Join(real, filepath.FromSlash(c.Name)) == file
 }

@@ -1033,6 +1033,11 @@ type PlanResult struct {
 	// jkd fails a job whose selection sets a part that a pack planning test actions did not list,
 	// rather than run every test.
 	AppliedTests []string `json:"appliedTests,omitempty"`
+	// UnmatchedTests are the request's test containers (request.tests.containers, as written)
+	// that name no test of the members planned. jkd refuses a job when every pack it asked lists
+	// one, naming it, rather than run the rest and answer for a selector that matched nothing. A
+	// pack that cannot tell lists none.
+	UnmatchedTests []string `json:"unmatchedTests,omitempty"`
 }
 
 // The parts of a TestSelection a plan can honour (PlanResult.AppliedTests).

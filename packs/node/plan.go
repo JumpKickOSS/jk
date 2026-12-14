@@ -84,6 +84,25 @@ type planCtx struct {
 	// failed are those that could not be (their error said why).
 	installs map[string]bool
 	failed   map[string]bool
+	// tested says the call planned tests for a member; matched are the selection's containers
+	// that name a test file or directory of one (PlanResult.UnmatchedTests).
+	tested  bool
+	matched map[string]bool
+}
+
+// unmatched are the selection's containers that name no test file or directory of a member the
+// call planned tests for; none when it planned no tests, since then it cannot tell.
+func (pc *planCtx) unmatched() []string {
+	if !pc.tested {
+		return nil
+	}
+	var out []string
+	for _, c := range pc.want.containers {
+		if !pc.matched[c] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // plan answers plan/actions: per member, the package manager's frozen install (at the member
@@ -92,7 +111,7 @@ type planCtx struct {
 func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 	var out protocol.PlanResult
 	pc := planCtx{root: in.Root, verb: in.Verb, env: in.Env, req: in.Request, want: wantFor(in.Verb, in.Request),
-		tokens: map[string]string{}, homes: map[string]string{}, installs: map[string]bool{}, failed: map[string]bool{}}
+		tokens: map[string]string{}, homes: map[string]string{}, installs: map[string]bool{}, failed: map[string]bool{}, matched: map[string]bool{}}
 	for _, b := range in.Toolchains {
 		if strings.HasPrefix(b.Toolchain, "toolchain:"+Kind+":") && b.Role == "" {
 			pc.tokens[b.Member], pc.homes[b.Member] = b.Toolchain, b.Home
@@ -137,6 +156,7 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 			}
 		}
 	}
+	out.UnmatchedTests = pc.unmatched()
 	return out, nil
 }
 

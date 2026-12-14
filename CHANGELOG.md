@@ -53,6 +53,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- A test selection that matches no test is never green: `jk test -S` (and the build tool's
+  `tests`) with a container no member holds fails before running, naming it, and a selection under
+  which no test case ran fails after the run (exit 2); a case in one member of several still
+  passes. The node pack runs a directory selector's test files with `node --test` (it failed the
+  directory as a test) and no longer counts a file in which no test ran as a passing case.
 - **A red TypeScript or JavaScript member's rerun names the failed test files and cases**
   (Vitest, Jest, `node --test`): `jk test -S 'packages/delivery/test/retry.test.ts#doubles each
   attempt'`, where it named the member, which selected no test. The command is quoted for a shell

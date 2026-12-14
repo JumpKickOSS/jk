@@ -59,28 +59,34 @@ func TestTestSelection(t *testing.T) {
 		extra        string // what follows the script's name in the test's argv; "-" for no test action
 		applied      []string
 		diag         string
+		unmatched    []string // PlanResult.UnmatchedTests
 	}{
 		{"vitest files and names", "vitest run", protocol.TestSelection{Containers: []string{"test/a.test.ts"}, Cases: []string{"adds (1+2)"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} test/a.test.ts -t adds \\(1\\+2\\)", []string{"containers", "cases"}, ""},
+			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} test/a.test.ts -t adds \\(1\\+2\\)", []string{"containers", "cases"}, "", nil},
 		{"jest paths are patterns", "jest", protocol.TestSelection{Containers: []string{"test/a.test.ts"}},
-			`-- --json --outputFile=${output:report} test/a\.test\.ts`, []string{"containers"}, ""},
+			`-- --json --outputFile=${output:report} test/a\.test\.ts`, []string{"containers"}, "", nil},
 		{"node --test names and files", "node --test", protocol.TestSelection{Containers: []string{"test"}, Cases: []string{"greets"}},
-			"-- --test-name-pattern=greets test", []string{"containers", "cases"}, ""},
+			"-- --test-name-pattern=greets test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers", "cases"}, "", nil},
+		{"node --test, a file and a directory of no test file", "node --test", protocol.TestSelection{Containers: []string{"test/a.test.ts", "src"}},
+			"-- test/a.test.ts src/**/*.test.{cjs,mjs,js,cts,mts,ts} src/**/*-test.{cjs,mjs,js,cts,mts,ts} src/**/*_test.{cjs,mjs,js,cts,mts,ts} " +
+				"src/**/test-*.{cjs,mjs,js,cts,mts,ts} src/**/test.{cjs,mjs,js,cts,mts,ts} src/**/test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers"}, "", nil},
+		{"one file of two the member has", "node --test", protocol.TestSelection{Containers: []string{"test/a.test.ts", "test/nope.test.ts"}},
+			"-- test/a.test.ts", []string{"containers"}, "", []string{"test/nope.test.ts"}},
 		// Jest matches a case's blocks and title joined with spaces; the pack names them with " > ".
 		{"jest nested names", "jest", protocol.TestSelection{Containers: []string{"test/a.test.ts"}, Cases: []string{"retry > doubles (x2)"}},
-			`-- --json --outputFile=${output:report} test/a\.test\.ts -t retry doubles \(x2\)`, []string{"containers", "cases"}, ""},
+			`-- --json --outputFile=${output:report} test/a\.test\.ts -t retry doubles \(x2\)`, []string{"containers", "cases"}, "", nil},
 		{"vitest nested names as collected", "vitest run", protocol.TestSelection{Cases: []string{"retry > doubles"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t retry > doubles", []string{"cases"}, ""},
+			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t retry > doubles", []string{"cases"}, "", nil},
 		{"names alone", "vitest run", protocol.TestSelection{Cases: []string{"a", "b"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t a|b", []string{"cases"}, ""},
-		{"no file of the member", "vitest run", protocol.TestSelection{Containers: []string{"com.example.FooTest"}}, "-", nil, ""},
-		{"mocha cannot be asked", "mocha", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "-", nil, "cannot select within its test script (mocha)"},
-		{"a named suite is not the Node tests'", "vitest run", protocol.TestSelection{Suites: []string{"e2e"}}, "-", nil, ""},
+			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t a|b", []string{"cases"}, "", nil},
+		{"no file of the member", "vitest run", protocol.TestSelection{Containers: []string{"com.example.FooTest"}}, "-", nil, "", []string{"com.example.FooTest"}},
+		{"mocha cannot be asked", "mocha", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "-", nil, "cannot select within its test script (mocha)", nil},
+		{"a named suite is not the Node tests'", "vitest run", protocol.TestSelection{Suites: []string{"e2e"}}, "-", nil, "", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
-			write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"` + c.script + `"}}`, "package-lock.json": "{}", "test/a.test.ts": ""})
+			write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"` + c.script + `"}}`, "package-lock.json": "{}", "test/a.test.ts": "", "src/a.ts": ""})
 			sel := c.sel
 			res := planTests(t, New(Options{}), dir, &protocol.BuildRequest{Tests: &sel})
 			ta := testOf(res)
@@ -102,6 +108,9 @@ func TestTestSelection(t *testing.T) {
 			}
 			if !slices.Equal(res.AppliedTests, c.applied) {
 				t.Fatalf("applied %v, want %v", res.AppliedTests, c.applied)
+			}
+			if !slices.Equal(res.UnmatchedTests, c.unmatched) {
+				t.Fatalf("unmatched %v, want %v", res.UnmatchedTests, c.unmatched)
 			}
 			if c.diag != "" && !slices.ContainsFunc(res.Diagnostics, func(d protocol.Diagnostic) bool { return strings.Contains(d.Message, c.diag) }) {
 				t.Fatalf("diagnostics %+v, want %q", res.Diagnostics, c.diag)
@@ -408,5 +417,40 @@ func TestCollectJUnitSelectors(t *testing.T) {
 	}
 	if s := got["api > greets"]; s == nil || *s != (protocol.TestSelector{Container: "src/v.test.ts", Case: "api > greets"}) {
 		t.Errorf("vitest's failed case: %+v", s)
+	}
+}
+
+// node --test names a test file in which no test ran (its name pattern matched none, or it
+// defines none) as a passing case of the file's own name: no case ran, so it is left out, and its
+// file's container with it; a file that failed to load stays, failed.
+func TestCollectJUnitLeavesOutFileRuns(t *testing.T) {
+	dir := t.TempDir()
+	file := func(rel string) string { return filepath.Join(dir, filepath.FromSlash(rel)) }
+	for _, c := range []struct {
+		name, cases string
+		want        []string // case outcome
+		containers  int
+	}{
+		{"a file no test ran in", `<testcase name="test/a.test.ts" classname="test" file="` + file("test/a.test.ts") + `"/>`, nil, 0},
+		{"a file that failed to load", `<testcase name="test/a.test.ts" classname="test" file="` + file("test/a.test.ts") + `"><failure message="SyntaxError">x</failure></testcase>`,
+			[]string{"test/a.test.ts failed"}, 1},
+		{"a test that ran beside a file that ran none", `<testcase name="adds" classname="test" file="` + file("test/a.test.ts") + `"/>
+			<testcase name="test/b.test.ts" classname="test" file="` + file("test/b.test.ts") + `"/>`, []string{"adds passed"}, 1},
+		{"a test named as its file's base name", `<testcase name="a.test.ts" classname="test" file="` + file("test/a.test.ts") + `"/>`, []string{"a.test.ts passed"}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			write(t, dir, map[string]string{"r.xml": "<testsuites>" + c.cases + "</testsuites>"})
+			res, err := collectJUnit("web", dir, []string{file("r.xml")}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range res.Cases {
+				got = append(got, r.Test.Case+" "+string(r.Outcome))
+			}
+			if !slices.Equal(got, c.want) || len(res.Containers) != c.containers {
+				t.Errorf("cases %v in %d containers, want %v in %d", got, len(res.Containers), c.want, c.containers)
+			}
+		})
 	}
 }

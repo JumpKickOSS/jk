@@ -31,7 +31,10 @@ test code shows at the next `jk test` or plain `jk build`.
 
 The selection reaches the harness in the plan request. An unknown class, suite or profile is a plan
 error. If a selection is set that the harness does not report applying, the job fails and says so
-instead of running every test (`PlanResult.appliedTests`).
+instead of running every test (`PlanResult.appliedTests`). A selection that matches no test fails
+too: a container no member holds before anything runs (in the packs that say which they found), and
+a selection under which no test case ran after the run, naming the selection, rather than come back
+green with nothing tested.
 
 ## Which classes are tests
 

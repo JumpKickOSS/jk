@@ -166,6 +166,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			return configFailure(emit, err), nil
 		}
 	}
+	var asked *askedTests // the caller's own test selection, before the quarantine's and -m's containers
+	if runsTests(verb, &req) {
+		asked = askedOf(req.Tests)
+	}
 	if req.Tests != nil && req.Tests.Quarantined {
 		t := *req.Tests
 		if err := selectQuarantined(w.Root, &t); err != nil {
@@ -327,6 +331,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
+	if msg := unmatchedSelection(asked, plan.UnmatchedTests); msg != "" {
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
+		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
+		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
+	}
 	wroteLock := false
 	if wrote, err := ls.write(plan); err != nil {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
@@ -401,6 +410,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	e.noteReportKeys(plan, x.Key)
 	r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
 	out := r.outcome(ctx, res)
+	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked), Code: "core:test-selection"})
+		out.Status, out.ExitCode, out.Errors, out.Noop = protocol.JobFailed, protocol.ExitConfig, r.errorCount(), ""
+	}
 	if verb == "run" && out.Status == protocol.JobSucceeded {
 		cmd, err := program(plan, restrict, x.Outputs, func(token string) string {
 			h, _ := p.resolveToolchain(ctx, token)

@@ -80,14 +80,16 @@ func (p *Pack) plan(ctx context.Context, in protocol.PlanParams) (protocol.PlanR
 	p.mu.Lock()
 	offline := p.offline || (in.Request != nil && in.Request.Offline)
 	p.mu.Unlock()
+	sel := &selectionMatch{matched: map[string]bool{}}
 	for _, m := range in.Members {
-		acts, diags, err := p.planMember(ctx, in, m, bound[m.Member], reqSec, offline)
+		acts, diags, err := p.planMember(ctx, in, m, bound[m.Member], reqSec, offline, sel)
 		if err != nil {
 			return out, err
 		}
 		out.Actions = append(out.Actions, acts...)
 		out.Diagnostics = append(out.Diagnostics, diags...)
 	}
+	out.UnmatchedTests = sel.unmatched(in.Request)
 	if in.Request != nil && len(in.Request.SkipKinds) > 0 {
 		out.Actions = skipKinds(out.Actions, in.Request.SkipKinds)
 	}
@@ -134,6 +136,7 @@ type planCtx struct {
 	hasGoSum  bool
 	goenv     *goEnv
 	jobEnv    map[string]string // the job's environment (PlanParams.env: all of it)
+	sel       *selectionMatch   // what the plan call learns of the request's test containers
 	root      string            // the workspace root (PlanParams.root)
 }
 
@@ -147,7 +150,7 @@ func environ(env map[string]string) []string {
 	return out
 }
 
-func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protocol.PlanInput, b protocol.BoundToolchain, reqSec RequestSection, offline bool) ([]protocol.Action, []protocol.Diagnostic, error) {
+func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protocol.PlanInput, b protocol.BoundToolchain, reqSec RequestSection, offline bool, sel *selectionMatch) ([]protocol.Action, []protocol.Diagnostic, error) {
 	p.mu.Lock()
 	st := p.members[m.Member]
 	p.mu.Unlock()
@@ -163,7 +166,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	}
 	pc := &planCtx{
 		member: m.Member, dir: m.Dir, config: st.config, req: reqSec, request: in.Request,
-		offline: offline, cacheProg: p.cacheProg(), host: in.Platform, jobEnv: in.Env,
+		offline: offline, cacheProg: p.cacheProg(), host: in.Platform, jobEnv: in.Env, sel: sel,
 	}
 	goBin := ""
 	if b.Toolchain != "" {
@@ -852,11 +855,44 @@ func (pc *planCtx) testPackages() []*golist.Package {
 		if len(pk.TestGoFiles)+len(pk.XTestGoFiles) == 0 {
 			continue
 		}
-		if sel != nil && sel.Tests != nil && len(sel.Tests.Containers) > 0 && !matchesContainer(pk.ImportPath, sel.Tests.Containers) &&
-			!matchesDir(pc.relDir(pk.Dir), sel.Tests.Containers) {
-			continue
+		if sel != nil && sel.Tests != nil && len(sel.Tests.Containers) > 0 {
+			hit := false
+			for _, c := range sel.Tests.Containers {
+				if matchesContainer(pk.ImportPath, []string{c}) || matchesDir(pc.relDir(pk.Dir), []string{c}) {
+					hit = true
+					if pc.sel != nil {
+						pc.sel.matched[c] = true
+					}
+				}
+			}
+			if !hit {
+				continue
+			}
 		}
 		out = append(out, pk)
+	}
+	return out
+}
+
+// selectionMatch is what one plan/actions call learns of the request's test containers: whether
+// it planned tests for any member, and which containers name a test package of one.
+type selectionMatch struct {
+	tested  bool
+	matched map[string]bool
+}
+
+// unmatched are the request's test containers that name no test package of a member the call
+// planned tests for (PlanResult.UnmatchedTests); none when it planned no tests, since then it
+// cannot tell.
+func (s *selectionMatch) unmatched(req *protocol.BuildRequest) []string {
+	if !s.tested || req == nil || req.Tests == nil {
+		return nil
+	}
+	var out []string
+	for _, c := range req.Tests.Containers {
+		if !s.matched[c] {
+			out = append(out, c)
+		}
 	}
 	return out
 }
@@ -924,6 +960,9 @@ func runPattern(cases []string) string {
 func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	var targets []string
 	var variants []*golist.Package
+	if pc.sel != nil {
+		pc.sel.tested = true
+	}
 	tested := pc.testPackages()
 	if pc.narrowed() {
 		if len(tested) == 0 {

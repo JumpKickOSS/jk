@@ -369,6 +369,32 @@ func TestPlanTestSelection(t *testing.T) {
 	}
 }
 
+// A plan says which of the selection's containers name no test package of a member it planned
+// tests for (PlanResult.UnmatchedTests), and none when it planned no tests.
+func TestPlanUnmatchedTests(t *testing.T) {
+	for _, c := range []struct {
+		name, verb string
+		req        protocol.BuildRequest
+		want       []string
+	}{
+		{"another package", "test", protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"example.com/other"}}}, []string{"example.com/other"}},
+		{"a directory with tests", "test", protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"./lib/..."}}}, nil},
+		{"one of two", "test", protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"./lib/...", "./nope", "example.com/other"}}},
+			[]string{"./nope", "example.com/other"}},
+		{"cases alone", "test", protocol.BuildRequest{Tests: &protocol.TestSelection{Cases: []string{"TestNope"}}}, nil},
+		{"a build that skips tests", "build", protocol.BuildRequest{SkipTests: true, Tests: &protocol.TestSelection{Containers: []string{"example.com/other"}}}, nil},
+		{"a verb without tests", "compile", protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"example.com/other"}}}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			req := c.req
+			res, _ := planFixture(t, c.verb, &req, "")
+			if !slices.Equal(res.UnmatchedTests, c.want) {
+				t.Errorf("unmatched %v, want %v", res.UnmatchedTests, c.want)
+			}
+		})
+	}
+}
+
 func TestRunPattern(t *testing.T) {
 	tests := map[string]string{
 		"TestA":           "^TestA$",

@@ -176,6 +176,13 @@
             ]
           },
           "description": "The parts of request.tests the pack's plan honoured. jkd fails a job whose selection names a part a pack with test actions did not list, rather than run every test."
+        },
+        "unmatchedTests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The request's test containers (request.tests.containers, as written) that name no test of the members planned. jkd refuses a job when every pack it asked lists one, naming it; a pack that cannot tell lists none."
         }
       },
       "additionalProperties": false

@@ -848,7 +848,11 @@ the CLI and MCP alike, instead of running every test (the Go pack applies contai
 Java pack every part, since the integration on branch `integ`; branch `jdkpick`, JK-P2FBR: the Java
 pack's class scan reads `[java.test] extra-src` roots, and its member read is read again when a
 member's layout moved, so `-S`/`--case` find guava-tests' classes and a test moved into
-`src/test/java` without a jkd restart, `TestJavaSelectUnderTestExtraSrc`). `-p/--profile` sends `BuildRequest.profile`
+`src/test/java` without a jkd restart, `TestJavaSelectUnderTestExtraSrc`). A selection that
+matches no test is never green (JK-M01H9, `internal/pipeline/emptyselection.go`): a container
+every pack lists in `PlanResult.unmatchedTests` (Go and node say; a pack that cannot tell lists
+none) refuses the job before it runs, and a selection under which no test case ran fails after it,
+both exit 2 naming the selection (`TestEmptySelectionGo`, `…Node`, `…Java`). `-p/--profile` sends `BuildRequest.profile`
 after checking the root declares the profile (no pack applies a profile yet); `--update-lock`
 resolves in update mode, and `jk update <names>` moves only those (branch `java-reach`); `-r` and
 `-F` redo every action, a stateful one from a reset state, so a Java compile is full as under the

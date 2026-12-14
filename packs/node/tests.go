@@ -86,12 +86,18 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 	if script == "" {
 		script = "test"
 	}
+	w := pc.want
+	pc.tested = true
 	text, ok := m.pj.Scripts[script]
 	if !ok || strings.Contains(text, "no test specified") {
 		return nil, nil, nil
 	}
+	for _, c := range w.containers {
+		if len(m.selectedFiles(pc.root, []string{c})) > 0 {
+			pc.matched[c] = true
+		}
+	}
 	runner := detectRunner(m, text)
-	w := pc.want
 	env = cloneEnv(env)
 	var diags []protocol.Diagnostic
 	applied := slices.Clone(w.applied)
@@ -135,7 +141,7 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 			if names != "" {
 				extra = append(extra, "--test-name-pattern="+names)
 			}
-			extra = append(extra, files...)
+			extra = append(extra, nodeTestFiles(m.dir, files)...)
 		}
 		selected = append(append(selected, files...), w.cases...)
 		if len(w.containers) > 0 {
@@ -235,6 +241,29 @@ func (m *member) selectedFiles(root string, containers []string) []string {
 				out = append(out, rel)
 			}
 			break
+		}
+	}
+	return out
+}
+
+// nodeTestFiles are the arguments node --test takes for selected files and directories: a file as
+// it is, a directory as the globs of node --test's own default patterns below it (node --test
+// runs a directory argument as a test file, and fails it). Inside a directory named test every
+// script file is a test, as the default pattern **/test/**/* has it.
+func nodeTestFiles(dir string, files []string) []string {
+	const exts = "{cjs,mjs,js,cts,mts,ts}"
+	var out []string
+	for _, f := range files {
+		if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err != nil || !fi.IsDir() {
+			out = append(out, f)
+			continue
+		}
+		if slices.Contains(strings.Split(f, "/"), "test") {
+			out = append(out, f+"/**/*."+exts)
+			continue
+		}
+		for _, p := range []string{"*.test.", "*-test.", "*_test.", "test-*.", "test.", "test/**/*."} {
+			out = append(out, f+"/**/"+p+exts)
 		}
 	}
 	return out

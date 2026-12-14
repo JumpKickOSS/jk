@@ -44,6 +44,7 @@ type run struct {
 	sourceErrs map[string]bool
 	testFails  map[string]int // action -> failed test cases
 	testCases  int
+	testsRan   bool // a test case ran (ranTest), here or in a replay from the cache
 	hits, ran  int
 	lastProg   time.Time
 }
@@ -269,6 +270,7 @@ func (r *run) packEvent(e protocol.JobEvent) {
 		return
 	case *protocol.TestCase:
 		r.mu.Lock()
+		r.testsRan = r.testsRan || ranTest(e)
 		r.testCases++
 		if ev.Result.Outcome == protocol.TestFailed || ev.Result.Outcome == protocol.TestAborted {
 			r.testFails[ev.Step]++
@@ -277,9 +279,26 @@ func (r *run) packEvent(e protocol.JobEvent) {
 		ev.StepRef = r.ref(ev.StepRef)
 		r.locate(ev.StepRef.Member, ev.Result.Location)
 	case *protocol.TestContainer:
+		r.mu.Lock()
+		r.testsRan = r.testsRan || ranTest(e)
+		r.mu.Unlock()
 		ev.StepRef = r.ref(ev.StepRef)
 	}
 	r.emit(e)
+}
+
+// ranTests reports whether a test case ran in the job.
+func (r *run) ranTests() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.testsRan
+}
+
+// errorCount is how many error diagnostics the job reported.
+func (r *run) errorCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.errors
 }
 
 // ref maps an action id to the member and step the plan event named.

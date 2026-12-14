@@ -96,6 +96,10 @@ type Plan struct {
 	Reused, Asked int
 	// AppliedTests is, per pack, the parts of the request's test selection its plan honoured.
 	AppliedTests map[string][]string
+	// UnmatchedTests are the request's test containers every plan/actions call said name no
+	// test of its members (PlanResult.UnmatchedTests): a call that cannot tell lists none, so a
+	// container one pack might hold is never among them.
+	UnmatchedTests []string
 	// Packages is, per pack, what its deps/resolve answered, in its order.
 	Packages map[string][]protocol.ResolvedPackage
 	// session holds the calls the plan answered from the plan cache, for Prime.
@@ -481,7 +485,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		deps[id] = pm.Read.DependsOn
 	}
 	calls, left := planRounds(packs, byPack, deps)
-	for _, c := range calls {
+	for i, c := range calls {
 		p, ids := c.pack, c.members
 		cand := map[string]bool{}
 		for _, id := range ids {
@@ -521,6 +525,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			plan.AppliedTests = map[string][]string{}
 		}
 		plan.AppliedTests[p] = append(plan.AppliedTests[p], r.AppliedTests...)
+		plan.UnmatchedTests = unmatchedTests(plan.UnmatchedTests, r.UnmatchedTests, i == 0)
 		diag(p, PhasePlan, r.Diagnostics)
 		v := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
 		fresh := v.check(r.Actions)
@@ -797,4 +802,13 @@ func (p *Plan) TracePackages() {
 		}
 		phases.Mark("plan.inputs", now, "action", id, "member", pa.Member, "kind", pa.Kind, "deps", strings.Join(deps, ","), "files", strings.Join(files, ","))
 	}
+}
+
+// unmatchedTests folds one plan/actions call's unmatched test containers into those of the calls
+// before it (first: there were none): a container stays unmatched only while every call lists it.
+func unmatchedTests(sofar, call []string, first bool) []string {
+	if first {
+		return slices.Clone(call)
+	}
+	return slices.DeleteFunc(sofar, func(c string) bool { return !slices.Contains(call, c) })
 }
