@@ -12603,3 +12603,81 @@ e2e/agentbench/ts/tsbench run --series t5 --runs 3 --arm jk-new --task ts1-signa
   --task go1-edit-ask-bonus --task smoke-rename-field
 e2e/agentbench/ts/tsbench run --series t5 --runs 5 --arm jk-new --task ts1-signature
 ```
+
+## Branch `bench-merged`: series wp2, Woodpecker CI with jk at 383969fc, the "after" of wp1 (2026-12-14, JK-0QB7C)
+
+wp1's tasks, harness and host with jk-new rebuilt from 383969fc (fresh home, warmed on one parent as
+in wp1). **Two runs a task, not three**: the brief's cap of 170 agent runs was reached with these 14
+(t4 85, wp1 42, t5 29, wp2 14); the third run of each task is left. Plain was not rerun: the
+comparison is wp1's runs 1-2 of both arms (14 each), the same day and host. 14 runs, all passed,
+4.73 USD.
+
+| task | jk-new (383969fc) | pass | turns | tokens in | wall s | tool s: jk / Bash | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|
+| wp-cron-enabled | | 2/2 | 12 [10–13] | 176k [171k–181k] | 168 [96–240] | 143.5 / 1.1 | 2 | 9,325 | 0.37 |
+| wp-cli-auth | | 2/2 | 12 [11–12] | 178k [166k–189k] | 243 [142–344] | 193.6 / 8.4 | 5 [4–6] | 9,494 | 0.45 |
+| wp-admin-revoke | | 2/2 | 14 [11–18] | 289k [232k–346k] | 148 [127–168] | 83.0 / 1.8 | 2 | 9,562 | 0.75 |
+| wp-forge-name | | 2/2 | 14 [9–20] | 316k [152k–480k] | 152 [98–205] | 114.6 / 1.6 | 2 [1–2] | 9,355 | 0.60 |
+| wp-logstore-ctx | | 2/2 | 27 [23–31] | 820k [728k–911k] | 188 [165–212] | 67.5 / 9.1 | 4 [3–5] | 9,384 | 1.50 |
+| wp-prerelease-env | | 2/2 | 9 [8–10] | 182k [179k–184k] | 148 [87–209] | 111.2 / 1.8 | 1 | 9,386 | 0.63 |
+| wp-workflow-order | | 2/2 | 10 [8–11] | 131k [102k–160k] | 162 [143–182] | 130.3 / 1.5 | 3 [2–4] | 9,264 | 0.41 |
+
+Totals, 14 runs an arm (wp1's runs 1-2 for the other two): plain 5.39M tokens in, 2,193 s, 227
+turns, 5.78 USD; jk at e81c2933 3.61M, 2,100 s, 173 turns, 4.36 USD; jk at 383969fc 4.18M, 2,418 s,
+195 turns, 4.73 USD. jk's time in its own tools: 1,395 s (e81c2933) and 1,688 s (383969fc);
+preparation outside the wall: 1,259 s and 1,784 s. With two runs a cell every per-task difference
+from wp1 is inside the spread; the totals say 383969fc is no better than e81c2933 here (16% more
+tokens, 15% more wall) and still ahead of plain on tokens (22% fewer) and turns, behind on wall
+(10% more).
+
+**What the new jk did on this project**
+- **Ignored build output is no longer "not complete"**: `usages(Admins.IsAdmin)` now ends "2 of
+  835 files have only syntactic facts … web/web.go, web/web_external.go" instead of 120 `web/dist`
+  assets; the answer's sites are the same 7 in 3 files. Both agents still grepped after it (12 and
+  6 searches).
+- **Vue files are read**: the completeness line no longer lists 106 `.vue` files ("79 files were
+  not searched: 32 .svg, 8 .css …"). No agent asked jk about a Vue component in 14 runs; each read
+  the components with sed and cat as before.
+- **A route has its client**: one forge-name agent asked `usages("route:POST /api/forges")` and got
+  "1 definition, 1 use (0 declared, 1 inferred)"; it then grepped and finished in 9 turns and 152k
+  tokens (the other run asked nothing: 20 turns, 480k). No agent asked `route:*` this time.
+- **`signature` on Go** (wp-logstore-ctx): one of two agents tried it (the other read its card and
+  did not call it). Three calls, none kept: `service_log.Service.LogFind` (the import alias) "no
+  declaration"; `"ctx: context.Context <- ctx"` (TypeScript's form) "is not one parameter's
+  declaration"; `"ctx context.Context <- ctx"` edited and was rolled back: "syntax error: missing
+  parameter name" in `server/store/store.go` (an interface whose methods have unnamed parameters,
+  `LogFind(*model.Step)`) and "undefined: context" (no import added). The agent then did the
+  change by hand (31 turns, 911k tokens, the series' largest).
+- **The `web/dist` race is unchanged**: 6 of 14 first builds after an edit failed with "embed
+  dist/…: no such file or directory" (1 m 01 s to 4 m 45 s; one first `build()` returned "TIMEOUT"
+  and the agent waited on `build(jid=2)`), against 8 of 21 in wp1; 3 of 14 preparations too.
+- `env:CI_COMMIT_PRERELEASE`: no agent asked this time (2 of 3 in wp1, unanswerable then).
+
+**Gaps, ranked by what they cost in wp1 and wp2 together**
+1. The `web/dist` race in jk's own build (14 of 35 jk runs, 47 s to 4 m 45 s each, a turn and a
+   second build every time).
+2. Every `build()` runs the whole workspace: Go's 1,662-2,900 tests for a web-only change
+   (wp-workflow-order: jk 126-184 s in both series against plain's 47-62 s).
+3. The agents rarely ask the graph and search anyway: 14 `usages` calls in 35 jk runs, every one
+   followed by grep; on five of seven tasks no agent asked anything. Vue, route clients and
+   ignored files are now covered and were asked about once (the forge route). Whether the answers
+   would now replace the search is not measured by these runs.
+4. `signature` on Go: interface methods with unnamed parameters, the import of a new parameter's
+   type, and an address through an import alias (above); on TypeScript, a destructured parameter
+   (t5).
+5. Pipeline variables set as Go map keys are not env anchors (wp1).
+
+**Not verified:** the third run of each wp2 cell (the cap); plain beside 383969fc on the same
+hour; whether 383969fc's longer builds (jk tool time 1,688 s against 1,395 s, preparation 1,784 s
+against 1,259 s over 14 runs) are the commit or the host (the coordinator traced a gate-host
+slowdown to fstrim; this host was not checked); other models; Windows and macOS.
+
+**Commands** (base as wp1's):
+
+```
+e2e/agentbench/ts/tsbench setup --jk jk-new=383969fc --project woodpecker
+e2e/agentbench/ts/tsbench warm --arm jk-new --task wp-cron-enabled
+e2e/agentbench/ts/tsbench run --series wp2 --runs 2 --arm jk-new --task wp-cron-enabled --task wp-cli-auth \
+  --task wp-admin-revoke --task wp-forge-name --task wp-logstore-ctx --task wp-prerelease-env \
+  --task wp-workflow-order
+```
