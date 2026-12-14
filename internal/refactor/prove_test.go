@@ -115,3 +115,36 @@ func TestPackProof(t *testing.T) {
 		t.Error("decided with no prover")
 	}
 }
+
+// A rename's closing line names the declarations the graph after it holds under the old name, two
+// files at most, and says what was not searched; with no graph it says only what the proof showed.
+func TestRenameDone(t *testing.T) {
+	g := func(decls ...[2]string) *graph.Graph { // file, symbol
+		tr := &tree{t: t, root: t.TempDir()}
+		for _, d := range decls {
+			f := tr.file(d[0], "x\n", graph.Exact)
+			f.Decls = []graph.Decl{{Symbol: d[1], Kind: graph.KindMethod, Name: "read", Span: graph.SpanOn(1, 1, 2)}}
+		}
+		return tr.graph()
+	}
+	rs := []Rename{{Old: "lang . . . src/a#A#read().", Name: "read", To: "value"}}
+	for _, c := range []struct {
+		name string
+		g    *graph.Graph
+		want string
+	}{
+		{"none left", g(), "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
+		{"no graph", nil, "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
+		{"one other", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}),
+			"Nothing is left: the compiler finds no use of the old name; 1 other declaration named read keeps it (src/b.ts)." + renameUnsearched},
+		{"three others in three files", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}, [2]string{"src/c.ts", "lang . . . src/c#C#read()."}, [2]string{"src/d.ts", "lang . . . src/d#D#read()."}),
+			"; 3 other declarations named read keep it (src/b.ts, src/c.ts, …)."},
+		{"the renamed one itself is not another", g([2]string{"src/a.ts", "lang . . . src/a#A#read()."}), "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := renameDone(c.g, rs); !strings.Contains(got, c.want) {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+	}
+}

@@ -136,13 +136,18 @@ a member with no tsconfig.json or jsconfig.json, Go directory moves.
 pack whose rules say `proves` is asked, once a rename's, a signature change's or a move's edits are
 written, whether they hold (`graph/extract` with `prove`, the change's edits and moves), in place
 of the check build, where the build would cover one member and the pack is that member's and the
-symbol's language's. The node pack's TypeScript host holds the program of its last check or exact
-pass, which is the tree the change was planned from; it makes the program after from it, as the
-next check would, and answers:
+symbol's language's. The node pack's TypeScript host compares the program of the tree before the
+change with the program after it, the second made from the first as the next check would make it.
+For a change of edits only (a rename, a signature change) the tree before is the disk with the
+edits undone, made from the program the host last made (only the edited files are parsed again),
+or afresh when it holds none: a host ended while idle, or one that gave its programs back to a
+memory lease, proves the next change in one cold program instead of a cold check build. For a move
+the tree before is the program the host made when it said what the move edits. It answers:
 
-- *unknown* when it holds no program from before, or the program after differs from the one before
-  by anything but the change (a file changed since, a file that came or went), or a file the change
-  touched is in none of the member's programs; also for the native TypeScript (7) compiler;
+- *unknown* when it holds no program from before a move, or the program after differs from the one
+  before by anything but the change (a file changed since, a file that came or went), or a file
+  the change touched is in none of the member's programs; also for the native TypeScript (7)
+  compiler;
 - *refuted* when a file the change can reach has an error it did not have before (an error is the
   same before and after by its code and line, the lines the change's own edits moved mapped back),
   or, for a move, an import resolves to another module than it did;
@@ -154,7 +159,9 @@ declaration signature changed, or whose declaration file names a file the change
 reads nothing the change made: what a module offers its importers is its declaration file and what
 that names. Where the walk cannot follow (a changed script, declaration file, module augmentation or
 `declare global`; a compiler without the builder's signatures) every file of the program is checked
-again. The set is checked by the compiler itself, file by file, as `tsc --noEmit` does, so the proof
+again. The set is checked by the compiler itself, file by file, as `tsc --noEmit` does (a file with no
+error after needs no reading of the tree before; the tree before's errors are read only in a file
+that has some), so the proof
 holds what the project's type-check would say of the edited tree relative to the tree before; a
 project with no type-check step is type-checked all the same. After the pack's proof, the graph's
 check runs as after a build (the compiler's references are the planned ones). Proven: the change is
@@ -162,10 +169,15 @@ kept, with no build and no tests. Refuted: every file is restored, and the host 
 programs of the tree before, so the attempt with the uses matched by name is proven from them too.
 Unknown: the check build proves it, as without the pack.
 
-What it costs is what a narrow check costs: a signature change of typeorm's `DriverUtils.buildAlias`
-reaches 99 of 3,297 files (1.5 s), but a rename of `ColumnMetadata.getEntityValue` changes the
-declaration file of a class most files read, and its proof checks about 2,300 files again (9 s), close
-to the whole project's check. A proof sound for a rename without checking (every reference renamed,
+What it costs is what a narrow check costs (typeorm, the agent bench's changes, a warm daemon, two
+rounds each, 2026-12-14): the bench's signature change of `DriverUtils.buildAlias` reaches 92 of
+3,296 files, and the call takes 2.0 s (2.3–6.2 s proven by the check build); the bench's rename of
+`ColumnMetadata.getEntityValue` changes the declaration file of a class most files read, so its
+proof checks 2,294 files again (5.1 s of a 7.2 s call, against 7.7–7.8 s by the build), close to
+the whole project's check. `tsc --noEmit` passes after both. On a host ended before the call the
+proof makes the tree before in one cold program (the signature's proof 2.9 s), but the call is no
+faster than the build's (8.9–10.4 s either way): the graph's pass after the edits, on a host that
+kept no facts, reads every file again. A proof sound for a rename without checking (every reference renamed,
 the names unique) does not hold in TypeScript: a template literal type builds a property's name
 from pieces no reference names.
 

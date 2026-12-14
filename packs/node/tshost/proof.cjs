@@ -1,13 +1,16 @@
 'use strict';
 // jk's TypeScript host: the proof of a refactoring's change (worker/extract with prove; protocol
-// ExtractParams.Prove), once jkd has written it. The host's last program of each project is the
-// tree before the change: jkd plans a refactoring from exact facts this host answered from that
-// program, and nothing asks the host anything between the write and the proof. The proof makes the
-// program after the change from it, as the next check would, and answers:
+// ExtractParams.Prove), once jkd has written it. The proof compares the program of the tree before
+// the change with the program after it, as the next check would make it from the one before. A
+// change of edits only (a rename, a signature) has its tree before made from the disk with the
+// edits undone, from the program the host last made (so only what differs is parsed again), or
+// afresh where the host holds none (one ended while idle, or that gave its programs back): what
+// the host last read does not matter. A change that moves files has its tree before in the program
+// the host made when it said what the move edits (move.cjs). The proof answers:
 //
-//   unknown  when this host holds no program of a project from before, or the program after differs
-//            from the one before by anything but the change (a file changed since the host last
-//            read it), or the change touches a file no project of the member holds;
+//   unknown  when the host holds no program of a project from before a move, or the program after
+//            differs from the one before by anything but the change (a file changed since the host
+//            last read it), or the change touches a file no project of the member holds;
 //   refuted  when a file the change can reach has an error the tree before did not have, or, for a
 //            change that moves files, an import resolves to another module than it did;
 //   proven   otherwise.
@@ -19,7 +22,8 @@
 // what that names. Where that cannot be followed (a changed file that augments another module or
 // the global scope, a changed declaration file, a compiler without the builder's signatures) every
 // file of the program is checked again. The set is checked by the compiler itself, file by file,
-// as `tsc --noEmit` does; an error counts as the same error before and after by its code and line,
+// as `tsc --noEmit` does; a file with no error after the change needs no reading of the tree
+// before, and in one with errors each must be one it had before: the same by its code and line,
 // the lines moved by the change's own edits mapped back.
 
 const fs = require('node:fs');
@@ -102,13 +106,35 @@ function proveChange(p, h) {
   for (const t of touched.values()) add(h.nearestConfig(t.dir ? path.join(t.f, 'index.ts') : t.f, cwd));
   if (configs.length === 0) return unknown(`${p.member} has no tsconfig.json or jsconfig.json, so no program holds the files the change touched`);
 
+  // The tree before a change of edits only: each edited file's text with its edits undone.
+  let beforeText;
+  if (moves.length === 0) {
+    beforeText = new Map();
+    for (const [k, es] of edits) {
+      if (configs.some((cfg) => canon(cfg) === k)) return unknown(`the change edits ${rel(k)}, a project's configuration`);
+      let now;
+      try {
+        now = fs.readFileSync(path.resolve(root, es[0].path), 'utf8');
+      } catch (err) {
+        return unknown(`${es[0].path} cannot be read: ${err.message}`);
+      }
+      const was = undone(now, es);
+      if (was === undefined) return unknown(`${es[0].path} does not read as the change wrote it`);
+      beforeText.set(k, was);
+    }
+  }
+
   const held = new Set(); // the files of the programs after
   const changed = new Set(); // the files the programs after hold anew
   let checked = 0;
   let files = 0;
   let imports = 0;
-  let clean = true; // every file of every program was without error before, as far as known
+  let clean = true; // every file of every program is without error after, as far as known
   for (const cfg of configs) {
+    if (beforeText) {
+      const made = h.program(c, cwd, cfg, undefined, undefined, undefined, (f) => beforeText.get(canon(f)));
+      if (!made.parsed || !made.builder) return unknown(`${rel(cfg)} could not be read`);
+    }
     const proj = h.projectOf(c, cfg);
     if (!proj) return unknown(`this host holds no program of ${rel(cfg)} from before the change`);
     const old = proj.builder;
@@ -155,16 +181,17 @@ function proveChange(p, h) {
         continue;
       }
       const before = diff.before(sf);
-      const be = before ? errorsOf(ts, was, kept, before, lineMap(before.text, edits.get(canon(before.fileName)), 'before')) : [];
-      if (be.length > 0) clean = false;
       const ae = errorsOf(ts, now, null, sf, lineMap(sf.text, before && edits.get(canon(before.fileName)), 'after'));
+      checked++;
+      if (ae.length === 0) continue; // nothing new can be in it: the tree before need not be read
+      clean = false;
+      const be = before ? errorsOf(ts, was, kept, before, lineMap(before.text, edits.get(canon(before.fileName)), 'before')) : [];
       const left = be.map((e) => e.key);
       for (const e of ae) {
         const i = left.indexOf(e.key);
         if (i < 0) return answer('refuted', { why: `${rel(sf.fileName)}:${e.line} has an error it did not have: ${e.text}` });
         left.splice(i, 1);
       }
-      checked++;
     }
   }
   for (const [k, t] of touched) {
@@ -325,6 +352,39 @@ function lineMap(text, es, side) {
   };
 }
 
+// undone is the text before the edits es (1-based lines and byte columns of that text, each with
+// the text it replaced) from the text after them; undefined when after does not hold each edit's
+// new text where it falls. It copies after into the text before up to each edit, by the place the
+// copy has reached in the text before, then the edit's old text for its new.
+function undone(after, es) {
+  const sorted = es.slice().sort((a, b) => a.line - b.line || a.col - b.col);
+  let out = '';
+  let i = 0; // in after
+  let line = 1;
+  let col = 1; // byte column in the text before, where out ends
+  const copy = (ch) => {
+    out += ch;
+    if (ch === '\n') {
+      line++;
+      col = 1;
+    } else col += Buffer.byteLength(ch, 'utf8');
+  };
+  for (const e of sorted) {
+    while (line < e.line || (line === e.line && col < e.col)) {
+      if (i >= after.length) return undefined;
+      const cp = after.codePointAt(i);
+      const ch = String.fromCodePoint(cp);
+      copy(ch);
+      i += ch.length;
+    }
+    if (line !== e.line || col !== e.col || !after.startsWith(e.new, i)) return undefined;
+    i += e.new.length;
+    for (const ch of e.old) copy(ch);
+  }
+  out += after.slice(i);
+  return applied(out, es) === after ? out : undefined;
+}
+
 // applied is text with the edits es (1-based lines, byte columns, each with the text it replaces)
 // applied; undefined when an edit does not read what it says it replaces.
 function applied(text, es) {
@@ -395,4 +455,4 @@ function importsOf(prog, sf) {
   return out;
 }
 
-module.exports = { proveChange, applied, lineMap };
+module.exports = { proveChange, applied, undone, lineMap };

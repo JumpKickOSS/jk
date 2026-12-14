@@ -105,6 +105,21 @@ func proveEdits(t *testing.T, fold bool) {
 		})
 	}
 
+	// A host that holds no program (ended while idle, or that gave its programs back) makes the tree
+	// before from the disk with the edits undone.
+	write(t, dir, proofFixture)
+	cold := startTSHost(t, 512, env...)
+	all := append(slices.Clone(rename), at(t, "src/duck.ts", duck, 3, "area", "size", 0))
+	applyMove(t, dir, all)
+	if pr := cold.prove(ctx, dir, protocol.Change{Edits: all}); pr.Verdict != protocol.ProofProven || !strings.Contains(pr.Said, "no new error: the TypeScript host checked again the 3 files the change can reach, of 4") {
+		t.Fatalf("a cold host: %+v", pr)
+	}
+	write(t, dir, proofFixture)
+	applyMove(t, dir, rename)
+	if pr := cold.prove(ctx, dir, protocol.Change{Edits: rename}); pr.Verdict != protocol.ProofRefuted {
+		t.Fatalf("a cold host, a use left: %+v", pr)
+	}
+
 	// Refuted, the change is restored by jkd and tried again with more: the host proves the second
 	// from the tree before, as it did the first, with no check between.
 	write(t, dir, proofFixture)
@@ -116,17 +131,17 @@ func proveEdits(t *testing.T, fold bool) {
 		t.Fatalf("the first try: %+v", pr)
 	}
 	write(t, dir, proofFixture)
-	all := append(slices.Clone(rename), at(t, "src/duck.ts", duck, 3, "area", "size", 0))
 	applyMove(t, dir, all)
 	if pr := h.prove(ctx, dir, protocol.Change{Edits: all}); pr.Verdict != protocol.ProofProven {
 		t.Fatalf("the second try: %+v", pr)
 	}
 }
 
-// What the proof reads of edits: the text before with them applied, and each line before or after
-// them mapped to the same line on the other side, a line an edit spans to that edit.
+// What the proof reads of edits: the text before with them applied, the text after with them
+// undone, and each line before or after them mapped to the same line on the other side, a line an
+// edit spans to that edit.
 func TestTSHostProofLines(t *testing.T) {
-	script := `const { applied, lineMap } = require(process.argv[1]);
+	script := `const { applied, undone, lineMap } = require(process.argv[1]);
 const es = [
   { line: 2, col: 5, endLine: 2, endCol: 8, old: 'old', new: 'a\nb\nc' },
   { line: 4, col: 1, endLine: 5, endCol: 3, old: 'x\nyy', new: 'z' },
@@ -137,7 +152,9 @@ const b = lineMap(before, es, 'before');
 const a = lineMap(after, es, 'after');
 console.log(JSON.stringify({ after, before: [1, 2, 3, 4, 5, 6].map(b), after_: [1, 2, 3, 4, 5, 6, 7].map(a),
   wrong: applied(before, [{ line: 1, col: 1, endLine: 1, endCol: 4, old: 'two', new: '2' }]) === undefined,
-  bytes: applied('é = old;\n', [{ line: 1, col: 6, endLine: 1, endCol: 9, old: 'old', new: 'new' }]) }));
+  bytes: applied('é = old;\n', [{ line: 1, col: 6, endLine: 1, endCol: 9, old: 'old', new: 'new' }]),
+  undone: undone(after, es) === before, notThere: undone(before, es) === undefined,
+  undoneBytes: undone('é = new;\n', [{ line: 1, col: 6, endLine: 1, endCol: 9, old: 'old', new: 'new' }]) }));
 `
 	node := needNodeOnPath(t)
 	host, err := writeTSHost(t.TempDir())
@@ -149,7 +166,7 @@ console.log(JSON.stringify({ after, before: [1, 2, 3, 4, 5, 6].map(b), after_: [
 		t.Fatal(err)
 	}
 	out := strings.TrimSpace(string(b))
-	want := `{"after":"one\nab  a\nb\nc!\nthree\nz tail\nsix\n","before":["1","e0","3","e1","e1","6"],"after_":["1","e0","e0","e0","3","e1","6"],"wrong":true,"bytes":"é = new;\n"}`
+	want := `{"after":"one\nab  a\nb\nc!\nthree\nz tail\nsix\n","before":["1","e0","3","e1","e1","6"],"after_":["1","e0","e0","e0","3","e1","6"],"wrong":true,"bytes":"é = new;\n","undone":true,"notThere":true,"undoneBytes":"é = old;\n"}`
 	if out != want {
 		t.Fatalf("got  %s\nwant %s", out, want)
 	}

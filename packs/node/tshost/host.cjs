@@ -453,8 +453,10 @@ async function check(ctx, spec) {
 // With inferred (an editor's inferred project: the member's files no project includes), the
 // program is inferred.roots read with the options of the project at configPath (null: none, the
 // defaults), JavaScript allowed and unchecked; one per configuration, a project of its own. With
-// want, a configuration's files that want refuses build no program (built false).
-function program(c, cwd, configPath, vt, inferred, want) {
+// want, a configuration's files that want refuses build no program (built false). With overlay
+// (a file name to the text it reads instead of the disk's, or undefined), the program is of a tree
+// that is not on disk: a refactoring's proof makes the tree before the change so (proof.cjs).
+function program(c, cwd, configPath, vt, inferred, want, overlay) {
   const ts = c.ts;
   const configDiags = [];
   const parseHost = {
@@ -490,7 +492,15 @@ function program(c, cwd, configPath, vt, inferred, want) {
   const bucket = c.bucket(parsed.options);
   const host = ts.createCompilerHost(parsed.options);
   host.getCurrentDirectory = () => cwd;
-  host.getSourceFile = (fileName, settings, onError) => c.sourceFile(bucket, fileName, settings, onError);
+  host.getSourceFile = (fileName, settings, onError) => {
+    const text = overlay && overlay(fileName);
+    if (text === undefined) return c.sourceFile(bucket, fileName, settings, onError);
+    const was = old && old.getSourceFile(fileName);
+    if (was && was.text === text) return was;
+    const sf = ts.createSourceFile(fileName, text, settings, false);
+    sf.version = hash(text);
+    return sf;
+  };
   host.createHash = hash;
   const configFileDiags = ts.getConfigFileParsingDiagnostics(parsed);
   const old = proj.builder && proj.builder.getProgram();

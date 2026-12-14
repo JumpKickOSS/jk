@@ -121,7 +121,13 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
-	return out.render(p.summaryLines(), left, start, notDone(left), renameDone(v.Graph, p.Renames)), nil
+	// The declarations that keep the old name are the graph's after the edits: a use the rename
+	// edited (an object literal's property under a Pick) is no longer one.
+	var after *graph.Graph
+	if a, err := e.cfg.Graphs.Settled(ctx, r.Dir); err == nil {
+		after = a.Graph
+	}
+	return out.render(p.summaryLines(), left, start, notDone(left), renameDone(after, p.Renames)), nil
 }
 
 // renameUnsearched is what a symbol's rename does not read, after its closing line.
@@ -137,9 +143,12 @@ func notDone(left []Candidate) string {
 
 // renameDone is the closing line of a rename that left nothing to apply: what its proof showed
 // (every proof of a symbol's rename reads the compiler's references after it), the declarations g
-// holds that keep the old name, which an agent searching the text finds next, and what was not
-// searched.
+// (the graph after the edits; nil: not said) holds that keep the old name, which an agent
+// searching the text finds next, and what was not searched.
 func renameDone(g *graph.Graph, rs []Rename) string {
+	if g == nil {
+		return "Nothing is left: the compiler finds no use of the old name." + renameUnsearched
+	}
 	renamed := map[string]bool{}
 	for _, r := range rs {
 		renamed[r.Old] = true
