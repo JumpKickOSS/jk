@@ -2,7 +2,6 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.JavadocTool;
-import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
@@ -28,7 +27,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -86,6 +84,7 @@ final class Shipping {
     /** The parts of one member's plan the shipping actions read. */
     record Context(
             Members.Member m,
+            JkBuild shipped,
             Resolutions.Resolved r,
             String toolchain,
             Planner.Jdk jdk,
@@ -94,7 +93,7 @@ final class Shipping {
             String jar,
             List<Object> runtimeDeps,
             String mainClass,
-            List<String> siblingCoordinates,
+            Set<String> siblingCoordinates,
             List<Object> testGates,
             List<Object> siblingClasspath) {}
 
@@ -183,7 +182,7 @@ final class Shipping {
         // here from the member's model and its lock: pins, the runtime closure as managed versions,
         // BOMs as imports (PublishablePom).
         String pomAction = prefix + "java:pom";
-        String pom = pom(m, c.r(), c.siblingCoordinates());
+        String pom = pom(c.shipped(), c.r(), c.siblingCoordinates());
         out.add(J.obj(
                 "id", pomAction,
                 "member", m.id(),
@@ -618,48 +617,13 @@ final class Shipping {
     }
 
     /**
-     * The POM of a member outside a jk workspace: jk's install POM over the lock in hand, with the
-     * siblings it depends on as dependencies at their versions (jk's own model drops a sibling
-     * edge from the dependency list, since jk's workspaces resolve it from the root).
+     * The POM of a member outside a jk workspace: jk's install POM over its shipped model
+     * ({@link Members#shipped}, with workspace catalog and sibling edges resolved and qualified)
+     * and the lock in hand.
      */
-    static String pom(Members.Member m, Resolutions.Resolved r, List<String> siblingCoordinates) {
-        Set<String> siblings = new LinkedHashSet<>();
-        for (String gav : siblingCoordinates) siblings.add(gav.substring(0, gav.lastIndexOf(':')));
-        String xml = new String(
-                InstallPlans.renderedPomBytes(SnapshotQualifier.qualify(m.build(), Set.of()), r.lock(), siblings),
-                StandardCharsets.UTF_8);
-        return withSiblings(xml, siblingCoordinates);
-    }
-
-    /** {@code xml} with a compile dependency on each {@code group:name:version} in {@code coords}. */
-    static String withSiblings(String xml, List<String> coords) {
-        if (coords.isEmpty()) return xml;
-        StringBuilder deps = new StringBuilder();
-        for (String gav : coords) {
-            String[] p = gav.split(":", 3);
-            deps.append("    <dependency>\n")
-                    .append("      <groupId>")
-                    .append(escape(p[0]))
-                    .append("</groupId>\n")
-                    .append("      <artifactId>")
-                    .append(escape(p[1]))
-                    .append("</artifactId>\n")
-                    .append("      <version>")
-                    .append(escape(p[2]))
-                    .append("</version>\n")
-                    .append("    </dependency>\n");
-        }
-        int at = xml.indexOf("  <dependencies>\n");
-        if (at >= 0) {
-            int insert = at + "  <dependencies>\n".length();
-            return xml.substring(0, insert) + deps + xml.substring(insert);
-        }
-        int end = xml.lastIndexOf("</project>");
-        return xml.substring(0, end) + "  <dependencies>\n" + deps + "  </dependencies>\n" + xml.substring(end);
-    }
-
-    private static String escape(String s) {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    static String pom(JkBuild shipped, Resolutions.Resolved r, Set<String> siblingCoordinates) {
+        return new String(
+                InstallPlans.renderedPomBytes(shipped, r.lock(), siblingCoordinates), StandardCharsets.UTF_8);
     }
 
     /** Where a publish goes, the login's realm, and the signing key; or why it cannot go. */

@@ -642,13 +642,9 @@ final class Planner {
                     && outs.getFirst() instanceof Map<?, ?> first)
                 gates.add(J.obj("role", "after", "action", a.get("id"), "output", first.get("name")));
         }
-        List<String> siblings = new ArrayList<>();
-        for (String id : m.mainSiblings()) {
-            Members.Member s = members.all().get(id);
-            if (s != null) siblings.add(s.group() + ":" + s.name() + ":" + s.version());
-        }
         Shipping.Context c = new Shipping.Context(
                 m,
+                members.shipped(m),
                 r,
                 toolchain,
                 jdk,
@@ -661,7 +657,7 @@ final class Planner {
                         ? graph.runtimeDeps(m, r)
                         : List.of(),
                 mainClass(m),
-                siblings,
+                members.siblingCoordinates(),
                 gates,
                 siblingClasspath(m));
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
