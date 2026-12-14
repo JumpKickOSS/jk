@@ -25,8 +25,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   src/util/date/DateUtils.ts`, MCP `rename`): TypeScript and JavaScript rewrite every specifier
   naming it (and the moved file's own) from the language service of the warm TypeScript host,
   spelled as each importer wrote it, `paths` aliases kept; a directory moves too. A Go file moves
-  within its package's directory; elsewhere it is refused with what to do. Proven by the check
-  build or every file restored; other mentions of the old path are listed for `also`.
+  within its package's directory; elsewhere it is refused with what to do. A TypeScript move is
+  proven by the host in a second or two (every import resolving as before, no new error in a
+  changed file), else by the check build; a failed proof restores every file. Other mentions of
+  the old path are listed for `also`.
 - **`jk code signature <function> <param>…`** (MCP `signature`, off the default list) changes a
   function's parameters at its declarations, its overrides and implementations, and every call, in
   one call: keep, remove, reorder, retype and add (`scale: number <- 1`, the argument every call

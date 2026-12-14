@@ -115,15 +115,24 @@ extension or its lack of one; components' script blocks (`*.vue`) and the import
 component are rewritten the same way, each specifier resolved as the compiler resolves it. The Go
 pack moves a file only within its directory (a package), keeping the name's meaning (`_test`, a
 `_GOOS`/`_GOARCH` constraint, a leading `_` or `.`); elsewhere it refuses in one line. The edits
-and the move are written with an undo record and proven by the check build of the member, as a
-rename's are; a failed build restores every file, and says so when the member does not build
-without the move either. The old path's other spellings in the workspace's files (documents,
+and the move are written with an undo record and proven, or every file is restored. Where the
+pack gives a proof (`graph/extract` with `moves` and `prove`; the node pack's host keeps, from the
+edits call, what each import of each file of its programs resolved to and the errors of the files
+the move changes), the proof is the pack's and nothing else runs: in each program, every import of
+every file resolves to the module it did before (the moved file at its new path), the program
+holds the same files, and the moved and edited files have no error they did not have. That is
+exact for a move, whose edits change only specifiers: a file shadowing a directory's index, or
+taking a `paths` alias's import, is refuted. Where it cannot tell (an edited component, a native
+TypeScript, a host that kept nothing), the member's check build proves it, as a rename's; a
+failed build restores every file, and says so when the member does not build without the move
+either. The old path's other spellings in the workspace's files (documents,
 configuration strings, from the root or from the file's directory, with or without the
 extension) are candidates, applied with `also`. On the agent bench's `ts1-move` (typeorm,
 `src/util/DateUtils.ts` to `src/util/date/DateUtils.ts`): one call, 31 edits in 31 files, the
-project type-checks after; 19.3 s on a warm daemon, of which the check build is 15.8 s (the moved
-module's importers change shape, so 1,428 of 3,587 files are checked again, where a cold
-`tsc --noEmit` takes 16 s). Not built: a move between members, a native TypeScript (7) compiler,
+project type-checks after; 2.1 s on a warm daemon (the edits 0.2 s, the host's proof 1.8 s: 13,429
+imports re-resolved, the 31 changed files type-checked), where the member's check build took
+15.8 s of a 19.3 s call (1,428 of 3,587 files checked again, the moved module's importers changing
+shape) and a cold `tsc --noEmit` takes 16 s. Not built: a move between members, a native TypeScript (7) compiler,
 a member with no tsconfig.json or jsconfig.json, Go directory moves.
 
 **Its cost on jk's own tree (2026-12-11, JK-9A06T; `e2e/BENCH.md`, "Branch `tk-rename-loss`").** A

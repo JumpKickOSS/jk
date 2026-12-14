@@ -220,12 +220,13 @@ func TestNodeTSRename(t *testing.T) {
 		has(t, dir, "src/legacy.js", []string{`import { sumAreas } from "./shapes.js";`, "return sumAreas(list);"}, []string{"total"})
 	})
 
-	t.Run("a module moved: its importers' specifiers, as written, in one call; then its directory over MCP", func(t *testing.T) {
+	t.Run("a module moved: its importers' specifiers, as written, in one call, proven by the host; then its directory over MCP", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "moved")
 		writeFile(t, filepath.Join(dir, "NOTES.md"), "The shapes live in src/shapes.ts.\n")
 		r := e.jk(dir, "code", "rename", "file:src/shapes.ts", "src/geo/shapes.ts", "--no-check")
-		if r.code != 0 || !strings.Contains(r.stdout, "Moved src/shapes.ts to src/geo/shapes.ts: 5 edits in 3 files.") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") ||
+		if r.code != 0 || !strings.Contains(r.stdout, "Moved src/shapes.ts to src/geo/shapes.ts: 5 edits in 3 files.") ||
+			!strings.Contains(r.stdout, "Checked by JumpKick: the TypeScript host re-resolved all ") || !strings.Contains(r.stdout, "type-checked the 4 changed files: no new error") ||
 			!strings.Contains(r.stdout, "c1 text NOTES.md:1") {
 			t.Fatalf("move: %s\n%s", r, e.jkdLogTail())
 		}
