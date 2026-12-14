@@ -346,6 +346,35 @@ export const n = new Col().read() + ctx.read();
 		has(t, dir, "src/keys.ts", []string{"  amount: number;", `return c.amount + c["amount"];`}, []string{"count"})
 	})
 
+	t.Run("a property: the constructor's and the setter's parameters assigned to it go with it; one only compared stays, said", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "assigned")
+		writeFile(t, filepath.Join(dir, "src", "account.ts"), `export class Account {
+  private owner: string;
+  constructor(owner: string, readonly limit: number) {
+    this.owner = owner;
+  }
+  setOwner(owner: string): void {
+    this.owner = owner;
+  }
+  ownedBy(owner: string): boolean {
+    return this.owner === owner;
+  }
+}
+`)
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		r := e.jk(dir, "code", "rename", "Account.owner", "holder", "--no-check")
+		t.Logf("rename Account.owner:\n%s", r.stdout)
+		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "owner -> holder (parameters of ", ", assigned to it)",
+			"Left as they are: owner in Account.ownedBy", "(not assigned to the field)", "Checked by JumpKick: build #") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/account.ts", []string{"constructor(holder: string", "    this.holder = holder;", "setOwner(holder: string)", "ownedBy(owner: string)", "this.holder === owner"},
+			[]string{"this.owner"})
+	})
+
 	t.Run("with no type-check step, the facts after the edit are the check: they refuse the edits without the key, so it is taken by name", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := tsGraphProject(t, seed, "unchecked")

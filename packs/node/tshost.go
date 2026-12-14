@@ -172,7 +172,9 @@ var tsGraph = &protocol.GraphSupport{
 }
 
 // tsRefactor are TypeScript's and JavaScript's rules for jkd's refactorings: an identifier (a
-// class's private name with its #), not a reserved word; no companions; no file named after what
+// class's private name with its #), not a reserved word; a property's companions are the
+// parameters and locals of its name assigned whole to it (a constructor's this.owner = owner), no
+// accessor is named after it by convention; no file named after what
 // it declares (a module is its path, not a type's name). Every use a rename edits spells the name:
 // a default import, a renamed import and a destructuring use another name, and are left as they
 // are. A file or a directory moves anywhere in its member, the host saying what that edits
@@ -184,6 +186,11 @@ var tsRefactor = &protocol.RefactorRules{
 		"export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
 		"switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package",
 		"private", "protected", "public", "static", "yield", "await", "arguments", "eval", "undefined"},
+	Companions: []protocol.RefactorCompanion{
+		{Of: "property", Kind: "parameter", Name: "{name}", Assigned: `\s*=\s*`},
+		{Of: "property", Kind: "variable", Name: "{name}", Assigned: `\s*=\s*`},
+		{Of: "property", Kind: "constant", Name: "{name}", Assigned: `\s*=\s*`},
+	},
 	Comments:      []string{"//", "/*", "*"},
 	UsesSpellName: true,
 	Signatures:    true,
