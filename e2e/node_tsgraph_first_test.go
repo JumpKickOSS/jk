@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // tsUsagesOfTotal asks for the uses of total() in a tsGraphProject: whether the answer is from
@@ -145,7 +147,9 @@ func TestNodeTSGraphExactAfterCachedBuild(t *testing.T) {
 // A TypeScript package whose compiler fails on it says so: an import chain of 13,000 modules
 // overflows TypeScript 6's stack (tsc's too), so the pass a question starts fails, and the answer
 // and jk code status say it failed, why, and what shows it outside jk, rather than answering
-// name-only with no reason while the status said "Tier exact" (JK-1X0FS).
+// name-only with no reason while the status said "Tier exact" (JK-1X0FS). Nothing changed, so
+// questions after it do not run the doomed pass again nor tell the agent to ask again: every
+// answer leads with the failure and says what runs it again, and jk code status agrees.
 func TestNodeTSGraphCompilerFailureSaysWhy(t *testing.T) {
 	if testing.Short() {
 		t.Skip("13,000 modules: -short skips it")
@@ -155,8 +159,8 @@ func TestNodeTSGraphCompilerFailureSaysWhy(t *testing.T) {
 	dir := tsHostProject(t, seed, "deep", 13000, false)
 	npmCI(t, e, dir)
 	const why = "TypeScript 6.0.3's compiler failed on this project (RangeError: Maximum call stack size exceeded in "
-	start := time.Now()
-	for {
+	ask := func() map[string]any {
+		t.Helper()
 		_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "f0")
 		var sum map[string]any
 		for _, rec := range recs {
@@ -164,12 +168,24 @@ func TestNodeTSGraphCompilerFailureSaysWhy(t *testing.T) {
 				sum = rec
 			}
 		}
+		return sum
+	}
+	// failed is an answer after the failure: it leads with it, says why and what shows it, and
+	// that only a change runs the pass again, never to ask again.
+	failed := func(what string, sum map[string]any) {
+		t.Helper()
 		note := fmt.Sprint(sum["note"])
-		if strings.Contains(note, "failed") {
-			if sum["tier"] != "syntactic" || !strings.HasPrefix(note, "tier syntactic: the type-checked pass failed (below)") ||
-				!strings.Contains(note, "the exact pass of member . failed (node: "+why) || !strings.Contains(note, "`tsc --noEmit` there shows whether it fails on its own") {
-				t.Fatalf("the answer after the failed pass: tier %v, note %q", sum["tier"], note)
-			}
+		if sum["tier"] != "syntactic" || !strings.HasPrefix(note, "tier syntactic: the type-checked pass failed (below)") ||
+			!strings.Contains(note, "the exact pass of member . failed (node: "+why) || !strings.Contains(note, "`tsc --noEmit` there shows whether it fails on its own") ||
+			!strings.Contains(note, "asking again changes nothing") || strings.Contains(note, "ask again") || sum["passes"] != nil {
+			t.Fatalf("%s: tier %v, passes %v, note %q\n%s", what, sum["tier"], sum["passes"], note, e.jkdLogTail())
+		}
+	}
+	start := time.Now()
+	for {
+		sum := ask()
+		if strings.Contains(fmt.Sprint(sum["note"]), "failed") {
+			failed("the answer after the failed pass", sum)
 			break
 		}
 		if time.Since(start) > 2*time.Minute {
@@ -177,9 +193,24 @@ func TestNodeTSGraphCompilerFailureSaysWhy(t *testing.T) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
+	// However long after it (a loaded runner's questions took over 30 s each), a question on the
+	// same files runs no pass and says the same.
+	failed("a question after it", ask())
+	failed("another question after it", ask())
+	log, _ := os.ReadFile(transport.Paths(e.home).Log)
+	var passes []string
+	for line := range strings.Lines(string(log)) {
+		if strings.Contains(line, "graph: exact pass") {
+			passes = append(passes, line)
+		}
+	}
+	if len(passes) != 1 {
+		t.Fatalf("questions on unchanged files ran the failing pass again (%d passes logged):\n%s", len(passes), strings.Join(passes, ""))
+	}
 	r := e.jk(dir, "code", "status", "--no-ansi")
 	flat := strings.Join(strings.Fields(r.stdout), " ")
-	if r.code != 0 || !strings.Contains(flat, "Tier syntactic") || !strings.Contains(flat, "Member .: syntactic only (exact pass failed: node: "+why) {
+	if r.code != 0 || !strings.Contains(flat, "Tier syntactic") || !strings.Contains(flat, "Member .: syntactic only (exact pass failed: node: "+why) ||
+		!strings.Contains(flat, "; it runs again when the files or settings change or a build passes)") {
 		t.Fatalf("code status: %s", r)
 	}
 }

@@ -50,6 +50,12 @@ func TestMemberStatusNote(t *testing.T) {
 		{"failed", func(m *graphsvc.MemberStatus) {
 			m.ExactErr = "the checker failed on web (stack overflow in parse)\nat …"
 		}, false, "exact pass failed: the checker failed on web (stack overflow in parse)"},
+		{"failed on these inputs", func(m *graphsvc.MemberStatus) {
+			m.ExactErr, m.Again = "the checker failed on web", "it runs again when the files or settings change or a build passes"
+		}, false, "exact pass failed: the checker failed on web; it runs again when the files or settings change or a build passes"},
+		{"failed, running again", func(m *graphsvc.MemberStatus) {
+			m.ExactErr, m.Again, m.Pending, m.Progress = "the checker failed on web", "running again on what changed since", true, "exact pass running 2.0 s"
+		}, false, "exact pass failed: the checker failed on web; running again on what changed since (exact pass running 2.0 s)"},
 		{"exact", func(m *graphsvc.MemberStatus) { m.ExactFiles = 15003 }, true, "15003 of 15003 files exact"},
 		{"problems", func(m *graphsvc.MemberStatus) {
 			m.ExactFiles, m.Diagnostics, m.FirstDiag = 15000, 2, "src/a.ts: TS2304: Cannot find name 'x'"

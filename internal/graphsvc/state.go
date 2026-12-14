@@ -99,6 +99,9 @@ type memberRec struct {
 	Err         string        `json:"err,omitempty"`
 	Diagnostics int           `json:"diagnostics,omitempty"`
 	FirstDiag   string        `json:"firstDiag,omitempty"`
+	// Transient: the failed pass did not reach its end (transientPass), so a question runs it
+	// again after a while; any other failure stands until something that could change it does.
+	Transient bool `json:"transient,omitempty"`
 	// Env is, per pack, the identity (envKey) of the environment its exact facts of this member
 	// were read in; a pack absent has none recorded (env.go).
 	Env map[string]string `json:"env,omitempty"`
@@ -1762,6 +1765,7 @@ func (st *wsState) view() View {
 	}
 	slices.Sort(dirs)
 	now := time.Now()
+	var passed time.Time // when a build last passed, read once a member failed
 	var notes []string
 	v.rest = len(dirs) > 0
 	for _, d := range dirs {
@@ -1776,7 +1780,11 @@ func (st *wsState) view() View {
 				v.Failed = map[string]string{}
 			}
 			v.Failed[d] = m.Err
-			notes = append(notes, fmt.Sprintf("the exact pass of member %s failed (%s); its files answer from syntactic facts", d, m.Err))
+			if passed.IsZero() {
+				passed = st.svc.passedUnder(st.root)
+			}
+			a, wait := st.failedAgain(d, m, passed, st.svc.cfg.Now())
+			notes = append(notes, failedNote(d, m.Err, a, wait))
 		} else if m.Diagnostics > 0 {
 			notes = append(notes, fmt.Sprintf("the exact pass of member %s reported %d problem%s (first: %s); facts the checker could not bind are missing", d, m.Diagnostics, plural(m.Diagnostics), m.FirstDiag))
 		}
@@ -1888,8 +1896,8 @@ func tierLine(v View, exactTier, own bool) string {
 		s = "tier mixed: the type-checked facts of what the build compiled have landed; the files they leave answer from syntactic facts until the rest of the pass lands"
 	case v.Tier == "mixed":
 		s = "tier mixed: files changed since the last exact pass answer from syntactic facts, and other files' exact facts may predate the change"
-	case len(v.Failed) > 0 && len(v.Passes) == 0:
-		// Not "has landed yet": nothing is on its way, and the failure follows in the note.
+	case len(v.Failed) > 0:
+		// The failure first, whatever runs again: what runs it again follows in the note.
 		s = "tier syntactic: the type-checked pass failed (below), so edges are graded declared, inferred or ambiguous, never bound"
 	default:
 		s = "tier syntactic: no type-checked pass has landed yet, so edges are graded declared, inferred or ambiguous, never bound"
@@ -1972,6 +1980,9 @@ func (st *wsState) status(w Workspace) Status {
 		if r := st.members[d]; r != nil {
 			ms.Pending = r.Pending || st.running[d] || r.Deferred // a deferred rest: not exact yet
 			ms.ExactAt, ms.ExactWall, ms.ExactErr, ms.Diagnostics, ms.FirstDiag = r.ExactAt, r.ExactWall, r.Err, r.Diagnostics, r.FirstDiag
+			if r.Err != "" {
+				ms.Again = failedStatus(st.failedAgain(d, r, st.svc.passedUnder(st.root), st.svc.cfg.Now()))
+			}
 			if p, ok := st.progress(d, time.Now()); ok {
 				ms.Pass, ms.Progress = p, "exact pass "+p.String()
 			}

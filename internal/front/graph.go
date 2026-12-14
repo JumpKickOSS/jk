@@ -192,7 +192,17 @@ func memberStatus(m graphsvc.MemberStatus) protocol.GraphMemberStatus {
 	ms := protocol.GraphMemberStatus{Member: m.Dir, Packs: slices.Clone(m.ExactPacks), Exact: len(m.ExactPacks) > 0 && m.ExactErr == "" && !m.Pending && m.ExactFiles > 0}
 	switch {
 	case m.ExactErr != "":
+		// The failure first, then what runs it again (graphsvc, failed.go), as the answer says.
 		ms.Note = "exact pass failed: " + firstLineOf(m.ExactErr)
+		if m.Again != "" {
+			ms.Note += "; " + m.Again
+		}
+		if m.Pending {
+			ms.Note += " (" + firstNonEmpty(m.Progress, "exact pass pending") + ")"
+			p := wirePass(m.Pass)
+			p.Member = m.Dir
+			ms.Pass = &p
+		}
 	case m.Pending:
 		ms.Note = firstNonEmpty(m.Progress, "exact pass pending")
 		p := wirePass(m.Pass)

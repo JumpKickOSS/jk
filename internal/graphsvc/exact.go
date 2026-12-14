@@ -425,6 +425,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	}
 	st.ensureLinker()
 	var errs []string
+	transient := true // every failure in it did not reach its end
 	diags, first := 0, ""
 	changed := false
 	for _, pr := range res {
@@ -435,6 +436,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 		}
 		if pr.err != nil {
 			errs = append(errs, pr.pack+": "+pr.err.Error())
+			transient = transient && transientPass(pr.err)
 			if !st.hasExact(st.ws, j.dir, pr.pack) {
 				// Nothing kept from an earlier pass: the member's state from this pack (no facts,
 				// this failure) is this environment's.
@@ -556,6 +558,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 		m.ExactWall = wall
 	}
 	m.Err, m.Diagnostics, m.FirstDiag = strings.Join(errs, "; "), diags, first
+	m.Transient = len(errs) > 0 && transient
 	if len(errs) > 0 {
 		st.svc.log.Warn("graph: exact pass failed", "root", st.root, "member", j.dir, "err", m.Err)
 	}

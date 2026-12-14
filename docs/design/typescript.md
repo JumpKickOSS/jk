@@ -456,7 +456,9 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   32 MiB; three copies of it in one project, 9,880 files, 98 MiB; JK-1X0FS). A pass the compiler
   throws in answers an error of one line (what threw, and where), so the answer and `jk code
   status` say the pass failed and why: TypeScript 6 overflows its stack on an import chain of
-  about 12,000 modules, in `tsc` too.
+  about 12,000 modules, in `tsc` too. Such a failure is the pass's answer on those files: jkd
+  runs it again when the member's files or settings change, a build passes or the daemon
+  restarts, not because a question asked (`internal/graphsvc/failed.go`).
 - *The compiler.* The project's own TypeScript, never a jk-provisioned one, since its facts must
   agree with the verdict the build gives: 6.x and earlier through their JavaScript API, in the
   host; TypeScript 7 through its native API (below, "TypeScript 7.0's own API").

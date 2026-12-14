@@ -195,8 +195,13 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   TypeScript pass failed with "toolchain node is not bound to an install" until a build had bound
   one, and the failure stayed until the daemon restarted. The pass now takes the Node a build
   would choose without downloading (the member's request and the lock's pin, else any installed);
-  with none installed the answer says so and what installs one, and a failed pass is asked again
-  by the next question after a passing build, or after 30 s.
+  with none installed the answer says so and what installs one.
+- **A failed exact pass is not run again for nothing.** Its answers and `jk code status` lead with
+  the failure and its reason and say what runs it again: an edit or settings change in the member,
+  a passing build, a daemon restart, or, for a pass cut short (a deadline, a connection that
+  closed), the next question after 30 s. Before, a project whose compiler fails on it (TypeScript
+  overflowing its stack on 13,000 modules) was told "ask again shortly" and ran the doomed pass
+  again every 30 s; and a question during a first pass queued a second one behind it.
 - **A large TypeScript project's graph becomes exact.** An exact answer past the protocol's 64 MiB
   line (about 6,500 files as dense as typeorm's) was cut into pieces that were not JSON, and the
   pass waited for ever while every answer said "ask again shortly". The fragments now travel in

@@ -504,6 +504,10 @@ type MemberStatus struct {
 	ExactErr    string
 	Diagnostics int
 	FirstDiag   string
+	// Again, when the last pass failed, says what runs it again: running again on what changed,
+	// the next question, a question after a while (a pass that did not reach its end), or only a
+	// change of its files or settings or a passing build (failed.go).
+	Again string
 	// Unplanned: no build of this daemon planned the member, though a pack of its gives a
 	// sibling exact facts with its builds (View.Unplanned).
 	Unplanned bool
@@ -532,6 +536,9 @@ type Service struct {
 	mu     sync.Mutex
 	closed bool
 	ws     map[string]*wsState
+	// born is when the service started: a pass that failed before it failed under other packs
+	// (failed.go).
+	born time.Time
 
 	busyMu sync.Mutex
 	busy   map[string]int       // directories build-shaped jobs run in (yield.go)
@@ -561,7 +568,7 @@ func New(cfg Config, src Source) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{cfg: cfg, src: src, blobs: blobs, keys: keyIndex{dir: filepath.Join(base, "keys")},
-		log: log, ctx: ctx, cancel: cancel, ws: map[string]*wsState{}, passFiles: backgroundPassFiles}
+		log: log, ctx: ctx, cancel: cancel, ws: map[string]*wsState{}, passFiles: backgroundPassFiles, born: cfg.Now()}
 	s.goBackground(s.janitor)
 	return s
 }
@@ -905,10 +912,11 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 			// What the background pass left (memberRec.Deferred): a question reads it.
 			m.Deferred, m.Pending = false, true
 		}
-		if m.Err != "" && !m.Pending && !st.running[m.Dir] && retryFailed(m.ExactAt, passed, s.cfg.Now()) {
-			// A pass that failed (a toolchain not found, a checker that died) is not the files'
-			// answer: a question asks it again once a build passed since, or after a while.
-			m.Pending = true
+		if m.Err != "" {
+			if a, _ := st.failedAgain(m.Dir, m, passed, s.cfg.Now()); a == againNext {
+				// What could change a failed pass's outcome has (failed.go): a question runs it again.
+				m.Pending = true
+			}
 		}
 	}
 	st.kick()
@@ -1281,15 +1289,4 @@ func (s *Service) InMemory() int {
 		st.mu.Unlock()
 	}
 	return n
-}
-
-// failedRetry is how long a member's failed exact pass stands before a question asks it again,
-// when no build passed since it.
-const failedRetry = 30 * time.Second
-
-// retryFailed reports whether a question asks again an exact pass that failed at failed: a build
-// passed in the workspace since (it may have bound the toolchain or written what the pass lacked),
-// or failedRetry has gone by.
-func retryFailed(failed, passed, now time.Time) bool {
-	return passed.After(failed) || now.Sub(failed) >= failedRetry
 }
