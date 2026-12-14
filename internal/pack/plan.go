@@ -100,6 +100,10 @@ type Plan struct {
 	// test of its members (PlanResult.UnmatchedTests): a call that cannot tell lists none, so a
 	// container one pack might hold is never among them.
 	UnmatchedTests []string
+	// UnknownSuites are the request's suites every plan/actions call said no member of its has
+	// (PlanResult.UnknownSuites), as UnmatchedTests are; Suites every suite the calls said their
+	// members have, sorted.
+	UnknownSuites, Suites []string
 	// Packages is, per pack, what its deps/resolve answered, in its order.
 	Packages map[string][]protocol.ResolvedPackage
 	// session holds the calls the plan answered from the plan cache, for Prime.
@@ -526,6 +530,13 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		plan.AppliedTests[p] = append(plan.AppliedTests[p], r.AppliedTests...)
 		plan.UnmatchedTests = unmatchedTests(plan.UnmatchedTests, r.UnmatchedTests, i == 0)
+		plan.UnknownSuites = unmatchedTests(plan.UnknownSuites, r.UnknownSuites, i == 0)
+		for _, s := range r.Suites {
+			if !slices.Contains(plan.Suites, s) {
+				plan.Suites = append(plan.Suites, s)
+			}
+		}
+		slices.Sort(plan.Suites)
 		diag(p, PhasePlan, r.Diagnostics)
 		v := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
 		fresh := v.check(r.Actions)

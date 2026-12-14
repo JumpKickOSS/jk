@@ -48,7 +48,6 @@ final class CaseLaunches {
             TestSelection.Resolved resolved = pick.suitesOf(m, sel);
             picked.missing.addAll(resolved.missing());
             picked.known.addAll(resolved.discovered());
-            if (!resolved.suites().isEmpty()) picked.anySuite = true;
             List<String> roots = new ArrayList<>(List.of(a.l.testRoot()));
             roots.addAll(suiteRoots);
             if (!pick.mayMatch(m, sel, roots)) launches = List.of();

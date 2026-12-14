@@ -171,7 +171,10 @@ resolutions when the resolve answers. `docs/design/early.md` has the whole flow.
 plan honoured. A job whose selection sets a part that a pack planning test actions did not list
 fails, naming the pack and the parts, rather than run every test. Answer `unmatchedTests` with the
 `containers` that name no test of the members you planned tests for (none when you planned no
-tests, or cannot tell): a container every pack lists fails the job before it runs, naming it. A
+tests, or cannot tell): a container every pack lists fails the job before it runs, naming it.
+Answer `unknownSuites` with the `suites` no member you planned has, and `suites` with those they
+have: a suite every pack lists fails the job before it runs, naming the suites there are and, for a
+name that reads as a test container, the `tests` selection that runs it. A
 job whose selection ran no test case at all fails after the run whatever the packs said, so report
 no stand-in case for a test file in which no test ran.
 

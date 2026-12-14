@@ -89,6 +89,88 @@ func TestEmptySelectionGo(t *testing.T) {
 	}
 }
 
+// A suite asked for that names a test container (JK-WD1MD: build(suites=["StringUtilsContainsTest"])
+// answered "unknown test suite" and the agent ran every test): the Go pack has no suites, and the
+// refusal says the selection that runs the container, in the build tool's words and the CLI's, on
+// -O jsonl, the plain terminal and the MCP verdict; a lower-case word gets no such hint.
+func TestUnknownSuitesGo(t *testing.T) {
+	e := newEnv(t)
+	dir := fiveMembers(t)
+	for _, c := range []struct {
+		suite string
+		says  []string
+		not   string
+	}{
+		{"TestHalf", []string{"pack go does not apply the test selection's suites", `TestHalf reads as a test container, which tests selects: build(tests=["TestHalf"]) (CLI: -S TestHalf)`}, ""},
+		{"integration", []string{"pack go does not apply the test selection's suites"}, "reads as a test container"},
+	} {
+		t.Run(c.suite, func(t *testing.T) {
+			e := e.sub(t)
+			r := e.jk(dir, "-O", "jsonl", "test", "-s", c.suite)
+			msg := selectionRefusal(t, r.stdout)
+			if r.code != 2 || r.stderr != "" {
+				t.Fatalf("-s %s: want exit 2 and nothing on stderr: %s", c.suite, r)
+			}
+			for _, w := range c.says {
+				if !strings.Contains(msg, w) {
+					t.Errorf("-s %s: the jsonl refusal %q lacks %q", c.suite, msg, w)
+				}
+			}
+			if c.not != "" && strings.Contains(msg, c.not) {
+				t.Errorf("-s %s: the refusal %q says %q", c.suite, msg, c.not)
+			}
+			if plain := e.jk(dir, "--no-ansi", "test", "-s", c.suite); plain.code != 2 || !strings.Contains(plain.stdout+plain.stderr, c.says[len(c.says)-1]) {
+				t.Errorf("-s %s, plain: want exit 2 and %q: %s", c.suite, c.says[len(c.says)-1], plain)
+			}
+		})
+	}
+	c := e.mcpFor(t, dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	text, _ := c.tool("build", map[string]any{"kind": "test", "suites": []any{"TestHalf"}})
+	if !strings.HasPrefix(text, "FAIL test ") || !strings.Contains(text, `build(tests=["TestHalf"])`) {
+		t.Errorf("the MCP verdict of a test container asked as a suite:\n%s", text)
+	}
+}
+
+// The same on Java members (javatrio): the Java pack answers the suites no member has
+// (PlanResult.unknownSuites), and jkd refuses them, listing the suites there are; a test class
+// asked as a suite gets the selection that runs it, a typo none.
+func TestUnknownSuitesJava(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javatrio")
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build -S: %s", r)
+	}
+	for _, c := range []struct {
+		suite string
+		says  []string
+		not   string
+	}{
+		{"NamesTest", []string{"unknown test suite NamesTest; the suites are ", `NamesTest reads as a test container, which tests selects: build(tests=["NamesTest"]) (CLI: -S NamesTest)`}, ""},
+		{"integation", []string{"unknown test suite integation; the suites are "}, "reads as a test container"},
+	} {
+		r := e.jk(dir, "-O", "jsonl", "test", "-s", c.suite)
+		msg := selectionRefusal(t, r.stdout)
+		if r.code != 2 || len(casesIn(t, r.stdout)) != 0 {
+			t.Errorf("-s %s: want exit 2 and no case: %s", c.suite, r)
+		}
+		for _, w := range c.says {
+			if !strings.Contains(msg, w) {
+				t.Errorf("-s %s: the refusal %q lacks %q", c.suite, msg, w)
+			}
+		}
+		if c.not != "" && strings.Contains(msg, c.not) {
+			t.Errorf("-s %s: the refusal %q says %q", c.suite, msg, c.not)
+		}
+	}
+	// The selection the refusal names runs the class.
+	if r := e.jk(dir, "-O", "jsonl", "test", "-S", "NamesTest"); r.code != 0 || len(casesIn(t, r.stdout)) == 0 {
+		t.Errorf("-S NamesTest: want its cases, green: %s", r)
+	}
+}
+
 // The same on a node workspace (relayts: two TypeScript members tested with node --test): a test
 // file no member has, and a case no file has, fail; a file and a directory of one member's
 // tests pass. delivery is red, so a run that ran nothing must not come back green.

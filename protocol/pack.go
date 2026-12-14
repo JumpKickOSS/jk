@@ -1044,6 +1044,12 @@ type PlanResult struct {
 	// one, naming it, rather than run the rest and answer for a selector that matched nothing. A
 	// pack that cannot tell lists none.
 	UnmatchedTests []string `json:"unmatchedTests,omitempty"`
+	// UnknownSuites are the request's suites (request.tests.suites, as written) that no member
+	// planned has. jkd refuses a job when every pack it asked lists one, naming it and the suites
+	// the members have (Suites), rather than run no test. A pack that cannot tell lists none.
+	UnknownSuites []string `json:"unknownSuites,omitempty"`
+	// Suites are the test suites the members planned have, said when a suite is unknown.
+	Suites []string `json:"suites,omitempty"`
 }
 
 // The parts of a TestSelection a plan can honour (PlanResult.AppliedTests).

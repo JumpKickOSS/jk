@@ -865,7 +865,10 @@ member's layout moved, so `-S`/`--case` find guava-tests' classes and a test mov
 matches no test is never green (JK-M01H9, `internal/pipeline/emptyselection.go`): a container
 every pack lists in `PlanResult.unmatchedTests` (Go and node say; a pack that cannot tell lists
 none) refuses the job before it runs, and a selection under which no test case ran fails after it,
-both exit 2 naming the selection (`TestEmptySelectionGo`, `…Node`, `…Java`). `-p/--profile` sends `BuildRequest.profile`
+both exit 2 naming the selection (`TestEmptySelectionGo`, `…Node`, `…Java`). A suite every pack
+lists in `PlanResult.unknownSuites` (the Java pack says) refuses the job the same way, listing the
+pack's `suites`; a suite name that reads as a test container or case, there or in a pack that applies
+no suites, gets the `tests=[…]` / `-S` selection that runs it (JK-WD1MD, `TestUnknownSuitesGo`, `…Java`). `-p/--profile` sends `BuildRequest.profile`
 after checking the root declares the profile (no pack applies a profile yet); `--update-lock`
 resolves in update mode, and `jk update <names>` moves only those (branch `java-reach`); `-r` and
 `-F` redo every action, a stateful one from a reset state, so a Java compile is full as under the

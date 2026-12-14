@@ -115,3 +115,45 @@ func TestRunsTests(t *testing.T) {
 		}
 	}
 }
+
+// A suite every pack said no member has refuses the job, naming the suites that exist (at most
+// maxSuitesSaid); a name that reads as a test container or case says the selection that runs it,
+// in the build tool's and the CLI's words.
+func TestUnknownSuites(t *testing.T) {
+	many := []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b1", "b2", "b3", "b4", "b5"}
+	for _, c := range []struct {
+		name           string
+		unknown, known []string
+		want           string
+	}{
+		{"none unknown", nil, []string{"test"}, ""},
+		{"a typo", []string{"integation"}, []string{"integration", "test"},
+			"unknown test suite integation; the suites are integration, test; nothing was run"},
+		{"a test class", []string{"StringUtilsContainsTest"}, []string{"integration", "test"},
+			`unknown test suite StringUtilsContainsTest; the suites are integration, test; StringUtilsContainsTest reads as a test container, which tests selects: build(tests=["StringUtilsContainsTest"]) (CLI: -S StringUtilsContainsTest); nothing was run`},
+		{"two, one a path", []string{"slow", "./internal/cas"}, nil,
+			`unknown test suites slow, ./internal/cas; ./internal/cas reads as a test container, which tests selects: build(tests=["./internal/cas"]) (CLI: -S ./internal/cas); nothing was run`},
+		{"two containers", []string{"a.FooTest", "parser_test"}, []string{"test"},
+			`unknown test suites a.FooTest, parser_test; the suites are test; a.FooTest, parser_test read as test containers, which tests selects: build(tests=["a.FooTest", "parser_test"]) (CLI: -S a.FooTest -S parser_test); nothing was run`},
+		{"many suites, bounded", []string{"x"}, many,
+			"unknown test suite x; the suites are a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3 and 2 more; nothing was run"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := unknownSuites(c.unknown, c.known); got != c.want {
+				t.Errorf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestReadsAsContainer(t *testing.T) {
+	for s, want := range map[string]bool{
+		"test": false, "integration": false, "slow": false, "e2e": false, "unit-fast": false,
+		"StringUtilsContainsTest": true, "org.acme.FooTest": true, "./pkg/x": true, "TestParse": true,
+		"parser_test": true, "Foo#bar": true, "login.spec": true, "web-spec": true,
+	} {
+		if got := readsAsContainer(s); got != want {
+			t.Errorf("readsAsContainer(%q) = %v, want %v", s, got, want)
+		}
+	}
+}

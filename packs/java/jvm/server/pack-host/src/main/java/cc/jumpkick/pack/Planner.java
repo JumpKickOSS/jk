@@ -321,6 +321,10 @@ final class Planner {
                 diags,
                 "appliedTests",
                 applied.isEmpty() ? null : applied,
+                "unknownSuites",
+                want.runTests() && !picked.unknownSuites().isEmpty() ? picked.unknownSuites() : null,
+                "suites",
+                want.runTests() && !picked.unknownSuites().isEmpty() ? new ArrayList<Object>(picked.known) : null,
                 "reads",
                 J.obj(
                         "files",
@@ -515,9 +519,9 @@ final class Planner {
 
     /**
      * What the request's test selection matched nowhere, judged over the whole request since most
-     * members lack a given class or suite: a --class selection no member's tests could match is a
-     * typo, never a green run (jk's TestClassMatch); a suite no member has is jk's "unknown test
-     * suite".
+     * members lack a given class: a --class selection no member's tests could match is a typo,
+     * never a green run (jk's TestClassMatch). A suite no member has is said in the answer's
+     * unknownSuites ({@link Picked#unknownSuites}), which jkd refuses in every pack's words.
      */
     private static void selectionDiagnostics(Picked picked, List<Object> diags) {
         if (picked.pick().given && !picked.pick().selection.classes().isEmpty() && !picked.matched) {
@@ -529,16 +533,6 @@ final class Planner {
                     "message",
                     TestPick.noMatch(picked.pick().selection.classes())));
         }
-        if (picked.pick().given && !picked.missing.isEmpty() && !picked.anySuite) {
-            diags.add(J.obj(
-                    "severity",
-                    "error",
-                    "code",
-                    "java:test-suite",
-                    "message",
-                    "unknown test suite " + String.join(", ", picked.missing)
-                            + (picked.known.isEmpty() ? "" : "; the members have " + String.join(", ", picked.known))));
-        }
     }
 
     /** One plan request's selection, and what planning its members found of it. */
@@ -547,10 +541,9 @@ final class Planner {
         final List<Object> diags;
         /** Whether a member's test sources may hold a class the --class patterns name. */
         boolean matched;
-        /** Whether a member has one of the suites asked for. */
-        boolean anySuite;
-
+        /** The suites asked for that a member lacks, and the suites the members have. */
         final Set<String> missing = new TreeSet<>();
+
         final Set<String> known = new TreeSet<>();
         /**
          * What the plan's test actions read besides the manifests and trees the descriptor's
@@ -573,6 +566,16 @@ final class Planner {
 
         TestPick pick() {
             return pick;
+        }
+
+        /** The suites asked for that no member planned has (PlanResult.unknownSuites), as asked. */
+        List<Object> unknownSuites() {
+            if (!pick.given) return List.of();
+            List<Object> out = new ArrayList<>();
+            for (String s : missing) {
+                if (!known.contains(s)) out.add(s);
+            }
+            return out;
         }
 
         /** Records that the plan read {@code file}, which held the content of SHA-256 {@code sha256Hex}. */

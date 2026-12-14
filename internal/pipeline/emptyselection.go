@@ -1,8 +1,11 @@
 package pipeline
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"jumpkick.build/jk/protocol"
 )
@@ -87,6 +90,78 @@ func unmatchedSelection(a *askedTests, unmatched []string) string {
 		return ""
 	}
 	return "no test matches " + strings.Join(none, ", ") + " of the test selection; nothing was run"
+}
+
+// maxSuitesSaid is how many of the suites that exist a refusal names.
+const maxSuitesSaid = 12
+
+// unknownSuites is why the job must not run ("" when it may): the caller's suites every pack said
+// no member of its has (pack.Plan.UnknownSuites), the suites the members have (known, at most
+// maxSuitesSaid of them), and for a name that reads as a test container or case, the selection
+// that runs it.
+func unknownSuites(unknown, known []string) string {
+	if len(unknown) == 0 {
+		return ""
+	}
+	msg := "unknown test suite"
+	if len(unknown) > 1 {
+		msg += "s"
+	}
+	msg += " " + strings.Join(unknown, ", ")
+	switch {
+	case len(known) > maxSuitesSaid:
+		msg += "; the suites are " + strings.Join(known[:maxSuitesSaid], ", ") + fmt.Sprintf(" and %d more", len(known)-maxSuitesSaid)
+	case len(known) > 0:
+		msg += "; the suites are " + strings.Join(known, ", ")
+	}
+	return msg + containerHint(unknown) + "; nothing was run"
+}
+
+// containerHint is, when some of the suites asked for read as test containers or cases (a class,
+// file, package or test function's name), the selection that runs them: "" when none does.
+func containerHint(suites []string) string {
+	var named []string
+	for _, s := range suites {
+		if readsAsContainer(s) {
+			named = append(named, s)
+		}
+	}
+	if len(named) == 0 {
+		return ""
+	}
+	quoted := make([]string, len(named))
+	flags := make([]string, len(named))
+	for i, s := range named {
+		quoted[i] = strconv.Quote(s)
+		flags[i] = "-S " + s
+	}
+	what := "a test container"
+	if len(named) > 1 {
+		what = "test containers"
+	}
+	return fmt.Sprintf("; %s %s, which tests selects: build(tests=[%s]) (CLI: %s)",
+		strings.Join(named, ", "), map[bool]string{true: "reads as " + what, false: "read as " + what}[len(named) == 1],
+		strings.Join(quoted, ", "), strings.Join(flags, " "))
+}
+
+// readsAsContainer reports whether a suite name reads as a test container or case rather than a
+// suite: suites are lower-case words (test, integration, slow), while a test container is a path,
+// a qualified or capitalized type name, or a test function or file's name.
+func readsAsContainer(s string) bool {
+	if strings.ContainsAny(s, "./#\\:$") {
+		return true
+	}
+	for _, r := range s {
+		if unicode.IsUpper(r) {
+			return true
+		}
+	}
+	for _, suf := range []string{"_test", "_spec", "-test", "-spec"} {
+		if strings.HasSuffix(s, suf) {
+			return true
+		}
+	}
+	return false
 }
 
 // noTestRan is why a job that otherwise passed fails: its selection ran no test case.

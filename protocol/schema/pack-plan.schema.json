@@ -183,6 +183,20 @@
             "type": "string"
           },
           "description": "The request's test containers (request.tests.containers, as written) that name no test of the members planned. jkd refuses a job when every pack it asked lists one, naming it; a pack that cannot tell lists none."
+        },
+        "unknownSuites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The request's suites (request.tests.suites, as written) that no member planned has. jkd refuses a job when every pack it asked lists one, naming it and the suites the members have (suites); a pack that cannot tell lists none."
+        },
+        "suites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The test suites the members planned have, said when a suite is unknown."
         }
       },
       "additionalProperties": false

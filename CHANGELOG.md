@@ -68,6 +68,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **Transitive usages put the main sources first**: an answer past its token budget lists every
   caller (or dependent) in the main sources, then says how many in tests it left out and the
   budget that lists them (`token_budget=N`, CLI `--budget N`); "Complete" stays about the facts.
+- **An unknown test suite is refused by jkd in every pack's words**: a pack answers the suites no
+  member has (`PlanResult.unknownSuites`, with `suites`), and the refusal lists the suites there
+  are; a name that reads as a test container or case (`-s StringUtilsContainsTest`) gives the
+  selection that runs it (`build(tests=[…])`, CLI `-S`). A suite unknown beside a known one is
+  now refused too.
 - **Shorter MCP tool cards**: `goal`'s description says once what it said twice, and `skill`,
   `usages` and its `address` lose repeated words; no parameter goes. The default `tools/list`
   2,711 to 2,608 bytes (2,639 to 2,536 pinned); every tool 14,886 to 14,711.

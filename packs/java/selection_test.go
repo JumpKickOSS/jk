@@ -135,7 +135,6 @@ func TestJavaSelection(t *testing.T) {
 	}{
 		{"a class nothing declares", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"NoSuchTest"}}}, "no-tests-matched"},
 		{"a package no test class is in", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"com.example.nosuch"}}}, "no-tests-matched"},
-		{"a suite nothing has", &protocol.BuildRequest{Tests: &protocol.TestSelection{Suites: []string{"nosuch"}}}, "java:test-suite"},
 		{"a profile nothing declares", &protocol.BuildRequest{Profile: "nosuch"}, "java:profile"},
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -154,6 +153,33 @@ func TestJavaSelection(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("%s: diagnostics %+v, want code %s", bad.name, pe.Diagnostics, bad.code)
+		}
+	}
+
+	// A suite no member has is the answer's unknownSuites, with the suites the member has: jkd
+	// refuses the job in every pack's words (pipeline.unknownSuites).
+	for _, c := range []struct {
+		name   string
+		suites []string
+		want   []string
+	}{
+		{"a suite nothing has", []string{"nosuch"}, []string{"nosuch"}},
+		{"a test class asked as a suite, beside a suite it has", []string{"slow", "GreeterTest"}, []string{"GreeterTest"}},
+		{"a suite it has", []string{"slow"}, nil},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "test", Request: &protocol.BuildRequest{Tests: &protocol.TestSelection{Suites: c.suites}},
+			Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
+		cancel()
+		if err != nil {
+			t.Errorf("%s: plan: %v", c.name, err)
+			continue
+		}
+		if !slices.Equal(plan.UnknownSuites, c.want) {
+			t.Errorf("%s: unknown suites %v, want %v", c.name, plan.UnknownSuites, c.want)
+		}
+		if len(c.want) > 0 && (!slices.Contains(plan.Suites, "slow") || !slices.Contains(plan.Suites, "test")) {
+			t.Errorf("%s: suites %v, want the member's (slow, test, …)", c.name, plan.Suites)
 		}
 	}
 }

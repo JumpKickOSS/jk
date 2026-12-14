@@ -26,6 +26,9 @@ func TestUnappliedSelection(t *testing.T) {
 			[]string{"pack go does not apply the test selection's includeTags", "pack java does not apply the test selection's includeTags, containers"}},
 		// -g: a pack that runs no guard lane says so, or every test runs and no guard does.
 		{&protocol.TestSelection{Guard: true}, []string{"pack go does not apply the test selection's guard", "pack java does not apply the test selection's guard"}},
+		// A suite that reads as a test container: the refusal says the selection that runs it.
+		{&protocol.TestSelection{Suites: []string{"TestParse"}}, []string{"pack go does not apply the test selection's suites",
+			`TestParse reads as a test container, which tests selects: build(tests=["TestParse"]) (CLI: -S TestParse)`}},
 	}
 	for _, c := range cases {
 		got := unappliedSelection(plan, c.sel)

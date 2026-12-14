@@ -335,6 +335,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
+	if msg := unknownSuites(plan.UnknownSuites, plan.Suites); msg != "" && runsTests(verb, &req) {
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
+		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
+		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
+	}
 	if msg := unmatchedSelection(asked, plan.UnmatchedTests); msg != "" {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
@@ -591,11 +596,13 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
 		}
 	}
 	var lines []string
+	suites := false // a pack does not apply the suites asked for
 	for _, pk := range slices.Sorted(maps.Keys(testing)) {
 		var missing []string
 		for _, part := range parts {
 			if !slices.Contains(plan.AppliedTests[pk], part) {
 				missing = append(missing, part)
+				suites = suites || part == protocol.TestSelectionSuites
 			}
 		}
 		if len(missing) > 0 {
@@ -605,7 +612,11 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return strings.Join(lines, "; ") + ": nothing was run, since every test would run instead of the ones asked for"
+	msg := strings.Join(lines, "; ") + ": nothing was run, since every test would run instead of the ones asked for"
+	if suites {
+		msg += containerHint(sel.Suites)
+	}
+	return msg
 }
 
 // releaseVerdict is what verb builds of workspace w: the release its root manifest declares or a
