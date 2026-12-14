@@ -83,6 +83,7 @@ func TestNodeTSSignature(t *testing.T) {
 	}
 
 	t.Run("the bench's change: a rest parameter to an array, reordered, the options last and optional", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "rest")
 		r := e.jk(dir, "code", "signature", "Util.build", "n", "alias: string[] <- [alias]", "opts?: { j?: string }", "--no-check")
 		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of Util.build to (n: number, alias: string[], opts?: { j?: string }): 1 declaration and 2 calls in 2 files.") ||
@@ -94,6 +95,7 @@ func TestNodeTSSignature(t *testing.T) {
 	})
 
 	t.Run("an interface method with its implementation and the calls through both, over MCP", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "family")
 		c := e.mcpFor(t, dir)
 		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
@@ -108,6 +110,7 @@ func TestNodeTSSignature(t *testing.T) {
 	})
 
 	t.Run("a parameter added with a default: the value use is listed as not done and the change kept", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "value")
 		r := e.jk(dir, "code", "signature", "src/lib.area", "w", "h", "scale = 1 <- 1", "--no-check")
 		if r.code != 0 || !containsInOrder(r.stdout, "1 declaration and 3 calls in 2 files", "Not done: edit these by hand (1):", "src/use.ts:13  used as a value", "Checked by JumpKick") {
@@ -118,6 +121,7 @@ func TestNodeTSSignature(t *testing.T) {
 	})
 
 	t.Run("a required parameter the value use's type refuses: the check fails, every file is restored", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "restored", "export const typed: (w: number, h: number) => number = area;\n")
 		lib, use := read(t, filepath.Join(dir, "src", "lib.ts")), read(t, filepath.Join(dir, "src", "use.ts"))
 		r := e.jk(dir, "code", "signature", "src/lib.area", "w", "h", "scale: number <- 2", "--no-check")
@@ -130,6 +134,7 @@ func TestNodeTSSignature(t *testing.T) {
 	})
 
 	t.Run("a parameter removed, and a new one refused without its argument", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "removed")
 		r := e.jk(dir, "code", "signature", "greet", "name", "loud: boolean", "--no-check")
 		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, `loud is a new parameter; say what every call passes for it: "loud: boolean <- <expression>"`) {
@@ -171,6 +176,7 @@ func TestGoSignature(t *testing.T) {
 	}
 
 	t.Run("a Go workspace's AGENTS.md section names it, in its one-request form", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
 		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
 			t.Fatalf("jk agents --all: %s", r)
@@ -181,6 +187,7 @@ func TestGoSignature(t *testing.T) {
 	})
 
 	t.Run("a parameter added to a function of grouped parameters, at every call across packages and in its test", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
 		r := e.jk(dir, "code", "signature", "calc.Add", "a", "b", "c int <- 0", "--no-check")
 		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of calc.Add to (a int, b int, c int)") || !strings.Contains(r.stdout, "Checked by JumpKick") {
@@ -195,6 +202,7 @@ func TestGoSignature(t *testing.T) {
 	})
 
 	t.Run("an interface method and the method that satisfies it change together, with the calls through each", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
 		r := e.jk(dir, "code", "signature", "Shape.Area", "base int <- 0", "scale", "--no-check")
 		if r.code != 0 || !strings.Contains(r.stdout, "2 declarations and 2 calls in 1 file") || !strings.Contains(r.stdout, "With it (overrides):") {
@@ -209,6 +217,7 @@ func TestGoSignature(t *testing.T) {
 	})
 
 	t.Run("a function value is not done; the build fails and every file is restored", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, map[string]string{"cmd/other/value.go": "package main\n\nimport \"example.com/tiny/calc\"\n\nvar mul func(int, int) int = calc.Mul\n"})
 		before := src(t, dir, "calc/calc.go")
 		r := e.jk(dir, "code", "signature", "calc.Mul", "a", "b", "c int <- 1", "--no-check")

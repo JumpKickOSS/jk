@@ -195,6 +195,7 @@ func TestNodeTSRename(t *testing.T) {
 	}
 
 	t.Run("an export through its re-exports, a namespace, a JavaScript consumer; the shadowing local and the string key stay", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "exported")
 		_, before := e.tsHostLog()
 		r := e.jk(dir, "code", "rename", "src/shapes.total", "sumAreas", "--no-check")
@@ -219,6 +220,7 @@ func TestNodeTSRename(t *testing.T) {
 	})
 
 	t.Run("a method through an interface, its implementation and the calls through it, over MCP", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "iface")
 		c := e.mcpFor(t, dir)
 		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
@@ -232,6 +234,7 @@ func TestNodeTSRename(t *testing.T) {
 	})
 
 	t.Run("a method and a function calling themselves: the calls in their own bodies are renamed, and the check passes", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := tsGraphProject(t, seed, "self")
 		writeFile(t, filepath.Join(dir, "src", "chain.ts"), `export class Link {
   next?: Link;
@@ -266,6 +269,7 @@ export const deep = new Link().depth(3) + count(2);
 	})
 
 	t.Run("a method a Pick key names: the key is an exact use, renamed with the calls in one call", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := tsGraphProject(t, seed, "picked")
 		writeFile(t, filepath.Join(dir, "src", "picked.ts"), `export class Col {
   read(): number { return 1; }
@@ -287,6 +291,7 @@ export const n = new Col().read() + ctx.read();
 	})
 
 	t.Run("a default export: the importer's own name stays", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "default")
 		r := e.jk(dir, "code", "rename", "describe", "explain", "--no-check")
 		if r.code != 0 || !strings.Contains(r.stdout, "Renamed describe to explain") {
@@ -297,6 +302,7 @@ export const n = new Col().read() + ctx.read();
 	})
 
 	t.Run("a property read by a string key: the check refuses the rename without the key, so it is taken by name and said", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "keyed")
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Counter.count to amount:",
@@ -308,6 +314,7 @@ export const n = new Col().read() + ctx.read();
 	})
 
 	t.Run("with no type-check step, the facts after the edit are the check: they refuse the edits without the key, so it is taken by name", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := tsGraphProject(t, seed, "unchecked")
 		pj := filepath.Join(dir, "package.json")
 		writeFile(t, pj, strings.Replace(read(t, pj), `"scripts": { "typecheck": "tsc --noEmit" },`, "", 1))

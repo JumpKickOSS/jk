@@ -147,6 +147,7 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 	red := "package settings\n\nimport \"testing\"\n\nfunc TestRed(t *testing.T) { t.Fatal(\"red before any rename\") }\n"
 
 	t.Run("the table is taken by name, and the tests pass", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := fixture(t, "envtable")
 		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
 		if r.code != 0 || !containsInOrder(r.stdout,
@@ -163,6 +164,7 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 	})
 
 	t.Run("a test red whatever the name: the candidates fix the others, kept with them, red", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := fixture(t, "envtable")
 		write(t, filepath.Join(settings(dir), "red_test.go"), red)
 		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
@@ -178,6 +180,7 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 	})
 
 	t.Run("a test red whatever the name, and candidates that change nothing: kept without them, red", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := fixture(t, "envtable")
 		write(t, filepath.Join(settings(dir), "settings_test.go"), "package settings\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestTimeout(t *testing.T) {\n\tt.Setenv(\"APP_TIMEOUT_MS\", \"250\")\n\tif got := Timeout(); got != 250*time.Millisecond {\n\t\tt.Fatalf(\"Timeout() = %v, want 250ms\", got)\n\t}\n}\n")
 		write(t, filepath.Join(settings(dir), "red_test.go"), red)
