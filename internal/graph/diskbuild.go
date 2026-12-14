@@ -90,10 +90,12 @@ func (l *Linker) compactOnDisk() (*Graph, error) {
 			return err
 		}
 		// One segment written and loaded at a time: loading reads every page of it (checksum),
-		// so segments loaded at once would hold all of theirs.
+		// so segments loaded at once would hold all of theirs. A segment is scratch, removed once
+		// merged, so it is not synced: on a hosted runner's disk under a test suite's writes the
+		// syncs of the half dozen segments of jk's Go tree sat on the first answer's path.
 		loading.Lock()
 		defer loading.Unlock()
-		if err := WriteSnapshotFile(tmps[i], seg); err != nil {
+		if err := writeSnapshotFile(tmps[i], seg, false); err != nil {
 			return err
 		}
 		m, err := MapSnapshotFile(tmps[i])

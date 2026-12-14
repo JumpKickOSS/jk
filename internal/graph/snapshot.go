@@ -105,8 +105,13 @@ func WriteSnapshot(w io.Writer, g *Graph) error {
 	return err
 }
 
-// WriteSnapshotFile writes g to path atomically (a temporary file renamed over it).
-func WriteSnapshotFile(path string, g *Graph) error {
+// WriteSnapshotFile writes g to path atomically (a temporary file renamed over it), on disk
+// before it takes the name.
+func WriteSnapshotFile(path string, g *Graph) error { return writeSnapshotFile(path, g, true) }
+
+// writeSnapshotFile is WriteSnapshotFile; durable false skips the sync, for a scratch file no
+// crash leaves behind for anyone to read (a disk build's segment, removed once merged).
+func writeSnapshotFile(path string, g *Graph, durable bool) error {
 	tmp, err := os.CreateTemp(dirOf(path), ".graph-*.tmp")
 	if err != nil {
 		return err
@@ -132,7 +137,7 @@ func WriteSnapshotFile(path string, g *Graph) error {
 		err = WriteSnapshot(w, g)
 	}
 	g.DropResident()
-	if err == nil {
+	if err == nil && durable {
 		err = syncFile(tmp) // renamed only once on disk: a crash leaves the old file or this whole one
 	}
 	if err != nil {

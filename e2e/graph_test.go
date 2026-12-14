@@ -5,22 +5,43 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/transport"
 )
 
-// answerBudget is how long the first graph question on a never-indexed tree may take through
-// the real binaries: the syntactic index of this repository's Go tree (about 1,500 files: 2.2–4.5 s
-// on a loaded host) and the service's short look at the exact pass, with room for a loaded
-// machine. It must never wait for the exact pass (seconds to over a minute on a cold build
-// cache). The copy leaves out what the cut of 2026-11-29 brought that this test is not about
-// (graphCopyLeaves): with the Java tree the same question indexes 8,400 files, 11.3 s at load
-// 2–7 and 24–28 s on the loaded platform runs, an index proportional to its files (the first
-// question on the Java tree is TestJavaTestsExactCost's to measure).
-const answerBudget = 20 * time.Second
+// The first graph question on a never-indexed tree is held to two limits, each failing with its
+// own message.
+//
+// It must never wait for the exact pass (seconds to over a minute on a cold build cache; 2 min
+// on a CI runner): it answers once the syntactic index is done, or once the service's look at
+// the pass ends (graphsvc.DefaultAnswerWait, counted from the question), whichever is later,
+// plus answerSlack for the client, the query and the reply. The index's own wall is what `jk
+// code status` reports, so this holds on any machine, however slow.
+//
+// And the first index itself must stay within firstIndexLimit. That index is some 3 CPU-seconds
+// of work on this repository's copy (about 2,000 files; JK-23WBM, Ryzen 9 7900X): 2.0–2.1 s on 4
+// idle CPUs (taskset -c 0-3) and 1.9 s on 24, its parse spread over the CPUs and its link (half
+// of it) on at most 4. It slows with the load beside it: on those 4 CPUs 5.1–5.3 s with 4 busy
+// loops beside it and 10.8–11.0 s with 12. The CI runner's 4 slower vCPUs, the suite's other
+// tests beside it (two general and three JVM slots), took 24.3 and 26.8 s.
+//
+// The copy leaves out what the cut of 2026-11-29 brought that this test is not about
+// (graphCopyLeaves): with the Java tree the same question indexes 8,400 files, an index
+// proportional to its files (the first question on the Java tree is TestJavaTestsExactCost's to
+// measure).
+const answerSlack = 3 * time.Second
+
+// firstIndexLimit is the first index's limit on a machine of cpus: 45 s on 4 (the CI runner's
+// 24–27 s with room), less with more CPUs as the harness gives the suite's slots by CPUs
+// (generalSlotsFor), never under 15 s (a loaded 24-CPU host indexes in 2–5 s).
+func firstIndexLimit(cpus int) time.Duration {
+	return max(15*time.Second, 180*time.Second/time.Duration(max(cpus, 1)))
+}
 
 // graphCopyLeaves are the directories of this repository the graph test leaves out of its copy:
 // the Java pack's source (6,400 Java files; the Go questions here never touch it). The agent
@@ -67,8 +88,26 @@ func TestCodeGraphOnRepository(t *testing.T) {
 	r = e.jk(dir, "-O", "jsonl", "code", "usages", "Store.PutBytes")
 	sum := summaryOf(t, r, "graph-usages")
 	t.Logf("first usages on a never-indexed tree: %v, tier %v, %d sites, note %v", r.wall.Round(time.Millisecond), sum["tier"], sitesOf(t, r.stdout, ""), sum["note"])
-	if r.wall > answerBudget {
-		t.Errorf("the first question took %v (budget %v): it waited for the exact pass", r.wall, answerBudget)
+	firstWall := r.wall
+	st := summaryOf(t, e.jk(dir, "-O", "jsonl", "code", "status"), "graph-status")
+	indexMs, _ := st["indexMs"].(float64)
+	indexWall := time.Duration(indexMs) * time.Millisecond
+	load := loadNow()
+	t.Logf("the first index took %v (%v files; load %s)", indexWall, st["files"], load)
+	if indexWall <= 0 {
+		t.Errorf("status after the first question reports no index wall: %v", st)
+	}
+	// Did not wait for the exact pass: answered by the index's end or the service's look at
+	// the pass, whichever ended later, and the slack.
+	if limit := max(indexWall, graphsvc.DefaultAnswerWait) + answerSlack; firstWall > limit {
+		passLog(t, e.home)
+		t.Errorf("the first question took %v, more than its index (%v) or the look at the exact pass (%v) and %v: it waited for the exact pass",
+			firstWall.Round(time.Millisecond), indexWall, graphsvc.DefaultAnswerWait, answerSlack)
+	}
+	if limit := firstIndexLimit(runtime.NumCPU()); indexWall > limit {
+		passLog(t, e.home) // the index's phases (walk, link)
+		t.Errorf("the first syntactic index took %v (limit %v on %d CPUs, load %s): the index is slow, not the exact pass",
+			indexWall, limit, runtime.NumCPU(), load)
 	}
 	switch sum["tier"] {
 	case "exact":

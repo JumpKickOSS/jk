@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -120,5 +121,50 @@ func TestFilesAreSyncedBeforeTheirName(t *testing.T) {
 		if _, err := os.Stat(final); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%s whose sync failed is under its name: %v", c.what, err)
 		}
+	}
+}
+
+// A base built on disk syncs the base once, before it takes its name, and none of its segments:
+// they are scratch, removed once merged, and their syncs sat on a first answer's path.
+func TestDiskBuildSyncsTheBaseOnly(t *testing.T) {
+	noSync := fileSync.Load()
+	t.Cleanup(func() { fileSync.Store(noSync) })
+	var (
+		mu    sync.Mutex
+		names []string
+	)
+	rec := func(f *os.File) error {
+		mu.Lock()
+		names = append(names, filepath.Base(f.Name()))
+		mu.Unlock()
+		return nil
+	}
+	fileSync.Store(&rec)
+	r := rand.New(rand.NewPCG(7, 2))
+	dir := t.TempDir()
+	l := NewLinker("k")
+	l.BuildOnDisk(dir)
+	l.tune.diskBatch, l.tune.diskWorkers = 1, 2
+	for i := range 8 {
+		if err := l.Put(richFragment(r, fmt.Sprintf("f%d.x", i), Syntactic, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	segments := 0
+	diskSegmentHook = func(int) {
+		mu.Lock()
+		segments++
+		mu.Unlock()
+	}
+	t.Cleanup(func() { diskSegmentHook = nil })
+	g := l.Graph()
+	if err := l.DiskErr(); err != nil || g.SnapshotFile() == "" {
+		t.Fatalf("not built on disk: %v", err)
+	}
+	if segments < 2 {
+		t.Fatalf("%d segments: the test needs several", segments)
+	}
+	if len(names) != 1 || !strings.HasPrefix(names[0], ".base-") {
+		t.Fatalf("synced %v over %d segments, want the base alone", names, segments)
 	}
 }

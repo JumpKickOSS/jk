@@ -5,11 +5,9 @@ package e2e
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -83,27 +81,6 @@ func TestPortsBench(t *testing.T) {
 		time.Sleep(2 * time.Second)
 		say("jkd idle with the Java pack: %s", mib(daemonRSS(e.home)))
 	})
-}
-
-// loadNow is the host's load as its OS says it: the 1-minute load average (Linux, macOS) or the
-// processors' current load percentage (Windows).
-func loadNow() string {
-	switch runtime.GOOS {
-	case "linux":
-		if b, err := os.ReadFile("/proc/loadavg"); err == nil {
-			return strings.Join(strings.Fields(string(b))[:3], " ")
-		}
-	case "darwin":
-		if out, err := exec.Command("sysctl", "-n", "vm.loadavg").Output(); err == nil {
-			return strings.Trim(strings.TrimSpace(string(out)), "{} ")
-		}
-	case "windows":
-		if out, err := exec.Command("powershell", "-NoProfile", "-Command",
-			"(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average").Output(); err == nil {
-			return "cpu " + strings.TrimSpace(string(out)) + "%"
-		}
-	}
-	return "unknown"
 }
 
 // medianWall runs jk with args 7 times and returns the median client wall.
