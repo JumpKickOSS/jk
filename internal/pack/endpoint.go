@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/proc"
@@ -128,16 +129,26 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 		return nil, fmt.Errorf("start %s: %w", spec.label, err)
 	}
 	e.p, e.pid = p, p.PID()
-	opts.Closer = closers{stdinW, outR}
+	opts.Closer = closers{stdinCloser{stdinW}, outR}
 	var w io.Writer = stdinW
 	if spec.tap != nil {
 		w = tapWriter{w: stdinW, f: func(l []byte) { spec.tap(spec.label, true, l) }}
 	}
 	e.conn = rpc.NewConn(outR, w, opts)
+	// The stop ends the process tree whatever the connection's close does: on Windows closing the
+	// peer's stdin waits for a write pending on it, and the cancel that is to end that write can
+	// miss it, so a peer that does not read held a stop for ever (JK-KKGTF). Once the tree is
+	// gone the pipe has no reader and the write fails, so the close ends then; a reader that
+	// escaped the job is waited on for stopCloseWait at most.
 	e.stop = func() {
-		_ = e.conn.Close()
+		closed := e.closeConn()
 		p.Stop(2 * time.Second)
 		cancel()
+		select {
+		case <-closed:
+		case <-time.After(stopCloseWait):
+			logf("%s: its connection did not close within %s of its process ending; left to close", spec.label, stopCloseWait)
+		}
 	}
 	go func() {
 		exit, werr := p.Wait()
@@ -208,8 +219,9 @@ func (e *endpoint) shutdown(method string, grace time.Duration) {
 		e.closed = true
 		e.mu.Unlock()
 		// The answer is the peer's last word: end-of-input on its stdin lets a reader blocked
-		// there return, so it can exit on its own within the grace.
-		_ = e.conn.Close()
+		// there return, so it can exit on its own within the grace. The close is not waited on
+		// (closeConn); the stop below ends the peer if it does not.
+		e.closeConn()
 		if err == nil {
 			select {
 			case <-e.done:
@@ -278,6 +290,34 @@ func describeServe(err error) string {
 		return "returned"
 	}
 	return "returned an error: " + err.Error()
+}
+
+// stopCloseWait bounds how long a stop waits for the connection's close once the process is gone.
+const stopCloseWait = 5 * time.Second
+
+// closeConn closes the connection without waiting on it; the channel is closed when the close
+// has returned. Closing a process peer's stdin can wait on a write pending on it (stop).
+func (e *endpoint) closeConn() <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = e.conn.Close()
+	}()
+	return done
+}
+
+// stdinCloser closes a process peer's stdin; testHookStdinClose, when a test sets it, runs first
+// (a close that blocks, as one does on Windows while a write to a peer that does not read is
+// pending).
+type stdinCloser struct{ f *os.File }
+
+var testHookStdinClose atomic.Pointer[func()]
+
+func (s stdinCloser) Close() error {
+	if hook := testHookStdinClose.Load(); hook != nil {
+		(*hook)()
+	}
+	return s.f.Close()
 }
 
 type closers []io.Closer

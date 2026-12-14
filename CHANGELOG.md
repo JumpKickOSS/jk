@@ -159,6 +159,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- On Windows, stopping a pack host or worker (the TypeScript host, a JVM worker) could wait for
+  ever when a write to its stdin was pending: the daemon closed the connection before it ended the
+  process tree. The tree is now ended whatever the close does.
 - On Windows, `job/suspend` could suspend an unrelated process: a process keeps its parent's pid
   after that parent exits, and the pid goes to new processes. A child jk started is now suspended
   with the processes of its job object, and any other tree is walked only through processes
