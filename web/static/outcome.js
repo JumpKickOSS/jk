@@ -115,7 +115,7 @@ function phaseState(steps) {
 
 /**
  * One line summarizing a card's module work, in the CLI settle line's words: "3 modules · 1 failed",
- * "Built before on identical inputs (2 modules checked)", "Built 1 module, 2 unchanged", "Built 27 modules" — ''
+ * "Built before, same inputs (2 modules checked)", "Built 1 module, 2 unchanged", "Built 27 modules" — ''
  * when nothing to say. Past tense for finished work so it does not read as the bare kind label
  * "build" plus a count ("build 27 modules").
  */
@@ -127,7 +127,7 @@ export function moduleSummary(card) {
   const built = card.modules.filter((m) => m.state === 'success').length;
   const noun = (k) => (k === 1 ? 'module' : 'modules');
   if (failed > 0) return `${n} ${noun(n)} · ${failed} failed`;
-  if (built === 0 && checked > 0) return `Built before on identical inputs (${checked} ${noun(checked)} checked)`;
+  if (built === 0 && checked > 0) return `Built before, same inputs (${checked} ${noun(checked)} checked)`;
   if (built > 0 && checked > 0) return `Built ${built} ${noun(built)}, ${checked} unchanged`;
   if (built > 0) return `Built ${built} ${noun(built)}`;
   // Still running / unknown terminal mix — bare count only.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/rpc"
@@ -291,11 +292,42 @@ func (r *Run) finishOrder() []string {
 	return out
 }
 
-// successTail is the green wedge's message.
+// successTail is the green wedge's message: the fullest of its forms whose plain line ("jk: +
+// Title > tail - took 12m 34s") holds PlainColumns, else its shortest (fitTail). What passed on
+// identical inputs before is said so, never "up to date" or "cached": a reader takes those for
+// not checked (bench series t6); the agents' channels carry the longer phrase and the counts.
 func (r *Run) successTail(t Theme, verb string) string {
+	switch verb {
+	case "test":
+		return r.fitTail(t, r.testTail)
+	case "selftest":
+		return t.Paint("Selftest passed", t.success()) + " " + r.took(t)
+	}
+	return r.fitTail(t, r.buildTail)
+}
+
+// PlainColumns is the widest a plain milestone line may be.
+const PlainColumns = 80
+
+// tailLevels is how many forms a tail composer has, the fullest first.
+const tailLevels = 5
+
+// fitTail is compose's fullest form (level 0 up to tailLevels-1) whose plain line under the run's
+// title fits PlainColumns, in theme t; its shortest when none does.
+func (r *Run) fitTail(t Theme, compose func(t Theme, level int) string) string {
+	for level := 0; level < tailLevels-1; level++ {
+		if utf8.RuneCountInString(PlainWedge(PlainCheck, r.Title, compose(Plain, level))) <= PlainColumns {
+			return compose(t, level)
+		}
+	}
+	return compose(t, tailLevels-1)
+}
+
+// buildTail is a build's success message (every level alike, fitTail): "Build successful. Built
+// 3 members, 2 unchanged", "Build successful. Built before, same inputs".
+func (r *Run) buildTail(t Theme, _ int) string {
 	ok := t.Paint("Build successful", t.success())
-	// Never "up to date": a reader takes it for not checked (bench series t6).
-	upToDate := "Built before on identical inputs"
+	upToDate := "Built before, same inputs"
 	count := func(n int) string {
 		return t.Paint(fmt.Sprint(n), t.focused()) + " member" + map[bool]string{true: "", false: "s"}[n == 1]
 	}
@@ -312,12 +344,6 @@ func (r *Run) successTail(t Theme, verb string) string {
 		}
 	}
 	noop := r.outcome != nil && r.outcome.Noop != "" || built == 0
-	switch verb {
-	case "test":
-		return r.testTail(t, count)
-	case "selftest":
-		return t.Paint("Selftest passed", t.success()) + " " + r.took(t)
-	}
 	if r.standalone() {
 		if noop {
 			return ok + ". " + upToDate + " " + r.took(t)
@@ -326,10 +352,8 @@ func (r *Run) successTail(t Theme, verb string) string {
 	}
 	var frag string
 	switch {
-	case noop && (r.planned == 0 || checked == 0):
-		frag = upToDate
 	case noop:
-		frag = upToDate + " (" + count(checked) + " checked)"
+		frag = upToDate // "(N members checked)" after it would not fit a plain line
 	default:
 		frag = "Built " + count(built)
 		if checked > 0 {
@@ -339,8 +363,15 @@ func (r *Run) successTail(t Theme, verb string) string {
 	return ok + ". " + frag + " " + r.took(t)
 }
 
-// testTail is the test verb's success message (the earlier client's workspaceTestSuccessTail).
-func (r *Run) testTail(t Theme, count func(int) string) string {
+// testTail is the test verb's success message at level (fitTail): "Tests passed before, same
+// inputs; 3 tests skipped", "Tests passed for 4 members, 2 before, same inputs". Level 1 counts
+// skipped tests and reruns tersely, level 2 drops the member count, level 3 says only how many
+// members passed before and calls a rerun flaky, level 4 leaves the skipped out beside a rerun
+// (each member's line has them); a rerun is always said.
+func (r *Run) testTail(t Theme, level int) string {
+	count := func(n int) string {
+		return t.Paint(fmt.Sprint(n), t.focused()) + " member" + map[bool]string{true: "", false: "s"}[n == 1]
+	}
 	n, served, ran, skipped, rerun := 0, 0, 0, 0, 0
 	for _, id := range r.finishOrder() {
 		m := r.members[id]
@@ -360,27 +391,40 @@ func (r *Run) testTail(t Theme, count func(int) string) string {
 	}
 	skips := ""
 	if skipped > 0 {
-		skips = "; " + plural(skipped, "test") + " skipped"
+		if level == 0 {
+			skips = "; " + plural(skipped, "test") + " skipped"
+		} else {
+			skips = fmt.Sprintf("; %d skipped", skipped)
+		}
 	}
 	if served == 0 && skipped > 0 && skipped >= ran {
 		return "No test ran" + skips + " " + r.took(t)
 	}
 	lead := "Tests passed"
-	if n > 1 {
+	if n > 1 && level < 2 && served < n {
 		lead = "Tests passed for " + count(n)
 	}
 	switch {
 	case served == 0:
-	case served >= n && n == 1:
-		lead += " before on identical inputs"
 	case served >= n:
-		lead += ", all before on identical inputs"
+		lead += " before, same inputs"
+	case level < 3:
+		lead += ", " + t.Paint(fmt.Sprint(served), t.focused()) + " before, same inputs"
 	default:
-		lead += ", " + t.Paint(fmt.Sprint(served), t.focused()) + " before on identical inputs"
+		lead += ", " + count(served) + " before"
 	}
 	if rerun > 0 {
 		// Never green silently: what passed only when run again is counted where the run is told.
-		skips += "; " + plural(rerun, "test container") + " passed only on a rerun"
+		switch {
+		case level == 0:
+			skips += "; " + plural(rerun, "test container") + " passed only on a rerun"
+		case level < 3:
+			skips += fmt.Sprintf("; %d passed only on a rerun", rerun)
+		case level == 3:
+			skips += fmt.Sprintf("; %d flaky", rerun) // passed only on a rerun
+		default:
+			skips = fmt.Sprintf("; %d flaky", rerun) // the skipped are on the member lines
+		}
 	}
 	return lead + skips + " " + r.took(t)
 }
@@ -403,9 +447,9 @@ func (r *Run) completionLine(t Theme, m *memberState, index int) string {
 		b.WriteString(t.Paint(GlyphCheck, t.success()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.success().CrossedOut()) + " ")
 		if m.hasTests && m.testsServed && !m.didWork {
-			none := "passed before on identical inputs"
+			none := "passed before, same inputs"
 			if m.testsTotal > 0 {
-				none = plural(m.testsTotal, "test") + " " + none
+				none = fmt.Sprintf("%d %s", m.testsTotal, none)
 			}
 			b.WriteString(t.Paint(none, t.midGray()) + " ")
 		}
