@@ -171,12 +171,20 @@ function moveKey(p) {
 // before is what a move's proof compares the moved tree with, from each project's program (projs:
 // {cfg, builder}) before the move: every file's imports, by the path it has after the move, each
 // the module it resolves to (also by its path after the move; null for none); and the errors of
-// the files the move changes (the edited files, and the moved ones), by the path after. edited
-// are the edited files' absolute paths. unknown says why no proof can be given: a file the move
+// the files the move changes (the edited files, and the moved ones), by the path after. Files and
+// imports are keyed canonically (lower case where the compiler compares names without case, as on
+// macOS and Windows), so a key is never a path to show: names spells each key as the program did.
+// edited are the edited files' absolute paths. unknown says why no proof can be given: a file the move
 // changes that no project's program holds (a component, a file no project includes), or a
 // compiler that does not say what an import resolves to.
 function before(ts, projs, edited, moved, canon) {
-  const out = { projects: [], unknown: '' };
+  const out = { projects: [], names: new Map(), unknown: '' };
+  const key = (f) => {
+    const at = moved(f) || f;
+    const k = canon(at);
+    if (!out.names.has(k)) out.names.set(k, at);
+    return k;
+  };
   const held = new Set();
   const configs = new Set();
   for (const { cfg, builder } of projs) {
@@ -191,7 +199,7 @@ function before(ts, projs, edited, moved, canon) {
         out.unknown = 'this TypeScript does not say what an import resolves to';
         return out;
       }
-      files.set(canon(moved(sf.fileName) || sf.fileName), ts2.map((t) => (t === null ? null : canon(moved(t) || t))));
+      files.set(key(sf.fileName), ts2.map((t) => (t === null ? null : key(t))));
     }
     const focus = new Map(); // canon(path after) -> {path after, errors before}
     for (const sf of prog.getSourceFiles()) {
@@ -257,6 +265,8 @@ function moveProof(p, h) {
   const root = p.root;
   const canon = (f) => (ts.sys.useCaseSensitiveFileNames ? f.split(path.sep).join('/') : f.split(path.sep).join('/').toLowerCase());
   const rel = (f) => path.relative(root, f).split(path.sep).join('/');
+  // spelled is a canonical key of the tree before (b.files, its imports) as its program spelled it.
+  const spelled = (key) => rel(k.names.get(key) || key);
   const refuted = (why) => answer('refuted', { why });
   let imports = 0;
   let checked = 0;
@@ -272,7 +282,7 @@ function moveProof(p, h) {
       now.set(canon(sf.fileName), importsOf(prog, sf));
       names.set(canon(sf.fileName), sf.fileName);
     }
-    for (const f of b.files.keys()) if (!now.has(f)) return refuted(`${rel(f)} is no longer in ${rel(b.cfg)}'s program`);
+    for (const f of b.files.keys()) if (!now.has(f)) return refuted(`${spelled(f)} is no longer in ${rel(b.cfg)}'s program`);
     for (const [f, targets] of now) {
       const was = b.files.get(f);
       if (!was) return refuted(`${rel(names.get(f))} is in ${rel(b.cfg)}'s program, which it was not`);
@@ -280,7 +290,7 @@ function moveProof(p, h) {
       if (is.length !== was.length) return refuted(`${rel(names.get(f))} has ${is.length} imports, ${was.length} before`);
       for (let i = 0; i < is.length; i++) {
         if (is[i] !== was[i]) {
-          return refuted(`an import in ${rel(names.get(f))} resolves to ${is[i] ? rel(is[i]) : 'nothing'}, where it resolved to ${was[i] ? rel(was[i]) : 'nothing'}`);
+          return refuted(`an import in ${rel(names.get(f))} resolves to ${targets[i] ? rel(targets[i]) : 'nothing'}, where it resolved to ${was[i] ? spelled(was[i]) : 'nothing'}`);
         }
       }
       imports += is.length;

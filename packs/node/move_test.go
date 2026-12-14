@@ -42,6 +42,20 @@ export async function lazy(): Promise<Day> {
 	"src/f.ts": "/// <reference path=\"./util/dates.ts\" />\nexport const f = 1;\n",
 }
 
+// linked is dir reached through a symbolic link, as macOS reaches its temporary directory
+// (/var -> /private/var): the compiler resolves a module to its real path, and the host must
+// still name it by its path under the root it was given. Where no link can be made (Windows
+// without the privilege) it is dir.
+func linked(t *testing.T, dir string) string {
+	t.Helper()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Logf("no symbolic link (%v): the project is reached by its real path", err)
+		return dir
+	}
+	return link
+}
+
 // moveEdits asks the host what moving each from to its to edits in the project at dir.
 func (h *tsHost) moveEdits(ctx context.Context, dir string, moves ...protocol.PathMove) (protocol.ExtractResult, error) {
 	h.n++
@@ -90,6 +104,9 @@ func applyMove(t *testing.T, dir string, edits []protocol.SpanEdit, moves ...pro
 	t.Helper()
 	by := map[string][]protocol.SpanEdit{}
 	for _, e := range edits {
+		if !filepath.IsLocal(filepath.FromSlash(e.Path)) || strings.Contains(e.Path, "\\") {
+			t.Fatalf("an edit addressed outside the project, or not by its slashed workspace path: %q", e.Path)
+		}
 		by[e.Path] = append(by[e.Path], e)
 	}
 	for p, es := range by {
@@ -139,14 +156,25 @@ func applyMove(t *testing.T, dir string, edits []protocol.SpanEdit, moves ...pro
 // The language service's edits for a move into a new directory: every specifier naming the file,
 // as each importer wrote it (an alias stays an alias), the moved file's own, and nothing in a
 // module that names only the barrel; the project type-checks after them. A directory moves the
-// same way.
+// same way. Each edit is addressed by the path the project spells, also where the compiler
+// compares names without case.
 func TestTSHostMoveEdits(t *testing.T) {
-	dir := tsProject(t, 1, false)
+	for _, fold := range []bool{false, true} {
+		t.Run(fmt.Sprint("fold case ", fold), func(t *testing.T) { moveEditsOf(t, fold) })
+	}
+}
+
+func moveEditsOf(t *testing.T, fold bool) {
+	dir := linked(t, tsProject(t, 1, false))
 	if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
 		t.Fatal(err)
 	}
 	write(t, dir, moveFixture)
-	h := startTSHost(t, 512)
+	var env []string
+	if fold {
+		env = append(env, caseFolding(t))
+	}
+	h := startTSHost(t, 512, env...)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
@@ -216,7 +244,7 @@ func TestTSHostMoveEdits(t *testing.T) {
 // (through the bundler's resolution, which the plain program does not hold) and names a module
 // itself: each specifier is rewritten as written.
 func TestTSHostMoveEditsComponents(t *testing.T) {
-	dir := vueProject(t, vueFixture)
+	dir := linked(t, vueProject(t, vueFixture))
 	h := startTSHost(t, 1024)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -250,12 +278,34 @@ func TestTSHostMoveEditsComponents(t *testing.T) {
 	}
 }
 
+// caseFolding is the environment of a host whose TypeScript compares file names without case, as
+// it does on macOS and Windows, on any file system: a preloaded module sets the flag as the
+// compiler loads.
+func caseFolding(t *testing.T) string {
+	t.Helper()
+	pre := filepath.Join(t.TempDir(), "fold.cjs")
+	src := `const M = require('node:module');
+const load = M._load;
+M._load = function () {
+  const m = load.apply(this, arguments);
+  if (m && m.sys && typeof m.getEditsForFileRename === 'function') m.sys.useCaseSensitiveFileNames = false;
+  return m;
+};
+`
+	if err := os.WriteFile(pre, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return `NODE_OPTIONS=--require="` + strings.ReplaceAll(pre, `\`, `\\`) + `"` // Node reads a backslash in quotes as an escape
+}
+
 // The proof of a move refutes one that changes what an import nobody edited resolves to: a file
 // moved beside a directory of its name takes "./lib" from the directory's index, and one moved
 // into the first directory of a paths alias takes the alias's import from the file it named. A
-// move that changes nothing else is proven, and a new error in a changed file refutes it.
+// move that changes nothing else is proven, and a new error in a changed file refutes it. Each
+// file is named in the reason as the project spells it, also where the compiler compares names
+// without case (the project's path has capitals: the test's name).
 func TestTSHostMoveProof(t *testing.T) {
-	dir := tsProject(t, 1, false)
+	dir := linked(t, tsProject(t, 1, false))
 	if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
 		t.Fatal(err)
 	}
@@ -264,13 +314,23 @@ func TestTSHostMoveProof(t *testing.T) {
 			`"paths":{"@app/*":["./src/overrides/*","./src/*"]}},"include":["src"]}`,
 		"src/lib/index.ts":      "export const fromIndex = 1;\n",
 		"src/e.ts":              "import { fromIndex } from \"./lib\";\nexport const e = fromIndex;\n",
-		"src/dates.ts":          "export const day = 1;\n",
-		"src/f.ts":              "import { day } from \"@app/dates\";\nexport const f = day;\n",
+		"src/Dates.ts":          "export const day = 1;\n",
+		"src/f.ts":              "import { day } from \"@app/Dates\";\nexport const f = day;\n",
 		"src/tools/other.ts":    "export const fromIndex = 2;\nexport const day = 2;\n",
 		"src/tools/use.ts":      "import { day } from \"./other\";\nexport const u: number = day;\n",
 		"src/overrides/keep.ts": "export const keep = 1;\n",
 	})
-	h := startTSHost(t, 512)
+	for _, fold := range []bool{false, true} {
+		t.Run(fmt.Sprint("fold case ", fold), func(t *testing.T) { proveMoves(t, dir, fold) })
+	}
+}
+
+func proveMoves(t *testing.T, dir string, fold bool) {
+	var env []string
+	if fold {
+		env = append(env, caseFolding(t))
+	}
+	h := startTSHost(t, 512, env...)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	for _, c := range []struct {
@@ -282,8 +342,8 @@ func TestTSHostMoveProof(t *testing.T) {
 	}{
 		{"a file shadows a directory's index", protocol.PathMove{From: "src/tools/other.ts", To: "src/lib.ts"}, nil, protocol.MoveRefuted,
 			"an import in src/e.ts resolves to src/lib.ts, where it resolved to src/lib/index.ts"},
-		{"a file takes a paths alias's import", protocol.PathMove{From: "src/tools/other.ts", To: "src/overrides/dates.ts"}, nil, protocol.MoveRefuted,
-			"an import in src/f.ts resolves to src/overrides/dates.ts, where it resolved to src/dates.ts"},
+		{"a file takes a paths alias's import", protocol.PathMove{From: "src/tools/other.ts", To: "src/overrides/Dates.ts"}, nil, protocol.MoveRefuted,
+			"an import in src/f.ts resolves to src/overrides/Dates.ts, where it resolved to src/Dates.ts"},
 		{"a new error in a changed file", protocol.PathMove{From: "src/tools/other.ts", To: "src/util/other.ts"},
 			map[string]string{"src/tools/use.ts": "import { day } from \"../util/other\";\nexport const u: string = day;\n"}, protocol.MoveRefuted,
 			"src/tools/use.ts:2 has an error it did not have"},
