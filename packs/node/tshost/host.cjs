@@ -8,7 +8,7 @@
 // compiler from the project's node_modules and nothing else.
 //
 // Requests are executions (worker/execute) whose spec names an op, and exact graph passes
-// (worker/extract). Ops:
+// (worker/extract), one of which may ask instead what moving files edits (move.cjs). Ops:
 //   check {project}: `tsc --noEmit [-p project]`; its diagnostics as jk diagnostics.
 // A pass reads each file's facts (facts.cjs) where an editor's language service reads the file: in
 // the member's tsconfig.json (else jsconfig.json) project, from the same compiler session and
@@ -35,6 +35,7 @@ const { createRequire } = require('node:module');
 const { facts, fileKey, throwSite, CODE_FILE } = require('./facts.cjs');
 const native = require('./native.cjs');
 const vue = require('./vue.cjs');
+const { moveEdits } = require('./move.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
 
@@ -864,6 +865,7 @@ function passFailure(err, p) {
 }
 
 async function extract(id, p) {
+  if (p.moves) return moveEdits(p, { compilerFor, isNative: (c) => c instanceof NativeCompiler, program, nearestConfig });
   const cwd = p.cwd || process.cwd();
   const c = compilerFor(cwd);
   const note = (severity, message) => ({ diagnostics: [{ severity, code: 'node:facts', message }] });

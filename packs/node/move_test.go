@@ -1,0 +1,223 @@
+package nodepack
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// moveFixture is a TypeScript package whose file src/util/dates.ts is named every way a specifier
+// can: relative with and without its extension, a type-only import, a dynamic import, a tsconfig
+// paths alias, a barrel's re-exports (export * and a renamed export), a JavaScript require, and a
+// triple-slash reference; and the moved file's own relative import. A module importing the barrel
+// names nothing that moves. Under importHelpers every module holds an import of tslib the compiler
+// made, which has no place in the text.
+var moveFixture = map[string]string{
+	"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","types":[],"allowJs":true,"noEmit":true,"importHelpers":true,` +
+		`"paths":{"@util/*":["./src/util/*"]}},"include":["src"]}`,
+	"src/util/dates.ts": `import { pad } from "./pad";
+export function day(d: Date): string {
+  return pad(d.getDate());
+}
+export type Day = string;
+`,
+	"src/util/pad.ts":   "export function pad(n: number): string {\n  return n < 10 ? \"0\" + n : String(n);\n}\n",
+	"src/util/index.ts": "export * from \"./dates\";\nexport { day as today } from \"./dates.js\";\n",
+	"src/a.ts":          "import { day } from \"./util/dates\";\nexport const a: string = day(new Date());\n",
+	"src/b.ts": `import type { Day } from "./util/dates.js";
+export async function lazy(): Promise<Day> {
+  return (await import("./util/dates")).day(new Date());
+}
+`,
+	"src/c.ts": "import { day } from \"@util/dates\";\nexport const c: string = day(new Date());\n",
+	"src/d.js": "const { day } = require(\"./util/dates\");\nmodule.exports = { d: day };\n",
+	"src/e.ts": "import { today } from \"./util\";\nexport const e: string = today(new Date());\n",
+	"src/f.ts": "/// <reference path=\"./util/dates.ts\" />\nexport const f = 1;\n",
+}
+
+// moveEdits asks the host what moving each from to its to edits in the project at dir.
+func (h *tsHost) moveEdits(ctx context.Context, dir string, moves ...protocol.PathMove) (protocol.ExtractResult, error) {
+	h.n++
+	var files []string
+	for _, m := range moves {
+		files = append(files, m.From)
+	}
+	var res protocol.ExtractResult
+	err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: fmt.Sprint("m", h.n), Cwd: dir,
+		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Moves: moves}}, &res)
+	return res, err
+}
+
+// editLines are a move's edits as "path: old -> new", sorted.
+func editLines(es []protocol.SpanEdit) []string {
+	var out []string
+	for _, e := range es {
+		out = append(out, fmt.Sprintf("%s: %s -> %s", e.Path, e.Old, e.New))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// applyMove writes edits into the files under dir, then moves each from to its to: what jkd does
+// with the answer.
+func applyMove(t *testing.T, dir string, edits []protocol.SpanEdit, moves ...protocol.PathMove) {
+	t.Helper()
+	by := map[string][]protocol.SpanEdit{}
+	for _, e := range edits {
+		by[e.Path] = append(by[e.Path], e)
+	}
+	for p, es := range by {
+		fn := filepath.Join(dir, filepath.FromSlash(p))
+		b, err := os.ReadFile(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Right to left, so earlier offsets hold.
+		slices.SortFunc(es, func(a, b protocol.SpanEdit) int {
+			if a.Line != b.Line {
+				return b.Line - a.Line
+			}
+			return b.Col - a.Col
+		})
+		lines := strings.SplitAfter(string(b), "\n")
+		off := func(line, col int) int {
+			n := 0
+			for _, l := range lines[:line-1] {
+				n += len(l)
+			}
+			return n + col - 1
+		}
+		s := string(b)
+		for _, e := range es {
+			from, to := off(e.Line, e.Col), off(e.EndLine, e.EndCol)
+			if s[from:to] != e.Old {
+				t.Fatalf("%s:%d:%d reads %q, the edit says %q", p, e.Line, e.Col, s[from:to], e.Old)
+			}
+			s = s[:from] + e.New + s[to:]
+		}
+		if err := os.WriteFile(fn, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range moves {
+		to := filepath.Join(dir, filepath.FromSlash(m.To))
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(dir, filepath.FromSlash(m.From)), to); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The language service's edits for a move into a new directory: every specifier naming the file,
+// as each importer wrote it (an alias stays an alias), the moved file's own, and nothing in a
+// module that names only the barrel; the project type-checks after them. A directory moves the
+// same way.
+func TestTSHostMoveEdits(t *testing.T) {
+	dir := tsProject(t, 1, false)
+	if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, moveFixture)
+	h := startTSHost(t, 512)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
+		t.Fatalf("check before: %v %+v %+v", err, res, diagnosticsOf(evs))
+	}
+	mv := protocol.PathMove{From: "src/util/dates.ts", To: "src/util/time/dates.ts"}
+	res, err := h.moveEdits(ctx, dir, mv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`src/a.ts: ./util/dates -> ./util/time/dates`,
+		`src/b.ts: ./util/dates -> ./util/time/dates`,
+		`src/b.ts: ./util/dates.js -> ./util/time/dates.js`,
+		`src/c.ts: @util/dates -> @util/time/dates`,
+		`src/d.js: ./util/dates -> ./util/time/dates`,
+		`src/f.ts: ./util/dates.ts -> ./util/time/dates.ts`,
+		`src/util/dates.ts: ./pad -> ../pad`,
+		`src/util/index.ts: ./dates -> ./time/dates`,
+		`src/util/index.ts: ./dates.js -> ./time/dates.js`,
+	}
+	if got := editLines(res.Edits); !slices.Equal(got, want) {
+		t.Fatalf("edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
+	}
+	applyMove(t, dir, res.Edits, mv)
+	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
+		t.Fatalf("check after the move: %v %+v %+v", err, res, diagnosticsOf(evs))
+	}
+
+	// The directory the file is in now, moved: the specifiers into it change, the ones inside it
+	// between its own files do not, and the alias's directory follows (the language service
+	// writes the aliased import relative, the alias's old mapping no longer holding it).
+	dm := protocol.PathMove{From: "src/util", To: "src/lib"}
+	res, err = h.moveEdits(ctx, dir, dm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{
+		`src/a.ts: ./util/time/dates -> ./lib/time/dates`,
+		`src/b.ts: ./util/time/dates -> ./lib/time/dates`,
+		`src/b.ts: ./util/time/dates.js -> ./lib/time/dates.js`,
+		`src/c.ts: @util/time/dates -> ./lib/time/dates`,
+		`src/d.js: ./util/time/dates -> ./lib/time/dates`,
+		`src/e.ts: ./util -> ./lib`,
+		`src/f.ts: ./util/time/dates.ts -> ./lib/time/dates.ts`,
+		`tsconfig.json: ./src/util/* -> ./src/lib/*`,
+	}
+	if got := editLines(res.Edits); !slices.Equal(got, want) {
+		t.Fatalf("directory edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
+	}
+	applyMove(t, dir, res.Edits, dm)
+	if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
+		t.Fatalf("check after the directory move: %v %+v %+v", err, res, diagnosticsOf(evs))
+	}
+}
+
+// A component's script block names a moved module, and a moved component is named by a module
+// (through the bundler's resolution, which the plain program does not hold) and names a module
+// itself: each specifier is rewritten as written.
+func TestTSHostMoveEditsComponents(t *testing.T) {
+	dir := vueProject(t, vueFixture)
+	h := startTSHost(t, 1024)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	files := map[string]string{"src/components/Badge.vue": "<template><b>{{ n }}</b></template>\n<script setup lang=\"ts\">\nimport { api } from '../lib/api';\nconst n = api.getRepo(1);\n</script>\n"}
+	write(t, dir, files)
+	mv := protocol.PathMove{From: "src/lib/api.ts", To: "src/core/api.ts"}
+	res, err := h.moveEdits(ctx, dir, mv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`src/components/Badge.vue: ../lib/api -> ../core/api`,
+		`src/components/RepoCard.vue: ~/lib/api -> ~/core/api`,
+		`src/main.ts: ./lib/api -> ./core/api`,
+	}
+	if got := editLines(res.Edits); !slices.Equal(got, want) {
+		t.Fatalf("edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
+	}
+	applyMove(t, dir, res.Edits, mv)
+
+	cm := protocol.PathMove{From: "src/components/Badge.vue", To: "src/ui/Badge.vue"}
+	write(t, dir, map[string]string{"src/use.ts": "import Badge from './components/Badge.vue';\nexport const b = Badge;\n"})
+	res, err = h.moveEdits(ctx, dir, cm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Badge's own ../core/api reads the same from src/ui: no edit.
+	want = []string{`src/use.ts: ./components/Badge.vue -> ./ui/Badge.vue`}
+	if got := editLines(res.Edits); !slices.Equal(got, want) {
+		t.Fatalf("component edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(want, "\n"), res.Diagnostics)
+	}
+}
