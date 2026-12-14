@@ -39,6 +39,13 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   (`api.get(path)` over `fetch(base + "/api" + path)`, Go's `call(method, base+"/api/orders/"+id)`)
   is a client wrapper: the routes its callers pass, in any file, link to the server's route with
   the wrapper's prefix and method. Go clients also read `url.JoinPath` and `path.Join`.
+- **Vue single-file components are in the code graph.** A `.vue` file's `<script>` and
+  `<script setup>` blocks are read as TypeScript or JavaScript in place, and the component declares
+  itself (its module's default export). With the project's own `vue-tsc` installed, the TypeScript
+  host reads components as `vue-tsc` does: uses in their scripts and templates are bound by the
+  checker at their places in the `.vue` file, `usages` and `rename` reach them, and importing
+  `./X.vue` is no longer a "Cannot find module" problem. Without it (or on TypeScript 7), components
+  keep the parser's facts and answers say why they are not complete. Delete `~/.jk/graph`.
 
 **Changed.**
 - **Shorter MCP tool cards**: `goal`'s description says once what it said twice, and `skill`,

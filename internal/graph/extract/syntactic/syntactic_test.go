@@ -206,7 +206,7 @@ func TestRegisterRulesAndVersions(t *testing.T) {
 	for _, tc := range []struct{ path, name string }{
 		{"a/b.go", "go-syntax"}, {"A.java", "java-syntax"}, {"x.ts", "ts-syntax"}, {"x.mts", "ts-syntax"},
 		{"x.cts", "ts-syntax"}, {"x.d.ts", "ts-syntax"}, {"x.tsx", "tsx-syntax"}, {"x.js", "js-syntax"},
-		{"x.jsx", "js-syntax"}, {"x.mjs", "js-syntax"}, {"x.cjs", "js-syntax"}, {"x.py", ""},
+		{"x.jsx", "js-syntax"}, {"x.mjs", "js-syntax"}, {"x.cjs", "js-syntax"}, {"a/X.vue", "vue-syntax"}, {"x.py", ""},
 	} {
 		xs := r.For(tc.path)
 		got := ""

@@ -11,6 +11,8 @@
 #                      Vitest alone (the tests lay their sources beside a copy)
 #   <dir>/fixtures/ts6 the same for TypeScript 6 alone, the last compiler with a JavaScript API:
 #                      the node pack's TypeScript host checks with it, warm between builds
+#   <dir>/fixtures/vue the same for TypeScript 6, vue and vue-tsc: the host reads Vue components
+#                      through the project's own vue-tsc (the tests that need it skip without it)
 #
 #   test-seed.sh <seed dir>
 #
@@ -25,7 +27,7 @@
 set -eu
 seed=${1:?usage: test-seed.sh <seed dir>}
 command -v npm >/dev/null || { echo "test-seed.sh: no npm on PATH" >&2; exit 2; }
-pnpm_v=12.28.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.4.5 vitest_v=5.1.2 typescript_v=7.0.2 typescript6_v=6.0.3
+pnpm_v=12.28.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.4.5 vitest_v=5.1.2 typescript_v=7.0.2 typescript6_v=6.0.3 vue_v=3.5.47 vuetsc_v=3.4.0
 mkdir -p "$seed"
 # Git Bash's pwd is /d/a/...: npm and the tests (native Windows programs) are given D:/a/... (-W).
 windows=false exe=""
@@ -88,6 +90,13 @@ rm -rf "$d/node_modules"
 d="$seed/fixtures/ts6"
 mkdir -p "$d"
 printf '{\n  "name": "ts6-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s" }\n}\n' "$typescript6_v" >"$d/package.json"
+(cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
+    rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
+rm -rf "$d/node_modules"
+
+d="$seed/fixtures/vue"
+mkdir -p "$d"
+printf '{\n  "name": "vue-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s", "vue": "%s", "vue-tsc": "%s" }\n}\n' "$typescript6_v" "$vue_v" "$vuetsc_v" >"$d/package.json"
 (cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
     rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
 rm -rf "$d/node_modules"

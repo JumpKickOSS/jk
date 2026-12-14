@@ -132,7 +132,7 @@ func (o Options) version(l language) string {
 	switch l {
 	case langGo:
 		v = goCodeVersion
-	case langTS, langTSX, langJS:
+	case langTS, langTSX, langJS, langVue:
 		v = tsCodeVersion
 	}
 	return v + "+" + hex.EncodeToString(h.Sum(nil))[:12]
@@ -232,8 +232,12 @@ func NewTSX(o Options) graph.Extractor { return newExtractor(langTSX, o) }
 // NewJavaScript is the JavaScript extractor: *.js, *.jsx, *.mjs and *.cjs.
 func NewJavaScript(o Options) graph.Extractor { return newExtractor(langJS, o) }
 
-// Register adds the Go, Java, TypeScript, TSX and JavaScript extractors to r
-// with their file rules.
+// NewVue is the single-file component extractor: *.vue files, their scripts read as TypeScript or
+// JavaScript in place (sfc.go).
+func NewVue(o Options) graph.Extractor { return newExtractor(langVue, o) }
+
+// Register adds the Go, Java, TypeScript, TSX, JavaScript and component extractors to r with
+// their file rules.
 func Register(r *graph.Registry, o Options) error {
 	for _, e := range []struct {
 		x     graph.Extractor
@@ -244,6 +248,7 @@ func Register(r *graph.Registry, o Options) error {
 		{NewTypeScript(o), []string{"*.ts", "*.mts", "*.cts"}},
 		{NewTSX(o), []string{"*.tsx"}},
 		{NewJavaScript(o), []string{"*.js", "*.jsx", "*.mjs", "*.cjs"}},
+		{NewVue(o), []string{"*.vue"}},
 	} {
 		rules := make([]graph.Rule, len(e.globs))
 		for i, g := range e.globs {

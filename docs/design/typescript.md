@@ -641,6 +641,60 @@ client's decoded trees beside the native process); not cut here.
 Not built: facts of a project with references (JK-BEDVM), acquired `@types` and the runtime origin
 question (step 6), the extraction of a config-less member through an inferred program (JK-YKMXS).
 
+**Vue single-file components** (branch `tk-vue-sfc`, 2026-12-14, JK-0A3PZ). A `.vue` file is
+blocks: `<template>`, `<script>`, `<script setup>`, styles and custom blocks.
+
+- *Syntactic tier* (`internal/graph/extract/syntactic/sfc.go`). The top-level blocks are found as
+  Vue's SFC parser finds them (a template's own nested templates counted, comments skipped, a
+  script's content raw up to its closing tag); the script blocks with code in the file (not `src=`)
+  are parsed as one file of their language (`ts`, `tsx`, else JavaScript; another `lang` is not
+  read) whose every byte outside them is a space but line ends, so lines and byte columns are the
+  component's, CRLF included. The component declares itself, its module's default export
+  (`ts . . . \`src/X.vue\`/default.`, kind `constant`, subkind `component`), at its first block's
+  tag name: what a default import of it names. The module is the path with its `.vue`, as the
+  compiler names it. Template expressions are not read at this tier.
+- *Exact tier* (`packs/node/tshost/vue.cjs`). When the project installs vue-tsc (or
+  `@vue/language-core` and `@volar/typescript` alone), the host loads them from the project, never
+  its own copy, and builds the member's program through their `proxyCreateProgram`, the route
+  `vue-tsc` itself takes: the configuration is parsed with the extensions the tooling claims, so
+  its file list holds the components, an import of `./X.vue` (or one through `paths`) resolves, and
+  each component is the TypeScript the tooling generates from it, script and template, with a map
+  back. The facts walk the generated file; a name is kept only where a mapping a reference may
+  follow (the tools' own find-references test: `navigation`) carries it to the same text in the
+  component, and a declaration only where its name, and the names of the declarations around it
+  that its id names, map so (`__VLS_Props#id` is no declaration). A template's use of a script
+  binding (`{{ title }}`, `@click="load"`, `api.getRepo(2)`) is so bound, at its place in the
+  template; the type query the generated code wraps a template value in is a use as a value. A
+  default import of a component names the component's own declaration. The program is a project of
+  its own beside the plain one a `tsc --noEmit` check reads (that check never holds a component).
+  Errors come back located in the component, through the tooling's own diagnostic map.
+- *Without the tooling*, or on TypeScript 7 (the tooling patches the JavaScript API's
+  `createProgram`; the native compiler has none), components keep the syntactic facts, the pass
+  says how many and why in one `info` note, and a "Cannot find module" for an import of a
+  component that is there (relative, or through `paths`) is dropped as no error of the project:
+  its own checker, vue-tsc, resolves it.
+- *Not read*: names a template does not spell (`<repo-card>` for `RepoCard`, a `:prop` shorthand),
+  which a rename leaves as it leaves a renamed import; the props a `defineProps<{…}>()` type
+  literal declares (their type is the tooling's).
+
+Measured on Woodpecker CI's web UI (Vue 3.5, TypeScript 6.0.3, vue-tsc 3.4.0; 70 TypeScript files
+and 107 components; one host, `hostbench`-style driver, three runs, load 22–40 from other work):
+
+| | before | after |
+|---|---|---|
+| the exact pass's problems | 67, all "Cannot find module './X.vue'" | 0 |
+| files answered exactly | 67 (no component) | 174 (107 components) |
+| pass wall, cold | 1.40–1.55 s | 3.34–4.19 s (`vue-tsc --noEmit` alone: 3.09–3.53 s, 0.67 GiB) |
+| host tree peak | 516–522 MiB | 732–737 MiB |
+| `usages WoodpeckerClient.restartPipeline` | 0 sites ("Nothing uses it") | 1 site, bound, in `PipelineWrapper.vue` |
+| `rename WoodpeckerClient.restartPipeline` | refused: the build's vue-tsc fails at the component | 2 edits in 2 files, proven by the build |
+
+A pass after a component's edit reads that component again (the others are kept): 0.1 s on the test
+fixture (`TestTSHostVueFacts`). Tests: `sfc_test.go` (blocks, languages, CRLF, positions),
+`TestTSHostVueFacts` and `TestTSHostVueWithoutTooling` (6.0.3 and 7.0.2), `TestNodeVueComponents`
+(usages, the pass's problems, rename and its proof through jk), on the Node seed's `fixtures/vue`
+(TypeScript 6.0.3, vue 3.5.47, vue-tsc 3.4.0; the tests skip without it).
+
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,
    `worker/report`, `worker/trim` at `gc` and `drop`, idle-out); its descriptor; jkd's lease on

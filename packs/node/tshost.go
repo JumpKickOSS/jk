@@ -63,6 +63,9 @@ var tsFactsSource string
 //go:embed tshost/native.cjs
 var tsNativeSource string
 
+//go:embed tshost/vue.cjs
+var tsVueSource string
+
 // tsHostFiles are the host's program as it is written: its main file (the contract it speaks
 // filled in) first, then the files it requires, by name.
 func tsHostFiles() [][2]string {
@@ -70,6 +73,7 @@ func tsHostFiles() [][2]string {
 		{"host.cjs", strings.ReplaceAll(tsHostSource, "__JK_CONTRACT__", protocol.ContractVersion)},
 		{"facts.cjs", tsFactsSource},
 		{"native.cjs", tsNativeSource},
+		{"vue.cjs", tsVueSource},
 	}
 }
 
@@ -242,7 +246,7 @@ func tsCheckEstimate(dir, out string) int64 {
 			return nil
 		}
 		switch filepath.Ext(d.Name()) {
-		case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs":
+		case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue":
 			n++
 		}
 		if n >= tsEstimateFiles {

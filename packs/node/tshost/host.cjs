@@ -32,6 +32,7 @@ const { createRequire } = require('node:module');
 
 const { facts, fileKey } = require('./facts.cjs');
 const native = require('./native.cjs');
+const vue = require('./vue.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
 
@@ -302,7 +303,8 @@ function childEnv(p) {
 
 // compilers are the TypeScript packages loaded, by package directory.
 const compilers = new Map();
-// projects are the checked tsconfig projects, by config path.
+// projects are the checked tsconfig projects, by config path (and, for a pass that reads the
+// project's components through its Vue tooling, the path and "\0vue": vue.cjs).
 const projects = new Map();
 
 // compilerFor is the project's own TypeScript, found from dir as `require('typescript')` would
@@ -433,8 +435,11 @@ async function check(ctx, spec) {
 // and a builder program made from the last one this host made for it (a check's or a pass's),
 // so what did not change is not parsed or checked again, or that last one itself when nothing
 // changed (kept). parsed is undefined when the configuration could not be read (configDiags say
-// why).
-function program(c, cwd, configPath) {
+// why). With the project's Vue tooling (vt: vue.tooling's) the program is the one its vue-tsc
+// reads, the components (*.vue) among its files, and maps their generated code back to them; it
+// is a project of its own beside the plain one a `tsc --noEmit` check reads, which never holds a
+// component.
+function program(c, cwd, configPath, vt) {
   const ts = c.ts;
   const configDiags = [];
   const parseHost = {
@@ -448,13 +453,18 @@ function program(c, cwd, configPath) {
   // The host emits nothing, so options that only shape what an emit leaves out are dropped:
   // with them the declaration signatures by which the builder and the pass tell a change of shape
   // would miss an @internal declaration's type, or the documentation a member inherits.
-  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true, stripInternal: false, removeComments: false }, parseHost);
-  if (!parsed) return { configDiags };
-  let proj = projects.get(configPath);
-  if (!proj || proj.compiler !== c) {
-    proj = { compiler: c, builder: undefined };
-    projects.set(configPath, proj);
+  const projKey = vt ? configPath + '\0vue' : configPath;
+  let proj = projects.get(projKey);
+  if (!proj || proj.compiler !== c || vt && proj.vue.tooling !== vt) {
+    proj = { compiler: c, builder: undefined, vue: vt ? vue.project(ts, vt, configPath) : undefined };
+    projects.set(projKey, proj);
   }
+  const parsed = ts.getParsedCommandLineOfConfigFile(configPath, { noEmit: true, stripInternal: false, removeComments: false }, parseHost,
+    undefined, undefined, proj.vue && proj.vue.extraFileExtensions);
+  if (!parsed) return { configDiags };
+  // A component is a root file only where the compiler takes any extension (as tsserver does for
+  // files of mixed content).
+  if (proj.vue) parsed.options.allowNonTsExtensions = true;
   const warm = proj.builder !== undefined;
   const bucket = c.bucket(parsed.options);
   const host = ts.createCompilerHost(parsed.options);
@@ -463,18 +473,18 @@ function program(c, cwd, configPath) {
   host.createHash = hash;
   const configFileDiags = ts.getConfigFileParsingDiagnostics(parsed);
   const old = proj.builder && proj.builder.getProgram();
-  const next = ts.createProgram({
+  const next = (proj.vue ? proj.vue.createProgram : ts.createProgram)({
     rootNames: parsed.fileNames, options: parsed.options, host, oldProgram: old,
     configFileParsingDiagnostics: configFileDiags, projectReferences: parsed.projectReferences,
   });
   // Nothing changed: the last program stays, with its checker and what it has checked (a pass
   // after the build's check reads the types the check resolved, not a second checker's).
-  if (old && same(old, next, configFileDiags)) return { parsed, builder: proj.builder, warm, kept: true, configDiags };
+  if (old && same(old, next, configFileDiags)) return { parsed, proj, builder: proj.builder, warm, kept: true, configDiags };
   if (old) noteShapes(ts, proj, old, next, host);
   const builder = ts.createSemanticDiagnosticsBuilderProgram(next, host, proj.builder, configFileDiags);
   proj.builder = builder;
   proj.host = host;
-  return { parsed, builder, warm, kept: false, configDiags };
+  return { parsed, proj, builder, warm, kept: false, configDiags };
 }
 
 // noteShapes gives each file of the last program (old) that changed in next its declaration
@@ -816,21 +826,58 @@ async function extract(id, p) {
     }
   }
   if (!configPath) return note('info', `${p.member} has no tsconfig.json or jsconfig.json: its facts stay syntactic`);
-  if (c instanceof NativeCompiler) return extractNative(id, p, c, cwd, configPath);
-  const { parsed, builder, kept, configDiags } = program(c, cwd, configPath);
+  if (c instanceof NativeCompiler) return withComponents(await extractNative(id, p, c, cwd, configPath), p, `TypeScript ${c.version} is the native compiler, which the Vue tooling cannot read through`);
+  let vt = components(p) ? vue.tooling(cwd) : { missing: 'none asked' };
+  let got;
+  if (!vt.missing) {
+    try {
+      got = program(c, cwd, configPath, vt);
+    } catch (err) {
+      // Tooling this host cannot drive (another major version, say): the components stay
+      // syntactic and the rest of the member exact, from the plain program.
+      projects.delete(configPath + '\0vue');
+      vt = { missing: `the project's Vue tooling (@vue/language-core ${vt.version}) failed: ${err && err.message ? err.message : err}` };
+    }
+  }
+  if (!got) got = program(c, cwd, configPath);
+  const { parsed, proj, builder, kept, configDiags } = got;
   if (!parsed) {
     const ds = configDiags.map((d) => c.ts.flattenDiagnosticMessageText(d.messageText, '\n  '));
     return note('warning', `${rel(cwd, configPath)} could not be read, so the facts of ${p.member} stay syntactic: ${ds.join('; ')}`);
   }
-  const proj = projects.get(configPath);
   proj.facts = proj.facts || {};
   // The builder reads what changed before a file's errors are asked: a file whose shape changed
   // drops the errors it kept for the files importing it, which the pass then asks afresh. Each
   // affected file is passed over here (its errors are computed when asked, by this pass or the
   // next check), so a pass with no check before it reads no errors an edit made stale.
   while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
-  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder));
+  const maps = proj.vue ? new vue.Maps(c.ts, proj.vue.language) : undefined;
+  const res = facts(c.ts, c.version, builder, parsed.options, 0, p, () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder), maps);
   if (res) res.kept = kept;
+  return withComponents(res, p, vt.missing, proj.vue && proj.vue.tooling.version);
+}
+
+// components says whether a pass asks for a component (*.vue).
+function components(p) {
+  return (p.files || []).some((f) => f.endsWith('.vue'));
+}
+
+// withComponents adds to a pass's answer res what it says of the components it was asked for:
+// those it read none of keep the syntactic tier's facts, and why (no tooling: missing), as one
+// note; nothing when it read them all, or was asked none.
+function withComponents(res, p, missing, version) {
+  if (!res || !components(p)) return res;
+  const asked = p.files.filter((f) => f.endsWith('.vue'));
+  const read = new Set(res.read || []);
+  delete res.read;
+  const unread = asked.filter((f) => !read.has(f));
+  if (unread.length === 0) return res;
+  let why = missing;
+  if (!why) why = version ? `the tsconfig project does not include them (Vue tooling ${version})` : 'they are outside the tsconfig project';
+  res.diagnostics = (res.diagnostics || []).concat([{
+    severity: 'info', code: 'node:facts',
+    message: `${unread.length} of ${asked.length} Vue components of ${p.member} keep syntactic facts (script blocks only, no template): ${why}`,
+  }]);
   return res;
 }
 

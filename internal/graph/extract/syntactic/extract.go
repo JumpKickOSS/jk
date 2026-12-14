@@ -28,10 +28,13 @@ const (
 	langTS
 	langTSX
 	langJS
+	// langVue is a single-file component, whose scripts parse as one of the three above (sfc.go).
+	langVue
 )
 
 var langNames = map[language]string{
 	langGo: "go-syntax", langJava: "java-syntax", langTS: "ts-syntax", langTSX: "tsx-syntax", langJS: "js-syntax",
+	langVue: "vue-syntax",
 }
 
 // grammar is the tree-sitter grammar of a language that parses with it (Go
@@ -145,11 +148,20 @@ type extractor struct {
 	once    sync.Once
 	grammar *ts.Language
 	parsers sync.Pool
+	// code are a component extractor's extractors of its scripts, by their language (sfc.go).
+	code map[language]*extractor
 }
 
 func newExtractor(l language, o Options) *extractor {
 	x := &extractor{lang: l, opts: o, name: langNames[l], version: o.version(l)}
-	if l == langGo {
+	switch l {
+	case langGo:
+		return x
+	case langVue:
+		x.code = map[language]*extractor{}
+		for _, c := range []language{langTS, langTSX, langJS} {
+			x.code[c] = newExtractor(c, o)
+		}
 		return x
 	}
 	x.parsers.New = func() any {
@@ -237,6 +249,9 @@ func (x *extractor) Tier() graph.Tier { return graph.Syntactic }
 // the tree and releases it. A parse that stopped early still yields the facts of its partial
 // tree, with the file marked Partial, and Stopped when what stopped it was the limit.
 func (x *extractor) Extract(p string, src []byte) (f *graph.Fragment, err error) {
+	if x.lang == langVue {
+		return x.extractSFC(p, src)
+	}
 	b := graph.NewBuilder(x, p, src, "code")
 	var partial, stopped bool
 	if x.lang == langGo {

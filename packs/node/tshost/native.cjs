@@ -362,7 +362,7 @@ function diagnostic(d, sf) {
     }
   };
   chain(d.messageChain, 1);
-  return { category: d.category, file: sf, start: d.pos, length: d.end - d.pos, messageText: text };
+  return { category: d.category, code: d.code, file: sf, start: d.pos, length: d.end - d.pos, messageText: text };
 }
 
 // modifierFlags is the flags of n's own modifier keywords.

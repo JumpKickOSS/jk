@@ -24,7 +24,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const EXTRACTOR = 'ts-exact';
-const CODE_FILE = /\.(d\.)?[cm]?[jt]sx?$/;
+const CODE_FILE = /\.((d\.)?[cm]?[jt]sx?|vue)$/;
 const JS_FILE = /\.[cm]?jsx?$/;
 
 // facts answers one worker/extract for the member at cwd: the fragments (each as its JSON text)
@@ -40,6 +40,12 @@ const JS_FILE = /\.[cm]?jsx?$/;
 //
 // A fragment whose digest jkd says it holds (req.held) is answered by that digest (out.same).
 //
+// maps (vue.cjs's Maps, when the program was built through the project's Vue tooling) maps a
+// component's generated code back to the component: its facts are those whose names map to the
+// same names in it (its script blocks and its template's expressions), and a declaration in a
+// component's generated code that maps nowhere is no declaration of the graph's. out.read names
+// the components answered.
+//
 // cache (the project's, kept by the host between passes) holds each file's fragment and errors,
 // reused while the file is the same source file the last pass read and nothing it can read has
 // changed (cacheFor): a body edit reads the edited file again, not the files that import it.
@@ -48,14 +54,14 @@ const JS_FILE = /\.[cm]?jsx?$/;
 // JavaScript API): before, the declaration signature of each file that changed since the last
 // pass as the program before the change saw it (the host notes it while that program is at hand),
 // and now(sf), the signature of sf in this program; undefined on the native compiler.
-function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts) {
+function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts, maps) {
   const program = builder.getProgram();
   const root = path.resolve(req.root);
   const checker = program.getTypeChecker();
   const byPath = new Map();
   const now = new Set(program.getSourceFiles());
   for (const sf of now) byPath.set(fileKey(sf), sf);
-  const out = { fragments: [], same: [], diagnostics: [], reused: 0 };
+  const out = { fragments: [], same: [], diagnostics: [], reused: 0, read: [] };
   // held: the fragments jkd holds (sha256 of their bytes, hex), answered by digest when ours is
   // the same text.
   const held = new Set(req.held || []);
@@ -77,7 +83,10 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts)
     } catch {
       continue; // deleted since: it is pending again
     }
-    if (stripBom(bytes.toString('utf8')) !== sf.text) continue; // changed since the program read it
+    const vm = maps && maps.of(sf);
+    if (rel.endsWith('.vue') && !vm) continue;
+    if (stripBom(bytes.toString('utf8')) !== (vm ? vm.src : sf.text)) continue; // changed since the program read it
+    if (vm) out.read.push(rel);
     const kept = entries.get(key(abs));
     if (kept && kept.sf === sf) {
       answer(kept);
@@ -86,24 +95,26 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts)
       continue;
     }
     const diags = [];
-    const js = JS_FILE.test(rel);
+    const js = vm ? vm.js : JS_FILE.test(rel);
     const checked = !js || checkJs(sf, options);
     if (checked) {
       const ds = builder.getSyntacticDiagnostics(sf).concat(builder.getSemanticDiagnostics(sf));
       for (const d of ds) {
         if (d.category !== ts.DiagnosticCategory.Error || !d.file || d.start === undefined) continue;
-        const s = d.file.getLineAndCharacterOfPosition(d.start);
+        if (!maps && componentImport(d, options, root)) continue;
+        // A component's errors are located in the component already (the tooling maps them).
+        const [line, col] = vm && d.file === sf ? vm.lineCol(d.start) : [d.file.getLineAndCharacterOfPosition(d.start).line, byteCol(sf, d.start)];
         diags.push({
           severity: 'error', code: 'tsc', message: ts.flattenDiagnosticMessageText(d.messageText, '\n  '),
-          location: { file: rel, line: s.line + 1, col: byteCol(sf, d.start) },
+          location: { file: rel, line: line + 1, col },
         });
       }
     }
-    const f = new FileFacts(ts, checker, ids, sf, rel, checked);
+    const f = new FileFacts(ts, checker, ids, sf, rel, checked, maps);
     f.walk();
     const frag = f.fragment(digest(bytes), version);
     if (js && !checked) {
-      frag.files[0].gaps = [{ line: 1, text: firstLine(sf.text), why: 'plain JavaScript the compiler does not check (no checkJs, no // @ts-check): property accesses are inferred, not bound' }];
+      frag.files[0].gaps = [{ line: 1, text: firstLine(vm ? vm.src : sf.text), why: 'plain JavaScript the compiler does not check (no checkJs, no // @ts-check): property accesses are inferred, not bound' }];
     }
     // Kept as its text: a reused fragment is not written again, and the text holds a tenth of
     // the memory its objects do.
@@ -323,6 +334,42 @@ function firstLine(text) {
   return l.length > 60 ? l.slice(0, 60) : l;
 }
 
+// componentImport says whether d is the compiler's "Cannot find module" for an import of a
+// component (*.vue) that is there, as a program without the project's Vue tooling reports every
+// one: not the project's error (its vue-tsc resolves them), so not the pass's. Resolved as the
+// specifier says: relative to the importing file, or through the options' paths.
+function componentImport(d, options, root) {
+  if (d.code !== 2307 || !d.file || d.length === undefined) return false;
+  const spec = d.file.text.slice(d.start, d.start + d.length).replace(/^['"`]|['"`]$/g, '');
+  if (!spec.endsWith('.vue')) return false;
+  const exists = (p) => {
+    try {
+      return fs.statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  };
+  if (spec.startsWith('./') || spec.startsWith('../')) return exists(path.resolve(path.dirname(d.file.fileName), spec));
+  const base = options.pathsBasePath || options.baseUrl || (options.configFilePath ? path.dirname(options.configFilePath) : root);
+  for (const [pattern, targets] of Object.entries(options.paths || {})) {
+    const star = pattern.indexOf('*');
+    let rest;
+    if (star < 0) {
+      if (spec !== pattern) continue;
+      rest = '';
+    } else {
+      const pre = pattern.slice(0, star);
+      const post = pattern.slice(star + 1);
+      if (!spec.startsWith(pre) || !spec.endsWith(post) || spec.length < pre.length + post.length) continue;
+      rest = spec.slice(pre.length, spec.length - post.length);
+    }
+    for (const t of targets || []) {
+      if (exists(path.resolve(base, t.replace('*', rest)))) return true;
+    }
+  }
+  return false;
+}
+
 function checkJs(sf, options) {
   const d = 'checkJsDirective' in sf ? sf.checkJsDirective && sf.checkJsDirective.enabled : leadingDirective(sf.text);
   if (d !== undefined) return !!d;
@@ -532,7 +579,7 @@ function hasDefault(ts, n) {
 // ---- one file
 
 class FileFacts {
-  constructor(ts, checker, ids, sf, rel, checked) {
+  constructor(ts, checker, ids, sf, rel, checked, maps) {
     if (checker.prepare) checker.prepare(sf);
     this.ts = ts;
     this.checker = checker;
@@ -541,6 +588,8 @@ class FileFacts {
     this.rel = rel;
     this.checked = checked;
     this.decls = []; // symbol ids as text: fragment() indexes them
+    this.maps = maps;
+    this.vm = maps ? maps.of(sf) : null; // a component's map, null for a file of code
 
     this.refs = [];
     this.locals = new Map(); // ts.Symbol -> "local <n>"
@@ -564,14 +613,45 @@ class FileFacts {
     return s;
   }
 
+  // at is the span of [pos, end) of this file: in the component it was generated from, for a
+  // component, and null where that is generated code.
+  at(pos, end) {
+    if (!this.vm) return span(this.sf, pos, end);
+    const r = this.vm.range(pos, end);
+    return r ? this.vm.span(r[0], r[1]) : null;
+  }
+
+  // written is whether a declaration is one a file spells: any of a file of code, one of a
+  // component whose name maps into the component, and so do the names of the declarations around
+  // it that its global id names (a property of a props type the tooling names is not one).
+  written(decl) {
+    const m = this.maps && this.maps.of(decl.getSourceFile());
+    if (!m) return true;
+    const ts = this.ts;
+    const mapped = (n) => !!n && m.range(n.getStart(m.sf), n.getEnd()) !== null;
+    if (!mapped(decl.name)) return false;
+    for (let n = decl.parent; n && !ts.isSourceFile(n); n = n.parent) {
+      if (ts.isFunctionLike(n) || ts.isBlock(n)) return true; // a local: its containers name it not
+      if ((ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n) ||
+          ts.isModuleDeclaration(n) || ts.isVariableDeclaration(n)) && n.name && !mapped(n.name)) return false;
+    }
+    return true;
+  }
+
   // idOf is a symbol's id: global, or local to this file (null for a local of another file, or a
-  // symbol with no declaration).
+  // symbol with no declaration, or one only a component's generated code declares).
   idOf(s) {
     if (!s) return null;
     if (this.idCache.has(s)) return this.idCache.get(s);
     let id = null;
     const decl = s.valueDeclaration || (s.declarations && s.declarations[0]);
-    if (decl) {
+    if (decl && !this.written(decl)) {
+      const ts = this.ts;
+      // The component a module's default export is, whose generated code exports it: the
+      // component's own declaration (walk).
+      const m = ts.isExportAssignment(decl) && !decl.isExportEquals && this.maps.of(decl.getSourceFile());
+      if (m && m.head) id = this.componentId(decl.getSourceFile());
+    } else if (decl) {
       id = this.ids.globalOf(decl, s);
       if (!id && decl.getSourceFile() === this.sf) {
         id = this.locals.get(s);
@@ -593,7 +673,7 @@ class FileFacts {
     if (!s.valueDeclaration && s.declarations && s.declarations.length > 1 && s.flags & ts.SymbolFlags.Transient) {
       const out = new Set();
       for (const d of s.declarations) {
-        const id = this.ids.globalOf(d, s) || null;
+        const id = this.written(d) && this.ids.globalOf(d, s) || null;
         if (id) out.add(id);
       }
       return [...out];
@@ -603,7 +683,20 @@ class FileFacts {
   }
 
   ref(to, rel, node, grade, pos, end) {
-    const r = { to, rel, file: 0, span: span(this.sf, pos === undefined ? node.getStart(this.sf) : pos, end === undefined ? node.getEnd() : end) };
+    const a = pos === undefined ? node.getStart(this.sf) : pos;
+    const b = end === undefined ? node.getEnd() : end;
+    let sp;
+    if (this.vm) {
+      const m = this.vm.range(a, b);
+      if (!m) return; // a component's generated code
+      sp = this.vm.span(m[0], m[1]);
+      // A component's template names values: the type query its generated code wraps one in is
+      // no use as a type.
+      if (rel === 'type' && !this.vm.inScript(m[0])) rel = 'reference';
+    } else {
+      sp = span(this.sf, a, b);
+    }
+    const r = { to, rel, file: 0, span: sp };
     const from = this.from[this.from.length - 1];
     if (from) r.from = from;
     if (grade) r.grade = grade;
@@ -611,7 +704,18 @@ class FileFacts {
   }
 
   walk() {
+    // A component declares itself, its module's default export, at its first block.
+    if (this.vm && this.vm.head) {
+      this.decls.push({ sym: this.componentId(this.sf), kind: 'constant', sub: 'component', name: 'default', file: 0,
+        span: this.vm.span(...this.vm.head), extent: this.vm.span(0, this.vm.src.length), vis: 'public' });
+    }
     this.visit(this.sf);
+  }
+
+  // componentId is the id of the component sf was generated from: its module's default export.
+  componentId(sf) {
+    const m = this.ids.moduleOf(sf);
+    return symbolText(m.pkg, m.module, [['default', TERM]]);
   }
 
   visit(n) {
@@ -660,8 +764,9 @@ class FileFacts {
     const at = nameNode || n;
     const nameStart = ts.isConstructorDeclaration(n) ? constructorKeyword(ts, n, this.sf) : at.getStart(this.sf);
     const nameEnd = ts.isConstructorDeclaration(n) ? nameStart + 'constructor'.length : at.getEnd();
-    if (nameNode || ts.isConstructorDeclaration(n)) d.span = span(this.sf, nameStart, nameEnd);
-    d.extent = span(this.sf, n.getStart(this.sf), n.getEnd());
+    if (nameNode || ts.isConstructorDeclaration(n)) d.span = this.at(nameStart, nameEnd);
+    d.extent = this.extent(n, d.span);
+    if (d.span === null || !d.extent) return null; // a component's generated code
     const parent = this.from[this.from.length - 1];
     if (parent && !id.startsWith('local ')) d.parent = parent;
     if (!id.startsWith('local ')) {
@@ -676,6 +781,16 @@ class FileFacts {
     }
     this.decls.push(d);
     return id;
+  }
+
+  // extent is a declaration's extent: its node's, in a component the component's range its ends
+  // map to (else the name's span, nameSpan; null when it has none).
+  extent(n, nameSpan) {
+    const start = n.getStart(this.sf);
+    if (!this.vm) return span(this.sf, start, n.getEnd());
+    const a = this.vm.at(start);
+    const b = this.vm.at(n.getEnd());
+    return a >= 0 && b > a ? this.vm.span(a, b) : nameSpan || null;
   }
 
   visibility(n, s) {
@@ -697,6 +812,9 @@ class FileFacts {
     const ts = this.ts;
     const p = n.parent;
     if (!p) return;
+    // In a component, a name its generated code adds is no use of anything (and asks the checker
+    // nothing).
+    if (this.vm && !this.vm.range(n.getStart(this.sf), n.getEnd())) return;
     if (isDeclName(ts, n)) {
       this.declName(n);
       return;
@@ -904,7 +1022,8 @@ class FileFacts {
         if (!prop || prop === own) continue;
         for (const id of this.idsOf(prop)) {
           if (id === from) continue;
-          this.refs.push({ to: id, rel: 'overrides', file: 0, span: span(this.sf, m.name.getStart(this.sf), m.name.getEnd()), from });
+          const sp = this.at(m.name.getStart(this.sf), m.name.getEnd());
+          if (sp) this.refs.push({ to: id, rel: 'overrides', file: 0, span: sp, from });
         }
       }
     }
@@ -931,7 +1050,8 @@ class FileFacts {
       }
       return i;
     };
-    const decls = this.decls.slice().sort(cmpDecl).map((d) => {
+    // A component's generated code may hold a declaration of its own twice; one is kept.
+    const decls = this.decls.slice().sort(cmpDecl).filter((d, i, all) => i === 0 || cmpDecl(all[i - 1], d) !== 0).map((d) => {
       const o = { sym: of(d.sym), kind: d.kind, name: d.name, file: 0 };
       if (d.sub) o.sub = d.sub;
       if (d.span) o.span = d.span;

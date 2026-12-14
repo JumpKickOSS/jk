@@ -3061,6 +3061,15 @@ left them syntactic. No compiler is fetched: measured on ky and nest, a 7.1 or 6
 project's 7.0 names every default-library declaration under its own version and, for 6.0, reports
 185 errors where 7.0 reports 21 (`typescript.md` section 8, "TypeScript 7.0's own API";
 `TestTSHostFacts*` on 6.0.3 and 7.0.2, `TestNodeTS7AnswersExact`).
+Then (branch `tk-vue-sfc`, 2026-12-14, JK-0A3PZ): Vue single-file components. The syntactic tier
+reads a `.vue` file's script blocks in place (`internal/graph/extract/syntactic/sfc.go`); the host
+builds a member's program through the project's own Vue tooling (vue-tsc's `@vue/language-core` and
+`@volar/typescript`, loaded from the project) and keeps a component's facts where its generated code
+maps back to the same name, script and template alike (`tshost/vue.cjs`; `typescript.md` section 8,
+"Vue single-file components"). On Woodpecker CI's web UI (107 components): the exact pass's 67
+problems, all "Cannot find module './X.vue'", are gone, and 174 files answer exactly where 67 did.
+Not done: components on TypeScript 7 (the tooling has no route through the native API), Vue's
+template-only names (kebab-case tags, `v-bind` shorthands that do not spell the name).
 Not done: `jk dev` Node servers, project references (JK-BEDVM), `jk image`
 of a static front end. Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
