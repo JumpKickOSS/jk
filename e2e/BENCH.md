@@ -12377,3 +12377,145 @@ e2e/agentbench/ts/tsbench run --series t4 --runs 3 --arm plain --arm jk-old --ar
   --task ts1-usages --task ts1-move --task go1-edit-ask-bonus --task smoke-rename-field
 e2e/agentbench/ts/tsbench run --series t4 --runs 5 --arm jk-old --arm jk-new --task ts1-signature
 ```
+
+## Branch `bench-merged`: series wp1, Woodpecker CI, plain tools against jk at e81c2933 (2026-12-14, JK-0QB7C)
+
+The "before" measurement on a real polyglot project, for the fixes that followed e81c2933 (`.vue`
+files, route clients, Go tags and route groups, signature, the usages budget). The seven tasks of
+`e2e/agentbench/ts/woodpecker/README.md` (upstream Woodpecker commits re-enacted at their parents:
+Go 136k lines, Vue and TypeScript 17k), on t4's harness, model, host and settings. Arms: plain (the
+project's own commands in the shell: `go test -tags 'test sqlite'`, `pnpm`, `vue-tsc`, `vitest`)
+and jk-new (e81c2933, as `jk agents` wires Claude Code). **The jk arm's baseline holds the
+project's `jk.toml`** (the README's): the web UI as a member beside the Go module and `[go] tags =
+["test", "sqlite"]`, without which the Go member's tests do not build; it is the one file a jk user
+writes for this project. Turn cap 80, 25 minutes, as every task; no run came near either (most 33
+turns, longest 532 s). The base was prepared on the workstation and copied to the bench host
+(sources, pnpm store and caches, Go modules); the Go build cache was rebuilt there with the host's
+Go 1.27.2 (every test binary of the seven parents compiled once, 7 minutes), and the selfcheck
+passed there (14 of 14). jk's home was warmed once on one parent. 42 runs, all passed, 15.88 USD;
+peak host memory 5.1 GiB.
+
+| task | arm | pass | turns | tokens in | wall s | tool s: jk / Bash | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|
+| wp-cron-enabled | plain | 3/3 | 10 [10–16] | 148k [138k–310k] | 79 [66–87] | – / 38.5 | 3 [3–6] | 7,428 | 0.78 |
+| | jk-new | 3/3 | 8 [8–12] | 114k [92k–161k] | 90 [62–206] | 74.5 / 1.0 | 2 [1–2] | 9,287 | 0.42 |
+| wp-cli-auth | plain | 3/3 | 12 [11–20] | 196k [160k–343k] | 206 [153–532] | – / 159.6 | 6 [5–11] | 7,599 | 1.02 |
+| | jk-new | 3/3 | 12 [11–13] | 194k [156k–198k] | 161 [154–294] | 96.2 / 12.6 | 5 [4–6] | 9,458 | 0.75 |
+| wp-admin-revoke | plain | 3/3 | 17 [15–18] | 420k [357k–445k] | 154 [125–223] | – / 65.8 | 5 | 7,666 | 1.57 |
+| | jk-new | 3/3 | 16 [12–16] | 417k [281k–435k] | 124 [117–140] | 58.6 / 1.4 | 1 [1–2] | 9,526 | 1.38 |
+| wp-forge-name | plain | 3/3 | 21 [19–24] | 540k [374k–689k] | 162 [109–168] | – / 104.7 | 4 [3–4] | 7,462 | 1.42 |
+| | jk-new | 3/3 | 13 [8–17] | 286k [139k–403k] | 122 [102–146] | 73.7 / 1.2 | 2 | 9,318 | 0.92 |
+| wp-logstore-ctx | plain | 3/3 | 28 [28–31] | 982k [903k–998k] | 188 [167–252] | – / 59.7 | 8 [7–8] | 7,484 | 2.39 |
+| | jk-new | 3/3 | 23 [20–33] | 656k [625k–1146k] | 160 [152–188] | 54.3 / 7.5 | 5 [3–5] | 9,347 | 2.13 |
+| wp-prerelease-env | plain | 3/3 | 13 [9–14] | 268k [165k–321k] | 92 [83–116] | – / 42.9 | 4 [2–5] | 7,490 | 1.04 |
+| | jk-new | 3/3 | 9 [7–12] | 161k [144k–219k] | 76 [75–144] | 44.7 / 1.1 | 1 | 9,350 | 0.82 |
+| wp-workflow-order | plain | 3/3 | 8 [7–9] | 100k [85k–118k] | 50 [47–62] | – / 15.9 | 1 [1–3] | 7,371 | 0.61 |
+| | jk-new | 3/3 | 11 [10–12] | 159k [134k–187k] | 129 [126–184] | 90.3 / 1.3 | 3 [2–3] | 9,228 | 0.64 |
+
+Totals (21 runs an arm): plain 8.06M tokens in, 3,122 s, 340 turns, 8.83 USD; jk-new 6.31M, 2,951 s,
+283 turns, 7.06 USD. jk's preparation before the agent is outside these: 2,019 s over 21 runs
+(26-185 s a run, median 86: `jk build` 1,568 s, which runs all of the project's tests, and `jk code
+status --refresh` 451 s); in 4 of 21 runs that build failed (below) and the agent started on it.
+
+**Per task (solid only where ranges do not overlap).** jk-new wins wp-forge-name on turns (8-17
+against 19-24); every other jk-new median is at or below plain's on tokens and turns but inside
+plain's range. Plain wins wp-workflow-order on turns, tokens and wall, solid (7-9 turns, 85-118k,
+47-62 s against 10-12, 134-187k, 126-184 s). Across the seven tasks jk-new spends 22% fewer tokens
+and 17% fewer turns at about the same wall.
+
+**Where the jk arm's savings came from: the verdict, not the graph.** Search calls (Grep, Glob and
+grep/rg/find in the shell) a run, plain against jk-new: cron 7-12 / 4-6, cli-auth 7-12 / 4-5,
+admin-revoke 8-13 / 6-11, forge-name 13-18 / 4-10, logstore-ctx 18-22 / 15-18, prerelease-env 8-11
+/ 5-9, workflow-order 5-7 / 4-6. Builds and test runs a run: plain 1-11 (`go test` per package,
+`vue-tsc`, `vitest`, `go vet`, each a turn), jk-new 1-6 `build()` calls, each answering Go, the
+type-check and both test suites at once. The graph answered 10 questions in 21 runs (below), none
+of which removed a search.
+
+### What the jk agents asked, what jk answered, where they fell back
+
+- **wp-cron-enabled** (Go handler and `Crons.vue`): no graph question in 3 runs; Grep for `cron`,
+  sed of the handler and the component, edits. 2 of 3 first builds failed on the `web/dist` race
+  (3 m 02 s and 1 m 08 s), then passed on a second call (6-8 s).
+- **wp-cli-auth** (Go CLI and `Auth.vue`): no graph question; Grep for `cli/auth|/token|localhost`,
+  then reads. 2 of 3 first builds failed on the race (3 m 44 s, 1 m 27 s); one agent also ran
+  `go test` and `go vet` of the package in the shell.
+- **wp-admin-revoke** (Go permissions, API, `AdminUsers.vue`): 3 of 3 asked `usages(Admins.IsAdmin)`:
+  "7 sites in 3 files (all verified)", complete for the Go code, but "Not complete: 120 files that
+  could use it were not read at all: web/dist/assets/Actions-B7y24-zp.js (ignored by .gitignore) …",
+  the Go exact pass's 25 problems ("build constraints exclude all Go files in …/e2e/scenarios") and
+  the web member's 63 (`Cannot find module './AgentForm.vue'`). Every agent then grepped for
+  `AdminEnv|admin_env|WOODPECKER_ADMIN` across Go, TypeScript, Vue and docs (6-11 searches): the
+  answer did not cover the Vue component, the TypeScript type or the docs the task touches.
+- **wp-forge-name** (API field end to end: Go model, migration, API, TS type, four Vue files): 3 of 3
+  asked `usages("route:* ")` and got "[!] TRUNCATED: showing 67 of 185 lines (~2000-token budget)
+  … 178 route anchors". The first 20 lines are routes of the GitLab, Forgejo and Bitbucket test
+  fixtures; every route had 0 uses except `/healthz`; group paths were wrong (`DELETE
+  /api/repos/cron/{}` for `/api/repos/{repo_id}/cron/{cron}`; `DELETE /agents/{}` without the org
+  prefix). No agent asked again with a bigger budget or a narrower glob; each grepped for `forge`
+  in `server/router/api.go`, `server/api` and `web/src` (4-10 searches) and read the Vue files.
+- **wp-logstore-ctx** (23-file Go signature change, mockery mocks): no signature tool on this
+  commit. One `usages(deleteStoredLogs)` in 3 runs ("2 sites in 2 files (all verified)" plus the
+  same 120 ignored `web/dist` files as "not complete"). The work was grep (15-18 a run), sed and
+  python over the callers and hand edits of the generated mocks, as in plain (18-22 searches).
+  jk's one red build named the failing test (`TestDownloadStepLogs`, nil dereference) and offered
+  the rerun.
+- **wp-prerelease-env** (env rename with a deprecated alias): 2 of 3 asked
+  `usages(env:CI_COMMIT_PRERELEASE)` (one also `env:CI_COMMIT_AUTHOR_AVATAR`): "No node matching …
+  Closest names: SecretTarget.Env, Compiler.env". These are pipeline variables a Go map literal
+  sets for the step (`"CI_COMMIT_PRERELEASE": …`), not read with `os.Getenv`, so no env anchor
+  exists. Every agent grepped (5-9 searches) and edited with python.
+- **wp-workflow-order** (web only: `PipelineStepList.vue`, a TS type): no graph question; grep and
+  reads of the component. jk lost here, solid: every `build()` runs Go's 2,700-2,900 tests too
+  (1 m 22 s to 2 m 20 s for the first), and 2 of 3 first builds failed on the race; plain ran one
+  vitest file (one or two calls).
+
+### Product gaps, ranked by what they cost in these runs
+
+1. **jk's build races its own web build into the Go embed** (`web/web.go:27: embed dist/…: no such
+   file or directory`, "4 of N failed"): `node:build` rewrites `web/dist` while `go:build` and
+   `go:test` embed it ("web/dist/index.html changed while .:go:build ran" in the preparation log). In
+   8 of 21 runs the first build after the agent's edit failed this way, 47 s to 3 m 44 s each (about
+   15 minutes, half of jk's 30 minutes of build time in the series), then a second call and a turn;
+   4 of 21 preparations too. No agent was misled (each called `build()` again), but it is the largest
+   wall cost here.
+2. **Every `build()` runs the whole workspace** (Go's 1,662-2,900 tests, vue-tsc, vitest): 35 s to
+   1 m 53 s for the first green build where plain ran one package or one test file. It decides
+   wp-workflow-order (a web-only change: 129 s against plain's 50 s) and keeps jk's wall level with
+   plain's elsewhere despite fewer turns.
+3. **The graph does not reach the Vue components** (106 `.vue` files, "no graph extractor reads its
+   kind"): five of seven tasks edit them; no agent asked jk about one, and each grepped and read them
+   (every task's search calls).
+4. **Routes: truncated, test fixtures first, no client uses, wrong group paths** (wp-forge-name, 3 of
+   3 runs; the listing was the only cross-language question asked and bought nothing).
+5. **Completeness noise from ignored build output**: every `usages` answer said "Not complete: 120
+   files … web/dist/assets/*.js (ignored by .gitignore)" and listed the Go exact pass's tag problems
+   (4 of 4 symbol questions); agents searched after each.
+6. **Pipeline environment variables are not env anchors** (`CI_COMMIT_PRERELEASE`: "No node
+   matching", 3 calls in 2 runs, then grep).
+7. **No signature tool** (wp-logstore-ctx: 20-33 turns of grep, sed and hand-edited mocks): on this
+   commit only; `signature` came with the next batch.
+8. **jk's fixed bytes**: 1,830-1,880 tokens more in the first request (9,228-9,526 against
+   7,371-7,666), small beside 100k-1.1M tokens a run.
+
+The three facts the brief listed as known are confirmed by these transcripts: `.vue` is not read
+(106 files, in every answer's completeness line), no route has a client use (178 anchors, one use,
+a Go health ping), and group route paths are wrong (`/api/repos/cron/{}`).
+
+**Not verified:** differences of 10-30% (three runs a cell); a jk arm without `jk.toml` (the Go
+member does not build without the tags); the cold first build and index (the home was warm; the
+README's cold figures are the workstation's); other models; Windows and macOS. The jk arm's home
+gained a Go module cache under its private `HOME` (`home-jk-new/go/pkg/mod`, 1.3 GB, read-only
+files) during the series; which process wrote it was not traced.
+
+**Commands** (base `/var/tmp/orch/tk-bench-large/base` on the bench host, copied from the
+workstation without its Go cache):
+
+```
+e2e/agentbench/ts/tsbench selfcheck --task wp-cron-enabled --task wp-cli-auth --task wp-admin-revoke \
+  --task wp-forge-name --task wp-logstore-ctx --task wp-prerelease-env --task wp-workflow-order
+e2e/agentbench/ts/tsbench setup --jk jk-new=e81c2933 --project woodpecker
+e2e/agentbench/ts/tsbench warm --arm jk-new --task wp-cron-enabled
+e2e/agentbench/ts/tsbench run --series wp1 --runs 3 --arm plain --arm jk-new --task wp-cron-enabled \
+  --task wp-cli-auth --task wp-admin-revoke --task wp-forge-name --task wp-logstore-ctx \
+  --task wp-prerelease-env --task wp-workflow-order
+```
