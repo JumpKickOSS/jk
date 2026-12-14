@@ -120,7 +120,7 @@ Closest names:
 	check(t, "anchor", Usages(g, "env:TOKEN").Text(0), `env:TOKEN: 1 definition, 1 use (0 declared, 1 inferred).
 Not complete: anchors match by literal name; scripts and computed names are not searched; 1 of 1 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; lines marked (inferred) or (ambiguous) were matched by name.
 defined:
-  app.env  app.env:1
+  app.env:1
 used:
   Cart.checkout()  a/Cart.x:7 (inferred)
 An inferred use was matched by text and nothing checked it; declared ones are read from annotations and definition files.`)
@@ -679,8 +679,8 @@ func TestUsagesDefinesAndUsesInOneFile(t *testing.T) {
 		{Kind: graph.AnchorTable, Name: "customers", Rel: graph.RelUses, Grade: graph.Declared, Span: graph.SpanOn(5, 30, 39)},
 	}
 	got := Usages(build(t, f), "table:customers").Text(0)
-	if !strings.Contains(got, "1 definition, 1 use") || !strings.Contains(got, "defined:\n  db/schema.x  db/schema.x:1\n") ||
-		!strings.Contains(got, "used:\n  db/schema.x  db/schema.x:5") {
+	if !strings.Contains(got, "1 definition, 1 use") || !strings.Contains(got, "defined:\n  db/schema.x:1\n") ||
+		!strings.Contains(got, "used:\n  db/schema.x:5") {
 		t.Errorf("got:\n%s", got)
 	}
 }

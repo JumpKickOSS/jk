@@ -167,8 +167,8 @@ func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget
 		r := query.FileAnchors(g, lineSuffix().ReplaceAllString(p, ""))
 		return r.Text(budget), &r.Coverage
 	}
-	if kind, glob, ok := query.KindGlob(address); ok {
-		return query.AnchorsOfKind(g, kind, glob).Text(budget), nil
+	if k, ok := query.Listing(g, address); ok {
+		return k.Text(budget), nil
 	}
 	if id, ok := graph.ParseAnchor(address); ok && g.Has(id) {
 		address = id

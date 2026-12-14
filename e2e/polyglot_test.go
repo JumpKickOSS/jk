@@ -22,7 +22,7 @@ func TestEnvAnchorRenameAcrossLanguages(t *testing.T) {
 
 	r := e.jk(dir, "code", "usages", "env:INV_REQUEST_TIMEOUT_MS")
 	if r.code != 0 || !strings.Contains(r.stdout, "env:INV_REQUEST_TIMEOUT_MS: 3 definitions, 7 uses (2 declared, 5 inferred)") ||
-		!containsInOrder(r.stdout, "defined:", ".env.example:3", "compose.yaml:6,11", "svc/internal/settings/settings_test.go:6",
+		!containsInOrder(r.stdout, "defined:", "svc/internal/settings/settings_test.go:6", ".env.example:3", "compose.yaml:6,11",
 			"used:", "svc/internal/settings/settings.go:23", "ui/src/settings.ts:8", "README.md:6,8 (inferred)") ||
 		!strings.Contains(r.stdout, "ui/test/settings.test.ts:3 (inferred)") {
 		t.Errorf("jk code usages of the variable:\n%s", r)

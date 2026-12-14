@@ -76,11 +76,18 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   a curl command or a `GET /path` in a Markdown file or a shell script link, inferred, to the route
   they fit, so `usages route:…` lists the test fixtures and README examples a route's move has to
   change. Delete `~/.jk/graph`.
+- **A route address that names no route answers with the routes it reaches.** `usages
+  route:/api/orders` (every method) and `usages route:GET /api/orders/7` (a concrete id) list the
+  routes a request of it would link to, with their uses, instead of "No node matching".
 - **Page globals** (`global:NAME`): `window.NAME = …` in a string a server renders (a template)
   defines it, inferred; the browser code's `window.NAME` reads it (names written as constants:
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- An anchor's uses list sources first, then tests, then documents and scripts, so an answer the
+  budget cuts keeps the code; a use in a file with no declaration around it is written once
+  (`README.md:24`, not `README.md  README.md:24`). An anchor nothing uses says what was searched
+  ("no use found in the 26 files the graph read (19 code)").
 - **A passing verdict says what ran and what was up to date** (MCP `build`, `jk results -A`): `OK
   test shop · type-check, 2894 tests · ran go:test (41 of 2894 tests); up to date: 3 steps, 2853
   tests`, and when nothing ran `up to date: 5 steps, 2894 tests`, where it said only `up to date`.

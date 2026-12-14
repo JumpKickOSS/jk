@@ -138,3 +138,82 @@ func TestFindAnchorsAsUsagesLists(t *testing.T) {
 		}
 	}
 }
+
+// shop is a server defining four routes, a client and a test requesting some, and a README's
+// example: a use in a source is listed before one in a test, and one in a file that is no code
+// last; a route nothing requests says what was searched.
+func shop() []*graph.Fragment {
+	srv := frag("srv/api.x", graph.Syntactic, "code")
+	for i, r := range []string{"GET /api/orders", "POST /api/orders", "GET /api/orders/{id}", "GET /api/unused"} {
+		srv.Anchors = append(srv.Anchors, graph.AnchorFact{Kind: graph.AnchorRoute, Name: r, Rel: graph.RelDefines, Grade: graph.Declared, Span: graph.LineSpan(i + 1)})
+	}
+	use := func(p, kind string, reqs ...string) *graph.Fragment {
+		f := frag(p, graph.Syntactic, kind)
+		for i, r := range reqs {
+			f.Mentions = append(f.Mentions, graph.Mention{Kind: graph.MentionAnchor, AnchorKind: graph.AnchorRoute, Text: r, Span: graph.LineSpan(i + 3)})
+		}
+		return f
+	}
+	return []*graph.Fragment{srv,
+		use("README.md", "document", "GET /api/orders"),
+		use("web/test/orders.test.x", "code", "GET /api/orders", "POST /api/orders"),
+		use("web/src/orders.x", "code", "GET /api/orders", "POST /api/orders", "GET /api/orders/7")}
+}
+
+func TestRouteListing(t *testing.T) {
+	g := build(t, shop()...)
+	for _, tc := range []struct {
+		address string
+		ok      bool
+		want    string
+	}{
+		{"route:*", true, `4 route anchors matching *, each with where it is used:
+A use marked (inferred) was matched by text and nothing checked it.
+  route:GET /api/orders  1 definition, 3 uses  srv/api.x:1
+    web/src/orders.x:3 (inferred)
+    web/test/orders.test.x:3 (inferred)
+    README.md:3 (inferred)
+  route:GET /api/orders/{}  1 definition, 1 use  srv/api.x:3
+    web/src/orders.x:5 (inferred)
+  route:GET /api/unused  1 definition, 0 uses  srv/api.x:4
+    no use found in the 4 files the graph read (3 code)
+  route:POST /api/orders  1 definition, 2 uses  srv/api.x:2
+    web/src/orders.x:4 (inferred)
+    web/test/orders.test.x:4 (inferred)`},
+		// A path alone is a request of any method; a concrete segment fits a variable.
+		{"route:/api/orders", true, `No route is named /api/orders; a request of it reaches 2 routes, each with where it is used:
+A use marked (inferred) was matched by text and nothing checked it.
+  route:GET /api/orders  1 definition, 3 uses  srv/api.x:1
+    web/src/orders.x:3 (inferred)
+    web/test/orders.test.x:3 (inferred)
+    README.md:3 (inferred)
+  route:POST /api/orders  1 definition, 2 uses  srv/api.x:2
+    web/src/orders.x:4 (inferred)
+    web/test/orders.test.x:4 (inferred)`},
+		{"route:GET /api/orders/7", true, `No route is named GET /api/orders/7; a request of it reaches 1 route, each with where it is used:
+A use marked (inferred) was matched by text and nothing checked it.
+  route:GET /api/orders/{}  1 definition, 1 use  srv/api.x:3
+    web/src/orders.x:5 (inferred)`},
+		{"route:GET /api/orders", false, ""}, // a route: its own usages answer
+		{"route:DELETE /api/orders", false, ""},
+		{"route:/nothing", false, ""},
+		{"env:TOKEN", false, ""},
+	} {
+		r, ok := Listing(g, tc.address)
+		if ok != tc.ok {
+			t.Errorf("Listing(%q) ok = %v", tc.address, ok)
+			continue
+		}
+		if got := r.Text(0); ok && got != tc.want {
+			t.Errorf("Listing(%q):\n%s\nwant:\n%s", tc.address, got, tc.want)
+		}
+	}
+	got := Usages(g, "route:GET /api/unused").Text(0)
+	if !strings.Contains(got, "Nothing uses it: no use found in the 4 files the graph read (3 code).") {
+		t.Errorf("an anchor nothing uses:\n%s", got)
+	}
+	got = Usages(g, "route:GET /api/orders").Text(0)
+	if !strings.Contains(got, "used:\n  web/src/orders.x:3 (inferred)\n  web/test/orders.test.x:3 (inferred)\n  README.md:3 (inferred)\n") {
+		t.Errorf("an anchor's uses, sources first:\n%s", got)
+	}
+}

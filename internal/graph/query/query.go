@@ -927,6 +927,8 @@ type UsagesResult struct {
 	gaps                 gaps
 	// hist is, for an anchor in files that apply in turn (migrations), what their order leaves.
 	hist *anchorHist
+	// read is, for an anchor nothing uses, what the graph read.
+	read searched
 }
 
 // anchorHist is an anchor's history as an answer shows it ([graph.Graph.AnchorHistory]).
@@ -1050,6 +1052,19 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.gaps.anchors = true
 		r.gaps.addUnsearched(&r.Coverage, g)
 		r.hist = historyOf(g, r.Targets[0].ID)
+		// An anchor's uses: sources, then tests, then what is not code, so a cut keeps the sources.
+		rank := map[string]int{}
+		uses := 0
+		for _, u := range r.Rows {
+			rank[u.File] = siteRank(g, u.File)
+			if u.Rel != graph.RelDefines && u.Rel != graph.RelDrops {
+				uses++
+			}
+		}
+		slices.SortStableFunc(r.Rows, func(a, b Usage) int { return cmp.Compare(rank[a.File], rank[b.File]) })
+		if uses == 0 {
+			r.read = searchedFiles(g)
+		}
 		r.gaps.unfollowed = unfollowedOf(g, files)
 		for _, f := range r.gaps.unfollowed {
 			if n, ok := g.Node(graph.FileID(f.path)); ok && n.Kind != FileKindCode {
@@ -1254,7 +1269,7 @@ func (r UsagesResult) anchorText(budget int) string {
 	defs, uses, declared, inferred := 0, 0, 0, 0
 	var defined, used, dropped, past []string
 	for _, u := range r.Rows {
-		row := "  " + u.Holder.Label() + "  " + u.File + ":" + joinLines(u.Lines) + mark(u.Grade)
+		row := "  " + siteText(u)
 		switch u.Rel {
 		case graph.RelDefines:
 			if r.hist.pastRow(u) {
@@ -1304,7 +1319,7 @@ func (r UsagesResult) anchorText(budget int) string {
 		lines = append(append(lines, "before a later migration renamed or dropped it (history):"), past...)
 	}
 	if uses == 0 {
-		lines = append(lines, "Nothing uses it.")
+		lines = append(lines, "Nothing uses it: "+r.read.noUseLine()+".")
 	} else {
 		lines = append(append(lines, "used:"), used...)
 	}

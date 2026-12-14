@@ -154,10 +154,10 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 		}
 		return out, nil
 	}
-	if kind, glob, ok := query.KindGlob(p.Query); ok {
-		// A kind's listing: every anchor of the kind the glob matches, with its use sites. The
-		// text bounds them; the sites carry every edge.
-		k := query.AnchorsOfKind(g, kind, glob)
+	if k, ok := query.Listing(g, p.Query); ok {
+		// A kind's listing: every anchor of the kind the glob matches (or every route a request
+		// of a route address that names none reaches), with its use sites. The text bounds them;
+		// the sites carry every edge.
 		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(k.Tally), Text: v.lead(k.Text(p.Budget))}
 		out.Note, out.GraphAnswerTier = v.Note, v.Tier // as MCP: no coverage of its own
 		for _, a := range k.Anchors {

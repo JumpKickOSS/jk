@@ -234,6 +234,19 @@ func portKey(name string) string {
 	return n[i:]
 }
 
+// RouteFit reports whether a request written as a route is (a method and a path, "GET
+// /orders/7"; a path alone for any method) reaches the route anchor id, as the linker links a
+// request (resolveRoute), and how many literal segments the route has: a request links to the
+// routes it fits with the most, and never to one with none.
+func RouteFit(id, request string) (literals int, ok bool) {
+	r := parseRoute(id)
+	method, p, _ := strings.Cut(AnchorKey(AnchorRoute, request), " ")
+	if r.literals == 0 || !r.fits(method, routeSegments(p)) {
+		return 0, false
+	}
+	return r.literals, true
+}
+
 // route is a route anchor split for matching: its method, its path segments
 // ("{}" a variable, "*" any one segment, "**" any rest), and how many are
 // literal.
