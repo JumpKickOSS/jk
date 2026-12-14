@@ -559,6 +559,32 @@ reach has a new error: `docs/design/refactoring.md`, "A pack's proof"), or, wher
 tell, the build's type-check of the edited tree on the host passes. An aliased import or re-export keeps its own name (`export { total as sum }` becomes
 `export { sumAreas as sum }`), as tsserver's rename does by default.
 
+*Why a member's rename is proven over every file its class reaches* (JK-TYQ90, 2026-12-14). The
+bench's rename of `ColumnMetadata.getEntityValue` is proven by checking again the 2,294 files its
+class's declaration file reaches (5.1 s), not the files that spell `getEntityValue` or the new name.
+Checking only the files that mention either name as an identifier or a string key is not sound,
+and no cheap test says when it would be:
+
+- *Structural typing.* `const h: HasArea = new Shape()` in a file that imports `HasArea` from one
+  module and `Shape` from another spells neither name, and is an error once `Shape.area` is renamed
+  (the host's own test, `packs/node/proof_test.go`, has the one-file form). The same holds for an
+  argument passed where an interface is expected, a return type, a generic constraint, `implements`
+  against an interface declared elsewhere, and `satisfies`.
+- *Names made from other names.* `` `get${Capitalize<K>}` `` over `keyof C` turns `area` into
+  `getArea`: a file calling `getArea()` spells neither name. A mapped type (`{ [K in keyof C]: … }`,
+  `Pick<C, Names>` with `Names` declared in a third file), an indexed access through a key type
+  declared elsewhere, and `keyof C` flowing into a parameter do the same without a template literal.
+- *Declaration merging* and module augmentation add members to the class from other files; those
+  spell the name and would be kept, but what they merge into is again reached structurally.
+
+Deciding "the class never reaches a mapped, template literal, `keyof` or indexed access type, nor
+an assignment to another type" is a question about the checker's instantiations, which happen at
+inferred call sites (typeorm's `FindOptionsWhere<Entity>`, a mapped type over an entity's members,
+is instantiated wherever a repository is queried): answering it means checking those sites, which
+is the cost it would save. A syntactic stand-in (the program declares no such type at all) never
+holds on typeorm. So a member's rename is checked over the files its declaration reaches, and on a
+class most files read that is close to the whole project.
+
 **TypeScript 7.0's own API** (branch `tk-ts70-exact`, 2026-12-12, JK-3XAH3). What was true on
 npm that day: `latest` is 7.0.2 (2026-07-08), `beta` 7.1.0-beta (2026-10-20), `rc` 7.1.1-rc
 (2026-12-04), `next` a daily 7.2.0-dev. 7.0.2's package exports its native compiler's API as

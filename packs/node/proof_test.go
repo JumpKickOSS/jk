@@ -79,6 +79,11 @@ func proveEdits(t *testing.T, fold bool) {
 			"src/duck.ts:5 has an error it did not have: Property 'area' is missing in type 'Shape' but required in type 'HasArea'"},
 		{"every use renamed", nil, append(rename, at(t, "src/duck.ts", duck, 3, "area", "size", 0)), protocol.ProofProven,
 			"the project type-checks: the TypeScript host checked again the 3 files the change can reach, of 4"},
+		{"a structural use in a file that spells neither name", map[string]string{
+			"src/iface.ts": "export interface Sized {\n  area(): number;\n}\n",
+			"src/duck2.ts": "import { Shape } from \"./shape\";\nimport type { Sized } from \"./iface\";\nexport const s: Sized = new Shape();\n",
+		}, append(slices.Clone(rename), at(t, "src/duck.ts", duck, 3, "area", "size", 0)), protocol.ProofRefuted,
+			"src/duck2.ts:3 has an error it did not have: Property 'area' is missing in type 'Shape' but required in type 'Sized'"},
 		{"a parameter on lines of its own", map[string]string{"src/far.ts": "export const far = 1;\n" + bad},
 			[]protocol.SpanEdit{at(t, "src/far.ts", "export const far = 1;\n", 1, "1", "[\n  1,\n]", 0)}, protocol.ProofProven,
 			"no new error: the TypeScript host checked again the 1 file the change can reach, of 4"},
@@ -88,7 +93,14 @@ func proveEdits(t *testing.T, fold bool) {
 		t.Run(c.name, func(t *testing.T) {
 			write(t, dir, proofFixture)
 			write(t, dir, c.before)
-			defer write(t, dir, proofFixture)
+			defer func() {
+				for p := range c.before {
+					if _, ok := proofFixture[p]; !ok {
+						_ = os.Remove(filepath.Join(dir, p))
+					}
+				}
+				write(t, dir, proofFixture)
+			}()
 			// The tree before, as a check reads it: the host's program.
 			if _, _, err := h.check(ctx, dir, `{"op":"check"}`); err != nil {
 				t.Fatal(err)

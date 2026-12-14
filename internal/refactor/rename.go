@@ -12,6 +12,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 )
@@ -144,7 +145,9 @@ func notDone(left []Candidate) string {
 // renameDone is the closing line of a rename that left nothing to apply: what its proof showed
 // (every proof of a symbol's rename reads the compiler's references after it), the declarations g
 // (the graph after the edits; nil: not said) holds that keep the old name, which an agent
-// searching the text finds next, and what was not searched.
+// searching the text finds next, and what was not searched. A parameter or local of the old name
+// is not counted: the ones a field's rename weighed are said where it weighed them ("Left as they
+// are", summaryLines), and any other is a body's own name, not this declaration's.
 func renameDone(g *graph.Graph, rs []Rename) string {
 	if g == nil {
 		return "Nothing is left: the compiler finds no use of the old name." + renameUnsearched
@@ -158,7 +161,7 @@ func renameDone(g *graph.Graph, rs []Rename) string {
 	name := rs[0].Name
 	nodes, _ := g.Find(name, 0)
 	for _, nd := range nodes {
-		if nd.Name != name || nd.Kind == "" || renamed[nd.ID] {
+		if nd.Name != name || nd.Kind == "" || renamed[nd.ID] || nd.Kind == graph.KindParameter || query.IsLocal(nd.ID) {
 			continue
 		}
 		n++

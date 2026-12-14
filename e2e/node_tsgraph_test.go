@@ -371,7 +371,9 @@ export const n = new Col().read() + ctx.read();
 		r := e.jk(dir, "code", "rename", "Account.owner", "holder", "--no-check")
 		t.Logf("rename Account.owner:\n%s", r.stdout)
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "owner -> holder (parameters of ", ", assigned to it)",
-			"Left as they are: owner in Account.ownedBy", "(not assigned to the field)", "Checked by JumpKick: build #") {
+			"Left as they are: owner in Account.ownedBy", "(not assigned to the field)",
+			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ",
+			"Nothing is left: the compiler finds no use of the old name. Not searched:") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/account.ts", []string{"constructor(holder: string", "    this.holder = holder;", "setOwner(holder: string)", "ownedBy(owner: string)", "this.holder === owner"},

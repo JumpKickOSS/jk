@@ -127,6 +127,12 @@ func TestRenameDone(t *testing.T) {
 		}
 		return tr.graph()
 	}
+	gk := func(k graph.DeclKind, d [2]string) *graph.Graph {
+		tr := &tree{t: t, root: t.TempDir()}
+		f := tr.file(d[0], "x\n", graph.Exact)
+		f.Decls = []graph.Decl{{Symbol: d[1], Kind: k, Name: "read", Span: graph.SpanOn(1, 1, 2)}}
+		return tr.graph()
+	}
 	rs := []Rename{{Old: "lang . . . src/a#A#read().", Name: "read", To: "value"}}
 	for _, c := range []struct {
 		name string
@@ -140,6 +146,7 @@ func TestRenameDone(t *testing.T) {
 		{"three others in three files", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}, [2]string{"src/c.ts", "lang . . . src/c#C#read()."}, [2]string{"src/d.ts", "lang . . . src/d#D#read()."}),
 			"; 3 other declarations named read keep it (src/b.ts, src/c.ts, …)."},
 		{"the renamed one itself is not another", g([2]string{"src/a.ts", "lang . . . src/a#A#read()."}), "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
+		{"a parameter of the old name is not another declaration", gk(graph.KindParameter, [2]string{"src/b.ts", "lang . . . src/b#B#set().(read)"}), "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := renameDone(c.g, rs); !strings.Contains(got, c.want) {
