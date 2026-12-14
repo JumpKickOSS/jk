@@ -642,7 +642,7 @@ func (c *client) cmdMcp(ctx context.Context, inv *args.Invocation) int {
 		in = os.Stdin
 	}
 	err = mcpbridge.Run(ctx, mcpbridge.Config{
-		In: in, Out: c.stdout, Err: c.stderr, Project: project,
+		In: in, Out: c.stdout, Err: c.stderr, Project: project, Env: envMap(c.environ()),
 		Discover: func(ctx context.Context) (mcpbridge.Endpoint, error) { return c.mcpEndpoint(ctx) },
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {

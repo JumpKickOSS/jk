@@ -2,10 +2,12 @@ package mcpbridge
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +26,7 @@ type request struct {
 	auth     string
 	protocol string
 	accept   string
+	env      string
 	body     string
 }
 
@@ -51,6 +54,7 @@ func newDaemon(t *testing.T, handle func(w http.ResponseWriter, r *http.Request,
 			auth:     r.Header.Get("Authorization"),
 			protocol: r.Header.Get(protocolHeader),
 			accept:   r.Header.Get("Accept"),
+			env:      r.Header.Get(envHeader),
 			body:     string(b),
 		})
 		d.mu.Unlock()
@@ -855,3 +859,57 @@ func TestRunEnds(t *testing.T) {
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+// The client's environment rides on every request as Jk-Env, so the jobs an agent's call starts
+// run in the agent's environment; none is sent when there is none, or when it is too large for
+// the daemon's headers (said once on Err).
+func TestEnvHeader(t *testing.T) {
+	big := map[string]string{"HUGE": strings.Repeat("x", maxEnvHeader)}
+	for _, tc := range []struct {
+		name    string
+		env     map[string]string
+		want    map[string]string // decoded from every request; nil: no header
+		errText string
+	}{
+		{name: "none", env: nil},
+		{name: "the agent's", env: map[string]string{"GOMODCACHE": "/m", "PATH": "/bin", "NL": "a\nb"},
+			want: map[string]string{"GOMODCACHE": "/m", "PATH": "/bin", "NL": "a\nb"}},
+		{name: "too large", env: big, errText: "over 48 KiB: the jobs this agent starts run in jk's minimal environment"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDaemon(t, func(w http.ResponseWriter, _ *http.Request, body string) {
+				writeJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":`+decodeID(body)+`,"result":{}}`)
+			})
+			errOut := &lockedBuffer{}
+			serve(t, Config{Discover: d.discover, Env: tc.env, Err: errOut},
+				`{"jsonrpc":"2.0","id":1,"method":"ping"}`, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+			reqs := d.requests()
+			if len(reqs) != 2 {
+				t.Fatalf("%d requests", len(reqs))
+			}
+			for _, r := range reqs {
+				if tc.want == nil {
+					if r.env != "" {
+						t.Errorf("Jk-Env sent: %.80s", r.env)
+					}
+					continue
+				}
+				raw, err := base64.StdEncoding.DecodeString(r.env)
+				var got map[string]string
+				if err != nil || json.Unmarshal(raw, &got) != nil || !maps.Equal(got, tc.want) {
+					t.Errorf("Jk-Env %q decodes to %v (%v), want %v", r.env, got, err, tc.want)
+				}
+			}
+			if e := strings.Join(errOut.lines(), "\n"); !strings.Contains(e, tc.errText) || (tc.errText == "") != (e == "") {
+				t.Errorf("Err %q, want %q", e, tc.errText)
+			}
+		})
+	}
+}
+
+// decodeID is a request body's id as raw JSON.
+func decodeID(body string) string {
+	var m struct{ ID json.RawMessage }
+	_ = json.Unmarshal([]byte(body), &m)
+	return string(m.ID)
+}

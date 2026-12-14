@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,12 @@ type Config struct {
 	// and the tools then take a directory argument.
 	Project string
 
+	// Env is the client's environment (the agent's, which started jk mcp), sent as the Jk-Env
+	// header with every request: the jobs a call starts run in it and are keyed on it, as a job
+	// jk submits from the agent's shell is. Nil sends none (the jobs run in the daemon's minimal
+	// environment), and so does one whose encoding is over maxEnvHeader, said once on Err.
+	Env map[string]string
+
 	// Discover finds the daemon's endpoint, starting the daemon if need be. It is called before
 	// the first request and again after a request could not connect.
 	Discover func(ctx context.Context) (Endpoint, error)
@@ -49,6 +56,10 @@ const (
 	projectHeader  = "Jk-Project"
 	sessionHeader  = "Mcp-Session-Id"
 	protocolHeader = "MCP-Protocol-Version"
+	envHeader      = "Jk-Env"
+
+	// maxEnvHeader bounds the encoded environment, under the daemon's 64 KiB for all headers.
+	maxEnvHeader = 48 << 10
 
 	// maxInFlight requests at once; a line past this waits for one to answer.
 	maxInFlight = 32
@@ -129,6 +140,7 @@ func Run(ctx context.Context, c Config) error {
 
 type bridge struct {
 	project  string
+	env      string // the Jk-Env value, "" for none
 	discover func(context.Context) (Endpoint, error)
 	client   *http.Client
 	out      *lineWriter
@@ -163,8 +175,19 @@ func newBridge(c Config, cancel context.CancelCauseFunc) (*bridge, error) {
 	if errOut == nil {
 		errOut = io.Discard
 	}
+	env := ""
+	if c.Env != nil {
+		b, _ := json.Marshal(c.Env)
+		env = base64.StdEncoding.EncodeToString(b)
+		if len(env) > maxEnvHeader {
+			fmt.Fprintf(errOut, "jk mcp: the environment is %d KiB encoded, over %d KiB: the jobs this agent starts run in jk's minimal environment\n",
+				len(env)>>10, maxEnvHeader>>10)
+			env = ""
+		}
+	}
 	return &bridge{
 		project:     c.Project,
+		env:         env,
 		discover:    c.Discover,
 		client:      client,
 		out:         &lineWriter{w: c.Out, cancel: cancel},
@@ -452,6 +475,9 @@ func (b *bridge) post(ctx context.Context, msg, session string) (answer, error) 
 	h.Set("Accept", "application/json, text/event-stream")
 	if b.project != "" {
 		h.Set(projectHeader, b.project)
+	}
+	if b.env != "" {
+		h.Set(envHeader, b.env)
 	}
 	if session != "" {
 		h.Set(sessionHeader, session)

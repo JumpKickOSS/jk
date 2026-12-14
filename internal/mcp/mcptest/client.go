@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -276,6 +277,8 @@ type HTTP struct {
 	Project string
 	// Revision, when set, is sent as MCP-Protocol-Version.
 	Revision string
+	// Env, when set, is sent as Jk-Env (base64 of its JSON), as jk mcp sends the agent's.
+	Env map[string]string
 	// LastStatus is the HTTP status of the last request.
 	LastStatus int
 }
@@ -351,6 +354,10 @@ func (h *HTTP) request(ctx context.Context, msg []byte) (*http.Response, error) 
 	}
 	if h.Revision != "" {
 		req.Header.Set("MCP-Protocol-Version", h.Revision)
+	}
+	if h.Env != nil {
+		b, _ := json.Marshal(h.Env)
+		req.Header.Set("Jk-Env", base64.StdEncoding.EncodeToString(b))
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

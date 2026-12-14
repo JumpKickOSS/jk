@@ -69,8 +69,9 @@
 //
 // # Environments
 //
-// A job's processes run in the environment its client sent with job/submit (jk sends its own),
-// and its env inputs are keyed on that same environment; a submit without one (MCP, HTTP) gets
+// A job's processes run in the environment its client sent with job/submit (jk sends its own; an
+// MCP call, the one in its Jk-Env, which jk mcp fills with the agent's), and its env inputs are
+// keyed on that same environment; a submit without one (HTTP, an MCP call without Jk-Env) gets
 // Config.Env, jkd's minimal environment (internal/minenv), as do pack hosts and shared workers,
 // which serve every job. A pack's plan/actions receives as much of the job's environment as its
 // descriptor's planEnv names. An exact graph pass gets the asker's environment (the graph

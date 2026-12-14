@@ -9,8 +9,9 @@ import (
 )
 
 // jobEnv is the environment a job's processes run in and its env inputs are keyed on: the one the
-// submitting client sent with job/submit (the CLI sends its whole environment), or, for a submit
-// that carries none (MCP, HTTP, a detached submit), jkd's minimal environment (Config.Env). The
+// submitting client sent with job/submit (the CLI sends its whole environment, an MCP call the one
+// its client sent in Jk-Env: jk mcp's is the agent's), or, for a submit that carries none (HTTP,
+// a detached submit, an MCP call without Jk-Env), jkd's minimal environment (Config.Env). The
 // key and the process always read the same values: what the client does not send is unset.
 type jobEnv struct {
 	vars   map[string]string

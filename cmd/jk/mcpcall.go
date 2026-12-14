@@ -28,7 +28,7 @@ func (c *client) callTool(ctx context.Context, project, tool string, arguments m
 	done := make(chan error, 1)
 	go func() {
 		err := mcpbridge.Run(ctx, mcpbridge.Config{
-			In: inR, Out: outW, Err: io.Discard, Project: project,
+			In: inR, Out: outW, Err: io.Discard, Project: project, Env: envMap(c.environ()),
 			Discover: func(ctx context.Context) (mcpbridge.Endpoint, error) { return c.mcpEndpoint(ctx) },
 		})
 		outW.CloseWithError(errors.Join(err, io.EOF))

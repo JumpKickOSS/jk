@@ -1,7 +1,9 @@
 package mcp_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -374,5 +376,47 @@ func TestHTTPSessionAnnouncesItsWorkspaceOnce(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if g := got(); len(g) != 2 || !slices.Contains(g, "/abs/proj") || !slices.Contains(g, "/abs/b") {
 		t.Errorf("workspaces announced: %v, want /abs/proj and /abs/b once each", g)
+	}
+}
+
+// The environment a client sends (Jk-Env: jk mcp sends the agent's) reaches the call, and through
+// it the jobs the call starts; a request without one has none, and a malformed one is refused.
+func TestHTTPEnvReachesTheCall(t *testing.T) {
+	h := newHarness()
+	h.cat.tools = append(h.cat.tools, fakeTool{mcp.Spec{Name: "env", Description: "Env.", Input: mcp.ObjectOf(nil)},
+		func(_ context.Context, c *mcp.Call) (mcp.Result, error) {
+			if c.Env() == nil {
+				return mcp.Text("env=none"), nil
+			}
+			d := c.WithArgs(map[string]any{}) // a call made from this one keeps its environment
+			return mcp.Text(fmt.Sprintf("env=%v derived=%v", c.Env(), d.Env())), nil
+		}})
+	s := newServer(t, h, mcp.Options{})
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"none sent", nil, "env=none"},
+		{"the agent's", map[string]string{"GOFLAGS": "-tags=x", "GOMODCACHE": "/m"},
+			"env=map[GOFLAGS:-tags=x GOMODCACHE:/m] derived=map[GOFLAGS:-tags=x GOMODCACHE:/m]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, hc := mcptest.NewHTTP(t, s)
+			hc.Env = tc.env
+			c.Initialize(nil)
+			if r := c.Tool("env", nil); r.Text != tc.want {
+				t.Errorf("got %q, want %q", r.Text, tc.want)
+			}
+		})
+	}
+	_, hc := mcptest.NewHTTP(t, s)
+	for _, bad := range []string{"%%%", "WyJhIl0="} { // not base64; a JSON array
+		if status, _, body := hc.Post(initBody, map[string]string{mcp.EnvHeader: bad}); status != 400 || !strings.Contains(body, "invalid Jk-Env") {
+			t.Errorf("%q: %d %s", bad, status, body)
+		}
+	}
+	if got := mcp.EncodeEnv(map[string]string{"A": "1"}); got != "eyJBIjoiMSJ9" {
+		t.Errorf("EncodeEnv %q", got)
 	}
 }

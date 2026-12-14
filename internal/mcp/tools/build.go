@@ -266,7 +266,8 @@ func decodeJob(c *mcp.Call, pinnedKind string) (JobSpec, error) {
 	}
 	spec := JobSpec{Kind: kind, Dir: dir, Members: c.List("members"), Tests: c.List("tests"),
 		Suites: c.List("suites"), IncludeTags: c.List("include_tags"), ExcludeTags: c.List("exclude_tags"),
-		Affected: c.Flag("affected"), SkipTests: c.Flag("skip_tests"), Check: c.Flag("check"), Session: c.Label(), Goal: c.Str(goalArg)}
+		Affected: c.Flag("affected"), SkipTests: c.Flag("skip_tests"), Check: c.Flag("check"), Session: c.Label(), Goal: c.Str(goalArg),
+		Env: c.Env()}
 	if n, ok := c.Int("deadline_s"); ok {
 		spec.DeadlineMs = n * 1000
 		if n == 0 {

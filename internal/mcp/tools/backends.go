@@ -98,6 +98,9 @@ type JobSpec struct {
 	// Session is the MCP session label the run journals under; Goal the task.
 	Session string `json:"session,omitempty"`
 	Goal    string `json:"goal,omitempty"`
+	// Env is the environment the job runs in and is keyed on: the calling client's (mcp.Call.Env),
+	// nil for the daemon's minimal one. Never written out with the spec.
+	Env map[string]string `json:"-"`
 }
 
 // JobProgress is a live job as a waiting call reports it.

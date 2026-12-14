@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +23,37 @@ const (
 	// ProtocolHeader is the revision the session negotiated, sent by the
 	// client on every request after initialize.
 	ProtocolHeader = "MCP-Protocol-Version"
+	// EnvHeader is the client's environment (`jk mcp` sends the agent's), as
+	// standard base64 of a JSON object of names to values: the jobs a call
+	// starts run in it and are keyed on it, as a job jk submits from the same
+	// shell is (Call.Env). A request without it starts jobs in the daemon's
+	// minimal environment.
+	EnvHeader = "Jk-Env"
 )
+
+// parseEnv is an EnvHeader value as the variables it carries; nil for an
+// empty value.
+func parseEnv(v string) (map[string]string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil, nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		return nil, fmt.Errorf("not base64: %v", err)
+	}
+	var env map[string]string
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, fmt.Errorf("not a JSON object of strings: %v", err)
+	}
+	return env, nil
+}
+
+// EncodeEnv is env as an EnvHeader value.
+func EncodeEnv(env map[string]string) string {
+	b, _ := json.Marshal(env)
+	return base64.StdEncoding.EncodeToString(b)
+}
 
 // writeLimit bounds one write to a response stream, so a client that stops
 // reading cannot hold a call forever.
@@ -113,6 +145,11 @@ func (s *Server) servePost(w http.ResponseWriter, r *http.Request) {
 		}
 		pin = abs
 	}
+	env, err := parseEnv(r.Header.Get(EnvHeader))
+	if err != nil {
+		http.Error(w, "invalid "+EnvHeader+": "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	claimed := strings.TrimSpace(r.Header.Get(SessionHeader))
 	sess := s.sessions.find(claimed)
 	rev := named
@@ -122,7 +159,7 @@ func (s *Server) servePost(w http.ResponseWriter, r *http.Request) {
 			rev = sess.revision
 		}
 	}
-	ex := &exchange{session: sess, pin: pin, revision: rev}
+	ex := &exchange{session: sess, pin: pin, revision: rev, env: env}
 	if claimed != "" && sess == nil {
 		// Every request in the body is answered with why, and nothing runs.
 		reply := s.refuse(body, rev, Errorf(CodeUnknownSession, "unknown Mcp-Session-Id %s: send initialize to start a new session", claimed))

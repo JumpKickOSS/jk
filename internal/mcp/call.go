@@ -25,6 +25,7 @@ type Call struct {
 	out     outbound
 	server  *Server
 	flight  *inflight
+	env     map[string]string
 
 	progressMu sync.Mutex
 	sent       float64 // the last progress value sent; -1 for none
@@ -33,11 +34,16 @@ type Call struct {
 // Session is the call's session, or nil for an anonymous call.
 func (c *Call) Session() *Session { return c.session }
 
-// WithArgs is this call with other arguments: same session, token and way
-// back.
+// Env is the environment the client sent with the call (EnvHeader: `jk mcp` sends the agent's),
+// or nil when it sent none. A job the call starts runs in it, so an agent's build is the build jk
+// would run from the agent's shell: the same keys, and the same tool caches (a go command's
+// module cache and flags), rather than the daemon's minimal environment.
+func (c *Call) Env() map[string]string { return c.env }
+
+// WithArgs is this call with other arguments: same session, token, environment and way back.
 func (c *Call) WithArgs(args map[string]any) *Call {
 	return &Call{Name: c.Name, Args: args, Token: c.Token, session: c.session, out: c.out, server: c.server,
-		flight: c.flight, sent: -1}
+		flight: c.flight, env: c.env, sent: -1}
 }
 
 // Delegate runs the tool named name with args as if the client had called it
@@ -57,7 +63,7 @@ func (c *Call) Delegate(ctx context.Context, name string, args map[string]any) (
 		args = map[string]any{}
 	}
 	d := &Call{Name: name, Args: args, Token: c.Token, session: c.session, out: c.out, server: c.server,
-		flight: c.flight, sent: -1}
+		flight: c.flight, env: c.env, sent: -1}
 	return c.server.dispatch(ctx, tool, d)
 }
 

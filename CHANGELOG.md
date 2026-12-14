@@ -193,6 +193,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **An agent's `build()` runs in the agent's environment**, as `jk build` from its shell does:
+  `jk mcp` sends it with every request (`Jk-Env`). It ran in jkd's minimal environment, so the
+  module cache, proxy and flags the agent's shell named were dropped: on Woodpecker CI the first
+  `build()` after `jk build` compiled the module again and re-ran all 2,905 tests (97 s; now 1.6 s
+  with nothing changed, and an edit to one Vue file re-runs `server/web` and the edited file's
+  vitest suite, 16 tests, as `go test` itself would).
 - **The POMs `jk install` and `jk publish` wrote for a Java workspace's members were wrong.** A
   `name.workspace = true` reference to the root's `[workspace.java.dependencies]` was left out in
   every scope; a sibling the member depended on was written at compile scope whatever its table

@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -120,5 +121,24 @@ func TestMCPBuildKindPublishIsRefused(t *testing.T) {
 	}
 	if !m.Publishes() {
 		t.Errorf("the pipeline plans publish, so the publish tool is served")
+	}
+}
+
+// A job an MCP call starts runs in the environment its client sent (jk mcp: the agent's), less
+// the signing passphrase (a publish an agent starts signs nothing); none sent is jkd's minimal one.
+func TestAgentEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		in, out map[string]string
+	}{
+		{"none sent", nil, nil},
+		{"the agent's", map[string]string{"GOMODCACHE": "/m", "PATH": "/bin"}, map[string]string{"GOMODCACHE": "/m", "PATH": "/bin"}},
+		{"never the passphrase", map[string]string{"PATH": "/bin", "JK_GPG_PASSPHRASE": "p", "jk_gpg_passphrase": "q"}, map[string]string{"PATH": "/bin"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := agentEnv(tc.in); !maps.Equal(got, tc.out) || (got == nil) != (tc.out == nil) {
+				t.Errorf("agentEnv %v = %v, want %v", tc.in, got, tc.out)
+			}
+		})
 	}
 }

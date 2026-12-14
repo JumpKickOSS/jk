@@ -165,6 +165,32 @@ func TestMCPOverStdio(t *testing.T) {
 	e := newEnv(t)
 	t.Run("an agent's loop", func(t *testing.T) { mcpAgentLoop(t, e.sub(t)) })
 	t.Run("reaches off-list tools", func(t *testing.T) { mcpReachesOffListTools(t, e.sub(t)) })
+	t.Run("builds in the agent's environment", func(t *testing.T) { mcpBuildsInTheAgentsEnv(t, e.sub(t)) })
+}
+
+// mcpBuildsInTheAgentsEnv: a build an agent starts over `jk mcp` runs in the environment the agent
+// started jk mcp in, as a jk build from the agent's shell would, not in jkd's minimal one: a test
+// that reads a variable only the agent's environment holds passes. (Woodpecker in the agent bench:
+// the module cache and proxy the agent's shell named were dropped, so the first build() compiled
+// and ran every Go test again, e2e/BENCH.md wp3, JK-7PA8R.)
+func mcpBuildsInTheAgentsEnv(t *testing.T, e *env) {
+	dir := fixture(t, "tiny")
+	write(t, filepath.Join(dir, "calc", "agent_test.go"), "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
+		"func TestAgentsEnv(t *testing.T) {\n\tif v := os.Getenv(\"E2E_AGENT_MARK\"); v != \"agent\" {\n\t\tt.Fatalf(\"E2E_AGENT_MARK=%q\", v)\n\t}\n}\n")
+	cmd := exec.Command(filepath.Join(bin, exe("jk")), "mcp")
+	cmd.Dir = dir
+	cmd.Env = append(append([]string{}, e.vars...), "E2E_AGENT_MARK=agent")
+	cmd.SysProcAttr = e.attr
+	if err := e.checkEnv(cmd.Env); err != nil {
+		t.Fatal(err)
+	}
+	c := startMCP(t, cmd)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, isErr := c.tool("build", map[string]any{"kind": "test"}); isErr || !strings.HasPrefix(text, "OK test tiny ·") {
+		t.Fatalf("build in the agent's environment: %q\nstderr: %s", text, c.stderrText())
+	}
 }
 
 // mcpAgentLoop: an agent's loop over `jk mcp`: initialize, the tool list, a passing build (OK), a

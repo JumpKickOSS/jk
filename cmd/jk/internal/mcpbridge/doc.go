@@ -7,7 +7,9 @@
 // # Requests
 //
 // Every POST carries Authorization: Bearer <token>, Content-Type: application/json, Accept:
-// application/json, text/event-stream, the project header when there is a project, the
+// application/json, text/event-stream, the project header when there is a project, the client's
+// environment as Jk-Env (base64 of a JSON object; the jobs a call starts run in it, as jk's own
+// submits do; none past 48 KiB, said once on Err), the
 // Mcp-Session-Id the daemon handed out at initialize, and the MCP-Protocol-Version initialize
 // negotiated. A 202 answers a notification or a client response and writes nothing. A reply
 // served as text/event-stream is read event by event: each request or notification on it (progress,

@@ -172,6 +172,8 @@ type exchange struct {
 	retryAfter time.Duration
 	// revision governs batches.
 	revision Revision
+	// env is the client's environment (EnvHeader), nil when it sent none.
+	env map[string]string
 }
 
 // handleBody answers one body (a message or, where the revision allows, a
@@ -396,7 +398,7 @@ func (s *Server) Listing(extended, pinned bool) []byte {
 }
 
 func (s *Server) newCall(ex *exchange, name string, args map[string]any, token any) *Call {
-	return &Call{Name: name, Args: args, Token: token, session: ex.session, out: ex.out, server: s, sent: -1}
+	return &Call{Name: name, Args: args, Token: token, session: ex.session, out: ex.out, server: s, env: ex.env, sent: -1}
 }
 
 // callTool dispatches one tools/call. An unbound session whose call carries
