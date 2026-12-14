@@ -1818,12 +1818,16 @@ type ImpactResult struct {
 	Dependents []Dependent  // by hops, grade, label
 	MaxHops    int
 	Cut        bool // the walk stopped at MaxHops with more beyond
-	Tally      graph.Tally
-	Coverage   graph.Coverage
-	Complete   bool
-	gaps       gaps
-	Closest    []graph.Node
-	through    map[string]string // interface methods dependents go through: id -> label
+	// cutMain says a declaration beyond MaxHops is in the main sources (not a test's, by path);
+	// mainTally counts the main sources' dependents alone.
+	cutMain   bool
+	mainTally graph.Tally
+	Tally     graph.Tally
+	Coverage  graph.Coverage
+	Complete  bool
+	gaps      gaps
+	Closest   []graph.Node
+	through   map[string]string // interface methods dependents go through: id -> label
 	// Calls says the walk followed calls only ([Callers]).
 	Calls bool
 }
@@ -1931,6 +1935,9 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 					}
 					if hop > maxHops {
 						r.Cut = true
+						if n, ok := g.Node(e.From); !ok || !TestPath(n.File) {
+							r.cutMain = true
+						}
 						continue
 					}
 					dist[e.From] = hop
@@ -1963,6 +1970,9 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 		r.Dependents = append(r.Dependents, *d)
 		if d.Node.File == "" || !g.NoBuild(d.Node.File) {
 			r.Tally.Add(d.Grade) // a holder no build compiles is no compiled caller (Usages)
+			if !TestPath(d.Node.File) {
+				r.mainTally.Add(d.Grade)
+			}
 		}
 		if d.Node.File != "" {
 			files[d.Node.File] = true
@@ -1999,18 +2009,27 @@ func (r ImpactResult) Text(budget int) string {
 	if len(r.Query) > 1 {
 		subject = strings.Join(r.Query, ", ")
 	}
+	// A test reaches the change only to check it: the main sources' dependents come first, and the
+	// tests' after them, so that a budget too small for both cuts the tests (said by count, with
+	// the budget that shows them) and never the answer to what the change reaches in the program.
+	var mains, tests []Dependent
+	for _, d := range r.Dependents {
+		if TestPath(d.Node.File) {
+			tests = append(tests, d)
+		} else {
+			mains = append(mains, d)
+		}
+	}
 	head := fmt.Sprintf("Everything that reaches %s: %s in %s", subject, count(len(r.Dependents), "dependent"), count(len(files), "file"))
 	if r.Calls {
-		tests := 0
-		for _, d := range r.Dependents {
-			if TestPath(d.Node.File) {
-				tests++
-			}
-		}
-		head = fmt.Sprintf("Every caller that reaches %s: %d in %s (%d in main sources, %d in tests)", subject, len(r.Dependents),
-			count(len(files), "file"), len(r.Dependents)-tests, tests)
+		head = fmt.Sprintf("Every caller that reaches %s: %d in %s", subject, len(r.Dependents), count(len(files), "file"))
 	}
-	if r.Cut {
+	if len(tests) > 0 || r.Calls {
+		head += fmt.Sprintf(" (%d in main sources, %d in tests)", len(mains), len(tests))
+	}
+	if r.Cut && !r.cutMain {
+		head += fmt.Sprintf(", stopped at %d hops: more tests lie beyond, raise max_hops for them.", r.MaxHops)
+	} else if r.Cut {
 		head += fmt.Sprintf(", stopped at %d hops: more lie beyond, raise max_hops for them.", r.MaxHops)
 	} else if r.Complete {
 		head += fmt.Sprintf(", every one: the chain ends after %s.", count(deepest, "hop"))
@@ -2032,25 +2051,62 @@ func (r ImpactResult) Text(budget int) string {
 	for _, d := range r.Dependents {
 		labels[d.Node.ID] = d.Node.Label()
 	}
-	hop := 0
-	for _, d := range r.Dependents {
-		if d.Hops != hop {
-			hop = d.Hops
-			if hop == 1 && r.Calls {
-				lines = append(lines, "  hop 1 (calls it directly):")
-			} else if hop == 1 {
-				lines = append(lines, "  hop 1 (uses it directly):")
-			} else {
-				lines = append(lines, fmt.Sprintf("  hop %d:", hop))
+	rows := func(deps []Dependent, prefix string) []string {
+		var out []string
+		hop := 0
+		for _, d := range deps {
+			if d.Hops != hop {
+				hop = d.Hops
+				if hop == 1 && r.Calls {
+					out = append(out, "  "+prefix+"hop 1 (calls it directly):")
+				} else if hop == 1 {
+					out = append(out, "  "+prefix+"hop 1 (uses it directly):")
+				} else {
+					out = append(out, fmt.Sprintf("  %shop %d:", prefix, hop))
+				}
 			}
+			row := "  " + d.Node.Label() + "  " + location(d.Node)
+			if d.Through != "" {
+				row += "  -> " + r.through[d.Through] + " (through the interface)"
+			} else if v, ok := labels[d.Via]; ok && d.Hops > 1 {
+				row += "  -> " + v
+			}
+			out = append(out, row+mark(d.Grade))
 		}
-		row := "  " + d.Node.Label() + "  " + location(d.Node)
-		if d.Through != "" {
-			row += "  -> " + r.through[d.Through] + " (through the interface)"
-		} else if v, ok := labels[d.Via]; ok && d.Hops > 1 {
-			row += "  -> " + v
-		}
-		lines = append(lines, row+mark(d.Grade))
+		return out
 	}
-	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or lower max_hops.")
+	mainRows := rows(mains, "")
+	testPrefix := ""
+	if len(mains) > 0 {
+		testPrefix = "tests, "
+	}
+	testRows := rows(tests, testPrefix)
+	budget = budgetOr(budget)
+	whole := slices.Concat(lines, mainRows, testRows)
+	size := len(whole) - 1
+	for _, l := range whole {
+		size += len(l)
+	}
+	if size <= graph.BudgetBytes(budget) || len(mains) == 0 || len(tests) == 0 {
+		return graph.CutLines(whole, budget, "Raise the budget, or lower max_hops.")
+	}
+	// Past the budget with both: every main source's dependent, the tests by count.
+	noun := "dependent"
+	if r.Calls {
+		noun = "caller"
+	}
+	testFiles := map[string]bool{}
+	for _, d := range tests {
+		testFiles[d.Node.File] = true
+	}
+	need := (size+2)/graph.CharsPerToken + 1
+	part := fmt.Sprintf("Shown in part: the %d in main sources", len(mains))
+	if !r.Complete && !r.cutMain && !r.gaps.anchors && r.mainTally.CompleteOver(r.Coverage) {
+		// What keeps the whole from complete is in the tests: the main sources' part is.
+		part += fmt.Sprintf(", every one (each edge to them bound or declared, the chain ends after %s)", count(mains[len(mains)-1].Hops, "hop"))
+	}
+	lines = append(lines, fmt.Sprintf("%s; the %s in tests (%s) %s left out for the %d-token budget: token_budget=%d (CLI: --budget %d) lists them too.",
+		part, count(len(tests), noun), count(len(testFiles), "file"), map[bool]string{true: "is", false: "are"}[len(tests) == 1],
+		budget, need, need))
+	return graph.CutLines(append(lines, mainRows...), budget, "Raise the budget, or lower max_hops.")
 }

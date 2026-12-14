@@ -1,6 +1,7 @@
 package query
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -539,10 +540,87 @@ Complete: a type checker read every file that could call it, and every edge coun
   A.a()  a/A.x:2
   hop 2:
   C.c()  a/C.x:2  -> A.a()
-  hop 3:
+  tests, hop 3:
   TTest.t()  src/test/a/TTest.x:2  -> C.c()`)
 	if n := len(Impact(g, 0, "T.m").Dependents); n != 4 {
 		t.Errorf("impact follows every use: %d dependents, want a, b, c and t", n)
+	}
+}
+
+// A transitive answer past its budget gives every caller in the main sources and the tests' by
+// count, with the budget that lists them too; under the budget, both; with no main caller, the
+// tests are the answer and are cut as any answer is.
+func TestCallersBudgetPutsMainSourcesFirst(t *testing.T) {
+	const (
+		sT = "lang . . . a/T#"
+		sM = "lang . . . a/T#m()."
+		sA = "lang . . . a/A#a()."
+	)
+	mk := func(p string, decls []graph.Decl, refs ...graph.Ref) *graph.Fragment {
+		f := frag(p, graph.Exact, "code")
+		f.Decls, f.Refs = decls, refs
+		return f
+	}
+	frags := []*graph.Fragment{mk("a/T.x", []graph.Decl{{Symbol: sT, Kind: graph.KindType, Name: "T", Span: graph.SpanOn(1, 7, 8)},
+		{Symbol: sM, Kind: graph.KindMethod, Name: "m", Parent: sT, Span: graph.SpanOn(2, 7, 8)}})}
+	tests := func(n int, callee string) []*graph.Fragment {
+		var out []*graph.Fragment
+		for i := range n {
+			s := fmt.Sprintf("lang . . . a/T%dTest#testSomethingLong%d().", i, i)
+			out = append(out, mk(fmt.Sprintf("src/test/a/T%dTest.x", i), []graph.Decl{{Symbol: s, Kind: graph.KindMethod, Name: fmt.Sprintf("testSomethingLong%d", i), Span: graph.SpanOn(2, 7, 8)}},
+				graph.Ref{From: s, To: callee, Rel: graph.RelCall, Span: graph.SpanOn(3, 5, 6)}))
+		}
+		return out
+	}
+	mainA := mk("a/A.x", []graph.Decl{{Symbol: sA, Kind: graph.KindMethod, Name: "a", Span: graph.SpanOn(2, 7, 8)}},
+		graph.Ref{From: sA, To: sM, Rel: graph.RelCall, Span: graph.SpanOn(3, 5, 6)})
+	beyond := mk("src/test/a/BeyondTest.x", []graph.Decl{{Symbol: "lang . . . a/BeyondTest#t().", Kind: graph.KindMethod, Name: "t", Span: graph.SpanOn(2, 7, 8)}},
+		graph.Ref{From: "lang . . . a/BeyondTest#t().", To: sA, Rel: graph.RelCall, Span: graph.SpanOn(3, 5, 6)})
+	for _, c := range []struct {
+		name   string
+		frags  []*graph.Fragment
+		hops   int
+		budget int
+		want   []string
+		absent []string
+	}{
+		{"only tests beyond max_hops: the main sources' part is whole", slices.Concat(frags, []*graph.Fragment{mainA, beyond}, tests(40, sM)), 1, 300,
+			[]string{"stopped at 1 hops: more tests lie beyond", "Shown in part: the 1 in main sources, every one (each edge to them bound or declared, the chain ends after 1 hop); the 40 callers"},
+			[]string{"TRUNCATED"}},
+		{"fits: both", slices.Concat(frags, []*graph.Fragment{mainA}, tests(3, sA)), 0, 0,
+			[]string{"(1 in main sources, 3 in tests)", "  A.a()  a/A.x:2", "  tests, hop 2:", "T2Test.testSomethingLong2()"},
+			[]string{"Shown in part", "TRUNCATED"}},
+		{"past the budget: main first, tests counted", slices.Concat(frags, []*graph.Fragment{mainA}, tests(40, sA)), 0, 300,
+			[]string{"(1 in main sources, 40 in tests), every one", "Complete: ", "  A.a()  a/A.x:2",
+				"Shown in part: the 1 in main sources; the 40 callers in tests (40 files) are left out for the 300-token budget: token_budget="},
+			[]string{"tests, hop", "Test.testSomethingLong", "TRUNCATED"}},
+		{"tests only: cut as any answer", slices.Concat(frags, tests(40, sM)), 0, 300,
+			[]string{"(0 in main sources, 40 in tests)", "TRUNCATED", "  hop 1 (calls it directly):"},
+			[]string{"Shown in part"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := Callers(build(t, c.frags...), c.hops, "T.m")
+			out := r.Text(c.budget)
+			for _, w := range c.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("missing %q in:\n%s", w, out)
+				}
+			}
+			for _, w := range c.absent {
+				if strings.Contains(out, w) {
+					t.Errorf("unexpected %q in:\n%s", w, out)
+				}
+			}
+			// The budget it names lists every caller, uncut.
+			if i := strings.Index(out, "token_budget="); i >= 0 {
+				var n int
+				fmt.Sscanf(out[i+len("token_budget="):], "%d", &n)
+				full := r.Text(n)
+				if strings.Contains(full, "Shown in part") || strings.Contains(full, "TRUNCATED") || strings.Count(full, "Test.testSomethingLong") != 40 && c.hops == 0 {
+					t.Errorf("token_budget=%d does not list them all:\n%s", n, full)
+				}
+			}
+		})
 	}
 }
 

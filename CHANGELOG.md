@@ -65,6 +65,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **`undefined: X` names an excluded file**: when a file of the package declares `X` behind a
   build constraint that custom tags would satisfy, the error names the file and the tags, and
   `[go] tags`. No tag is guessed.
+- **Transitive usages put the main sources first**: an answer past its token budget lists every
+  caller (or dependent) in the main sources, then says how many in tests it left out and the
+  budget that lists them (`token_budget=N`, CLI `--budget N`); "Complete" stays about the facts.
 - **Shorter MCP tool cards**: `goal`'s description says once what it said twice, and `skill`,
   `usages` and its `address` lose repeated words; no parameter goes. The default `tools/list`
   2,711 to 2,608 bytes (2,639 to 2,536 pinned); every tool 14,886 to 14,711.
