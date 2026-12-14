@@ -30,7 +30,7 @@ const (
 	// maxTokenBudget is the most an agent may ask for: one answer past it
 	// would fill much of its context. A larger ask is clamped, and the answer
 	// is cut there and says how to narrow.
-	maxTokenBudget = 32_000
+	maxTokenBudget = query.MaxBudget
 	defaultMaxHops = 8
 	// transitiveTokenBudget is a transitive usages answer's default: the main sources' callers
 	// come first in it, and on commons-lang (MemberUtils.isPackage) those 44 alone take ~3,000
@@ -285,6 +285,14 @@ func (s *Set) findTool() mcp.Tool {
 			}
 		}
 		merged.Pattern = strings.Join(names, ",")
+		if n := strings.Join(c.List("name"), ","); n != "" {
+			merged.Filters = append(merged.Filters, "name="+strconv.Quote(n))
+		}
+		for _, k := range []string{"visibility", "extends", "implements", "annotated"} {
+			if v := strings.Join(c.List(k), ","); v != "" {
+				merged.Filters = append(merged.Filters, k+"="+strconv.Quote(v))
+			}
+		}
 		slices.SortFunc(merged.Decls, func(a, b graph.Node) int {
 			return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Span.Line(), b.Span.Line()), strings.Compare(a.ID, b.ID))
 		})

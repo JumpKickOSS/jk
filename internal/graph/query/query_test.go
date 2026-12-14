@@ -874,3 +874,32 @@ func TestResolveDefaultExportByFileName(t *testing.T) {
 		t.Errorf("usages of a component by its file's name:\n%s", got)
 	}
 }
+
+// A listing past its budget is counted by kind, each with the call that lists it (JK-9YS9K: an
+// unfiltered find on a large tree showed its first lines and said to raise the budget past the
+// most an answer may be asked for).
+func TestFindPastItsBudgetCountsByKind(t *testing.T) {
+	big := frag("a/Big.x", graph.Exact, "code")
+	big.Decls = []graph.Decl{{Symbol: "lang . . . a/Big#", Kind: graph.KindType, Name: "Big", Span: graph.SpanOn(1, 7, 10)}}
+	for i := range 60 {
+		big.Decls = append(big.Decls, graph.Decl{Symbol: fmt.Sprintf("lang . . . a/Big#m%d().", i), Kind: graph.KindMethod,
+			Name: fmt.Sprintf("m%d", i), Parent: "lang . . . a/Big#", Span: graph.SpanOn(i+2, 7, 9)})
+	}
+	g := build(t, append(fixture(true), big)...)
+	r := Find(g, "*")
+	r.Filters = []string{`visibility="public"`}
+	check(t, "past its budget", r.Text(300), `72 matches: listed they take ~755 tokens, past this answer's 300, so they are counted by kind; each kind's call lists it:
+Complete: a type checker read every file that could declare it, and every edge counted is bound or declared.
+  method  65: find(visibility="public", kind=method)
+  type  4: find(visibility="public", kind=type)
+  class  1: find(visibility="public", kind=class)
+  env anchor  1: find(visibility="public", name="env:*")
+  field  1: find(visibility="public", kind=field)
+Narrow further with name (a glob: Shop*, or Owner.member), visibility, extends, implements or annotated. Every one: raise the token budget to 755.`)
+	if got := r.Text(1000); strings.Contains(got, "counted by kind") {
+		t.Errorf("within its budget, counted: %s", got)
+	}
+	if got := Find(g, "m*").Text(100); strings.Contains(got, "counted by kind") || !strings.Contains(got, "TRUNCATED") {
+		t.Errorf("one kind is cut, not counted: %s", got)
+	}
+}

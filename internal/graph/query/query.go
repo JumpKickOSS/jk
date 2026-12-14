@@ -1656,6 +1656,9 @@ type FindResult struct {
 	Tally    graph.Tally  // the grades of the declarations' containment
 	Coverage graph.Coverage
 	Complete bool
+	// Filters are the asking call's filters besides kind, as it wrote them (name="Shop*",
+	// visibility=public): a listing past its budget names each kind's call with them.
+	Filters  []string
 	defs     map[string][2]int // anchor id -> definitions, uses
 	firstDef map[string]string
 	gaps     gaps
@@ -1977,7 +1980,68 @@ func (r FindResult) Text(budget int) string {
 		}
 		lines = append(lines, kind+"  "+d.Label()+"  "+extentRange(d))
 	}
-	return graph.CutLines(lines, budgetOr(budget), "Narrow with a longer name or a kind.")
+	b := budgetOr(budget)
+	if len(strings.Join(lines, "\n")) > graph.BudgetBytes(b) {
+		if grouped, ok := r.byKind(head, lines, b); ok {
+			return grouped
+		}
+	}
+	return graph.CutLines(lines, b, "Narrow with a longer name or a kind.")
+}
+
+// MaxBudget is the most tokens an answer may be asked for: one past it would fill much of an
+// agent's context.
+const MaxBudget = 32_000
+
+// byKind is a listing past its budget counted by kind, each kind with the call that lists it,
+// most first: false when the matches are of one kind, which only a narrower name or filter
+// splits.
+func (r FindResult) byKind(head string, full []string, budget int) (string, bool) {
+	counts := map[string]int{}
+	anchor := map[string]bool{}
+	for _, a := range r.Anchors {
+		k := graph.AnchorKindOf(a.ID)
+		counts[k]++
+		anchor[k] = true
+	}
+	for _, d := range r.Decls {
+		k := string(d.Kind)
+		if d.Subkind != "" {
+			k = d.Subkind
+		}
+		counts[k]++
+	}
+	if len(counts) < 2 {
+		return "", false
+	}
+	kinds := make([]string, 0, len(counts))
+	for k := range counts {
+		kinds = append(kinds, k)
+	}
+	slices.SortFunc(kinds, func(x, y string) int { return cmp.Or(cmp.Compare(counts[y], counts[x]), strings.Compare(x, y)) })
+	whole := (len(strings.Join(full, "\n")) + 2) / graph.CharsPerToken
+	lines := []string{fmt.Sprintf("%s: listed they take ~%d tokens, past this answer's %d, so they are counted by kind; each kind's call lists it:", head, whole, budget), full[1]}
+	for _, k := range kinds {
+		var call string
+		if anchor[k] {
+			call = "find(" + strings.Join(append(slices.DeleteFunc(slices.Clone(r.Filters), func(f string) bool {
+				return strings.HasPrefix(f, "name=")
+			}), `name="`+k+`:*"`), ", ") + ")"
+			k += " anchor"
+		} else {
+			call = "find(" + strings.Join(append(slices.Clone(r.Filters), "kind="+k), ", ") + ")"
+		}
+		lines = append(lines, fmt.Sprintf("  %s  %d: %s", k, counts[strings.TrimSuffix(k, " anchor")], call))
+	}
+	narrow := "Narrow further with name (a glob: Shop*, or Owner.member), visibility, extends, implements or annotated."
+	if whole <= MaxBudget {
+		narrow += fmt.Sprintf(" Every one: raise the token budget to %d.", whole)
+	}
+	lines = append(lines, narrow)
+	if len(strings.Join(lines, "\n")) >= len(strings.Join(full, "\n")) {
+		return "", false // a short listing says more than its counts
+	}
+	return graph.CutLines(lines, budget, "Ask for one kind."), true
 }
 
 // OutlineRow is one declaration of a file's outline.
