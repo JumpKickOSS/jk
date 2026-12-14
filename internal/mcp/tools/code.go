@@ -1001,7 +1001,7 @@ func (s *Set) pullUpTool() mcp.Tool {
 }
 
 // signatureDescription is the signature card: the one place the params syntax is said.
-const signatureDescription = "Change a function's parameters at its declarations and every call; proves it. params: the new list, each an old one's name or position, or a declaration + \" <- arg\", arg what calls pass, old names standing for their arguments."
+const signatureDescription = "Change a function's parameters at its declarations and every call; proves it. params: the new list, each an old one's name or position (1 is the first), or a declaration + \" <- arg\", arg what calls pass, old names standing for their arguments."
 
 func (s *Set) signatureTool() mcp.Tool {
 	spec := mcp.Spec{Name: "signature", Description: signatureDescription,

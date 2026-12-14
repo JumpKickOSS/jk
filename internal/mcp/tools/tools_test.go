@@ -80,8 +80,9 @@ var (
 	// read-only) and the read-only marks; the default list fell by 287 bytes with it.
 	// Lowered to the cards' wording (14,711 bytes). Raised to 15,587 for signature (476 bytes),
 	// set by the owner's coordinator on its one-call result against 9 turns and 137-183k tokens
-	// of the agent bench's ts1-signature (series t2).
-	everyTool = mcptest.Ceiling{Limit: 15_587, Headroom: 400}
+	// of the agent bench's ts1-signature (series t2). Raised to 15,604 by the 17 bytes of " (1 is
+	// the first)" on signature's positions, so none is read as counted from 0 (JK-TYQ90).
+	everyTool = mcptest.Ceiling{Limit: 15_604, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
