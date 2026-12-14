@@ -957,7 +957,12 @@ func TestAnswerDoesNotBlock(t *testing.T) {
 	if _, ok := findDecl(t, v.Graph, "Hello"); !ok {
 		t.Error("the syntactic answer lacks Hello")
 	}
+	// The question's wait counts from when it was asked, so on a slow machine the answer can come
+	// back while the pass is still starting: the status is read once the pass is running.
 	st := mustStatus(t, s, root)
+	for deadline := time.Now().Add(10 * time.Second); !st.Members[0].Pass.Running && time.Now().Before(deadline); st = mustStatus(t, s, root) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if m := st.Members[0]; !m.Pending || !strings.HasPrefix(m.Progress, "exact pass running") || !m.Pass.Running {
 		t.Errorf("status during the pass: %+v", m)
 	}
