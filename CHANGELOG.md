@@ -88,13 +88,6 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   budget cuts keeps the code; a use in a file with no declaration around it is written once
   (`README.md:24`, not `README.md  README.md:24`). An anchor nothing uses says what was searched
   ("no use found in the 26 files the graph read (19 code)").
-- **A passing verdict says what ran and what was up to date** (MCP `build`, `jk results -A`): `OK
-  test shop · type-check, 2894 tests · ran go:test (41 of 2894 tests); up to date: 3 steps, 2853
-  tests`, and when nothing ran `up to date: 5 steps, 2894 tests`, where it said only `up to date`.
-  A test the test tool answered from its own cache (go test's `(cached)`) counts as up to date, not
-  as run (`fromCache` on a test container), and so does a case jk replayed under a suite whose
-  test files report alone (Vitest, Jest), where the whole suite counted as run. A build's verdict
-  counts its tests too.
 - **A field's rename takes the parameters and locals assigned to it** (`rename`, `jk code
   rename`): a constructor's, a setter's or a builder's parameter (or a local) of the field's name
   whose whole value is assigned to it (`this.owner = owner`) is renamed with it where the new name
