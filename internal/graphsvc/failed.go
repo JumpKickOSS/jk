@@ -2,6 +2,8 @@ package graphsvc
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -17,11 +19,16 @@ import (
 //   - an edit under the member, a new member shape or another asker's environment: the refresh
 //     makes the member pending whatever its last pass did (state.go, env.go), so the pass runs on
 //     the changed inputs;
-//   - a build that passed in the workspace since the failure: it may have bound or installed the
-//     toolchain, or written what the pass lacked (dependencies, generated sources);
-//   - a daemon started since the failure: its packs, and the compilers they find, may be new;
+//   - a build that passed in the workspace since the pass was taken: it may have bound or
+//     installed the toolchain, or written what the pass lacked (dependencies, generated sources);
+//   - another daemon than the one it failed in: its packs, and the compilers they find, may be new.
+//
+// "Since" is never read off the clock: two events in one tick of a coarse clock (Windows') read
+// the same time. A pass records the count of passing builds it was taken after
+// (memberRec.FailedAfter, Service.buildsUnder) and the daemon it ran in (memberRec.FailedIn,
+// Service.id); only the 30 s below is a duration on the clock.
 //   - for a pass that did not reach its end (transientPass: a deadline, a connection that
-//     closed, a daemon shutting down), failedRetry gone by.
+//     closed, a daemon shutting down), failedRetry gone by since it failed.
 //
 // Anything else is the pass's own answer on these inputs (a compiler that threw, a toolchain
 // installed nowhere): a question does not run it again, as it would fail the same way, at the
@@ -41,20 +48,30 @@ const (
 	againSettled              // it failed on these inputs: only a change runs it again
 )
 
-// retryFailed reports whether a question runs again an exact pass that failed at failed: a
-// daemon started since (born: its packs may be new), a build passed in the workspace since, or
-// the pass did not reach its end (transient) and failedRetry has gone by.
-func retryFailed(failed, passed, born, now time.Time, transient bool) bool {
-	return failed.Before(born) || passed.After(failed) || transient && now.Sub(failed) >= failedRetry
+// failure is what a failed pass recorded, and what has happened since, for retryFailed.
+type failure struct {
+	at         time.Time // when it failed (memberRec.ExactAt)
+	transient  bool      // it did not reach its end (memberRec.Transient)
+	in, daemon string    // the daemon it failed in (memberRec.FailedIn), and this one (Service.id)
+	after      uint64    // the passing builds counted when it was taken (memberRec.FailedAfter)
+	builds     uint64    // the passing builds counted now (Service.buildsUnder)
+}
+
+// retryFailed reports whether a question runs again an exact pass that failed: it failed in
+// another daemon (whose packs may differ), a build passed in the workspace since it was taken, or
+// it did not reach its end and failedRetry has gone by.
+func retryFailed(f failure, now time.Time) bool {
+	return f.in != f.daemon || f.builds > f.after || f.transient && now.Sub(f.at) >= failedRetry
 }
 
 // failedAgain is what will run member d's failed pass again, and for againLater how long until
 // a question does. Caller holds st.mu.
-func (st *wsState) failedAgain(d string, m *memberRec, passed, now time.Time) (again, time.Duration) {
+func (st *wsState) failedAgain(d string, m *memberRec, builds uint64, now time.Time) (again, time.Duration) {
+	f := failure{at: m.ExactAt, transient: m.Transient, in: m.FailedIn, daemon: st.svc.id, after: m.FailedAfter, builds: builds}
 	switch {
 	case m.Pending || st.running[d]:
 		return againRunning, 0
-	case retryFailed(m.ExactAt, passed, st.svc.born, now, m.Transient):
+	case retryFailed(f, now):
 		return againNext, 0
 	case m.Transient:
 		return againLater, failedRetry - now.Sub(m.ExactAt)
@@ -101,4 +118,11 @@ func transientPass(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, rpc.ErrClosed) ||
 		rpc.IsCode(err, rpc.CodeDeadline) || rpc.IsCode(err, rpc.CodeShuttingDown) || rpc.IsCode(err, rpc.CodeQueueWait) ||
 		rpc.IsCode(err, rpc.CodeRequestCancelled)
+}
+
+// newServiceID is a name no other daemon of the home has (Service.id).
+func newServiceID() string {
+	b := make([]byte, 8)
+	rand.Read(b) // never fails (crypto/rand)
+	return hex.EncodeToString(b)
 }

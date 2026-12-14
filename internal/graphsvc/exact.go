@@ -23,6 +23,9 @@ type exactJob struct {
 	dir   string
 	packs []string
 	files []string
+	// builds is the count of passing builds in the workspace when the job was taken
+	// (Service.buildsUnder): a build after it may change what a failed pass would find.
+	builds uint64
 	// env is, per pack, the environment its pass runs in, and key that environment's identity.
 	env map[string]map[string]string
 	key map[string]string
@@ -326,6 +329,7 @@ func (st *wsState) exactLoop(ctx context.Context) {
 // takePending turns every pending member into a job. Caller holds st.mu.
 func (st *wsState) takePending() []exactJob {
 	var jobs []exactJob
+	builds := st.svc.buildsUnder(st.root)
 	byMember := map[string][]string{}
 	for p := range st.files {
 		d := exactMemberOf(st.ws, p)
@@ -339,7 +343,7 @@ func (st *wsState) takePending() []exactJob {
 		}
 		files := byMember[d]
 		slices.Sort(files)
-		j := exactJob{dir: d, packs: slices.Clone(m.Packs), files: files, env: map[string]map[string]string{}, key: map[string]string{},
+		j := exactJob{dir: d, builds: builds, packs: slices.Clone(m.Packs), files: files, env: map[string]map[string]string{}, key: map[string]string{},
 			quick: map[string]bool{}, bg: st.loopBg, held: map[string][]string{}, heldFrom: map[string]map[[32]byte][]string{}}
 		for _, pack := range j.packs {
 			j.env[pack], j.key[pack] = st.passEnv(pack)
@@ -559,6 +563,10 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	}
 	m.Err, m.Diagnostics, m.FirstDiag = strings.Join(errs, "; "), diags, first
 	m.Transient = len(errs) > 0 && transient
+	m.FailedIn, m.FailedAfter = "", 0
+	if len(errs) > 0 {
+		m.FailedIn, m.FailedAfter = st.svc.id, j.builds
+	}
 	if len(errs) > 0 {
 		st.svc.log.Warn("graph: exact pass failed", "root", st.root, "member", j.dir, "err", m.Err)
 	}

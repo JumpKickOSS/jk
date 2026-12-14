@@ -22,9 +22,13 @@ type failRig struct {
 	offset *atomic.Int64 // the clock is read by the service's background work too
 }
 
+// frozen is the rig's clock: it moves only when a case moves it, so two events in one tick of a
+// coarse clock (Windows) read the same time, and no decision may rest on their order.
+var frozen = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
 // service opens a Service over the rig's state, closed with the test.
 func (r *failRig) service(t *testing.T) *Service {
-	s := New(Config{StateDir: r.state, AnswerWait: -1, BuildWait: -1, Now: func() time.Time { return time.Now().Add(time.Duration(r.offset.Load())) }}, r.src)
+	s := New(Config{StateDir: r.state, AnswerWait: -1, BuildWait: -1, Now: func() time.Time { return frozen.Add(time.Duration(r.offset.Load())) }}, r.src)
 	t.Cleanup(func() { s.Close() })
 	return s
 }
@@ -117,8 +121,7 @@ func TestFailedExactPass(t *testing.T) {
 			fail: errors.New("the compiler failed"),
 			then: func(t *testing.T, r *failRig) {
 				r.s.Close()
-				r.offset.Store(int64(time.Minute))
-				r.s = r.service(t)
+				r.s = r.service(t) // in the same tick of the clock
 			},
 			asks: true, note: "until the pass on what changed since lands", status: "running again on what changed since",
 		},
@@ -183,24 +186,29 @@ func TestFailedExactPass(t *testing.T) {
 	}
 }
 
+// What runs a failed pass again is decided by counts and names, never by comparing clock
+// readings: every case here fails in the same instant it is asked about.
 func TestRetryFailed(t *testing.T) {
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
-	born := now.Add(-time.Hour)
+	here := failure{at: now, in: "d1", daemon: "d1", after: 3, builds: 3}
 	for _, c := range []struct {
-		name            string
-		failed, passed  time.Time
-		transient, want bool
-		born            time.Time
+		name string
+		edit func(f *failure)
+		now  time.Time
+		want bool
 	}{
-		{"just failed, no build", now.Add(-time.Second), time.Time{}, false, false, born},
-		{"failed long ago, no build", now.Add(-time.Hour / 2), time.Time{}, false, false, born},
-		{"just failed, a build before it", now.Add(-time.Second), now.Add(-time.Minute), false, false, born},
-		{"a build passed since", now.Add(-time.Second), now.Add(-time.Millisecond), false, true, born},
-		{"failed under an earlier daemon", born.Add(-time.Second), time.Time{}, false, true, born},
-		{"did not reach its end, just now", now.Add(-time.Second), time.Time{}, true, false, born},
-		{"did not reach its end, a while ago", now.Add(-failedRetry), time.Time{}, true, true, born},
+		{"nothing since", func(f *failure) {}, now, false},
+		{"nothing since, long ago", func(f *failure) {}, now.Add(time.Hour), false},
+		{"a build passed before it was taken", func(f *failure) { f.after, f.builds = 3, 3 }, now, false},
+		{"a build passed since, in the same tick", func(f *failure) { f.builds = 4 }, now, true},
+		{"failed in another daemon, in the same tick", func(f *failure) { f.in = "d0" }, now, true},
+		{"failed in a daemon before any recorded one", func(f *failure) { f.in = "" }, now, true},
+		{"did not reach its end, just now", func(f *failure) { f.transient = true }, now, false},
+		{"did not reach its end, a while ago", func(f *failure) { f.transient = true }, now.Add(failedRetry), true},
 	} {
-		if got := retryFailed(c.failed, c.passed, c.born, now, c.transient); got != c.want {
+		f := here
+		c.edit(&f)
+		if got := retryFailed(f, c.now); got != c.want {
 			t.Errorf("%s: retryFailed = %v, want %v", c.name, got, c.want)
 		}
 	}

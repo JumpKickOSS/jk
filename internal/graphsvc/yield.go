@@ -62,6 +62,11 @@ func (s *Service) JobFinished(dir string, passed bool) {
 			s.passed = map[string]time.Time{}
 		}
 		s.passed[dir] = s.cfg.Now()
+		if s.passedAt == nil {
+			s.passedAt = map[string]uint64{}
+		}
+		s.builds++
+		s.passedAt[dir] = s.builds
 	}
 	s.busyMu.Unlock()
 	go func() {
@@ -93,6 +98,20 @@ func (s *Service) passedUnder(root string) time.Time {
 	for d, t := range s.passed {
 		if within(d, root) && t.After(last) {
 			last = t
+		}
+	}
+	return last
+}
+
+// buildsUnder is the count of passing build-shaped jobs (Service.builds) at the last that
+// passed in root or below it; 0 when none did. A larger count is a later build.
+func (s *Service) buildsUnder(root string) uint64 {
+	s.busyMu.Lock()
+	defer s.busyMu.Unlock()
+	var last uint64
+	for d, n := range s.passedAt {
+		if within(d, root) {
+			last = max(last, n)
 		}
 	}
 	return last

@@ -536,13 +536,17 @@ type Service struct {
 	mu     sync.Mutex
 	closed bool
 	ws     map[string]*wsState
-	// born is when the service started: a pass that failed before it failed under other packs
-	// (failed.go).
-	born time.Time
+	// id names this service among the daemons that wrote a workspace's state: a pass that
+	// failed in another failed under other packs (failed.go).
+	id string
 
 	busyMu sync.Mutex
 	busy   map[string]int       // directories build-shaped jobs run in (yield.go)
 	passed map[string]time.Time // when a build-shaped job last passed, by its directory (yield.go)
+	// builds counts the build-shaped jobs that passed; passedAt is, by directory, the count at
+	// the last that passed there: an order no clock tick can blur (buildsUnder).
+	builds   uint64
+	passedAt map[string]uint64
 
 	heavy heavyGate // heavy refreshes and passes taking turns under the memory budget (heavy.go)
 
@@ -568,7 +572,7 @@ func New(cfg Config, src Source) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{cfg: cfg, src: src, blobs: blobs, keys: keyIndex{dir: filepath.Join(base, "keys")},
-		log: log, ctx: ctx, cancel: cancel, ws: map[string]*wsState{}, passFiles: backgroundPassFiles, born: cfg.Now()}
+		log: log, ctx: ctx, cancel: cancel, ws: map[string]*wsState{}, passFiles: backgroundPassFiles, id: newServiceID()}
 	s.goBackground(s.janitor)
 	return s
 }
@@ -906,14 +910,14 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 		return nil, nil, err
 	}
 	st.bg, st.loopBg = false, false // a question's pass does not yield to jobs
-	passed := s.passedUnder(st.root)
+	builds := s.buildsUnder(st.root)
 	for _, m := range st.members {
 		if m.Deferred {
 			// What the background pass left (memberRec.Deferred): a question reads it.
 			m.Deferred, m.Pending = false, true
 		}
 		if m.Err != "" {
-			if a, _ := st.failedAgain(m.Dir, m, passed, s.cfg.Now()); a == againNext {
+			if a, _ := st.failedAgain(m.Dir, m, builds, s.cfg.Now()); a == againNext {
 				// What could change a failed pass's outcome has (failed.go): a question runs it again.
 				m.Pending = true
 			}
