@@ -178,13 +178,21 @@ func heapGraph(t *testing.T, s *Service, root string) *graph.Graph {
 	unread := slices.Clone(st.unread) // the walk's, not the linker's
 	st.mu.Unlock()
 	l := graph.NewLinker(root)
+	frags := make([]*graph.Fragment, len(units))
+	mounts := graph.NewMounts() // the route mounts and client wrappers the files make, as the service applies them
 	for i, u := range units {
 		f, err := decode(s.blobs, blobs[i])
 		if err != nil {
 			t.Fatal(err)
 		}
 		f.Unit = u
-		if err := l.Put(f); err != nil {
+		frags[i] = f
+		if len(f.Mounts) > 0 {
+			mounts.Put(u, f.Mounts)
+		}
+	}
+	for _, f := range frags {
+		if err := l.Put(mounts.Apply(f)); err != nil {
 			t.Fatal(err)
 		}
 	}

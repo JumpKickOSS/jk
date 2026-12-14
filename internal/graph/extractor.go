@@ -230,6 +230,9 @@ func (b *Builder) RouteOn(scope, from, name, rel string, grade Grade, span Span)
 // Mount adds a mount fact.
 func (b *Builder) Mount(m MountFact) { m.File = 0; b.f.Mounts = append(b.f.Mounts, m) }
 
+// Request adds a request through a client wrapper.
+func (b *Builder) Request(r RequestFact) { r.File = 0; b.f.Requests = append(b.f.Requests, r) }
+
 // Build is the canonical fragment.
 func (b *Builder) Build() *Fragment {
 	f := b.f.Clone()

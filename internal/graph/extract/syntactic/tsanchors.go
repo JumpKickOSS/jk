@@ -44,7 +44,10 @@ import (
 // is a variable, a computed base before '/' is dropped, as is a scheme and host, and a const of
 // this file holding a string is read as its string. A request whose path is computed from its
 // start, or names no literal segment, is not recorded. The method is the call's (fetch: GET, or
-// the options' literal method; any method when the options are computed).
+// the options' literal method; any method when the options are computed). A fetch passed in (a
+// parameter, a field or a function named fetchImpl, $fetch, resilientFetch …) is fetch. A function
+// or method that requests its parameter is a client wrapper (tsclientwrap.go): its calls, here or
+// in a file importing it, request the path they pass under the wrapper's prefix.
 
 // tsServerPkgs are the packages whose routers declare routes by method calls.
 var tsServerPkgs = setOf("express", "fastify", "koa-router", "@koa/router", "hono", "polka", "restify", "@hapi/hapi", "elysia")
@@ -91,6 +94,7 @@ type tsAnchors struct {
 	rel     map[string]string // local name -> key of a relative import (no '#': a namespace)
 	plugins map[string]bool   // functions of the file that are Fastify plugins
 	fastify bool              // the file imports fastify
+	wrap    tsWrapState       // client wrappers (tsclientwrap.go)
 }
 
 // importedPkg records that the file binds name to package spec.
@@ -523,7 +527,14 @@ func (g *tsWalker) url(n *ts.Node) string {
 			return g.url(g.field(n, "left")) + g.url(g.field(n, "right"))
 		}
 	case "identifier":
+		if s, ok := g.wrapIdent(g.text(n)); ok {
+			return s
+		}
 		if s := g.an.consts[g.text(n)]; s != "" {
+			return s
+		}
+	case "member_expression":
+		if s, ok := g.fieldURL(n); ok {
 			return s
 		}
 	case "new_expression":
@@ -537,9 +548,16 @@ func (g *tsWalker) url(n *ts.Node) string {
 	return hole
 }
 
-// request records a client's request of method to the URL expression at, under base.
-func (g *tsWalker) request(method, base string, at *ts.Node) {
-	p := clientPath(joinBase(base, g.url(at)))
+// request records a client's request of method (the wrapper context's parameter at
+// methodParam, -1 for none) to the URL expression at, under base; one whose URL ends in a
+// parameter of the wrapper context makes the function a client wrapper instead
+// (tsclientwrap.go).
+func (g *tsWalker) request(method string, methodParam int, base string, at *ts.Node) {
+	text := joinBase(base, g.url(at))
+	if g.requestSink(method, methodParam, text, at) {
+		return
+	}
+	p := clientPath(unmark(text))
 	if p == "" {
 		return
 	}
@@ -548,7 +566,7 @@ func (g *tsWalker) request(method, base string, at *ts.Node) {
 }
 
 // optionMethod is the method an options object names: def when it names none, any ("*") when it
-// is computed.
+// is computed (or spread from another object: { ...init, signal }).
 func (g *tsWalker) optionMethod(opts *ts.Node, def string) string {
 	if opts == nil {
 		return def
@@ -558,6 +576,9 @@ func (g *tsWalker) optionMethod(opts *ts.Node, def string) string {
 	}
 	v := g.option(opts, "method")
 	if v == nil {
+		if g.firstOf(opts, "spread_element") != nil {
+			return "*"
+		}
 		return def
 	}
 	if s, _, ok := g.stringValue(v); ok && routeMethods[strings.ToUpper(s)] {
@@ -596,7 +617,8 @@ func (g *tsWalker) callAnchors(fn, arguments *ts.Node) {
 	fn = g.unwrap(fn)
 	switch g.typ(fn) {
 	case "identifier":
-		if r := g.raw(fn); string(r) != "fetch" && string(r) != "$fetch" && g.an.pkgs[string(r)] == "" && !g.an.roles[string(r)].client {
+		if r := g.raw(fn); string(r) != "fetch" && string(r) != "$fetch" && g.an.pkgs[string(r)] == "" && !g.an.roles[string(r)].client &&
+			!fetchLike(r) {
 			return
 		}
 		args := g.named(arguments)
@@ -606,17 +628,20 @@ func (g *tsWalker) callAnchors(fn, arguments *ts.Node) {
 		switch {
 		case len(args) == 0:
 		case (name == "fetch" || name == "$fetch") && (bd == nil || bd.external) || pkg == "ofetch" || pkg == "ky":
-			var opts *ts.Node
-			if len(args) > 1 {
-				opts = args[1]
-			}
-			g.request(g.optionMethod(opts, "GET"), "", args[0])
+			g.fetchCall(args)
+		case name != "fetch" && name != "$fetch" && fetchLike(g.raw(fn)) && g.calleeKey(fn) == "":
+			g.fetchCall(args) // a fetch passed in
 		case pkg == "axios" || g.an.roles[name].client:
 			g.axiosCall(args, g.an.roles[name].prefix)
 		}
 	case "member_expression":
 		obj, prop := memberParts(fn)
 		if !tsCallNames[string(g.raw(prop))] {
+			if fetchLike(g.raw(prop)) && !g.an.wrap.wraps.inFile(g.calleeKey(fn)+"#0") {
+				if args := g.named(arguments); len(args) > 0 {
+					g.fetchCall(args) // this.fetchImpl(url, init), globalThis.fetch(url)
+				}
+			}
 			return
 		}
 		args := g.named(arguments)
@@ -644,6 +669,16 @@ func (g *tsWalker) callAnchors(fn, arguments *ts.Node) {
 	}
 }
 
+// fetchCall records fetch(url, init?): the method is the options' (GET when none), or a
+// parameter of the wrapper context ({ method }).
+func (g *tsWalker) fetchCall(args []*ts.Node) {
+	var opts *ts.Node
+	if len(args) > 1 {
+		opts = args[1]
+	}
+	g.request(g.optionMethod(opts, "GET"), g.optionMethodParam(opts), "", args[0])
+}
+
 // configReceiver reports whether a get's receiver is named as configuration: configService,
 // this.config.
 func (g *tsWalker) configReceiver(obj *ts.Node) bool {
@@ -666,7 +701,7 @@ func (g *tsWalker) axiosCall(args []*ts.Node, base string) {
 			if s := g.optionString(args[0], "baseURL"); s != "" {
 				b = s
 			}
-			g.request(g.optionMethod(args[0], "GET"), b, u)
+			g.request(g.optionMethod(args[0], "GET"), g.optionMethodParam(args[0]), b, u)
 		}
 		return
 	}
@@ -674,7 +709,7 @@ func (g *tsWalker) axiosCall(args []*ts.Node, base string) {
 	if len(args) > 1 {
 		opts = args[1]
 	}
-	g.request(g.optionMethod(opts, "GET"), base, args[0])
+	g.request(g.optionMethod(opts, "GET"), g.optionMethodParam(opts), base, args[0])
 }
 
 // methodCall records recv.name(args…): a router's route or a client's request.
@@ -756,7 +791,7 @@ func (g *tsWalker) methodCall(obj *ts.Node, name string, args []*ts.Node) {
 			g.serve(m, role.prefix, role.scope, at, grade)
 		}
 	case role.client && isVerb && name != "all" && name != "del":
-		g.request(verb, role.prefix, args[0])
+		g.request(verb, -1, role.prefix, args[0])
 	case role.client && name == "request":
 		g.axiosCall(args, role.prefix)
 	}

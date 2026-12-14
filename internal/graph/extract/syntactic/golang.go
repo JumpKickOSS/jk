@@ -114,14 +114,26 @@ type goWalker struct {
 	consts      map[string]*string
 	// envAt are the string literals a read or a definition of a variable was anchored at.
 	envAt map[token.Pos]bool
+	// The client wrappers (goclientwrap.go): the workspace's module paths, the key of the
+	// function being walked, its string parameters' places and the URL texts its variables hold,
+	// and the file's wrappers and calls of wrappers.
+	goMods    []string
+	wrapKey   string
+	urlParams map[*binding]int
+	urlVals   map[*binding]string
+	wraps     wrappers
 }
 
 func newGoWalker(b *base, o Options, p string) *goWalker {
 	b.scheme = ids.SchemeGo
 	mod, ip := o.goPackage(p)
-	return &goWalker{base: b, mod: mod, ip: ip, path: p, fset: token.NewFileSet(), shifts: map[*token.File]goShift{},
+	g := &goWalker{base: b, mod: mod, ip: ip, path: p, fset: token.NewFileSet(), shifts: map[*token.File]goShift{},
 		imports: map[string]string{}, structs: map[string]map[string]string{}, declared: map[graph.Pos]bool{},
 		types: map[*binding]bool{}}
+	for _, m := range o.GoModules {
+		g.goMods = append(g.goMods, m.Path)
+	}
+	return g
 }
 
 func (g *goWalker) addFile(f *ast.File, lines, offset int) {
@@ -263,6 +275,7 @@ func (g *goWalker) run(f *ast.File) {
 			}
 		}
 	}
+	g.defineFuncs()
 	if pkg != nil {
 		g.b.Decl(graph.Decl{Symbol: ids.Go(g.mod, g.ip).String(), Kind: graph.KindModule, Subkind: "package",
 			Name: pkg.Name, Span: g.nodeSpan(pkg), Extent: g.span(f.Package, pkg.End()), Doc: goDoc(f.Doc)})
@@ -295,6 +308,7 @@ func (g *goWalker) run(f *ast.File) {
 	if g.broken {
 		g.recoverLines()
 	}
+	g.wraps.emit(g.b)
 	g.pop()
 }
 
@@ -839,10 +853,12 @@ func (g *goWalker) function(n *ast.FuncDecl, sym string) {
 	}
 	g.params(n.Type.Params)
 	g.params(n.Type.Results)
+	g.wrapFunc(n)
 	if n.Body != nil {
 		g.stmts(n.Body.List)
 	}
 	g.stmts(g.orphans)
+	g.wrapKey, g.urlParams, g.urlVals = "", nil, nil
 	g.pop()
 }
 
@@ -1180,6 +1196,7 @@ func (g *goWalker) stmt(s ast.Stmt) {
 		g.routeGroup(s.Lhs, s.Rhs)
 		g.routeVar(s.Lhs, s.Rhs)
 		g.clientVar(s.Lhs, s.Rhs)
+		g.setURLs(s.Lhs, g.urlTexts(s.Lhs, s.Rhs), false)
 		for _, l := range s.Lhs {
 			g.expr(l, graph.RelWrite)
 		}
@@ -1392,6 +1409,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 		g.selector(e, rel)
 	case *ast.CallExpr:
 		g.clientCall(e)
+		g.wrapperCall(e)
 		g.passCall(e)
 		undo := g.routeCall(e)
 		switch fn := e.Fun.(type) {
@@ -1611,6 +1629,8 @@ func (g *goWalker) shortVar(n *ast.AssignStmt) {
 	g.routeGroup(n.Lhs, n.Rhs)
 	g.routeVar(n.Lhs, n.Rhs)
 	g.clientVar(n.Lhs, n.Rhs)
+	urls := g.urlTexts(n.Lhs, n.Rhs)
+	defer g.setURLs(n.Lhs, urls, true)
 	g.exprs(n.Rhs)
 	for i, l := range n.Lhs {
 		id, ok := l.(*ast.Ident)
@@ -1642,6 +1662,15 @@ func (g *goWalker) localValues(n *ast.GenDecl) {
 		}
 		g.typeExpr(spec.Type)
 		g.exprs(spec.Values)
+		var urls []string
+		if len(spec.Values) > 0 {
+			names := make([]ast.Expr, len(spec.Names))
+			for i, id := range spec.Names {
+				names[i] = id
+			}
+			urls = g.urlTexts(names, spec.Values)
+			defer g.setURLs(names, urls, true)
+		}
 		typ := g.typeDesc(spec.Type)
 		for i, id := range spec.Names {
 			vt := typ

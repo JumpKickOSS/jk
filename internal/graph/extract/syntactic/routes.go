@@ -51,8 +51,9 @@ const hole = "\x00"
 
 // clientPath is the path a client's request names, from its URL written as literal parts and
 // holes (computed parts): a leading hole before '/' is a base URL and dropped, so is a scheme and
-// host ("https://api.example.com"), and the query and fragment; a segment with a hole in it is a
-// variable ("{}"). It is "" when the path is not known to start with '/' (relative, or computed
+// host ("https://api.example.com"), and the query and fragment, and a computed end glued to the
+// last literal segment ("/api/fs" + query); any other segment with a hole in it is a variable
+// ("{}"). It is "" when the path is not known to start with '/' (relative, or computed
 // from its start) or names no literal segment (it would fit any route).
 func clientPath(url string) string {
 	u := url
@@ -74,6 +75,9 @@ func clientPath(url string) string {
 	}
 	if i := strings.IndexAny(u, "?#"); i >= 0 {
 		u = u[:i]
+	}
+	if t := strings.TrimRight(u, hole); len(t) < len(u) && t != "" && !strings.HasSuffix(t, "/") {
+		u = t // "/api/fs" + query: a computed end glued to a literal segment is a query or a suffix
 	}
 	if !strings.HasPrefix(u, "/") || strings.ContainsAny(u, " \t\n") {
 		return ""

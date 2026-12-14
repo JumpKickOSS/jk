@@ -35,6 +35,7 @@ type Fragment struct {
 	Mentions []Mention
 	Anchors  []AnchorFact
 	Mounts   []MountFact
+	Requests []RequestFact
 }
 
 // File is one file a fragment describes.
@@ -172,6 +173,19 @@ type Mention struct {
 	Literal       bool
 }
 
+// RequestFact is a route request passed to a client wrapper another file may define
+// ([MountFact] with Client): Text is the request as a route mention writes it ("GET /orders",
+// "*" for a method the call does not name), its path the argument the wrapper keyed Scope puts
+// under its prefix, its method the wrapper's when it fixes one. [Mounts.Apply] turns it into a
+// route mention, inferred; one no client wrapper resolves is no lead and links nothing.
+type RequestFact struct {
+	From  string
+	Text  string
+	Scope string
+	File  int
+	Span  Span
+}
+
 // AnchorFact is an anchor a file or symbol defines, uses or drops, graded by
 // the extractor.
 type AnchorFact struct {
@@ -194,12 +208,20 @@ type AnchorFact struct {
 // key is any string the two files spell alike. Unknown says the prefix is computed: the routes
 // keep their own paths, inferred. A Fallback mount applies only while no other names Scope.
 // [Mounts] resolves them.
+//
+// With Client, it is a client wrapper instead: a function whose argument at key Scope (a
+// function's key and the argument's place) is a request's path, which it puts under Prefix (a URL
+// as clientPath reads it: "\x00/api" for a computed base and "/api") with Method ("" for the
+// caller's), or hands on to the wrapper keyed Under with Prefix before it. Unknown says the
+// prefix is computed past its start: the requests passed to it are not read.
 type MountFact struct {
 	Scope    string
 	Prefix   string
 	Under    string
 	Unknown  bool
 	Fallback bool
+	Client   bool
+	Method   string
 	File     int
 	Span     Span
 }
@@ -325,6 +347,14 @@ func (f *Fragment) Validate() error {
 			return fmt.Errorf("fragment %q: mount at %q needs a key, other than the one it is under", f.Unit, m.Prefix)
 		}
 	}
+	for _, r := range f.Requests {
+		if err := errors.Join(inRange(r.File), sym(r.From, true), r.Span.Validate()); err != nil {
+			return err
+		}
+		if r.Scope == "" || strings.TrimSpace(r.Text) == "" {
+			return fmt.Errorf("fragment %q: request %q needs a text and the key of its client", f.Unit, r.Text)
+		}
+	}
 	return nil
 }
 
@@ -369,6 +399,9 @@ func (f *Fragment) Canonicalize() {
 	for i := range f.Mounts {
 		f.Mounts[i].File = at(f.Mounts[i].File)
 	}
+	for i := range f.Requests {
+		f.Requests[i].File = at(f.Requests[i].File)
+	}
 	f.Decls = sortDedupe(f.Decls, cmpDecl, func(a, b Decl) bool {
 		return cmpDecl(a, b) == 0 && a.Doc == b.Doc && a.Signature == b.Signature && slices.Equal(a.Tags, b.Tags)
 	})
@@ -376,6 +409,7 @@ func (f *Fragment) Canonicalize() {
 	f.Mentions = sortDedupe(f.Mentions, cmpMention, func(a, b Mention) bool { return cmpMention(a, b) == 0 })
 	f.Anchors = sortDedupe(f.Anchors, cmpAnchor, func(a, b AnchorFact) bool { return a == b })
 	f.Mounts = sortDedupe(f.Mounts, cmpMount, func(a, b MountFact) bool { return a == b })
+	f.Requests = sortDedupe(f.Requests, cmpRequest, func(a, b RequestFact) bool { return a == b })
 }
 
 func sortedSet[T cmp.Ordered](s []T) []T {
@@ -423,6 +457,11 @@ func cmpMention(a, b Mention) int {
 		cmpBool(a.Unique, b.Unique), cmpBool(a.Literal, b.Literal))
 }
 
+func cmpRequest(a, b RequestFact) int {
+	return cmp.Or(cmp.Compare(a.File, b.File), cmpSpan(a.Span, b.Span), strings.Compare(a.From, b.From),
+		strings.Compare(a.Text, b.Text), strings.Compare(a.Scope, b.Scope))
+}
+
 func cmpAnchor(a, b AnchorFact) int {
 	return cmp.Or(cmp.Compare(a.File, b.File), cmpSpan(a.Span, b.Span), strings.Compare(a.From, b.From),
 		strings.Compare(a.Kind, b.Kind), strings.Compare(a.Name, b.Name), strings.Compare(a.Rel, b.Rel),
@@ -432,7 +471,7 @@ func cmpAnchor(a, b AnchorFact) int {
 func cmpMount(a, b MountFact) int {
 	return cmp.Or(cmp.Compare(a.File, b.File), cmpSpan(a.Span, b.Span), strings.Compare(a.Scope, b.Scope),
 		strings.Compare(a.Prefix, b.Prefix), strings.Compare(a.Under, b.Under), cmpBool(a.Unknown, b.Unknown),
-		cmpBool(a.Fallback, b.Fallback))
+		cmpBool(a.Fallback, b.Fallback), cmpBool(a.Client, b.Client), strings.Compare(a.Method, b.Method))
 }
 
 func cmpBool(a, b bool) int {
@@ -462,6 +501,15 @@ type wireFragment struct {
 	Mentions  []wireMention `json:"mentions,omitempty"`
 	Anchors   []wireAnchor  `json:"anchors,omitempty"`
 	Mounts    []wireMount   `json:"mounts,omitempty"`
+	Requests  []wireRequest `json:"requests,omitempty"`
+}
+
+type wireRequest struct {
+	From  *int   `json:"from,omitempty"`
+	Text  string `json:"text"`
+	Scope string `json:"scope"`
+	File  int    `json:"file,omitzero"`
+	Span  Span   `json:"span,omitzero"`
 }
 
 type wireMount struct {
@@ -470,6 +518,8 @@ type wireMount struct {
 	Under    string `json:"under,omitempty"`
 	Unknown  bool   `json:"unknown,omitempty"`
 	Fallback bool   `json:"fallback,omitempty"`
+	Client   bool   `json:"client,omitempty"`
+	Method   string `json:"method,omitempty"`
 	File     int    `json:"file,omitzero"`
 	Span     Span   `json:"span,omitzero"`
 }
@@ -588,6 +638,9 @@ func (f *Fragment) MarshalJSON() ([]byte, error) {
 	for _, m := range c.Mounts {
 		w.Mounts = append(w.Mounts, wireMount(m))
 	}
+	for _, r := range c.Requests {
+		w.Requests = append(w.Requests, wireRequest{From: opt(r.From), Text: r.Text, Scope: r.Scope, File: r.File, Span: r.Span})
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -650,6 +703,9 @@ func (f *Fragment) UnmarshalJSON(b []byte) error {
 	for _, m := range w.Mounts {
 		out.Mounts = append(out.Mounts, MountFact(m))
 	}
+	for _, r := range w.Requests {
+		out.Requests = append(out.Requests, RequestFact{From: opt(r.From), Text: r.Text, Scope: r.Scope, File: r.File, Span: r.Span})
+	}
 	if bad != nil {
 		return bad
 	}
@@ -679,6 +735,7 @@ func (f *Fragment) Clone() *Fragment {
 	}
 	c.Anchors = slices.Clone(f.Anchors)
 	c.Mounts = slices.Clone(f.Mounts)
+	c.Requests = slices.Clone(f.Requests)
 	return &c
 }
 

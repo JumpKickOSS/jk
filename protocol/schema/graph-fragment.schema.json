@@ -15,7 +15,8 @@
     "refs": { "type": "array", "items": { "$ref": "#/$defs/Ref" } },
     "mentions": { "type": "array", "items": { "$ref": "#/$defs/Mention" } },
     "anchors": { "type": "array", "items": { "$ref": "#/$defs/Anchor" } },
-    "mounts": { "type": "array", "items": { "$ref": "#/$defs/Mount" } }
+    "mounts": { "type": "array", "items": { "$ref": "#/$defs/Mount" } },
+    "requests": { "type": "array", "items": { "$ref": "#/$defs/Request" } }
   },
   "required": ["unit", "tier", "extractor", "version", "files"],
   "additionalProperties": false,
@@ -158,10 +159,25 @@
         "under": { "type": "string" },
         "unknown": { "type": "boolean", "description": "The prefix is computed: the routes keep their own paths, inferred." },
         "fallback": { "type": "boolean", "description": "Applies only while no other mount names the scope." },
+        "client": { "type": "boolean", "description": "A client wrapper: the argument keyed scope is a request's path, put under prefix (or handed to the wrapper keyed under)." },
+        "method": { "type": "string", "description": "client: the method the wrapper's requests use; absent for the caller's." },
         "file": { "$ref": "#/$defs/Index" },
         "span": { "$ref": "#/$defs/Span" }
       },
       "required": ["scope"],
+      "additionalProperties": false
+    },
+    "Request": {
+      "type": "object",
+      "description": "A route request passed to the client wrapper keyed scope (a client mount): linked as a route request under the wrapper's prefix, with its method when it fixes one; one no wrapper resolves links nothing.",
+      "properties": {
+        "from": { "$ref": "#/$defs/Index" },
+        "text": { "type": "string", "minLength": 1, "description": "The request as a route mention writes it: a method ('*' for any) and a path." },
+        "scope": { "type": "string", "minLength": 1 },
+        "file": { "$ref": "#/$defs/Index" },
+        "span": { "$ref": "#/$defs/Span" }
+      },
+      "required": ["text", "scope"],
       "additionalProperties": false
     }
   }

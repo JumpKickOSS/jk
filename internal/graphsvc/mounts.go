@@ -8,7 +8,8 @@ import (
 )
 
 // A route prefix applied in another file (graph.Mounts): each file's syntactic fragments carry the
-// mounts it makes and the router keys its routes are declared on; the workspace's table of those
+// mounts it makes and the router keys its routes are declared on (and the client wrappers it
+// defines, and the wrapper keys its requests are passed to); the workspace's table of those
 // mounts is applied to every fragment put in the linker (and every one it reads back), and when a
 // file's mounts change, the files with routes on the keys that moved are put again from their
 // cached fragments. Nothing is parsed again. The table is rebuilt from the file records, so a
@@ -80,6 +81,9 @@ func (st *wsState) noteMounts(rec *fileRec, frags []*graph.Fragment) []string {
 			if a.Scope != "" {
 				scopes[a.Scope] = true
 			}
+		}
+		for _, r := range f.Requests {
+			scopes[r.Scope] = true
 		}
 	}
 	now := slices.Sorted(maps.Keys(scopes))

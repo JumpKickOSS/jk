@@ -58,3 +58,24 @@ func TestEnvAnchorRenameAcrossLanguages(t *testing.T) {
 		t.Errorf("usages of the new name:\n%s", r)
 	}
 }
+
+// A route of the polyglot service links its clients written as ordinary code: the Go command
+// that makes its requests through a call(client, method, url, into) helper, and the TypeScript
+// UI whose ItemsApi calls get and post of an ApiClient another file defines, which puts "/api"
+// (a constant) after the base URL it is given. Each request answers under the route the server
+// declares, with its method.
+func TestRouteAnchorsThroughClientWrappers(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "polyglot")
+	for _, tc := range []struct{ route, server, goUse, tsUse string }{
+		{"route:GET /api/items", "svc/cmd/invd/main.go:18", "svc/cmd/invctl/main.go:22 (inferred)", "ui/src/items.ts:13 (inferred)"},
+		{"route:GET /api/items/{}", "svc/cmd/invd/main.go:19", "svc/cmd/invctl/main.go:24 (inferred)", "ui/src/items.ts:17 (inferred)"},
+		{"route:POST /api/items/{}/reserve", "svc/cmd/invd/main.go:20", "svc/cmd/invctl/main.go:26 (inferred)", "ui/src/items.ts:21 (inferred)"},
+	} {
+		r := e.jk(dir, "code", "usages", tc.route)
+		if r.code != 0 || !strings.Contains(r.stdout, tc.route+": 1 definition, 2 uses (0 declared, 2 inferred)") ||
+			!containsInOrder(r.stdout, "defined:", tc.server, "used:") || !strings.Contains(r.stdout, tc.goUse) || !strings.Contains(r.stdout, tc.tsUse) {
+			t.Errorf("jk code usages %s:\n%s", tc.route, r)
+		}
+	}
+}

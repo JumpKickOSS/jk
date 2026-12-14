@@ -12,7 +12,7 @@ import (
 // version: a reader accepts exactly this layout or fails, and the caller
 // extracts again (formats are not versioned before 1.0).
 //
-//	"JKGS"
+//	"JKGT"
 //	strings:  n:uvarint (len:uvarint bytes)×n     string i+1; 0 is ""
 //	header:   unit:str tier:byte extractor:str version:str
 //	files:    n (path:str digest:str kind:str partial:byte stopped:byte order:str gaps:n (line:uvarint text why:str)×n)×n
@@ -20,7 +20,8 @@ import (
 //	refs:     n (from to rel:str file span grade:byte ctx:str)×n
 //	mentions: n (from:str kind:byte anchor text rel:str file span ctx scheme:str kinds:strs dis:str suffixes:strs flags:byte)×n
 //	anchors:  n (from kind name rel:str grade:byte file span scope:str)×n
-//	mounts:   n (scope prefix under:str flags:byte file span)×n
+//	mounts:   n (scope prefix under:str flags:byte method:str file span)×n
+//	requests: n (from text scope:str file span)×n
 //
 // str is a uvarint index into the strings; strs is n:uvarint str×n. A span
 // is four varints: its start line as the difference from the previous span's
@@ -30,7 +31,7 @@ import (
 
 // binaryMagic changes with the layout: a blob an earlier layout wrote fails to decode, and its
 // file is extracted again.
-const binaryMagic = "JKGS"
+const binaryMagic = "JKGT"
 
 var mentionKinds = []MentionKind{MentionName, MentionQualified, MentionMember, MentionFile, MentionModule, MentionAnchor}
 
@@ -148,9 +149,22 @@ func (f *Fragment) MarshalBinary() ([]byte, error) {
 		if m.Fallback {
 			flags |= 2
 		}
+		if m.Client {
+			flags |= 4
+		}
 		e.byte(flags)
+		e.str(m.Method)
 		e.uv(uint64(m.File))
 		e.span(m.Span)
+	}
+	e.uv(uint64(len(c.Requests)))
+	e.prev = 0
+	for _, r := range c.Requests {
+		e.str(r.From)
+		e.str(r.Text)
+		e.str(r.Scope)
+		e.uv(uint64(r.File))
+		e.span(r.Span)
 	}
 	n := len(binaryMagic) + binary.MaxVarintLen64
 	for _, s := range e.order {
@@ -312,15 +326,26 @@ func (f *Fragment) UnmarshalBinary(data []byte) error {
 				File: d.int(), Span: d.span(), Scope: d.str()}
 		}
 	}
-	if nm := d.count(9); nm > 0 {
+	if nm := d.count(10); nm > 0 {
 		out.Mounts = make([]MountFact, nm)
 		d.prev = 0
 		for i := range out.Mounts {
 			m := MountFact{Scope: d.str(), Prefix: d.str(), Under: d.str()}
 			flags := d.byte()
-			m.Unknown, m.Fallback = flags&1 != 0, flags&2 != 0
+			if flags&^7 != 0 {
+				d.fail("mount flags %d", flags)
+			}
+			m.Unknown, m.Fallback, m.Client = flags&1 != 0, flags&2 != 0, flags&4 != 0
+			m.Method = d.str()
 			m.File, m.Span = d.int(), d.span()
 			out.Mounts[i] = m
+		}
+	}
+	if nr := d.count(8); nr > 0 {
+		out.Requests = make([]RequestFact, nr)
+		d.prev = 0
+		for i := range out.Requests {
+			out.Requests[i] = RequestFact{From: d.str(), Text: d.str(), Scope: d.str(), File: d.int(), Span: d.span()}
 		}
 	}
 	if d.err != nil {

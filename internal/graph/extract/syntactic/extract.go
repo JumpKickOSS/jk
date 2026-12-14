@@ -418,6 +418,19 @@ func (w *base) lookup(name string) *binding {
 	return nil
 }
 
+// boundInside reports whether name is bound in a scope inside the outermost (a function's
+// parameter or local, a block's), shadowing whatever the file names so at its top.
+func (w *base) boundInside(name string) bool {
+	for s := w.scope; s != nil && s.parent != nil; s = s.parent {
+		for _, bd := range s.names {
+			if bd.name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // inCurrent is the binding of name in the innermost scope only.
 func (w *base) inCurrent(name string) *binding {
 	if w.scope == nil {

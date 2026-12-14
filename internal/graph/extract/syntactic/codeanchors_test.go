@@ -34,6 +34,31 @@ func anchorLines(f *graph.Fragment, kind string) []string {
 		}
 		out = append(out, fmt.Sprintf("%s %s %d:%d", verb, m.Text, m.Span.Start.Line, m.Span.Start.Col))
 	}
+	if kind == graph.AnchorRoute {
+		for _, r := range f.Requests {
+			out = append(out, fmt.Sprintf("requests %s %d:%d via %s", r.Text, r.Span.Start.Line, r.Span.Start.Col, r.Scope))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// clientLines is a fragment's client wrappers: "client <key> prefix=/api method=GET under=<key>".
+func clientLines(f *graph.Fragment) []string {
+	var out []string
+	for _, m := range f.Mounts {
+		if !m.Client {
+			continue
+		}
+		line := fmt.Sprintf("client %s prefix=%s method=%s", m.Scope, m.Prefix, m.Method)
+		if m.Under != "" {
+			line += " under=" + m.Under
+		}
+		if m.Unknown {
+			line += " unknown"
+		}
+		out = append(out, line)
+	}
 	slices.Sort(out)
 	return out
 }
@@ -185,7 +210,9 @@ func TestGoRouteAnchors(t *testing.T) {
 			[]string{"defines * /health 11:16 declared from=Routes().", "defines GET /api/orders/{} 10:18 declared from=Routes().", "defines HEAD /api/orders/{} 10:18 declared from=Routes()."}},
 		{"echo and fiber", head("github.com/labstack/echo/v4", "github.com/gofiber/fiber/v2") + "func Routes(e *echo.Echo, app *fiber.App) {\n\te.POST(\"/users\", create)\n\tapp.Get(\"/users/:id\", show)\n}\n",
 			[]string{"defines GET /users/{} 10:11 declared from=Routes().", "defines POST /users 9:10 declared from=Routes()."}},
-		{"no router imported", head("strings") + "func f(m M) {\n\tm.Get(\"/x\", 1)\n\tm.HandleFunc(\"/y\", h)\n}\n", nil},
+		// Calls of another file's methods with a path: requests only if a client wrapper resolves them.
+		{"no router imported", head("strings") + "func f(m M) {\n\tm.Get(\"/x\", 1)\n\tm.HandleFunc(\"/y\", h)\n}\n",
+			[]string{"requests * /x 8:8 via go:example.com/m/p.M.Get#0", "requests * /y 9:15 via go:example.com/m/p.M.HandleFunc#0"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -226,6 +253,8 @@ func TestRoutePaths(t *testing.T) {
 		{"orders/1", ""},
 		{"/" + hole, ""},
 		{hole, ""},
+		{"/api/fs" + hole, "/api/fs"},
+		{"/api/orders-" + hole + "/x", "/api/{}/x"},
 	} {
 		if got := clientPath(tt.url); got != tt.want {
 			t.Errorf("clientPath(%q) = %q, want %q", strings.ReplaceAll(tt.url, hole, "<hole>"), got, tt.want)
@@ -295,8 +324,11 @@ func TestGoRouteRequests(t *testing.T) {
 		{"resty", head("github.com/go-resty/resty/v2") + "func F(id string) {\n\tc := resty.New().SetBaseURL(\"https://shop.example.com/api\")\n\tc.R().SetBody(1).Post(\"/orders\")\n\tc.R().Get(\"/orders/\" + id)\n\tresty.New().R().Execute(\"PUT\", \"/api/carts\")\n}\n",
 			[]string{"requests GET /api/orders/{} 10:12", "requests POST /api/orders 9:24", "requests PUT /api/carts 11:33"}},
 		{"not requests", head("net/http", "github.com/gofiber/fiber/v2") + "func F(r *http.Request, app *fiber.App, m M) {\n\tr.Header.Get(\"X-Id\")\n\tapp.Post(\"/a\", h1, h2)\n\tm.NewRequest(\"GET\", \"/b\", nil)\n\thttp.Get(url)\n\tm.Get(\"/c\", 1)\n}\n",
-			[]string{"defines GET /c 13:9 declared from=F().", "defines POST /a 10:12 declared from=F()."}},
-		{"no client imported", head("strings") + "func F(c C) {\n\tc.Get(\"/x\")\n\tc.R().Get(\"/y\")\n}\n", nil},
+			// m's methods are another file's: requests only if a client wrapper resolves them.
+			[]string{"defines GET /c 13:9 declared from=F().", "defines POST /a 10:12 declared from=F().",
+				"requests * /c 13:8 via go:example.com/m/p.M.Get#0", "requests GET /b 11:22 via go:example.com/m/p.M.NewRequest#1"}},
+		{"no client imported", head("strings") + "func F(c C) {\n\tc.Get(\"/x\")\n\tc.R().Get(\"/y\")\n}\n",
+			[]string{"requests * /x 8:8 via go:example.com/m/p.C.Get#0"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -363,10 +395,265 @@ func TestSupersedes(t *testing.T) {
 		{"p/d.go", "package p\n\nimport \"github.com/go-chi/chi/v5\"\n", false},
 		{"p/e_test.go", "package p\n\nimport \"testing\"\n\nfunc TestE(t *testing.T) { t.Setenv(\"A_B\", \"1\") }\n", false},
 		{"p/f_test.go", "package p\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {}\n", true},
+		// a path a client wrapper of another file may be called with
+		{"p/g.go", "package p\n\nimport \"example.com/m/api\"\n\nfunc G() { api.Get(\"/orders\") }\n", false},
 		{"web/a.ts", "export const x = 1;\n", false},
 	} {
 		if got := Supersedes(x(tt.path), []byte(tt.src)); got != tt.want {
 			t.Errorf("Supersedes(%s) = %v, want %v", tt.path, got, tt.want)
 		}
+	}
+}
+
+// A Go client that wraps its requests: a function or method whose parameter is the URL (or its
+// path, under a prefix) of the request it makes, through other wrappers of the file; a call of it
+// with a path is a request of that path. A wrapper's URL from a local variable, + and
+// url.JoinPath. A call of a wrapper another file or package of the module defines is a request
+// through it (via its key), resolved by the mount table; the file's wrappers are client mounts.
+func TestGoClientWrappers(t *testing.T) {
+	head := func(imports ...string) string {
+		return "package p\n\nimport (\n\t\"" + strings.Join(imports, "\"\n\t\"") + "\"\n)\n\n"
+	}
+	tests := []struct {
+		name, src      string
+		want, wrappers []string
+	}{
+		{"a function wrapping the request", head("net/http", "os") + `func run(c *http.Client, id string, m string) {
+	base := os.Getenv("SHOP_API_URL")
+	call(c, http.MethodGet, base+"/api/orders", nil)
+	call(c, http.MethodPost, base+"/api/orders/"+id+"/cancel", nil)
+	call(c, m, base+"/api/x", nil)
+	call(c, "GET", "relative", nil)
+}
+
+func call(client *http.Client, method, url string, into any) error {
+	req, err := http.NewRequest(method, url, nil)
+	if err != nil {
+		return err
+	}
+	_, err = client.Do(req)
+	return err
+}
+`, []string{"requests * /api/x 12:13", "requests GET /api/orders 10:26", "requests POST /api/orders/{}/cancel 11:27"},
+			[]string{"client go:example.com/m/p.call#2 prefix= method="}},
+		{"methods of a client, one calling another", head("net/http") + `type Client struct{ base string }
+
+func (c *Client) get(path string) error { return c.do(http.MethodGet, path) }
+
+func (c *Client) put(path string) error { return c.do("PUT", path) }
+
+func (c *Client) do(method, path string) error {
+	_, err := http.NewRequest(method, c.base+"/api"+path, nil)
+	return err
+}
+
+func (c *Client) Items() error { return c.get("/items") }
+
+func stock(c *Client, sku string) error { return c.put("/items/" + sku + "/stock") }
+`, []string{"requests GET /api/items 18:47", "requests PUT /api/items/{}/stock 20:56"},
+			[]string{"client go:example.com/m/p.Client.do#1 prefix=/api method=", "client go:example.com/m/p.Client.get#0 prefix=/api method=GET",
+				"client go:example.com/m/p.Client.put#0 prefix=/api method=PUT"}},
+		{"a URL in a variable and url.JoinPath", head("net/http", "net/url", "strings") + `func F(base, id string) {
+	u := base + "/api/orders/" + id
+	http.NewRequest(http.MethodDelete, u, nil)
+	v, _ := url.JoinPath(base, "api", "items", id)
+	http.Get(v)
+	w := "/api/carts"
+	w = base
+	http.Get(w)
+	x := "/api/stock"
+	x = strings.ToLower(id)
+	http.Get(x)
+}
+`, []string{"requests DELETE /api/orders/{} 11:37", "requests GET /api/items/{} 13:11"},
+			// F's id, and its base, end the URLs too: a caller's path would be requested.
+			[]string{"client go:example.com/m/p.F#0 prefix= method=GET", "client go:example.com/m/p.F#1 prefix=/api/items method=GET",
+				"client go:example.com/m/p.F#1 prefix=/api/orders method=DELETE"}},
+		{"a wrapper of another file or package", head("context", "fmt", "example.com/m/inv", "strings") + `func F(ctx context.Context, c *Client, base string) {
+	inv.Get(ctx, base+"/api/items")
+	send(http.MethodPost, "/api/items")
+	c.get("/api/carts/1")
+	strings.Split("/a/b", "/")
+	fmt.Println("/x/y")
+	_ = append([]string{}, "/z")
+	inv.Get(ctx, "relative")
+}
+`, []string{"requests * /api/carts/1 13:8 via go:example.com/m/p.Client.get#0", "requests * /api/items 11:15 via go:example.com/m/inv.Get#1",
+			"requests POST /api/items 12:24 via go:example.com/m/p.send#1"}, nil},
+		{"a wrapper handing on to another file's", head("context", "example.com/m/inv") + `func Items(ctx context.Context, path string) error { return inv.Get(ctx, "/api"+path) }
+
+// A string passed on as it is to another file's function is not a path put under a prefix.
+func Name(ctx context.Context, key string) error { return inv.Get(ctx, key) }
+`, nil, []string{"client go:example.com/m/p.Items#1 prefix=/api method= under=go:example.com/m/inv.Get#1"}},
+		{"a wrapper of a computed prefix", head("net/http") + `func get(v, path string) { http.Get("/api/" + v + path) }
+
+func rel(path string) { http.Get("api/" + path) }
+
+func query(q string) { http.Get("/api/search?q=" + q) }
+`, []string{"requests GET /api/search 11:33"}, []string{"client go:example.com/m/p.get#1 prefix=/api/{} method=GET", "client go:example.com/m/p.rel#0 prefix= method=GET unknown"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := extract(t, testOptions, "p/client.go", []byte(tt.src))
+			if got := anchorLines(f, graph.AnchorRoute); !slices.Equal(got, tt.want) {
+				t.Errorf("requests\ngot  %q\nwant %q", got, tt.want)
+			}
+			if got := clientLines(f); !slices.Equal(got, tt.wrappers) {
+				t.Errorf("wrappers\ngot  %q\nwant %q", got, tt.wrappers)
+			}
+		})
+	}
+}
+
+// A TypeScript client that wraps its requests: a method or function of the module whose
+// parameter is the path of the request it makes (through fetch, a fetch passed in, or another
+// wrapper), under a prefix the class's fields or the module's constants give; a call of it with a
+// path is a request of that path, and a call of another module's wrapper (an imported function,
+// class or client instance; a namespace's function; a field, parameter or variable of an imported
+// class) a request through it, resolved by the mount table.
+func TestTSClientWrappers(t *testing.T) {
+	tests := []struct {
+		name, path, src string
+		want, wrappers  []string
+	}{
+		{"a class wrapping a fetch passed in", "web/src/http.ts", `import type { WebConfig } from "./config.ts";
+const API_PREFIX = "/api";
+export type Fetch = typeof fetch;
+export class HttpClient {
+  private readonly base: string;
+  private readonly fetchImpl: Fetch;
+  constructor(config: WebConfig, fetchImpl: Fetch = fetch) {
+    this.base = config.apiUrl + API_PREFIX;
+    this.fetchImpl = fetchImpl;
+  }
+  get<T>(path: string): Promise<T> { return this.request<T>("GET", path); }
+  post<T>(path: string, body?: unknown): Promise<T> { return this.request<T>("POST", path, body); }
+  health() { return this.get("/health"); }
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await this.fetchImpl(this.base + path, { method, body: JSON.stringify(body) });
+    return (await res.json()) as T;
+  }
+}
+`, []string{"requests GET /api/health 13:30"},
+			[]string{"client ts:web/src/http#HttpClient.get#0 prefix=/api method=GET", "client ts:web/src/http#HttpClient.post#0 prefix=/api method=POST",
+				"client ts:web/src/http#HttpClient.request#1 prefix=/api method="}},
+		{"calls of an imported class's wrapper", "web/src/orders.ts", `import type { HttpClient } from "./http.ts";
+export class OrdersApi {
+  private readonly http: HttpClient;
+  constructor(http: HttpClient) { this.http = http; }
+  list() { return this.http.get<OrderDTO[]>("/orders"); }
+  get(id: string) { return this.http.get(` + "`/orders/${encodeURIComponent(id)}`" + `); }
+  cancel(id: string) { return this.http.post(` + "`/orders/${id}/cancel`" + `); }
+}
+export class Carts {
+  constructor(private readonly api: HttpClient) {}
+  one(id: string) { return this.api.get("/carts/" + id); }
+}
+export function load(c: HttpClient) {
+  const k = new HttpClient();
+  c.get("/a");
+  return k.post("/b");
+}
+`, []string{"requests * /a 15:9 via ts:web/src/http#HttpClient.get#0", "requests * /b 16:17 via ts:web/src/http#HttpClient.post#0",
+			"requests * /carts/{} 11:41 via ts:web/src/http#HttpClient.get#0", "requests * /orders 5:45 via ts:web/src/http#HttpClient.get#0",
+			"requests * /orders/{} 6:42 via ts:web/src/http#HttpClient.get#0", "requests * /orders/{}/cancel 7:46 via ts:web/src/http#HttpClient.post#0"},
+			// one's id ends its path: a caller's path would be requested through it too.
+			[]string{"client ts:web/src/orders#Carts.one#0 prefix=/carts method= under=ts:web/src/http#HttpClient.get#0"}},
+		{"a function wrapping fetch", "web/src/api.ts", `const BASE = "/api/v1";
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = BASE + path;
+  return (await fetch(url, init)).json();
+}
+export const get = (p: string) => api(p);
+export function orders() { return api("/orders"); }
+export function cancel(id: string) { return api(` + "`/orders/${id}/cancel`" + `, { method: "POST" }); }
+export function search(q: string) { return fetch(` + "`/api/v1/search?q=${q}`" + `); }
+const timed = (url: string, init: RequestInit = {}) => resilientFetch(url, { ...init, signal: AbortSignal.timeout(5) });
+export const upload = () => timed("/api/v1/uploads", { method: "PUT" });
+export const spread = (init: RequestInit) => fetch("/api/v1/spread", { ...init });
+export function user(id: string) { return fetch(` + "`/api/v1/users/${id}`" + `); }
+`, []string{"requests * /api/v1/orders 7:39", "requests * /api/v1/spread 12:52", "requests GET /api/v1/search 9:50",
+			"requests GET /api/v1/users/{} 13:49", "requests POST /api/v1/orders/{}/cancel 8:49", "requests PUT /api/v1/uploads 11:35"},
+			[]string{"client ts:web/src/api#api#0 prefix=/api/v1 method=", "client ts:web/src/api#get#0 prefix=/api/v1 method=",
+				"client ts:web/src/api#timed#0 prefix= method=", "client ts:web/src/api#user#0 prefix=/api/v1/users method=GET"}},
+		{"a client instance a module exports", "web/src/client.ts", `import axios from "axios";
+export const api = axios.create({ baseURL: "/api" });
+`, nil, []string{"client ts:web/src/client#api.delete#0 prefix=/api method=DELETE", "client ts:web/src/client#api.get#0 prefix=/api method=GET",
+			"client ts:web/src/client#api.head#0 prefix=/api method=HEAD", "client ts:web/src/client#api.options#0 prefix=/api method=OPTIONS",
+			"client ts:web/src/client#api.patch#0 prefix=/api method=PATCH", "client ts:web/src/client#api.post#0 prefix=/api method=POST",
+			"client ts:web/src/client#api.put#0 prefix=/api method=PUT"}},
+		{"calls of imported functions and instances", "web/src/use.ts", `import { api } from "./client";
+import * as http from "./http";
+import { getJSON } from "./json";
+import path from "node:path";
+api.get("/orders");
+http.get("/x");
+getJSON("/carts/1");
+console.log("/x/y");
+path.join("/a", "b");
+getJSON("relative");
+`, []string{"requests * /carts/1 7:9 via ts:web/src/json#getJSON#0", "requests * /orders 5:9 via ts:web/src/client#api.get#0",
+			"requests * /x 6:10 via ts:web/src/http#get#0"}, nil},
+		{"a parameter or local shadowing an imported wrapper", "web/src/shadow.ts", `import { request } from "./http.ts";
+import * as api from "./api.ts";
+export function viaParam(request: (url: string) => unknown) {
+  return request("/api/parameter");
+}
+export function viaLocal() {
+  const request = (channel: string) => channel;
+  const api = { get: (s: string) => s };
+  api.get("/api/local");
+  return request("/api/local");
+}
+export const viaImport = () => request("/api/imported");
+`, []string{"requests * /api/imported 12:40 via ts:web/src/http#request#0"}, nil},
+		{"paths a call's arguments name without a slash", "web/src/orders.ts", `import { http } from "./http.ts";
+import { orders } from "./api.ts";
+const ORDERS = "/orders";
+export function all() {
+  const u = ORDERS;
+  return http.get(u);
+}
+export class Orders {
+  private path = "/orders/open";
+  constructor(private readonly client: typeof http) {}
+  open() { return http.get(this.path); }
+}
+orders.list(ORDERS);
+`, []string{"requests * /orders 13:13 via ts:web/src/api#orders.list#0", "requests * /orders 6:19 via ts:web/src/http#http.get#0",
+			"requests * /orders/open 11:28 via ts:web/src/http#http.get#0"}, nil},
+		{"a class's wrapper called before the class", "web/src/api.ts", `export function load(api: Api) {
+  return api.get("/x");
+}
+export class Api {
+  get(path: string) { return fetch("/api" + path); }
+}
+`, []string{"requests GET /api/x 2:18"}, []string{"client ts:web/src/api#Api.get#0 prefix=/api method=GET"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := extract(t, testOptions, tt.path, []byte(tt.src))
+			if got := anchorLines(f, graph.AnchorRoute); !slices.Equal(got, tt.want) {
+				t.Errorf("requests\ngot  %q\nwant %q", got, tt.want)
+			}
+			if got := clientLines(f); !slices.Equal(got, tt.wrappers) {
+				t.Errorf("wrappers\ngot  %q\nwant %q", got, tt.wrappers)
+			}
+		})
+	}
+}
+
+// A module of many constants still finds the path a call's argument names by one of them.
+func TestTSClientWrapperManyConstants(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("import { orders } from \"./api.ts\";\n")
+	for i := range 80 {
+		fmt.Fprintf(&src, "const C%d = \"/c%d\";\n", i, i)
+	}
+	src.WriteString("orders.list(C79);\n")
+	f := extract(t, testOptions, "web/src/many.ts", []byte(src.String()))
+	want := []string{"requests * /c79 82:13 via ts:web/src/api#orders.list#0"}
+	if got := anchorLines(f, graph.AnchorRoute); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

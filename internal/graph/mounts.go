@@ -11,9 +11,14 @@ import (
 // one file on the routes another file declares, over facts each file's extractor read alone: no
 // file is parsed again. Whoever puts fragments in a [Linker] applies it to each, and puts again
 // the fragments of the keys [Mounts.Put] and [Mounts.Remove] name. Not safe for concurrent use.
+//
+// It holds the client wrappers too (MountFact.Client): a request whose path is passed to a
+// wrapper another file defines ([RequestFact]) is put under the wrapper's prefix, through the
+// chain of wrappers it is handed on to, with the method the wrapper fixes.
 type Mounts struct {
 	byUnit  map[string][]MountFact
 	byScope map[string][]MountFact
+	clients map[string][]MountFact
 }
 
 // mountDepth bounds a chain of mounts (a cycle is cut there, its prefixes unknown).
@@ -21,7 +26,7 @@ const mountDepth = 16
 
 // NewMounts is an empty table.
 func NewMounts() *Mounts {
-	return &Mounts{byUnit: map[string][]MountFact{}, byScope: map[string][]MountFact{}}
+	return &Mounts{byUnit: map[string][]MountFact{}, byScope: map[string][]MountFact{}, clients: map[string][]MountFact{}}
 }
 
 // Put records unit's mounts in place of those it had, and returns the keys whose prefixes may
@@ -44,7 +49,8 @@ func (m *Mounts) Put(unit string, ms []MountFact) []string {
 	} else {
 		m.byUnit[unit] = keep
 		for _, f := range keep {
-			m.byScope[f.Scope] = append(m.byScope[f.Scope], f)
+			t := m.table(f)
+			t[f.Scope] = append(t[f.Scope], f)
 		}
 	}
 	return m.affected(append(slices.Clone(old), keep...))
@@ -53,16 +59,25 @@ func (m *Mounts) Put(unit string, ms []MountFact) []string {
 // Remove drops unit's mounts and returns the keys whose prefixes may have changed, as Put does.
 func (m *Mounts) Remove(unit string) []string { return m.Put(unit, nil) }
 
+// table is the map f belongs in: the client wrappers' or the routers'.
+func (m *Mounts) table(f MountFact) map[string][]MountFact {
+	if f.Client {
+		return m.clients
+	}
+	return m.byScope
+}
+
 func (m *Mounts) drop(ms []MountFact) {
 	for _, f := range ms {
-		list := m.byScope[f.Scope]
+		t := m.table(f)
+		list := t[f.Scope]
 		if i := slices.Index(list, f); i >= 0 {
 			list = slices.Delete(list, i, i+1)
 		}
 		if len(list) == 0 {
-			delete(m.byScope, f.Scope)
+			delete(t, f.Scope)
 		} else {
-			m.byScope[f.Scope] = list
+			t[f.Scope] = list
 		}
 	}
 }
@@ -76,11 +91,13 @@ func (m *Mounts) affected(ms []MountFact) []string {
 			return
 		}
 		set[k] = true
-		for s, list := range m.byScope {
-			for _, f := range list {
-				if f.Under == k {
-					walk(s)
-					break
+		for _, t := range []map[string][]MountFact{m.byScope, m.clients} {
+			for s, list := range t {
+				for _, f := range list {
+					if f.Under == k {
+						walk(s)
+						break
+					}
 				}
 			}
 		}
@@ -170,7 +187,11 @@ func joinPath(prefix, path string) string {
 // inferred, for a mount whose prefix is computed. A route on a key no mount names is left as it
 // is. f itself when nothing changes, a copy otherwise.
 func (m *Mounts) Apply(f *Fragment) *Fragment {
-	if f == nil || len(m.byScope) == 0 {
+	if f == nil {
+		return f
+	}
+	f = m.applyClients(f)
+	if len(m.byScope) == 0 {
 		return f
 	}
 	var out []AnchorFact
@@ -206,5 +227,69 @@ func (m *Mounts) Apply(f *Fragment) *Fragment {
 	}
 	c := *f
 	c.Anchors = out
+	return &c
+}
+
+// requested is one way a client wrapper's key is reached: the path prefix its requests get (a
+// path as a route's is written, "" for none) and the method it fixes ("" for the caller's).
+type requested struct {
+	prefix, method string
+}
+
+// requests is every way the wrapper keyed key puts a request, nil when no client wrapper
+// resolves it: a computed prefix (Unknown) or a chain cut is no way.
+func (m *Mounts) requests(key string, depth int) []requested {
+	list := m.clients[key]
+	if len(list) == 0 || depth >= mountDepth {
+		return nil
+	}
+	var out []requested
+	for _, f := range list {
+		if f.Unknown {
+			continue
+		}
+		if f.Under == "" {
+			out = append(out, requested{prefix: f.Prefix, method: f.Method})
+			continue
+		}
+		for _, u := range m.requests(f.Under, depth+1) {
+			r := requested{prefix: joinPath(u.prefix, f.Prefix), method: f.Method}
+			if r.method == "" {
+				r.method = u.method
+			}
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b requested) int {
+		if c := strings.Compare(a.prefix, b.prefix); c != 0 {
+			return c
+		}
+		return strings.Compare(a.method, b.method)
+	})
+	return slices.Compact(out)
+}
+
+// applyClients is f with each request through a client wrapper ([RequestFact]) a route mention
+// under the wrapper's prefix, with its method, once per way the wrapper requests; a request no
+// wrapper resolves is dropped (its path is the wrapper's to complete, and alone it would be a
+// false lead). f itself when it has none.
+func (m *Mounts) applyClients(f *Fragment) *Fragment {
+	if len(f.Requests) == 0 {
+		return f
+	}
+	out := slices.Clone(f.Mentions)
+	for _, r := range f.Requests {
+		method, path, _ := strings.Cut(strings.TrimSpace(r.Text), " ")
+		for _, w := range m.requests(r.Scope, 0) {
+			mt := method
+			if w.method != "" {
+				mt = w.method
+			}
+			out = append(out, Mention{From: r.From, Kind: MentionAnchor, AnchorKind: AnchorRoute, Text: mt + " " + joinPath(w.prefix, path),
+				Rel: RelUses, File: r.File, Span: r.Span})
+		}
+	}
+	c := *f
+	c.Mentions, c.Requests = out, nil
 	return &c
 }

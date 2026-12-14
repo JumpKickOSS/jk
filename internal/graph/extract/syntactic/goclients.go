@@ -16,15 +16,18 @@ import (
 // http.MethodX; any method when computed); resty's request methods on a chain through R(), and
 // Execute(method, url), with the base a client variable of this file was made with
 // (resty.New().SetBaseURL(url)). A URL is a literal, + of strings, fmt.Sprintf's format (a verb a
-// variable) or a string constant of this file; a computed base before '/' is dropped. Not read:
-// a URL built with url.URL, url.JoinPath or path.Join, a request built in one function and sent
-// in another, other clients (the generated ones of an OpenAPI spec).
+// variable), url.JoinPath and path.Join of them, a string constant of this file or a variable of
+// the function given one; a computed base before '/' is dropped. A function that makes a request
+// of its parameter is a client wrapper (goclientwrap.go). Not read: a URL built with url.URL, a
+// request built in one function and sent in another, other clients (the generated ones of an
+// OpenAPI spec).
 
 // goAnchorPkgs are the import paths a Go file names when it holds a form this package reads as an
 // anchor (Supersedes): the routers (goRouterOf), the clients, and os for the environment; and a
-// test's Setenv (testing's).
+// test's Setenv (testing's), and a string starting with '/' (a path a client wrapper of another
+// file may be called with).
 var goAnchorPkgs = []string{`"net/http"`, "github.com/gorilla/mux", "github.com/go-chi/chi", "github.com/gin-gonic/gin",
-	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`, ".Setenv("}
+	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`, ".Setenv(", `"/`}
 
 // goClient is an HTTP client package a file imports.
 type goClient uint8
@@ -89,21 +92,21 @@ func (g *goWalker) clientCall(e *ast.CallExpr) {
 	case cs&goResty != 0 && g.restyChain(sel.X):
 		switch {
 		case isResty && len(e.Args) == 1:
-			g.goRequest(rv, g.restyBase(sel.X), e.Args[0])
+			g.goRequest(rv, -1, g.restyBase(sel.X), e.Args[0])
 		case name == "Execute" && len(e.Args) == 2:
-			g.goRequest(g.goMethod(e.Args[0]), g.restyBase(sel.X), e.Args[1])
+			g.goRequest(g.goMethod(e.Args[0]), g.paramOf(e.Args[0]), g.restyBase(sel.X), e.Args[1])
 		}
 	case cs&goHTTPClient != 0 && isHTTP && len(e.Args) == hc.argc:
-		method := hc.method
+		method, mp := hc.method, -1
 		if method == "" {
 			if pkg != "net/http" {
 				return // NewRequest is the package's
 			}
-			method = g.goMethod(e.Args[hc.url-1])
+			method, mp = g.goMethod(e.Args[hc.url-1]), g.paramOf(e.Args[hc.url-1])
 		} else if pkg != "net/http" && hc.argc > 1 && g.routers()&^goNetHTTP != 0 {
 			return // a router's Post(path, handlers…)
 		}
-		g.goRequest(method, "", e.Args[hc.url])
+		g.goRequest(method, mp, "", e.Args[hc.url])
 	}
 }
 
@@ -181,9 +184,15 @@ func (g *goWalker) clientVar(lhs, rhs []ast.Expr) {
 	}
 }
 
-// goRequest records a client's request of method to the URL expression at, under base.
-func (g *goWalker) goRequest(method, base string, at ast.Expr) {
-	p := clientPath(joinBase(base, g.goURL(at)))
+// goRequest records a client's request of method (the function's parameter at methodParam, -1
+// for none) to the URL expression at, under base; one whose URL ends in a parameter of the
+// function makes the function a client wrapper instead (goclientwrap.go).
+func (g *goWalker) goRequest(method string, methodParam int, base string, at ast.Expr) {
+	text := joinBase(base, g.goURL(at))
+	if g.requestSink(method, methodParam, text, at) {
+		return
+	}
+	p := clientPath(unmark(text))
 	if p == "" {
 		return
 	}
@@ -205,10 +214,11 @@ func (g *goWalker) goURL(e ast.Expr) string {
 	case *ast.ParenExpr:
 		return g.goURL(v.X)
 	case *ast.Ident:
-		if s, ok := g.goConst(v.Name); ok {
-			return s
-		}
+		return g.goLocalURL(v)
 	case *ast.CallExpr:
+		if g.joinCall(v) != "" {
+			return g.joinURL(v.Args)
+		}
 		if s, ok := v.Fun.(*ast.SelectorExpr); ok && len(v.Args) > 0 && s.Sel.Name == "Sprintf" {
 			if x, ok := s.X.(*ast.Ident); ok && g.imports[x.Name] == "fmt" {
 				if f, _, ok := stringArg(v.Args[0]); ok {

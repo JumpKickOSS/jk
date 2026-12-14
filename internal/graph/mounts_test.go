@@ -111,3 +111,80 @@ func TestMountsApplyKeepsTheOthers(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// A request passed to a client wrapper another file defines is put under the wrapper's prefix,
+// through the wrappers it is handed on to, with the method the wrapper fixes (else the caller's);
+// one no wrapper resolves, or a wrapper whose prefix is computed past its start, links nothing.
+// A route's mount is not a client's, nor the other way round.
+func TestMountsApplyClients(t *testing.T) {
+	req := func(text, scope string) RequestFact { return RequestFact{Text: text, Scope: scope} }
+	tests := []struct {
+		name    string
+		mounts  map[string][]MountFact
+		request RequestFact
+		want    []string
+	}{
+		{"no wrapper", nil, req("* /orders", "ts:src/http#HttpClient.get#0"), nil},
+		{"a router's mount is no wrapper", map[string][]MountFact{"a": {{Scope: "k#0", Prefix: "/api"}}}, req("* /orders", "k#0"), nil},
+		{"a wrapper fixing its method", map[string][]MountFact{"a": {{Scope: "k#0", Prefix: "/api", Method: "GET", Client: true}}},
+			req("* /orders/{}", "k#0"), []string{"GET /api/orders/{}"}},
+		{"the caller's method", map[string][]MountFact{"a": {{Scope: "k#1", Client: true}}}, req("POST /orders", "k#1"), []string{"POST /orders"}},
+		{"a chain", map[string][]MountFact{"a": {{Scope: "get#0", Method: "GET", Under: "request#1", Client: true}},
+			"b": {{Scope: "request#1", Prefix: "/api", Client: true}}}, req("* /orders", "get#0"), []string{"GET /api/orders"}},
+		{"a chain whose end fixes the method", map[string][]MountFact{"a": {{Scope: "items#0", Prefix: "/items", Under: "get#0", Client: true}},
+			"b": {{Scope: "get#0", Prefix: "/api", Method: "GET", Client: true}}}, req("* /x", "items#0"), []string{"GET /api/items/x"}},
+		{"a chain to no wrapper", map[string][]MountFact{"a": {{Scope: "get#0", Method: "GET", Under: "request#1", Client: true}}},
+			req("* /orders", "get#0"), nil},
+		{"a computed prefix", map[string][]MountFact{"a": {{Scope: "k#0", Unknown: true, Client: true}}}, req("GET /orders", "k#0"), nil},
+		{"two wrappers of one key", map[string][]MountFact{"a": {{Scope: "k#0", Prefix: "/v1", Client: true}}, "b": {{Scope: "k#0", Prefix: "/v2", Method: "PUT", Client: true}}},
+			req("* /x", "k#0"), []string{"* /v1/x", "PUT /v2/x"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewMounts()
+			for unit, ms := range tt.mounts {
+				m.Put(unit, ms)
+			}
+			f := m.Apply(&Fragment{Unit: "u", Requests: []RequestFact{tt.request}})
+			if len(f.Requests) != 0 {
+				t.Errorf("requests are left: %+v", f.Requests)
+			}
+			var got []string
+			for _, x := range f.Mentions {
+				if x.Kind != MentionAnchor || x.AnchorKind != AnchorRoute || x.Rel != RelUses {
+					t.Errorf("not a route request: %+v", x)
+				}
+				got = append(got, x.Text)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+	// A wrapper's change names the keys of the requests it resolves, and of its callers' chains.
+	m := NewMounts()
+	m.Put("http.ts", []MountFact{{Scope: "request#1", Prefix: "/api", Client: true}})
+	m.Put("api.ts", []MountFact{{Scope: "get#0", Under: "request#1", Method: "GET", Client: true}})
+	if got := m.Put("http.ts", []MountFact{{Scope: "request#1", Prefix: "/v2", Client: true}}); !slices.Equal(got, []string{"get#0", "request#1"}) {
+		t.Errorf("Put = %v, want get#0 and request#1", got)
+	}
+}
+
+// A linker given a request through a client wrapper that no mount table resolved links nothing.
+func TestLinkerDropsUnresolvedClientRequests(t *testing.T) {
+	l := NewLinker("t")
+	for _, f := range []*Fragment{
+		{Unit: "server.go", Tier: Syntactic, Extractor: "x", Version: "1", Files: []File{{Path: "server.go", Digest: "a", Kind: "code"}},
+			Anchors: []AnchorFact{{Kind: AnchorRoute, Name: "GET /orders", Rel: RelDefines, Grade: Declared, Span: SpanOn(1, 1, 2)}}},
+		{Unit: "client.ts", Tier: Syntactic, Extractor: "x", Version: "1", Files: []File{{Path: "client.ts", Digest: "b", Kind: "code"}},
+			Requests: []RequestFact{{Text: "* /orders", Scope: "k#0", Span: SpanOn(1, 1, 2)}}},
+	} {
+		if err := l.Put(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if occ := l.Graph().Occurrences("route:GET /orders"); len(occ) != 1 {
+		t.Errorf("occurrences %v, want only the definition", occ)
+	}
+}

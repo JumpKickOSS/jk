@@ -55,6 +55,12 @@ type tsClass struct {
 	// route is a Nest controller's path ("" for a class that is none, tsanchors.go), scope its
 	// key (tsmounts.go).
 	route, scope string
+	// key is a module class's wrapper key prefix, fields its fields' classes' and urls the URL
+	// texts its fields hold (tsclientwrap.go).
+	key          string
+	fields, urls map[string]string
+	body         *ts.Node // the class's body, read when first asked (classInfo)
+	read         bool
 }
 
 type tsWalker struct {
@@ -209,6 +215,7 @@ func (g *tsWalker) run(root *ts.Node) {
 	for _, s := range stmts {
 		g.collectExports(s)
 	}
+	g.wrapDefs(stmts)
 	for _, u := range units {
 		sym := g.modRoot.Child(ids.Type(g.text(u.name)))
 		if g.inCurrent(g.text(u.name)) == nil {
@@ -221,6 +228,7 @@ func (g *tsWalker) run(root *ts.Node) {
 	for _, u := range units {
 		g.recoveredClass(u)
 	}
+	g.wrapEmit()
 	g.pop()
 }
 
@@ -839,6 +847,9 @@ func (g *tsWalker) classBody(n *ts.Node, sym graph.Symbol, ctr *graph.Symbol) {
 	var ctl bool
 	g.class.route, ctl = g.controllerPrefix(n)
 	g.class.scope = g.nestClass(n, ctl)
+	if name := g.nameOf(n); name != nil && g.an.wrap.funcs[g.text(name)] && ctr == &g.modRoot {
+		g.wrapClass(g.field(n, "body"), g.text(name))
+	}
 	g.from, g.parent = ss, ss
 	g.push(false)
 	g.typeParams(g.field(n, "type_parameters"))
@@ -1005,6 +1016,9 @@ func (g *tsWalker) classMember(m *ts.Node, cls graph.Symbol) {
 		g.decorators(m)
 		if kind == graph.KindConstructor {
 			g.parameterProperties(m, cls)
+		}
+		if g.class != nil && g.class.key != "" {
+			g.an.wrap.next = g.class.key + "." + mn
 		}
 		g.function(m, s, s)
 	case "public_field_definition", "field_definition":
@@ -1175,6 +1189,9 @@ func (g *tsWalker) functionDecl(n, outer *ts.Node, ctr *graph.Symbol, exported b
 	}
 	ss := g.declare(sym, graph.KindFunction, sub, name, n, outer, ctr, exported, g.ctrParent(ctr),
 		g.sigUntil(outer, n, "body"))
+	if ctr == &g.modRoot && g.an.wrap.funcs[g.text(name)] {
+		g.an.wrap.next = g.modKey() + "#" + g.text(name)
+	}
 	g.function(n, ss, ss)
 }
 
@@ -1239,6 +1256,9 @@ func (g *tsWalker) varDecl(n, outer *ts.Node, ctr *graph.Symbol, exported bool) 
 		g.patternDefaults(name)
 		g.typeNode(g.field(d, "type"), graph.RelTypeRef)
 		g.push(true)
+		if ctr == &g.modRoot && value != nil && isFunctionValue(g.typ(value)) && g.typ(name) == "identifier" && g.an.wrap.funcs[g.text(name)] {
+			g.an.wrap.next = g.modKey() + "#" + g.text(name)
+		}
 		g.node(value, graph.RelRead)
 		g.pop()
 	}
@@ -1306,6 +1326,9 @@ func (g *tsWalker) function(n *ts.Node, from, parent string) {
 	}
 	if parent != "" {
 		g.parent = parent
+	}
+	if restore := g.wrapEnter(n); restore != nil {
+		defer restore()
 	}
 	g.push(true)
 	if name := g.name(n); name != nil && (g.typ(n) == "function_expression" || g.typ(n) == "function" ||
@@ -1514,6 +1537,7 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 		fn := g.field(n, "function")
 		args := g.field(n, "arguments")
 		g.callAnchors(fn, args)
+		g.wrapperCall(fn, args)
 		if g.typ(fn) == "import" || g.typ(fn) == "identifier" && g.text(fn) == "require" && g.lookup("require") == nil {
 			if a := g.named(args); len(a) == 1 && g.typ(a[0]) == "string" {
 				if f := g.firstOf(a[0], "string_fragment"); f != nil {
@@ -1675,6 +1699,7 @@ func (g *tsWalker) localVars(n *ts.Node) {
 		value := g.field(d, "value")
 		g.declarator(name, value, constant)
 		ty := g.field(d, "type")
+		g.wrapVar(name, ty, value)
 		g.typeNode(ty, graph.RelTypeRef)
 		g.node(value, graph.RelRead)
 		g.patternDefaults(name)

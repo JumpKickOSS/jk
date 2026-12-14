@@ -2,9 +2,11 @@ package graph
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"testing"
 )
 
@@ -25,11 +27,14 @@ func binaryCases() []*Fragment {
 	tagged.Mentions = append(tagged.Mentions, Mention{Kind: MentionModule, Text: "a/b", Suffixes: []string{".ts", "/index.ts"},
 		DeclKinds: []DeclKind{KindType}, Span: Span{Pos{2, 3}, Pos{4, 1}}},
 		Mention{Kind: MentionAnchor, AnchorKind: AnchorRoute, Text: "GET /x", Literal: true, Unique: true, Span: LineSpan(9)})
+	tagged.Requests = []RequestFact{{From: symShop, Text: "* /orders", Scope: "ts:src/http#HttpClient.get#0", Span: LineSpan(10)},
+		{Text: "POST /orders/{}", Scope: "go:example.com/m/p.call#2", Span: LineSpan(4)}}
 	mounted := shopFragment()
 	mounted.Anchors = append(mounted.Anchors, AnchorFact{Kind: AnchorRoute, Name: "GET /users", Rel: RelDefines, Grade: Declared,
 		Span: LineSpan(3), Scope: "web/routes/users#default"})
 	mounted.Mounts = []MountFact{{Scope: "web/routes/users#default", Prefix: "/api", Span: LineSpan(5)},
-		{Scope: "b", Under: "a", Unknown: true, Fallback: true, Span: LineSpan(2)}}
+		{Scope: "b", Under: "a", Unknown: true, Fallback: true, Span: LineSpan(2)},
+		{Scope: "ts:src/http#HttpClient.get#0", Prefix: "/api", Method: "GET", Client: true, Span: LineSpan(7)}}
 	stopped := shopFragment() // a parse a limit stopped
 	stopped.Files[0].Partial, stopped.Files[0].Stopped = true, true
 	return append(out, tagged, mounted, stopped)
@@ -179,5 +184,25 @@ func BenchmarkFragmentCodec(b *testing.B) {
 				i++
 			}
 		})
+	}
+}
+
+// The JSON form carries every fact the binary cases hold too: a request through a client
+// wrapper (its scope), a client mount (its method), a route's router.
+func TestFragmentJSONRoundTripOfBinaryCases(t *testing.T) {
+	for _, f := range binaryCases() {
+		b, err := json.Marshal(f)
+		if err != nil {
+			t.Fatalf("%s: %v", f.Unit, err)
+		}
+		var back Fragment
+		if err := json.Unmarshal(b, &back); err != nil {
+			t.Fatalf("%s: %v", f.Unit, err)
+		}
+		want := f.Clone()
+		want.Canonicalize()
+		if !reflect.DeepEqual(&back, want) {
+			t.Errorf("%s: JSON round trip:\n%+v\nwant\n%+v", f.Unit, back, *want)
+		}
 	}
 }
