@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -300,5 +301,72 @@ func TestOpenNativeWorkspaceContains(t *testing.T) {
 	writeTree(t, top, map[string]string{"mono/pkg.json": `{"members": ["a", "b", "unlisted"]}`})
 	if changed, err := w.Fingerprint().Changed(); err != nil || !changed {
 		t.Fatalf("workspace file edit: changed %v, %v", changed, err)
+	}
+}
+
+// A project's output tree ignores itself: git and ripgrep (an agent's Grep and Glob) skip what jk
+// wrote there with no line in the project's .gitignore. A file the tree already has is kept.
+func TestOutputTreeIgnoresItself(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	writeTree(t, root, map[string]string{"jk.toml": "name = \"p\"\n", "src/a.txt": "needle\n"})
+	if err := NoteOutputDir(home, root); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(root, OutputDirName)
+	b, err := os.ReadFile(filepath.Join(out, OutputIgnoreFile))
+	if err != nil || !strings.HasSuffix(string(b), "\n*\n") {
+		t.Fatalf("%s: %q %v", OutputIgnoreFile, b, err)
+	}
+	writeTree(t, out, map[string]string{"jk-results.md": "needle\n", "web/report.xml": "needle\n"})
+
+	if git, err := exec.LookPath("git"); err == nil {
+		cmd := exec.Command(git, "-c", "core.excludesFile=", "init", "-q", root)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "HOME="+home)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v %s", err, out)
+		}
+		cmd = exec.Command(git, "status", "--porcelain", "--untracked-files=all")
+		cmd.Dir, cmd.Env = root, append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "HOME="+home)
+		st, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(st), OutputDirName) || !strings.Contains(string(st), "src/a.txt") {
+			t.Errorf("git status:\n%s", st)
+		}
+	}
+	if rg, err := exec.LookPath("rg"); err == nil {
+		cmd := exec.Command(rg, "-l", "needle")
+		cmd.Dir = root
+		found, _ := cmd.Output()
+		if got := strings.TrimSpace(filepath.ToSlash(string(found))); got != "src/a.txt" {
+			t.Errorf("rg -l needle: %q", got)
+		}
+	}
+
+	own := []byte("*.log\n")
+	if err := os.WriteFile(filepath.Join(out, OutputIgnoreFile), own, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := NoteOutputDir(home, root); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(out, OutputIgnoreFile)); string(b) != string(own) {
+		t.Errorf("the tree's own %s was rewritten: %q", OutputIgnoreFile, b)
+	}
+}
+
+// An output tree that is a link out of the workspace is never written through.
+func TestOutputIgnoreNotThroughALink(t *testing.T) {
+	root, home, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
+	writeTree(t, root, map[string]string{"jk.toml": "name = \"p\"\n"})
+	if err := os.Symlink(elsewhere, filepath.Join(root, OutputDirName)); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	if err := NoteOutputDir(home, root); err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(elsewhere); len(ents) != 0 {
+		t.Errorf("written through the link: %v", ents)
 	}
 }

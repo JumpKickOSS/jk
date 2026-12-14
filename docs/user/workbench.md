@@ -41,7 +41,9 @@ of a run ran. `jk verify` rebuilds a scratch copy from scratch and compares the 
 digest. See [agent-loop.md](agent-loop.md).
 
 Outputs go to `target/` in a workspace with a `jk.toml`, else to a directory of the workspace's own
-under `<home>/out`. jk writes and clears them only inside the workspace: a link (or a Windows
+under `<home>/out`. `target/` holds a `.gitignore` of `*`, so git, ripgrep and an agent's search
+tools skip it with no line in the project's own `.gitignore`; a `target/.gitignore` already there
+is kept. jk writes and clears them only inside the workspace: a link (or a Windows
 junction) anywhere between the workspace root and an output is refused before anything is touched,
 naming the link (a repository could otherwise commit `target` as a link elsewhere). To keep outputs
 on another disk through a link on purpose, name that disk in your own configuration, never the

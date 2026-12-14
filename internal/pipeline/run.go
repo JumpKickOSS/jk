@@ -132,6 +132,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		return configFailure(emit, err), nil
 	}
 	p.probeWindows(workspace.OutputDir(p.cfg.Home, loc.Root), filepath.Join(p.cfg.Home, "cache"))
+	// Every job, not only the first: a clean may have taken the output tree's ignore file with it.
+	if err := workspace.NoteOutputDir(p.cfg.Home, loc.Root); err != nil {
+		p.log.Warn("cannot mark the output tree", "workspace", loc.Root, "err", err)
+	}
 	if p.admit != nil {
 		// Waits only while jkd's own memory is near its limit (after a collection shows it is):
 		// a job started then would push the daemon past it.

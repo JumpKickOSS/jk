@@ -30,6 +30,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the wrapper's prefix and method. Go clients also read `url.JoinPath` and `path.Join`.
 
 **Changed.**
+- **`target/` ignores itself**: jk writes `target/.gitignore` (`*`) when it sets up a project's
+  output tree, so `git status`, ripgrep and an agent's Grep and Glob no longer list jk's results,
+  reports and binaries. (A plain `grep -r` or `find` still does: they read no ignore file.)
 - **An OK verdict names the checks that ran**, run or from the cache: `OK test shop · type-check,
   vet, 15 tests · 2.1s` over MCP and `jk results -A`, `checks` in `-O jsonl`'s outcome, `checks: …`
   in `jk-results.md`. They are the packs' labels for their steps of stage `check`; the node pack's

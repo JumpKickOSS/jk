@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // CeilingEnv is the variable that stops every upward search, as Git's GIT_CEILING_DIRECTORIES:
@@ -347,10 +349,18 @@ func outputKey(root string) string {
 // retention can tell a tree whose repository is gone (OrphanOutputDirs).
 const OutputRootFile = ".root"
 
-// NoteOutputDir writes OutputRootFile into root's output tree when that tree is under home (a
-// root with no jk.toml), once.
+// OutputIgnoreFile, in an output tree inside the project (<root>/target), holds "*": git,
+// ripgrep and the tools built on them (an agent's Grep and Glob) skip what jk wrote there, as
+// they skip another build tool's output, with no line in the project's own .gitignore.
+const OutputIgnoreFile = ".gitignore"
+
+// NoteOutputDir marks root's output tree, once: inside the project, an OutputIgnoreFile that
+// ignores the tree; under home (a root with no jk.toml), OutputRootFile.
 func NoteOutputDir(home, root string) error {
 	out := OutputDir(home, root)
+	if out == filepath.Join(root, OutputDirName) {
+		return ignoreOutputDir(out)
+	}
 	if home == "" || filepath.Dir(out) != filepath.Join(home, "out") {
 		return nil
 	}
@@ -362,6 +372,27 @@ func NoteOutputDir(home, root string) error {
 		return err
 	}
 	return os.WriteFile(f, []byte(filepath.Clean(root)+"\n"), 0o644)
+}
+
+// ignoreOutputDir writes OutputIgnoreFile into out, creating out, unless the file is there (a
+// project's own, which it keeps) or out is anything but a directory: a link (or a junction) out
+// of the workspace is never written through, and the build refuses it with its own error.
+func ignoreOutputDir(out string) error {
+	if fi, err := os.Lstat(out); err == nil {
+		if !fi.IsDir() {
+			return nil
+		}
+		if _, _, link, _ := osfile.ReadTreeLink(out, fi.Mode()); link {
+			return nil
+		}
+	} else if err := os.Mkdir(out, 0o755); err != nil {
+		return err
+	}
+	f := filepath.Join(out, OutputIgnoreFile)
+	if _, err := os.Lstat(f); err == nil {
+		return nil
+	}
+	return os.WriteFile(f, []byte("# Written by jk: everything here is build output.\n*\n"), 0o644)
 }
 
 // OrphanOutputDirs is every output tree under <home>/out whose OutputRootFile names a root that
