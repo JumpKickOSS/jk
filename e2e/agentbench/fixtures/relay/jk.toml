@@ -1,0 +1,2 @@
+[workspace]
+members = ["services/gateway", "services/delivery", "packages/routing", "packages/format", "apps/console"]

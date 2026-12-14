@@ -36,7 +36,7 @@ func TestTSAgentBenchSelfcheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("selfcheck: %v", err)
 	}
-	for _, task := range []string{"ts1-usages", "ts1-rename", "ts1-signature", "ts1-move", "poly1-route", "poly1-env", "poly1-fix"} {
+	for _, task := range []string{"ts1-usages", "ts1-rename", "ts1-signature", "ts1-move", "poly1-route", "poly1-env", "poly1-fix", "multi1-fix"} {
 		for _, state := range []string{"baseline", "solution"} {
 			if !strings.Contains(string(out), "OK  "+task+" "+state+":") {
 				t.Errorf("%s %s: no OK line", task, state)

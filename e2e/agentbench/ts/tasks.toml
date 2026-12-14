@@ -2,7 +2,8 @@
 # project, the same copy for every arm, and is graded by `check` (tsbench's CHECKS) with no model.
 #
 #   project  `typeorm` (typeorm @a68efba's packages/typeorm as an npm package, TypeScript 6.0.3),
-#            or `shop` (fixtures/shop: a Go orders API and its TypeScript client)
+#            or `shop` (fixtures/shop: a Go orders API and its TypeScript client), or `relay`
+#            (fixtures/relay: five members, two Go modules and three TypeScript packages)
 #   tier     1: small (a question or one change, minutes)
 #   inject   tasks/<name>/inject/ is copied over the project before the baseline commit
 #   prompt   the user prompt; {sandbox} is the copy's path. Every prompt ends with tsbench's TAIL.
@@ -114,4 +115,16 @@ prompt = """
 This repository's checks are red: the web client's type-check fails, and some of the Go and
 TypeScript tests fail. Find the causes and fix the source code so that the type-check and every
 test pass. Do not change the tests.
+"""
+
+[tasks.multi1-fix]
+project = "relay"
+tier = 1
+kind = "build-fix"
+check = "multi-fix"
+inject = true
+prompt = """
+This repository's CI is red. Find what fails and fix the source code so that every member's checks
+pass (the Go members' vet and tests, the TypeScript members' type-checks and tests). Do not change
+the tests.
 """

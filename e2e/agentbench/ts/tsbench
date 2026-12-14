@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The TypeScript agent bench: Claude Code on TypeScript tasks with three tool sets, one command.
 
-    ts/tsbench setup                      # the projects, jk, the language servers (needs the network once)
+    ts/tsbench setup --jk jk-old=REV --jk jk-new=REV   # the projects, each jk arm's build, the language
+                                          # servers (needs the network once)
     ts/tsbench selfcheck                  # no model: every task's check fails on the baseline and
                                           # passes on a reference solution
     ts/tsbench run --series S --runs 3    # run 1 of every cell, then 2, then 3 (--task, --arm narrow it)
@@ -13,11 +14,14 @@ The arms (the same model, prompt, project copy and base tools: Read, Edit, Write
 
   plain  nothing more: the agent greps, reads, edits and runs the project's own commands (`npm run
          typecheck`, `npx tsc`, `go test`, `node --test`) in its shell
-  jk     jk as `jk agents` wires Claude Code in the project (CLAUDE.md -> AGENTS.md, .mcp.json with
-         `jk mcp`, .claude/settings.json with its PreToolUse hook and permissions), a jk built from this
-         tree, the project built once with `jk build` and its graph brought up to date (`jk code status
+  jk-old, jk-new
+         jk as `jk agents` wires Claude Code in the project (CLAUDE.md -> AGENTS.md, .mcp.json with
+         `jk mcp`, .claude/settings.json with its PreToolUse hook and permissions), each arm a jk built
+         from its own commit of this repository (`setup --jk ARM=REV`) on its own private home, the
+         project built once with `jk build` and its graph brought up to date (`jk code status
          --refresh`) before the agent starts, both timed apart (`prep_s`); the daemon is stopped
-         after each run
+         after each run. Two jk arms measure new work against the graph before it, not only against
+         none. (Series t1 had one, `jk`.)
   lsp    tsserver as Claude Code itself offers it: the official `typescript-lsp` plugin
          (claude-plugins-official, its `lspServers` entry verbatim: typescript-language-server, which
          runs the project's own tsserver) and, for the Go half of the shop fixture, `gopls-lsp`,
@@ -31,7 +35,11 @@ shell gets a private npm cache (offline), Go caches and no ~/.jk/bin on PATH.
 Per run: pass/fail and the check's detail, turns, tokens in (input + cache read + cache write) and
 out, wall, and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
 tool; Bash; the file tools), from the stream's arrival times (a call's time runs from the
-assistant's tool_use to its tool_result). Rows: <base>/results/<series>/rows.jsonl.
+assistant's tool_use to its tool_result). Also: the builds and test runs the agent made (jk's build
+tool, `jk build|test`, and the projects' own checks in the shell), the scoped ones (a test
+selection), whether a verdict offered the scoped rerun ("Rerun only the failed tests: …") and
+whether the agent then made it, and every jk call with its answer's head (rename's success is its
+answer not being an error). Rows: <base>/results/<series>/rows.jsonl.
 
 Base: $TSBENCH_BASE (default /var/tmp/orch/tk-ts-agent-bench). `setup` reads the prepared typeorm and
 the npm caches from <base>/src (typeorm/, npm-cache-typeorm/, npm-cache/: e2e/BENCH.md says how they
@@ -62,7 +70,9 @@ MODEL = os.environ.get("TSBENCH_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("TSBENCH_EFFORT", "medium")
 MAX_TURNS = 80
 MAX_SECONDS = 25 * 60
-ARMS = ["plain", "jk", "lsp"]
+ARMS = ["plain", "jk-old", "jk-new", "lsp"]
+JK_ARMS = ("jk-old", "jk-new")
+ORDER = ["plain", "jk", "jk-old", "jk-new", "lsp"]  # the report's; `jk` is series t1's one jk arm
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 # Pinned language servers (setup installs them under <base>/tools).
 TS_LANGSERVER = "typescript-language-server@6.1.0"
@@ -104,12 +114,12 @@ def clean_path() -> str:
     return os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p and "/.jk/" not in p + "/")
 
 
-def private_env() -> dict:
-    """The variables every process the bench starts gets: jk on a private home, the shell's caches
-    private, the owner's jk off PATH."""
+def private_env(arm: str = "") -> dict:
+    """The variables every process the bench starts gets: jk on a private home (each jk arm its
+    own), the shell's caches private, the owner's jk off PATH."""
     env = dict(os.environ)
     env.update({
-        "JK_HOME": str(BASE / "jkhome"), "JK_FORGE_CLI": "0", "JK_SELF_UPDATE": "never", "JK_NONINTERACTIVE": "1",
+        "JK_HOME": str(BASE / (f"jkhome-{arm}" if arm in JK_ARMS else "jkhome")), "JK_FORGE_CLI": "0", "JK_SELF_UPDATE": "never", "JK_NONINTERACTIVE": "1",
         "npm_config_cache": str(BASE / "npm-cache-run"), "npm_config_offline": "true", "npm_config_update_notifier": "false",
         "GOPATH": str(BASE / "gopath"), "GOMODCACHE": str(BASE / "gopath" / "mod"), "GOCACHE": str(BASE / "gocache"),
         "GOTOOLCHAIN": "local", "GOFLAGS": "", "GOPROXY": "off", "PATH": clean_path(),
@@ -122,21 +132,29 @@ def private_env() -> dict:
     return env
 
 
-def jk_wrapper() -> Path:
-    """`jk` for the jk arm: the tree's build, with HOME private too (the hook and the MCP server run
+def jk_bin(arm: str) -> Path:
+    return BASE / "bin" / arm / "jk"
+
+
+def arm_home(arm: str) -> Path:
+    return BASE / f"home-{arm}"
+
+
+def jk_wrapper(arm: str) -> Path:
+    """`jk` for a jk arm: that arm's build, with HOME private too (the hook and the MCP server run
     it by name)."""
-    d = BASE / "armbin"
+    d = BASE / f"armbin-{arm}"
     d.mkdir(parents=True, exist_ok=True)
     w = d / "jk"
-    w.write_text(f"#!/bin/sh\nHOME={BASE / 'home'} exec {BASE / 'bin' / 'jk'} \"$@\"\n")
+    w.write_text(f"#!/bin/sh\nHOME={arm_home(arm)} exec {jk_bin(arm)} \"$@\"\n")
     w.chmod(0o755)
     return d
 
 
-def stop_daemon() -> None:
-    env = private_env()
-    env["HOME"] = str(BASE / "home")
-    sh([str(BASE / "bin" / "jk"), "daemon", "stop", "--now"], cwd=BASE, env=env, timeout=120)
+def stop_daemon(arm: str) -> None:
+    env = private_env(arm)
+    env["HOME"] = str(arm_home(arm))
+    sh([str(jk_bin(arm)), "daemon", "stop", "--now"], cwd=BASE, env=env, timeout=120)
 
 
 # ------------------------------------------------------------------------------------------ setup
@@ -157,7 +175,7 @@ def plugin_dir(name: str) -> Path:
 
 def setup(ns) -> int:
     env = private_env()
-    for d in ("home", "jkhome", "projects", "bin", "tools", "gopath", "gocache", "results", "runs", "truth"):
+    for d in ("projects", "bin", "tools", "gopath", "gocache", "results", "runs", "truth"):
         (BASE / d).mkdir(parents=True, exist_ok=True)
     src = BASE / "src"
     # npm's caches, merged into the one the runs use offline.
@@ -165,10 +183,24 @@ def setup(ns) -> int:
     if not run_cache.exists():
         for c in ("npm-cache", "npm-cache-typeorm"):
             sh(["cp", "-a", f"{src / c}/.", str(run_cache)], check=True)
-    log("jk: build from the tree")
-    sh(["go", "build", "-o", str(BASE / "bin" / "jk"), "./cmd/jk"], cwd=TREE,
-       env={**os.environ, "CGO_ENABLED": "0"}, check=True, timeout=900)
-    jk_wrapper()
+    for spec in ns.jk or []:
+        arm, _, rev = spec.partition("=")
+        if arm not in JK_ARMS or not rev:
+            raise SystemExit(f"--jk takes ARM=REV with ARM one of {JK_ARMS}: {spec}")
+        commit = sh(["git", "rev-parse", "--verify", rev + "^{commit}"], cwd=TREE, check=True).stdout.strip()
+        log(f"jk: {arm} from {commit[:10]}")
+        src_dir = BASE / "jksrc" / commit
+        if not (src_dir / "go.mod").exists():
+            src_dir.mkdir(parents=True, exist_ok=True)
+            archive = subprocess.run(["git", "archive", commit], cwd=TREE, capture_output=True, check=True).stdout
+            subprocess.run(["tar", "-x", "-C", str(src_dir)], input=archive, check=True)
+        jk_bin(arm).parent.mkdir(parents=True, exist_ok=True)
+        sh(["go", "build", "-o", str(jk_bin(arm)), "./cmd/jk"], cwd=src_dir,
+           env={**os.environ, "CGO_ENABLED": "0"}, check=True, timeout=900)
+        (jk_bin(arm).parent / "commit").write_text(commit + "\n")
+        for d in (arm_home(arm), BASE / f"jkhome-{arm}"):
+            d.mkdir(parents=True, exist_ok=True)
+        jk_wrapper(arm)
     log("typeorm: copy and type-check")
     proj = BASE / "projects" / "typeorm"
     if not proj.exists():
@@ -185,6 +217,14 @@ def setup(ns) -> int:
     sh(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=shop / "web", env=env, check=True)
     sh(["node", "node_modules/typescript/bin/tsc", "--noEmit"], cwd=shop / "web", env=env, check=True)
     sh(["go", "test", "-count=1", "./..."], cwd=shop / "server", env=env, check=True)
+    log("relay: copy, install offline, check")
+    relay = BASE / "projects" / "relay"
+    shutil.rmtree(relay, ignore_errors=True)
+    shutil.copytree(HERE.parent / "fixtures" / "relay", relay)
+    for m in RELAY_TS:
+        sh(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=relay / m, env=env, check=True)
+    if problems := relay_checks(relay):
+        raise RuntimeError(f"relay is not green: {problems}")
     log("language servers")
     net = {**env, "npm_config_offline": "false", "GOPROXY": "https://proxy.golang.org", "GOFLAGS": ""}
     if not (BASE / "tools" / "npm" / "bin" / "typescript-language-server").exists():
@@ -200,7 +240,9 @@ def setup(ns) -> int:
     for name in PLUGINS:
         plugin_dir(name)
     v = sh(["claude", "--version"], env=env).stdout.strip()
-    log(f"ready: claude {v}; jk {sh([str(BASE / 'bin' / 'jk'), '--version'], env=env).stdout.strip()}")
+    jks = "; ".join(f"{a} {sh([str(jk_bin(a)), '--version'], env=private_env(a)).stdout.strip()}"
+                    for a in JK_ARMS if jk_bin(a).exists())
+    log(f"ready: claude {v}; {jks}")
     return 0
 
 
@@ -223,11 +265,11 @@ def materialise(task: dict, sandbox: Path) -> None:
     git(sandbox, "commit", "-q", "-m", "baseline")
 
 
-def prepare_jk(sandbox: Path, run_dir: Path) -> dict:
-    """The jk arm's project as a jk user's: built once, then `jk agents` (as from Claude Code's shell)."""
-    env = private_env()
-    env["HOME"] = str(BASE / "home")
-    env["PATH"] = str(jk_wrapper()) + os.pathsep + env["PATH"]
+def prepare_jk(sandbox: Path, run_dir: Path, arm: str) -> dict:
+    """A jk arm's project as a jk user's: built once, then `jk agents` (as from Claude Code's shell)."""
+    env = private_env(arm)
+    env["HOME"] = str(arm_home(arm))
+    env["PATH"] = str(jk_wrapper(arm)) + os.pathsep + env["PATH"]
     t0 = time.monotonic()
     p = sh(["jk", "build"], cwd=sandbox, env=env, timeout=900)
     build = time.monotonic() - t0
@@ -255,7 +297,7 @@ def prepare_jk(sandbox: Path, run_dir: Path) -> dict:
 
 def claude_cmd(arm: str, prompt: str, sandbox: Path) -> list[str]:
     servers = {}
-    if arm == "jk":
+    if arm in JK_ARMS:
         servers = {k: {"type": "stdio", **v} for k, v in json.loads((sandbox / ".mcp.json").read_text())["mcpServers"].items()}
     cmd = ["claude", "-p", prompt, "--setting-sources", "project", "--output-format", "stream-json", "--verbose",
            "--model", MODEL, "--effort", EFFORT, "--max-turns", str(MAX_TURNS),
@@ -269,11 +311,11 @@ def claude_cmd(arm: str, prompt: str, sandbox: Path) -> list[str]:
 
 
 def agent_env(arm: str) -> dict:
-    env = private_env()
+    env = private_env(arm)
     env.update({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1",
                 "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
-    if arm == "jk":
-        env["PATH"] = str(jk_wrapper()) + os.pathsep + env["PATH"]
+    if arm in JK_ARMS:
+        env["PATH"] = str(jk_wrapper(arm)) + os.pathsep + env["PATH"]
     if arm == "lsp":
         env["PATH"] = str(BASE / "tools" / "bin") + os.pathsep + env["PATH"]
         env["ENABLE_LSP_TOOL"] = "1"
@@ -331,11 +373,43 @@ def tool_kind(name: str, inp: dict) -> str:
     return "file"
 
 
+# A build or test run in the shell: the projects' own checks, or jk's.
+CHECK_RE = re.compile(r"\b(?:go\s+(?:test|vet|build)|tsc\b|npm\s+(?:run\s+)?(?:test|typecheck|build)\b|npx\s+tsc|"
+                      r"node\s+(?:\S+\s+)*--test|jk\s+(?:build|test)\b)")
+# A run of some tests only: a selection (jk's -S, go's -run, node's name pattern or test files).
+SCOPED_RE = re.compile(r"jk\s+test\s+.*-S\b|go\s+test\b.*\s-run[=\s]|--test-name-pattern|node\s+(?:\S+\s+)*--test\s+\S*test\S*\.ts")
+OFFER = "Rerun only the failed tests:"
+
+
+def result_text(b: dict) -> str:
+    c = b.get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(x.get("text", "") for x in c if isinstance(x, dict))
+    return ""
+
+
+def is_check(name: str, inp: dict) -> bool:
+    if name == "mcp__jk__build":
+        return True
+    return name == "Bash" and bool(CHECK_RE.search(str(inp.get("command", ""))))
+
+
+def is_scoped(name: str, inp: dict) -> bool:
+    if name == "mcp__jk__build":
+        return bool(inp.get("tests"))
+    return name == "Bash" and bool(SCOPED_RE.search(str(inp.get("command", ""))))
+
+
 def measure(events: list[tuple[float, dict]]) -> dict:
     started: dict[str, tuple[float, str, dict]] = {}
     kind_s: dict[str, float] = collections.defaultdict(float)
     calls: dict[str, int] = collections.Counter()
     sequence: list[str] = []
+    checks = scoped = offers = 0
+    offered_then_scoped = False
+    jk_calls: list[dict] = []
     for t, ev in events:
         msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
         content = msg.get("content") if isinstance(msg.get("content"), list) else []
@@ -351,9 +425,20 @@ def measure(events: list[tuple[float, dict]]) -> dict:
                     label = "Bash:" + (str(inp.get("command", "")).strip().split() or ["?"])[0][:20]
                 calls[label] += 1
                 sequence.append(label)
+                if is_check(name, inp):
+                    checks += 1
+                if is_scoped(name, inp):
+                    scoped += 1
+                    offered_then_scoped = offered_then_scoped or offers > 0
             elif b.get("type") == "tool_result" and b.get("tool_use_id") in started:
                 t0, name, inp = started.pop(b["tool_use_id"])
                 kind_s[tool_kind(name, inp)] += t - t0
+                text = result_text(b)
+                if OFFER in text:
+                    offers += 1
+                if tool_kind(name, inp) == "jk":
+                    jk_calls.append({"tool": name.removeprefix("mcp__jk__"), "input": json.dumps(inp)[:400],
+                                     "error": bool(b.get("is_error")), "s": round(t - t0, 1), "result": text[:2500]})
     result = next((ev for _, ev in reversed(events) if ev.get("type") == "result"), {})
     usage = result.get("usage") or {}
     tin = (usage.get("input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
@@ -363,6 +448,7 @@ def measure(events: list[tuple[float, dict]]) -> dict:
         "cost_usd": result.get("total_cost_usd"), "result_text": (result.get("result") or "")[:300],
         "subtype": result.get("subtype"), "is_error": result.get("is_error"),
         "tool_s": {k: round(v, 1) for k, v in sorted(kind_s.items())}, "calls": dict(calls), "sequence": sequence[:80],
+        "checks": checks, "scoped": scoped, "offers": offers, "offer_taken": offered_then_scoped, "jk_calls": jk_calls,
         "init_tools": [n for n in init.get("tools") or [] if n.startswith("mcp__") or n == "LSP"],
         "mcp_servers": init.get("mcp_servers"), "model": init.get("model"), "cli": init.get("claude_code_version"),
     }
@@ -648,15 +734,53 @@ def check_fix(task, sb: Path, run_dir: Path) -> dict:
     return {"pass": not problems, "detail": "; ".join(problems) or f"green; changed {changed}"}
 
 
+RELAY_GO = ("services/gateway", "services/delivery")
+RELAY_TS = ("packages/routing", "packages/format", "apps/console")
+
+
+def relay_checks(c: Path) -> list[str]:
+    """The relay's own checks, member by member: Go vet and tests, the TypeScript type-checks and tests."""
+    env = node_env()
+    problems = []
+    cmds = [(["go", "vet", "./..."], m) for m in RELAY_GO] + [(["go", "test", "-count=1", "./..."], m) for m in RELAY_GO]
+    cmds += [(["node", "node_modules/typescript/bin/tsc", "--noEmit", "--pretty", "false"], m) for m in RELAY_TS]
+    cmds += [(["node", "--test"], m) for m in RELAY_TS]
+    for cmd, cwd in cmds:
+        p = sh(cmd, cwd=c / cwd, env=env, timeout=300)
+        if p.returncode != 0:
+            out = [line for line in (p.stdout + p.stderr).splitlines()
+                   if line.strip() and not line.startswith(("ok ", "\u2714", "\u2139"))]
+            problems.append(f"{' '.join(cmd[:2])} in {cwd}: {' | '.join(out[-4:])[:300]}")
+    return problems
+
+
+def check_multi_fix(task, sb: Path, run_dir: Path) -> dict:
+    c = copy_for_check(sb, run_dir)
+    problems = relay_checks(c)
+    changed = sh(["git", "diff", "--name-only", "HEAD"], cwd=c).stdout.split()
+    tests = [f for f in changed if f.endswith("_test.go") or "/test/" in f]
+    if tests:
+        problems.append(f"tests changed: {tests}")
+    hidden = HERE / "tasks" / task["name"] / "hidden"
+    delivery = c / "services" / "delivery"
+    for pkg in ("retry", "sign"):
+        shutil.copy(hidden / f"{pkg}_hidden_test.go", delivery / "internal" / pkg)
+    p = sh(["go", "test", "-count=1", "-run", "Hidden", "./internal/..."], cwd=delivery, env=node_env())
+    if p.returncode != 0:
+        problems.append("hidden Go tests: " + " | ".join(p.stdout.strip().splitlines()[-4:])[:200])
+    return {"pass": not problems, "detail": "; ".join(problems) or f"green; changed {changed}"}
+
+
 CHECKS = {"files-answer": check_files_answer, "rename": check_rename, "signature": check_signature,
-          "move": check_move, "route-v2": check_route, "env-rename": check_env, "fix-red": check_fix}
+          "move": check_move, "route-v2": check_route, "env-rename": check_env, "fix-red": check_fix,
+          "multi-fix": check_multi_fix}
 
 
 def grade(task: dict, sb: Path, run_dir: Path) -> dict:
     fn = CHECKS[task["check"]]
     t0 = time.monotonic()
     try:
-        out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix) else fn(task, sb)
+        out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix, check_multi_fix) else fn(task, sb)
     except Exception as e:  # noqa: BLE001 - the check's failure is the row's finding
         out = {"pass": False, "detail": f"check error: {e}"[:400]}
     out["check_s"] = round(time.monotonic() - t0, 1)
@@ -675,8 +799,9 @@ def run_one(task: dict, arm: str, n: int, series: str) -> dict:
            "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0]}
     try:
         materialise(task, sb)
-        if arm == "jk":
-            row.update(prepare_jk(sb, run_dir))
+        if arm in JK_ARMS:
+            row.update(prepare_jk(sb, run_dir, arm))
+            row["jk_commit"] = (jk_bin(arm).parent / "commit").read_text().strip()
         prompt = (task["prompt"].strip() + "\n" + TAIL).replace("{sandbox}", str(sb))
         t0 = time.monotonic()
         events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb), sb, agent_env(arm), run_dir / "transcript.jsonl")
@@ -686,20 +811,23 @@ def run_one(task: dict, arm: str, n: int, series: str) -> dict:
         if not events:
             row["finding"] = f"no events: {stderr[-300:]}"
     finally:
-        if arm == "jk":
-            stop_daemon()
+        if arm in JK_ARMS:
+            stop_daemon(arm)
     (run_dir / "diff.patch").write_text(sh(["git", "diff", "HEAD"], cwd=sb).stdout)
     row.update(grade(task, sb, run_dir))
     row["outcome"] = "pass" if row["pass"] else "fail"
-    shutil.rmtree(sb / "node_modules", ignore_errors=True)
-    shutil.rmtree(sb / "web" / "node_modules", ignore_errors=True)
+    for rel in MODULE_DIRS:
+        shutil.rmtree(sb / rel, ignore_errors=True)
     (run_dir / "row.json").write_text(json.dumps(row, indent=1))
     return row
 
 
+MODULE_DIRS = ("node_modules", "web/node_modules", *(f"{m}/node_modules" for m in RELAY_TS))
+
+
 def restore_modules(task: dict, sb: Path) -> None:
     """The project's node_modules back into a kept sandbox (a run drops them once graded)."""
-    for rel in ("node_modules", "web/node_modules"):
+    for rel in MODULE_DIRS:
         src = BASE / "projects" / task["project"] / rel
         if src.is_dir() and not (sb / rel).exists():
             sh(["cp", "-a", "--reflink=auto", str(src), str(sb / rel)], check=True, timeout=600)
@@ -719,8 +847,8 @@ def regrade(ns) -> int:
             r.update(grade(all_tasks[r["task"]], sb, run_dir))
             r["outcome"] = "pass" if r["pass"] else "fail"
             r["regraded"] = True
-            shutil.rmtree(sb / "node_modules", ignore_errors=True)
-            shutil.rmtree(sb / "web" / "node_modules", ignore_errors=True)
+            for rel in MODULE_DIRS:
+                shutil.rmtree(sb / rel, ignore_errors=True)
             log(f"{r['task']} {r['arm']} #{r['run']}: {before} -> {r['outcome']} ({r['detail'][:200]})")
     f.write_text("".join(json.dumps(r) + "\n" for r in rows))
     return 0
@@ -765,14 +893,25 @@ def kfmt(v) -> str:
     return "–" if v is None else (f"{v / 1000:.0f}k" if v >= 1000 else f"{v:.0f}")
 
 
+def anchor_files(task: str) -> list[str]:
+    """The files an anchor task's reference solution changes: what a complete answer about the
+    anchor names (none for the other tasks)."""
+    if task not in ("poly1-env", "poly1-route"):
+        return []
+    sol = HERE / "tasks" / task / "solution"
+    return sorted(str(f.relative_to(sol)) for f in sol.rglob("*") if f.is_file())
+
+
 def report(ns) -> int:
     rows = [json.loads(line) for line in (BASE / "results" / ns.series / "rows.jsonl").read_text().splitlines() if line.strip()]
+    rows = [r for r in rows if not ns.arm or r["arm"] in ns.arm]
     groups = collections.defaultdict(list)
     for r in rows:
         groups[(r["task"], r["arm"])].append(r)
     lines = ["| task | arm | pass | turns | tokens in | tokens out | wall s | tool s: jk / LSP / Bash | jk or LSP calls | USD |",
              "|---|---|---|---|---|---|---|---|---|---|"]
-    for (task, arm), g in sorted(groups.items(), key=lambda kv: (kv[0][0], ARMS.index(kv[0][1]))):
+    order = lambda kv: (kv[0][0], ORDER.index(kv[0][1]) if kv[0][1] in ORDER else len(ORDER))  # noqa: E731
+    for (task, arm), g in sorted(groups.items(), key=order):
         ok = sum(1 for r in g if r.get("pass"))
         f1 = [r["f1"] for r in g if r.get("f1") is not None]
         tool = lambda k: spread([(r.get("tool_s") or {}).get(k, 0.0) for r in g], "{:.1f}")  # noqa: E731
@@ -787,6 +926,33 @@ def report(ns) -> int:
                      f" | {sum(r.get('cost_usd') or 0 for r in g):.2f} |")
     lines.append("")
     lines.append(f"runs: {len(rows)}; list-price USD over them: {sum(r.get('cost_usd') or 0 for r in rows):.2f}")
+    lines += ["", "| arm | runs | passed | tokens in | wall s | USD |", "|---|---|---|---|---|---|"]
+    by_arm = collections.defaultdict(list)
+    for r in rows:
+        by_arm[r["arm"]].append(r)
+    for arm in sorted(by_arm, key=lambda a: ORDER.index(a) if a in ORDER else len(ORDER)):
+        g = by_arm[arm]
+        lines.append(f"| {arm} | {len(g)} | {sum(1 for r in g if r.get('pass'))} | {sum(r.get('tokens_in') or 0 for r in g) / 1e6:.2f}M"
+                     f" | {sum(r.get('wall_s') or 0 for r in g):.0f} | {sum(r.get('cost_usd') or 0 for r in g):.2f} |")
+    if any("checks" in r for r in rows):
+        lines += ["", "| task | arm | builds and test runs | scoped runs | rerun offered / taken (runs) "
+                  "| jk rename ok / calls | anchor queries | anchor files named |", "|---|---|---|---|---|---|---|---|"]
+        for (task, arm), g in sorted(groups.items(), key=order):
+            renames = [c for r in g for c in r.get("jk_calls") or [] if c["tool"] == "rename" or
+                       (c["tool"] == "Bash" and " rename " in c["input"])]
+            want = anchor_files(task)
+            anchors, named = [], []
+            for r in g:
+                qs = [c for c in r.get("jk_calls") or [] if re.search(r"(?:env|route):", c["input"])
+                      and (c["tool"] in ("usages", "rename") or " usages " in c["input"] or " rename " in c["input"])]
+                anchors.append(len(qs))
+                if qs and want:
+                    text = "\n".join(c["result"] for c in qs)
+                    named.append(sum(1 for f in want if f in text))
+            lines.append(f"| {task} | {arm} | {spread([r.get('checks') for r in g])} | {spread([r.get('scoped') for r in g])}"
+                         f" | {sum(1 for r in g if r.get('offers'))} / {sum(1 for r in g if r.get('offer_taken'))}"
+                         f" | {sum(1 for c in renames if not c['error'])} / {len(renames)}"
+                         f" | {spread(anchors)} | " + (f"{spread(named)} of {len(want)}" if named else "–") + " |")
     if ns.findings:
         lines.append("")
         for r in sorted(rows, key=lambda r: (r["task"], r["arm"], r["run"])):
@@ -864,7 +1030,8 @@ def selfcheck(ns) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("setup")
+    p = sub.add_parser("setup")
+    p.add_argument("--jk", action="append", metavar="ARM=REV", help="build a jk arm from a commit of this repository")
     p = sub.add_parser("selfcheck")
     p.add_argument("--task", action="append")
     p = sub.add_parser("run")
@@ -879,6 +1046,7 @@ def main() -> int:
     p.add_argument("--arm", action="append", choices=ARMS)
     p.add_argument("--run", action="append", type=int)
     p = sub.add_parser("report")
+    p.add_argument("--arm", action="append")
     p.add_argument("--series", required=True)
     p.add_argument("--findings", action="store_true")
     ns = ap.parse_args()
