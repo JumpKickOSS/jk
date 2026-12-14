@@ -17,9 +17,9 @@ import (
 // capped, with the continuation past the cap. Ported from the Java engine's JkResultsAgent, keeping
 // its wording where it named no language (agents and the agent bench are tuned to it):
 //
-//	OK build tiny · ran go:build · 1.2s
-//	OK test shop · type-check, vet, 15 tests · ran go:test (3 of 15 tests); up to date: 2 steps, 12 tests · 2.1s
-//	OK test shop · type-check, vet, 15 tests · up to date: 3 steps, 15 tests · 0.4s
+//	OK build tiny · go:build ran now · 1.2s
+//	OK test shop · type-check, vet and 15 tests pass · 3 ran now; 12 passed before on identical inputs · 2.1s
+//	OK test shop · type-check, vet and 15 tests pass · all passed before on identical inputs · 0.4s
 //	FAIL build tiny · 1 error · 0.8s
 //	E calc/calc.go:3:33 undefined: undefinedThing
 //	  3|	func Add(a, b int) int { return a + undefinedThing }
@@ -47,7 +47,11 @@ const (
 	agentMaxQuote    = 400 // a source line longer than this is not quoted
 	agentMaxSource   = 2 << 20
 	agentMaxOne      = 240 // one problem line's message, in characters
-	agentUpToDate    = "up to date"
+	// agentProven says a result holds for the tree as it is because it passed on exactly these
+	// inputs: never "up to date", "cached" or "not re-run", which an agent reads as not checked
+	// and runs again (bench series t6).
+	agentProven    = "passed before on identical inputs"
+	agentAllProven = "all " + agentProven
 )
 
 // agentNext is what the line past the cap points at.
@@ -203,10 +207,8 @@ func (v *agentView) headline() string {
 		sb.WriteString(" " + name)
 	}
 	c := v.counts()
-	if v.ok() && len(r.Checks) > 0 {
-		// The checks that ran (from the cache too): an agent that sees one does not ask for it.
-		c = strings.Join(append(slices.Clone(r.Checks), c), ", ")
-		c = strings.TrimSuffix(c, ", ")
+	if v.ok() {
+		c = v.holds()
 	}
 	if c != "" {
 		sb.WriteString(" · " + c)
@@ -214,7 +216,7 @@ func (v *agentView) headline() string {
 	if w := v.work(); w != "" {
 		sb.WriteString(" · " + w)
 	} else if r.Noop != "" {
-		sb.WriteString(" · " + agentUpToDate)
+		sb.WriteString(" · " + agentAllProven)
 	}
 	if r.DurationMs > 0 {
 		sb.WriteString(" · " + fmtDuration(max(0, r.DurationMs-r.SuspendedMs)))
@@ -276,13 +278,55 @@ func (v *agentView) counts() string {
 	return ""
 }
 
+// holds is what a passing run says holds for the tree as it is: the checks that ran (from the
+// cache too: an agent that sees one does not ask for it) and the tests that pass, "type-check,
+// vet and 15 tests pass", "4 tests pass, 1 skipped", "vet passes"; "" with neither.
+func (v *agentView) holds() string {
+	items := slices.Clone(v.r.Checks)
+	passed, skipped := 0, 0
+	if t := v.r.Tests; t != nil && t.Total > 0 {
+		skipped = t.Skipped
+		passed = max(0, t.Total-skipped)
+		if passed > 0 {
+			items = append(items, plural(passed, "test"))
+		}
+	}
+	var sb strings.Builder
+	for i, it := range items {
+		switch {
+		case i == 0:
+		case i == len(items)-1:
+			sb.WriteString(" and ")
+		default:
+			sb.WriteString(", ")
+		}
+		sb.WriteString(it)
+	}
+	switch {
+	case len(items) == 1 && (len(v.r.Checks) == 1 || passed == 1):
+		sb.WriteString(" passes")
+	case len(items) > 0:
+		sb.WriteString(" pass")
+	}
+	if skipped > 0 {
+		if sb.Len() > 0 {
+			sb.WriteString(", ")
+		}
+		sb.WriteString(strconv.Itoa(skipped) + " skipped")
+	}
+	return sb.String()
+}
+
 // agentMaxRan caps the steps the headline names as run.
 const agentMaxRan = 3
 
-// work says what a passing run ran and what was up to date (its outcome kept from an earlier run
-// under the same inputs), so an agent knows the verdict covers the tree as it is and need not ask
-// again: "ran go:test (41 of 2894 tests); up to date: 4 steps, 2853 tests", "up to date: 5 steps,
-// 2894 tests". "" on a run that did not pass or recorded no steps.
+// work says, after what holds, how it was verified: what ran now and what passed before on
+// identical inputs (its outcome kept from an earlier run of exactly these inputs, by jk or by the
+// test tool's own cache), so an agent reads the whole verdict as covering the tree as it is and
+// does not run it again: "41 ran now; 2853 passed before on identical inputs" (tests), "go:test
+// ran now; 3 steps passed before on identical inputs", "all passed before on identical inputs".
+// "" on a run that did not pass or recorded no steps. The step and test counts it folds are in
+// the record's steps and test totals (-O jsonl, jk-results.md).
 func (v *agentView) work() string {
 	if !v.ok() {
 		return ""
@@ -305,28 +349,25 @@ func (v *agentView) work() string {
 	if t := v.r.Tests; t != nil {
 		total, replayed = t.Total, min(t.Replayed, t.Total)
 	}
+	switch {
+	case len(ran) == 0 && (fresh > 0 || replayed > 0):
+		return agentAllProven
+	case replayed > 0 && total > replayed:
+		return fmt.Sprintf("%d ran now; %d %s", total-replayed, replayed, agentProven)
+	case len(ran) == 0:
+		return ""
+	}
 	var sb strings.Builder
-	if len(ran) > 0 {
-		sb.WriteString("ran " + strings.Join(ran[:min(len(ran), agentMaxRan)], ", "))
-		if n := len(ran) - agentMaxRan; n > 0 {
-			fmt.Fprintf(&sb, " +%d more", n)
-		}
-		if replayed > 0 && total > replayed {
-			fmt.Fprintf(&sb, " (%d of %d tests)", total-replayed, total)
-		}
+	sb.WriteString(strings.Join(ran[:min(len(ran), agentMaxRan)], ", "))
+	if n := len(ran) - agentMaxRan; n > 0 {
+		fmt.Fprintf(&sb, " +%d more", n)
 	}
-	var kept []string
-	if fresh > 0 {
-		kept = append(kept, plural(fresh, "step"))
-	}
-	if replayed > 0 {
-		kept = append(kept, plural(replayed, "test"))
-	}
-	if len(kept) > 0 {
-		if sb.Len() > 0 {
-			sb.WriteString("; ")
-		}
-		sb.WriteString(agentUpToDate + ": " + strings.Join(kept, ", "))
+	sb.WriteString(" ran now")
+	switch {
+	case replayed > 0:
+		sb.WriteString("; " + plural(replayed, "test") + " " + agentProven)
+	case fresh > 0:
+		sb.WriteString("; " + plural(fresh, "step") + " " + agentProven)
 	}
 	return sb.String()
 }

@@ -95,6 +95,16 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   as run (`fromCache` on a test container), and so does a case jk replayed under a suite whose
   test files report alone (Vitest, Jest), where the whole suite counted as run. A build's verdict
   counts its tests too.
+- **A passing verdict says what holds, then how it was verified** (MCP `build`, `jk results -A`):
+  `OK test shop · type-check and 2882 tests pass, 12 skipped · 41 ran now; 2853 passed before on
+  identical inputs`, and when nothing ran `all passed before on identical inputs`, where it said
+  only `up to date` (read by agents as not checked: they ran the tests again by hand). The
+  results file says `(12 total; 12 passed before on identical inputs)` and the settle line `Tests
+  passed before on identical inputs`, `Built before on identical inputs`, never `up to date`,
+  `served from cache` or `not re-run`. A test the test tool answered from its own cache (go
+  test's `(cached)`) counts as passed before, not as run (`fromCache` on a test container), and
+  so does a case jk replayed under a suite whose test files report alone (Vitest, Jest), where the
+  whole suite counted as run. A build's verdict counts its tests too.
 - TypeScript's exact tier reads a file where an editor does: the member's project, the projects it
   references (a solution's `tsconfig.app.json`), the nearest project that includes the file, else
   an inferred program of the member's loose files (an `eslint.config.js`, a `components.d.ts`)

@@ -181,7 +181,7 @@ func (v *view) headline(sb *strings.Builder, outcome string) int {
 		fmt.Fprintf(sb, " · jid %d", r.Job)
 	}
 	if r.Noop != "" {
-		sb.WriteString(" · " + r.Noop)
+		sb.WriteString(" · " + agentAllProven) // never "up to date": an agent reads it as not checked
 	}
 	sb.WriteByte('\n')
 	var meta []string
@@ -1456,7 +1456,7 @@ func (v *view) testsCount(sb *strings.Builder) bool {
 		}
 		fmt.Fprintf(sb, " (%d total", roll.total)
 		if roll.unrun > 0 {
-			fmt.Fprintf(sb, ", %d passed earlier under the same inputs, not re-run", roll.unrun)
+			fmt.Fprintf(sb, "; %d %s", roll.unrun, agentProven)
 		}
 		sb.WriteByte(')')
 		if roll.reruns > 0 {
@@ -1484,7 +1484,7 @@ func (v *view) testsCount(sb *strings.Builder) bool {
 		}
 		fmt.Fprintf(sb, " (%d total", t.Total)
 		if t.Replayed > 0 {
-			fmt.Fprintf(sb, ", %d passed earlier under the same inputs, not re-run", t.Replayed)
+			fmt.Fprintf(sb, "; %d %s", t.Replayed, agentProven)
 		}
 		sb.WriteByte(')')
 		if v.succeeded && failed > 0 {

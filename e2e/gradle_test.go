@@ -225,7 +225,7 @@ func TestGradleBuild(t *testing.T) {
 		}
 	}
 	md := read(t, results)
-	for _, want := range []string{"3 passed (3 total, 3 passed earlier under the same inputs, not re-run)", "| core | 0 | 0 | 2 | 2 |", "| app | 0 | 0 | 1 | 1 |"} {
+	for _, want := range []string{"3 passed (3 total; 3 passed before on identical inputs)", "| core | 0 | 0 | 2 | 2 |", "| app | 0 | 0 | 1 | 1 |"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("jk-results.md lacks %s:\n%s", want, md)
 		}
@@ -306,7 +306,7 @@ func TestGradleBuild(t *testing.T) {
 		"core com.acme.core.GreeterTest greetsByName passed replayed", "core com.acme.core.GreeterTest greetsTheWorld passed replayed"}) {
 		t.Errorf("after a comment edit the run reports %v", got)
 	}
-	if md := read(t, results); !strings.Contains(md, "**OK** · test") || !strings.Contains(md, "3 passed (3 total, 3 passed earlier under the same inputs, not re-run)") {
+	if md := read(t, results); !strings.Contains(md, "**OK** · test") || !strings.Contains(md, "3 passed (3 total; 3 passed before on identical inputs)") {
 		t.Errorf("jk-results.md after a comment edit:\n%s", md)
 	}
 	c := e.mcp(dir)

@@ -2,31 +2,31 @@
 exit 0
 -- stdout
 
-\e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Build up to date \e[3;38;2;84;110;122mtook <T>\e[0m
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Built before on identical inputs \e[3;38;2;84;110;122mtook <T>\e[0m
 
 == plain: jk build --no-ansi
 exit 0
 -- stdout
 
-jk: + Build > Build successful. Build up to date - took <T>
+jk: + Build > Build successful. Built before on identical inputs - took <T>
 
 == ansi: jk test
 exit 0
 -- stdout
 
-\e[38;2;255;255;255;48;2;0;125;73m ✓ Test  \e[0m Tests passed, served from cache; 1 test skipped \e[3;38;2;84;110;122mtook <T>\e[0m
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Test  \e[0m Tests passed before on identical inputs; 1 test skipped \e[3;38;2;84;110;122mtook <T>\e[0m
 
 == plain: jk test --no-ansi
 exit 0
 -- stdout
 
-jk: + Test > Tests passed, served from cache; 1 test skipped - took <T>
+jk: + Test > Tests passed before on identical inputs; 1 test skipped - took <T>
 
 == plain -q: jk test --no-ansi -q
 exit 0
 -- stdout
 
-jk: + Test > Tests passed, served from cache; 1 test skipped - took <T>
+jk: + Test > Tests passed before on identical inputs; 1 test skipped - took <T>
 
 == ansi: jk tasks
 exit 0

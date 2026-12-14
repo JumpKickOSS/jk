@@ -45,46 +45,47 @@ func TestAgentVerdict(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{name: "ok", rec: base, want: []string{"OK build " + filepath.Base(ws) + " · ran go:build · 1.2s\n"}, not: []string{"E "}},
+		{name: "ok", rec: base, want: []string{"OK build " + filepath.Base(ws) + " · go:build ran now · 1.2s\n"}, not: []string{"E "}},
 		// The checks that ran are named, before the tests: an agent need not run them again.
 		{name: "ok names the checks", rec: func() *Record {
 			r := base()
 			r.Verb, r.Checks, r.Tests = "test", []string{"type-check", "vet"}, &TestTotals{Total: 15, Passed: 15}
 			return r
-		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check, vet, 15 tests · ran go:build · 1.2s\n"}},
+		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check, vet and 15 tests pass · go:build ran now · 1.2s\n"}},
 		{name: "ok names the checks of a build", rec: func() *Record { r := base(); r.Checks = []string{"vet"}; return r },
-			want: []string{"OK build " + filepath.Base(ws) + " · vet · ran go:build · 1.2s\n"}},
-		// What ran and what was up to date (kept from an earlier run under the same inputs, by jk or
-		// by the test tool's own cache): an agent knows the verdict covers its edit.
-		{name: "ok names what ran and what was up to date", rec: func() *Record {
+			want: []string{"OK build " + filepath.Base(ws) + " · vet passes · go:build ran now · 1.2s\n"}},
+		// What holds for the tree as it is, then how: what ran now and what passed before on
+		// identical inputs (kept by jk or by the test tool's own cache). Never a word an agent reads
+		// as skipped or stale ("up to date", "cached", "not re-run"): it would run the tests again.
+		{name: "ok says what holds, what ran now and what passed before", rec: func() *Record {
 			r := base()
 			r.Members[0].Steps = []StepRecord{{Step: "go:test", Status: "succeeded", Tests: true}}
 			r.Members = append(r.Members, MemberRecord{Member: "web", Status: "succeeded", Steps: []StepRecord{
 				{Step: "node:build", Status: "cached"}, {Step: "node:check", Status: "cached"}, {Step: "node:test", Status: "cached", Tests: true}}})
 			r.Checks, r.Tests = []string{"type-check"}, &TestTotals{Total: 2894, Passed: 2882, Skipped: 12, Replayed: 2853}
 			return r
-		}, want: []string{"OK build " + filepath.Base(ws) + " · type-check, 2894 tests, 12 skipped · ran go:test (41 of 2894 tests); up to date: 3 steps, 2853 tests · 1.2s\n"}},
+		}, want: []string{"OK build " + filepath.Base(ws) + " · type-check and 2882 tests pass, 12 skipped · 41 ran now; 2853 passed before on identical inputs · 1.2s\n"}},
 		{name: "ok caps the steps it names", rec: func() *Record {
 			r := base()
 			r.Members[0].Steps = []StepRecord{{Step: "a", Status: "succeeded"}, {Step: "b", Status: "succeeded"}, {Step: "c", Status: "succeeded"},
 				{Step: "d", Status: "succeeded"}, {Step: "e", Status: "succeeded"}, {Step: "f", Status: "skipped"}}
 			return r
-		}, want: []string{" · ran a, b, c +2 more · 1.2s\n"}},
+		}, want: []string{" · a, b, c +2 more ran now · 1.2s\n"}},
 		// A failed run shows its problems, not the checks.
 		{name: "failed names no checks", rec: func() *Record { r := failed(base()); r.Checks = []string{"vet"}; return r },
 			not: []string{"vet"}},
-		// Everything up to date: the verdict still names the checks, the tests and the steps it
-		// covers, so an agent does not run the build again to see them run.
-		{name: "up to date", rec: func() *Record {
+		// Everything passed before on identical inputs: the verdict still names the checks and the
+		// tests that hold, so an agent does not run the build again to see them run.
+		{name: "all passed before", rec: func() *Record {
 			r := base()
 			r.Verb, r.Noop, r.Checks = "test", "up to date", []string{"type-check"}
 			r.Members[0].Steps[0].Status = "cached"
 			r.Members[0].Steps = append(r.Members[0].Steps, StepRecord{Step: "go:test", Status: "cached", Tests: true})
 			r.Tests = &TestTotals{Total: 15, Passed: 15, Replayed: 15}
 			return r
-		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check, 15 tests · up to date: 2 steps, 15 tests · 1.2s\n"}},
-		{name: "up to date without steps", rec: func() *Record { r := base(); r.Members = nil; r.Noop = "up to date"; return r },
-			want: []string{"OK build " + filepath.Base(ws) + " · up to date · 1.2s"}},
+		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check and 15 tests pass · all passed before on identical inputs · 1.2s\n"}},
+		{name: "all passed before without steps", rec: func() *Record { r := base(); r.Members = nil; r.Noop = "up to date"; return r },
+			want: []string{"OK build " + filepath.Base(ws) + " · all passed before on identical inputs · 1.2s"}},
 		{name: "suspended", rec: func() *Record { r := base(); r.DurationMs, r.SuspendedMs = 61200, 60000; return r },
 			want: []string{" · 1.2s · suspended 1m 00s"}},
 		{name: "cancelled", rec: func() *Record { r := base(); r.Status = protocol.JobCancelled; return r }, want: []string{"CANCELLED build"}},
@@ -222,6 +223,65 @@ func TestAgentVerdict(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAgentVerdictReadsVerified: a passing verdict leads with what holds for the tree as it is
+// and says how in words no agent reads as skipped or stale, in one line no longer than the line
+// that sent 2 of 3 agents in bench series t6 to rerun tsc and node --test by hand.
+func TestAgentVerdictReadsVerified(t *testing.T) {
+	t.Parallel()
+	ws := filepath.Join(t.TempDir(), "sandbox")
+	rec := func(steps []StepRecord, tests *TestTotals) *Record {
+		return &Record{Workspace: ws, Verb: "test", State: StateFinished, Status: protocol.JobSucceeded, DurationMs: 1200,
+			Checks: []string{"type-check"}, Tests: tests,
+			Members: []MemberRecord{{Member: ".", Name: "sandbox", Status: "succeeded", Steps: steps}}}
+	}
+	node := func(test string) []StepRecord {
+		return []StepRecord{{Step: "node:install", Status: "cached"}, {Step: "node:build", Status: "cached"},
+			{Step: "node:check", Status: "cached"}, {Step: "node:test", Status: test, Tests: true}}
+	}
+	const old = "OK test sandbox · type-check, 15 tests · ran go:test (7 of 15 tests); up to date: 3 steps, 8 tests · 1.2s"
+	tests := []struct {
+		name string
+		rec  *Record
+		want string
+	}{
+		{"the bench's run", rec(node("succeeded"), &TestTotals{Total: 15, Passed: 15, Replayed: 8}),
+			"OK test sandbox · type-check and 15 tests pass · 7 ran now; 8 passed before on identical inputs · 1.2s"},
+		{"every test ran", rec(node("succeeded"), &TestTotals{Total: 15, Passed: 15}),
+			"OK test sandbox · type-check and 15 tests pass · node:test ran now; 3 steps passed before on identical inputs · 1.2s"},
+		{"every test passed before, a step ran", rec([]StepRecord{{Step: "node:check", Status: "succeeded"}, {Step: "node:test", Status: "cached", Tests: true}},
+			&TestTotals{Total: 15, Passed: 15, Replayed: 15}),
+			"OK test sandbox · type-check and 15 tests pass · node:check ran now; 15 tests passed before on identical inputs · 1.2s"},
+		{"nothing ran", rec(node("cached"), &TestTotals{Total: 15, Passed: 15, Replayed: 15}),
+			"OK test sandbox · type-check and 15 tests pass · all passed before on identical inputs · 1.2s"},
+		{"one test", func() *Record {
+			r := rec(node("succeeded"), &TestTotals{Total: 1, Passed: 1})
+			r.Checks = nil
+			return r
+		}(), "OK test sandbox · 1 test passes · node:test ran now; 3 steps passed before on identical inputs · 1.2s"},
+		{"only skipped", func() *Record {
+			r := rec(node("succeeded"), &TestTotals{Total: 2, Skipped: 2})
+			r.Checks = nil
+			return r
+		}(), "OK test sandbox · 2 skipped · node:test ran now; 3 steps passed before on identical inputs · 1.2s"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.TrimSuffix(AgentVerdict(tc.rec, nil), "\n")
+			if got != tc.want {
+				t.Errorf("verdict\n got %q\nwant %q", got, tc.want)
+			}
+			for _, w := range []string{"up to date", "cached", "re-run", "not run", "stale"} {
+				if strings.Contains(got, w) {
+					t.Errorf("verdict says %q: %q", w, got)
+				}
+			}
+		})
+	}
+	if got := strings.TrimSuffix(AgentVerdict(tests[0].rec, nil), "\n"); len(got) > len(old) {
+		t.Errorf("the bench's verdict is %d bytes, longer than the %d of the line it replaces: %q", len(got), len(old), got)
 	}
 }
 

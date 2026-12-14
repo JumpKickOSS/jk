@@ -26,7 +26,7 @@ Run, read the verdict, edit, rerun. The verdict is the whole answer; scrape noth
 
 A package is named as the project's language names it (topic dependencies).
 
-`· up to date` means nothing was left to run. A `W` that an input moved while it ran: rerun.
+`passed before on identical inputs` is verified for the files as they are: do not rerun. A `W` that an input moved while it ran: rerun.
 
 A dependency edit relocks in the same call. Registered as `jk mcp`, tools take no `dir`; over HTTP, pass `dir` (the root) on the first call. A wait that runs out answers `TIMEOUT build jid=N` and `build(jid=N)`, which waits on the same job.
 

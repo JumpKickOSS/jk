@@ -102,7 +102,7 @@ func Section(caps Caps, packs []Pack) string {
 	} else {
 		b.WriteString("- Done when `build()` is OK.\n")
 	}
-	b.WriteString("  `· up to date`: nothing was left to run. A `W` saying an input moved: rerun.\n")
+	b.WriteString("  `passed before on identical inputs`: verified. A `W` saying an input moved: rerun.\n")
 	if caps.Rename {
 		b.WriteString("- Rename: `rename` first, no `usages` before it.\n")
 	}

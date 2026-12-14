@@ -247,7 +247,7 @@ func TestPlainCadenceStagesAndHeartbeat(t *testing.T) {
 		"jk: * Build > core :: 50% - built",
 		"jk: * Build > cli :: 100% - built",
 		"jk: * Build > shop :: 100% - done",
-		"jk: + Build > Build successful. Built 1 member, 1 up to date - took 31.5s",
+		"jk: + Build > Build successful. Built 1 member, 1 unchanged - took 31.5s",
 		"",
 		"",
 	}, "\n")

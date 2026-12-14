@@ -6,7 +6,7 @@ tokens ≈ <n>
 
 - `calc` `test`: division by zero: got 0, want panic
 
-Tests: **1 failed** · 6 passed, 1 skipped (8 total, 3 passed earlier under the same inputs, not re-run) · 1 passed on a rerun · _took 1.5s_
+Tests: **1 failed** · 6 passed, 1 skipped (8 total; 3 passed before on identical inputs) · 1 passed on a rerun · _took 1.5s_
 
 Next: Rerun only the failed tests: `jk test -S example.com/calc`; once they pass, run the same call again.
 

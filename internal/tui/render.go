@@ -294,7 +294,8 @@ func (r *Run) finishOrder() []string {
 // successTail is the green wedge's message.
 func (r *Run) successTail(t Theme, verb string) string {
 	ok := t.Paint("Build successful", t.success())
-	upToDate := "Build up to date"
+	// Never "up to date": a reader takes it for not checked (bench series t6).
+	upToDate := "Built before on identical inputs"
 	count := func(n int) string {
 		return t.Paint(fmt.Sprint(n), t.focused()) + " member" + map[bool]string{true: "", false: "s"}[n == 1]
 	}
@@ -332,7 +333,7 @@ func (r *Run) successTail(t Theme, verb string) string {
 	default:
 		frag = "Built " + count(built)
 		if checked > 0 {
-			frag += fmt.Sprintf(", %d up to date", checked)
+			frag += fmt.Sprintf(", %d unchanged", checked)
 		}
 	}
 	return ok + ". " + frag + " " + r.took(t)
@@ -370,14 +371,12 @@ func (r *Run) testTail(t Theme, count func(int) string) string {
 	}
 	switch {
 	case served == 0:
+	case served >= n && n == 1:
+		lead += " before on identical inputs"
 	case served >= n:
-		all := "served from cache"
-		if n > 1 {
-			all = "all " + all
-		}
-		lead += ", " + all
+		lead += ", all before on identical inputs"
 	default:
-		lead += ", " + t.Paint(fmt.Sprint(served), t.focused()) + " served from cache"
+		lead += ", " + t.Paint(fmt.Sprint(served), t.focused()) + " before on identical inputs"
 	}
 	if rerun > 0 {
 		// Never green silently: what passed only when run again is counted where the run is told.
@@ -404,9 +403,9 @@ func (r *Run) completionLine(t Theme, m *memberState, index int) string {
 		b.WriteString(t.Paint(GlyphCheck, t.success()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.success().CrossedOut()) + " ")
 		if m.hasTests && m.testsServed && !m.didWork {
-			none := "no tests run"
+			none := "passed before on identical inputs"
 			if m.testsTotal > 0 {
-				none += fmt.Sprintf(" (%d replayed)", m.testsTotal)
+				none = plural(m.testsTotal, "test") + " " + none
 			}
 			b.WriteString(t.Paint(none, t.midGray()) + " ")
 		}
