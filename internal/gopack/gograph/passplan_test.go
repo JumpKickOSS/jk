@@ -386,8 +386,10 @@ func mustRead(t *testing.T, root, rel string) []byte {
 // A module shaped as Woodpecker CI's commands: a server whose man.go and OpenAPI generator are
 // mains of their own behind man and generate (main.go is !generate && !man), a CLI whose man.go
 // and docs.go declare main beside an unconstrained main.go (built only as files named to go run,
-// with app.go). Every file is read exactly with no problem, and a program's call of its package's
-// function is of the package's symbol.
+// with app.go), and a tools.go behind //go:build tools alone in its directory (the go command's
+// "build constraints exclude all Go files" there is no problem: the tags pass reads it). Every
+// file is read exactly with no problem, and a program's call of its package's function is of the
+// package's symbol.
 func TestMemberPrograms(t *testing.T) {
 	goBin := needGo(t)
 	root := t.TempDir()
@@ -401,6 +403,7 @@ func TestMemberPrograms(t *testing.T) {
 		"cli/app.go":           "package main\n\nfunc newApp() int { return 2 }\n",
 		"cli/man.go":           "//go:build man\n\npackage main\n\nfunc main() { newApp() }\n",
 		"cli/docs.go":          "//go:build generate\n\npackage main\n\nfunc main() { _ = newApp() + 1 }\n",
+		"tools/tools.go":       "//go:build tools\n\npackage tools\n\nimport _ \"fmt\"\n",
 		"cli/app_test.go":      "package main\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) { newApp() }\n",
 		"server/app_test.go":   "package main\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) { app() }\n",
 		"server/gen_helper.go": "//go:build generate\n\npackage main\n\nfunc genHelper() {}\n",

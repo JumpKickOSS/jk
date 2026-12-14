@@ -923,7 +923,7 @@ func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.
 	rs := &runState{root: m.Root}
 	key := "go:types:" + t.pkg.PkgPath + pass
 	for _, e := range t.pkg.Errors {
-		if pass != "" {
+		if pass != "" || constrainedAway(t.pkg) {
 			break
 		}
 		d := warn(e.Msg, rs.location(e.Pos))
@@ -971,6 +971,14 @@ func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.
 	tp := types.NewPackage(t.pkg.PkgPath, t.pkg.Name)
 	_ = types.NewChecker(tc, rd.fset, tp, info).Files(files)
 	return ownFiles(t, tp, info, files, srcs, rd.fset, m.Root), diags
+}
+
+// constrainedAway reports whether this configuration builds none of p's files, all of them
+// excluded by their build constraints: the go command's "build constraints exclude all Go files"
+// is then no problem of any file, which the passes their constraints call for read (a tools.go
+// behind //go:build tools), or which stay unread and are counted so.
+func constrainedAway(p *packages.Package) bool {
+	return len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 && len(p.IgnoredFiles) > 0
 }
 
 // ownFiles is the checked package restricted to its own sources. A file cgo wrote for one of

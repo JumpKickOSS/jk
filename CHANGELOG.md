@@ -137,7 +137,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   and no name twice (`man` and `generate` files of one `package main` were one pass with three
   mains). A file that declares its package's names again (a `man.go` or `docs.go` with its own
   `main` beside `main.go`, run as `go run man.go app.go`) is read as that program of named files,
-  its uses bound to its package's symbols. On Woodpecker CI: 5 files not read whole to none.
+  its uses bound to its package's symbols. A package whose only files are behind a tag
+  (`tools.go`) is no longer a problem of the pass. On Woodpecker CI: 8 problems and 5 files not
+  read whole to none.
 - `usages` with `transitive=true` (`jk code usages -t`) of a top-level function (Go, TypeScript)
   answers its callers, as for a method, not everything that names it.
 - `jk test -s <suite>` (and the build tool's `suites`) on node members no longer comes back green

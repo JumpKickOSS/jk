@@ -174,8 +174,9 @@ func TestCacheProgStarts(t *testing.T) {
 }
 
 // The exact pass reads the member as its builds do with the [go] tables the call hands it (no
-// plan has read the member): a package whose files all need -tags test is read with tags =
-// ["test"], and without them the pass says build constraints exclude it.
+// plan has read the member): a package whose files all need -tags test is read by the host pass
+// with tags = ["test"]; without them a tags pass reads it, and the go command's "build
+// constraints exclude all Go files" there is no problem.
 func TestExtractReadsTheMembersTags(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the go command")
@@ -197,12 +198,12 @@ func TestExtractReadsTheMembersTags(t *testing.T) {
 	ctx := context.Background()
 	files := []string{"a.go", "scenarios/s.go", "scenarios/t_test.go"}
 	for _, tc := range []struct {
-		name     string
-		tables   string
-		excluded bool
+		name   string
+		tables string
+		passes []string
 	}{
-		{"the member's tags", `{"go":{"tags":["test"]}}`, false},
-		{"no tags", "", true},
+		{"the member's tags", `{"go":{"tags":["test"]}}`, []string{"host"}},
+		{"no tags", "", []string{"-tags=test", "host"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := New(Options{})
@@ -217,18 +218,19 @@ func TestExtractReadsTheMembersTags(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			excluded := false
-			for _, d := range diags {
-				excluded = excluded || strings.Contains(d.Message, "build constraints exclude")
-			}
-			host := false
+			read := false
 			for _, f := range frags {
 				for _, fl := range f.Files {
-					host = host || fl.Path == "scenarios/s.go"
+					read = read || fl.Path == "scenarios/s.go"
 				}
 			}
-			if excluded != tc.excluded || !host {
-				t.Errorf("excluded %v (want %v), scenarios/s.go read %v: %v", excluded, tc.excluded, host, diags)
+			var passes []string
+			for _, ps := range p.graphs["."].m.LastPasses() {
+				passes = append(passes, ps.Pass)
+			}
+			slices.Sort(passes)
+			if len(diags) > 0 || !read || !slices.Equal(passes, tc.passes) {
+				t.Errorf("scenarios/s.go read %v by passes %v (want %v); problems %v", read, passes, tc.passes, diags)
 			}
 		})
 	}
