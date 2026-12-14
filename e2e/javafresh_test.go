@@ -62,11 +62,11 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Minute)
 		for {
 			sum, sites, wall = ask("usages", "Area.of(Shape)")
-			if !strings.Contains(fmt.Sprint(sum["note"]), "jkd is compiling") || time.Now().After(deadline) {
+			if !strings.Contains(fmt.Sprint(sum["lead"]), "jkd is compiling") || time.Now().After(deadline) {
 				return sum, sites, wall, waited
 			}
 			waited = true
-			t.Logf("still compiling: %v", sum["note"])
+			t.Logf("still compiling: %v", sum["lead"])
 			time.Sleep(500 * time.Millisecond)
 		}
 	}
@@ -105,7 +105,7 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 	}
 
 	sum, _, wall = ask("usages", "Area.of(Shape)")
-	if n := fmt.Sprint(sum["note"]); strings.Contains(n, "jkd compiled") || strings.Contains(n, "compiling") {
+	if n := fmt.Sprint(sum["note"]) + fmt.Sprint(sum["lead"]); strings.Contains(n, "jkd compiled") || strings.Contains(n, "compiling") {
 		t.Errorf("nothing stale, yet: %s", n)
 	}
 	t.Logf("nothing stale: %v", wall.Round(time.Millisecond))
@@ -164,6 +164,9 @@ func TestUsagesAfterEditJava(t *testing.T) {
 		text, _ := c.tool("usages", map[string]any{"address": "Area.of(Shape)"})
 		t.Logf("edit %d: answered in %v", i+1, time.Since(start).Round(time.Millisecond))
 		if m := regexp.MustCompile(`build\(jid=(\d+)\) waits for it`).FindStringSubmatch(text); m != nil {
+			if !strings.HasPrefix(text, "jkd is compiling") {
+				t.Errorf("the compile still running is said after the answer's first line:\n%s", text)
+			}
 			t.Logf("the compile outlasted the wait: %s", m[0])
 			jid, _ := strconv.Atoi(m[1])
 			if v, _ := c.tool("build", map[string]any{"jid": jid}); !strings.HasPrefix(v, "OK ") {

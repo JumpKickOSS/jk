@@ -87,6 +87,10 @@ type GraphAnswerTier struct {
 	// MemoryWaitMs is how long the question's refresh waited for its turn under the graphs'
 	// memory budget (another workspace's heavy refresh or pass held it); absent when it did not.
 	MemoryWaitMs int64 `json:"memoryWaitMs,omitempty"`
+	// Lead is said before the answer (its text leads with it): what keeps it from the facts it
+	// is about to have, such as a compile still running for its changed files, whose rows match
+	// by name until it lands; absent for none.
+	Lead string `json:"lead,omitempty"`
 }
 
 // GraphUsagesParams: graph/usages (client → jkd).

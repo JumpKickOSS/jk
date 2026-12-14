@@ -25,3 +25,20 @@ func TestUsagesBudget(t *testing.T) {
 		}
 	}
 }
+
+// A view's lead (a compile still running for the changed files) is said before the answer,
+// where its completeness line is; its note after.
+func TestWithNoteLeads(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		v    GraphView
+		want string
+	}{
+		{"none", GraphView{Note: "tier exact"}, "Usages of X\nComplete: …\n\n[i] tier exact"},
+		{"a lead", GraphView{Note: "tier mixed", Lead: "jkd is compiling member a"}, "jkd is compiling member a\nUsages of X\nComplete: …\n\n[i] tier mixed"},
+	} {
+		if got := withNote("Usages of X\nComplete: …", c.v, nil).Text; got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

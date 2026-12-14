@@ -182,8 +182,9 @@ func (f *freshener) bring(ctx context.Context, v graphsvc.View, refresh func() (
 		if last > f.budget {
 			again = fmt.Sprintf("its last compile took %s: ask again then", last.Round(100*time.Millisecond))
 		}
-		return v, fmt.Sprintf("jkd is compiling %s for exact facts (job %d, %s so far; no tests run); this answer is from the facts before it, so the changed files match by name only: %s, or build(jid=%d) waits for it.",
+		v.Lead = fmt.Sprintf("jkd is compiling %s for exact facts (job %d, %s so far; no tests run); this answer is from the facts before it, so the changed files match by name only: %s, or build(jid=%d) waits for it.",
 			memberList(r.members), r.job, time.Since(r.started).Round(100*time.Millisecond), again, r.job)
+		return v, "" // said where the answer starts (View.Lead), not after its rows
 	}
 	if r.key != key {
 		return v, "" // an older build ended; this content is built by the next question

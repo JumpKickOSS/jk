@@ -155,3 +155,13 @@ func TestRelThroughAnotherSpelling(t *testing.T) {
 		t.Errorf("through a link: %q", got)
 	}
 }
+
+// A view's lead goes before an answer's text (jk code's answers), and nothing when there is none.
+func TestViewLead(t *testing.T) {
+	if got := (View{}).lead("Usages of X"); got != "Usages of X" {
+		t.Errorf("no lead: %q", got)
+	}
+	if got := (View{Lead: "jkd is compiling member a"}).lead("Usages of X"); got != "jkd is compiling member a\nUsages of X" {
+		t.Errorf("a lead: %q", got)
+	}
+}

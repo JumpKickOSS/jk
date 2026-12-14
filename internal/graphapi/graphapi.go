@@ -25,12 +25,21 @@ type View struct {
 	Graph *graph.Graph
 	Root  string // the workspace root the graph's paths are relative to
 	Note  string // said after the answer
+	Lead  string // said before the answer (graphsvc.View.Lead)
 	// Tier is which tier answers and the exact passes still running.
 	Tier protocol.GraphAnswerTier
 	// For, when set, is Note and Tier as one answer says them: the tier from the coverage of
 	// the files that answer rests on (an answer about files no pack type-checks is syntactic
 	// beside an exact workspace).
 	For func(c graph.Coverage) (note string, tier protocol.GraphAnswerTier)
+}
+
+// lead is an answer's text with the view's lead line before it.
+func (v View) lead(text string) string {
+	if v.Lead == "" {
+		return text
+	}
+	return v.Lead + "\n" + text
 }
 
 // answer is the note and tier of an answer over coverage c.
@@ -128,7 +137,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 		f = rel(v.Root, lineSuffix().ReplaceAllString(f, ""))
 		a := query.FileAnchors(g, f)
 		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(a.Tally), Coverage: coverage(a.Coverage), Complete: a.Complete,
-			Text: a.Text(p.Budget)}
+			Text: v.lead(a.Text(p.Budget))}
 		out.Note, out.GraphAnswerTier = v.answer(a.Coverage)
 		if n, ok := g.Node(graph.FileID(f)); ok {
 			out.Targets = []protocol.GraphSymbol{Sym(n)}
@@ -149,7 +158,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 		// A kind's listing: every anchor of the kind the glob matches, with its use sites. The
 		// text bounds them; the sites carry every edge.
 		k := query.AnchorsOfKind(g, kind, glob)
-		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(k.Tally), Text: k.Text(p.Budget)}
+		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(k.Tally), Text: v.lead(k.Text(p.Budget))}
 		out.Note, out.GraphAnswerTier = v.Note, v.Tier // as MCP: no coverage of its own
 		for _, a := range k.Anchors {
 			out.Targets = append(out.Targets, Sym(a.Anchor))
@@ -166,7 +175,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	u := query.Usages(g, q)
 	out := protocol.GraphUsagesResult{Query: p.Query, Targets: syms(u.Targets), Closest: syms(u.Closest), Tally: tally(u.Tally),
 		Verified: u.Verified, Unverified: u.Unverified,
-		Coverage: coverage(u.Coverage), Complete: u.Complete, Completeness: u.Completeness(), Text: u.Text(p.Budget)}
+		Coverage: coverage(u.Coverage), Complete: u.Complete, Completeness: u.Completeness(), Text: v.lead(u.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(u.Coverage)
 	for _, e := range u.Sites {
 		out.Sites = append(out.Sites, site(e))
@@ -190,7 +199,7 @@ func (r Reader) GraphFind(ctx context.Context, p protocol.GraphFindParams) (prot
 	}
 	f := query.Find(v.Graph, p.Pattern, kinds...)
 	out := protocol.GraphFindResult{Pattern: p.Pattern, Decls: syms(f.Decls), Anchors: syms(f.Anchors), Coverage: coverage(f.Coverage),
-		Complete: f.Complete, Text: f.Text(p.Budget)}
+		Complete: f.Complete, Text: v.lead(f.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(f.Coverage)
 	return out, nil
 }
@@ -204,7 +213,7 @@ func (r Reader) GraphOutline(ctx context.Context, p protocol.GraphOutlineParams)
 	f := rel(v.Root, p.File)
 	o := query.FileOutline(v.Graph, f)
 	a := query.FileAnchors(v.Graph, f)
-	out := protocol.GraphOutlineResult{File: f, Found: o.Found, Coverage: coverage(o.Coverage), Complete: o.Complete, Text: o.Text(p.Budget)}
+	out := protocol.GraphOutlineResult{File: f, Found: o.Found, Coverage: coverage(o.Coverage), Complete: o.Complete, Text: v.lead(o.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(o.Coverage)
 	for _, row := range o.Rows {
 		out.Rows = append(out.Rows, protocol.GraphOutlineRow{Symbol: Sym(row.Node), Depth: row.Depth})
@@ -246,7 +255,7 @@ func (r Reader) GraphImpact(ctx context.Context, p protocol.GraphImpactParams) (
 	}
 	im := query.Impact(v.Graph, p.MaxHops, qs...)
 	out := protocol.GraphImpactResult{Seeds: syms(im.Seeds), Cut: im.Cut, Tally: tally(im.Tally), Coverage: coverage(im.Coverage),
-		Complete: im.Complete, Text: im.Text(p.Budget)}
+		Complete: im.Complete, Text: v.lead(im.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(im.Coverage)
 	for _, d := range im.Dependents {
 		out.Dependents = append(out.Dependents, protocol.GraphDependent{Symbol: Sym(d.Node), Hops: d.Hops, Grade: d.Grade.String(), Via: d.Via})

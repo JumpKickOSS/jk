@@ -128,8 +128,9 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 	// Past the budget: a new edit.
 	write(t, filepath.Join(root, "a/A.x"), "hex() // edited\n")
 	v, line = ask(hex, map[string][]string{"a": {"a/A.x"}})
-	if v.Tier != "mixed" || !strings.HasPrefix(line, "jkd is compiling member a for exact facts (job 2, ") {
-		t.Errorf("past the budget: tier %s, %q", v.Tier, line)
+	if v.Tier != "mixed" || line != "" || !strings.HasPrefix(v.Lead, "jkd is compiling member a for exact facts (job 2, ") ||
+		!strings.Contains(v.Lead, "the changed files match by name only: ask again in a few seconds, or build(jid=2) waits for it.") {
+		t.Errorf("past the budget: tier %s, line %q, lead %q (said before the answer, not after it)", v.Tier, line, v.Lead)
 	}
 	go func() { time.Sleep(50 * time.Millisecond); jobs.open(2) }()
 	v, line = ask(hex, map[string][]string{"a": {"a/A.x"}})

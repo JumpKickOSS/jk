@@ -89,7 +89,7 @@ const memoryWaitSaid = 100 * time.Millisecond
 
 // answerTier is the view's tier in wire form.
 func answerTier(v graphsvc.View) protocol.GraphAnswerTier {
-	t := protocol.GraphAnswerTier{Tier: v.Tier, AskAgainMs: v.AskAgain.Milliseconds(), MemoryWaitMs: v.MemoryWait.Milliseconds()}
+	t := protocol.GraphAnswerTier{Tier: v.Tier, AskAgainMs: v.AskAgain.Milliseconds(), MemoryWaitMs: v.MemoryWait.Milliseconds(), Lead: v.Lead}
 	for _, p := range v.Passes {
 		t.Passes = append(t.Passes, wirePass(p))
 	}
@@ -105,9 +105,10 @@ func (g *graphs) reader() graphapi.Reader {
 	return graphapi.Reader{
 		Graph: func(ctx context.Context, dir string, env map[string]string) (graphapi.View, error) {
 			v, err := g.view(ctx, dir, env)
-			return graphapi.View{Graph: v.Graph, Root: v.Root, Note: v.Note, Tier: answerTier(v),
+			return graphapi.View{Graph: v.Graph, Root: v.Root, Note: v.Note, Lead: v.Lead, Tier: answerTier(v),
 				For: func(c graph.Coverage) (string, protocol.GraphAnswerTier) {
 					a := v.For(c)
+					a.Lead = v.Lead // the freshener's, said of this view
 					return a.Note, answerTier(a)
 				}}, err
 		},
@@ -133,7 +134,7 @@ func (g *graphs) Graph(ctx context.Context, dir string) (tools.GraphView, error)
 	if err != nil {
 		return tools.GraphView{}, err
 	}
-	return tools.GraphView{Graph: v.Graph, Root: v.Root, Note: v.Note, Tier: v.Tier, Aliases: aliases, Search: v.Search,
+	return tools.GraphView{Graph: v.Graph, Root: v.Root, Note: v.Note, Lead: v.Lead, Tier: v.Tier, Aliases: aliases, Search: v.Search,
 		For:   func(c graph.Coverage) string { return v.For(c).Note },
 		Stale: func(file string) string { return g.stale(ctx, v.Root, file) }}, nil
 }

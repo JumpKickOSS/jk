@@ -76,8 +76,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   now refused too.
 - **A question after an edit waits for the compile that verifies it**: as long as the member's
   last such compile took and a quarter more, between 3 s and 8 s, and 8 s when none is known yet
-  (was 2 s); past that the answer says the changed files match by name only and names
-  `build(jid=N)`, which waits for it.
+  (was 2 s); past that the answer leads with it (before its first line, and as `lead` on
+  `-O jsonl`): the changed files match by name only, and `build(jid=N)` waits for the compile.
 - **Shorter MCP tool cards**: `goal`'s description says once what it said twice, and `skill`,
   `usages` and its `address` lose repeated words; no parameter goes. The default `tools/list`
   2,711 to 2,608 bytes (2,639 to 2,536 pinned); every tool 14,886 to 14,711.

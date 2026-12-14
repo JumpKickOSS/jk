@@ -426,6 +426,9 @@ type GraphView struct {
 	// Note is said after the answer, one line first: which tier answered and, while an exact
 	// pass runs, when asking again gives the type-checked answer; then failed passes.
 	Note string
+	// Lead is said before the answer, where its completeness line is: a compile running for its
+	// changed files, whose rows match by name until it lands ("" for none).
+	Lead string
 	// Tier is exact, mixed or syntactic ("" when the backend does not say).
 	Tier string
 	// For, when set, is the note as one answer says it: its tier from the coverage of the files

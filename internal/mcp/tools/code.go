@@ -105,9 +105,12 @@ func askOf(c *mcp.Call) graphask.Ask {
 	return a
 }
 
-// withNote is text with the view's note after it; with c, the note says the tier of an answer
-// over that coverage.
+// withNote is text with the view's lead before it and its note after it; with c, the note says the
+// tier of an answer over that coverage.
 func withNote(text string, v GraphView, c *graph.Coverage) mcp.Result {
+	if v.Lead != "" {
+		text = v.Lead + "\n" + text
+	}
 	note := v.Note
 	if c != nil && v.For != nil {
 		note = v.For(*c)

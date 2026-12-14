@@ -215,6 +215,10 @@ type View struct {
 	// about 4.1s: ask again in ~3 s for the type-checked answer"), then failed passes and the
 	// problems a pass reported. Never empty.
 	Note string
+	// Lead is said before an answer, where its completeness line is: what keeps it from the facts
+	// it is about to have (a compile running for its changed files, whose rows match by name
+	// until it lands); "" for none.
+	Lead string
 	// Exact reports whether every member with an exact tier has exact facts for its current
 	// content (no pass pending, none failed). False too when no member has an exact tier.
 	Exact bool

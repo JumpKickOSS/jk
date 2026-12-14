@@ -432,6 +432,9 @@ func withTier(m map[string]any, note string, t protocol.GraphAnswerTier) map[str
 	if t.AskAgainMs > 0 {
 		m["askAgainMs"] = t.AskAgainMs
 	}
+	if t.Lead != "" {
+		m["lead"] = t.Lead
+	}
 	if t.MemoryWaitMs > 0 {
 		m["memoryWaitMs"] = t.MemoryWaitMs
 	}
