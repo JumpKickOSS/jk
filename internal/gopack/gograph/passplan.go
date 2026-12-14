@@ -3,6 +3,7 @@ package gograph
 import (
 	"bufio"
 	"context"
+	"go/ast"
 	"go/build"
 	"go/build/constraint"
 	"go/parser"
@@ -33,9 +34,22 @@ import (
 //     could be.
 //  4. Groups of custom build tags (integration, sqlite_vtable, …): per file the fewest of its
 //     tags that build it, merged into one group while every file of the group is still built
-//     with the union, at most maxTagPasses groups. A group is on this platform, or on the first
+//     with the union, and the union builds in each directory of the group just what the group's
+//     tags or the file's own build there, no two of those declaring one top-level name: `man`
+//     and `generate` files of one package main (each a main of its own, beside a main.go that is
+//     !man && !generate) are two groups, not one package with three mains. At most maxTagPasses
+//     groups. A group is on this platform, or on the first
 //     other platform where a set of the file's tags builds it when none builds it here (a
 //     bench && !linux file on Linux: no platform pass sets bench, no tag pass here builds it).
+//
+//  5. Programs: a file with custom tags whose package, built with the fewest of them, declares
+//     one of its top-level names again in another file (a man.go or docs.go with a func main of
+//     its own, beside the package's main.go) is no package any tag set builds: the go command
+//     builds it as a program of files named on its command line (go run -tags man man.go app.go;
+//     //go:generate go run docs.go app.go). Such a file is read so, one pass each, at most
+//     maxProgramPasses: the file and its directory's files those tags build that declare none
+//     of its names, named, with the member's tags alone (a named file's constraint is not
+//     consulted, and a tag such as generate set for every dependency can break one).
 //
 // Every one of these passes lists without export data and checks the dependencies from source
 // without function bodies (Member.ExportDeps compiles them instead): nothing compiles for another
@@ -46,6 +60,9 @@ import (
 // maxTagPasses bounds the tag groups of one module.
 const maxTagPasses = 4
 
+// maxProgramPasses bounds the programs of named files of one module (a listing each).
+const maxProgramPasses = 4
+
 // passSpec is a planned pass: its configuration and the files predicted for it.
 type passSpec struct {
 	name   string
@@ -55,6 +72,9 @@ type passSpec struct {
 	tags   []string
 	source bool // listed without export data, dependencies type-checked from source
 	files  map[string]bool
+	// named are the files of a program (absolute), listed by name rather than as a package:
+	// files is then the one file the program is read for.
+	named []string
 }
 
 func (s *passSpec) context() *build.Context {
@@ -166,13 +186,31 @@ func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo b
 		targets = append(targets, tagTarget{goos, passArch(goos, arch), false})
 	}
 	var placed []*constrained
+	dirs := dirFiles{}
+	var programs []*passSpec
 	for _, f := range left {
 		f.at = slices.IndexFunc(targets, func(t tagTarget) bool {
 			need, _ := fewestTags(f, t.goos, t.goarch, t.cgo, base)
 			return need != nil
 		})
-		if f.at >= 0 {
+		if f.at < 0 {
+			continue
+		}
+		tt := targets[f.at]
+		need, cgo := fewestTags(f, tt.goos, tt.goarch, tt.cgo, base)
+		own := &passSpec{goos: tt.goos, goarch: tt.goarch, cgo: tt.cgo || cgo, tags: union(base, need)}
+		named := dirs.program(f.abs, own.context())
+		if named == nil {
 			placed = append(placed, f)
+			continue
+		}
+		if len(programs) < maxProgramPasses {
+			p := &passSpec{name: "program " + f.rel, goos: tt.goos, goarch: tt.goarch, cgo: own.cgo, source: true,
+				tags: base, files: map[string]bool{f.rel: true}, named: named}
+			if tt.goos != host {
+				p.name = "GOOS=" + tt.goos + " " + p.name
+			}
+			programs = append(programs, p)
 		}
 	}
 	left = placed
@@ -194,6 +232,21 @@ func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo b
 				rest = append(rest, f)
 				continue
 			}
+			own, was := (&passSpec{goos: tt.goos, goarch: tt.goarch, cgo: cgo, tags: union(base, need)}).context(), g.context()
+			if len(in) > 0 && slices.ContainsFunc(append(slices.Clone(in), f), func(o *constrained) bool {
+				dir := filepath.Dir(o.abs)
+				var by []*build.Context
+				if slices.ContainsFunc(in, func(i *constrained) bool { return filepath.Dir(i.abs) == dir }) {
+					by = append(by, was)
+				}
+				if filepath.Dir(f.abs) == dir {
+					by = append(by, own)
+				}
+				return !dirs.merges(dir, by, ctx)
+			}) {
+				rest = append(rest, f)
+				continue
+			}
 			g.tags, g.cgo = try.tags, try.cgo
 			in = append(in, f)
 			g.files[f.rel] = true
@@ -212,7 +265,133 @@ func tagGroups(left []*constrained, plats []string, host, arch string, hostCgo b
 		out = append(out, g)
 		left = rest
 	}
-	return out
+	return append(out, programs...)
+}
+
+// dirFiles holds, by directory, the Go files in it (read once per plan).
+type dirFiles map[string][]*dirFile
+
+// dirFile is a Go file of a directory, its package clause and top-level names read on demand.
+type dirFile struct {
+	constrained
+	read  bool
+	pkg   string
+	names []string // top-level functions (no methods), types, variables and constants; no _ or init
+}
+
+func (d dirFiles) of(dir string) []*dirFile {
+	fs, ok := d[dir]
+	if !ok {
+		ents, _ := os.ReadDir(dir)
+		for _, e := range ents {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+				abs := filepath.Join(dir, e.Name())
+				fs = append(fs, &dirFile{constrained: constrained{abs: abs, usesC: usesCgo(abs)}})
+			}
+		}
+		d[dir] = fs
+	}
+	return fs
+}
+
+// merges reports whether union, the tags of a group and a file's own together, builds in dir
+// just what the configurations by of the files there (the group's, the file's) build, and no two
+// of those files of one package declare a top-level name both: a tag must not take out a file
+// the other's build has (main.go behind !man && !generate) nor bring in a second main.
+func (d dirFiles) merges(dir string, by []*build.Context, union *build.Context) bool {
+	var built []*dirFile
+	for _, f := range d.of(dir) {
+		u := f.builtBy(union)
+		if u != slices.ContainsFunc(by, func(c *build.Context) bool { return f.builtBy(c) }) {
+			return false
+		}
+		if u {
+			built = append(built, f)
+		}
+	}
+	seen := map[string]bool{}
+	for _, f := range built {
+		f.parse()
+		for _, n := range f.names {
+			k := f.pkg + "." + n
+			if seen[k] {
+				return false
+			}
+			seen[k] = true
+		}
+	}
+	return true
+}
+
+// program is the program file is built in when its package, built by ctx, declares one of
+// file's top-level names in another file: file and the other files ctx builds there (tests
+// aside) that declare none of its names, absolute and sorted. nil when the package builds.
+func (d dirFiles) program(file string, ctx *build.Context) []string {
+	fs := d.of(filepath.Dir(file))
+	i := slices.IndexFunc(fs, func(f *dirFile) bool { return f.abs == file })
+	if i < 0 {
+		return nil
+	}
+	self := fs[i]
+	self.parse()
+	clash := false
+	var named []string
+	for _, f := range fs {
+		if f == self || !f.builtBy(ctx) || strings.HasSuffix(f.abs, "_test.go") {
+			continue
+		}
+		f.parse()
+		if f.pkg != self.pkg {
+			continue
+		}
+		if slices.ContainsFunc(f.names, func(n string) bool { return slices.Contains(self.names, n) }) {
+			clash = true
+			continue
+		}
+		named = append(named, f.abs)
+	}
+	if !clash {
+		return nil
+	}
+	named = append(named, file)
+	slices.Sort(named)
+	return named
+}
+
+func (f *dirFile) parse() {
+	if f.read {
+		return
+	}
+	f.read = true
+	af, err := parser.ParseFile(token.NewFileSet(), f.abs, nil, parser.SkipObjectResolution)
+	if af == nil || err != nil {
+		return
+	}
+	f.pkg = af.Name.Name
+	add := func(id *ast.Ident) {
+		if id.Name != "_" && id.Name != "init" {
+			f.names = append(f.names, id.Name)
+		}
+	}
+	for _, decl := range af.Decls {
+		switch dd := decl.(type) {
+		case *ast.FuncDecl:
+			if dd.Recv == nil {
+				add(dd.Name)
+			}
+		case *ast.GenDecl:
+			for _, sp := range dd.Specs {
+				switch sp := sp.(type) {
+				case *ast.TypeSpec:
+					add(sp.Name)
+				case *ast.ValueSpec:
+					for _, n := range sp.Names {
+						add(n)
+					}
+				}
+			}
+		}
+	}
 }
 
 // fewestTags is the smallest subset of f's custom tags that builds it on goos/arch with the base

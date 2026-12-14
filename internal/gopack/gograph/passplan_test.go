@@ -28,7 +28,9 @@ func TestPlanPasses(t *testing.T) {
 		files   map[string]string
 		hostCgo bool
 		base    []string            // the member's own tags
+		host    map[string]string   // files the host pass read: on disk, not left for a pass
 		want    map[string][]string // pass name -> files
+		named   map[string][]string // a program's pass name -> the files it names
 	}{
 		{
 			name:  "one platform holds files: it alone is listed",
@@ -140,6 +142,50 @@ func TestPlanPasses(t *testing.T) {
 			want: map[string][]string{"-tags=integration,sqlite,test": {"a/it.go"}},
 		},
 		{
+			// Woodpecker's cmd/server: main.go is !generate && !man, man.go and the OpenAPI
+			// generator each a main of their own. One group would build both mains.
+			name: "tags that bring two mains into one package: two groups",
+			host: map[string]string{
+				"cmd/main.go": "//go:build !generate && !man\n\npackage main\n\nfunc main() {}\n",
+				"cmd/app.go":  "package main\n\nfunc app() {}\n",
+			},
+			files: map[string]string{
+				"cmd/man.go": "//go:build man\n\npackage main\n\nfunc main() { app() }\n",
+				"cmd/gen.go": "//go:build generate\n\npackage main\n\nfunc main() { app() }\n",
+			},
+			want: map[string][]string{"-tags=generate": {"cmd/gen.go"}, "-tags=man": {"cmd/man.go"}},
+		},
+		{
+			name: "tags of files in other directories: one group",
+			host: map[string]string{
+				"a/main.go": "//go:build !foo\n\npackage a\n\nfunc main() {}\n",
+			},
+			files: map[string]string{
+				"a/foo.go": "//go:build foo\n\npackage a\n\nfunc main() {}\n",
+				"b/bar.go": "//go:build bar\n\npackage b\n",
+			},
+			want: map[string][]string{"-tags=bar,foo": {"a/foo.go", "b/bar.go"}},
+		},
+		{
+			// Woodpecker's cmd/cli: man.go (man) and docs.go (generate) each declare main beside
+			// an unconstrained main.go: built only as files named to go run, with app.go.
+			name: "a file that declares its package's main again: a program of named files",
+			host: map[string]string{
+				"cmd/main.go":     "package main\n\nfunc main() { app() }\n",
+				"cmd/app.go":      "package main\n\nfunc app() {}\n",
+				"cmd/app_test.go": "package main\n",
+			},
+			files: map[string]string{
+				"cmd/man.go":  "//go:build man\n\npackage main\n\nfunc main() { app() }\n",
+				"cmd/docs.go": "//go:build generate\n\npackage main\n\nfunc main() { app() }\n",
+			},
+			want: map[string][]string{"program cmd/docs.go": {"cmd/docs.go"}, "program cmd/man.go": {"cmd/man.go"}},
+			named: map[string][]string{
+				"program cmd/docs.go": {"cmd/app.go", "cmd/docs.go"},
+				"program cmd/man.go":  {"cmd/app.go", "cmd/man.go"},
+			},
+		},
+		{
 			// A look-alike: a file the member's tags exclude stays excluded where no pass
 			// drops them.
 			name: "a file the member's tags exclude",
@@ -160,8 +206,21 @@ func TestPlanPasses(t *testing.T) {
 				}
 				remaining[p] = true
 			}
+			for p, body := range tc.host {
+				if err := writeTo(root, p, body); err != nil {
+					t.Fatal(err)
+				}
+			}
 			got := map[string][]string{}
 			for _, s := range planPasses(root, remaining, plats, tc.hostCgo, tc.base) {
+				var named []string
+				for _, n := range s.named {
+					r, _ := filepath.Rel(root, n)
+					named = append(named, filepath.ToSlash(r))
+				}
+				if !slices.Equal(named, tc.named[s.name]) {
+					t.Errorf("%s names %v, want %v", s.name, named, tc.named[s.name])
+				}
 				for _, b := range tc.base {
 					if !slices.Contains(s.tags, b) {
 						t.Errorf("%s: tags %v lack the member's %s", s.name, s.tags, b)
@@ -322,4 +381,72 @@ func mustRead(t *testing.T, root, rel string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// A module shaped as Woodpecker CI's commands: a server whose man.go and OpenAPI generator are
+// mains of their own behind man and generate (main.go is !generate && !man), a CLI whose man.go
+// and docs.go declare main beside an unconstrained main.go (built only as files named to go run,
+// with app.go). Every file is read exactly with no problem, and a program's call of its package's
+// function is of the package's symbol.
+func TestMemberPrograms(t *testing.T) {
+	goBin := needGo(t)
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":               "module example.com/ci\n\ngo 1.22\n",
+		"server/main.go":       "//go:build !generate && !man\n\npackage main\n\nfunc main() { app() }\n",
+		"server/app.go":        "package main\n\nfunc app() int { return 1 }\n",
+		"server/man.go":        "//go:build man\n\npackage main\n\nfunc main() { app() }\n",
+		"server/gen.go":        "//go:build generate\n\npackage main\n\nfunc main() { app() }\n",
+		"cli/main.go":          "package main\n\nfunc main() { newApp() }\n",
+		"cli/app.go":           "package main\n\nfunc newApp() int { return 2 }\n",
+		"cli/man.go":           "//go:build man\n\npackage main\n\nfunc main() { newApp() }\n",
+		"cli/docs.go":          "//go:build generate\n\npackage main\n\nfunc main() { _ = newApp() + 1 }\n",
+		"cli/app_test.go":      "package main\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) { newApp() }\n",
+		"server/app_test.go":   "package main\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) { app() }\n",
+		"server/gen_helper.go": "//go:build generate\n\npackage main\n\nfunc genHelper() {}\n",
+	}
+	var rels []string
+	for p, body := range files {
+		if err := writeTo(root, p, body); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(p, ".go") {
+			rels = append(rels, p)
+		}
+	}
+	slices.Sort(rels)
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root, Platforms: []string{}}
+	res, err := m.Extract(context.Background(), rels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range res.Diagnostics {
+		t.Errorf("diagnostic: %s %+v", d.Message, d.Location)
+	}
+	got := byFile(t, res.Fragments)
+	for _, f := range rels {
+		if got[f] == nil {
+			t.Errorf("%s: no exact facts (passes %v)", f, m.LastPasses())
+		}
+	}
+	calls := map[string]string{"cli/man.go": "`example.com/ci/cli`/newApp().", "cli/docs.go": "`example.com/ci/cli`/newApp().",
+		"server/man.go": "`example.com/ci/server`/app().", "server/gen.go": "`example.com/ci/server`/app()."}
+	for _, f := range res.Fragments {
+		for _, part := range f.SplitByFile() {
+			want, ok := calls[part.Files[0].Path]
+			if !ok {
+				continue
+			}
+			if part.Files[0].Partial {
+				t.Errorf("%s: partial", part.Files[0].Path)
+			}
+			if !slices.ContainsFunc(part.Refs, func(r graph.Ref) bool { return strings.HasSuffix(r.To, want) }) {
+				t.Errorf("%s: no use of %s in %v", part.Files[0].Path, want, part.Refs)
+			}
+			delete(calls, part.Files[0].Path)
+		}
+	}
+	for f := range calls {
+		t.Errorf("%s: no fragment", f)
+	}
 }

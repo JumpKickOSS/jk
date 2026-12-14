@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1160,6 +1161,48 @@ type otherPass struct {
 	list   time.Duration
 	files  map[string]bool // files assigned to this pass
 	want   map[string]bool // files the constraints predict it builds (planPasses)
+	named  []string        // a program's files, listed by name (planPasses)
+}
+
+// modulePath is the module path go.mod in dir declares; "" when it declares none.
+func modulePath(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(strings.TrimSpace(line))
+		if len(f) < 2 || f[0] != "module" {
+			continue
+		}
+		if p, err := strconv.Unquote(f[1]); err == nil {
+			return p
+		}
+		return f[1]
+	}
+	return ""
+}
+
+// asPackage gives the package the go command lists for files named on its command line
+// (command-line-arguments) the import path of their directory dir in module mod, so the facts
+// of a program of named files are about the package its directory is: its uses of the other
+// files' declarations are of the symbols the package's own pass declares.
+func asPackage(roots []*packages.Package, mod, dir string) error {
+	for _, p := range roots {
+		if p.PkgPath != "command-line-arguments" {
+			continue
+		}
+		path := modulePath(mod)
+		rel, err := filepath.Rel(mod, dir)
+		if path == "" || err != nil || strings.HasPrefix(rel, "..") {
+			return fmt.Errorf("files named in %s: no module path in %s", dir, filepath.Join(mod, "go.mod"))
+		}
+		if rel != "." {
+			path += "/" + filepath.ToSlash(rel)
+		}
+		p.PkgPath, p.ID = path, path
+	}
+	return nil
 }
 
 // listOthers lists the passes planPasses gives remaining's files of mod, each for the packages
@@ -1189,7 +1232,7 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 		if len(s.tags) > 0 {
 			flags = append(flags, "-tags="+strings.Join(s.tags, ","))
 		}
-		passes = append(passes, &otherPass{name: s.name, env: env, flags: flags, source: s.source || !m.ExportDeps, want: s.files})
+		passes = append(passes, &otherPass{name: s.name, env: env, flags: flags, source: s.source || !m.ExportDeps, want: s.files, named: s.named})
 	}
 	// A listing with export data compiles what the build cache lacks for its platform (the
 	// standard library, on a cold cache: a minute of CPU and a gigabyte per platform at once):
@@ -1204,7 +1247,14 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 			lists <- struct{}{}
 			defer func() { <-lists }()
 			t0 := time.Now()
-			p.roots, p.err = m.list(ctx, mod, p.mode(), m.env(p.env...), p.listFlags(), packagePatterns(mod, m.Root, p.want))
+			patterns := p.named
+			if patterns == nil {
+				patterns = packagePatterns(mod, m.Root, p.want)
+			}
+			p.roots, p.err = m.list(ctx, mod, p.mode(), m.env(p.env...), p.listFlags(), patterns)
+			if p.named != nil && p.err == nil {
+				p.err = asPackage(p.roots, mod, filepath.Dir(p.named[0]))
+			}
 			p.list = time.Since(t0)
 		}()
 	}
