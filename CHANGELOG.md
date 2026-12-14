@@ -68,6 +68,7 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **Transitive usages put the main sources first**: an answer past its token budget lists every
   caller (or dependent) in the main sources, then says how many in tests it left out and the
   budget that lists them (`token_budget=N`, CLI `--budget N`); "Complete" stays about the facts.
+  A transitive answer's default budget is 4,000 tokens (was 2,000; a direct answer's stays 2,000).
 - **An unknown test suite is refused by jkd in every pack's words**: a pack answers the suites no
   member has (`PlanResult.unknownSuites`, with `suites`), and the refusal lists the suites there
   are; a name that reads as a test container or case (`-s StringUtilsContainsTest`) gives the

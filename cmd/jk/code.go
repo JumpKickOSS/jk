@@ -22,7 +22,7 @@ import (
 // `complete` says whether the answer may be taken as all there is.
 
 func (c *client) codeCommand() *args.Command {
-	budget := args.Value("<N>", "Token budget of the answer (default 2000)", "--budget")
+	budget := args.Value("<N>", "Token budget of the answer (default 2000; 4000 with -t)", "--budget")
 	noFresh := args.Flag("Answer from the facts as they are: do not first compile what an edit left stale", "--no-fresh")
 	usages := &args.Command{
 		Name: "usages", Help: "Every use of a symbol or anchor (Type.method, env:NAME, file:<path>)", OutputFormats: machineFormats,

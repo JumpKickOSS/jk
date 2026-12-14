@@ -32,10 +32,22 @@ const (
 	// is cut there and says how to narrow.
 	maxTokenBudget = 32_000
 	defaultMaxHops = 8
+	// transitiveTokenBudget is a transitive usages answer's default: the main sources' callers
+	// come first in it, and on commons-lang (MemberUtils.isPackage) those 44 alone take ~3,000
+	// tokens (JK-WD1MD).
+	transitiveTokenBudget = 4000
 )
 
 func tokenBudget(c *mcp.Call) int {
 	return c.Count("token_budget", defaultTokenBudget, minTokenBudget, maxTokenBudget)
+}
+
+// usagesBudget is usages' token budget: a transitive answer's default is transitiveTokenBudget.
+func usagesBudget(c *mcp.Call) int {
+	if c.Flag("transitive") {
+		return c.Count("token_budget", transitiveTokenBudget, minTokenBudget, maxTokenBudget)
+	}
+	return tokenBudget(c)
 }
 
 func required(c *mcp.Call, key string) (string, error) {
@@ -131,7 +143,7 @@ func (s *Set) usagesTool() mcp.Tool {
 		if stop != nil || err != nil {
 			return deref(stop), err
 		}
-		text, cov := usagesText(v.Graph, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), tokenBudget(c))
+		text, cov := usagesText(v.Graph, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), usagesBudget(c))
 		if p, ok := strings.CutPrefix(address, "file:"); ok && v.Stale != nil {
 			if lead := v.Stale(lineSuffix().ReplaceAllString(p, "")); lead != "" {
 				text = withNewline(lead) + text
