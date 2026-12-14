@@ -9,6 +9,8 @@
     ts/tsbench run --series S --runs 3    # again: the cells that have a row are skipped
     ts/tsbench regrade --series S --task T --arm A --run N   # a kept sandbox graded again
     ts/tsbench report --series S [--findings]
+    ts/tsbench setup --javago             # also the Java and Go tasks (javago.toml, javago.py: their terms)
+    ts/tsbench warm --arm jk-new --task T # a jk arm's home warmed on T's project (built, indexed, dropped)
 
 The arms (the same model, prompt, project copy and base tools: Read, Edit, Write, Glob, Grep, Bash):
 
@@ -63,6 +65,9 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.dont_write_bytecode = True  # no __pycache__ in the tree
+import javago  # noqa: E402 - the earlier Java and Go tasks on these terms (javago.toml)
 TREE = HERE.parents[2]
 BASE = Path(os.environ.get("TSBENCH_BASE", "/var/tmp/orch/tk-ts-agent-bench"))
 TSREFS = HERE / "tsrefs.mjs"
@@ -87,7 +92,7 @@ def tasks() -> dict:
     out = tomllib.loads((HERE / "tasks.toml").read_text())["tasks"]
     for name, t in out.items():
         t["name"] = name
-    return out
+    return {**out, **javago.tasks()}
 
 
 def log(msg: str) -> None:
@@ -126,6 +131,8 @@ def private_env(arm: str = "") -> dict:
     })
     for k in ("JK_STORE_DIR", "JK_PACKS", "CLAUDECODE"):
         env.pop(k, None)
+    if arm in JK_ARMS and (BASE / f"packs-{arm}" / "java" / "lib").is_dir():
+        env["JK_PACKS"] = str(BASE / f"packs-{arm}")  # the Java pack built from the arm's own commit
     for k in ("JK_HOME", "npm_config_cache", "GOPATH", "GOCACHE"):
         if any(env[k] == o or env[k].startswith(o + "/") for o in owner_dirs()):
             raise SystemExit(f"refusing to run: {k}={env[k]} is the owner's")
@@ -239,6 +246,9 @@ def setup(ns) -> int:
         sh(["go", "install", GOPLS], env={**net, "GOBIN": str(tbin)}, check=True, timeout=900)
     for name in PLUGINS:
         plugin_dir(name)
+    if ns.javago:
+        log("javago: the JDK, Maven, its repository and the Java and Go projects")
+        javago.setup(BASE, env, log)
     v = sh(["claude", "--version"], env=env).stdout.strip()
     jks = "; ".join(f"{a} {sh([str(jk_bin(a)), '--version'], env=private_env(a)).stdout.strip()}"
                     for a in JK_ARMS if jk_bin(a).exists())
@@ -253,21 +263,23 @@ def git(sandbox: Path, *args) -> None:
        cwd=sandbox, check=True)
 
 
-def materialise(task: dict, sandbox: Path) -> None:
+def materialise(task: dict, sandbox: Path, arm: str = "") -> None:
     sandbox.parent.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(sandbox, ignore_errors=True)
     sh(["cp", "-a", "--reflink=auto", str(BASE / "projects" / task["project"]), str(sandbox)], check=True, timeout=600)
     if task.get("inject"):
         shutil.copytree(HERE / "tasks" / task["name"] / "inject", sandbox, dirs_exist_ok=True)
+    if javago.is_mine(task) and arm not in JK_ARMS:
+        javago.plain_strip(task, sandbox)
     git(sandbox, "init", "-q")
     (sandbox / ".git" / "info" / "exclude").write_text("node_modules/\n")
     git(sandbox, "add", "-A")
     git(sandbox, "commit", "-q", "-m", "baseline")
 
 
-def prepare_jk(sandbox: Path, run_dir: Path, arm: str) -> dict:
+def prepare_jk(sandbox: Path, run_dir: Path, arm: str, task: dict | None = None) -> dict:
     """A jk arm's project as a jk user's: built once, then `jk agents` (as from Claude Code's shell)."""
-    env = private_env(arm)
+    env = agent_env(arm, task)
     env["HOME"] = str(arm_home(arm))
     env["PATH"] = str(jk_wrapper(arm)) + os.pathsep + env["PATH"]
     t0 = time.monotonic()
@@ -310,8 +322,11 @@ def claude_cmd(arm: str, prompt: str, sandbox: Path) -> list[str]:
     return cmd
 
 
-def agent_env(arm: str) -> dict:
+def agent_env(arm: str, task: dict | None = None) -> dict:
     env = private_env(arm)
+    if task and javago.is_mine(task):
+        env.update(javago.tool_env(BASE))
+        env["PATH"] = os.pathsep.join(javago.path_dirs(BASE)) + os.pathsep + env["PATH"]
     env.update({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1",
                 "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
     if arm in JK_ARMS:
@@ -375,9 +390,9 @@ def tool_kind(name: str, inp: dict) -> str:
 
 # A build or test run in the shell: the projects' own checks, or jk's.
 CHECK_RE = re.compile(r"\b(?:go\s+(?:test|vet|build)|tsc\b|npm\s+(?:run\s+)?(?:test|typecheck|build)\b|npx\s+tsc|"
-                      r"node\s+(?:\S+\s+)*--test|jk\s+(?:build|test)\b)")
+                      r"node\s+(?:\S+\s+)*--test|jk\s+(?:build|test)\b|mvn\b|javac\b)")
 # A run of some tests only: a selection (jk's -S, go's -run, node's name pattern or test files).
-SCOPED_RE = re.compile(r"jk\s+test\s+.*-S\b|go\s+test\b.*\s-run[=\s]|--test-name-pattern|node\s+(?:\S+\s+)*--test\s+\S*test\S*\.ts")
+SCOPED_RE = re.compile(r"jk\s+test\s+.*-S\b|mvn\b.*-Dtest=|go\s+test\b.*\s-run[=\s]|--test-name-pattern|node\s+(?:\S+\s+)*--test\s+\S*test\S*\.ts")
 OFFER = "Rerun only the failed tests:"
 
 
@@ -777,10 +792,13 @@ CHECKS = {"files-answer": check_files_answer, "rename": check_rename, "signature
 
 
 def grade(task: dict, sb: Path, run_dir: Path) -> dict:
-    fn = CHECKS[task["check"]]
+    fn = CHECKS.get(task["check"])
     t0 = time.monotonic()
     try:
-        out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix, check_multi_fix) else fn(task, sb)
+        if fn is None:
+            out = javago.check(task, sb, run_dir, BASE, agent_env("plain", task), copy_for_check)
+        else:
+            out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix, check_multi_fix) else fn(task, sb)
     except Exception as e:  # noqa: BLE001 - the check's failure is the row's finding
         out = {"pass": False, "detail": f"check error: {e}"[:400]}
     out["check_s"] = round(time.monotonic() - t0, 1)
@@ -798,14 +816,17 @@ def run_one(task: dict, arm: str, n: int, series: str) -> dict:
     row = {"series": series, "task": task["name"], "arm": arm, "run": n, "project": task["project"],
            "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0]}
     try:
-        materialise(task, sb)
+        materialise(task, sb, arm)
         if arm in JK_ARMS:
-            row.update(prepare_jk(sb, run_dir, arm))
+            row.update(prepare_jk(sb, run_dir, arm, task))
             row["jk_commit"] = (jk_bin(arm).parent / "commit").read_text().strip()
         prompt = (task["prompt"].strip() + "\n" + TAIL).replace("{sandbox}", str(sb))
         t0 = time.monotonic()
-        events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb), sb, agent_env(arm), run_dir / "transcript.jsonl")
+        mem = javago.MemPeak()
+        mem.start()
+        events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb), sb, agent_env(arm, task), run_dir / "transcript.jsonl")
         row["wall_s"] = round(time.monotonic() - t0, 1)
+        row.update(mem.stop())
         row["stop"] = stop
         row.update(measure(events))
         if not events:
@@ -968,7 +989,9 @@ def solve(task: dict, sb: Path) -> None:
     """A reference solution, made without a model, for the selfcheck."""
     name = task["name"]
     env = node_env()
-    if name == "ts1-usages":
+    if javago.is_mine(task):
+        javago.solve(task, sb, BASE, agent_env("plain", task))
+    elif name == "ts1-usages":
         def compute(proj):
             _, refs = tsrefs("--refs", proj, task["decl"], task["address"])
             return sorted({r["file"] for r in refs if not r["def"] and r["file"].startswith(task["under"])})
@@ -1027,11 +1050,36 @@ def selfcheck(ns) -> int:
     return 1 if bad else 0
 
 
+def warm(ns) -> int:
+    """Each jk arm's home warmed on each named task's project, as a user's home is after a first
+    session there: a copy prepared as a run prepares it (built, indexed, wired), then dropped."""
+    all_tasks = tasks()
+    for arm in ns.arm:
+        seen = set()
+        for name in ns.task:
+            task = all_tasks[name]
+            if task["project"] in seen:
+                continue
+            seen.add(task["project"])
+            run_dir = BASE / "runs" / "warm" / arm / task["project"]
+            shutil.rmtree(run_dir, ignore_errors=True)
+            run_dir.mkdir(parents=True)
+            try:
+                materialise(task, run_dir / "sandbox", arm)
+                r = prepare_jk(run_dir / "sandbox", run_dir, arm, task)
+                log(f"warm {arm} {task['project']}: {r}")
+            finally:
+                stop_daemon(arm)
+            shutil.rmtree(run_dir, ignore_errors=True)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("setup")
     p.add_argument("--jk", action="append", metavar="ARM=REV", help="build a jk arm from a commit of this repository")
+    p.add_argument("--javago", action="store_true", help="also the Java and Go tasks' tools and projects (javago.py)")
     p = sub.add_parser("selfcheck")
     p.add_argument("--task", action="append")
     p = sub.add_parser("run")
@@ -1040,6 +1088,9 @@ def main() -> int:
     p.add_argument("--first-run", type=int, default=1)
     p.add_argument("--task", action="append")
     p.add_argument("--arm", action="append", choices=ARMS)
+    p = sub.add_parser("warm")
+    p.add_argument("--task", action="append", required=True)
+    p.add_argument("--arm", action="append", choices=JK_ARMS, required=True)
     p = sub.add_parser("regrade")
     p.add_argument("--series", required=True)
     p.add_argument("--task", action="append")
@@ -1050,7 +1101,7 @@ def main() -> int:
     p.add_argument("--series", required=True)
     p.add_argument("--findings", action="store_true")
     ns = ap.parse_args()
-    return {"setup": setup, "selfcheck": selfcheck, "run": run, "regrade": regrade, "report": report}[ns.cmd](ns)
+    return {"setup": setup, "selfcheck": selfcheck, "run": run, "warm": warm, "regrade": regrade, "report": report}[ns.cmd](ns)
 
 
 if __name__ == "__main__":

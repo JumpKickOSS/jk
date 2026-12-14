@@ -1,0 +1,135 @@
+# The Java and Go agent tasks of the earlier tiers 0 and 1 (e2e/agentbench/tasks.toml and the earlier
+# repository's bench/agent-loop), ported to tsbench so they run on its terms: the agent's shell
+# allowed, a `plain` arm with no jk anywhere, private homes, one jk build per commit (javago.py says
+# how). Each prompt and answer is the earlier one, unchanged; javago.py adds the earlier harness's
+# answer-format paragraph to a question and its "keep the existing tests passing" to a change, and
+# tsbench adds its TAIL.
+#
+#   project  `goledger` (fixtures/goledger), `pflag` (spf13/pflag v1.1.0), `smoke-java`
+#            (fixtures/smoke-java: the earlier smoke fixture, its jk.toml put in this jk's format by
+#            jktree-form), `commons-lang` (the earlier corpus at 155db038d, upstream's pom.xml and the
+#            corpus's jk.toml in this jk's format)
+#   kind     question (ANSWER.txt, F1 >= 0.9), change (hidden files compile and tests pass),
+#            edit-ask (both)
+#   lang     go or java: the answer's key and the question's format paragraph
+#   hidden   the hidden files: e2e/agentbench/tasks/<name>/all, copied over the graded copy
+
+[tasks.smoke-callers]
+project = "smoke-java"
+tier = 0
+kind = "question"
+lang = "java"
+check = "jg"
+prompt = "Which methods call `Ledger.post(Entry)`? Count calls from Ledger's own methods too."
+answer = ["Billing.charge", "Refunds.refund", "Ledger.transfer"]
+
+[tasks.smoke-rename]
+project = "smoke-java"
+tier = 0
+kind = "change"
+lang = "java"
+check = "jg"
+prompt = "Rename the method `Ledger.post(Entry)` to `record`, keeping its behaviour, and update every caller. `Journal.post` is a different method and stays as it is."
+
+[tasks.go0-callers]
+project = "goledger"
+tier = 0
+kind = "question"
+lang = "go"
+check = "jg"
+prompt = "Which functions and methods call `ledger.Ledger.Post` (the method on `*Ledger`, in package `example.com/ledger/ledger`) directly?"
+answer = ["Ledger.Transfer", "billing.Charge", "Refunder.Refund", "main.main"]
+
+[tasks.go0-rename]
+project = "goledger"
+tier = 0
+kind = "change"
+lang = "go"
+check = "jg"
+prompt = "Rename the method `Ledger.Post` (package `example.com/ledger/ledger`) to `Record`, keeping its behaviour, and update every caller. `Journal.Post` is a different method and stays as it is."
+
+[tasks.go1-impact-pflag]
+project = "pflag"
+tier = 1
+kind = "question"
+lang = "go"
+check = "jg"
+prompt = """
+We are changing `FlagSet.FlagUsagesWrapped` (package `github.com/spf13/pflag`). List every function
+and method in the main sources that can reach it through a chain of direct calls: its callers, their
+callers, and so on.
+"""
+answer = ["FlagSet.FlagUsages", "FlagSet.Parse", "FlagSet.ParseAll", "FlagSet.PrintDefaults", "FlagSet.fail",
+          "FlagSet.parseArgs", "FlagSet.parseLongArg", "FlagSet.parseShortArg", "FlagSet.parseSingleShortArg",
+          "FlagSet.usage", "pflag.Parse", "pflag.ParseAll", "pflag.PrintDefaults", "pflag.defaultUsage", "pflag.Usage"]
+
+[tasks.go1-rename-total]
+project = "goledger"
+tier = 1
+kind = "change"
+lang = "go"
+check = "jg"
+prompt = "Rename the method `Statement.Total` (package `example.com/ledger/report`) to `Balance`, keeping its behaviour, and update every use of it. Other types' `Total` methods stay as they are."
+
+[tasks.go1-edit-ask-bonus]
+project = "goledger"
+tier = 1
+kind = "edit-ask"
+lang = "go"
+check = "jg"
+prompt = """
+First, add a function `Bonus(l *ledger.Ledger, who string, cents int64) error` to package
+`example.com/ledger/payroll` that pays a bonus as one `l.Transfer` from the "payroll" account to `who`.
+
+Then, with that change in place, write to ANSWER.txt every function and method in the main sources that
+can reach `Ledger.Post` (package `example.com/ledger/ledger`) through a chain of direct calls: one per
+line as `Type.Method` for a method (the receiver's type name, without `*`) or `package.Function` for a
+function (the package's name, e.g. `main.main`). Leave Ledger.Post itself out.
+"""
+answer = ["Ledger.Transfer", "billing.Charge", "billing.Bill", "Refunder.Refund", "payroll.Pay", "payroll.Bonus",
+          "main.main"]
+
+[tasks.cl-impact-ispackage]
+project = "commons-lang"
+tier = 1
+kind = "question"
+lang = "java"
+check = "jg"
+prompt = """
+We are changing `org.apache.commons.lang3.reflect.MemberUtils.isPackage`. List every method that can
+reach it through a chain of direct calls: its callers, their callers, and so on.
+"""
+answer = ["ConstructorUtils.getMatchingAccessibleConstructor", "ConstructorUtils.invokeConstructor",
+          "EventBindingInvocationHandler.invoke", "EventUtils.addEventListener", "EventUtils.bindEventsToMethod",
+          "FieldUtils.getField", "FieldUtils.readDeclaredField", "FieldUtils.readDeclaredStaticField",
+          "FieldUtils.readField", "FieldUtils.readStaticField", "FieldUtils.setAccessible",
+          "FieldUtils.writeDeclaredField", "FieldUtils.writeDeclaredStaticField", "FieldUtils.writeField",
+          "FieldUtils.writeStaticField", "MemberUtils.setAccessibleWorkaround", "MethodUtils.getInvokeMethod",
+          "MethodUtils.getMatchingAccessibleMethod", "MethodUtils.getOverrideHierarchy", "MethodUtils.invokeMethod",
+          "MethodUtils.invokeStaticMethod"]
+
+[tasks.j1-edit-ask-containsonce]
+project = "commons-lang"
+tier = 1
+kind = "edit-ask"
+lang = "java"
+check = "jg"
+prompt = """
+First, add `public static boolean containsOnce(final CharSequence seq, final CharSequence searchSeq)` to
+`org.apache.commons.lang3.StringUtils`: true when `searchSeq` occurs in `seq` exactly once, false when
+either is null. Implement it with `CharSequenceUtils.indexOf(CharSequence, CharSequence, int)`.
+
+Then, with that change in place, write to ANSWER.txt every method that calls
+`org.apache.commons.lang3.CharSequenceUtils.indexOf` (either overload) directly, one per line as
+`ClassName.methodName` (main sources only, overloads once).
+"""
+answer = ["CsStrings.contains", "CsStrings.indexOf", "StringUtils.contains", "StringUtils.countMatches",
+          "StringUtils.indexOf", "StringUtils.indexOfAny", "StringUtils.ordinalIndexOf", "StringUtils.containsOnce"]
+
+[tasks.smoke-rename-field]
+project = "smoke-java"
+tier = 1
+kind = "change"
+lang = "java"
+check = "jg"
+prompt = "Rename the field `Account.owner` to `holder`, with its getter and setter, and every use of them, including the template that shows it. The database column stays `owner`."

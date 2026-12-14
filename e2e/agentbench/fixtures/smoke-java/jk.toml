@@ -1,0 +1,6 @@
+name    = "ledger"
+version = "0.1.0"
+
+[java]
+group   = "com.acme"
+version = 25
