@@ -153,4 +153,8 @@ func TestExactPartialFile(t *testing.T) {
 	if r.Complete || r.Coverage.Partial != 1 {
 		t.Errorf("an exact file with problems: complete %v coverage %+v", r.Complete, r.Coverage)
 	}
+	// The answer names it, as it names a syntactic file.
+	if c := r.Completeness(); !strings.Contains(c, "1 file was not read whole (") || !strings.Contains(c, "there): a/Cart.x") {
+		t.Errorf("the partial file is not named: %s", c)
+	}
 }

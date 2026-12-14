@@ -40,6 +40,8 @@ const FileKindCode = "code"
 // only a parser read, a sample of the files nothing read, and what kind of answer it is.
 type gaps struct {
 	syntactic []string
+	// partial is a sample of the files not read whole.
+	partial []string
 	// outline is a sample of the files only the outline tier read.
 	outline []string
 	unread  []graph.UnreadFile
@@ -221,6 +223,9 @@ func (gp *gaps) outlineFile(c *graph.Coverage, p string, partial bool) {
 	c.Outline++
 	if partial {
 		c.Partial++
+		if len(gp.partial) < sample {
+			gp.partial = append(gp.partial, p)
+		}
 	}
 	if len(gp.outline) < sample {
 		gp.outline = append(gp.outline, p)
@@ -320,6 +325,9 @@ func (gp *gaps) count(c *graph.Coverage, g *graph.Graph, path string, tier graph
 	}
 	if partial {
 		c.Partial++
+		if len(gp.partial) < sample {
+			gp.partial = append(gp.partial, path)
+		}
 	}
 }
 
@@ -646,7 +654,14 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		why = append(why, s)
 	}
 	if c.Partial > 0 {
-		why = append(why, fmt.Sprintf("%s %s not read whole (a parse stopped early, a statement was not followed, or the type checker reported problems there)", count(c.Partial, "file"), map[bool]string{true: "was", false: "were"}[c.Partial == 1]))
+		s := fmt.Sprintf("%s %s not read whole (a parse stopped early, a statement was not followed, or the type checker reported problems there)", count(c.Partial, "file"), map[bool]string{true: "was", false: "were"}[c.Partial == 1])
+		if len(gp.partial) > 0 {
+			s += ": " + strings.Join(gp.partial, ", ")
+			if c.Partial > len(gp.partial) {
+				s += ", …"
+			}
+		}
+		why = append(why, s)
 	}
 	if !t.Grounded() {
 		why = append(why, gp.dynamicLines()...)
@@ -1040,6 +1055,9 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 			if n, ok := g.Node(graph.FileID(f.path)); ok && n.Kind != FileKindCode {
 				r.Coverage.Files++ // counted in coverageOf already when it is code
 				r.Coverage.Partial++
+				if len(r.gaps.partial) < sample {
+					r.gaps.partial = append(r.gaps.partial, f.path)
+				}
 			}
 		}
 	} else {
