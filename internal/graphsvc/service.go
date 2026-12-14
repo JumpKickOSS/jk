@@ -458,9 +458,10 @@ type Status struct {
 	LastActive, ActiveUntil time.Time
 	Files                   int
 	Nodes, Edges            int
-	// PartialFiles counts the files the graph holds that were not read whole: a parse stopped
-	// early, an extractor could not follow a part ([graph.File.Gaps]), a type checker reported
-	// problems.
+	// PartialFiles counts the code files the graph holds that were not read whole: a parse
+	// stopped early, an extractor could not follow a part ([graph.File.Gaps]), a type checker
+	// reported problems. A file only the outline tier read (a lock file past the scanner's
+	// bound) is counted in OutlineFiles alone, as answers count it.
 	PartialFiles int
 	// OutlineFiles counts the files only the outline tier read (graph.Outline).
 	OutlineFiles int

@@ -132,6 +132,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- `jk code status` counts as partial only code files not read whole: a file only the outline
+  tier read, cut off past the scanner's bound (a large `pnpm-lock.yaml`), is counted as outline
+  only, as answers count it (Woodpecker CI: "3 partial" that no answer named).
 - `jk code find 'route:*'` (MCP `find`) lists the anchors `usages` lists for the same address: a
   kind's glob matches an anchor's key or display name, and an anchor's id finds it. It found none
   (Woodpecker CI: 0 against the 131 routes `usages 'route:*'` lists).

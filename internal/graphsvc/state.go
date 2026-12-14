@@ -1941,11 +1941,10 @@ func (st *wsState) status(w Workspace) Status {
 	if st.graph != nil {
 		s.Nodes, s.Edges = st.graph.Size()
 		st.graph.IDPrefix("file:", func(n graph.Node) bool {
-			if n.Partial {
-				s.PartialFiles++
-			}
 			if n.Tier == graph.Outline {
 				s.OutlineFiles++
+			} else if n.Partial {
+				s.PartialFiles++ // a scanner's cut-off (a lock file past its bound) is no code unread
 			}
 			return true
 		})

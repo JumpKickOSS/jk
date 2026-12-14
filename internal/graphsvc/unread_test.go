@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
 )
@@ -336,5 +337,26 @@ func TestGapsAreFinalButPartial(t *testing.T) {
 	}
 	if s, p, ok := v.Graph.FileOrder("x.gap"); !ok || s != "" || p != "1" {
 		t.Errorf("order after a restart: %q %q %v", s, p, ok)
+	}
+}
+
+// A file only the outline tier read, cut off past the scanner's bound (Woodpecker CI's
+// pnpm-lock.yaml), is an outline file, not a partial one: status counts partial code files, as
+// answers do.
+func TestStatusPartialCountsCode(t *testing.T) {
+	root := t.TempDir()
+	big := strings.Repeat("key: value\n", outline.MaxBytes/10)
+	writeTree(t, root, map[string]string{"go.mod": "module example.com/m\n", "a.go": "package m\n\nfunc Hello() {}\n", "lock.yaml": big})
+	s := newService(t, t.TempDir(), &fakeSource{root: root, exact: true}, nil)
+	v, err := s.Settled(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := v.Graph.Node("file:lock.yaml"); !ok || !n.Partial || n.Tier != graph.Outline {
+		t.Fatalf("lock.yaml: %+v %v (want an outline file cut off)", n, ok)
+	}
+	st, _ := s.Status(context.Background(), root)
+	if st.PartialFiles != 0 || st.OutlineFiles == 0 {
+		t.Errorf("status: %d partial, %d outline; want 0 partial", st.PartialFiles, st.OutlineFiles)
 	}
 }
