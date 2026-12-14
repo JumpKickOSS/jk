@@ -253,6 +253,39 @@ func TestGoRefactor(t *testing.T) {
 	e := newEnv(t)
 	t.Run("across packages and through an interface", func(t *testing.T) { goRename(t, e.sub(t)) })
 	t.Run("safe-edit tokens chain", func(t *testing.T) { goRefactorSHAChain(t, e.sub(t)) })
+	t.Run("a file moved within its package, and refused out of it", func(t *testing.T) { goMoveFile(t, e.sub(t)) })
+}
+
+// goMoveFile: the rename of a file: address on a Go module: within its directory it just moves,
+// proven by a build; to another directory, or to a name that makes it a test, it is refused in
+// one line that says what to do, and nothing moves.
+func goMoveFile(t *testing.T, e *env) {
+	dir := fixture(t, "tiny")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	r := e.jk(dir, "code", "rename", "file:calc/calc.go", "arith.go", "--no-check")
+	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/calc.go to calc/arith.go") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") {
+		t.Fatalf("move within the package: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calc", "arith.go")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calc", "calc.go")); err == nil {
+		t.Fatal("calc/calc.go is still there")
+	}
+	for _, c := range []struct{ to, want string }{
+		{"other/arith.go", "a Go file belongs to its directory's package"},
+		{"arith_test.go", `"_test.go" would mark a test file`},
+	} {
+		r := e.jk(dir, "code", "rename", "file:calc/arith.go", c.to, "--no-check")
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {
+			t.Errorf("move to %s: want a refusal with %q: %s", c.to, c.want, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calc", "arith.go")); err != nil {
+		t.Fatalf("a refused move moved the file: %v", err)
+	}
 }
 
 // goRename: the rename tool on a Go module: a function used across packages, and an interface

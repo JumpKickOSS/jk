@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -217,6 +218,37 @@ func TestNodeTSRename(t *testing.T) {
 			"const total = 5;\n  return total;",
 		}, nil)
 		has(t, dir, "src/legacy.js", []string{`import { sumAreas } from "./shapes.js";`, "return sumAreas(list);"}, []string{"total"})
+	})
+
+	t.Run("a module moved: its importers' specifiers, as written, in one call; then its directory over MCP", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "moved")
+		writeFile(t, filepath.Join(dir, "NOTES.md"), "The shapes live in src/shapes.ts.\n")
+		r := e.jk(dir, "code", "rename", "file:src/shapes.ts", "src/geo/shapes.ts", "--no-check")
+		if r.code != 0 || !strings.Contains(r.stdout, "Moved src/shapes.ts to src/geo/shapes.ts: 5 edits in 3 files.") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") ||
+			!strings.Contains(r.stdout, "c1 text NOTES.md:1") {
+			t.Fatalf("move: %s\n%s", r, e.jkdLogTail())
+		}
+		if _, err := os.Stat(filepath.Join(dir, "src", "shapes.ts")); err == nil {
+			t.Error("src/shapes.ts is still there")
+		}
+		has(t, dir, "src/geo/shapes.ts", []string{"export function total(shapes: Shape[])"}, nil)
+		has(t, dir, "src/index.ts", []string{`export { total, Square } from "./geo/shapes.js";`, `export { total as sum } from "./geo/shapes.js";`}, nil)
+		has(t, dir, "src/use.ts", []string{`import show, { Square, total } from "./geo/shapes.js";`, `import * as shapes from "./geo/shapes.js";`}, nil)
+		has(t, dir, "src/legacy.js", []string{`import { total } from "./geo/shapes.js";`}, nil)
+
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		out, isErr := c.tool("rename", map[string]any{"address": "file:src/geo/", "to": "src/shapes/", "dir": dir, "check": false})
+		if isErr || !strings.Contains(out, "Moved src/geo to src/shapes (1 file): 5 edits in 3 files.") {
+			t.Fatalf("directory move: %v\n%s", isErr, out)
+		}
+		has(t, dir, "src/use.ts", []string{`import * as shapes from "./shapes/shapes.js";`}, nil)
+		if _, err := os.Stat(filepath.Join(dir, "src", "geo")); err == nil {
+			t.Error("src/geo is still there")
+		}
 	})
 
 	t.Run("a method through an interface, its implementation and the calls through it, over MCP", func(t *testing.T) {

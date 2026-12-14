@@ -100,6 +100,32 @@ from the design below:
   methods satisfying an interface outside the workspace (Go's `String()` for `fmt.Stringer`: no
   fact says so, and nothing refuses it).
 
+**A file moved (branch `tk-rename-file`, JK-QX0RM, `internal/refactor/movefile.go`).** `rename`
+of a `file:` address moves the file (agents ask for a move this way; no verb or card of its own).
+The target is a path from the workspace root; a bare name keeps the directory; a target ending
+in a separator, or naming a directory, keeps the name; a missing extension is the file's. A
+directory moves with everything under it where its pack moves directories. What a move means is
+the pack's (`RefactorRules.fileMoves`): the node pack's exact tier answers the edits
+(`graph/extract` with `moves`; `packs/node/tshost/move.cjs`): TypeScript's own
+`getEditsForFileRename` over the warm program of the member's project, its references and the
+moved file's nearest project, which rewrites every specifier resolving to the file (imports,
+exports, `import()`, `require`, type-only, triple-slash, `paths` aliases kept as aliases), the
+moved file's own, and a tsconfig's `files`/`include`/`paths`; each importer's specifier keeps its
+extension or its lack of one; components' script blocks (`*.vue`) and the importers of a moved
+component are rewritten the same way, each specifier resolved as the compiler resolves it. The Go
+pack moves a file only within its directory (a package), keeping the name's meaning (`_test`, a
+`_GOOS`/`_GOARCH` constraint, a leading `_` or `.`); elsewhere it refuses in one line. The edits
+and the move are written with an undo record and proven by the check build of the member, as a
+rename's are; a failed build restores every file, and says so when the member does not build
+without the move either. The old path's other spellings in the workspace's files (documents,
+configuration strings, from the root or from the file's directory, with or without the
+extension) are candidates, applied with `also`. On the agent bench's `ts1-move` (typeorm,
+`src/util/DateUtils.ts` to `src/util/date/DateUtils.ts`): one call, 31 edits in 31 files, the
+project type-checks after; 19.3 s on a warm daemon, of which the check build is 15.8 s (the moved
+module's importers change shape, so 1,428 of 3,587 files are checked again, where a cold
+`tsc --noEmit` takes 16 s). Not built: a move between members, a native TypeScript (7) compiler,
+a member with no tsconfig.json or jsconfig.json, Go directory moves.
+
 **Its cost on jk's own tree (2026-12-11, JK-9A06T; `e2e/BENCH.md`, "Branch `tk-rename-loss`").** A
 wide rename on a just-built tree (tests not compiled) is two builds on two chains: the first
 compiles the tests of the members whose test sources spell the names (critical path: the fixture
