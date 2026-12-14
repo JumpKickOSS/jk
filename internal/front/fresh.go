@@ -19,11 +19,18 @@ import (
 )
 
 // freshBudget is how long a question waits for the compile that brings its stale facts up to
-// date before it answers from the facts it has. On jk's tree a one-file body edit compiles and
-// its facts land in 0.4–0.9 s (e2e/BENCH.md, "Fresh facts on ask"); 2 s leaves room for a
-// busier machine and a member or two more, and stays well under an agent's patience for one
-// call.
-const freshBudget = 2 * time.Second
+// date before it answers from the facts it has, when no earlier compile of its members says how
+// long one takes. On jk's tree a one-file body edit compiles and its facts land in 0.4–0.9 s
+// (e2e/BENCH.md, "Fresh facts on ask"); commons-lang's StringUtils, whose dependents recompile
+// with it, in 1.8-2.2 s on a 32-thread host (JK-WD1MD): 3 s leaves room for a busier machine,
+// as the wait for an exact pass does, and stays well under an agent's patience for one call.
+const freshBudget = 3 * time.Second
+
+// freshLonger is the most a question waits on a compile its members' last one says will take
+// longer than freshBudget (that wall and a margin): a member whose one-file edit recompiles its
+// dependents (commons-lang's StringUtils) takes several seconds, and an answer that came back from
+// the facts before it sent the agent to grep (JK-WD1MD).
+const freshLonger = 8 * time.Second
 
 // freshener is the step every graph question goes through before it is answered (graphs.view):
 // when files of members a build gave exact facts changed since that build, and the question's
@@ -41,9 +48,12 @@ type freshener struct {
 	testKinds func() []string
 	log       *slog.Logger
 	budget    time.Duration
+	longer    time.Duration // freshLonger
 
 	mu   sync.Mutex
 	runs map[string]*freshRun // by workspace root: the last one
+	// walls are the last passing compile's wall, by workspace root and members.
+	walls map[string]time.Duration
 }
 
 type freshRun struct {
@@ -63,7 +73,8 @@ type freshRun struct {
 }
 
 func newFreshener(jobs tools.Jobs, journal tools.Journal, testKinds func() []string, log *slog.Logger) *freshener {
-	return &freshener{jobs: jobs, journal: journal, testKinds: testKinds, log: log, budget: freshBudget, runs: map[string]*freshRun{}}
+	return &freshener{jobs: jobs, journal: journal, testKinds: testKinds, log: log, budget: freshBudget, longer: freshLonger,
+		runs: map[string]*freshRun{}, walls: map[string]time.Duration{}}
 }
 
 // inScope is the changed files (by member) the question's scope touches.
@@ -154,8 +165,12 @@ func (f *freshener) bring(ctx context.Context, v graphsvc.View, refresh func() (
 	if r == nil {
 		return v, ""
 	}
-	// Each question waits at most the budget, on a build it started or one already running.
-	t := time.NewTimer(f.budget)
+	// Each question waits at most the budget, on a build it started or one already running; up to
+	// longer when the members' last compile took more than the budget.
+	f.mu.Lock()
+	wait, last := f.waitFor(r)
+	f.mu.Unlock()
+	t := time.NewTimer(max(f.budget, wait-time.Since(r.started)))
 	defer t.Stop()
 	select {
 	case <-r.done:
@@ -163,8 +178,12 @@ func (f *freshener) bring(ctx context.Context, v graphsvc.View, refresh func() (
 	case <-ctx.Done():
 	}
 	if !settled(r) {
-		return v, fmt.Sprintf("jkd is compiling %s for exact facts (job %d, %s so far; no tests run); this answer is from the facts before it: ask again in a few seconds.",
-			memberList(r.members), r.job, time.Since(r.started).Round(100*time.Millisecond))
+		again := "ask again in a few seconds"
+		if last > f.budget {
+			again = fmt.Sprintf("its last compile took %s: ask again then", last.Round(100*time.Millisecond))
+		}
+		return v, fmt.Sprintf("jkd is compiling %s for exact facts (job %d, %s so far; no tests run); this answer is from the facts before it, so the changed files match by name only: %s, or build(jid=%d) waits for it.",
+			memberList(r.members), r.job, time.Since(r.started).Round(100*time.Millisecond), again, r.job)
 	}
 	if r.key != key {
 		return v, "" // an older build ended; this content is built by the next question
@@ -186,6 +205,18 @@ func (f *freshener) bring(ctx context.Context, v graphsvc.View, refresh func() (
 	}
 	line := fmt.Sprintf("jkd compiled %s for this answer (build #%d, %s; no tests run).", memberList(r.members), r.build, r.wall.Round(10*time.Millisecond))
 	return nv, line
+}
+
+// waitFor is how long from its start run r is waited on: the budget, or the members' last passing
+// compile's wall and a margin when that is longer, at most f.longer (a question asked later still
+// waits the budget); with that wall (0 when none is known). Caller holds f.mu.
+func (f *freshener) waitFor(r *freshRun) (time.Duration, time.Duration) {
+	last := f.walls[wallKey(r.root, r.members)]
+	return max(f.budget, min(last+last/4+250*time.Millisecond, f.longer)), last
+}
+
+func wallKey(root string, members []string) string {
+	return root + "\x00" + strings.Join(members, "\x00")
 }
 
 func settled(r *freshRun) bool {
@@ -255,6 +286,11 @@ func (f *freshener) watch(r *freshRun) {
 				r.text = strings.TrimRight(t, "\n")
 			}
 		}
+	}
+	if r.passed {
+		f.mu.Lock()
+		f.walls[wallKey(r.root, r.members)] = r.wall
+		f.mu.Unlock()
 	}
 	f.log.Info("graph: fresh compile", "root", r.root, "members", len(r.members), "files", r.files, "job", r.job, "passed", r.passed, "wall", r.wall)
 	close(r.done)

@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +51,7 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 		slices.Sort(sites)
 		return sum, sites, wall
 	}
-	// A question waits two seconds for the compile and then answers from the facts before it,
+	// A question waits three seconds for the compile and then answers from the facts before it,
 	// saying so; on a loaded machine the compile outruns that, so a fresh ask here asks again
 	// until the compile it started has landed, as the note tells the caller to. waited: an
 	// answer said jkd was compiling. The answer after such a compile has landed reads the facts
@@ -130,5 +132,47 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 	t.Logf("edit just after a build: %d sites, tier %v; note %s", len(sites), sum["tier"], note)
 	if sum["tier"] != "exact" || !compiled(note, waited) || len(sites) != len(built) {
 		t.Errorf("an edit just after a build: tier %v, %d sites (want %d), note %s (an earlier answer said compiling: %v)", sum["tier"], len(sites), len(built), note, waited)
+	}
+}
+
+// Usages right after an edit, over MCP, as an agent asks (JK-WD1MD: on commons-lang the edited
+// file came back "matched by name only" and the agent grepped): a new method in Area that calls
+// Area.of, asked at once, answers it verified, because the question waits for the compile of
+// the edited member (3 s, or as long as its last compile took, at most 8 s); when the compile
+// outlasts that, the answer says so and names the one call that waits for it, build(jid=N), and
+// the question asked after that call is verified.
+func TestUsagesAfterEditJava(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javagraph")
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	c := e.mcpFor(t, dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, _ := c.tool("usages", map[string]any{"address": "Area.of(Shape)"}); !strings.Contains(text, "(all verified)") {
+		t.Fatalf("before the edit:\n%s", text)
+	}
+	area := filepath.Join(dir, "api/src/main/java/shapes/api/Area.java")
+	src, _ := os.ReadFile(area)
+	for i, name := range []string{"twice", "thrice"} {
+		edited := strings.Replace(string(src), "public static double of(Shape s) {",
+			"public static double "+name+"(Shape s) {\n        return Area.of(s) * 2;\n    }\n\n    public static double of(Shape s) {", 1)
+		write(t, area, edited)
+		start := time.Now()
+		text, _ := c.tool("usages", map[string]any{"address": "Area.of(Shape)"})
+		t.Logf("edit %d: answered in %v", i+1, time.Since(start).Round(time.Millisecond))
+		if m := regexp.MustCompile(`build\(jid=(\d+)\) waits for it`).FindStringSubmatch(text); m != nil {
+			t.Logf("the compile outlasted the wait: %s", m[0])
+			jid, _ := strconv.Atoi(m[1])
+			if v, _ := c.tool("build", map[string]any{"jid": jid}); !strings.HasPrefix(v, "OK ") {
+				t.Errorf("build(jid=%d):\n%s", jid, v)
+			}
+			text, _ = c.tool("usages", map[string]any{"address": "Area.of(Shape)"})
+		}
+		if !strings.Contains(text, "(all verified)") || !strings.Contains(text, "Area."+name+"(Shape)") {
+			t.Errorf("edit %d, asked at once: want the new caller, verified:\n%s", i+1, text)
+		}
 	}
 }
