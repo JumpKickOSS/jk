@@ -12014,3 +12014,241 @@ e2e/agentbench/ts/tsbench run --series t2 --runs 3 --task multi1-fix --arm lsp
 e2e/agentbench/ts/tsbench run --series t2 --first-run 4 --runs 2 --task ts1-signature --arm jk-old --arm jk-new
 e2e/agentbench/ts/tsbench report --series t2 --findings
 ```
+
+## Branch `tk-bench-t3`: the TypeScript agent bench a third time, and the earlier Java and Go tasks against plain tools (2026-12-13, JK-0QB7C, JK-XQDV3)
+
+Two series on the same harness, host, model and settings as series t2 above: `claude -p` 2.1.346,
+`claude-opus-5-5`, effort medium, the main subscription's login, the bench host's WSL (8 CPUs,
+12 GiB), one run at a time, load 0.0-3.5 at run starts, three runs a cell, each jk on a private home
+warmed once per project before the series (`tsbench warm`: a copy built, indexed, wired and
+dropped). 114 agent runs, 10.01 USD list price (the subscription was billed). Every run passed its
+check. "Solid" below means the ranges do not overlap; three runs cannot resolve 10-30%.
+
+### Series t3: TypeScript and polyglot, jk-old (cf368b05) against jk-new (0b3a16a8) and plain
+
+**What changed between the two jks** (cf368b05..0b3a16a8): a rename takes in one call the
+name-only uses its proof or the tests need (a `Pick<T, "k">` key is an exact use; an env test table
+read through a fallback); a kind's listing (`usages route:*`, `env:*`) names each anchor's use
+sites with their holders; a red node member's rerun names the failed files and cases; rerun
+commands are quoted. jk-old is t2's jk-new (its build and home reused, moved to the jk-old slot);
+the 21f963bc build and home were deleted. Tasks: t2's, less ts1-signature and ts1-move (no jk tool
+changed for them), ts1-usages kept as a control. 54 runs, 4.46 USD.
+
+| task | arm | pass | turns | tokens in | wall s | tool s: jk / Bash | builds and test runs | USD |
+|---|---|---|---|---|---|---|---|---|
+| ts1-rename | plain | 3/3 | 8 [6–8] | 91k [69k–98k] | 30 [28–52] | – / 10.5 | 1 [1–4] | 0.38 |
+| | jk-old | 3/3 | 3 | 33k | 20 [19–22] | 15.2 / 0 | 0 | 0.22 |
+| | jk-new | 3/3 | 2 [2–3] | 21k [21k–33k] | 14 [14–23] | 10.4 / 0 | 0 [0–1] | 0.13 |
+| poly1-env | plain | 3/3 | 4 | 36k | 9 [9–10] | – / 2.4 | 1 | 0.16 |
+| | jk-old | 3/3 | 5 [5–6] | 57k [45k–59k] | 9 [8–10] | 1.4 / 0.4 | 1 [1–2] | 0.19 |
+| | jk-new | 3/3 | 2 [2–4] | 21k [21k–43k] | 8 [6–10] | 2.4 / 0 | 0 [0–1] | 0.13 |
+| poly1-route | plain | 3/3 | 6 [6–7] | 73k [72k–89k] | 17 [13–18] | – / 2.7 | 1 | 0.33 |
+| | jk-old | 3/3 | 6 | 62k [60k–67k] | 12 [12–13] | 0.6 / 0.5 | 1 | 0.25 |
+| | jk-new | 3/3 | 8 [5–8] | 77k [59k–93k] | 13 [10–14] | 0.7 / 0.6 | 1 | 0.27 |
+| poly1-fix | plain | 3/3 | 5 [5–7] | 66k [66k–92k] | 15 [13–15] | – / 4.8 | 3 [2–4] | 0.42 |
+| | jk-old | 3/3 | 6 [5–6] | 71k [67k–82k] | 11 [10–13] | 1.0 / 0.5 | 2 | 0.32 |
+| | jk-new | 3/3 | 6 [5–6] | 70k [67k–75k] | 10 [10–12] | 0.9 / 0.5 | 2 | 0.31 |
+| multi1-fix | plain | 3/3 | 5 [5–6] | 54k [54k–62k] | 26 [22–26] | – / 11.3 | 2 | 0.29 |
+| | jk-old | 3/3 | 5 [5–6] | 61k [60k–75k] | 15 [14–16] | 7.9 / 0.5 | 2 | 0.23 |
+| | jk-new | 3/3 | 5 [5–7] | 61k [47k–75k] | 15 [14–15] | 7.5 / 0.5 | 2 [2–4] | 0.23 |
+| ts1-usages | plain | 3/3 | 6 [5–7] | 60k [54k–74k] | 24 [16–25] | – / 4.5 | 0 | 0.31 |
+| | jk-old | 3/3 | 3 | 32k | 6 [6–7] | 0.2 / 0.5 | 0 | 0.15 |
+| | jk-new | 3/3 | 3 | 32k | 7 [6–7] | 0.2 / 0.5 | 0 | 0.15 |
+
+Totals (18 runs an arm): plain 1.18M tokens in, 369 s, 104 turns, 1.89 USD; jk-old 0.96M, 222 s,
+85 turns, 1.36 USD; jk-new 0.88M, 209 s, 79 turns, 1.21 USD. jk's preparation before the agent
+(`jk build`, `jk code status --refresh`) is outside these: 148 s and 155 s over 18 runs.
+
+**What the agents did**
+
+| task | arm | jk rename ok / calls | anchor queries a run | reference files the anchor answers named | rerun offered / taken |
+|---|---|---|---|---|---|
+| ts1-rename | jk-old | 3 / 6 | – | – | – |
+| | jk-new | 3 / 3 | – | – | – |
+| poly1-env | jk-old | 6 / 6 | 2 | 9 of 9 | 3 / 0 |
+| | jk-new | 3 / 3 | 1 | 9 of 9 | 0 / 0 |
+| poly1-route | jk-old | – | 1 | 1 of 6 | – |
+| | jk-new | – | 1 | 4 of 6 | – |
+| multi1-fix | jk-old, jk-new | – | – | – | 3 / 0 each |
+
+- **ts1-rename takes one call now: yes, 3 of 3.** jk-new's single `rename` made 96 edits in 27
+  files, the three `Pick<ColumnMetadata, "getEntityValue">` keys included, proven and kept
+  (9.6-10.6 s); two agents replied DONE on the next turn, one grepped for string keys and ran
+  `npm run typecheck` first. jk-old's first call failed its proof on those keys in 3 of 3 runs
+  and the agent called again with `also: "all"` (two calls, 15 s of jk time), as in t2.
+- **poly1-env takes one call now: yes, 3 of 3.** "Renamed env:SHOP_REQUEST_TIMEOUT_MS …: 7 edits in
+  6 files … Edited by name only (11), as without them the tests of server, web failed": the README,
+  error messages and both test tables in the same call. Two agents stopped there (2 turns, 21k
+  tokens); one grepped and built once more. jk-old listed the 11 as "Matched by name only, not
+  edited" and every agent made a second call with `also: "all"`, then grepped and built.
+- **poly1-route: the listing names the clients, and the agents still grep (3 of 3).** jk-new's
+  `usages route:*` (the only anchor call any agent made) now lists each route's uses with holders:
+  `OrdersApi.list() web/src/orders.ts:66 (inferred)`, `shopctl.run() server/cmd/shopctl/main.go:49
+  (inferred)` and the tests: 4 of the reference solution's 6 files (not the README nor
+  `web/test/orders.test.ts`, which hold the paths as text). Every jk-new agent then grepped for
+  `/api/orders` across the tree, as the jk-old and plain agents did, and edited with sed. The
+  longer listing bought nothing measurable: jk-new 8 [5–8] turns, 77k tokens against jk-old's 6 and
+  62k (overlapping ranges).
+- **multi1-fix and poly1-fix**: as in t2. The NEXT line was offered in 3 of 3 multi1 runs in both jk
+  arms and taken in none: both faults were in the first verdict, fixed together, one green build.
+  One jk-new run added `kind=vet` and `kind=check` after the green build (4 builds).
+- **ts1-usages** (control): unchanged, 3 turns and 32k tokens in both jk arms, exact.
+
+**Reading, per task.** jk-new against plain: ts1-rename solid on turns, tokens and wall (2-3 turns
+against 6-8, 21-33k against 69-98k, 14-23 s against 28-52 s); ts1-usages solid as in t1 and t2;
+poly1-fix and multi1-fix solid on wall only (10-12 s against 13-15, 14-15 against 22-26; tokens
+overlap); poly1-env better medians (2 turns, 21k against 4 and 36k), ranges overlapping (one run
+grepped and built); poly1-route inside the spread. jk-new against jk-old: poly1-env solid on turns
+and tokens (2-4 and 21-43k against 5-6 and 45-59k); ts1-rename better medians (2 turns, 21k, 14 s
+against 3, 33k, 20 s), ranges touching at 3 turns and 33k.
+
+**Where jk-new measured worse than jk-old:** poly1-route (8 turns and 77k tokens against 6 and 62k,
+ranges overlapping): the bigger listing and the same grep after it. Nothing solid.
+
+### Series jg1: the earlier Java and Go tasks, plain tools against jk, on the TypeScript bench's terms
+
+**The terms changed against "Agent bench, tier 1 (2026-11-29 …)"; the two tables do not compare.**
+There the agent had file tools only (no shell), its "vanilla" arm was jk's build loop without graph
+tools (not plain tools), the prompt opened "You are working in a JumpKick (jk) project", the model
+ran through the second subscription's launcher, and the Java tasks were graded by `jk build -S`.
+Here:
+- the tasks run in `tsbench` (ported, not the earlier driver: it has the plain and jk arms with a
+  shell, private homes, per-commit builds and a selfcheck): `e2e/agentbench/ts/javago.toml` and
+  `javago.py`. Each prompt and answer is the earlier one, word for word; a question gets the earlier
+  harness's answer-format paragraph, a change its "keep the existing tests passing", then tsbench's
+  TAIL ("work only inside it, do not use git, reply DONE");
+- **plain**: no jk anywhere (no MCP, no AGENTS.md, no hook; the project's `jk.toml` and
+  `jk-lock.toml` removed), Read, Edit, Write, Glob, Grep and Bash, and the project's own tools in
+  the shell: Go 1.27.2; for Java a JDK 25 (`JAVA_HOME`) and Maven 3.9.11 (`mvn`: offline, a private
+  repository fetched once from Maven Central by `tsbench setup --javago`). commons-lang is
+  upstream's Maven build at 155db038d; the smoke fixture has no build file in this arm (bare sources:
+  `javac`);
+- **jk**: jk at 0b3a16a8 with the Java pack built from the same commit (`packs/java/assemble.sh`),
+  as `jk agents` wires Claude Code, over the same tree plus jk's files (commons-lang keeps its
+  `pom.xml` beside the corpus's `jk.toml`, put in this jk's format by `jktree-form`); the same shell
+  and tools as plain;
+- grading: the earlier criteria with a tool-neutral runner: F1 >= 0.9 with the earlier keys for a
+  question; hidden files compiled with the sources (`javac` over the main sources where the earlier
+  harness ran `jk build -S`; `go test ./...` where it ran `jk test`) and the field rename's
+  `smoke-check.sh`; both for edit-ask. `tsbench selfcheck`: every task fails untouched and passes a
+  reference solution made without a model (gopls's rename for the Go renames).
+
+60 runs, 5.55 USD. "mem" is the host's memory in use at its peak during the agent (MemTotal -
+MemAvailable; jk's daemon, started for the preparation, is already in the level at the start).
+
+| task | arm | pass | turns | tokens in | wall s | tool s: jk / Bash | builds and test runs | USD |
+|---|---|---|---|---|---|---|---|---|
+| smoke-callers (Java, tier 0) | plain | 3/3 | 4 | 36k [35k–36k] | 6 | – / 0.5 | 0 | 0.14 |
+| | jk | 3/3 | 3 | 31k | 4 [4–5] | 0.0 / 0.4 | 0 | 0.11 |
+| smoke-rename (Java, tier 0) | plain | 3/3 | 5 [4–6] | 44k [35k–53k] | 12 [10–12] | – / 0.9 | 1 | 0.19 |
+| | jk | 3/3 | 6 [6–7] | 67k [56k–68k] | 11 [8–11] | 0.4 / 0.5 | 2 [1–2] | 0.21 |
+| go0-callers (Go, tier 0) | plain | 3/3 | 5 [4–5] | 46k [37k–48k] | 7 [7–8] | – / 0.5 | 0 | 0.18 |
+| | jk | 3/3 | 3 | 30k | 4 [4–5] | 0.1 / 0.4 | 0 | 0.10 |
+| go0-rename (Go, tier 0) | plain | 3/3 | 6 [5–7] | 57k [47k–66k] | 11 [11–14] | – / 0.8 | 1 [1–2] | 0.24 |
+| | jk | 3/3 | 5 [4–5] | 51k [40k–51k] | 7 [6–7] | 0.4 / 0.5 | 0 | 0.14 |
+| cl-impact-ispackage | plain | 3/3 | 12 | 193k [179k–206k] | 38 [30–39] | – / 0.7 | 0 | 0.76 |
+| | jk | 3/3 | 4 | 76k | 11 [11–12] | 0.1 / 0.5 | 0 | 0.58 |
+| j1-edit-ask-containsonce | plain | 3/3 | 10 [10–16] | 120k [105k–220k] | 253 [48–791] | – / 212.5 | 2 [1–3] | 0.67 |
+| | jk | 3/3 | 9 [7–13] | 113k [77k–171k] | 116 [50–132] | 93.6 / 0.7 | 2 [1–3] | 0.52 |
+| smoke-rename-field | plain | 3/3 | 4 | 34k | 10 [8–11] | – / 0.9 | 1 | 0.16 |
+| | jk | 3/3 | 6 [5–7] | 66k [44k–69k] | 10 [9–11] | 0.6 / 0.5 | 2 [1–3] | 0.20 |
+| go1-impact-pflag | plain | 3/3 | 6 | 62k [61k–68k] | 14 [14–17] | – / 0.5 | 0 | 0.30 |
+| | jk | 3/3 | 6 [5–6] | 72k [71k–88k] | 14 [12–14] | 0.1 / 0.5 | 0 | 0.34 |
+| go1-rename-total | plain | 3/3 | 5 [4–5] | 41k [35k–41k] | 8 | – / 0.8 | 1 [1–2] | 0.15 |
+| | jk | 3/3 | 6 [5–6] | 63k [52k–63k] | 8 [7–9] | 0.7 / 0.5 | 1 | 0.16 |
+| go1-edit-ask-bonus | plain | 3/3 | 3 | 30k | 9 [8–10] | – / 0.7 | 1 | 0.20 |
+| | jk | 3/3 | 4 [4–5] | 36k [36k–47k] | 7 [7–10] | 0.4 / 0.5 | 1 | 0.22 |
+
+Totals: tier 0 (12 runs an arm) plain 0.54M tokens in, 110 s, 59 turns, 0.75 USD; jk 0.52M, 75 s,
+51 turns, 0.56 USD. Tier 1 (18 runs an arm) plain 1.53M, 1,325 s, 125 turns, 2.24 USD; jk 1.30M,
+450 s, 106 turns, 2.01 USD. jk's preparation before the agent is outside these: 609 s over its 30
+runs, 90-107 s of it per commons-lang run (`jk build` runs commons-lang's 95,955 tests; cached
+after the first, not free). Without the one plain run that waited 12 minutes on its own watcher
+(below), plain's tier-1 wall is 534 s.
+
+Memory (host, peak during the agent): commons-lang edit-ask 3.8-4.9 GiB with jk (its full test run)
+against 2.4-4.0 GiB with Maven; everything else under 2 GiB. No run came near the 12 GiB.
+
+**What the agents did**
+- **cl-impact-ispackage: jk wins, solid** (4 turns, 76k, 11-12 s against 12, 179-206k, 30-39 s;
+  0.58 USD against 0.76). Every jk run made two
+  `usages(transitive=true)` calls: the first is cut at its 2,000-token default ("TRUNCATED: showing
+  33 of 143 lines … stopped at 8 hops"), the second raises `token_budget` and `max_hops` and is
+  complete (137 callers in 14 files, 44 in main sources, 93 in tests). Plain agents traced the call
+  chain by hand with grep and sed over 12 turns; all were exact.
+- **go1-impact-pflag: jk loses on tokens, solid** (72k [71–88k] against 62k [61–68k]; turns and wall
+  level). The one `usages(transitive=true)` came back truncated (74 of 187 lines; 162 of its 177
+  callers are in tests) and "Not complete: lines marked (inferred) or (ambiguous)". No agent asked
+  again; each grepped the chain as the plain agents did, with jk's answer on top.
+- **The trap renames: jk loses on tokens, solid, on all three** (smoke-rename 56-68k against
+  35-53k; smoke-rename-field 44-69k against 34k; go1-rename-total 52-63k against 35-41k; turns 1-2
+  more, wall level). `rename` itself worked in 9 of 9 calls (field with getter and setter: "8 edits
+  in 2 files … With it: getOwner() → getHolder"). What it left, every run: the Thymeleaf template's
+  `${account.owner}` (neither edited nor listed); Go's `{{.Total}}` in a `text/template` (the kept
+  rename's test run failed on it, so the agent saw it); doc comments (`{@code Ledger.post}`,
+  `// Total is …`), which the agents then fixed too. Each run: rename, grep, sed, build again.
+  The plain agents did one grep, one sed (or a rewrite of the small file) and a compile.
+- **j1-edit-ask-containsonce: inside the spread on turns and tokens; jk's wall 116 s [50-132]
+  against plain's 253 s [48-791].** Two jk runs called `build(suites=["StringUtilsContainsTest"])`,
+  got "unknown test suite StringUtilsContainsTest; the members have integration, test", and then ran
+  the whole build (95,955 tests, 86-93 s); the third ran `tests=[…]` (26 tests, 12 s). One jk run
+  asked `usages` after its edit and got "8 unverified: matched by name only … 2 of 629 files have
+  only syntactic facts" (the edited StringUtils), and grepped. Plain agents ran `mvn test` in the
+  background; one then waited with `until ! pgrep -f "surefire|maven"`, which matches its own
+  shell, for 12 minutes until it killed the loop (790 s, the series' longest run). That is the
+  plain arm's own failure and counts as measured; without it plain's j1 is 48 and 253 s.
+- **Tier 0**: jk wins the two caller questions, solid (3 turns, 30-31k, 4-5 s against 4-5,
+  35-48k, 6-8 s); go0-rename solid on wall (6-7 s against 11-14), level on tokens; smoke-rename
+  loses on tokens (above).
+- **go1-edit-ask-bonus**: no jk tool but `build` was used (the answer from reading the 305-line
+  module); jk 36k against plain's 30k, solid: MCP's fixed bytes. Wall level.
+
+**Per task, jk against plain (solid only where ranges do not overlap)**: jk wins cl-impact-ispackage
+(turns, tokens, wall), go0-callers and smoke-callers (turns, tokens, wall), go0-rename (wall).
+Plain wins on tokens: smoke-rename, smoke-rename-field, go1-rename-total, go1-impact-pflag,
+go1-edit-ask-bonus. Inside the spread: j1-edit-ask-containsonce (jk's median wall half of plain's).
+
+### Product gaps, ranked by what they would have changed in these runs
+
+1. **A rename in Java or Go leaves the names that text holds and does not list them** (templates:
+   Thymeleaf `${account.owner}`, Go `text/template` `{{.Total}}`; doc comments `{@code Ledger.post}`).
+   TypeScript and env renames now apply name-only uses the tests need; these three tasks lost 20-30k
+   tokens and 1-2 turns a run to the grep, sed and second build that followed (9 of 9 runs).
+2. **Transitive `usages` is cut at its 2,000-token default, and tests fill it** (cl: 93 of 137 in
+   tests; pflag: 162 of 177). A second call on commons-lang (3 of 3), a fall-back to grep on pflag
+   (3 of 3, where jk then cost more than plain). The question asked for main sources; a scope (or
+   main sources first) within the default would answer both in one call.
+3. **`build(suites=[<a class>])` fails and the agent runs everything**: "unknown test suite
+   StringUtilsContainsTest" did not point at `tests=`; 2 of 3 j1 runs then ran 95,955 tests (86-93 s).
+4. **`usages` right after an edit answers from syntax for the edited file** ("8 unverified … only
+   syntactic facts"): the agent grepped to confirm (1 of 3 j1 runs).
+5. **The route listing's client sites are seen and not trusted**: `(inferred)`, and the README and
+   test files that hold the paths as text are not in it, so 3 of 3 agents grepped anyway; no saving
+   on poly1-route.
+6. **jk's fixed bytes on small fixtures** (go1-edit-ask-bonus 36k against 30k with no graph call).
+7. **jk's preparation on commons-lang** (90-107 s a sandbox, its full test suite) is outside the
+   agent's wall and real for a user's first build.
+
+**Not verified:** differences of 10-30% (three runs a cell); other models and agents; the LSP arm
+(not run); a jk arm without plain's JDK and Maven on PATH (no jk agent called `mvn` or `javac`; plain
+agents compiled the smoke fixture with `javac` and ran `mvn` on commons-lang); the first
+index on a cold home (homes were warm); the earlier 2026-11-29 numbers on these terms (not rerun:
+its arms and driver were not); Windows and macOS.
+
+**Commands** (base `/var/tmp/orch/tk-ts-agent-bench` on the bench host, t2's base reused):
+
+```
+packs/java/assemble.sh                                        # with JK_PACK_BUILD_HOME; packs/ copied to <base>/packs-jk-new
+TSBENCH_JDK=<a JDK 25> TSBENCH_COMMONS_LANG=<the corpus's commons-lang> \
+  e2e/agentbench/ts/tsbench setup --jk jk-new=0b3a16a8 --javago
+e2e/agentbench/ts/tsbench selfcheck                           # 18 tasks, 36 of 36 OK
+e2e/agentbench/ts/tsbench warm --arm jk-old --task poly1-env
+e2e/agentbench/ts/tsbench warm --arm jk-new --task ts1-usages --task poly1-env --task multi1-fix \
+  --task go0-callers --task go1-impact-pflag --task smoke-callers --task cl-impact-ispackage
+e2e/agentbench/ts/tsbench run --series t3 --runs 3 --arm plain --arm jk-old --arm jk-new \
+  --task ts1-rename --task poly1-env --task poly1-route --task poly1-fix --task multi1-fix --task ts1-usages
+e2e/agentbench/ts/tsbench run --series jg1 --runs 3 --arm plain --arm jk-new --task smoke-callers \
+  --task smoke-rename --task go0-callers --task go0-rename --task go1-impact-pflag --task go1-rename-total \
+  --task go1-edit-ask-bonus --task cl-impact-ispackage --task j1-edit-ask-containsonce --task smoke-rename-field
+e2e/agentbench/ts/tsbench report --series t3 --findings
+```
