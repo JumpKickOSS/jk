@@ -114,6 +114,32 @@ class PublishablePomTest {
         assertThat(xml).doesNotContain("<scope>test</scope>");
     }
 
+    /**
+     * {@code [export-dependencies]} are compile dependencies a consumer compiles against: the POM
+     * declares them at compile scope, ahead of {@code [dependencies]}, as Maven's first
+     * declaration of a coordinate wins.
+     */
+    @Test
+    void an_export_dependency_is_declared_at_compile_scope() {
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.put(Scope.EXPORT, List.of(new Dependency("org.jspecify:jspecify", VersionSelector.parse("=1.0.1"))));
+        byScope.put(
+                Scope.MAIN,
+                List.of(
+                        new Dependency("com.acme:lib", VersionSelector.parse("=1.0")),
+                        new Dependency("org.jspecify:jspecify", VersionSelector.parse("=1.0.1"))));
+        JkBuild project =
+                new JkBuild(new Project("com.example", "widget", "1.0.0", 21), new JkBuild.Dependencies(byScope));
+
+        String xml = PublishablePom.render(project, null, Set.of()).xml();
+
+        assertThat(xml)
+                .contains("  <dependencies>\n    <dependency>\n      <groupId>org.jspecify</groupId>\n"
+                        + "      <artifactId>jspecify</artifactId>\n      <version>1.0.1</version>\n    </dependency>\n"
+                        + "    <dependency>\n      <groupId>com.acme</groupId>");
+        assertThat(xml.split("<artifactId>jspecify</artifactId>", -1)).hasSize(2);
+    }
+
     @Test
     void tests_kind_sibling_edge_survives_without_sibling_context() {
         // Without workspace context (legacy 2-arg render) behavior is unchanged.
