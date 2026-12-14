@@ -481,3 +481,131 @@ func TestGoRouterKeysFollowScope(t *testing.T) {
 		t.Errorf("route keys %v, want %v", got, want)
 	}
 }
+
+// mountedRequests extracts each file, puts every fragment's mounts in one table and is the route
+// requests each file's fragment then makes: "path: GET /api/orders/{}".
+func mountedRequests(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	m := graph.NewMounts()
+	var frags []*graph.Fragment
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		f := extract(t, testOptions, p, []byte(files[p]))
+		m.Put(p, f.Mounts)
+		frags = append(frags, f)
+	}
+	var out []string
+	for _, f := range frags {
+		for _, r := range m.Apply(f).Mentions {
+			if r.Kind == graph.MentionAnchor && r.AnchorKind == graph.AnchorRoute {
+				out = append(out, fmt.Sprintf("%s: %s %d", f.Files[0].Path, r.Text, r.Span.Start.Line))
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Requests through a chain of client wrappers across files, the method and prefix carried
+// through each level: Woodpecker's web client (a class extending the default export of another
+// module, whose _get hands its path to _request, which fetches it under the server's address) and
+// its Go SDK (Sprintf of path constants handed to get, do and open of another file).
+func TestClientWrapperChainsAcrossFiles(t *testing.T) {
+	const apiClient = `export default class ApiClient {
+  server: string;
+  constructor(server: string) { this.server = server; }
+  private async _request(method: string, path: string, data?: unknown): Promise<unknown> {
+    const res = await fetch(` + "`${this.server}${path}`" + `, { method, body: JSON.stringify(data) });
+    return res.json();
+  }
+  async _get(path: string) { return this._request('GET', path); }
+  async _post(path: string, data?: unknown) { return this._request('POST', path, data); }
+  _subscribe(name: string) { return name; }
+}
+`
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"a class extending another module's default export", map[string]string{
+			"web/src/lib/api/client.ts": apiClient,
+			"web/src/lib/api/index.ts": `import ApiClient from './client';
+export default class WoodpeckerClient extends ApiClient {
+  async getRepo(repoId: number) { return this._get(` + "`/api/repos/${repoId}`" + `); }
+  async createCron(repoId: number, cron: unknown) { return this._post(` + "`/api/repos/${repoId}/cron`" + `, cron); }
+  async name() { return this._subscribe('/api/stream/events'); }
+  async local() { return this.helper('/api/local'); }
+}
+`,
+		}, []string{"web/src/lib/api/index.ts: GET /api/repos/{} 3", "web/src/lib/api/index.ts: POST /api/repos/{}/cron 4"}},
+		// Look-alikes: a class extending nothing, and one extending a class that is no client,
+		// calling a method of the same name.
+		{"a method of the same name no wrapper defines", map[string]string{
+			"web/src/lib/api/client.ts": apiClient,
+			"web/src/other.ts": `import Base from './base';
+export class Plain { async load() { return this._get('/api/repos/1'); } }
+export class Derived extends Base { async load() { return this._get('/api/repos/2'); } }
+`,
+			"web/src/base.ts": "export default class Base {\n  _get(key: string) { return localStorage.getItem(key); }\n}\n",
+		}, nil},
+		{"Go: Sprintf of path constants through another file's helpers", map[string]string{
+			"sdk/client.go": `package sdk
+
+import (
+	"net/http"
+	"net/url"
+)
+
+type client struct {
+	addr   string
+	client *http.Client
+}
+
+func (c *client) get(rawURL string, out any) error { return c.do(rawURL, http.MethodGet, nil, out) }
+
+func (c *client) delete(rawURL string) error { return c.do(rawURL, http.MethodDelete, nil, nil) }
+
+func (c *client) do(rawURL, method string, in, out any) error {
+	uri, err := url.Parse(rawURL)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(method, uri.String(), nil)
+	if err != nil {
+		return err
+	}
+	_, err = c.client.Do(req)
+	return err
+}
+`,
+			"sdk/repo.go": `package sdk
+
+import "fmt"
+
+const (
+	pathRepo     = "%s/api/repos/%d"
+	pathRepoCron = "%s/api/repos/%d/cron/%d"
+	pathLabel    = "%s:%d"
+)
+
+func (c *client) Repo(id int64) error {
+	uri := fmt.Sprintf(pathRepo, c.addr, id)
+	return c.get(uri, nil)
+}
+
+func (c *client) CronDelete(repo, cron int64) error {
+	return c.delete(fmt.Sprintf(pathRepoCron, c.addr, repo, cron))
+}
+
+func (c *client) Label(id int64) error { return c.get(fmt.Sprintf(pathLabel, c.addr, id), nil) }
+`,
+		}, []string{"sdk/repo.go: DELETE /api/repos/{}/cron/{} 17", "sdk/repo.go: GET /api/repos/{} 13"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := mountedRequests(t, tt.files); !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -1,0 +1,12 @@
+name = "routesdeep"
+version = "0.1.0"
+
+# A Go server (gin), its Go SDK and a TypeScript web client, shaped as Woodpecker CI's: router
+# groups redeclared in nested blocks, SDK paths as Sprintf constants handed through helpers, a web
+# client class extending another module's default export, a page global the server renders. The
+# scenarios package builds only with the test tag, which the member's builds set.
+[workspace]
+members = [".", "web"]
+
+[go]
+tags = ["test"]

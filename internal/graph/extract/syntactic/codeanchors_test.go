@@ -432,6 +432,8 @@ func TestSupersedes(t *testing.T) {
 		{"p/f_test.go", "package p\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {}\n", true},
 		// a path a client wrapper of another file may be called with
 		{"p/g.go", "package p\n\nimport \"example.com/m/api\"\n\nfunc G() { api.Get(\"/orders\") }\n", false},
+		// a Sprintf format of a path behind a base address
+		{"p/h.go", "package p\n\nconst pathRepo = \"%s/api/repos/%d\"\n", false},
 		{"web/a.ts", "export const x = 1;\n", false},
 	} {
 		if got := Supersedes(x(tt.path), []byte(tt.src)); got != tt.want {
@@ -520,6 +522,60 @@ func stock(c *Client, sku string) error { return c.put("/items/" + sku + "/stock
 // A string passed on as it is to another file's function is not a path put under a prefix.
 func Name(ctx context.Context, key string) error { return inv.Get(ctx, key) }
 `, nil, []string{"client go:example.com/m/p.Items#1 prefix=/api method= under=go:example.com/m/inv.Get#1"}},
+		// Woodpecker's Go SDK: path constants are Sprintf formats whose leading %s is the base
+		// address; get hands its URL to do, do to open, which parses it and requests its String().
+		{"a Sprintf of a path constant through helpers", head("fmt", "net/http", "net/url") + `const (
+	pathRepo  = "%s/api/repos/%d"
+	pathCrons = "%s/api/repos/%d/cron"
+	notAPath  = "%s-%d"
+)
+
+type client struct{ addr string; client *http.Client }
+
+func (c *client) Repo(id int64) error {
+	uri := fmt.Sprintf(pathRepo, c.addr, id)
+	return c.get(uri, nil)
+}
+
+func (c *client) CronCreate(id int64) error {
+	uri, _ := url.Parse(fmt.Sprintf(pathCrons, c.addr, id))
+	return c.post(uri.String(), nil)
+}
+
+func (c *client) Name(id int64) error { return c.get(fmt.Sprintf(notAPath, c.addr, id), nil) }
+
+func (c *client) get(rawURL string, out any) error { return c.do(rawURL, http.MethodGet, nil, out) }
+
+func (c *client) post(rawURL string, in any) error { return c.do(rawURL, http.MethodPost, in, nil) }
+
+func (c *client) do(rawURL, method string, in, out any) error {
+	_, err := c.open(rawURL, method, in)
+	return err
+}
+
+func (c *client) open(rawURL, method string, in any) (any, error) {
+	uri, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(method, uri.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	return c.client.Do(req)
+}
+`, []string{"requests GET /api/repos/{} 19:15", "requests POST /api/repos/{}/cron 24:16"},
+			[]string{"client go:example.com/m/p.client.do#0 prefix= method=", "client go:example.com/m/p.client.get#0 prefix= method=GET",
+				"client go:example.com/m/p.client.open#0 prefix= method=", "client go:example.com/m/p.client.post#0 prefix= method=POST"}},
+		// A look-alike: a format a variable holds is not read (its value is not the constant's),
+		// and a constant of the format that is no path is no request.
+		{"a Sprintf of a variable format", head("fmt", "net/http") + `const pathRepo = "%s/api/repos/%d"
+
+func F(addr string, id int) {
+	pathRepo := "%s/other/%d"
+	http.Get(fmt.Sprintf(pathRepo, addr, id))
+}
+`, nil, nil},
 		{"a wrapper of a computed prefix", head("net/http") + `func get(v, path string) { http.Get("/api/" + v + path) }
 
 func rel(path string) { http.Get("api/" + path) }
@@ -690,5 +746,29 @@ func TestTSClientWrapperManyConstants(t *testing.T) {
 	want := []string{"requests * /c79 82:13 via ts:web/src/api#orders.list#0"}
 	if got := anchorLines(f, graph.AnchorRoute); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A page global: a server writes window.NAME = … into the script it renders (Woodpecker's
+// web-config.js template), the browser code reads window.NAME. The Go string's assignment defines
+// it, inferred; a read or an assignment in TypeScript is declared. Look-alikes: a browser's own
+// globals, a comparison, a lower-case name, a local named window, and a name in a string that is
+// not assigned.
+func TestPageGlobalAnchors(t *testing.T) {
+	for _, tt := range []struct {
+		name, path, src string
+		want            []string
+	}{
+		{"a Go template sets them", "p/config.go", "package p\n\nconst configTemplate = `\nwindow.APP_USER = {{ json .user }};\nwindow.APP_CSRF = \"{{ .csrf }}\";\nwindow.location = \"/\";\nif (window.APP_MODE == 1) {}\n`\n\nvar note = \"set window.APP_NOTE in the template\"\n",
+			[]string{"defines APP_CSRF 5:8 inferred from=configTemplate.", "defines APP_USER 4:8 inferred from=configTemplate."}},
+		{"the browser code reads them", "web/src/config.ts", "declare global { interface Window { APP_USER: unknown } }\nexport const user = window.APP_USER;\nexport const csrf = globalThis.__APP_CSRF__;\nwindow.APP_READY = true;\nconst href = window.location.href;\nconst url = new window.URL('/');\nconst lower = window.app_user;\nfunction f(window: { APP_USER: string }) { return window.APP_USER; }\n",
+			[]string{"defines APP_READY 4:8 declared", "uses APP_USER 2:28 declared from=user.", "uses __APP_CSRF__ 3:32 declared from=csrf."}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := anchorLines(extract(t, testOptions, tt.path, []byte(tt.src)), graph.AnchorGlobal)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
 	}
 }

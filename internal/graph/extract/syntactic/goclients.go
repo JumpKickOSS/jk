@@ -15,19 +15,22 @@ import (
 // in a file with no other router), NewRequest and NewRequestWithContext (a literal method or
 // http.MethodX; any method when computed); resty's request methods on a chain through R(), and
 // Execute(method, url), with the base a client variable of this file was made with
-// (resty.New().SetBaseURL(url)). A URL is a literal, + of strings, fmt.Sprintf's format (a verb a
-// variable), url.JoinPath and path.Join of them, a string constant of this file or a variable of
-// the function given one; a computed base before '/' is dropped. A function that makes a request
+// (resty.New().SetBaseURL(url)). A URL is a literal, + of strings, fmt.Sprintf's format (a literal
+// or a string constant of this file; a verb a variable), url.JoinPath and path.Join of them, a
+// string constant of this file or a variable of the function given one (u.String() of a URL
+// url.Parse read); a computed base before '/' is dropped. A function that makes a request
 // of its parameter is a client wrapper (goclientwrap.go). Not read: a URL built with url.URL, a
 // request built in one function and sent in another, other clients (the generated ones of an
 // OpenAPI spec).
 
 // goAnchorPkgs are the import paths a Go file names when it holds a form this package reads as an
 // anchor (Supersedes): the routers (goRouterOf), the clients, and os for the environment; and a
-// test's Setenv (testing's), and a string starting with '/' (a path a client wrapper of another
-// file may be called with).
+// test's Setenv (testing's), and a string starting with '/' or with a base address's verb before
+// one (a path, or a Sprintf format of one, a client wrapper of another file may be called with),
+// and a page global a rendered script sets (window.NAME =).
 var goAnchorPkgs = []string{`"net/http"`, "github.com/gorilla/mux", "github.com/go-chi/chi", "github.com/gin-gonic/gin",
-	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`, ".Setenv(", `"/`}
+	"github.com/labstack/echo", "github.com/gofiber/fiber", "github.com/go-resty/resty", "resty.dev/", `"os"`, ".Setenv(", `"/`,
+	`"%s/`, `"%v/`, "window."}
 
 // goClient is an HTTP client package a file imports.
 type goClient uint8
@@ -223,6 +226,20 @@ func (g *goWalker) goURL(e ast.Expr) string {
 			if x, ok := s.X.(*ast.Ident); ok && g.imports[x.Name] == "fmt" {
 				if f, _, ok := stringArg(v.Args[0]); ok {
 					return formatHoles(f)
+				}
+				// A format a constant of the file holds: pathRepo = "%s/api/repos/%d".
+				if id, ok := v.Args[0].(*ast.Ident); ok && !g.boundInside(id.Name) {
+					if f, ok := g.goConst(id.Name); ok {
+						return formatHoles(f)
+					}
+				}
+			}
+		}
+		// u.String() of a variable holding a URL (u, err := url.Parse(…)).
+		if s, ok := v.Fun.(*ast.SelectorExpr); ok && len(v.Args) == 0 && s.Sel.Name == "String" {
+			if x, ok := s.X.(*ast.Ident); ok {
+				if t, ok := g.urlIdent(x.Name); ok {
+					return t
 				}
 			}
 		}

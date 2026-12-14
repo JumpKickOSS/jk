@@ -1408,6 +1408,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 	case nil, *ast.BadExpr:
 	case *ast.BasicLit:
 		g.envWords(e)
+		g.pageGlobals(e)
 	case *ast.Ident:
 		g.ident(e, rel)
 	case *ast.SelectorExpr:
@@ -1557,6 +1558,37 @@ func (g *goWalker) importsPath(path string) bool {
 // envWords records each name written as an environment variable in a string literal
 // (envconfig.EnvWords) as an inferred mention, as TypeScript's: an error message, a test's table.
 // A literal a read was anchored at is not one; nor is a raw string over lines past its first.
+// pageGlobals records each window.NAME = in a string (the script a server renders for its
+// pages, a template's text) as a definition of the page global NAME, inferred: the browser code
+// that reads window.NAME links to it (tsanchors.go's globalMember).
+func (g *goWalker) pageGlobals(lit *ast.BasicLit) {
+	if lit.Kind != token.STRING || !strings.Contains(lit.Value, "window.") {
+		return
+	}
+	v := lit.Value
+	for i := 0; ; {
+		j := strings.Index(v[i:], "window.")
+		if j < 0 {
+			return
+		}
+		start := i + j + len("window.")
+		end := start
+		for end < len(v) && (v[end] == '_' || v[end] >= 'A' && v[end] <= 'Z' || v[end] >= '0' && v[end] <= '9') {
+			end++
+		}
+		i = end
+		k := end
+		for k < len(v) && (v[k] == ' ' || v[k] == '\t') {
+			k++
+		}
+		if k >= len(v) || v[k] != '=' || k+1 < len(v) && v[k+1] == '=' || !pageGlobal(v[start:end]) {
+			continue
+		}
+		at := lit.Pos() + token.Pos(start)
+		g.b.Anchor(g.from, graph.AnchorGlobal, v[start:end], graph.RelDefines, graph.Inferred, g.span(at, at+token.Pos(end-start)))
+	}
+}
+
 func (g *goWalker) envWords(lit *ast.BasicLit) {
 	if lit.Kind != token.STRING || g.envAt[lit.Pos()] || !envconfig.MayHoldEnvWord([]byte(lit.Value)) {
 		return

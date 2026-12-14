@@ -2383,9 +2383,27 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   to the Go server (`TestRouteAnchorsThroughClientWrappers`); on this repository the syntactic
   route links went from 7 to 86 and on GitNexus from 58 to 109, none lost; typeorm has no
   server and gains nothing. The extraction of typeorm's TypeScript costs 3% more (1.39 s to
-  1.44 s); a cold index of typeorm (2.4 s) and of this repository (7.2 s) did not move. Not read: a
-  default-export wrapper, an object literal's methods, an untyped client parameter, an interface's
-  methods, a wrapper whose parameter goes to the query, a path passed on with no `/` of its own.
+  1.44 s); a cold index of typeorm (2.4 s) and of this repository (7.2 s) did not move. Not read:
+  an object literal's methods, an untyped client parameter, an interface's methods, a wrapper
+  whose parameter goes to the query, a path passed on with no `/` of its own.
+- Deeper client links on a real polyglot project (JK-EYAH1, JK-38ZHE; Woodpecker CI: a gin
+  server, its Go SDK, a Vue and TypeScript UI), where no route had a client use. Go route groups
+  follow lexical scope (`goroutes.go`: a `:=` or a closure's parameter shadows a group until its
+  scope ends; `Group("")` is its receiver's prefix). TypeScript: `this.m` of a method the class
+  inherits is the extended class's (of the module, or another module's: the chain then goes
+  through the mount table), and a default export's wrappers are also keyed `<module>#default…`,
+  which its importers name. Go: `fmt.Sprintf` of a path constant of the file (its leading `%s`
+  the base), `u, err := url.Parse(x)` and `u.String()`. The Go exact pass gets the member's
+  `[go]` tables with `graph/extract` (`ExtractParams.Tables`, `RootTables`) and lists with its
+  tags, `-trimpath` and cgo, every platform and tag pass adding to the member's tags. A compile
+  error `undefined: X` names a file of the package behind a build constraint that declares `X`,
+  and the tags that build it (`gopack/constraints.go`). Page globals (`global:NAME`, a server's
+  rendered `window.NAME = …` to the UI's `window.NAME`) are an anchor kind. On Woodpecker: 131
+  routes the server declares, 36 at wrong paths before and none after; 0 routes with a client use
+  before, 105 after (88 with a web use, 77 with a Go SDK use; spot checks all true); the exact
+  pass's problems 46 to 8 (`//go:build tools` and the like, which no build sets); index 1.3 s
+  and the Go exact pass ~46 s cold, unchanged. Not read: a method inherited through a class of
+  another module that itself inherits it, `EventSource` streams (`_subscribe`).
 - Environment usages and rename (JK-67K0B): a TypeScript read through a parameter whose default or
   type is the environment (`env = process.env`, `env: NodeJS.ProcessEnv`), a Go test's `Setenv`,
   and the name in a string or Markdown (inferred) are usages of `env:NAME`. `jk code rename

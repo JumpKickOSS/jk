@@ -252,6 +252,41 @@ func (g *tsWalker) envMember(obj, prop *ts.Node, rel string) {
 	}
 }
 
+// globalMember records window.NAME and globalThis.NAME of a name written as a constant with an
+// underscore (WOODPECKER_USER, __APP_STATE__): a page global a server's rendered script sets
+// (graph.AnchorGlobal), read or, assigned here, defined. A browser's own globals (location, URL,
+// CSS) are no such name; a local named window is not the global object.
+func (g *tsWalker) globalMember(obj, prop *ts.Node, rel string) {
+	if g.typ(obj) != "identifier" || !g.textIs(obj, "window") && !g.textIs(obj, "globalThis") {
+		return
+	}
+	name := g.text(prop)
+	if !pageGlobal(name) || g.lookup(g.text(obj)) != nil {
+		return
+	}
+	r := graph.RelUses
+	if rel == graph.RelWrite {
+		r = graph.RelDefines
+	}
+	g.b.Anchor(g.from, graph.AnchorGlobal, name, r, graph.Declared, span(prop))
+}
+
+// pageGlobal reports whether name is written as a page global's: upper case letters and digits,
+// with at least one underscore between words (leading and trailing ones allowed).
+func pageGlobal(name string) bool {
+	core := strings.Trim(name, "_")
+	if core == "" || core[0] < 'A' || core[0] > 'Z' || !strings.Contains(core, "_") {
+		return false
+	}
+	for i := 0; i < len(core); i++ {
+		c := core[i]
+		if !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // envSubscript records process.env["X"].
 func (g *tsWalker) envSubscript(n *ts.Node, rel string) {
 	idx := g.field(n, "index")

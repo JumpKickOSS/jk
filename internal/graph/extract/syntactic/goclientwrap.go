@@ -13,8 +13,9 @@ import (
 // with a path. A wrapper's key is "go:<import path>.<Func>#i" or "go:<import path>.<Type>.<Method>#i";
 // a callee is this package's function, a function of an imported package of the workspace's
 // modules, or a method of a variable whose type the syntax names in one. A string variable of the
-// function holds the URL it is first given (+, fmt.Sprintf, url.JoinPath, path.Join), until it is
-// assigned again.
+// function holds the URL it is first given (+, fmt.Sprintf of a literal or a constant format,
+// url.JoinPath, path.Join), until it is assigned again; u, err := url.Parse(x) holds x's, and
+// u.String() is it.
 
 // wrapFunc starts a function's client reading: its key and its string parameters.
 func (g *goWalker) wrapFunc(n *ast.FuncDecl) {
@@ -80,9 +81,14 @@ func (g *goWalker) urlTexts(lhs, rhs []ast.Expr) []string {
 		for i, r := range rhs {
 			vals[i] = g.goURL(r)
 		}
-	case len(lhs) == 2 && len(rhs) == 1: // u, err := url.JoinPath(…)
-		if c, ok := rhs[0].(*ast.CallExpr); ok && g.joinCall(c) == "net/url" {
-			vals[0] = g.goURL(c)
+	case len(lhs) == 2 && len(rhs) == 1: // u, err := url.JoinPath(…), url.Parse(…)
+		if c, ok := rhs[0].(*ast.CallExpr); ok {
+			switch {
+			case g.joinCall(c) == "net/url":
+				vals[0] = g.goURL(c)
+			case g.urlParse(c):
+				vals[0] = g.goURL(c.Args[0])
+			}
 		}
 	}
 	return vals
@@ -135,6 +141,16 @@ func (g *goWalker) joinCall(c *ast.CallExpr) string {
 		return p
 	}
 	return ""
+}
+
+// urlParse reports whether a call is url.Parse(…) or url.ParseRequestURI(…) of one argument.
+func (g *goWalker) urlParse(c *ast.CallExpr) bool {
+	s, ok := c.Fun.(*ast.SelectorExpr)
+	if !ok || len(c.Args) != 1 || s.Sel.Name != "Parse" && s.Sel.Name != "ParseRequestURI" {
+		return false
+	}
+	x, ok := s.X.(*ast.Ident)
+	return ok && g.imports[x.Name] == "net/url"
 }
 
 // joinURL is the URL text of url.JoinPath's or path.Join's arguments.

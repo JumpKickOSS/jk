@@ -59,6 +59,7 @@ type tsClass struct {
 	// texts its fields hold (tsclientwrap.go).
 	key          string
 	fields, urls map[string]string
+	superKey     string   // the wrapper key prefix of the class it extends, when the syntax names one
 	body         *ts.Node // the class's body, read when first asked (classInfo)
 	read         bool
 }
@@ -905,6 +906,7 @@ func (g *tsWalker) heritageOf(h *ts.Node) {
 				}
 				if g.class != nil && g.class.super == "" {
 					g.class.super = g.exprOwner(v)
+					g.class.superKey = g.typeKey(v)
 				}
 				if g.typ(v) == "identifier" {
 					g.typeIdent(v, graph.RelInherits)
@@ -1772,6 +1774,7 @@ func (g *tsWalker) memberExpr(n *ts.Node, rel string) {
 	}
 	name := g.text(prop)
 	g.envMember(obj, prop, rel)
+	g.globalMember(obj, prop, rel)
 	owner, mods := g.ownerOf(obj)
 	switch {
 	case len(mods) > 0:

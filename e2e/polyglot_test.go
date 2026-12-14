@@ -1,11 +1,13 @@
 package e2e
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // An environment variable of a polyglot service (the polyglot fixture: a Go service and a
@@ -189,4 +191,58 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 			t.Errorf("settings.go is not the planned edits alone:\n%s", b)
 		}
 	})
+}
+
+// Routes of a server shaped as Woodpecker CI (the routesdeep fixture) link the clients written
+// as that project writes them: the server's router redeclares a group in a nested block (each
+// route at its true path), the Go SDK builds its URLs with Sprintf of path constants handed
+// through get, do and url.Parse, and the web client's class extends another module's default
+// export, whose _get hands the path to _request and fetch. A page global the server's rendered
+// script sets links to the browser code that reads it. The member's [go] tags reach the exact
+// pass: the package only -tags test builds is read without a problem.
+func TestRouteAnchorsThroughDeeperClients(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "routesdeep")
+	for _, tc := range []struct {
+		route string
+		sites []string
+	}{
+		{"route:GET /api/repos/{}", []string{"server/router/api.go:18", "sdk/repo.go:13 (inferred)", "web/src/lib/api/index.ts:5 (inferred)"}},
+		{"route:GET /api/repos/{}/cron", []string{"server/router/api.go:19", "web/src/lib/api/index.ts:9 (inferred)"}},
+		{"route:DELETE /api/repos/{}/cron/{}", []string{"server/router/api.go:20", "sdk/repo.go:18 (inferred)", "web/src/lib/api/index.ts:13 (inferred)"}},
+		{"route:POST /api/repos/repair", []string{"server/router/api.go:23"}},
+		{"global:DEEP_USER", []string{"server/web/config.go:5 (inferred)", "web/src/config.ts:1"}},
+	} {
+		r := e.jk(dir, "code", "usages", tc.route)
+		if r.code != 0 || !containsInOrder(r.stdout, tc.sites...) {
+			t.Errorf("jk code usages %s:\n%s", tc.route, r)
+		}
+	}
+	// No route at a path a shadowed group would give.
+	r := e.jk(dir, "code", "usages", "route:*")
+	if r.code != 0 || strings.Contains(r.stdout, "/api/repos/cron") || strings.Contains(r.stdout, "route:GET /api/repos/{}/{}") {
+		t.Errorf("jk code usages route:*:\n%s", r)
+	}
+
+	// The Go member's exact pass, with the member's tags: no package left out.
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		st := summaryOf(t, e.jk(dir, "-O", "jsonl", "code", "status"), "graph-status")
+		done := false
+		for _, m := range st["members"].([]any) {
+			m := m.(map[string]any)
+			done = done || m["member"] == "." && (m["exact"] == true || strings.Contains(fmt.Sprint(m["note"]), "failed"))
+		}
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the Go member's exact pass did not land: %v", st)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	r = e.jk(dir, "-O", "jsonl", "code", "usages", "route:GET /api/repos/{}")
+	if note := fmt.Sprint(summaryOf(t, r, "graph-usages")["note"]); strings.Contains(note, "build constraints") || strings.Contains(note, "member . reported") {
+		t.Errorf("the exact pass did not read the member as its builds do: %s", note)
+	}
 }

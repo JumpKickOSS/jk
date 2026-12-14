@@ -149,6 +149,9 @@ type wrappers struct {
 	defined map[string]bool // the keys of the file's functions, without the argument place
 	sinks   []wrapSink
 	calls   []wrapCall
+	// aliases are other keys the file's wrappers are reached by, key prefix to key prefix: a
+	// default export's ("<module>#default" for "<module>#ApiClient").
+	aliases [][2]string
 }
 
 func (w *wrappers) define(fn string) {
@@ -250,6 +253,7 @@ func (w *wrappers) emit(b *graph.Builder) {
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
+		var span graph.Span
 		for _, x := range res[k] {
 			m := graph.MountFact{Scope: k, Under: x.under, Client: true, Span: x.span}
 			if x.methodParam < 0 && x.method != "*" {
@@ -258,6 +262,12 @@ func (w *wrappers) emit(b *graph.Builder) {
 			p, ok := clientPrefix(x.prefix)
 			m.Prefix, m.Unknown = p, !ok
 			b.Mount(m)
+			span = x.span
+		}
+		for _, a := range w.aliases {
+			if rest, ok := strings.CutPrefix(k, a[0]); ok && rest != "" && (rest[0] == '.' || rest[0] == '#') {
+				b.Mount(graph.MountFact{Scope: a[1] + rest, Under: k, Client: true, Span: span})
+			}
 		}
 	}
 	for _, c := range w.calls {

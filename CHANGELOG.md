@@ -46,6 +46,15 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   checker at their places in the `.vue` file, `usages` and `rename` reach them, and importing
   `./X.vue` is no longer a "Cannot find module" problem. Without it (or on TypeScript 7), components
   keep the parser's facts and answers say why they are not complete. Delete `~/.jk/graph`.
+- **Route links through deeper clients.** A request through a method a class inherits
+  (`this._get(path)` in a class extending another module's default export, whose `_get` hands
+  the path to `_request` and `fetch`) and through Go helpers given `fmt.Sprintf` of a path
+  constant (`pathRepo = "%s/api/repos/%d"`, the leading `%s` the base address; `url.Parse` and
+  `.String()` between) links to the server's route. On Woodpecker CI 88 of its 131 API routes
+  gain a web client use and 77 a Go SDK use; none had one.
+- **Page globals** (`global:NAME`): `window.NAME = …` in a string a server renders (a template)
+  defines it, inferred; the browser code's `window.NAME` reads it (names written as constants:
+  `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
 - **Go route groups follow scope**: a group variable redeclared in a nested block or closure is

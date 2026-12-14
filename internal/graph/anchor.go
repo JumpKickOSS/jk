@@ -35,13 +35,17 @@ const (
 	AnchorService = "service"
 	// AnchorJob is a CI job by its id: a GitHub Actions or GitLab CI job, used by needs.
 	AnchorJob = "job"
+	// AnchorGlobal is a page global by name: one a server writes into the script it renders for
+	// the browser (window.APP_CONFIG = …) and the browser code reads, the server's configuration
+	// handed to the UI.
+	AnchorGlobal = "global"
 )
 
 // AnchorKinds are the kinds [ParseAnchor] accepts.
 var AnchorKinds = map[string]bool{
 	AnchorConfig: true, AnchorEnv: true, AnchorRoute: true, AnchorTable: true,
 	AnchorColumn: true, AnchorPort: true, AnchorJSON: true, AnchorBean: true,
-	AnchorImage: true, AnchorService: true, AnchorJob: true,
+	AnchorImage: true, AnchorService: true, AnchorJob: true, AnchorGlobal: true,
 }
 
 var (

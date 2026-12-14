@@ -22,8 +22,11 @@ import (
 // value the class gives it (a field's initializer, this.base = config.apiUrl + "/api" in the
 // constructor); a variable of the function holds the URL it is declared with. An HTTP client
 // instance a module makes (axios.create, ky.create) is a wrapper of its verbs for the modules
-// that import it. Not read: a default export's wrapper, a wrapper of an object literal's method,
-// a client passed as a value of an untyped parameter.
+// that import it. A method a class inherits (this.get in a class that extends another, of this
+// module or one imported) is the extended class's; a default export's wrappers are also keyed as
+// "<module>#default.…", which its importers name. Not read: a wrapper of an object literal's
+// method, a client passed as a value of an untyped parameter, a method inherited through more
+// than one other module's class.
 
 // tsWrapFn is the wrapper context of the function being walked: its key, its parameters by name
 // (their places) and the URL texts and wrapper types of its variables.
@@ -92,7 +95,16 @@ func (g *tsWalker) wrapDefs(stmts []*ts.Node) {
 		if g.typ(s) == "export_statement" {
 			d := g.field(s, "declaration")
 			if d == nil {
+				d = g.field(s, "value") // export default class X {…}, as some grammars read it
+			}
+			if d == nil {
 				continue
+			}
+			if g.hasToken(s, "default") {
+				if n := g.name(d); n != nil {
+					// Its importers name it "default": its wrappers are reached by that key too.
+					w.wraps.aliases = append(w.wraps.aliases, [2]string{g.modKey() + "#" + g.text(n), g.modKey() + "#default"})
+				}
 			}
 			s = d
 		}
@@ -477,8 +489,20 @@ func (g *tsWalker) calleeKey(fn *ts.Node) string {
 		obj = g.unwrap(obj)
 		switch g.typ(obj) {
 		case "this":
-			if c := g.classInfo(); c != nil && w.wraps.defined[c.key+m] {
+			c := g.classInfo()
+			if c == nil {
+				break
+			}
+			if w.wraps.defined[c.key+m] {
 				return c.key + m // a method of the class, not a field holding a function
+			}
+			// A method the class inherits: the class it extends, of this module or another.
+			// One that the class gives a field of the name is no method; one the class it
+			// extends does not define is no wrapper (no mount names it).
+			if c.superKey != "" && c.fields[g.text(prop)] == "" && c.urls[g.text(prop)] == "" {
+				if !strings.HasPrefix(c.superKey, g.modKey()+"#") || w.wraps.defined[c.superKey+m] {
+					return c.superKey + m
+				}
 			}
 		case "member_expression":
 			o, f := memberParts(obj)
