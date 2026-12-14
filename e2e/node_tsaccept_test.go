@@ -178,3 +178,39 @@ func TestNodeTS7AnswersExact(t *testing.T) {
 		t.Errorf("%d sites in src/sum.ts, want the import and the use", sites)
 	}
 }
+
+// A build's output the project's .gitignore names (a bundle in dist/assets, as Vite writes it, and
+// declarations in dist/types, as tsc does) is no source: an answer about a symbol they name is
+// still complete and names no file of them as unread (JK-A2WYT: on Woodpecker CI 116 such files
+// kept every answer incomplete). The file a negation takes back (dist/.gitkeep) is walked.
+func TestNodeTSIgnoredBundleLeavesAnswerComplete(t *testing.T) {
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := tsProject(t, seed)
+	pj := filepath.Join(dir, "package.json")
+	writeFile(t, pj, strings.Replace(read(t, pj), `"build": "tsc -p tsconfig.json", "test": "vitest run"`, `"typecheck": "tsc --noEmit -p tsconfig.json"`, 1))
+	writeFile(t, filepath.Join(dir, "tsconfig.json"), `{
+  "compilerOptions": { "noEmit": true, "module": "nodenext", "target": "es2022", "strict": true, "types": [] },
+  "include": ["src"],
+}
+`)
+	if err := os.RemoveAll(filepath.Join(dir, "test")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "src/sum.ts"), "import { add } from \"./math.js\";\n\nexport const sum = (xs: number[]): number => xs.reduce(add, 0);\n")
+	writeFile(t, filepath.Join(dir, ".gitignore"), "node_modules\r\ndist/**\r\n!dist/.gitkeep\r\n")
+	writeFile(t, filepath.Join(dir, "dist/.gitkeep"), "")
+	writeFile(t, filepath.Join(dir, "dist/assets/index-Bx3kq9.js"), "function add(a,b){return a+b}const sum=x=>x.reduce(add,0);export{add,sum};\n")
+	writeFile(t, filepath.Join(dir, "dist/types/math.d.ts"), "export declare function add(a: number, b: number): number;\n")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "add")
+	sum := recordsOf(recs, "graph-usages")
+	if len(sum) != 1 || sum[0]["tier"] != "exact" || sum[0]["complete"] != true || strings.Contains(fmt.Sprint(sum[0]), "dist/assets") || strings.Contains(fmt.Sprint(sum[0]), "dist/types") {
+		t.Errorf("-O jsonl beside an ignored bundle: %v\n%s", sum, e.jkdLogTail())
+	}
+	if r := e.jk(dir, "code", "usages", "add"); r.code != 0 || strings.Contains(r.stdout, "dist/assets") || strings.Contains(r.stdout, "dist/types") || !strings.Contains(r.stdout, "src/sum.ts:3") {
+		t.Errorf("jk code usages add: %s", r)
+	}
+}

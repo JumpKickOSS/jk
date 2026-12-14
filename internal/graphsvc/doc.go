@@ -56,13 +56,13 @@
 // Every Graph call refreshes first, one refresh at a time per workspace: walk the root
 // (skipping hidden directories, the root's [OutputDir], the directory names a member's packs
 // list as holding none of its sources (Workspace.SkipDirs, from the descriptor's graph.skipDirs),
-// files over [MaxFileBytes], symbolic links, and what .gitignore files name: the root's,
-// .git/info/exclude and every nested one, each relative to its own directory, deeper files and
-// later lines winning, negations honoured). What it left out for a .gitignore or the size bound
-// that an extractor would read is the graph's unread list ([graph.Graph.Unread]): answers count
-// it against completeness, since such a file may still be compiled. Inside an ignored directory
-// it is looked for only in members with an exact tier (where an answer could otherwise be
-// complete), within a budget of directory entries; past it the directory itself is unread.
+// files over [MaxFileBytes], symbolic links, and what the project's ignore files name: every
+// .gitignore, each relative to its own directory, and .git/info/exclude, read as git reads them,
+// repository or not). What the ignore files name is not a source: no answer counts it, as no
+// search that honours them looks in it. What the walk left out for the size bound that an
+// extractor would read is the graph's unread list ([graph.Graph.Unread]), and so is an ignored
+// file a pack's word (an exact answer's or a fact report's fragment) says a build compiles:
+// answers count those against completeness.
 // Then stat every file the extractors claim, read and hash
 // only those whose size or modification time moved (or whose time is within two seconds of
 // when it was recorded, where a same-tick edit would hide), and extract only files whose content

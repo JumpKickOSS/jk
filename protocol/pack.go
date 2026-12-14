@@ -1412,11 +1412,14 @@ type CollectResult struct {
 // ExtractParams: graph/extract.
 type ExtractParams struct {
 	// Root is the root of the workspace the files belong to (as member/read's).
-	Root   string   `json:"root"`
-	Token  string   `json:"token,omitempty"`
-	Tier   string   `json:"tier"` // syntactic, exact
-	Member string   `json:"member,omitempty"`
-	Files  []string `json:"files"`
+	Root   string `json:"root"`
+	Token  string `json:"token,omitempty"`
+	Tier   string `json:"tier"` // syntactic, exact
+	Member string `json:"member,omitempty"`
+	// Files are the files to answer for. An exact answer may also cover, with a fragment of no
+	// facts, files its compile reads that are not among them: jkd does not track those (the
+	// project's ignore files name them) and counts them as unread.
+	Files []string `json:"files"`
 	// Env is the asker's environment (the client that asked, or the build after which the
 	// graph refreshes) as far as the descriptor's GraphSupport.Env (else PlanEnv) asks for it:
 	// the pack runs its tools in it, as a plan does in the job's.

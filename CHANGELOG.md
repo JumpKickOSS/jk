@@ -83,6 +83,13 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   last such compile took and a quarter more, between 3 s and 8 s, and 8 s when none is known yet
   (was 2 s); past that the answer leads with it (before its first line, and as `lead` on
   `-O jsonl`): the changed files match by name only, and `build(jid=N)` waits for the compile.
+- **What the project's ignore files name is no source for the graph**: a bundle or build output a
+  `.gitignore` names (Vite's `web/dist/assets`, tsc's `dist/`) no longer keeps every `usages`
+  answer "Not complete" (116 such files did on Woodpecker CI). An ignored file a build compiles
+  still counts as unread when a pack says so (the Go pack's exact pass, a fact report). `.gitignore`
+  is read as git reads it (`dir/**` keeps `dir`, so a negation inside takes a file back; `[!…]`;
+  escaped blanks), repository or not. A file that names no symbol counts against an answer only
+  in the symbol's language: two `vite.config.ts` kept every Go answer on jk's own tree incomplete.
 - **Shorter MCP tool cards**: `goal`'s description says once what it said twice, and `skill`,
   `usages` and its `address` lose repeated words; no parameter goes. The default `tools/list`
   2,711 to 2,608 bytes (2,639 to 2,536 pinned); every tool 14,886 to 14,711.

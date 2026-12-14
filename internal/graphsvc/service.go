@@ -1169,7 +1169,7 @@ func (s *Service) Files(ctx context.Context, dir string) (root string, members [
 	if err != nil {
 		return "", nil, nil, err
 	}
-	all, _, err := walk(w.Root, s.walkOpts(w))
+	all, _, _, err := walk(w.Root, s.walkOpts(w))
 	if err != nil {
 		return "", nil, nil, err
 	}

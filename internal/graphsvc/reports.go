@@ -75,6 +75,9 @@ type reportRec struct {
 	Written time.Time `json:"written,omitempty"`
 	// Lines are the workspace paths its fragments cover, each with the digest of its line.
 	Lines map[string]string `json:"lines,omitempty"`
+	// Unasked are the workspace paths its fragments cover that the service does not track: what
+	// the compile read that the walk left out.
+	Unasked []string `json:"unasked,omitempty"`
 }
 
 // read reports whether facts of a build were read from the report.
@@ -355,7 +358,14 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 		rec := pr.rec
 		byIndex := map[int]reportLine{}
 		next := map[string]string{}
+		var unasked []string
 		for i, l := range pr.lines {
+			if st.files[l.path] == nil {
+				// Compiled, not tracked: no facts to lay in (the project's ignore files may name
+				// it: compiledIgnored).
+				unasked = append(unasked, l.path)
+				continue
+			}
 			if pr.apply[i] {
 				byIndex[l.index] = l
 			} else {
@@ -422,7 +432,8 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 			st.svc.log.Warn("graph: reading a fact report", "action", rec.Action, "key", pr.key, "err", err)
 			continue
 		}
-		rec.Lines, rec.Key, rec.Written = next, pr.key, pr.written
+		slices.Sort(unasked)
+		rec.Lines, rec.Key, rec.Written, rec.Unasked = next, pr.key, pr.written, unasked
 		if stale {
 			rec.Key = ""
 		}

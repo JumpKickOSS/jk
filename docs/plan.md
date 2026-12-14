@@ -2266,8 +2266,9 @@ says which tier answered (`tier`: exact, mixed, syntactic, from the coverage of 
 rests on, so a TypeScript question beside an exact Go member is syntactic), the pending passes and
 when to ask again (`passes`, `askAgainMs`, and one line in the note, in `jk code` text, `-O jsonl`,
 `graph/*` and the MCP tools). Complete is now withheld for: files the walk skipped that an extractor
-would read (gitignored, over 4 MiB, a failed extract, and claimed files inside gitignored directories
-of members with an exact tier, scanned within 20,000 entries; `coverage.unread`); files the type
+would read (over 4 MiB, a failed extract, and a gitignored file a pack's exact answer or fact
+report says its compile reads; `coverage.unread`: what the project's ignore files name is no source
+and not counted, JK-A2WYT); files the type
 checker reported problems in (the Go pack's platform and tag passes now report theirs); every anchor
 answer (matched by literal name). `usages` and `impact` follow one level of overrides edges, so a
 call through an interface method a target implements is listed as its own group. The core skips no
@@ -2277,8 +2278,8 @@ never-indexed tree answers in 2.2–4.5 s (runs on a loaded host) from syntactic
 of `Store.PutBytes`; the cold exact pass lands 19–27 s later (export data compiled for an empty
 cache); the same question is then exact and complete in tens of milliseconds. Not done: an instance
 move and extract interface (rename, delete, static move and pull up: "Refactoring" below); coverage by module (one Go file with type errors anywhere in the workspace
-makes every Go answer not complete, and a gitignored directory past the scan budget makes every
-answer not complete); calls through an interface more than one level up for Go (Java's exact
+makes every Go answer not complete); a gitignored package no exact pass loads (the Go pack names
+only the unasked files of the packages it compiles); calls through an interface more than one level up for Go (Java's exact
 tier records every overridden method, transitively), and any of them in the syntactic tier (the
 answer says so); table, column, port, JSON and bean anchors in code (route anchors in Go and
 TypeScript/JavaScript code: "Code-side anchors" below);

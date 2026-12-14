@@ -293,6 +293,10 @@ type wsState struct {
 	// unread is what the last walk left out that an extractor would read, and the walked files no
 	// extractor reads (graph.Graph.Unread).
 	unread []graph.UnreadFile
+	// ign are the ignore rules the last walk read; unasked, by member and pack ("dir\x00pack"),
+	// the untracked files the pack's last exact answer covered (compiledIgnored).
+	ign     ignores
+	unasked map[string][]string
 	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
 	sniffed map[string]sniffed
 	// partial is each partially read file's last parse: when, and whether a limit stopped it.
@@ -509,7 +513,7 @@ func (st *wsState) size() int {
 		return len(st.files)
 	}
 	if st.walked < 0 {
-		all, _, err := walk(st.root, st.svc.walkOpts(st.ws))
+		all, _, _, err := walk(st.root, st.svc.walkOpts(st.ws))
 		if err != nil {
 			return 0 // the refresh will say what is wrong
 		}
@@ -628,10 +632,11 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	// first index left half applied).
 	first := st.graph == nil && (len(st.files) == 0 || st.indexedAt.IsZero())
 	opts := st.svc.walkOpts(w)
-	all, left, err := walk(st.root, opts)
+	all, left, ign, err := walk(st.root, opts)
 	if err != nil {
 		return fmt.Errorf("graph: walk %s: %w", st.root, err)
 	}
+	st.ign = ign
 	walked := time.Since(start)
 	var reportsWall, linkWall time.Duration
 	reportLines := 0
@@ -639,13 +644,8 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	if err := st.syncRegistry(w, all); err != nil {
 		return err
 	}
-	// What the walk left out that an extractor would read: answers count it as unread. Inside
-	// an ignored directory that is looked for only where an answer could be complete (a member
-	// with an exact tier).
-	st.unread = unreadOf(st.root, left, st.readsCode, func(dir string) bool {
-		m, ok := memberAt(w.Members, dir)
-		return ok && (len(exactPacksOf(w, m)) > 0 || st.reportMembers()[cleanDir(m.Dir)])
-	}, opts)
+	// The sources the walk left out for their size: answers count them as unread.
+	st.unread = unreadOf(st.root, left, st.readsCode)
 	// A file no extractor claims, that is not binary and not one a pack compiles (those count
 	// after the reports, unextractedOf), is unread for want of an extractor.
 	claimed := func(p string) bool { return len(st.reg.For(p)) > 0 }
@@ -816,6 +816,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	// facts are for its current content.
 	st.unread = append(st.unread, unextractedOf(w, all, st.readFor)...)
 	st.unread = append(st.unread, st.failedFiles()...)
+	st.unread = append(st.unread, st.compiledIgnored()...)
 	slices.SortFunc(st.unread, func(a, b graph.UnreadFile) int { return strings.Compare(a.Path, b.Path) })
 
 	if st.syncMembers(w, touched) {

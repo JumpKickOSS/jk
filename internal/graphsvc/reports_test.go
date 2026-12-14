@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -159,6 +160,34 @@ func TestReportFactsKeepAnchors(t *testing.T) {
 	}
 	if st, _ := s.Status(ctx, root); st.Extracted != 1 {
 		t.Errorf("%d files parsed, want 1 (B, which names a web framework)", st.Extracted)
+	}
+}
+
+// A file the project's ignore files name is no source, but one a build's report says the compile
+// read is unread: a use in it is not in the graph, so usages is not complete.
+func TestReportedIgnoredFileIsUnread(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", srcB)
+	writeFile(t, root, "m/.gitignore", "/src/B.java\n")
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+	s := newService(t, state, &reportSource{root: root, report: report, listed: true}, nil)
+	v, err := s.Graph(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, u := range v.Graph.Unread() {
+		if !u.Unsearched {
+			got = append(got, u.Path+" ("+u.Reason+")")
+		}
+	}
+	if want := []string{"m/src/B.java (" + reasonIgnoredCompiled + ")"}; !slices.Equal(got, want) {
+		t.Errorf("unread %v, want %v", got, want)
+	}
+	if r := query.Usages(v.Graph, "A.run()"); r.Complete || r.Coverage.Unread != 1 {
+		t.Errorf("usages beside a compiled ignored file: complete %v coverage %+v", r.Complete, r.Coverage)
 	}
 }
 

@@ -309,7 +309,9 @@ func TestContract(t *testing.T) {
 	ex := call[struct {
 		Fragments []json.RawMessage `json:"fragments"`
 	}](t, jkd, "graph/extract", protocol.ExtractParams{Root: ws, Tier: "exact", Member: "svc", Files: []string{"svc/lib/lib.go", "svc/cmd/app/main.go"}})
-	if len(ex.Fragments) != 2 {
+	// Two fragments of facts for the files named, and one of no facts for the files their
+	// packages compile that the request did not name (the tests).
+	if len(ex.Fragments) != 3 {
 		t.Errorf("graph/extract fragments %d", len(ex.Fragments))
 	}
 	for _, raw := range ex.Fragments {
@@ -318,8 +320,20 @@ func TestContract(t *testing.T) {
 			Files []struct {
 				Path string `json:"path"`
 			} `json:"files"`
+			Decls []json.RawMessage `json:"decls"`
+			Refs  []json.RawMessage `json:"refs"`
 		}
 		_ = json.Unmarshal(raw, &f)
+		if f.Unit == "go:unasked" {
+			var got []string
+			for _, file := range f.Files {
+				got = append(got, file.Path)
+			}
+			if want := []string{"svc/lib/lib_test.go", "svc/lib/x_test.go"}; !slices.Equal(got, want) || len(f.Decls)+len(f.Refs) > 0 {
+				t.Errorf("the unasked fragment covers %v with %d facts, want %v and none", got, len(f.Decls)+len(f.Refs), want)
+			}
+			continue
+		}
 		for _, file := range f.Files {
 			if file.Path != "svc/lib/lib.go" && file.Path != "svc/cmd/app/main.go" {
 				t.Errorf("fragment %s covers %s, which the request did not name", f.Unit, file.Path)

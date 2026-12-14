@@ -61,6 +61,9 @@ type fakeSource struct {
 	// starts: an edit while it waits is not in its answer. waitCalls sees such a call once its
 	// files are read.
 	early bool
+	// unasked are files every answer also covers with a fragment of no facts, as the Go pack
+	// covers the files of a package it compiled that the call did not name.
+	unasked []string
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -196,6 +199,12 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		}
 		f.held[key] = fr
 		f.mu.Unlock()
+	}
+	for _, path := range f.unasked {
+		if src, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(path))); err == nil {
+			frags = append(frags, &graph.Fragment{Unit: "unasked", Tier: graph.Exact, Extractor: "fake-types", Version: "1",
+				Files: []graph.File{{Path: path, Digest: graph.Digest(src), Kind: "code"}}})
+		}
 	}
 	if early {
 		f.mu.Lock()
@@ -838,7 +847,7 @@ func TestWalkNestedGitignore(t *testing.T) {
 		"other/c.tmp":            "x\n",
 		"__pycache__/m.py":       "x = 1\n",
 	})
-	all, _, err := walk(root, walkOpts{})
+	all, _, _, err := walk(root, walkOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

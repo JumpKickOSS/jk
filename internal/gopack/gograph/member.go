@@ -695,6 +695,21 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 	stat.List = time.Since(start)
 	targets, byPath := targetsOf(roots)
 	stat.Packages = len(targets)
+	// The sources the packages compile that the call did not name: a file the workspace's walk
+	// left out (one the project's ignore files name, a generated file, say) is still compiled.
+	var unasked []string
+	{
+		rs := &runState{root: m.Root}
+		seen := map[string]bool{}
+		for _, t := range targets {
+			for _, f := range t.pkg.GoFiles {
+				if r := rs.rel(f); !remaining[r] && !seen[r] && !strings.HasPrefix(r, "../") {
+					seen[r] = true
+					unasked = append(unasked, r)
+				}
+			}
+		}
+	}
 	if len(targets) == 0 {
 		// go list failed as a whole (a GOCACHEPROG that does not start, a broken go.mod): it
 		// answers with a package that has no files and the error. Say so rather than answer
@@ -839,6 +854,9 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 	}
 	for p := range read {
 		delete(remaining, p)
+	}
+	if f := Unasked(m.Root, unasked); f != nil {
+		out = append(out, f)
 	}
 	stat.Files = len(read)
 	stat.Wall = time.Since(start)
@@ -1912,6 +1930,19 @@ func NeverBuilt(root string, files []string) *graph.Fragment {
 	}
 	if len(f.Files) == 0 {
 		return nil
+	}
+	return f
+}
+
+// Unasked is the exact-tier fragment of Go files the packages of a pass compile that the call
+// did not ask about: the files with their digests and no facts. It is the toolchain's word that
+// they are compiled, so the caller, which did not ask because it does not track them (the
+// project's ignore files name them), can count them as unread rather than as no source at all.
+// nil when there are none.
+func Unasked(root string, files []string) *graph.Fragment {
+	f := NeverBuilt(root, files)
+	if f != nil {
+		f.Unit = "go:unasked"
 	}
 	return f
 }

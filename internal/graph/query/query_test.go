@@ -286,19 +286,26 @@ func TestAnswersOnOverlay(t *testing.T) {
 }
 
 // Another language's file (its declarations of another scheme) cannot hold a use, so its
-// syntactic tier does not stand in the way of a complete answer; a same-scheme syntactic file, and
-// a file that names no symbol at all, still do.
+// syntactic tier does not stand in the way of a complete answer; a same-scheme syntactic file
+// does, and so does a file that names no symbol at all when it is of the symbol's language (by
+// extension), but not one of another language (a config script of one default export).
 func TestUsagesCoverageBySchemes(t *testing.T) {
 	other := frag("web/app.js", graph.Syntactic, "code")
 	other.Decls = []graph.Decl{{Symbol: "js npm web 1 app/main().", Kind: graph.KindFunction, Name: "main", Span: graph.SpanOn(1, 10, 14)}}
-	r := Usages(build(t, append(fixture(true), other)...), "Shop.total")
-	if !r.Complete || r.Coverage.Files != 4 {
-		t.Errorf("another scheme's syntactic file: complete %v, coverage %+v\n%s", r.Complete, r.Coverage, r.Text(0))
-	}
-	bare := frag("web/empty.js", graph.Syntactic, "code")
-	r = Usages(build(t, append(fixture(true), bare)...), "Shop.total")
-	if r.Complete || r.Coverage.Syntactic != 1 {
-		t.Errorf("a file naming nothing counts: complete %v, coverage %+v", r.Complete, r.Coverage)
+	for _, c := range []struct {
+		name      string
+		f         *graph.Fragment
+		complete  bool
+		syntactic int
+	}{
+		{"another scheme's syntactic file", other, true, 0},
+		{"another language's file naming nothing", frag("web/vite.config.js", graph.Syntactic, "code"), true, 0},
+		{"the symbol's language's file naming nothing", frag("a/Empty.x", graph.Syntactic, "code"), false, 1},
+	} {
+		r := Usages(build(t, append(fixture(true), c.f)...), "Shop.total")
+		if r.Complete != c.complete || r.Coverage.Syntactic != c.syntactic {
+			t.Errorf("%s: complete %v, coverage %+v\n%s", c.name, r.Complete, r.Coverage, r.Text(0))
+		}
 	}
 }
 

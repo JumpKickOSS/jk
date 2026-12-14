@@ -468,6 +468,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				}
 			}
 		}
+		st.noteUnasked(j.dir, pr.pack, parts)
 		st.rawSeen[j.dir+"\x00"+pr.pack] = pr.seen
 		// The parts to lay in, chosen in order; their binary forms are stored on every core
 		// (3,294 of them took 0.4 s one at a time); then linked in order.

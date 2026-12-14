@@ -345,7 +345,10 @@ func (gp *gaps) addUnread(c *graph.Coverage, g *graph.Graph, exts map[string]boo
 
 // codeCoverage is the coverage of every code file in g that could hold a use of a symbol of one
 // of schemes (every code file when schemes is empty): a file whose declarations are all of other
-// schemes is another language's and cannot name the symbol; a file that declares nothing counts.
+// schemes is another language's and cannot name the symbol; a file that names no symbol at all
+// (a config script of one default export) counts when it shares an extension with a file of one
+// of schemes (a Go file that names nothing counts for a Go symbol; a vite.config.ts does not: no
+// checker of TypeScript could find a Go use in it, and its anchors are read whatever its tier).
 // Files the walk skipped count as unread: all of them with no schemes, else those sharing an
 // extension with a file counted.
 func codeCoverage(g *graph.Graph, schemes ...string) (graph.Coverage, gaps) {
@@ -395,9 +398,20 @@ func scopedCoverage(g *graph.Graph, targets []graph.Node, schemes ...string) (gr
 			}
 		}
 	}
+	// The extensions of the files that name a symbol of schemes: a file naming none counts when
+	// it has one of them.
+	langs := map[string]bool{}
+	for _, f := range files {
+		if slices.ContainsFunc(f.schemes, func(s string) bool { return slices.Contains(schemes, s) }) {
+			langs[path.Ext(f.path)] = true
+		}
+	}
 	exts := map[string]bool{}
 	for _, f := range files {
 		if len(f.schemes) > 0 && !slices.ContainsFunc(f.schemes, func(s string) bool { return slices.Contains(schemes, s) }) {
+			continue
+		}
+		if len(f.schemes) == 0 && !langs[path.Ext(f.path)] {
 			continue
 		}
 		if sees != nil && f.tier == graph.Exact && len(f.own) > 0 && !slices.ContainsFunc(f.own, func(o string) bool { return sees[o] }) {

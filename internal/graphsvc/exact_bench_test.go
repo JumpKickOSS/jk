@@ -16,7 +16,7 @@ import (
 
 // trackedGo is every Go file the service would track under root.
 func trackedGo(t *testing.T, root string) []string {
-	all, _, err := walk(root, walkOpts{})
+	all, _, _, err := walk(root, walkOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

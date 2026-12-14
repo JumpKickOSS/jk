@@ -140,7 +140,8 @@ type Graph struct {
 }
 
 // UnreadFile is a file an extractor would read that the graph has no facts for, because the
-// walk that fed it skipped the file, and why ("over the size bound", "ignored by .gitignore").
+// walk that fed it skipped the file, and why ("over the size bound", "ignored by .gitignore, but
+// a build compiles it").
 // A Path ending in "/" is a directory the walk did not look inside: any file may be there.
 type UnreadFile struct {
 	Path, Reason string

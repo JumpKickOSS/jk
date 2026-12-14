@@ -16,17 +16,19 @@ import (
 	"jumpkick.build/jk/internal/graph/query"
 )
 
-// Files the walk leaves out that an extractor would read (a gitignored generated file, a
-// gitignored directory of code, a file over the size bound) are unread, and an all-exact answer
-// does not call itself complete over them; a package in a directory named target below the root
-// is indexed; the root's output directory and a pack's skip directories are left out silently
-// (G1, N6).
+// What the project's ignore files name is not a source: not read, and not counted, so an
+// all-exact answer is complete beside it; a file over the size bound is unread; a package in a
+// directory named target below the root is indexed; the root's output directory and a pack's skip
+// directories are left out silently (G1, N6). An ignored file a pack says it compiles (an exact
+// answer covers it) is unread again.
 func TestSkippedFilesAreUnread(t *testing.T) {
 	root, state := t.TempDir(), t.TempDir()
 	writeTree(t, root, fixture)
 	writeTree(t, root, map[string]string{
 		"internal/target/t.go": "package target\n\nfunc Aim() { Hello() }\n",
 		"big.go":               "package m\n\nfunc Big() { Hello() }\n" + strings.Repeat("// pad\n", MaxFileBytes/7+1),
+		"web/dist/app.js":      "function a(){Hello()}\n",
+		"web/.gitignore":       "dist\n",
 	})
 	src := &fakeSource{root: root, exact: true}
 	s := newService(t, state, src, nil)
@@ -37,60 +39,52 @@ func TestSkippedFilesAreUnread(t *testing.T) {
 	if _, ok := v.Graph.Node(graph.FileID("internal/target/t.go")); !ok {
 		t.Error("a package under internal/target is not indexed")
 	}
-	var got, noext []string
-	for _, u := range v.Graph.Unread() {
-		if u.Unsearched {
-			noext = append(noext, u.Path)
-			continue
+	unread := func(g *graph.Graph) (got, noext []string) {
+		for _, u := range g.Unread() {
+			if u.Unsearched {
+				noext = append(noext, u.Path)
+				continue
+			}
+			got = append(got, u.Path+" ("+u.Reason+")")
 		}
-		got = append(got, u.Path+" ("+u.Reason+")")
+		return got, noext
 	}
+	got, noext := unread(v.Graph)
 	// Every walked text file no extractor reads is counted too (binary files are not).
-	if want := []string{".gitignore", "NOTES.txt", "go.mod"}; !slices.Equal(noext, want) {
+	if want := []string{".gitignore", "NOTES.txt", "go.mod", "web/.gitignore"}; !slices.Equal(noext, want) {
 		t.Errorf("no extractor: %v, want %v", noext, want)
 	}
-	want := []string{"big.go (over the size bound)", "gen/skip.go (ignored by .gitignore)",
-		"node_modules/y.js (ignored by .gitignore)", "scratch.tmp.go (ignored by .gitignore)"}
-	if !slices.Equal(got, want) {
+	if want := []string{"big.go (over the size bound)"}; !slices.Equal(got, want) {
 		t.Errorf("unread:\n%v\nwant\n%v", got, want)
 	}
 	u := query.Usages(v.Graph, "Hello")
-	if u.Complete || u.Coverage.Unread != 3 || !strings.Contains(u.Text(0), "big.go (over the size bound)") {
-		t.Errorf("usages over skipped Go files: complete %v coverage %+v\n%s", u.Complete, u.Coverage, u.Text(0))
+	if u.Complete || u.Coverage.Unread != 1 || !strings.Contains(u.Text(0), "big.go (over the size bound)") {
+		t.Errorf("usages beside an oversized Go file: complete %v coverage %+v\n%s", u.Complete, u.Coverage, u.Text(0))
 	}
-	// A Java member (no exact tier) does not scan ignored directories.
-	src2 := &fakeSource{root: root}
-	s2 := newService(t, t.TempDir(), src2, nil)
-	v2 := mustGraph(t, s2, root)
-	for _, u := range v2.Graph.Unread() {
-		if strings.HasPrefix(u.Path, "gen/") || strings.HasPrefix(u.Path, "node_modules/") {
-			t.Errorf("scanned an ignored directory with no exact tier: %v", u)
-		}
+	// Without the oversized file, the answer is complete: what the ignore files name is no source.
+	if err := os.Remove(filepath.Join(root, "big.go")); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// An ignored directory with more entries than the scan budget is reported as not scanned.
-func TestUnreadScanBudget(t *testing.T) {
-	root := t.TempDir()
-	left := []skipped{{path: "huge", reason: reasonIgnored, dir: true}}
-	files := map[string]string{}
-	for i := range ignoredScanBudget + 10 {
-		files["huge/f"+strings.Repeat("x", i%7)+string(rune('a'+i%26))+itoa(i)+".txt"] = ""
+	if v, err = s.Settled(context.Background(), root); err != nil {
+		t.Fatal(err)
 	}
-	writeTree(t, root, files)
-	got := unreadOf(root, left, func(string) bool { return false }, func(string) bool { return true }, walkOpts{})
-	if len(got) != 1 || got[0].Path != "huge/" || !strings.Contains(got[0].Reason, "not scanned") {
-		t.Errorf("unread %v", got)
+	if u := query.Usages(v.Graph, "Hello"); !u.Complete || u.Coverage.Unread != 0 {
+		t.Errorf("usages beside ignored files: complete %v coverage %+v\n%s", u.Complete, u.Coverage, u.Text(0))
 	}
-}
-
-func itoa(i int) string {
-	return strings.TrimLeft(strings.Repeat("0", 0)+string(rune('0'+i%10))+func() string {
-		if i < 10 {
-			return ""
-		}
-		return itoa(i / 10)
-	}(), "")
+	// A pack that compiles an ignored file says so (its answer covers it): unread again. One the
+	// walk left out for another reason (a pack's skip directory) is not counted.
+	src.set(func(f *fakeSource) { f.unasked = []string{"gen/skip.go", "vendor/v/v.go"} })
+	writeTree(t, root, map[string]string{"a.go": fixture["a.go"] + "\n// edited\n"})
+	v, err = s.Settled(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := unread(v.Graph); !slices.Equal(got, []string{"gen/skip.go (" + reasonIgnoredCompiled + ")"}) {
+		t.Errorf("unread with a compiled ignored file: %v", got)
+	}
+	if u := query.Usages(v.Graph, "Hello"); u.Complete || u.Coverage.Unread != 1 {
+		t.Errorf("usages beside a compiled ignored file: complete %v coverage %+v", u.Complete, u.Coverage)
+	}
 }
 
 // Each answer's tier comes from its own coverage: in a workspace whose exact passes all landed,
