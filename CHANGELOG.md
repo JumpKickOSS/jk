@@ -172,6 +172,19 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **The POMs `jk install` and `jk publish` wrote for a Java workspace's members were wrong.** A
+  `name.workspace = true` reference to the root's `[workspace.java.dependencies]` was left out in
+  every scope; a sibling the member depended on was written at compile scope whatever its table
+  said (provided and runtime included), without its `optional` and `exclude`, and inside
+  `<dependencyManagement>` when that section was not empty; a test-only sibling kept back by
+  `[publish] skip = true` was named; the root's BOMs were not imported; and
+  `[java.export-dependencies]` were left out of every POM, a single project's too. Each reference is
+  now written at its locked version in its own scope, the root's BOMs are imported, and a member
+  whose main, export or runtime tables name a sibling `[publish] skip = true` keeps back is refused
+  with what to change. A catalog entry written as a table (`{ group, name, version }`) was refused
+  by the member read; it is read. Artifacts 0.72.0 published from a workspace with catalog or
+  sibling dependencies, or from a project with export dependencies, carry wrong POMs: publish them
+  again under a new version.
 - On Windows, stopping a pack host or worker (the TypeScript host, a JVM worker) could wait for
   ever when a write to its stdin was pending: the daemon closed the connection before it ended the
   process tree. The tree is now ended whatever the close does.

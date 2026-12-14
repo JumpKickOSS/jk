@@ -59,7 +59,15 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 
 Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a
 `[java.repositories]` entry's `publish-url`, else its `url`. A declared `-SNAPSHOT` version needs `--allow-snapshot`.
-`[publish] skip = true` plans nothing. Central needs signing and a key. Logins come from `jk repo
+`[publish] skip = true` plans nothing. Central needs signing and a key.
+
+The POM declares each dependency in its own scope (export and main as compile) with its `optional`
+and `exclude`, at the version the lock resolved; the lock's runtime closure and the BOMs (the
+workspace root's first) go under `<dependencyManagement>`. In a workspace a `workspace = true`
+reference is written as the catalog's coordinate or the sibling's, at the sibling's version. A test
+edge onto a member `[publish] skip = true` keeps back is left out; a main, export or runtime edge
+onto one refuses `jk install` and `jk publish` for the member that has it (`MembersTest`,
+`ShippingTest`, `TestJavaCentralPortalWorkspacePom`). Logins come from `jk repo
 login` ([dependencies.md](dependencies.md)); the worker never sees them.
 
 `jk verify` rebuilds a scratch copy with every action redone and compares the packaged outputs by
