@@ -1,7 +1,10 @@
 package e2e
 
 import (
+	"fmt"
+	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -71,6 +74,36 @@ func TestJavaRenameFollowsItsTemplateAndListsComments(t *testing.T) {
 	}
 	if b := read(t, src("resources/db/schema.sql")); !strings.Contains(b, "owner VARCHAR") {
 		t.Errorf("schema.sql:\n%s", b)
+	}
+	// The constructor's and the setter's parameters assigned to the field went with it, said in
+	// the answer: a grep for owner finds nothing left in Account (bench series t6: every agent
+	// renamed them by hand).
+	if !strings.Contains(r.stdout, "holder (parameters of Account(String,long) and Account.setOwner(String), assigned to it)") {
+		t.Errorf("the answer does not name the parameters taken:\n%s", r.stdout)
+	}
+	if b := read(t, src("java/com/acme/ledger/Account.java")); strings.Contains(strings.ToLower(b), "owner") || !strings.Contains(b, "this.holder = holder;") {
+		t.Errorf("Account.java after the rename:\n%s", b)
+	}
+	// What a grep for owner still finds is what the task keeps: the column, the message key, the
+	// template's placeholder text, and Statement's own local read from the getter.
+	var left []string
+	if err := filepath.WalkDir(filepath.Join(dir, "src"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		for i, l := range strings.Split(read(t, p), "\n") {
+			if strings.Contains(strings.ToLower(l), "owner") {
+				rel, _ := filepath.Rel(dir, p)
+				left = append(left, fmt.Sprintf("%s:%d", filepath.ToSlash(rel), i+1))
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"src/main/java/com/acme/ledger/Statement.java:7", "src/main/java/com/acme/ledger/Statement.java:8",
+		"src/main/resources/db/schema.sql:2", "src/main/resources/templates/statement.html:1", "src/main/resources/templates/statement.html:2"}; !slices.Equal(left, want) {
+		t.Errorf("a grep for owner after the rename finds %v, want %v", left, want)
 	}
 	write(t, src("java/com/acme/ledger/SmokeFieldCheck.java"),
 		"package com.acme.ledger;\n\nfinal class SmokeFieldCheck {\n    static String check(Account a) {\n        a.setHolder(\"x\");\n        return a.getHolder();\n    }\n}\n")

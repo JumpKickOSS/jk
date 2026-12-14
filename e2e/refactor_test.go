@@ -89,8 +89,12 @@ func TestJavaRefactor(t *testing.T) {
 		if isErr {
 			t.Fatalf("rename: %s", out)
 		}
+		// The constructor's parameter assigned to the field goes with it.
+		if !strings.Contains(out, "side → edge (parameter of Square(double), assigned to it)") {
+			t.Errorf("rename does not name the parameter taken:\n%s", out)
+		}
 		s := read(t, dir, square)
-		for _, want := range []string{"private final double edge;", "this.edge = side;", "return edge * edge;", "new Square(edge * 2)"} {
+		for _, want := range []string{"private final double edge;", "public Square(double edge) {", "this.edge = edge;", "return edge * edge;", "new Square(edge * 2)"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("Square.java lacks %q:\n%s", want, s)
 			}
@@ -105,6 +109,45 @@ func TestJavaRefactor(t *testing.T) {
 		}
 		if s := read(t, dir, circle); !strings.Contains(s, "record Circle(double r)") || !strings.Contains(s, "r * r") {
 			t.Errorf("Circle.java:\n%s", s)
+		}
+	})
+
+	// A record's compact constructor assigns its implicit parameter, which is the component: it
+	// goes with it, as an explicit constructor's parameter assigned to the field does; a with-er's,
+	// passed on rather than assigned, is left and said.
+	t.Run("a record component with its constructors' parameters", func(t *testing.T) {
+		dir, c := start(t)
+		const tag = "impl/src/main/java/shapes/impl/Tag.java"
+		write(t, filepath.Join(dir, filepath.FromSlash(tag)), `package shapes.impl;
+
+public record Tag(String label, int weight) {
+    public Tag {
+        label = label.trim();
+    }
+
+    public Tag(String label) {
+        this(label, 1);
+    }
+
+    Tag withLabel(String label) {
+        return new Tag(label, weight);
+    }
+}
+`)
+		out, isErr := c.tool("rename", map[string]any{"address": "Tag.label", "to": "name", "dir": dir, "check": false})
+		t.Logf("rename Tag.label:\n%s", out)
+		if isErr {
+			t.Fatalf("rename: %s", out)
+		}
+		if !strings.Contains(out, "label → name (parameter of Tag(String,int), declared by it)") ||
+			!strings.Contains(out, "label in Tag.withLabel(String) (not assigned to the field)") {
+			t.Errorf("rename does not say which parameters went with the component and which stayed:\n%s", out)
+		}
+		s := read(t, dir, tag)
+		for _, want := range []string{"record Tag(String name, int weight)", "name = name.trim();", "Tag withLabel(String label)"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("Tag.java lacks %q:\n%s", want, s)
+			}
 		}
 	})
 

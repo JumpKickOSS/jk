@@ -113,7 +113,12 @@ public final class PackHostMain {
                                 J.obj("of", "field", "kind", "method", "name", "get{Name}"),
                                 J.obj("of", "field", "kind", "method", "name", "is{Name}"),
                                 J.obj("of", "field", "kind", "method", "name", "set{Name}"),
-                                J.obj("of", "field", "kind", "method", "name", "{name}", "parentSubkind", "record")),
+                                J.obj("of", "field", "kind", "method", "name", "{name}", "parentSubkind", "record"),
+                                // A constructor's, a setter's or a builder's parameter (or a local)
+                                // of the field's name whose value is assigned whole to it:
+                                // this.owner = owner.
+                                J.obj("of", "field", "kind", "parameter", "name", "{name}", "assigned", "\\s*=\\s*"),
+                                J.obj("of", "field", "kind", "variable", "name", "{name}", "assigned", "\\s*=\\s*")),
                 "fileNamedAfter", J.list("type"),
                 "entry", J.list("main"),
                 "inertAnnotations",
