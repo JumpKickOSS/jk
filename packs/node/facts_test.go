@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 	"jumpkick.build/jk/protocol/graphwire"
 )
@@ -96,9 +98,23 @@ func (h *tsHost) extract(ctx context.Context, dir string, files ...string) (prot
 // extractHeld is extract naming the fragments jkd holds (ExtractParams.Held).
 func (h *tsHost) extractHeld(ctx context.Context, dir string, held []string, files ...string) (protocol.ExtractResult, error) {
 	h.n++
+	exec := "x" + fmt.Sprint(h.n)
 	var res protocol.ExtractResult
-	err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: "x" + fmt.Sprint(h.n), Cwd: dir,
+	err := h.conn.Call(ctx, "worker/extract", protocol.WorkerExtractParams{Exec: exec, Cwd: dir,
 		ExtractParams: protocol.ExtractParams{Root: dir, Member: ".", Tier: "exact", Files: files, Held: held}}, &res)
+	// The fragments come first in fragments events, as jkd takes them (pack.worker.extract).
+	var streamed []json.RawMessage
+	h.mu.Lock()
+	for _, ev := range h.events[exec] {
+		if ev.Type == protocol.WevFragments {
+			streamed = append(streamed, ev.Fragments...)
+		}
+	}
+	h.parts = len(h.events[exec])
+	h.mu.Unlock()
+	if len(streamed) > 0 {
+		res.Fragments = append(streamed, res.Fragments...)
+	}
 	return res, err
 }
 
@@ -413,8 +429,10 @@ func testTSHostFactsErrorsAreTheChecks(t *testing.T, dir, _ string) {
 	}
 }
 
-// An answer of more fragments than the host writes in one piece (512) arrives whole: every file's
-// fragment, each with the facts it had alone; on either compiler, whose answers go out the same way.
+// An answer of more fragments than the host writes in one piece (512), and in more than one
+// fragments event (a part bounded at 64 KiB here, 8 MiB in a daemon's host: a large project's
+// answer passes the framing's 64 MiB line bound, JK-1X0FS), arrives whole: every file's fragment,
+// each with the facts it had alone; on either compiler, whose answers go out the same way.
 func TestTSHostFactsInPieces(t *testing.T) {
 	const n = 1100
 	for _, c := range tsCompilers {
@@ -429,9 +447,13 @@ func testTSHostFactsInPieces(t *testing.T, dir string, n int) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	res, err := startTSHost(t, 512).extract(ctx, dir, files...)
+	h := startTSHost(t, 512, "JK_TSHOST_PART_BYTES=65536")
+	res, err := h.extract(ctx, dir, files...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if h.parts < 2 {
+		t.Errorf("the answer came in %d fragments events, want several", h.parts)
 	}
 	got := decodeFacts(t, res)
 	if len(res.Fragments) != n || len(got) != n {
@@ -797,5 +819,32 @@ func testTSHostFactsReuse(t *testing.T, dir, _ string) {
 	}
 	if _, reused = pass(6); reused != 0 {
 		t.Errorf("after a change of options: %d reused, want 0", reused)
+	}
+}
+
+// A pass whose compiler throws (TypeScript 6 overflows its stack on an import chain of about
+// 12,000 modules, as tsc does on the same project) answers an error of one line saying what threw
+// and where, so jkd counts the pass failed and says why, rather than an answer with no facts and
+// a stack trace as a diagnostic, which read as a pass that landed (JK-1X0FS). The host lives on.
+func TestTSHostFactsCompilerThatThrows(t *testing.T) {
+	const n = 13000
+	dir := seededProject(t, "ts6", n, false)
+	h := startTSHost(t, 1024)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	for i := range 2 {
+		_, err := h.extract(ctx, dir, "src/m0.ts", fmt.Sprintf("src/m%d.ts", n-1))
+		var re *rpc.Error
+		if !errors.As(err, &re) {
+			t.Fatalf("pass %d: %v, want the host's error", i, err)
+		}
+		const want = "compiler failed on this project (RangeError: Maximum call stack size exceeded in "
+		if !strings.HasPrefix(re.Message, "TypeScript 6.") || !strings.Contains(re.Message, want) ||
+			!strings.Contains(re.Message, "`tsc --noEmit` there shows whether it fails on its own") || strings.Contains(re.Message, "\n") {
+			t.Fatalf("pass %d: %q", i, re.Message)
+		}
+	}
+	if !strings.Contains(h.stderr.String(), "extract .: failed after") {
+		t.Errorf("the host logged no failure:\n%s", h.stderr.String())
 	}
 }

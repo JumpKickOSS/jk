@@ -170,24 +170,8 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 	out.SnapshotPath = st.Snapshot
 	var notes []string
 	for _, m := range st.Members {
-		ms := protocol.GraphMemberStatus{Member: m.Dir, Packs: slices.Clone(m.ExactPacks), Exact: len(m.ExactPacks) > 0 && m.ExactErr == "" && !m.Pending && m.ExactFiles > 0}
 		out.ExactFiles += m.ExactFiles
-		switch {
-		case m.ExactErr != "":
-			ms.Note = "exact pass failed: " + firstLineOf(m.ExactErr)
-		case m.Pending:
-			ms.Note = firstNonEmpty(m.Progress, "exact pass pending")
-			p := wirePass(m.Pass)
-			p.Member = m.Dir
-			ms.Pass = &p
-		case m.Unplanned:
-			ms.Note = "not built here yet: a build of it gives its exact facts (a question that needs them compiles it in the background)"
-		case len(m.ExactPacks) == 0:
-			ms.Note = "no pack offers exact facts"
-		default:
-			ms.Note = fmt.Sprintf("%d of %d files exact", m.ExactFiles, m.Files)
-		}
-		out.Members = append(out.Members, ms)
+		out.Members = append(out.Members, memberStatus(m))
 	}
 	out.SyntacticFiles = max(0, out.Files-out.ExactFiles-out.OutlineFiles)
 	out.Tier = statusTier(st)
@@ -198,6 +182,37 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 	return out, nil
 }
 
+// memberStatus is a member's line of the graph status: exact or not, and why not in a note (the
+// pass failed, is pending, was never planned, no pack offers it, or what it reported).
+func memberStatus(m graphsvc.MemberStatus) protocol.GraphMemberStatus {
+	ms := protocol.GraphMemberStatus{Member: m.Dir, Packs: slices.Clone(m.ExactPacks), Exact: len(m.ExactPacks) > 0 && m.ExactErr == "" && !m.Pending && m.ExactFiles > 0}
+	switch {
+	case m.ExactErr != "":
+		ms.Note = "exact pass failed: " + firstLineOf(m.ExactErr)
+	case m.Pending:
+		ms.Note = firstNonEmpty(m.Progress, "exact pass pending")
+		p := wirePass(m.Pass)
+		p.Member = m.Dir
+		ms.Pass = &p
+	case m.Unplanned:
+		ms.Note = "not built here yet: a build of it gives its exact facts (a question that needs them compiles it in the background)"
+	case len(m.ExactPacks) == 0:
+		ms.Note = "no pack offers exact facts"
+	default:
+		ms.Note = fmt.Sprintf("%d of %d files exact", m.ExactFiles, m.Files)
+		if m.Diagnostics > 0 {
+			// What kept the rest from exact, when the pass said: an answer with none of the
+			// member's files exact otherwise reads as a pass that found nothing to say.
+			first := firstLineOf(m.FirstDiag)
+			if r := []rune(first); len(r) > 200 {
+				first = string(r[:200]) + "…"
+			}
+			ms.Note += fmt.Sprintf("; the exact pass reported %d problem%s, first: %s", m.Diagnostics, plural(m.Diagnostics), first)
+		}
+	}
+	return ms
+}
+
 func firstLineOf(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
@@ -206,7 +221,8 @@ func firstLineOf(s string) string {
 }
 
 // statusTier is the tier a question would be answered from now: exact when every member with an
-// exact tier has exact facts for its current content, syntactic when no file has any, else
+// exact tier has exact facts for its current content, syntactic when no file has any (a pass
+// that landed with no facts, its compiler having failed, leaves every file syntactic), else
 // mixed.
 func statusTier(st graphsvc.Status) string {
 	exactTier, all := false, true
@@ -222,7 +238,7 @@ func statusTier(st graphsvc.Status) string {
 		}
 	}
 	switch {
-	case exactTier && all:
+	case exactTier && all && any:
 		return "exact"
 	case any:
 		return "mixed"

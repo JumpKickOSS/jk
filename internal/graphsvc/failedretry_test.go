@@ -3,6 +3,7 @@ package graphsvc
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,10 @@ func TestFailedExactPassIsAskedAgain(t *testing.T) {
 	src.set(func(f *fakeSource) { f.fail = errors.New("toolchain k is not bound to an install") })
 	if v := settle(); v.Exact || v.Failed["."] == "" {
 		t.Fatalf("first pass: exact %v failed %v", v.Exact, v.Failed)
+	} else if want := "tier syntactic: the type-checked pass failed (below), so edges are graded declared, inferred or ambiguous, never bound; " +
+		"the exact pass of member . failed ("; !strings.HasPrefix(v.Note, want) || !strings.Contains(v.Note, "toolchain k is not bound to an install") {
+		// Not "no type-checked pass has landed yet": nothing is on its way (JK-1X0FS).
+		t.Fatalf("the note of a failed pass: %q", v.Note)
 	}
 	src.set(func(f *fakeSource) { f.fail = nil })
 	calls := src.callCount()

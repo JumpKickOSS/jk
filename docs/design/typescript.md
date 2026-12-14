@@ -450,7 +450,13 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   retried on twice the ceiling after a heap-limit death and replayed once after any other, as an
   execution is (`internal/pack/graphworker.go`). The node pack names `node/ts`, so the pass runs on
   the same warm process, and the same builder program, as the workspace's type-check: on the test
-  fixture a pass after the build takes 19 ms.
+  fixture a pass after the build takes 19 ms. The answer's fragments travel in `fragments` worker
+  events of at most 8 MiB ahead of the result, since every message is one line under the
+  framing's 64 MiB bound and a large project's answer is past it (typeorm's 3,294 files write
+  32 MiB; three copies of it in one project, 9,880 files, 98 MiB; JK-1X0FS). A pass the compiler
+  throws in answers an error of one line (what threw, and where), so the answer and `jk code
+  status` say the pass failed and why: TypeScript 6 overflows its stack on an import chain of
+  about 12,000 modules, in `tsc` too.
 - *The compiler.* The project's own TypeScript, never a jk-provisioned one, since its facts must
   agree with the verdict the build gives: 6.x and earlier through their JavaScript API, in the
   host; TypeScript 7 through its native API (below, "TypeScript 7.0's own API"). A member with

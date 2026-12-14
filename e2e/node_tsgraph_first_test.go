@@ -2,6 +2,9 @@ package e2e
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,4 +114,114 @@ func TestNodeTSGraphExactAfterCachedBuild(t *testing.T) {
 	tsExactTotal(t, e, dir, "a question after a cached build")
 	e.stopDaemon()
 	tsExactTotal(t, e, dir, "a question on a fresh daemon after the builds")
+}
+
+// A TypeScript package whose compiler fails on it says so: an import chain of 13,000 modules
+// overflows TypeScript 6's stack (tsc's too), so the pass a question starts fails, and the answer
+// and jk code status say it failed, why, and what shows it outside jk, rather than answering
+// name-only with no reason while the status said "Tier exact" (JK-1X0FS).
+func TestNodeTSGraphCompilerFailureSaysWhy(t *testing.T) {
+	if testing.Short() {
+		t.Skip("13,000 modules: -short skips it")
+	}
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := tsHostProject(t, seed, "deep", 13000, false)
+	npmCI(t, e, dir)
+	const why = "TypeScript 6.0.3's compiler failed on this project (RangeError: Maximum call stack size exceeded in "
+	start := time.Now()
+	for {
+		_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "f0")
+		var sum map[string]any
+		for _, rec := range recs {
+			if rec["type"] == "graph-usages" {
+				sum = rec
+			}
+		}
+		note := fmt.Sprint(sum["note"])
+		if strings.Contains(note, "failed") {
+			if sum["tier"] != "syntactic" || !strings.HasPrefix(note, "tier syntactic: the type-checked pass failed (below)") ||
+				!strings.Contains(note, "the exact pass of member . failed (node: "+why) || !strings.Contains(note, "`tsc --noEmit` there shows whether it fails on its own") {
+				t.Fatalf("the answer after the failed pass: tier %v, note %q", sum["tier"], note)
+			}
+			break
+		}
+		if time.Since(start) > 2*time.Minute {
+			t.Fatalf("no answer said the pass failed after 2 minutes (last: %v)\n%s", sum, e.jkdLogTail())
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	r := e.jk(dir, "code", "status", "--no-ansi")
+	flat := strings.Join(strings.Fields(r.stdout), " ")
+	if r.code != 0 || !strings.Contains(flat, "Tier syntactic") || !strings.Contains(flat, "Member .: syntactic only (exact pass failed: node: "+why) {
+		t.Fatalf("code status: %s", r)
+	}
+}
+
+// A TypeScript package whose exact answer passes the framing's 64 MiB line bound (about 6,500
+// files as dense as typeorm's), question first on a fresh home and daemon, becomes exact: the host
+// sends its fragments in parts (fragments events) ahead of the result. Before, the answer was one
+// line, which jkd's reader cut into pieces that were not JSON, and the pass waited for ever while
+// every answer said "ask again shortly" (JK-1X0FS).
+//
+// Opt-in, as it takes a minute and over a gigabyte: JK_E2E_TS_LARGE is the module count (9000
+// modules of 16 functions each answer 73 MiB; 7000, 57 MiB). TestExactPassAnswerPastTheLineBound
+// (internal/pack) and TestTSHostFactsInPieces (packs/node) prove the parts at the suite's sizes.
+func TestNodeTSGraphLargeExact(t *testing.T) {
+	n, _ := strconv.Atoi(os.Getenv("JK_E2E_TS_LARGE"))
+	if n <= 0 {
+		t.Skip("opt-in: JK_E2E_TS_LARGE is the module count (9000 pass the 64 MiB bound)")
+	}
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := tsHostProject(t, seed, "large", 1, false)
+	writeTSTree(t, dir, n, 16)
+	npmCI(t, e, dir)
+	start := time.Now()
+	for {
+		_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "f0_0")
+		var sum map[string]any
+		for _, rec := range recs {
+			if rec["type"] == "graph-usages" {
+				sum = rec
+			}
+		}
+		if note := fmt.Sprint(sum["note"]); strings.Contains(note, "failed") {
+			t.Fatalf("the exact pass failed: %s\n%s", note, e.jkdLogTail())
+		}
+		if sum != nil && sum["tier"] == "exact" {
+			break
+		}
+		if time.Since(start) > 10*time.Minute {
+			t.Fatalf("no exact answer after 10 minutes (last: %v)\n%s", sum, e.jkdLogTail())
+		}
+		time.Sleep(2 * time.Second)
+	}
+	t.Logf("%d modules: the first exact answer %v after the first question", n, time.Since(start).Round(100*time.Millisecond))
+}
+
+// writeTSTree writes n modules under dir/src as a binary tree of imports (m<i> imports m<(i-1)/2>,
+// so no chain is deeper than log2 n), each with k functions calling its parent's.
+func writeTSTree(t *testing.T, dir string, n, k int) {
+	t.Helper()
+	_ = os.RemoveAll(filepath.Join(dir, "src"))
+	for i := range n {
+		var b strings.Builder
+		p := (i - 1) / 2
+		if i > 0 {
+			fmt.Fprintf(&b, "import { ")
+			for j := range k {
+				fmt.Fprintf(&b, "%sf%d_%d", map[bool]string{true: "", false: ", "}[j == 0], p, j)
+			}
+			fmt.Fprintf(&b, " } from \"./m%d.js\";\n\n", p)
+		}
+		for j := range k {
+			body := "x"
+			if i > 0 {
+				body = fmt.Sprintf("f%d_%d(x) + %d", p, j, i)
+			}
+			fmt.Fprintf(&b, "export function f%d_%d(x: number): number {\n  return %s;\n}\n", i, j, body)
+		}
+		writeFile(t, filepath.Join(dir, "src", fmt.Sprintf("m%d.ts", i)), b.String())
+	}
 }

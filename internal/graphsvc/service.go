@@ -488,9 +488,11 @@ type MemberStatus struct {
 	// ("exact pass running 1.2 s of about 4.1 s").
 	Pass     PassProgress
 	Progress string
-	// ExactErr is the last pass's failure; Diagnostics how many problems it reported.
+	// ExactErr is the last pass's failure; Diagnostics how many problems it reported, FirstDiag
+	// the first of them.
 	ExactErr    string
 	Diagnostics int
+	FirstDiag   string
 	// Unplanned: no build of this daemon planned the member, though a pack of its gives a
 	// sibling exact facts with its builds (View.Unplanned).
 	Unplanned bool

@@ -233,14 +233,22 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, w Worker) error {
 		return res, nil
 	}))
 	if w.Extract != nil {
-		m.Register("worker/extract", rpc.Typed(func(ctx context.Context, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
+		m.Register("worker/extract", rpc.HandlerFunc(func(ctx context.Context, req *rpc.Request) (any, error) {
+			var p protocol.WorkerExtractParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
 			running.Add(1)
 			inflight.Add(1)
 			defer func() {
 				inflight.Add(-1)
 				running.Done()
 			}()
-			return w.Extract(ctx, p)
+			res, err := w.Extract(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			return sendFragments(ctx, req.Conn(), p.Exec, res, fragmentPartBytes)
 		}))
 	}
 	m.Register("worker/trim", rpc.Typed(func(ctx context.Context, p *protocol.TrimParams) (protocol.WorkerReport, error) {
@@ -355,4 +363,37 @@ func (r *ReportWriter) TestContainer(c protocol.TestContainerResult) error {
 // Diagnostic writes one diagnostic.
 func (r *ReportWriter) Diagnostic(d protocol.Diagnostic) error {
 	return r.line(protocol.WorkerEvent{Type: protocol.WevDiagnostic, Diagnostic: &d})
+}
+
+// fragmentPartBytes bounds the fragments one fragments event carries: an answer whose fragments
+// are more is sent as such events before its result (sendFragments), so that every message stays
+// one line well under the framing's bound (64 MiB), which a large member's answer passes.
+const fragmentPartBytes = 8 << 20
+
+// sendFragments sends res's fragments ahead of its result as fragments events of at most part
+// bytes each (one fragment alone may be more) when they are more than part in all, and returns the
+// result without them; else res as it is. Writes are in order on the connection, so jkd has every
+// event before the result.
+func sendFragments(ctx context.Context, conn *rpc.Conn, exec string, res protocol.ExtractResult, part int) (protocol.ExtractResult, error) {
+	total := 0
+	for _, f := range res.Fragments {
+		total += len(f)
+	}
+	if total <= part {
+		return res, nil
+	}
+	frags := res.Fragments
+	for len(frags) > 0 {
+		n, size := 1, len(frags[0])
+		for n < len(frags) && size+len(frags[n]) <= part {
+			size += len(frags[n])
+			n++
+		}
+		if err := conn.Notify(ctx, protocol.MethodWorkerEvent, protocol.WorkerEvent{Exec: exec, Type: protocol.WevFragments, Fragments: frags[:n]}); err != nil {
+			return protocol.ExtractResult{}, err
+		}
+		frags = frags[n:]
+	}
+	res.Fragments = nil
+	return res, nil
 }

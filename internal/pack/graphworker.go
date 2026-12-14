@@ -2,6 +2,7 @@ package pack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -163,24 +164,46 @@ func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.Work
 	return res, err
 }
 
-// extract sends one worker/extract with a fresh exec token. A worker that goes away during it is
-// a *WorkerError, saying whether it died of memory.
+// extract sends one worker/extract with a fresh exec token. The fragments of its fragments events
+// come first in the answer, in the order they arrived, then the result's own. A worker that goes
+// away during it is a *WorkerError, saying whether it died of memory; one whose message passed the
+// framing's line bound is not (another worker would write the same message): that error says so.
 func (w *worker) extract(ctx context.Context, p protocol.WorkerExtractParams, what string) (protocol.ExtractResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
+	// Events run on the connection's read goroutine, one at a time, and every one sent before the
+	// result is handled before Call returns (internal/rpc, "Streams"): no lock is needed.
+	var streamed []json.RawMessage
+	w.subs.Store(p.Exec, func(ev protocol.WorkerEvent) {
+		if ev.Type == protocol.WevFragments {
+			streamed = append(streamed, ev.Fragments...)
+		}
+	})
+	defer w.subs.Delete(p.Exec)
 	var r protocol.ExtractResult
 	err := w.ep.conn.Call(ctx, "worker/extract", p, &r)
+	var answered *rpc.Error
 	switch {
 	case err == nil:
+		if len(streamed) > 0 {
+			r.Fragments = append(streamed, r.Fragments...)
+		}
 		return r, nil
 	case ctx.Err() != nil:
 		return r, ctx.Err()
+	case errors.Is(err, rpc.ErrLineTooLong):
+		return r, fmt.Errorf("%s answered the %s with a message longer than the protocol's line bound (%d MiB), so its answer was not read: %w",
+			w.label, what, rpc.DefaultMaxLine>>20, err)
 	case errors.Is(err, rpc.ErrClosed):
 		we := &WorkerError{Worker: w.label, Action: what, How: w.ep.gone()}
 		if w.mem != nil && w.ep.diedOfMemory(w.mem.outOfMemory()) {
 			we.OutOfMemory, we.Ceiling, we.Key, we.Limit = true, w.mem.ceiling, w.mem.key, w.mem.limit
 		}
 		return r, we
+	case errors.As(err, &answered):
+		// The worker's own word on why its pass failed (a compiler that threw): what a person
+		// reads in the answer's note and jk code status, without the wire's code around it.
+		return r, errors.New(answered.Message)
 	default:
 		return r, fmt.Errorf("%s: worker/extract: %w", w.label, err)
 	}

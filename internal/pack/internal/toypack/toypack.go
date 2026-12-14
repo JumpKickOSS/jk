@@ -256,7 +256,7 @@ func graphDecl() *protocol.GraphSupport {
 // extract is the toy worker's exact pass: no fragments, one info diagnostic saying where it ran
 // ("pid=<pid> budget=<MiB> cwd=<dir> member=<m> files=<n>"). A first file "needs:<MiB>" dies of
 // memory on a worker given less; "crash-once" dies the first time (as the execution's op);
-// "sleep" waits to be cancelled.
+// "sleep" waits to be cancelled; "fragments:<n>:<KiB>" answers n fragments of about KiB each.
 func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
 	first := p.Files[0]
 	if n, ok := strings.CutPrefix(first, "needs:"); ok && !o.InProcess {
@@ -279,7 +279,18 @@ func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p
 		return protocol.ExtractResult{}, ctx.Err()
 	}
 	msg := fmt.Sprintf("pid=%d budget=%d cwd=%s member=%s files=%d", os.Getpid(), hello.MemoryBudgetBytes>>20, p.Cwd, p.Member, len(p.Files))
-	return protocol.ExtractResult{Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityInfo, Code: "toy:extract", Message: msg}}}, nil
+	res := protocol.ExtractResult{Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityInfo, Code: "toy:extract", Message: msg}}}
+	if spec, ok := strings.CutPrefix(first, "fragments:"); ok {
+		// "fragments:<n>:<KiB>": n fragments of about KiB each, {"unit":"<i>","pad":"…"}.
+		n, kib, _ := strings.Cut(spec, ":")
+		count, _ := strconv.Atoi(n)
+		size, _ := strconv.Atoi(kib)
+		pad := strings.Repeat("x", size<<10)
+		for i := range count {
+			res.Fragments = append(res.Fragments, json.RawMessage(fmt.Sprintf(`{"unit":"%d","pad":"%s"}`, i, pad)))
+		}
+	}
+	return res, nil
 }
 
 func stepKinds(p string) []protocol.StepKindDecl {

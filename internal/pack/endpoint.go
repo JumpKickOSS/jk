@@ -113,7 +113,11 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 				spec.onLine(line)
 			}
 		},
-		MaxLine:   rpc.DefaultMaxLine,
+		// One byte over the framing's bound: a longer line reaches the connection as a first
+		// piece the bound refuses, which closes it (rpc.ErrLineTooLong), rather than as pieces
+		// within the bound, each read as a line that is not JSON, while the call it answers
+		// waits for ever.
+		MaxLine:   rpc.DefaultMaxLine + 1,
 		StopGrace: 2 * time.Second,
 		OnStart:   spec.onStart,
 	})

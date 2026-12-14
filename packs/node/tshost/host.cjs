@@ -58,22 +58,40 @@ function replyError(id, code, message) {
   send({ jsonrpc: '2.0', id, error: { code, message } });
 }
 
-// replyFragments answers an extract whose fragments are JSON texts already: the message is
-// written in pieces, never as one string (a large project's would pass V8's longest), all in this
-// one turn of the thread, so no other message comes between them.
-function replyFragments(id, result) {
+// replyFragments answers an extract whose fragments are JSON texts already. Every message is one
+// line under the framing's bound (64 MiB), which a large project's answer passes (typeorm's 3,294
+// files write 32 MiB, three copies of it in one project 98 MiB), so the fragments go first, in
+// fragments events of at most fragmentPartBytes each, then the result without them. Each message
+// is written in pieces, never as one string, all in this one turn of the thread, so no other
+// message comes between them.
+function replyFragments(id, exec, result) {
   const rest = Object.assign({}, result);
   delete rest.fragments;
-  const tail = JSON.stringify(rest).slice(1); // '}' or '"diagnostics":[...]}'
   const frags = result.fragments;
-  let piece = '{"jsonrpc":"2.0","id":' + JSON.stringify(id) + ',"result":{"fragments":[';
-  for (let i = 0; i < frags.length; i += 512) {
-    piece += (i > 0 ? ',' : '') + frags.slice(i, i + 512).join(',');
-    process.stdout.write(piece);
-    piece = '';
+  const head = '{"jsonrpc":"2.0","method":"worker/event","params":{"exec":' + JSON.stringify(exec) + ',"type":"fragments","fragments":[';
+  let i = 0;
+  while (i < frags.length) {
+    let bytes = 0;
+    let piece = head;
+    const start = i;
+    while (i < frags.length && (i === start || bytes + frags[i].length < fragmentPartBytes)) {
+      bytes += frags[i].length + 1;
+      piece += (i > start ? ',' : '') + frags[i];
+      i++;
+      if (piece.length >= 1 << 20) {
+        process.stdout.write(piece);
+        piece = '';
+      }
+    }
+    process.stdout.write(piece + ']}}\n');
   }
-  process.stdout.write(piece + ']' + (tail === '}' ? '' : ',') + tail + '}\n');
+  reply(id, rest);
 }
+
+// fragmentPartBytes bounds one fragments event's fragments (UTF-16 units, at most three bytes each
+// when written): a part stays well under the framing's line bound. JK_TSHOST_PART_BYTES sets it
+// lower for the tests that prove an answer in several parts arrives whole.
+const fragmentPartBytes = Number(process.env.JK_TSHOST_PART_BYTES) || 8 << 20;
 
 function notify(method, params) {
   send({ jsonrpc: '2.0', method, params });
@@ -729,14 +747,21 @@ function rel(cwd, p) {
 
 // answerExtract answers one worker/extract: the facts of the member's project (facts.cjs), or
 // none with the reason when its compiler has no API or it has no project; the graph keeps the
-// syntactic tier's facts for what is not answered.
+// syntactic tier's facts for what is not answered. A pass that throws answers an error, so jkd
+// counts the pass failed (its answers and jk code status say so, and a later question asks again):
+// one line saying what threw and where (passFailure), the whole stack in the log.
 async function answerExtract(id, p) {
   const began = Date.now();
   let res;
   try {
     res = await extract(id, p);
   } catch (err) {
-    res = { diagnostics: [{ severity: 'error', code: 'node:tshost', message: `the TypeScript host's exact pass failed: ${err && err.stack ? err.stack : err}` }] };
+    cancelled.delete(id);
+    inflight--;
+    log(`extract ${p.member}: failed after ${Date.now() - began} ms: ${err && err.stack ? err.stack : err}`);
+    replyError(id, PASS_FAILED, passFailure(err, p));
+    await new Promise((r) => setImmediate(r));
+    return;
   }
   cancelled.delete(id);
   inflight--;
@@ -750,10 +775,29 @@ async function answerExtract(id, p) {
   if (res.same && res.same.length === 0) delete res.same;
   delete res.reused;
   delete res.kept;
-  if (res.fragments) replyFragments(id, res);
+  if (res.fragments) replyFragments(id, p.exec, res);
   else reply(id, res);
   // Let a cancel, a report or a trim in before the next request.
   await new Promise((r) => setImmediate(r));
+}
+
+// PASS_FAILED is the error code of a pass that threw: JSON-RPC's internal error.
+const PASS_FAILED = -32603;
+
+// passFailure is what a pass that threw says, in one line: the error and the function it was in,
+// TypeScript's own when the compiler threw (an import chain of about 12,000 modules overflows
+// TypeScript 6's stack, in tsc too), with what shows it outside jk.
+function passFailure(err, p) {
+  const what = err && err.name && err.message ? `${err.name}: ${err.message}` : String(err);
+  const frames = String((err && err.stack) || '').split('\n').filter((l) => /^\s+at /.test(l));
+  const top = frames[0] || '';
+  const fn = /^\s+at (?:async )?([\w$.<>]+) /.exec(top);
+  const where = fn ? ` in ${fn[1]}` : '';
+  const c = compilerFor(p.cwd || process.cwd());
+  if (c && /[\\/]typescript[\\/]lib[\\/]/.test(top)) {
+    return `TypeScript ${c.version}'s compiler failed on ${p.member === '.' ? 'this project' : p.member} (${what}${where}); \`tsc --noEmit\` there shows whether it fails on its own`;
+  }
+  return `the TypeScript host's exact pass failed (${what}${where})`;
 }
 
 async function extract(id, p) {

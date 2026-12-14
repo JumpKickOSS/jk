@@ -94,6 +94,15 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   would choose without downloading (the member's request and the lock's pin, else any installed);
   with none installed the answer says so and what installs one, and a failed pass is asked again
   by the next question after a passing build, or after 30 s.
+- **A large TypeScript project's graph becomes exact.** An exact answer past the protocol's 64 MiB
+  line (about 6,500 files as dense as typeorm's) was cut into pieces that were not JSON, and the
+  pass waited for ever while every answer said "ask again shortly". The fragments now travel in
+  parts ahead of the result (a `fragments` worker event; packsdk splits a Go worker's answer the
+  same way), and a message past the bound fails the pass at once, saying so. A pass whose
+  compiler throws (TypeScript 6 overflows its stack on an import chain of about 12,000 modules)
+  is a failed pass: the answer and `jk code status` say what threw and where, `jk code status`
+  no longer says "Tier exact" when no file has exact facts, and a member's line quotes the first
+  problem its pass reported.
 - **A first graph question is answered exact, not "ask again shortly".** A question waits up to
   3 s (was 1 s, and 250 ms on a first index) for the exact pass it started or found running,
   unless the member's last pass took longer; with no pass in flight it waits for nothing.

@@ -222,6 +222,7 @@ type tsHost struct {
 	before int // the checks logged when the last check was sent
 	mu     sync.Mutex
 	events map[string][]protocol.WorkerEvent // by exec token
+	parts  int                               // the events of the last extract
 }
 
 type lockedBuf struct {
@@ -263,7 +264,7 @@ func nodeMissing(t *testing.T, format string, args ...any) {
 
 // startTSHost starts the host's program on the Node on PATH, heap capped at heapMiB, and says
 // worker/hello.
-func startTSHost(t *testing.T, heapMiB int) *tsHost {
+func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 	t.Helper()
 	node := needNodeOnPath(t)
 	script, err := writeTSHost(t.TempDir())
@@ -272,6 +273,9 @@ func startTSHost(t *testing.T, heapMiB int) *tsHost {
 	}
 	h := &tsHost{t: t, stderr: &lockedBuf{}, events: map[string][]protocol.WorkerEvent{}}
 	h.cmd = exec.Command(node, "--max-old-space-size="+strconv.Itoa(heapMiB), "--expose-gc", script)
+	if len(env) > 0 {
+		h.cmd.Env = append(os.Environ(), env...)
+	}
 	h.cmd.Stderr = h.stderr
 	in, err := h.cmd.StdinPipe()
 	if err != nil {

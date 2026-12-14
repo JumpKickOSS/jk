@@ -1880,6 +1880,9 @@ func tierLine(v View, exactTier, own bool) string {
 		s = "tier mixed: the type-checked facts of what the build compiled have landed; the files they leave answer from syntactic facts until the rest of the pass lands"
 	case v.Tier == "mixed":
 		s = "tier mixed: files changed since the last exact pass answer from syntactic facts, and other files' exact facts may predate the change"
+	case len(v.Failed) > 0 && len(v.Passes) == 0:
+		// Not "has landed yet": nothing is on its way, and the failure follows in the note.
+		s = "tier syntactic: the type-checked pass failed (below), so edges are graded declared, inferred or ambiguous, never bound"
 	default:
 		s = "tier syntactic: no type-checked pass has landed yet, so edges are graded declared, inferred or ambiguous, never bound"
 	}
@@ -1961,7 +1964,7 @@ func (st *wsState) status(w Workspace) Status {
 		}
 		if r := st.members[d]; r != nil {
 			ms.Pending = r.Pending || st.running[d] || r.Deferred // a deferred rest: not exact yet
-			ms.ExactAt, ms.ExactWall, ms.ExactErr, ms.Diagnostics = r.ExactAt, r.ExactWall, r.Err, r.Diagnostics
+			ms.ExactAt, ms.ExactWall, ms.ExactErr, ms.Diagnostics, ms.FirstDiag = r.ExactAt, r.ExactWall, r.Err, r.Diagnostics, r.FirstDiag
 			if p, ok := st.progress(d, time.Now()); ok {
 				ms.Pass, ms.Progress = p, "exact pass "+p.String()
 			}

@@ -258,11 +258,11 @@ type ProducedOutput struct {
 const MethodWorkerEvent = "worker/event"
 
 // WorkerEvent is one worker/event payload: a progress tick, a label, an output line, a
-// diagnostic or a test result, tied to an execution by Exec. Exactly the fields of its Type are
-// set.
+// diagnostic, a test result or a part of an exact pass's fragments, tied to an execution (or a
+// worker/extract) by Exec. Exactly the fields of its Type are set.
 type WorkerEvent struct {
 	Exec       string               `json:"exec"`
-	Type       string               `json:"type"` // progress, label, output, diagnostic, test-case, test-container
+	Type       string               `json:"type"` // progress, label, output, diagnostic, test-case, test-container, fragments
 	Done       *int64               `json:"done,omitempty"`
 	Total      int64                `json:"total,omitempty"`
 	Text       string               `json:"text,omitempty"`
@@ -271,6 +271,10 @@ type WorkerEvent struct {
 	Diagnostic *Diagnostic          `json:"diagnostic,omitempty"`
 	Case       *TestResult          `json:"-"`
 	Container  *TestContainerResult `json:"-"`
+	// Fragments, in a fragments event, are some of a worker/extract's fragments, sent before its
+	// result: every message is one line under the framing's bound (64 MiB), and a large member's
+	// answer is past it. jkd takes the fragments of a pass's events, in order, before its result's.
+	Fragments []json.RawMessage `json:"fragments,omitempty"`
 }
 
 // The worker event types.
@@ -281,18 +285,20 @@ const (
 	WevDiagnostic    = "diagnostic"
 	WevTestCase      = "test-case"
 	WevTestContainer = "test-container"
+	WevFragments     = "fragments"
 )
 
 type workerEventWire struct {
-	Exec       string          `json:"exec"`
-	Type       string          `json:"type"`
-	Done       *int64          `json:"done,omitempty"`
-	Total      int64           `json:"total,omitempty"`
-	Text       *string         `json:"text,omitempty"`
-	Stream     string          `json:"stream,omitempty"`
-	Line       *string         `json:"line,omitempty"`
-	Diagnostic *Diagnostic     `json:"diagnostic,omitempty"`
-	Result     json.RawMessage `json:"result,omitempty"`
+	Exec       string            `json:"exec"`
+	Type       string            `json:"type"`
+	Done       *int64            `json:"done,omitempty"`
+	Total      int64             `json:"total,omitempty"`
+	Text       *string           `json:"text,omitempty"`
+	Stream     string            `json:"stream,omitempty"`
+	Line       *string           `json:"line,omitempty"`
+	Diagnostic *Diagnostic       `json:"diagnostic,omitempty"`
+	Result     json.RawMessage   `json:"result,omitempty"`
+	Fragments  []json.RawMessage `json:"fragments,omitempty"`
 }
 
 // MarshalJSON writes the fields of the event's type; test results go under "result".
@@ -315,6 +321,8 @@ func (e WorkerEvent) MarshalJSON() ([]byte, error) {
 		}
 	case WevDiagnostic:
 		w.Diagnostic = e.Diagnostic
+	case WevFragments:
+		w.Fragments = e.Fragments
 	case WevTestCase, WevTestContainer:
 		var v any = e.Case
 		if e.Type == WevTestContainer {
@@ -338,7 +346,7 @@ func (e *WorkerEvent) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	*e = WorkerEvent{Exec: w.Exec, Type: w.Type, Done: w.Done, Total: w.Total, Stream: w.Stream, Line: w.Line, Diagnostic: w.Diagnostic}
+	*e = WorkerEvent{Exec: w.Exec, Type: w.Type, Done: w.Done, Total: w.Total, Stream: w.Stream, Line: w.Line, Diagnostic: w.Diagnostic, Fragments: w.Fragments}
 	if w.Text != nil {
 		e.Text = *w.Text
 	}

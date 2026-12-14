@@ -177,3 +177,46 @@ func TestExactPassDeathsAreRetried(t *testing.T) {
 		}
 	})
 }
+
+// An answer whose fragments together pass the framing's line bound (64 MiB; a project of about
+// 6,500 files of ordinary density answers that, JK-1X0FS) arrives whole: the worker sends them in
+// fragments events ahead of its result (packsdk), and jkd puts them first, in order.
+func TestExactPassAnswerPastTheLineBound(t *testing.T) {
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_GRAPH_WORKER=1"))
+	w.member("lib", "toy", `{}`, nil)
+	const n = 72 // fragments of 1 MiB: 72 MiB in all
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	r, err := w.extract(ctx, "lib", fmt.Sprintf("fragments:%d:1024", n))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Fragments) != n {
+		t.Fatalf("%d fragments, want %d", len(r.Fragments), n)
+	}
+	for i, f := range r.Fragments {
+		if want := fmt.Sprintf(`{"unit":"%d",`, i); !strings.HasPrefix(string(f), want) {
+			t.Fatalf("fragment %d begins %.20q, want %q", i, f, want)
+		}
+	}
+	if info, warns := extractDiag(t, r); info == "" || len(warns) > 0 {
+		t.Errorf("the result's diagnostics: %q, warnings %q", info, warns)
+	}
+}
+
+// A message longer than the framing's bound ends the pass at once with an error that says so, and
+// is not run again on a fresh worker (it would write the same message). Before, the pieces the
+// process reader cut it into were read as lines that are not JSON and the pass waited for ever.
+func TestExactPassMessagePastTheLineBoundFails(t *testing.T) {
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_GRAPH_WORKER=1"))
+	w.member("lib", "toy", `{}`, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_, err := w.extract(ctx, "lib", "fragments:1:66560") // one fragment of 65 MiB
+	if err == nil || ctx.Err() != nil {
+		t.Fatalf("a message past the bound: err %v, ctx %v", err, ctx.Err())
+	}
+	if msg := err.Error(); !strings.Contains(msg, "longer than the protocol's line bound (64 MiB)") || strings.Contains(msg, "fresh worker") {
+		t.Fatalf("error %q", msg)
+	}
+}

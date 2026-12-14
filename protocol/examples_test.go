@@ -237,6 +237,7 @@ var exampleParams = map[string][]any{
 		&WorkerEvent{Exec: "e1", Type: WevDiagnostic, Diagnostic: &exDiag},
 		&WorkerEvent{Exec: "e1", Type: WevTestCase, Case: &exTestResult},
 		&WorkerEvent{Exec: "e1", Type: WevTestContainer, Container: &exContainer},
+		&WorkerEvent{Exec: "e4", Type: WevFragments, Fragments: []json.RawMessage{exFragment}},
 	},
 	"worker/report":   {&WorkerReport{RSSBytes: 700 << 20, HeapUsedBytes: 300 << 20, HeapCommittedBytes: 512 << 20, HeapLimitBytes: 1 << 30, GCFraction: ptr(0.02), Inflight: 2}},
 	"worker/trim":     {&TrimParams{}, &TrimParams{RunEnded: true}, &TrimParams{MemoryWanted: true}},
