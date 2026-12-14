@@ -131,8 +131,13 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 			return proof{ok: true, checked: fmt.Sprintf("build #%d%s passed; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), p.address)}, nil
 		}})
 	if err != nil {
-		if ref, ok := err.(*refusal); ok && len(p.notDone) > 0 {
-			return "", refuse("%s\n%s", ref.msg, strings.Join(p.notDoneLines("Not edited, and maybe why"), "\n"))
+		if ref, ok := err.(*refusal); ok {
+			msg := ref.msg
+			if len(p.notDone) > 0 {
+				msg += "\n" + strings.Join(p.notDoneLines("Not edited, and maybe why"), "\n")
+				return "", refuse("%s\nNext: edit the uses listed by hand, or change params so they need no edit, then ask again.", msg)
+			}
+			return "", refuse("%s\nNext: change params so every declaration and call compiles (the errors say where), then ask again.", msg)
 		}
 		return "", err
 	}
@@ -896,6 +901,8 @@ func (p *sigPlan) summaryLines() []string {
 	}
 	if len(p.notDone) > 0 {
 		out = append(out, p.notDoneLines("Not done: edit these by hand")...)
+	} else if len(p.generated) == 0 {
+		out = append(out, "Every declaration and call was edited; nothing is left to do by hand.")
 	}
 	return out
 }
