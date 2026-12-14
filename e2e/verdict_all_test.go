@@ -294,10 +294,10 @@ func TestRedVerdictRerunJava(t *testing.T) {
 		}
 	}
 	command, _ := rerun["command"].(string)
-	if fmt.Sprint(rerun["members"], rerun["passed"], rerun["failed"]) != "2 1 [javalib]" || !strings.HasPrefix(command, "jk test -S mix.AdderTest#adds") {
+	if fmt.Sprint(rerun["members"], rerun["passed"], rerun["failed"]) != "2 1 [javalib]" || !strings.HasPrefix(strings.Join(shellFields(t, command), " "), "jk test -S mix.AdderTest#adds") {
 		t.Fatalf("-O jsonl's outcome: rerun %v", rerun)
 	}
-	r = e.jk(dir, append([]string{"-O", "jsonl"}, strings.Fields(command)[1:]...)...)
+	r = e.jk(dir, append([]string{"-O", "jsonl"}, shellFields(t, command)[1:]...)...)
 	var cases []string
 	for _, ev := range events(t, r.stdout) {
 		if ev["type"] == "test-case" {
@@ -308,4 +308,40 @@ func TestRedVerdictRerunJava(t *testing.T) {
 	if r.code != 4 || len(cases) != 1 || !strings.HasPrefix(cases[0], "adds") || !strings.HasSuffix(cases[0], " failed") {
 		t.Errorf("%s: exit %d, cases %v, want adds alone, failed\n%s", command, r.code, cases, tail(r.String(), 30))
 	}
+}
+
+// shellFields splits a command line as a POSIX shell does the rerun's: words between spaces, a
+// single-quoted part taken as written, and a backslash's next character outside one (how a
+// quote inside a quoted part is written).
+func shellFields(t *testing.T, line string) []string {
+	t.Helper()
+	var words []string
+	var w strings.Builder
+	in, quoted, esc := false, false, false
+	for _, r := range line {
+		switch {
+		case esc:
+			w.WriteRune(r)
+			esc = false
+		case r == '\'':
+			in, quoted = !in, true
+		case r == '\\' && !in:
+			esc = true
+		case r == ' ' && !in:
+			if w.Len() > 0 || quoted {
+				words = append(words, w.String())
+			}
+			w.Reset()
+			quoted = false
+		default:
+			w.WriteRune(r)
+		}
+	}
+	if in {
+		t.Fatalf("unbalanced quote in %q", line)
+	}
+	if w.Len() > 0 || quoted {
+		words = append(words, w.String())
+	}
+	return words
 }

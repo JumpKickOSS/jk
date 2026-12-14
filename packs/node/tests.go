@@ -117,14 +117,7 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 				Message: fmt.Sprintf("%s: jk test cannot select within its test script (%s), so its tests are not run; run jk test without -S to run them all", m.label, text)})
 			return nil, diags, nil
 		}
-		names := ""
-		if len(w.cases) > 0 {
-			var qs []string
-			for _, c := range w.cases {
-				qs = append(qs, regexp.QuoteMeta(c))
-			}
-			names = strings.Join(qs, "|")
-		}
+		names := caseNames(runner, w.cases)
 		switch runner {
 		case runnerVitest:
 			extra = append(extra, files...)
@@ -234,7 +227,7 @@ func (m *member) selectedFiles(root string, containers []string) []string {
 			if !filepath.IsAbs(c) {
 				abs = filepath.Join(base, c)
 			}
-			if _, err := os.Stat(abs); err != nil || !within(abs, m.dir) {
+			if _, err := os.Stat(abs); err != nil || !within(abs, m.dir) || m.inNested(abs) {
 				continue
 			}
 			rel, _ := filepath.Rel(m.dir, abs)
@@ -245,6 +238,93 @@ func (m *member) selectedFiles(root string, containers []string) []string {
 		}
 	}
 	return out
+}
+
+// inNested reports whether abs is inside another member nested in this one: that member's file,
+// not this one's.
+func (m *member) inNested(abs string) bool {
+	for _, n := range m.nested {
+		if within(abs, filepath.Join(m.dir, filepath.FromSlash(n))) {
+			return true
+		}
+	}
+	return false
+}
+
+// caseNames is the pattern the runner takes for jk test -S's cases ("" for none): any of them,
+// each matched as written. A case is named as the pack collects it: Vitest's and Jest's joined
+// with " > " from their describe blocks, node --test's by its own name. Vitest matches that
+// full name; Jest matches its blocks and title joined with spaces; node --test matches a test's
+// own name (and, from Node 22, its blocks' and its own joined with spaces).
+func caseNames(runner string, cases []string) string {
+	var qs []string
+	for _, c := range cases {
+		q := regexp.QuoteMeta(c)
+		if runner == runnerJest {
+			q = strings.ReplaceAll(q, " > ", " ")
+		}
+		qs = append(qs, q)
+	}
+	return strings.Join(qs, "|")
+}
+
+// selectFunc is how a failed case of a member is selected again, from its test file (absolute,
+// or relative to the member's directory) and its case name ("" for the file whole).
+type selectFunc func(file, cs string) *protocol.TestSelector
+
+// testRunner is the runner the member's test script runs ("" for one the pack does not know).
+func (m *member) testRunner() string {
+	script := m.cfg.Test
+	if script == "" {
+		script = "test"
+	}
+	text, ok := m.pj.Scripts[script]
+	if !ok {
+		return ""
+	}
+	return detectRunner(m, text)
+}
+
+// selector is how jk test -S (and the build tool's tests) runs a failed case of the member again:
+// its test file as a path from the workspace root, which selectedFiles takes, and its name where
+// the runner selects a case by name. The zero selector says no selection reaches it: a runner the
+// pack does not select within (Angular's builder, Mocha, one it does not know), a file it cannot
+// find or that a selector cannot spell (a ',' separates selectors, a '#' a container from its case).
+func (m *member) selector(root, runner, file, cs string) *protocol.TestSelector {
+	switch runner {
+	case runnerVitest, runnerJest, runnerNode:
+	default:
+		return &protocol.TestSelector{}
+	}
+	abs := filepath.FromSlash(file)
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(m.dir, abs)
+	} else if !within(abs, m.dir) {
+		// A runner may name the file by its real path (macOS's /private/var for /var).
+		if real, err := filepath.EvalSymlinks(m.dir); err == nil && within(abs, real) {
+			r, _ := filepath.Rel(real, abs)
+			abs = filepath.Join(m.dir, r)
+		}
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.Mode().IsRegular() || !within(abs, m.dir) || m.inNested(abs) {
+		return &protocol.TestSelector{}
+	}
+	base := m.dir
+	if root != "" {
+		base = root
+	}
+	rel, err := filepath.Rel(base, abs)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return &protocol.TestSelector{}
+	}
+	rel = filepath.ToSlash(rel)
+	if strings.ContainsAny(rel, ",#") || strings.TrimSpace(rel) != rel {
+		return &protocol.TestSelector{}
+	}
+	if strings.Contains(cs, ",") || strings.TrimSpace(cs) != cs {
+		cs = "" // not one selector: the file whole
+	}
+	return &protocol.TestSelector{Container: rel, Case: cs}
 }
 
 // pendingPass is a planned test action's source snapshot, recorded as the member's last pass
@@ -423,8 +503,11 @@ func excluded(rel string, globs []string) bool {
 func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
 	p.mu.Lock()
 	label, dir := in.Member, ""
+	var sel selectFunc
 	if m := p.members[memberKey(in.Root, in.Member)]; m != nil {
 		label, dir = m.label, m.dir
+		runner := m.testRunner()
+		sel = func(file, cs string) *protocol.TestSelector { return m.selector(in.Root, runner, file, cs) }
 	}
 	pp, pending := p.pending[in.Root+"\x00"+in.Action]
 	delete(p.pending, in.Root+"\x00"+in.Action)
@@ -433,9 +516,9 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	var err error
 	switch in.Format {
 	case ReportJUnit:
-		res, err = collectJUnit(label, dir, in.Reports)
+		res, err = collectJUnit(label, dir, in.Reports, sel)
 	case ReportJest:
-		res, err = collectJest(label, dir, in.Reports)
+		res, err = collectJest(label, dir, in.Reports, sel)
 	default:
 		return res, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the node pack's", in.Format)
 	}
@@ -491,8 +574,8 @@ type jestResults struct {
 // collectJest reads Jest's results files: one container per test file (relative to the member's
 // directory, as Vitest names its suites), one case per test, named by its describe
 // blocks and title joined with " > ". A file that failed to run is one failed case of its own
-// carrying Jest's message.
-func collectJest(label, dir string, files []string) (protocol.CollectResult, error) {
+// carrying Jest's message. A failed case carries the selector sel gives it (nil: none).
+func collectJest(label, dir string, files []string, sel selectFunc) (protocol.CollectResult, error) {
 	var out protocol.CollectResult
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -516,8 +599,12 @@ func collectJest(label, dir string, files []string) (protocol.CollectResult, err
 			if len(t.Assertion) == 0 && t.Status == "failed" {
 				msg := strings.TrimSpace(t.Message)
 				first, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(msg, "●")), "\n")
-				out.Cases = append(out.Cases, protocol.TestResult{Test: protocol.TestID{Container: container, Case: "(test file)"}, Outcome: protocol.TestFailed,
-					Message: strings.TrimSpace(strings.TrimPrefix(first, "●")), Stack: msg, Location: &protocol.Location{File: t.Name}})
+				r := protocol.TestResult{Test: protocol.TestID{Container: container, Case: "(test file)"}, Outcome: protocol.TestFailed,
+					Message: strings.TrimSpace(strings.TrimPrefix(first, "●")), Stack: msg, Location: &protocol.Location{File: t.Name}}
+				if sel != nil {
+					r.Selector = sel(t.Name, "")
+				}
+				out.Cases = append(out.Cases, r)
 				c.Tests, c.Failed = 1, 1
 				out.Containers = append(out.Containers, c)
 				continue
@@ -536,6 +623,9 @@ func collectJest(label, dir string, files []string) (protocol.CollectResult, err
 					r.Location = &protocol.Location{File: t.Name}
 					if a.Location != nil {
 						r.Location.Line, r.Location.Col = a.Location.Line, a.Location.Column
+					}
+					if sel != nil {
+						r.Selector = sel(t.Name, name)
 					}
 					c.Failed++
 				case "pending", "skipped", "todo", "disabled":

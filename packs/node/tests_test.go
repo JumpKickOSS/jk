@@ -66,6 +66,11 @@ func TestTestSelection(t *testing.T) {
 			`-- --json --outputFile=${output:report} test/a\.test\.ts`, []string{"containers"}, ""},
 		{"node --test names and files", "node --test", protocol.TestSelection{Containers: []string{"test"}, Cases: []string{"greets"}},
 			"-- --test-name-pattern=greets test", []string{"containers", "cases"}, ""},
+		// Jest matches a case's blocks and title joined with spaces; the pack names them with " > ".
+		{"jest nested names", "jest", protocol.TestSelection{Containers: []string{"test/a.test.ts"}, Cases: []string{"retry > doubles (x2)"}},
+			`-- --json --outputFile=${output:report} test/a\.test\.ts -t retry doubles \(x2\)`, []string{"containers", "cases"}, ""},
+		{"vitest nested names as collected", "vitest run", protocol.TestSelection{Cases: []string{"retry > doubles"}},
+			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t retry > doubles", []string{"cases"}, ""},
 		{"names alone", "vitest run", protocol.TestSelection{Cases: []string{"a", "b"}},
 			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t a|b", []string{"cases"}, ""},
 		{"no file of the member", "vitest run", protocol.TestSelection{Containers: []string{"com.example.FooTest"}}, "-", nil, ""},
@@ -211,7 +216,7 @@ func TestRelatedTests(t *testing.T) {
 }
 
 func TestCollectJest(t *testing.T) {
-	res, err := collectJest("web", "/project", []string{"testdata/jest-results.json", "testdata/absent.json"})
+	res, err := collectJest("web", "/project", []string{"testdata/jest-results.json", "testdata/absent.json"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +252,7 @@ func TestCollectJest(t *testing.T) {
 			t.Errorf("math's counts %+v", c)
 		}
 	}
-	if _, err := collectJest("web", "", []string{"manager.go"}); err == nil {
+	if _, err := collectJest("web", "", []string{"manager.go"}, nil); err == nil {
 		t.Error("a file that is not Jest's results is read")
 	}
 }
@@ -332,5 +337,76 @@ func TestTestsFollowCompile(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A failed case's selector names its test file from the workspace root, with the case where the
+// runner selects one by name; the zero selector where no selection reaches it.
+func TestSelector(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "packages", "web")
+	write(t, dir, map[string]string{"test/a.test.ts": "", "test/x,y.test.ts": "", "inner/test/b.test.ts": ""})
+	m := &member{dir: dir, nested: []string{"inner"}}
+	zero := &protocol.TestSelector{}
+	for _, c := range []struct {
+		name, root, runner, file, cs string
+		want                         *protocol.TestSelector
+	}{
+		{"node --test, an absolute file", root, runnerNode, filepath.Join(dir, "test", "a.test.ts"), "adds", &protocol.TestSelector{Container: "packages/web/test/a.test.ts", Case: "adds"}},
+		{"vitest, a member's path", root, runnerVitest, "test/a.test.ts", "retry > adds", &protocol.TestSelector{Container: "packages/web/test/a.test.ts", Case: "retry > adds"}},
+		{"jest", root, runnerJest, "test/a.test.ts", "adds", &protocol.TestSelector{Container: "packages/web/test/a.test.ts", Case: "adds"}},
+		{"no workspace root: from the member", "", runnerNode, "test/a.test.ts", "adds", &protocol.TestSelector{Container: "test/a.test.ts", Case: "adds"}},
+		{"a case a selector cannot spell runs its file", root, runnerNode, "test/a.test.ts", "a, b", &protocol.TestSelector{Container: "packages/web/test/a.test.ts"}},
+		{"a file whole", root, runnerJest, "test/a.test.ts", "", &protocol.TestSelector{Container: "packages/web/test/a.test.ts"}},
+		{"a file a selector cannot spell", root, runnerNode, "test/x,y.test.ts", "adds", zero},
+		{"a file that is not there", root, runnerVitest, "src/a.test.ts", "adds", zero},
+		{"a nested member's file", root, runnerNode, "inner/test/b.test.ts", "adds", zero},
+		{"a runner the pack does not select within", root, runnerAngular, "test/a.test.ts", "adds", zero},
+		{"mocha", root, runnerMocha, "test/a.test.ts", "adds", zero},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := m.selector(c.root, c.runner, c.file, c.cs); *got != *c.want {
+				t.Errorf("selector %+v, want %+v", *got, *c.want)
+			}
+		})
+	}
+}
+
+// A failed case's selector comes from its file: node --test's file attribute (in a describe
+// block too), Vitest's suite; a passing case has none.
+func TestCollectJUnitSelectors(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"test/n.test.ts": "", "src/v.test.ts": "",
+		"n.xml": `<testsuites>
+	<testsuite name="retry" tests="2" failures="1">
+		<testcase name="doubles" classname="test" file="` + filepath.Join(dir, "test", "n.test.ts") + `"><failure message="1 == 2">x</failure></testcase>
+		<testcase name="caps" classname="test" file="` + filepath.Join(dir, "test", "n.test.ts") + `"/>
+	</testsuite>
+</testsuites>`,
+		"v.xml": `<testsuites><testsuite name="src/v.test.ts" tests="1" failures="1">
+	<testcase classname="src/v.test.ts" name="api &gt; greets"><failure message="no">x</failure></testcase>
+</testsuite></testsuites>`})
+	m := &member{dir: dir}
+	sel := func(runner string) selectFunc {
+		return func(file, cs string) *protocol.TestSelector { return m.selector(dir, runner, file, cs) }
+	}
+	got := map[string]*protocol.TestSelector{}
+	for _, f := range []struct{ report, runner string }{{"n.xml", runnerNode}, {"v.xml", runnerVitest}} {
+		res, err := collectJUnit("web", dir, []string{filepath.Join(dir, f.report)}, sel(f.runner))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range res.Cases {
+			got[c.Test.Case] = c.Selector
+		}
+	}
+	if s := got["doubles"]; s == nil || *s != (protocol.TestSelector{Container: "test/n.test.ts", Case: "doubles"}) {
+		t.Errorf("node --test's failed case: %+v", s)
+	}
+	if s := got["caps"]; s != nil {
+		t.Errorf("a passing case has a selector: %+v", s)
+	}
+	if s := got["api > greets"]; s == nil || *s != (protocol.TestSelector{Container: "src/v.test.ts", Case: "api > greets"}) {
+		t.Errorf("vitest's failed case: %+v", s)
 	}
 }

@@ -211,7 +211,7 @@ func TestCollectJUnit(t *testing.T) {
 </testsuites>`
 	nodeTest = strings.ReplaceAll(nodeTest, "DIR", dir)
 	write(t, dir, map[string]string{"v.xml": vitest, "n.xml": nodeTest})
-	res, err := collectJUnit("web", dir, []string{filepath.Join(dir, "v.xml"), filepath.Join(dir, "n.xml"), filepath.Join(dir, "missing.xml")})
+	res, err := collectJUnit("web", dir, []string{filepath.Join(dir, "v.xml"), filepath.Join(dir, "n.xml"), filepath.Join(dir, "missing.xml")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

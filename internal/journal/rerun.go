@@ -58,7 +58,7 @@ func Rerun(rec *Record, tr *TestReport) *protocol.Rerun {
 	}
 	if sel := rerunTests(rec, tr, failed); len(sel) > 0 {
 		out.Tests = sel
-		out.Command = "jk test -S " + strings.Join(sel, ",")
+		out.Command = "jk test -S " + shellWord(strings.Join(sel, ","))
 		return out
 	}
 	if out.Members < 2 {
@@ -69,40 +69,65 @@ func Rerun(rec *Record, tr *TestReport) *protocol.Rerun {
 
 // rerunTests are the selectors that run the failed members' failed tests and nothing else they
 // need: nil when a failed member failed other than by its tests (a compile error, a test run that
-// reported no failed case), or when the selectors would not fit a call. A case is named in its
-// container (<container>#<case>) when every failed case sits in a container of one level; else
-// each failed case's outermost container is named whole, as a selection crosses its containers
-// with its cases.
+// reported no failed case), when a failed case is one no selection reaches (its pack said so), or
+// when the selectors would not fit a call. A case is named as its pack's selector says (a test
+// file and the case in it, say); else in its container (<container>#<case>) when every failed case
+// sits in a container of one level; else each failed case's outermost container is named whole,
+// as a selection crosses its containers with its cases.
 func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 	type sel struct{ container, cs string }
 	var sels []sel
 	seen := map[string]bool{}
 	byCase := map[string]bool{}
-	add := func(member string, t protocol.TestID) {
-		if !failed[member] || len(t.Container) == 0 || t.Container[0] == "" {
+	unreached := false
+	add := func(member string, t protocol.TestID, s *protocol.TestSelector) {
+		if !failed[member] {
 			return
 		}
-		cs := t.Case
-		if len(t.Container) > 1 {
-			cs = ""
+		var container, cs string
+		switch {
+		case s != nil && s.Container == "":
+			unreached = true
+			return
+		case s != nil:
+			container, cs = s.Container, s.Case
+		case len(t.Container) == 0 || t.Container[0] == "":
+			return
+		default:
+			container, cs = t.Container[0], t.Case
+			if len(t.Container) > 1 {
+				cs = ""
+			}
 		}
-		k := t.Container[0] + "#" + cs
+		k := container + "#" + cs
 		if seen[k] {
 			return
 		}
 		seen[k] = true
 		byCase[member] = true
-		sels = append(sels, sel{t.Container[0], cs})
+		sels = append(sels, sel{container, cs})
+	}
+	// A diagnostic names a failed case by its id alone: its selector is its case record's.
+	selectors := map[string]*protocol.TestSelector{}
+	caseKey := func(member string, t protocol.TestID) string {
+		return member + "\x00" + strings.Join(t.Container, "\x1f") + "\x00" + t.Case
 	}
 	for _, c := range tr.Cases {
 		if o := c.Result.Outcome; o == protocol.TestFailed || o == protocol.TestAborted {
-			add(c.Member, c.Result.Test)
+			add(c.Member, c.Result.Test, c.Result.Selector)
+			if c.Result.Selector != nil {
+				selectors[caseKey(c.Member, c.Result.Test)] = c.Result.Selector
+			}
 		}
 	}
 	for _, d := range rec.Diagnostics {
 		if isError(d) && d.Diagnostic.Test != nil {
-			add(normMember(d.Member), *d.Diagnostic.Test)
+			m := normMember(d.Member)
+			add(m, *d.Diagnostic.Test, selectors[caseKey(m, *d.Diagnostic.Test)])
 		}
+	}
+	if unreached {
+		return nil
 	}
 	for m := range failed {
 		if !byCase[m] {
@@ -151,6 +176,22 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 		return containers
 	}
 	return out
+}
+
+// shellWord is s as one word of a POSIX shell's command line: as it is when it holds only
+// characters no shell reads, else single-quoted (a case name with spaces, quotes or brackets).
+func shellWord(s string) string {
+	plain := s != ""
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./:@#,=+%-", r)) {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // rerunCall is the rerun's call as the build tool takes it, build(kind=test, tests=[…]); "" when

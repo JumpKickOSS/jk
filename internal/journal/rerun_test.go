@@ -30,6 +30,12 @@ func failedCase(member string, container []string, cs string) CaseRecord {
 		Test: protocol.TestID{Container: container, Case: cs}, Outcome: protocol.TestFailed, Message: "wrong"}}
 }
 
+// selected is c with the selector its pack gave it.
+func selected(c CaseRecord, container, cs string) CaseRecord {
+	c.Result.Selector = &protocol.TestSelector{Container: container, Case: cs}
+	return c
+}
+
 func failedCases(cs ...CaseRecord) *TestReport { return &TestReport{Cases: cs} }
 
 func TestRerun(t *testing.T) {
@@ -112,7 +118,7 @@ func TestRerun(t *testing.T) {
 				Code: "test-failure", Message: "boom", Test: &protocol.TestID{Container: []string{"com.acme.CartTest"}, Case: "totals()"}}}}
 			return r
 		}(), want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"com.acme.CartTest#totals()"},
-			Command: "jk test -S com.acme.CartTest#totals()"}},
+			Command: "jk test -S 'com.acme.CartTest#totals()'"}}, // a shell reads parentheses
 		// Stopped by another's failure (--fail-fast): neither passed nor failed.
 		{name: "a stopped member is neither", rec: func() *Record {
 			r := five("test", "beta")
@@ -130,6 +136,38 @@ func TestRerun(t *testing.T) {
 			tr: failedCases(failedCase("alpha", []string{"example.com/alpha"}, "TestA")),
 			want: &protocol.Rerun{Members: 1, Failed: []string{"alpha"}, Tests: []string{"example.com/alpha#TestA"},
 				Command: "jk test -S example.com/alpha#TestA"}},
+		// A pack's selector names a case its container's first level does not (a test file
+		// below a package): the file, with the case where the runner selects it.
+		{name: "a selector names the file and the case", rec: five("test", "beta"),
+			tr: failedCases(selected(failedCase("beta", []string{"@w/beta", "retry"}, "doubles"), "beta/test/retry.test.ts", "doubles")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"beta/test/retry.test.ts#doubles"},
+				Command: "jk test -S beta/test/retry.test.ts#doubles"}},
+		{name: "a case name with spaces is quoted on the command line", rec: five("test", "beta"),
+			tr: failedCases(selected(failedCase("beta", []string{"@w/beta", "retry"}, "backoff doubles"), "beta/test/retry.test.ts", "backoff doubles"),
+				selected(failedCase("beta", []string{"@w/beta", "beta/test/sig.test.ts"}, "it's late"), "beta/test/sig.test.ts", "it's late")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"},
+				Tests:   []string{"beta/test/retry.test.ts#backoff doubles", "beta/test/sig.test.ts#it's late"},
+				Command: `jk test -S 'beta/test/retry.test.ts#backoff doubles,beta/test/sig.test.ts#it'\''s late'`}},
+		{name: "a selector without a case names its file whole, and so every file", rec: five("test", "beta"),
+			tr: failedCases(selected(failedCase("beta", []string{"@w/beta", "a.test.js"}, "(test file)"), "beta/a.test.js", ""),
+				selected(failedCase("beta", []string{"@w/beta", "b.test.js"}, "x"), "beta/b.test.js", "x")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"beta/a.test.js", "beta/b.test.js"},
+				Command: "jk test -S beta/a.test.js,beta/b.test.js"}},
+		// A case no selection reaches (its pack's runner cannot be scoped): the member-wide offer,
+		// never a call that would run nothing.
+		{name: "an empty selector: no call", rec: five("test", "beta", "gamma"),
+			tr: failedCases(failedCase("gamma", []string{"example.com/gamma"}, "TestG"),
+				CaseRecord{Member: "beta", Step: "node:test", Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"@w/beta", "spec.ts"}, Case: "x"},
+					Outcome: protocol.TestFailed, Selector: &protocol.TestSelector{}}}),
+			want: &protocol.Rerun{Members: 5, Passed: 3, Failed: []string{"beta", "gamma"}}},
+		{name: "a diagnostic's case takes its record's selector", rec: func() *Record {
+			r := five("test", "beta")
+			r.Diagnostics = []DiagRecord{{Member: "beta", Step: "node:test", Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityError,
+				Code: "test-failure", Message: "boom", Test: &protocol.TestID{Container: []string{"@w/beta", "retry"}, Case: "doubles"}}}}
+			return r
+		}(), tr: failedCases(selected(failedCase("beta", []string{"@w/beta", "retry"}, "doubles"), "beta/test/retry.test.ts", "doubles")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"beta/test/retry.test.ts#doubles"},
+				Command: "jk test -S beta/test/retry.test.ts#doubles"}},
 		{name: "a run-level failure blames no member", rec: func() *Record {
 			r := five("build")
 			r.Error = &protocol.ErrorObject{Message: "jk.toml: unknown key"}

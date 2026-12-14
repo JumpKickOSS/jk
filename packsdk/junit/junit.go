@@ -117,6 +117,9 @@ type Options struct {
 	CaseName func(string) string
 	// Locate is where a failed case failed, from the case and its stack (nil: no location).
 	Locate func(c Case, stack string) *protocol.Location
+	// Select is how a selection runs a failed case again, from the case and its container
+	// (protocol.TestResult.Selector; nil: the container's first level does).
+	Select func(c Case, container []string, id string) *protocol.TestSelector
 }
 
 // Add appends suite s to out as the container parent + its name ("tests" when it has none), with
@@ -150,6 +153,9 @@ func Add(out *protocol.CollectResult, parent []string, s Suite, o Options) {
 			}
 			if o.Locate != nil {
 				r.Location = o.Locate(tc, r.Stack)
+			}
+			if o.Select != nil {
+				r.Selector = o.Select(tc, container, id)
 			}
 			c.Failed++
 		case tc.Skipped != nil:

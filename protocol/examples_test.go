@@ -22,7 +22,7 @@ var (
 	exTestResult = TestResult{
 		Test: exTestID, Outcome: TestFailed, DurationMs: 41, Message: "expected 4 but was 5",
 		Exception: "org.opentest4j.AssertionFailedError", Location: &exLocation, Stack: "at …", Output: "hello\n",
-		Attempt: 2, ReplayedFrom: 1767225600000,
+		Attempt: 2, ReplayedFrom: 1767225600000, Selector: &TestSelector{Container: "web/test/main.test.ts", Case: "adds numbers"},
 	}
 	exContainer = TestContainerResult{
 		Container: []string{"app.MainTest"}, Tests: 12, Failed: 1, Skipped: 2, DurationMs: 830, Tier: "unit",

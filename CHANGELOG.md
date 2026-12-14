@@ -45,6 +45,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   case as a run names it (`adds()`).
 
 **Fixed.**
+- **A red TypeScript or JavaScript member's rerun names the failed test files and cases**
+  (Vitest, Jest, `node --test`): `jk test -S 'packages/delivery/test/retry.test.ts#doubles each
+  attempt'`, where it named the member, which selected no test. The command is quoted for a shell
+  when a name needs it (`'app.MainTest#fails()'` too). Mocha and Angular's builder keep the
+  member-wide offer.
 - `jk code usages env:NAME` found no TypeScript read through a parameter that is the environment
   (`env = process.env`), no Go test's `Setenv`, and not the name in strings or Markdown. Delete
   `~/.jk/graph`: the graph's fragment format and extractors changed.

@@ -387,12 +387,29 @@
         "replayedFrom": {
           "$ref": "#/$defs/EpochMillis",
           "description": "The outcome was replayed from a record made then, not run."
+        },
+        "selector": {
+          "$ref": "#/$defs/TestSelector",
+          "description": "Set by a pack on a failed or aborted case: how a test selection runs it again when the first level of its container does not."
         }
       },
       "required": [
         "test",
         "outcome"
       ],
+      "additionalProperties": false
+    },
+    "TestSelector": {
+      "description": "How a test selection (jk test -S, the build tool's tests) names one case: the container the pack's selection takes, and the case when its runner can select it there. Empty: no selection reaches the case, only a run of its member.",
+      "type": "object",
+      "properties": {
+        "container": {
+          "type": "string"
+        },
+        "case": {
+          "type": "string"
+        }
+      },
       "additionalProperties": false
     },
     "SlowCase": {

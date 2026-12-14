@@ -2979,7 +2979,13 @@ on the root's tree, each keyed on the packages it uses; npm, pnpm, Yarn 1, Yarn 
 `node_modules`) and Bun install frozen, found on `PATH`, `yarnPath` or by corepack, refused with the
 remedy otherwise; `tsc` errors are located and its `outDir` is the output; a `typecheck` script is a
 `node:check` step; Jest's JSON results join Vitest's and `node --test`'s JUnit (node's top-level cases
-now grouped by file); `jk test -S` is passed to the runner; a run after a passing one hands the
+now grouped by file); `jk test -S` is passed to the runner (then, JK-V1BAR: a test file is one
+member's, not a nested member's also; Jest's `-t` joins a case's blocks with spaces, as Jest names
+it; a failed case of Vitest, Jest or `node --test` carries its selector, `TestResult.selector`:
+its file from the workspace root and its name, so a red verdict's rerun names the failed files
+and cases, quoted for a shell, where it named the member, a selection that ran nothing; Angular's
+builder and Mocha keep the member-wide offer; `TestRedNodeVerdictNamesTheFailedFile`: 0.27-0.40 s
+against the member's 3.3-3.5 s); a run after a passing one hands the
 changed files to `vitest related` or `jest --findRelatedTests` and says so; a jk.toml workspace mixes
 Node and Go members in one plan (`TestNodeWorkspace`, `TestNodeManagers`, `TestNodeTypeScript`,
 `TestNodeGoWorkspace`, `TestNodeRefusals`; the managers and TypeScript from `JK_E2E_NODE_SEED`,

@@ -140,6 +140,19 @@ type TestResult struct {
 	Output       string      `json:"output,omitempty"`
 	Attempt      int         `json:"attempt,omitempty"`
 	ReplayedFrom int64       `json:"replayedFrom,omitempty"`
+	// Selector, set by a pack on a failed or aborted case, is how a test selection (jk test -S,
+	// the build tool's tests) runs it again when the first level of its container does not; nil
+	// when it does (the container's first level, with the case when the container has one level).
+	Selector *TestSelector `json:"selector,omitempty"`
+}
+
+// TestSelector is how a test selection names one case: Container, the container the pack's
+// selection takes (a test file, say), and Case when the pack's runner can select the case within
+// it ("" runs the container whole). The zero TestSelector says no selection reaches the case:
+// only a run of its member does.
+type TestSelector struct {
+	Container string `json:"container,omitempty"`
+	Case      string `json:"case,omitempty"`
 }
 
 // SlowCase is one of a container's slowest cases.
