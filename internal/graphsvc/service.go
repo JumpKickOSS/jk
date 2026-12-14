@@ -121,7 +121,8 @@ type Config struct {
 	OnRefresh func(root string, before, after *graph.Graph, changed []string)
 	// AnswerWait is how long [Service.Answer] waits for a pending exact pass before it answers
 	// from what is ready: 0 is [DefaultAnswerWait], negative never waits. It does not wait at
-	// all when the pass is expected to take longer than what is left of it.
+	// all when the pass is expected to take longer than what is left of it (the member's last
+	// recorded pass of the same kind); with no such record, AnswerWait bounds the wait alone.
 	AnswerWait time.Duration
 	// BuildWait is how long [Service.Answer] waits instead, whatever the estimate, when a
 	// build-shaped job of the workspace passed since its passes last all landed (JobFinished):
@@ -182,7 +183,10 @@ type Config struct {
 
 // Defaults of the Config durations.
 const (
-	DefaultAnswerWait = time.Second
+	// DefaultAnswerWait: a first question's pass (a TypeScript package of 10 to 400 files on a
+	// fresh daemon, its host started) landed in 0.8 to 2 s; one more request costs an agent
+	// seconds and its whole context again (JK-7Y9NK).
+	DefaultAnswerWait = 3 * time.Second
 	DefaultBuildWait  = 20 * time.Second
 	DefaultIdleUnload = 2 * time.Minute
 	DefaultQuietDrop  = 15 * time.Second
@@ -731,8 +735,9 @@ func (s *Service) Graph(ctx context.Context, dir string) (View, error) {
 
 // Answer is the graph a question should be answered from, without blocking on the exact tier:
 // Graph, then, while an exact pass is pending, wait at most Config.AnswerWait for it (not at
-// all when the pass is expected to take longer than that, a quarter of it when there is no
-// earlier pass to estimate from), then return what is ready. The view
+// all when the pass is expected to take longer than that; with no earlier pass to estimate from,
+// the bound alone), then return what is ready. No pass pending, or one that fails (no
+// toolchain), answers at once. The view
 // says which tier answered (View.Tier), the pending passes with their progress (View.Passes) and,
 // in View.Note, that asking again returns the exact answer once the pass lands. Graph is
 // immediate, so asking again is cheap: the refresh is a walk and a stat per file.
@@ -769,10 +774,6 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 		working := st.working
 		st.mu.Unlock()
 		left := time.Until(deadline)
-		if unknownETA(v.Passes) && !afterBuild {
-			// No earlier pass to estimate from (a first index): a short look only.
-			left = min(left, time.Until(deadline.Add(-wait*3/4)))
-		}
 		if !working || left <= 0 || slowerThan(v.Passes, left) {
 			if waited := time.Since(start); afterBuild && waited >= afterBuildSaid {
 				if v.Tier == "exact" {
@@ -801,16 +802,6 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 // afterBuildSaid: a wait after a build shorter than this goes unsaid (a pass that was all but
 // done).
 const afterBuildSaid = 100 * time.Millisecond
-
-// unknownETA reports whether some pending pass has no estimate.
-func unknownETA(passes []PassProgress) bool {
-	for _, p := range passes {
-		if p.Expected == 0 {
-			return true
-		}
-	}
-	return false
-}
 
 // slowerThan reports whether some pending pass is expected to need more than left.
 func slowerThan(passes []PassProgress, left time.Duration) bool {

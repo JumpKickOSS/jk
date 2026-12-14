@@ -25,11 +25,14 @@
 //
 // A question goes through [Service.Answer]. It refreshes (a walk and a stat per file, then the
 // changed files' syntactic facts: milliseconds), and if an exact pass is pending it waits for
-// the pass at most Config.AnswerWait (default 1 s), and not at all when the pass is expected to
+// the pass at most Config.AnswerWait (default 3 s), and not at all when the pass is expected to
 // take longer than that: the expectation is the member's last pass of the same kind (the first
 // pass of a daemon reads every package, later ones only what changed) and is persisted, so a
 // cold first index after a restart is known to be slow and is not waited for. With no earlier
-// pass to estimate from (the workspace's first index) it waits a quarter of AnswerWait. When a
+// pass to estimate from (the workspace's first index) the bound alone holds: a small package's
+// first pass lands within it, so an agent's first question is answered exact rather than told to
+// ask again (another request costs it seconds and its context again; JK-7Y9NK). No pass pending
+// costs nothing, and a pass that fails (no toolchain) answers at once with the reason. When a
 // build-shaped job of the workspace passed since its passes last all landed (JobFinished), it waits
 // Config.BuildWait instead (default 20 s, estimate or not, unless the pass is expected to take
 // longer): the pass reads what that build compiled, so a question asked as the build or test ends

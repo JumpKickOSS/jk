@@ -67,15 +67,16 @@ func npmCI(t *testing.T, e *env, dir string) {
 
 // A graph question before any build, on a fresh home and daemon, gets the exact tier of a
 // TypeScript package: the pass resolves its Node as a build would (here from PATH), not only
-// through what an earlier plan bound, so the first question starts a pass that lands (a first
-// index answers at once and says to ask again) and never one that failed (JK-7Y9NK).
+// through what an earlier plan bound, and the first question waits for that pass (the answer's
+// bound, graphsvc.DefaultAnswerWait), so its own answer is exact (JK-7Y9NK).
 func TestNodeTSGraphExactBeforeAnyBuild(t *testing.T) {
 	seed := tsHostSeed(t)
 	e := tsHostEnv(t, seed)
 	dir := tsGraphProject(t, seed, "first")
 	npmCI(t, e, dir)
-	took := tsExactSoon(t, e, dir, "the first question, before any build")
-	t.Logf("exact answer %v after the first question", took.Round(time.Millisecond))
+	start := time.Now()
+	tsExactTotal(t, e, dir, "the first question, before any build")
+	t.Logf("the first question answered exact in %v", time.Since(start).Round(time.Millisecond))
 	tsExactTotal(t, e, dir, "a question after it")
 }
 

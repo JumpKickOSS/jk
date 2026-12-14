@@ -90,6 +90,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   would choose without downloading (the member's request and the lock's pin, else any installed);
   with none installed the answer says so and what installs one, and a failed pass is asked again
   by the next question after a passing build, or after 30 s.
+- **A first graph question is answered exact, not "ask again shortly".** A question waits up to
+  3 s (was 1 s, and 250 ms on a first index) for the exact pass it started or found running,
+  unless the member's last pass took longer; with no pass in flight it waits for nothing.
 - **A red TypeScript or JavaScript member's rerun names the failed test files and cases**
   (Vitest, Jest, `node --test`): `jk test -S 'packages/delivery/test/retry.test.ts#doubles each
   attempt'`, where it named the member, which selected no test. The command is quoted for a shell

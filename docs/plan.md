@@ -2257,7 +2257,8 @@ environment is answered from the facts on disk and a pass it needs runs in jkd's
 overlays, snapshots, queries with honest completeness, the syntactic tier (Go on `go/parser`;
 Java, TypeScript/JavaScript on pure-Go tree-sitter), env and config anchors, Go exact facts, the graph service, `graph/*`,
 `jk code`, the MCP graph tools, stale anchors after an edit. Every question now goes through
-`Service.Answer`: it never waits for the exact tier beyond a one-second budget, and every answer
+`Service.Answer`: it never waits for the exact tier beyond a three-second budget (none for a pass
+expected to take longer; JK-7Y9NK), and every answer
 says which tier answered (`tier`: exact, mixed, syntactic, from the coverage of the files that answer
 rests on, so a TypeScript question beside an exact Go member is syntactic), the pending passes and
 when to ask again (`passes`, `askAgainMs`, and one line in the note, in `jk code` text, `-O jsonl`,
