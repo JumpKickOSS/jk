@@ -171,6 +171,41 @@ func TestUnknownSuitesJava(t *testing.T) {
 	}
 }
 
+// A suite asked of node members (relayts, whose delivery member is red): their Node tests belong
+// to no named suite, so the node pack answers every suite unknown and jkd refuses the job before it
+// runs (exit 2), where it used to plan no test and answer green; a name that reads as a test file
+// gets the selection that runs it. The MCP verdict says the same.
+func TestUnknownSuitesNode(t *testing.T) {
+	nodeStripsTypes(t)
+	e := newEnv(t)
+	dir := fixture(t, "relayts")
+	lockWith(t, e, dir, "npm", "install", "--offline", "--no-audit", "--no-fund")
+	for _, c := range []struct {
+		suite string
+		says  string
+	}{
+		{"integration", "unknown test suite integration; no member here has a named suite; nothing was run"},
+		{"format.test.ts", `format.test.ts reads as a test container, which tests selects: build(tests=["format.test.ts"]) (CLI: -S format.test.ts)`},
+	} {
+		r := e.jk(dir, "-O", "jsonl", "test", "-s", c.suite)
+		msg := selectionRefusal(t, r.stdout)
+		if r.code != 2 || len(casesIn(t, r.stdout)) != 0 || !strings.Contains(msg, c.says) {
+			t.Errorf("-s %s: want exit 2, no case and %q; refusal %q: %s", c.suite, c.says, msg, r)
+		}
+		if plain := e.jk(dir, "--no-ansi", "test", "-s", c.suite); plain.code != 2 || !strings.Contains(plain.stdout+plain.stderr, c.says) {
+			t.Errorf("-s %s, plain: want exit 2 and %q: %s", c.suite, c.says, plain)
+		}
+	}
+	c := e.mcpFor(t, dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, _ := c.tool("build", map[string]any{"kind": "test", "suites": []any{"integration"}}); !strings.HasPrefix(text, "FAIL test ") ||
+		!strings.Contains(text, "unknown test suite integration") {
+		t.Errorf("the MCP verdict of a suite node members do not have:\n%s", text)
+	}
+}
+
 // The same on a node workspace (relayts: two TypeScript members tested with node --test): a test
 // file no member has, and a case no file has, fail; a file and a directory of one member's
 // tests pass. delivery is red, so a run that ran nothing must not come back green.

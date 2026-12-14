@@ -120,6 +120,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- `jk test -s <suite>` (and the build tool's `suites`) on node members no longer comes back green
+  with no test run: their tests belong to no named suite, so the job is refused before it runs,
+  saying so (exit 2).
 - A test selection that matches no test is never green: `jk test -S` (and the build tool's
   `tests`) with a container no member holds fails before running, naming it, and a selection under
   which no test case ran fails after the run (exit 2); a case in one member of several still

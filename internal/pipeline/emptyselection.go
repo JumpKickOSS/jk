@@ -113,6 +113,8 @@ func unknownSuites(unknown, known []string) string {
 		msg += "; the suites are " + strings.Join(known[:maxSuitesSaid], ", ") + fmt.Sprintf(" and %d more", len(known)-maxSuitesSaid)
 	case len(known) > 0:
 		msg += "; the suites are " + strings.Join(known, ", ")
+	default:
+		msg += "; no member here has a named suite"
 	}
 	return msg + containerHint(unknown) + "; nothing was run"
 }

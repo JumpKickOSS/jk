@@ -37,6 +37,9 @@ type want struct {
 	applied []string // the parts of the test selection every test action honours
 	// containers and cases are jk test -S's: test files or directories, and test names.
 	containers, cases []string
+	// suites are the suites asked for: a member's Node tests belong to none, so each is unknown
+	// here (PlanResult.unknownSuites) and jkd refuses the job rather than run no test, green.
+	suites []string
 }
 
 func wantFor(verb string, req *protocol.BuildRequest) want {
@@ -54,7 +57,7 @@ func wantFor(verb string, req *protocol.BuildRequest) want {
 	// tier's, run when every suite is asked for and when tags are only excluded.
 	sel := req.Tests
 	if len(sel.Suites) > 0 || len(sel.IncludeTags) > 0 {
-		w.tests = false
+		w.tests, w.suites = false, sel.Suites
 		return w
 	}
 	w.containers, w.cases = sel.Containers, sel.Cases
@@ -157,6 +160,9 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 		}
 	}
 	out.UnmatchedTests = pc.unmatched()
+	if len(ms) > 0 {
+		out.UnknownSuites = pc.want.suites
+	}
 	return out, nil
 }
 

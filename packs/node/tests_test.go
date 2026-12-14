@@ -60,28 +60,30 @@ func TestTestSelection(t *testing.T) {
 		applied      []string
 		diag         string
 		unmatched    []string // PlanResult.UnmatchedTests
+		unknown      []string // PlanResult.UnknownSuites
 	}{
 		{"vitest files and names", "vitest run", protocol.TestSelection{Containers: []string{"test/a.test.ts"}, Cases: []string{"adds (1+2)"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} test/a.test.ts -t adds \\(1\\+2\\)", []string{"containers", "cases"}, "", nil},
+			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} test/a.test.ts -t adds \\(1\\+2\\)", []string{"containers", "cases"}, "", nil, nil},
 		{"jest paths are patterns", "jest", protocol.TestSelection{Containers: []string{"test/a.test.ts"}},
-			`-- --json --outputFile=${output:report} test/a\.test\.ts`, []string{"containers"}, "", nil},
+			`-- --json --outputFile=${output:report} test/a\.test\.ts`, []string{"containers"}, "", nil, nil},
 		{"node --test names and files", "node --test", protocol.TestSelection{Containers: []string{"test"}, Cases: []string{"greets"}},
-			"-- --test-name-pattern=greets test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers", "cases"}, "", nil},
+			"-- --test-name-pattern=greets test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers", "cases"}, "", nil, nil},
 		{"node --test, a file and a directory of no test file", "node --test", protocol.TestSelection{Containers: []string{"test/a.test.ts", "src"}},
 			"-- test/a.test.ts src/**/*.test.{cjs,mjs,js,cts,mts,ts} src/**/*-test.{cjs,mjs,js,cts,mts,ts} src/**/*_test.{cjs,mjs,js,cts,mts,ts} " +
-				"src/**/test-*.{cjs,mjs,js,cts,mts,ts} src/**/test.{cjs,mjs,js,cts,mts,ts} src/**/test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers"}, "", nil},
+				"src/**/test-*.{cjs,mjs,js,cts,mts,ts} src/**/test.{cjs,mjs,js,cts,mts,ts} src/**/test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers"}, "", nil, nil},
 		{"one file of two the member has", "node --test", protocol.TestSelection{Containers: []string{"test/a.test.ts", "test/nope.test.ts"}},
-			"-- test/a.test.ts", []string{"containers"}, "", []string{"test/nope.test.ts"}},
+			"-- test/a.test.ts", []string{"containers"}, "", []string{"test/nope.test.ts"}, nil},
 		// Jest matches a case's blocks and title joined with spaces; the pack names them with " > ".
 		{"jest nested names", "jest", protocol.TestSelection{Containers: []string{"test/a.test.ts"}, Cases: []string{"retry > doubles (x2)"}},
-			`-- --json --outputFile=${output:report} test/a\.test\.ts -t retry doubles \(x2\)`, []string{"containers", "cases"}, "", nil},
+			`-- --json --outputFile=${output:report} test/a\.test\.ts -t retry doubles \(x2\)`, []string{"containers", "cases"}, "", nil, nil},
 		{"vitest nested names as collected", "vitest run", protocol.TestSelection{Cases: []string{"retry > doubles"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t retry > doubles", []string{"cases"}, "", nil},
+			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t retry > doubles", []string{"cases"}, "", nil, nil},
 		{"names alone", "vitest run", protocol.TestSelection{Cases: []string{"a", "b"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t a|b", []string{"cases"}, "", nil},
-		{"no file of the member", "vitest run", protocol.TestSelection{Containers: []string{"com.example.FooTest"}}, "-", nil, "", []string{"com.example.FooTest"}},
-		{"mocha cannot be asked", "mocha", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "-", nil, "cannot select within its test script (mocha)", nil},
-		{"a named suite is not the Node tests'", "vitest run", protocol.TestSelection{Suites: []string{"e2e"}}, "-", nil, "", nil},
+			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t a|b", []string{"cases"}, "", nil, nil},
+		{"no file of the member", "vitest run", protocol.TestSelection{Containers: []string{"com.example.FooTest"}}, "-", nil, "", []string{"com.example.FooTest"}, nil},
+		{"mocha cannot be asked", "mocha", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "-", nil, "cannot select within its test script (mocha)", nil, nil},
+		// A named suite is not the Node tests': unknown here, so jkd refuses the job (no test run, green).
+		{"a named suite is not the Node tests'", "vitest run", protocol.TestSelection{Suites: []string{"e2e"}}, "-", nil, "", nil, []string{"e2e"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -111,6 +113,9 @@ func TestTestSelection(t *testing.T) {
 			}
 			if !slices.Equal(res.UnmatchedTests, c.unmatched) {
 				t.Fatalf("unmatched %v, want %v", res.UnmatchedTests, c.unmatched)
+			}
+			if !slices.Equal(res.UnknownSuites, c.unknown) {
+				t.Fatalf("unknown suites %v, want %v", res.UnknownSuites, c.unknown)
 			}
 			if c.diag != "" && !slices.ContainsFunc(res.Diagnostics, func(d protocol.Diagnostic) bool { return strings.Contains(d.Message, c.diag) }) {
 				t.Fatalf("diagnostics %+v, want %q", res.Diagnostics, c.diag)

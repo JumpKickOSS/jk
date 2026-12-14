@@ -132,7 +132,7 @@ func TestUnknownSuites(t *testing.T) {
 		{"a test class", []string{"StringUtilsContainsTest"}, []string{"integration", "test"},
 			`unknown test suite StringUtilsContainsTest; the suites are integration, test; StringUtilsContainsTest reads as a test container, which tests selects: build(tests=["StringUtilsContainsTest"]) (CLI: -S StringUtilsContainsTest); nothing was run`},
 		{"two, one a path", []string{"slow", "./internal/cas"}, nil,
-			`unknown test suites slow, ./internal/cas; ./internal/cas reads as a test container, which tests selects: build(tests=["./internal/cas"]) (CLI: -S ./internal/cas); nothing was run`},
+			`unknown test suites slow, ./internal/cas; no member here has a named suite; ./internal/cas reads as a test container, which tests selects: build(tests=["./internal/cas"]) (CLI: -S ./internal/cas); nothing was run`},
 		{"two containers", []string{"a.FooTest", "parser_test"}, []string{"test"},
 			`unknown test suites a.FooTest, parser_test; the suites are test; a.FooTest, parser_test read as test containers, which tests selects: build(tests=["a.FooTest", "parser_test"]) (CLI: -S a.FooTest -S parser_test); nothing was run`},
 		{"many suites, bounded", []string{"x"}, many,
