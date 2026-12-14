@@ -412,6 +412,31 @@ func TestRetentionKeepsTheNewestAndDropsNoopsFirst(t *testing.T) {
 	}
 }
 
+// TestRetentionKeepsTheRunThatJustSettled: with the count full of runs that did work, a no-op run
+// that settles is kept (its verdict is about to be read), and the oldest run goes instead.
+func TestRetentionKeepsTheRunThatJustSettled(t *testing.T) {
+	t.Parallel()
+	j, clk, tmp := openTest(t, Options{MaxRuns: 2, MaxAge: 48 * time.Hour})
+	meta := testMeta(tmp)
+	noop := func(job int64) streamSpec {
+		return streamSpec{job: job, member: ".", order: []string{"compile"}, steps: map[string]string{"compile": "cached"}, status: protocol.JobSucceeded, noop: "up to date"}
+	}
+	for i, s := range []streamSpec{simple(1, protocol.JobSucceeded), simple(2, protocol.JobSucceeded), noop(3), noop(4)} {
+		clk.Set(base + int64(i)*1000)
+		runJob(t, j, nil, meta, s)
+		if _, ok := j.FindJob(s.job); !ok {
+			t.Errorf("job %d is gone as it settled", s.job)
+		}
+	}
+	var kept []int64
+	for _, s := range j.List(Filter{}).Runs {
+		kept = append(kept, s.Job)
+	}
+	if fmt.Sprint(kept) != "[4 2]" {
+		t.Fatalf("kept %v", kept)
+	}
+}
+
 func TestConcurrentRecorders(t *testing.T) {
 	t.Parallel()
 	j, _, tmp := openTest(t, Options{FlushInterval: time.Millisecond})

@@ -687,9 +687,12 @@ func (j *Journal) pruneWorkspace(ws *wsState) (int, error) {
 			keep++
 		}
 	}
-	// Over the count: no-op runs go first, oldest first; then the oldest of the rest.
+	// Over the count: no-op runs go first, oldest first; then the oldest of the rest. Never the
+	// newest: it is the run that just settled, whose verdict its caller is about to read (once a
+	// workspace had MaxRuns runs that did work, every no-op run was gone as it settled, and the
+	// MCP build said FAIL, no run record).
 	for _, noopFirst := range []bool{true, false} {
-		for i := len(done) - 1; i >= 0 && keep > j.opts.MaxRuns; i-- {
+		for i := len(done) - 1; i >= 1 && keep > j.opts.MaxRuns; i-- {
 			s := done[i]
 			if victims[s.BuildNumber] || (noopFirst && s.Noop == "") {
 				continue

@@ -162,6 +162,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   step was planned, before the web build rewrote the bundle. A pack now names such a tree as one
   input (`tree` on an input, `protocol/schema/pack-plan.schema.json`), which jkd digests when the
   step is about to run, every other action's in-tree output under it keyed as that output.
+- Once a workspace had 50 runs that did work, every run with nothing to do was pruned from the
+  journal as it settled, and MCP `build` answered `FAIL … no run record` for it. The newest run is
+  never pruned.
 - With pnpm, Bun or Yarn, a Go module holding the web member ran its tests through go again after
   every Vitest run, and every build walked the 30,000 files of the member's `node_modules` (93% of
   Woodpecker CI's module tree, 0.2 s a build, 0.9 s after a daemon start): Vitest writes its cache

@@ -53,7 +53,7 @@
 // # Retention
 //
 // After each run settles, its workspace keeps at most Options.MaxRuns finished runs (no-op runs
-// go first) and none older than Options.MaxAge. Running runs are never pruned. The test history
+// go first, never the newest) and none older than Options.MaxAge. Running runs are never pruned. The test history
 // drops tests not seen within MaxAge and keeps Options.TestHistoryRuns marks per test; the step
 // history keeps Options.StepHistoryRuns runs.
 //
