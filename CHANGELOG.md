@@ -159,6 +159,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- On Windows, `job/suspend` could suspend an unrelated process: a process keeps its parent's pid
+  after that parent exits, and the pid goes to new processes. A child jk started is now suspended
+  with the processes of its job object, and any other tree is walked only through processes
+  created after their parent.
 - After an edit to a web member whose bundle a Go package embeds (Woodpecker CI's `web/dist`), the
   next build with nothing changed ran the Go tests through go again: their tree was keyed when the
   step was planned, before the web build rewrote the bundle. A pack now names such a tree as one

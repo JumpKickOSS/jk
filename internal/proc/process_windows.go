@@ -56,6 +56,7 @@ func (s *sysProc) afterStart(pid int) {
 		return
 	}
 	s.job = job
+	registerJob(pid, s)
 }
 
 // terminate sends a console break to the child's group. A child without this console ignores it;
@@ -85,6 +86,7 @@ func (s *sysProc) release() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.job != 0 {
+		forgetJob(s.pid, s)
 		windows.CloseHandle(s.job)
 		s.job = 0
 	}

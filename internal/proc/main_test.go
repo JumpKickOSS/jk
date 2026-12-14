@@ -105,6 +105,23 @@ func runHelper(name string, args []string) int {
 		}
 		time.Sleep(time.Hour)
 		return 0
+	case "tick":
+		// Says "tick" every 20 ms until killed.
+		for {
+			fmt.Fprintln(os.Stdout, "tick")
+			time.Sleep(20 * time.Millisecond)
+		}
+	case "ticker":
+		// Starts the tick helper on this process's stdout, then sleeps: the output is all the
+		// grandchild's.
+		cmd := exec.Command(os.Args[0])
+		cmd.Env = append(os.Environ(), helperEnv+"=tick")
+		cmd.Stdout = os.Stdout
+		if err := cmd.Start(); err != nil {
+			return 9
+		}
+		time.Sleep(time.Hour)
+		return 0
 	case "orphan":
 		// Starts a grandchild that inherits stdout and outlives this process, then exits.
 		cmd := exec.Command(os.Args[0])
