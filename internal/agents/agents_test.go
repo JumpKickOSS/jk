@@ -38,13 +38,19 @@ func javaLike() Pack {
 
 // sectionCeiling is the section's budget, with its headroom: the section is in an agent's context
 // on every request. The earlier system's 1,600, lowered when the diagnostics row left (1,531 to
-// 1,463 bytes with every shipped pack).
-var sectionCeiling = mcptest.Ceiling{Limit: 1_536, Headroom: 64}
+// 1,463 bytes with every shipped pack). Raised by 88 bytes, the signature line (shown only where
+// the tool changes the workspace's functions), on the owner's coordinator's word (1,463 to 1,551).
+var sectionCeiling = mcptest.Ceiling{Limit: 1_624, Headroom: 64}
 
 // The earlier system's budget: the section is read on every session start.
 func TestSectionBudgetAndContent(t *testing.T) {
-	for _, caps := range []Caps{{}, {Deps: true}, {Deps: true, Rename: true}} {
+	for _, caps := range []Caps{{}, {Deps: true}, {Deps: true, Rename: true}, {Deps: true, Rename: true, Signature: true}} {
 		s := Section(caps, []Pack{javaLike()})
+		// The signature tool is named only where it changes the workspace's functions, as one
+		// line an agent runs in one request (through call, which reaches off-list tools).
+		if strings.Contains(s, "signature") != caps.Signature || caps.Signature && !strings.Contains(s, "- "+SignatureLine+"\n") {
+			t.Errorf("%+v: the signature line:\n%s", caps, s)
+		}
 		sectionCeiling.Check(t, fmt.Sprintf("%+v: section", caps), len(s))
 		for _, want := range []string{"jk skill", "jk code usages", "| To | MCP | CLI |", "`build()`", "`usages`", "never run `mk`"} {
 			if !strings.Contains(s, want) {
@@ -373,7 +379,7 @@ func TestShippedPacksParts(t *testing.T) {
 		}
 		packs = append(packs, p)
 	}
-	s := Section(Caps{Deps: true, Rename: true}, packs)
+	s := Section(Caps{Deps: true, Rename: true, Signature: true}, packs)
 	sectionCeiling.Check(t, "section with every shipped pack", len(s))
 	t.Logf("section with every shipped pack: %d bytes; hook: %s", len(s), HookCommand(Caps{}, packs))
 }

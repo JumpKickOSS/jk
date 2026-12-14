@@ -68,16 +68,20 @@ var (
 	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes), and with
 	// the cards' wording (2,608).
 	listingCeiling = mcptest.Ceiling{Limit: 2_808, Headroom: 200}
-	// instructionsCeiling is initialize's instructions, the playbook every host shows.
-	instructionsCeiling = mcptest.Ceiling{Limit: 1_000, Headroom: 40}
+	// instructionsCeiling is initialize's instructions, the playbook every host shows. Raised
+	// from 1,000 by the 30 bytes the signature line (84 bytes, where the tool changes the pinned
+	// project's functions) takes past the headroom, on the owner's coordinator's word (906 to 990).
+	instructionsCeiling = mcptest.Ceiling{Limit: 1_030, Headroom: 40}
 	// loopDescription is a default card's description.
 	loopDescription = mcptest.Ceiling{Limit: 160, Headroom: 4}
 	// everyTool is the whole extended tools/list, which a host never asks for, but
 	// [mcp.Options.AllTools] sends on every turn. Raised from 15,000 at wave D's
 	// integration for call (the route to off-list tools that write, so skill can be
 	// read-only) and the read-only marks; the default list fell by 287 bytes with it.
-	// Lowered to the cards' wording (14,711 bytes).
-	everyTool = mcptest.Ceiling{Limit: 15_111, Headroom: 400}
+	// Lowered to the cards' wording (14,711 bytes). Raised to 15,587 for signature (476 bytes),
+	// set by the owner's coordinator on its one-call result against 9 turns and 137-183k tokens
+	// of the agent bench's ts1-signature (series t2).
+	everyTool = mcptest.Ceiling{Limit: 15_587, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -141,6 +145,18 @@ func TestBudgets(t *testing.T) {
 			}
 			if strings.Contains(set.Instructions(""), "rename(") != refac.Available("rename") {
 				t.Errorf("rename sentence must follow its availability")
+			}
+			// The signature line is there only where the tool changes the project's functions, and
+			// is called through call: one request, the card off the default list.
+			for _, changes := range []bool{false, true} {
+				b.Signatures = func(string) bool { return changes }
+				set := New(b)
+				in := set.Instructions(project(true))
+				instructionsCeiling.Check(t, fmt.Sprintf("instructions (deps %v, rename %v, signatures %v)", b.Deps != nil, refac.Available("rename"), changes), len(in))
+				want := changes && refac.Available("signature")
+				if strings.Contains(in, `call(tool="signature"`) != want || strings.Contains(set.Instructions(""), "signature") {
+					t.Errorf("signature line (served %v): %s", want, in)
+				}
 			}
 		}
 	}
@@ -1005,7 +1021,8 @@ func TestSkill(t *testing.T) {
 // them; a topic page ([mcptest.SkillTopic], which the agents package also holds packs' pages to).
 var (
 	skillCore = mcptest.Ceiling{Limit: 2_816, Headroom: 128}
-	codeTopic = mcptest.Ceiling{Limit: 2_000, Headroom: 32}
+	// code: raised from 2,000 to 2,112 for the signature row (the page went 1,961 -> 2,080 bytes).
+	codeTopic = mcptest.Ceiling{Limit: 2_112, Headroom: 32}
 )
 
 // The earlier system's ceilings (JkSkillTest): SKILL.md at most 2,816 bytes with a one-line

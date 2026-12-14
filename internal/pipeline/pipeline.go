@@ -347,6 +347,16 @@ func (p *Pipeline) MemberPacks(dir string) (string, []string, error) {
 	return e.root, used, nil
 }
 
+// Signatures reports whether pack's refactoring rules say jkd changes its functions' parameters.
+func (p *Pipeline) Signatures(pack string) bool {
+	for _, d := range p.descs {
+		if d.Pack == pack && d.Graph != nil && d.Graph.Refactor != nil {
+			return d.Graph.Refactor.Signatures
+		}
+	}
+	return false
+}
+
 // Packs names the packs this pipeline serves.
 func (p *Pipeline) Packs() []string {
 	var out []string

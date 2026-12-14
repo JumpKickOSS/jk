@@ -300,8 +300,9 @@ var RefactorRules = &protocol.RefactorRules{
 	Reserved: []string{"break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for",
 		"func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select", "struct",
 		"switch", "type", "var", "_"},
-	Entry:    []string{"main", "init", "Test*", "Benchmark*", "Example*", "Fuzz*"},
-	Comments: []string{"//"},
+	Entry:      []string{"main", "init", "Test*", "Benchmark*", "Example*", "Fuzz*"},
+	Comments:   []string{"//"},
+	Signatures: true,
 }
 
 // describedPlatform is the platform pack/describe named; zero before it (KindDecl then uses the

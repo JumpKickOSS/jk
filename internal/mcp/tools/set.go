@@ -183,6 +183,9 @@ func (s *Set) Instructions(project string) string {
 	} else {
 		b.WriteString("A complete answer is final: do not grep, read or re-run to check it. ")
 	}
+	if pinned && s.byName["signature"] != nil && s.b.Signatures != nil && s.b.Signatures(project) {
+		b.WriteString(strings.ReplaceAll(agents.SignatureLine, "`", "") + ". ")
+	}
 	b.WriteString("skill(topic=…) has the rest. ")
 	if off := s.reachable(); len(off) > 0 {
 		b.WriteString("Other tools (" + strings.Join(off, ", ") + ", …): skill(tool=\"" + off[0] + "\") is its card and says how to run it.")

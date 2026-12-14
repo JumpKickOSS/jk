@@ -64,6 +64,7 @@ func (f *Front) mcpBackends() tools.Backends {
 		if sk, ok := f.cfg.Pipeline.(interface{ StageKinds(string) []string }); ok {
 			testKinds = func() []string { return sk.StageKinds("test") }
 		}
+		b.Signatures = f.signaturesAt
 		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, Logger: f.log, NoBuild: f.graphs.tests.noBuild})
 	}
 	return b

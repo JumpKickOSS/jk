@@ -490,6 +490,9 @@ type RefactorRules struct {
 	// rename then compiles, to see every use and to check its edits, only the members whose files
 	// spell the old or the new name, not the whole workspace.
 	UsesSpellName bool `json:"usesSpellName,omitempty"`
+	// Signatures says jkd changes the parameters of the language's functions and methods (the
+	// signature refactoring): its syntactic tier reads their parameter and argument lists.
+	Signatures bool `json:"signatures,omitempty"`
 	// Moves says how the language spells what moving a member between types edits (the move
 	// refactoring); absent, jkd moves none of its members.
 	Moves *RefactorMoves `json:"moves,omitempty"`

@@ -170,6 +170,16 @@ func TestGoSignature(t *testing.T) {
 		return string(b)
 	}
 
+	t.Run("a Go workspace's AGENTS.md section names it, in its one-request form", func(t *testing.T) {
+		dir := start(t, nil)
+		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
+			t.Fatalf("jk agents --all: %s", r)
+		}
+		if guide := src(t, dir, "AGENTS.md"); !strings.Contains(guide, "`call(tool=\"signature\",args={address,params:[") {
+			t.Errorf("AGENTS.md lacks the signature line:\n%s", guide)
+		}
+	})
+
 	t.Run("a parameter added to a function of grouped parameters, at every call across packages and in its test", func(t *testing.T) {
 		dir := start(t, nil)
 		r := e.jk(dir, "code", "signature", "calc.Add", "a", "b", "c int <- 0", "--no-check")

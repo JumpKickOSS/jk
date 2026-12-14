@@ -66,7 +66,13 @@ type Caps struct {
 	Deps bool
 	// Rename: the rename tool is served.
 	Rename bool
+	// Signature: the signature tool is served and changes this workspace's functions.
+	Signature bool
 }
+
+// SignatureLine is the one mention of the signature tool, in the section and the MCP
+// instructions: its call through call, so the common case is one request.
+const SignatureLine = "Change parameters: `call(tool=\"signature\",args={address,params:[\"x\",\"y: T <- arg\"]})`"
 
 // Section is jk's AGENTS.md section: a "to do X, call Y" table, the MCP tool first and the CLI as
 // fallback, then the rules, then each pack's lines. Its MCP column names only tools on the
@@ -99,6 +105,9 @@ func Section(caps Caps, packs []Pack) string {
 	b.WriteString("  `· up to date`: nothing was left to run. A `W` saying an input moved: rerun.\n")
 	if caps.Rename {
 		b.WriteString("- Rename: `rename` first, no `usages` before it.\n")
+	}
+	if caps.Signature {
+		b.WriteString("- " + SignatureLine + "\n")
 	}
 	b.WriteString("- A complete `usages` answer is final: do not grep, re-read or re-test to check it.\n")
 	for _, p := range packs {

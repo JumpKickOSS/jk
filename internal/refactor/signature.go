@@ -82,7 +82,10 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 	if err != nil {
 		return "", err
 	}
-	p, err := planSignature(v.Graph, v.Root, r.Address, r.Params, builtMembers(v))
+	p, err := planSignature(v.Graph, v.Root, r.Address, r.Params, builtMembers(v), func(id string) bool {
+		rs := rulesFor(v.Refactor, id)
+		return rs != nil && rs.Signatures
+	})
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +129,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 
 // planSignature computes the change of address's parameters to params from g's exact facts and
 // the files under root. built reports whether the member holding a file has exact facts.
-func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool) (*sigPlan, error) {
+func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool, readsLists func(id string) bool) (*sigPlan, error) {
 	address = normAddress(address)
 	nodes, closest := query.Resolve(g, address)
 	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
@@ -147,6 +150,9 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 		return nil, refuse("Nothing was edited: changing a constructor's parameters is not in jkd yet; change %s by hand.", address)
 	default:
 		return nil, refuse("Nothing was edited: %s is a %s, not a function or method.", address, primary.Kind)
+	}
+	if readsLists != nil && !readsLists(primary.ID) {
+		return nil, refuse("Nothing was edited: jkd does not change the parameters of %s's language yet; change it by hand.", address)
 	}
 	p := &sigPlan{address: address, primary: primary, edits: map[string][]Edit{}, uses: map[string]map[string]int{}, lines: map[string][]int{}}
 	// The family: every override up and down, within the workspace, changes with it.

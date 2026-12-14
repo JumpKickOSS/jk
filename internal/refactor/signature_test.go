@@ -181,7 +181,7 @@ new Plain().join(", ", "a", "b")
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := sigTree(t)
-			p, err := planSignature(g, tr.root, tc.address, tc.params, noneBuilt)
+			p, err := planSignature(g, tr.root, tc.address, tc.params, noneBuilt, nil)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -221,7 +221,7 @@ new Plain().join(", ", "a", "b")
 
 func TestSignatureProof(t *testing.T) {
 	tr, g := sigTree(t)
-	p, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt)
+	p, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +232,17 @@ func TestSignatureProof(t *testing.T) {
 	tr.frags[1].Refs = slices.DeleteFunc(tr.frags[1].Refs, func(r graph.Ref) bool { return r.Span.Start.Line == 2 && r.To == sigBuild })
 	if ok, why := p.prove(tr.graph()); ok || !strings.Contains(why, "5 uses in src/use.ts before, 4 after") {
 		t.Errorf("a lost call proves: %v %s", ok, why)
+	}
+}
+
+// A language whose rules do not say jkd reads its parameter lists is refused before any edit.
+func TestSignatureNeedsTheLanguage(t *testing.T) {
+	tr, g := sigTree(t)
+	for _, reads := range []bool{false, true} {
+		_, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, func(string) bool { return reads })
+		if refused := err != nil && strings.Contains(err.Error(), "does not change the parameters"); refused == reads {
+			t.Errorf("reads %v: %v", reads, err)
+		}
 	}
 }
 

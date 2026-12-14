@@ -174,6 +174,7 @@ var tsRefactor = &protocol.RefactorRules{
 		"private", "protected", "public", "static", "yield", "await", "arguments", "eval", "undefined"},
 	Comments:      []string{"//", "/*", "*"},
 	UsesSpellName: true,
+	Signatures:    true,
 }
 
 // tsCheckSpec is the host's request for a check.

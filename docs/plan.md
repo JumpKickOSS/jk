@@ -317,8 +317,11 @@ family over `overrides` and every bound call, in one call, for TypeScript, JavaS
 `syntactic.SignatureSyntax`, no fragment change). Proven as a rename (check build, the same bound
 uses per file) or restored; uses it cannot rewrite are listed as not done. The bench's
 `ts1-signature` on typeorm is one call of 6.2 s with its hidden check passing. Not built: Java,
-constructors. The card does not fit the extended tools/list ceiling (14,900 bytes of 15,300 with
-its headroom; 15,362 with it): `TestBudgets` fails until the owner raises it or words are cut.
+constructors. A pack's `RefactorRules.signatures` says jkd reads its lists (Go's, the node
+pack's); elsewhere the tool refuses, and AGENTS.md's section and a pinned session's instructions
+name it (one `call(tool="signature", …)` line, one request) only in a workspace of such a pack.
+Ceilings raised on the owner's coordinator's word: extended tools/list 15,111 to 15,587, the code
+page 2,000 to 2,112, the section 1,536 to 1,624, the instructions 1,000 to 1,030.
 
 **Kept reports, branch `tk-delegate-reports` (2026-12-10, JK-QRDJS).** An exec's report may be
 kept in place (`Report.kept` with a `current` pattern over its output lines, `internal/pack/

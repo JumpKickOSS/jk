@@ -824,6 +824,10 @@
           "type": "boolean",
           "description": "Every use of a declaration a rename must edit or could change the meaning of spells its name (a call, a reference, an override, an import): a rename compiles only the members whose files spell the old or the new name."
         },
+        "signatures": {
+          "type": "boolean",
+          "description": "jkd changes the parameters of the language's functions and methods (the signature refactoring): its syntactic tier reads their parameter and argument lists."
+        },
         "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."}
       },
       "additionalProperties": false

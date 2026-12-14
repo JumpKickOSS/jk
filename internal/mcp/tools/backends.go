@@ -29,6 +29,10 @@ type Backends struct {
 	// Ops is the housekeeping tools' backend (explain, disk, affected_tests, doctor, machine);
 	// nil lists none of them.
 	Ops Ops
+	// Signatures, when set, reports whether the signature tool changes the functions of the
+	// project at a directory (a pack it builds with says so): the instructions name the tool only
+	// there.
+	Signatures func(project string) bool
 	// Refactor edits code; nil is [NoRefactor].
 	Refactor Refactor
 	// Skills is the skill pages; nil is [DefaultSkills].
