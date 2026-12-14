@@ -726,6 +726,13 @@
         "noop": {
           "type": "string"
         },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The checks the run ran (the job outcome's checks)."
+        },
         "warning": {
           "type": "string"
         },

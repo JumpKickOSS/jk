@@ -188,27 +188,29 @@ type DiagRecord struct {
 
 // RunRecord answers history/get: one run's durable record as the journal writes it.
 type RunRecord struct {
-	Workspace        string       `json:"workspace"`
-	Dir              string       `json:"dir,omitempty"`
-	BuildNumber      int64        `json:"buildNumber"`
-	Job              int64        `json:"job,omitempty"`
-	Origin           string       `json:"origin,omitempty"`
-	Verb             string       `json:"verb"`
-	Trigger          string       `json:"trigger,omitempty"`
-	Session          string       `json:"session,omitempty"`
-	Client           string       `json:"client,omitempty"`
-	Version          string       `json:"version,omitempty"`
-	Commit           string       `json:"commit,omitempty"`
-	Shape            string       `json:"shape,omitempty"`
-	State            RunState     `json:"state"`
-	IncompleteReason string       `json:"incompleteReason,omitempty"`
-	Status           JobStatus    `json:"status,omitempty"`
-	ExitCode         int          `json:"exitCode,omitempty"`
-	Errors           int          `json:"errors,omitempty"`
-	Warnings         int          `json:"warnings,omitempty"`
-	Noop             string       `json:"noop,omitempty"`
-	Warning          string       `json:"warning,omitempty"`
-	Error            *ErrorObject `json:"error,omitempty"`
+	Workspace        string    `json:"workspace"`
+	Dir              string    `json:"dir,omitempty"`
+	BuildNumber      int64     `json:"buildNumber"`
+	Job              int64     `json:"job,omitempty"`
+	Origin           string    `json:"origin,omitempty"`
+	Verb             string    `json:"verb"`
+	Trigger          string    `json:"trigger,omitempty"`
+	Session          string    `json:"session,omitempty"`
+	Client           string    `json:"client,omitempty"`
+	Version          string    `json:"version,omitempty"`
+	Commit           string    `json:"commit,omitempty"`
+	Shape            string    `json:"shape,omitempty"`
+	State            RunState  `json:"state"`
+	IncompleteReason string    `json:"incompleteReason,omitempty"`
+	Status           JobStatus `json:"status,omitempty"`
+	ExitCode         int       `json:"exitCode,omitempty"`
+	Errors           int       `json:"errors,omitempty"`
+	Warnings         int       `json:"warnings,omitempty"`
+	Noop             string    `json:"noop,omitempty"`
+	// Checks are the checks the run ran (JobOutcome.Checks).
+	Checks  []string     `json:"checks,omitempty"`
+	Warning string       `json:"warning,omitempty"`
+	Error   *ErrorObject `json:"error,omitempty"`
 
 	BegunAt     int64  `json:"begunAt"`
 	StartedAt   int64  `json:"startedAt,omitempty"`

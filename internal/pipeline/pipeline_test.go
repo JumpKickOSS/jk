@@ -564,3 +564,25 @@ func TestSchedModeKeepsGoingByDefault(t *testing.T) {
 		}
 	}
 }
+
+// The outcome names the check stage's steps that passed (the steps checked is called for, run or
+// from the cache) by their kinds' labels, else the kind's name, once each and sorted; a step of
+// another stage is not named.
+func TestOutcomeNamesTheChecksThatRan(t *testing.T) {
+	p := &Pipeline{descs: []protocol.Descriptor{{StepKinds: []protocol.StepKindDecl{
+		{Kind: "x:types", Label: "type-check", Stage: "check"}, {Kind: "y:vet", Label: "vet", Stage: "check"},
+		{Kind: "y:lint", Label: "lint", Stage: "check"}, {Kind: "y:build", Label: "build", Stage: "compile"},
+	}}}}
+	r := &run{p: p, testFails: map[string]int{}}
+	for _, ref := range []stepRef{
+		{member: "a", kind: "y:vet", stage: "check"}, {member: "b", kind: "x:types", stage: "check"},
+		{member: "c", kind: "y:vet", stage: "check"}, {member: "a", kind: "y:build", stage: "compile"},
+		{member: "a", kind: "z:fmt", stage: "check"},
+	} {
+		r.checked(ref)
+	}
+	got := r.outcome(context.Background(), &sched.Result{Success: true})
+	if want := []string{"fmt", "type-check", "vet"}; !reflect.DeepEqual(got.Checks, want) {
+		t.Errorf("checks %v, want %v", got.Checks, want)
+	}
+}

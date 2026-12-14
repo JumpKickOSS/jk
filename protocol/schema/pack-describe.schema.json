@@ -681,7 +681,8 @@
           "type": "string"
         },
         "stage": {
-          "type": "string"
+          "type": "string",
+          "description": "The kind's group (resolve, compile, check, test, package; open vocabulary). A kind of stage check checks code without building it: a run's outcome names those that passed by label (checks)."
         },
         "early": {
           "type": "boolean",

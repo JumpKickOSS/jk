@@ -95,6 +95,9 @@ func TestHeaderNamesCheckoutTriggerAndSession(t *testing.T) {
 	t.Parallel()
 	r := record(protocol.JobSucceeded, nil, nil)
 	mustContain(t, render(r, nil), "\ncheckout: /ws · trigger: cli · jk 9.9\n")
+	r.Checks = []string{"type-check", "vet"}
+	mustContain(t, render(r, nil), "\ncheckout: /ws · trigger: cli · jk 9.9 · checks: type-check, vet\n")
+	r.Checks = nil
 	r.Trigger, r.Session = "mcp", "claude-code 3f9a"
 	md := render(r, nil)
 	want := "# jk results — OK\n\n**OK** · build · #3 · 100ms · exit 0\n" +

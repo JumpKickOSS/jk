@@ -30,6 +30,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the wrapper's prefix and method. Go clients also read `url.JoinPath` and `path.Join`.
 
 **Changed.**
+- **An OK verdict names the checks that ran**, run or from the cache: `OK test shop · type-check,
+  vet, 15 tests · 2.1s` over MCP and `jk results -A`, `checks` in `-O jsonl`'s outcome, `checks: …`
+  in `jk-results.md`. They are the packs' labels for their steps of stage `check`; the node pack's
+  type-check moved to that stage from `compile`. An agent that saw the type-check pass with the
+  tests no longer asks for a check run (a turn in two of three poly1-env runs of the bench).
 - **The MCP instructions point at AGENTS.md** in a project whose `AGENTS.md` holds jk's section:
   one line (106 bytes) instead of the playbook (918), which the section already carries and the
   host showed again on every turn. The section gains the two facts only the instructions had:

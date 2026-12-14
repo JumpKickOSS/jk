@@ -32,7 +32,7 @@ const (
 var StepKinds = []protocol.StepKindDecl{
 	{Kind: KindInstall, Label: "install", Stage: "resolve"},
 	{Kind: KindBuild, Label: "build", Stage: "compile"},
-	{Kind: KindCheck, Label: "type-check", Stage: "compile"},
+	{Kind: KindCheck, Label: "type-check", Stage: "check"},
 	{Kind: KindTest, Label: "test", Stage: "test"},
 	{Kind: KindStage, Label: "stage", Stage: "package"},
 }

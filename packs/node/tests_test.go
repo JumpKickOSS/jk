@@ -307,7 +307,7 @@ func TestTypeCheckAction(t *testing.T) {
 		switch {
 		case c.want == "" && check != nil:
 			t.Errorf("%s: a check runs %v", c.scripts, check.Run.Exec.Argv)
-		case c.want != "" && (check == nil || check.Run.Exec.Argv[2] != c.want || check.Kind != KindCheck || len(check.Run.Exec.Problems) == 0):
+		case c.want != "" && (check == nil || check.Run.Exec.Argv[2] != c.want || check.Kind != KindCheck || check.Stage != "check" || len(check.Run.Exec.Problems) == 0):
 			t.Errorf("%s: check %+v, want %s", c.scripts, check, c.want)
 		}
 	}

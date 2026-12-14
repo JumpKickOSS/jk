@@ -46,6 +46,17 @@ func TestAgentVerdict(t *testing.T) {
 		not  []string
 	}{
 		{name: "ok", rec: base, want: []string{"OK build " + filepath.Base(ws) + " · 1.2s\n"}, not: []string{"E "}},
+		// The checks that ran are named, before the tests: an agent need not run them again.
+		{name: "ok names the checks", rec: func() *Record {
+			r := base()
+			r.Verb, r.Checks, r.Tests = "test", []string{"type-check", "vet"}, &TestTotals{Total: 15, Passed: 15}
+			return r
+		}, want: []string{"OK test " + filepath.Base(ws) + " · type-check, vet, 15 tests · 1.2s\n"}},
+		{name: "ok names the checks of a build", rec: func() *Record { r := base(); r.Checks = []string{"vet"}; return r },
+			want: []string{"OK build " + filepath.Base(ws) + " · vet · 1.2s\n"}},
+		// A failed run shows its problems, not the checks.
+		{name: "failed names no checks", rec: func() *Record { r := failed(base()); r.Checks = []string{"vet"}; return r },
+			not: []string{"vet"}},
 		{name: "up to date", rec: func() *Record { r := base(); r.Noop = "up to date: 4 steps"; return r },
 			want: []string{"OK build " + filepath.Base(ws) + " · up to date · 1.2s"}},
 		{name: "suspended", rec: func() *Record { r := base(); r.DurationMs, r.SuspendedMs = 61200, 60000; return r },

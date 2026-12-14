@@ -382,6 +382,22 @@ func (p *Pipeline) StageKinds(stage string) []string {
 	return out
 }
 
+// kindLabel is the label a loaded pack declares for step kind ("type-check" for a kind of the
+// check stage), else the kind's name past its namespace.
+func (p *Pipeline) kindLabel(kind string) string {
+	for _, d := range p.descs {
+		for _, k := range d.StepKinds {
+			if k.Kind == kind && k.Label != "" {
+				return k.Label
+			}
+		}
+	}
+	if _, name, ok := strings.Cut(kind, ":"); ok {
+		return name
+	}
+	return kind
+}
+
 // MemoryBudgetEnv is a measurement setting: the workers' memory budget as on a smaller machine
 // (a size such as 16g), with no overbooking into this one's free memory.
 const MemoryBudgetEnv = "JK_MEMORY_BUDGET"

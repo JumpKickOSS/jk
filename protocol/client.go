@@ -487,6 +487,10 @@ type JobOutcome struct {
 	// Rerun is what a failed job says to run next (Rerun); nil on a job that did not fail, or
 	// failed with no member or test to blame.
 	Rerun *Rerun `json:"rerun,omitempty"`
+	// Checks are the checks the job ran, run or replayed from the cache: the labels its packs
+	// declare for the step kinds of stage "check" ("type-check", "vet"), once each, sorted. A
+	// passing test run that names one need not be followed by a check run.
+	Checks []string `json:"checks,omitempty"`
 }
 
 // Rerun is a failed job's next step: how many of its members passed, which failed, and the call

@@ -389,6 +389,9 @@ type ToolchainPin struct {
 type StepKindDecl struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label,omitempty"`
+	// Stage groups the kind (resolve, compile, check, test, package; open vocabulary). A kind of
+	// stage "check" checks code without building it: a run names those that passed by Label
+	// (JobOutcome.Checks).
 	Stage string `json:"stage,omitempty"`
 	// Early says actions of this kind may run while the resolve that feeds them still runs:
 	// planned from a member's early resolution (ResolveParams.Early, PlanParams.Early) and keyed

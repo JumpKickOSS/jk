@@ -296,7 +296,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	}
 	if tc := m.typeCheckScript(); tc != "" && w.build && !m.root {
 		check := protocol.Action{
-			ID: prefix + "check", Member: m.id, Kind: KindCheck, Label: pmLabel(m.manager, tc), Stage: "compile",
+			ID: prefix + "check", Member: m.id, Kind: KindCheck, Label: pmLabel(m.manager, tc), Stage: "check",
 			Toolchain: tok, Inputs: inputs,
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 				value("script", tc), value("command", m.pj.Scripts[tc]), value("manager", pm.identity)}},

@@ -75,12 +75,14 @@ type Record struct {
 	IncompleteReason string             `json:"incompleteReason,omitempty"`
 	Status           protocol.JobStatus `json:"status,omitempty"`
 	// ExitCode is derived: 0 succeeded, 1 failed, 4 failed on red tests alone, 130 cancelled.
-	ExitCode int                   `json:"exitCode,omitempty"`
-	Errors   int                   `json:"errors,omitempty"`
-	Warnings int                   `json:"warnings,omitempty"`
-	Noop     string                `json:"noop,omitempty"`
-	Warning  string                `json:"warning,omitempty"`
-	Error    *protocol.ErrorObject `json:"error,omitempty"`
+	ExitCode int    `json:"exitCode,omitempty"`
+	Errors   int    `json:"errors,omitempty"`
+	Warnings int    `json:"warnings,omitempty"`
+	Noop     string `json:"noop,omitempty"`
+	// Checks are the checks the run ran, run or from the cache (protocol.JobOutcome.Checks).
+	Checks  []string              `json:"checks,omitempty"`
+	Warning string                `json:"warning,omitempty"`
+	Error   *protocol.ErrorObject `json:"error,omitempty"`
 
 	// Instants are Unix milliseconds. BegunAt is when recording began (submit), StartedAt when the
 	// job was admitted, FinishedAt when it settled.

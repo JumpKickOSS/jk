@@ -22,7 +22,10 @@ E src/web/server.x:3:8 undefined: handler
   3|	use handler
 ```
 
-- The headline is `OK …`, `FAIL …` or `CANCELLED …`, with the counts and the wall.
+- The headline is `OK …`, `FAIL …` or `CANCELLED …`, with the counts and the wall. An `OK`
+  headline names the checks that ran, from the cache too (`OK test shop · type-check, vet, 15
+  tests · 2.1s`): the packs' labels for their steps of stage `check`. `-O jsonl`'s outcome has
+  them as `checks`, and `jk-results.md` as `checks: …` under its headline.
 - `E path:line:col message`: an error, the path relative to the project.
 - `T <test>`: a failed test, with its expectation and `at path:line`.
 - `W …`: a notice the run went without something. A `W` that an input moved while it ran means

@@ -18,6 +18,7 @@ import (
 // its wording where it named no language (agents and the agent bench are tuned to it):
 //
 //	OK build tiny · 1.2s
+//	OK test shop · type-check, vet, 15 tests · 2.1s
 //	FAIL build tiny · 1 error · 0.8s
 //	E calc/calc.go:3:33 undefined: undefinedThing
 //	  3|	func Add(a, b int) int { return a + undefinedThing }
@@ -200,7 +201,13 @@ func (v *agentView) headline() string {
 	if name := v.name(); name != "" {
 		sb.WriteString(" " + name)
 	}
-	if c := v.counts(); c != "" {
+	c := v.counts()
+	if v.ok() && len(r.Checks) > 0 {
+		// The checks that ran (from the cache too): an agent that sees one does not ask for it.
+		c = strings.Join(append(slices.Clone(r.Checks), c), ", ")
+		c = strings.TrimSuffix(c, ", ")
+	}
+	if c != "" {
 		sb.WriteString(" · " + c)
 	}
 	if r.Noop != "" {

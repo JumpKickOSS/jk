@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -46,12 +47,14 @@ type run struct {
 	testCases  int
 	testsRan   bool // a test case ran (ranTest), here or in a replay from the cache
 	hits, ran  int
+	// checkKinds are the kinds of the check stage's steps that passed (checked).
+	checkKinds map[string]bool
 	lastProg   time.Time
 }
 
 type stepRef struct {
-	member, step, kind string
-	test               bool
+	member, step, kind, stage string
+	test                      bool
 }
 
 func newRun(p *Pipeline, job *daemon.Job, w *workspace.Workspace, emit func(protocol.JobEvent)) *run {
@@ -75,7 +78,7 @@ func (r *run) start(plan *pack.Plan) {
 	for _, id := range ids {
 		a := plan.Actions[id]
 		step := strings.TrimPrefix(id, a.Member+":")
-		r.steps[id] = stepRef{member: a.Member, step: step, kind: a.Kind, test: a.Tests != nil}
+		r.steps[id] = stepRef{member: a.Member, step: step, kind: a.Kind, stage: a.Stage, test: a.Tests != nil}
 		byMember[a.Member] = append(byMember[a.Member], protocol.PlanStep{Step: step, Kind: a.Kind, Label: a.Label, Stage: a.Stage})
 		w := int64(1)
 		if a.Cost != nil && a.Cost.Weight > 0 {
@@ -138,6 +141,7 @@ func (r *run) schedEvent(e sched.Event) {
 		r.memberStarted(ref.member)
 		r.mu.Lock()
 		r.hits++
+		r.checked(ref)
 		r.mu.Unlock()
 		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cached", Key: r.x.Key(e.Node.ID), Restored: r.x.Restored(e.Node.ID),
 			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds()})
@@ -145,6 +149,7 @@ func (r *run) schedEvent(e sched.Event) {
 	case sched.Finished:
 		r.mu.Lock()
 		r.ran++
+		r.checked(ref)
 		r.mu.Unlock()
 		r.emit(&protocol.StepFinished{StepRef: sr, Status: "succeeded", Key: r.x.Key(e.Node.ID),
 			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds(), PredictedMs: r.predicted(e.Node)})
@@ -356,7 +361,7 @@ func (r *run) locate(member string, l *protocol.Location) {
 func (r *run) outcome(ctx context.Context, res *sched.Result) protocol.JobOutcome {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := protocol.JobOutcome{Errors: r.errors}
+	out := protocol.JobOutcome{Errors: r.errors, Checks: r.checks()}
 	switch {
 	case res.Cancelled || ctx.Err() != nil:
 		out.Status = protocol.JobCancelled
@@ -378,6 +383,34 @@ func (r *run) outcome(ctx context.Context, res *sched.Result) protocol.JobOutcom
 			out.ExitCode = protocol.ExitTestsFailed
 		}
 	}
+	return out
+}
+
+// checkStage is the stage of the step kinds that check code without building it (a type-check,
+// vet, a formatter's check): a run names the ones that ran, so an agent that sees one ran after
+// its tests passed does not ask for it again.
+const checkStage = "check"
+
+// checked notes a step of the check stage that passed, run or from the cache. r.mu is held.
+func (r *run) checked(ref stepRef) {
+	if ref.stage != checkStage {
+		return
+	}
+	if r.checkKinds == nil {
+		r.checkKinds = map[string]bool{}
+	}
+	r.checkKinds[ref.kind] = true
+}
+
+// checks are the labels of the check kinds that passed, once each, sorted. r.mu is held.
+func (r *run) checks() []string {
+	var out []string
+	for kind := range r.checkKinds {
+		if l := r.p.kindLabel(kind); !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

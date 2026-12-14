@@ -201,6 +201,9 @@ func (v *view) headline(sb *strings.Builder, outcome string) int {
 	if r.Version != "" {
 		meta = append(meta, "jk "+r.Version)
 	}
+	if len(r.Checks) > 0 {
+		meta = append(meta, "checks: "+strings.Join(r.Checks, ", "))
+	}
 	if len(meta) > 0 {
 		sb.WriteString(strings.Join(meta, " · ") + "\n")
 	}

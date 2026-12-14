@@ -487,6 +487,13 @@
         "rerun": {
           "$ref": "#/$defs/Rerun",
           "description": "What a failed job says to run next; absent on a job that did not fail, or failed with no member or test to blame."
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The checks the job ran, run or replayed from the cache: the labels its packs declare for the step kinds of stage \"check\" (\"type-check\", \"vet\"), once each, sorted."
         }
       },
       "required": [
