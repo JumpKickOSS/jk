@@ -47,7 +47,10 @@ const symChain = "ts . . . `src/chain`/"
 
 // A use of a declaration inside its own body is a use: the fragment records it, the linked graph
 // keeps its edge and usages lists it, so a rename edits it. On each compiler.
-func TestTSHostFactsSelfUses(t *testing.T) { forEachCompiler(t, testTSHostFactsSelfUses) }
+func TestTSHostFactsSelfUses(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, testTSHostFactsSelfUses)
+}
 
 func testTSHostFactsSelfUses(t *testing.T, dir, _ string) {
 	write(t, dir, selfUseFixture)

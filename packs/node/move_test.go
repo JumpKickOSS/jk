@@ -162,6 +162,7 @@ func applyMove(t *testing.T, dir string, edits []protocol.SpanEdit, moves ...pro
 // same way. Each edit is addressed by the path the project spells, also where the compiler
 // compares names without case.
 func TestTSHostMoveEdits(t *testing.T) {
+	t.Parallel()
 	for _, fold := range []bool{false, true} {
 		t.Run(fmt.Sprint("fold case ", fold), func(t *testing.T) { moveEditsOf(t, fold) })
 	}
@@ -249,6 +250,7 @@ func moveEditsOf(t *testing.T, fold bool) {
 // (through the bundler's resolution, which the plain program does not hold) and names a module
 // itself: each specifier is rewritten as written.
 func TestTSHostMoveEditsComponents(t *testing.T) {
+	t.Parallel()
 	dir := linked(t, vueProject(t, vueFixture))
 	h := startTSHost(t, 1024)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -310,6 +312,7 @@ M._load = function () {
 // file is named in the reason as the project spells it, also where the compiler compares names
 // without case (the project's path has capitals: the test's name).
 func TestTSHostMoveProof(t *testing.T) {
+	t.Parallel()
 	dir := linked(t, tsProject(t, 1, false))
 	if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
 		t.Fatal(err)

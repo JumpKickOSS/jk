@@ -47,6 +47,7 @@ func at(t *testing.T, path, text string, line int, old, new string, nth int) pro
 // type-checks; a new error in an edited line refutes. Each file is named as the project spells it,
 // also where the compiler compares names without case.
 func TestTSHostProof(t *testing.T) {
+	t.Parallel()
 	for _, fold := range []bool{false, true} {
 		t.Run(fmt.Sprint("fold case ", fold), func(t *testing.T) { proveEdits(t, fold) })
 	}
@@ -153,6 +154,7 @@ func proveEdits(t *testing.T, fold bool) {
 // undone, and each line before or after them mapped to the same line on the other side, a line an
 // edit spans to that edit.
 func TestTSHostProofLines(t *testing.T) {
+	t.Parallel()
 	script := `const { applied, undone, lineMap } = require(process.argv[1]);
 const es = [
   { line: 2, col: 5, endLine: 2, endCol: 8, old: 'old', new: 'a\nb\nc' },

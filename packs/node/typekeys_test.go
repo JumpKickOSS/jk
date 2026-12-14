@@ -33,7 +33,10 @@ export type S = Sel<"other">;
 // keyof, an indexed access) is an exact reference to it: the compiler checks it against the
 // type's keys, so a rename edits it and its proof expects it. Omit's keys name nothing. On each
 // compiler.
-func TestTSHostFactsTypeKeys(t *testing.T) { forEachCompiler(t, testTSHostFactsTypeKeys) }
+func TestTSHostFactsTypeKeys(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, testTSHostFactsTypeKeys)
+}
 
 func testTSHostFactsTypeKeys(t *testing.T, dir, _ string) {
 	write(t, dir, typeKeysFixture)

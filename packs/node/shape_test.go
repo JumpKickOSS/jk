@@ -29,7 +29,10 @@ var unionFixture = map[string]string{
 
 // A file's fragment has one byte form whatever order the checker met its facts in: two hosts
 // that walk the project's files in two orders write the union reader's fragment alike.
-func TestTSHostFactsCanonical(t *testing.T) { forEachCompiler(t, testTSHostFactsCanonical) }
+func TestTSHostFactsCanonical(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, testTSHostFactsCanonical)
+}
 
 func testTSHostFactsCanonical(t *testing.T, dir, _ string) {
 	write(t, dir, unionFixture)
@@ -133,6 +136,7 @@ func replaceIn(t *testing.T, dir, file, old, new string) map[string]string {
 // that now find it, and a gone one the files that imported it. On TypeScript 6 the check after
 // each edit reports what a cold check reports, and a body edit's check checks one file.
 func TestTSHostShapeCutoff(t *testing.T) {
+	t.Parallel()
 	forEachCompiler(t, func(t *testing.T, dir, version string) {
 		testTSHostShapeCutoff(t, dir, version, strings.HasPrefix(version, "typescript 6."))
 	})
@@ -141,6 +145,7 @@ func TestTSHostShapeCutoff(t *testing.T) {
 // The same edits with no check between them on TypeScript 6: the pass makes the builder program
 // itself, and a file's errors are still those a cold pass reads, not those the last program kept.
 func TestTSHostShapeCutoffWithoutChecks(t *testing.T) {
+	t.Parallel()
 	testTSHostShapeCutoff(t, tsProject(t, 1, false), "typescript 6.", false)
 }
 
@@ -293,6 +298,7 @@ func diagnosticTexts(ds []protocol.Diagnostic) []string {
 // A body edit under an inferred return type still walks that file alone. (TypeScript 6: the
 // native compiler's shape is the text's.)
 func TestTSHostShapeCutoffDeclarationOptions(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, option, file, old, new, reader, want string
 	}{
@@ -362,6 +368,7 @@ func TestTSHostShapeCutoffDeclarationOptions(t *testing.T) {
 // contextual type: its properties write nothing, whatever order the checker met them in. A
 // literal typed by a declared type writes that type's properties.
 func TestTSHostFactsLiteralWritesNotItself(t *testing.T) {
+	t.Parallel()
 	forEachCompiler(t, func(t *testing.T, dir, version string) {
 		write(t, dir, map[string]string{"src/w.ts": `type DeepPartial<T> = T | (T extends Array<infer U> ? DeepPartial<U>[] : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T);
 export class Bar { id!: number; description!: string }
@@ -405,6 +412,7 @@ export async function run(): Promise<void> {
 // them at any depth, whose signature the cold check never computed. TypeScript 6: the native check is
 // its tsc.
 func TestTSHostCheckAfterAShapeChange(t *testing.T) {
+	t.Parallel()
 	dir := tsProject(t, 1, false)
 	write(t, dir, map[string]string{
 		"src/a.ts": "export function f(x: number): number {\n  return x;\n}\n",
@@ -459,6 +467,7 @@ func TestTSHostCheckAfterAShapeChange(t *testing.T) {
 // reached). TypeScript 6: the native compiler emits no declaration files, so there the pass reads
 // every importer at any depth (TestTSHostShapeCutoff).
 func TestTSHostShapeReach(t *testing.T) {
+	t.Parallel()
 	dir := tsProject(t, 1, false)
 	write(t, dir, map[string]string{
 		"src/a.ts":  "export interface A {\n  p: number;\n}\n\nexport function f(x: number): number {\n  return x;\n}\n",

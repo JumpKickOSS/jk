@@ -71,6 +71,7 @@ func describedPack(t *testing.T, os string) (*Pack, protocol.Descriptor) {
 // capped at the ceiling jkd sizes, one process per workspace, a death of its heap limit
 // recognised; without one, no pool.
 func TestTSHostPool(t *testing.T) {
+	t.Parallel()
 	if d := New(Options{}).Descriptor(); len(d.Workers) != 0 {
 		t.Fatalf("a pack with no cache directory declares %+v", d.Workers)
 	}
@@ -120,6 +121,7 @@ func TestTSCeiling(t *testing.T) {
 
 // The program is written once per release under its digest; a damaged copy is written again.
 func TestTSHostScriptIsWrittenOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	a, err := writeTSHost(dir)
 	if err != nil {
@@ -413,6 +415,7 @@ func (h *tsHost) lastChecked() (checked, files int, warm bool) {
 // naming the remedy), an unknown op, a trim that answers a report, a trim that says memory is
 // wanted (the host then asks to be ended), and a shutdown that ends the process.
 func TestTSHostContract(t *testing.T) {
+	t.Parallel()
 	h := startTSHost(t, 128)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -454,16 +457,18 @@ func TestTSHostContract(t *testing.T) {
 
 // ---- with a real TypeScript (the seed's ts6 fixture: JK_E2E_NODE_SEED, packs/node/test-seed.sh)
 
-// tsProject installs the seed's TypeScript 6 offline into a new project and writes a generated
-// program of n modules: a chain, each module calling the one before; heavy adds a type each
-// module's check must compute, so a check takes long enough to cancel.
+// tsProject is a project on the seed's TypeScript 6, installed offline, with a generated program
+// of n modules: a chain, each module calling the one before; heavy adds a type each module's check
+// must compute, so a check takes long enough to cancel.
 func tsProject(t *testing.T, n int, heavy bool) string {
 	t.Helper()
 	return seededProject(t, "ts6", n, heavy)
 }
 
 // seededProject is tsProject on the seed's fixture name (ts6: TypeScript 6; ts: TypeScript 7.0,
-// the native compiler, and Vitest).
+// the native compiler, and Vitest; vue: TypeScript 6, vue and vue-tsc): a directory of the test's
+// own holding the fixture's package.json and lock, a tsconfig.json, the generated modules, and the
+// fixture's node_modules as npm ci installs it (seedInstall).
 func seededProject(t *testing.T, name string, n int, heavy bool) string {
 	t.Helper()
 	seed := os.Getenv("JK_E2E_NODE_SEED")
@@ -477,6 +482,10 @@ func seededProject(t *testing.T, name string, n int, heavy bool) string {
 	npm, err := exec.LookPath("npm")
 	if err != nil {
 		nodeMissing(t, "no npm on PATH")
+	}
+	modules, err := seedInstall(npm, seed, name)
+	if err != nil {
+		t.Fatal(err)
 	}
 	dir := filepath.Join(t.TempDir(), "proj")
 	files := map[string]string{
@@ -493,17 +502,92 @@ func seededProject(t *testing.T, name string, n int, heavy bool) string {
 		files[name] = body
 	}
 	write(t, dir, files)
-	home := t.TempDir()
-	cache := filepath.Join(t.TempDir(), "npm-cache")
-	copyDir(t, filepath.Join(seed, "npm-cache"), cache)
-	cmd := exec.Command(npm, "ci", "--offline", "--no-audit", "--no-fund")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "npm_config_cache="+cache, "npm_config_update_notifier=false",
-		"npm_config_userconfig="+filepath.Join(home, ".npmrc"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("npm ci: %v\n%s", err, out)
+	if err := linkTree(modules, filepath.Join(dir, "node_modules")); err != nil {
+		t.Fatal(err)
 	}
 	return dir
+}
+
+// seedInstalls are the seed's fixtures as npm ci installs them, each installed once per test
+// binary into a directory under root (TestMain removes it) and reached from every project on that
+// fixture by hard links (linkTree). An npm ci per project (npm's start, a copy of the npm cache,
+// the tree written and, on Windows, scanned file by file by the antivirus) was most of the
+// package's time on a hosted Windows runner (JK-GNN6T). The trees are the same bytes npm ci gives
+// each project; the projects stay their own directories, and no test writes under node_modules.
+// The TestTSHost tests run in parallel: each has its own project, host process and temporary
+// directories, and talks to its host over the host's own pipes (TestTSHostFactsNativeAPIThatHangs
+// sets an environment variable, so it runs alone).
+var seedInstalls struct {
+	mu   sync.Mutex
+	root string
+	by   map[string]*seedTree
+}
+
+type seedTree struct {
+	once    sync.Once
+	modules string
+	err     error
+}
+
+// seedInstall is the node_modules of the seed's fixture name, installed offline from a copy of
+// the seed's npm cache with a private HOME, made on the first call for that fixture.
+func seedInstall(npm, seed, name string) (string, error) {
+	seedInstalls.mu.Lock()
+	if seedInstalls.root == "" {
+		root, err := os.MkdirTemp("", "jk-node-seed-")
+		if err != nil {
+			seedInstalls.mu.Unlock()
+			return "", err
+		}
+		seedInstalls.root, seedInstalls.by = root, map[string]*seedTree{}
+	}
+	tree := seedInstalls.by[name]
+	if tree == nil {
+		tree = &seedTree{}
+		seedInstalls.by[name] = tree
+	}
+	root := seedInstalls.root
+	seedInstalls.mu.Unlock()
+	tree.once.Do(func() {
+		base := filepath.Join(root, name)
+		dir, home, cache := filepath.Join(base, "proj"), filepath.Join(base, "home"), filepath.Join(base, "npm-cache")
+		for _, d := range []string{dir, home} {
+			if tree.err = os.MkdirAll(d, 0o755); tree.err != nil {
+				return
+			}
+		}
+		for _, f := range []string{"package.json", "package-lock.json"} {
+			b, err := os.ReadFile(filepath.Join(seed, "fixtures", name, f))
+			if err == nil {
+				err = os.WriteFile(filepath.Join(dir, f), b, 0o644)
+			}
+			if err != nil {
+				tree.err = err
+				return
+			}
+		}
+		if tree.err = copyTree(filepath.Join(seed, "npm-cache"), cache); tree.err != nil {
+			return
+		}
+		cmd := exec.Command(npm, "ci", "--offline", "--no-audit", "--no-fund")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "npm_config_cache="+cache, "npm_config_update_notifier=false",
+			"npm_config_userconfig="+filepath.Join(home, ".npmrc"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			tree.err = fmt.Errorf("npm ci of the seed's fixtures/%s: %v\n%s", name, err, out)
+			return
+		}
+		tree.modules = filepath.Join(dir, "node_modules")
+	})
+	return tree.modules, tree.err
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if seedInstalls.root != "" {
+		_ = os.RemoveAll(seedInstalls.root)
+	}
+	os.Exit(code)
 }
 
 // tsModules is a generated program of n modules (src/m<i>.ts); see tsProject.
@@ -520,23 +604,42 @@ func tsModules(n int, heavy bool) map[string]string {
 	return files
 }
 
-func copyDir(t *testing.T, from, to string) {
-	t.Helper()
-	err := filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
+// copyTree copies the tree at from to to, each file's bytes and permission bits.
+func copyTree(from, to string) error { return mirror(from, to, false) }
+
+// linkTree makes the tree at from again at to: directories of its own, each file a hard link to
+// from's (a copy where the file system makes none), each symbolic link the same link.
+func linkTree(from, to string) error { return mirror(from, to, true) }
+
+func mirror(from, to string, link bool) error {
+	return filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(from, p)
+		rel, err := filepath.Rel(from, p)
+		if err != nil {
+			return err
+		}
 		dst := filepath.Join(to, rel)
-		if info.IsDir() {
+		switch {
+		case info.IsDir():
 			return os.MkdirAll(dst, 0o755)
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, dst)
+		}
+		if link && os.Link(p, dst) == nil {
+			return nil
 		}
 		in, err := os.Open(p)
 		if err != nil {
 			return err
 		}
 		defer in.Close()
-		out, err := os.Create(dst)
+		out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 		if err != nil {
 			return err
 		}
@@ -546,15 +649,13 @@ func copyDir(t *testing.T, from, to string) {
 		}
 		return out.Close()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
 // The project's own TypeScript checks the project, cold, then warm: a check with nothing changed
 // checks nothing again, a body edit checks the edited file and what it can affect, not the whole
 // program; a type error comes back located, as tsc's exit status; the fix passes, still warm.
 func TestTSHostChecksWarm(t *testing.T) {
+	t.Parallel()
 	dir := tsProject(t, 60, false)
 	h := startTSHost(t, 512)
 	ctx := context.Background()
@@ -610,6 +711,7 @@ func TestTSHostChecksWarm(t *testing.T) {
 // took), and not while requests keep coming; on either compiler (the native one's syntax trees and
 // fragments are this process's heap too).
 func TestTSHostCollectsWhenIdle(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, fixture string }{{"ts6", "ts6"}, {"ts7", "ts"}} {
 		t.Run(c.name, func(t *testing.T) { testTSHostCollectsWhenIdle(t, seededProject(t, c.fixture, 20, false)) })
 	}
@@ -666,6 +768,7 @@ func readFile(t *testing.T, p string) string {
 // A check cancelled mid-way ($/cancel) answers cancelled at once, the host stays up, and the next
 // check finishes what the cancelled one left, warm.
 func TestTSHostCancelsMidCheck(t *testing.T) {
+	t.Parallel()
 	dir := tsProject(t, 200, true)
 	h := startTSHost(t, 1024)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -717,6 +820,7 @@ func (h *tsHost) progressed() bool {
 // A TypeScript without a JavaScript API (7.0, the native compiler) is run as tsc for each check:
 // the same verdict and located errors, no warmth (7.1's API is where that goes).
 func TestTSHostChecksWithTheNativeCompiler(t *testing.T) {
+	t.Parallel()
 	dir := seededProject(t, "ts", 20, false)
 	plat := map[string]string{"windows": "win32"}[runtime.GOOS]
 	if plat == "" {

@@ -132,7 +132,10 @@ func digests(raw []json.RawMessage) []string {
 
 // A fragment jkd holds is answered by its digest; one that changed, and one jkd does not hold,
 // with its bytes. Both compilers: the digest is of the text the shared extractor writes.
-func TestTSHostFactsByDigest(t *testing.T) { forEachCompiler(t, testTSHostFactsByDigest) }
+func TestTSHostFactsByDigest(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, testTSHostFactsByDigest)
+}
 
 func testTSHostFactsByDigest(t *testing.T, dir, _ string) {
 	write(t, dir, factsFixture)
@@ -210,7 +213,10 @@ func declOf(f *graph.Fragment, sym string) *graph.Decl {
 // gives them, references resolved through aliases to the declaration, calls, overrides between a
 // class's method and its interface's, the shadowing local apart, a string key and the local names
 // of renamed or default imports as leads only, and an unchecked JavaScript file graded so.
-func TestTSHostFacts(t *testing.T) { forEachCompiler(t, testTSHostFacts) }
+func TestTSHostFacts(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, testTSHostFacts)
+}
 
 // tsCompilers are the seed's fixtures by compiler: TypeScript 6's JavaScript API, and 7's native
 // compiler through its own API.
@@ -350,6 +356,7 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 // file's facts partial); a file the compiler checks through // @ts-check is exact like
 // TypeScript; a pass after an edit answers the edited content.
 func TestTSHostFactsDiagnosticsAndEdits(t *testing.T) {
+	t.Parallel()
 	forEachCompiler(t, testTSHostFactsDiagnosticsAndEdits)
 }
 
@@ -386,6 +393,7 @@ func testTSHostFactsDiagnosticsAndEdits(t *testing.T, dir, _ string) {
 // Asked cold (no check before) and after a check, the pass reports none, as the check does; the
 // native compiler's too.
 func TestTSHostFactsErrorsAreTheChecks(t *testing.T) {
+	t.Parallel()
 	forEachCompiler(t, testTSHostFactsErrorsAreTheChecks)
 }
 
@@ -435,6 +443,7 @@ func testTSHostFactsErrorsAreTheChecks(t *testing.T, dir, _ string) {
 // answer passes the framing's 64 MiB line bound, JK-1X0FS), arrives whole: every file's fragment,
 // each with the facts it had alone; on either compiler, whose answers go out the same way.
 func TestTSHostFactsInPieces(t *testing.T) {
+	t.Parallel()
 	const n = 1100
 	for _, c := range tsCompilers {
 		t.Run(c.name, func(t *testing.T) { testTSHostFactsInPieces(t, seededProject(t, c.fixture, n, false), n) })
@@ -473,6 +482,7 @@ func testTSHostFactsInPieces(t *testing.T, dir string, n int) {
 // one, which the next pass keeps again. The facts are the same either way. (TypeScript 6 only:
 // the native compiler checks as its own tsc, a process apart from the API session facts read.)
 func TestTSHostFactsKeepTheChecksProgram(t *testing.T) {
+	t.Parallel()
 	dir := tsProject(t, 1, false)
 	write(t, dir, factsFixture)
 	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js"}
@@ -516,6 +526,7 @@ func TestTSHostFactsKeepTheChecksProgram(t *testing.T) {
 // reads no change, so the compiler keeps the last snapshot's program and checker (its own, apart
 // from the check's tsc); an edit makes a new one, which the next pass keeps again.
 func TestTSHostFactsNativeKeepsTheLastProgram(t *testing.T) {
+	t.Parallel()
 	dir := seededProject(t, "ts", 1, false)
 	write(t, dir, factsFixture)
 	files := []string{"src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js"}
@@ -623,6 +634,7 @@ func TestTSHostFactsNativeAPIThatHangs(t *testing.T) {
 // TypeScript that exports no compiler API (neither 7.0's typescript/unstable/sync nor 7.1's
 // typescript/sync) says so in a warning.
 func TestTSHostFactsWithoutAnAPI(t *testing.T) {
+	t.Parallel()
 	h := startTSHost(t, 256)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -649,6 +661,7 @@ func TestTSHostFactsWithoutAnAPI(t *testing.T) {
 // A pass asked while the host checks waits its turn; a cancelled one is answered as cancelled
 // and the host goes on.
 func TestTSHostFactsCancel(t *testing.T) {
+	t.Parallel()
 	dir := tsProject(t, 1, false)
 	write(t, dir, factsFixture)
 	h := startTSHost(t, 512)
@@ -672,6 +685,7 @@ func TestTSHostFactsCancel(t *testing.T) {
 // (internal/graph/extract/ids). The exact tier declares more (a parameter property, a
 // constructor), never another id for the same name.
 func TestTSHostFactsShareTheSyntacticIDs(t *testing.T) {
+	t.Parallel()
 	forEachCompiler(t, testTSHostFactsShareTheSyntacticIDs)
 }
 
@@ -747,7 +761,10 @@ func (h *tsHost) reusedLast(n int) (reused, answered int) {
 // or through other files, exposes something new: all of them when nothing changed; after a new
 // export, all but the edited file and the files importing it (whose facts are read again, and
 // right); none after a new script, which may declare a global any file's names bind to.
-func TestTSHostFactsReuse(t *testing.T) { forEachCompiler(t, testTSHostFactsReuse) }
+func TestTSHostFactsReuse(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, testTSHostFactsReuse)
+}
 
 func testTSHostFactsReuse(t *testing.T, dir, _ string) {
 	write(t, dir, factsFixture)
@@ -829,6 +846,7 @@ func testTSHostFactsReuse(t *testing.T, dir, _ string) {
 // a stack trace as a diagnostic, which read as a pass that landed (JK-1X0FS). The host lives on.
 // The function named differs by platform (TestTSHostThrowSite holds the recorded stacks).
 func TestTSHostFactsCompilerThatThrows(t *testing.T) {
+	t.Parallel()
 	const n = 13000
 	dir := seededProject(t, "ts6", n, false)
 	h := startTSHost(t, 1024)
@@ -856,6 +874,7 @@ func TestTSHostFactsCompilerThatThrows(t *testing.T) {
 // stacks: a stack overflow surfaces in TypeScript's parser on Linux and in String.replace under
 // its path functions on Windows (gate integ6), with native and Node frames passed over.
 func TestTSHostThrowSite(t *testing.T) {
+	t.Parallel()
 	node := needNodeOnPath(t)
 	script, err := writeTSHost(t.TempDir())
 	if err != nil {
@@ -940,6 +959,7 @@ let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () =>
 // read, not checked). Each one's uses of the project's symbols are bound; only a file no program
 // can read (a component without its tooling) keeps the syntactic tier's facts.
 func TestTSHostFactsOutsideTheProject(t *testing.T) {
+	t.Parallel()
 	const greet = "ts . . . `src/lib`/greet()."
 	opts := `"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","types":[]`
 	for _, tc := range []struct {

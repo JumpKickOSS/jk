@@ -77,6 +77,7 @@ func vueProject(t *testing.T, files map[string]string) string {
 // adds nothing, the ids are the syntactic tier's, and importing the component is no error. CRLF
 // line ends keep every span on its line.
 func TestTSHostVueFacts(t *testing.T) {
+	t.Parallel()
 	for _, eol := range []string{"\n", "\r\n"} {
 		t.Run(map[string]string{"\n": "LF", "\r\n": "CRLF"}[eol], func(t *testing.T) {
 			files := maps.Clone(vueFixture)
@@ -173,6 +174,7 @@ func TestTSHostVueFacts(t *testing.T) {
 // Without the project's Vue tooling, an import of a component that is there is no error of the
 // pass, the component keeps the syntactic tier's facts, and the answer says why.
 func TestTSHostVueWithoutTooling(t *testing.T) {
+	t.Parallel()
 	for _, c := range tsCompilers {
 		t.Run(c.name, func(t *testing.T) {
 			dir := seededProject(t, c.fixture, 1, false)
