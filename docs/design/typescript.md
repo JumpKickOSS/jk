@@ -462,10 +462,15 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   import, a re-export under another name); `call`, `read`, `write` (an object literal's property
   on a contextual type), `type`, `inherits`, `implements`, `overrides` (a member against the
   same-named member of each heritage type), `import` and `exports` (the name a re-export gives is
-  `inferred`); a string key (`o["k"]`) is an `inferred` reference to the property, never `bound`,
-  and so is a string literal type naming one (`C["k"]`, a key of `Pick<C, "k">` or of any type
-  parameter constrained to `keyof` another argument): the language service's rename leaves those,
-  and the compiler rejects the old name, so a rename lists them as candidates.
+  `inferred`); a string key (`o["k"]`) is an `inferred` reference to the property, never `bound`.
+  A string literal type naming one is `bound`: an indexed access's key (`C["k"]`, the checker's own
+  symbol for it, as the language service's rename has it) and a type argument whose parameter is
+  constrained to `keyof` another argument or a type (`Pick<C, "k">`, `Own<C, "k">` for
+  `Own<T, K extends keyof T>`; alone or in a union), the property of the type the checker gives
+  that argument. The compiler checks each against the type's keys, so a rename edits it and its
+  proof expects it; the language service's rename leaves the `Pick` key and its check then fails.
+  Neither compiler's API gives the unresolved constraint, so its shape (`keyof T`) is read from
+  the generic's declaration; a key of a parameter constrained to any key (`Omit`'s) names nothing.
   Ids are the syntactic tier's (`ts . . . \`src/shapes\`/total().`), so a file's exact fragment
   replaces its syntactic one declaration for declaration and the syntactic tier's anchors
   (environment, routes) stay, held by the exact declaration. A declaration in a dependency is named

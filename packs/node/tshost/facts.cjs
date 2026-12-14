@@ -773,8 +773,11 @@ class FileFacts {
 
   // typeKey records a string literal type that names a property of a type: the key of an indexed
   // access (C["k"]), or a type argument whose type parameter is constrained to the keys of another
-  // argument (Pick<C, "k">), alone or in a union. A lead, as a string key is: the compiler rejects
-  // the old name after a rename, which the language service's own rename leaves.
+  // argument (Pick<C, "k">, any generic of the project's own declared so), alone or in a union. The
+  // compiler checks each against the type's keys (the old name is an error after a rename), so it
+  // is an exact reference: the checker names the property of an indexed access itself; for a type
+  // argument, the checker resolves the generic and the type its keys are of, and the property is
+  // that type's. A key of a parameter constrained to any key (Omit's) names nothing.
   typeKey(n) {
     const ts = this.ts;
     const SK = ts.SyntaxKind;
@@ -786,33 +789,53 @@ class FileFacts {
       up = up.parent;
     }
     if (!up) return;
-    let object;
-    if (up.kind === SK.IndexedAccessType && up.indexType === t) {
-      object = up.objectType;
-    } else if (up.kind === SK.TypeReference && up.typeArguments) {
-      const i = up.typeArguments.indexOf(t);
-      if (i < 0) return;
-      let target;
-      try {
-        target = this.resolve(checker.getSymbolAtLocation(up.typeName));
-      } catch {
-        return;
-      }
-      const decl = target && target.declarations && target.declarations.find((d) => d.typeParameters && d.typeParameters.length > i);
-      const c = decl && decl.typeParameters[i].constraint;
-      if (!c || c.kind !== SK.TypeOperator || c.operator !== SK.KeyOfKeyword || !c.type || c.type.kind !== SK.TypeReference || !ts.isIdentifier(c.type.typeName)) return;
-      const j = decl.typeParameters.findIndex((p) => p.name && p.name.text === c.type.typeName.text);
-      object = j >= 0 ? up.typeArguments[j] : undefined;
-    }
-    if (!object) return;
     let prop;
-    try {
-      const ty = checker.getTypeAtLocation(object);
-      prop = ty && checker.getPropertyOfType(ty, n.text);
-    } catch {
-      return;
+    if (up.kind === SK.IndexedAccessType && up.indexType === t) {
+      try {
+        prop = t === n.parent ? checker.getSymbolAtLocation(n) : undefined;
+      } catch {
+        prop = undefined;
+      }
+      if (!prop) prop = this.propertyOf(up.objectType, n.text);
+    } else if (up.kind === SK.TypeReference && up.typeArguments) {
+      const object = this.keysOf(up, up.typeArguments.indexOf(t));
+      if (object) prop = this.propertyOf(object, n.text);
     }
-    for (const id of this.idsOf(prop)) this.ref(id, 'reference', n, 'inferred', n.getStart(this.sf) + 1, n.getEnd() - 1);
+    for (const id of this.idsOf(prop)) this.ref(id, 'reference', n, undefined, n.getStart(this.sf) + 1, n.getEnd() - 1);
+  }
+
+  // keysOf is the type whose keys constrain reference up's i-th argument: the argument given for T
+  // where the parameter is K extends keyof T, or the type the constraint names itself (K extends
+  // keyof Col), in the generic the checker resolves up's name to; undefined when that argument's
+  // parameter is not so constrained.
+  keysOf(up, i) {
+    const SK = this.ts.SyntaxKind;
+    if (i < 0) return undefined;
+    let target;
+    try {
+      target = this.resolve(this.checker.getSymbolAtLocation(up.typeName));
+    } catch {
+      return undefined;
+    }
+    const decl = target && target.declarations && target.declarations.find((d) => d.typeParameters && d.typeParameters.length > i);
+    const c = decl && decl.typeParameters[i].constraint;
+    if (!c || c.kind !== SK.TypeOperator || c.operator !== SK.KeyOfKeyword || !c.type || c.type.kind !== SK.TypeReference || c.type.typeArguments) return undefined;
+    const name = c.type.typeName;
+    if (!name || name.kind !== SK.Identifier) return undefined;
+    const j = decl.typeParameters.findIndex((p) => p.name && p.name.text === name.text);
+    if (j < 0) return c.type; // keyof a type the generic names itself (K extends keyof Col)
+    return j !== i ? up.typeArguments[j] : undefined;
+  }
+
+  // propertyOf is the property named name of the type node object denotes, as the checker has it.
+  propertyOf(object, name) {
+    if (!object) return undefined;
+    try {
+      const ty = this.checker.getTypeAtLocation(object);
+      return ty ? this.checker.getPropertyOfType(ty, name) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   // moduleRef records an import's or a re-export's module: the module's id.
