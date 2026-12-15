@@ -189,11 +189,19 @@ def clean_path() -> str:
     return os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p and "/.jk/" not in p + "/")
 
 
+# The temporary directory of the run in progress (run_one), deleted after it; outside a run, one
+# under the base. Never the host's /tmp: on WSL it is a RAM tmpfs that Node's compile cache and
+# killed `go test`s fill until Go's linker fails (series wp4).
+RUN_TMP: Path | None = None
+
+
 def private_env(arm: str = "") -> dict:
     """The variables every process the bench starts gets: jk on a private home (each jk arm its
-    own), the shell's caches private, the owner's jk off PATH."""
+    own), the shell's caches and temporary files private, the owner's jk off PATH."""
     env = dict(os.environ)
-    env.update({
+    tmp = RUN_TMP or BASE / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    env.update({"TMPDIR": str(tmp),
         "JK_HOME": str(BASE / (f"jkhome-{arm}" if arm in JK_ARMS else "jkhome")), "JK_FORGE_CLI": "0", "JK_SELF_UPDATE": "never", "JK_NONINTERACTIVE": "1",
         "npm_config_cache": str(BASE / "npm-cache-run"), "npm_config_offline": "true", "npm_config_update_notifier": "false",
         "GOPATH": str(BASE / "gopath"), "GOMODCACHE": str(BASE / "gopath" / "mod"), "GOCACHE": str(BASE / "gocache"),
@@ -1141,9 +1149,19 @@ def grade(task: dict, sb: Path, run_dir: Path) -> dict:
 # ------------------------------------------------------------------------------------------- runs
 
 def run_one(task: dict, arm: str, n: int, series: str, model: str = MODEL, effort: str = EFFORT) -> dict:
+    global RUN_TMP
     run_dir = BASE / "runs" / series / arm / f"{task['name']}.{n}"
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
+    RUN_TMP = run_dir / "tmp"
+    try:
+        return run_in(task, arm, n, series, model, effort, run_dir)
+    finally:
+        RUN_TMP = None
+        shutil.rmtree(run_dir / "tmp", ignore_errors=True)
+
+
+def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, run_dir: Path) -> dict:
     sb = run_dir / "sandbox"
     row = {"series": series, "task": task["name"], "arm": arm, "run": n, "project": task["project"],
            "model_asked": model, "effort": effort,
