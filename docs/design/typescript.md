@@ -562,7 +562,13 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   files, without reading them, then runs the usual rule above from that program to the pass's:
   the files the change reaches are read again, a created or deleted file re-resolves each kept
   file's imports (a held one's imports as the first program resolved them, against the pass's),
-  and other options read everything again.
+  and other options read everything again. On typeorm (two rounds, alternated with the code
+  before): a signature change on a cold host or a cold daemon 9.5–11.5 s to 3.8–3.9 s, its pass
+  6.1–7.0 s to 0.48 s; a rename's pass 2.6–2.9 s to 1.7–1.9 s (its call stays 9.4–10.7 s: the
+  proof's program before the change and its check of the 2,294 files the class reaches); a move's
+  call 3.6–3.8 s either way (it does not wait for the pass, which takes 4.4 s and reads the moved
+  file's 1,950 importers again). After each, cold, every file's fragment digest equals a recompute's
+  with nothing held (`TestTSHostFactsSeed` holds the same on the seed).
 
   Why it is sound. A file's facts are a function of the program's inputs, and the basis names every
   one: two programs of one basis are the same program, so a fragment read under a basis is the
