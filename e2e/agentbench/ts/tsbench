@@ -49,7 +49,8 @@ each apart) and out, the first request (the first model call's context: system p
 CLAUDE.md and AGENTS.md, the task; the report puts it beside plain's on the same task), wall, the
 jk calls by MCP tool or CLI verb (`jk_by`, CLI calls read from the shell lines), the native Grep,
 Glob, Read, Edit, Write and Bash calls, the searches for a name jk had already answered about
-(`researched`), and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
+(`researched`: a Grep or shell search whose pattern holds, as a whole word, the last part of an
+address jk answered about, 4 characters or more), and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
 tool; Bash; the file tools), from the stream's arrival times (a call's time runs from the
 assistant's tool_use to its tool_result). Also: the builds and test runs the agent made (jk's build
 tool, `jk build|test`, and the projects' own checks in the shell), the scoped ones (a test
@@ -598,7 +599,8 @@ def jk_labels(name: str, inp: dict) -> list[str]:
 
 def asked_names(name: str, inp: dict) -> set[str]:
     """The names a jk question or refactoring is about, as a later search would spell them: the
-    last part of an address (Shop.total -> total, env:TOKEN -> TOKEN), at least 3 characters."""
+    last part of an address (Shop.total -> total, env:TOKEN -> TOKEN), at least 4 characters (a
+    shorter one matches too much that is not it)."""
     raw = []
     if name.startswith("mcp__jk__"):
         raw = [str(inp.get(k)) for k in ("address", "name", "to") if inp.get(k)]
@@ -611,7 +613,7 @@ def asked_names(name: str, inp: dict) -> set[str]:
         if a.startswith("file:"):
             continue
         tail = re.split(r"[.#:/]", a.strip("*() "))[-1]
-        if len(tail) >= 3 and not tail.startswith("-"):
+        if len(tail) >= 4 and not tail.startswith("-"):
             out.add(tail)
     return out
 
@@ -706,7 +708,7 @@ def measure(events: list[tuple[float, dict]]) -> dict:
                     native[name] += 1
                 pattern = search_text(name, inp)
                 if pattern is not None:
-                    hit = sorted(n for n in asked if n in pattern)
+                    hit = sorted(n for n in asked if re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", pattern))
                     if hit:
                         researched.append({"names": hit, "call": name, "input": pattern[:200]})
                 if is_check(name, inp):
@@ -1407,7 +1409,7 @@ def structure_table(rows: list[dict], groups: dict, order) -> list[str]:
             plain_first.setdefault(r["task"], []).append(r["first_request"])
     plain_first = {t: statistics.median(v) for t, v in plain_first.items()}
     lines = ["", "| task | arm | pass | turns | in: fresh / cache read / cache write | out | wall s | USD | first request "
-             "| above plain | jk s | jk calls | Grep / Glob / Read / Bash | re-searches after jk |",
+             "| above plain | jk s | jk calls | Grep / Glob / Read / Bash | searches for a whole name jk answered (4+ chars) |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for (task, arm), g in sorted(groups.items(), key=order):
         first = [r.get("first_request") for r in g]

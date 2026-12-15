@@ -12993,13 +12993,16 @@ Defined once, in `e2e/agentbench/ts/tsbench` (`ARM_SPECS`, `wire`); each jk arm 
 |---|---|---|---|---|---|---|
 | plain | none | – | – | – | none | none |
 | jk-full (the control; t2-wp3's `jk-new`) | `jk mcp` | 5 cards, 2,598 B | 106 B (points at the section) | `jk agent-hook --rename` on `Bash\|Grep` | jk's section, 1,063 B (prescriptive) | permissions + hook |
-| jk-full-quiet | `jk mcp --tools build,usages,rename,skill,call` | the same 5 cards, 2,598 B | none | none | `arms/agents-mcp.md`, 739 B (descriptive) | permissions |
-| jk-mcp-min | `jk mcp --tools build,code` | 2 cards, 1,576 B | none | none | `arms/agents-mcp.md`, 739 B | permissions |
-| jk-cli | none | – | – | none | `arms/agents-cli.md`, 853 B (descriptive) | none |
+| jk-full-quiet | `jk mcp --tools build,usages,rename,skill,call` | the same 5 cards, 2,598 B | none | none | `arms/agents-mcp.md`, 818 B (descriptive) | permissions |
+| jk-mcp-min | `jk mcp --tools build,code` | 2 cards, 1,576 B | none | none | `arms/agents-mcp.md`, 818 B | permissions |
+| jk-cli | none | – | – | none | `arms/agents-cli.md`, 894 B (descriptive) | none |
 
-Bytes measured by `tsbench prep` on goledger (`go0-rename`): tools/list as the server answers it
-(the `result` object, compact JSON), AGENTS.md's jk part as written (jk-full's whole file 1,063 B;
-the quiet arms' files 752 B and 866 B with the `# AGENTS.md` heading). `internal/mcp/tools`'s
+Bytes measured by `tsbench prep` (no model) on goledger (`go0-rename`), typeorm (`ts1-rename`) and
+Woodpecker (`wp-cron-enabled`): the same on each (table below). tools/list is as the server
+answers it (the `result` object, compact JSON); AGENTS.md's jk part as written. jk's section is the
+core text alone on Go, TypeScript and Go+TypeScript projects (1,063 B); on a Java project the Java
+pack adds its part (`packs/java/agents/section.md`, 552 B, not measured here: the pack is not built
+in this worktree), and the quiet arms replace both. `internal/mcp/tools`'s
 `sizes.txt` has the same lists from the test catalog: default 2,534 B pinned, build and code 1,512 B
 pinned. Every arm keeps Claude Code's own tools (Read, Edit, Write, Glob, Grep, Bash), the same
 prompt and `--permission-mode bypassPermissions`, so the permissions list changes nothing.
@@ -13009,26 +13012,32 @@ prompt and `--permission-mode bypassPermissions`, so the permissions list change
   the same descriptive text.
 - **jk-mcp-min against jk-cli**: the channel (a tool call against a shell line), the same facts in
   the text, naming tools in one and verbs in the other.
-- **jk-cli against plain**: what jk gives an agent with the least structure: a 853-byte text and a
+- **jk-cli against plain**: what jk gives an agent with the least structure: an 894-byte text and a
   binary on PATH.
 
 The two descriptive texts (`e2e/agentbench/ts/arms/`) are 10 lines each, say what `jk` gives (the
-one-call build and affected-tests verdict with what ran and what passed before on identical inputs;
-usages with its "Complete:" line; find; read; rename with "Nothing is left:"; signature proven by
-compiling; `jk skill` or the cards for the rest) and hold no "must", "never", "first" or "do not".
+one-call build and affected-tests verdict, and what "passed before on identical inputs" means: not
+rerun, its inputs match a passing run, so the pass holds for the files as they are; usages with what
+"Complete:" guarantees; find; read; rename with what "Nothing is left:" guarantees; signature proven
+by compiling; `jk skill` or the cards for the rest) and hold no "must", "never", "first", "do not",
+"instead", "always" or "only".
 jk-mcp-min keeps the MCP text rather than none, so that it differs from jk-full-quiet in the schema
 alone and from jk-cli in the channel alone; an arm with no text at all would be a sixth.
 
-**What makes jk-cli fair** (commit `2a057249`): in agent mode (Claude Code's shell sets
-`CLAUDECODE` and its stdout is a pipe) `jk test`/`jk build` print only the verdict MCP `build`
-answers for that run (the same function, `journal.AgentVerdict`, with the stale-anchor lines), and
-`jk code usages|find|read|rename|signature` print the tool's text as it is, "Complete:" and
-"Searched:" lines and refusals included; the next calls an answer names are the shell's
-(`jk test -S …`, `jk results -A`). `TestAgentCLIAnswersAsMCP` holds it byte for byte on the tiny
-fixture. Before it, `jk test -a` rendered the job for a person ("jk: ! Test > Failed …") and
-`jk code` dropped the completeness lines. Left: some refactoring answers name an MCP argument
-(`also="c1,c2"`, `build()` in signature's "Not run" line), and the rare stale-anchor overflow line
-names `usages(address=…)`.
+**What makes jk-cli fair**: in agent mode (Claude Code's shell sets `CLAUDECODE` and its stdout is
+a pipe) `jk test`/`jk build` print only the verdict MCP `build` answers for that run (the same
+function, `journal.AgentVerdict`, with the stale-anchor lines), asked of jkd as `agents/verdict`
+so a shell's build opens no MCP session and leaves the graph inactive; `jk code
+usages|find|read|rename|signature` print the tool's text as it is, "Complete:" and "Searched:"
+lines and refusals included. Every follow-up call an answer names (the rerun, the problems past
+the cap, the stale-anchor overflow, `also`, a signature refusal's "Try:", "Not run: … `build()`",
+find's per-kind calls, the suite refusals) is said once in `internal/callform`, in the asking
+channel's form: `jk test -S …`, `jk code usages …`, `--also c1,c2`, `jk code signature …` in a
+shell. `TestAgentCLIAnswersAsMCP` holds the two channels byte for byte after mapping exactly those
+calls, and the shell's text free of any registered tool's `name(`;
+`TestAgentCLIVerdictLeavesTheGraphAlone` holds the graph inactive after two shell builds. Before
+it, `jk test -a` rendered the job for a person ("jk: ! Test > Failed …") and `jk code` dropped the
+completeness lines. `jk skill` prints a table with the shell's column first (both forms).
 
 ### What a run records (new in the harness)
 
@@ -13037,19 +13046,37 @@ USD; pass/fail; `first_request`, the first model call's context (system prompt, 
 AGENTS.md, the task) from the transcript's first assistant message; jk's tool seconds; `jk_by`, the
 jk calls by MCP tool or CLI verb (`build`, `usages`, `code:rename` for the code tool, `test`,
 `code usages` read from Bash lines wherever `jk` stands in them); `native`, the Grep, Glob, Read,
-Edit, Write and non-jk Bash calls; `researched`, every Grep or shell search whose pattern holds a
-name jk had already answered about (the last part of an address, 3 characters or more). The report
+Edit, Write and non-jk Bash calls; `researched`, every Grep or shell search whose pattern holds, as
+a whole word, a name jk had already answered about (the last part of an address, 4 characters or
+more: a shorter one matches too much). The report
 adds a table with the split, the first request and its excess over plain's median on the same task
 (the fixed cost of every request), the jk calls, the native calls and the re-searches. `--model`
 and `--effort` set the agent's; a series is one model at one effort (`run` refuses to mix).
 
 ### Dry run on this machine (no model)
 
-`tsbench prep --task go0-rename` (a base made by hand: goledger and this branch's jk) prepared each
-arm and held it to its definition: files present or absent, hook, the server's tools and
-instructions, `jk` on PATH, and `jk test` in the agent's shell printing the verdict (`OK test
-sandbox · 3 tests pass · go:test ran now; 3 tests passed before on identical inputs · 45ms` in
-every jk arm). 5 of 5 OK; jk-full-quiet's tools/list equals jk-full's.
+`tsbench prep` prepared each arm on a task and held it to its definition: files present or absent,
+hook, the server's tools and instructions, `jk` on PATH, and `jk test` in the agent's shell
+printing the verdict and nothing on stderr. Bases were private copies (`/var/tmp`, the projects
+read from the prepared bases, every cache and home copied or fresh), with this branch's jk at
+`bfa3931f`. 5 of 5 OK on each of go0-rename, ts1-rename and wp-cron-enabled; jk-full-quiet's
+tools/list equals jk-full's.
+
+| task | arm | AGENTS.md bytes (whole file) | jk text | hook | MCP tools | tools/list B | instructions B | `jk test` in the agent's shell |
+|---|---|---|---|---|---|---|---|---|
+| ts1-rename | plain | 0 | – | no | – | – | – | – |
+| ts1-rename | jk-full | 1,063 | section | yes | build,usages,rename,skill,call | 2,598 | 106 | OK test sandbox · type-check passes · node:check ran now; 1 step passed before on identical inputs · 478ms |
+| ts1-rename | jk-full-quiet | 831 | agents-mcp.md | no | build,usages,rename,skill,call | 2,598 | 0 | (same) |
+| ts1-rename | jk-mcp-min | 831 | agents-mcp.md | no | build,code | 1,576 | 0 | (same) |
+| ts1-rename | jk-cli | 907 | agents-cli.md | no | – | – | – | OK test sandbox · type-check passes · all passed before on identical inputs · 290ms |
+| wp-cron-enabled | plain | 0 | – | no | – | – | – | – |
+| wp-cron-enabled | jk-full | 1,063 | section | yes | build,usages,rename,skill,call | 2,598 | 106 | OK test sandbox · type-check and 2305 tests pass · 59 ran now; 2246 passed before on identical inputs · 2.2s |
+| wp-cron-enabled | jk-full-quiet | 831 | agents-mcp.md | no | build,usages,rename,skill,call | 2,598 | 0 | (same, 2.5s) |
+| wp-cron-enabled | jk-mcp-min | 831 | agents-mcp.md | no | build,code | 1,576 | 0 | (same, 2.2s) |
+| wp-cron-enabled | jk-cli | 907 | agents-cli.md | no | – | – | – | (same, 2.9s) |
+
+The quiet arms' files are the text plus the 13-byte `# AGENTS.md` heading the harness puts on a
+project with none.
 
 ### What the matrix costs
 
@@ -13070,8 +13097,8 @@ from `CLAUDECODE`. tsbench's `claude_cmd`, `run_agent` and `measure` read Claude
 
 **Not verified:** any agent run (none was started); the first-request numbers (they need a model
 call; the bytes above are their parts); tools/list bytes as Claude Code counts them (it may
-reshape the schemas); the arms on the TypeScript and Woodpecker projects (prep ran on goledger);
-Windows and macOS.
+reshape the schemas); a Java project's arms (the Java pack is not built in this worktree); Windows
+and macOS.
 
 ```
 e2e/agentbench/ts/tsbench setup --jk jk-new=<rev>
