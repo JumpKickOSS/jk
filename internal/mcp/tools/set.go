@@ -120,6 +120,7 @@ func New(b Backends) *Set {
 		s.pullUpTool(),
 		s.extractInterfaceTool(),
 		s.signatureTool(),
+		s.codeTool(),
 	}
 	for _, t := range s.tools {
 		s.catalog = append(s.catalog, t.Spec().Name)

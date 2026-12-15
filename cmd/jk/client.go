@@ -257,13 +257,19 @@ func (c *client) decideWith(inv *args.Invocation, machine bool, files clientcfg.
 
 // console is the human streams for decision d.
 func (c *client) console(d output.Decision) *tui.Console {
+	return c.consoleOn(d, c.stdout, c.stderr)
+}
+
+// consoleOn is console writing to out and err in place of the process's streams (a job's lines
+// held while its agent verdict is fetched).
+func (c *client) consoleOn(d output.Decision, out, errw io.Writer) *tui.Console {
 	// Under -O jsonl the console's lines are records on stdout (Console.Machine).
-	con := tui.NewConsole(c.stdout, c.stderr, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
+	con := tui.NewConsole(out, errw, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
 	if d.Agent {
 		con.Bare()
 	}
 	if d.Machine {
-		con.Machine(output.NewPrinter(c.stdout))
+		con.Machine(output.NewPrinter(out))
 	}
 	if c.inv != nil && c.boolSetting(c.inv, "quiet") {
 		con.Quiet()

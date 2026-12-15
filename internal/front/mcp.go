@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pipeline"
@@ -415,12 +416,16 @@ func (m *mcpBackends) records(r tools.Run) (*journal.Record, *journal.TestReport
 	return rec, tr, nil
 }
 
-func (m *mcpBackends) Verdict(_ context.Context, r tools.Run) (string, error) {
+func (m *mcpBackends) Verdict(ctx context.Context, r tools.Run) (string, error) {
 	rec, tr, err := m.records(r)
 	if err != nil {
 		return "", err
 	}
-	text := journal.AgentVerdict(rec, tr)
+	calls := journal.MCPCalls
+	if mcp.CLICalls(ctx) {
+		calls = journal.CLICalls
+	}
+	text := journal.AgentVerdict(rec, tr, calls)
 	if m.f.push != nil {
 		text += m.f.push.forRun(rec, nil) // the build's environment is not journaled
 	}

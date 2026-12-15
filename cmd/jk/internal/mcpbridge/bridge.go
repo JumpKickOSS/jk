@@ -43,6 +43,14 @@ type Config struct {
 	// environment), and so does one whose encoding is over maxEnvHeader, said once on Err.
 	Env map[string]string
 
+	// Tools are the tools the client lists (`jk mcp --tools`), sent as the Jk-Tools header: the
+	// daemon lists those and sends no instructions. Nil: its default list.
+	Tools []string
+
+	// CLICalls marks the answers as read in a shell (jk's own verbs ask the tools), sent as the
+	// Jk-Calls header: the calls they name are jk's command line.
+	CLICalls bool
+
 	// Discover finds the daemon's endpoint, starting the daemon if need be. It is called before
 	// the first request and again after a request could not connect.
 	Discover func(ctx context.Context) (Endpoint, error)
@@ -57,6 +65,8 @@ const (
 	sessionHeader  = "Mcp-Session-Id"
 	protocolHeader = "MCP-Protocol-Version"
 	envHeader      = "Jk-Env"
+	toolsHeader    = "Jk-Tools"
+	callsHeader    = "Jk-Calls"
 
 	// maxEnvHeader bounds the encoded environment, under the daemon's 64 KiB for all headers.
 	maxEnvHeader = 48 << 10
@@ -141,6 +151,8 @@ func Run(ctx context.Context, c Config) error {
 type bridge struct {
 	project  string
 	env      string // the Jk-Env value, "" for none
+	tools    string // the Jk-Tools value, "" for none
+	cli      bool   // Jk-Calls: cli
 	discover func(context.Context) (Endpoint, error)
 	client   *http.Client
 	out      *lineWriter
@@ -188,6 +200,8 @@ func newBridge(c Config, cancel context.CancelCauseFunc) (*bridge, error) {
 	return &bridge{
 		project:     c.Project,
 		env:         env,
+		tools:       strings.Join(c.Tools, ","),
+		cli:         c.CLICalls,
 		discover:    c.Discover,
 		client:      client,
 		out:         &lineWriter{w: c.Out, cancel: cancel},
@@ -478,6 +492,12 @@ func (b *bridge) post(ctx context.Context, msg, session string) (answer, error) 
 	}
 	if b.env != "" {
 		h.Set(envHeader, b.env)
+	}
+	if b.tools != "" {
+		h.Set(toolsHeader, b.tools)
+	}
+	if b.cli {
+		h.Set(callsHeader, "cli")
 	}
 	if session != "" {
 		h.Set(sessionHeader, session)

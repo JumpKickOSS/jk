@@ -27,6 +27,8 @@ type request struct {
 	protocol string
 	accept   string
 	env      string
+	tools    string
+	calls    string
 	body     string
 }
 
@@ -55,6 +57,8 @@ func newDaemon(t *testing.T, handle func(w http.ResponseWriter, r *http.Request,
 			protocol: r.Header.Get(protocolHeader),
 			accept:   r.Header.Get("Accept"),
 			env:      r.Header.Get(envHeader),
+			tools:    r.Header.Get(toolsHeader),
+			calls:    r.Header.Get(callsHeader),
 			body:     string(b),
 		})
 		d.mu.Unlock()
@@ -902,6 +906,38 @@ func TestEnvHeader(t *testing.T) {
 			}
 			if e := strings.Join(errOut.lines(), "\n"); !strings.Contains(e, tc.errText) || (tc.errText == "") != (e == "") {
 				t.Errorf("Err %q, want %q", e, tc.errText)
+			}
+		})
+	}
+}
+
+// The tools a client lists (jk mcp --tools) and the call form (jk's own verbs) ride on every
+// request; none is sent when not asked.
+func TestToolsAndCallsHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		cfg          Config
+		tools, calls string
+	}{
+		{name: "neither"},
+		{name: "tools", cfg: Config{Tools: []string{"build", "code"}}, tools: "build,code"},
+		{name: "cli calls", cfg: Config{CLICalls: true}, calls: "cli"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDaemon(t, func(w http.ResponseWriter, _ *http.Request, body string) {
+				writeJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":`+decodeID(body)+`,"result":{}}`)
+			})
+			cfg := tc.cfg
+			cfg.Discover = d.discover
+			serve(t, cfg, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+			reqs := d.requests()
+			if len(reqs) != 2 {
+				t.Fatalf("%d requests", len(reqs))
+			}
+			for _, r := range reqs {
+				if r.tools != tc.tools || r.calls != tc.calls {
+					t.Errorf("Jk-Tools %q, Jk-Calls %q; want %q, %q", r.tools, r.calls, tc.tools, tc.calls)
+				}
 			}
 		})
 	}

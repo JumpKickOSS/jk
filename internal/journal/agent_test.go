@@ -3,6 +3,7 @@ package journal
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -211,7 +212,7 @@ func TestAgentVerdict(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := AgentVerdict(tc.rec(), tc.tr)
+			got := AgentVerdict(tc.rec(), tc.tr, MCPCalls)
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("verdict lacks %q:\n%s", w, got)
@@ -222,9 +223,19 @@ func TestAgentVerdict(t *testing.T) {
 					t.Errorf("verdict has %q:\n%s", n, got)
 				}
 			}
+			// The shell's form says the same facts; only the call past the cap is jk's.
+			want := diagnosticsCall.ReplaceAllString(got, "jk results -A")
+			if r := Rerun(tc.rec(), tc.tr); r != nil && r.Command != "" {
+				want = strings.Replace(want, rerunCall(r), r.Command, 1)
+			}
+			if cli := AgentVerdict(tc.rec(), tc.tr, CLICalls); cli != want {
+				t.Errorf("CLI form:\n%s\nwant:\n%s", cli, want)
+			}
 		})
 	}
 }
+
+var diagnosticsCall = regexp.MustCompile(`jk results -A \| skill\(tool="diagnostics", args=\{[^}]*\}\)`)
 
 // TestAgentVerdictReadsVerified: a passing verdict leads with what holds for the tree as it is
 // and says how in words no agent reads as skipped or stale, in one line no longer than the line
@@ -269,7 +280,7 @@ func TestAgentVerdictReadsVerified(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := strings.TrimSuffix(AgentVerdict(tc.rec, nil), "\n")
+			got := strings.TrimSuffix(AgentVerdict(tc.rec, nil, MCPCalls), "\n")
 			if got != tc.want {
 				t.Errorf("verdict\n got %q\nwant %q", got, tc.want)
 			}
@@ -280,7 +291,7 @@ func TestAgentVerdictReadsVerified(t *testing.T) {
 			}
 		})
 	}
-	if got := strings.TrimSuffix(AgentVerdict(tests[0].rec, nil), "\n"); len(got) > len(old) {
+	if got := strings.TrimSuffix(AgentVerdict(tests[0].rec, nil, MCPCalls), "\n"); len(got) > len(old) {
 		t.Errorf("the bench's verdict is %d bytes, longer than the %d of the line it replaces: %q", len(got), len(old), got)
 	}
 }

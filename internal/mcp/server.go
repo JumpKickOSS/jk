@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -174,6 +175,30 @@ type exchange struct {
 	revision Revision
 	// env is the environment the exchange's calls run in (its session's, env.go), nil for none.
 	env map[string]string
+	// cli says the answers name jk's command line as the next call (CallsHeader).
+	cli bool
+	// listed are the tools the client lists (ToolsHeader), nil for the catalog's default.
+	listed []string
+}
+
+// parseTools reads a ToolsHeader value: registered tool names, comma-separated, each once; ""
+// is none.
+func (s *Server) parseTools(v string) ([]string, error) {
+	var out []string
+	for _, n := range strings.Split(v, ",") {
+		n = strings.TrimSpace(n)
+		if n == "" {
+			continue
+		}
+		if _, ok := s.tools[n]; !ok {
+			return nil, fmt.Errorf("no tool %s; tools: %s", n, strings.Join(s.order, ", "))
+		}
+		if slices.Contains(out, n) {
+			return nil, fmt.Errorf("%s is named twice", n)
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 // handleBody answers one body (a message or, where the revision allows, a
@@ -366,18 +391,27 @@ func (s *Server) initialize(ex *exchange, params map[string]any) (any, error) {
 		"prompts", Obj("listChanged", false),
 		"logging", Object{},
 	)
-	return Obj("protocolVersion", string(rev), "capabilities", caps,
-		"serverInfo", Obj("name", s.opt.Name, "version", s.opt.Version),
-		"instructions", s.opt.Catalog.Instructions(sess.Project())), nil
+	reply := Obj("protocolVersion", string(rev), "capabilities", caps,
+		"serverInfo", Obj("name", s.opt.Name, "version", s.opt.Version))
+	if len(ex.listed) == 0 {
+		// A client that chose its tools gets none: the instructions name the default list's.
+		reply = append(reply, Obj("instructions", s.opt.Catalog.Instructions(sess.Project()))...)
+	}
+	return reply, nil
 }
 
-// listTools answers the default list, or every tool when the server is set to
-// or the call asks extended: true.
+// listTools answers the tools the client chose (ToolsHeader), else the default
+// list, or every tool when the server is set to or the call asks extended: true.
 func (s *Server) listTools(ex *exchange, params map[string]any) any {
 	extended, _ := ParseBool(params["extended"])
 	names := s.def
 	if s.opt.AllTools || extended || len(names) == 0 {
 		names = s.order
+	}
+	if len(ex.listed) > 0 && !extended {
+		names = ex.listed
+	} else {
+		names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return s.tools[n].Spec().OnRequest })
 	}
 	pinned := ex.session != nil && ex.session.Pinned()
 	rows := make([]Object, 0, len(names))
@@ -390,7 +424,13 @@ func (s *Server) listTools(ex *exchange, params map[string]any) any {
 // Listing is the tools/list reply for a session that is pinned or not, as
 // bytes: what a test holds to the byte ceilings.
 func (s *Server) Listing(extended, pinned bool) []byte {
-	ex := &exchange{}
+	return s.ListingOf(nil, extended, pinned)
+}
+
+// ListingOf is Listing for a client that lists only the tools named (ToolsHeader); nil names
+// none, the catalog's default.
+func (s *Server) ListingOf(names []string, extended, pinned bool) []byte {
+	ex := &exchange{listed: names}
 	if pinned {
 		ex.session = &Session{project: "/pinned"}
 	}
@@ -398,7 +438,7 @@ func (s *Server) Listing(extended, pinned bool) []byte {
 }
 
 func (s *Server) newCall(ex *exchange, name string, args map[string]any, token any) *Call {
-	return &Call{Name: name, Args: args, Token: token, session: ex.session, out: ex.out, server: s, env: ex.env, sent: -1}
+	return &Call{Name: name, Args: args, Token: token, session: ex.session, out: ex.out, server: s, env: ex.env, cli: ex.cli, sent: -1}
 }
 
 // callTool dispatches one tools/call. An unbound session whose call carries
@@ -486,6 +526,9 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 				return ErrorText(withNewline(err.Error())), nil
 			}
 		}
+	}
+	if c.cli {
+		ctx = withCLICalls(ctx)
 	}
 	res, err := tool.Call(WithEnv(ctx, c.env), c)
 	if err != nil {

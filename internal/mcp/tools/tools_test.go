@@ -219,7 +219,7 @@ func TestDefaultAndExtendedLists(t *testing.T) {
 	}
 	want := []string{"skill", "call", "status", "cancel", "bind", "project", "history", "flaky", "slowest", "diagnostics", "details", "build", "run",
 		"publish", "why", "outdated", "update", "graph", "deps", "workspace", "config", "toolchain", "usages", "rename", "query", "read", "find", "delete",
-		"move", "pull_up", "extract_interface", "signature"}
+		"move", "pull_up", "extract_interface", "signature", "code"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools %v", names)
 	}
@@ -257,8 +257,8 @@ func TestCardsGolden(t *testing.T) {
 	golden(t, "instructions.txt", New(Backends{}).Instructions("")+"\n\n"+New(Backends{}).Instructions(project(true))+"\n\n"+
 		New(everyBackend()).Instructions("")+"\n")
 	var sizes strings.Builder
-	fmt.Fprintf(&sizes, "default tools/list %d bytes (pinned %d), every tool %d bytes\n", len(s.Listing(false, false)),
-		len(s.Listing(false, true)), len(s.Listing(true, false)))
+	fmt.Fprintf(&sizes, "default tools/list %d bytes (pinned %d), every tool %d bytes; build and code %d bytes (pinned %d)\n", len(s.Listing(false, false)),
+		len(s.Listing(false, true)), len(s.Listing(true, false)), len(s.ListingOf([]string{"build", "code"}, false, false)), len(s.ListingOf([]string{"build", "code"}, false, true)))
 	for _, tl := range set.Tools() {
 		sp := tl.Spec()
 		mark := " "
@@ -276,6 +276,8 @@ func TestCardsGolden(t *testing.T) {
 	fmt.Fprintf(&sizes, "as jkd wires it (no app backend; rename and delete): %d tools (%s)\n", len(servedNames), strings.Join(servedNames, ", "))
 	fmt.Fprintf(&sizes, "as jkd wires it: default tools/list %d bytes (pinned %d), every tool %d bytes, instructions %d bytes (pinned %d)\n",
 		len(ss.Listing(false, false)), len(ss.Listing(false, true)), len(ss.Listing(true, false)), len(served.Instructions("")), len(served.Instructions(project(true))))
+	fmt.Fprintf(&sizes, "as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list %d bytes (pinned %d), no instructions\n",
+		len(ss.ListingOf([]string{"build", "code"}, false, false)), len(ss.ListingOf([]string{"build", "code"}, false, true)))
 	golden(t, "sizes.txt", sizes.String())
 }
 

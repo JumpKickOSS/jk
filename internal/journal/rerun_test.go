@@ -220,7 +220,7 @@ func TestRerunWords(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			v := AgentVerdict(tc.rec, tc.tr)
+			v := AgentVerdict(tc.rec, tc.tr, MCPCalls)
 			md := Render(tc.rec, tc.tr, RenderOptions{})
 			if tc.verdict == "" {
 				if strings.Contains(v, "NEXT") || strings.Contains(md, "Next:") {
@@ -230,6 +230,14 @@ func TestRerunWords(t *testing.T) {
 			}
 			if !strings.Contains(v, tc.verdict) {
 				t.Errorf("verdict lacks %q:\n%s", tc.verdict, v)
+			}
+			// Read in a shell, the call is the results file's: jk's command line.
+			cli, want := AgentVerdict(tc.rec, tc.tr, CLICalls), v
+			if r := Rerun(tc.rec, tc.tr); r != nil && r.Command != "" {
+				want = strings.Replace(v, rerunCall(r), r.Command, 1)
+			}
+			if cli != want || strings.Contains(cli, "build(") {
+				t.Errorf("CLI form:\n%s\nwant:\n%s", cli, want)
 			}
 			if tc.file != "" && !strings.Contains(md, tc.file) {
 				t.Errorf("results file lacks %q:\n%s", tc.file, md)

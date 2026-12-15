@@ -78,6 +78,29 @@ them. The neutral topics are code, dependencies, tests, workspaces, lockfile and
 harness adds layout, jdk, guards and packaging, and appends to dependencies. MCP `skill(topic=…)`
 serves the same pages, with lines naming tools the daemon does not serve removed.
 
+## Agents on the command line
+
+An agent can use jk from its shell alone. Agent mode (`-a`, `JK_AGENT=1`, or found: stdout not a
+terminal and a coding-agent CLI's mark such as `CLAUDECODE`) makes the command line answer as the
+MCP tools do:
+
+- A job verb (`jk build`, `jk test`, any but `jk run` and `jk dev`) prints only the verdict the
+  MCP `build` tool answers for that run, made by the same function (the problems, what ran and what
+  passed before on identical inputs, the stale-anchor lines). Where jkd serves no MCP or has no
+  record of the run, the usual lines are printed instead.
+- `jk code usages`, `find`, `read`, `rename`, `signature` and the other refactorings print the
+  tool's answer as it is, its completeness and searched lines and a refusal's text included; the
+  exit status says whether it failed.
+- A call the answer names next is the shell's: `jk test -S …` and `jk results -A` where an MCP
+  client reads `build(kind=test, tests=[…])` and `skill(tool="diagnostics", …)` (the `Jk-Calls:
+  cli` header jk sends; `TestAgentCLIAnswersAsMCP`). Some refactoring answers still name an MCP
+  argument (`also="c1,c2"`, which is `--also c1,c2`).
+
+`jk mcp --tools build,code` lists only the tools named, in that order, and sends no instructions:
+`code` is one card over usages, find, read, rename and signature (`{verb, address, …}`), listed
+only to a client that names it. The default list is unchanged; the agent bench's `jk-mcp-min` arm
+uses this (`e2e/BENCH.md`).
+
 ## What is missing
 
 - Hooks on Claude Code, Codex and Copilot CLI only; the others get MCP registration and rules.

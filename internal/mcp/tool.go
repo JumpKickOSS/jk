@@ -38,6 +38,9 @@ type Spec struct {
 	// Hints say what an argument the tool does not take means, for one agents are known to
 	// send: its refusal says the hint in place of the nearest name. Not on the card.
 	Hints map[string]string
+	// OnRequest lists the tool only to a client that names it (ToolsHeader, `jk mcp --tools`):
+	// it faces tools the catalog lists already, so no default or extended list carries it.
+	OnRequest bool
 }
 
 // Card is the tools/list row; a pinned session's card has no dir.

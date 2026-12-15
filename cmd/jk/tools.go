@@ -53,7 +53,11 @@ func (c *client) toolCommands() []*args.Command {
 			Options: []args.Opt{args.Flag("Print the shell's script to stdout instead of writing it", "-p", "--print")},
 			Run:     c.cmdCompletion,
 		},
-		{Name: "mcp", Help: "MCP server on stdio for this project (an agent launches it)", Run: c.cmdMcp},
+		{
+			Name: "mcp", Help: "MCP server on stdio for this project (an agent launches it)",
+			Options: []args.Opt{args.Value("<NAMES>", "List only these tools, in this order (comma-separated), and send no instructions", "--tools").SplitOn(",")},
+			Run:     c.cmdMcp,
+		},
 	}
 }
 
@@ -642,7 +646,7 @@ func (c *client) cmdMcp(ctx context.Context, inv *args.Invocation) int {
 		in = os.Stdin
 	}
 	err = mcpbridge.Run(ctx, mcpbridge.Config{
-		In: in, Out: c.stdout, Err: c.stderr, Project: project, Env: envMap(c.environ()),
+		In: in, Out: c.stdout, Err: c.stderr, Project: project, Env: envMap(c.environ()), Tools: inv.Values("tools"),
 		Discover: func(ctx context.Context) (mcpbridge.Endpoint, error) { return c.mcpEndpoint(ctx) },
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {

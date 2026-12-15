@@ -1,0 +1,144 @@
+package tools
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/mcp"
+	"jumpkick.build/jk/internal/mcp/mcptest"
+)
+
+// The code tool answers each verb with the faced tool's text, byte for byte, and refuses what
+// its card does not take.
+func TestCodeToolFacesTheGraphTools(t *testing.T) {
+	r := newRig(t)
+	c, _ := r.client(t, "http", nil)
+	tests := []struct {
+		name string
+		verb string
+		args map[string]any
+	}{
+		{"usages", "usages", map[string]any{"address": "Shop.total", "dir": r.dir}},
+		{"an anchor's usages", "usages", map[string]any{"address": "env:TOKEN", "dir": r.dir}},
+		{"find", "find", map[string]any{"name": "Shop*", "dir": r.dir}},
+		{"read", "read", map[string]any{"address": "Shop", "dir": r.dir}},
+		{"rename with no engine behind it", "rename", map[string]any{"address": "Shop.total", "to": "sum", "dir": r.dir}},
+		{"signature with no engine behind it", "signature", map[string]any{"address": "Shop.total", "params": []any{"b", "a"}, "dir": r.dir}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			want := c.Tool(tc.verb, tc.args)
+			args := map[string]any{"verb": tc.verb}
+			for k, v := range tc.args {
+				args[k] = v
+			}
+			got := c.Tool("code", args)
+			if got.Text != want.Text || got.IsError != want.IsError || want.Text == "" {
+				t.Errorf("code(verb=%s):\n%q (error %v)\nwant %s's:\n%q (error %v)", tc.verb, got.Text, got.IsError, tc.verb, want.Text, want.IsError)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"verb": "delete", "address": "Shop"}, "verb is one of usages, find, read, rename, signature"},
+		{map[string]any{"address": "Shop"}, "verb is one of"},
+		{map[string]any{"verb": "usages", "address": "Shop", "transitive": true}, "code does not take transitive"},
+	} {
+		if res := c.Tool("code", tc.args); !res.IsError || !strings.Contains(res.Text, tc.want) {
+			t.Errorf("code(%v): %+v, want %q", tc.args, res, tc.want)
+		}
+	}
+}
+
+// The code card lists the verbs this daemon serves: no refactoring backend, no rename or
+// signature, and none of their arguments.
+func TestCodeCardFollowsTheBackends(t *testing.T) {
+	for _, tc := range []struct {
+		refac Refactor
+		verbs []string
+	}{
+		{NoRefactor{}, []string{"usages", "find", "read"}},
+		{everyRefactor{}, []string{"usages", "find", "read", "rename", "signature"}},
+	} {
+		card := mcp.MustMarshal(New(Backends{Refactor: tc.refac}).Tool("code").Spec().Card(true))
+		var c struct {
+			InputSchema struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"inputSchema"`
+		}
+		if err := json.Unmarshal(card, &c); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.InputSchema.Properties["verb"].Enum; !slices.Equal(got, tc.verbs) {
+			t.Errorf("verbs %v, want %v", got, tc.verbs)
+		}
+		_, to := c.InputSchema.Properties["to"]
+		_, params := c.InputSchema.Properties["params"]
+		if want := len(tc.verbs) == 5; to != want || params != want {
+			t.Errorf("verbs %v: to %v, params %v", tc.verbs, to, params)
+		}
+	}
+}
+
+// codeListing is the tools/list a client naming build and code gets (`jk mcp --tools
+// build,code`, the agent bench's jk-mcp-min arm), paid on every turn.
+var codeListing = mcptest.Ceiling{Limit: 2_000, Headroom: 40}
+
+// A client that names its tools gets those, in its order, and no instructions; the code tool is
+// on no other list.
+func TestToolsHeader(t *testing.T) {
+	r := newRig(t)
+	s := r.server(t)
+	for _, pinned := range []bool{false, true} {
+		codeListing.Check(t, "tools/list of build and code", len(s.ListingOf([]string{"build", "code"}, false, pinned)))
+		for _, extended := range []bool{false, true} {
+			if strings.Contains(string(s.Listing(extended, pinned)), `"name":"code"`) {
+				t.Errorf("the code tool is on the catalog's list (extended %v, pinned %v)", extended, pinned)
+			}
+		}
+	}
+	c, h := mcptest.NewHTTP(t, s)
+	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+	status, hdr, body := h.Post(init, map[string]string{mcp.ToolsHeader: "code, build", "Accept": "application/json"})
+	if status != 200 || strings.Contains(body, `"instructions"`) {
+		t.Fatalf("initialize with %s: %d %s", mcp.ToolsHeader, status, body)
+	}
+	session := hdr.Get(mcp.SessionHeader)
+	list := `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+	_, _, body = h.Post(list, map[string]string{mcp.ToolsHeader: "code, build", mcp.SessionHeader: session, "Accept": "application/json"})
+	var reply struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &reply); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	var names []string
+	for _, tl := range reply.Result.Tools {
+		names = append(names, tl.Name)
+	}
+	if !slices.Equal(names, []string{"code", "build"}) {
+		t.Errorf("tools/list named %v", names)
+	}
+	// Without the header: the default list and the instructions.
+	if m := c.Initialize(nil); !strings.Contains(string(m.Raw), `"instructions"`) {
+		t.Errorf("initialize without %s: %s", mcp.ToolsHeader, m.Raw)
+	}
+	for _, bad := range []string{"build,nope", "build,build"} {
+		if status, _, body := h.Post(init, map[string]string{mcp.ToolsHeader: bad}); status != 400 || !strings.Contains(body, mcp.ToolsHeader) {
+			t.Errorf("%s: %s: %d %s", mcp.ToolsHeader, bad, status, body)
+		}
+	}
+	if status, _, body := h.Post(init, map[string]string{mcp.CallsHeader: "shell"}); status != 400 || !strings.Contains(body, mcp.CallsHeader) {
+		t.Errorf("%s: shell: %d %s", mcp.CallsHeader, status, body)
+	}
+}

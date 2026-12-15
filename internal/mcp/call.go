@@ -26,6 +26,7 @@ type Call struct {
 	server  *Server
 	flight  *inflight
 	env     map[string]string
+	cli     bool // CallsHeader: the answer names jk's command line
 
 	progressMu sync.Mutex
 	sent       float64 // the last progress value sent; -1 for none
@@ -43,7 +44,7 @@ func (c *Call) Env() map[string]string { return c.env }
 // WithArgs is this call with other arguments: same session, token, environment and way back.
 func (c *Call) WithArgs(args map[string]any) *Call {
 	return &Call{Name: c.Name, Args: args, Token: c.Token, session: c.session, out: c.out, server: c.server,
-		flight: c.flight, env: c.env, sent: -1}
+		flight: c.flight, env: c.env, cli: c.cli, sent: -1}
 }
 
 // Delegate runs the tool named name with args as if the client had called it
@@ -63,7 +64,7 @@ func (c *Call) Delegate(ctx context.Context, name string, args map[string]any) (
 		args = map[string]any{}
 	}
 	d := &Call{Name: name, Args: args, Token: c.Token, session: c.session, out: c.out, server: c.server,
-		flight: c.flight, env: c.env, sent: -1}
+		flight: c.flight, env: c.env, cli: c.cli, sent: -1}
 	return c.server.dispatch(ctx, tool, d)
 }
 

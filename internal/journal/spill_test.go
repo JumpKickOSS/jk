@@ -186,7 +186,7 @@ func TestSpilledRunSettlesAsAHeldOne(t *testing.T) {
 	if got := Render(rec, tr, opts); got != string(md) {
 		t.Errorf("results rendered from tests.jsonl differ:\n%s", got)
 	}
-	if AgentProblems(rec, tr, "", 0) != AgentProblems(rec, wantTR, "", 0) || AgentVerdict(rec, tr) != AgentVerdict(rec, wantTR) {
+	if AgentProblems(rec, tr, "", 0) != AgentProblems(rec, wantTR, "", 0) || AgentVerdict(rec, tr, MCPCalls) != AgentVerdict(rec, wantTR, MCPCalls) {
 		t.Error("the agent report from tests.jsonl differs from the held run's")
 	}
 	// The spill is gone; the transcript holds the failures, not the passes.

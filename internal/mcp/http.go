@@ -24,6 +24,12 @@ const (
 	// EnvHeader is the client's environment (`jk mcp` sends the agent's): the
 	// session's, fixed at initialize (env.go).
 	EnvHeader = "Jk-Env"
+	// CallsHeader is the form of the calls the answers name: "cli" for a client that reads them in
+	// a shell (jk's own verbs), whose next step is jk's command line, not a tool call. Absent: MCP.
+	CallsHeader = "Jk-Calls"
+	// ToolsHeader is the tools a client lists, comma-separated (`jk mcp --tools`): tools/list
+	// answers those, in that order, and initialize sends no instructions (the cards say it all).
+	ToolsHeader = "Jk-Tools"
 )
 
 // writeLimit bounds one write to a response stream, so a client that stops
@@ -126,6 +132,20 @@ func (s *Server) servePost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, EnvHeader+" is refused on a request with an Origin header or with more than one "+EnvHeader, http.StatusBadRequest)
 		return
 	}
+	cli := false
+	switch v := strings.TrimSpace(r.Header.Get(CallsHeader)); v {
+	case "", "mcp":
+	case "cli":
+		cli = true
+	default:
+		http.Error(w, "invalid "+CallsHeader+": "+v+" (cli or mcp)", http.StatusBadRequest)
+		return
+	}
+	listed, err := s.parseTools(r.Header.Get(ToolsHeader))
+	if err != nil {
+		http.Error(w, "invalid "+ToolsHeader+": "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	claimed := strings.TrimSpace(r.Header.Get(SessionHeader))
 	sess := s.sessions.find(claimed)
 	rev := named
@@ -145,7 +165,7 @@ func (s *Server) servePost(w http.ResponseWriter, r *http.Request) {
 		}
 		env = e
 	}
-	ex := &exchange{session: sess, pin: pin, revision: rev, env: env}
+	ex := &exchange{session: sess, pin: pin, revision: rev, env: env, cli: cli, listed: listed}
 	if claimed != "" && sess == nil {
 		// Every request in the body is answered with why, and nothing runs.
 		reply := s.refuse(body, rev, Errorf(CodeUnknownSession, "unknown Mcp-Session-Id %s: send initialize to start a new session", claimed))

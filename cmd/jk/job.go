@@ -313,7 +313,17 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	// Undone last: everything the job writes, its envelope's close included, goes through it.
 	defer c.survivePipeClose()()
 	d := c.decide(inv, true)
-	con := c.console(d)
+	// An agent's run answers with the verdict the MCP build tool answers (agentVerdict): the
+	// renderer's lines are held, and printed only when there is no verdict to print instead.
+	var held *heldLines
+	var con *tui.Console
+	if d.Agent && !d.Machine && verb != "run" && verb != protocol.VerbDev {
+		held = &heldLines{}
+		con = c.consoleOn(d, held.stream(c.stdout), held.stream(c.stderr))
+	} else {
+		con = c.console(d)
+	}
+	defer held.release() // after the console's close: the lines, unless a verdict replaced them
 	defer con.Close()
 	opts := tui.Options{
 		Title: title, Verb: verb, Decision: d, Console: con,
@@ -484,6 +494,17 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	finishStart := time.Now()
 	code := c.finishJob(r, &outcome, nil, &interrupted)
 	phases.Mark("jk.finish", finishStart)
+	if held != nil {
+		if !interrupted.Load() && outcome.Job != 0 {
+			if text, ok := c.agentVerdict(ctx, dir, outcome.Job); ok {
+				held.drop()
+				out := c.console(d)
+				out.Script() // the verdict's bytes, as the MCP build tool answers them
+				out.Out(strings.Split(strings.TrimSuffix(text, "\n"), "\n")...)
+				out.Close()
+			}
+		}
+	}
 	if verb == "run" && code == tui.ExitOK {
 		c.program = outcome.Run
 		if c.program == nil {
@@ -527,6 +548,70 @@ func (c *client) jobControl(conn Daemon, job int64, method string) {
 	defer cancel()
 	var res protocol.ControlResult
 	_ = conn.Call(ctx, method, protocol.ControlParams{Job: job}, &res)
+}
+
+// agentVerdict is the verdict the MCP build tool answers for job (journal.AgentVerdict and the
+// stale-anchor lines after it), asked of jkd's MCP endpoint as build(jid=…) for the job just run:
+// one function makes it for both channels. ok is false when jkd serves no MCP or has no record
+// of the run (the rendered lines are then the answer).
+func (c *client) agentVerdict(ctx context.Context, dir string, job int64) (string, bool) {
+	project := c.toolProject(ctx, dir)
+	ans, err := c.callTool(ctx, project, "build", map[string]any{"jid": job, "dir": project})
+	if err != nil || ans.IsError || strings.TrimSpace(ans.Text) == "" || strings.Contains(ans.Text, "\nno run record") {
+		return "", false
+	}
+	return ans.Text, true
+}
+
+// heldLines keeps what a console writes, each write with its stream, until release writes them
+// out in order or drop forgets them.
+type heldLines struct {
+	mu       sync.Mutex
+	chunks   []heldChunk
+	released bool
+}
+
+type heldChunk struct {
+	w io.Writer
+	b []byte
+}
+
+type heldStream struct {
+	h *heldLines
+	w io.Writer
+}
+
+func (s heldStream) Write(p []byte) (int, error) {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	if s.h.released {
+		return s.w.Write(p)
+	}
+	s.h.chunks = append(s.h.chunks, heldChunk{s.w, slices.Clone(p)})
+	return len(p), nil
+}
+
+// stream is a writer whose writes to w are held.
+func (h *heldLines) stream(w io.Writer) io.Writer { return heldStream{h, w} }
+
+// drop forgets the held lines; later writes pass through.
+func (h *heldLines) drop() {
+	h.mu.Lock()
+	h.chunks, h.released = nil, true
+	h.mu.Unlock()
+}
+
+// release writes the held lines in order; later writes pass through. Nil holds nothing.
+func (h *heldLines) release() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range h.chunks {
+		_, _ = c.w.Write(c.b)
+	}
+	h.chunks, h.released = nil, true
 }
 
 // finishJob settles the renderer and turns an interrupted failure into 130, as the shell does.

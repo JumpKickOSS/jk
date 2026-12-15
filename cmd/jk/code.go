@@ -216,12 +216,7 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 			delete(arguments, k)
 		}
 	}
-	project := workspaceRoot(dir)
-	if project == dir && !fileExists(filepath.Join(dir, "jk.toml")) {
-		if r := c.daemonWorkspaceRoot(ctx, dir); r != "" {
-			project = r
-		}
-	}
+	project := c.toolProject(ctx, dir)
 	arguments["dir"] = project
 	ans, err := c.callTool(ctx, project, tool, arguments)
 	if err != nil {
@@ -230,7 +225,14 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 		}
 		return c.fail(con, title, err.Error())
 	}
-	if d.Machine {
+	if d.Agent && !d.Machine {
+		// An agent reads the tool's text as the MCP tool answers it, byte for byte: a refusal's
+		// corrective text too, with the exit status saying it failed.
+		out := c.console(d)
+		out.Script()
+		out.Out(strings.Split(strings.TrimSuffix(ans.Text, "\n"), "\n")...)
+		out.Close()
+	} else if d.Machine {
 		p := output.NewPrinter(c.stdout)
 		var obj map[string]any
 		if len(ans.Structured) > 0 && json.Unmarshal(ans.Structured, &obj) == nil {
@@ -249,8 +251,27 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 	return tui.ExitOK
 }
 
+// toolProject is the workspace root a tool call for dir is pinned to: the nearest workspace by
+// its jk.toml, else the one the daemon finds (a project a pack recognises by its own files).
+func (c *client) toolProject(ctx context.Context, dir string) string {
+	project := workspaceRoot(dir)
+	if project == dir && !fileExists(filepath.Join(dir, "jk.toml")) {
+		if r := c.daemonWorkspaceRoot(ctx, dir); r != "" {
+			project = r
+		}
+	}
+	return project
+}
+
+// agentAsks reports whether inv runs in agent mode with a human-shaped stdout: the graph
+// questions then answer through the MCP tool, so the agent reads the tool's text.
+func (c *client) agentAsks(inv *args.Invocation) bool {
+	d := c.decide(inv, true)
+	return d.Agent && !d.Machine
+}
+
 func (c *client) cmdCodeUsages(ctx context.Context, inv *args.Invocation) int {
-	if inv.IsSet("transitive") || inv.IsSet("max-hops") {
+	if inv.IsSet("transitive") || inv.IsSet("max-hops") || c.agentAsks(inv) {
 		return c.cmdCodeTool(ctx, inv, "Usages", "usages", map[string]any{"address": inv.Positionals()[0], "transitive": inv.IsSet("transitive"),
 			"max_hops": intValue(inv, "max-hops", 0), "token_budget": intValue(inv, "budget", 0), "fresh": !inv.IsSet("no-fresh")})
 	}
@@ -286,9 +307,9 @@ func (c *client) cmdCodeUsages(ctx context.Context, inv *args.Invocation) int {
 }
 
 func (c *client) cmdCodeFind(ctx context.Context, inv *args.Invocation) int {
-	if v, e, i, a := value(inv, "visibility"), value(inv, "extends"), value(inv, "implements"), value(inv, "annotated"); v+e+i+a != "" {
+	if v, e, i, a := value(inv, "visibility"), value(inv, "extends"), value(inv, "implements"), value(inv, "annotated"); v+e+i+a != "" || c.agentAsks(inv) {
 		return c.cmdCodeTool(ctx, inv, "Find", "find", map[string]any{"name": inv.Positionals()[0], "kind": strings.Join(inv.Values("kind"), ","),
-			"visibility": v, "extends": e, "implements": i, "annotated": a, "token_budget": intValue(inv, "budget", 0)})
+			"visibility": v, "extends": e, "implements": i, "annotated": a, "token_budget": intValue(inv, "budget", 0), "fresh": !inv.IsSet("no-fresh")})
 	}
 	var r protocol.GraphFindResult
 	d, con, code, ok := c.codeCall(ctx, inv, "Find", "graph/find", func(dir string) any {

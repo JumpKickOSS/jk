@@ -68,12 +68,24 @@ type agentOptions struct {
 	full  bool   // always quote the window, not just the line
 	file  string // only problems in files containing this
 	limit int
+	cli   bool // the calls named are jk's command line (CLICalls)
 }
+
+// Calls is the form of the calls an agent report names (the rerun, the rest of the problems):
+// its reader's channel. An agent on MCP calls tools; one in a shell runs jk.
+type Calls int
+
+const (
+	MCPCalls Calls = iota // build(kind=test, tests=[…]); skill(tool="diagnostics", …)
+	CLICalls              // jk test -S …; jk results -A
+)
 
 // AgentVerdict is the headline report of a settled run: "OK …" or "FAIL …" (or "CANCELLED …"),
 // and on a run that did not pass one block per problem, at most AgentMaxProblems, with
-// "+N more: jk results -A | skill(tool=\"diagnostics\", args={})" past the cap. tr may be nil.
-func AgentVerdict(rec *Record, tr *TestReport) string {
+// "+N more: jk results -A | skill(tool=\"diagnostics\", args={})" past the cap (under CLICalls,
+// "+N more: jk results -A"). tr may be nil. The facts are the same in either form; only the calls
+// it names differ.
+func AgentVerdict(rec *Record, tr *TestReport, calls Calls) string {
 	if rec == nil {
 		return ""
 	}
@@ -99,10 +111,14 @@ func AgentVerdict(rec *Record, tr *TestReport) string {
 		sb.WriteString("W " + w + "\n")
 	}
 	if !v.ok() {
-		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems}))
+		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems, cli: calls == CLICalls}))
 		sb.WriteString(v.notRunLines())
 		if r := Rerun(rec, tr); r != nil {
-			sb.WriteString("NEXT " + rerunSentence(r, rerunCall(r), func(s string) string { return s }) + "\n")
+			call := rerunCall(r)
+			if calls == CLICalls {
+				call = r.Command
+			}
+			sb.WriteString("NEXT " + rerunSentence(r, call, func(s string) string { return s }) + "\n")
 		}
 	}
 	return sb.String()
@@ -460,6 +476,9 @@ func nextLine(opt agentOptions, file string) string {
 		return "jk results"
 	case nextFile:
 		return fmt.Sprintf(`skill(tool="diagnostics", args={"file":%q,"limit":%d})`, opt.file, AgentMaxAll)
+	}
+	if opt.cli {
+		return "jk results -A"
 	}
 	if file != "" {
 		return fmt.Sprintf(`jk results -A | skill(tool="diagnostics", args={"file":%q})`, file)

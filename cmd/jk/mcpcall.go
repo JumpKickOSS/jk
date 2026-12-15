@@ -21,14 +21,15 @@ type toolAnswer struct {
 
 // callTool calls one of jkd's MCP tools for project (the workspace root) through the same bridge
 // jk mcp runs: the verbs whose backend jkd serves only as a tool (the refactorings, read, query)
-// answer on the command line exactly as they answer an agent.
+// answer on the command line exactly as they answer an agent, except that the calls an answer
+// names next are jk's command line (Jk-Calls: cli).
 func (c *client) callTool(ctx context.Context, project, tool string, arguments map[string]any) (toolAnswer, error) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
 		err := mcpbridge.Run(ctx, mcpbridge.Config{
-			In: inR, Out: outW, Err: io.Discard, Project: project, Env: envMap(c.environ()),
+			In: inR, Out: outW, Err: io.Discard, Project: project, Env: envMap(c.environ()), CLICalls: true,
 			Discover: func(ctx context.Context) (mcpbridge.Endpoint, error) { return c.mcpEndpoint(ctx) },
 		})
 		outW.CloseWithError(errors.Join(err, io.EOF))
