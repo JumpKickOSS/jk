@@ -83,8 +83,7 @@ class PluginToolCoordinateTest {
         upstream.metadata("com.google.protobuf", "protoc", "4.33.1", "4.34.0");
         served("com.google.protobuf", "protoc", "4.33.1", "4.34.0");
 
-        Coordinate coord =
-                resolve(tmp, "com.google.protobuf:protoc:^4.33.1:linux-x86_64!exe");
+        Coordinate coord = resolve(tmp, "com.google.protobuf:protoc:^4.33.1:linux-x86_64!exe");
 
         assertThat(coord.version()).isEqualTo("4.34.0");
         assertThat(coord.classifier()).isEqualTo("linux-x86_64");
@@ -93,8 +92,7 @@ class PluginToolCoordinateTest {
 
     @Test
     void a_bare_version_keeps_the_classifier_and_type(@TempDir Path tmp) throws Exception {
-        Coordinate coord =
-                resolve(tmp, "com.android.tools.build:aapt2:8.7.3-12006047:linux");
+        Coordinate coord = resolve(tmp, "com.android.tools.build:aapt2:8.7.3-12006047:linux");
 
         assertThat(coord.version()).isEqualTo("8.7.3-12006047");
         assertThat(coord.classifier()).isEqualTo("linux");
