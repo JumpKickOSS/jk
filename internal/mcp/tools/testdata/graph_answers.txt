@@ -114,7 +114,7 @@ Cart.checkout() -uses-> env:TOKEN  a/Cart.x:7 (inferred)
 Cart.checkout() -call-> Base.run()  a/Cart.x:6
 app.env -defines-> env:TOKEN  app.env:1
 == query {"question":"what is the meaning of it all"} (isError false)
-No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name=<glob>).
+No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name="<glob>").
 == rename {"address":"Shop.total","goal":"g","to":"sum"} (isError true)
 rename is not available yet in this jk: nothing was edited. Edit these by hand:
 

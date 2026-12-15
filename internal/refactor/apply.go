@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path"
 	"path/filepath"
@@ -293,7 +294,7 @@ func writePending(dir string, p *pending) error {
 }
 
 // again is the answer to a rename made again after it was made: what it said, and what is left.
-func (p *pending) again() string {
+func (p *pending) again(form callform.Form) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Already renamed %s to %s; this call changed nothing.", p.Address, p.To)
 	if len(p.Applied) > 0 {
@@ -309,7 +310,7 @@ func (p *pending) again() string {
 	if len(p.Candidates) == 0 {
 		b.WriteString("It left nothing to apply.")
 	} else {
-		b.WriteString("Left to apply with also:\n")
+		b.WriteString("Left to apply with " + form.AlsoName() + ":\n")
 		for _, l := range candidateItems(p.Candidates) {
 			b.WriteString(l + "\n")
 		}

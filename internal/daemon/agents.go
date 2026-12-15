@@ -7,11 +7,13 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// AgentsService answers agents/setup and agents/skill: it knows the tools the daemon serves an
-// agent and the packs' parts of the texts (the front installs it).
+// AgentsService answers agents/setup, agents/skill and agents/verdict: it knows the tools the
+// daemon serves an agent, the packs' parts of the texts and what the build tool answers for a
+// run (the front installs it).
 type AgentsService interface {
 	AgentsSetup(ctx context.Context, p protocol.AgentsSetupParams) (protocol.AgentsSetupResult, error)
 	AgentsSkill(ctx context.Context, p protocol.AgentsSkillParams) (protocol.AgentsSkillResult, error)
+	AgentsVerdict(ctx context.Context, p protocol.AgentsVerdictParams) (protocol.AgentsVerdictResult, error)
 }
 
 // SetAgents installs the agents service; call it before Serve.
@@ -30,6 +32,9 @@ func (s *session) agentsCall(ctx context.Context, req *rpc.Request) (any, error)
 			}
 			return a.AgentsSetup(ctx, in)
 		})
+	}
+	if req.Method == "agents/verdict" {
+		return decodeAnd(req, func(in protocol.AgentsVerdictParams) (any, error) { return a.AgentsVerdict(ctx, in) })
 	}
 	return decodeAnd(req, func(in protocol.AgentsSkillParams) (any, error) { return a.AgentsSkill(ctx, in) })
 }

@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"maps"
 	"os"
 	"regexp"
@@ -84,7 +85,7 @@ func (s *apps) Run(ctx context.Context, r tools.AppRequest) (string, bool, error
 		a := s.by[r.Dir]
 		s.mu.Unlock()
 		if a == nil {
-			return "no app is running for " + r.Dir + ": run(action=start)", true, nil
+			return "no app is running for " + r.Dir + ": " + callform.Of(ctx).StartApp(), true, nil
 		}
 		return s.logs(a, r), false, nil
 	case "stop":

@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -212,7 +213,7 @@ func TestAgentVerdict(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := AgentVerdict(tc.rec(), tc.tr, MCPCalls)
+			got := AgentVerdict(tc.rec(), tc.tr, callform.MCP)
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("verdict lacks %q:\n%s", w, got)
@@ -226,9 +227,9 @@ func TestAgentVerdict(t *testing.T) {
 			// The shell's form says the same facts; only the call past the cap is jk's.
 			want := diagnosticsCall.ReplaceAllString(got, "jk results -A")
 			if r := Rerun(tc.rec(), tc.tr); r != nil && r.Command != "" {
-				want = strings.Replace(want, rerunCall(r), r.Command, 1)
+				want = strings.Replace(want, rerunCall(r, callform.MCP), r.Command, 1)
 			}
-			if cli := AgentVerdict(tc.rec(), tc.tr, CLICalls); cli != want {
+			if cli := AgentVerdict(tc.rec(), tc.tr, callform.CLI); cli != want {
 				t.Errorf("CLI form:\n%s\nwant:\n%s", cli, want)
 			}
 		})
@@ -280,7 +281,7 @@ func TestAgentVerdictReadsVerified(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := strings.TrimSuffix(AgentVerdict(tc.rec, nil, MCPCalls), "\n")
+			got := strings.TrimSuffix(AgentVerdict(tc.rec, nil, callform.MCP), "\n")
 			if got != tc.want {
 				t.Errorf("verdict\n got %q\nwant %q", got, tc.want)
 			}
@@ -291,7 +292,7 @@ func TestAgentVerdictReadsVerified(t *testing.T) {
 			}
 		})
 	}
-	if got := strings.TrimSuffix(AgentVerdict(tests[0].rec, nil, MCPCalls), "\n"); len(got) > len(old) {
+	if got := strings.TrimSuffix(AgentVerdict(tests[0].rec, nil, callform.MCP), "\n"); len(got) > len(old) {
 		t.Errorf("the bench's verdict is %d bytes, longer than the %d of the line it replaces: %q", len(got), len(old), got)
 	}
 }

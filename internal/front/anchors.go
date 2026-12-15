@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"encoding/json"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,8 +161,10 @@ type pushRun struct {
 	// own and latest are the run's results files, as the journal wrote them ("" when the run did
 	// not settle through this daemon's journal; latest "" when no latest copy was written).
 	own, latest string
-	text        string
-	checked     bool // the check ran (text "" then means nothing is stale)
+	// text is the lines with their follow-up calls as tools (the results file, an MCP verdict);
+	// cli the same with them as jk's command line (a verdict read in a shell).
+	text, cli string
+	checked   bool // the check ran (text "" then means nothing is stale)
 }
 
 func newAnchorPush(svc *anchors.Service, g *graphsvc.Service) *anchorPush {
@@ -211,22 +214,25 @@ func (a *anchorPush) start(rec *journal.Record, env map[string]string) *pushRun 
 		r.started = true
 		go func() {
 			defer close(r.done)
-			r.text, r.checked = a.compute(rec, r.active, env)
+			r.text, r.cli, r.checked = a.compute(rec, r.active, env)
 		}()
 	}
 	return r
 }
 
-// forRun is the run's lines for its MCP verdict ("" when there are none or the run did not pass;
-// notActive when the workspace is not graph-active), computed once and waited for at most
-// anchorWait.
-func (a *anchorPush) forRun(rec *journal.Record, env map[string]string) string {
+// forRun is the run's lines for its verdict, their calls in form ("" when there are none or the
+// run did not pass; notActive when the workspace is not graph-active), computed once and waited
+// for at most anchorWait.
+func (a *anchorPush) forRun(rec *journal.Record, env map[string]string, form callform.Form) string {
 	if !passing(rec) {
 		return ""
 	}
 	r := a.start(rec, env)
 	select {
 	case <-r.done:
+		if form == callform.CLI {
+			return r.cli
+		}
 		return r.text
 	case <-time.After(anchorWait):
 		return ""
@@ -280,11 +286,12 @@ func (a *anchorPush) resultsTail(rec *journal.Record, own, latest string) string
 		"- its result will be in `" + where + "`\n"
 }
 
-// compute is the run's lines and whether the check ran: notActive for a workspace that was not
-// graph-active when the run settled, else what the refreshed graph's stale record holds.
-func (a *anchorPush) compute(rec *journal.Record, active bool, env map[string]string) (string, bool) {
+// compute is the run's lines, their calls as tools and as jk's command line, and whether the
+// check ran: notActive for a workspace that was not graph-active when the run settled, else what
+// the refreshed graph's stale record holds.
+func (a *anchorPush) compute(rec *journal.Record, active bool, env map[string]string) (text, cli string, checked bool) {
 	if !active {
-		return notActive, true
+		return notActive, notActive, true
 	}
 	ws := rec.Workspace
 	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), anchorWait)
@@ -294,16 +301,17 @@ func (a *anchorPush) compute(rec *journal.Record, active bool, env map[string]st
 	v, ran, err := a.graphs.Background(ctx, ws)
 	phases.Mark("afterJob.refresh", refreshStart, "job", rec.Job)
 	if err != nil || !ran {
-		return "", false
+		return "", "", false
 	}
-	text := a.svc.Tail(v.Root)
+	text, cli = a.svc.Tail(v.Root, callform.MCP), a.svc.Tail(v.Root, callform.CLI)
 	session := a.sessionOf(rec.Job)
 	if line := a.svc.Overlaps.Line(v.Root, session, session, time.Now(), func(files []string) map[string]bool {
 		return anchors.AnchorsOf(v.Graph, files)
 	}); line != "" {
 		text += line + "\n"
+		cli += line + "\n"
 	}
-	return text, true
+	return text, cli, true
 }
 
 // anchorsMarkdown is a run's anchors file: the check's lines, or that nothing is stale, or that

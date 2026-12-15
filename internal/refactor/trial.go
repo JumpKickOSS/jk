@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"maps"
 	"slices"
 	"strings"
@@ -296,8 +297,8 @@ func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tes
 				return tested{}, err
 			}
 			run, _, _ := e.cfg.Journal.FindJob(ctx, id)
-			return tested{label: label, run: run, cut: true, note: fmt.Sprintf(" The tests of %s ran past %s and were cancelled (build #%d): they prove nothing either way. To run them: build().",
-				label, deadline.Round(time.Second), run.BuildNumber)}, nil
+			return tested{label: label, run: run, cut: true, note: fmt.Sprintf(" The tests of %s ran past %s and were cancelled (build #%d): they prove nothing either way. To run them: %s.",
+				label, deadline.Round(time.Second), run.BuildNumber, callform.Of(ctx).Affected())}, nil
 		}
 		if err == nil {
 			var ok bool

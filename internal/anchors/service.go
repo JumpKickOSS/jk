@@ -3,6 +3,7 @@ package anchors
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,12 +81,13 @@ func (s *Service) Places(root string) []Place {
 	return slices.Clone(s.record(root).Places)
 }
 
-// Tail is the lines a passing verdict in root ends with (see Tail); "" when none must change.
-func (s *Service) Tail(root string) string { return Tail(s.Places(root)) }
+// Tail is the lines a passing verdict in root ends with (see Tail), in form; "" when none must
+// change.
+func (s *Service) Tail(root string, form callform.Form) string { return Tail(s.Places(root), form) }
 
 // ForFile is what a file's usages lead with: the places the last edit of file left under an old
-// name, as the verdict's lines; "" when it left none.
-func (s *Service) ForFile(root, file string) string {
+// name, as the verdict's lines in form; "" when it left none.
+func (s *Service) ForFile(root, file string, form callform.Form) string {
 	file = strings.TrimPrefix(filepath.ToSlash(file), "./")
 	var mine []Place
 	for _, p := range s.Places(root) {
@@ -93,7 +95,7 @@ func (s *Service) ForFile(root, file string) string {
 			mine = append(mine, p)
 		}
 	}
-	return Tail(mine)
+	return Tail(mine, form)
 }
 
 // Markdown is the results file's section for the lines, or "".

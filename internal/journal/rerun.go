@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"jumpkick.build/jk/internal/callform"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,7 +59,7 @@ func Rerun(rec *Record, tr *TestReport) *protocol.Rerun {
 	}
 	if sel := rerunTests(rec, tr, failed); len(sel) > 0 {
 		out.Tests = sel
-		out.Command = "jk test -S " + shellWord(strings.Join(sel, ","))
+		out.Command = callform.CLI.Tests(sel)
 		return out
 	}
 	if out.Members < 2 {
@@ -178,33 +179,13 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 	return out
 }
 
-// shellWord is s as one word of a POSIX shell's command line: as it is when it holds only
-// characters no shell reads, else single-quoted (a case name with spaces, quotes or brackets).
-func shellWord(s string) string {
-	plain := s != ""
-	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./:@#,=+%-", r)) {
-			plain = false
-			break
-		}
-	}
-	if plain {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// rerunCall is the rerun's call as the build tool takes it, build(kind=test, tests=[…]); "" when
+// rerunCall is the rerun's call in form: build(kind=test, tests=[…]) or jk test -S …; "" when
 // there is none.
-func rerunCall(r *protocol.Rerun) string {
+func rerunCall(r *protocol.Rerun, form callform.Form) string {
 	if len(r.Tests) == 0 {
 		return ""
 	}
-	quoted := make([]string, len(r.Tests))
-	for i, s := range r.Tests {
-		quoted[i] = strconv.Quote(s)
-	}
-	return "build(kind=test, tests=[" + strings.Join(quoted, ",") + "])"
+	return form.Tests(r.Tests)
 }
 
 // rerunSentence says the rerun in words around call (the channel's form of it, "" for none),

@@ -39,6 +39,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"log/slog"
 	"net"
 	"os"
@@ -374,7 +375,9 @@ func Start(cfg Config) (*Front, error) {
 		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, StateKey: key, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
 			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors, MemoryBudget: budget, MaxLoaded: maxLoaded, IdleUnload: ttl},
 			cfg.GraphSource)
-		f.graphs = &graphs{svc: svc, stale: func(_ context.Context, root, file string) string { return as.ForFile(root, file) }}
+		f.graphs = &graphs{svc: svc, stale: func(ctx context.Context, root, file string) string {
+			return as.ForFile(root, file, callform.Of(ctx))
+		}}
 		if rp, ok := cfg.Pipeline.(interface{ OnRetention(func(context.Context)) }); ok {
 			// The cache's retention pass deletes the graphs no longer graph-active (unused for 14
 			// days, or their root gone) and then what only they named.

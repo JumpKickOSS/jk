@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"slices"
 	"strings"
 	"testing"
@@ -125,7 +126,7 @@ func TestPlanFieldTakesAssignedLocals(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := acct(t)
-			p, err := planRename(g, tr.root, tc.rules, "Acct.owner", "holder", noneBuilt)
+			p, err := planRename(g, tr.root, tc.rules, "Acct.owner", "holder", noneBuilt, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +181,7 @@ func TestPlanFieldTakesTheLocalItsNameDeclares(t *testing.T) {
 		{From: ctor, To: "local 1", Rel: graph.RelWrite, Span: span(tagSrc, 3, "label", 0)},
 		{From: ctor, To: "local 1", Rel: graph.RelRead, Span: span(tagSrc, 3, "label", 1)},
 	}
-	p, err := planRename(tr.graph(), tr.root, assignedRules, "Tag.label", "name", noneBuilt)
+	p, err := planRename(tr.graph(), tr.root, assignedRules, "Tag.label", "name", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

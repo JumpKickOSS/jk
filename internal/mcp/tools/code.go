@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"math"
 	"os"
 	"path"
@@ -146,7 +147,7 @@ func (s *Set) usagesTool() mcp.Tool {
 		if stop != nil || err != nil {
 			return deref(stop), err
 		}
-		text, cov := usagesText(v.Graph, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), usagesBudget(c))
+		text, cov := usagesText(v.Graph, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), usagesBudget(c), callform.Of(ctx))
 		if p, ok := strings.CutPrefix(address, "file:"); ok && v.Stale != nil {
 			if lead := v.Stale(lineSuffix().ReplaceAllString(p, "")); lead != "" {
 				text = withNewline(lead) + text
@@ -161,13 +162,14 @@ var lineSuffix = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompil
 
 // usagesText answers usages for address: a file's anchors, a kind's anchors,
 // everything that reaches it, or its uses; with the coverage it rests on (nil for a kind's
-// anchors).
-func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget int) (string, *graph.Coverage) {
+// anchors). The calls it names are in form.
+func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget int, form callform.Form) (string, *graph.Coverage) {
 	if p, ok := strings.CutPrefix(address, "file:"); ok {
 		r := query.FileAnchors(g, lineSuffix().ReplaceAllString(p, ""))
 		return r.Text(budget), &r.Coverage
 	}
 	if k, ok := query.Listing(g, address); ok {
+		k.Form = form
 		return k.Text(budget), nil
 	}
 	if id, ok := graph.ParseAnchor(address); ok && g.Has(id) {
@@ -285,12 +287,10 @@ func (s *Set) findTool() mcp.Tool {
 			}
 		}
 		merged.Pattern = strings.Join(names, ",")
-		if n := strings.Join(c.List("name"), ","); n != "" {
-			merged.Filters = append(merged.Filters, "name="+strconv.Quote(n))
-		}
+		merged.Name, merged.Form = strings.Join(c.List("name"), ","), callform.Of(ctx)
 		for _, k := range []string{"visibility", "extends", "implements", "annotated"} {
 			if v := strings.Join(c.List(k), ","); v != "" {
-				merged.Filters = append(merged.Filters, k+"="+strconv.Quote(v))
+				merged.Filters = append(merged.Filters, callform.Arg{Name: k, Value: v})
 			}
 		}
 		slices.SortFunc(merged.Decls, func(a, b graph.Node) int {
@@ -710,7 +710,7 @@ func (s *Set) queryTool() mcp.Tool {
 		if v.Search != nil {
 			search = func(*graph.Graph) *query.Search { return v.Search() }
 		}
-		text, cov := queryText(v.Graph, search(v.Graph), question, v.Aliases, tokenBudget(c))
+		text, cov := queryText(v.Graph, search(v.Graph), question, v.Aliases, tokenBudget(c), callform.Of(ctx))
 		return withNote(text, v, cov), nil
 	}}
 }
@@ -724,7 +724,7 @@ func (s *Set) queryTool() mcp.Tool {
 // queryHops is how far an answer walks from the symbols the question names.
 const queryHops = 3
 
-func queryText(g *graph.Graph, search *query.Search, question string, aliases map[string][]string, budget int) (string, *graph.Coverage) {
+func queryText(g *graph.Graph, search *query.Search, question string, aliases map[string][]string, budget int, form callform.Form) (string, *graph.Coverage) {
 	var seeds []graph.Node
 	seen := map[string]bool{}
 	addSeed := func(n graph.Node) {
@@ -750,7 +750,7 @@ func queryText(g *graph.Graph, search *query.Search, question string, aliases ma
 		addSeed(n)
 	}
 	if len(seeds) == 0 {
-		return "No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name=<glob>).", nil
+		return "No symbol in the question matches a declaration. Name a type or member (Type.member), or use " + form.Find("<glob>") + ".", nil
 	}
 	// A walk of queryHops from the seeds, breadth first; a hub (a node more connected than all
 	// but a hundredth of the graph's) that is no seed is listed and not walked through.
@@ -908,7 +908,7 @@ func (s *Set) notAvailable(ctx context.Context, c *mcp.Call, name string, req Re
 	if err != nil || v.Graph == nil {
 		return mcp.ErrorText(text + " Make the edit by hand.\n")
 	}
-	uses, _ := usagesText(v.Graph, req.Address, false, defaultMaxHops, defaultTokenBudget)
+	uses, _ := usagesText(v.Graph, req.Address, false, defaultMaxHops, defaultTokenBudget, callform.Of(ctx))
 	return mcp.ErrorText(text + " Edit these by hand:\n\n" + uses + "\n")
 }
 

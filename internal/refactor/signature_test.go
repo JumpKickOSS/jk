@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"errors"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -217,7 +218,7 @@ new Plain().join(", ", "a", "b")
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := sigTree(t)
-			p, err := planSignature(g, tr.root, tc.address, tc.params, noneBuilt, nil)
+			p, err := planSignature(g, tr.root, tc.address, tc.params, noneBuilt, nil, callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -257,7 +258,7 @@ new Plain().join(", ", "a", "b")
 
 func TestSignatureProof(t *testing.T) {
 	tr, g := sigTree(t)
-	p, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, nil)
+	p, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, nil, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +278,7 @@ func TestSignatureNeedsTheLanguage(t *testing.T) {
 	for _, reads := range []bool{false, true} {
 		_, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, func(string) *protocol.RefactorRules {
 			return &protocol.RefactorRules{Signatures: reads}
-		})
+		}, callform.MCP)
 		if refused := err != nil && strings.Contains(err.Error(), "does not change the parameters"); refused == reads {
 			t.Errorf("reads %v: %v", reads, err)
 		}
@@ -498,7 +499,7 @@ func TestPlanSignatureGo(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := goSigTree(t)
-			p, err := planSignature(g, tr.root, tc.address, tc.params, noneBuilt, nil)
+			p, err := planSignature(g, tr.root, tc.address, tc.params, noneBuilt, nil, callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {

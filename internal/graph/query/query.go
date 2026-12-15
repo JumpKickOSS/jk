@@ -16,6 +16,7 @@ package query
 import (
 	"cmp"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"maps"
 	"path"
 	"slices"
@@ -1656,9 +1657,12 @@ type FindResult struct {
 	Tally    graph.Tally  // the grades of the declarations' containment
 	Coverage graph.Coverage
 	Complete bool
-	// Filters are the asking call's filters besides kind, as it wrote them (name="Shop*",
-	// visibility=public): a listing past its budget names each kind's call with them.
-	Filters  []string
+	// Name and Filters are the asking call's name ("" for none) and its filters besides name and
+	// kind (visibility, extends, implements, annotated): a listing past its budget names each
+	// kind's call with them, in Form.
+	Name     string
+	Filters  []callform.Arg
+	Form     callform.Form
 	defs     map[string][2]int // anchor id -> definitions, uses
 	firstDef map[string]string
 	gaps     gaps
@@ -2024,12 +2028,10 @@ func (r FindResult) byKind(head string, full []string, budget int) (string, bool
 	for _, k := range kinds {
 		var call string
 		if anchor[k] {
-			call = "find(" + strings.Join(append(slices.DeleteFunc(slices.Clone(r.Filters), func(f string) bool {
-				return strings.HasPrefix(f, "name=")
-			}), `name="`+k+`:*"`), ", ") + ")"
+			call = r.Form.Find(k+":*", r.Filters...)
 			k += " anchor"
 		} else {
-			call = "find(" + strings.Join(append(slices.Clone(r.Filters), "kind="+k), ", ") + ")"
+			call = r.Form.Find(r.Name, append(slices.Clone(r.Filters), callform.Arg{Name: "kind", Value: callform.Bare(k)})...)
 		}
 		lines = append(lines, fmt.Sprintf("  %s  %d: %s", k, counts[strings.TrimSuffix(k, " anchor")], call))
 	}

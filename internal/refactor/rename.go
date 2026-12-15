@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,10 +39,10 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if strings.TrimSpace(r.Also) != "" && pend != nil && pend.Address == normAddress(r.Address) && pend.To == r.To {
 		return e.applyAlso(ctx, r, v, pend)
 	}
-	p, err := planRename(v.Graph, root, v.Refactor, r.Address, r.To, builtMembers(v))
+	p, err := planRename(v.Graph, root, v.Refactor, r.Address, r.To, builtMembers(v), callform.Of(ctx))
 	if err != nil {
 		if pend != nil && pend.Address == normAddress(r.Address) && pend.To == r.To {
-			return pend.again(), nil
+			return pend.again(callform.Of(ctx)), nil
 		}
 		return "", err
 	}
@@ -128,18 +129,18 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if a, err := e.cfg.Graphs.Settled(ctx, r.Dir); err == nil {
 		after = a.Graph
 	}
-	return out.render(p.summaryLines(), left, start, notDone(left), renameDone(after, p.Renames)), nil
+	return out.render(p.summaryLines(), left, start, notDone(left, callform.Of(ctx)), renameDone(after, p.Renames)), nil
 }
 
 // renameUnsearched is what a symbol's rename does not read, after its closing line.
 const renameUnsearched = " Not searched: strings, names built at run time, comments that do not write it as a use, files jk does not read."
 
-// notDone is the closing line of a rename that left candidates.
-func notDone(left []Candidate) string {
+// notDone is the closing line of a rename that left candidates, its call in form.
+func notDone(left []Candidate, form callform.Form) string {
 	if !slices.ContainsFunc(left, func(c Candidate) bool { return c.Where != inComment }) {
-		return "Not done: the comments listed above still name the old name; apply them with also=\"comments\" (or ids)." + renameUnsearched
+		return "Not done: the comments listed above still name the old name; apply them with " + form.Also("comments") + " (or ids)." + renameUnsearched
 	}
-	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with also=\"c1,c2\" (or all)." + renameUnsearched
+	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with " + form.Also("c1,c2") + " (or all)." + renameUnsearched
 }
 
 // renameDone is the closing line of a rename that left nothing to apply: what its proof showed

@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"jumpkick.build/jk/internal/callform"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -130,11 +132,11 @@ func TestUnknownSuites(t *testing.T) {
 		{"a typo", []string{"integation"}, []string{"integration", "test"},
 			"unknown test suite integation; the suites are integration, test; nothing was run"},
 		{"a test class", []string{"StringUtilsContainsTest"}, []string{"integration", "test"},
-			`unknown test suite StringUtilsContainsTest; the suites are integration, test; StringUtilsContainsTest reads as a test container, which tests selects: build(tests=["StringUtilsContainsTest"]) (CLI: -S StringUtilsContainsTest); nothing was run`},
+			`unknown test suite StringUtilsContainsTest; the suites are integration, test; StringUtilsContainsTest reads as a test container, which tests selects: build(kind=test, tests=["StringUtilsContainsTest"]) (CLI: jk test -S StringUtilsContainsTest); nothing was run`},
 		{"two, one a path", []string{"slow", "./internal/cas"}, nil,
-			`unknown test suites slow, ./internal/cas; no member here has a named suite; ./internal/cas reads as a test container, which tests selects: build(tests=["./internal/cas"]) (CLI: -S ./internal/cas); nothing was run`},
+			`unknown test suites slow, ./internal/cas; no member here has a named suite; ./internal/cas reads as a test container, which tests selects: build(kind=test, tests=["./internal/cas"]) (CLI: jk test -S ./internal/cas); nothing was run`},
 		{"two containers", []string{"a.FooTest", "parser_test"}, []string{"test"},
-			`unknown test suites a.FooTest, parser_test; the suites are test; a.FooTest, parser_test read as test containers, which tests selects: build(tests=["a.FooTest", "parser_test"]) (CLI: -S a.FooTest -S parser_test); nothing was run`},
+			`unknown test suites a.FooTest, parser_test; the suites are test; a.FooTest, parser_test read as test containers, which tests selects: build(kind=test, tests=["a.FooTest","parser_test"]) (CLI: jk test -S a.FooTest,parser_test); nothing was run`},
 		// The guard's tests are jk guard's (the Java pack's diagnostic said so before the core
 		// held the refusal).
 		{"the guard", []string{"guard"}, []string{"integration", "test"},
@@ -143,8 +145,13 @@ func TestUnknownSuites(t *testing.T) {
 			"unknown test suite x; the suites are a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3 and 2 more; nothing was run"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := unknownSuites(c.unknown, c.known); got != c.want {
+			if got := unknownSuites(c.unknown, c.known, callform.MCP); got != c.want {
 				t.Errorf("got  %q\nwant %q", got, c.want)
+			}
+			// Asked from a shell, the same refusal names the command line alone.
+			want := regexp.MustCompile(`build\([^)]*\) \(CLI: ([^)]*)\)`).ReplaceAllString(c.want, "$1")
+			if got := unknownSuites(c.unknown, c.known, callform.CLI); got != want {
+				t.Errorf("from a shell, got  %q\nwant %q", got, want)
 			}
 		})
 	}

@@ -63,13 +63,13 @@ One call answers a question about a symbol, from JumpKick's code graph. Facts co
 
 | | Shell | MCP |
 |---|---|---|
-| who calls or uses it (`transitive`: all that reach it) | `jk code usages X` | `usages(address=X)` |
-| rename a method, a field with get/set, a type | | `rename(address=X, to=new)` |
+| who calls or uses it (`transitive`: all reaching it) | `jk code usages X` | `usages(address=X)` |
+| rename a method, a field with get/set, a type | `jk code rename X new` | `rename(address=X, to=new)` |
 | change parameters: keep `x`, add `y: T <- arg` | `jk code signature X p…` | `signature(address=X, params=[…])`* |
 | delete what nothing uses | | `delete(address=X)`* |
-| move a static method or field to another type | `jk code move X T` | `move(address=X, to=T)`* |
+| move a static member to another type | `jk code move X T` | `move(address=X, to=T)`* |
 | pull a member up to the class it extends | `jk code pull-up X` | `pull_up(address=X)`* |
-| one symbol's source, not the file, and its `sha` | | `read`* |
+| one symbol's source and its `sha` | | `read`* |
 | declarations by kind and name | `jk code find X` | `find`* |
 | what a file declares | `jk code outline <file>` | |
 | what an edit to X could break | `jk code impact X` | |

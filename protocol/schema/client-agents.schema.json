@@ -52,6 +52,21 @@
       },
       "required": ["topics"],
       "additionalProperties": false
+    },
+    "AgentsVerdictParams": {
+      "type": "object",
+      "properties": {
+        "job": {"type": "integer", "minimum": 1}
+      },
+      "required": ["job"],
+      "additionalProperties": false
+    },
+    "AgentsVerdictResult": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string", "description": "The verdict; empty when the job has no settled record."}
+      },
+      "additionalProperties": false
     }
   }
 }

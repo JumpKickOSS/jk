@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -12,9 +13,10 @@ import (
 // is the tool of that name, which answers it.
 var codeVerbs = []string{"usages", "find", "read", "rename", "signature"}
 
-// codeArgs are the arguments the code tool passes on: the union of what its verbs take that an
-// agent needs (the faced tools take more; their own cards list them).
-var codeArgs = []string{"address", "name", "to", "params", "also", "dir"}
+// codeArgs are the arguments the code tool passes on, in its card's order: the union of what its
+// verbs take that an agent needs (the faced tools take more; their own cards list them). Each verb
+// takes those of them its tool declares (verbArgs); the server holds a call to the card first.
+var codeArgs = []string{"address", "name", "to", "also", "params", "dir"}
 
 // codeDescription describes; it does not prescribe. What each verb guarantees is in its answer.
 const codeDescription = "Code graph questions and refactorings, by verb. usages: every use of address at file:line, and whether that is all. " +
@@ -43,12 +45,20 @@ func (s *Set) codeTool() mcp.Tool {
 	props = append(props, mcp.P("dir", mcp.String()))
 	spec := mcp.Spec{Name: "code", Description: codeDescription, Input: mcp.ObjectOf(props, "verb"), OnRequest: true}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
-		verb := strings.ToLower(strings.TrimSpace(c.Str("verb")))
-		if !slices.Contains(verbs, verb) {
-			return mcp.Result{}, mcp.InvalidParams("verb is one of %s", strings.Join(verbs, ", "))
+		// The server has held the call to this card (verb one of verbs, every argument one of
+		// codeArgs); what is left is the verb's own: an argument the faced tool does not take.
+		verb := c.Str("verb")
+		takes := s.verbArgs(verb)
+		var wrong []string
+		for k := range c.Args {
+			if k != "verb" && !slices.Contains(takes, k) {
+				wrong = append(wrong, k)
+			}
 		}
-		if unknown := c.Unknown(append([]string{"verb"}, codeArgs...)...); len(unknown) > 0 {
-			return mcp.Result{}, mcp.InvalidParams("code does not take %s", strings.Join(unknown, ", "))
+		if len(wrong) > 0 {
+			slices.Sort(wrong)
+			return mcp.ErrorText(fmt.Sprintf("code: %s: not an argument of verb %s; code with verb %s takes %s.\n",
+				strings.Join(wrong, ", "), verb, verb, strings.Join(takes, ", "))), nil
 		}
 		args := map[string]any{}
 		for k, v := range c.Args {
@@ -58,4 +68,20 @@ func (s *Set) codeTool() mcp.Tool {
 		}
 		return c.Delegate(ctx, verb, args)
 	}}
+}
+
+// verbArgs is the code tool's arguments that verb's tool declares, in the code card's order.
+func (s *Set) verbArgs(verb string) []string {
+	faced := s.Tool(verb)
+	if faced == nil {
+		return nil
+	}
+	declared := faced.Spec().Input.Properties
+	var out []string
+	for _, a := range codeArgs {
+		if slices.ContainsFunc(declared, func(p mcp.Prop) bool { return p.Name == a }) {
+			out = append(out, a)
+		}
+	}
+	return out
 }

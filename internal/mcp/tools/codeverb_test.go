@@ -11,7 +11,7 @@ import (
 )
 
 // The code tool answers each verb with the faced tool's text, byte for byte, and refuses what
-// its card does not take.
+// its card does not take, then what the verb's tool does not.
 func TestCodeToolFacesTheGraphTools(t *testing.T) {
 	r := newRig(t)
 	c, _ := r.client(t, "http", nil)
@@ -44,9 +44,12 @@ func TestCodeToolFacesTheGraphTools(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{map[string]any{"verb": "delete", "address": "Shop"}, "verb is one of usages, find, read, rename, signature"},
-		{map[string]any{"address": "Shop"}, "verb is one of"},
-		{map[string]any{"verb": "usages", "address": "Shop", "transitive": true}, "code does not take transitive"},
+		{map[string]any{"verb": "delete", "address": "Shop"}, `code: verb: expected one of usages, find, read, rename, signature`},
+		{map[string]any{"address": "Shop"}, `code: verb: required`},
+		{map[string]any{"verb": "usages", "address": "Shop", "transitive": true}, "code: transitive: unknown argument. code takes verb, address, name, to, also, params, dir."},
+		{map[string]any{"verb": "find", "name": "Shop*", "to": "x"}, "code: to: not an argument of verb find; code with verb find takes name, dir.\n"},
+		{map[string]any{"verb": "usages", "address": "Shop", "params": []any{"a"}, "to": "x"}, "code: params, to: not an argument of verb usages; code with verb usages takes address, dir.\n"},
+		{map[string]any{"verb": "rename", "address": "Shop", "name": "x"}, "code: name: not an argument of verb rename; code with verb rename takes address, to, also, dir.\n"},
 	} {
 		if res := c.Tool("code", tc.args); !res.IsError || !strings.Contains(res.Text, tc.want) {
 			t.Errorf("code(%v): %+v, want %q", tc.args, res, tc.want)
@@ -133,9 +136,14 @@ func TestToolsHeader(t *testing.T) {
 	if m := c.Initialize(nil); !strings.Contains(string(m.Raw), `"instructions"`) {
 		t.Errorf("initialize without %s: %s", mcp.ToolsHeader, m.Raw)
 	}
-	for _, bad := range []string{"build,nope", "build,build"} {
-		if status, _, body := h.Post(init, map[string]string{mcp.ToolsHeader: bad}); status != 400 || !strings.Contains(body, mcp.ToolsHeader) {
-			t.Errorf("%s: %s: %d %s", mcp.ToolsHeader, bad, status, body)
+	for _, tc := range []struct{ bad, says string }{
+		{"build,zzq", "no tool zzq; tools: "},
+		{"bulid,code", "no tool bulid (did you mean build?); tools: "},
+		{"build,build", "build is named twice"},
+	} {
+		if status, _, body := h.Post(init, map[string]string{mcp.ToolsHeader: tc.bad}); status != 400 ||
+			!strings.Contains(body, mcp.ToolsHeader) || !strings.Contains(body, tc.says) {
+			t.Errorf("%s: %s: %d %s, want %q", mcp.ToolsHeader, tc.bad, status, body, tc.says)
 		}
 	}
 	if status, _, body := h.Post(init, map[string]string{mcp.CallsHeader: "shell"}); status != 400 || !strings.Contains(body, mcp.CallsHeader) {

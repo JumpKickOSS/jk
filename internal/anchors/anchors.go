@@ -27,6 +27,7 @@ package anchors
 import (
 	"encoding/json"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"path"
 	"slices"
 	"sort"
@@ -274,8 +275,8 @@ func (r *Record) Marshal() ([]byte, error) { return json.Marshal(r) }
 func (r *Record) Unmarshal(b []byte) error { return json.Unmarshal(b, r) }
 
 // Tail is the lines for the places that must change, by anchor, one entry per file, at most Cap
-// files, then "+N more:" and the call that lists them. Empty when none must change.
-func Tail(places []Place) string {
+// files, then "+N more:" and the call that lists them, in form. Empty when none must change.
+func Tail(places []Place, form callform.Form) string {
 	var must []Place
 	for _, p := range places {
 		if p.Must {
@@ -342,7 +343,7 @@ func Tail(places []Place) string {
 		sb.WriteString("  " + g.anchor + state + ": " + strings.Join(at, ", ") + "\n")
 	}
 	if len(rest) > 0 {
-		fmt.Fprintf(&sb, "  +%d more: %s\n", len(rest), more(rest))
+		fmt.Fprintf(&sb, "  +%d more: %s\n", len(rest), more(rest, form))
 	}
 	return sb.String()
 }
@@ -356,7 +357,7 @@ func where(p Place) string {
 
 // more is the call that lists rest: usages on the one anchor they share, else on each file whose
 // edit left them.
-func more(rest []Place) string {
+func more(rest []Place, form callform.Form) string {
 	var anchors, edited []string
 	for _, p := range rest {
 		id := p.Kind + ":" + p.Old
@@ -368,13 +369,11 @@ func more(rest []Place) string {
 		}
 	}
 	if len(anchors) == 1 {
-		return call(anchors[0])
+		return form.Usages(anchors[0])
 	}
 	var calls []string
 	for _, f := range edited {
-		calls = append(calls, call("file:"+f))
+		calls = append(calls, form.Usages("file:"+f))
 	}
 	return strings.Join(calls, ", ")
 }
-
-func call(address string) string { return `usages(address="` + address + `")` }

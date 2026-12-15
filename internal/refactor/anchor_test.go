@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"io/fs"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -186,7 +187,7 @@ func TestRenameAnchorRefusals(t *testing.T) {
 	v, _ := diskGraphs{t: t, root: root}.Settled(context.Background(), root)
 	plan := func(addr, to string) error {
 		id, _ := graph.ParseAnchor(addr)
-		_, err := planAnchorRename(v.Graph, root, nil, addr, id, to)
+		_, err := planAnchorRename(v.Graph, root, nil, addr, id, to, callform.MCP)
 		return err
 	}
 	for _, c := range []struct{ addr, to, want string }{
@@ -210,7 +211,7 @@ func TestRenameAnchorRefusals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "vars.tf"), []byte("variable \"region\" {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := planAnchorRename(l.Graph(), root, nil, "env:TF_VAR_region", "env:TF_VAR_region", "TF_VAR_zone")
+	_, err := planAnchorRename(l.Graph(), root, nil, "env:TF_VAR_region", "env:TF_VAR_region", "TF_VAR_zone", callform.MCP)
 	if err == nil || !strings.Contains(err.Error(), "1 place that sets or reads env:TF_VAR_region does not spell its name as written (vars.tf:1); rename it there by hand") {
 		t.Errorf("a place spelled otherwise: %v", err)
 	}

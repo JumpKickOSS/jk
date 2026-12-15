@@ -18,6 +18,12 @@
         "client.agents_skill.result": {
           "$ref": "#/components/messages/client.agents_skill.result"
         },
+        "client.agents_verdict.params": {
+          "$ref": "#/components/messages/client.agents_verdict.params"
+        },
+        "client.agents_verdict.result": {
+          "$ref": "#/components/messages/client.agents_verdict.result"
+        },
         "client.build_affected.params": {
           "$ref": "#/components/messages/client.build_affected.params"
         },
@@ -617,6 +623,29 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/client-agents.schema.json#/$defs/AgentsSkillResult"
+          }
+        }
+      },
+      "client.agents_verdict.params": {
+        "name": "agents/verdict",
+        "title": "agents/verdict params",
+        "summary": "A settled job's verdict as an agent in a shell reads it.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-agents.schema.json#/$defs/AgentsVerdictParams"
+          }
+        }
+      },
+      "client.agents_verdict.result": {
+        "name": "agents/verdict",
+        "title": "agents/verdict result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-agents.schema.json#/$defs/AgentsVerdictResult"
           }
         }
       },
@@ -2713,6 +2742,32 @@
         "messages": [
           {
             "$ref": "#/channels/client/messages/client.agents_skill.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.agents_verdict.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "agents/verdict (request, client → jkd)",
+      "summary": "A settled job's verdict as an agent in a shell reads it.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.agents_verdict.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.agents_verdict.result"
           },
           {
             "$ref": "#/channels/client/messages/error"

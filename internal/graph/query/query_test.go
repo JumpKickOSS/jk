@@ -2,6 +2,7 @@ package query
 
 import (
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"slices"
 	"strings"
 	"testing"
@@ -887,15 +888,20 @@ func TestFindPastItsBudgetCountsByKind(t *testing.T) {
 	}
 	g := build(t, append(fixture(true), big)...)
 	r := Find(g, "*")
-	r.Filters = []string{`visibility="public"`}
+	r.Filters = []callform.Arg{{Name: "visibility", Value: "public"}}
 	check(t, "past its budget", r.Text(300), `72 matches: listed they take ~755 tokens, past this answer's 300, so they are counted by kind; each kind's call lists it:
 Complete: a type checker read every file that could declare it, and every edge counted is bound or declared.
   method  65: find(visibility="public", kind=method)
   type  4: find(visibility="public", kind=type)
   class  1: find(visibility="public", kind=class)
-  env anchor  1: find(visibility="public", name="env:*")
+  env anchor  1: find(name="env:*", visibility="public")
   field  1: find(visibility="public", kind=field)
 Narrow further with name (a glob: Shop*, or Owner.member), visibility, extends, implements or annotated. Every one: raise the token budget to 755.`)
+	r.Form = callform.CLI
+	if got := r.Text(300); !strings.Contains(got, "  method  65: jk code find '*' --visibility public --kind method\n") ||
+		!strings.Contains(got, "  env anchor  1: jk code find 'env:*' --visibility public\n") || strings.Contains(got, "find(") {
+		t.Errorf("in the command line's form: %s", got)
+	}
 	if got := r.Text(1000); strings.Contains(got, "counted by kind") {
 		t.Errorf("within its budget, counted: %s", got)
 	}

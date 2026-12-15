@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"errors"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -197,7 +198,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := wpTree(t)
-			p, err := planThreaded(g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate)
+			p, err := planThreaded(g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -229,7 +230,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 // change before wrote with the fallback is threaded by naming the function.
 func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	tr, g := wpTree(t)
-	p, err := planThreaded(g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, false)
+	p, err := planThreaded(g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, false, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

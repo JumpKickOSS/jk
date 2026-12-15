@@ -139,6 +139,9 @@ func New(b Backends) *Set {
 	return s
 }
 
+// Catalog is every tool's name, served by this set or not, in registration order.
+func (s *Set) Catalog() []string { return slices.Clone(s.catalog) }
+
 // Tools is every tool, in registration order.
 func (s *Set) Tools() []mcp.Tool { return s.tools }
 

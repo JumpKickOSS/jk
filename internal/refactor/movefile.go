@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path"
 	"path/filepath"
@@ -58,7 +59,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	from, to, isDir, err := moveTarget(root, r.Address, r.To)
 	if err != nil {
 		if same {
-			return pend.again(), nil
+			return pend.again(callform.Of(ctx)), nil
 		}
 		return "", err
 	}
@@ -147,7 +148,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	body = append(body, mentionLines(cands)...)
 	const unsearched = " Not searched: paths built at run time, files jk does not read (ignored, binary or over 1 MiB)."
 	return out.render(body, cands, start,
-		"Not done: the mentions of the old path listed above are not imports and were not edited; apply them with also=\"c1,c2\" (or all)."+unsearched,
+		"Not done: the mentions of the old path listed above are not imports and were not edited; apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
 }
 

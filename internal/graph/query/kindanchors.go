@@ -3,6 +3,7 @@ package query
 import (
 	"cmp"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"path"
 	"slices"
 	"strconv"
@@ -60,6 +61,8 @@ type KindAnchorsResult struct {
 	// the text cuts, they keep.
 	Edges []graph.Edge
 	Tally graph.Tally
+	// Form is how the text says the usages call that lists what it leaves out.
+	Form callform.Form
 }
 
 // AnchorsOfKind lists the anchors of kind whose key or display name match glob (case
@@ -286,12 +289,12 @@ func (r KindAnchorsResult) Text(budget int) string {
 				cutAnchors++
 				continue
 			}
-			lines = append(lines, fmt.Sprintf("    %d more: usages(address=%s)", rest, a.Anchor.ID))
+			lines = append(lines, fmt.Sprintf("    %d more: %s", rest, r.Form.Usages(a.Anchor.ID)))
 		}
 	}
 	if cutUses > 0 {
-		lines = append(lines, fmt.Sprintf("%s in %s not shown (at most %d in a listing): usages(address=<anchor>) names them.",
-			count(cutUses, "place"), count(cutAnchors, "anchor"), KindSitesInAll))
+		lines = append(lines, fmt.Sprintf("%s in %s not shown (at most %d in a listing): %s names them.",
+			count(cutUses, "place"), count(cutAnchors, "anchor"), KindSitesInAll, r.Form.Usages("<anchor>")))
 	}
 	if unused > 0 {
 		lines = append(lines, "0 uses: "+r.Read.noUseLine()+".")
@@ -348,7 +351,7 @@ func (r KindAnchorsResult) groupedText(head string, full []string, budget int) s
 		if unused > 0 {
 			row += fmt.Sprintf(" (%d with none)", unused)
 		}
-		lines = append(lines, row+": usages(address="+r.groupGlob(gr)+")")
+		lines = append(lines, row+": "+r.Form.Usages(r.groupGlob(gr)))
 	}
 	if len(rest) > 0 {
 		dirs := map[string]int{}

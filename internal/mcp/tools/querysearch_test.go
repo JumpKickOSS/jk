@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,7 +105,7 @@ func TestQueryFindsAnswersByTheirWords(t *testing.T) {
 		{"annotation words", "which code handles exceptions", nil, "rest/ApiErrors.x", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			text, _ := queryText(g, query.SearchOf(g), c.question, c.aliases, 1500)
+			text, _ := queryText(g, query.SearchOf(g), c.question, c.aliases, 1500, callform.MCP)
 			if !strings.Contains(text, c.want) {
 				t.Errorf("%q: no %q in\n%s", c.question, c.want, text)
 			}
@@ -118,7 +119,7 @@ func TestQueryFindsAnswersByTheirWords(t *testing.T) {
 // A question that names code in its own spelling resolves it as before: Type.member.
 func TestQueryResolvesCodeNames(t *testing.T) {
 	g := searchFixture(t)
-	text, _ := queryText(g, query.SearchOf(g), "who calls AvailabilityQueries.claimFreeRoom", nil, 1500)
+	text, _ := queryText(g, query.SearchOf(g), "who calls AvailabilityQueries.claimFreeRoom", nil, 1500, callform.MCP)
 	if !strings.Contains(text, "BookingService.book() -call-> AvailabilityQueries.claimFreeRoom()") {
 		t.Errorf("no call edge in\n%s", text)
 	}

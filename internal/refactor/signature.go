@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -133,7 +134,8 @@ const (
 
 // sigPlan is a change of parameters computed from exact facts, before anything is written.
 type sigPlan struct {
-	address string // as asked
+	address string        // as asked
+	form    callform.Form // how its answer says a follow-up call
 	root    string
 	targets []*sigTarget
 	primary graph.Node   // the first target's
@@ -180,7 +182,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 	}
 	p, err := planThreaded(v.Graph, v.Root, r.Address, r.Params, builtMembers(v), func(id string) *protocol.RefactorRules {
 		return rulesFor(v.Refactor, id)
-	}, r.Propagate)
+	}, r.Propagate, callform.Of(ctx))
 	if err != nil {
 		return "", err
 	}
@@ -254,15 +256,6 @@ func sigAddresses(address string) []string {
 	return out
 }
 
-// sigCall is the tool call that would make a change: what a refusal says to ask instead.
-func sigCall(address string, params []string) string {
-	qs := make([]string, len(params))
-	for i, s := range params {
-		qs[i] = strconv.Quote(s)
-	}
-	return fmt.Sprintf("signature(address=%s, params=[%s])", strconv.Quote(address), strings.Join(qs, ", "))
-}
-
 // sigAsk is one function to change and its new list.
 type sigAsk struct {
 	address string
@@ -279,8 +272,8 @@ const (
 // planSignature computes the change of address's parameters (each function it names) to params
 // from g's exact facts and the files under root. built reports whether the member holding a file
 // has exact facts; rules gives the rules of a declaration's language (nil: none known).
-func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules) (*sigPlan, error) {
-	return planThreaded(g, root, address, params, built, rules, false)
+func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, form callform.Form) (*sigPlan, error) {
+	return planThreaded(g, root, address, params, built, rules, false, form)
 }
 
 // planThreaded is planSignature that, with propagate, also gives the new parameters to each
@@ -289,7 +282,7 @@ func planSignature(g *graph.Graph, root, address string, params []string, built 
 // calls by name, not generated. Their callers then pass their own, and so on, for at most
 // maxThreadRounds rounds and maxThreaded functions; where a round is refused, the plan before it
 // stands and the answer says why.
-func planThreaded(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, propagate bool) (*sigPlan, error) {
+func planThreaded(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, propagate bool, form callform.Form) (*sigPlan, error) {
 	var asks []sigAsk
 	for _, a := range sigAddresses(address) {
 		asks = append(asks, sigAsk{a, params})
@@ -297,7 +290,7 @@ func planThreaded(g *graph.Graph, root, address string, params []string, built f
 	var prev *sigPlan
 	var threaded []string
 	for round := 0; ; round++ {
-		p, err := planAsks(g, root, asks, built, rules)
+		p, err := planAsks(g, root, asks, built, rules, form)
 		if err != nil {
 			if prev == nil {
 				return nil, err
@@ -360,14 +353,14 @@ func threadParams(params []string) []string {
 }
 
 // planAsks computes the change of each asked function's parameters to its list.
-func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) bool, rules func(id string) *protocol.RefactorRules) (*sigPlan, error) {
+func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) bool, rules func(id string) *protocol.RefactorRules, form callform.Form) (*sigPlan, error) {
 	sc := newSigScope(root)
 	var addrs []string
 	for _, a := range asks {
 		addrs = append(addrs, a.address)
 	}
 	p := &sigPlan{address: strings.Join(addrs, ", "), root: root, edits: map[string][]Edit{}, uses: map[string]map[string]int{},
-		lines: map[string][]int{}, g: g, sc: sc, rules: rules}
+		lines: map[string][]int{}, g: g, sc: sc, rules: rules, form: form}
 	if p.rules == nil {
 		p.rules = func(string) *protocol.RefactorRules { return nil }
 	}
@@ -517,7 +510,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 		if t.read != "" {
 			shown = t.read
 		}
-		o := &sigParams{address: shown, path: path, items: t.old.Items}
+		o := &sigParams{address: shown, path: path, items: t.old.Items, form: p.form}
 		for i, prm := range t.old.Items {
 			text := prm.Decl
 			if text == "" {
@@ -1219,10 +1212,10 @@ func (p *sigPlan) summaryLines() []string {
 // was not searched.
 func (p *sigPlan) done(checked, cut bool) string {
 	const unsearched = " Not searched: calls by a name built at run time or through apply/bind, files jk does not read."
-	notRun := " Not run: the tests (build() runs those the change affects)."
+	notRun := " Not run: the tests (" + p.form.Affected() + " runs those the change affects)."
 	switch {
 	case checked && cut:
-		notRun = " Not run to the end: the tests above (build() runs them)."
+		notRun = " Not run to the end: the tests above (" + p.form.Affected() + " runs them)."
 	case checked:
 		notRun = ""
 	}
@@ -1231,7 +1224,7 @@ func (p *sigPlan) done(checked, cut bool) string {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
 	}
 	if n := p.fallbacks(); n > 0 {
-		left = append(left, fmt.Sprintf("the %d fallback call%s above in functions that could take the parameter (propagate: true gives it them)", n, plural(n)))
+		left = append(left, fmt.Sprintf("the %d fallback call%s above in functions that could take the parameter (%s gives it them)", n, plural(n), p.form.Propagate()))
 	}
 	if len(p.generated) > 0 {
 		left = append(left, "regenerating the generated files above")

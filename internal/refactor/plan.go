@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path"
 	"path/filepath"
@@ -217,7 +218,7 @@ func companionName(tmpl, name string) string {
 // planRename computes the rename of address to to from g's exact facts and the files under root.
 // built reports whether the member holding a file has exact facts (a build compiles it), so a
 // file there without them is one the rename cannot see into.
-func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool) (*Plan, error) {
+func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool, form callform.Form) (*Plan, error) {
 	address = strings.TrimSpace(strings.ReplaceAll(address, "#", "."))
 	to = strings.TrimSpace(to)
 	nodes, closest := query.Resolve(g, address)
@@ -258,7 +259,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		if isTypeKind(kind) {
 			return nil, refuse("Nothing was edited: moving %s to another package is not in jkd yet; give a simple name to rename it in place.", address)
 		}
-		return nil, refuse("Nothing was edited: a qualified new name moves the member; use move(address=%q, to=%q).", address, to[:strings.LastIndexByte(to, '.')])
+		return nil, refuse("Nothing was edited: a qualified new name moves the member; use %s.", form.Move(address, to[:strings.LastIndexByte(to, '.')]))
 	}
 	r := rulesFor(rules, nodes[0].ID)
 	if err := checkName(r, to); err != nil {

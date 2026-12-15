@@ -3,6 +3,7 @@ package refactor
 import (
 	"fmt"
 	"io/fs"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 // sigParams is the old list as the new list's items address it.
 type sigParams struct {
 	address string
+	form    callform.Form     // how a refusal says the call to make instead
 	path    string            // the primary declaration's file
 	items   []syntactic.Param // the primary declaration's
 	texts   []string          // each one's text
@@ -196,7 +198,7 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 						}
 					}
 					return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.%s If you meant one %s declares, keep it by its name or position.\n%s\nTry: %s",
-						name, decl+sigSpecSep+"<expression>", o.guessLine(name), o.address, o.declared(), sigCall(o.address, fixed))
+						name, decl+sigSpecSep+"<expression>", o.guessLine(name), o.address, o.declared(), o.form.Signature(o.address, fixed))
 				}
 			}
 		}

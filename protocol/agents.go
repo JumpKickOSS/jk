@@ -46,3 +46,15 @@ type AgentsSkillResult struct {
 	Text   string   `json:"text,omitempty"`
 	Topics []string `json:"topics"`
 }
+
+// AgentsVerdictParams: agents/verdict (client → jkd). The verdict of a settled job as an agent
+// in a shell reads it: the text the MCP build tool answers for the job, with the calls it names
+// as jk's command line.
+type AgentsVerdictParams struct {
+	Job int64 `json:"job"`
+}
+
+// AgentsVerdictResult is the verdict; empty when the job has no settled record.
+type AgentsVerdictResult struct {
+	Text string `json:"text,omitempty"`
+}

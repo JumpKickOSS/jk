@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"slices"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestPlanTemplateUses(t *testing.T) {
 		t.Run(c.address+">"+c.to, func(t *testing.T) {
 			tr, _ := shapes(t)
 			tr.template("web/sq.html", page)
-			p, err := planRename(tr.graph(), tr.root, langRules, c.address, c.to, func(string) bool { return true })
+			p, err := planRename(tr.graph(), tr.root, langRules, c.address, c.to, func(string) bool { return true }, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +87,7 @@ func TestPlanInComments(t *testing.T) {
 	f.Refs = []graph.Ref{{From: sFill, To: sFill, Rel: graph.RelCall, Span: span(boxSrc, 5, "fill", 1)}}
 	g := tr.graph()
 
-	p, err := planRename(g, tr.root, langRules, "Sq.area", "surface", noneBuilt)
+	p, err := planRename(g, tr.root, langRules, "Sq.area", "surface", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestPlanInComments(t *testing.T) {
 		t.Errorf("doc edits %d, want none", p.docs)
 	}
 
-	p, err = planRename(g, tr.root, langRules, "Box.fill", "load", noneBuilt)
+	p, err = planRename(g, tr.root, langRules, "Box.fill", "load", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -191,7 +192,11 @@ func (s *Server) parseTools(v string) ([]string, error) {
 			continue
 		}
 		if _, ok := s.tools[n]; !ok {
-			return nil, fmt.Errorf("no tool %s; tools: %s", n, strings.Join(s.order, ", "))
+			why := "no tool " + n
+			if near := nearest(n, s.order); near != "" {
+				why += " (did you mean " + near + "?)"
+			}
+			return nil, fmt.Errorf("%s; tools: %s", why, strings.Join(s.order, ", "))
 		}
 		if slices.Contains(out, n) {
 			return nil, fmt.Errorf("%s is named twice", n)
@@ -528,7 +533,8 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		}
 	}
 	if c.cli {
-		ctx = withCLICalls(ctx)
+		// The answer is read in a shell (CallsHeader): the calls it names are jk's command line.
+		ctx = callform.With(ctx, callform.CLI)
 	}
 	res, err := tool.Call(WithEnv(ctx, c.env), c)
 	if err != nil {

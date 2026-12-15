@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/journal"
-	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pipeline"
@@ -421,13 +421,9 @@ func (m *mcpBackends) Verdict(ctx context.Context, r tools.Run) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	calls := journal.MCPCalls
-	if mcp.CLICalls(ctx) {
-		calls = journal.CLICalls
-	}
-	text := journal.AgentVerdict(rec, tr, calls)
+	text := journal.AgentVerdict(rec, tr, callform.Of(ctx))
 	if m.f.push != nil {
-		text += m.f.push.forRun(rec, nil) // the build's environment is not journaled
+		text += m.f.push.forRun(rec, nil, callform.Of(ctx)) // the build's environment is not journaled
 	}
 	return text, nil
 }

@@ -1,6 +1,7 @@
 package anchors
 
 import (
+	"jumpkick.build/jk/internal/callform"
 	"slices"
 	"strings"
 	"testing"
@@ -162,6 +163,7 @@ func TestTail(t *testing.T) {
 		name   string
 		places []Place
 		want   string
+		cli    string // the "+N more" call in jk's command line form, where it differs
 	}{
 		{name: "nothing", want: ""},
 		{name: "prose only says nothing", places: []Place{{Kind: "env", Old: "A", File: "README.md", Line: 1}}, want: ""},
@@ -173,20 +175,30 @@ func TestTail(t *testing.T) {
 		{name: "past the cap, one anchor",
 			places: []Place{p("env", "A", "B", "f1", 1), p("env", "A", "B", "f2", 1), p("env", "A", "B", "f3", 1), p("env", "A", "B", "f4", 1),
 				p("env", "A", "B", "f5", 1), p("env", "A", "B", "f6", 1), p("env", "A", "B", "f7", 4), p("env", "A", "B", "f7", 9)},
-			want: Heading + "\n  env:A, now B: f1:1, f2:1, f3:1, f4:1, f5:1\n  +3 more: usages(address=\"env:A\")\n"},
+			want: Heading + "\n  env:A, now B: f1:1, f2:1, f3:1, f4:1, f5:1\n  +3 more: usages(address=\"env:A\")\n",
+			cli:  "  +3 more: jk code usages env:A\n"},
 		{name: "past the cap, two anchors",
 			places: []Place{p("env", "A", "", "f1", 1), p("env", "A", "", "f2", 1), p("env", "A", "", "f3", 1), p("env", "A", "", "f4", 1),
 				p("env", "A", "", "f5", 1), p("config", "x.y", "", "g", 2)},
-			want: Heading + "\n  env:A, no longer defined: f1:1, f2:1, f3:1, f4:1, f5:1\n  +1 more: usages(address=\"config:x.y\")\n"},
+			want: Heading + "\n  env:A, no longer defined: f1:1, f2:1, f3:1, f4:1, f5:1\n  +1 more: usages(address=\"config:x.y\")\n",
+			cli:  "  +1 more: jk code usages config:x.y\n"},
 		{name: "past the cap, several anchors left",
 			places: []Place{p("env", "A", "", "f1", 1), p("env", "A", "", "f2", 1), p("env", "A", "", "f3", 1), p("env", "A", "", "f4", 1),
 				p("env", "A", "", "f5", 1), p("config", "x.y", "", "g", 2), p("env", "C", "", "h", 2)},
-			want: Heading + "\n  env:A, no longer defined: f1:1, f2:1, f3:1, f4:1, f5:1\n  +2 more: usages(address=\"file:.env\")\n"},
+			want: Heading + "\n  env:A, no longer defined: f1:1, f2:1, f3:1, f4:1, f5:1\n  +2 more: usages(address=\"file:.env\")\n",
+			cli:  "  +2 more: jk code usages file:.env\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Tail(tc.places); got != tc.want {
+			if got := Tail(tc.places, callform.MCP); got != tc.want {
 				t.Errorf("got\n%s\nwant\n%s", got, tc.want)
+			}
+			want := tc.want
+			if tc.cli != "" {
+				want = want[:strings.LastIndex(want, "  +")] + tc.cli
+			}
+			if got := Tail(tc.places, callform.CLI); got != want {
+				t.Errorf("in the command line's form, got\n%s\nwant\n%s", got, want)
 			}
 		})
 	}

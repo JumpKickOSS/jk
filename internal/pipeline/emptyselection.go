@@ -2,8 +2,8 @@ package pipeline
 
 import (
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -99,7 +99,7 @@ const maxSuitesSaid = 12
 // no member of its has (pack.Plan.UnknownSuites), the suites the members have (known, at most
 // maxSuitesSaid of them), and for a name that reads as a test container or case, the selection
 // that runs it.
-func unknownSuites(unknown, known []string) string {
+func unknownSuites(unknown, known []string, form callform.Form) string {
 	if len(unknown) == 0 {
 		return ""
 	}
@@ -116,7 +116,7 @@ func unknownSuites(unknown, known []string) string {
 	default:
 		msg += "; no member here has a named suite"
 	}
-	return msg + suiteHints(unknown) + "; nothing was run"
+	return msg + suiteHints(unknown, form) + "; nothing was run"
 }
 
 // guardSuite is the suite name of the guard's own tests ([test] guard-suites), which run under
@@ -124,18 +124,22 @@ func unknownSuites(unknown, known []string) string {
 const guardSuite = "guard"
 
 // suiteHints is what a refusal of suites adds for those that are not suites a test run takes: the
-// selection that runs a test container, and the verb that runs the guard's tests.
-func suiteHints(suites []string) string {
-	h := containerHint(suites)
+// selection that runs a test container, and the verb that runs the guard's tests, as form says
+// them (a tool call says the command line beside it, for a person reading the run).
+func suiteHints(suites []string, form callform.Form) string {
+	h := containerHint(suites, form)
 	if slices.Contains(suites, guardSuite) {
-		h += "; the guard's tests run under jk guard, not jk test: build(kind=guard) (CLI: jk guard)"
+		h += "; the guard's tests run under jk guard, not jk test: " + form.Guard()
+		if form == callform.MCP {
+			h += " (CLI: " + callform.CLI.Guard() + ")"
+		}
 	}
 	return h
 }
 
 // containerHint is, when some of the suites asked for read as test containers or cases (a class,
 // file, package or test function's name), the selection that runs them: "" when none does.
-func containerHint(suites []string) string {
+func containerHint(suites []string, form callform.Form) string {
 	var named []string
 	for _, s := range suites {
 		if readsAsContainer(s) {
@@ -145,19 +149,16 @@ func containerHint(suites []string) string {
 	if len(named) == 0 {
 		return ""
 	}
-	quoted := make([]string, len(named))
-	flags := make([]string, len(named))
-	for i, s := range named {
-		quoted[i] = strconv.Quote(s)
-		flags[i] = "-S " + s
-	}
 	what := "a test container"
 	if len(named) > 1 {
 		what = "test containers"
 	}
-	return fmt.Sprintf("; %s %s, which tests selects: build(tests=[%s]) (CLI: %s)",
-		strings.Join(named, ", "), map[bool]string{true: "reads as " + what, false: "read as " + what}[len(named) == 1],
-		strings.Join(quoted, ", "), strings.Join(flags, " "))
+	call := form.Tests(named)
+	if form == callform.MCP {
+		call += " (CLI: " + callform.CLI.Tests(named) + ")"
+	}
+	return fmt.Sprintf("; %s %s, which tests selects: %s",
+		strings.Join(named, ", "), map[bool]string{true: "reads as " + what, false: "read as " + what}[len(named) == 1], call)
 }
 
 // readsAsContainer reports whether a suite name reads as a test container or case rather than a

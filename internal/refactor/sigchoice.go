@@ -405,7 +405,7 @@ func (p *sigPlan) choiceLines() []string {
 			}
 		}
 		if len(thread) > 0 {
-			out = append(out, fmt.Sprintf("To have the callers of %s pass their own: %s", firstNJoined(thread, 3), sigCall(strings.Join(thread, ", "), []string{g.spec, sigRest})))
+			out = append(out, fmt.Sprintf("To have the callers of %s pass their own: %s", firstNJoined(thread, 3), p.form.Signature(strings.Join(thread, ", "), []string{g.spec, sigRest})))
 		}
 	}
 	return out
@@ -501,7 +501,7 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 	}
 	return refuse("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see%s: %s%s.%s\nSay what they pass after %q, as the last alternative: %s",
 		len(cs), plural(len(cs)), map[bool]string{true: "s", false: ""}[len(cs) == 1], name, what, strings.Join(names, ", "),
-		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess, strings.TrimSpace(sigElse), sigCall(p.address, fixed))
+		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess, strings.TrimSpace(sigElse), p.form.Signature(p.address, fixed))
 }
 
 // splitAlts is an argument's alternatives, separated by " else " outside quotes and brackets.

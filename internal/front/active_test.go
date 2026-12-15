@@ -2,6 +2,7 @@ package front
 
 import (
 	"context"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,7 +67,7 @@ func TestABuildDoesGraphWorkOnlyForAGraphActiveWorkspace(t *testing.T) {
 			}
 			before := src.calls.Load()
 			rec := &journal.Record{Workspace: root, BuildNumber: 1, Job: 7, Verb: "build", Status: protocol.JobSucceeded}
-			text := a.forRun(rec, c.env)
+			text := a.forRun(rec, c.env, callform.MCP)
 			if !c.asked {
 				if n := src.calls.Load() - before; n != 0 {
 					t.Errorf("the build resolved the workspace's graph %d times", n)

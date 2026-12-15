@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"jumpkick.build/jk/internal/callform"
 	"reflect"
 	"strings"
 	"testing"
@@ -220,7 +221,7 @@ func TestRerunWords(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			v := AgentVerdict(tc.rec, tc.tr, MCPCalls)
+			v := AgentVerdict(tc.rec, tc.tr, callform.MCP)
 			md := Render(tc.rec, tc.tr, RenderOptions{})
 			if tc.verdict == "" {
 				if strings.Contains(v, "NEXT") || strings.Contains(md, "Next:") {
@@ -232,9 +233,9 @@ func TestRerunWords(t *testing.T) {
 				t.Errorf("verdict lacks %q:\n%s", tc.verdict, v)
 			}
 			// Read in a shell, the call is the results file's: jk's command line.
-			cli, want := AgentVerdict(tc.rec, tc.tr, CLICalls), v
+			cli, want := AgentVerdict(tc.rec, tc.tr, callform.CLI), v
 			if r := Rerun(tc.rec, tc.tr); r != nil && r.Command != "" {
-				want = strings.Replace(v, rerunCall(r), r.Command, 1)
+				want = strings.Replace(v, rerunCall(r, callform.MCP), r.Command, 1)
 			}
 			if cli != want || strings.Contains(cli, "build(") {
 				t.Errorf("CLI form:\n%s\nwant:\n%s", cli, want)

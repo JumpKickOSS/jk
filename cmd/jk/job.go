@@ -496,7 +496,7 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	phases.Mark("jk.finish", finishStart)
 	if held != nil {
 		if !interrupted.Load() && outcome.Job != 0 {
-			if text, ok := c.agentVerdict(ctx, dir, outcome.Job); ok {
+			if text, ok := c.agentVerdict(ctx, conn, outcome.Job); ok {
 				held.drop()
 				out := c.console(d)
 				out.Script() // the verdict's bytes, as the MCP build tool answers them
@@ -551,16 +551,16 @@ func (c *client) jobControl(conn Daemon, job int64, method string) {
 }
 
 // agentVerdict is the verdict the MCP build tool answers for job (journal.AgentVerdict and the
-// stale-anchor lines after it), asked of jkd's MCP endpoint as build(jid=…) for the job just run:
-// one function makes it for both channels. ok is false when jkd serves no MCP or has no record
-// of the run (the rendered lines are then the answer).
-func (c *client) agentVerdict(ctx context.Context, dir string, job int64) (string, bool) {
-	project := c.toolProject(ctx, dir)
-	ans, err := c.callTool(ctx, project, "build", map[string]any{"jid": job, "dir": project})
-	if err != nil || ans.IsError || strings.TrimSpace(ans.Text) == "" || strings.Contains(ans.Text, "\nno run record") {
+// stale-anchor lines after it), the calls it names as jk's command line: one function makes it
+// for both channels. It is asked of jkd as agents/verdict, not through an MCP session, so a build
+// in a shell does not make the workspace's graph active. ok is false when jkd has no record of
+// the run (the rendered lines are then the answer).
+func (c *client) agentVerdict(ctx context.Context, conn Daemon, job int64) (string, bool) {
+	var r protocol.AgentsVerdictResult
+	if err := conn.Call(ctx, "agents/verdict", protocol.AgentsVerdictParams{Job: job}, &r); err != nil || strings.TrimSpace(r.Text) == "" {
 		return "", false
 	}
-	return ans.Text, true
+	return r.Text, true
 }
 
 // heldLines keeps what a console writes, each write with its stream, until release writes them

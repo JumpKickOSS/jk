@@ -119,21 +119,6 @@ func (s *Session) useEnv(env map[string]string, sent bool) (map[string]string, e
 	return s.env, nil
 }
 
-// cliCtxKey marks the context of a call whose answer is read in a shell (CallsHeader).
-type cliCtxKey struct{}
-
-func withCLICalls(ctx context.Context) context.Context {
-	return context.WithValue(ctx, cliCtxKey{}, true)
-}
-
-// CLICalls reports whether the call ctx serves is read in a shell (CallsHeader: jk's own verbs
-// ask the tools): the calls its answer names are then jk's command line, for a backend handed the
-// context and not the call.
-func CLICalls(ctx context.Context) bool {
-	v, _ := ctx.Value(cliCtxKey{}).(bool)
-	return v
-}
-
 // envCtxKey carries a call's environment on the context its tool runs under.
 type envCtxKey struct{}
 

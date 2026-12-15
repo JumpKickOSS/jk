@@ -1416,8 +1416,9 @@ on a fixture. Refactorings from exact facts with the language's spelling as pack
 `rename`, `delete`, `move`, `pull-up`, `extract-interface` and the usages/find flags (`-t`, `-L`,
 `-p`, `-E`, `-I`, `-A`) ask jkd's MCP tools through `jk mcp`'s bridge (`cmd/jk/mcpcall.go`,
 `TestJavaCodeVerbs`); in agent mode every `jk code` question and refactoring prints the tool's
-text as it is and a job verb prints the MCP `build` verdict of its run, the calls they name next
-in jk's command-line form (`Jk-Calls: cli`, `TestAgentCLIAnswersAsMCP`), and `jk mcp --tools`
+text as it is and a job verb prints the MCP `build` verdict of its run (`agents/verdict`, no MCP
+session), the calls they name next in jk's command-line form (`internal/callform`, `Jk-Calls:
+cli`, `TestAgentCLIAnswersAsMCP`), and `jk mcp --tools`
 lists only the tools named (the `code` card over usages, find, read, rename and signature is listed
 only so); `jk web` opens the dashboard at a terminal (`-n`, `-T`), `jk decide` lists.
 Not done: affected tests for Java from exact facts and test-read records (the core's

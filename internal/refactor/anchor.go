@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,11 +50,11 @@ type anchorPlan struct {
 // planAnchorRename computes the rename of anchor id (address as asked) to to from g's facts and,
 // for the candidates no extractor read, the whole-word spellings of the name in files (workspace
 // paths under root).
-func planAnchorRename(g *graph.Graph, root string, files []string, address, id, to string) (*anchorPlan, error) {
+func planAnchorRename(g *graph.Graph, root string, files []string, address, id, to string, form callform.Form) (*anchorPlan, error) {
 	kind := graph.AnchorKindOf(id)
 	to = strings.TrimSpace(to)
 	if !anchorRenameKinds[kind] {
-		return nil, refuse("Nothing was edited: renaming a %s anchor is not in jkd yet; usages(%q) lists where it is named.", kind, address)
+		return nil, refuse("Nothing was edited: renaming a %s anchor is not in jkd yet; %s lists where it is named.", kind, form.Usages(address))
 	}
 	n, ok := g.Node(id)
 	if !ok {
@@ -117,7 +118,7 @@ func planAnchorRename(g *graph.Graph, root string, files []string, address, id, 
 			what, strings.Join(firstN(other, 5), ", "), map[bool]string{true: "it", false: "them"}[len(other) == 1])
 	}
 	if len(p.Edits) == 0 {
-		return nil, refuse("Nothing was edited: no place sets or reads %s by its name; usages(%q) lists where it is mentioned.", id, address)
+		return nil, refuse("Nothing was edited: no place sets or reads %s by its name; %s lists where it is mentioned.", id, form.Usages(address))
 	}
 	// Every other whole-word spelling in the workspace's files: a comment, a file no extractor reads.
 	for _, f := range files {
@@ -270,10 +271,10 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 		return true
 	})
 	slices.Sort(files)
-	p, err := planAnchorRename(v.Graph, root, files, r.Address, id, r.To)
+	p, err := planAnchorRename(v.Graph, root, files, r.Address, id, r.To, callform.Of(ctx))
 	if err != nil {
 		if same {
-			return pend.again(), nil
+			return pend.again(callform.Of(ctx)), nil
 		}
 		return "", err
 	}
@@ -310,6 +311,6 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 	}
 	const unsearched = " Not searched: names built at run time, files jk does not read."
 	return out.render(said, p.Candidates, start,
-		"Not done: the places listed above as c… name it in text only and were not edited; apply them with also=\"c1,c2\" (or all)."+unsearched,
+		"Not done: the places listed above as c… name it in text only and were not edited; apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads sets, reads or spells the old name."+unsearched), nil
 }

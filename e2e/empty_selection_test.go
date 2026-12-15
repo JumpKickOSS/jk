@@ -91,8 +91,9 @@ func TestEmptySelectionGo(t *testing.T) {
 
 // A suite asked for that names a test container (JK-WD1MD: build(suites=["StringUtilsContainsTest"])
 // answered "unknown test suite" and the agent ran every test): the Go pack has no suites, and the
-// refusal says the selection that runs the container, in the build tool's words and the CLI's, on
-// -O jsonl, the plain terminal and the MCP verdict; a lower-case word gets no such hint.
+// refusal says the selection that runs the container in the asking channel's words (the command
+// line's on -O jsonl and the plain terminal; the build tool's, with the command line's beside it,
+// in the MCP verdict); a lower-case word gets no such hint.
 func TestUnknownSuitesGo(t *testing.T) {
 	e := newEnv(t)
 	dir := fiveMembers(t)
@@ -101,7 +102,7 @@ func TestUnknownSuitesGo(t *testing.T) {
 		says  []string
 		not   string
 	}{
-		{"TestHalf", []string{"pack go does not apply the test selection's suites", `TestHalf reads as a test container, which tests selects: build(tests=["TestHalf"]) (CLI: -S TestHalf)`}, ""},
+		{"TestHalf", []string{"pack go does not apply the test selection's suites", `TestHalf reads as a test container, which tests selects: jk test -S TestHalf`}, ""},
 		{"integration", []string{"pack go does not apply the test selection's suites"}, "reads as a test container"},
 	} {
 		t.Run(c.suite, func(t *testing.T) {
@@ -129,7 +130,7 @@ func TestUnknownSuitesGo(t *testing.T) {
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")
 	text, _ := c.tool("build", map[string]any{"kind": "test", "suites": []any{"TestHalf"}})
-	if !strings.HasPrefix(text, "FAIL test ") || !strings.Contains(text, `build(tests=["TestHalf"])`) {
+	if !strings.HasPrefix(text, "FAIL test ") || !strings.Contains(text, `which tests selects: build(kind=test, tests=["TestHalf"])`) {
 		t.Errorf("the MCP verdict of a test container asked as a suite:\n%s", text)
 	}
 }
@@ -148,9 +149,9 @@ func TestUnknownSuitesJava(t *testing.T) {
 		says  []string
 		not   string
 	}{
-		{"NamesTest", []string{"unknown test suite NamesTest; the suites are ", `NamesTest reads as a test container, which tests selects: build(tests=["NamesTest"]) (CLI: -S NamesTest)`}, ""},
+		{"NamesTest", []string{"unknown test suite NamesTest; the suites are ", `NamesTest reads as a test container, which tests selects: jk test -S NamesTest`}, ""},
 		{"integation", []string{"unknown test suite integation; the suites are "}, "reads as a test container"},
-		{"guard", []string{"unknown test suite guard", "the guard's tests run under jk guard, not jk test"}, "reads as a test container"},
+		{"guard", []string{"unknown test suite guard", "the guard's tests run under jk guard, not jk test: jk guard;"}, "reads as a test container"},
 	} {
 		r := e.jk(dir, "-O", "jsonl", "test", "-s", c.suite)
 		msg := selectionRefusal(t, r.stdout)
@@ -186,7 +187,7 @@ func TestUnknownSuitesNode(t *testing.T) {
 		says  string
 	}{
 		{"integration", "unknown test suite integration; no member here has a named suite; nothing was run"},
-		{"format.test.ts", `format.test.ts reads as a test container, which tests selects: build(tests=["format.test.ts"]) (CLI: -S format.test.ts)`},
+		{"format.test.ts", `format.test.ts reads as a test container, which tests selects: jk test -S format.test.ts`},
 	} {
 		r := e.jk(dir, "-O", "jsonl", "test", "-s", c.suite)
 		msg := selectionRefusal(t, r.stdout)

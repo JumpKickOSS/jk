@@ -466,7 +466,8 @@ func init() {
 	register(sExport, (*ExportParams)(nil), "ExportParams", (*ExportResult)(nil), "ExportResult")
 	register(sGraph, (*ExtractParams)(nil), "ExtractParams", (*ExtractResult)(nil), "ExtractResult", (*PathMove)(nil), "PathMove", (*SpanEdit)(nil), "SpanEdit", (*Change)(nil), "Change", (*Proof)(nil), "Proof", (*FactBasis)(nil), "FactBasis", (*HeldBasis)(nil), "HeldBasis")
 	register(sAgents, (*AgentsSetupParams)(nil), "AgentsSetupParams", (*AgentsSetupResult)(nil), "AgentsSetupResult",
-		(*AgentsFileChange)(nil), "AgentsFileChange", (*AgentsSkillParams)(nil), "AgentsSkillParams", (*AgentsSkillResult)(nil), "AgentsSkillResult")
+		(*AgentsFileChange)(nil), "AgentsFileChange", (*AgentsSkillParams)(nil), "AgentsSkillParams", (*AgentsSkillResult)(nil), "AgentsSkillResult",
+		(*AgentsVerdictParams)(nil), "AgentsVerdictParams", (*AgentsVerdictResult)(nil), "AgentsVerdictResult")
 	register(sWorker, (*WorkerLaunch)(nil), "WorkerLaunch", (*MemorySpec)(nil), "MemorySpec",
 		(*WorkerHelloParams)(nil), "HelloParams", (*WorkerHelloResult)(nil), "HelloResult",
 		(*ExecuteParams)(nil), "ExecuteParams", (*EnvActivation)(nil), "EnvActivation", (*MaterialInput)(nil), "MaterialInput", (*MaterialOutput)(nil), "MaterialOutput",

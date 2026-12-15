@@ -86,19 +86,23 @@ MCP tools do:
 
 - A job verb (`jk build`, `jk test`, any but `jk run` and `jk dev`) prints only the verdict the
   MCP `build` tool answers for that run, made by the same function (the problems, what ran and what
-  passed before on identical inputs, the stale-anchor lines). Where jkd serves no MCP or has no
+  passed before on identical inputs, the stale-anchor lines), asked of jkd as `agents/verdict`: no
+  MCP session is opened, so a build in a shell does not make the graph active. Where jkd has no
   record of the run, the usual lines are printed instead.
 - `jk code usages`, `find`, `read`, `rename`, `signature` and the other refactorings print the
   tool's answer as it is, its completeness and searched lines and a refusal's text included; the
   exit status says whether it failed.
-- A call the answer names next is the shell's: `jk test -S …` and `jk results -A` where an MCP
-  client reads `build(kind=test, tests=[…])` and `skill(tool="diagnostics", …)` (the `Jk-Calls:
-  cli` header jk sends; `TestAgentCLIAnswersAsMCP`). Some refactoring answers still name an MCP
-  argument (`also="c1,c2"`, which is `--also c1,c2`).
+- A call the answer names next is the shell's: `jk test -S …`, `jk results -A`, `jk code usages
+  …`, `--also c1,c2`, `jk code signature …` where an MCP client reads `build(kind=test, tests=[…])`,
+  `skill(tool="diagnostics", …)`, `usages(address=…)`, `also="c1,c2"` and `signature(…)`. Every
+  answer names its follow-up calls in one place (`internal/callform`), in the asking channel's
+  form (the `Jk-Calls: cli` header jk sends; `TestAgentCLIAnswersAsMCP` holds the two equal after
+  that mapping, and the shell's free of tool calls).
 
 `jk mcp --tools build,code` lists only the tools named, in that order, and sends no instructions:
 `code` is one card over usages, find, read, rename and signature (`{verb, address, …}`), listed
-only to a client that names it. The default list is unchanged; the agent bench's `jk-mcp-min` arm
+only to a client that names it; each verb takes the arguments its tool declares, and a call is
+refused naming them. The default list is unchanged; the agent bench's `jk-mcp-min` arm
 uses this (`e2e/BENCH.md`).
 
 ## What is missing

@@ -2,6 +2,7 @@ package front
 
 import (
 	"context"
+	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -230,4 +231,17 @@ func (a *agentsService) refreshGuide(mp memberPacks, dir string) (result, root s
 		return err.Error(), root
 	}
 	return string(c), root
+}
+
+// AgentsVerdict is daemon.AgentsService: the verdict the build tool answers for a settled job,
+// with its stale-anchor lines, the calls it names as jk's command line. It opens no MCP session,
+// so a workspace's graph is not made active by a shell's build.
+func (a *agentsService) AgentsVerdict(ctx context.Context, p protocol.AgentsVerdictParams) (protocol.AgentsVerdictResult, error) {
+	m := &mcpBackends{f: a.f}
+	r, ok, err := m.FindJob(ctx, p.Job)
+	if err != nil || !ok {
+		return protocol.AgentsVerdictResult{}, err
+	}
+	text, err := m.Verdict(callform.With(ctx, callform.CLI), r)
+	return protocol.AgentsVerdictResult{Text: text}, err
 }

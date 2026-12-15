@@ -173,7 +173,7 @@ func (s *session) Handle(ctx context.Context, req *rpc.Request) (any, error) {
 		return s.control(req.Conn(), p, req.Method == "job/suspend"), nil
 	case "history/list", "history/get", "history/details", "history/last", "tests/flaky", "tests/quarantine", "tests/slowest", "steps/slowest":
 		return s.history(ctx, req)
-	case "agents/setup", "agents/skill":
+	case "agents/setup", "agents/skill", "agents/verdict":
 		return s.agentsCall(ctx, req)
 	case "graph/usages", "graph/find", "graph/outline", "graph/impact", "graph/status":
 		return s.graphCall(ctx, req)

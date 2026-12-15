@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"maps"
 	"os"
 	"path/filepath"
@@ -330,12 +331,16 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	for _, d := range plan.Diagnostics {
 		r.diagnostic("", "", d.Diagnostic)
 	}
-	if msg := unappliedSelection(plan, req.Tests); msg != "" {
+	form := callform.MCP // how a refusal says the call to make: the asking channel's
+	if job != nil && job.Request.Trigger == "cli" {
+		form = callform.CLI
+	}
+	if msg := unappliedSelection(plan, req.Tests, form); msg != "" {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
-	if msg := unknownSuites(plan.UnknownSuites, plan.Suites); msg != "" && runsTests(verb, &req) {
+	if msg := unknownSuites(plan.UnknownSuites, plan.Suites, form); msg != "" && runsTests(verb, &req) {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
@@ -584,7 +589,7 @@ func selectionParts(t *protocol.TestSelection) []string {
 // unappliedSelection is why a job whose test selection a pack planning tests did not honour must
 // not run ("" when every such pack applied every part): running every test instead of the ones
 // asked for would answer a different question than the one put.
-func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
+func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection, form callform.Form) string {
 	parts := selectionParts(sel)
 	if len(parts) == 0 {
 		return ""
@@ -614,7 +619,7 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
 	}
 	msg := strings.Join(lines, "; ") + ": nothing was run, since every test would run instead of the ones asked for"
 	if suites {
-		msg += suiteHints(sel.Suites)
+		msg += suiteHints(sel.Suites, form)
 	}
 	return msg
 }
