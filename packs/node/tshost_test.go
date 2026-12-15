@@ -221,7 +221,6 @@ type tsHost struct {
 	conn   *rpc.Conn
 	stderr *lockedBuf
 	n      int
-	before int // the checks logged when the last check was sent
 	mu     sync.Mutex
 	events map[string][]protocol.WorkerEvent // by exec token
 	parts  int                               // the events of the last extract
@@ -370,7 +369,6 @@ func tail(s string, n int) string {
 // check runs a check of the project at dir and returns its result and events.
 func (h *tsHost) check(ctx context.Context, dir string, spec string) (protocol.ExecuteResult, []protocol.WorkerEvent, error) {
 	h.n++
-	h.before = len(checkedLine.FindAllString(h.stderr.String(), -1))
 	exec := "e" + strconv.Itoa(h.n)
 	var res protocol.ExecuteResult
 	err := h.conn.Call(ctx, "worker/execute", protocol.ExecuteParams{Exec: exec, Action: "web:node:check", Kind: KindCheck, Member: "web",
@@ -390,25 +388,42 @@ func diagnosticsOf(evs []protocol.WorkerEvent) []protocol.Diagnostic {
 	return out
 }
 
-// checkedLine is the host's log line of its last check: "check <project>: <n> of <m> files
-// checked (<warm|cold>)".
-var checkedLine = regexp.MustCompile(`check (\S+): (\d+) of (\d+) files checked \((warm|cold)\)`)
+// checkedLine is the host's log line of a check: "check <project>: <n> of <m> files checked
+// (<warm|cold>), <e> errors, <t> ms (<exec>)".
+var checkedLine = regexp.MustCompile(`check (\S+): (\d+) of (\d+) files checked \((warm|cold)\), \d+ errors, \d+ ms \((\S+)\)`)
 
+// lastChecked is what the host logged of the last check. Its stderr is read apart from its
+// answers, so a line may arrive after the answer and after the next check was sent: the line is
+// the one naming the last check's execution, not the last one read (JK-5P0NB).
 func (h *tsHost) lastChecked() (checked, files int, warm bool) {
-	// The host's stderr is read apart from its answers: wait for the last check's line.
-	var m [][]string
+	exec := "e" + strconv.Itoa(h.n)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if m = checkedLine.FindAllStringSubmatch(h.stderr.String(), -1); len(m) > h.before {
-			break
+		for _, m := range checkedLine.FindAllStringSubmatch(h.stderr.String(), -1) {
+			if m[5] == exec {
+				checked, _ = strconv.Atoi(m[2])
+				files, _ = strconv.Atoi(m[3])
+				return checked, files, m[4] == "warm"
+			}
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("the last check logged nothing:\n%s", h.stderr.String())
+			h.t.Fatalf("the last check (%s) logged nothing:\n%s", exec, h.stderr.String())
 		}
 	}
-	last := m[len(m)-1]
-	checked, _ = strconv.Atoi(last[2])
-	files, _ = strconv.Atoi(last[3])
-	return checked, files, last[4] == "warm"
+}
+
+// lastChecked answers with the line of the last check sent, though the line of the one before
+// is read only after it was sent and its own after the answer: stderr is read apart from them.
+func TestTSHostLastCheckedIsTheLastChecks(t *testing.T) {
+	t.Parallel()
+	h := &tsHost{t: t, stderr: &lockedBuf{}, n: 2}
+	go func() {
+		_, _ = h.stderr.Write([]byte("tshost: check tsconfig.json: 17 of 69 files checked (cold), 0 errors, 1688 ms (e1)\n"))
+		time.Sleep(100 * time.Millisecond)
+		_, _ = h.stderr.Write([]byte("tshost: check tsconfig.json: 2 of 69 files checked (warm), 2 errors, 48 ms (e2)\n"))
+	}()
+	if checked, files, warm := h.lastChecked(); checked != 2 || files != 69 || !warm {
+		t.Errorf("lastChecked = %d of %d, warm %v; want 2 of 69, warm", checked, files, warm)
+	}
 }
 
 // The contract without a compiler: hello, a check where none is installed (a located refusal

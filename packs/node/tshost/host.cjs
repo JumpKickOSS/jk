@@ -839,7 +839,7 @@ async function checkApi(ctx, spec, c) {
       let yielded = Date.now();
       for (;;) {
         if (ctx.cancelled()) {
-          log(`check ${rel(ctx.cwd, configPath)}: cancelled after ${checked} files`);
+          log(`check ${rel(ctx.cwd, configPath)}: cancelled after ${checked} files (${ctx.exec})`);
           return { exec: ctx.exec, status: 'cancelled' };
         }
         const next = builder.getSemanticDiagnosticsOfNextAffectedFile();
@@ -871,7 +871,9 @@ function finish(ctx, ts, diags, s) {
     ctx.event('diagnostic', { diagnostic: out });
   }
   ctx.event('progress', { done: s.files, total: s.files });
-  log(`check ${rel(ctx.cwd, s.configPath)}: ${s.checked} of ${s.files} files checked (${s.warm ? 'warm' : 'cold'}), ${errors} errors, ${Date.now() - s.began} ms`);
+  // The execution's token ends the line: the host runs two at once, and its log reaches jkd's
+  // apart from its answers, so the token is what ties a line to the execution it reports.
+  log(`check ${rel(ctx.cwd, s.configPath)}: ${s.checked} of ${s.files} files checked (${s.warm ? 'warm' : 'cold'}), ${errors} errors, ${Date.now() - s.began} ms (${ctx.exec})`);
   return errors > 0 ? { exec: ctx.exec, status: 'failed', exitCode: 2 } : { exec: ctx.exec, status: 'succeeded', exitCode: 0 };
 }
 
