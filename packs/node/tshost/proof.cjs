@@ -133,13 +133,15 @@ function proveChange(p, h) {
   let imports = 0;
   let clean = true; // every file of every program is without error after, as far as known
   for (const cfg of configs) {
+    let made;
     if (beforeText) {
-      const made = h.program(c, cwd, cfg, undefined, undefined, undefined, (f) => beforeText.get(canon(f)));
+      made = h.program(c, cwd, cfg, undefined, undefined, undefined, (f) => beforeText.get(canon(f)));
       if (!made.parsed || !made.builder) return unknown(`${rel(cfg)} could not be read`);
     }
     const proj = h.projectOf(c, cfg);
     if (!proj) return unknown(`this host holds no program of ${rel(cfg)} from before the change`);
     const old = proj.builder;
+    if (made && made.warm && !made.kept) settle(old, edits, canon);
     saved.push({ proj, builder: old, host: proj.host });
     const was = old.getProgram();
     // The errors the old builder keeps, by path, taken before the program after replaces it: only
@@ -206,6 +208,23 @@ function proveChange(p, h) {
   let said = `${what}: the TypeScript host checked again the ${n(checked, 'file')} the change can reach, of ${files}`;
   if (moves.length > 0) said = `every import (${imports}) resolves as before, and ${said}`;
   return answer('proven', { said });
+}
+
+// settle checks the files of the tree before (builder, made from the host's last program with the
+// change's edits undone) that the undoing affected, when the last program differed from that tree
+// only in files the change edits, as when it was a program of the tree after read by a pass that
+// passed over the errors of the files the edits reach (the graph's refresh, run between a refuted
+// try and the next on a loaded machine). What it checks is then what the proof reaches anyway.
+// Their errors before are what lets it say the project type-checks, as it does with no pass
+// between. A last program that differed in any other file leaves the builder as it is: what it
+// did not check stays unknown.
+function settle(builder, edits, canon) {
+  const st = builder.state;
+  if (!st || !(st.changedFilesSet instanceof Set) || st.changedFilesSet.size === 0) return;
+  for (const k of st.changedFilesSet) {
+    if (!edits.has(canon(String(k)))) return;
+  }
+  while (builder.getSemanticDiagnosticsOfNextAffectedFile());
 }
 
 // differences compares the program before (was) with the program after (now): every file of now is

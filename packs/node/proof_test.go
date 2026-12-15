@@ -134,19 +134,30 @@ func proveEdits(t *testing.T, fold bool) {
 	}
 
 	// Refuted, the change is restored by jkd and tried again with more: the host proves the second
-	// from the tree before, as it did the first, with no check between.
-	write(t, dir, proofFixture)
-	if _, _, err := h.check(ctx, dir, `{"op":"check"}`); err != nil {
-		t.Fatal(err)
-	}
-	applyMove(t, dir, rename)
-	if pr := h.prove(ctx, dir, protocol.Change{Edits: rename}); pr.Verdict != protocol.ProofRefuted {
-		t.Fatalf("the first try: %+v", pr)
-	}
-	write(t, dir, proofFixture)
-	applyMove(t, dir, all)
-	if pr := h.prove(ctx, dir, protocol.Change{Edits: all}); pr.Verdict != protocol.ProofProven {
-		t.Fatalf("the second try: %+v", pr)
+	// from the tree before, as it did the first, with no check between; it still knows the project
+	// type-checked. An exact pass between the two changes neither: the graph's refresh, queued behind
+	// the first proof on a loaded machine, reads the tree with the second try's edits, and passes
+	// over the errors of the files they reach (CI run 49419575797 said "no new error" there).
+	for _, pass := range []bool{false, true} {
+		write(t, dir, proofFixture)
+		if _, _, err := h.check(ctx, dir, `{"op":"check"}`); err != nil {
+			t.Fatal(err)
+		}
+		applyMove(t, dir, rename)
+		if pr := h.prove(ctx, dir, protocol.Change{Edits: rename}); pr.Verdict != protocol.ProofRefuted {
+			t.Fatalf("the first try (a pass between: %v): %+v", pass, pr)
+		}
+		write(t, dir, proofFixture)
+		applyMove(t, dir, all)
+		if pass {
+			if _, err := h.extract(ctx, dir, "src/shape.ts", "src/use.ts", "src/duck.ts", "src/far.ts"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if pr := h.prove(ctx, dir, protocol.Change{Edits: all}); pr.Verdict != protocol.ProofProven ||
+			!strings.Contains(pr.Said, "the project type-checks: the TypeScript host checked again the 3 files the change can reach, of 4") {
+			t.Fatalf("the second try (a pass between: %v): %+v", pass, pr)
+		}
 	}
 }
 
