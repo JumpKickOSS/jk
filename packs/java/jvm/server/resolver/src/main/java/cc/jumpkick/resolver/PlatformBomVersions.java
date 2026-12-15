@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Resolve a platform BOM {@link VersionSelector} to a concrete release version.
@@ -40,7 +41,7 @@ public final class PlatformBomVersions {
      */
     public static String resolve(RepoGroup repos, String group, String artifact, VersionSelector selector)
             throws IOException, InterruptedException {
-        return pick(repos, group, artifact, selector, false).version();
+        return pick(repos, group, artifact, selector, null).version();
     }
 
     /**
@@ -55,7 +56,25 @@ public final class PlatformBomVersions {
      */
     public static Served resolveServed(RepoGroup repos, String group, String artifact, VersionSelector selector)
             throws IOException, InterruptedException {
-        return pick(repos, group, artifact, selector, true);
+        return resolveServed(repos, group, artifact, selector, v -> repos.tryFetchPom(Coordinate.of(group, artifact, v))
+                .isPresent());
+    }
+
+    /**
+     * As {@link #resolveServed(RepoGroup, String, String, VersionSelector)}, with {@code probe}
+     * saying whether a listed version is served: a caller that knows more than the POM (a tool's
+     * whole closure, a version an earlier attempt found short of a file) passes over what it knows.
+     */
+    public static Served resolveServed(
+            RepoGroup repos, String group, String artifact, VersionSelector selector, Probe probe)
+            throws IOException, InterruptedException {
+        return pick(repos, group, artifact, selector, Objects.requireNonNull(probe, "probe"));
+    }
+
+    /** Whether a repository serves {@code version} of the coordinate a selector floats over. */
+    @FunctionalInterface
+    public interface Probe {
+        boolean serves(String version) throws IOException, InterruptedException;
     }
 
     /** How many listed versions {@link #resolveServed} passes over before it gives up. */
@@ -76,14 +95,24 @@ public final class PlatformBomVersions {
          * why, and what was pinned instead.
          */
         public String note(String module, String selector) {
+            return note(List.of(module), selector);
+        }
+
+        /**
+         * {@link #note(String, String)} for {@code modules} that float together on one selector and
+         * settled alike: one line for the family.
+         */
+        public String note(List<String> modules, String selector) {
             int n = unserved.size();
-            return "`" + module + "` `" + selector + "`: " + String.join(", ", unserved)
+            return "`" + String.join("`, `", modules) + "` `" + selector + "`: " + String.join(", ", unserved)
                     + (n == 1 ? " is" : " are") + " listed but no repository serves "
                     + (n == 1 ? "it" : "them") + " yet; pinned " + version;
         }
     }
 
-    private static Served pick(RepoGroup repos, String group, String artifact, VersionSelector selector, boolean served)
+    /** The version {@code selector} settles on: the newest listed, or with a {@code probe} the newest served. */
+    private static Served pick(
+            RepoGroup repos, String group, String artifact, VersionSelector selector, @Nullable Probe probe)
             throws IOException, InterruptedException {
         Objects.requireNonNull(repos, "repos");
         Objects.requireNonNull(group, "group");
@@ -106,8 +135,8 @@ public final class PlatformBomVersions {
                 };
 
         VersionSet allowed = VersionSelectors.toVersionSet(selector);
-        Coordinate probe = Coordinate.of(group, artifact, anchor != null ? anchor : "0");
-        List<String> available = repos.availableVersions(probe);
+        Coordinate listed = Coordinate.of(group, artifact, anchor != null ? anchor : "0");
+        List<String> available = repos.availableVersions(listed);
 
         // Newest first: the stable versions the selector admits, or every one under `snapshot`.
         Set<String> admitted = new LinkedHashSet<>();
@@ -120,8 +149,8 @@ public final class PlatformBomVersions {
         List<String> ranked = new ArrayList<>(admitted);
         ranked.sort((a, b) -> Versions.compare(b, a));
         if (!ranked.isEmpty()) {
-            return served
-                    ? newestServed(repos, group, artifact, selector, ranked)
+            return probe != null
+                    ? newestServed(group, artifact, selector, ranked, probe)
                     : new Served(ranked.getFirst(), List.of());
         }
         // Anchor is always preferred over an unstable-only catalog when it is in range.
@@ -142,13 +171,13 @@ public final class PlatformBomVersions {
                 + (available.isEmpty() ? " (none listed)" : ""));
     }
 
-    /** The first of {@code ranked} (newest first) whose POM a repository serves. */
+    /** The first of {@code ranked} (newest first) that {@code probe} finds served. */
     private static Served newestServed(
-            RepoGroup repos, String group, String artifact, VersionSelector selector, List<String> ranked)
+            String group, String artifact, VersionSelector selector, List<String> ranked, Probe probe)
             throws IOException, InterruptedException {
         List<String> unserved = new ArrayList<>();
         for (String v : ranked) {
-            if (repos.tryFetchPom(Coordinate.of(group, artifact, v)).isPresent()) return new Served(v, unserved);
+            if (probe.serves(v)) return new Served(v, unserved);
             unserved.add(v);
             if (unserved.size() == MAX_UNSERVED) break;
         }

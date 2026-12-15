@@ -6,6 +6,7 @@ import cc.jumpkick.cache.ToolsGc;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
@@ -23,6 +24,7 @@ import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.PlatformConstraints;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
+import cc.jumpkick.resolver.pubgrub.UnsatisfiableException;
 import cc.jumpkick.task.TransferBoard;
 import cc.jumpkick.util.FileLocks;
 import cc.jumpkick.util.ToolUse;
@@ -41,6 +43,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -74,30 +77,131 @@ final class ToolClosures {
             List<Coordinate> jars) {}
 
     /**
-     * {@code dep}'s closure resolved from its POMs, nothing fetched but metadata: what {@code jk lock}
-     * pins. A floating root, {@code with} or {@code managed-by} whose newest release no repository
-     * serves yet lands on the one before it, and {@code unserved} is told ({@link
-     * PluginBuild#resolveToolVersion}).
+     * {@code dep}'s closure resolved from its POMs: what {@code jk lock} pins.
+     *
+     * <p><b>A floating tool lands on a release whose whole closure is served.</b> Its floating
+     * root, {@code with} and {@code managed-by} coordinates take the newest release a repository
+     * serves the POM of ({@link PluginBuild#resolveToolVersion}). A POM served is not the closure
+     * served: Maven Central may answer the root's POM and refuse this network before the rest,
+     * while its mirror lacks the release. So the closure of a floating tool is checked whole — its
+     * solve, and every jar it names, fetched now as the lock would fetch it next — and when some
+     * file of it no repository serves, the release its floating coordinates landed on is passed
+     * over by all of them and the closure is solved again on the one before: coordinates that float
+     * on one version property fall back together, never to a mix. At most {@value
+     * #MAX_FALLBACKS} times. {@code unserved} is told once, per family, what was passed over. A
+     * closure with no floating coordinate is solved once, as written, and fetches nothing here.
      */
     static Resolved resolve(PluginContributions.StepDep dep, RepoGroup repos, Consumer<String> unserved)
             throws IOException, InterruptedException {
+        Set<String> passedOver = new LinkedHashSet<>();
+        String lastMissing = null;
+        for (int attempt = 0; ; attempt++) {
+            List<PluginBuild.Floated> floated = new ArrayList<>();
+            Roots roots;
+            try {
+                roots = roots(dep, repos, passedOver, floated::add);
+            } catch (IllegalStateException none) {
+                if (lastMissing == null) throw none;
+                throw new IOException(noneServed(dep, lastMissing) + " (" + none.getMessage() + ")", none);
+            }
+            String missing;
+            Resolved resolved = null;
+            try {
+                resolved = closure(roots, repos);
+                missing = floated.isEmpty() ? null : firstUnserved(resolved.jars(), repos);
+            } catch (UnsatisfiableException e) {
+                missing = floated.isEmpty() ? null : e.unavailable().orElse(null);
+                if (missing == null) throw e;
+            }
+            if (missing == null) {
+                for (String line : familyNotes(floated)) unserved.accept(line);
+                return Objects.requireNonNull(resolved, "resolved");
+            }
+            Set<String> landed = new LinkedHashSet<>();
+            for (PluginBuild.Floated f : floated) landed.add(f.version());
+            if (attempt == MAX_FALLBACKS || !passedOver.addAll(landed)) throw new IOException(noneServed(dep, missing));
+            lastMissing = missing;
+            Log.info("tool " + dep.coordinateSpec() + " at " + String.join(", ", landed) + ": no repository serves "
+                    + missing + " of its closure; trying the release before it");
+        }
+    }
+
+    private static String noneServed(PluginContributions.StepDep dep, String missing) {
+        return "tool " + dep.coordinateSpec() + ": no release it admits has its whole closure served; no repository"
+                + " serves " + missing;
+    }
+
+    /** How many releases a floating tool's closure falls back over before the lock fails. */
+    static final int MAX_FALLBACKS = 3;
+
+    /** A closure's roots as its floating coordinates settled: the root and {@code with}s, and the BOM. */
+    private record Roots(List<Coordinate> roots, @Nullable String managedBy) {}
+
+    private static Roots roots(
+            PluginContributions.StepDep dep,
+            RepoGroup repos,
+            Set<String> passedOver,
+            Consumer<PluginBuild.Floated> floated)
+            throws IOException, InterruptedException {
         // Resolve floating ${config.version} segments first so the closure tracks the concrete line.
         List<Coordinate> roots = new ArrayList<>();
-        roots.add(PluginBuild.resolveCoordinate(repos, dep.coordinateSpec(), unserved));
+        roots.add(PluginBuild.resolveCoordinate(repos, dep.coordinateSpec(), passedOver, floated));
         for (String w : dep.with()) {
-            roots.add(PluginBuild.resolveCoordinate(repos, w, unserved));
+            roots.add(PluginBuild.resolveCoordinate(repos, w, passedOver, floated));
         }
         String managedByResolved = null;
         if (dep.managedBySpec() != null) {
-            Coordinate bom = PluginBuild.resolveCoordinate(repos, dep.managedBySpec(), unserved);
+            Coordinate bom = PluginBuild.resolveCoordinate(repos, dep.managedBySpec(), passedOver, floated);
             managedByResolved = bom.group() + ":" + bom.artifact() + ":" + bom.version();
         }
+        return new Roots(roots, managedByResolved);
+    }
+
+    private static Resolved closure(Roots roots, RepoGroup repos) throws IOException, InterruptedException {
+        List<Coordinate> list = roots.roots();
         // A tool runs in a worker on the engine's own JDK.
         KmpRedirects kmp =
                 new KmpRedirects(repos, "standard-jvm", Runtime.version().feature());
-        Resolution resolution = resolve(roots, managedByResolved, repos, kmp);
+        Resolution resolution = resolve(list, roots.managedBy(), repos, kmp);
         return new Resolved(
-                roots.getFirst(), roots.subList(1, roots.size()), managedByResolved, jars(roots, resolution, kmp));
+                list.getFirst(), list.subList(1, list.size()), roots.managedBy(), jars(list, resolution, kmp));
+    }
+
+    /**
+     * The first of {@code jars} no repository serves, or null when every one is served: each
+     * fetched at once, as the lock's digest pass fetches it next (from the store, then).
+     */
+    private static @Nullable String firstUnserved(List<Coordinate> jars, RepoGroup repos)
+            throws IOException, InterruptedException {
+        List<ArtifactFanOut.Fetch<Boolean>> fetches = new ArrayList<>(jars.size());
+        for (Coordinate jar : jars)
+            fetches.add(() -> repos.tryFetchArtifact(jar).isPresent());
+        List<Boolean> served = ArtifactFanOut.concurrently(fetches);
+        for (int i = 0; i < jars.size(); i++) {
+            if (!served.get(i)) return jars.get(i).toString();
+        }
+        return null;
+    }
+
+    /**
+     * One line per family of floating coordinates that passed something over: those that wrote one
+     * selector and settled alike are said together.
+     */
+    private static List<String> familyNotes(List<PluginBuild.Floated> floated) {
+        Map<List<Object>, List<String>> families = new LinkedHashMap<>();
+        Map<List<Object>, PluginBuild.Floated> first = new LinkedHashMap<>();
+        for (PluginBuild.Floated f : floated) {
+            if (f.served().unserved().isEmpty()) continue;
+            List<Object> key = List.of(f.selector(), f.served());
+            families.computeIfAbsent(key, k -> new ArrayList<>()).add(f.module());
+            first.putIfAbsent(key, f);
+        }
+        List<String> out = new ArrayList<>();
+        for (var e : families.entrySet()) {
+            PluginBuild.Floated f = Objects.requireNonNull(first.get(e.getKey()));
+            out.add(f.served().note(e.getValue(), f.selector()));
+        }
+        return out;
     }
 
     /**

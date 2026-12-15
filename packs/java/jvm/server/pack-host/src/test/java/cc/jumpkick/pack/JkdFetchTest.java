@@ -288,4 +288,23 @@ class JkdFetchTest {
         assertThat(otherMetadata.resolve(Hashing.sha256Hex(mirrored))).hasContent("<metadata>mirror</metadata>");
         assertThat(otherMetadata.resolve(Hashing.sha256Hex(LIST.toString()))).doesNotExist();
     }
+
+    /**
+     * A release file Central refuses (429) that its mirror does not have yet is not found, not a
+     * failure: the closure that needs it can fall back to the release before it.
+     */
+    @Test
+    void aFileCentralRefusesAndItsMirrorLacksIsNotFound(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        CentralMirror mirror = CentralMirror.isolated(tmp.resolve("mirror"), true);
+        JkdFetch fetch = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), tmp.resolve("metadata"), mirror);
+        URI jar =
+                URI.create("https://repo.maven.apache.org/maven2/io/quarkus/app-model/3.40.2.1/app-model-3.40.2.1.jar");
+        jkd.refuse = true;
+        jkd.refuseCentralOnly = true;
+        jkd.missing.add(CentralMirror.MIRROR_BASE + "/io/quarkus/app-model/3.40.2.1/app-model-3.40.2.1.jar");
+
+        assertThat(fetch.fetch(jar, new RepoCredential.Anonymous())).isEmpty();
+        assertThat(mirror.active()).isTrue();
+    }
 }

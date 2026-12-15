@@ -101,11 +101,16 @@ of it first, `https://maven-central.storage-download.googleapis.com/maven2/`:
   mirror's lists are kept apart, so Central's are read again once it answers.
 - **A floating tool version** (a plugin's `^…` or `latest` tool coordinate) lands on the newest
   release a repository serves. A release Central lists hours before the mirror carries it, while
-  Central refuses, is passed over for the one before it, and `jk lock` warns:
-  `` `io.quarkus:quarkus-bootstrap-core` `^3.40.0`: 3.40.2.1 is listed but no repository serves it yet; pinned 3.40.2 ``.
+  Central refuses, is passed over for the one before it. For a tool fetched as its runtime closure
+  (Quarkus's bootstrap) the whole closure must be served, every POM and jar: Central can answer
+  the root's POM and refuse a jar the closure needs, so the closure is fetched while it is locked,
+  and a release short of a file is passed over by every coordinate floating with the root (its
+  `with` and `managed-by`), so they land on one release together, never a mix. `jk lock` warns once
+  for the family:
+  `` `io.quarkus:quarkus-bootstrap-core`, `io.quarkus:quarkus-bootstrap-maven-resolver`, `io.quarkus:quarkus-bootstrap-bom` `^3.40.1.1`: 3.40.2.1 is listed but no repository serves it yet; pinned 3.40.2 ``.
   The lock keeps that version until the tool is locked afresh. An exact version is never
-  replaced; after three listed releases in a row that no repository serves, the lock fails naming
-  them.
+  replaced; after three releases in a row that no repository serves whole, the lock fails naming
+  the file.
 - **The lock and the store record Central** (`source = "central+https://repo.maven.apache.org/maven2/"`),
   never the mirror: a lock is the same whichever host served the bytes.
 

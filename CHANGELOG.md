@@ -208,6 +208,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   refuses this network, is passed over for the one before it, with a warning naming both; an exact
   version is never replaced. While Central refuses, version lists come from the mirror even when
   Central answered one earlier that day, as the docs said.
+  A tool fetched as its runtime closure (Quarkus's bootstrap) needs its whole closure served:
+  Central answering the root's POM and then refusing a jar of the closure no longer fails the
+  lock; the root and the coordinates floating with it fall back together.
 - **An agent's `build()` runs in the agent's environment**, as `jk build` from its shell does:
   `jk mcp` sends it with every request (`Jk-Env`). It ran in jkd's minimal environment, so the
   module cache, proxy and flags the agent's shell named were dropped: on Woodpecker CI the first

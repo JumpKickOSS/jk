@@ -652,17 +652,11 @@ public final class PluginBuild {
      */
     static String resolveToolVersion(RepoGroup repos, String module, String versionSpec, Consumer<String> unserved)
             throws IOException, InterruptedException {
-        if (versionSpec == null || versionSpec.isBlank()) {
-            throw new IllegalArgumentException("tool version is blank for " + module);
-        }
-        int colon = module.indexOf(':');
-        if (colon <= 0 || colon != module.lastIndexOf(':')) {
-            throw new IllegalArgumentException("tool module must be group:artifact, not " + module);
-        }
-        PlatformBomVersions.Served served = PlatformBomVersions.resolveServed(
-                repos, module.substring(0, colon), module.substring(colon + 1), VersionSelector.parse(versionSpec));
-        if (!served.unserved().isEmpty()) unserved.accept(served.note(module, versionSpec));
-        return served.version();
+        Floated floated = floatVersion(repos, module, versionSpec, pomServed(repos, module, Set.of()));
+        if (floated == null)
+            return PlatformBomVersions.resolve(repos, group(module), artifact(module), selector(versionSpec));
+        if (!floated.served().unserved().isEmpty()) unserved.accept(floated.note());
+        return floated.version();
     }
 
     /**
@@ -671,10 +665,83 @@ public final class PluginBuild {
      */
     static Coordinate resolveCoordinate(RepoGroup repos, @Nullable String gav, Consumer<String> unserved)
             throws IOException, InterruptedException {
+        return resolveCoordinate(repos, gav, Set.of(), f -> {
+            if (!f.served().unserved().isEmpty()) unserved.accept(f.note());
+        });
+    }
+
+    /**
+     * {@link #resolveCoordinate(RepoGroup, String, Consumer)} for a caller that retreats on its own:
+     * a floating version lands on no version in {@code passedOver}, as on none a repository does
+     * not serve, and {@code floated} is told how every floating coordinate settled, passed over or
+     * not.
+     */
+    static Coordinate resolveCoordinate(
+            RepoGroup repos, @Nullable String gav, Set<String> passedOver, Consumer<Floated> floated)
+            throws IOException, InterruptedException {
         Coordinate raw = Coordinate.parse(Objects.requireNonNull(gav, "coordinate"));
-        String resolved = resolveToolVersion(repos, raw.module(), raw.version(), unserved);
+        Floated f = floatVersion(repos, raw.module(), raw.version(), pomServed(repos, raw.module(), passedOver));
+        String resolved;
+        if (f == null) {
+            resolved = PlatformBomVersions.resolve(repos, raw.group(), raw.artifact(), selector(raw.version()));
+        } else {
+            floated.accept(f);
+            resolved = f.version();
+        }
         if (resolved.equals(raw.version())) return raw;
         return new Coordinate(raw.group(), raw.artifact(), resolved, raw.classifier(), raw.type());
+    }
+
+    /** Whether a repository serves {@code module}'s POM at a version {@code passedOver} does not hold. */
+    private static PlatformBomVersions.Probe pomServed(RepoGroup repos, String module, Set<String> passedOver) {
+        return v -> !passedOver.contains(v)
+                && repos.tryFetchPom(Coordinate.of(group(module), artifact(module), v))
+                        .isPresent();
+    }
+
+    /** A floating tool coordinate as it settled: the module, the selector written, and what it landed on. */
+    record Floated(String module, String selector, PlatformBomVersions.Served served) {
+        String version() {
+            return served.version();
+        }
+
+        String note() {
+            return served.note(module, selector);
+        }
+    }
+
+    /**
+     * How {@code versionSpec} of {@code module} floats: the newest version it admits that {@code
+     * served} finds served; null for an exact version, which is asked of nothing.
+     */
+    private static @Nullable Floated floatVersion(
+            RepoGroup repos, String module, String versionSpec, PlatformBomVersions.Probe served)
+            throws IOException, InterruptedException {
+        VersionSelector selector = selector(versionSpec);
+        String group = group(module);
+        if (selector instanceof VersionSelector.Exact) return null;
+        String artifact = artifact(module);
+        return new Floated(
+                module, versionSpec, PlatformBomVersions.resolveServed(repos, group, artifact, selector, served));
+    }
+
+    private static VersionSelector selector(@Nullable String versionSpec) {
+        if (versionSpec == null || versionSpec.isBlank()) {
+            throw new IllegalArgumentException("tool version is blank");
+        }
+        return VersionSelector.parse(versionSpec);
+    }
+
+    private static String group(String module) {
+        int colon = module.indexOf(':');
+        if (colon <= 0 || colon != module.lastIndexOf(':')) {
+            throw new IllegalArgumentException("tool module must be group:artifact, not " + module);
+        }
+        return module.substring(0, colon);
+    }
+
+    private static String artifact(String module) {
+        return module.substring(module.indexOf(':') + 1);
     }
 
     /**
