@@ -13849,3 +13849,181 @@ mocks or expectations do not match the new signature.
 
 **Not verified:** differences of 10-30%; whether `jk test`'s 10-minute hang repeats. It needs a
 test that hangs, and only wp-logstore-ctx's changed mock does that here.
+
+## Branch `tk-bench-t7`: the structure matrix, series wp5-sonnet (2026-12-15, JK-0QB7C)
+
+This series runs wp5's arms, base and jk build (**8ed41255**) with **claude-sonnet-5-5 at medium
+effort**. It ran from 06:31 to 11:53 at load 0.4–7.0.
+
+**Stop gate.** wp-cron-enabled ran first: 15 of 15 runs passed. Every run reported model
+claude-sonnet-5-5 and jk 8ed41255. Each arm's tools were right at init: five MCP tools for the full
+arms, two for jk-mcp-min, none for jk-cli and plain.
+
+**Totals.** 105 runs, 103 passed, 12.55 USD. One run hit the harness's 25-minute cap.
+
+| task | arm | pass | turns | tokens in | out | cache read / write | wall s | tool s: jk / Bash | prep s | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wp-cron-enabled | plain | 3/3 | 12 [7–13] | 109k [91k–133k] | 2k [2k–3k] | 95k [81k–120k] / 13k [10k–14k] | 24 [22–40] | – / 12.2 [8.9–20.8] | – | 2 [2–4] | 7324 [7322–7324] | 0.24 |
+|  | jk-full | 3/3 | 10 [10–11] | 69k [67k–72k] | 2k [1k–2k] | 60k [50k–63k] / 12k [6k–17k] | 18 [16–26] | 4.5 [3.7–10.7] / 0.0 [0.0–0.5] | 69 [53–93] | 1 | 9233 [9230–9234] | 0.21 |
+|  | jk-full-quiet | 3/3 | 11 [9–12] | 93k [80k–121k] | 2k [1k–2k] | 84k [68k–112k] / 9k [9k–12k] | 22 [18–26] | 4.0 [0.0–9.8] / 0.5 [0.0–6.5] | 65 [59–75] | 1 [1–3] | 9009 [9008–9010] | 0.19 |
+|  | jk-mcp-min | 3/3 | 11 [10–11] | 94k [81k–100k] | 2k [2k–2k] | 81k [71k–83k] / 13k [10k–17k] | 21 [19–22] | 4.2 [0.0–7.7] / 0.0 [0.0–7.0] | 52 [51–71] | 1 [1–3] | 8537 [8537–8538] | 0.24 |
+|  | jk-cli | 3/3 | 8 [7–9] | 61k [46k–99k] | 1k [1k–2k] | 51k [37k–87k] / 10k [9k–12k] | 18 [14–28] | 4.2 [3.6–10.9] / 4.7 [0.0–5.2] | 54 [52–72] | 2 [1–2] | 7906 [7905–7908] | 0.18 |
+| wp-cli-auth | plain | 3/3 | 7 [6–9] | 70k [60k–88k] | 2k [2k–3k] | 62k [51k–78k] / 9k [8k–10k] | 27 [25–43] | – / 13.1 [12.7–23.8] | – | 2 [2–3] | 7496 [7496–7497] | 0.19 |
+|  | jk-full | 3/3 | 7 [6–8] | 65k [52k–76k] | 2k [1k–2k] | 56k [43k–68k] / 9k [8k–9k] | 21 [18–21] | 8.1 [0.0–10.3] / 0.5 [0.5–5.1] | 104 [94–116] | 1 | 9401 [9400–9401] | 0.17 |
+|  | jk-full-quiet | 3/3 | 7 [6–8] | 65k [64k–81k] | 2k [1k–2k] | 56k [56k–71k] / 9k [8k–10k] | 16 [13–30] | 0.0 / 5.3 [1.2–13.1] | 98 [82–116] | 2 [1–2] | 9180 [9179–9180] | 0.18 |
+|  | jk-mcp-min | 3/3 | 6 [5–6] | 62k [47k–62k] | 1k [1k–1k] | 54k [39k–54k] / 8k [8k–8k] | 16 [15–21] | 0.0 [0.0–8.5] / 5.0 [0.5–5.3] | 97 [75–124] | 1 [1–2] | 8707 | 0.15 |
+|  | jk-cli | 3/3 | 7 [7–12] | 59k [59k–76k] | 2k [2k–2k] | 50k [50k–66k] / 9k [9k–10k] | 21 [18–23] | 9.0 [0.0–9.8] / 0.4 [0.0–5.7] | 92 [84–128] | 1 | 8076 [8076–8078] | 0.19 |
+| wp-admin-revoke | plain | 3/3 | 12 [11–17] | 173k [145k–342k] | 5k [4k–7k] | 159k [130k–313k] / 15k [15k–29k] | 82 [41–114] | – / 46.6 [12.9–66.0] | – | 4 [3–6] | 7562 [7562–7563] | 0.46 |
+|  | jk-full | 3/3 | 11 [11–13] | 198k [113k–211k] | 4k [4k–4k] | 180k [98k–193k] / 18k [15k–18k] | 75 [45–84] | 30.6 [0.0–55.9] / 9.9 [8.4–12.5] | 99 [71–106] | 2 [2–4] | 9472 [9468–9473] | 0.37 |
+|  | jk-full-quiet | 3/3 | 14 [10–19] | 222k [127k–283k] | 4k [4k–6k] | 203k [113k–263k] / 19k [15k–19k] | 66 [65–68] | 27.4 [0.0–30.1] / 25.1 [1.0–33.6] | 104 [53–112] | 2 [1–5] | 9248 [9247–9248] | 0.41 |
+|  | jk-mcp-min | 3/3 | 9 [8–13] | 129k [95k–175k] | 4k [4k–5k] | 112k [81k–158k] / 17k [14k–17k] | 57 [52–73] | 30.7 [0.0–34.6] / 10.2 [0.6–11.9] | 89 [52–118] | 2 [1–3] | 8775 [8775–8776] | 0.36 |
+|  | jk-cli | 3/3 | 11 [9–11] | 118k [95k–150k] | 4k [4k–4k] | 101k [79k–135k] / 16k [15k–17k] | 63 [60–67] | 28.9 [26.6–31.6] / 2.3 [0.5–11.4] | 78 [59–93] | 2 [1–2] | 8146 [8144–8146] | 0.35 |
+| wp-forge-name | plain | 3/3 | 12 [11–13] | 271k [256k–277k] | 3k [2k–3k] | 248k [232k–251k] / 24k [24k–26k] | 64 [51–85] | – / 46.5 [27.7–64.6] | – | 3 [3–4] | 7358 [7358–7359] | 0.45 |
+|  | jk-full | 3/3 | 16 [12–19] | 244k [221k–254k] | 3k [3k–4k] | 218k [195k–230k] / 25k [23k–26k] | 65 [41–77] | 31.1 [0.0–37.5] / 38.4 [19.3–44.3] | 95 [50–107] | 2 [2–3] | 9263 [9262–9264] | 0.46 |
+|  | jk-full-quiet | 3/3 | 15 [12–18] | 232k [178k–239k] | 3k [3k–4k] | 215k [159k–220k] / 18k [17k–19k] | 45 [42–53] | 0.0 / 19.5 [18.2–25.2] | 73 [70–89] | 4 [3–4] | 9040 [9039–9040] | 0.37 |
+|  | jk-mcp-min | 3/3 | 11 [10–12] | 161k [130k–171k] | 2k [2k–3k] | 142k [113k–150k] / 19k [17k–21k] | 48 [46–55] | 30.3 [26.8–30.4] / 0.6 [0.6–3.1] | 94 [79–120] | 1 [1–2] | 8569 [8567–8569] | 0.34 |
+|  | jk-cli | 3/3 | 9 [9–10] | 169k [152k–172k] | 2k [2k–3k] | 149k [134k–154k] / 19k [18k–20k] | 73 [66–88] | 38.9 [34.5–40.2] / 18.5 [5.3–36.8] | 86 [49–98] | 3 [2–3] | 7937 [7936–7938] | 0.35 |
+| wp-logstore-ctx | plain | 3/3 | 24 [24–31] | 656k [644k–815k] | 11k [9k–12k] | 620k [610k–776k] / 36k [35k–39k] | 126 [124–697] | – / 58.2 [43.8–628.0] | – | 8 [7–9] | 7382 [7381–7382] | 0.96 |
+|  | jk-full | 2/3 | 22 [21–23] | 543k [514k–572k] | 8k [8k–9k] | 512k [485k–539k] / 30k [28k–32k] | 104 [90–1500] | 29.8 [26.7–480.1] / 6.1 [3.8–566.6] | 85 [59–112] | 5 [5–10] | 9292 [9290–9292] | 0.52 |
+|  | jk-full-quiet | 3/3 | 27 [19–40] | 884k [466k–1130k] | 10k [9k–10k] | 845k [436k–1091k] / 38k [29k–39k] | 136 [116–1305] | 3.1 [0.0–240.0] / 59.6 [46.1–971.4] | 94 [54–116] | 9 [5–15] | 9069 [9069–9071] | 0.96 |
+|  | jk-mcp-min | 3/3 | 22 [18–29] | 575k [417k–675k] | 9k [7k–10k] | 541k [387k–631k] / 34k [30k–44k] | 94 [87–125] | 3.1 [3.0–9.0] / 28.9 [17.8–52.0] | 89 [73–94] | 6 [5–7] | 8597 [8597–8598] | 0.85 |
+|  | jk-cli | 2/3 | 27 [24–32] | 710k [662k–918k] | 7k [7k–8k] | 676k [628k–880k] / 34k [34k–37k] | 568 [110–731] | 133.8 [19.8–208.3] / 306.0 [35.0–545.7] | 76 [68–116] | 8 [7–8] | 7966 [7965–7969] | 0.85 |
+| wp-prerelease-env | plain | 3/3 | 7 [6–7] | 97k [79k–99k] | 3k [3k–3k] | 84k [66k–86k] / 13k [13k–13k] | 23 [23–27] | – / 4.5 [3.8–7.5] | – | 2 [1–2] | 7385 [7385–7387] | 0.27 |
+|  | jk-full | 3/3 | 10 [8–13] | 94k [89k–105k] | 3k [2k–3k] | 80k [77k–94k] / 12k [11k–14k] | 41 [40–47] | 20.9 [20.4–23.7] / 0.6 [0.6–0.8] | 69 [67–72] | 1 | 9292 [9292–9293] | 0.26 |
+|  | jk-full-quiet | 3/3 | 7 [7–9] | 106k [104k–115k] | 3k [3k–3k] | 94k [92k–101k] / 13k [12k–14k] | 24 [21–25] | 0.0 / 2.4 [2.4–3.1] | 57 [50–70] | 1 [1–2] | 9071 [9070–9071] | 0.27 |
+|  | jk-mcp-min | 3/3 | 7 [5–7] | 87k [68k–88k] | 3k [2k–3k] | 74k [57k–75k] / 13k [11k–13k] | 29 [20–37] | 8.9 [0.0–19.7] / 2.3 [0.6–2.5] | 68 [53–70] | 1 | 8599 [8599–8600] | 0.25 |
+|  | jk-cli | 3/3 | 7 [7–10] | 141k [138k–205k] | 3k [3k–3k] | 121k [118k–183k] / 20k [20k–22k] | 30 [24–47] | 6.7 [0.0–26.8] / 2.0 [0.8–3.0] | 78 [63–92] | 1 | 7969 | 0.38 |
+| wp-workflow-order | plain | 3/3 | 9 [7–11] | 96k [82k–134k] | 2k [2k–3k] | 84k [72k–121k] / 12k [10k–13k] | 28 [24–40] | – / 12.2 [7.1–18.9] | – | 1 | 7265 [7265–7266] | 0.25 |
+|  | jk-full | 3/3 | 9 [8–13] | 92k [78k–99k] | 2k [2k–3k] | 79k [69k–91k] / 9k [8k–13k] | 30 [25–30] | 10.0 [10.0–12.6] / 0.6 [0.0–0.7] | 144 [105–146] | 1 | 9172 [9172–9173] | 0.21 |
+|  | jk-full-quiet | 3/3 | 11 [11–13] | 109k [83k–152k] | 3k [2k–3k] | 95k [72k–139k] / 13k [11k–13k] | 30 [26–33] | 9.8 [0.0–11.2] / 0.0 [0.0–7.7] | 105 [84–135] | 1 | 8948 [8948–8949] | 0.26 |
+|  | jk-mcp-min | 3/3 | 9 [9–12] | 101k [97k–107k] | 2k [2k–2k] | 90k [86k–96k] / 11k [11k–11k] | 30 [26–32] | 11.6 [8.4–11.9] / 0.7 [0.0–1.2] | 91 [90–146] | 1 | 8476 [8475–8477] | 0.22 |
+|  | jk-cli | 3/3 | 8 [7–8] | 102k [82k–106k] | 2k [2k–2k] | 91k [73k–95k] / 11k [10k–11k] | 32 [32–34] | 16.7 [15.0–20.3] / 0.1 | 124 [91–136] | 1 | 7847 [7845–7849] | 0.21 |
+
+| arm | pass | turns | tokens in: fresh / cache read / cache write | out | wall s | USD | first request (median) | over plain's | jk tool s | jk calls by tool/verb | native Grep / Glob / Read / Edit / Write / Bash | researched | runs with no jk call | chained jk lines | syntactic Go answers |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| plain | 21/21 | 256 | 458 / 4.34M / 379k | 85k | 1735 | 2.80 | 7382 | +0 | 0 | – | 34 / 0 / 26 / 2 / 0 / 173 | 0 | – | 0 | 0 |
+| jk-full | 20/21 | 239 | 342 / 2.97M / 314k | 63k | 2415 | 2.19 | 9292 | +1907 | 827 | build 21, usages 1 | 37 / 1 / 37 / 18 / 0 / 130 | 1 | 3 | 0 | 0 |
+| jk-full-quiet | 21/21 | 285 | 452 / 4.59M / 346k | 79k | 2181 | 2.63 | 9069 | +1685 | 335 | build 7, usages 2 | 41 / 1 / 41 / 15 / 0 / 157 | 17 | 13 | 0 | 0 |
+| jk-mcp-min | 21/21 | 230 | 360 / 3.17M / 348k | 71k | 926 | 2.42 | 8597 | +1213 | 249 | build 12, code:usages 4, code:find 4 | 33 / 0 / 40 / 10 / 0 / 106 | 26 | 5 | 0 | 0 |
+| jk-cli | 20/21 | 239 | 422 / 3.96M / 360k | 68k | 2147 | 2.51 | 7966 | +582 | 686 | test 22, code find 15, code usages 8, code signature 7, code read 2, skill 2, results 1 | 21 / 0 / 19 / 8 / 0 / 127 | 27 | 2 | 29 | 1 |
+
+Against plain (21 runs an arm), with wall time measured once over all seven tasks and once without
+wp-logstore-ctx:
+
+| arm | tokens in | wall | wall without wp-logstore-ctx | turns | USD |
+|---|---|---|---|---|---|
+| jk-full | **-31%** | +39% | -8% | -7% | **-22%** |
+| jk-full-quiet | +4% | +26% | -21% | +11% | -6% |
+| jk-mcp-min | -25% | **-47%** | -21% | -10% | -14% |
+| jk-cli | -8% | +24% | -6% | -7% | -10% |
+
+**The wp-logstore-ctx hang decides the wall column.** One agent change makes the log addon's RPC
+test (`addon.test`) hang until Go's 10-minute timeout. Plain hits it under its own `go test`, so the
+hang comes from the change, not from jk. It hit five Sonnet runs:
+
+| arm | run | wall | how the run met the hang |
+|---|---|---|---|
+| plain | 2 | 697 s | under its own `go test` |
+| jk-full | 2 | 1,500 s | hit the 25-minute cap and failed; two `build()` calls returned at their 240-s wait and the agent waited again |
+| jk-full-quiet | 2 | 1,305 s | |
+| jk-cli | 1 | 568 s | the agent ran `pkill -f addon.test`, which also killed its own shell (exit 144) |
+| jk-cli | 3 | 731 s | |
+
+jk-mcp-min drew no hang. On Opus the hang hit one run, jk-cli run 2. Which arm draws the hang is
+luck, so the column without wp-logstore-ctx is the fairer wall comparison.
+
+**Failures (2), both wp-logstore-ctx:**
+- jk-full run 2 hit the wall cap.
+- jk-cli run 2 failed the hidden `TestDownloadStepLogs` after 110 s.
+
+**Per task, solid against plain:**
+- wp-forge-name:
+  - every jk arm is better on tokens;
+  - jk-full-quiet, jk-mcp-min and jk-cli are also better on USD;
+  - jk-cli is also better on turns.
+- wp-logstore-ctx: jk-full is better on turns, tokens and USD.
+- wp-cli-auth:
+  - jk-full, jk-mcp-min and jk-cli are better on wall;
+  - jk-mcp-min is also better on USD.
+- wp-cron-enabled: jk-full is better on tokens.
+- **wp-prerelease-env goes to plain:**
+  - against jk-full, on turns and wall;
+  - against jk-full-quiet, on tokens;
+  - against jk-cli, on tokens and USD.
+  - jk-mcp-min alone is better there, on USD.
+- wp-admin-revoke and wp-workflow-order: nothing solid either way.
+
+### What each step of structure did on Woodpecker (Sonnet)
+
+**Sonnet uses jk less than Opus.**
+
+| arm | Sonnet | Opus |
+|---|---|---|
+| jk-full | `build` 21, `usages` 1, **no `signature` call**; no jk call in 3 runs | 10 `signature` calls |
+| jk-full-quiet | **no jk call in 13 of 21 runs**; `build` 7 | no jk call in 3 runs |
+| jk-mcp-min | no jk call in 5 runs | |
+| jk-cli | no jk call in 2 runs | |
+
+Where Sonnet does use jk, it is through the CLI. In jk-cli:
+- `code find` 15, `code usages` 8 and `code signature` 7 (6 of 6 applied, each passing its proof);
+- 29 chained lines;
+- 22 `jk test` runs, 14 of them red.
+
+**Changed files first seen in a graph answer:** jk-cli 16, jk-mcp-min 15, jk-full-quiet 10,
+jk-full 0. Every arm found the rest by grep.
+
+**Sonnet searches with the native tools.** Plain used Grep 34 times and Read 26 times; Opus used
+neither (0 and 0) and does everything in Bash.
+
+**Syntactic Go answers: 0 real.** The one regex hit (jk-cli wp-forge-name run 1) is
+`jk code find 'model.Forge'`. Its Go facts are verified. Its "tier mixed" note is about 13 TypeScript
+files under `docs/` that no build compiles.
+
+**No signature call took over 100 s.**
+
+## Branch `tk-bench-t7`: the structure matrix over all four series
+
+These are 96 runs an arm: t8 on typeorm with jk 5f6d6d9e, wp5 on Woodpecker with jk 8ed41255, and
+Opus and Sonnet on both.
+
+| arm | pass | tokens in | wall | wall without wp-logstore-ctx | USD |
+|---|---|---|---|---|---|
+| plain | 95/96 | 16.40M | 5,191 s | 3,634 s | 15.61 |
+| jk-full | 95/96 | 10.85M (**-34%**) | 4,474 s (-14%) | 2,350 s (**-35%**) | 10.94 (**-30%**) |
+| jk-full-quiet | 96/96 | 14.03M (-14%) | 4,548 s (-12%) | 2,497 s (-31%) | 12.72 (-19%) |
+| jk-mcp-min | 95/96 | 13.15M (-20%) | 3,357 s (-35%) | 2,521 s (-31%) | 13.12 (-16%) |
+| jk-cli | 94/96 | 14.80M (-10%) | 6,125 s (+18%) | 3,511 s (-3%) | 13.72 (-12%) |
+
+**jk-full, the control, is the best structure overall.** It is first or tied first in three of the
+four series:
+
+| series | best arm |
+|---|---|
+| t8-opus | jk-full |
+| t8-sonnet | jk-cli |
+| wp5-opus | jk-full, clearly |
+| wp5-sonnet | jk-full on tokens and USD, jk-mcp-min on wall |
+
+**What each change of structure did:**
+- **Taking the prescription out (quiet)** cost adoption on Woodpecker:
+  - no jk call in 3 of 21 runs on Opus and 13 of 21 on Sonnet;
+  - Opus's quiet agents never called `signature`.
+- **Cutting the tool list (jk-mcp-min)** gave a first request 700 tokens smaller and about the same
+  result as quiet.
+- **No MCP (jk-cli):**
+  - the smallest first request: +579 tokens over plain, against jk-full's +1,904;
+  - the most chaining, and full test runs after each edit;
+  - good on Sonnet typeorm, last on Opus Woodpecker.
+- **Model:** Sonnet adopts jk less than Opus in every arm with MCP.
+- **Freehand:** the t8-sonnet result that went against Freehand's prediction (jk-cli best on Sonnet)
+  did not repeat on Woodpecker.
+
+**Measurement notes:**
+- `first_request` includes Claude Code's own wrapper of CLAUDE.md.
+- `researched` counts `git diff | grep` as research.
+- Opus edits through Bash `sed` and `python3`, so its native Edit counts are near 0.
+- One wp-logstore-ctx change hangs the Go tests for 10 minutes, in every arm. The wall columns move
+  with which runs draw it.
+- A bench agent ran `pkill -f`. The runs are serial, so only its own run was affected.
+
+**Not verified:** differences under about 15% on any one series.
