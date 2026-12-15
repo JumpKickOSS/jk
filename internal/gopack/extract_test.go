@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -231,6 +232,78 @@ func TestExtractReadsTheMembersTags(t *testing.T) {
 			slices.Sort(passes)
 			if len(diags) > 0 || !read || !slices.Equal(passes, tc.passes) {
 				t.Errorf("scenarios/s.go read %v by passes %v (want %v); problems %v", read, passes, tc.passes, diags)
+			}
+		})
+	}
+}
+
+// The identity of the exact facts under an environment (graph/extract with Identity set) is what
+// the go command resolves it to: a PATH, HOME or proxy that differ while the settings found
+// through them do not give the same identity; a GOFLAGS set in the environment or in the go env
+// -w file a HOME locates gives another (JK-1ZNDZ).
+func TestEnvIdentityIsTheResolvedGoEnv(t *testing.T) {
+	if d := New(Options{}).Descriptor(); d.Graph == nil || !d.Graph.EnvIdentity {
+		t.Fatal("the descriptor does not say the pack answers its facts' identity")
+	}
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go command")
+	}
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tagged := filepath.Join(base, "tagged")
+	if err := os.MkdirAll(filepath.Join(tagged, "go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tagged, "go", "env"), []byte("GOFLAGS=-tags=other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Dir(goBin) + string(os.PathListSeparator) + os.Getenv("PATH")
+	env := func(change map[string]string) map[string]string {
+		e := map[string]string{"PATH": path, "HOME": filepath.Join(base, "home"), "XDG_CONFIG_HOME": filepath.Join(base, "home", ".config"),
+			"APPDATA": filepath.Join(base, "home", "AppData"), "USERPROFILE": filepath.Join(base, "home"),
+			"GOPATH": filepath.Join(base, "gopath"), "GOCACHE": filepath.Join(base, "gocache"), "GOTOOLCHAIN": "local", "GOFLAGS": ""}
+		for k, v := range change {
+			e[k] = v
+		}
+		return e
+	}
+	p := New(Options{})
+	ctx := context.Background()
+	identity := func(e map[string]string) string {
+		t.Helper()
+		r, err := p.Host().Extract(ctx, nil, protocol.ExtractParams{Root: root, Tier: "exact", Env: e, Identity: true})
+		if err != nil || r.Identity == "" || len(r.Fragments) != 0 {
+			t.Fatalf("identity %q, %d fragments, err %v", r.Identity, len(r.Fragments), err)
+		}
+		return r.Identity
+	}
+	want := identity(env(nil))
+	for _, c := range []struct {
+		name   string
+		change map[string]string
+		same   bool
+	}{
+		{"PATH with an entry twice", map[string]string{"PATH": filepath.Join(base, "w") + string(os.PathListSeparator) + filepath.Join(base, "w") + string(os.PathListSeparator) + path}, true},
+		{"another HOME with no go env file", map[string]string{"HOME": filepath.Join(base, "other"), "USERPROFILE": filepath.Join(base, "other"),
+			"XDG_CONFIG_HOME": filepath.Join(base, "other", ".config"), "APPDATA": filepath.Join(base, "other", "AppData")}, true},
+		{"a proxy", map[string]string{"HTTPS_PROXY": "http://proxy.invalid:3128", "GOPROXY": "off"}, true},
+		{"GOFLAGS", map[string]string{"GOFLAGS": "-tags=other"}, false},
+		{"a go env file setting GOFLAGS", map[string]string{"XDG_CONFIG_HOME": tagged, "APPDATA": tagged}, false},
+		{"another module cache", map[string]string{"GOPATH": filepath.Join(base, "gopath2")}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := identity(env(c.change)); (got == want) != c.same {
+				t.Errorf("same identity %v, want %v", got == want, c.same)
 			}
 		})
 	}

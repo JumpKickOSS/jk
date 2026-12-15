@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
@@ -237,5 +238,103 @@ func TestQuestionDuringPassInItsEnvironment(t *testing.T) {
 				t.Errorf("exact %v, failed %v", v.Exact, v.Failed)
 			}
 		})
+	}
+}
+
+// identSource is envSource whose pack answers the identity of its facts (Workspace.EnvIdentity):
+// the GOFLAGS the environment resolves to, whatever else it holds, or ident's error.
+type identSource struct {
+	envSource
+	asked *atomic.Int32
+	err   *atomic.Pointer[error]
+}
+
+func (e identSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	w, err := e.envSource.Workspace(ctx, dir)
+	pe := w.PackEnv
+	w.PackEnv = func(pack string, env map[string]string) map[string]string {
+		out := pe(pack, env)
+		if v, ok := env["HOME"]; ok {
+			out["HOME"] = v // handed, so in the raw key, but resolved away by the identity
+		}
+		return out
+	}
+	w.EnvIdentity = func(ctx context.Context, pack string, env map[string]string) (string, bool, error) {
+		e.asked.Add(1)
+		if p := e.err.Load(); p != nil {
+			return "", true, *p
+		}
+		return "flags:" + env["GOFLAGS"], true, nil
+	}
+	return w, err
+}
+
+// A pack that answers its facts' identity keeps them for an asker whose environment differs only
+// where the pack resolves it alike, and is asked once per distinct environment; an asker whose
+// settings differ has them set aside, and the answer says why until its pass lands; a pack that
+// fails to answer is keyed on the environment's values (JK-1ZNDZ).
+func TestFactsKeyedOnThePacksIdentity(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, fixture)
+	src := &fakeSource{root: root, exact: true, typed: true}
+	is := identSource{envSource{src}, &atomic.Int32{}, &atomic.Pointer[error]{}}
+	s := newService(t, t.TempDir(), is, nil)
+	bg := context.Background()
+	settled := func(env map[string]string) View {
+		t.Helper()
+		v, err := s.Settled(WithEnv(bg, env), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	shell := map[string]string{"GOFLAGS": "-tags=a", "HOME": "/shell"}
+	if v := settled(shell); !v.Exact || src.callCount() != 1 {
+		t.Fatalf("the shell's pass: %q, %d calls", v.Note, src.callCount())
+	}
+	asked := is.asked.Load()
+	settled(shell)
+	if n := is.asked.Load(); n != asked {
+		t.Errorf("the identity was asked again for the same environment (%d times, was %d)", n, asked)
+	}
+
+	agent := map[string]string{"GOFLAGS": "-tags=a", "HOME": "/agent"}
+	gate := make(chan struct{})
+	src.set(func(f *fakeSource) { f.gate = gate })
+	v, err := s.Graph(WithEnv(bg, agent), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.Exact || len(v.Passes) != 0 || exactFiles(v.Graph) != 2 {
+		t.Fatalf("the agent's question, HOME differing: tier %s, %d passes, %q", v.Tier, len(v.Passes), v.Note)
+	}
+
+	other := map[string]string{"GOFLAGS": "-tags=b", "HOME": "/agent"}
+	v, err = s.Graph(WithEnv(bg, other), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Exact || exactFiles(v.Graph) != 0 || !strings.Contains(v.Note, "read in another environment") {
+		t.Fatalf("a question under other settings: exact %v, %d files exact, %q", v.Exact, exactFiles(v.Graph), v.Note)
+	}
+	close(gate)
+	src.set(func(f *fakeSource) { f.gate = nil })
+	if v = settled(other); !v.Exact || strings.Contains(v.Note, "another environment") {
+		t.Fatalf("after its pass: %q", v.Note)
+	}
+
+	// The pack cannot answer: the environment's values key the facts, so a HOME that differs
+	// re-runs the pass, and the identity is asked again next time.
+	failed := errors.New("no go command")
+	is.err.Store(&failed)
+	calls := src.callCount()
+	if v = settled(map[string]string{"GOFLAGS": "-tags=b", "HOME": "/third"}); !v.Exact || src.callCount() != calls+1 {
+		t.Fatalf("with no identity: %q, %d calls (was %d)", v.Note, src.callCount(), calls)
+	}
+	asked = is.asked.Load()
+	is.err.Store(nil)
+	settled(map[string]string{"GOFLAGS": "-tags=b", "HOME": "/third"})
+	if is.asked.Load() == asked {
+		t.Error("a failed identity was remembered")
 	}
 }

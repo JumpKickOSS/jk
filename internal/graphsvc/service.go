@@ -61,8 +61,13 @@ type Workspace struct {
 	// PackEnv is the part of an asker's environment (NAME → value) a pack's exact pass is
 	// handed (ExtractParams.Env): what the pack's descriptor asks for. env nil stands for an
 	// asker that sent none (jkd's minimal environment). Its result's digest is the identity of
-	// the pack's exact facts (env.go). nil: passes get no environment.
+	// the pack's exact facts (env.go), unless EnvIdentity answers for the pack. nil: passes get no
+	// environment.
 	PackEnv func(pack string, env map[string]string) map[string]string
+	// EnvIdentity is, for a pack whose descriptor says envIdentity, the identity of the exact facts
+	// a pass under env (PackEnv's part) would read, as the pack resolves it (env.go); ok false for
+	// a pack that answers none. nil: none does.
+	EnvIdentity func(ctx context.Context, pack string, env map[string]string) (id string, ok bool, err error)
 	// Reports are the build reports of exact graph facts (protocol.ReportGraph) the workspace's
 	// actions declare: a pack whose compile emits its facts needs no exact pass (reports.go).
 	Reports []Report
@@ -273,7 +278,10 @@ type View struct {
 	exactTier bool                   // some member has a pack that offers the exact tier
 	st        *wsState               // the workspace it is of (Search)
 	rest      bool                   // every pending pass is the rest of a quick answer (memberRec.Rest)
-	notes     []string               // the note's lines after the tier line
+	// envSet: exact facts were set aside because the asker's environment resolves differently
+	// from the one they were read in, and the pass in the asker's has not landed (syncEnv).
+	envSet bool
+	notes  []string // the note's lines after the tier line
 }
 
 // For is the view as one answer says it: Tier from the coverage of the files the answer rests

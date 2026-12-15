@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -28,7 +29,10 @@ import (
 // set per workspace whoever asks: askers whose keyed parts differ, alternating, re-run the passes.
 //
 // That part's digest is the identity of the pack's exact facts of a member (memberRec.Env,
-// persisted: digests, never values). A question whose environment gives another digest drops
+// persisted: digests, never values), unless the pack answers the identity itself
+// (Workspace.EnvIdentity): what its tools resolve the environment to, so askers whose PATH or
+// HOME differ while the settings found through them do not share the facts. A question whose
+// environment gives another identity drops
 // the member's facts from that pack and queues a pass in its environment, so until it lands
 // the question is answered from syntactic facts, never from facts read under someone else's
 // settings; a pass that lands after the target environment changed is discarded. Two askers
@@ -74,10 +78,39 @@ func packEnv(w Workspace, pack string, env map[string]string) map[string]string 
 	return w.PackEnv(pack, env)
 }
 
-// passEnv is the environment pack's next pass runs in and its identity. Caller holds st.mu.
+// envIdent is a pack's identity of its facts (id) under the environment whose envKey is raw.
+type envIdent struct{ raw, id string }
+
+// identWait bounds how long the identity of a pack's facts is waited for (a go env run).
+const identWait = 30 * time.Second
+
+// passEnv is the environment pack's next pass runs in and its identity: the pack's own for that
+// environment (Workspace.EnvIdentity), asked once per distinct environment, else the envKey of
+// the environment. A pack that fails to answer gives the envKey (logged). Caller holds st.mu.
 func (st *wsState) passEnv(pack string) (map[string]string, string) {
 	e := packEnv(st.ws, pack, st.env)
-	return e, envKey(e)
+	raw := envKey(e)
+	if st.ws.EnvIdentity == nil {
+		return e, raw
+	}
+	if c, ok := st.idents[pack]; ok && c.raw == raw {
+		return e, c.id
+	}
+	ctx, cancel := context.WithTimeout(st.svc.ctx, identWait)
+	defer cancel()
+	id, ok, err := st.ws.EnvIdentity(ctx, pack, e)
+	switch {
+	case err != nil:
+		st.svc.log.Warn("graph: the identity of a pack's facts under an environment", "pack", pack, "err", err)
+		return e, raw // not remembered: asked again next time
+	case !ok:
+		id = raw
+	}
+	if st.idents == nil {
+		st.idents = map[string]envIdent{}
+	}
+	st.idents[pack] = envIdent{raw: raw, id: id}
+	return e, id
 }
 
 // syncEnv drops, for every member, the exact facts a pack read in an environment other than
@@ -102,6 +135,10 @@ func (st *wsState) syncEnv(w Workspace) bool {
 			delete(m.Env, pack)
 			if st.dropExact(w, dir, pack) {
 				changed = true
+				if st.envDropped == nil {
+					st.envDropped = map[string]bool{}
+				}
+				st.envDropped[dir] = true
 			}
 			m.Pending = true
 		}

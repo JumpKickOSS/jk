@@ -2,7 +2,10 @@ package gopack
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -167,6 +170,10 @@ func (p *Pack) Host() packsdk.Host {
 		},
 		Collect: p.collect,
 		Extract: func(ctx context.Context, _ *packsdk.Progress, in protocol.ExtractParams) (protocol.ExtractResult, error) {
+			if in.Identity {
+				id, err := p.EnvIdentity(ctx, in)
+				return protocol.ExtractResult{Identity: id}, err
+			}
 			frags, diags, partial, err := p.ExtractFragments(ctx, in)
 			if err != nil {
 				return protocol.ExtractResult{}, err
@@ -287,7 +294,7 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		// changes the facts or where the go command finds modules: not "*" (planEnv's), since
 		// the core keys the facts on what it hands over and every shell differs in TERM or PWD.
 		Graph: &protocol.GraphSupport{Exact: true, Languages: []string{"go"}, Suffixes: []string{".go"},
-			SkipDirs: []string{"testdata", "vendor"}, Env: GraphEnv, Refactor: RefactorRules},
+			SkipDirs: []string{"testdata", "vendor"}, Env: GraphEnv, EnvIdentity: true, Refactor: RefactorRules},
 	}
 }
 
@@ -758,6 +765,44 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 		return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
 	return r.Fragments, r.Diagnostics, r.Partial, nil
+}
+
+// EnvIdentity is graph/extract with Identity set: the identity of the exact facts a pass under
+// in.Env reads, which is the go command's effective settings there (go env -json, resolved as a
+// plan resolves them: the keyed values, where the module cache, GOPATH and the workspace file
+// are) and, with cgo on, what the C compiler reads. PATH, HOME and the proxy settings reach it
+// only through what they resolve to: two shells that differ in them and find the same go env -w
+// file and settings share the facts. The go binary is not part of it: it is the member's bound
+// toolchain, whichever environment asks.
+func (p *Pack) EnvIdentity(ctx context.Context, in protocol.ExtractParams) (string, error) {
+	if in.Root == "" {
+		return "", rpc.Errorf(rpc.CodeRequestFailed, "graph/extract names no workspace root")
+	}
+	member := cmp.Or(in.Member, ".")
+	p.mu.Lock()
+	dir, offline := "", p.offline
+	if st := p.members[member]; st != nil {
+		dir = st.dir
+	}
+	p.mu.Unlock()
+	if dir == "" {
+		dir = filepath.Join(in.Root, filepath.FromSlash(member))
+	}
+	env := append(environ(in.Env), golist.GoEnv(offline)...)
+	ge, err := p.goenvs.resolve(ctx, p.opts.Runner, p.goBinFor(member), dir, env)
+	if err != nil {
+		return "", rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n", ge.listKey)
+	if ge.cgo() {
+		for _, k := range cgoEnvInputs {
+			if v, ok := in.Env[k]; ok {
+				fmt.Fprintf(h, "%s=%s\n", k, v)
+			}
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // graphMember is the member's extractor, made anew when the go binary, the environment, the

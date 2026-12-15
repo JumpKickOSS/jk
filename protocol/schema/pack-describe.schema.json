@@ -739,6 +739,10 @@
           },
           "description": "The asker's environment variables graph/extract receives in env (as planEnv: exact names, NAME* for a prefix, * for all); absent: planEnv's. They are the identity of the pack's exact facts, so a pack names what changes its answer, not what merely differs between shells."
         },
+        "envIdentity": {
+          "type": "boolean",
+          "description": "The pack answers graph/extract with identity set: the identity of the exact facts a pass under the call's env would read. jkd keys the facts on it, not on the variables' values, so environments the pack's tools resolve alike share one set of facts."
+        },
         "refactor": {
           "$ref": "#/$defs/RefactorRules"
         },

@@ -426,6 +426,11 @@ type GraphSupport struct {
 	// the pack's exact facts (a pass under other values replaces them), so a pack names what
 	// changes its answer, not everything its tool might read.
 	Env []string `json:"env,omitempty"`
+	// EnvIdentity says the pack answers graph/extract with Identity set: the identity of the exact
+	// facts a pass under the call's Env would read (ExtractResult.Identity). jkd then keys the
+	// facts on that, not on the variables' values, so two environments the pack's tools resolve
+	// alike (PATH or HOME differ, the settings found through them do not) share one set of facts.
+	EnvIdentity bool `json:"envIdentity,omitempty"`
 	// Refactor is what jkd's refactorings need to know of the language beyond its exact facts;
 	// nil: the core renames by the facts alone (no companions, no file renames, any name).
 	Refactor *RefactorRules `json:"refactor,omitempty"`
@@ -1527,6 +1532,11 @@ type ExtractParams struct {
 	// before; Files are the paths the change edited and moved. Only a pack whose rules say it
 	// proves (RefactorRules.Proves) is asked.
 	Prove *Change `json:"prove,omitempty"`
+	// Identity, when set, asks no facts: the pack answers the identity of the exact facts a pass
+	// under Env would read (ExtractResult.Identity): equal for two environments its tools resolve
+	// to the same settings. Files may be empty. Sent only to a pack whose descriptor says
+	// envIdentity.
+	Identity bool `json:"identity,omitempty"`
 }
 
 // FactBasis is what the facts of some files of an answer were read from (ExtractResult.Bases).
@@ -1612,4 +1622,7 @@ type ExtractResult struct {
 	Edits []SpanEdit `json:"edits,omitempty"`
 	// Proof answers a call with Prove.
 	Proof *Proof `json:"proof,omitempty"`
+	// Identity answers a call with Identity: an opaque string, equal exactly when the exact facts
+	// read under the two environments would be.
+	Identity string `json:"identity,omitempty"`
 }

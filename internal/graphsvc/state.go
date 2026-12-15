@@ -345,6 +345,12 @@ type wsState struct {
 	// env is the environment exact passes run in: the last one an asker gave (WithEnv), kept
 	// in memory only (it may hold secrets); nil before any, which is Workspace.PackEnv's default.
 	env map[string]string
+	// idents are, by pack, the identity its facts take under the environment last handed it
+	// (passEnv): asked of the pack once per distinct environment.
+	idents map[string]envIdent
+	// envDropped are the members whose exact facts an asker's environment dropped (syncEnv),
+	// until the pass in its environment lands: their answer says why it is not exact.
+	envDropped map[string]bool
 	// reports are the build reports of exact facts read so far, by action and path (reports.go).
 	reports map[string]*reportRec
 	// coldLinker: the linker was built for a background refresh, not a question; it is dropped
@@ -1801,6 +1807,7 @@ func (st *wsState) view() View {
 			v.Pending = append(v.Pending, d)
 			v.Passes = append(v.Passes, p)
 			v.rest = v.rest && (m.Rest || m.Deferred)
+			v.envSet = v.envSet || st.envDropped[d]
 		}
 		if m.Err != "" {
 			if v.Failed == nil {
@@ -1919,6 +1926,8 @@ func tierLine(v View, exactTier, own bool) string {
 		return "tier mixed: some files this answer rests on have only syntactic facts, were skipped, or were not read whole"
 	case !exactTier:
 		return "tier syntactic: no pack offers type-checked facts here, so edges are graded declared, inferred or ambiguous, never bound"
+	case v.envSet && len(v.Failed) == 0:
+		s = "tier " + v.Tier + ": the type-checked facts were read in another environment, whose settings they depend on differ from this asker's, so they are set aside until the pass in this one lands"
 	case v.Tier == "mixed" && v.rest:
 		s = "tier mixed: the type-checked facts of what the build compiled have landed; the files they leave answer from syntactic facts until the rest of the pass lands"
 	case v.Tier == "mixed":

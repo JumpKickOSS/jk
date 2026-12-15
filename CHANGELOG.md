@@ -193,6 +193,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **An agent's first graph question keeps the type-checked facts the shell's build read** when
+  the two environments differ only in PATH, HOME or proxies. The Go pack's facts are now keyed on
+  what the go command resolves the environment to (a pack says so with `graph.envIdentity`; it
+  answers `graph/extract` with `identity`), not on the variables' values. On Woodpecker CI the
+  `jk mcp` session's first `usages` set the facts aside and answered "0 verified" from syntactic
+  facts. When the settings do differ, the answer says the facts were read in another environment.
 - **An agent's `build()` runs in the agent's environment**, as `jk build` from its shell does:
   `jk mcp` sends it with every request (`Jk-Env`). It ran in jkd's minimal environment, so the
   module cache, proxy and flags the agent's shell named were dropped: on Woodpecker CI the first

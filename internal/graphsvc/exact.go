@@ -454,6 +454,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	if !slices.ContainsFunc(res, func(pr packResult) bool { return st.current(j, pr.pack) }) {
 		return // every answer is for an environment no longer asked for; the member is pending
 	}
+	delete(st.envDropped, j.dir) // a pass in the asker's environment landed
 	// A quick answer that left files is the first half of a pass: the full pass follows at once
 	// (the member is pending again), and only a whole pass is a wall to estimate the next from.
 	// A full call's answer is whole whatever it says, so a pack cannot keep the member pending

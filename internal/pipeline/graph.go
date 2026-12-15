@@ -3,6 +3,7 @@ package pipeline
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"path/filepath"
@@ -41,7 +42,8 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports(), OpenReport: g.p.openReport,
 		ReportKey: func(id, output string) string { return g.p.reportKey(e, id, output) }}
 	envNames := map[string][]string{}
-	workers := map[string]bool{} // the packs a worker pool answers the exact tier of
+	identities := map[string]bool{} // the packs that answer their facts' identity for an environment
+	workers := map[string]bool{}    // the packs a worker pool answers the exact tier of
 	for _, m := range w.Members() {
 		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID], SourceFilters: filters[m.ID]})
 	}
@@ -74,6 +76,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			out.ExactPacks = append(out.ExactPacks, d.Pack)
 			workers[d.Pack] = d.Graph.Worker != nil
 			envNames[d.Pack] = d.PlanEnv
+			identities[d.Pack] = d.Graph.EnvIdentity
 			if d.Graph.Env != nil {
 				envNames[d.Pack] = d.Graph.Env
 			}
@@ -90,6 +93,27 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	tables := func(params *protocol.ExtractParams, pack string) {
 		if r, err := w.MemberRead(params.Member, pack); err == nil {
 			params.Tables, params.RootTables = r.Tables, r.RootTables
+		}
+	}
+	if len(identities) > 0 && mgr != nil {
+		// The identity of a pack's facts under an environment, from its host (whichever answers the
+		// facts themselves): graph/extract asking for no facts.
+		out.EnvIdentity = func(ctx context.Context, pack string, env map[string]string) (string, bool, error) {
+			if !identities[pack] {
+				return "", false, nil
+			}
+			h, err := mgr.Host(pack)
+			if err != nil {
+				return "", true, err
+			}
+			var r protocol.ExtractResult
+			if err := h.Call(ctx, "graph/extract", protocol.ExtractParams{Root: loc.Root, Tier: "exact", Files: []string{}, Env: env, Identity: true}, &r); err != nil {
+				return "", true, err
+			}
+			if r.Identity == "" {
+				return "", true, fmt.Errorf("pack %s answered no identity for its facts' environment", pack)
+			}
+			return r.Identity, true, nil
 		}
 	}
 	if len(out.ExactPacks) > 0 && mgr != nil {

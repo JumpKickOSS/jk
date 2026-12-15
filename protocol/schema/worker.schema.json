@@ -246,6 +246,10 @@
         },
         "prove": {
           "$ref": "pack-graph.schema.json#/$defs/Change"
+        },
+        "identity": {
+          "type": "boolean",
+          "description": "As the pack contract's; jkd asks the identity of a pack's facts of its host, never of a worker."
         }
       },
       "required": [

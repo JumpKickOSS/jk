@@ -80,6 +80,10 @@
         "prove": {
           "$ref": "#/$defs/Change",
           "description": "Asks no facts: a refactoring wrote this change to the member's files, and the pack answers whether the tree after it holds as the tree before did (the result's proof), comparing with the compiler state of its last answer for the member; files are the paths the change edited and moved. Sent only to a pack whose rules declare proves."
+        },
+        "identity": {
+          "type": "boolean",
+          "description": "Asks no facts: the pack answers the identity of the exact facts a pass under env would read (the result's identity), equal for two environments its tools resolve to the same settings; files may be empty. Sent only to a pack whose descriptor says envIdentity."
         }
       },
       "required": [
@@ -127,7 +131,11 @@
           "items": {"$ref": "#/$defs/SpanEdit"},
           "description": "The answer to a call with moves: every edit the moves need."
         },
-        "proof": {"$ref": "#/$defs/Proof"}
+        "proof": {"$ref": "#/$defs/Proof"},
+        "identity": {
+          "type": "string",
+          "description": "The answer to a call with identity: opaque, equal exactly when the exact facts read under the two environments would be."
+        }
       },
       "additionalProperties": false
     },
