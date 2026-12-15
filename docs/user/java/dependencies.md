@@ -96,7 +96,16 @@ of it first, `https://maven-central.storage-download.googleapis.com/maven2/`:
   it. On a file's first lock the mirror vouches for its own bytes; `JK_CENTRAL_MIRROR=bytes` has
   Central's `.sha1` check them instead (`SECURITY.md`).
 - **Version lists** (`maven-metadata.xml`) stay on Central, kept a day: the mirror can lag, and a
-  lagging list would hide a release. Once Central refuses, they come from the mirror too.
+  lagging list would hide a release. While Central refuses, they come from the mirror, a list
+  Central answered earlier that day included (it can name a release the mirror lacks); the
+  mirror's lists are kept apart, so Central's are read again once it answers.
+- **A floating tool version** (a plugin's `^…` or `latest` tool coordinate) lands on the newest
+  release a repository serves. A release Central lists hours before the mirror carries it, while
+  Central refuses, is passed over for the one before it, and `jk lock` warns:
+  `` `io.quarkus:quarkus-bootstrap-core` `^3.40.0`: 3.40.2.1 is listed but no repository serves it yet; pinned 3.40.2 ``.
+  The lock keeps that version until the tool is locked afresh. An exact version is never
+  replaced; after three listed releases in a row that no repository serves, the lock fails naming
+  them.
 - **The lock and the store record Central** (`source = "central+https://repo.maven.apache.org/maven2/"`),
   never the mirror: a lock is the same whichever host served the bytes.
 

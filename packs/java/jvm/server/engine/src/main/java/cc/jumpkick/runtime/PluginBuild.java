@@ -643,8 +643,14 @@ public final class PluginBuild {
      * an explicit {@code ^}/{@code ~} floats, and only then does this touch maven-metadata; an
      * exact spec costs no network at all. This is the opposite of the {@code jk.toml} dependency
      * convention on purpose.
+     *
+     * <p><b>A float lands on a served release.</b> The newest version the range admits that some
+     * repository serves ({@link PlatformBomVersions#resolveServed}): a release Maven Central lists
+     * hours before its mirror carries it, while Central refuses this network, is passed over for
+     * the one before it, and {@code unserved} is told which and why. An exact version is never
+     * replaced.
      */
-    static String resolveToolVersion(RepoGroup repos, String module, String versionSpec)
+    static String resolveToolVersion(RepoGroup repos, String module, String versionSpec, Consumer<String> unserved)
             throws IOException, InterruptedException {
         if (versionSpec == null || versionSpec.isBlank()) {
             throw new IllegalArgumentException("tool version is blank for " + module);
@@ -653,18 +659,20 @@ public final class PluginBuild {
         if (colon <= 0 || colon != module.lastIndexOf(':')) {
             throw new IllegalArgumentException("tool module must be group:artifact, not " + module);
         }
-        return PlatformBomVersions.resolve(
+        PlatformBomVersions.Served served = PlatformBomVersions.resolveServed(
                 repos, module.substring(0, colon), module.substring(colon + 1), VersionSelector.parse(versionSpec));
+        if (!served.unserved().isEmpty()) unserved.accept(served.note(module, versionSpec));
+        return served.version();
     }
 
     /**
      * {@code group:artifact:version[:classifier]} where the version segment may float. Bare is
-     * exact — see {@link #resolveToolVersion} for why.
+     * exact — see {@link #resolveToolVersion} for why, and for what {@code unserved} is told.
      */
-    static Coordinate resolveCoordinate(RepoGroup repos, @Nullable String gav)
+    static Coordinate resolveCoordinate(RepoGroup repos, @Nullable String gav, Consumer<String> unserved)
             throws IOException, InterruptedException {
         Coordinate raw = Coordinate.parse(Objects.requireNonNull(gav, "coordinate"));
-        String resolved = resolveToolVersion(repos, raw.module(), raw.version());
+        String resolved = resolveToolVersion(repos, raw.module(), raw.version(), unserved);
         if (resolved.equals(raw.version())) return raw;
         return new Coordinate(raw.group(), raw.artifact(), resolved, raw.classifier(), raw.type());
     }

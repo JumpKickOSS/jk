@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -159,18 +160,32 @@ final class JkdFetch implements RepoTransport {
      */
     static final Duration LISTING_MISS_TTL = Duration.ofHours(1);
 
-    /** A version list through the cache: fresh from disk, else from jkd (kept), else stale. */
-    private Optional<byte[]> cachedListing(URI uri, Path body) throws IOException, InterruptedException {
+    /**
+     * A version list through the cache: fresh from disk, else from jkd (kept), else stale. While
+     * Maven Central refuses this network ({@link CentralMirror#route}) a Central list is the
+     * mirror's, kept under the mirror's URL: a Central list kept from before the refusal can name a
+     * release the mirror does not serve yet, and the mirror's list, which can lag, never stands in
+     * for Central's once the refusal is over.
+     */
+    private Optional<byte[]> cachedListing(URI uri) throws IOException, InterruptedException {
+        URI asked = mirror.route(uri);
+        Path body = Objects.requireNonNull(listing(asked), "listing");
         if (fresh(body)) return Optional.of(Files.readAllBytes(body));
         Path miss = body.resolveSibling(body.getFileName() + ".miss");
         boolean force = SessionContext.current().config().forceOr(false);
         if (!force && !Files.isRegularFile(body) && knownMiss(miss, LISTING_MISS_TTL)) return Optional.empty();
         Path p;
         try {
-            p = get(uri);
+            p = get(asked);
         } catch (IOException refused) {
             if (Files.isRegularFile(body) && Files.size(body) > 0) return Optional.of(Files.readAllBytes(body));
             throw refused;
+        }
+        // Central's refusal of this very request sent it to the mirror (route): the mirror's answer.
+        URI answered = mirror.route(asked);
+        if (!answered.equals(asked)) {
+            body = Objects.requireNonNull(listing(answered), "listing");
+            miss = body.resolveSibling(body.getFileName() + ".miss");
         }
         keepMiss(miss, p == null);
         if (p == null) return Optional.empty();
@@ -287,8 +302,7 @@ final class JkdFetch implements RepoTransport {
     @Override
     public Optional<byte[]> fetch(URI uri, RepoCredential credential) throws IOException, InterruptedException {
         if (!http(uri)) return own.fetch(uri, credential);
-        Path cached = listing(uri);
-        if (cached != null) return cachedListing(uri, cached);
+        if (listing(uri) != null) return cachedListing(uri);
         Path p = get(uri);
         if (p == null) return Optional.empty();
         try {
@@ -302,8 +316,7 @@ final class JkdFetch implements RepoTransport {
     public Optional<InputStream> fetchStream(URI uri, RepoCredential credential)
             throws IOException, InterruptedException {
         if (!http(uri)) return own.fetchStream(uri, credential);
-        Path cached = listing(uri);
-        if (cached != null) return cachedListing(uri, cached).map(ByteArrayInputStream::new);
+        if (listing(uri) != null) return cachedListing(uri).map(ByteArrayInputStream::new);
         Path p = get(uri);
         if (p == null) return Optional.empty();
         return Optional.of(new FilterInputStream(Files.newInputStream(p)) {

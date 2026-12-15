@@ -91,7 +91,7 @@ public final class ToolPins {
             for (PluginContributions.LockedTool tool :
                     PluginContributions.lockedArtifacts(build, dir, view.platformPins())) {
                 if (repos == null) repos = repositories.apply(build, dir);
-                Coordinate coord = toolCoordinate(tool.id(), previous, repos);
+                Coordinate coord = toolCoordinate(tool.id(), previous, repos, progress);
                 wanted.merge(coord, tool.host(), Boolean::logicalOr);
                 reposFor.putIfAbsent(coord, repos);
             }
@@ -246,7 +246,7 @@ public final class ToolPins {
         if (kept != null) return kept;
         progress.label("lock " + spec);
         try {
-            ToolClosures.Resolved closure = ToolClosures.resolve(tool, repos);
+            ToolClosures.Resolved closure = ToolClosures.resolve(tool, repos, line -> progress.warn(UNSERVED, line));
             return ToolEntry.closureOf(closure.root(), closure.with(), closure.managedBy(), closure.jars());
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -275,10 +275,18 @@ public final class ToolPins {
     }
 
     /**
-     * {@code spec} as a concrete coordinate: a bare version is exact; a floating one keeps the version
-     * the previous lock pins for the tool, else resolves to the newest release it admits.
+     * The {@link LockPipeline.Progress#warn} code of a floating tool version that passed over a
+     * listed release no repository serves yet ({@link PluginBuild#resolveToolVersion}).
      */
-    private static Coordinate toolCoordinate(String spec, @Nullable Lockfile previous, RepoGroup repos) {
+    static final String UNSERVED = "version-unserved";
+
+    /**
+     * {@code spec} as a concrete coordinate: a bare version is exact; a floating one keeps the version
+     * the previous lock pins for the tool, else resolves to the newest release it admits that a
+     * repository serves, warning through {@code progress} when it passed a newer one over.
+     */
+    private static Coordinate toolCoordinate(
+            String spec, @Nullable Lockfile previous, RepoGroup repos, LockPipeline.Progress progress) {
         Coordinate raw = Coordinate.parse(spec);
         if (VersionSelector.parse(raw.version()) instanceof VersionSelector.Exact exact) {
             return new Coordinate(raw.group(), raw.artifact(), exact.version(), raw.classifier(), raw.type());
@@ -296,7 +304,7 @@ public final class ToolPins {
             }
         }
         try {
-            return PluginBuild.resolveCoordinate(repos, spec);
+            return PluginBuild.resolveCoordinate(repos, spec, line -> progress.warn(UNSERVED, line));
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException("tool " + spec + ": " + e.getMessage(), e);

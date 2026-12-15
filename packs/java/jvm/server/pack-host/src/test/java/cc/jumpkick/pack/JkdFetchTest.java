@@ -242,4 +242,50 @@ class JkdFetchTest {
         assertThatThrownBy(() -> fetch.fetch(other, new RepoCredential.Anonymous()))
                 .hasMessageContaining("HTTP 429");
     }
+
+    /**
+     * While Central refuses this network its version lists are the mirror's, even one Central
+     * answered within the day: a list kept from before the refusal can name a release the mirror
+     * does not serve yet (JK-CHJGC). The mirror's list is kept apart, so once the refusal is over
+     * Central's list is read again, not the mirror's lagging one.
+     */
+    @Test
+    void whileCentralRefusesItsVersionListsAreTheMirrorsAndKeptApart(@TempDir Path tmp) throws Exception {
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        CentralMirror refusing = CentralMirror.isolated(tmp.resolve("mirror"), true);
+        JkdFetch fetch = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), metadata, refusing);
+        String mirrored = CentralMirror.MIRROR_BASE + "/org/junit/jupiter/junit-jupiter-api/maven-metadata.xml";
+
+        // Central answers, and its list is kept.
+        jkd.body = "<metadata>central</metadata>";
+        assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>central</metadata>");
+        assertThat(jkd.asked).containsExactly(LIST.toString());
+
+        // Central refuses (another request's 429): the kept list is not read; the mirror's is.
+        refusing.noteRateLimited();
+        jkd.body = "<metadata>mirror</metadata>";
+        assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>mirror</metadata>");
+        assertThat(jkd.asked).containsExactly(LIST.toString(), mirrored);
+        // And kept under the mirror's URL, for the window.
+        assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>mirror</metadata>");
+        assertThat(jkd.asked).hasSize(2);
+
+        // The refusal over (a window of its own that never opened), Central's kept list answers.
+        CentralMirror over = CentralMirror.isolated(tmp.resolve("m2"), true);
+        JkdFetch after = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), metadata, over);
+        assertThat(text(after.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>central</metadata>");
+        assertThat(jkd.asked).hasSize(2);
+
+        // Central's 429 on the list's own request: the mirror answers it, and that list too is
+        // kept apart from Central's.
+        Path otherMetadata = tmp.resolve("other/metadata");
+        CentralMirror window = CentralMirror.isolated(tmp.resolve("m3"), true);
+        JkdFetch tripped = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), otherMetadata, window);
+        jkd.refuse = true;
+        jkd.refuseCentralOnly = true;
+        assertThat(text(tripped.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>mirror</metadata>");
+        assertThat(otherMetadata.resolve(Hashing.sha256Hex(mirrored))).hasContent("<metadata>mirror</metadata>");
+        assertThat(otherMetadata.resolve(Hashing.sha256Hex(LIST.toString()))).doesNotExist();
+    }
 }

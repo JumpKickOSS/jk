@@ -7,8 +7,11 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.pubgrub.VersionSet;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Resolve a platform BOM {@link VersionSelector} to a concrete release version.
@@ -22,7 +25,8 @@ public final class PlatformBomVersions {
     private PlatformBomVersions() {}
 
     /**
-     * Concrete version of {@code group:artifact} satisfying {@code selector}.
+     * Concrete version of {@code group:artifact} satisfying {@code selector}: the newest the
+     * repositories list, whether or not any of them serves it.
      *
      * <ul>
      *   <li>{@link VersionSelector.Exact} → that version (no metadata required).
@@ -36,13 +40,58 @@ public final class PlatformBomVersions {
      */
     public static String resolve(RepoGroup repos, String group, String artifact, VersionSelector selector)
             throws IOException, InterruptedException {
+        return pick(repos, group, artifact, selector, false).version();
+    }
+
+    /**
+     * As {@link #resolve}, but a floating selector settles on the newest version whose POM some
+     * repository serves: a version the list names that every repository answers "not found" for is
+     * passed over, as the solver passes over one ({@code PackageSource.VersionUnavailableException}).
+     * That is a release hours old that Maven Central lists while its mirror does not have it yet
+     * and Central refuses this network, or a half-published one. A transport failure stays a
+     * failure: retreating on a flake would pin an older version for nothing. An exact version is
+     * that version, asked of nothing. At most {@value #MAX_UNSERVED} versions are passed over; past
+     * that the selector fails, naming them.
+     */
+    public static Served resolveServed(RepoGroup repos, String group, String artifact, VersionSelector selector)
+            throws IOException, InterruptedException {
+        return pick(repos, group, artifact, selector, true);
+    }
+
+    /** How many listed versions {@link #resolveServed} passes over before it gives up. */
+    static final int MAX_UNSERVED = 3;
+
+    /**
+     * The version a selector settled on, and the newer ones it admits that are listed but that no
+     * repository serves, newest first.
+     */
+    public record Served(String version, List<String> unserved) {
+        public Served {
+            Objects.requireNonNull(version, "version");
+            unserved = List.copyOf(unserved);
+        }
+
+        /**
+         * The line a run says when {@link #unserved} is not empty: which versions were passed over,
+         * why, and what was pinned instead.
+         */
+        public String note(String module, String selector) {
+            int n = unserved.size();
+            return "`" + module + "` `" + selector + "`: " + String.join(", ", unserved)
+                    + (n == 1 ? " is" : " are") + " listed but no repository serves "
+                    + (n == 1 ? "it" : "them") + " yet; pinned " + version;
+        }
+    }
+
+    private static Served pick(RepoGroup repos, String group, String artifact, VersionSelector selector, boolean served)
+            throws IOException, InterruptedException {
         Objects.requireNonNull(repos, "repos");
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(artifact, "artifact");
         Objects.requireNonNull(selector, "selector");
 
         if (selector instanceof VersionSelector.Exact e) {
-            return e.version();
+            return new Served(e.version(), List.of());
         }
 
         boolean preferPreRelease = selector instanceof VersionSelector.Snapshot;
@@ -60,18 +109,23 @@ public final class PlatformBomVersions {
         Coordinate probe = Coordinate.of(group, artifact, anchor != null ? anchor : "0");
         List<String> available = repos.availableVersions(probe);
 
-        String bestStable = null;
+        // Newest first: the stable versions the selector admits, or every one under `snapshot`.
+        Set<String> admitted = new LinkedHashSet<>();
         String bestAny = null;
         for (String v : available) {
             if (!allowed.contains(v)) continue;
             if (bestAny == null || Versions.compare(v, bestAny) > 0) bestAny = v;
-            if (!Versions.isStable(v)) continue;
-            if (bestStable == null || Versions.compare(v, bestStable) > 0) bestStable = v;
+            if (preferPreRelease || Versions.isStable(v)) admitted.add(v);
         }
-        if (preferPreRelease && bestAny != null) return bestAny;
-        if (bestStable != null) return bestStable;
+        List<String> ranked = new ArrayList<>(admitted);
+        ranked.sort((a, b) -> Versions.compare(b, a));
+        if (!ranked.isEmpty()) {
+            return served
+                    ? newestServed(repos, group, artifact, selector, ranked)
+                    : new Served(ranked.getFirst(), List.of());
+        }
         // Anchor is always preferred over an unstable-only catalog when it is in range.
-        if (anchor != null && allowed.contains(anchor)) return anchor;
+        if (anchor != null && allowed.contains(anchor)) return new Served(anchor, List.of());
         if (bestAny != null) {
             // `latest` promises the highest STABLE; silently serving a milestone/RC when a line
             // ships none (grails 8.x) breaks that promise. Pin the pre-release deliberately.
@@ -86,6 +140,23 @@ public final class PlatformBomVersions {
                 + selector.raw()
                 + "`: no matching version in the configured repositories"
                 + (available.isEmpty() ? " (none listed)" : ""));
+    }
+
+    /** The first of {@code ranked} (newest first) whose POM a repository serves. */
+    private static Served newestServed(
+            RepoGroup repos, String group, String artifact, VersionSelector selector, List<String> ranked)
+            throws IOException, InterruptedException {
+        List<String> unserved = new ArrayList<>();
+        for (String v : ranked) {
+            if (repos.tryFetchPom(Coordinate.of(group, artifact, v)).isPresent()) return new Served(v, unserved);
+            unserved.add(v);
+            if (unserved.size() == MAX_UNSERVED) break;
+        }
+        int n = unserved.size();
+        throw new IllegalStateException("`" + group + ":" + artifact + "` `" + selector.raw() + "`: "
+                + String.join(", ", unserved) + (n == 1 ? " is" : " are")
+                + " listed but no repository serves " + (n == 1 ? "it" : "them")
+                + (ranked.size() > n ? "; older versions were not tried" : ""));
     }
 
     private static IllegalStateException reject(String group, String artifact, String raw) {

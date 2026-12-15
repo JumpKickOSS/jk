@@ -59,6 +59,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
@@ -200,7 +201,7 @@ final class Resolutions {
             for (String id : ids) {
                 Members.Member m = members.get(id);
                 if (m == null) {
-                    jobs.add(new MemberSolves.Job<>(0, () -> new MemberTurn(id, null, null, null)));
+                    jobs.add(new MemberSolves.Job<>(0, () -> new MemberTurn(id, null, null, null, List.of())));
                     continue;
                 }
                 String lockText = lockIn.get(id) instanceof String s ? s : null;
@@ -211,7 +212,8 @@ final class Resolutions {
                                 m,
                                 lockText,
                                 mode,
-                                () -> resolveMember(m, lockText, mode, offline, J.strs(p, "update"), warm, keep))));
+                                warn -> resolveMember(
+                                        m, lockText, mode, offline, J.strs(p, "update"), warm, keep, warn))));
             }
             MemberSolves solves =
                     "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
@@ -222,6 +224,7 @@ final class Resolutions {
                     diags.add(J.obj("severity", "error", "message", "member " + id + " was not read"));
                     return;
                 }
+                diags.addAll(turn.warnings());
                 Resolved r = turn.resolved();
                 if (r == null) {
                     if (turn.diagnostic() != null) diags.add(turn.diagnostic());
@@ -363,12 +366,15 @@ final class Resolutions {
             // An early plan uses the early resolutions or refuses: never a second solve of a member.
             throw new IllegalStateException("no early resolution of " + m.name());
         }
-        return resolveMember(m, lockText, mode, offline, update, CompilerWarm.OFF, null);
+        return resolveMember(
+                m, lockText, mode, offline, update, CompilerWarm.OFF, null, line -> Log.info("pack-host: " + line));
     }
 
     /**
      * {@link #resolveMember(Members.Member, String, String, boolean, List)}; its compilers' closures
-     * are {@code warm}'s when that walker started them ({@link CompilerWarm}).
+     * are {@code warm}'s when that walker started them ({@link CompilerWarm}), and {@code warn} is
+     * told what the person should know of the lock it pinned (a floating tool that passed over a
+     * release no repository serves yet).
      */
     private Resolved resolveMember(
             Members.Member m,
@@ -377,7 +383,8 @@ final class Resolutions {
             boolean offline,
             List<String> update,
             CompilerWarm warm,
-            EarlyResolutions.@Nullable Keep keep)
+            EarlyResolutions.@Nullable Keep keep,
+            Consumer<String> warn)
             throws Exception {
         // Offline for this call alone (Rpc.scoped binds a request's own setting): installing it
         // on the process's session would leave every later request of this host offline.
@@ -385,7 +392,7 @@ final class Resolutions {
             Session s = SessionContext.current();
             return SessionContext.where(
                     s.withConfig(s.config().withOffline(true)),
-                    () -> resolveMember(m, lockText, mode, true, update, warm, null));
+                    () -> resolveMember(m, lockText, mode, true, update, warm, null, warn));
         }
         Cas cas = JkStores.storeCas();
         WorkspaceMerge.Applied applied = applied(m);
@@ -456,7 +463,12 @@ final class Resolutions {
                         m.dir(),
                         Map.of(m.dir(), eff),
                         (build, dir) -> repositories(build, cas),
-                        LockPipeline.Progress.SILENT);
+                        new LockPipeline.Progress() {
+                            @Override
+                            public void warn(String code, String message) {
+                                warn.accept(message);
+                            }
+                        });
                 // The closures a carried plugin resolves for the lock (Quarkus's extensions'
                 // deployment closure), each file pinned by digest as jk lock pins it, read off the
                 // tools just pinned; a row the previous lock holds for the same inputs is kept

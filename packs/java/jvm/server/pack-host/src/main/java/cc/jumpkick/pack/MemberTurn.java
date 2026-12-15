@@ -5,24 +5,28 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.resolver.MemberSolves;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
  * One member's turn of a resolve ({@link Resolutions#resolve}): its member (null when it was not
  * read), and what its solve came to: its resolution, or the
- * diagnostic that took its place. Members solve together; their turns are taken in member order.
+ * diagnostic that took its place, and the warnings it said on the way (as diagnostics, in the
+ * order said). Members solve together; their turns are taken in member order.
  */
 record MemberTurn(
         String id,
         Members.@Nullable Member member,
         Resolutions.@Nullable Resolved resolved,
-        @Nullable Map<String, Object> diagnostic) {
+        @Nullable Map<String, Object> diagnostic,
+        List<Map<String, Object>> warnings) {
 
-    /** A member's solve, as {@link Resolutions} runs it. */
+    /** A member's solve, as {@link Resolutions} runs it, saying a warning to {@code warn}. */
     interface Solve {
-        Resolutions.Resolved solve() throws Exception;
+        Resolutions.Resolved solve(Consumer<String> warn) throws Exception;
     }
 
     /**
@@ -40,6 +44,14 @@ record MemberTurn(
      * answer, a failure said as its diagnostic.
      */
     static MemberTurn of(String id, Members.Member m, @Nullable String prior, String mode, Solve solve) {
+        // A solve's parts run at once (each tool's closure on its own thread).
+        List<Map<String, Object>> warnings = Collections.synchronizedList(new ArrayList<>());
+        Consumer<String> warn = line -> {
+            Map<String, Object> d = diagnostic(m, "warning", "java:lock", line);
+            synchronized (warnings) {
+                if (!warnings.contains(d)) warnings.add(d);
+            }
+        };
         try {
             if ("frozen".equals(mode) && prior == null) {
                 return new MemberTurn(
@@ -48,24 +60,30 @@ record MemberTurn(
                         null,
                         diagnostic(
                                 m,
+                                "error",
                                 "java:lock",
                                 "the lock does not cover " + m.name()
-                                        + " (frozen): resolve without --frozen to add it"));
+                                        + " (frozen): resolve without --frozen to add it"),
+                        List.of());
             }
             long started = PhaseTrace.start();
-            Resolutions.Resolved r = solve.solve();
+            Resolutions.Resolved r = solve.solve(warn);
             PhaseTrace.mark("pack/resolve-member", started, "member", id, "mode", mode);
-            return new MemberTurn(id, m, r, null);
+            return new MemberTurn(id, m, r, null, List.copyOf(warnings));
         } catch (Exception e) {
             return new MemberTurn(
-                    id, m, null, diagnostic(m, "java:resolve", "resolving " + m.name() + ": " + J.why(e)));
+                    id,
+                    m,
+                    null,
+                    diagnostic(m, "error", "java:resolve", "resolving " + m.name() + ": " + J.why(e)),
+                    List.copyOf(warnings));
         }
     }
 
-    private static Map<String, Object> diagnostic(Members.Member m, String code, String message) {
+    private static Map<String, Object> diagnostic(Members.Member m, String severity, String code, String message) {
         return J.obj(
                 "severity",
-                "error",
+                severity,
                 "code",
                 code,
                 "message",

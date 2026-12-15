@@ -199,6 +199,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   answers `graph/extract` with `identity`), not on the variables' values. On Woodpecker CI the
   `jk mcp` session's first `usages` set the facts aside and answered "0 verified" from syntactic
   facts. When the settings do differ, the answer says the facts were read in another environment.
+- **A plugin's floating tool version no longer fails the lock on a release hours old.** A `^…` or
+  `latest` tool coordinate (Quarkus's `quarkus-bootstrap-core`) lands on the newest release a
+  repository serves: one Maven Central lists before Google's mirror carries it, while Central
+  refuses this network, is passed over for the one before it, with a warning naming both; an exact
+  version is never replaced. While Central refuses, version lists come from the mirror even when
+  Central answered one earlier that day, as the docs said.
 - **An agent's `build()` runs in the agent's environment**, as `jk build` from its shell does:
   `jk mcp` sends it with every request (`Jk-Env`). It ran in jkd's minimal environment, so the
   module cache, proxy and flags the agent's shell named were dropped: on Woodpecker CI the first

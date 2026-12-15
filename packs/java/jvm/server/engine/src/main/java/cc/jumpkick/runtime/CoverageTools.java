@@ -5,6 +5,7 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.engine.plugin.WorkerContainment;
 import cc.jumpkick.host.DomXml;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
@@ -46,7 +47,8 @@ public final class CoverageTools {
 
     /** {@link #resolve(JkBuild, Cas)} through {@code repos} (the jkd pack's, which fetch through jkd). */
     public static Jacoco resolve(RepoGroup repos) throws IOException, InterruptedException {
-        Coordinate agent = PluginBuild.resolveCoordinate(repos, GROUP + ":" + AGENT + ":latest:runtime");
+        Coordinate agent =
+                PluginBuild.resolveCoordinate(repos, GROUP + ":" + AGENT + ":latest:runtime", note -> Log.warn(note));
         Coordinate cli = new Coordinate(GROUP, CLI, agent.version(), "nodeps", "jar");
         return new Jacoco(agent.version(), fetch(repos, agent), fetch(repos, cli));
     }

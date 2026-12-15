@@ -41,6 +41,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,17 +73,23 @@ final class ToolClosures {
             @Nullable String managedBy,
             List<Coordinate> jars) {}
 
-    /** {@code dep}'s closure resolved from its POMs, nothing fetched but metadata: what {@code jk lock} pins. */
-    static Resolved resolve(PluginContributions.StepDep dep, RepoGroup repos) throws IOException, InterruptedException {
+    /**
+     * {@code dep}'s closure resolved from its POMs, nothing fetched but metadata: what {@code jk lock}
+     * pins. A floating root, {@code with} or {@code managed-by} whose newest release no repository
+     * serves yet lands on the one before it, and {@code unserved} is told ({@link
+     * PluginBuild#resolveToolVersion}).
+     */
+    static Resolved resolve(PluginContributions.StepDep dep, RepoGroup repos, Consumer<String> unserved)
+            throws IOException, InterruptedException {
         // Resolve floating ${config.version} segments first so the closure tracks the concrete line.
         List<Coordinate> roots = new ArrayList<>();
-        roots.add(PluginBuild.resolveCoordinate(repos, dep.coordinateSpec()));
+        roots.add(PluginBuild.resolveCoordinate(repos, dep.coordinateSpec(), unserved));
         for (String w : dep.with()) {
-            roots.add(PluginBuild.resolveCoordinate(repos, w));
+            roots.add(PluginBuild.resolveCoordinate(repos, w, unserved));
         }
         String managedByResolved = null;
         if (dep.managedBySpec() != null) {
-            Coordinate bom = PluginBuild.resolveCoordinate(repos, dep.managedBySpec());
+            Coordinate bom = PluginBuild.resolveCoordinate(repos, dep.managedBySpec(), unserved);
             managedByResolved = bom.group() + ":" + bom.artifact() + ":" + bom.version();
         }
         // A tool runs in a worker on the engine's own JDK.
