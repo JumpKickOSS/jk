@@ -199,6 +199,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   answers `graph/extract` with `identity`), not on the variables' values. On Woodpecker CI the
   `jk mcp` session's first `usages` set the facts aside and answered "0 verified" from syntactic
   facts. When the settings do differ, the answer says the facts were read in another environment.
+- **TypeScript's type-checked facts are keyed on no variable of the asker's environment**, which
+  none of them depends on: a session that sets NODE_PATH keeps them and runs no second pass. A
+  pack's `graph.env` left out now hands its pass no environment, not its `planEnv`.
 - **A plugin's floating tool version no longer fails the lock on a release hours old.** A `^…` or
   `latest` tool coordinate (Quarkus's `quarkus-bootstrap-core`) lands on the newest release a
   repository serves: one Maven Central lists before Google's mirror carries it, while Central

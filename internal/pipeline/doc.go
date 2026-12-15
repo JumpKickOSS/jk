@@ -76,7 +76,8 @@
 // which serve every job. A pack's plan/actions receives as much of the job's environment as its
 // descriptor's planEnv names. An exact graph pass gets the asker's environment (the graph
 // question's, or the build's after which the graph refreshes) as far as the descriptor's
-// graph.env names, else its planEnv (GraphSource; internal/graphsvc keys the facts on it).
+// graph.env names, and none when it names none (GraphSource; internal/graphsvc keys the facts on
+// it).
 //
 // # Caches offered to packs
 //

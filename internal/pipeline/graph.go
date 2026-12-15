@@ -75,11 +75,8 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 		if d.Graph != nil && d.Graph.Exact && (slices.Contains(d.Methods, "graph/extract") || d.Graph.Worker != nil) {
 			out.ExactPacks = append(out.ExactPacks, d.Pack)
 			workers[d.Pack] = d.Graph.Worker != nil
-			envNames[d.Pack] = d.PlanEnv
+			envNames[d.Pack] = d.Graph.Env
 			identities[d.Pack] = d.Graph.EnvIdentity
-			if d.Graph.Env != nil {
-				envNames[d.Pack] = d.Graph.Env
-			}
 		}
 	}
 	out.PackEnv = func(name string, env map[string]string) map[string]string {

@@ -422,9 +422,10 @@ type GraphSupport struct {
 	// directory by name besides hidden ones and its own output directory.
 	SkipDirs []string `json:"skipDirs,omitempty"`
 	// Env names the variables of the asker's environment graph/extract receives
-	// (ExtractParams.Env), in PlanEnv's patterns; nil takes PlanEnv. They are the identity of
-	// the pack's exact facts (a pass under other values replaces them), so a pack names what
-	// changes its answer, not everything its tool might read.
+	// (ExtractParams.Env), in PlanEnv's patterns; none: the pass is handed no environment, for
+	// facts no asker's environment changes. They are the identity of the pack's exact facts (a
+	// pass under other values replaces them), so a pack names what changes its answer, not
+	// everything its tool might read.
 	Env []string `json:"env,omitempty"`
 	// EnvIdentity says the pack answers graph/extract with Identity set: the identity of the exact
 	// facts a pass under the call's Env would read (ExtractResult.Identity). jkd then keys the

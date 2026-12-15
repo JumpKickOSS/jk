@@ -11,8 +11,8 @@ import (
 )
 
 // A pack's exact pass is handed the part of the asker's environment its descriptor's graph.env
-// names, else its planEnv's, and nothing else; an asker without one stands for jkd's minimal
-// environment (Config.Env).
+// names and nothing else, none when it names none (its planEnv is the plan's, not the facts'); an
+// asker without one stands for jkd's minimal environment (Config.Env).
 func TestGraphSourceHandsEachPackTheEnvironmentItAsks(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{"jk.toml": "name = \"ws\"\n"})
@@ -49,7 +49,7 @@ func TestGraphSourceHandsEachPackTheEnvironmentItAsks(t *testing.T) {
 	}{
 		{"narrow", asker, map[string]string{"GOFLAGS": "-tags=x", "HOME": "/u"}},
 		{"narrow", nil, map[string]string{"GOPATH": "/min", "HOME": "/h"}},
-		{"planned", asker, map[string]string{"ACME_MODE": "fast"}},
+		{"planned", asker, nil},
 		{"planned", nil, nil},
 		{"nothing", asker, nil},
 	} {

@@ -737,7 +737,7 @@
             "type": "string",
             "pattern": "^(\\*|[A-Za-z_][A-Za-z0-9_]*\\*?)$"
           },
-          "description": "The asker's environment variables graph/extract receives in env (as planEnv: exact names, NAME* for a prefix, * for all); absent: planEnv's. They are the identity of the pack's exact facts, so a pack names what changes its answer, not what merely differs between shells."
+          "description": "The asker's environment variables graph/extract receives in env (as planEnv: exact names, NAME* for a prefix, * for all); absent: none, for facts no asker's environment changes. They are the identity of the pack's exact facts, so a pack names what changes its answer, not what merely differs between shells."
         },
         "envIdentity": {
           "type": "boolean",

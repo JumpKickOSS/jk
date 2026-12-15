@@ -157,10 +157,13 @@ func tsHostLaunch(plat protocol.Platform, path string, budget int64) protocol.Wo
 
 // tsGraph is the graph's exact tier for TypeScript and JavaScript members: the TypeScript host
 // answers it (worker/extract) from the program its checks keep warm, the first reservation of a
-// host a pass starts the check's estimate (tsCheckEstimate) over the files asked. The compiler
-// reads no variable of the asker's environment; Env names the one Node's own module resolution
-// reads, so planEnv's (PATH, HOME, the frameworks' prefixes) does not key facts that do not
-// depend on it.
+// host a pass starts the check's estimate (tsCheckEstimate) over the files asked. Its facts
+// depend on nothing of the asker's environment, so it names none (Env) and they are keyed on
+// none: the host runs on the member's bound Node in jkd's own environment, whoever asks; an
+// extraction reads the call's files, tables and held digests, never its env; and the compiler's
+// module resolution reads tsconfig.json and node_modules, not NODE_PATH. An agent's session
+// whose PATH or HOME differ from the shell that built the project answers from that shell's
+// facts.
 //
 // The descriptor jkd reads before describing the pack (an in-process pack's static one) declares
 // it too: a pack that could not write its host answers a pass with the pool it does not have.
@@ -170,7 +173,6 @@ func tsHostLaunch(plat protocol.Platform, path string, budget int64) protocol.Wo
 var tsGraph = &protocol.GraphSupport{
 	Exact: true, Languages: []string{"typescript", "javascript"}, SkipDirs: []string{"node_modules"},
 	Suffixes: tsSuffixes,
-	Env:      []string{"NODE_PATH"},
 	Worker:   &protocol.GraphWorker{Pool: PoolTS, ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
 	Refactor: tsRefactor,
 }

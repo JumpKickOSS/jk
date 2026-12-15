@@ -2250,7 +2250,8 @@ there (`internal/fstamp` and the plan cache's tests, branch `ports`).
 **Graph environments** (2026-11-27; `internal/graphsvc/env.go`, `e2e/graphenv_test.go`). Done: a
 graph question carries its asker's environment as a submit does: `jk code` sends the client's
 (`env` on every `graph/*` request), the refresh after a passing build carries that build's, and
-`graph/extract` gets as much of it as the descriptor's `graph.env` names (else `planEnv`; the Go
+`graph/extract` gets as much of it as the descriptor's `graph.env` names (none when it names none:
+the node pack's TypeScript host reads nothing of it; the Go
 pack names its go settings, the C toolchain's, PATH, the home and config directories and the proxy
 variables, not `*`, so a second terminal's TERM or PWD is not a new identity). The workspace keeps the
 last environment it was given, in memory only, and every exact pass runs in it; MCP and HTTP
