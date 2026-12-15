@@ -12973,3 +12973,111 @@ e2e/agentbench/ts/tsbench run --series wp3 --runs 3 --arm plain --arm jk-old --a
   --task wp-cron-enabled --task wp-cli-auth --task wp-admin-revoke --task wp-forge-name \
   --task wp-logstore-ctx --task wp-prerelease-env --task wp-workflow-order
 ```
+
+## Branch `tk-bench-arms`: the structure matrix, prepared and not run (2026-12-14, JK-NXSN7)
+
+**Why.** Microsoft Research's Freehand (arXiv 2612.02442): a bash-only harness with a prompt of
+about 200 words beat the first-party harnesses with frontier models, while weaker models did better
+with structure. jk's agent surface is structure: a prescriptive AGENTS.md section ("MCP tools
+first", "do not grep, re-read or re-test", "rename first"), a hook on every `Bash` and `Grep`, five
+MCP cards. The matrix asks how much of what jk gives an agent survives with less of that, and on
+which models. **Nothing here changes what `jk agents` writes.**
+
+### The arms of the structure matrix
+
+Defined once, in `e2e/agentbench/ts/tsbench` (`ARM_SPECS`, `wire`); each jk arm on the same jk build
+(`jk-new`) and a home of its own, prepared alike (`jk build`, `jk code status --refresh`, timed as
+`prep_s`), then wired. Each step removes one thing, so a pair of arms attributes a difference:
+
+| arm | MCP server | tools/list | instructions | hook | AGENTS.md (jk's part) | settings file |
+|---|---|---|---|---|---|---|
+| plain | none | – | – | – | none | none |
+| jk-full (the control; t2-wp3's `jk-new`) | `jk mcp` | 5 cards, 2,598 B | 106 B (points at the section) | `jk agent-hook --rename` on `Bash\|Grep` | jk's section, 1,063 B (prescriptive) | permissions + hook |
+| jk-full-quiet | `jk mcp --tools build,usages,rename,skill,call` | the same 5 cards, 2,598 B | none | none | `arms/agents-mcp.md`, 739 B (descriptive) | permissions |
+| jk-mcp-min | `jk mcp --tools build,code` | 2 cards, 1,576 B | none | none | `arms/agents-mcp.md`, 739 B | permissions |
+| jk-cli | none | – | – | none | `arms/agents-cli.md`, 853 B (descriptive) | none |
+
+Bytes measured by `tsbench prep` on goledger (`go0-rename`): tools/list as the server answers it
+(the `result` object, compact JSON), AGENTS.md's jk part as written (jk-full's whole file 1,063 B;
+the quiet arms' files 752 B and 866 B with the `# AGENTS.md` heading). `internal/mcp/tools`'s
+`sizes.txt` has the same lists from the test catalog: default 2,534 B pinned, build and code 1,512 B
+pinned. Every arm keeps Claude Code's own tools (Read, Edit, Write, Glob, Grep, Bash), the same
+prompt and `--permission-mode bypassPermissions`, so the permissions list changes nothing.
+
+- **jk-full against jk-full-quiet**: prescription and the hook (same cards, same server).
+- **jk-full-quiet against jk-mcp-min**: the schema's size (2,598 against 1,576 bytes a request),
+  the same descriptive text.
+- **jk-mcp-min against jk-cli**: the channel (a tool call against a shell line), the same facts in
+  the text, naming tools in one and verbs in the other.
+- **jk-cli against plain**: what jk gives an agent with the least structure: a 853-byte text and a
+  binary on PATH.
+
+The two descriptive texts (`e2e/agentbench/ts/arms/`) are 10 lines each, say what `jk` gives (the
+one-call build and affected-tests verdict with what ran and what passed before on identical inputs;
+usages with its "Complete:" line; find; read; rename with "Nothing is left:"; signature proven by
+compiling; `jk skill` or the cards for the rest) and hold no "must", "never", "first" or "do not".
+jk-mcp-min keeps the MCP text rather than none, so that it differs from jk-full-quiet in the schema
+alone and from jk-cli in the channel alone; an arm with no text at all would be a sixth.
+
+**What makes jk-cli fair** (commit `2a057249`): in agent mode (Claude Code's shell sets
+`CLAUDECODE` and its stdout is a pipe) `jk test`/`jk build` print only the verdict MCP `build`
+answers for that run (the same function, `journal.AgentVerdict`, with the stale-anchor lines), and
+`jk code usages|find|read|rename|signature` print the tool's text as it is, "Complete:" and
+"Searched:" lines and refusals included; the next calls an answer names are the shell's
+(`jk test -S …`, `jk results -A`). `TestAgentCLIAnswersAsMCP` holds it byte for byte on the tiny
+fixture. Before it, `jk test -a` rendered the job for a person ("jk: ! Test > Failed …") and
+`jk code` dropped the completeness lines. Left: some refactoring answers name an MCP argument
+(`also="c1,c2"`, `build()` in signature's "Not run" line), and the rare stale-anchor overflow line
+names `usages(address=…)`.
+
+### What a run records (new in the harness)
+
+Per run (`rows.jsonl`): turns; wall; tokens in split fresh / cache read / cache write, and out;
+USD; pass/fail; `first_request`, the first model call's context (system prompt, tools, CLAUDE.md and
+AGENTS.md, the task) from the transcript's first assistant message; jk's tool seconds; `jk_by`, the
+jk calls by MCP tool or CLI verb (`build`, `usages`, `code:rename` for the code tool, `test`,
+`code usages` read from Bash lines wherever `jk` stands in them); `native`, the Grep, Glob, Read,
+Edit, Write and non-jk Bash calls; `researched`, every Grep or shell search whose pattern holds a
+name jk had already answered about (the last part of an address, 3 characters or more). The report
+adds a table with the split, the first request and its excess over plain's median on the same task
+(the fixed cost of every request), the jk calls, the native calls and the re-searches. `--model`
+and `--effort` set the agent's; a series is one model at one effort (`run` refuses to mix).
+
+### Dry run on this machine (no model)
+
+`tsbench prep --task go0-rename` (a base made by hand: goledger and this branch's jk) prepared each
+arm and held it to its definition: files present or absent, hook, the server's tools and
+instructions, `jk` on PATH, and `jk test` in the agent's shell printing the verdict (`OK test
+sandbox · 3 tests pass · go:test ran now; 3 tests passed before on identical inputs · 45ms` in
+every jk arm). 5 of 5 OK; jk-full-quiet's tools/list equals jk-full's.
+
+### What the matrix costs
+
+5 arms × tasks × 3 runs × models. On t6's nine tasks: 135 runs a model (t6 ran 81 for 6.78 USD
+on Opus, about 0.08 USD and 40 s a run: some 11 USD and 1.5 hours a model). With Woodpecker's
+seven (wp3: 63 runs, 21.84 USD, about 4 minutes a run): 105 runs more, some 36 USD and 7 hours a
+model. Both sets on claude-opus-5-5 and claude-sonnet-5-5: 480 runs; Opus's share about 47 USD
+(Sonnet's not estimated: no Sonnet series yet).
+
+### Another agent CLI (not built)
+
+`codex` would need its own driver: MCP servers live in `config.toml` (`[mcp_servers.jk]`, in the
+project's `.codex/` once trusted), its instruction file is AGENTS.md (read natively, no CLAUDE.md),
+its hooks are `.codex/hooks.json` (`jk agents` writes both files), and by its documentation (not
+tried here) its stream (`codex exec --json`) reports token counts in its own events and no cost,
+and its model and effort are `-m` and `-c model_reasoning_effort=…`. Agent mode is found from `CODEX_SANDBOX` or `CODEX_THREAD_ID` as
+from `CLAUDECODE`. tsbench's `claude_cmd`, `run_agent` and `measure` read Claude Code's stream only.
+
+**Not verified:** any agent run (none was started); the first-request numbers (they need a model
+call; the bytes above are their parts); tools/list bytes as Claude Code counts them (it may
+reshape the schemas); the arms on the TypeScript and Woodpecker projects (prep ran on goledger);
+Windows and macOS.
+
+```
+e2e/agentbench/ts/tsbench setup --jk jk-new=<rev>
+e2e/agentbench/ts/tsbench prep --task ts1-rename --task wp-cron-enabled          # no model
+e2e/agentbench/ts/tsbench warm --arm jk-full --arm jk-full-quiet --arm jk-mcp-min --arm jk-cli --task <each project's>
+e2e/agentbench/ts/tsbench run --series s1-opus --runs 3 --matrix structure --model claude-opus-5-5
+e2e/agentbench/ts/tsbench run --series s1-sonnet --runs 3 --matrix structure --model claude-sonnet-5-5
+e2e/agentbench/ts/tsbench report --series s1-opus
+```

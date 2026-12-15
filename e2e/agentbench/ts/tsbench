@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """The TypeScript agent bench: Claude Code on TypeScript tasks with three tool sets, one command.
 
-    ts/tsbench setup --jk jk-old=REV --jk jk-new=REV   # the projects, each jk arm's build, the language
+    ts/tsbench setup --jk jk-old=REV --jk jk-new=REV   # the projects, the two jk builds, the language
                                           # servers (needs the network once)
     ts/tsbench selfcheck                  # no model: every task's check fails on the baseline and
                                           # passes on a reference solution
     ts/tsbench run --series S --runs 3    # run 1 of every cell, then 2, then 3 (--task, --arm narrow it)
+    ts/tsbench run --series S --runs 3 --matrix structure --model claude-sonnet-5-5 --effort medium
+                                          # the structure matrix (plain, jk-full, jk-full-quiet,
+                                          # jk-mcp-min, jk-cli) on another model: one series per model
+    ts/tsbench prep --task T [--arm A]    # no model: each arm prepared on T and held to its definition
     ts/tsbench run --series S --runs 3    # again: the cells that have a row are skipped
     ts/tsbench regrade --series S --task T --arm A --run N   # a kept sandbox graded again
     ts/tsbench report --series S [--findings]
@@ -16,14 +20,20 @@ The arms (the same model, prompt, project copy and base tools: Read, Edit, Write
 
   plain  nothing more: the agent greps, reads, edits and runs the project's own commands (`npm run
          typecheck`, `npx tsc`, `go test`, `node --test`) in its shell
-  jk-old, jk-new
+  jk-old, jk-full
          jk as `jk agents` wires Claude Code in the project (CLAUDE.md -> AGENTS.md, .mcp.json with
-         `jk mcp`, .claude/settings.json with its PreToolUse hook and permissions), each arm a jk built
-         from its own commit of this repository (`setup --jk ARM=REV`) on its own private home, the
-         project built once with `jk build` and its graph brought up to date (`jk code status
-         --refresh`) before the agent starts, both timed apart (`prep_s`); the daemon is stopped
-         after each run. Two jk arms measure new work against the graph before it, not only against
-         none. (Series t1 had one, `jk`.)
+         `jk mcp`, .claude/settings.json with its PreToolUse hook and permissions), jk-old on the
+         build `jk-old`, jk-full on `jk-new` (`setup --jk BUILD=REV`, each a commit of this
+         repository), each arm on its own private home, the project built once with `jk build` and
+         its graph brought up to date (`jk code status --refresh`) before the agent starts, both
+         timed apart (`prep_s`); the daemon is stopped after each run. Two jk arms measure new work
+         against the graph before it, not only against none. (Series t1 had one, `jk`; t2 to wp3
+         called jk-full `jk-new`.)
+  jk-full-quiet, jk-mcp-min, jk-cli
+         jk-new's build with less structure, each step one change (ARM_SPECS defines them; e2e/BENCH.md
+         "The arms of the structure matrix"): no hook and a descriptive AGENTS.md text
+         (arms/agents-mcp.md); then two MCP tools (`jk mcp --tools build,code`); then no MCP at all,
+         jk on PATH and arms/agents-cli.md.
   lsp    tsserver as Claude Code itself offers it: the official `typescript-lsp` plugin
          (claude-plugins-official, its `lspServers` entry verbatim: typescript-language-server, which
          runs the project's own tsserver) and, for the Go half of the shop fixture, `gopls-lsp`,
@@ -34,8 +44,12 @@ project, --strict-mcp-config, no session persistence), claude-opus-5-5 at effort
 25 minutes. Every jk process runs on a private home under the base, with JK_FORGE_CLI=0; the agent's
 shell gets a private npm cache (offline), Go caches and no ~/.jk/bin on PATH.
 
-Per run: pass/fail and the check's detail, turns, tokens in (input + cache read + cache write) and
-out, wall, and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
+Per run: pass/fail and the check's detail, turns, tokens in (input + cache read + cache write, and
+each apart) and out, the first request (the first model call's context: system prompt, tools,
+CLAUDE.md and AGENTS.md, the task; the report puts it beside plain's on the same task), wall, the
+jk calls by MCP tool or CLI verb (`jk_by`, CLI calls read from the shell lines), the native Grep,
+Glob, Read, Edit, Write and Bash calls, the searches for a name jk had already answered about
+(`researched`), and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
 tool; Bash; the file tools), from the stream's arrival times (a call's time runs from the
 assistant's tool_use to its tool_result). Also: the builds and test runs the agent made (jk's build
 tool, `jk build|test`, and the projects' own checks in the shell), the scoped ones (a test
@@ -82,9 +96,52 @@ MODEL = os.environ.get("TSBENCH_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("TSBENCH_EFFORT", "medium")
 MAX_TURNS = 80
 MAX_SECONDS = 25 * 60
-ARMS = ["plain", "jk-old", "jk-new", "lsp"]
-JK_ARMS = ("jk-old", "jk-new")
-ORDER = ["plain", "jk", "jk-old", "jk-new", "lsp"]  # the report's; `jk` is series t1's one jk arm
+# The jk builds a series compares (`setup --jk BUILD=REV`): each a jk built from a commit.
+BUILDS = ("jk-old", "jk-new")
+# The arms: every arm is defined here and nowhere else, as (jk build, wiring); e2e/BENCH.md's
+# "The arms of the structure matrix" says the same in words. A jk arm runs on a home of its own
+# (no arm reads another's cache), prepared alike (`jk build`, `jk code status --refresh`), then
+# wired (prepare_jk):
+#   full        `jk agents` as a user runs it: CLAUDE.md -> AGENTS.md with jk's prescriptive
+#               section, .mcp.json (`jk mcp`: the default tools and their instructions),
+#               .claude/settings.json (permissions and the PreToolUse hook)
+#   full-quiet  full, the hook removed and jk's AGENTS.md section replaced by arms/agents-mcp.md
+#               (descriptive); `jk mcp --tools <the default list>`: the same tool cards, no
+#               instructions. Against full: what prescription and the hook do.
+#   mcp-min     full-quiet with `jk mcp --tools build,code`: two cards. Against full-quiet: what
+#               the schema's size does.
+#   cli         no MCP server, no hook, no settings file; jk on PATH and arms/agents-cli.md (the
+#               same facts as agents-mcp.md, naming the verbs); the shell runs jk in agent mode
+#               (CLAUDECODE), so a verb answers as the MCP tool does. Against mcp-min: the
+#               channel.
+ARM_SPECS = {
+    "plain": (None, None),
+    "lsp": (None, None),
+    "jk-old": ("jk-old", "full"),
+    "jk-full": ("jk-new", "full"),
+    "jk-full-quiet": ("jk-new", "full-quiet"),
+    "jk-mcp-min": ("jk-new", "mcp-min"),
+    "jk-cli": ("jk-new", "cli"),
+}
+ARMS = list(ARM_SPECS)
+JK_ARMS = tuple(a for a, (b, _) in ARM_SPECS.items() if b)
+# The structure matrix (`run --matrix structure`): the control, then less structure step by step.
+STRUCTURE = ["plain", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli"]
+# The report's order; `jk` is series t1's one jk arm and `jk-new` the jk arm of t2 to wp3, whose
+# wiring jk-full keeps.
+ORDER = ["plain", "jk", "jk-old", "jk-new", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli", "lsp"]
+# The default tool list (internal/mcp/tools.Default): jk-full-quiet names it, to keep the cards
+# and drop the instructions.
+DEFAULT_TOOLS = "build,usages,rename,skill,call"
+ARMS_DIR = HERE / "arms"
+
+
+def build_of(arm: str) -> str | None:
+    return ARM_SPECS.get(arm, (None, None))[0]
+
+
+def wiring_of(arm: str) -> str | None:
+    return ARM_SPECS.get(arm, (None, None))[1]
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 # Pinned language servers (setup installs them under <base>/tools).
 TS_LANGSERVER = "typescript-language-server@6.1.0"
@@ -151,8 +208,8 @@ def private_env(arm: str = "") -> dict:
     env["PNPM_HOME"] = str(BASE / "pnpm-home")
     for k in ("JK_STORE_DIR", "JK_PACKS", "CLAUDECODE"):
         env.pop(k, None)
-    if arm in JK_ARMS and (BASE / f"packs-{arm}" / "java" / "lib").is_dir():
-        env["JK_PACKS"] = str(BASE / f"packs-{arm}")  # the Java pack built from the arm's own commit
+    if arm in JK_ARMS and (BASE / f"packs-{build_of(arm)}" / "java" / "lib").is_dir():
+        env["JK_PACKS"] = str(BASE / f"packs-{build_of(arm)}")  # the Java pack built from the arm's own commit
     for k in ("JK_HOME", "npm_config_cache", "GOPATH", "GOCACHE"):
         if any(env[k] == o or env[k].startswith(o + "/") for o in owner_dirs()):
             raise SystemExit(f"refusing to run: {k}={env[k]} is the owner's")
@@ -160,7 +217,8 @@ def private_env(arm: str = "") -> dict:
 
 
 def jk_bin(arm: str) -> Path:
-    return BASE / "bin" / arm / "jk"
+    """The jk an arm runs: its build's (an arm or a build name)."""
+    return BASE / "bin" / (build_of(arm) or arm) / "jk"
 
 
 def arm_home(arm: str) -> Path:
@@ -212,8 +270,8 @@ def setup(ns) -> int:
             sh(["cp", "-a", f"{src / c}/.", str(run_cache)], check=True)
     for spec in ns.jk or []:
         arm, _, rev = spec.partition("=")
-        if arm not in JK_ARMS or not rev:
-            raise SystemExit(f"--jk takes ARM=REV with ARM one of {JK_ARMS}: {spec}")
+        if arm not in BUILDS or not rev:
+            raise SystemExit(f"--jk takes BUILD=REV with BUILD one of {BUILDS}: {spec}")
         commit = sh(["git", "rev-parse", "--verify", rev + "^{commit}"], cwd=TREE, check=True).stdout.strip()
         log(f"jk: {arm} from {commit[:10]}")
         src_dir = BASE / "jksrc" / commit
@@ -225,9 +283,10 @@ def setup(ns) -> int:
         sh(["go", "build", "-o", str(jk_bin(arm)), "./cmd/jk"], cwd=src_dir,
            env={**os.environ, "CGO_ENABLED": "0"}, check=True, timeout=900)
         (jk_bin(arm).parent / "commit").write_text(commit + "\n")
-        for d in (arm_home(arm), BASE / f"jkhome-{arm}"):
-            d.mkdir(parents=True, exist_ok=True)
-        jk_wrapper(arm)
+        for a in (a for a in JK_ARMS if build_of(a) == arm):
+            for d in (arm_home(a), BASE / f"jkhome-{a}"):
+                d.mkdir(parents=True, exist_ok=True)
+            jk_wrapper(a)
     projects = ns.project or ["typeorm", "shop", "relay", "woodpecker"]
     net = {**env, "npm_config_offline": "false", "pnpm_config_offline": "false",
            "GOPROXY": "https://proxy.golang.org", "GOFLAGS": ""}
@@ -277,8 +336,8 @@ def setup(ns) -> int:
         log("javago: the JDK, Maven, its repository and the Java and Go projects")
         javago.setup(BASE, env, log)
     v = sh(["claude", "--version"], env=env).stdout.strip()
-    jks = "; ".join(f"{a} {sh([str(jk_bin(a)), '--version'], env=private_env(a)).stdout.strip()}"
-                    for a in JK_ARMS if jk_bin(a).exists())
+    jks = "; ".join(f"{b} {sh([str(jk_bin(b)), '--version'], env=private_env()).stdout.strip()}"
+                    for b in BUILDS if jk_bin(b).exists())
     log(f"ready: claude {v}; {jks}")
     return 0
 
@@ -352,7 +411,8 @@ def materialise(task: dict, sandbox: Path, arm: str = "") -> None:
 
 
 def prepare_jk(task: dict, sandbox: Path, run_dir: Path, arm: str) -> dict:
-    """A jk arm's project as a jk user's: built once, then `jk agents` (as from Claude Code's shell)."""
+    """A jk arm's project as a jk user's: built once, its graph brought up to date, then wired as
+    the arm says (wire)."""
     env = agent_env(arm, task)
     env["HOME"] = str(arm_home(arm))
     env["PATH"] = str(jk_wrapper(arm)) + os.pathsep + env["PATH"]
@@ -373,24 +433,66 @@ def prepare_jk(task: dict, sandbox: Path, run_dir: Path, arm: str) -> dict:
     p = sh(["jk", "code", "status", "--refresh"], cwd=sandbox, env=env, timeout=900)
     graph = time.monotonic() - t0
     (run_dir / "jk-graph.log").write_text(p.stdout + p.stderr)
-    p = sh(["jk", "agents"], cwd=sandbox, env={**env, "CLAUDECODE": "1"}, timeout=300)
-    (run_dir / "jk-agents.log").write_text(p.stdout + p.stderr)
-    if p.returncode != 0 or not (sandbox / ".mcp.json").exists():
-        raise RuntimeError(f"jk agents did not wire Claude Code: {(p.stdout + p.stderr)[-400:]}")
+    wire(sandbox, run_dir, arm, env)
     git(sandbox, "add", "-A")
     git(sandbox, "commit", "-q", "--amend", "--no-edit")
     return {"prep_s": round(build + graph, 2), "prep_build_s": round(build, 2), "prep_graph_s": round(graph, 2),
             "prep_build_exit": build_exit}
 
 
+JK_SECTION = re.compile(r"<!-- BEGIN:jumpkick -->.*?<!-- END:jumpkick -->\n?", re.S)
+
+
+def wire(sandbox: Path, run_dir: Path, arm: str, env: dict) -> None:
+    """The arm's wiring of Claude Code in sandbox (ARM_SPECS says what each is)."""
+    wiring = wiring_of(arm)
+    if wiring == "cli":
+        add_guide(sandbox, (ARMS_DIR / "agents-cli.md").read_text())
+        return
+    p = sh(["jk", "agents"], cwd=sandbox, env={**env, "CLAUDECODE": "1"}, timeout=300)
+    (run_dir / "jk-agents.log").write_text(p.stdout + p.stderr)
+    if p.returncode != 0 or not (sandbox / ".mcp.json").exists():
+        raise RuntimeError(f"jk agents did not wire Claude Code: {(p.stdout + p.stderr)[-400:]}")
+    if wiring == "full":
+        return
+    # full-quiet and mcp-min: no hook, the descriptive text in place of jk's section, and the
+    # server's tools named (which drops its instructions).
+    settings = sandbox / ".claude" / "settings.json"
+    doc = json.loads(settings.read_text())
+    doc.pop("hooks", None)
+    settings.write_text(json.dumps(doc, indent=2) + "\n")
+    guide = sandbox / "AGENTS.md"
+    text = guide.read_text()
+    if not JK_SECTION.search(text):
+        raise RuntimeError("jk agents wrote no JumpKick section in AGENTS.md")
+    guide.write_text(JK_SECTION.sub(lambda _: (ARMS_DIR / "agents-mcp.md").read_text(), text, count=1))
+    tools = DEFAULT_TOOLS if wiring == "full-quiet" else "build,code"
+    mcp = json.loads((sandbox / ".mcp.json").read_text())
+    mcp["mcpServers"]["jk"]["args"] = ["mcp", "--tools", tools]
+    (sandbox / ".mcp.json").write_text(json.dumps(mcp, indent=2) + "\n")
+
+
+def add_guide(sandbox: Path, text: str) -> None:
+    """text appended to the project's AGENTS.md (made when there is none), and CLAUDE.md pointing
+    at it, as `jk agents` places its own section."""
+    guide = sandbox / "AGENTS.md"
+    old = guide.read_text() if guide.exists() else "# AGENTS.md\n"
+    guide.write_text(old.rstrip("\n") + "\n\n" + text)
+    claude = sandbox / "CLAUDE.md"
+    if not claude.exists():
+        claude.write_text("@AGENTS.md\n")
+    elif "@AGENTS.md" not in claude.read_text():
+        claude.write_text(claude.read_text().rstrip("\n") + "\n\n@AGENTS.md\n")
+
+
 # -------------------------------------------------------------------------------------- the agent
 
-def claude_cmd(arm: str, prompt: str, sandbox: Path) -> list[str]:
+def claude_cmd(arm: str, prompt: str, sandbox: Path, model: str = MODEL, effort: str = EFFORT) -> list[str]:
     servers = {}
-    if arm in JK_ARMS:
+    if arm in JK_ARMS and (sandbox / ".mcp.json").exists():
         servers = {k: {"type": "stdio", **v} for k, v in json.loads((sandbox / ".mcp.json").read_text())["mcpServers"].items()}
     cmd = ["claude", "-p", prompt, "--setting-sources", "project", "--output-format", "stream-json", "--verbose",
-           "--model", MODEL, "--effort", EFFORT, "--max-turns", str(MAX_TURNS),
+           "--model", model, "--effort", effort, "--max-turns", str(MAX_TURNS),
            "--mcp-config", json.dumps({"mcpServers": servers}), "--strict-mcp-config",
            "--tools", TOOLS + (",LSP" if arm == "lsp" else ""),
            "--permission-mode", "bypassPermissions", "--dangerously-skip-permissions", "--no-session-persistence"]
@@ -454,10 +556,26 @@ def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[f
     return events, (transcript.parent / "stderr.txt").read_text()[-2000:], stop
 
 
+# A jk command in a shell line, wherever it stands (`cd x && jk -a test 2>&1 | tail`): its verb,
+# and for `jk code` the code verb.
+JK_CMD = re.compile(r"(?:^|[\s;&|(`])(?:\S*/)?jk((?:\s+-[\w-]+)*)\s+([a-z][\w-]*)(?:\s+([a-z][\w-]*))?")
+# A text search in a shell line.
+SEARCH_CMD = re.compile(r"(?:^|[\s;&|(`])(?:grep|egrep|fgrep|rg|ag|ack|git\s+grep)\b")
+
+
+def jk_verbs(command: str) -> list[str]:
+    """The jk verbs a shell line runs: "test", "code usages", …"""
+    out = []
+    for m in JK_CMD.finditer(command):
+        verb, sub = m.group(2), m.group(3)
+        out.append(f"code {sub}" if verb == "code" and sub else verb)
+    return out
+
+
 def tool_kind(name: str, inp: dict) -> str:
     if name.startswith("mcp__jk__"):
         return "jk"
-    if name == "Bash" and re.match(r"\s*(?:\S*/)?jk\s", str(inp.get("command", "")) + " "):
+    if name == "Bash" and jk_verbs(str(inp.get("command", ""))):
         return "jk"
     if name == "LSP":
         return "lsp"
@@ -466,14 +584,59 @@ def tool_kind(name: str, inp: dict) -> str:
     return "file"
 
 
+def jk_labels(name: str, inp: dict) -> list[str]:
+    """What a call asks of jk, by MCP tool or CLI verb: "usages", "code usages", "build",
+    "code:usages" (the code tool's verb), "test"; none for a call that is not jk's."""
+    if name == "mcp__jk__code":
+        return [f"code:{inp.get('verb')}"]
+    if name.startswith("mcp__jk__"):
+        return [name.removeprefix("mcp__jk__")]
+    if name == "Bash":
+        return jk_verbs(str(inp.get("command", "")))
+    return []
+
+
+def asked_names(name: str, inp: dict) -> set[str]:
+    """The names a jk question or refactoring is about, as a later search would spell them: the
+    last part of an address (Shop.total -> total, env:TOKEN -> TOKEN), at least 3 characters."""
+    raw = []
+    if name.startswith("mcp__jk__"):
+        raw = [str(inp.get(k)) for k in ("address", "name", "to") if inp.get(k)]
+    elif name == "Bash":
+        for m in re.finditer(r"jk(?:\s+-[\w-]+)*\s+code\s+(?:usages|find|read|rename|signature)\s+((?:\"[^\"]+\"|'[^']+'|\S+)(?:\s+(?:\"[^\"]+\"|'[^']+'|[\w.:/-]+))?)",
+                             str(inp.get("command", ""))):
+            raw += [w.strip("\"'") for w in m.group(1).split()]
+    out = set()
+    for a in raw:
+        if a.startswith("file:"):
+            continue
+        tail = re.split(r"[.#:/]", a.strip("*() "))[-1]
+        if len(tail) >= 3 and not tail.startswith("-"):
+            out.add(tail)
+    return out
+
+
+def search_text(name: str, inp: dict) -> str | None:
+    """A native search's pattern (Grep) or shell line (grep, rg, …); None for any other call."""
+    if name == "Grep":
+        return str(inp.get("pattern", ""))
+    if name == "Bash":
+        cmd = str(inp.get("command", ""))
+        if SEARCH_CMD.search(cmd) and not jk_verbs(cmd):
+            return cmd
+    return None
+
+
 # A build or test run in the shell: the projects' own checks, or jk's.
 CHECK_RE = re.compile(r"\b(?:go\s+(?:test|vet|build)|tsc\b|vue-tsc\b|vitest\b|"
                       r"(?:npm|pnpm)\s+(?:run\s+)?(?:test|typecheck|build|lint)\b|npx\s+tsc|"
-                      r"node\s+(?:\S+\s+)*--test|jk\s+(?:build|test)\b|mvn\b|javac\b)")
+                      r"node\s+(?:\S+\s+)*--test|jk(?:\s+-[\w-]+)*\s+(?:build|test|check)\b|mvn\b|javac\b)")
 # A run of some tests only: a selection (jk's -S, go's -run, node's name pattern or test files).
-SCOPED_RE = re.compile(r"jk\s+test\s+.*-S\b|mvn\b.*-Dtest=|go\s+test\b.*\s-run[=\s]|--test-name-pattern|"
+SCOPED_RE = re.compile(r"jk(?:\s+-[\w-]+)*\s+test\s+.*-S\b|mvn\b.*-Dtest=|go\s+test\b.*\s-run[=\s]|--test-name-pattern|"
                        r"node\s+(?:\S+\s+)*--test\s+\S*test\S*\.ts|vitest\s+(?:run\s+)?\S*(?:test\S*\.ts|-t\b)")
 OFFER = "Rerun only the failed tests:"
+# Claude Code's own tools an agent uses in place of jk's.
+NATIVE = ("Grep", "Glob", "Read", "Edit", "Write", "Bash")
 
 
 def result_text(b: dict) -> str:
@@ -497,16 +660,32 @@ def is_scoped(name: str, inp: dict) -> bool:
     return name == "Bash" and bool(SCOPED_RE.search(str(inp.get("command", ""))))
 
 
+def usage_tokens(u: dict) -> dict:
+    """A usage's input split: fresh, read from the cache, written to it; and the output."""
+    return {"in_fresh": u.get("input_tokens") or 0, "in_cache_read": u.get("cache_read_input_tokens") or 0,
+            "in_cache_write": u.get("cache_creation_input_tokens") or 0, "out": u.get("output_tokens") or 0}
+
+
 def measure(events: list[tuple[float, dict]]) -> dict:
     started: dict[str, tuple[float, str, dict]] = {}
     kind_s: dict[str, float] = collections.defaultdict(float)
     calls: dict[str, int] = collections.Counter()
+    jk_by: dict[str, int] = collections.Counter()
+    native: dict[str, int] = collections.Counter()
     sequence: list[str] = []
     checks = scoped = offers = 0
     offered_then_scoped = False
     jk_calls: list[dict] = []
+    asked: set[str] = set()  # the names jk was asked about so far
+    researched: list[dict] = []
+    first_request = None
     for t, ev in events:
         msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+        if first_request is None and ev.get("type") == "assistant" and isinstance(msg.get("usage"), dict):
+            # The first model call's context: system prompt, tools, CLAUDE.md and AGENTS.md, the
+            # task, before any tool ran.
+            u = usage_tokens(msg["usage"])
+            first_request = u["in_fresh"] + u["in_cache_read"] + u["in_cache_write"]
         content = msg.get("content") if isinstance(msg.get("content"), list) else []
         for b in content:
             if b.get("type") == "tool_use":
@@ -520,6 +699,16 @@ def measure(events: list[tuple[float, dict]]) -> dict:
                     label = "Bash:" + (str(inp.get("command", "")).strip().split() or ["?"])[0][:20]
                 calls[label] += 1
                 sequence.append(label)
+                labels = jk_labels(name, inp)
+                for lb in labels:
+                    jk_by[lb] += 1
+                if name in NATIVE and not labels:
+                    native[name] += 1
+                pattern = search_text(name, inp)
+                if pattern is not None:
+                    hit = sorted(n for n in asked if n in pattern)
+                    if hit:
+                        researched.append({"names": hit, "call": name, "input": pattern[:200]})
                 if is_check(name, inp):
                     checks += 1
                 if is_scoped(name, inp):
@@ -528,6 +717,8 @@ def measure(events: list[tuple[float, dict]]) -> dict:
             elif b.get("type") == "tool_result" and b.get("tool_use_id") in started:
                 t0, name, inp = started.pop(b["tool_use_id"])
                 kind_s[tool_kind(name, inp)] += t - t0
+                if jk_labels(name, inp):
+                    asked |= asked_names(name, inp)  # once jk has answered
                 text = result_text(b)
                 if OFFER in text:
                     offers += 1
@@ -536,13 +727,17 @@ def measure(events: list[tuple[float, dict]]) -> dict:
                                      "error": bool(b.get("is_error")), "s": round(t - t0, 1), "result": text[:2500]})
     result = next((ev for _, ev in reversed(events) if ev.get("type") == "result"), {})
     usage = result.get("usage") or {}
-    tin = (usage.get("input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+    split = usage_tokens(usage)
+    tin = split["in_fresh"] + split["in_cache_read"] + split["in_cache_write"]
     init = next((ev for _, ev in events if ev.get("type") == "system" and ev.get("subtype") == "init"), {})
     return {
         "turns": result.get("num_turns"), "tokens_in": tin if usage else None, "tokens_out": usage.get("output_tokens"),
+        "tokens_in_fresh": split["in_fresh"] if usage else None, "tokens_cache_read": split["in_cache_read"] if usage else None,
+        "tokens_cache_write": split["in_cache_write"] if usage else None, "first_request": first_request,
         "cost_usd": result.get("total_cost_usd"), "result_text": (result.get("result") or "")[:300],
         "subtype": result.get("subtype"), "is_error": result.get("is_error"),
         "tool_s": {k: round(v, 1) for k, v in sorted(kind_s.items())}, "calls": dict(calls), "sequence": sequence[:80],
+        "jk_by": dict(jk_by), "native": dict(native), "researched": researched,
         "checks": checks, "scoped": scoped, "offers": offers, "offer_taken": offered_then_scoped, "jk_calls": jk_calls,
         "init_tools": [n for n in init.get("tools") or [] if n.startswith("mcp__") or n == "LSP"],
         "mcp_servers": init.get("mcp_servers"), "model": init.get("model"), "cli": init.get("claude_code_version"),
@@ -943,12 +1138,13 @@ def grade(task: dict, sb: Path, run_dir: Path) -> dict:
 
 # ------------------------------------------------------------------------------------------- runs
 
-def run_one(task: dict, arm: str, n: int, series: str) -> dict:
+def run_one(task: dict, arm: str, n: int, series: str, model: str = MODEL, effort: str = EFFORT) -> dict:
     run_dir = BASE / "runs" / series / arm / f"{task['name']}.{n}"
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     sb = run_dir / "sandbox"
     row = {"series": series, "task": task["name"], "arm": arm, "run": n, "project": task["project"],
+           "model_asked": model, "effort": effort,
            "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0]}
     try:
         materialise(task, sb, arm)
@@ -959,7 +1155,8 @@ def run_one(task: dict, arm: str, n: int, series: str) -> dict:
         t0 = time.monotonic()
         mem = javago.MemPeak()
         mem.start()
-        events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb), sb, agent_env(arm, task), run_dir / "transcript.jsonl")
+        events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb, model, effort), sb, agent_env(arm, task),
+                                         run_dir / "transcript.jsonl")
         row["wall_s"] = round(time.monotonic() - t0, 1)
         row.update(mem.stop())
         row["stop"] = stop
@@ -1013,12 +1210,17 @@ def regrade(ns) -> int:
 def run(ns) -> int:
     all_tasks = tasks()
     names = ns.task or sorted(all_tasks)
-    arms = ns.arm or ARMS
+    arms = ns.arm or (STRUCTURE if ns.matrix == "structure" else ["plain", "jk-old", "jk-full", "lsp"])
     out = BASE / "results" / ns.series
     out.mkdir(parents=True, exist_ok=True)
     done = set()
     if (out / "rows.jsonl").exists():
-        done = {(r["task"], r["arm"], r["run"]) for r in map(json.loads, (out / "rows.jsonl").read_text().splitlines())}
+        rows = [json.loads(line) for line in (out / "rows.jsonl").read_text().splitlines() if line.strip()]
+        # One series is one model at one effort: a cell's runs are comparable only so.
+        other = {(r.get("model_asked", MODEL), r.get("effort", EFFORT)) for r in rows} - {(ns.model, ns.effort)}
+        if other:
+            raise SystemExit(f"series {ns.series} ran {sorted(other)}; start another series for {ns.model} at {ns.effort}")
+        done = {(r["task"], r["arm"], r["run"]) for r in rows}
     for n in range(ns.first_run, ns.first_run + ns.runs):
         for name in names:
             # The arms' order rotates with the run, so no arm always runs first on a task.
@@ -1027,7 +1229,7 @@ def run(ns) -> int:
                 if (name, arm, n) in done:
                     continue
                 log(f"{ns.series} {name} {arm} #{n} (load {os.getloadavg()[0]:.2f})")
-                row = run_one(all_tasks[name], arm, n, ns.series)
+                row = run_one(all_tasks[name], arm, n, ns.series, ns.model, ns.effort)
                 with (out / "rows.jsonl").open("a") as f:
                     f.write(json.dumps(row) + "\n")
                 log(f"  -> {row['outcome']}: {row.get('detail', '')[:160]} | turns {row.get('turns')} "
@@ -1109,6 +1311,8 @@ def report(ns) -> int:
                          f" | {sum(1 for r in g if r.get('offers'))} / {sum(1 for r in g if r.get('offer_taken'))}"
                          f" | {sum(1 for c in renames if not c['error'])} / {len(renames)}"
                          f" | {spread(anchors)} | " + (f"{spread(named)} of {len(want)}" if named else "–") + " |")
+    if any(r.get("first_request") is not None for r in rows):
+        lines += structure_table(rows, groups, order)
     if ns.findings:
         lines.append("")
         for r in sorted(rows, key=lambda r: (r["task"], r["arm"], r["run"])):
@@ -1193,6 +1397,196 @@ def selfcheck(ns) -> int:
     return 1 if bad else 0
 
 
+def structure_table(rows: list[dict], groups: dict, order) -> list[str]:
+    """The structure matrix's columns: the input split, the first request and what it carries
+    above plain's on the same task (the fixed cost of a request), jk's time and calls by tool or
+    verb, the native tools, and searches for a name jk had answered about."""
+    plain_first = {}
+    for r in rows:
+        if r["arm"] == "plain" and r.get("first_request"):
+            plain_first.setdefault(r["task"], []).append(r["first_request"])
+    plain_first = {t: statistics.median(v) for t, v in plain_first.items()}
+    lines = ["", "| task | arm | pass | turns | in: fresh / cache read / cache write | out | wall s | USD | first request "
+             "| above plain | jk s | jk calls | Grep / Glob / Read / Bash | re-searches after jk |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for (task, arm), g in sorted(groups.items(), key=order):
+        first = [r.get("first_request") for r in g]
+        above = [f - plain_first[task] for f in first if f is not None and task in plain_first] if arm != "plain" else []
+        by = collections.Counter()
+        for r in g:
+            by.update(r.get("jk_by") or {})
+        top = ", ".join(f"{k} {v}" for k, v in by.most_common(4)) or "–"
+        nat = " / ".join(spread([(r.get("native") or {}).get(k, 0) for r in g]) for k in ("Grep", "Glob", "Read", "Bash"))
+        lines.append(
+            f"| {task} | {arm} | {sum(1 for r in g if r.get('pass'))}/{len(g)} | {spread([r.get('turns') for r in g])}"
+            f" | {kfmt(statistics.median([r.get('tokens_in_fresh') or 0 for r in g]))}"
+            f" / {kfmt(statistics.median([r.get('tokens_cache_read') or 0 for r in g]))}"
+            f" / {kfmt(statistics.median([r.get('tokens_cache_write') or 0 for r in g]))}"
+            f" | {spread([r.get('tokens_out') for r in g])} | {spread([r.get('wall_s') for r in g])}"
+            f" | {sum(r.get('cost_usd') or 0 for r in g):.2f} | {spread(first)} | {spread(above) if above else '–'}"
+            f" | {spread([(r.get('tool_s') or {}).get('jk', 0.0) for r in g], '{:.1f}')} | {top} | {nat}"
+            f" | {spread([len(r.get('researched') or []) for r in g])} |")
+    return lines
+
+
+def mcp_listing(cmd: list[str], cwd: Path, env: dict) -> dict:
+    """What an MCP host reads from the server cmd starts: initialize's instructions and the
+    tools/list reply, their bytes as JSON."""
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                                          "clientInfo": {"name": "tsbench-prep", "version": "1"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}]
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p.stdin.write("".join(json.dumps(m) + "\n" for m in msgs))
+    p.stdin.flush()
+    got: dict = {}
+    deadline = time.monotonic() + 120
+    while len(got) < 2 and time.monotonic() < deadline:
+        line = p.stdout.readline()
+        if not line:
+            break
+        try:
+            m = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if m.get("id") in (1, 2):
+            got[m["id"]] = m
+    p.stdin.close()
+    try:
+        p.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        p.kill()
+    init, listing = got.get(1, {}).get("result") or {}, got.get(2, {}).get("result") or {}
+    compact = lambda v: len(json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode())  # noqa: E731
+    return {"instructions_bytes": len((init.get("instructions") or "").encode()), "tools": [t["name"] for t in listing.get("tools", [])],
+            "tools_list_bytes": compact(listing) if listing else 0, "errors": [m.get("error") for m in got.values() if m.get("error")]}
+
+
+def inspect_arm(arm: str, task: dict, sb: Path) -> dict:
+    """An arm's wiring as the agent will meet it, without a model: the files, the hook, the MCP
+    server's tools and instructions, jk on PATH, and (a jk arm) the verdict `jk test` prints in the
+    agent's shell."""
+    env = agent_env(arm, task)
+    if arm in JK_ARMS:
+        env["HOME"] = str(arm_home(arm))
+    out: dict = {"arm": arm, "wiring": wiring_of(arm)}
+    guide = sb / "AGENTS.md"
+    text = guide.read_text() if guide.exists() else ""
+    out["agents_md_bytes"] = len(text.encode())
+    out["jk_section"] = bool(JK_SECTION.search(text))
+    out["text_cli"] = (ARMS_DIR / "agents-cli.md").read_text() in text
+    out["text_mcp"] = (ARMS_DIR / "agents-mcp.md").read_text() in text
+    claude = sb / "CLAUDE.md"
+    out["claude_md"] = claude.read_text().strip() if claude.exists() else None
+    settings = sb / ".claude" / "settings.json"
+    out["settings"] = settings.exists()
+    out["hook"] = bool(settings.exists() and json.loads(settings.read_text()).get("hooks"))
+    out["mcp_json"] = (sb / ".mcp.json").exists()
+    out["jk_on_path"] = shutil.which("jk", path=env["PATH"])
+    if out["mcp_json"]:
+        server = json.loads((sb / ".mcp.json").read_text())["mcpServers"]["jk"]
+        out["mcp_args"] = server.get("args")
+        out.update(mcp_listing([server["command"], *server.get("args", [])], sb, env))
+    if arm in JK_ARMS:
+        # The agent's shell: Claude Code marks it (CLAUDECODE) and its stdout is a pipe.
+        p = sh(["jk", "test"], cwd=sb, env={**env, "CLAUDECODE": "1"}, timeout=900)
+        out["cli_verdict"] = (p.stdout.splitlines() or [""])[0][:160]
+        out["cli_verdict_ok"] = bool(re.match(r"(OK|FAIL|CANCELLED) ", p.stdout)) and p.stderr == ""
+        for f in (ARMS_DIR / "agents-cli.md", ARMS_DIR / "agents-mcp.md"):
+            out[f"{f.stem}_bytes"] = len(f.read_bytes())
+    return out
+
+
+def expect(info: dict) -> list[str]:
+    """What is wrong with an arm's wiring (ARM_SPECS says what it is)."""
+    w, bad = info["wiring"], []
+
+    def want(key, value):
+        if info.get(key) != value:
+            bad.append(f"{key} is {info.get(key)!r}, want {value!r}")
+    if w is None:
+        want("mcp_json", False)
+        want("settings", False)
+        want("jk_section", False)
+        return bad
+    want("jk_on_path", str(jk_wrapper(info["arm"]) / "jk"))
+    want("cli_verdict_ok", True)
+    if w == "cli":
+        want("mcp_json", False)
+        want("settings", False)
+        want("hook", False)
+        want("jk_section", False)
+        want("text_cli", True)
+        want("text_mcp", False)
+        if "@AGENTS.md" not in (info.get("claude_md") or ""):
+            bad.append("CLAUDE.md does not load AGENTS.md")
+        return bad
+    want("mcp_json", True)
+    if info.get("errors"):
+        bad.append(f"the MCP server answered errors: {info['errors']}")
+    if w == "full":
+        want("hook", True)
+        want("jk_section", True)
+        want("tools", DEFAULT_TOOLS.split(","))
+        if not info.get("instructions_bytes"):
+            bad.append("no instructions")
+        return bad
+    want("hook", False)
+    want("jk_section", False)
+    want("text_mcp", True)
+    want("text_cli", False)
+    want("instructions_bytes", 0)
+    want("tools", DEFAULT_TOOLS.split(",") if w == "full-quiet" else ["build", "code"])
+    if w == "mcp-min" and info.get("tools_list_bytes", 0) > 2000:
+        bad.append(f"tools/list is {info['tools_list_bytes']} bytes, over 2,000")
+    return bad
+
+
+def prep(ns) -> int:
+    """Each arm prepared on each task as a run prepares it, then inspected (inspect_arm) and held
+    to its definition (expect); no model is called. The sandboxes are dropped unless --keep."""
+    all_tasks = tasks()
+    bad = 0
+    infos = []
+    for name in ns.task:
+        for arm in ns.arm or STRUCTURE:
+            task = all_tasks[name]
+            run_dir = BASE / "runs" / "prep" / arm / name
+            shutil.rmtree(run_dir, ignore_errors=True)
+            run_dir.mkdir(parents=True)
+            sb = run_dir / "sandbox"
+            try:
+                materialise(task, sb, arm)
+                if arm in JK_ARMS:
+                    prepare_jk(task, sb, run_dir, arm)
+                info = inspect_arm(arm, task, sb)
+            finally:
+                if arm in JK_ARMS:
+                    stop_daemon(arm)
+            info["task"] = name
+            problems = expect(info)
+            bad += bool(problems)
+            infos.append(info)
+            log(f"{'OK ' if not problems else 'BAD'} {name} {arm}: " + json.dumps({k: v for k, v in info.items() if k not in ("arm", "task")})
+                + ("" if not problems else "; " + "; ".join(problems)))
+            if not ns.keep:
+                shutil.rmtree(run_dir, ignore_errors=True)
+    by = {(i["task"], i["arm"]): i for i in infos}
+    for (task, arm), i in by.items():
+        full = by.get((task, "jk-full"))
+        if arm == "jk-full-quiet" and full and i.get("tools_list_bytes") != full.get("tools_list_bytes"):
+            bad += 1
+            log(f"BAD {task} jk-full-quiet: tools/list {i.get('tools_list_bytes')} bytes, jk-full's {full.get('tools_list_bytes')}")
+    print("\n| task | arm | AGENTS.md bytes | jk text | hook | MCP tools | tools/list bytes | instructions bytes | jk on PATH | `jk test` in the agent's shell |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for i in infos:
+        jktext = "section" if i["jk_section"] else "agents-cli.md" if i["text_cli"] else "agents-mcp.md" if i["text_mcp"] else "–"
+        print(f"| {i['task']} | {i['arm']} | {i['agents_md_bytes']} | {jktext} | {'yes' if i['hook'] else 'no'}"
+              f" | {','.join(i.get('tools') or []) or '–'} | {i.get('tools_list_bytes', '–')} | {i.get('instructions_bytes', '–')}"
+              f" | {'yes' if i['jk_on_path'] else 'no'} | {i.get('cli_verdict', '–')} |")
+    return 1 if bad else 0
+
+
 def warm(ns) -> int:
     """Each jk arm's home warmed on each named task's project, as a user's home is after a first
     session there: a copy prepared as a run prepares it (built, indexed, wired), then dropped."""
@@ -1233,20 +1627,28 @@ def main() -> int:
     p.add_argument("--first-run", type=int, default=1)
     p.add_argument("--task", action="append")
     p.add_argument("--arm", action="append", choices=ARMS)
+    p.add_argument("--matrix", choices=["structure"], help="the arms of the structure matrix (STRUCTURE) unless --arm")
+    p.add_argument("--model", default=MODEL, help=f"the agent's model (default {MODEL}; one series per model)")
+    p.add_argument("--effort", default=EFFORT, help=f"the agent's effort (default {EFFORT})")
+    p = sub.add_parser("prep", help="prepare each arm on each task and check its wiring; no model is called")
+    p.add_argument("--task", action="append", required=True)
+    p.add_argument("--arm", action="append", choices=ARMS, help="default: the structure matrix's")
+    p.add_argument("--keep", action="store_true", help="keep the prepared sandboxes under <base>/runs/prep")
     p = sub.add_parser("warm")
     p.add_argument("--task", action="append", required=True)
     p.add_argument("--arm", action="append", choices=JK_ARMS, required=True)
     p = sub.add_parser("regrade")
     p.add_argument("--series", required=True)
     p.add_argument("--task", action="append")
-    p.add_argument("--arm", action="append", choices=ARMS)
+    p.add_argument("--arm", action="append")
     p.add_argument("--run", action="append", type=int)
     p = sub.add_parser("report")
     p.add_argument("--arm", action="append")
     p.add_argument("--series", required=True)
     p.add_argument("--findings", action="store_true")
     ns = ap.parse_args()
-    return {"setup": setup, "selfcheck": selfcheck, "run": run, "warm": warm, "regrade": regrade, "report": report}[ns.cmd](ns)
+    return {"setup": setup, "selfcheck": selfcheck, "run": run, "prep": prep, "warm": warm, "regrade": regrade,
+            "report": report}[ns.cmd](ns)
 
 
 if __name__ == "__main__":
