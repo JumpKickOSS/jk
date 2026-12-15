@@ -13408,3 +13408,176 @@ e2e/agentbench/ts/tsbench run --series s1-opus --runs 3 --matrix structure --mod
 e2e/agentbench/ts/tsbench run --series s1-sonnet --runs 3 --matrix structure --model claude-sonnet-5-5
 e2e/agentbench/ts/tsbench report --series s1-opus
 ```
+
+## Branch `tk-bench-t7`: the structure matrix, series t8-opus (2026-12-14, JK-0QB7C)
+
+The matrix of "The arms of the structure matrix" above, run for the first time: plain, jk-full
+(the control), jk-full-quiet, jk-mcp-min and jk-cli. **All four jk arms run one jk build, 5f6d6d9e**
+(the Woodpecker series run 8ed41255, the first-question fix; see there). Host and method as in t7:
+daybreak-wsl (WSL2), claude CLI 2.1.346, **claude-opus-5-5 at medium effort**, 80-turn and
+25-minute caps. The nine tasks of t7, 3 runs a cell, arms interleaved, fresh homes per arm warmed
+once per project. 2026-12-14 23:02 to 00:14, load 0.5-4.3.
+- **Before the series:** `prep` (no model) held all 5 arms to their definitions on one task of
+  each project: ts1-rename (typeorm), poly1-env (shop), go1-edit-ask-bonus (goledger),
+  smoke-rename-field (smoke-java) and wp-cron-enabled (Woodpecker). 25 of 25 OK.
+  - tools/list: jk-full and jk-full-quiet 2,598 B, jk-mcp-min 1,576 B.
+  - AGENTS.md: jk-full 1,063 B (1,527 B with the Java part); the quiet arms 831 B; jk-cli 907 B.
+  - `selfcheck`: 16 of 16 tasks OK.
+- **Temporary files:** from this series on, each run's `TMPDIR` is `<run>/tmp`, deleted after the
+  run, for every arm including plain (`tsbench`'s `RUN_TMP`).
+  - Three things still write the host's `/tmp`: agents that name it in their own scripts
+    (`mkdir -p /tmp/jkscript`), the JVM's `hsperfdata`, and Claude Code's own directory.
+  - `/tmp` stayed at 358 MB.
+- **Stop gate:** the first task (ts1-signature, 15 runs) was run alone and read before the rest.
+  - Each arm's tools at `init` matched its definition.
+  - jk-cli's agents ran `jk code signature --help`, then the verb.
+  - First requests per arm, in order: 7,495; 9,396; 9,173; 8,702; 8,070.
+
+135 runs, 135 passed, 11.43 USD.
+
+| task | arm | pass | turns | tokens in | out | cache read / write | wall s | tool s: jk / Bash | prep s | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ts1-signature | plain | 3/3 | 10 [8–14] | 144k [141k–217k] | 5k [3k–5k] | 129k [123k–201k] / 16k [15k–18k] | 68 [47–92] | – / 16.4 [16.4–23.4] | – | 3 [2–3] | 7495 [7494–7498] | 0.76 |
+|  | jk-full | 3/3 | 8 [7–9] | 107k [83k–110k] | 1k [1k–2k] | 97k [74k–102k] / 8k [7k–10k] | 41 [33–48] | 3.0 [1.3–3.1] / 15.5 [7.7–16.3] | 16 [15–22] | 2 [1–2] | 9396 [9395–9396] | 0.36 |
+|  | jk-full-quiet | 3/3 | 8 [7–9] | 90k [86k–111k] | 1k [1k–2k] | 83k [78k–94k] / 8k [6k–17k] | 38 [25–49] | 3.1 [3.0–6.3] / 8.3 [7.7–15.8] | 17 [17–39] | 1 [1–2] | 9173 [9172–9174] | 0.39 |
+|  | jk-mcp-min | 3/3 | 12 [8–12] | 171k [121k–189k] | 3k [2k–4k] | 152k [107k–169k] / 18k [14k–20k] | 39 [39–59] | 3.1 [1.9–11.9] / 8.6 [8.2–8.8] | 20 [17–20] | 1 [1–3] | 8702 [8700–8702] | 0.67 |
+|  | jk-cli | 3/3 | 7 [5–10] | 89k [52k–124k] | 1k [1k–1k] | 80k [45k–116k] / 9k [7k–9k] | 46 [24–64] | 3.8 [3.5–3.8] / 14.5 [10.5–28.6] | 17 [15–18] | 2 [1–4] | 8070 | 0.32 |
+| poly1-env | plain | 3/3 | 5 [4–5] | 45k [36k–46k] | 1k [1k–1k] | 42k [32k–42k] / 4k [4k–4k] | 11 [10–12] | – / 2.5 [2.5–2.8] | – | 1 [1–2] | 7375 [7373–7376] | 0.17 |
+|  | jk-full | 3/3 | 2 [2–3] | 20k [20k–31k] | 0k [0k–0k] | 16k [16k–27k] / 4k [4k–4k] | 4 [4–5] | 1.1 [1.0–2.1] / 0.0 | 1 [1–1] | 0 [0–1] | 9271 [9271–9272] | 0.12 |
+|  | jk-full-quiet | 3/3 | 4 | 41k [41k–41k] | 0k [0k–1k] | 38k [38k–38k] / 4k [4k–4k] | 8 [7–8] | 1.3 [1.1–2.4] / 0.4 | 1 [1–1] | 1 | 9049 [9049–9050] | 0.14 |
+|  | jk-mcp-min | 3/3 | 6 [6–7] | 55k [51k–56k] | 1k [1k–1k] | 50k [46k–50k] / 6k [5k–6k] | 10 [10–11] | 1.1 [0.4–1.6] / 0.5 | 1 [1–1] | 1 [1–2] | 8577 | 0.22 |
+|  | jk-cli | 3/3 | 4 [4–7] | 40k [39k–77k] | 1k [1k–1k] | 35k [34k–70k] / 5k [5k–7k] | 11 [11–14] | 1.7 [1.1–2.1] / 0.0 [0.0–0.4] | 2 [1–2] | 1 [1–3] | 7946 [7946–7947] | 0.22 |
+| poly1-fix | plain | 3/3 | 6 [6–7] | 79k [65k–93k] | 1k [1k–1k] | 65k [56k–79k] / 13k [9k–14k] | 16 [16–18] | – / 4.8 [4.6–6.8] | – | 4 [3–4] | 7329 | 0.40 |
+|  | jk-full | 3/3 | 6 [5–6] | 66k [58k–84k] | 1k [1k–1k] | 57k [46k–74k] / 9k [9k–13k] | 9 [9–11] | 0.8 [0.8–0.9] / 0.5 [0.5–0.6] | 2 [2–2] | 2 | 9229 [9228–9229] | 0.34 |
+|  | jk-full-quiet | 3/3 | 6 | 82k [65k–82k] | 1k [1k–1k] | 73k [56k–73k] / 9k [9k–9k] | 11 [10–12] | 0.8 / 0.5 [0.5–0.6] | 2 [2–2] | 2 | 9007 [9005–9009] | 0.32 |
+|  | jk-mcp-min | 3/3 | 6 [5–7] | 71k [56k–74k] | 1k [1k–1k] | 61k [43k–64k] / 13k [7k–13k] | 10 [9–12] | 0.8 [0.8–0.9] / 0.5 | 2 [2–3] | 2 | 8534 [8534–8536] | 0.35 |
+|  | jk-cli | 3/3 | 5 [5–6] | 55k [53k–66k] | 1k [1k–1k] | 47k [46k–58k] / 8k [7k–8k] | 10 [8–11] | 1.4 [1.3–1.4] / 0.1 | 2 [2–2] | 2 [2–3] | 7902 [7902–7904] | 0.26 |
+| poly1-route | plain | 3/3 | 6 [6–7] | 74k [74k–97k] | 1k [1k–1k] | 65k [65k–86k] / 10k [9k–11k] | 16 [15–17] | – / 3.1 [2.8–3.4] | – | 2 [1–2] | 7445 [7445–7446] | 0.35 |
+|  | jk-full | 3/3 | 6 [5–6] | 75k [58k–75k] | 1k [1k–1k] | 68k [52k–68k] / 7k [6k–7k] | 12 [11–13] | 0.7 [0.6–1.5] / 0.6 [0.5–0.6] | 1 [1–1] | 1 | 9343 [9342–9345] | 0.25 |
+|  | jk-full-quiet | 3/3 | 7 [6–7] | 75k [59k–93k] | 1k [1k–1k] | 68k [52k–84k] / 7k [7k–9k] | 13 [9–13] | 0.7 [0.6–1.5] / 0.6 | 1 [1–1] | 1 | 9121 [9121–9123] | 0.27 |
+|  | jk-mcp-min | 3/3 | 7 [6–7] | 88k [71k–88k] | 1k [1k–1k] | 77k [63k–79k] / 9k [7k–11k] | 14 [12–16] | 0.6 [0.5–1.5] / 0.6 | 1 [1–1] | 1 | 8649 | 0.33 |
+|  | jk-cli | 3/3 | 6 [5–7] | 75k [59k–92k] | 1k [1k–1k] | 66k [50k–82k] / 9k [8k–10k] | 15 [14–16] | 0.6 [0.6–2.1] / 0.5 [0.5–2.2] | 1 [1–2] | 2 [1–2] | 8019 [8017–8019] | 0.33 |
+| ts1-rename | plain | 3/3 | 6 [6–9] | 62k [60k–105k] | 2k [2k–2k] | 56k [54k–97k] / 6k [6k–8k] | 34 [31–48] | – / 16.6 [10.1–24.4] | – | 2 [1–3] | 7401 [7400–7403] | 0.33 |
+|  | jk-full | 3/3 | 2 [2–3] | 20k [20k–32k] | 0k [0k–0k] | 16k [16k–28k] / 4k [4k–4k] | 13 [12–24] | 10.1 [9.6–19.3] / 0.0 [0.0–0.6] | 15 [14–18] | 0 | 9302 [9301–9303] | 0.12 |
+|  | jk-full-quiet | 3/3 | 5 [3–5] | 60k [33k–60k] | 1k [0k–1k] | 53k [27k–53k] / 6k [6k–7k] | 28 [15–28] | 9.7 [9.5–9.8] / 7.7 [0.5–9.0] | 16 [14–17] | 1 [0–1] | 9079 [9077–9081] | 0.22 |
+|  | jk-mcp-min | 3/3 | 4 [3–5] | 31k [30k–55k] | 0k [0k–0k] | 26k [26k–49k] / 5k [4k–6k] | 22 [14–24] | 9.6 [9.6–9.7] / 7.8 [0.5–8.0] | 17 [14–19] | 1 [0–1] | 8608 [8607–8609] | 0.16 |
+|  | jk-cli | 3/3 | 4 [3–5] | 41k [29k–49k] | 0k [0k–0k] | 35k [24k–44k] / 5k [5k–6k] | 24 [23–25] | 10.5 [10.3–11.4] / 7.3 [7.3–7.4] | 16 [14–19] | 1 | 7976 [7975–7977] | 0.17 |
+| ts1-usages | plain | 3/3 | 7 [6–7] | 70k [54k–70k] | 2k [1k–2k] | 63k [50k–64k] / 7k [5k–7k] | 23 [18–26] | – / 5.1 [2.9–7.4] | – | 0 | 7450 [7449–7450] | 0.28 |
+|  | jk-full | 3/3 | 3 | 31k [31k–31k] | 1k [1k–1k] | 27k [27k–27k] / 4k [4k–4k] | 7 [6–9] | 0.3 [0.3–0.5] / 0.5 [0.5–0.8] | 18 [16–19] | 0 | 9352 [9352–9353] | 0.14 |
+|  | jk-full-quiet | 3/3 | 3 | 31k [31k–31k] | 1k [1k–1k] | 27k / 4k [4k–4k] | 7 [7–8] | 0.3 [0.3–0.5] / 0.5 | 19 [15–22] | 0 | 9133 | 0.15 |
+|  | jk-mcp-min | 3/3 | 3 | 29k [29k–29k] | 1k [1k–1k] | 25k [25k–25k] / 4k [4k–4k] | 8 [6–9] | 0.3 / 0.6 [0.5–0.9] | 16 [15–20] | 0 | 8661 [8661–8663] | 0.15 |
+|  | jk-cli | 3/3 | 3 | 27k [27k–28k] | 1k [1k–1k] | 23k [23k–23k] / 4k [4k–4k] | 8 [8–10] | 0.8 / 0.1 [0.0–0.1] | 17 [16–18] | 0 | 8026 [8026–8027] | 0.16 |
+| ts1-move | plain | 3/3 | 5 | 60k [48k–70k] | 1k [1k–1k] | 52k [42k–59k] / 8k [6k–11k] | 18 [16–18] | – / 8.3 [8.1–10.7] | – | 1 | 7355 [7354–7356] | 0.28 |
+|  | jk-full | 3/3 | 2 [2–3] | 20k [20k–32k] | 0k [0k–0k] | 16k [16k–28k] / 4k [4k–4k] | 8 [6–14] | 2.7 [2.6–5.8] / 0.0 [0.0–8.1] | 19 [18–19] | 0 [0–1] | 9253 [9252–9253] | 0.12 |
+|  | jk-full-quiet | 3/3 | 3 | 31k [31k–31k] | 0k [0k–0k] | 27k [27k–27k] / 4k [4k–4k] | 14 [6–34] | 3.3 [2.5–10.3] / 0.0 [0.0–7.6] | 16 [16–27] | 1 | 9030 [9030–9031] | 0.12 |
+|  | jk-mcp-min | 3/3 | 6 [5–6] | 50k [39k–52k] | 1k [1k–1k] | 45k [35k–47k] / 4k [4k–5k] | 23 [19–30] | 0.5 [0.3–5.7] / 12.6 [8.7–22.6] | 19 [18–37] | 1 | 8558 [8558–8559] | 0.19 |
+|  | jk-cli | 3/3 | 5 [4–5] | 48k [37k–72k] | 1k [1k–1k] | 44k [32k–59k] / 5k [4k–13k] | 19 [16–114] | 0.8 [0.7–98.9] / 7.7 [7.6–8.7] | 22 [17–62] | 1 [1–2] | 7928 [7928–7929] | 0.25 |
+| go1-edit-ask-bonus | plain | 3/3 | 3 | 30k [30k–31k] | 1k [1k–1k] | 25k [25k–25k] / 6k [6k–6k] | 8 [8–9] | – / 0.7 [0.7–0.8] | – | 1 | 7512 [7512–7513] | 0.21 |
+|  | jk-full | 3/3 | 5 | 46k [45k–47k] | 1k [1k–1k] | 40k [39k–40k] / 7k [6k–7k] | 10 [10–11] | 0.3 [0.3–0.4] / 0.5 [0.5–0.6] | 0 [0–1] | 1 | 9425 [9425–9428] | 0.24 |
+|  | jk-full-quiet | 3/3 | 4 | 46k [46k–46k] | 1k [1k–1k] | 40k [40k–40k] / 6k [6k–6k] | 9 [9–9] | 0.0 / 0.7 [0.6–0.8] | 0 [0–0] | 1 | 9203 [9203–9204] | 0.22 |
+|  | jk-mcp-min | 3/3 | 4 [4–5] | 44k [44k–45k] | 1k [1k–1k] | 38k [37k–38k] / 6k [6k–6k] | 9 [9–10] | 0.0 [0.0–0.3] / 0.7 [0.5–0.7] | 0 [0–1] | 1 | 8731 [8730–8733] | 0.22 |
+|  | jk-cli | 3/3 | 4 | 40k [40k–41k] | 1k [1k–1k] | 34k [34k–34k] / 6k [6k–6k] | 9 [9–10] | 0.4 [0.4–0.7] / 0.5 | 1 [0–2] | 1 | 8100 [8099–8100] | 0.22 |
+| smoke-rename-field | plain | 3/3 | 4 | 34k [34k–34k] | 1k [1k–1k] | 30k [30k–30k] / 4k [4k–4k] | 9 [9–12] | – / 0.9 | – | 1 | 7339 [7336–7339] | 0.16 |
+|  | jk-full | 3/3 | 4 [4–5] | 45k [41k–55k] | 1k [0k–1k] | 40k [37k–50k] / 5k [4k–6k] | 7 [6–8] | 1.0 [0.3–1.1] / 0.4 [0.4–0.5] | 1 [1–1] | 1 | 9443 [9443–9444] | 0.18 |
+|  | jk-full-quiet | 3/3 | 4 [3–5] | 41k [30k–50k] | 1k [1k–1k] | 36k [26k–46k] / 4k [3k–5k] | 7 [7–9] | 0.3 [0.1–0.9] / 0.4 | 1 [1–1] | 0 [0–1] | 9020 [9019–9020] | 0.16 |
+|  | jk-mcp-min | 3/3 | 7 [6–9] | 63k [51k–70k] | 1k [1k–1k] | 58k [46k–65k] / 5k [4k–6k] | 12 [10–13] | 0.9 [0.3–1.6] / 0.5 [0.4–0.5] | 1 [1–1] | 1 [0–1] | 8547 [8547–8548] | 0.21 |
+
+| arm | pass | turns | tokens in: fresh / cache read / cache write | out | wall s | USD | first request (median) | over plain's | jk tool s | jk calls by tool/verb | native Grep / Glob / Read / Edit / Write / Bash | researched | runs with no jk call | chained jk lines | syntactic Go answers |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+167-| jk-full | 27/27 | 116 | 222 / 1.15M / 158k | 18k | 352 | 1.86 | 9343 | +1900 | 72 | build 16, rename 12, call 6, usages 6, skill 2 | 0 / 0 / 0 / 0 / 0 / 47 | 4 | 0 | 0 | 0 |
+168-| jk-full-quiet | 27/27 | 129 | 252 / 1.30M / 164k | 20k | 399 | 1.98 | 9079 | +1678 | 70 | build 15, rename 12, call 6, usages 6, skill 3 | 0 / 0 / 0 / 0 / 0 / 60 | 7 | 3 | 0 | 0 |
+169-| jk-mcp-min | 27/27 | 162 | 286 / 1.55M / 202k | 29k | 463 | 2.51 | 8608 | +1207 | 64 | build 18, code:usages 13, code:rename 7, code:signature 6, code:find 2 | 6 / 0 / 0 / 1 / 0 / 82 | 25 | 2 | 0 | 0 |
+170-| jk-cli | 27/27 | 135 | 270 / 1.29M / 176k | 24k | 554 | 2.15 | 7976 | +575 | 165 | test 22, code usages 15, code rename 9, code signature 6, code read 3, code find 1, build 1 | 0 / 0 / 0 / 0 / 0 / 61 | 24 | 0 | 35 | 0 |
+171-
+
+Against plain, all runs (27 an arm):
+
+| arm | tokens in | wall | turns | USD |
+|---|---|---|---|---|
+| jk-full | -31% | -44% | -28% | -37% |
+| jk-full-quiet | -24% | -36% | -20% | -32% |
+| jk-mcp-min | -8% | -26% | +1% | -14% |
+| jk-cli | -23% | -11% | -16% | -27% |
+
+jk-cli's wall includes one stalled question (below); without that run, 440 s over 26 runs, 27%
+under plain a run. Fresh input is 8-12 tokens a request in every arm: the cost is cache writes, and they follow
+the turns.
+
+**Per task, solid against plain** (ranges do not overlap; turns, tokens, wall, USD):
+- ts1-rename and ts1-usages: every jk arm on all four.
+- ts1-move:
+  - jk-full and jk-full-quiet on turns, tokens and USD (jk-full also wall).
+  - jk-mcp-min on USD, but solidly worse on wall.
+  - jk-cli: nothing solid.
+- ts1-signature: jk-full, jk-full-quiet and jk-cli on tokens and USD; jk-mcp-min nothing.
+- poly1-env:
+  - jk-full on all four; jk-full-quiet on wall and USD.
+  - **jk-mcp-min worse on turns, tokens and USD; jk-cli worse on USD.**
+- poly1-fix: every arm on wall (jk-cli also USD).
+- poly1-route: jk-full and jk-full-quiet on wall and USD.
+- **go1-edit-ask-bonus:** plain beats every jk arm on turns and tokens; jk-full and jk-full-quiet
+  also on wall and USD.
+- **smoke-rename-field:**
+  - plain beats jk-full, jk-mcp-min and jk-cli on tokens, and jk-mcp-min also on turns and USD.
+  - jk-full is solid on wall.
+
+### What each step of structure did (Opus)
+
+- **Dropping the hook and the prescriptive text (jk-full to jk-full-quiet) cost 11% tokens and 13%
+  wall, not adoption.**
+  - The jk calls are nearly the same: build 16 against 15, rename 12 and 12, usages 6 and 6,
+    signature by `call` 6 and 6.
+  - The difference is what agents did after an answer:
+    - After an edit tool's answer, the agent searched the same name in 10 of 18 runs for jk-full
+      and 15 of 18 for jk-full-quiet.
+    - Shell re-checks after a green verdict: 3 and 4.
+  - On go1-edit-ask-bonus, jk-full-quiet's three runs ran `go test` in the shell and never called
+    jk; jk-full's ran `build()`.
+- **Halving the schema (jk-full-quiet to jk-mcp-min) cost more than it saved:** +20% tokens and
+  +26% turns for 470 fewer tokens a request.
+  - With one `code` tool, agents asked `code(verb=usages)` before every change (13 questions against
+    6) and then grepped the name anyway: 12 of 15 questions, 25 searches flagged `researched`
+    against 7.
+  - Their `code(verb=signature)` calls guessed `<- [...]` and were refused more often.
+  - smoke-rename-field: the agents renamed the accessors with the tool and the field itself with
+    `sed`.
+- **The shell channel (jk-mcp-min to jk-cli) did better than the small schema:** -16% tokens and
+  -17% turns.
+  - jk-cli is close to jk-full-quiet on tokens (1.47M against 1.46M) for 1,100 fewer tokens a
+    request.
+  - **Discovery:** every jk-cli run called jk (0 of 27 without). By verb: `jk test` 22,
+    `jk code usages` 15, `rename` 9, `signature` 6, `read` 3, `find` 1.
+    - On ts1-signature all 3 runs read `jk code signature --help` first, then made one successful
+      call (6 of 6 calls succeeded).
+    - On ts1-rename and ts1-usages it was one call each, like jk-full.
+  - **No move:** on ts1-move no jk-cli run used `jk code rename file:…`. They asked
+    `jk code usages file:…` (answer: "No anchor in src/util/DateUtils.ts") and moved by hand with
+    `mv` and `sed`. agents-cli.md names `file:` only under usages.
+  - **Chaining:** 35 shell lines joined jk with other commands, e.g.
+    `jk code usages env:X; grep -rn …` and `… perl -pi … && jk test`.
+    - With a search on the same line, the harness cannot tell what jk answered from what grep found.
+    - 34 changed files were first seen in such mixed output.
+  - **Re-checks:** 7 shell re-checks after a green verdict or proven edit, the most of any arm
+    (mostly `npm run typecheck` after a signature or rename).
+- **Changed files first seen in a graph answer:** jk-full 239 of 264; jk-full-quiet 238 of 272;
+  jk-mcp-min 124 of 264; jk-cli 102 of 264 (plus 34 mixed). Most are ts1-move's 31 files a run.
+- **Graph answers that were syntactic on a Go question: 0 in every arm.** No signature call took
+  over 100 s; the longest took 11.9 s.
+
+**One stall:** jk-cli ts1-move run 2's first question `jk code usages file:src/util/DateUtils.ts`
+took 90.9 s; the other runs took 0.7-0.8 s.
+- In the daemon log, preparation's exact pass of typeorm took 53.8 s (apply 43.6 s). A second
+  extraction followed at 23:56:13, "3297 reused, by digest", and the answer came after it.
+- This is the shape of the first-question problem fixed in 8ed41255 (facts keyed on the asker's
+  environment). Here it shows on TypeScript, in a CLI session, on 5f6d6d9e. Not rerun.
+
+**Measurements that look wrong or need care**
+- `first_request` includes Claude Code's wrapper around CLAUDE.md, which plain does not have.
+  jk-cli's +575 tokens are about 230 for agents-cli.md plus the wrapper.
+- `researched` counts greps over the agent's own `git diff` (checking its own edit, not finding
+  uses) and shell lines whose heredoc script also greps.
+- `native` counts Opus's edits as Bash (`sed`, `perl`, `python3`). Opus used Read and Edit almost
+  never (jk-mcp-min: 1 Edit, 6 Grep), so the Read/Edit columns say little about Opus.
+- CLI verbs are parsed correctly, including `jk test` after a heredoc or in a chain.
+
+**Not verified:** differences of 10-30% (three runs a cell); whether the jk-cli stall repeats.
