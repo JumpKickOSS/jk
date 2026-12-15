@@ -792,7 +792,7 @@
     },
     {
       "name": "move",
-      "description": "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards.",
+      "description": "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards. A file moves by rename.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -881,7 +881,7 @@
     },
     {
       "name": "signature",
-      "description": "Change parameters at declarations and calls (address: one or a,b); proven by compiling. params: new list, each an old one's name or position, \"...\" the rest, or a declaration + \" <- arg\" (old names stand for their arguments; \"a else b\": the first a call sees).",
+      "description": "Change parameters at declarations and calls (address: one or a,b); proven by compiling. params: new list, each an old one's name or position, \"...\" the rest, or a declaration + \" <- arg\" (old names stand for their arguments; \"a else b\": the first a call sees). A rest one redeclared without its dots (\"xs: T[]\") takes them as one list.",
       "inputSchema": {
         "type": "object",
         "properties": {

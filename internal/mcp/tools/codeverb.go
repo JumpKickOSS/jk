@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/mcp"
 )
 
@@ -20,7 +21,7 @@ var codeArgs = []string{"address", "name", "to", "also", "params", "dir"}
 
 // codeDescription describes; it does not prescribe. What each verb guarantees is in its answer.
 const codeDescription = "Code graph questions and refactorings, by verb. usages: every use of address at file:line, and whether that is all. " +
-	"find: declarations whose name matches (a glob). read: address's source. rename: address to `to`, every use edited, compiled. " +
+	"find: declarations whose name matches (a glob). read: address's source. rename: address to `to` (file:path to a path moves it), every use edited, compiled. " +
 	"signature: address's parameters set to params at every call, compiled."
 
 // codeTool is one card over the graph tools (usages, find, read, rename, signature): for a
@@ -40,10 +41,19 @@ func (s *Set) codeTool() mcp.Tool {
 	}
 	if slices.Contains(verbs, "signature") {
 		props = append(props, mcp.P("params", mcp.Strings(
-			"each an old one's name or position (1 is the first), \"...\" the rest, or a declaration + \" <- arg\"")))
+			"each an old one's name or position (1 is the first), \"...\" the rest, or a declaration + \" <- arg\"; a rest ...xs redeclared \"xs: T[]\" takes them as one list")))
 	}
 	props = append(props, mcp.P("dir", mcp.String()))
 	spec := mcp.Spec{Name: "code", Description: codeDescription, Input: mcp.ObjectOf(props, "verb"), OnRequest: true}
+	if slices.Contains(verbs, "rename") {
+		spec.Values = func(arg string, args map[string]any) string {
+			if arg != "verb" {
+				return ""
+			}
+			v, _ := args["verb"].(string)
+			return moveHint(v, args, callform.Code)
+		}
+	}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		// The server has held the call to this card (verb one of verbs, every argument one of
 		// codeArgs); what is left is the verb's own: an argument the faced tool does not take.
@@ -66,6 +76,10 @@ func (s *Set) codeTool() mcp.Tool {
 				args[k] = v
 			}
 		}
+		if callform.Of(ctx) == callform.MCP {
+			// The verb's answer names its follow-up calls as this client makes them: through code.
+			ctx = callform.With(ctx, callform.Code)
+		}
 		return c.Delegate(ctx, verb, args)
 	}}
 }
@@ -84,4 +98,16 @@ func (s *Set) verbArgs(verb string) []string {
 		}
 	}
 	return out
+}
+
+// moveHint answers a request to move a file by a verb jk does not have (callform.MovesFile):
+// the rename that moves it and fixes its imports, in form, built from the request's address and
+// to; "" for another verb.
+func moveHint(verb string, args map[string]any, form callform.Form) string {
+	if !callform.MovesFile(verb) {
+		return ""
+	}
+	address, _ := args["address"].(string)
+	to, _ := args["to"].(string)
+	return fmt.Sprintf("no verb %s; a file moves, its imports fixed, by rename: %s", strings.TrimSpace(verb), form.MoveFile(address, to))
 }

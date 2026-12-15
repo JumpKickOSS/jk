@@ -29,6 +29,11 @@ func TestForms(t *testing.T) {
 			`signature(address="calc.Plus", params=["a", "c int <- 0"])`, "jk code signature calc.Plus a 'c int <- 0'"},
 		{"diagnostics of a file", func(f Form) string { return f.Diagnostics("a.go", 50) }, `skill(tool="diagnostics", args={"file":"a.go","limit":50})`, "jk results -A"},
 		{"diagnostics", func(f Form) string { return f.Diagnostics("", 0) }, `skill(tool="diagnostics", args={})`, "jk results -A"},
+		{"rename", func(f Form) string { return f.Rename("A.m", "n") }, `rename(address="A.m", to="n")`, "jk code rename A.m n"},
+		{"a file moved", func(f Form) string { return f.MoveFile("src/a.ts", "src/b/a.ts") }, `rename(address="file:src/a.ts", to="src/b/a.ts")`, "jk code rename file:src/a.ts src/b/a.ts"},
+		{"a file moved by its address", func(f Form) string { return f.MoveFile("file:a.go", "b.go") }, `rename(address="file:a.go", to="b.go")`, "jk code rename file:a.go b.go"},
+		{"a file moved, named by a module's name", func(f Form) string { return f.MoveFile("DateUtils", "") },
+			`rename(address="file:<path>", to="<new path>")`, "jk code rename 'file:<path>' '<new path>'"},
 		{"guard", Form.Guard, "build(kind=guard)", "jk guard"},
 		{"start the app", Form.StartApp, "run(action=start)", "jk run"},
 	} {
@@ -50,5 +55,30 @@ func TestContext(t *testing.T) {
 	}
 	if Of(With(ctx, CLI)) != CLI {
 		t.Errorf("CLI set: not read back")
+	}
+}
+
+// Through the code tool, the calls of the verbs it faces name it; the others are MCP's.
+func TestCodeForm(t *testing.T) {
+	for _, tc := range []struct{ got, want string }{
+		{Code.Usages("Shop.total"), `code(verb="usages", address="Shop.total")`},
+		{Code.Find("Shop*"), `code(verb="find", name="Shop*")`},
+		{Code.Find("Shop*", Arg{"kind", Bare("type")}), `find(name="Shop*", kind=type)`},
+		{Code.Signature("f", []string{"1", "xs: T[]"}), `code(verb="signature", address="f", params=["1", "xs: T[]"])`},
+		{Code.Rename("A.m", "n"), `code(verb="rename", address="A.m", to="n")`},
+		{Code.MoveFile("src/a.ts", "src/b/a.ts"), `code(verb="rename", address="file:src/a.ts", to="src/b/a.ts")`},
+		{Code.Tests([]string{"x"}), `build(kind=test, tests=["x"])`},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%q, want %q", tc.got, tc.want)
+		}
+	}
+}
+
+func TestMovesFile(t *testing.T) {
+	for verb, want := range map[string]bool{"move": true, "MV": true, "move_file": true, "move-file": true, "relocate": true, "rename": false, "remove": false, "": false} {
+		if MovesFile(verb) != want {
+			t.Errorf("MovesFile(%q) = %v", verb, !want)
+		}
 	}
 }

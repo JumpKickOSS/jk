@@ -62,8 +62,12 @@ var cardCeilings = map[string]mcptest.Ceiling{
 }
 
 var (
-	// anyCard holds every card without one of its own: run is the largest (984).
-	anyCard = mcptest.Ceiling{Limit: 1_024, Headroom: 32}
+	// anyCard holds every card without one of its own: code is the largest (1,012). Raised from
+	// 1,024 by the 20 bytes the code card's words take past the headroom: a file: rename moves
+	// the file, and a rest parameter redeclared without its dots takes its arguments as one list
+	// (921 to 1,012 bytes); on the agent bench (t8) the one-tool arm moved every file by hand and
+	// made 0 of 4 signature calls (JK-R4V5D).
+	anyCard = mcptest.Ceiling{Limit: 1_044, Headroom: 32}
 	// listingCeiling is the default tools/list reply, paid on every turn. Lowered
 	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes), and with
 	// the cards' wording (2,608).
@@ -84,8 +88,12 @@ var (
 	// the first)" on signature's positions, so none is read as counted from 0 (JK-TYQ90). Raised
 	// to 15,757 by the 155 bytes of signature's several addresses, "...", "a else b", propagate and
 	// the opt-in check (15,202 to 15,357 bytes): on the agent bench's wp-logstore-ctx they make the
-	// change one call where agents made 3 to 9 and finished none (JK-51V6Y).
-	everyTool = mcptest.Ceiling{Limit: 15_757, Headroom: 400}
+	// change one call where agents made 3 to 9 and finished none (JK-51V6Y). Raised to 15,858 by
+	// the 101 bytes of signature's rest form (77) and move's "A file moves by rename." (24)
+	// (15,357 to 15,458 bytes): on the agent bench's t8, signature through MCP succeeded in 2 of
+	// 10 calls, each refused guess a rest parameter's form, and file moves were made by hand
+	// (JK-R4V5D).
+	everyTool = mcptest.Ceiling{Limit: 15_858, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -1028,8 +1036,10 @@ func TestSkill(t *testing.T) {
 // them; a topic page ([mcptest.SkillTopic], which the agents package also holds packs' pages to).
 var (
 	skillCore = mcptest.Ceiling{Limit: 2_816, Headroom: 128}
-	// code: raised from 2,000 to 2,112 for the signature row (the page went 1,961 -> 2,080 bytes).
-	codeTopic = mcptest.Ceiling{Limit: 2_112, Headroom: 32}
+	// code: raised from 2,000 to 2,112 for the signature row (the page went 1,961 -> 2,080 bytes),
+	// and to 2,140 for the 31 bytes that say rename moves a file: (2,077 -> 2,108), which agents on
+	// the bench's t8 never found and moved files by hand (JK-R4V5D).
+	codeTopic = mcptest.Ceiling{Limit: 2_140, Headroom: 32}
 )
 
 // The earlier system's ceilings (JkSkillTest): SKILL.md at most 2,816 bytes with a one-line

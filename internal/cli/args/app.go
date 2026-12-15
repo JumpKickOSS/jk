@@ -48,6 +48,11 @@ type App struct {
 	Listed func(name string) (listed bool, heading string)
 	// Unknown, when set, is offered a command name no registered command claims (a plugin's).
 	Unknown func(ctx context.Context, name string, rest []string) (code int, handled bool)
+	// Tip, when set, is what an unrecognized command or subcommand means when it is one people
+	// ask for under another name: the command line that does it (built from rest, the words after
+	// it), said under the error; "" for none. qualified is the command as typed ("jk move", "jk
+	// code mv").
+	Tip func(qualified string, rest []string) string
 	// Settle, when set, runs between a leaf's parse and its Run (after --version and the -O
 	// check), and may end the command.
 	Settle func(ctx context.Context, inv *Invocation) (code int, done bool)
@@ -293,10 +298,13 @@ func (a *App) TryDispatch(ctx context.Context, args []string) (code int, ok bool
 				return code, true
 			}
 		}
+		tip := a.tip(a.Name+" "+name, args[at+1:])
 		a.usageError(func(p Painter) string {
-			return "unrecognized command '" + p.Paint(RoleHighlight, name) + "'"
+			return "unrecognized command '" + p.Paint(RoleHighlight, name) + "'" + tipInRecord(a, tip)
 		}, func(p Painter) {
-			a.suggest("command", name, a.Commands)
+			if !a.tipLine(tip) {
+				a.suggest("command", name, a.Commands)
+			}
 			a.errLine("")
 			a.errLine(usage(a.Name, " <COMMAND> [OPTIONS]", p))
 			a.errLine("")
@@ -358,10 +366,13 @@ func (a *App) dispatch(ctx context.Context, c *Command, qualified string, args s
 			return ExitUsage
 		}
 		if r.Value == nil {
+			tip := a.tip(qualified+" "+subName, rest[at+1:])
 			a.usageError(func(p Painter) string {
-				return "unrecognized subcommand '" + p.Paint(RoleHighlight, subName) + "'"
+				return "unrecognized subcommand '" + p.Paint(RoleHighlight, subName) + "'" + tipInRecord(a, tip)
 			}, func(p Painter) {
-				a.suggest("subcommand", subName, c.Subcommands)
+				if !a.tipLine(tip) {
+					a.suggest("subcommand", subName, c.Subcommands)
+				}
 				a.usageTail(c, qualified, p)
 			})
 			return ExitUsage
@@ -576,6 +587,40 @@ func Suggestion(typo string, cmds []*Command) (string, bool) {
 		names = append(names, c.Aliases...)
 	}
 	return Closest(typo, names)
+}
+
+// tip is Tip's answer for qualified, "" without one.
+func (a *App) tip(qualified string, rest []string) string {
+	if a.Tip == nil {
+		return ""
+	}
+	return a.Tip(qualified, rest)
+}
+
+// tipLine writes tip under a usage error (its lines under one another), reporting whether there
+// was one.
+func (a *App) tipLine(tip string) bool {
+	if tip == "" {
+		return false
+	}
+	a.errLine("")
+	for i, l := range strings.Split(tip, "\n") {
+		if i == 0 {
+			a.errLine("  tip: " + l)
+		} else {
+			a.errLine("       " + l)
+		}
+	}
+	return true
+}
+
+// tipInRecord is tip as the end of a usage error's record (UsageRecord: no tail is written), ""
+// for a person's screen, which says it under the error.
+func tipInRecord(a *App, tip string) string {
+	if tip == "" || a.UsageRecord == nil {
+		return ""
+	}
+	return "; " + strings.Join(strings.Fields(tip), " ")
 }
 
 func (a *App) suggest(noun, typo string, cmds []*Command) {

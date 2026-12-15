@@ -196,3 +196,43 @@ func TestSignatureSyntaxStoppedParse(t *testing.T) {
 		t.Errorf("go: %v", err)
 	}
 }
+
+func TestRestLists(t *testing.T) {
+	lists := []struct {
+		path, typ string
+		args      []string
+		want      string
+	}{
+		{"a.ts", "string[]", []string{`"a"`, "b"}, `["a", b]`},
+		{"a.js", "", nil, "[]"},
+		{"a.ts", "string[]", []string{"...xs"}, "[...xs]"},
+		{"a.go", "...string", []string{`"a"`, "b"}, `[]string{"a", b}`},
+		{"a.go", "...string", nil, "[]string{}"},
+		{"a.go", "...string", []string{"xs..."}, "xs"},
+		{"a.go", "...string", []string{"a", "xs..."}, ""},
+		{"a.go", "[]string", []string{"a"}, ""},
+		{"a.txt", "x", []string{"a"}, ""},
+	}
+	for _, tc := range lists {
+		if got := ListOf(tc.path, tc.typ, tc.args); got != tc.want {
+			t.Errorf("ListOf(%q, %q, %q) = %q, want %q", tc.path, tc.typ, tc.args, got, tc.want)
+		}
+	}
+	params := []struct{ path, decl, want string }{
+		{"a.ts", "...alias: string[]", "alias: string[]"},
+		{"a.js", "...alias", "alias"},
+		{"a.go", "parts ...string", "parts []string"},
+		{"a.ts", "alias: string[]", ""},
+		{"a.txt", "...x", ""},
+	}
+	for _, tc := range params {
+		if got := ListParam(tc.path, tc.decl); got != tc.want {
+			t.Errorf("ListParam(%q, %q) = %q, want %q", tc.path, tc.decl, got, tc.want)
+		}
+	}
+	for path, want := range map[string]string{"a.ts": "...xs", "a.go": "xs...", "a.txt": ""} {
+		if got := SpreadOf(path, "xs"); got != want {
+			t.Errorf("SpreadOf(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

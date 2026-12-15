@@ -19,6 +19,10 @@ const (
 	MCP Form = iota
 	// CLI is a command line: jk test -S x.
 	CLI
+	// Code is a tool call through the code tool, for a client that lists it in place of the tools
+	// it faces: code(verb="usages", address="Shop.total"). A call of a tool it does not face is
+	// said as MCP says it.
+	Code
 )
 
 type ctxKey struct{}
@@ -44,8 +48,11 @@ type Bare string
 
 // Usages lists every use of address.
 func (f Form) Usages(address string) string {
-	if f == CLI {
+	switch f {
+	case CLI:
 		return "jk code usages " + Word(address)
+	case Code:
+		return `code(verb="usages", address=` + strconv.Quote(address) + `)`
 	}
 	return `usages(address=` + strconv.Quote(address) + `)`
 }
@@ -66,8 +73,14 @@ func (f Form) Find(glob string, filters ...Arg) string {
 		return strings.Join(parts, " ")
 	}
 	args := []string{}
+	if f == Code && len(filters) == 0 {
+		args = append(args, `verb="find"`)
+	}
 	if glob != "" {
 		args = append(args, "name="+strconv.Quote(glob))
+	}
+	if f == Code && len(filters) == 0 {
+		return "code(" + strings.Join(args, ", ") + ")"
 	}
 	for _, a := range filters {
 		args = append(args, a.Name+"="+mcpValue(a.Value))
@@ -145,7 +158,50 @@ func (f Form) Signature(address string, params []string) string {
 	for i, s := range params {
 		qs[i] = strconv.Quote(s)
 	}
+	if f == Code {
+		return `code(verb="signature", address=` + strconv.Quote(address) + ", params=[" + strings.Join(qs, ", ") + "])"
+	}
 	return "signature(address=" + strconv.Quote(address) + ", params=[" + strings.Join(qs, ", ") + "])"
+}
+
+// Rename renames address to to; a file: address moves the file to the path to.
+func (f Form) Rename(address, to string) string {
+	switch f {
+	case CLI:
+		return "jk code rename " + Word(address) + " " + Word(to)
+	case Code:
+		return `code(verb="rename", address=` + strconv.Quote(address) + ", to=" + strconv.Quote(to) + ")"
+	}
+	return "rename(address=" + strconv.Quote(address) + ", to=" + strconv.Quote(to) + ")"
+}
+
+// MoveFile moves the file at path (a file: address, or a path) to the path to and fixes its
+// imports: a rename of its file: address. A placeholder stands for either where it is none, or
+// where path is no path (a module's name, which reads as Type.member does).
+func (f Form) MoveFile(path, to string) string {
+	path, to = strings.TrimSpace(path), strings.TrimSpace(to)
+	switch {
+	case strings.HasPrefix(path, "file:"):
+	case strings.ContainsAny(path, `/\`):
+		path = "file:" + path
+	default:
+		path = "file:<path>"
+	}
+	if to == "" {
+		to = "<new path>"
+	}
+	return f.Rename(path, to)
+}
+
+// MovesFile reports whether verb is one agents ask to move a file by (move, mv, move_file,
+// relocate): where it names no verb, or one that moves no file, the answer is the rename that
+// does (MoveFile).
+func MovesFile(verb string) bool {
+	switch strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(strings.TrimSpace(verb))) {
+	case "move", "mv", "movefile", "relocate":
+		return true
+	}
+	return false
 }
 
 // Diagnostics lists every problem of the latest run with its source lines: of file only when

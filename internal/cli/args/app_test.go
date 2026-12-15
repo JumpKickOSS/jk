@@ -342,6 +342,44 @@ func TestDispatchErrors(t *testing.T) {
 	}
 }
 
+// An unrecognized command or subcommand people ask for under another name gets the command line
+// that does it, built from the words after it, in place of a similar name: under the error on a
+// person's screen, at the end of a machine reader's message.
+func TestDispatchTips(t *testing.T) {
+	tip := func(qualified string, rest []string) string {
+		if !strings.HasSuffix(qualified, " shuffle") {
+			return ""
+		}
+		return "a file moves by:\njk move-it " + strings.Join(rest, " ")
+	}
+	cases := []struct {
+		args     []string
+		err, rec string
+	}{
+		{[]string{"shuffle", "a", "b"}, "error: unrecognized command 'shuffle'\n\n  tip: a file moves by:\n       jk move-it a b\n\nUsage: jk <COMMAND> [OPTIONS]\n\n" + helpHint,
+			"unrecognized command 'shuffle'; a file moves by: jk move-it a b"},
+		{[]string{"daemon", "shuffle", "x"}, "error: unrecognized subcommand 'shuffle'\n\n  tip: a file moves by:\n       jk move-it x\n\nUsage: jk daemon <COMMAND> [OPTIONS]\n\n" + helpHint,
+			"unrecognized subcommand 'shuffle'; a file moves by: jk move-it x"},
+		{[]string{"biuld"}, "error: unrecognized command 'biuld'\n\n  tip: a similar command exists: 'build'\n\nUsage: jk <COMMAND> [OPTIONS]\n\n" + helpHint,
+			"unrecognized command 'biuld'"},
+	}
+	for _, tc := range cases {
+		app, _, errb := fixtureApp(&recorder{})
+		app.Tip = tip
+		if code := app.Run(context.Background(), tc.args); code != ExitUsage || errb.String() != tc.err {
+			t.Errorf("%q: exit %d, stderr:\n%s\nwant:\n%s", tc.args, code, errb, tc.err)
+		}
+		app, _, _ = fixtureApp(&recorder{})
+		app.Tip = tip
+		var got []string
+		app.UsageRecord = func(msg string) { got = append(got, msg) }
+		app.Run(context.Background(), tc.args)
+		if len(got) != 1 || got[0] != tc.rec {
+			t.Errorf("%q: record %q, want %q", tc.args, got, tc.rec)
+		}
+	}
+}
+
 // bracketPainter marks every painted piece, so an unpainted message shows none.
 type bracketPainter struct{}
 

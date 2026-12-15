@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/cmd/jk/internal/nerdfont"
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/proc"
@@ -227,6 +228,7 @@ func (c *client) run(ctx context.Context, argv []string) int {
 		}
 		return c.kindVerb(ctx, argv, name, rest)
 	}
+	a.Tip = moveTip
 	return a.Run(ctx, argv)
 }
 
@@ -398,4 +400,21 @@ func (c *client) termSize() func() term.Window {
 		return c.size
 	}
 	return term.CurrentSize
+}
+
+// moveTip answers a command that asks to move a file (jk move, jk code mv): the rename that moves
+// it and fixes its imports, from the words after it (the path, the new path).
+func moveTip(qualified string, rest []string) string {
+	words := strings.Fields(qualified)
+	if !callform.MovesFile(words[len(words)-1]) {
+		return ""
+	}
+	var pos []string
+	for _, w := range rest {
+		if !strings.HasPrefix(w, "-") {
+			pos = append(pos, w)
+		}
+	}
+	pos = append(pos, "", "")
+	return "a file moves, its imports fixed, by rename:\n" + callform.CLI.MoveFile(pos[0], pos[1])
 }

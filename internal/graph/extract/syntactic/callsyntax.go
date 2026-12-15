@@ -201,6 +201,66 @@ func ReadParam(p, text string) (d ParamDecl, ok bool, err error) {
 	}
 }
 
+// ListOf is the expression, in the language of the file p, for the one list a rest parameter
+// holds when a call passes it args (each as written, a spread one with its dots): what a call
+// passes where the parameter becomes one that takes the list. typ is the rest parameter's type as
+// declared ("...string", "string[]"); "" when the language has no such expression or typ is not a
+// rest parameter's.
+func ListOf(p, typ string, args []string) string {
+	switch sigLang(p) {
+	case 0:
+		return ""
+	case langGo:
+		elem, ok := strings.CutPrefix(strings.TrimSpace(typ), "...")
+		if !ok || elem == "" {
+			return ""
+		}
+		if len(args) == 1 && strings.HasSuffix(args[0], "...") {
+			return strings.TrimSpace(strings.TrimSuffix(args[0], "..."))
+		}
+		for _, a := range args {
+			if strings.HasSuffix(a, "...") {
+				return "" // a spread is a call's last and only rest argument
+			}
+		}
+		return "[]" + elem + "{" + strings.Join(args, ", ") + "}"
+	default:
+		return "[" + strings.Join(args, ", ") + "]"
+	}
+}
+
+// ListParam is decl, a rest parameter's declaration in the language of the file p ("...xs:
+// string[]", "xs ...string"), as one that takes the list ("xs: string[]", "xs []string"); "" when
+// decl is not one or the language has none.
+func ListParam(p, decl string) string {
+	i := strings.Index(decl, "...")
+	if i < 0 {
+		return ""
+	}
+	switch sigLang(p) {
+	case 0:
+		return ""
+	case langGo:
+		return decl[:i] + "[]" + decl[i+3:]
+	default:
+		return decl[:i] + decl[i+3:]
+	}
+}
+
+// SpreadOf is expr, a list, spread into the arguments of a call in the language of the file p:
+// what a call passes where the parameter it passed a list for becomes a rest parameter. "" when
+// the language has none.
+func SpreadOf(p, expr string) string {
+	switch sigLang(p) {
+	case 0:
+		return ""
+	case langGo:
+		return expr + "..."
+	default:
+		return "..." + expr
+	}
+}
+
 // ReadsWhole reports whether the file p holding src parses with no syntax error, read whole under
 // [signatureParseLimit], not the indexing limit: a refactoring's check of a file the graph's last
 // parse of was cut short. known is false for a language this does not parse, or a parse a limit

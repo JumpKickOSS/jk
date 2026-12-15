@@ -82,3 +82,27 @@ func TestConform(t *testing.T) {
 		}
 	}
 }
+
+// A value an argument does not take, that the tool knows the meaning of (Spec.Values), is refused
+// with that meaning in place of the values it takes; any other with the values.
+func TestValuesRefusal(t *testing.T) {
+	spec := Spec{Name: "t", Input: ObjectOf([]Prop{P("verb", OneOf("a", "b")), P("x", String())}, "verb"),
+		Values: func(arg string, args map[string]any) string {
+			if v, _ := args["verb"].(string); arg == "verb" && v == "c" {
+				return "no verb c; b does it: t(verb=\"b\", x=" + args["x"].(string) + ")"
+			}
+			return ""
+		}}
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"verb": "c", "x": "1"}, `t: verb: no verb c; b does it: t(verb="b", x=1).`},
+		{map[string]any{"verb": "d"}, `t: verb: expected one of a, b, as "verb": "a"; got "d".`},
+		{map[string]any{"verb": "a"}, ""},
+	} {
+		if got := argRefusal(spec, tc.args, false, false); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}

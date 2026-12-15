@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -50,6 +51,27 @@ const f = Utils.build
 Utils.build(d, undefined, Utils.build(d, undefined, "in"))
 new Plain().join(", ", "a", "b")
 `
+
+// benchLib and benchUse are sigLib and sigUseSrc after the agent bench's ts1-signature: the rest
+// parameter to an array, reordered, the options last and optional.
+var (
+	benchLib = strings.Replace(sigLib, `    opts: { j?: string } | undefined,
+    ...alias: string[]
+`, `    alias: string[],
+    opts?: { j?: string }
+`, 1)
+	benchUse = `import { Utils, Plain } from "./lib"
+Utils.build(d, ["a", "b"], undefined)
+Utils.build(
+    d,
+    [x],
+    { j: "_" },
+)
+const f = Utils.build
+Utils.build(d, [Utils.build(d, ["in"], undefined)], undefined)
+new Plain().join(", ", "a", "b")
+`
+)
 
 // sigTree is a TypeScript workspace of two exact files: a static function with a destructured
 // parameter and a rest parameter, an interface method with its implementation, and their uses
@@ -169,8 +191,9 @@ new Plain().join(", ", "a", "b")
 			use:    strings.Replace(sigUseSrc, `join(", ", "a", "b")`, `join(", ", ", ".length * 2, "a", "b")`, 1)},
 		{name: "a new parameter needs its argument", address: "Utils.build", params: []string{"1", "opts", "n: number", "alias"},
 			refused: `n is a new parameter; say what every call passes for it: "n: number <- <expression>"`},
-		{name: "no such position", address: "Utils.build", params: []string{"4"},
-			refused: "has no parameter 4.\nUtils.build declares (keep one by its name or position):\n  1  { max }: Driver  (no name: give 1 or { max })\n  2  opts: { j?: string } | undefined\n  3  ...alias: string[]"},
+		{name: "no such position", address: "Utils.build", params: []string{"4", "1"},
+			refused: "has no parameter 4.\nUtils.build declares (keep one by its name or position):\n  1  { max }: Driver  (no name: give 1 or { max })\n  2  opts: { j?: string } | undefined\n  3  ...alias: string[]\n" +
+				`Try (without it): signature(address="Utils.build", params=["1"])`},
 		{name: "a destructured parameter kept by its pattern", address: "Utils.build", params: []string{"{max}", "alias"},
 			lib: strings.Replace(sigLib, "    { max }: Driver,\n    opts: { j?: string } | undefined,\n", "    { max }: Driver,\n", 1),
 			use: `import { Utils, Plain } from "./lib"
@@ -187,7 +210,8 @@ new Plain().join(", ", "a", "b")
 		{name: "a destructured parameter retyped by its pattern", address: "Utils.build", params: []string{"{ max }: Partial<Driver>", "opts", "alias"},
 			lib: strings.Replace(sigLib, "{ max }: Driver,", "{ max }: Partial<Driver>,", 1), notDone: []string{"src/use.ts:8 used as a value"}},
 		{name: "the bench's mistake: a destructured parameter called by a name it does not have", address: "Utils.build", params: []string{"driver", "alias"},
-			refused: "driver is a new parameter; say what every call passes for it: \"driver <- <expression>\". Parameter 1 `{ max }: Driver` has no name; to keep it, give 1. If you meant one Utils.build declares, keep it by its name or position.\nUtils.build declares (keep one by its name or position):\n  1  { max }: Driver  (no name: give 1 or { max })"},
+			refused: "driver is a new parameter; say what every call passes for it: \"driver <- <expression>\". Parameter 1 `{ max }: Driver` has no name; to keep it, give 1. If you meant one Utils.build declares, keep it by its name or position.\nUtils.build declares (keep one by its name or position):\n  1  { max }: Driver  (no name: give 1 or { max })\n  2  opts: { j?: string } | undefined\n  3  ...alias: string[]\n" +
+				`Try: signature(address="Utils.build", params=["1", "alias"])`},
 		{name: "the bench's second mistake: the new parameter passed as its own argument", address: "Utils.build", params: []string{"driver: Driver <- driver", "alias"},
 			refused: "Nothing was edited: 4 calls see nothing to pass for driver: the argument \"driver\" reads driver, which they do not see, and no other value of type Driver is in scope there: src/use.ts:2,3,9. Parameter 1 `{ max }: Driver` has no name; to keep it, give 1.\n" +
 				`Say what they pass after "else", as the last alternative: signature(address="Utils.build", params=["driver: Driver <- driver else <expression they see>", "alias"])`},
@@ -206,10 +230,43 @@ Utils.build(d, x.length, undefined, Utils.build(d, x.length, undefined, "in"))
 new Plain().join(", ", "a", "b")
 `,
 			notDone: []string{"src/use.ts:8 used as a value"}},
-		{name: "rest to an array needs its argument", address: "Utils.build", params: []string{"1", "opts", "alias: string[]"},
-			refused: "changes whether ...alias: string[] takes the rest of the arguments"},
+		// A rest parameter's every spelling with one meaning where one value goes: the list of what
+		// each call passed there (the agent bench's refused guesses, JK-R4V5D).
+		{name: "rest to an array, redeclared without its dots", address: "Utils.build",
+			params: []string{"1", "alias: string[]", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "rest to an array: its name alone", address: "Utils.build",
+			params: []string{"1", "alias: string[] <- alias", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "rest to an array: its name spread", address: "Utils.build",
+			params: []string{"1", "alias: string[] <- ...alias", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "rest to an array: spread in a list", address: "Utils.build",
+			params: []string{"1", "alias: string[] <- [...alias]", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "rest to an array: its position spread", address: "Utils.build",
+			params: []string{"1", "alias: string[] <- ...3", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "rest to an array: its position spread in a list", address: "Utils.build",
+			params: []string{"1", "alias: string[] <- [...3]", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "a name no call sees where the rest goes: the call offered reads the rest", address: "Utils.build",
+			params: []string{"1", "alias: string[] <- [arg]", "opts?: { j?: string }"},
+			refused: "The rest parameter alias's name stands for what a call passes there; \"alias: string[]\" keeps it as one list.\n" +
+				`If you meant what calls pass for alias: signature(address="Utils.build", params=["1", "alias: string[] <- [alias]", "opts?: { j?: string }"])`},
+		{name: "a new list parameter with no argument, where the rest goes", address: "Utils.build",
+			params:  []string{"1", "parts: string[]", "opts?: { j?: string }"},
+			refused: `Try: signature(address="Utils.build", params=["1", "parts: string[] <- alias", "opts?: { j?: string }"])`},
+		{name: "the rest written with its dots, as no declaration", address: "Utils.build",
+			params:  []string{"1", "...3", "opts"},
+			refused: `Try: signature(address="Utils.build", params=["1", "3", "opts"])`},
+		{name: "a misspelt name is offered the old one", address: "Utils.build", params: []string{"1", "opt", "alias"},
+			refused: `Try: signature(address="Utils.build", params=["1", "opts", "alias"])`},
+		{name: "a spread of a parameter with no name", address: "Utils.build", params: []string{"n: number <- ...1", "alias"},
+			refused: "spreads parameter 1, which has no name"},
 		{name: "one old parameter twice", address: "Utils.build", params: []string{"1", "opts", "2", "alias"},
-			refused: "are both the old parameter"},
+			refused: `are both the old parameter 2 ` + "`opts: { j?: string } | undefined`" + `.
+Try (without the second): signature(address="Utils.build", params=["1", "opts", "alias"])`},
+		{name: "the rest twice", address: "Utils.build", params: []string{"...", "1", "..."},
+			refused: `Try: signature(address="Utils.build", params=["...", "1"])`},
+		{name: "no argument after the arrow, for an old parameter", address: "Utils.build", params: []string{"1", "opts <- ", "alias"},
+			refused: `Try: signature(address="Utils.build", params=["1", "opts", "alias"])`},
+		{name: "an empty alternative", address: "Utils.build", params: []string{"1", "opts", "n: number <- x.length else  else 0", "alias"},
+			refused: `Try: signature(address="Utils.build", params=["1", "opts", "n: number <- x.length else 0", "alias"])`},
 		{name: "nothing to change", address: "Utils.build", params: []string{"1", "opts", "alias"},
 			refused: "already declares these parameters"},
 		{name: "not a function", address: "Utils", params: []string{"a"},
@@ -573,6 +630,117 @@ func TestFreeNames(t *testing.T) {
 	} {
 		if got := requalify(in, map[string]string{"time": "t", "log": ""}); got != want {
 			t.Errorf("requalify(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+const (
+	goJoin = "go gomod m v1 `m/p`/Join()."
+	goSum  = "go gomod m v1 `m/p`/Sum()."
+	goUse  = "go gomod m v1 `m/p`/use()."
+)
+
+const goRestSrc = `package p
+
+func Join(sep string, parts ...string) string { return sep }
+
+func Sum(xs []int) int { return len(xs) }
+
+func use(xs []string, n []int) {
+	Join(",", "a", "b")
+	Join(",", xs...)
+	Join(",")
+	Sum(n)
+	Sum([]int{1, 2})
+}
+`
+
+// goRestTree is a Go package: a function with a rest parameter, one taking a slice, and calls of
+// each (several values, a spread slice, none).
+func goRestTree(t *testing.T) (*tree, *graph.Graph) {
+	tr := &tree{t: t, root: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(tr.root, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := tr.file("p/p.go", goRestSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: goJoin, Kind: graph.KindFunction, Name: "Join", Span: span(goRestSrc, 3, "Join", 0)},
+		{Symbol: goSum, Kind: graph.KindFunction, Name: "Sum", Span: span(goRestSrc, 5, "Sum", 0)},
+		{Symbol: goUse, Kind: graph.KindFunction, Name: "use", Span: span(goRestSrc, 7, "use", 0)},
+	}
+	for _, l := range []int{8, 9, 10} {
+		f.Refs = append(f.Refs, graph.Ref{From: goUse, To: goJoin, Rel: graph.RelCall, Span: span(goRestSrc, l, "Join", 0)})
+	}
+	for _, l := range []int{11, 12} {
+		f.Refs = append(f.Refs, graph.Ref{From: goUse, To: goSum, Rel: graph.RelCall, Span: span(goRestSrc, l, "Sum", 0)})
+	}
+	return tr, tr.graph()
+}
+
+// A Go rest parameter redeclared as a slice takes the slice of what each call passed (a spread
+// one as it is); a slice redeclared as a rest parameter is spread at each call.
+func TestPlanSignatureGoRest(t *testing.T) {
+	joined := strings.NewReplacer("Join(sep string, parts ...string)", "Join(parts []string, sep string)",
+		`Join(",", "a", "b")`, `Join([]string{"a", "b"}, ",")`, `Join(",", xs...)`, `Join(xs, ",")`, `Join(",")`, `Join([]string{}, ",")`).Replace(goRestSrc)
+	tests := []struct {
+		name, address string
+		params        []string
+		want          string
+		refused       string
+	}{
+		{name: "redeclared without its dots", address: "Join", params: []string{"parts []string", "sep"}, want: joined},
+		{name: "its name alone", address: "Join", params: []string{"parts []string <- parts", "sep"}, want: joined},
+		{name: "its name with Go's dots", address: "Join", params: []string{"parts []string <- parts...", "sep"}, want: joined},
+		{name: "its position spread", address: "Join", params: []string{"parts []string <- ...2", "sep"}, want: joined},
+		{name: "a slice to a rest parameter", address: "Sum", params: []string{"xs ...int"},
+			want: strings.NewReplacer("Sum(xs []int)", "Sum(xs ...int)", "Sum(n)", "Sum(n...)", "Sum([]int{1, 2})", "Sum([]int{1, 2}...)").Replace(goRestSrc)},
+		{name: "a name no call sees offers the rest", address: "Join", params: []string{"parts []string <- []string{arg}", "sep"},
+			refused: `"parts []string" keeps it as one list.` + "\n" + `If you meant what calls pass for parts: signature(address="Join", params=["parts []string <- []string{parts}", "sep"])`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, g := goRestTree(t)
+			p, err := planSignature(g, tr.root, tc.address, tc.params, noneBuilt, nil, callform.MCP)
+			if tc.refused != "" {
+				var ref *refusal
+				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
+					t.Fatalf("got %v, want a refusal saying %q", err, tc.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sigApplied(t, tr.root, p)["p/p.go"]; got != tc.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
+// A spread of an old parameter written by its position reads as its name; a number after dots
+// that is no position, a word, or text in quotes is left as written.
+func TestSpreadPositions(t *testing.T) {
+	o := &sigParams{items: make([]syntactic.Param, 3), names: []string{"", "opts", "alias"}}
+	for _, tc := range []struct{ in, want, refused string }{
+		{"...3", "...alias", ""},
+		{"[...3]", "[...alias]", ""},
+		{"f(...2, 1.5)", "f(...opts, 1.5)", ""},
+		{`"...3" + x`, `"...3" + x`, ""},
+		{"...4", "...4", ""},
+		{"...3x", "...3x", ""},
+		{"...alias", "...alias", ""},
+		{"...1", "", "spreads parameter 1, which has no name"},
+	} {
+		got, err := o.spreadPositions(tc.in)
+		if tc.refused != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.refused) {
+				t.Errorf("%q: %q, %v; want refused %q", tc.in, got, err, tc.refused)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Errorf("%q: %q, %v; want %q", tc.in, got, err, tc.want)
 		}
 	}
 }

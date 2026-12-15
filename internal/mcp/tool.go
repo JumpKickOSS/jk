@@ -38,6 +38,11 @@ type Spec struct {
 	// Hints say what an argument the tool does not take means, for one agents are known to
 	// send: its refusal says the hint in place of the nearest name. Not on the card.
 	Hints map[string]string
+	// Values says what a value an argument does not take means, for one agents are known to send
+	// (a verb the tool has under another name): the refusal says it, with the call to make, built
+	// from the call's arguments, in place of the values the argument takes; "" for none. Not on
+	// the card.
+	Values func(arg string, args map[string]any) string
 	// OnRequest lists the tool only to a client that names it (ToolsHeader, `jk mcp --tools`):
 	// it faces tools the catalog lists already, so no default or extended list carries it.
 	OnRequest bool

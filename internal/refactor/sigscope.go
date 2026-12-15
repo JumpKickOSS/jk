@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
@@ -25,6 +26,7 @@ import (
 // sigParams is the old list as the new list's items address it.
 type sigParams struct {
 	address string
+	ask     string            // the address as asked, for the call a refusal offers
 	form    callform.Form     // how a refusal says the call to make instead
 	path    string            // the primary declaration's file
 	items   []syntactic.Param // the primary declaration's
@@ -124,6 +126,157 @@ func (o *sigParams) declared() string {
 	return b.String()
 }
 
+// try is the call that asks again with params' item at replaced by with (left out when with is
+// empty), in the asking channel's form: what a refusal of that item offers to copy.
+func (o *sigParams) try(params []string, at int, with ...string) string {
+	fixed := slices.Concat(params[:at:at], with, params[at+1:])
+	if len(fixed) == 0 {
+		fixed = []string{""}
+	}
+	address := o.ask
+	if address == "" {
+		address = o.address
+	}
+	return o.form.Signature(address, fixed)
+}
+
+// rest is the old rest parameter (the one taking the rest of the arguments) when it has a name
+// an argument can read it by, else -1.
+func (o *sigParams) rest() int {
+	for i, it := range o.items {
+		if it.Variadic && o.names[i] != "" {
+			return i
+		}
+	}
+	return -1
+}
+
+// unusedRest is rest when no item of params passes on what calls passed for it ("..." or an item
+// keeping it, or an argument reading it), else -1.
+func (o *sigParams) unusedRest(params []string) int {
+	r := o.rest()
+	if r < 0 {
+		return -1
+	}
+	for _, s := range params {
+		decl, arg, has := strings.Cut(s, sigSpecSep)
+		decl = strings.TrimSpace(decl)
+		switch {
+		case strings.TrimSpace(s) == sigRest:
+			return -1
+		case !has && (decl == strconv.Itoa(r+1) || decl == o.names[r] || o.index(decl) < 0 && strings.Contains(decl, o.names[r])):
+			return -1
+		case has && slices.ContainsFunc(freeNames(arg, nil), func(f freeName) bool { return f.name == o.names[r] }):
+			return -1
+		}
+	}
+	return r
+}
+
+// asList is the declaration of the old rest parameter i as one that takes its arguments as one
+// list ("alias: string[]" for "...alias: string[]"), "" when the language has none.
+func (o *sigParams) asList(i int) string {
+	return syntactic.ListParam(o.path, strings.Join(strings.Fields(o.texts[i]), " "))
+}
+
+// reshapes reports whether old parameter i may be redeclared as taking, or no longer taking, the
+// rest of the arguments with no argument said: the language spells the list its calls passed
+// (ListOf) or the spread of the one they passed (SpreadOf).
+func (o *sigParams) reshapes(i int) bool {
+	if o.items[i].Variadic {
+		return syntactic.ListOf(o.path, o.types[i], nil) != ""
+	}
+	return syntactic.SpreadOf(o.path, "x") != ""
+}
+
+// restForm is the sentence a refusal adds where the old list has a rest parameter: how an
+// argument reads it and how it becomes one list; "" without one.
+func (o *sigParams) restForm() string {
+	r := o.rest()
+	if r < 0 {
+		return ""
+	}
+	l := o.asList(r)
+	if l == "" {
+		return ""
+	}
+	return fmt.Sprintf(" The rest parameter %s's name stands for what a call passes there; %q keeps it as one list.", o.names[r], l)
+}
+
+// restHint is restForm where no item of params passes the rest parameter on.
+func (o *sigParams) restHint(params []string) string {
+	if o.unusedRest(params) < 0 {
+		return ""
+	}
+	return o.restForm()
+}
+
+// meant is the item a refused one (decl, not a parameter nor a declaration) was most likely meant
+// as: the old parameter its name guesses (a type's name for an unnamed one, a rest parameter
+// written with its dots, a near spelling), with its argument; nil when none.
+func (o *sigParams) meant(decl, arg string, has bool) []string {
+	with := func(s string) []string {
+		if has {
+			return []string{s + sigSpecSep + strings.TrimSpace(arg)}
+		}
+		return []string{s}
+	}
+	if i := o.guess(decl); i >= 0 {
+		return with(strconv.Itoa(i + 1))
+	}
+	bare := strings.TrimSuffix(strings.TrimPrefix(decl, "..."), "...")
+	if i := o.index(bare); i >= 0 && bare != decl {
+		return with(bare)
+	}
+	if name, ok := args.Closest(bare, slices.DeleteFunc(slices.Clone(o.names), func(n string) bool { return n == "" })); ok {
+		return with(name)
+	}
+	return nil
+}
+
+// spreadPositions is the argument a with each spread of an old parameter written by its position
+// ("...3", the dots before the digits; not inside quotes) written by its name, as substitute
+// reads it; refused where the parameter has no name.
+func (o *sigParams) spreadPositions(a string) (string, error) {
+	var b strings.Builder
+	for i := 0; i < len(a); {
+		if c := a[i]; c == '"' || c == '\'' || c == '`' {
+			j := i + 1
+			for j < len(a) && a[j] != c {
+				if a[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			j = min(j+1, len(a))
+			b.WriteString(a[i:j])
+			i = j
+			continue
+		}
+		if !strings.HasPrefix(a[i:], "...") {
+			b.WriteByte(a[i])
+			i++
+			continue
+		}
+		j := i + 3
+		for j < len(a) && a[j] >= '0' && a[j] <= '9' {
+			j++
+		}
+		k, err := strconv.Atoi(a[i+3 : j])
+		if err != nil || j < len(a) && isWordByte(a[j]) || k < 1 || k > len(o.items) {
+			b.WriteString(a[i : i+3])
+			i += 3
+			continue
+		}
+		if o.names[k-1] == "" {
+			return "", refuse("Nothing was edited: %q spreads parameter %d, which has no name an argument can read it by; change those calls by hand.", a, k)
+		}
+		b.WriteString("..." + o.names[k-1])
+		i = j
+	}
+	return b.String(), nil
+}
+
 // parseSigItems reads params against the old list: each item an old parameter kept (its name,
 // its position from 1, or a destructured one's pattern), a declaration of one under an old
 // parameter's name or pattern (its calls pass what they passed), a declaration with what calls
@@ -138,10 +291,10 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 	used := map[int]string{}
 	var items []sigItem
 	rest := -1
-	for _, s := range params {
+	for at, s := range params {
 		if strings.TrimSpace(s) == sigRest {
 			if rest >= 0 {
-				return nil, refuse("Nothing was edited: %q appears twice in params; it stands for every old parameter not named otherwise.", sigRest)
+				return nil, refuse("Nothing was edited: %q appears twice in params; it stands for every old parameter not named otherwise.\nTry: %s", sigRest, o.try(params, at))
 			}
 			rest = len(items)
 			continue
@@ -151,17 +304,34 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 		decl = strings.TrimSpace(decl)
 		it.arg, it.hasArg = strings.TrimSpace(arg), has
 		if has && it.arg == "" {
-			return nil, refuse("Nothing was edited: %q gives no argument after %q.", s, strings.TrimSpace(sigSpecSep))
+			fix := decl + sigSpecSep + "<expression>"
+			if o.index(decl) >= 0 {
+				fix = decl
+			}
+			return nil, refuse("Nothing was edited: %q gives no argument after %q.\nTry: %s", s, strings.TrimSpace(sigSpecSep), o.try(params, at, fix))
 		}
 		if has {
 			it.alts = splitAlts(it.arg)
 			if slices.Contains(it.alts, "") {
-				return nil, refuse("Nothing was edited: %q has an empty alternative around %q.", s, strings.TrimSpace(sigElse))
+				kept := slices.DeleteFunc(slices.Clone(it.alts), func(a string) bool { return a == "" })
+				fix := decl
+				if len(kept) > 0 {
+					fix = decl + sigSpecSep + strings.Join(kept, sigElse)
+				}
+				return nil, refuse("Nothing was edited: %q has an empty alternative around %q.\nTry: %s", s, strings.TrimSpace(sigElse), o.try(params, at, fix))
 			}
+			for k, a := range it.alts {
+				named, err := o.spreadPositions(a)
+				if err != nil {
+					return nil, err
+				}
+				it.alts[k] = named
+			}
+			it.arg = strings.Join(it.alts, sigElse)
 		}
 		if _, err := strconv.Atoi(decl); err == nil {
 			if it.from = o.index(decl); it.from < 0 {
-				return nil, refuse("Nothing was edited: %s has no parameter %s.\n%s", o.address, decl, o.declared())
+				return nil, refuse("Nothing was edited: %s has no parameter %s.\n%s\nTry (without it): %s", o.address, decl, o.declared(), o.try(params, at))
 			}
 			it.variadic = o.items[it.from].Variadic
 		} else if i := o.index(decl); i >= 0 {
@@ -173,7 +343,8 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 				return nil, refuse("Nothing was edited: %q was not read whole: %v.", decl, err)
 			}
 			if !ok {
-				return nil, refuse("Nothing was edited: %q is no parameter of %s, nor one named parameter's declaration.\n%s\nA new parameter is \"declaration%sargument\".", decl, o.address, o.declared(), sigSpecSep)
+				return nil, refuse("Nothing was edited: %q is no parameter of %s, nor one named parameter's declaration.\n%s\nA new parameter is \"declaration%sargument\"%s.\nTry: %s",
+					decl, o.address, o.declared(), sigSpecSep, o.restHint(params), o.try(params, at, o.meant(decl, arg, has)...))
 			}
 			it.decl, it.d, it.variadic = decl, d, d.Variadic
 			key := d.Name
@@ -191,24 +362,30 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 					// Each call passes its caller's own value of the type, else the fallback.
 					it.own, it.hasArg, it.arg, it.alts = true, true, d.Name, []string{d.Name}
 				} else {
-					fixed := slices.Clone(params)
-					for i, x := range fixed {
-						if x == s {
-							fixed[i] = decl + sigSpecSep + "<expression>"
-						}
+					fix, restLine := decl+sigSpecSep+"<expression>", ""
+					if m := o.meant(name, "", false); m != nil {
+						fix = m[0]
+					} else if r := o.unusedRest(params); r >= 0 && !d.Variadic {
+						fix, restLine = decl+sigSpecSep+o.names[r], o.restForm()
 					}
-					return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.%s If you meant one %s declares, keep it by its name or position.\n%s\nTry: %s",
-						name, decl+sigSpecSep+"<expression>", o.guessLine(name), o.address, o.declared(), o.form.Signature(o.address, fixed))
+					return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.%s If you meant one %s declares, keep it by its name or position.%s\n%s\nTry: %s",
+						name, decl+sigSpecSep+"<expression>", o.guessLine(name), o.address, restLine, o.declared(), o.try(params, at, fix))
 				}
 			}
 		}
 		if it.from >= 0 {
 			if prev, dup := used[it.from]; dup {
-				return nil, refuse("Nothing was edited: %q and %q are both the old parameter %d `%s`.", prev, s, it.from+1, o.texts[it.from])
+				return nil, refuse("Nothing was edited: %q and %q are both the old parameter %d `%s`.\nTry (without the second): %s", prev, s, it.from+1, o.texts[it.from], o.try(params, at))
 			}
 			used[it.from] = s
 			if !has && it.variadic != o.items[it.from].Variadic {
-				return nil, refuse("Nothing was edited: %q changes whether %s takes the rest of the arguments; say what every call passes for it after %q.", s, o.texts[it.from], strings.TrimSpace(sigSpecSep))
+				// A rest parameter redeclared as one that takes a list: each call passes the list of
+				// what it passed; the reverse spreads the list a call passed.
+				if !o.reshapes(it.from) {
+					return nil, refuse("Nothing was edited: %q changes whether %s takes the rest of the arguments; say what every call passes for it after %q.\nTry: %s",
+						s, o.texts[it.from], strings.TrimSpace(sigSpecSep), o.try(params, at, decl+sigSpecSep+"<expression>"))
+				}
+				it.reshape = true
 			}
 		}
 		items = append(items, it)

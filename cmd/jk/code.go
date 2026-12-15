@@ -62,7 +62,7 @@ func (c *client) codeCommand() *args.Command {
 		},
 	}
 	rename := &args.Command{
-		Name: "rename", Help: "Rename (or, qualified, move) Type.method, Type.field, Type, a package or env:NAME, or move file:PATH; proven", OutputFormats: machineFormats,
+		Name: "rename", Help: "Rename (or, qualified, move) Type.method, Type.field, Type, a package or env:NAME, or move file:PATH (imports fixed); proven", OutputFormats: machineFormats,
 		Params: []args.Param{{Name: "address", Help: "What to rename", Arity: args.One}, {Name: "to", Help: "Its new name (a file's: its new path)", Arity: args.One}},
 		Options: []args.Opt{
 			args.Value("<IDS>", "Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all", "--also"),
@@ -81,7 +81,7 @@ func (c *client) codeCommand() *args.Command {
 		},
 	}
 	move := &args.Command{
-		Name: "move", Help: "Move a static Type.method or Type.field to another type; proven by a rebuild", OutputFormats: machineFormats,
+		Name: "move", Help: "Move a static Type.method or Type.field to another type; proven by a rebuild (a file moves by rename file:PATH)", OutputFormats: machineFormats,
 		Params:  []args.Param{{Name: "address", Help: "What to move", Arity: args.One}, {Name: "to", Help: "The type it moves to", Arity: args.One}},
 		Options: []args.Opt{args.Value("<ROUTE>", "An instance method's route, as the last move listed: f1, p1", "--via")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
@@ -100,7 +100,7 @@ func (c *client) codeCommand() *args.Command {
 	signature := &args.Command{
 		Name: "signature", Help: "Change a function's parameters at its declarations and every call; proven by compiling", OutputFormats: machineFormats,
 		Params: []args.Param{{Name: "address", Help: "The function or method (several: separated by commas)", Arity: args.One},
-			{Name: "param", Help: "The new parameters in order: an old one's name or position, \"...\" for the rest, or a declaration, then \" <- \" and what calls pass (old names stand for their arguments; \"a else b\": the first a call sees) for a new or reshaped one; \"\" for none", Arity: args.OneOrMore}},
+			{Name: "param", Help: "The new parameters in order: an old one's name or position, \"...\" for the rest, or a declaration, then \" <- \" and what calls pass (old names stand for their arguments; \"a else b\": the first a call sees) for a new or reshaped one; \"\" for none. A rest parameter redeclared without its dots (\"xs: T[]\") takes its arguments as one list", Arity: args.OneOrMore}},
 		Options: []args.Opt{
 			args.Flag("Give a new parameter to the callers that have none to pass, up their callers", "--propagate"),
 			args.Flag("Also run the affected tests after (90 s at most)", "--check")},

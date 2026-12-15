@@ -100,6 +100,72 @@ func TestNodeTSSignature(t *testing.T) {
 		has(t, dir, "src/use.ts", []string{`Util.build(1, ["x", "y"], undefined)`, "Util.build(\n  2,\n  [\"z\"],\n  { j: \"-\" },\n)"}, nil)
 	})
 
+	// The agent bench's refused guesses for a rest parameter (t8, JK-R4V5D): each spelling with one
+	// meaning is taken; a name no call sees is refused with the call that reads the rest parameter,
+	// in the asking channel's form (here the code tool's, a client listing it alone).
+	t.Run("the bench's guesses for a rest parameter: its name without dots on the command line, its position spread through the code tool", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "restguess")
+		r := e.jk(dir, "code", "signature", "Util.build", "n", "alias: string[]", "opts?: { j?: string }")
+		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of Util.build to (n: number, alias: string[], opts?: { j?: string })") || !strings.Contains(r.stdout, "Checked by JumpKick") {
+			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/use.ts", []string{`Util.build(1, ["x", "y"], undefined)`, "Util.build(\n  2,\n  [\"z\"],\n  { j: \"-\" },\n)"}, nil)
+
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		lib := read(t, filepath.Join(dir, "src", "lib.ts"))
+		out, isErr := c.tool("code", map[string]any{"verb": "signature", "address": "label", "params": []string{"1", "bits: string[] <- [arg]"}, "dir": dir})
+		if !isErr || !strings.Contains(out, `If you meant what calls pass for bits: code(verb="signature", address="label", params=["1", "bits: string[] <- [bits]"])`) {
+			t.Fatalf("a name no call sees: %v\n%s", isErr, out)
+		}
+		if read(t, filepath.Join(dir, "src", "lib.ts")) != lib {
+			t.Errorf("a refusal edited lib.ts")
+		}
+		out, isErr = c.tool("code", map[string]any{"verb": "signature", "address": "label", "params": []string{"1", "bits: string[] <- [...2]"}, "dir": dir})
+		if isErr || !strings.Contains(out, "1 declaration and 1 call in 2 files") || !strings.Contains(out, "Checked by JumpKick") {
+			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
+		}
+		has(t, dir, "src/lib.ts", []string{"export function label({ max }: { max: number }, bits: string[]): string {"}, nil)
+		has(t, dir, "src/use.ts", []string{`label({ max: 9 }, ["a", "b"])`}, nil)
+	})
+
+	// A file moves by rename: move asked of a file, in any channel, answers with that call (JK-R4V5D).
+	t.Run("moving a file asked of move, the code tool's verb move and jk move: each answers with the rename that does it", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "movefile")
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		out, isErr := c.tool("code", map[string]any{"verb": "move", "address": "src/lib.ts", "to": "src/sub/lib.ts", "dir": dir})
+		if !isErr || !strings.Contains(out, `code: verb: no verb move; a file moves, its imports fixed, by rename: code(verb="rename", address="file:src/lib.ts", to="src/sub/lib.ts").`) {
+			t.Fatalf("code verb move: %v\n%s", isErr, out)
+		}
+		out, isErr = c.tool("move", map[string]any{"address": "file:src/lib.ts", "to": "src/sub/lib.ts", "dir": dir})
+		if !isErr || !strings.Contains(out, `a file moves, its imports fixed, by rename: rename(address="file:src/lib.ts", to="src/sub/lib.ts")`) {
+			t.Fatalf("move tool: %v\n%s", isErr, out)
+		}
+		if r := e.jk(dir, "move", "src/lib.ts", "src/sub/lib.ts"); r.code == 0 || !strings.Contains(r.stderr, "jk code rename file:src/lib.ts src/sub/lib.ts") {
+			t.Fatalf("jk move: %s", r)
+		}
+		r := e.jk(dir, "code", "move", "src/lib.ts", "src/sub/lib.ts")
+		copied := regexp.MustCompile(`jk code rename .*`).FindString(r.stdout + r.stderr)
+		if r.code == 0 || copied != "jk code rename file:src/lib.ts src/sub/lib.ts" {
+			t.Fatalf("jk code move: %s", r)
+		}
+		// The line to copy runs as written.
+		if c := e.jk(dir, shellWords(t, copied)[1:]...); c.code != 0 {
+			t.Fatalf("the copied call %q: %s\n%s", copied, c, e.jkdLogTail())
+		}
+		has(t, dir, "src/use.ts", []string{`from "./sub/lib.js"`}, nil)
+		if fileExists(filepath.Join(dir, "src", "lib.ts")) || !fileExists(filepath.Join(dir, "src", "sub", "lib.ts")) {
+			t.Errorf("src/lib.ts was not moved to src/sub/lib.ts")
+		}
+	})
+
 	t.Run("an interface method with its implementation and the calls through both, over MCP", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "family")
@@ -331,6 +397,23 @@ func TestGoSignature(t *testing.T) {
 		}
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Errorf("build after: %s", r)
+		}
+	})
+
+	// A rest parameter redeclared as a slice takes the slice of each call's arguments, a spread one
+	// as it is (JK-R4V5D).
+	t.Run("a rest parameter to a slice, by its name without dots: each call passes the slice", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := start(t, map[string]string{
+			"calc/join.go":      "package calc\n\nimport \"strings\"\n\n// Join joins parts with sep.\nfunc Join(sep string, parts ...string) string { return strings.Join(parts, sep) }\n",
+			"cmd/other/join.go": "package main\n\nimport \"example.com/tiny/calc\"\n\n// Joined uses Join three ways.\nfunc Joined(xs []string) string {\n\treturn calc.Join(\",\", \"a\", \"b\") + calc.Join(\",\", xs...) + calc.Join(\",\")\n}\n",
+		})
+		r := e.jk(dir, "code", "signature", "calc.Join", "parts []string", "sep")
+		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of calc.Join to (parts []string, sep string)") || !strings.Contains(r.stdout, "Checked by JumpKick") {
+			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
+		}
+		if s := src(t, dir, "cmd/other/join.go"); !strings.Contains(s, `calc.Join([]string{"a", "b"}, ",") + calc.Join(xs, ",") + calc.Join([]string{}, ",")`) {
+			t.Errorf("join.go:\n%s", s)
 		}
 	})
 

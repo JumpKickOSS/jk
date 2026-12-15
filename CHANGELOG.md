@@ -93,6 +93,15 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- **`signature` takes a rest parameter's every one-meaning spelling, and each refusal ends with a
+  call to copy.** A rest parameter redeclared without its dots (`alias: string[]`, Go's `parts
+  []string`) takes each call's arguments as one list (`[a, b]`, `[]string{a, b}`, a spread one as
+  it is); the reverse spreads the list a call passed. `<- alias`, `<- ...alias`, `<- [...alias]`,
+  `<- ...3` and `<- [...3]` read the same. A refused list says what was not understood and the
+  corrected call in the asking channel's form, through the `code` tool as `code(verb=…)`; a name no
+  call sees, where a rest parameter goes unused, is offered that parameter. `jk move`, `jk code
+  mv`, `jk code move file:…`, MCP `move` of a file and `code(verb="move")` answer with the `rename`
+  of its `file:` address that moves it.
 - An anchor's uses list sources first, then tests, then documents and scripts, so an answer the
   budget cuts keeps the code; a use in a file with no declaration around it is written once
   (`README.md:24`, not `README.md  README.md:24`). An anchor nothing uses says what was searched

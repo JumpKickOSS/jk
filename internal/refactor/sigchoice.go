@@ -462,7 +462,7 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 	}
 	var names []string
 	for _, n := range freeNames(strings.Join(u.item.alts, " "), nil) {
-		if !slices.Contains(names, n.name) {
+		if !slices.Contains(names, n.name) && !syntactic.Global(u.path, n.name) {
 			names = append(names, n.name)
 		}
 	}
@@ -496,12 +496,25 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 		typ = ", and no other value of type " + strings.Join(strings.Fields(u.item.d.Type), " ") + " is in scope there"
 	}
 	guess := ""
+	o := p.targets[u.t].o
 	if len(names) > 0 {
-		guess = p.targets[u.t].o.guessLine(names[0])
+		guess = o.guessLine(names[0])
 	}
-	return refuse("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see%s: %s%s.%s\nSay what they pass after %q, as the last alternative: %s",
+	next := fmt.Sprintf("Say what they pass after %q, as the last alternative", strings.TrimSpace(sigElse))
+	if r := o.unusedRest(params); r >= 0 && len(names) > 0 && guess == "" && !u.item.own && !u.item.d.Variadic {
+		// A name no call sees, where the old list has a rest parameter nothing else reads: most
+		// likely its arguments, which its own name stands for.
+		guess = o.restForm()
+		next = "If you meant what calls pass for " + o.names[r]
+		for i, s := range fixed {
+			if s == strings.TrimSpace(u.item.decl)+sigSpecSep+arg+sigElse+"<expression they see>" {
+				fixed[i] = strings.TrimSpace(u.item.decl) + sigSpecSep + renameFirst(arg, names[0], o.names[r])
+			}
+		}
+	}
+	return refuse("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see%s: %s%s.%s\n%s: %s",
 		len(cs), plural(len(cs)), map[bool]string{true: "s", false: ""}[len(cs) == 1], name, what, strings.Join(names, ", "),
-		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess, strings.TrimSpace(sigElse), p.form.Signature(p.address, fixed))
+		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess, next, p.form.Signature(p.address, fixed))
 }
 
 // splitAlts is an argument's alternatives, separated by " else " outside quotes and brackets.

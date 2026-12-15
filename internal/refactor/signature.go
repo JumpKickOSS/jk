@@ -65,8 +65,11 @@ type sigItem struct {
 	arg      string // what calls pass, in terms of the old names; "" for what they passed
 	alts     []string
 	hasArg   bool
-	variadic bool                // the new declaration takes the rest of the arguments
-	d        syntactic.ParamDecl // the declaration read, when decl is given
+	variadic bool // the new declaration takes the rest of the arguments
+	// reshape: an old parameter redeclared as taking the rest of the arguments or no longer, with
+	// no argument said: its calls pass the list of what they passed, or spread the one they passed.
+	reshape bool
+	d       syntactic.ParamDecl // the declaration read, when decl is given
 	// own: the argument was not given and the pack has a value for the type where a caller has
 	// none: each call passes its own value of the type, else that one.
 	own bool
@@ -510,7 +513,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 		if t.read != "" {
 			shown = t.read
 		}
-		o := &sigParams{address: shown, path: path, items: t.old.Items, form: p.form}
+		o := &sigParams{address: shown, ask: p.address, path: path, items: t.old.Items, form: p.form}
 		for i, prm := range t.old.Items {
 			text := prm.Decl
 			if text == "" {
@@ -846,6 +849,25 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 	for k, it := range t.items {
 		if !it.hasArg {
 			as := passed[it.from]
+			if it.reshape {
+				var texts []string
+				for _, a := range as {
+					texts = append(texts, argText(a.Range))
+				}
+				switch {
+				case old.Items[it.from].Variadic:
+					l := syntactic.ListOf(site.path, t.o.types[it.from], texts)
+					if l == "" {
+						return nil, "spreads a list into " + name(it.from), nil
+					}
+					out = append(out, slot{text: l})
+				case len(as) == 0:
+					out = append(out, slot{absent: true, why: name(it.from)})
+				default:
+					out = append(out, slot{text: syntactic.SpreadOf(site.path, texts[0])})
+				}
+				continue
+			}
 			if old.Items[it.from].Variadic {
 				for _, a := range as {
 					out = append(out, slot{text: argText(a.Range)})
@@ -865,6 +887,19 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 		}
 		chosen = append(chosen, sigChoice{t: ti, item: k, text: arg, how: how, path: site.path, line: site.line,
 			encl: site.enclLabel, entry: site.entry, inPlan: site.inPlan >= 0, fixed: site.fixed})
+		if r := restAlone(arg, t.names, old); r >= 0 && !it.variadic {
+			// The rest parameter's arguments, alone where one value goes: them as one list.
+			var texts []string
+			for _, a := range passed[r] {
+				texts = append(texts, argText(a.Range))
+			}
+			l := syntactic.ListOf(site.path, t.o.types[r], texts)
+			if l == "" {
+				return nil, "spreads a list into " + t.names[r], nil
+			}
+			out = append(out, slot{text: l})
+			continue
+		}
 		vals := map[string]sigVal{}
 		for i, prm := range old.Items {
 			if t.names[i] == "" {
@@ -896,6 +931,20 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 	}
 	p.choices = append(p.choices, chosen...)
 	return texts, "", nil
+}
+
+// restAlone is the old rest parameter the argument a is, alone ("xs", "...xs" or "xs..."), or
+// -1: where a parameter that takes one value is passed it, a call passes the list of what it
+// passed there, its one meaning.
+func restAlone(a string, names []string, old syntactic.ParamList) int {
+	a = strings.TrimSpace(a)
+	bare := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(a, "..."), "..."))
+	for i, prm := range old.Items {
+		if prm.Variadic && names[i] != "" && names[i] == bare {
+			return i
+		}
+	}
+	return -1
 }
 
 // sigVal is what a call passed for an old parameter.

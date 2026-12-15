@@ -1,10 +1,14 @@
 package refactor
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -163,5 +167,24 @@ func TestPlanPullUp(t *testing.T) {
 	}
 	if _, err := planPullUp(g, tr.root, moveRules, "Base.unit", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "extends no type") {
 		t.Errorf("a type with nothing above it: %v", err)
+	}
+}
+
+// A file asked of move is answered with the rename that moves it, in the asking channel's form;
+// nothing is read or written.
+func TestMoveOfAFileNamesTheRename(t *testing.T) {
+	for _, tc := range []struct {
+		form          callform.Form
+		address, want string
+	}{
+		{callform.MCP, "file:src/a.ts", `rename: rename(address="file:src/a.ts", to="src/b/a.ts")`},
+		{callform.CLI, "src/a.ts", "rename: jk code rename file:src/a.ts src/b/a.ts"},
+		{callform.Code, `src\a.ts`, `rename: code(verb="rename", address="file:src\\a.ts", to="src/b/a.ts")`},
+	} {
+		_, err := (&Engine{}).move(callform.With(context.Background(), tc.form), tools.RefactorRequest{Address: tc.address, To: "src/b/a.ts"})
+		var ref *refusal
+		if !errors.As(err, &ref) || !strings.HasPrefix(ref.msg, "Nothing was moved: move moves a member to another type; a file moves, its imports fixed, by ") || !strings.HasSuffix(ref.msg, tc.want) {
+			t.Errorf("%s: %v, want a refusal ending %q", tc.address, err, tc.want)
+		}
 	}
 }

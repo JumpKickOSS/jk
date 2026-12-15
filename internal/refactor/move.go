@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/mcp/tools"
@@ -645,6 +646,10 @@ func (p *movePlan) prove(g *graph.Graph) (bool, string) {
 // build again, prove, or undo.
 func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	start := time.Now()
+	if isFileAddress(r.Address) || strings.ContainsAny(r.Address, `/\`) && !strings.ContainsAny(r.Address, " #") {
+		// A file moves by rename, which fixes its imports: the call to make instead.
+		return "", refuse("Nothing was moved: move moves a member to another type; a file moves, its imports fixed, by rename: %s", callform.Of(ctx).MoveFile(r.Address, r.To))
+	}
 	if strings.TrimSpace(r.Via) != "" {
 		return "", refuse("Nothing was moved: moving an instance method through a field or parameter (via) is not done by this jkd yet.")
 	}

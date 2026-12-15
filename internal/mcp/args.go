@@ -43,6 +43,11 @@ func argRefusal(spec Spec, args map[string]any, pinned, bound bool) string {
 			if p.Schema.Description != "" {
 				part += " (" + p.Schema.Description + ")"
 			}
+			if spec.Values != nil {
+				if h := spec.Values(p.Name, args); h != "" {
+					part = p.Name + ": " + h
+				}
+			}
 			wrong = append(wrong, part)
 		case absent:
 			delete(args, p.Name)

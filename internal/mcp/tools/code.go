@@ -969,7 +969,7 @@ func (s *Set) deleteTool() mcp.Tool {
 
 func (s *Set) moveTool() mcp.Tool {
 	spec := mcp.Spec{Name: "move",
-		Description: "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards.",
+		Description: "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards. A file moves by rename.",
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("address", mcp.String()),
 			mcp.P("to", mcp.String()),
@@ -1009,7 +1009,7 @@ func (s *Set) pullUpTool() mcp.Tool {
 }
 
 // signatureDescription is the signature card: the one place the params syntax is said.
-const signatureDescription = "Change parameters at declarations and calls (address: one or a,b); proven by compiling. params: new list, each an old one's name or position, \"...\" the rest, or a declaration + \" <- arg\" (old names stand for their arguments; \"a else b\": the first a call sees)."
+const signatureDescription = "Change parameters at declarations and calls (address: one or a,b); proven by compiling. params: new list, each an old one's name or position, \"...\" the rest, or a declaration + \" <- arg\" (old names stand for their arguments; \"a else b\": the first a call sees). A rest one redeclared without its dots (\"xs: T[]\") takes them as one list."
 
 func (s *Set) signatureTool() mcp.Tool {
 	spec := mcp.Spec{Name: "signature", Description: signatureDescription,
