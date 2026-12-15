@@ -897,3 +897,33 @@ func TestResultsTailEndsTheFileAtSettle(t *testing.T) {
 		})
 	}
 }
+
+// A case cut at its run's bound ran as long as the bound let it: its history marks the failure
+// and keeps no wall, so the next run's bound is not lengthened by the hang. TestDurations reads
+// the walls back, one slice per test asked.
+func TestCutCaseIsNotTimed(t *testing.T) {
+	t.Parallel()
+	j, clk, tmp := openTest(t, Options{})
+	meta := testMeta(tmp)
+	runs := [][]protocol.TestResult{
+		{tc("pkg", "TestRPC", protocol.TestPassed, 15), tc("pkg", "TestOther", protocol.TestPassed, 7)},
+		{tc("pkg", "TestRPC", protocol.TestFailed, 120_000), tc("pkg", "TestOther", protocol.TestPassed, 9)},
+	}
+	runs[1][0].Cut = &protocol.TestCut{BoundMs: 120_000, BeforeMs: 15}
+	for i, cs := range runs {
+		clk.Set(base + int64(i)*1000)
+		runJob(t, j, nil, meta, streamSpec{job: int64(i), member: ".", order: []string{"test"}, cases: cs, status: protocol.JobFailed})
+	}
+	got := j.TestDurations(meta.Workspace, ".", []protocol.TestID{
+		{Container: []string{"pkg"}, Case: "TestRPC"}, {Container: []string{"pkg"}, Case: "TestMissing"}, {Container: []string{"pkg"}, Case: "TestOther"},
+	})
+	if len(got) != 3 || !slices.Equal(got[0], []int64{15}) || got[1] != nil || !slices.Equal(got[2], []int64{7, 9}) {
+		t.Fatalf("durations %v", got)
+	}
+	if other := j.TestDurations(meta.Workspace, "elsewhere", []protocol.TestID{{Container: []string{"pkg"}, Case: "TestRPC"}}); other[0] != nil {
+		t.Errorf("another member's walls: %v", other)
+	}
+	if fl, _ := j.Flaky(meta.Workspace, FlakyQuery{Window: 2}); len(fl) != 0 {
+		t.Errorf("flaky: %+v", fl)
+	}
+}

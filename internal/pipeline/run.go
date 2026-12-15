@@ -392,7 +392,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	p.prefetchPackages(ctx, plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
-		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early,
+		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root),
 		// A submitter that streams only failed cases needs no replayed passing case: the
 		// containers carry the counts, the restored report each case.
 		ReplayCounts: job.Request.FailedCasesOnly})
@@ -655,4 +655,15 @@ func schedMode(req protocol.BuildRequest) sched.Mode {
 		return sched.FailFast
 	}
 	return sched.KeepGoing
+}
+
+// testTimes is the executor's TestTimes over the workspace's test history: a test action's bound
+// on a hung test comes from what its containers took before. Nil without a journal.
+func (p *Pipeline) testTimes(root string) func(member string, tests []protocol.TestID) [][]int64 {
+	if p.journal == nil {
+		return nil
+	}
+	return func(member string, tests []protocol.TestID) [][]int64 {
+		return p.journal.TestDurations(root, member, tests)
+	}
 }

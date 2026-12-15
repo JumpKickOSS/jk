@@ -343,7 +343,7 @@ func TestPlanTestSelection(t *testing.T) {
 		t.Fatal(ids(res))
 	}
 	argv := strings.Join(a.Run.Exec.Argv, " ")
-	if !strings.Contains(argv, "-race -short -run ^TestSub$/^a$ ./...") {
+	if !strings.Contains(argv, "-race -short -run ^TestSub$/^a$ -timeout=${testBoundSeconds}s ./...") {
 		t.Errorf("argv %s", argv)
 	}
 	var names []string
@@ -735,6 +735,55 @@ func TestTestStepReplays(t *testing.T) {
 		if got := a != nil && (a.Cacheable == nil || *a.Cacheable); got != replays {
 			t.Errorf("GOFLAGS=%s: replayable %v, want %v", flags, got, replays)
 		}
+	}
+}
+
+// TestTestStepBound: the test step hands go test jk's bound on a hung test (-timeout, from what
+// its packages took before) and names its packages for it; a -timeout the request or GOFLAGS gives
+// is the caller's and wins.
+func TestTestStepBound(t *testing.T) {
+	const bound = "-timeout=${testBoundSeconds}s"
+	for _, c := range []struct {
+		name    string
+		req     *protocol.BuildRequest
+		goflags string
+		bounded bool
+	}{
+		{"jk's bound", nil, "", true},
+		{"the request's -timeout", &protocol.BuildRequest{Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-timeout","30m"]}`)}}, "", false},
+		{"GOFLAGS' -test.timeout", nil, "-mod=mod -test.timeout=30m", false},
+		{"GOFLAGS without one", nil, "-mod=mod", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var env map[string]string
+			if c.goflags != "" {
+				env = map[string]string{"GOFLAGS": c.goflags}
+			}
+			res, _ := planFixtureEnv(t, "test", c.req, "", nil, env)
+			a := actionByID(res, "planmod:go:test")
+			if a == nil {
+				t.Fatal(ids(res))
+			}
+			if got := slices.Contains(a.Run.Exec.Argv, bound); got != c.bounded {
+				t.Errorf("argv %q: bounded %v, want %v", a.Run.Exec.Argv, got, c.bounded)
+			}
+			if a.Tests == nil || len(a.Tests.Containers) == 0 || !slices.Contains(a.Tests.Containers, "example.com/plan/lib") {
+				t.Errorf("containers %+v", a.Tests)
+			}
+			for _, k := range a.Key.Material {
+				if strings.Contains(k.Name+fmt.Sprint(k.Value), "testBound") {
+					t.Errorf("the bound is keyed: %+v", k)
+				}
+			}
+		})
+	}
+	for f, want := range map[string]bool{"-timeout=5m": true, "-test.timeout=1s": true, "--timeout=1m": true, "-run=X": false, "-args": false} {
+		if boundsTimeout([]string{f}) != want {
+			t.Errorf("boundsTimeout(%s) != %v", f, want)
+		}
+	}
+	if boundsTimeout([]string{"-args", "-timeout=1m"}) {
+		t.Error("a -timeout after -args is the test's own argument")
 	}
 }
 

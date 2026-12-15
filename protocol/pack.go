@@ -1385,8 +1385,11 @@ type WorkerRun struct {
 }
 
 // Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack},
-// ${memoryBytes}, ${memoryMiB}, ${output:<name>}, ${input:<name>} and, for an action that asks
-// for state, ${state}.
+// ${memoryBytes}, ${memoryMiB}, ${output:<name>}, ${input:<name>}, for an action that asks
+// for state, ${state}, and for an action that runs tests, ${testBoundSeconds}: how long one of
+// its containers may run before it is taken for hung, which jkd works out from what the
+// containers took before (TestReporting.Containers). The pack hands it to its runner, which stops
+// there and says what was still running (Go: go test -timeout).
 type Exec struct {
 	Argv        []string          `json:"argv"`
 	Env         map[string]string `json:"env,omitempty"`
@@ -1455,6 +1458,10 @@ type Cost struct {
 // native (its Reports carry them).
 type TestReporting struct {
 	Results string `json:"results"` // neutral, native
+	// Containers are the outermost containers the action runs, when the pack knows them before it
+	// runs (Go: the packages): jkd bounds a hung test (${testBoundSeconds}) from what they took
+	// before.
+	Containers []string `json:"containers,omitempty"`
 }
 
 // ---- tests ----

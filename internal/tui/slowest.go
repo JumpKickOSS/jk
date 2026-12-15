@@ -37,9 +37,10 @@ type Slowest struct {
 // Empty reports whether nothing ranked.
 func (s *Slowest) Empty() bool { return s == nil || len(s.Containers) == 0 && len(s.Cases) == 0 }
 
-// Add folds one finished container in; member is how the member is named.
+// Add folds one finished container in; member is how the member is named. A container cut at its
+// run's bound ranks nothing: its wall is the bound, not what its tests take (its cut case says so).
 func (s *Slowest) Add(member string, r protocol.TestContainerResult) {
-	if r.ReplayedFrom != 0 {
+	if r.ReplayedFrom != 0 || r.Cut {
 		return
 	}
 	container := strings.Join(r.Container, " ")

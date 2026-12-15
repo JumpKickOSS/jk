@@ -355,6 +355,12 @@ func TestGoldenGoVerbs(t *testing.T) {
 func goldenGoVerbs(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	g := newGolden(t, e, "go-verbs", "DIR="+dir)
+	// A first run gives the packages a history, from which jk bounds a hung test (go test
+	// -timeout, which go keys its own test cache on): the warm runs then share go's cache, and the
+	// second answers "(cached)" from it, as the calc container's fromCache below says.
+	if r := e.run(dir, []string{"JK_E2E_HISTORY=1"}, filepath.Join(bin, exe("jk")), "build"); r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
 	g.warm(dir, "build")
 	g.run(dir, humanModes, "build")
 	g.run(dir, humanModes, "test")

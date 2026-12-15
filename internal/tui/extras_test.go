@@ -68,6 +68,9 @@ func TestSlowestRanking(t *testing.T) {
 	replayed := res("com.acme.ReplayedTest", 50_000)
 	replayed.ReplayedFrom = 3
 	s.Add("billing", replayed)
+	cut := res("com.acme.HungTest", 120_000) // ran as long as its bound let it
+	cut.Cut = true
+	s.Add("billing", cut)
 	for i := range 7 {
 		s.Add("many", res("m.T"+string(rune('a'+i)), int64(1000+i)))
 	}

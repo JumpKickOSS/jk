@@ -243,6 +243,19 @@ removes the rest, so a report an earlier run left is never this run's (`packs/gr
 **State.** `"state": true` gives an action a directory kept across runs (`${state}`, or
 `stateDir` for a worker), never keyed or restored: an incremental compiler's analysis.
 
+**A hung test.** An exec action that runs tests asks jkd for a bound on a hung test by writing
+`${testBoundSeconds}` where its runner takes one, and names the outermost containers it runs
+(`tests.containers`). jkd works the bound out from what those containers took before (the test
+history `jk slowest` reads): five times a container's slowest remembered run, at least two minutes,
+ten minutes for one never timed, the most any container needs, on rungs of 2, 5, 10, 20, 40, ...
+minutes (`internal/pack/testbound.go`). The runner stops there and the pack marks each case still
+running `cut`, with how long it ran and, as its message, where it was blocked; jkd adds the bound
+and the longest the case took before, and the sentence every channel shows first ("hung: still
+running after 2m0s, cut at jk's 2m0s bound (it took at most 15ms before)"). A cut is a failure,
+never cached, and not remembered as the test's time. The Go pack passes `go test
+-timeout=${testBoundSeconds}s` unless the request or `GOFLAGS` sets `-timeout`, and reads the
+names and the blocked goroutine from the timeout's dump.
+
 ## 4. Workers
 
 A worker pool (`WorkerLaunch` in the descriptor) is a process jkd keeps warm and sends many

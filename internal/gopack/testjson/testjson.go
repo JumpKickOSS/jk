@@ -68,6 +68,10 @@ type testState struct {
 	errLines []string // OutputType error / error-continue lines
 	logLines []string // other non-frame lines
 	order    int
+	// cut: still running when the binary's -timeout stopped it (timeout.go); stopped: not
+	// finished, and not running then.
+	cut     *cutTest
+	stopped bool
 }
 
 type pkgState struct {
@@ -81,6 +85,7 @@ type pkgState struct {
 	noTests     bool
 	cached      bool
 	order       int
+	cut         bool // its binary's -timeout stopped it
 }
 
 // Parse reads a go test -json stream.
@@ -224,7 +229,8 @@ func Parse(r io.Reader) (*Result, error) {
 	}
 
 	for _, p := range pkgOrder {
-		c := protocol.TestContainerResult{Container: []string{p.path}, DurationMs: ms(p.elapsed)}
+		markCut(p)
+		c := protocol.TestContainerResult{Container: []string{p.path}, DurationMs: ms(p.elapsed), Cut: p.cut}
 		for _, root := range p.roots {
 			emit(res, p, root, []string{p.path}, &c)
 		}
@@ -303,6 +309,9 @@ func outcomeOf(p *pkgState, t *testState) protocol.TestOutcome {
 	if strings.HasPrefix(t.name, "Benchmark") && benchLine().MatchString(lastLines(t.output.String())) {
 		return protocol.TestPassed
 	}
+	if t.stopped {
+		return protocol.TestAborted
+	}
 	if p.action == "pass" {
 		return protocol.TestPassed
 	}
@@ -357,6 +366,11 @@ func caseOf(t *testState, container []string, leaf string, outcome protocol.Test
 		}
 		if r.Message == "" && len(t.children) > 0 {
 			r.Message = "a subtest failed"
+		}
+		if t.cut != nil {
+			t.cut.apply(&r)
+		} else if t.stopped && r.Message == "" {
+			r.Message = "not finished: stopped when a test of its package hung"
 		}
 	case protocol.TestSkipped:
 		r.Message, r.Location = messageOf(t.logLines)

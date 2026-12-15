@@ -159,7 +159,9 @@ func (j *Journal) appendTestHistory(ws *wsState, rec *Record, tr *TestReport) er
 		if c.Result.ReplayedFrom != 0 {
 			continue // its outcome is an earlier run's, already in the history
 		}
-		hold(c.Member, protocol.TestID{Container: c.Result.Test.Container, Case: c.Result.Test.Case}, mark, c.Result.DurationMs, mark != MarkSkipped)
+		// A case cut at the run's bound ran as long as the bound let it, not as long as it takes:
+		// remembered, it would lengthen the next run's bound by the hang it was cut for.
+		hold(c.Member, protocol.TestID{Container: c.Result.Test.Container, Case: c.Result.Test.Case}, mark, c.Result.DurationMs, mark != MarkSkipped && c.Result.Cut == nil)
 	}
 	for _, c := range tr.Containers {
 		res := c.Result
@@ -175,7 +177,7 @@ func (j *Journal) appendTestHistory(ws *wsState, rec *Record, tr *TestReport) er
 		case res.Tests > 0 && res.Skipped == res.Tests:
 			mark = MarkSkipped
 		}
-		hold(c.Member, protocol.TestID{Container: res.Container}, mark, res.DurationMs, mark != MarkSkipped)
+		hold(c.Member, protocol.TestID{Container: res.Container}, mark, res.DurationMs, mark != MarkSkipped && !res.Cut)
 	}
 	apply := func(h *TestHistory, mark byte, ms int64, timed bool) {
 		if h.LastBuild == rec.BuildNumber {
@@ -358,6 +360,32 @@ func (j *Journal) eachTestHistory(ws *wsState, fn func(h *TestHistory)) {
 			fn(&h)
 		}
 	})
+}
+
+// TestDurations are the remembered walls of member's tests (cases or containers), newest last, one
+// slice per test asked, nil where none is remembered: one read of the history.
+func (j *Journal) TestDurations(workspace, member string, tests []protocol.TestID) [][]int64 {
+	out := make([][]int64, len(tests))
+	ws, _ := j.workspace(workspace, false)
+	if ws == nil || len(tests) == 0 {
+		return out
+	}
+	at := make(map[string][]int, len(tests))
+	for i, t := range tests {
+		k := historyKey(member, t)
+		at[k] = append(at[k], i)
+	}
+	ws.mu.Lock()
+	j.eachTestHistory(ws, func(h *TestHistory) {
+		if h.Member != member {
+			return
+		}
+		for _, i := range at[historyKey(h.Member, h.Test)] {
+			out[i] = h.Durations
+		}
+	})
+	ws.mu.Unlock()
+	return out
 }
 
 // FlakyQuery selects flaky tests.

@@ -391,12 +391,31 @@
         "selector": {
           "$ref": "#/$defs/TestSelector",
           "description": "Set by a pack on a failed or aborted case: how a test selection runs it again when the first level of its container does not."
+        },
+        "cut": {
+          "$ref": "#/$defs/TestCut",
+          "description": "Set by a pack on a case still running when its runner stopped the run at the bound jkd gave it (${testBoundSeconds}): it neither passed nor failed on its own; durationMs is how long it had run. jkd fills in the bound and what the case took before. Outcome is failed."
         }
       },
       "required": [
         "test",
         "outcome"
       ],
+      "additionalProperties": false
+    },
+    "TestCut": {
+      "description": "A case its runner stopped at the run's bound while it still ran.",
+      "type": "object",
+      "properties": {
+        "boundMs": {
+          "$ref": "#/$defs/Millis",
+          "description": "The bound jkd gave the run, from what its containers took before."
+        },
+        "beforeMs": {
+          "$ref": "#/$defs/Millis",
+          "description": "The longest the case took in its remembered runs; absent when none timed it."
+        }
+      },
       "additionalProperties": false
     },
     "TestSelector": {
@@ -476,6 +495,10 @@
         "fromCache": {
           "type": "boolean",
           "description": "The test tool answered the container from its own cache of an earlier run under the same inputs, without running its tests."
+        },
+        "cut": {
+          "type": "boolean",
+          "description": "Its runner stopped its run at the bound jkd gave it (${testBoundSeconds}): durationMs is the bound, not what it takes."
         }
       },
       "required": [

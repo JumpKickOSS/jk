@@ -11,6 +11,13 @@ appears at the next update or rollback, or run the installer again to have it no
 cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing to delete.
 
 **Added.**
+- **A hung Go test is cut early and named.** `jk test`, `jk build`, MCP `build` and a
+  refactoring's proof stop a package's tests at five times what the package took before (at least
+  2 minutes; 10, go test's own default, for a package never timed), not after Go's 10 minutes; the
+  verdict names each test still running, how long it ran against how long it took before, and the
+  line it is blocked at. A `-timeout` in `GOFLAGS` is yours and wins. Test histories recorded
+  before this change may hold a hung run's ten minutes as a package's time: delete
+  `~/.jk/journal/workspaces/*/test-history.jsonl` to drop them.
 - **`jkx`**, beside `jk`: `jkx <tool>` is `jk tool run <tool>`. The installers, `jk self update` and
   `jk self rollback` link it (on Windows a hard link, which carries `jk.exe`'s signature); the
   Homebrew formula links it and the Scoop manifest makes a shim.

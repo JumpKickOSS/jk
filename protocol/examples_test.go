@@ -26,10 +26,11 @@ var (
 		Test: exTestID, Outcome: TestFailed, DurationMs: 41, Message: "expected 4 but was 5",
 		Exception: "org.opentest4j.AssertionFailedError", Location: &exLocation, Stack: "at …", Output: "hello\n",
 		Attempt: 2, ReplayedFrom: 1767225600000, Selector: &TestSelector{Container: "web/test/main.test.ts", Case: "adds numbers"},
+		Cut: &TestCut{BoundMs: 120000, BeforeMs: 15},
 	}
 	exContainer = TestContainerResult{
 		Container: []string{"app.MainTest"}, Tests: 12, Failed: 1, Skipped: 2, DurationMs: 830, Tier: "unit",
-		Slow: []SlowCase{{Case: "slowOne()", DurationMs: 400}}, PassedOnRerun: true, ReplayedFrom: 1767225600000,
+		Slow: []SlowCase{{Case: "slowOne()", DurationMs: 400}}, PassedOnRerun: true, ReplayedFrom: 1767225600000, Cut: true,
 	}
 	exBuildRequest = BuildRequest{
 		Members: []string{"app", "lib/core"}, Offline: true, Force: true, FailFast: true, Verbose: true,
@@ -118,7 +119,7 @@ var (
 		Run:       Run{Worker: &WorkerRun{Pool: "javac", Spec: raw(`{"release":25,"lint":["all"]}`)}},
 		Cacheable: ptr(true), Cost: &Cost{Weight: 30, MemoryBytes: 512 << 20, Threads: 2},
 		Reports: []Report{{Output: "reports", Format: "junit-xml"}},
-		Tests:   &TestReporting{Results: "native"},
+		Tests:   &TestReporting{Results: "native", Containers: []string{"example.com/app"}},
 		State:   true,
 	}
 )

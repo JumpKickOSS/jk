@@ -726,7 +726,7 @@
             "type": "string"
           },
           "minItems": 1,
-          "description": "jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's directory: the directory of its pack.json, or for a pack hosted inside jkd the directory holding jkd's executable, where its helpers ship), ${memoryBytes} and ${memoryMiB} (the process's lease), ${output:<name>} (the absolute path the output must be written to) and ${input:<name>} (the paths of the inputs with that name, else that role). An argument that is exactly ${input:<name>} becomes one argument per path; inside a longer argument the paths are joined with the OS path-list separator. Env values take the same substitutions; jkd also sets JK_MEMORY_BUDGET_BYTES."
+          "description": "jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's directory: the directory of its pack.json, or for a pack hosted inside jkd the directory holding jkd's executable, where its helpers ship), ${memoryBytes} and ${memoryMiB} (the process's lease), ${output:<name>} (the absolute path the output must be written to) and ${input:<name>} (the paths of the inputs with that name, else that role), and in an action that runs tests ${testBoundSeconds} (how long one of its containers may run before it is taken for hung, from what they took before; the pack hands it to its runner, which stops there and says what was still running). An argument that is exactly ${input:<name>} becomes one argument per path; inside a longer argument the paths are joined with the OS path-list separator. Env values take the same substitutions; jkd also sets JK_MEMORY_BUDGET_BYTES."
         },
         "env": {
           "type": "object",
@@ -849,6 +849,11 @@
             "neutral",
             "native"
           ]
+        },
+        "containers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The outermost containers the action runs, when the pack knows them before it runs (Go: the packages): jkd bounds a hung test (${testBoundSeconds}) from what they took before."
         }
       },
       "required": [

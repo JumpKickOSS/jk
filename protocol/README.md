@@ -306,8 +306,12 @@ activation (PATH entries, variables) to the action's processes: an exec's enviro
 `worker/execute`'s `activate` for the processes a worker starts. A host or worker process gets
 its own toolchain's activation at launch. Execution is either `worker` (a pool of the pack plus an opaque `spec`) or `exec` (any argv,
 with `${toolchain}`, `${pack}`, `${memoryBytes}`, `${memoryMiB}`, `${output:<name>}`,
-`${input:<name>}` and the platform's `${exe}`, `${os}`, `${arch}` and `${pathListSep}` substituted:
-see `Exec` in `pack-plan`). `${pack}` is the pack's directory (where
+`${input:<name>}`, the platform's `${exe}`, `${os}`, `${arch}` and `${pathListSep}` and, in an
+action that runs tests, `${testBoundSeconds}` substituted: see `Exec` in `pack-plan`).
+`${testBoundSeconds}` is how long one of the action's containers may run before it is taken for
+hung, worked out by jkd from what the containers it declares (`tests.containers`) took before; the
+pack hands it to its runner, which stops there and names what was still running, each such case
+marked `cut` (never a pass, never cached). `${pack}` is the pack's directory (where
 its `pack.json` is, or for a pack hosted inside jkd the directory of jkd's executable, where its
 helpers ship). An exec may send its standard output and error to a declared file output
 (`stdout`, `stderr`; one name for both interleaves them); a captured stream does not reach the

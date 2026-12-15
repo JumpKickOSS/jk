@@ -144,6 +144,19 @@ type TestResult struct {
 	// the build tool's tests) runs it again when the first level of its container does not; nil
 	// when it does (the container's first level, with the case when the container has one level).
 	Selector *TestSelector `json:"selector,omitempty"`
+	// Cut, set by a pack on a case that was still running when its runner stopped the run at the
+	// bound jkd gave it (${testBoundSeconds}), says so: the case neither passed nor failed on its
+	// own, DurationMs is how long it had run, Message where it was blocked when the runner says.
+	// jkd fills in the bound and what the case took before. Outcome is failed.
+	Cut *TestCut `json:"cut,omitempty"`
+}
+
+// TestCut is a case its runner stopped at the run's bound while it still ran.
+type TestCut struct {
+	// BoundMs is the bound jkd gave the run, from what its containers took before.
+	BoundMs int64 `json:"boundMs,omitempty"`
+	// BeforeMs is the longest the case took in its remembered runs; absent when none timed it.
+	BeforeMs int64 `json:"beforeMs,omitempty"`
 }
 
 // TestSelector is how a test selection names one case: Container, the container the pack's
@@ -175,4 +188,8 @@ type TestContainerResult struct {
 	// FromCache marks a container whose outcome the test tool answered from its own cache of an
 	// earlier run under the same inputs, without running its tests (go test's "(cached)").
 	FromCache bool `json:"fromCache,omitempty"`
+	// Cut marks a container whose run its runner stopped at the bound jkd gave it
+	// (${testBoundSeconds}): its DurationMs is the bound, not what it takes, and is not
+	// remembered as such.
+	Cut bool `json:"cut,omitempty"`
 }
