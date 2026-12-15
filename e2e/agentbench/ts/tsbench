@@ -46,11 +46,15 @@ shell gets a private npm cache (offline), Go caches and no ~/.jk/bin on PATH.
 
 Per run: pass/fail and the check's detail, turns, tokens in (input + cache read + cache write, and
 each apart) and out, the first request (the first model call's context: system prompt, tools,
-CLAUDE.md and AGENTS.md, the task; the report puts it beside plain's on the same task), wall, the
+CLAUDE.md and AGENTS.md inside Claude Code's own wrapper, the task; the report puts it beside
+plain's on the same task, and `context_bytes` holds the sizes of CLAUDE.md and AGENTS.md as the
+agent starts, so an excess over plain splits into their text and the rest: tools, wrapper), wall, the
 jk calls by MCP tool or CLI verb (`jk_by`, CLI calls read from the shell lines), the native Grep,
-Glob, Read, Edit, Write and Bash calls, the searches for a name jk had already answered about
+Glob, Read, Edit, Write and Bash calls and the shell lines that edit a file (`shell_edit`: sed -i,
+perl -i, a script that writes a file, a redirect into a source file), the searches for a name jk had already answered about
 (`researched`: a Grep or shell search whose pattern holds, as a whole word, the last part of an
-address jk answered about, 4 characters or more), and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
+address jk answered about, 4 characters or more; a search piped from `git diff|show|status|log`
+reviews the agent's own change and is not counted), and the time inside tool calls by kind (jk's MCP tools and `jk` in the shell; the LSP
 tool; Bash; the file tools), from the stream's arrival times (a call's time runs from the
 assistant's tool_use to its tool_result). Also: the builds and test runs the agent made (jk's build
 tool, `jk build|test`, and the projects' own checks in the shell), the scoped ones (a test
@@ -637,9 +641,19 @@ def search_text(name: str, inp: dict) -> str | None:
         return str(inp.get("pattern", ""))
     if name == "Bash":
         cmd = str(inp.get("command", ""))
-        if SEARCH_CMD.search(cmd) and not jk_verbs(cmd):
+        if SEARCH_CMD.search(cmd) and not jk_verbs(cmd) and not OWN_CHANGE.search(cmd):
             return cmd
     return None
+
+
+# A search over the agent's own change (`git diff | grep`, `git show … | grep`): a review of its
+# edits, not a search of the code for a name jk answered about; never `researched`.
+OWN_CHANGE = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:diff|show|status|log)\b[^|;&]*\|")
+# An edit made in the shell, not with Edit or Write: sed -i, perl -i, a script that writes a file,
+# a redirect into a source file. Counted per shell line as `shell_edit`.
+SHELL_EDIT = re.compile(r"\bsed\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|"
+                        r"open\([^)]*,\s*['\"][wa]|\.write_text\(|\bgofmt\s+-[a-z]*w|\bgoimports\s+-w|"
+                        r"(?<![<>&0-9])>\s*[\w./-]+\.(?:go|ts|tsx|vue|js|mjs|json|ya?ml|toml|md)\b|\btee\s+(?:-a\s+)?[\w./-]+\.\w+")
 
 
 # A build or test run in the shell: the projects' own checks, or jk's.
@@ -719,6 +733,8 @@ def measure(events: list[tuple[float, dict]]) -> dict:
                     jk_by[lb] += 1
                 if name in NATIVE and not labels:
                     native[name] += 1
+                if name == "Bash" and SHELL_EDIT.search(str(inp.get("command", ""))):
+                    native["shell_edit"] += 1
                 pattern = search_text(name, inp)
                 if pattern is not None:
                     hit = sorted(n for n in asked if re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", pattern))
@@ -1179,6 +1195,9 @@ def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, r
             row.update(prepare_jk(task, sb, run_dir, arm))
             row["jk_commit"] = (jk_bin(arm).parent / "commit").read_text().strip()
         prompt = (task["prompt"].strip() + "\n" + TAIL).replace("{sandbox}", str(sb))
+        # The project's instruction files as the agent starts: first_request holds them inside Claude
+        # Code's own wrapper, so the report can say how much of an arm's excess is their text.
+        row["context_bytes"] = {f: (sb / f).stat().st_size for f in ("CLAUDE.md", "AGENTS.md") if (sb / f).is_file()}
         t0 = time.monotonic()
         mem = javago.MemPeak()
         mem.start()
@@ -1436,7 +1455,7 @@ def structure_table(rows: list[dict], groups: dict, order) -> list[str]:
             plain_first.setdefault(r["task"], []).append(r["first_request"])
     plain_first = {t: statistics.median(v) for t, v in plain_first.items()}
     lines = ["", "| task | arm | pass | turns | in: fresh / cache read / cache write | out | wall s | USD | first request "
-             "| above plain | jk s | jk calls | Grep / Glob / Read / Bash | searches for a whole name jk answered (4+ chars) |",
+             "| above plain | jk s | jk calls | Grep / Glob / Read / Bash / Edit / shell edits | searches for a whole name jk answered (4+ chars) |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for (task, arm), g in sorted(groups.items(), key=order):
         first = [r.get("first_request") for r in g]
@@ -1445,7 +1464,7 @@ def structure_table(rows: list[dict], groups: dict, order) -> list[str]:
         for r in g:
             by.update(r.get("jk_by") or {})
         top = ", ".join(f"{k} {v}" for k, v in by.most_common(4)) or "–"
-        nat = " / ".join(spread([(r.get("native") or {}).get(k, 0) for r in g]) for k in ("Grep", "Glob", "Read", "Bash"))
+        nat = " / ".join(spread([(r.get("native") or {}).get(k, 0) for r in g]) for k in ("Grep", "Glob", "Read", "Bash", "Edit", "shell_edit"))
         lines.append(
             f"| {task} | {arm} | {sum(1 for r in g if r.get('pass'))}/{len(g)} | {spread([r.get('turns') for r in g])}"
             f" | {kfmt(statistics.median([r.get('tokens_in_fresh') or 0 for r in g]))}"
@@ -1455,6 +1474,10 @@ def structure_table(rows: list[dict], groups: dict, order) -> list[str]:
             f" | {sum(r.get('cost_usd') or 0 for r in g):.2f} | {spread(first)} | {spread(above) if above else '–'}"
             f" | {spread([(r.get('tool_s') or {}).get('jk', 0.0) for r in g], '{:.1f}')} | {top} | {nat}"
             f" | {spread([len(r.get('researched') or []) for r in g])} |")
+    lines += ["", "The first request holds Claude Code's system prompt and tools and the project's CLAUDE.md and "
+              "AGENTS.md inside Claude Code's wrapper; `context_bytes` in the rows has those files' sizes. "
+              "Shell edits are Bash lines that write a file (sed -i, a script, a redirect); a search piped "
+              "from `git diff|show|status|log` is not counted as research."]
     return lines
 
 
