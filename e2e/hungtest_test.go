@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -129,12 +130,18 @@ func TestHungTestIsCut(t *testing.T) {
 			t.Errorf("%s: the hung test ran %v ms, want about the bound", what, ran)
 		}
 		msg := fmt.Sprint(got.cut["message"])
+		// Where it is blocked comes from the dump a quit signal writes; Windows has no such signal,
+		// so there the test is named with its time and no place.
+		blocked := `; blocked \(chan receive\) in hang\.TestRoundTrip\.func1 at hang_test\.go:\d+`
+		if runtime.GOOS == "windows" {
+			blocked = ""
+		}
 		re := regexp.MustCompile(`^hung: still running after [0-9.]+s, cut at jk's ` + regexp.QuoteMeta(fmt.Sprint(boundMs/1000)) +
-			`s bound \((?:` + before + `)\); blocked \(chan receive\) in hang\.TestRoundTrip\.func1 at hang_test\.go:\d+$`)
+			`s bound \((?:` + before + `)\)` + blocked + `$`)
 		if !re.MatchString(msg) {
 			t.Errorf("%s: message %q, want %s", what, msg, re)
 		}
-		if loc := jobj(got.cut["location"]); loc["file"] != "hang/hang_test.go" || jnum(loc["line"]) == 0 {
+		if loc := jobj(got.cut["location"]); runtime.GOOS != "windows" && (loc["file"] != "hang/hang_test.go" || jnum(loc["line"]) == 0) {
 			t.Errorf("%s: location %v", what, loc)
 		}
 		if ct := got.containers["[example.com/hung/hang]"]; ct == nil || ct["cut"] != true {
@@ -191,7 +198,11 @@ func TestHungTestIsCut(t *testing.T) {
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	m.notify("notifications/initialized")
 	text, _ := m.tool("build", map[string]any{"id": "last"})
-	for _, want := range []string{"FAIL test hung · 1 of ", "\nT " + hangCase + "\n  hung: still running after ", "cut at jk's 2s bound", "blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:", "\n  at hang/hang_test.go:"} {
+	wants := []string{"FAIL test hung · 1 of ", "\nT " + hangCase + "\n  hung: still running after ", "cut at jk's 2s bound"}
+	if runtime.GOOS != "windows" {
+		wants = append(wants, "blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:", "\n  at hang/hang_test.go:")
+	}
+	for _, want := range wants {
 		if !strings.Contains(text, want) {
 			t.Errorf("MCP verdict lacks %q:\n%s", want, text)
 		}
