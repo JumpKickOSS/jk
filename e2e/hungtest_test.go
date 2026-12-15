@@ -71,17 +71,18 @@ func TestSlow(t *testing.T) {
 // A hung test is cut at a bound that comes from what its packages took before, not after Go's ten
 // minutes, and every channel names it, with how long it ran against how long it took before and
 // where it is blocked; nothing cut is a pass or is kept. A slow test that stays inside its
-// allowance is not cut, and its history lengthens the allowance. The floor is one second here
-// (JKD_TEST_BOUND_FLOOR; two minutes by default): a package never timed may run five, one timed
-// five times its longest wall, on rungs of 1, 2.5, 5, 10, 20 s.
+// allowance is not cut, and its history lengthens the allowance. The floor is four seconds here
+// (JKD_TEST_BOUND_FLOOR; five minutes by default): a package never run, or timed under a third of
+// it, may run four; one cut before it was ever timed ten; one timed three times its longest wall,
+// on rungs of 4, 10, 20, 40 s.
 func TestHungTestIsCut(t *testing.T) {
 	e := newEnv(t)
-	e.vars = append(e.vars, "JKD_TEST_BOUND_FLOOR=1s")
+	e.vars = append(e.vars, "JKD_TEST_BOUND_FLOOR=4s")
 	dir := hungFixture(t)
 	jk := filepath.Join(bin, exe("jk"))
 	const hangCase = "example.com/hung/hang.TestRoundTrip.log_find"
 
-	// No history: the bound is 5 s. The hung test is cut there; the slow one (1.5 s) passes.
+	// No history: the bound is 4 s. The hung test is cut there; the slow one (1.5 s) passes.
 	hang := []string{"FX_HANG=1", "FX_SLOW_TENTHS=15"}
 	r := e.run(dir, hang, jk, "-O", "jsonl", "test")
 	if r.code != 4 {
@@ -113,14 +114,14 @@ func TestHungTestIsCut(t *testing.T) {
 		t.Fatalf("the hung test is not a failed case: %v\n%s", cut, r.stdout)
 	}
 	c := jobj(cut["cut"])
-	if jnum(c["boundMs"]) != 5000 || c["beforeMs"] != nil {
-		t.Errorf("cut %v: want the 5 s bound of packages never timed, nothing before", c)
+	if jnum(c["boundMs"]) != 4000 || c["beforeMs"] != nil {
+		t.Errorf("cut %v: want the 4 s bound of packages never run, nothing before", c)
 	}
-	if ran := jnum(cut["durationMs"]); ran < 4000 || ran > 6000 {
-		t.Errorf("the hung test ran %v ms, want about the 5 s bound", ran)
+	if ran := jnum(cut["durationMs"]); ran < 3000 || ran > 5000 {
+		t.Errorf("the hung test ran %v ms, want about the 4 s bound", ran)
 	}
 	msg := fmt.Sprint(cut["message"])
-	if !strings.HasPrefix(msg, "hung: still running after 5s, cut at jk's 5s bound (no earlier run timed it); blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:") {
+	if !strings.HasPrefix(msg, "hung: still running after 4s, cut at jk's 4s bound (no earlier run timed it); blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:") {
 		t.Errorf("message %q", msg)
 	}
 	if loc := jobj(cut["location"]); loc["file"] != "hang/hang_test.go" || jnum(loc["line"]) == 0 {
@@ -134,7 +135,7 @@ func TestHungTestIsCut(t *testing.T) {
 	}
 
 	// The same run again: not answered from a cache (a cut is never kept), and the cut is not
-	// remembered as the hung package's time. The slow package's 1.5 s now allow 7.5 s: 10 s.
+	// remembered as the hung package's time: cut before it was ever timed, it may run 10 s.
 	r = e.run(dir, append([]string{"NO_COLOR=1"}, hang...), jk, "--no-ansi", "test")
 	if r.code != 4 {
 		t.Fatalf("again: want exit 4: %s", r)
@@ -163,9 +164,9 @@ func TestHungTestIsCut(t *testing.T) {
 		}
 	}
 
-	// Nothing hangs; the slow test runs 7 s, past the 5 s a package never timed may run: its
-	// remembered 1.5 s allow it 10 s, and it passes.
-	r = e.run(dir, []string{"FX_HANG=0", "FX_SLOW_TENTHS=70"}, jk, "-O", "jsonl", "test")
+	// Nothing hangs; the slow test runs 6 s, past the 4 s a package never run may run: its
+	// remembered 1.5 s allow it 4.5 s, a rung of 10, and it passes.
+	r = e.run(dir, []string{"FX_HANG=0", "FX_SLOW_TENTHS=60"}, jk, "-O", "jsonl", "test")
 	if r.code != 0 {
 		t.Fatalf("a slow test inside its allowance: %s", r)
 	}

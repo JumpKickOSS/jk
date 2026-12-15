@@ -8,31 +8,34 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// The bound on a hung test is the most any of the run's containers needs: five times its longest
-// remembered wall and at least the floor, five floors for one never timed, rounded up to a rung.
+// The bound on a hung test is the most any of the run's containers needs: the floor for one never
+// run or that runs fast, three times its longest remembered wall past that, the next rung for
+// one cut before it was ever timed, rounded up to a rung.
 func TestTestBound(t *testing.T) {
-	const floor = 2 * time.Minute
+	const floor = 5 * time.Minute
+	w := func(ms ...int64) TestTimes { return TestTimes{Walls: ms} }
 	cases := []struct {
 		name  string
-		walls [][]int64
+		times []TestTimes
 		want  time.Duration
 	}{
-		{"no container named", nil, 10 * time.Minute},
-		{"never timed: go test's own default", [][]int64{nil}, 10 * time.Minute},
-		{"a hung RPC test's package, 15 ms", [][]int64{{12, 15, 9}}, 2 * time.Minute},
-		{"24 s: five times is the floor", [][]int64{{24_000}}, 2 * time.Minute},
-		{"30 s: the next rung", [][]int64{{30_000}}, 5 * time.Minute},
-		{"the longest wall counts, not the last", [][]int64{{50_000, 1_000}}, 5 * time.Minute},
-		{"jk's graphsvc, 91 s", [][]int64{{91_000}}, 10 * time.Minute},
-		{"3 min", [][]int64{{180_000}}, 20 * time.Minute},
-		{"the slowest container decides", [][]int64{{15}, {91_000}, {2_000}}, 10 * time.Minute},
-		{"one never timed decides", [][]int64{{15}, nil}, 10 * time.Minute},
-		{"one in an hour", [][]int64{{3_600_000}}, 320 * time.Minute},
+		{"no container named", nil, 5 * time.Minute},
+		{"never run: the floor", []TestTimes{{}}, 5 * time.Minute},
+		{"a hung RPC test's package, 15 ms: the same bound as never run", []TestTimes{w(12, 15, 9)}, 5 * time.Minute},
+		{"jk's graphsvc alone, 91 s", []TestTimes{w(91_000)}, 5 * time.Minute},
+		{"100 s: three times is the floor", []TestTimes{w(100_000)}, 5 * time.Minute},
+		{"101 s: the next rung", []TestTimes{w(101_000)}, 12*time.Minute + 30*time.Second},
+		{"the longest wall counts, not the last", []TestTimes{w(154_000, 1_000)}, 12*time.Minute + 30*time.Second},
+		{"cut before it was ever timed: past go test's ten minutes", []TestTimes{{Cut: true}}, 12*time.Minute + 30*time.Second},
+		{"timed walls outweigh an old cut", []TestTimes{{Walls: []int64{15}, Cut: true}}, 5 * time.Minute},
+		{"5 min", []TestTimes{w(300_000)}, 25 * time.Minute},
+		{"the slowest container decides", []TestTimes{w(15), w(300_000), {}}, 25 * time.Minute},
+		{"one in an hour", []TestTimes{w(3_600_000)}, 200 * time.Minute},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := testBound(c.walls, floor); got != c.want {
-				t.Errorf("testBound(%v) = %v, want %v", c.walls, got, c.want)
+			if got := testBound(c.times, floor); got != c.want {
+				t.Errorf("testBound(%+v) = %v, want %v", c.times, got, c.want)
 			}
 		})
 	}
@@ -58,23 +61,23 @@ func TestCutCase(t *testing.T) {
 	pa := &PlannedAction{Action: protocol.Action{ID: "m:go:test", Member: "m"}}
 	cases := []struct {
 		name  string
-		times [][]int64
+		times []TestTimes
 		bound time.Duration
 		ran   int64
 		want  string
 		bfr   int64
 	}{
-		{"timed before", [][]int64{{4, 15, 9}}, 2 * time.Minute, 119_000,
-			"hung: still running after 1m59s, cut at jk's 2m0s bound (it took at most 15ms before); blocked (chan receive) in rpc.(*Client).Call", 15},
-		{"never timed", [][]int64{nil}, 10 * time.Minute, 0,
-			"hung: still running after 10m0s, cut at jk's 10m0s bound (no earlier run timed it); blocked (chan receive) in rpc.(*Client).Call", 0},
-		{"a runner's own cut", [][]int64{{2_400}}, 0, 30_000,
+		{"timed before", []TestTimes{{Walls: []int64{4, 15, 9}}}, 5 * time.Minute, 299_000,
+			"hung: still running after 4m59s, cut at jk's 5m0s bound (it took at most 15ms before); blocked (chan receive) in rpc.(*Client).Call", 15},
+		{"never timed", []TestTimes{{}}, 5 * time.Minute, 0,
+			"hung: still running after 5m0s, cut at jk's 5m0s bound (no earlier run timed it); blocked (chan receive) in rpc.(*Client).Call", 0},
+		{"a runner's own cut", []TestTimes{{Walls: []int64{2_400}}}, 0, 30_000,
 			"hung: still running after 30s, when its runner stopped it (it took at most 2.4s before); blocked (chan receive) in rpc.(*Client).Call", 2_400},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var asked []protocol.TestID
-			x := &Executor{opts: RunOptions{TestTimes: func(member string, tests []protocol.TestID) [][]int64 {
+			x := &Executor{opts: RunOptions{TestTimes: func(member string, tests []protocol.TestID) []TestTimes {
 				if member != "m" {
 					t.Errorf("member %q", member)
 				}
@@ -102,13 +105,14 @@ func TestCutCase(t *testing.T) {
 func TestTestBoundOf(t *testing.T) {
 	pa := &PlannedAction{Action: protocol.Action{ID: "m:go:test", Member: "m",
 		Tests: &protocol.TestReporting{Results: "native", Containers: []string{"a", "b"}}}}
-	x := &Executor{opts: RunOptions{TestTimes: func(_ string, tests []protocol.TestID) [][]int64 {
+	times := []TestTimes{{Walls: []int64{100}}, {Walls: []int64{200_000}}}
+	x := &Executor{opts: RunOptions{TestTimes: func(_ string, tests []protocol.TestID) []TestTimes {
 		if len(tests) != 2 || tests[1].Container[0] != "b" || tests[1].Case != "" {
 			t.Errorf("asked %v", tests)
 		}
-		return [][]int64{{100}, {30_000}}
+		return times
 	}}}
-	if got, want := x.testBoundOf(pa), testBound([][]int64{{100}, {30_000}}, testBoundFloor()); got != want {
+	if got, want := x.testBoundOf(pa), testBound(times, testBoundFloor()); got != want || got == testBoundFloor() {
 		t.Errorf("bound %v, want %v", got, want)
 	}
 	if x.bounds[pa.ID] == 0 {

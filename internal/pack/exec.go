@@ -87,10 +87,10 @@ type RunOptions struct {
 	// a test action whose failures are all in such containers succeeds with a warning
 	// (core:test-quarantined-failed), and its result is not stored, so the next run runs it again.
 	Quarantined func(member, container string) bool
-	// TestTimes, when set, are the remembered walls of member's tests (one slice per test asked,
-	// newest last, nil where none was timed): a test action's bound on a hung test
-	// (${testBoundSeconds}, testbound.go) and what a case cut at it took before.
-	TestTimes func(member string, tests []protocol.TestID) [][]int64
+	// TestTimes, when set, is what member's tests took before, one per test asked: a test
+	// action's bound on a hung test (${testBoundSeconds}, testbound.go) and what a case cut at it
+	// took before.
+	TestTimes func(member string, tests []protocol.TestID) []TestTimes
 	// Early holds the actions the job ran ahead of its resolve's end (Manager.NewEarly), sealed:
 	// an action the plan keys as its early run was keyed is not looked up but taken over, as run
 	// in this job.

@@ -3,6 +3,7 @@ package pack
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,36 +15,42 @@ import (
 // one fixed time that would cut a legitimately long suite. An exec action that runs tests asks for
 // a bound by writing ${testBoundSeconds} where its runner takes one (the Go pack's go test
 // -timeout, which stops a package's tests there and names each still running and where it is
-// blocked), and names the outermost containers it runs (protocol.TestReporting.Containers). The bound is the most any of those containers needs:
+// blocked), and names the outermost containers it runs (protocol.TestReporting.Containers). The
+// bound is the most any of those containers needs:
 //
-//	a container with remembered walls: max(floor, testBoundTimes x the longest of them)
-//	a container none of whose runs was timed:  testBoundUnknown x floor
+//	a container never run, or whose runs were all skipped:  the floor
+//	a container with remembered walls:  max(floor, testBoundTimes x the longest of them)
+//	a container cut before it was ever timed:  2.5 x the floor
 //
-// rounded up to the next rung of floor x 1, 2.5, 5, 10, 20, 40, ... The floor is two minutes, so a
-// container remembered at 15 ms is taken for hung after 2 minutes, one remembered at 50 s after 5,
-// and one never timed after 10 (go test's own default: with no history the Go pack cuts nothing
-// go test would not). The walls are a container's last ten timed runs (the journal's test
+// rounded up to the next rung of floor x 1, 2.5, 5, 10, 20, 40, ... The floor is five minutes:
+// a container that took 15 ms or 90 s is taken for hung after 5, one that took 3 minutes after
+// 12.5 (nine, rounded up). The walls are a container's last ten timed runs (the journal's test
 // history, what jk slowest ranks), failed ones included: a run that failed on an assertion still
 // finished. A run cut at the bound is not timed (it took the bound, not what the tests take), so
-// a test that hangs again is cut again at the same bound rather than at five times it.
+// a test that hangs again is cut again at the same bound rather than at three times it.
 //
-// Why these numbers. jk's own packages took up to 91 s each in its last timed run (internal/graphsvc;
-// e2e 59 s, internal/pack 35 s, most under 25 s), and a hung test's package (Woodpecker's addon
-// RPC test, the e2e fixture's) well under a second. Five times a package's slowest remembered run
-// leaves a loaded machine (parallel agents, a cold cache) room to run it several times slower
-// without a cut, and two minutes is longer than any of those packages takes. A runner that runs
-// several containers under one bound (one go test over every package) gives each the slowest's
-// allowance: jk's tree would be cut at 10 minutes, a module whose packages all take under 24 s at
-// 2. The rungs keep the value stable between runs: a runner may key its own cache on it (go test
-// does), and a bound that moved with every remembered wall would miss that cache every run.
+// Why the same floor for a container never run and one that runs fast. A runner may key its own
+// cache on the bound (go test keys a package's cached result on its -timeout): a bound that moved
+// between a workspace's first run and its second would make the second run every test again, and
+// a refactoring's proof right after an agent's build would replay nothing. So a container's first
+// timing moves the bound only when the container is slow enough to need more than the floor (over
+// 100 s), and the rungs keep later walls from moving it. A container never run may need more than
+// the floor (a long suite in a fresh home): its first run is cut at five minutes, said with "no
+// earlier run timed it", and the next run gives it 12.5 minutes, more than go test's own default,
+// so no container is cut more than once where go test alone would not cut it.
+//
+// Why these numbers. jk's own packages took up to 91 s each alone (internal/graphsvc; e2e 59 s,
+// internal/pack 35 s, most under 25 s) and up to 2m34s in a loaded gate, and a hung test's
+// package (Woodpecker's addon RPC test, the e2e fixture's) well under a second. Five minutes is
+// twice the slowest of those under load, and half go test's default; three times a container's
+// slowest remembered run leaves a loaded machine room to run it that much slower without a cut. A
+// runner that runs several containers under one bound (one go test over every package) gives
+// each the slowest's allowance.
 //
 // The bound is jk's on every caller (jk test, jk build, MCP build, a refactoring's proof): a hang
 // is a hang. A bound the caller set on the runner itself wins: the pack leaves ${testBoundSeconds}
 // out when the request or the environment already bounds its runner (a -timeout in GOFLAGS).
-const (
-	testBoundTimes   = 5
-	testBoundUnknown = 5
-)
+const testBoundTimes = 3
 
 // testBoundFloor is the bound's floor. JKD_TEST_BOUND_FLOOR (a duration) shortens it for the
 // end-to-end tests, which cannot wait minutes for a hang.
@@ -51,26 +58,28 @@ var testBoundFloor = sync.OnceValue(func() time.Duration {
 	if d, err := time.ParseDuration(os.Getenv("JKD_TEST_BOUND_FLOOR")); err == nil && d > 0 {
 		return d
 	}
-	return 2 * time.Minute
+	return 5 * time.Minute
 })
 
-// testBound is the bound of a run of containers given each one's remembered walls (nil where none
-// was timed), and the floor; none asked is a container never timed.
-func testBound(walls [][]int64, floor time.Duration) time.Duration {
-	need := time.Duration(testBoundUnknown) * floor
-	if len(walls) > 0 {
-		need = 0
-	}
-	for _, w := range walls {
-		n := time.Duration(testBoundUnknown) * floor
-		if len(w) > 0 {
-			var longest int64
-			for _, ms := range w {
-				longest = max(longest, ms)
-			}
-			n = max(floor, time.Duration(testBoundTimes*longest)*time.Millisecond)
+// TestTimes is what a test's history says of how long it takes: its remembered walls, newest
+// last (none where no run was timed), and whether it was cut at a bound before any run of it was
+// timed.
+type TestTimes struct {
+	Walls []int64
+	Cut   bool
+}
+
+// testBound is the bound of a run of containers given each one's times, and the floor.
+func testBound(times []TestTimes, floor time.Duration) time.Duration {
+	need := floor
+	for _, t := range times {
+		switch {
+		case len(t.Walls) > 0:
+			longest := slices.Max(t.Walls)
+			need = max(need, time.Duration(testBoundTimes*longest)*time.Millisecond)
+		case t.Cut:
+			need = max(need, floor*5/2)
 		}
-		need = max(need, n)
 	}
 	return testBoundRung(need, floor)
 }
@@ -108,22 +117,18 @@ func asksTestBound(e *protocol.Exec) bool {
 	return false
 }
 
-// testBoundOf is the bound of pa's run: its declared containers' remembered walls through
+// testBoundOf is the bound of pa's run: its declared containers' times through
 // RunOptions.TestTimes (none remembered without it).
 func (x *Executor) testBoundOf(pa *PlannedAction) time.Duration {
-	var walls [][]int64
-	if pa.Tests != nil && len(pa.Tests.Containers) > 0 {
+	var times []TestTimes
+	if pa.Tests != nil && len(pa.Tests.Containers) > 0 && x.opts.TestTimes != nil {
 		ids := make([]protocol.TestID, len(pa.Tests.Containers))
 		for i, c := range pa.Tests.Containers {
 			ids[i] = protocol.TestID{Container: []string{c}}
 		}
-		if x.opts.TestTimes != nil {
-			walls = x.opts.TestTimes(pa.Member, ids)
-		} else {
-			walls = make([][]int64, len(ids))
-		}
+		times = x.opts.TestTimes(pa.Member, ids)
 	}
-	b := testBound(walls, testBoundFloor())
+	b := testBound(times, testBoundFloor())
 	x.mu.Lock()
 	if x.bounds == nil {
 		x.bounds = map[string]time.Duration{}
@@ -143,7 +148,7 @@ func (x *Executor) cutCase(pa *PlannedAction, c *protocol.TestResult) {
 	c.Cut.BoundMs = bound.Milliseconds()
 	if x.opts.TestTimes != nil {
 		if w := x.opts.TestTimes(pa.Member, []protocol.TestID{c.Test}); len(w) == 1 {
-			for _, ms := range w[0] {
+			for _, ms := range w[0].Walls {
 				c.Cut.BeforeMs = max(c.Cut.BeforeMs, ms)
 			}
 		}

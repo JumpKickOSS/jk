@@ -12,8 +12,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 
 **Added.**
 - **A hung Go test is cut early and named.** `jk test`, `jk build`, MCP `build` and a
-  refactoring's proof stop a package's tests at five times what the package took before (at least
-  2 minutes; 10, go test's own default, for a package never timed), not after Go's 10 minutes; the
+  refactoring's proof stop a package's tests after 5 minutes, or three times the longest the
+  package took before when that is longer (12.5 minutes for one cut before it was ever timed), not
+  after Go's 10 minutes; the
   verdict names each test still running, how long it ran against how long it took before, and the
   line it is blocked at. A `-timeout` in `GOFLAGS` is yours and wins. Test histories recorded
   before this change may hold a hung run's ten minutes as a package's time: delete

@@ -659,11 +659,16 @@ func schedMode(req protocol.BuildRequest) sched.Mode {
 
 // testTimes is the executor's TestTimes over the workspace's test history: a test action's bound
 // on a hung test comes from what its containers took before. Nil without a journal.
-func (p *Pipeline) testTimes(root string) func(member string, tests []protocol.TestID) [][]int64 {
+func (p *Pipeline) testTimes(root string) func(member string, tests []protocol.TestID) []pack.TestTimes {
 	if p.journal == nil {
 		return nil
 	}
-	return func(member string, tests []protocol.TestID) [][]int64 {
-		return p.journal.TestDurations(root, member, tests)
+	return func(member string, tests []protocol.TestID) []pack.TestTimes {
+		got := p.journal.TestDurations(root, member, tests)
+		out := make([]pack.TestTimes, len(got))
+		for i, t := range got {
+			out[i] = pack.TestTimes{Walls: t.Walls, Cut: t.Cut}
+		}
+		return out
 	}
 }

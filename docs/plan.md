@@ -4316,13 +4316,15 @@ JK-HZ4AQ, the restated JK-5DT3Z item that replaces "exact within 10 s". Tests: `
 A Woodpecker bench agent's `jk test` waited 600.7 s for Go's default `-timeout` on an RPC test a
 changed mock had hung; the fixture's hang took 602.4 s and was reported "test timed out after
 10m0s at _testmain.go:48". An exec test action now asks for `${testBoundSeconds}` and names its
-containers (`tests.containers`); jkd's bound is the most any container needs: five times its
-slowest remembered wall, at least two minutes, ten for one never timed, on rungs (stable for go
-test's own cache) (`internal/pack/testbound.go`). The Go pack passes it as `-timeout` (unless the
+containers (`tests.containers`); jkd's bound is the most any container needs: five minutes for
+one never run or that took under 100 s, three times its slowest remembered wall past that, 12.5
+minutes for one cut before it was ever timed, on rungs (`internal/pack/testbound.go`). Go keys a
+package's cached test result on `-timeout`, so a fast package's first timing must not move the
+bound: a first gate had a refactoring's proof right after an agent's first build replay nothing. The Go pack passes it as `-timeout` (unless the
 request or `GOFLAGS` sets one) and reads the timeout's dump: each test still running is a `cut`
 case with how long it ran, the goroutine it is blocked in and the `_test.go` line; jkd adds the
 bound and what the case took before, and the message every channel shows ("hung: still running
-after 2m0s, cut at jk's 2m0s bound (it took at most 15ms before); blocked (chan receive) in
+after 5m0s, cut at jk's 5m0s bound (it took at most 15ms before); blocked (chan receive) in
 rpc.(*Client).Call at client.go:321"). A cut is never cached nor timed in the history, and ranks
 in no slowest list. One go test runs every package under one bound, so the slowest package's
 allowance is every package's. The Java pack's own hang watch (`TestWatch`, `[test] idle-timeout`)
