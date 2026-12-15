@@ -3,6 +3,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -149,11 +150,22 @@ func TestNodeTSSignature(t *testing.T) {
 		}
 		r = e.jk(dir, "code", "signature", "label", "opts: { max: number } <- opts", "bits: string[] <- [bits]")
 		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, `Nothing was edited: 1 call sees nothing to pass for opts: the argument "opts" reads opts, which it does not see, and no other value of type { max: number } is in scope there: src/use.ts:14.`,
-			`signature(address="label", params=["opts: { max: number } <- opts else <expression they see>", "bits: string[] <- [bits]"])`) {
+			// The call to copy, as the command line takes it (internal/callform): each parameter one word.
+			`jk code signature label 'opts: { max: number } <- opts else <expression they see>' 'bits: string[] <- [bits]'`) {
 			t.Fatalf("signature: %s", r)
 		}
 		if read(t, filepath.Join(dir, "src", "lib.ts")) != lib {
 			t.Errorf("a refusal edited lib.ts")
+		}
+		// The line to copy runs as written, the placeholder filled in: its words reach the verb as
+		// the address and the parameters (the proof then refuses a body that read the old names).
+		copied := regexp.MustCompile(`jk code signature .*`).FindString(r.stdout + r.stderr)
+		words := shellWords(t, strings.Replace(copied, "<expression they see>", "{ max: 3 }", 1))
+		if c := e.jk(dir, words[1:]...); c.code == 0 || !strings.Contains(c.stdout+c.stderr, "Nothing was kept: after the edits src/lib.ts:28 has an error it did not have: Cannot find name 'max'") {
+			t.Fatalf("the copied call %q: %s", words, c)
+		}
+		if read(t, filepath.Join(dir, "src", "lib.ts")) != lib {
+			t.Errorf("a refused change edited lib.ts")
 		}
 		r = e.jk(dir, "code", "signature", "label", "1", "bits: string[] <- [bits]")
 		if r.code != 0 || !containsInOrder(r.stdout, "1 declaration and 1 call in 2 files", "Checked by JumpKick", "Nothing is left: the compiler finds every declaration and call it found before, each edited.") {
@@ -334,4 +346,38 @@ func TestGoSignature(t *testing.T) {
 			t.Errorf("calc.go was not restored")
 		}
 	})
+}
+
+// shellWords splits a command line as a POSIX shell does for the words jk's answers print: plain
+// words, and single-quoted ones ('\” for a quote inside).
+func shellWords(t *testing.T, line string) []string {
+	t.Helper()
+	var out []string
+	var w strings.Builder
+	in, started := false, false
+	for i := 0; i < len(line); i++ {
+		switch ch := line[i]; {
+		case ch == '\'':
+			in, started = !in, true
+		case ch == '\\' && !in && i+1 < len(line):
+			i++
+			w.WriteByte(line[i])
+		case ch == ' ' && !in:
+			if started {
+				out = append(out, w.String())
+				w.Reset()
+				started = false
+			}
+		default:
+			w.WriteByte(ch)
+			started = true
+		}
+	}
+	if in {
+		t.Fatalf("an unclosed quote in %q", line)
+	}
+	if started {
+		out = append(out, w.String())
+	}
+	return out
 }

@@ -55,8 +55,11 @@ func TestAgentCLIAnswersAsMCP(t *testing.T) {
 		return sb.String(), isErr
 	}
 	failing := "package calc\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"broken on purpose\") }\n"
-	// What a proof took, and a run's wall, differ between two runs of one question.
+	// What a proof took, a run's wall, and whether an answer waited for the type-checked pass (the
+	// copy asked first may find it still running) differ between two runs of one question.
 	took := regexp.MustCompile(`\(\d+(?:\.\d+)?(?:ms|s)\)| · \d+(?:\.\d+)?(?:ms|s)\n|waited \d+(?:\.\d+)?(?:ms|s)`)
+	waited := regexp.MustCompile(`; waited \d+(?:\.\d+)?(?:ms|s) for the type-checked pass[^\n]*`)
+	same := func(s string) string { return took.ReplaceAllString(waited.ReplaceAllString(s, ""), "(T)") }
 	toolCall := toolCallForm()
 
 	tests := []struct {
@@ -105,7 +108,7 @@ func TestAgentCLIAnswersAsMCP(t *testing.T) {
 			if !strings.HasSuffix(want, "\n") {
 				want += "\n" // a shell's last line ends
 			}
-			if took.ReplaceAllString(r.stdout, "(T)") != took.ReplaceAllString(want, "(T)") || strings.TrimSpace(want) == "" {
+			if same(r.stdout) != same(want) || strings.TrimSpace(want) == "" {
 				t.Errorf("the shell's answer:\n%s\nwant MCP's:\n%s", r.stdout, want)
 			}
 			if r.stderr != "" {
