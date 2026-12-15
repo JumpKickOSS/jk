@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -76,8 +77,11 @@ func npmCI(t *testing.T, e *env, dir string) {
 // bound, graphsvc.DefaultAnswerWait), so its own answer is exact (JK-7Y9NK). How long the answer
 // waits is graphsvc's to prove (TestAnswerWait); whether the pass lands inside it is the
 // machine's: on a loaded 4-core runner Node's start and TypeScript's first check of the package
-// took past the bound. So a first answer that is not exact must name the pass, running, the
-// member's first, not failed, and the next question must be exact.
+// took past the bound, and past the next question's bound too (CI run 49419575797: 3.1 s, then
+// still running at 5.5 s). So a first answer that is not exact must name the pass, running, the
+// member's first, not failed; every question after it, as an agent told to ask again asks, names
+// the same pass until it lands, and the answer once it has is exact. The pass must land within
+// firstPassLimit.
 func TestNodeTSGraphExactBeforeAnyBuild(t *testing.T) {
 	seed := tsHostSeed(t)
 	e := tsHostEnv(t, seed)
@@ -93,9 +97,32 @@ func TestNodeTSGraphExactBeforeAnyBuild(t *testing.T) {
 			t.Fatalf("the first question, before any build: the answer is neither exact nor beside its running pass (summary %v):\n%s\n%s", sum, out, e.jkdLogTail())
 		}
 		t.Logf("the first question answered in %v beside its running pass (%v): the pass outlasted the wait", wall, sum["passes"])
-		tsExactTotal(t, e, dir, "the question after a first answer that named its running pass")
+		limit := firstPassLimit(runtime.NumCPU())
+		for asked := 1; ; asked++ {
+			exact, sum, out = tsUsagesOfTotal(t, e, dir)
+			if exact {
+				t.Logf("question %d answered exact, %v after the first", asked+1, time.Since(start).Round(time.Millisecond))
+				break
+			}
+			if !runningFirstPass(sum) {
+				t.Fatalf("question %d after a first answer that named its running pass: the answer is neither exact nor beside that pass (summary %v):\n%s\n%s", asked+1, sum, out, e.jkdLogTail())
+			}
+			if waited := time.Since(start); waited > limit {
+				t.Fatalf("the first exact pass did not land in %v (limit %v on %d CPUs, load %s): %v\n%s", waited.Round(time.Millisecond), limit, runtime.NumCPU(), loadNow(), sum["passes"], e.jkdLogTail())
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
 	}
 	tsExactTotal(t, e, dir, "a question after it")
+}
+
+// firstPassLimit is how long a small TypeScript package's first exact pass on a fresh daemon may
+// take on a machine of cpus, counted from the first question: Node's start and TypeScript's first
+// check of the package, under 1 s on an idle workstation and past 5.5 s on the CI runner's 4 slower
+// vCPUs beside the suite's other tests. 60 s on 4, less with more CPUs as the harness gives the
+// suite's slots by CPUs (generalSlotsFor), never under 20 s.
+func firstPassLimit(cpus int) time.Duration {
+	return max(20*time.Second, 240*time.Second/time.Duration(max(cpus, 1)))
 }
 
 // runningFirstPass reports whether an answer's summary names member .'s first exact pass,
@@ -181,15 +208,23 @@ func TestNodeTSGraphCompilerFailureSaysWhy(t *testing.T) {
 			t.Fatalf("%s: tier %v, passes %v, note %q\n%s", what, sum["tier"], sum["passes"], note, e.jkdLogTail())
 		}
 	}
-	start := time.Now()
-	for {
-		sum := ask()
+	// The first question answers once the syntactic index of the 13,000 files is done: 2 s here,
+	// 131 s on a loaded Windows runner (CI run 49419575797), which is not the pass's time. The pass
+	// is held to its limit from that answer on.
+	began := time.Now()
+	sum := ask()
+	var start time.Time
+	if r := e.jk(dir, "-O", "jsonl", "code", "status"); r.code == 0 {
+		st := summaryOf(t, r, "graph-status")
+		t.Logf("the first answer came in %v; the first index took %vms (%v files; load %s)", time.Since(began).Round(time.Millisecond), st["indexMs"], st["files"], loadNow())
+	}
+	for start = time.Now(); ; sum = ask() {
 		if strings.Contains(fmt.Sprint(sum["note"]), "failed") {
 			failed("the answer after the failed pass", sum)
 			break
 		}
 		if time.Since(start) > 2*time.Minute {
-			t.Fatalf("no answer said the pass failed after 2 minutes (last: %v)\n%s", sum, e.jkdLogTail())
+			t.Fatalf("no answer said the pass failed 2 minutes after the first answer (last: %v)\n%s", sum, e.jkdLogTail())
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
