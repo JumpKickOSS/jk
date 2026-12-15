@@ -128,7 +128,7 @@ class PluginToolCoordinateTest {
     /**
      * Maven Central lists a release hours before its mirror carries it; while Central refuses this
      * network no repository serves it. A float lands on the newest release that is served, and
-     * says which it passed over (JK-CHJGC: quarkus 3.40.2.1 on 2026-12-14).
+     * says which it passed over.
      */
     @Test
     void a_float_passes_over_a_listed_release_no_repository_serves(@TempDir Path tmp) throws Exception {

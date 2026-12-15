@@ -246,7 +246,7 @@ class JkdFetchTest {
     /**
      * While Central refuses this network its version lists are the mirror's, even one Central
      * answered within the day: a list kept from before the refusal can name a release the mirror
-     * does not serve yet (JK-CHJGC). The mirror's list is kept apart, so once the refusal is over
+     * does not serve yet. The mirror's list is kept apart, so once the refusal is over
      * Central's list is read again, not the mirror's lagging one.
      */
     @Test
