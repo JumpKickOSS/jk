@@ -307,11 +307,11 @@ activation (PATH entries, variables) to the action's processes: an exec's enviro
 its own toolchain's activation at launch. Execution is either `worker` (a pool of the pack plus an opaque `spec`) or `exec` (any argv,
 with `${toolchain}`, `${pack}`, `${memoryBytes}`, `${memoryMiB}`, `${output:<name>}`,
 `${input:<name>}`, the platform's `${exe}`, `${os}`, `${arch}` and `${pathListSep}` and, in an
-action that runs tests, `${testBoundSeconds}` substituted: see `Exec` in `pack-plan`).
-`${testBoundSeconds}` is how long one of the action's containers may run before it is taken for
-hung, worked out by jkd from what the containers it declares (`tests.containers`) took before; the
-pack hands it to its runner, which stops there and names what was still running, each such case
-marked `cut` (never a pass, never cached). `${pack}` is the pack's directory (where
+action that runs tests, `${testTimes}` substituted: see `Exec` in `pack-plan`).
+`${testTimes}` is the path of a file jkd writes for the run and removes after it (`TestTimes`):
+what each of the member's outermost test containers took in its remembered runs. The pack's
+runner takes a test for hung when its container runs far longer, stops it, and names what was
+still running, each such case marked `cut` (never a pass, never cached, never timed). `${pack}` is the pack's directory (where
 its `pack.json` is, or for a pack hosted inside jkd the directory of jkd's executable, where its
 helpers ship). An exec may send its standard output and error to a declared file output
 (`stdout`, `stderr`; one name for both interleaves them); a captured stream does not reach the

@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 // hungFixture is a Go module of two packages: hang, whose RPC round trip waits forever for an
@@ -68,111 +68,157 @@ func TestSlow(t *testing.T) {
 	return dir
 }
 
-// A hung test is cut at a bound that comes from what its packages took before, not after Go's ten
+// A hung test is cut at a bound that comes from what its package took before, not after Go's ten
 // minutes, and every channel names it, with how long it ran against how long it took before and
-// where it is blocked; nothing cut is a pass or is kept. A slow test that stays inside its
-// allowance is not cut, and its history lengthens the allowance. The floor is four seconds here
-// (JKD_TEST_BOUND_FLOOR; five minutes by default): a package never run, or timed under a third of
-// it, may run four; one cut before it was ever timed ten; one timed three times its longest wall,
-// on rungs of 4, 10, 20, 40 s.
+// where it is blocked; nothing cut is a pass or is kept. go test runs as written (no -timeout), so
+// its cache keys every result as a plain run's: an unchanged workspace replays, and the package
+// beside the hung one is answered from go's cache. The floor is two seconds here
+// (JK_TEST_HUNG_FLOOR; ninety by default): a package never timed may run four floors, one that took
+// milliseconds the floor, one timed five times its longest wall.
 func TestHungTestIsCut(t *testing.T) {
 	e := newEnv(t)
-	e.vars = append(e.vars, "JKD_TEST_BOUND_FLOOR=4s")
+	e.vars = append(e.vars, "JK_TEST_HUNG_FLOOR=2s")
 	dir := hungFixture(t)
 	jk := filepath.Join(bin, exe("jk"))
 	const hangCase = "example.com/hung/hang.TestRoundTrip.log_find"
+	type run struct {
+		cut        map[string]any
+		slow       map[string]any
+		containers map[string]map[string]any
+		results    string
+		stepFailed bool
+	}
+	jsonl := func(env []string) (result, run) {
+		t.Helper()
+		r := e.run(dir, env, jk, "-O", "jsonl", "test")
+		var got run
+		got.containers = map[string]map[string]any{}
+		for _, ev := range events(t, r.stdout) {
+			switch ev["type"] {
+			case "test-case":
+				res := jobj(ev["result"])
+				switch fmt.Sprint(jobj(res["test"])["case"]) {
+				case "log_find":
+					got.cut = res
+				case "TestSlow":
+					got.slow = res
+				}
+			case "test-container":
+				res := jobj(ev["result"])
+				got.containers[fmt.Sprint(res["container"])] = res
+			case "step-finished":
+				if ev["step"] == "go:test" {
+					got.stepFailed = ev["status"] == "failed"
+				}
+			case "job-finished":
+				got.results = fmt.Sprint(jobj(ev["outcome"])["resultsPath"])
+			}
+		}
+		return r, got
+	}
+	wantCut := func(what string, got run, boundMs float64, before string) {
+		t.Helper()
+		if got.cut == nil || got.cut["outcome"] != "failed" {
+			t.Fatalf("%s: the hung test is not a failed case: %v", what, got.cut)
+		}
+		c := jobj(got.cut["cut"])
+		if jnum(c["boundMs"]) != boundMs {
+			t.Errorf("%s: cut %v, want a %v ms bound", what, c, boundMs)
+		}
+		if ran := jnum(got.cut["durationMs"]); ran < boundMs-500 || ran > boundMs+1500 {
+			t.Errorf("%s: the hung test ran %v ms, want about the bound", what, ran)
+		}
+		msg := fmt.Sprint(got.cut["message"])
+		re := regexp.MustCompile(`^hung: still running after [0-9.]+s, cut at jk's ` + regexp.QuoteMeta(fmt.Sprint(boundMs/1000)) +
+			`s bound \((?:` + before + `)\); blocked \(chan receive\) in hang\.TestRoundTrip\.func1 at hang_test\.go:\d+$`)
+		if !re.MatchString(msg) {
+			t.Errorf("%s: message %q, want %s", what, msg, re)
+		}
+		if loc := jobj(got.cut["location"]); loc["file"] != "hang/hang_test.go" || jnum(loc["line"]) == 0 {
+			t.Errorf("%s: location %v", what, loc)
+		}
+		if ct := got.containers["[example.com/hung/hang]"]; ct == nil || ct["cut"] != true {
+			t.Errorf("%s: hang container %v", what, ct)
+		}
+		if !got.stepFailed {
+			t.Errorf("%s: the test step did not fail", what)
+		}
+	}
 
-	// No history: the bound is 4 s. The hung test is cut there; the slow one (1.5 s) passes.
+	// No history: a package never timed may run 8 s. The hung test is cut there; the slow one
+	// (1.5 s) passes.
 	hang := []string{"FX_HANG=1", "FX_SLOW_TENTHS=15"}
-	r := e.run(dir, hang, jk, "-O", "jsonl", "test")
+	r, got := jsonl(hang)
 	if r.code != 4 {
 		t.Fatalf("a hung test: want exit 4 (tests failed): %s", r)
 	}
-	var cut map[string]any
-	var results string
-	slowPassed, stepFailed := false, false
-	for _, ev := range events(t, r.stdout) {
-		switch ev["type"] {
-		case "test-case":
-			res := jobj(ev["result"])
-			id := jobj(res["test"])
-			switch fmt.Sprint(id["case"]) {
-			case "log_find":
-				cut = res
-			case "TestSlow":
-				slowPassed = res["outcome"] == "passed" && res["cut"] == nil
-			}
-		case "step-finished":
-			if ev["step"] == "go:test" {
-				stepFailed = ev["status"] == "failed"
-			}
-		case "job-finished":
-			results = fmt.Sprint(jobj(ev["outcome"])["resultsPath"])
+	wantCut("no history", got, 8000, "no earlier run timed it")
+	if got.slow == nil || got.slow["outcome"] != "passed" || got.slow["cut"] != nil {
+		t.Errorf("the slow test %v", got.slow)
+	}
+	t.Logf("a hung test with no history: %v", r.wall)
+
+	// Nothing hangs: both packages are timed, and the same run again replays (go's cache keys the
+	// results as a plain go test's; jk's watch changes nothing of it).
+	calm := []string{"FX_HANG=0", "FX_SLOW_TENTHS=15"}
+	if r, _ = jsonl(calm); r.code != 0 {
+		t.Fatalf("nothing hangs: %s", r)
+	}
+	r, got = jsonl(calm)
+	if r.code != 0 {
+		t.Fatalf("again: %s", r)
+	}
+	for name, ct := range got.containers {
+		if ct["replayedFrom"] == nil && ct["fromCache"] != true {
+			t.Errorf("an unchanged workspace ran %s again: %v", name, ct)
 		}
-	}
-	if cut == nil || cut["outcome"] != "failed" {
-		t.Fatalf("the hung test is not a failed case: %v\n%s", cut, r.stdout)
-	}
-	c := jobj(cut["cut"])
-	if jnum(c["boundMs"]) != 4000 || c["beforeMs"] != nil {
-		t.Errorf("cut %v: want the 4 s bound of packages never run, nothing before", c)
-	}
-	if ran := jnum(cut["durationMs"]); ran < 3000 || ran > 5000 {
-		t.Errorf("the hung test ran %v ms, want about the 4 s bound", ran)
-	}
-	msg := fmt.Sprint(cut["message"])
-	if !strings.HasPrefix(msg, "hung: still running after 4s, cut at jk's 4s bound (no earlier run timed it); blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:") {
-		t.Errorf("message %q", msg)
-	}
-	if loc := jobj(cut["location"]); loc["file"] != "hang/hang_test.go" || jnum(loc["line"]) == 0 {
-		t.Errorf("location %v", loc)
-	}
-	if !slowPassed || !stepFailed {
-		t.Errorf("slow test passed %v, test step failed %v\n%s", slowPassed, stepFailed, r.stdout)
-	}
-	if r.wall > 2*time.Minute {
-		t.Errorf("the run took %v", r.wall)
 	}
 
-	// The same run again: not answered from a cache (a cut is never kept), and the cut is not
-	// remembered as the hung package's time: cut before it was ever timed, it may run 10 s.
+	// It hangs again: the hung package, timed at milliseconds, may run the 2 s floor; the slow
+	// package beside it is answered from go's cache. A person's plain output, the results file and
+	// an agent's verdict all name the cut.
 	r = e.run(dir, append([]string{"NO_COLOR=1"}, hang...), jk, "--no-ansi", "test")
 	if r.code != 4 {
-		t.Fatalf("again: want exit 4: %s", r)
+		t.Fatalf("hangs again: want exit 4: %s", r)
 	}
 	person := r.stdout + r.stderr
-	for _, want := range []string{"TestRoundTrip", "hung: still running after 10s, cut at jk's 10s bound (no earlier run timed it)"} {
-		if !strings.Contains(person, want) {
-			t.Errorf("a person's plain output lacks %q:\n%s", want, person)
-		}
+	if !regexp.MustCompile(`TestRoundTrip[\s\S]*hung: still running after [0-9.]+s, cut at jk's 2s bound`).MatchString(person) {
+		t.Errorf("a person's plain output lacks the cut:\n%s", person)
 	}
-	res, err := os.ReadFile(results)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(res), "hung: still running after 10s") {
-		t.Errorf("results file lacks the cut:\n%s", res)
-	}
+	t.Logf("a hung test with history: %v", r.wall)
 	m := e.mcpFor(t, dir)
 	m.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	m.notify("notifications/initialized")
 	text, _ := m.tool("build", map[string]any{"id": "last"})
-	for _, want := range []string{"FAIL test hung · 1 of ", "\nT " + hangCase + "\n  hung: still running after 10s, cut at jk's 10s bound (no earlier run timed it); blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:", "\n  at hang/hang_test.go:"} {
+	for _, want := range []string{"FAIL test hung · 1 of ", "\nT " + hangCase + "\n  hung: still running after ", "cut at jk's 2s bound", "blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:", "\n  at hang/hang_test.go:"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("MCP verdict lacks %q:\n%s", want, text)
 		}
 	}
+	r, got = jsonl(hang)
+	if r.code != 4 {
+		t.Fatalf("hangs a third time: %s", r)
+	}
+	wantCut("with history", got, 2000, "it took under 10ms before|it took at most [0-9.]+m?s before")
+	if ct := got.containers["[example.com/hung/slow]"]; ct == nil || ct["fromCache"] != true || ct["cut"] != nil {
+		t.Errorf("the slow package beside the hung one, unchanged: %v, want go's cached pass", ct)
+	}
+	res, err := os.ReadFile(got.results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(res), "hung: still running after ") {
+		t.Errorf("results file lacks the cut:\n%s", res)
+	}
 
-	// Nothing hangs; the slow test runs 6 s, past the 4 s a package never run may run: its
-	// remembered 1.5 s allow it 4.5 s, a rung of 10, and it passes.
-	r = e.run(dir, []string{"FX_HANG=0", "FX_SLOW_TENTHS=60"}, jk, "-O", "jsonl", "test")
+	// Nothing hangs; the slow test runs 6 s, past the 2 s floor: its remembered 1.5 s allow it
+	// 7.5 s, and it passes.
+	r, got = jsonl([]string{"FX_HANG=0", "FX_SLOW_TENTHS=60"})
 	if r.code != 0 {
 		t.Fatalf("a slow test inside its allowance: %s", r)
 	}
-	for _, ev := range events(t, r.stdout) {
-		if ev["type"] == "test-case" && jobj(ev["result"])["cut"] != nil {
-			t.Errorf("cut: %v", ev)
-		}
+	if got.slow == nil || got.slow["cut"] != nil || got.slow["outcome"] != "passed" {
+		t.Errorf("the slow test %v", got.slow)
 	}
 }

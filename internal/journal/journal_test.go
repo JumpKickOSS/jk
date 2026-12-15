@@ -23,6 +23,7 @@ type streamSpec struct {
 	steps   map[string]string // step → status
 	order   []string
 	cases   []protocol.TestResult
+	ctrs    []protocol.TestContainerResult
 	outputs int
 	status  protocol.JobStatus
 	noop    string
@@ -52,6 +53,9 @@ func (s streamSpec) events() []protocol.JobEvent {
 		if st == "test" {
 			for _, c := range s.cases {
 				add(&protocol.TestCase{StepRef: protocol.StepRef{Member: s.member, Step: st}, Result: c}, t)
+			}
+			for _, c := range s.ctrs {
+				add(&protocol.TestContainer{StepRef: protocol.StepRef{Member: s.member, Step: st}, Result: c}, t)
 			}
 		}
 		t += 100
@@ -898,38 +902,46 @@ func TestResultsTailEndsTheFileAtSettle(t *testing.T) {
 	}
 }
 
-// A case cut at its run's bound ran as long as the bound let it: its history marks the failure
-// and keeps no wall, so the next run's bound is not lengthened by the hang. TestDurations reads
-// the walls back, one per test asked, and says which test was cut without ever being timed.
+// A case cut as hung ran as long as the bound let it: its history marks the failure and keeps no
+// wall, so the next run's bound is not lengthened by the hang. TestDurations reads a case's walls
+// back; ContainerTimes says what each outermost container took, and which was cut before it was
+// ever timed.
 func TestCutCaseIsNotTimed(t *testing.T) {
 	t.Parallel()
 	j, clk, tmp := openTest(t, Options{})
 	meta := testMeta(tmp)
-	runs := [][]protocol.TestResult{
-		{tc("pkg", "TestRPC", protocol.TestPassed, 15), tc("pkg", "TestOther", protocol.TestPassed, 7), tc("pkg", "TestNew", protocol.TestFailed, 120_000)},
-		{tc("pkg", "TestRPC", protocol.TestFailed, 120_000), tc("pkg", "TestOther", protocol.TestPassed, 9), tc("pkg", "TestNew", protocol.TestFailed, 300_000)},
+	ctr := func(name string, ms int64, failed int, cut bool) protocol.TestContainerResult {
+		return protocol.TestContainerResult{Container: []string{name}, Tests: 2, Failed: failed, DurationMs: ms, Cut: cut}
 	}
-	runs[0][2].Cut = &protocol.TestCut{BoundMs: 120_000}
-	runs[1][0].Cut = &protocol.TestCut{BoundMs: 120_000, BeforeMs: 15}
-	runs[1][2].Cut = &protocol.TestCut{BoundMs: 300_000}
-	for i, cs := range runs {
+	runs := []streamSpec{
+		{cases: []protocol.TestResult{tc("pkg", "TestRPC", protocol.TestPassed, 15), tc("pkg", "TestOther", protocol.TestPassed, 7)},
+			ctrs: []protocol.TestContainerResult{ctr("pkg", 40, 0, false), ctr("new", 90_000, 1, true), ctr("red", 300, 1, false)}},
+		{cases: []protocol.TestResult{tc("pkg", "TestRPC", protocol.TestFailed, 120_000), tc("pkg", "TestOther", protocol.TestPassed, 9)},
+			ctrs: []protocol.TestContainerResult{ctr("pkg", 90_000, 1, true), ctr("new", 360_000, 1, true)}},
+	}
+	runs[1].cases[0].Cut = &protocol.TestCut{BoundMs: 120_000, BeforeMs: 15}
+	for i, s := range runs {
 		clk.Set(base + int64(i)*1000)
-		runJob(t, j, nil, meta, streamSpec{job: int64(i), member: ".", order: []string{"test"}, cases: cs, status: protocol.JobFailed})
+		s.job, s.member, s.order, s.status = int64(i), ".", []string{"test"}, protocol.JobFailed
+		runJob(t, j, nil, meta, s)
 	}
 	got := j.TestDurations(meta.Workspace, ".", []protocol.TestID{
-		{Container: []string{"pkg"}, Case: "TestRPC"}, {Container: []string{"pkg"}, Case: "TestMissing"},
-		{Container: []string{"pkg"}, Case: "TestOther"}, {Container: []string{"pkg"}, Case: "TestNew"},
+		{Container: []string{"pkg"}, Case: "TestRPC"}, {Container: []string{"pkg"}, Case: "TestMissing"}, {Container: []string{"pkg"}, Case: "TestOther"},
 	})
-	want := []TestTimes{{Walls: []int64{15}}, {}, {Walls: []int64{7, 9}}, {Cut: true}}
-	if len(got) != len(want) {
-		t.Fatalf("times %+v", got)
+	if len(got) != 3 || !slices.Equal(got[0], []int64{15}) || got[1] != nil || !slices.Equal(got[2], []int64{7, 9}) {
+		t.Fatalf("durations %v", got)
 	}
-	for i := range want {
-		if !slices.Equal(got[i].Walls, want[i].Walls) || got[i].Cut != want[i].Cut {
-			t.Errorf("times[%d] = %+v, want %+v", i, got[i], want[i])
+	times := j.ContainerTimes(meta.Workspace, ".")
+	want := map[string]protocol.ContainerTimes{"pkg": {WallsMs: []int64{40}}, "new": {Cut: true}, "red": {WallsMs: []int64{300}}}
+	if len(times) != len(want) {
+		t.Fatalf("container times %+v", times)
+	}
+	for k, w := range want {
+		if g := times[k]; !slices.Equal(g.WallsMs, w.WallsMs) || g.Cut != w.Cut {
+			t.Errorf("%s: %+v, want %+v", k, g, w)
 		}
 	}
-	if other := j.TestDurations(meta.Workspace, "elsewhere", []protocol.TestID{{Container: []string{"pkg"}, Case: "TestRPC"}}); other[0].Walls != nil || other[0].Cut {
+	if other := j.ContainerTimes(meta.Workspace, "elsewhere"); len(other) != 0 {
 		t.Errorf("another member's times: %+v", other)
 	}
 	if fl, _ := j.Flaky(meta.Workspace, FlakyQuery{Window: 2}); len(fl) != 0 {

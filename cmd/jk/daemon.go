@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
+	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
@@ -174,6 +175,7 @@ func (c *client) commands() []*args.Command {
 			return cmd
 		}(),
 		c.roleCommand(cacheprog.Command, "Be the go command's GOCACHEPROG program over jk's cache", true),
+		c.roleCommand(testwatch.Command, "Run go test, stopping a package that runs far past what it took before", true),
 	}
 	cmds = append(cmds, c.journalCommands()...)
 	cmds = append(cmds, c.webCommands()...)

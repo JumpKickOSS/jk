@@ -394,7 +394,7 @@
         },
         "cut": {
           "$ref": "#/$defs/TestCut",
-          "description": "Set by a pack on a case still running when its runner stopped the run at the bound jkd gave it (${testBoundSeconds}): it neither passed nor failed on its own; durationMs is how long it had run. jkd fills in the bound and what the case took before. Outcome is failed."
+          "description": "Set by a pack on a case still running when its container was stopped as hung (its runner's own bound, or one the pack drew from what the container took before, ${testTimes}): it neither passed nor failed on its own; durationMs is how long it had run. jkd fills in what the case took before. Outcome is failed."
         }
       },
       "required": [
@@ -404,12 +404,12 @@
       "additionalProperties": false
     },
     "TestCut": {
-      "description": "A case its runner stopped at the run's bound while it still ran.",
+      "description": "A case still running when its container was stopped as hung.",
       "type": "object",
       "properties": {
         "boundMs": {
           "$ref": "#/$defs/Millis",
-          "description": "The bound jkd gave the run, from what its containers took before."
+          "description": "The bound the pack drew for the case's container from what it took before; absent when the runner stopped it on a bound of its own (go test -timeout)."
         },
         "beforeMs": {
           "$ref": "#/$defs/Millis",
@@ -498,7 +498,7 @@
         },
         "cut": {
           "type": "boolean",
-          "description": "Its runner stopped its run at the bound jkd gave it (${testBoundSeconds}): durationMs is the bound, not what it takes."
+          "description": "Stopped as hung (TestResult.cut): durationMs is how long it ran before it was stopped, not what it takes, and is not remembered as such."
         }
       },
       "required": [

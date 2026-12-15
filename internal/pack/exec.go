@@ -87,10 +87,12 @@ type RunOptions struct {
 	// a test action whose failures are all in such containers succeeds with a warning
 	// (core:test-quarantined-failed), and its result is not stored, so the next run runs it again.
 	Quarantined func(member, container string) bool
-	// TestTimes, when set, is what member's tests took before, one per test asked: a test
-	// action's bound on a hung test (${testBoundSeconds}, testbound.go) and what a case cut at it
-	// took before.
-	TestTimes func(member string, tests []protocol.TestID) []TestTimes
+	// TestTimes, when set, are the remembered walls of member's tests (one slice per test asked,
+	// newest last, nil where none was timed): what a case cut as hung took before (testtimes.go).
+	TestTimes func(member string, tests []protocol.TestID) [][]int64
+	// ContainerTimes, when set, is what each of member's outermost test containers took before:
+	// the file ${testTimes} names, from which a pack's runner bounds a hung test.
+	ContainerTimes func(member string) map[string]protocol.ContainerTimes
 	// Early holds the actions the job ran ahead of its resolve's end (Manager.NewEarly), sealed:
 	// an action the plan keys as its early run was keyed is not looked up but taken over, as run
 	// in this job.
@@ -141,8 +143,6 @@ type Executor struct {
 	// quarantinedFailed the quarantined ones whose failures this run did not fail on.
 	reruns            []TestRerun
 	quarantinedFailed []string
-	// bounds are the test bounds (${testBoundSeconds}) the run gave its actions, by id.
-	bounds map[string]time.Duration
 	// envMap is the job's environment (opts.Env) as a map, made once: a worker pool's toolchain
 	// is resolved with it (WithJobEnv), so a home the client's environment names is found.
 	envOnce sync.Once
@@ -1680,9 +1680,12 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	if err != nil {
 		return nil, 0, err
 	}
-	var bound time.Duration
-	if asksTestBound(e) {
-		bound = x.testBoundOf(pa)
+	times := ""
+	if asksTestTimes(e) {
+		if times, err = x.writeTestTimes(pa); err != nil {
+			return nil, 0, err
+		}
+		defer os.Remove(times)
 	}
 	sub := func(s string) string {
 		return execRef().ReplaceAllStringFunc(s, func(m string) string {
@@ -1699,8 +1702,8 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 				return strconv.FormatInt(mem, 10)
 			case "memoryMiB":
 				return strconv.FormatInt(mem>>20, 10)
-			case "testBoundSeconds":
-				return strconv.FormatInt(int64(bound/time.Second), 10)
+			case "testTimes":
+				return times
 			case "state":
 				return stateDir
 			case "output":

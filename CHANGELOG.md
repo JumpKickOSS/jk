@@ -12,13 +12,13 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 
 **Added.**
 - **A hung Go test is cut early and named.** `jk test`, `jk build`, MCP `build` and a
-  refactoring's proof stop a package's tests after 5 minutes, or three times the longest the
-  package took before when that is longer (12.5 minutes for one cut before it was ever timed), not
-  after Go's 10 minutes; the
-  verdict names each test still running, how long it ran against how long it took before, and the
-  line it is blocked at. A `-timeout` in `GOFLAGS` is yours and wins. Test histories recorded
-  before this change may hold a hung run's ten minutes as a package's time: delete
-  `~/.jk/journal/workspaces/*/test-history.jsonl` to drop them.
+  refactoring's proof stop a package whose tests run past 90 s, or five times the longest it took
+  before when that is longer (6 minutes for a package never timed), not after Go's 10 minutes; the
+  other packages run on, and go test's own cache is untouched. The verdict names each test still
+  running, how long it ran against how long it took before, and the line it is blocked at (on
+  Windows, the test without the line). A `-timeout` in `GOFLAGS` is yours and wins. Test
+  histories recorded before this change may hold a hung run's ten minutes as a package's time:
+  delete `~/.jk/journal/workspaces/*/test-history.jsonl` to drop them.
 - **`jkx`**, beside `jk`: `jkx <tool>` is `jk tool run <tool>`. The installers, `jk self update` and
   `jk self rollback` link it (on Windows a hard link, which carries `jk.exe`'s signature); the
   Homebrew formula links it and the Scoop manifest makes a shim.

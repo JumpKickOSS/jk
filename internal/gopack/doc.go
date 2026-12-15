@@ -36,10 +36,13 @@
 //	testjson   test2json / BuildEvent / vet JSON into protocol test results and diagnostics
 //	cacheprog  GOCACHEPROG over internal/cas, as a library (Server.Serve on any reader and writer)
 //	gograph    the exact-tier extractor
+//	testwatch  `jk gotest`: go test under a watch that stops a package's hung test binary
 //
 // `jk gocacheprog` (cacheprog.Main) is the program GOCACHEPROG names (Options.CacheProg, with
 // ${pack} for the directory jk ships in), when the go command's cache goes through jk's CAS: opted in
 // (Options.CacheThroughCAS, jkd's JK_GO_CACHEPROG=1); by default the go command keeps its own.
+// `jk gotest` (testwatch.Main, ${pack} too) is what the test step runs go test under, with the
+// member's test history (${testTimes}); its bound on a package is testwatch.Bound.
 // Actions write the go command's JSON streams to a declared report output (Exec.stdout/stderr)
 // and declare it in Action.reports, so jkd hands it to test/collect after the action ends, success
 // or failure, and again on a cache hit.

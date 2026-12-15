@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/treekey"
@@ -128,6 +129,7 @@ type planCtx struct {
 	request   *protocol.BuildRequest
 	offline   bool
 	cacheProg string
+	watch     string // the jk gotest program a test action runs go test under ("" for none)
 	pkgs      []*golist.Package
 	byID      map[string]*golist.Package
 	hasGoSum  bool
@@ -163,7 +165,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	}
 	pc := &planCtx{
 		member: m.Member, dir: m.Dir, config: st.config, req: reqSec, request: in.Request,
-		offline: offline, cacheProg: p.cacheProg(), host: in.Platform, jobEnv: in.Env, sel: sel,
+		offline: offline, cacheProg: p.cacheProg(), watch: p.watchProg(), host: in.Platform, jobEnv: in.Env, sel: sel,
 	}
 	goBin := ""
 	if b.Toolchain != "" {
@@ -645,6 +647,17 @@ func (pc *planCtx) env(target *protocol.Platform) map[string]string {
 
 func goArgv(args ...string) []string { return append([]string{"${toolchain}/bin/go"}, args...) }
 
+// testArgv runs go test with args under jk gotest (testwatch), which takes a package's test binary
+// for hung when it runs far longer than the package took before (${testTimes}). go test itself
+// is run as written: no -timeout is added, so its cache keys a package's result as a plain run's.
+// A -timeout the request or GOFLAGS gives is the caller's bound, and the run is not watched.
+func (pc *planCtx) testArgv(args []string) []string {
+	if pc.watch == "" || boundsTimeout(pc.req.TestFlags) || boundsTimeout(pc.goFlags()) {
+		return goArgv(args...)
+	}
+	return append([]string{pc.watch, testwatch.Command, "-times", "${testTimes}", "--"}, goArgv(args...)...)
+}
+
 // captured is an exec that writes both of the go command's streams to one declared report
 // output: go build -json and go test -json write their events to stdout and plain build output to
 // stderr, go vet -json writes its findings to stderr. The report is collected whether the command
@@ -910,7 +923,7 @@ func runPattern(cases []string) string {
 // testAction is one go test -json over the module's packages (./...), or over the packages a
 // narrowed request selects; nil when it selects none.
 func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
-	var targets, containers []string
+	var targets []string
 	var variants []*golist.Package
 	if pc.sel != nil {
 		pc.sel.tested = true
@@ -928,7 +941,6 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 				targets = append(targets, "./"+rel)
 			}
 			variants = append(variants, pc.testVariants(pk)...)
-			containers = append(containers, pk.ImportPath)
 		}
 	} else {
 		base := pc.basePackages()
@@ -938,7 +950,6 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		targets = []string{"./..."}
 		for _, pk := range base {
 			variants = append(variants, pc.testVariants(pk)...)
-			containers = append(containers, pk.ImportPath)
 		}
 	}
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(variants...), true)...)
@@ -963,13 +974,6 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 			extra = append(extra, protocol.KeyItem{Name: "run", Value: str(r)})
 		}
 	}
-	if !boundsTimeout(pc.req.TestFlags) && !boundsTimeout(pc.goFlags()) {
-		// jk's bound on a hung test (pack.testBound: from what these packages took before), as go
-		// test's own: each package's test binary stops there with what was still running and the
-		// goroutine each was blocked in. Not keyed: a pass is a pass under any bound. A -timeout
-		// the request or GOFLAGS gives wins.
-		args = append(args, "-timeout=${testBoundSeconds}s")
-	}
 	if len(pc.req.TestFlags) > 0 {
 		args = append(args, pc.req.TestFlags...)
 		extra = append(extra, protocol.KeyItem{Name: "testFlags", Value: str(strings.Join(pc.req.TestFlags, " "))})
@@ -991,8 +995,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
 		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
 		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
-		Tests:     &protocol.TestReporting{Results: "native", Containers: containers},
-		Run:       protocol.Run{Exec: pc.captured("report", goArgv(args...), pc.env(nil))},
+		Tests:     &protocol.TestReporting{Results: "native"},
+		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.env(nil))},
 		Cacheable: cacheable,
 		Cost:      &protocol.Cost{Weight: weight(inputs)},
 	}

@@ -4315,21 +4315,30 @@ JK-HZ4AQ, the restated JK-5DT3Z item that replaces "exact within 10 s". Tests: `
 **A hung test is cut at a bound from its history** (branch `tk-hung-test`, 2026-12-15, JK-X6BYE).
 A Woodpecker bench agent's `jk test` waited 600.7 s for Go's default `-timeout` on an RPC test a
 changed mock had hung; the fixture's hang took 602.4 s and was reported "test timed out after
-10m0s at _testmain.go:48". An exec test action now asks for `${testBoundSeconds}` and names its
-containers (`tests.containers`); jkd's bound is the most any container needs: five minutes for
-one never run or that took under 100 s, three times its slowest remembered wall past that, 12.5
-minutes for one cut before it was ever timed, on rungs (`internal/pack/testbound.go`). Go keys a
-package's cached test result on `-timeout`, so a fast package's first timing must not move the
-bound: a first gate had a refactoring's proof right after an agent's first build replay nothing. The Go pack passes it as `-timeout` (unless the
-request or `GOFLAGS` sets one) and reads the timeout's dump: each test still running is a `cut`
-case with how long it ran, the goroutine it is blocked in and the `_test.go` line; jkd adds the
-bound and what the case took before, and the message every channel shows ("hung: still running
-after 5m0s, cut at jk's 5m0s bound (it took at most 15ms before); blocked (chan receive) in
-rpc.(*Client).Call at client.go:321"). A cut is never cached nor timed in the history, and ranks
-in no slowest list. One go test runs every package under one bound, so the slowest package's
-allowance is every package's. The Java pack's own hang watch (`TestWatch`, `[test] idle-timeout`)
-is unchanged. Tests: `TestHungTestIsCut`, `TestTestBound`, `TestCutCase`,
-`TestTimeoutCutsTheRunningTests`, `TestCutCaseIsNotTimed`, `TestTestStepBound`.
+10m0s at _testmain.go:48". jkd hands a test action's pack the member's container history
+(`${testTimes}`: a `TestTimes` file of each container's remembered walls and whether it was cut
+before it was ever timed); the pack finds and stops a hung test. The Go pack runs go test under
+`jk gotest` (`internal/gopack/testwatch`): it passes the `-json` stream through as it is written
+and follows each package from its `start` event, its bound `max(90 s, 5 x its slowest remembered
+wall)`, 6 minutes when never timed, 24 when cut untimed. Past it, a `jk-cut` event names the
+package's running tests and how long each ran, then SIGQUIT goes to that package's test binary (a
+child of go test named `<elem>.test`; on Windows the binary is ended, no dump); go test reports the
+package failed and runs the rest. When the binary cannot be told apart (two of one name, no
+process table) the whole run is ended and every unfinished test reported. go test's arguments are
+untouched: a first version passed the bound as `-timeout`, which go keys its test cache on, and a
+refactoring's proof after an agent's first build replayed nothing. testjson reads the cut event
+and the dump: each test still running is a `cut` case with how long it ran, the goroutine it is
+blocked in and the `_test.go` line; jkd adds what the case took before, and the message every
+channel shows ("hung: still running after 1m30s, cut at jk's 1m30s bound (it took at most 15ms
+before); blocked (chan receive) in rpc.(*Client).Call at client.go:321"). A cut is never cached
+nor timed in the history, and ranks in no slowest list. A caller's `-timeout` (request or
+`GOFLAGS`) is theirs and the run is not watched; go's own timeout panic is still read as a cut.
+The Java pack's own hang watch (`TestWatch`, `[test] idle-timeout`) is unchanged. On the e2e
+fixture (floor 2 s) a hang with no history ended its run in 12.2 s (8 s bound, compile included),
+with history in 2.3 s. Tests: `TestHungTestIsCut`, `TestBound`, `TestWatchCutsAPackagePastItsBound`,
+`TestWatchEndsWhatItCannotQuit`, `TestMainCutsAHungPackage`, `TestWatchCutsTheRunningTests`,
+`TestTimeoutCutsTheRunningTests`, `TestCutCase`, `TestWriteTestTimes`, `TestCutCaseIsNotTimed`,
+`TestTestStepWatch`.
 
 ## 9. Risks
 

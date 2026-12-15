@@ -84,6 +84,9 @@ var (
 			SizeBytes:   200 << 20, Archive: "tar.gz", StripComponents: 1, HomeSubdir: "Contents/Home", FileName: "jdk.tar.gz",
 		}}},
 	}
+	exTestTimes = TestTimes{Containers: map[string]ContainerTimes{
+		"example.com/app": {WallsMs: []int64{1200, 900}}, "example.com/app/rpc": {Cut: true},
+	}}
 	exLaunch = WorkerLaunch{
 		Pool: "javac", Argv: []string{"${toolchain}/bin/java", "-Xmx${memoryMiB}m", "-jar", "${pack}/worker.jar"},
 		Env: map[string]string{"JK_WORKER": "1"}, Toolchain: "jdk",
@@ -119,7 +122,7 @@ var (
 		Run:       Run{Worker: &WorkerRun{Pool: "javac", Spec: raw(`{"release":25,"lint":["all"]}`)}},
 		Cacheable: ptr(true), Cost: &Cost{Weight: 30, MemoryBytes: 512 << 20, Threads: 2},
 		Reports: []Report{{Output: "reports", Format: "junit-xml"}},
-		Tests:   &TestReporting{Results: "native", Containers: []string{"example.com/app"}},
+		Tests:   &TestReporting{Results: "native"},
 		State:   true,
 	}
 )

@@ -392,7 +392,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	p.prefetchPackages(ctx, plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
-		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root),
+		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),
 		// A submitter that streams only failed cases needs no replayed passing case: the
 		// containers carry the counts, the restored report each case.
 		ReplayCounts: job.Request.FailedCasesOnly})
@@ -657,18 +657,23 @@ func schedMode(req protocol.BuildRequest) sched.Mode {
 	return sched.KeepGoing
 }
 
-// testTimes is the executor's TestTimes over the workspace's test history: a test action's bound
-// on a hung test comes from what its containers took before. Nil without a journal.
-func (p *Pipeline) testTimes(root string) func(member string, tests []protocol.TestID) []pack.TestTimes {
+// testTimes and containerTimes are the executor's TestTimes and ContainerTimes over the
+// workspace's test history: what a case cut as hung took before, and what a test action's
+// containers took, from which its pack bounds a hung test. Nil without a journal.
+func (p *Pipeline) testTimes(root string) func(member string, tests []protocol.TestID) [][]int64 {
 	if p.journal == nil {
 		return nil
 	}
-	return func(member string, tests []protocol.TestID) []pack.TestTimes {
-		got := p.journal.TestDurations(root, member, tests)
-		out := make([]pack.TestTimes, len(got))
-		for i, t := range got {
-			out[i] = pack.TestTimes{Walls: t.Walls, Cut: t.Cut}
-		}
-		return out
+	return func(member string, tests []protocol.TestID) [][]int64 {
+		return p.journal.TestDurations(root, member, tests)
+	}
+}
+
+func (p *Pipeline) containerTimes(root string) func(member string) map[string]protocol.ContainerTimes {
+	if p.journal == nil {
+		return nil
+	}
+	return func(member string) map[string]protocol.ContainerTimes {
+		return p.journal.ContainerTimes(root, member)
 	}
 }

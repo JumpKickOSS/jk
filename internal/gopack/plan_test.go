@@ -125,7 +125,7 @@ func planFixtureEnv(t *testing.T, verb string, req *protocol.BuildRequest, table
 	t.Helper()
 	r, mod := newReplay(t)
 	r.env = goenv
-	p := New(Options{Runner: r, CacheProg: "${pack}/jk gocacheprog -dir /c", Installs: fakeInstalls})
+	p := New(Options{Runner: r, CacheProg: "${pack}/jk gocacheprog -dir /c", Installs: fakeInstalls, Exe: filepath.Join("opt", "jk", "jk")})
 	ctx := context.Background()
 	if _, err := p.describe(ctx, protocol.DescribeParams{JkdVersion: "1", Platform: linuxAmd64}); err != nil {
 		t.Fatal(err)
@@ -343,7 +343,7 @@ func TestPlanTestSelection(t *testing.T) {
 		t.Fatal(ids(res))
 	}
 	argv := strings.Join(a.Run.Exec.Argv, " ")
-	if !strings.Contains(argv, "-race -short -run ^TestSub$/^a$ -timeout=${testBoundSeconds}s ./...") {
+	if !strings.Contains(argv, "-race -short -run ^TestSub$/^a$ ./...") {
 		t.Errorf("argv %s", argv)
 	}
 	var names []string
@@ -738,21 +738,23 @@ func TestTestStepReplays(t *testing.T) {
 	}
 }
 
-// TestTestStepBound: the test step hands go test jk's bound on a hung test (-timeout, from what
-// its packages took before) and names its packages for it; a -timeout the request or GOFLAGS gives
-// is the caller's and wins.
-func TestTestStepBound(t *testing.T) {
-	const bound = "-timeout=${testBoundSeconds}s"
+// TestTestStepWatch: the test step runs go test under jk gotest, which bounds a hung test from
+// what the packages took before (${testTimes}); go test's own arguments are the caller's, with no
+// -timeout added, so its cache keys a package's result as a plain run's. A -timeout the request
+// or GOFLAGS gives is the caller's bound: go test runs alone.
+func TestTestStepWatch(t *testing.T) {
+	watch := []string{filepath.Join("${pack}", "jk"), "gotest", "-times", "${testTimes}", "--"}
 	for _, c := range []struct {
-		name    string
-		req     *protocol.BuildRequest
-		goflags string
-		bounded bool
+		name     string
+		req      *protocol.BuildRequest
+		goflags  string
+		watched  bool
+		timeouts int // in go test's argv
 	}{
-		{"jk's bound", nil, "", true},
-		{"the request's -timeout", &protocol.BuildRequest{Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-timeout","30m"]}`)}}, "", false},
-		{"GOFLAGS' -test.timeout", nil, "-mod=mod -test.timeout=30m", false},
-		{"GOFLAGS without one", nil, "-mod=mod", true},
+		{"jk's watch", nil, "", true, 0},
+		{"the request's -timeout", &protocol.BuildRequest{Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-timeout","30m"]}`)}}, "", false, 1},
+		{"GOFLAGS' -test.timeout", nil, "-mod=mod -test.timeout=30m", false, 0},
+		{"GOFLAGS without one", nil, "-mod=mod", true, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var env map[string]string
@@ -764,15 +766,28 @@ func TestTestStepBound(t *testing.T) {
 			if a == nil {
 				t.Fatal(ids(res))
 			}
-			if got := slices.Contains(a.Run.Exec.Argv, bound); got != c.bounded {
-				t.Errorf("argv %q: bounded %v, want %v", a.Run.Exec.Argv, got, c.bounded)
+			argv := a.Run.Exec.Argv
+			if got := slices.Equal(argv[:min(len(watch), len(argv))], watch); got != c.watched {
+				t.Errorf("argv %q: watched %v, want %v", argv, got, c.watched)
 			}
-			if a.Tests == nil || len(a.Tests.Containers) == 0 || !slices.Contains(a.Tests.Containers, "example.com/plan/lib") {
-				t.Errorf("containers %+v", a.Tests)
+			if c.watched {
+				argv = argv[len(watch):]
+			}
+			if argv[0] != "${toolchain}/bin/go" || argv[1] != "test" || argv[2] != "-json" {
+				t.Errorf("go test argv %q", argv)
+			}
+			timeouts := 0
+			for _, s := range argv {
+				if strings.Contains(s, "timeout") {
+					timeouts++
+				}
+			}
+			if timeouts != c.timeouts {
+				t.Errorf("go test argv %q: %d -timeout flags, want %d (the caller's alone)", argv, timeouts, c.timeouts)
 			}
 			for _, k := range a.Key.Material {
-				if strings.Contains(k.Name+fmt.Sprint(k.Value), "testBound") {
-					t.Errorf("the bound is keyed: %+v", k)
+				if strings.Contains(k.Name+fmt.Sprint(k.Value), "testTimes") {
+					t.Errorf("the history is keyed: %+v", k)
 				}
 			}
 		})

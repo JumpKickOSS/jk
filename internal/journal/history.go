@@ -362,18 +362,10 @@ func (j *Journal) eachTestHistory(ws *wsState, fn func(h *TestHistory)) {
 	})
 }
 
-// TestTimes is what a test's history says of how long it takes: its remembered walls, newest
-// last, and whether it was cut. Cut is a test that failed in a run and was never timed: a run
-// that fails on an assertion is timed, so only a run cut at a bound fails untimed.
-type TestTimes struct {
-	Walls []int64
-	Cut   bool
-}
-
-// TestDurations are member's tests' TestTimes (cases or containers), one per test asked, zero
-// where none is remembered: one read of the history.
-func (j *Journal) TestDurations(workspace, member string, tests []protocol.TestID) []TestTimes {
-	out := make([]TestTimes, len(tests))
+// TestDurations are the remembered walls of member's tests (cases or containers), newest last, one
+// slice per test asked, nil where none is remembered: one read of the history.
+func (j *Journal) TestDurations(workspace, member string, tests []protocol.TestID) [][]int64 {
+	out := make([][]int64, len(tests))
 	ws, _ := j.workspace(workspace, false)
 	if ws == nil || len(tests) == 0 {
 		return out
@@ -389,8 +381,29 @@ func (j *Journal) TestDurations(workspace, member string, tests []protocol.TestI
 			return
 		}
 		for _, i := range at[historyKey(h.Member, h.Test)] {
-			out[i] = TestTimes{Walls: h.Durations, Cut: len(h.Durations) == 0 && strings.ContainsRune(h.History, MarkFailed)}
+			out[i] = h.Durations
 		}
+	})
+	ws.mu.Unlock()
+	return out
+}
+
+// ContainerTimes is what each of member's outermost test containers took, by container: its
+// remembered walls, and Cut for one that failed in a run and was never timed (a run that fails on
+// an assertion is timed, so only a run cut as hung fails untimed). One read of the history.
+func (j *Journal) ContainerTimes(workspace, member string) map[string]protocol.ContainerTimes {
+	out := map[string]protocol.ContainerTimes{}
+	ws, _ := j.workspace(workspace, false)
+	if ws == nil {
+		return out
+	}
+	ws.mu.Lock()
+	j.eachTestHistory(ws, func(h *TestHistory) {
+		if h.Member != member || h.Test.Case != "" || len(h.Test.Container) != 1 {
+			return
+		}
+		out[h.Test.Container[0]] = protocol.ContainerTimes{WallsMs: h.Durations,
+			Cut: len(h.Durations) == 0 && strings.ContainsRune(h.History, MarkFailed)}
 	})
 	ws.mu.Unlock()
 	return out

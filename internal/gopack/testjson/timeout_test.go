@@ -1,6 +1,8 @@
 package testjson
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -134,5 +136,62 @@ func TestPausedTestIsStoppedNotFailed(t *testing.T) {
 	c := findCase(r, []string{"p"}, "TestHang")
 	if c == nil || c.Cut == nil || c.Message != "blocked (select (no cases)) in p.TestHang at h_test.go:5" || c.DurationMs != 1000 {
 		t.Errorf("hung test: %+v", c)
+	}
+}
+
+// test-quit.jsonl is go test -json ./... over three packages, one of whose RPC round trips waits
+// forever, with jk's watch's cut event for it and its binary's SIGQUIT dump after (Go 1.27, whose
+// dump has gp=, m= and fp=, sp=, pc= fields): the hung test is cut with the watch's bound and how
+// long it ran, blocked where the dump says; the other packages are reported as they finished.
+// Without the dump (Windows, where the binary is ended) the test is cut by name alone.
+func TestWatchCutsTheRunningTests(t *testing.T) {
+	const pkg = "example.com/wp/hang"
+	data, err := os.ReadFile(filepath.Join("testdata", "test-quit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var noDump strings.Builder
+	cutSeen := false
+	for _, l := range strings.SplitAfter(string(data), "\n") {
+		if strings.Contains(l, `"Action":"jk-cut"`) {
+			cutSeen = true
+		} else if cutSeen && strings.Contains(l, `"Package":"`+pkg+`"`) && strings.Contains(l, `"Action":"output"`) {
+			continue
+		}
+		noDump.WriteString(l)
+	}
+	for _, c := range []struct {
+		name, stream, message, location string
+	}{
+		{"SIGQUIT", string(data), "blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:13", "/src/wp/hang/hang_test.go:13"},
+		{"ended", noDump.String(), "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := Parse(strings.NewReader(c.stream))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := findCase(r, []string{pkg, "TestRoundTrip"}, "log_find")
+			if got == nil || got.Outcome != protocol.TestFailed || got.Cut == nil {
+				t.Fatalf("hung case %+v", got)
+			}
+			if got.Cut.BoundMs != 90_000 || got.DurationMs != 121_140 || got.Message != c.message {
+				t.Errorf("cut %+v ran %d message %q, want the 90 s bound, 121.14 s, %q", *got.Cut, got.DurationMs, got.Message, c.message)
+			}
+			if loc := got.Location; c.location != "" && (loc == nil || loc.File+":"+strconv.Itoa(loc.Line) != c.location) {
+				t.Errorf("location %+v, want %s", loc, c.location)
+			}
+			if q := findCase(r, []string{pkg}, "TestQuick"); q == nil || q.Outcome != protocol.TestPassed || q.Cut != nil {
+				t.Errorf("the hung package's finished test %+v", q)
+			}
+			if ct := findContainer(r, pkg); ct == nil || !ct.Cut || ct.Failed != 1 {
+				t.Errorf("hung container %+v", ct)
+			}
+			for _, other := range []string{"example.com/wp/slow", "example.com/wp/other/hang"} {
+				if ct := findContainer(r, other); ct == nil || ct.Cut || ct.Failed != 0 || ct.Tests != 1 {
+					t.Errorf("%s: %+v, want its pass", other, ct)
+				}
+			}
+		})
 	}
 }

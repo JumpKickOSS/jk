@@ -726,7 +726,7 @@
             "type": "string"
           },
           "minItems": 1,
-          "description": "jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's directory: the directory of its pack.json, or for a pack hosted inside jkd the directory holding jkd's executable, where its helpers ship), ${memoryBytes} and ${memoryMiB} (the process's lease), ${output:<name>} (the absolute path the output must be written to) and ${input:<name>} (the paths of the inputs with that name, else that role), and in an action that runs tests ${testBoundSeconds} (how long one of its containers may run before it is taken for hung, from what they took before; the pack hands it to its runner, which stops there and says what was still running). An argument that is exactly ${input:<name>} becomes one argument per path; inside a longer argument the paths are joined with the OS path-list separator. Env values take the same substitutions; jkd also sets JK_MEMORY_BUDGET_BYTES."
+          "description": "jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's directory: the directory of its pack.json, or for a pack hosted inside jkd the directory holding jkd's executable, where its helpers ship), ${memoryBytes} and ${memoryMiB} (the process's lease), ${output:<name>} (the absolute path the output must be written to) and ${input:<name>} (the paths of the inputs with that name, else that role), and in an action that runs tests ${testTimes} (the path of a TestTimes file, written for the run and removed after it: what the member's test containers took before, for the pack's runner to bound a hung test with). An argument that is exactly ${input:<name>} becomes one argument per path; inside a longer argument the paths are joined with the OS path-list separator. Env values take the same substitutions; jkd also sets JK_MEMORY_BUDGET_BYTES."
         },
         "env": {
           "type": "object",
@@ -849,16 +849,34 @@
             "neutral",
             "native"
           ]
-        },
-        "containers": {
-          "type": "array",
-          "items": { "type": "string", "minLength": 1 },
-          "description": "The outermost containers the action runs, when the pack knows them before it runs (Go: the packages): jkd bounds a hung test (${testBoundSeconds}) from what they took before."
         }
       },
       "required": [
         "results"
       ],
+      "additionalProperties": false
+    },
+    "TestTimes": {
+      "description": "The file ${testTimes} names: what each of the member's outermost test containers took in its remembered runs, by container. A pack's runner takes a test for hung when its container runs far longer, stops it, and reports what was still running as cut.",
+      "type": "object",
+      "properties": {
+        "containers": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/ContainerTimes" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ContainerTimes": {
+      "description": "What one container took: the walls of its last timed runs, newest last, and whether it was cut before any run of it was timed (a cut run is not timed).",
+      "type": "object",
+      "properties": {
+        "wallsMs": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "cut": { "type": "boolean" }
+      },
       "additionalProperties": false
     },
     "Report": {

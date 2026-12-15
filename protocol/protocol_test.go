@@ -441,7 +441,8 @@ func init() {
 		(*UpstreamOutput)(nil), "UpstreamOutput", (*PlanResult)(nil), "PlanResult", (*Action)(nil), "Action", (*Program)(nil), "Program",
 		(*Input)(nil), "Input", (*OutputDecl)(nil), "OutputDecl", (*InterfaceDecl)(nil), "InterfaceDecl",
 		(*KeyMaterial)(nil), "KeyMaterial", (*KeyItem)(nil), "KeyItem", (*Run)(nil), "Run", (*Exec)(nil), "Exec", (*ProblemPattern)(nil), "ProblemPattern",
-		(*Cost)(nil), "Cost", (*Report)(nil), "Report", (*KeptReport)(nil), "KeptReport", (*TestReporting)(nil), "TestReporting", (*LoginRef)(nil), "LoginRef")
+		(*Cost)(nil), "Cost", (*Report)(nil), "Report", (*KeptReport)(nil), "KeptReport", (*TestReporting)(nil), "TestReporting", (*LoginRef)(nil), "LoginRef",
+		(*TestTimes)(nil), "TestTimes", (*ContainerTimes)(nil), "ContainerTimes")
 	typeSchemas[reflect.TypeOf(WorkerRun{})] = sPlan + "#/$defs/Run/properties/worker"
 	register(sTest, (*CollectParams)(nil), "CollectParams", (*CollectResult)(nil), "CollectResult")
 	register(sDeps, (*DepsParams)(nil), "DepsParams", (*DepsResult)(nil), "DepsResult", (*MemberDeps)(nil), "MemberDeps",
@@ -544,6 +545,7 @@ func TestEveryTypeIsCovered(t *testing.T) {
 		walk(reflect.ValueOf(e))
 	}
 	walk(reflect.ValueOf(exLaunch))
+	walk(reflect.ValueOf(exTestTimes))
 	byName := map[string]reflect.Type{}
 	for rt := range typeSchemas {
 		byName[rt.Name()] = rt
@@ -632,6 +634,11 @@ func TestErrorCodesMatchRuntime(t *testing.T) {
 	for c, title := range inSchema {
 		t.Errorf("schema code %d (%s) unknown to internal/rpc", c, title)
 	}
+}
+
+// The file ${testTimes} names satisfies its schema.
+func TestTestTimesExample(t *testing.T) {
+	checkExample(t, newValidator(t), "test times", def(sPlan, "TestTimes"), exTestTimes, func() any { return new(TestTimes) })
 }
 
 func TestFindingExamples(t *testing.T) {

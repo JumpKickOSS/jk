@@ -12,8 +12,23 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// A test binary stopped by -timeout (jk's bound on a hung test, ${testBoundSeconds}) panics with
-// the tests still running and every goroutine's stack:
+// A package is stopped as hung in one of two ways. jk's watch of the run (jk gotest) writes a
+// CutAction event naming the tests still running and how long each had run, then sends the
+// package's test binary SIGQUIT, which dumps every goroutine's stack and exits (where there is no
+// SIGQUIT it ends the binary, and there is no dump):
+//
+//	SIGQUIT: quit
+//	PC=0x494861 m=0 sigcode=0
+//
+//	goroutine 9 gp=0x3185f9fa25a0 m=nil [chan receive]:
+//	runtime.gopark(...)
+//		/usr/lib/go/src/runtime/proc.go:460 +0xce fp=0x... sp=0x... pc=0x...
+//	example.com/p.TestRoundTrip.func1(0x3185f9fd0b48?)
+//		/src/p/rpc_test.go:58 +0x25 fp=0x... sp=0x... pc=0x...
+//	testing.tRunner(...)
+//
+// Or the caller's own go test -timeout stops the binary, which panics with the tests still running
+// and every goroutine's stack:
 //
 //	panic: test timed out after 2m0s
 //		running tests:
@@ -23,9 +38,6 @@ import (
 //	goroutine 9 [chan receive, 2 minutes]:
 //	net/rpc.(*Client).Call(...)
 //		/usr/lib/go/src/net/rpc/client.go:321 +0x9b
-//	example.com/p.TestRoundTrip.func1(0xc000102000)
-//		/src/p/rpc_test.go:58 +0x25
-//	testing.tRunner(...)
 //
 // test2json gives the dump to whichever test wrote last, and no test a final event. Each running
 // test without a running subtest is a cut case: how long it had run, the goroutine running it
@@ -37,6 +49,7 @@ import (
 // cutTest is what the dump says of one running test.
 type cutTest struct {
 	ran       time.Duration
+	bound     time.Duration // the watch's bound; 0 for go test's own -timeout
 	goroutine *goroutine
 }
 
@@ -51,36 +64,54 @@ type frame struct {
 	line     int
 }
 
-const timedOut = "panic: test timed out after "
+const (
+	timedOut = "panic: test timed out after "
+	quitDump = "SIGQUIT: quit"
+)
 
 var (
 	runningLine   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s+(\S.*) \(([0-9a-zµ.]+)\)$`) })
-	goroutineLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^goroutine \d+ \[([^\],]+)[^\]]*\]:$`) })
-	frameFileLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?$`) })
+	goroutineLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^goroutine \d+(?: [^\[]*)? \[([^\],]+)[^\]]*\]:$`) })
+	frameFileLine = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\t(.+?):(\d+)(?: \+0x[0-9a-f]+)?(?: fp=\S+ sp=\S+ pc=\S+)?$`)
+	})
 )
 
 // goroutineLimit is how many frames of the cut goroutine the case's stack keeps.
 const goroutineLimit = 40
 
-// markCut finds p's timeout dump, if any, and marks p and its cut tests.
+// markCut marks p and its cut tests when p was stopped as hung: by jk's watch (a CutAction
+// event, then the binary's SIGQUIT dump, if any) or by go test -timeout (its panic).
 func markCut(p *pkgState) {
+	marker := timedOut
+	if p.cutBy != nil {
+		marker = quitDump
+	}
 	dump := ""
-	if i := strings.Index(p.output.String(), timedOut); i >= 0 {
+	if i := strings.Index(p.output.String(), marker); i >= 0 {
 		dump = p.output.String()[i:]
 	}
 	for _, t := range p.tests {
 		if dump != "" {
 			break
 		}
-		if i := strings.Index(t.output.String(), timedOut); i >= 0 {
+		if i := strings.Index(t.output.String(), marker); i >= 0 {
 			dump = t.output.String()[i:]
 		}
 	}
-	if dump == "" {
+	if dump == "" && p.cutBy == nil {
 		return
 	}
 	p.cut = true
 	running, gs := parseDump(dump)
+	var bound time.Duration
+	if p.cutBy != nil {
+		bound = time.Duration(p.cutBy.BoundMs) * time.Millisecond
+		running = map[string]time.Duration{}
+		for name, ms := range p.cutBy.Running {
+			running[name] = time.Duration(ms) * time.Millisecond
+		}
+	}
 	used := map[*goroutine]bool{}
 	for _, name := range leaves(running) {
 		t := p.tests[name]
@@ -91,7 +122,7 @@ func markCut(p *pkgState) {
 		if g != nil {
 			used[g] = true
 		}
-		t.cut = &cutTest{ran: running[name], goroutine: g}
+		t.cut = &cutTest{ran: running[name], bound: bound, goroutine: g}
 	}
 	// A test that had not finished and was not running (a parallel one waiting its turn) was
 	// stopped with the binary: aborted, not failed.
@@ -217,7 +248,7 @@ func (g *goroutine) blocked() *frame {
 
 // apply makes r a cut case.
 func (c *cutTest) apply(r *protocol.TestResult) {
-	r.Cut = &protocol.TestCut{}
+	r.Cut = &protocol.TestCut{BoundMs: c.bound.Milliseconds()}
 	r.Exception = ""
 	if c.ran > 0 {
 		r.DurationMs = c.ran.Milliseconds()

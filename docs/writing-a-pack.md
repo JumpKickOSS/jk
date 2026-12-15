@@ -243,20 +243,22 @@ removes the rest, so a report an earlier run left is never this run's (`packs/gr
 **State.** `"state": true` gives an action a directory kept across runs (`${state}`, or
 `stateDir` for a worker), never keyed or restored: an incremental compiler's analysis.
 
-**A hung test.** An exec action that runs tests asks jkd for a bound on a hung test by writing
-`${testBoundSeconds}` where its runner takes one, and names the outermost containers it runs
-(`tests.containers`). jkd works the bound out from what those containers took before (the test
-history `jk slowest` reads): five minutes for a container never run or one that took under 100 s,
-three times a container's slowest remembered run past that, 12.5 minutes for one cut before it
-was ever timed, the most any container needs, on rungs of 5, 12.5, 25, 50, ... minutes
-(`internal/pack/testbound.go`). A fast container's first timing leaves the bound where it was: a
-runner may key its own cache on it, as go test does. The runner stops there and the pack marks each case still
-running `cut`, with how long it ran and, as its message, where it was blocked; jkd adds the bound
-and the longest the case took before, and the sentence every channel shows first ("hung: still
-running after 5m0s, cut at jk's 5m0s bound (it took at most 15ms before)"). A cut is a failure,
-never cached, and not remembered as the test's time. The Go pack passes `go test
--timeout=${testBoundSeconds}s` unless the request or `GOFLAGS` sets `-timeout`, and reads the
-names and the blocked goroutine from the timeout's dump.
+**A hung test.** Finding one is the pack's: its runner knows what is running and how to stop it.
+jkd hands it the history. An exec action that runs tests and writes `${testTimes}` gets the path
+of a `TestTimes` file, written for the run and removed after it: what each of the member's
+outermost containers took in its remembered runs (the test history `jk slowest` reads), and which
+was cut before it was ever timed. When a container runs far longer, the pack stops it and marks
+each case still running `cut`, with the bound, how long it ran and, as its message, where it was
+blocked; jkd adds the longest the case took before, and the sentence every channel shows first
+("hung: still running after 1m30s, cut at jk's 1m30s bound (it took at most 15ms before)"). A cut
+is a failure, never cached, and not remembered as the test's time. The Go pack runs go test under
+`jk gotest` (`internal/gopack/testwatch`), which follows the `-json` stream as it is written and
+gives each package `max(90 s, 5 x its slowest remembered run)` from its first test event, 6
+minutes when never timed, 24 when cut before it was ever timed; past it, SIGQUIT to that package's
+test binary (its goroutine dump says where each test is blocked; on Windows the binary is ended)
+while the other packages run on. go test's own arguments are untouched, so its cache keys results
+as a plain run's; a `-timeout` in the request or `GOFLAGS` is the caller's bound, and the run is
+not watched.
 
 ## 4. Workers
 

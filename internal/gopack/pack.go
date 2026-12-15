@@ -244,6 +244,15 @@ func (p *Pack) index() ReleaseIndex {
 	return h
 }
 
+// watchProg is the program a test action runs go test under, `${pack}/<jk's executable>` (its
+// gotest sub-command): "" when the pack was not told the executable it ships in.
+func (p *Pack) watchProg() string {
+	if p.opts.Exe == "" {
+		return ""
+	}
+	return filepath.Join("${pack}", filepath.Base(p.opts.Exe))
+}
+
 // cacheProg is the GOCACHEPROG line of exec actions ("" for none).
 func (p *Pack) cacheProg() string {
 	p.mu.Lock()

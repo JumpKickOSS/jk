@@ -35,6 +35,7 @@ import (
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/daemoncmd"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
+	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/term"
@@ -64,8 +65,9 @@ func main() {
 
 // role runs the process as one of jk's roles that are not the client, when argv (the arguments
 // after the program) names one: the daemon (`jk daemon run`, `jk daemon supervise`, `jk daemon
-// graph-parse`: internal/daemoncmd) or the go command's cache program (`jk gocacheprog`:
-// internal/gopack/cacheprog). jk is one executable: a client spawns the daemon, a service manager
+// graph-parse`: internal/daemoncmd), the go command's cache program (`jk gocacheprog`:
+// internal/gopack/cacheprog) or the watch a Go test action runs go test under (`jk gotest`:
+// internal/gopack/testwatch). jk is one executable: a client spawns the daemon, a service manager
 // runs it and the go command starts the cache program by these arguments. It comes before the
 // client's terminal bootstrap, its argument parser and anything else a role does not need, and
 // matches the words exactly: a role takes no global option. The command table knows them too
@@ -76,6 +78,8 @@ func role(argv []string) (int, bool) {
 		return daemoncmd.Main(argv[1], argv[2:], version), true
 	case len(argv) >= 1 && argv[0] == cacheprog.Command:
 		return cacheprog.Main(argv[1:], os.Stdin, os.Stdout, os.Stderr), true
+	case len(argv) >= 1 && argv[0] == testwatch.Command:
+		return testwatch.Main(argv[1:], os.Stdout, os.Stderr), true
 	}
 	return 0, false
 }

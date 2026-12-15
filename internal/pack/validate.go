@@ -329,9 +329,9 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 						v.bad(a.ID, "exec uses ${toolchain} but the action names no toolchain")
 					}
 				case "memoryBytes", "memoryMiB", "pack", "exe", "os", "arch", "pathListSep":
-				case "testBoundSeconds":
+				case "testTimes":
 					if a.Tests == nil {
-						v.bad(a.ID, "exec uses ${testBoundSeconds} but the action runs no tests")
+						v.bad(a.ID, "exec uses ${testTimes} but the action runs no tests")
 					}
 				case "state":
 					if !a.State {

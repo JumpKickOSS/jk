@@ -1,0 +1,200 @@
+{"Time":"2026-12-15T10:10:23.007405569-05:00","Action":"start","Package":"example.com/wp/hang"}
+{"Time":"2026-12-15T10:10:23.00754825-05:00","Action":"start","Package":"example.com/wp/other/hang"}
+{"Time":"2026-12-15T10:10:23.007688907-05:00","Action":"start","Package":"example.com/wp/slow"}
+{"Time":"2026-12-15T10:10:23.008823999-05:00","Action":"run","Package":"example.com/wp/other/hang","Test":"TestOther"}
+{"Time":"2026-12-15T10:10:23.008843115-05:00","Action":"output","Package":"example.com/wp/other/hang","Test":"TestOther","Output":"=== RUN   TestOther\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:23.008856641-05:00","Action":"output","Package":"example.com/wp/other/hang","Test":"TestOther","Output":"--- PASS: TestOther (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:23.00886148-05:00","Action":"pass","Package":"example.com/wp/other/hang","Test":"TestOther","Elapsed":0}
+{"Time":"2026-12-15T10:10:23.008867011-05:00","Action":"output","Package":"example.com/wp/other/hang","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:23.008959175-05:00","Action":"run","Package":"example.com/wp/slow","Test":"TestSlow"}
+{"Time":"2026-12-15T10:10:23.008965718-05:00","Action":"output","Package":"example.com/wp/slow","Test":"TestSlow","Output":"=== RUN   TestSlow\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:23.009180054-05:00","Action":"output","Package":"example.com/wp/other/hang","Output":"ok  \texample.com/wp/other/hang\t0.002s\n"}
+{"Time":"2026-12-15T10:10:23.009511012-05:00","Action":"pass","Package":"example.com/wp/other/hang","Elapsed":0.002}
+{"Time":"2026-12-15T10:10:23.00969455-05:00","Action":"run","Package":"example.com/wp/hang","Test":"TestQuick"}
+{"Time":"2026-12-15T10:10:23.009721722-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestQuick","Output":"=== RUN   TestQuick\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:23.009732171-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestQuick","Output":"--- PASS: TestQuick (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:23.009737171-05:00","Action":"pass","Package":"example.com/wp/hang","Test":"TestQuick","Elapsed":0}
+{"Time":"2026-12-15T10:10:23.00974196-05:00","Action":"run","Package":"example.com/wp/hang","Test":"TestRoundTrip"}
+{"Time":"2026-12-15T10:10:23.009745076-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip","Output":"=== RUN   TestRoundTrip\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:23.009749093-05:00","Action":"run","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find"}
+{"Time":"2026-12-15T10:10:23.009751959-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"=== RUN   TestRoundTrip/log_find\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:27.012146376-05:00","Action":"output","Package":"example.com/wp/slow","Test":"TestSlow","Output":"--- PASS: TestSlow (4.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:27.01217501-05:00","Action":"pass","Package":"example.com/wp/slow","Test":"TestSlow","Elapsed":4}
+{"Time":"2026-12-15T10:10:27.012182464-05:00","Action":"output","Package":"example.com/wp/slow","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:10:27.012692221-05:00","Action":"output","Package":"example.com/wp/slow","Output":"ok  \texample.com/wp/slow\t4.005s\n"}
+{"Time":"2026-12-15T10:10:27.01307684-05:00","Action":"pass","Package":"example.com/wp/slow","Elapsed":4.005}
+{"Time":"2026-12-15T10:12:24.15240512-05:00","Action":"jk-cut","Package":"example.com/wp/hang","BoundMs":90000,"Running":{"TestRoundTrip":121140,"TestRoundTrip/log_find":121140}}
+{"Time":"2026-12-15T10:12:24.15240512-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"SIGQUIT: quit\n"}
+{"Time":"2026-12-15T10:12:24.15251084-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"PC=0x494861 m=0 sigcode=0\n"}
+{"Time":"2026-12-15T10:12:24.152525678-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.15253166-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 0 gp=0x901060 m=0 mp=0x902460 [idle]:\n"}
+{"Time":"2026-12-15T10:12:24.152550756-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.futex(0x9025b8, 0x80, 0x0, 0x0, 0x0, 0x0)\n"}
+{"Time":"2026-12-15T10:12:24.152560895-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/sys_linux_amd64.s:575 +0x21 fp=0x7ffc16cc0928 sp=0x7ffc16cc0920 pc=0x494861\n"}
+{"Time":"2026-12-15T10:12:24.152567708-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.futexsleep(0x902460?, 0x16cc09a0?, 0x461268?)\n"}
+{"Time":"2026-12-15T10:12:24.152580392-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/os_linux.go:73 +0x30 fp=0x7ffc16cc0978 sp=0x7ffc16cc0928 pc=0x44d3f0\n"}
+{"Time":"2026-12-15T10:12:24.152585472-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.notesleep(0x9025b8)\n"}
+{"Time":"2026-12-15T10:12:24.152593547-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/lock_futex.go:47 +0x87 fp=0x7ffc16cc09b0 sp=0x7ffc16cc0978 pc=0x41f8c7\n"}
+{"Time":"2026-12-15T10:12:24.152597825-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.mPark(...)\n"}
+{"Time":"2026-12-15T10:12:24.152602153-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:1985\n"}
+{"Time":"2026-12-15T10:12:24.152606612-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.stopm()\n"}
+{"Time":"2026-12-15T10:12:24.152611561-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:3023 +0x8c fp=0x7ffc16cc09e0 sp=0x7ffc16cc09b0 pc=0x4581cc\n"}
+{"Time":"2026-12-15T10:12:24.15261599-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.findRunnable()\n"}
+{"Time":"2026-12-15T10:12:24.152620919-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:3811 +0xeb7 fp=0x7ffc16cc0bb0 sp=0x7ffc16cc09e0 pc=0x459d57\n"}
+{"Time":"2026-12-15T10:12:24.152625327-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.schedule()\n"}
+{"Time":"2026-12-15T10:12:24.152629916-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:4179 +0xb1 fp=0x7ffc16cc0bf0 sp=0x7ffc16cc0bb0 pc=0x45ae71\n"}
+{"Time":"2026-12-15T10:12:24.152638001-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.park_m(0x3185f9fa25a0)\n"}
+{"Time":"2026-12-15T10:12:24.152643632-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:4319 +0x279 fp=0x7ffc16cc0c50 sp=0x7ffc16cc0bf0 pc=0x45b2f9\n"}
+{"Time":"2026-12-15T10:12:24.152648862-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.mcall()\n"}
+{"Time":"2026-12-15T10:12:24.152654403-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:463 +0x53 fp=0x7ffc16cc0c68 sp=0x7ffc16cc0c50 pc=0x4911b3\n"}
+{"Time":"2026-12-15T10:12:24.152660304-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.152666045-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 1 gp=0x3185f9e361e0 m=nil [chan receive]:\n"}
+{"Time":"2026-12-15T10:12:24.152672116-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x8a3a78?, 0x7f69d02914c0?, 0x48?, 0x19?, 0x86f458?)\n"}
+{"Time":"2026-12-15T10:12:24.152683608-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9fc1908 sp=0x3185f9fc18e8 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.152694949-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.chanrecv(0x3185f9e56280, 0x3185f9fc19ef, 0x1)\n"}
+{"Time":"2026-12-15T10:12:24.152701452-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/chan.go:667 +0x4ae fp=0x3185f9fc1980 sp=0x3185f9fc1908 pc=0x41a20e\n"}
+{"Time":"2026-12-15T10:12:24.152706692-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.chanrecv1(0x18?, 0x885d80?)\n"}
+{"Time":"2026-12-15T10:12:24.152714426-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/chan.go:509 +0x12 fp=0x3185f9fc19a8 sp=0x3185f9fc1980 pc=0x419d52\n"}
+{"Time":"2026-12-15T10:12:24.152723554-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.(*T).Run(0x3185f9fd0488, {0x637cb7?, 0x3185f9fc1aa0?}, 0x8a5f30)\n"}
+{"Time":"2026-12-15T10:12:24.152731308-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2268 +0x4f2 fp=0x3185f9fc1a80 sp=0x3185f9fc19a8 pc=0x5084b2\n"}
+{"Time":"2026-12-15T10:12:24.152736679-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.runTests.func1(0x3185f9fd0488)\n"}
+{"Time":"2026-12-15T10:12:24.1527429-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2744 +0x37 fp=0x3185f9fc1ac0 sp=0x3185f9fc1a80 pc=0x50dbb7\n"}
+{"Time":"2026-12-15T10:12:24.152751657-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.tRunner(0x3185f9fd0488, 0x3185f9fc1bc8)\n"}
+{"Time":"2026-12-15T10:12:24.152758079-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2195 +0xea fp=0x3185f9fc1b10 sp=0x3185f9fc1ac0 pc=0x507f4a\n"}
+{"Time":"2026-12-15T10:12:24.152764171-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.runTests({0x637cc4, 0xd}, {0x63a51c, 0x12}, 0x3185f9e44510, {0x8f49d8, 0x2, 0x2}, {0xc2c0748dc0930a1c, 0x8bb2d03967, ...})\n"}
+{"Time":"2026-12-15T10:12:24.152770362-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2742 +0x510 fp=0x3185f9fc1bf8 sp=0x3185f9fc1b10 pc=0x50a510\n"}
+{"Time":"2026-12-15T10:12:24.152775853-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.(*M).Run(0x3185f9fcec80)\n"}
+{"Time":"2026-12-15T10:12:24.152782085-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2602 +0x6af fp=0x3185f9fc1e38 sp=0x3185f9fc1bf8 pc=0x5090cf\n"}
+{"Time":"2026-12-15T10:12:24.152787766-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"main.main()\n"}
+{"Time":"2026-12-15T10:12:24.152793687-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t_testmain.go:48 +0x9b fp=0x3185f9fc1eb8 sp=0x3185f9fc1e38 pc=0x5dcadb\n"}
+{"Time":"2026-12-15T10:12:24.152802333-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.main()\n"}
+{"Time":"2026-12-15T10:12:24.152811981-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:302 +0x427 fp=0x3185f9fc1fe0 sp=0x3185f9fc1eb8 pc=0x453747\n"}
+{"Time":"2026-12-15T10:12:24.152819937-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.152826579-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9fc1fe8 sp=0x3185f9fc1fe0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.152831969-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.15283769-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 2 gp=0x3185f9e36d20 m=nil [force gc (idle)]:\n"}
+{"Time":"2026-12-15T10:12:24.152843631-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)\n"}
+{"Time":"2026-12-15T10:12:24.152850074-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9ecefa8 sp=0x3185f9ecef88 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.152855544-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-15T10:12:24.15286373-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:480\n"}
+{"Time":"2026-12-15T10:12:24.152869601-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.forcegchelper()\n"}
+{"Time":"2026-12-15T10:12:24.152875562-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:387 +0xb3 fp=0x3185f9ecefe0 sp=0x3185f9ecefa8 pc=0x453a13\n"}
+{"Time":"2026-12-15T10:12:24.152881052-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.152891001-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9ecefe8 sp=0x3185f9ecefe0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.152897654-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"created by runtime.init.7 in goroutine 1\n"}
+{"Time":"2026-12-15T10:12:24.152903535-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:375 +0x1a\n"}
+{"Time":"2026-12-15T10:12:24.152908685-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.152918313-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 3 gp=0x3185f9e372c0 m=nil [GC sweep wait]:\n"}
+{"Time":"2026-12-15T10:12:24.152924264-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)\n"}
+{"Time":"2026-12-15T10:12:24.152930606-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9ecf788 sp=0x3185f9ecf768 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.152936818-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-15T10:12:24.15294298-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:480\n"}
+{"Time":"2026-12-15T10:12:24.152959181-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.bgsweep(0x3185f9e56080)\n"}
+{"Time":"2026-12-15T10:12:24.152968448-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mgcsweep.go:279 +0x94 fp=0x3185f9ecf7c8 sp=0x3185f9ecf788 pc=0x43c414\n"}
+{"Time":"2026-12-15T10:12:24.152974209-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gcenable.gowrap1()\n"}
+{"Time":"2026-12-15T10:12:24.152983557-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mgc.go:214 +0x17 fp=0x3185f9ecf7e0 sp=0x3185f9ecf7c8 pc=0x4823b7\n"}
+{"Time":"2026-12-15T10:12:24.152989468-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.152996131-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9ecf7e8 sp=0x3185f9ecf7e0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.153001711-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"created by runtime.gcenable in goroutine 1\n"}
+{"Time":"2026-12-15T10:12:24.153007733-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mgc.go:214 +0x66\n"}
+{"Time":"2026-12-15T10:12:24.153013534-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.153019445-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 4 gp=0x3185f9e374a0 m=nil [GC scavenge wait]:\n"}
+{"Time":"2026-12-15T10:12:24.153025927-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x3185f9e56080?, 0x64da78?, 0x1?, 0x0?, 0x3185f9e374a0?)\n"}
+{"Time":"2026-12-15T10:12:24.153033692-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9ecff78 sp=0x3185f9ecff58 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.153038942-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-15T10:12:24.153044282-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:480\n"}
+{"Time":"2026-12-15T10:12:24.153050333-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.(*scavengerState).park(0x900d40)\n"}
+{"Time":"2026-12-15T10:12:24.153056615-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mgcscavenge.go:425 +0x49 fp=0x3185f9ecffa8 sp=0x3185f9ecff78 pc=0x439fc9\n"}
+{"Time":"2026-12-15T10:12:24.153062707-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.bgscavenge(0x3185f9e56080)\n"}
+{"Time":"2026-12-15T10:12:24.153067596-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mgcscavenge.go:653 +0x3c fp=0x3185f9ecffc8 sp=0x3185f9ecffa8 pc=0x43a51c\n"}
+{"Time":"2026-12-15T10:12:24.153071644-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gcenable.gowrap2()\n"}
+{"Time":"2026-12-15T10:12:24.153076022-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mgc.go:215 +0x17 fp=0x3185f9ecffe0 sp=0x3185f9ecffc8 pc=0x482377\n"}
+{"Time":"2026-12-15T10:12:24.15308521-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.153094497-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9ecffe8 sp=0x3185f9ecffe0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.153100208-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"created by runtime.gcenable in goroutine 1\n"}
+{"Time":"2026-12-15T10:12:24.153104416-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mgc.go:215 +0xa5\n"}
+{"Time":"2026-12-15T10:12:24.153108564-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.153113674-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 5 gp=0x3185f9fa2000 m=nil [finalizer wait]:\n"}
+{"Time":"2026-12-15T10:12:24.153119194-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x0?, 0x3185f9ece658?, 0x2f?, 0xa1?, 0x3185f9e560e8?)\n"}
+{"Time":"2026-12-15T10:12:24.153125716-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9ece620 sp=0x3185f9ece600 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.153134383-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.runFinalizers()\n"}
+{"Time":"2026-12-15T10:12:24.153140545-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mfinal.go:210 +0x107 fp=0x3185f9ece7e0 sp=0x3185f9ece620 pc=0x42d527\n"}
+{"Time":"2026-12-15T10:12:24.153146716-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.153153249-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9ece7e8 sp=0x3185f9ece7e0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.153158649-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"created by runtime.createfing in goroutine 1\n"}
+{"Time":"2026-12-15T10:12:24.153163959-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mfinal.go:172 +0x3d\n"}
+{"Time":"2026-12-15T10:12:24.153168217-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.153172255-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 6 gp=0x3185f9fa21e0 m=nil [cleanup wait]:\n"}
+{"Time":"2026-12-15T10:12:24.153209044-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)\n"}
+{"Time":"2026-12-15T10:12:24.15321731-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9ed0768 sp=0x3185f9ed0748 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.153223772-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-15T10:12:24.153230575-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:480\n"}
+{"Time":"2026-12-15T10:12:24.153237458-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.(*cleanupQueue).dequeue(0x900f60)\n"}
+{"Time":"2026-12-15T10:12:24.153249852-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mcleanup.go:522 +0xd3 fp=0x3185f9ed07a0 sp=0x3185f9ed0768 pc=0x42a253\n"}
+{"Time":"2026-12-15T10:12:24.153258709-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.runCleanups()\n"}
+{"Time":"2026-12-15T10:12:24.153264329-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mcleanup.go:718 +0x45 fp=0x3185f9ed07e0 sp=0x3185f9ed07a0 pc=0x42a8c5\n"}
+{"Time":"2026-12-15T10:12:24.153272795-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.153278386-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9ed07e8 sp=0x3185f9ed07e0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.153283816-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"created by runtime.(*cleanupQueue).createGs in goroutine 1\n"}
+{"Time":"2026-12-15T10:12:24.153288635-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/mcleanup.go:672 +0xa5\n"}
+{"Time":"2026-12-15T10:12:24.153293184-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.153298644-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 8 gp=0x3185f9fa23c0 m=nil [chan receive]:\n"}
+{"Time":"2026-12-15T10:12:24.153304085-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x8a3a78?, 0x7f69d02914c0?, 0x8?, 0xe?, 0x86f458?)\n"}
+{"Time":"2026-12-15T10:12:24.153309976-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9ee1dc8 sp=0x3185f9ee1da8 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.153318191-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.chanrecv(0x3185f9e56300, 0x3185f9ee1eaf, 0x1)\n"}
+{"Time":"2026-12-15T10:12:24.153324103-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/chan.go:667 +0x4ae fp=0x3185f9ee1e40 sp=0x3185f9ee1dc8 pc=0x41a20e\n"}
+{"Time":"2026-12-15T10:12:24.153329623-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.chanrecv1(0x18?, 0x885d80?)\n"}
+{"Time":"2026-12-15T10:12:24.153338089-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/chan.go:509 +0x12 fp=0x3185f9ee1e68 sp=0x3185f9ee1e40 pc=0x419d52\n"}
+{"Time":"2026-12-15T10:12:24.153342628-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.(*T).Run(0x3185f9fd0908, {0x635236?, 0x507b93?}, 0x8a5fd8)\n"}
+{"Time":"2026-12-15T10:12:24.153346876-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2268 +0x4f2 fp=0x3185f9ee1f40 sp=0x3185f9ee1e68 pc=0x5084b2\n"}
+{"Time":"2026-12-15T10:12:24.153350974-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"example.com/wp/hang.TestRoundTrip(0x3185f9fd0908?)\n"}
+{"Time":"2026-12-15T10:12:24.153355432-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/src/wp/hang/hang_test.go:11 +0x26 fp=0x3185f9ee1f70 sp=0x3185f9ee1f40 pc=0x5dc966\n"}
+{"Time":"2026-12-15T10:12:24.15336479-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.tRunner(0x3185f9fd0908, 0x8a5f30)\n"}
+{"Time":"2026-12-15T10:12:24.153371182-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2195 +0xea fp=0x3185f9ee1fc0 sp=0x3185f9ee1f70 pc=0x507f4a\n"}
+{"Time":"2026-12-15T10:12:24.153380399-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-15T10:12:24.153384597-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2260 +0x1b fp=0x3185f9ee1fe0 sp=0x3185f9ee1fc0 pc=0x50d93b\n"}
+{"Time":"2026-12-15T10:12:24.153388505-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.153392673-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9ee1fe8 sp=0x3185f9ee1fe0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.15339664-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-15T10:12:24.153400628-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2260 +0x4d4\n"}
+{"Time":"2026-12-15T10:12:24.153404415-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.153409615-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"goroutine 9 gp=0x3185f9fa25a0 m=nil [chan receive]:\n"}
+{"Time":"2026-12-15T10:12:24.153414143-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.gopark(0x7f69d0288108?, 0x70?, 0x60?, 0x24?, 0x3185f9efe310?)\n"}
+{"Time":"2026-12-15T10:12:24.153419263-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/proc.go:474 +0xca fp=0x3185f9ed0eb0 sp=0x3185f9ed0e90 pc=0x48c48a\n"}
+{"Time":"2026-12-15T10:12:24.153423832-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.chanrecv(0x3185f9efe310, 0x0, 0x1)\n"}
+{"Time":"2026-12-15T10:12:24.15342795-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/chan.go:667 +0x4ae fp=0x3185f9ed0f28 sp=0x3185f9ed0eb0 pc=0x41a20e\n"}
+{"Time":"2026-12-15T10:12:24.153431777-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.chanrecv1(0x507b93?, 0x0?)\n"}
+{"Time":"2026-12-15T10:12:24.153435875-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/chan.go:509 +0x12 fp=0x3185f9ed0f50 sp=0x3185f9ed0f28 pc=0x419d52\n"}
+{"Time":"2026-12-15T10:12:24.153439872-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"example.com/wp/hang.TestRoundTrip.func1(0x3185f9fd0b48?)\n"}
+{"Time":"2026-12-15T10:12:24.153445172-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/src/wp/hang/hang_test.go:13 +0x25 fp=0x3185f9ed0f70 sp=0x3185f9ed0f50 pc=0x5dc9a5\n"}
+{"Time":"2026-12-15T10:12:24.15344901-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.tRunner(0x3185f9fd0b48, 0x8a5fd8)\n"}
+{"Time":"2026-12-15T10:12:24.153453047-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2195 +0xea fp=0x3185f9ed0fc0 sp=0x3185f9ed0f70 pc=0x507f4a\n"}
+{"Time":"2026-12-15T10:12:24.15346002-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-15T10:12:24.153465691-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2260 +0x1b fp=0x3185f9ed0fe0 sp=0x3185f9ed0fc0 pc=0x50d93b\n"}
+{"Time":"2026-12-15T10:12:24.153469649-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-15T10:12:24.153473666-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/runtime/asm_amd64.s:1264 +0x1 fp=0x3185f9ed0fe8 sp=0x3185f9ed0fe0 pc=0x492d01\n"}
+{"Time":"2026-12-15T10:12:24.153477504-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"created by testing.(*T).Run in goroutine 8\n"}
+{"Time":"2026-12-15T10:12:24.153482663-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\t/usr/lib/go/src/testing/testing.go:2260 +0x4d4\n"}
+{"Time":"2026-12-15T10:12:24.15348631-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"\n"}
+{"Time":"2026-12-15T10:12:24.153490057-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rax    0xca\n"}
+{"Time":"2026-12-15T10:12:24.153493875-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rbx    0x0\n"}
+{"Time":"2026-12-15T10:12:24.153505196-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rcx    0x494863\n"}
+{"Time":"2026-12-15T10:12:24.153509053-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rdx    0x0\n"}
+{"Time":"2026-12-15T10:12:24.153532608-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rdi    0x9025b8\n"}
+{"Time":"2026-12-15T10:12:24.153653036-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rsi    0x80\n"}
+{"Time":"2026-12-15T10:12:24.153657926-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rbp    0x7ffc16cc0968\n"}
+{"Time":"2026-12-15T10:12:24.153663085-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rsp    0x7ffc16cc0920\n"}
+{"Time":"2026-12-15T10:12:24.153666863-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r8     0x0\n"}
+{"Time":"2026-12-15T10:12:24.1536705-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r9     0x0\n"}
+{"Time":"2026-12-15T10:12:24.153674207-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r10    0x0\n"}
+{"Time":"2026-12-15T10:12:24.153678004-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r11    0x286\n"}
+{"Time":"2026-12-15T10:12:24.153681591-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r12    0x7ffc16cc0978\n"}
+{"Time":"2026-12-15T10:12:24.153685167-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r13    0x3185f9efa850\n"}
+{"Time":"2026-12-15T10:12:24.153688664-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r14    0x901060\n"}
+{"Time":"2026-12-15T10:12:24.153692331-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"r15    0xffffffffffffffff\n"}
+{"Time":"2026-12-15T10:12:24.153696639-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rip    0x494861\n"}
+{"Time":"2026-12-15T10:12:24.153705616-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"rflags 0x286\n"}
+{"Time":"2026-12-15T10:12:24.153715815-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"cs     0x33\n"}
+{"Time":"2026-12-15T10:12:24.153719432-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"fs     0x0\n"}
+{"Time":"2026-12-15T10:12:24.15372346-05:00","Action":"output","Package":"example.com/wp/hang","Test":"TestRoundTrip/log_find","Output":"gs     0x0\n"}
+{"Time":"2026-12-15T10:12:24.153848237-05:00","Action":"output","Package":"example.com/wp/hang","Output":"FAIL\texample.com/wp/hang\t121.146s\n","OutputType":"frame"}
+{"Time":"2026-12-15T10:12:24.153861472-05:00","Action":"fail","Package":"example.com/wp/hang","Elapsed":121.146}

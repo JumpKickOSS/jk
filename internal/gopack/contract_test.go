@@ -386,15 +386,13 @@ func TestContract(t *testing.T) {
 	}
 }
 
-// runExec runs an exec action the way jkd does: ${toolchain}, ${output:<name>} and
-// ${testBoundSeconds} (go test's own default, the bound of packages never timed) substituted in
+// runExec runs an exec action the way jkd does: ${toolchain} and ${output:<name>} substituted in
 // argv and env values, the env added to the process environment, the member as the directory,
 // and the streams the exec captures written to their outputs.
 func runExec(t *testing.T, a protocol.Action, toolchainHome, memberDir string, outputs map[string]string) (int, string) {
 	t.Helper()
 	subst := func(s string) string {
 		s = strings.ReplaceAll(s, "${toolchain}", filepath.ToSlash(toolchainHome))
-		s = strings.ReplaceAll(s, "${testBoundSeconds}", "600")
 		for name, p := range outputs {
 			s = strings.ReplaceAll(s, "${output:"+name+"}", p)
 		}

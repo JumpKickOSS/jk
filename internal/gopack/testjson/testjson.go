@@ -46,7 +46,15 @@ type Event struct {
 	OutputType  string  `json:",omitempty"`
 	FailedBuild string  `json:",omitempty"`
 	ImportPath  string  `json:",omitempty"` // BuildEvent
+	// BoundMs and Running are a CutAction's: the bound the package ran past, and each test still
+	// running then with how long it had run (ms).
+	BoundMs int64            `json:",omitempty"`
+	Running map[string]int64 `json:",omitempty"`
 }
+
+// CutAction is the event jk's watch of a go test run (jk gotest) writes into the stream when a
+// package runs past its bound, before it stops the package's test binary.
+const CutAction = "jk-cut"
 
 // Result is a stream translated into the neutral model.
 type Result struct {
@@ -68,7 +76,7 @@ type testState struct {
 	errLines []string // OutputType error / error-continue lines
 	logLines []string // other non-frame lines
 	order    int
-	// cut: still running when the binary's -timeout stopped it (timeout.go); stopped: not
+	// cut: still running when its package was stopped as hung (timeout.go); stopped: not
 	// finished, and not running then.
 	cut     *cutTest
 	stopped bool
@@ -85,7 +93,8 @@ type pkgState struct {
 	noTests     bool
 	cached      bool
 	order       int
-	cut         bool // its binary's -timeout stopped it
+	cut         bool // stopped as hung
+	cutBy       *Event
 }
 
 // Parse reads a go test -json stream.
@@ -136,6 +145,10 @@ func Parse(r io.Reader) (*Result, error) {
 			continue
 		}
 		p := pkg(ev.Package)
+		if ev.Action == CutAction {
+			p.cutBy = &ev
+			continue
+		}
 		if ev.Test == "" {
 			switch ev.Action {
 			case "output":

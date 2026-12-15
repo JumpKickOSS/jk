@@ -17,6 +17,7 @@ func TestRole(t *testing.T) {
 		{[]string{"-v", "daemon", "run"}, false},
 		{[]string{"build", "daemon", "run"}, false},
 		{[]string{"gocacheprog", "-no-such-flag"}, true},
+		{[]string{"gotest", "-no-such-flag"}, true},
 	}
 	for _, tt := range tests {
 		code, ok := role(tt.argv)

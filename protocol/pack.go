@@ -1386,10 +1386,9 @@ type WorkerRun struct {
 
 // Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack},
 // ${memoryBytes}, ${memoryMiB}, ${output:<name>}, ${input:<name>}, for an action that asks
-// for state, ${state}, and for an action that runs tests, ${testBoundSeconds}: how long one of
-// its containers may run before it is taken for hung, which jkd works out from what the
-// containers took before (TestReporting.Containers). The pack hands it to its runner, which stops
-// there and says what was still running (Go: go test -timeout).
+// for state, ${state}, and for an action that runs tests, ${testTimes}: the path of a TestTimes
+// file of what the member's test containers took before, written for the run and removed after
+// it, for the pack's runner to bound a hung test with (Go: jk gotest).
 type Exec struct {
 	Argv        []string          `json:"argv"`
 	Env         map[string]string `json:"env,omitempty"`
@@ -1458,10 +1457,21 @@ type Cost struct {
 // native (its Reports carry them).
 type TestReporting struct {
 	Results string `json:"results"` // neutral, native
-	// Containers are the outermost containers the action runs, when the pack knows them before it
-	// runs (Go: the packages): jkd bounds a hung test (${testBoundSeconds}) from what they took
-	// before.
-	Containers []string `json:"containers,omitempty"`
+}
+
+// TestTimes is the file ${testTimes} names: what each of the member's outermost test containers
+// took in its remembered runs, by container. A pack's runner takes a test for hung when its
+// container runs far longer than that, stops it, and reports what was still running as cut
+// (TestResult.Cut).
+type TestTimes struct {
+	Containers map[string]ContainerTimes `json:"containers,omitempty"`
+}
+
+// ContainerTimes is what one container took: the walls of its last timed runs, newest last, and
+// whether it was cut before any run of it was timed (a cut run is not timed).
+type ContainerTimes struct {
+	WallsMs []int64 `json:"wallsMs,omitempty"`
+	Cut     bool    `json:"cut,omitempty"`
 }
 
 // ---- tests ----
