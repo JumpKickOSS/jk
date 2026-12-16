@@ -1,0 +1,64 @@
+{
+ "commit": "155db038d",
+ "usages": {
+  "target": "org.apache.commons.lang3.StringUtils#isEmpty",
+  "sites": 114,
+  "files": [
+   "src/main/java/org/apache/commons/lang3/CharSetUtils.java",
+   "src/main/java/org/apache/commons/lang3/CharUtils.java",
+   "src/main/java/org/apache/commons/lang3/ClassUtils.java",
+   "src/main/java/org/apache/commons/lang3/StringUtils.java",
+   "src/main/java/org/apache/commons/lang3/Strings.java",
+   "src/main/java/org/apache/commons/lang3/SystemProperties.java",
+   "src/main/java/org/apache/commons/lang3/SystemUtils.java",
+   "src/main/java/org/apache/commons/lang3/math/NumberUtils.java",
+   "src/main/java/org/apache/commons/lang3/text/StrBuilder.java",
+   "src/main/java/org/apache/commons/lang3/text/StrMatcher.java",
+   "src/main/java/org/apache/commons/lang3/text/StrSubstitutor.java",
+   "src/main/java/org/apache/commons/lang3/text/StrTokenizer.java",
+   "src/main/java/org/apache/commons/lang3/text/WordUtils.java",
+   "src/main/java/org/apache/commons/lang3/time/DurationUtils.java",
+   "src/test/java/org/apache/commons/lang3/LocaleUtilsTest.java",
+   "src/test/java/org/apache/commons/lang3/StringUtilsEmptyBlankTest.java",
+   "src/test/java/org/apache/commons/lang3/StringUtilsGetDigitsBenchmark.java",
+   "src/test/java/org/apache/commons/lang3/StringUtilsIsMixedCaseTest.java",
+   "src/test/java/org/apache/commons/lang3/exception/ContextedExceptionTest.java",
+   "src/test/java/org/apache/commons/lang3/exception/ContextedRuntimeExceptionTest.java"
+  ]
+ },
+ "editask": {
+  "target": "org.apache.commons.lang3.StringUtils#isBlank",
+  "answer": [
+   "FieldUtils.getDeclaredField",
+   "FieldUtils.getField",
+   "FieldUtils.readDeclaredField",
+   "FieldUtils.readDeclaredStaticField",
+   "FieldUtils.readField",
+   "FieldUtils.readStaticField",
+   "FieldUtils.writeDeclaredField",
+   "FieldUtils.writeDeclaredStaticField",
+   "FieldUtils.writeField",
+   "FieldUtils.writeStaticField",
+   "NumberUtils.createBigDecimal",
+   "NumberUtils.createNumber",
+   "NumberUtils.isCreatable",
+   "NumberUtils.isNumber",
+   "NumberUtils.toScaledBigDecimal",
+   "StringUtils.defaultIfBlank",
+   "StringUtils.firstNonBlank",
+   "StringUtils.getIfBlank",
+   "StringUtils.isAllBlank",
+   "StringUtils.isAnyBlank",
+   "StringUtils.isNoneBlank",
+   "StringUtils.isNotBlank",
+   "Validate.notBlank",
+   "WordUtils.containsAllWords",
+   "WordUtils.wrap"
+  ]
+ },
+ "touched": {
+  "rename": 20,
+  "move": 13,
+  "signature": 4
+ }
+}

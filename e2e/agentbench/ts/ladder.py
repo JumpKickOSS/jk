@@ -13,6 +13,14 @@ The operations, their prompts the same in every language apart from the names:
 Every operation exists at rungs 5 to 500, usages and rename also at rung 1 (one file: a move has
 no package to leave, a signature no caller to thread). GRIDS names the subsets a series runs.
 
+The top rung is real code: commons-lang at 155db038d (javago's `commons-lang`, 264 main files,
+105k lines), the same five operations as lad-cl-* (CL_* below; hidden tests and truth in
+ladder/cl, the truth from javac's attribution by JavaRefs.java). Its signature change passes a
+constant at every call: threading a parameter through its callers would change public API.
+typeorm (tasks.toml's ts1-*) lacked edit-then-ask: lad-typeorm-editask (TYO_* below, truth from
+the language service's call hierarchy, tsrefs.mjs --callers; the edit graded by tsc and a hidden
+node test of StringUtils.ts).
+
 Projects: <base>/projects/ladder-<lang>-<rung> (`tsbench setup --ladder`), the baseline variant,
 Go formatted, TypeScript with its node_modules, Java with a pom.xml (the plain arm's build, Maven
 offline on the javago tools) and a jk.toml (removed for the plain arm). Grading runs each
@@ -41,11 +49,13 @@ import gen  # noqa: E402
 OPS = ("usages", "rename", "move", "signature", "editask")
 RUNG_OPS = {1: ("usages", "rename"), **{r: OPS for r in (5, 20, 100, 500)}}
 # The series' grids. `core`: usages and rename at every rung, the other three at 20 and 500
-# (the floor and the top); `full`: every task.
+# (the floor and the top); `full`: every task. Both add commons-lang's five and typeorm's edit-ask.
 GRIDS = {
     "core": [(r, op) for r in gen.RUNGS for op in ("usages", "rename")] + [(r, op) for r in (20, 500) for op in ("move", "signature", "editask")],
     "full": [(r, op) for r in gen.RUNGS for op in RUNG_OPS[r]],
 }
+for _g in GRIDS.values():
+    _g += [("cl", op) for op in OPS] + [("typeorm", "editask")]  # the real code: in every grid
 METRICS = HERE / "ladder" / "rungs.json"
 
 NAMES = {
@@ -132,6 +142,272 @@ def tasks() -> dict:
                     "files": fig.get("files"), "lines": fig.get("lines"), "uses": fig.get("uses"),
                     "use_files": fig.get("use_file_count"), "touched": (fig.get("touched") or {}).get(op),
                 }
+    out.update(cl_tasks())
+    out.update(tyo_tasks())
+    return out
+
+
+# ------------------------------------------------------------------------- the real rung (commons-lang)
+
+CL = HERE / "ladder" / "cl"
+CL_PKG = "src/main/java/org/apache/commons/lang3/"
+CL_TRUTH = CL / "truth.json"
+CL_PROMPTS = {
+    "usages": """
+Which files call the method `isEmpty` of the class `StringUtils` (declared in
+`src/main/java/org/apache/commons/lang3/StringUtils.java`)? Count the tests too, a method reference
+(`StringUtils::isEmpty`) counts as a call, and so does StringUtils.java if it calls it. Other types'
+methods named `isEmpty` do not count.
+
+Write the answer to {sandbox}/ANSWER.txt, one path per line relative to the repository root (as
+`src/main/java/org/apache/commons/lang3/StringUtils.java`), and change no other file.
+""",
+    "rename": """
+Rename the method `isEmpty` of the class `StringUtils` (in
+`src/main/java/org/apache/commons/lang3/StringUtils.java`) to `isNullOrEmpty`, keeping its behaviour,
+and update every use of it, tests included. Other types' methods named `isEmpty` are different and
+keep their names. The project's checks must pass (`mvn test`).
+""",
+    "move": """
+Move `src/main/java/org/apache/commons/lang3/ArraySorter.java`, which declares the class `ArraySorter`,
+to `src/main/java/org/apache/commons/lang3/util/ArraySorter.java` (the package
+`org.apache.commons.lang3.util`), keeping the class's name, and update every use of it, tests
+included. Leave nothing at the old place. The project's checks must pass (`mvn test`).
+""",
+    "signature": """
+Add a parameter `force` (a boolean) as the last parameter of the method `setAccessibleWorkaround` of
+the class `MemberUtils` (in `src/main/java/org/apache/commons/lang3/reflect/MemberUtils.java`): when it
+is false, the method returns the object unchanged without trying to make it accessible. Every
+existing call passes `true`. The project's checks must pass (`mvn test`).
+""",
+    "editask": """
+First, make the method `isBlank` of the class `StringUtils` (in
+`src/main/java/org/apache/commons/lang3/StringUtils.java`) count the zero-width space (U+200B) as blank,
+as it counts whitespace. The project's checks must pass (`mvn test`).
+
+Then, with that change in place, write to {sandbox}/ANSWER.txt every method in the main sources
+(not the tests) that can reach `StringUtils.isBlank` through a chain of direct calls: its callers,
+their callers, and so on. One per line as `Type.method`, for example `ObjectUtils.toString`. Leave
+`StringUtils.isBlank` itself out, and change no other file for this part.
+""",
+}
+# The tests the grading runs beside the hidden one (every test is compiled).
+CL_TESTS = {
+    "rename": "LadderHiddenTest,StringUtilsEmptyBlankTest,StringUtilsTest,CharSetUtilsTest",
+    "move": "LadderHiddenTest,ArraySorterTest,BooleanUtilsTest,LocaleUtilsTest,FieldUtilsTest",
+    "signature": "LadderHiddenTest,FieldUtilsTest,MethodUtilsTest,ConstructorUtilsTest,EventUtilsTest",
+    "editask": "LadderHiddenTest,StringUtilsEmptyBlankTest,NumberUtilsTest,WordUtilsTest,ValidateTest",
+}
+CL_JK = {"usages": "StringUtils.isEmpty", "rename": "StringUtils.isEmpty", "signature": "MemberUtils.setAccessibleWorkaround",
+         "editask": "StringUtils.isBlank"}
+
+
+def cl_truth() -> dict:
+    return json.loads(CL_TRUTH.read_text())
+
+
+def cl_tasks() -> dict:
+    t = cl_truth()
+    out = {}
+    for op in OPS:
+        name = f"lad-cl-{op}"
+        out[name] = {
+            "name": name, "project": "commons-lang", "tier": 1, "kind": "question" if op == "usages" else op,
+            "check": "ladder", "lang": "java", "rung": "cl", "real": "cl", "op": op,
+            "prompt": CL_PROMPTS[op].strip() + "\n",
+            "files": 264, "lines": 105117, "uses": t["usages"]["sites"], "use_files": len(t["usages"]["files"]),
+            "touched": t["touched"].get(op),
+        }
+    return out
+
+
+def cl_refs(sb: Path, base: Path, env: dict, target: str) -> list[dict]:
+    """javac's attributed sites of target (`Class#method`) in sb, main and tests."""
+    cp = os.pathsep.join(str(base / "m2" / j) for j in (CL / "test-classpath.txt").read_text().split())
+    p = sh([str(base / "tools" / "javago" / "jdk" / "bin" / "java"), str(HERE / "JavaRefs.java"), ".", "--cp", cp,
+            "--src", "src/main/java", "--src", "src/test/java", "calls", "org.apache.commons.lang3." + target],
+           cwd=sb, env=java_env(base, env), timeout=600, check=True)
+    return [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
+
+
+def cl_edit(sb: Path, file: str, edits: list[tuple[int, int, str]]) -> None:
+    """Replace [start, end) with text in file (char offsets), from the last edit back."""
+    f = sb / file
+    s = f.read_text()
+    for a, b, text in sorted(edits, reverse=True):
+        s = s[:a] + text + s[b:]
+    f.write_text(s)
+
+
+def cl_hand_edit(op: str, sb: Path) -> None:
+    """The bodies the operations change (what jk's verbs leave to the agent)."""
+    if op == "signature":
+        javago_replace(sb, CL_PKG + "reflect/MemberUtils.java", [
+            ("static <T extends AccessibleObject> T setAccessibleWorkaround(final T obj, final boolean force) {\n        if (AccessibleObjects",
+             "static <T extends AccessibleObject> T setAccessibleWorkaround(final T obj, final boolean force) {\n        if (!force || AccessibleObjects")])
+    elif op == "editask":
+        javago_replace(sb, CL_PKG + "StringUtils.java", [
+            ("            if (!Character.isWhitespace(cs.charAt(i))) {\n                return false;\n            }\n        }\n        return true;",
+             "            if (!Character.isWhitespace(cs.charAt(i)) && cs.charAt(i) != '\\u200B') {\n                return false;\n            }\n        }\n        return true;")])
+
+
+def javago_replace(sb: Path, file: str, pairs: list[tuple[str, str]]) -> None:
+    import javago
+    javago.replace(sb, file, pairs)
+
+
+def cl_solve(task: dict, sb: Path, base: Path, env: dict) -> None:
+    op, t = task["op"], cl_truth()
+    if op == "usages":
+        (sb / "ANSWER.txt").write_text("\n".join(t["usages"]["files"]) + "\n")
+    elif op == "rename":
+        by_file: dict[str, list] = {}
+        for r in cl_refs(sb, base, env, "StringUtils#isEmpty"):
+            by_file.setdefault(r["file"], []).append((r["name"], r["name"] + len("isEmpty"), "isNullOrEmpty"))
+        for f, edits in by_file.items():
+            cl_edit(sb, f, edits)
+        javago_replace(sb, CL_PKG + "StringUtils.java", [("public static boolean isEmpty(final CharSequence cs)",
+                                                          "public static boolean isNullOrEmpty(final CharSequence cs)")])
+    elif op == "move":
+        old, new = CL_PKG + "ArraySorter.java", CL_PKG + "util/ArraySorter.java"
+        (sb / new).write_text((sb / old).read_text().replace("package org.apache.commons.lang3;", "package org.apache.commons.lang3.util;", 1))
+        (sb / old).unlink()
+        for f in sorted(sb.glob("src/*/java/**/*.java")):
+            s = f.read_text()
+            if "ArraySorter" not in s or f == sb / new:
+                continue
+            s2 = re.sub(r"\borg\.apache\.commons\.lang3\.ArraySorter\b", "org.apache.commons.lang3.util.ArraySorter", s)
+            if re.search(r"^package org\.apache\.commons\.lang3;", s2, re.M) and "lang3.util.ArraySorter;" not in s2 \
+                    and re.search(r"(?<![.\w])ArraySorter\.", s2):
+                s2 = s2.replace("package org.apache.commons.lang3;\n", "package org.apache.commons.lang3;\n\nimport org.apache.commons.lang3.util.ArraySorter;\n", 1)
+            if s2 != s:
+                f.write_text(s2)
+    elif op == "signature":
+        by_file = {}
+        for r in cl_refs(sb, base, env, "reflect.MemberUtils#setAccessibleWorkaround"):
+            by_file.setdefault(r["file"], []).append((r["end"] - 1, r["end"] - 1, ", true"))
+        for f, edits in by_file.items():
+            cl_edit(sb, f, edits)
+        javago_replace(sb, CL_PKG + "reflect/MemberUtils.java", [("T setAccessibleWorkaround(final T obj) {",
+                                                                  "T setAccessibleWorkaround(final T obj, final boolean force) {")])
+        cl_hand_edit(op, sb)
+    elif op == "editask":
+        cl_hand_edit(op, sb)
+        (sb / "ANSWER.txt").write_text("\n".join(t["editask"]["answer"]) + "\n")
+
+
+def cl_check(task: dict, sb: Path, run_dir: Path, base: Path, env: dict, copy_for_check) -> dict:
+    op, t = task["op"], cl_truth()
+    ans = sb / "ANSWER.txt"
+    if op == "usages":
+        return usages_grade(set(t["usages"]["files"]), ans, sb)
+    c = copy_for_check(sb, run_dir)
+    (c / "ANSWER.txt").unlink(missing_ok=True)
+    shutil.copytree(CL / op, c, dirs_exist_ok=True)
+    problems = []
+    if op == "move" and (c / CL_PKG / "ArraySorter.java").exists():
+        problems.append("ArraySorter.java is still in org.apache.commons.lang3")
+    shutil.rmtree(c / "target", ignore_errors=True)
+    # Every main and test source compiles; the hidden test and the touched classes' tests run.
+    # RAT is off: the jk arm's copy holds jk.toml, which has no licence header.
+    p = sh(["mvn", "-B", "-q", "test", "-Drat.skip=true", "-Dtest=" + CL_TESTS[op], "-Dsurefire.failIfNoSpecifiedTests=false"],
+           cwd=c, env=java_env(base, env), timeout=1800)
+    if p.returncode != 0:
+        lines = [ln for ln in (p.stdout + p.stderr).splitlines() if "ERROR" in ln or "FAIL" in ln]
+        problems.append("mvn: " + " | ".join(lines[:6])[:500])
+    out: dict = {"tests_ok": p.returncode == 0}
+    if op == "editask":
+        out.update(f1_grade(set(t["editask"]["answer"]), answer_keys("java", ans.read_text(errors="replace")) if ans.exists() else set()))
+        if out["f1"] < 0.9:
+            problems.append(f"F1 {out['f1']}: missed {out['missed'][:6]}, extra {out['extra'][:6]}")
+    out["pass"] = not problems
+    out["detail"] = "; ".join(problems)[:1200] or ("graded green" + (f", F1 {out['f1']}" if "f1" in out else ""))
+    return out
+
+
+def usages_grade(want: set[str], ans: Path, sb: Path) -> dict:
+    got = answer_files(ans.read_text(errors="replace")) if ans.exists() else set()
+    tp = len(want & got)
+    p, r = (tp / len(got) if got else 0.0), tp / len(want)
+    f1 = 2 * p * r / (p + r) if p + r else 0.0
+    changed = other_changes(sb)
+    return {"pass": got == want and not changed, "f1": round(f1, 3),
+            "detail": f"{len(got)} named, {tp} of {len(want)} right; missed {sorted(want - got)[:6]}; extra {sorted(got - want)[:6]}"
+                      + (f"; other files changed: {changed[:3]}" if changed else "")}
+
+
+def f1_grade(want: set[str], got: set[str]) -> dict:
+    hit = got & want
+    r, p = len(hit) / len(want), (len(hit) / len(got) if got else 0.0)
+    return {"f1": round(2 * r * p / (r + p), 3) if hit else 0.0, "missed": sorted(want - got), "extra": sorted(got - want)}
+
+
+# ------------------------------------------------- typeorm's missing operation: edit, then ask
+
+TYO = HERE / "ladder" / "typeorm"
+TYO_DECL = "src/util/StringUtils.ts"
+TYO_PROMPT = """
+First, make the function `snakeCase` (in `src/util/StringUtils.ts`) also turn spaces and hyphens
+into underscores, a run of them into one: `Order Item` and `order-item` become `order_item`, and
+what it did before stays as it was. The project must still type-check (`npm run typecheck`).
+
+Then, with that change in place, write to {sandbox}/ANSWER.txt every function or method under `src/`
+that can reach `snakeCase` through a chain of direct calls: its callers, their callers, and so on.
+One per line as `Class.method` (a function outside a class by its name), for example
+`ColumnMetadata.build`. Leave `snakeCase` itself out, and change no other file for this part.
+"""
+TYO_EDIT = (
+    '            .replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2")\n            .toLowerCase()',
+    '            .replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2")\n            // order item, order-item -> order_item\n'
+    '            .replaceAll(/[\\s-]+/g, "_")\n            .toLowerCase()',
+)
+
+
+def tyo_tasks() -> dict:
+    """typeorm (tasks.toml's ts1-*: usages, rename, signature, move) lacked edit-then-ask."""
+    name = "lad-typeorm-editask"
+    return {name: {"name": name, "project": "typeorm", "tier": 1, "kind": "editask", "check": "ladder", "lang": "ts",
+                   "rung": "typeorm", "real": "typeorm", "op": "editask", "prompt": TYO_PROMPT.strip() + "\n",
+                   "files": 496, "lines": 120389, "touched": 1}}
+
+
+def tyo_answer() -> list[str]:
+    return json.loads((TYO / "truth.json").read_text())["answer"]
+
+
+def tyo_hand_edit(sb: Path) -> None:
+    javago_replace(sb, TYO_DECL, [TYO_EDIT])
+
+
+def tyo_solve(sb: Path) -> None:
+    tyo_hand_edit(sb)
+    (sb / "ANSWER.txt").write_text("\n".join(tyo_answer()) + "\n")
+
+
+def tyo_check(task: dict, sb: Path, run_dir: Path, base: Path, env: dict, copy_for_check) -> dict:
+    problems = []
+    ans = sb / "ANSWER.txt"
+    p = sh(["node", "node_modules/typescript/bin/tsc", "--noEmit", "--pretty", "false"], cwd=sb, env=env, timeout=1200)
+    if p.returncode != 0:
+        problems.append("tsc: " + " | ".join((p.stdout + p.stderr).splitlines()[:4])[:400])
+    # The hidden test runs StringUtils.ts alone under node's type stripping, its one import a stub.
+    h = run_dir / "hidden"
+    shutil.rmtree(h, ignore_errors=True)
+    h.mkdir(parents=True)
+    src = (sb / TYO_DECL).read_text()
+    (h / "StringUtils.ts").write_text(src.replace('from "../platform/PlatformTools"', 'from "./PlatformTools.ts"'))
+    for f in ("PlatformTools.ts", "snakecase.test.ts"):
+        shutil.copy(TYO / f, h / f)
+    p = sh(["node", "--test", "snakecase.test.ts"], cwd=h, env=env, timeout=300)
+    if p.returncode != 0:
+        problems.append("node --test: " + " | ".join(ln.strip() for ln in (p.stdout + p.stderr).splitlines()
+                                                     if "actual" in ln or "expected" in ln or "rror" in ln)[:400])
+    out = {"tests_ok": not problems}
+    out.update(f1_grade(set(tyo_answer()), answer_keys("ts", ans.read_text(errors="replace")) if ans.exists() else set()))
+    if out["f1"] < 0.9:
+        problems.append(f"F1 {out['f1']}: missed {out['missed'][:6]}, extra {out['extra'][:6]}")
+    out["pass"] = not problems
+    out["detail"] = "; ".join(problems)[:1200] or f"graded green, F1 {out['f1']}"
     return out
 
 
@@ -253,19 +529,15 @@ def other_changes(sb: Path) -> list[str]:
 
 
 def check(task: dict, sb: Path, run_dir: Path, base: Path, env: dict, copy_for_check) -> dict:
+    if task.get("real") == "typeorm":
+        return tyo_check(task, sb, run_dir, base, env, copy_for_check)
+    if task.get("real"):
+        return cl_check(task, sb, run_dir, base, env, copy_for_check)
     lang, rung, op = task["lang"], task["rung"], task["op"]
     truth = gen.truth(lang, rung)
     ans = sb / "ANSWER.txt"
     if op == "usages":
-        want = set(truth["use_files"])
-        got = answer_files(ans.read_text(errors="replace")) if ans.exists() else set()
-        tp = len(want & got)
-        p, r = (tp / len(got) if got else 0.0), tp / len(want)
-        f1 = 2 * p * r / (p + r) if p + r else 0.0
-        changed = other_changes(sb)
-        return {"pass": got == want and not changed, "f1": round(f1, 3),
-                "detail": f"{len(got)} named, {tp} of {len(want)} right; missed {sorted(want - got)[:6]}; extra {sorted(got - want)[:6]}"
-                          + (f"; other files changed: {changed[:3]}" if changed else "")}
+        return usages_grade(set(truth["use_files"]), ans, sb)
     c = copy_for_check(sb, run_dir)
     (c / "ANSWER.txt").unlink(missing_ok=True)
     gen.write(gen.hidden(lang, rung, op), c)
@@ -276,13 +548,9 @@ def check(task: dict, sb: Path, run_dir: Path, base: Path, env: dict, copy_for_c
     problems += lang_checks(lang, c, base, env)
     out["tests_ok"] = not any(p.startswith(("go ", "node ", "mvn")) for p in problems)
     if op == "editask":
-        want = set(truth["callers"])
-        got = answer_keys(lang, ans.read_text(errors="replace")) if ans.exists() else set()
-        hit = got & want
-        r, p = len(hit) / len(want), (len(hit) / len(got) if got else 0.0)
-        out["f1"] = round(2 * r * p / (r + p), 3) if hit else 0.0
+        out.update(f1_grade(set(truth["callers"]), answer_keys(lang, ans.read_text(errors="replace")) if ans.exists() else set()))
         if out["f1"] < 0.9:
-            problems.append(f"F1 {out['f1']}: missed {sorted(want - got)[:6]}, extra {sorted(got - want)[:6]}")
+            problems.append(f"F1 {out['f1']}: missed {out['missed'][:6]}, extra {out['extra'][:6]}")
     out["pass"] = not problems
     out["detail"] = "; ".join(problems)[:1200] or ("graded green" + (f", F1 {out['f1']}" if "f1" in out else ""))
     return out
@@ -317,6 +585,10 @@ def clear_sources(sb: Path) -> None:
 
 def solve(task: dict, sb: Path, base: Path, env: dict) -> None:
     """A reference solution without a model: the variant of the operation, emitted whole."""
+    if task.get("real") == "typeorm":
+        return tyo_solve(sb)
+    if task.get("real"):
+        return cl_solve(task, sb, base, env)
     lang, rung, op = task["lang"], task["rung"], task["op"]
     truth = gen.truth(lang, rung)
     if op == "usages":
@@ -357,10 +629,19 @@ class JkCheck:
     """jk on each task without a model: a fresh copy prepared as a jk arm is (built, graph
     refreshed), then the operation done with jk's own verbs, then graded by the task's check."""
 
-    def __init__(self, base: Path, jk: Path, packs: Path, out: Path):
-        self.base, self.jk, self.packs, self.out = base, jk, packs, out
+    def __init__(self, base: Path, jk: Path, packs: Path, out: Path, cold: bool = False):
+        self.base, self.jk, self.packs, self.out, self.cold = base, jk, packs, out, cold
         self.home = out / "home"
         self.env = self.make_env()
+
+    def seed_home(self) -> None:
+        """jk's library registry (short names to coordinates), which a jk home fetches online on
+        its first Java build: <base>/jk-seed/libs.global.toml, when the base has one, so that an
+        offline build in a fresh home reads commons-lang's jk.toml."""
+        seed = self.base / "jk-seed" / "libs.global.toml"
+        if seed.exists():
+            (self.out / "jkhome" / "store").mkdir(parents=True, exist_ok=True)
+            shutil.copy(seed, self.out / "jkhome" / "store" / seed.name)
 
     def make_env(self) -> dict:
         env = dict(os.environ)
@@ -378,6 +659,7 @@ class JkCheck:
                     "PATH": os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if "/.jk/" not in p + "/")})
         env = java_env(self.base, env)
         env["PATH"] = str(self.jk.parent) + os.pathsep + env["PATH"]
+        self.seed_home()
         real = Path.home()
         for k in ("JK_HOME", "HOME"):
             if env[k] == str(real) or env[k].startswith(str(real / ".jk")):
@@ -399,13 +681,20 @@ class JkCheck:
         (sb / ".git" / "info" / "exclude").write_text("node_modules/\n")
         sh(g + ["add", "-A"], cwd=sb, check=True)
         sh(g + ["commit", "-q", "-m", "baseline"], cwd=sb, check=True)
+        if self.cold:
+            # A home of its own: no graph, no cache, no daemon before this task's build.
+            shutil.rmtree(self.out / "jkhome", ignore_errors=True)
+            (self.out / "jkhome").mkdir(parents=True)
+            self.seed_home()
         b, code, out = self.jk_run(sb, "-a", "-o", "build")
-        r, _, gout = self.jk_run(sb, "code", "status", "--refresh")
+        # Cold: the first question activates the graph itself (no refresh before it).
+        r = 0.0 if self.cold else self.jk_run(sb, "code", "status", "--refresh")[0]
         return sb, {"prep_build_s": b, "prep_build_ok": code == 0, "prep_graph_s": r, "prep_build": out.strip().splitlines()[0][:200] if out.strip() else ""}
 
     def run_task(self, task: dict) -> dict:
         lang, rung, op = task["lang"], task["rung"], task["op"]
-        truth = gen.truth(lang, rung)
+        real = bool(task.get("real"))
+        truth = ({"callers": tyo_answer()} if task["real"] == "typeorm" else cl_ladder_truth()) if real else gen.truth(lang, rung)
         row = {"task": task["name"], "lang": lang, "rung": rung, "op": op}
         sb, prep = self.prepare(task)
         row.update(prep)
@@ -416,10 +705,41 @@ class JkCheck:
             calls.append({"args": " ".join(args), "s": s, "exit": code, "head": out.strip()[:600]})
             return s, code, out
 
-        addr = JK_ADDR[lang]
-        if op == "usages":
+        addr = CL_JK.get(op, "") if real else JK_ADDR[lang]
+        if task.get("real") == "typeorm":
+            tyo_hand_edit(sb)
+            s, _, out = call("code", "usages", "snakeCase", "-t", "--budget", "8000")
+            keys = jk_main_callers(lang, out)
+            row.update({"first_s": s, "jk_callers": len(keys), **{"jk_" + k: v for k, v in f1_grade(set(truth["callers"]), keys).items()}})
+            (sb / "ANSWER.txt").write_text("\n".join(sorted(keys)) + "\n")
+        elif real and op == "move":
+            s, code, out = call("code", "rename", "org.apache.commons.lang3.ArraySorter", "org.apache.commons.lang3.util.ArraySorter")
+            if code != 0:
+                s, code, out = call("code", "rename", "file:" + CL_PKG + "ArraySorter.java", CL_PKG + "util/ArraySorter.java")
+            row.update({"first_s": s, "jk_ok": code == 0})
+        elif real and op == "rename":
+            s, code, out = call("code", "rename", addr, "isNullOrEmpty")
+            row.update({"first_s": s, "jk_ok": code == 0})
+        elif real and op == "signature":
+            s, code, out = call("code", "signature", addr, "...", "boolean force <- true")
+            row.update({"first_s": s, "jk_ok": code == 0})
+            if code == 0:
+                cl_hand_edit(op, sb)
+        elif real and op == "editask":
+            cl_hand_edit(op, sb)
+            s, _, out = call("code", "usages", addr, "-t", "--budget", "8000")
+            keys = jk_main_callers(lang, out)
+            row.update({"first_s": s, "jk_callers": len(keys), **{"jk_" + k: v for k, v in f1_grade(set(truth["callers"]), keys).items()}})
+            (sb / "ANSWER.txt").write_text("\n".join(sorted(keys)) + "\n")
+        elif op == "usages":
             s1, _, out1 = call("code", "usages", addr)
             s2, _, out2 = call("code", "usages", addr)
+            row["truncated"] = "TRUNCATED" in out1
+            if row["truncated"]:
+                # As an agent does: ask again with the budget the answer names.
+                m = re.search(r"Raise the token budget to (\d+)", out1)
+                s3, _, out1 = call("code", "usages", addr, "--budget", m.group(1) if m else "8000")
+                row["again_s"] = s3
             files = jk_usage_files(out1)
             row.update({"first_s": s1, "warm_s": s2, "jk_files": len(files),
                         "jk_exact": files == set(truth["use_files"]),
@@ -481,6 +801,12 @@ class JkCheck:
             sh(["gofmt", "-w", rel], cwd=sb, check=True)
 
 
+def cl_ladder_truth() -> dict:
+    """commons-lang's truth in the generator's shape (what run_task reads)."""
+    t = cl_truth()
+    return {"use_files": t["usages"]["files"], "callers": t["editask"]["answer"]}
+
+
 def jk_usage_files(out: str) -> set[str]:
     files = set()
     for line in out.splitlines():
@@ -510,12 +836,12 @@ def jk_main_callers(lang: str, out: str) -> set[str]:
 def jk_main(ns) -> int:
     base = Path(ns.base)
     out = Path(ns.out or base / "jkcheck")
-    jc = JkCheck(base, Path(ns.jk).resolve(), Path(ns.packs).resolve(), out)
+    jc = JkCheck(base, Path(ns.jk).resolve(), Path(ns.packs).resolve(), out, ns.cold)
     all_tasks = tasks()
     rows = []
     results = out / "rows.jsonl"
-    for name, t in sorted(all_tasks.items(), key=lambda kv: (kv[1]["lang"], kv[1]["rung"], OPS.index(kv[1]["op"]))):
-        if ns.lang and t["lang"] not in ns.lang or ns.rung and t["rung"] not in ns.rung or ns.op and t["op"] not in ns.op:
+    for name, t in sorted(all_tasks.items(), key=lambda kv: (kv[1]["lang"], str(kv[1]["rung"]).zfill(4), OPS.index(kv[1]["op"]))):
+        if ns.lang and t["lang"] not in ns.lang or ns.rung and str(t["rung"]) not in ns.rung or ns.op and t["op"] not in ns.op:
             continue
         row = jc.run_task(t)
         rows.append(row)
@@ -536,8 +862,9 @@ def main() -> int:
     p.add_argument("--packs", required=True, help="a packs directory holding the built Java pack")
     p.add_argument("--out")
     p.add_argument("--lang", action="append")
-    p.add_argument("--rung", action="append", type=int)
+    p.add_argument("--rung", action="append", help="a rung's number, or cl for commons-lang")
     p.add_argument("--op", action="append")
+    p.add_argument("--cold", action="store_true", help="a fresh home per task and no graph refresh before the first question")
     p = sub.add_parser("tasks")
     p.add_argument("--grid", choices=list(GRIDS))
     ns = ap.parse_args()

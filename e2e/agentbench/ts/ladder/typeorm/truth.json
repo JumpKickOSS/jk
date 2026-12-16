@@ -1,0 +1,25 @@
+{
+ "commit": "a68efba",
+ "target": "src/util/StringUtils.ts snakeCase",
+ "by": "tsrefs.mjs --callers (the language service call hierarchy), src/ only",
+ "answer": [
+  "CacheClearCommand.handler",
+  "ClosureJunctionEntityMetadataBuilder.build",
+  "ConnectionMetadataBuilder.buildEntityMetadatas",
+  "DataSource.buildMetadatas",
+  "DataSource.initialize",
+  "DefaultNamingStrategy.joinTableName",
+  "DefaultNamingStrategy.tableName",
+  "EntityMetadata.build",
+  "EntityMetadataBuilder.build",
+  "JunctionEntityMetadataBuilder.build",
+  "MigrationGenerateCommand.handler",
+  "MigrationRevertCommand.handler",
+  "MigrationRunCommand.handler",
+  "MigrationShowCommand.handler",
+  "QueryCommand.handler",
+  "SchemaDropCommand.handler",
+  "SchemaLogCommand.handler",
+  "SchemaSyncCommand.handler"
+ ]
+}
