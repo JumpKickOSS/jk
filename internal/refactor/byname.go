@@ -183,21 +183,7 @@ func (p *Plan) mentions(g *graph.Graph, fs *files, root string, rules map[string
 		return
 	}
 	p.strs = true
-	// The files declaring another declaration of a renamed name: a string there writing the name
-	// unqualified may mean that one.
-	others := map[string]map[string]bool{}
-	for _, w := range ws {
-		if others[w.rn.Name] != nil {
-			continue
-		}
-		others[w.rn.Name] = map[string]bool{}
-		nodes, _ := g.Find(w.rn.Name, 0)
-		for _, nd := range nodes {
-			if nd.Name == w.rn.Name && nd.Kind != "" && nd.File != "" && !renamed[nd.ID] && nd.Kind != graph.KindParameter && !query.IsLocal(nd.ID) {
-				others[w.rn.Name][nd.File] = true
-			}
-		}
-	}
+	others := nameScopes(g, ws, renamed)
 	var paths []string
 	g.Nodes(func(n graph.Node) bool {
 		if n.Type == graph.FileNode && n.File != "" && (docFile(n.File) || n.Tier != graph.Outline) {
@@ -231,7 +217,7 @@ func (p *Plan) mentions(g *graph.Graph, fs *files, root string, rules map[string
 			if w.called {
 				// A function: qualified by its package, or called where no other declaration of
 				// the name is.
-				owner, called = w.qual, !others[w.rn.Name][f]
+				owner, called = w.qual, others[w.rn.Name][f] == nil
 				if owner == "" && !called {
 					continue
 				}
@@ -256,12 +242,13 @@ func (p *Plan) mentions(g *graph.Graph, fs *files, root string, rules map[string
 		var starts []int
 		var hits []hit
 		for _, w := range ws {
-			for _, u := range stringUses(b, w.rn.Name, w.qual, isTypeKind(w.rn.Kind), f == w.decl, others[w.rn.Name][f]) {
+			sc := others[w.rn.Name][f]
+			for _, u := range stringUses(b, w.rn.Name, w.qual, isTypeKind(w.rn.Kind), f == w.decl) {
 				if starts == nil {
 					starts = lineStarts(b)
 				}
 				s := graph.Span{Start: posOf(starts, u.at), End: posOf(starts, u.at+len(w.rn.Name))}
-				if !taken[key{f, s.Start.Line, s.Start.Col}] {
+				if !taken[key{f, s.Start.Line, s.Start.Col}] && (u.qualified || sc.mine(s.Start)) {
 					hits = append(hits, hit{w, u.at, s, u.bare})
 				}
 			}
@@ -319,6 +306,93 @@ func (p *Plan) mentions(g *graph.Graph, fs *files, root string, rules map[string
 	}
 }
 
+// scopes are, in one file that declares or uses another declaration of a renamed name, the
+// extents of the declarations there that declare or use a renamed one (ours) and another (theirs).
+type scopes struct{ ours, theirs []graph.Span }
+
+// mine reports whether text at pos may mean the renamed declaration when it writes its name
+// unqualified: in a file where no other declaration of the name is declared or used (s nil), or
+// inside a declaration that declares or uses the renamed one and inside none that declares or uses
+// another (a test calling Inventory.Reserve, not one calling DockSchedule.Reserve).
+func (s *scopes) mine(pos graph.Pos) bool {
+	if s == nil {
+		return true
+	}
+	in := func(spans []graph.Span) bool {
+		return slices.ContainsFunc(spans, func(x graph.Span) bool { return x.Contains(pos) })
+	}
+	return in(s.ours) && !in(s.theirs)
+}
+
+// nameScopes is, by renamed name, the files that declare or use another declaration of that name
+// (one the rename does not rename: another type's method, a function of another package), with
+// where in each the renamed one and the other are declared or used: the extents of the
+// declarations holding each, by the compiler's references.
+func nameScopes(g *graph.Graph, ws []mentionWant, renamed map[string]bool) map[string]map[string]*scopes {
+	extent := func(id, file string) (graph.Span, bool) {
+		n, ok := g.Node(id)
+		if !ok || n.File != file || !n.Extent.Known() {
+			return graph.Span{}, false
+		}
+		return n.Extent, true
+	}
+	out := map[string]map[string]*scopes{}
+	for _, w := range ws {
+		name := w.rn.Name
+		if out[name] != nil {
+			continue
+		}
+		byFile := map[string]*scopes{}
+		out[name] = byFile
+		at := func(file string) *scopes {
+			if byFile[file] == nil {
+				byFile[file] = &scopes{}
+			}
+			return byFile[file]
+		}
+		nodes, _ := g.Find(name, 0)
+		for _, nd := range nodes {
+			if nd.Name != name || nd.Kind == "" || nd.File == "" || renamed[nd.ID] || nd.Kind == graph.KindParameter || query.IsLocal(nd.ID) {
+				continue
+			}
+			if x, ok := extent(nd.ID, nd.File); ok {
+				at(nd.File).theirs = append(at(nd.File).theirs, x)
+			} else {
+				at(nd.File)
+			}
+			for _, e := range g.Occurrences(nd.ID) {
+				if e.File == "" || e.Grade != graph.Bound {
+					continue
+				}
+				sc := at(e.File)
+				if x, ok := extent(e.From, e.File); ok {
+					sc.theirs = append(sc.theirs, x)
+				}
+			}
+		}
+		for _, w2 := range ws {
+			if w2.rn.Name != name {
+				continue
+			}
+			if n, ok := g.Node(w2.rn.Old); ok {
+				if sc := byFile[n.File]; sc != nil {
+					if x, ok := extent(n.ID, n.File); ok {
+						sc.ours = append(sc.ours, x)
+					}
+				}
+			}
+			for _, e := range g.Occurrences(w2.rn.Old) {
+				if sc := byFile[e.File]; sc != nil && e.Grade == graph.Bound {
+					if x, ok := extent(e.From, e.File); ok {
+						sc.ours = append(sc.ours, x)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
 // inRanges reports whether [s, e) lies inside one of rs (sorted by start, not overlapping).
 func inRanges(rs []syntactic.Range, s, e int) bool {
 	i, _ := slices.BinarySearchFunc(rs, s, func(r syntactic.Range, at int) int {
@@ -333,22 +407,22 @@ func inRanges(rs []syntactic.Range, s, e int) bool {
 	return i < len(rs) && rs[i].Start <= s && e <= rs[i].End
 }
 
-// stringUse is a place text writes a renamed name as a use: its byte offset, and whether it is a
-// type's name as a word alone (listed after the qualified ones).
+// stringUse is a place text writes a renamed name as a use: its byte offset, whether it is
+// qualified by its own type or package (qualifiedBy), and whether it is a type's name as a word
+// alone (listed after the others).
 type stringUse struct {
-	at   int
-	bare bool
+	at              int
+	qualified, bare bool
 }
 
 // stringUses is every place in b, read as text, where name is written as a use the way a string
 // would write it: qualified as comments write it (Owner.name, owner.name, Owner#name; #name in the
 // declaring file, own; qualifiedBy), or as a call (name(…)); for a type, its name as a word. Never
 // within a longer name, and never qualified by another name (Journal.post when Ledger.post is
-// renamed). In a file declaring another declaration of the name (ambiguous) only the qualified
-// spellings are, since the name alone or its call may mean the other. qual is what qualifies it
-// (its type, a function's package; "" for none). Which of these are inside a string literal is the
-// caller's to say: this reads no syntax.
-func stringUses(b []byte, name, qual string, isType, own, ambiguous bool) []stringUse {
+// renamed). qual is what qualifies it (its type, a function's package; "" for none). Which of these
+// are inside a string literal, and which unqualified ones may mean another declaration of the name
+// (nameScopes), is the caller's to say: this reads no syntax.
+func stringUses(b []byte, name, qual string, isType, own bool) []stringUse {
 	if !bytes.Contains(b, []byte(name)) {
 		return nil
 	}
@@ -367,9 +441,7 @@ func stringUses(b []byte, name, qual string, isType, own, ambiguous bool) []stri
 		call := e < len(b) && b[e] == '('
 		switch {
 		case qualifiedBy(b[:s], qual, own):
-			out = append(out, stringUse{at: s})
-		case ambiguous:
-			// The name alone, or qualified by anything but its own, may mean the other declaration.
+			out = append(out, stringUse{at: s, qualified: true})
 		case isType:
 			// A type's name as a word, or qualified by its package (shop.Inventory).
 			out = append(out, stringUse{at: s, bare: !dotted && !call})

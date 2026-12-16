@@ -184,29 +184,29 @@ func TestPropertyForm(t *testing.T) {
 func TestStringUses(t *testing.T) {
 	cases := []struct {
 		name, body, word, qual string
-		isType, own, ambiguous bool
-		want                   []string // offset, "bare" for a type's word alone
+		isType, own            bool
+		want                   []string // offset; "q" qualified by its own type or package, "bare" a type's word alone
 	}{
-		{"qualified", `"Ledger.post"`, "post", "Ledger", false, false, false, []string{"8"}},
-		{"lower-case owner", `"ledger.post failed"`, "post", "Ledger", false, false, false, []string{"8"}},
-		{"called", `"post(%d) = %v"`, "post", "Ledger", false, false, false, []string{"1"}},
-		{"format verb before it", `"%s.post(1)"`, "post", "Ledger", false, false, false, nil},
-		{"the letters inside a longer word", `"postal posting repost"`, "post", "Ledger", false, false, false, nil},
-		{"another type's member", `"Journal.post(1)"`, "post", "Ledger", false, false, false, nil},
-		{"a value's member", `"inv.post(1)"`, "post", "Ledger", false, false, false, nil},
-		{"the name alone", `"post it"`, "post", "Ledger", false, false, false, nil},
-		{"called, in a file declaring another post", `"post(1)"`, "post", "Ledger", false, false, true, nil},
-		{"qualified, in a file declaring another post", `"Ledger.post(1)"`, "post", "Ledger", false, false, true, []string{"8"}},
-		{"a function called and qualified by its package", `"Reserve(1)", "shop.Reserve(2)", "other.Reserve(3)"`, "Reserve", "shop", false, false, false, []string{"1", "20"}},
-		{"a type as a word, called, qualified", `"an Inventory", "Inventory(1)", "shop.Inventory", "Inventorying"`, "Inventory", "", true, false, false, []string{"4:bare", "17", "38"}},
-		{"a type's word in a file declaring another Inventory", `"an Inventory"`, "Inventory", "", true, false, true, nil},
-		{"#name in its own file", `"#post"`, "post", "Ledger", false, true, false, []string{"2"}},
+		{"qualified", `"Ledger.post"`, "post", "Ledger", false, false, []string{"8:q"}},
+		{"lower-case owner", `"ledger.post failed"`, "post", "Ledger", false, false, []string{"8:q"}},
+		{"called", `"post(%d) = %v"`, "post", "Ledger", false, false, []string{"1"}},
+		{"format verb before it", `"%s.post(1)"`, "post", "Ledger", false, false, nil},
+		{"the letters inside a longer word", `"postal posting repost"`, "post", "Ledger", false, false, nil},
+		{"another type's member", `"Journal.post(1)"`, "post", "Ledger", false, false, nil},
+		{"a value's member", `"inv.post(1)"`, "post", "Ledger", false, false, nil},
+		{"the name alone", `"post it"`, "post", "Ledger", false, false, nil},
+		{"a function called and qualified by its package", `"Reserve(1)", "shop.Reserve(2)", "other.Reserve(3)"`, "Reserve", "shop", false, false, []string{"1", "20:q"}},
+		{"a type as a word, called, qualified", `"an Inventory", "Inventory(1)", "shop.Inventory", "Inventorying"`, "Inventory", "", true, false, []string{"4:bare", "17", "38"}},
+		{"#name in its own file", `"#post"`, "post", "Ledger", false, true, []string{"2:q"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var got []string
-			for _, u := range stringUses([]byte(c.body), c.word, c.qual, c.isType, c.own, c.ambiguous) {
+			for _, u := range stringUses([]byte(c.body), c.word, c.qual, c.isType, c.own) {
 				s := fmt.Sprint(u.at)
+				if u.qualified {
+					s += ":q"
+				}
 				if u.bare {
 					s += ":bare"
 				}
@@ -239,6 +239,9 @@ func TestPlanInStrings(t *testing.T) {
 		{"go, a file declaring another post", "shop/journal.go",
 			"package shop\n\nfunc (j Journal) post(n int) error { return fmt.Errorf(\"post(%d): full; Ledger.post(%d) is not\", n, n) }\n",
 			true, []string{"shop/journal.go:3 post>record string named=false"}, false},
+		{"go, a test of each post: the call's message in the test of Ledger.post only", "shop/both_test.go",
+			"package shop\n\nfunc TestLedger(t *testing.T) {\n\tl.post(1)\n\tt.Fatal(\"post(1) failed\")\n}\n\nfunc TestJournal(t *testing.T) {\n\tj.post(1)\n\tt.Fatal(\"post(1) failed\")\n}\n",
+			true, []string{"shop/both_test.go:5 post>record string named=false"}, false},
 		{"java", "src/LedgerTest.java",
 			"class LedgerTest {\n  void t() {\n    assertEquals(\"post(1)\", log);\n    String b = \"\"\"\n      Ledger.post\n      \"\"\";\n    String f = String.format(\"%s.post\", x);\n    char c = 'p'; // \"post(\" in a comment is none\n    String l = \"Ledger.postal\";\n  }\n}\n",
 			false, []string{"src/LedgerTest.java:3 post>record string named=false", "src/LedgerTest.java:5 post>record string named=false"}, false},
@@ -256,8 +259,23 @@ func TestPlanInStrings(t *testing.T) {
 				{Symbol: sPost, Kind: graph.KindMethod, Name: "post", Parent: sLedger, Span: span(ledgerSrc, 3, "post", 0)},
 			}
 			f = tr.file(c.path, c.body, graph.Exact)
-			if c.others {
-				f.Decls = []graph.Decl{{Symbol: "lang . . . shop/Journal#post().", Kind: graph.KindMethod, Name: "post", Span: span(c.body, 3, "post", 0)}}
+			const sJPost = "lang . . . shop/Journal#post()."
+			switch {
+			case c.others && strings.Contains(c.body, "TestJournal"):
+				// Two tests, each calling one post: the extents and references say which.
+				const sTL, sTJ = "lang . . . shop/TestLedger().", "lang . . . shop/TestJournal()."
+				f.Decls = []graph.Decl{
+					{Symbol: sTL, Kind: graph.KindFunction, Name: "TestLedger", Span: span(c.body, 3, "TestLedger", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 1}, End: graph.Pos{Line: 6, Col: 2}}},
+					{Symbol: sTJ, Kind: graph.KindFunction, Name: "TestJournal", Span: span(c.body, 8, "TestJournal", 0), Extent: graph.Span{Start: graph.Pos{Line: 8, Col: 1}, End: graph.Pos{Line: 11, Col: 2}}},
+				}
+				f.Refs = []graph.Ref{
+					{From: sTL, To: sPost, Rel: graph.RelCall, Span: span(c.body, 4, "post", 0)},
+					{From: sTJ, To: sJPost, Rel: graph.RelCall, Span: span(c.body, 9, "post", 0)},
+				}
+				j := tr.file("shop/journal.x", "package shop\nfunc (j Journal) post() {}\n", graph.Exact)
+				j.Decls = []graph.Decl{{Symbol: sJPost, Kind: graph.KindMethod, Name: "post", Span: graph.SpanOn(2, 18, 22)}}
+			case c.others:
+				f.Decls = []graph.Decl{{Symbol: sJPost, Kind: graph.KindMethod, Name: "post", Span: span(c.body, 3, "post", 0)}}
 			}
 			p, err := planRename(tr.graph(), tr.root, langRules, "Ledger.post", "record", noneBuilt, callform.MCP)
 			if err != nil {
