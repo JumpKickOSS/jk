@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -499,6 +500,10 @@ func TestStampSetMovedDirectoryIsListed(t *testing.T) {
 				if err := os.Chtimes(dir, moved, moved); err != nil {
 					t.Fatal(err)
 				}
+				// The check comes a second later: a directory's change time is the moment of the
+				// edit, and Windows' clock reads the same tick for both, which leaves the stamp racy
+				// (held, as it must be, but not renewed).
+				st.now = func() time.Time { return time.Now().Add(time.Second) }
 				ok, fresh := st.check()
 				if ok != c.holds {
 					t.Fatalf("holds %v, want %v (moved: %s)", ok, c.holds, st.moved())
@@ -664,8 +669,18 @@ func TestStampSetTreeFollowsLinks(t *testing.T) {
 			if err := os.Symlink(filepath.Join(root, "two"), tmp); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Rename(tmp, filepath.Join(root, "src", "test", "java")); err != nil {
-				t.Fatal(err)
+			link := filepath.Join(root, "src", "test", "java")
+			if err := os.Rename(tmp, link); err != nil {
+				// Windows renames no link to a directory over another: remove it, then rename.
+				if runtime.GOOS != "windows" {
+					t.Fatal(err)
+				}
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(tmp, link); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}, false},
 		{"a file added beyond the link", func(t *testing.T, root string) {
