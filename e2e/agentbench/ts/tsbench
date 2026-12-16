@@ -538,7 +538,9 @@ def claude_cmd(arm: str, prompt: str, sandbox: Path, model: str = MODEL, effort:
            "--model", model, "--effort", effort, "--max-turns", str(MAX_TURNS),
            "--mcp-config", json.dumps({"mcpServers": servers}), "--strict-mcp-config",
            "--tools", TOOLS + (",LSP" if arm == "lsp" else ""),
-           "--permission-mode", "bypassPermissions", "--dangerously-skip-permissions", "--no-session-persistence"]
+           "--permission-mode", "bypassPermissions", "--dangerously-skip-permissions", "--no-session-persistence",
+           # The hooks' events in the stream (no agent input changes): what a hook said and when.
+           "--include-hook-events"]
     if arm == "lsp":
         for name in PLUGINS:
             cmd += ["--plugin-dir", str(BASE / "plugins" / name)]
@@ -733,7 +735,14 @@ def measure(events: list[tuple[float, dict]]) -> dict:
     asked: set[str] = set()  # the names jk was asked about so far
     researched: list[dict] = []
     first_request = None
+    hooks: list[dict] = []  # each PreToolUse hook's answer: a nudge (context) or a denial
     for t, ev in events:
+        if ev.get("type") == "system" and ev.get("subtype") == "hook_response":
+            out = str(ev.get("output") or "")
+            kind = "deny" if '"permissionDecision"' in out else "nudge" if '"additionalContext"' in out else "silent"
+            nxt = sequence[-1] if sequence else None  # the call the hook ran on (the last one begun)
+            hooks.append({"t": round(t, 1), "hook": ev.get("hook_name"), "kind": kind, "on": nxt,
+                          "context": out[:400] if kind != "silent" else ""})
         msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
         if first_request is None and ev.get("type") == "assistant" and isinstance(msg.get("usage"), dict):
             # The first model call's context: system prompt, tools, CLAUDE.md and AGENTS.md, the
@@ -795,6 +804,8 @@ def measure(events: list[tuple[float, dict]]) -> dict:
         "tool_s": {k: round(v, 1) for k, v in sorted(kind_s.items())}, "calls": dict(calls), "sequence": sequence[:80],
         "jk_by": dict(jk_by), "native": dict(native), "researched": researched,
         "checks": checks, "scoped": scoped, "offers": offers, "offer_taken": offered_then_scoped, "jk_calls": jk_calls,
+        "hook_runs": len(hooks), "hook_nudges": sum(h["kind"] == "nudge" for h in hooks),
+        "hook_denials": sum(h["kind"] == "deny" for h in hooks), "hooks": [h for h in hooks if h["kind"] != "silent"],
         "init_tools": [n for n in init.get("tools") or [] if n.startswith("mcp__") or n == "LSP"],
         "mcp_servers": init.get("mcp_servers"), "model": init.get("model"), "cli": init.get("claude_code_version"),
     }
