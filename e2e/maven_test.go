@@ -49,9 +49,18 @@ func mavenEnv(t *testing.T) *env {
 	return e
 }
 
+// mvnLauncher is the name of Maven's launcher in an install's bin: mvn.cmd on Windows, where
+// Maven ships no .exe.
+func mvnLauncher() string {
+	if runtime.GOOS == "windows" {
+		return "mvn.cmd"
+	}
+	return "mvn"
+}
+
 // mavenHome is a Maven installation on this machine, or "".
 func mavenHome() string {
-	ok := func(h string) bool { return h != "" && fileExists(filepath.Join(h, "bin", exe("mvn"))) }
+	ok := func(h string) bool { return h != "" && fileExists(filepath.Join(h, "bin", mvnLauncher())) }
 	for _, h := range []string{os.Getenv("JK_E2E_MAVEN_HOME"), os.Getenv("MAVEN_HOME")} {
 		if ok(h) {
 			return h
@@ -61,7 +70,11 @@ func mavenHome() string {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
 			p = r
 		}
-		if h := filepath.Dir(filepath.Dir(p)); ok(h) {
+		h := filepath.Dir(filepath.Dir(p))
+		if ok(filepath.Join(h, "libexec")) {
+			h = filepath.Join(h, "libexec") // Homebrew's: bin/mvn starts libexec/bin/mvn
+		}
+		if ok(h) {
 			return h
 		}
 	}
@@ -406,7 +419,7 @@ func TestMavenFromSDKMAN(t *testing.T) {
 		}
 		var keep []string
 		for _, d := range filepath.SplitList(v) {
-			if fileExists(filepath.Join(d, exe("mvn"))) || fileExists(filepath.Join(d, "mvn.cmd")) {
+			if fileExists(filepath.Join(d, mvnLauncher())) {
 				if fileExists(filepath.Join(d, "sh")) || fileExists(filepath.Join(d, "cmd.exe")) {
 					t.Skipf("Maven is installed in a system directory on PATH (%s)", d)
 				}
