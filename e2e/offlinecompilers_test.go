@@ -8,15 +8,20 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 )
 
-// offlineProxy sends every request a child of e makes to a proxy that records it and answers
-// nothing; the returned func lists what reached it.
+// offlineProxy takes e offline (JK_PACK_JAVA_OFFLINE, which javaEnvWith sets only when
+// JK_E2E_NETWORK is not 1) and sends every request a child of e makes to a proxy that records it
+// and answers nothing; the returned func lists what reached it.
 func offlineProxy(t *testing.T, e *env) func() []string {
 	t.Helper()
+	if !slices.Contains(e.vars, "JK_PACK_JAVA_OFFLINE=1") {
+		e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=1")
+	}
 	var mu sync.Mutex
 	var asked []string
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
