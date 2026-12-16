@@ -344,3 +344,35 @@ func TestABindWaitingForItsHostToStartHoldsNoOtherBind(t *testing.T) {
 		t.Fatal("the bind on a running host still waits after 5 s for a bind whose host has not started")
 	}
 }
+
+// A pack that asks for a toolchain kind no installed pack declares (a delegate pack's runtime,
+// with the pack that serves it missing) fails the bind naming the kind and the pack that asked,
+// whatever the request.
+func TestBinderRefusesAKindNoPackProvides(t *testing.T) {
+	for _, r := range []protocol.ToolchainRequest{{Kind: "ghostrt", Request: "3"}, {Kind: "ghostrt"}} {
+		t.Run(fmt.Sprintf("request %q", r.Request), func(t *testing.T) {
+			root := t.TempDir()
+			d := protocol.Descriptor{Contract: protocol.ContractVersion, Pack: "acme", Version: "1.0.0",
+				Depth: protocol.DepthDelegate, Resolution: "none"}
+			p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+				InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close(context.Background())
+			mgr, err := p.managerAt(filepath.Join(root, "ws"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			h, err := mgr.Host("acme")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := &binder{p: p, offline: true}
+			_, err = b.Bind(context.Background(), h, "app", []protocol.ToolchainRequest{r})
+			if err == nil || !strings.Contains(err.Error(), `no installed pack provides toolchain kind "ghostrt", which pack acme needs`) {
+				t.Errorf("Bind = %v, want the missing kind named", err)
+			}
+		})
+	}
+}

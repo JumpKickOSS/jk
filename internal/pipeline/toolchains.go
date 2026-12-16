@@ -392,6 +392,11 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		p.keepBinding(ctx, key, hints)
 		return bt, nil
 	}
+	if _, known := p.tools.Descriptor(r.Kind); !known && !slices.Contains(desc.Methods, "toolchain/select") {
+		// A pack that asks for a kind it does not serve (a delegate pack's runtime) relies on the
+		// pack that declares it; without that pack installed there is nothing to bind.
+		return protocol.BoundToolchain{}, fmt.Errorf("no installed pack provides toolchain kind %q, which pack %s needs: install the pack that declares it", r.Kind, h.Name())
+	}
 	installed, err := b.installed(ctx, h, r.Kind, hints)
 	if err != nil {
 		return protocol.BoundToolchain{}, err
