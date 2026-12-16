@@ -403,6 +403,9 @@ final class Resolutions {
         Lockfile lock;
         if (lockText != null && "frozen".equals(mode)) {
             lock = LockfileReader.parse(lockText);
+            String gap =
+                    FrozenCoverage.gap(lock, eff, m.dir(), siblingModules(m).keySet());
+            if (gap != null) throw new IllegalStateException(FrozenCoverage.refusal(m.name(), gap));
         } else {
             RepoGroup repos = repositories(eff, cas);
             // The lock a lock-mode solve keeps (its compiler and metadata pins included); none on update.

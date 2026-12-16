@@ -305,6 +305,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   moved javac's facts into the compile's report and appended the Kotlin or Groovy facts after
   them: in between the report held the Java files alone, and a failed append could leave half a
   line. The whole report is now written beside the output and moved into place once.
+- **A lock that does not cover its manifests fails the plan.** A row a locked artifact depends
+  on, or the closure a plugin pins for the lock (Quarkus's deployment closure), missing from a
+  lock jk reads frozen is named at once with `jk lock`, which completes it; no compile error or
+  unplanned step stands in for it.
 - **Offline, a Kotlin or Groovy compile asks no registry.** A locked jar the store keeps under
   the repository that served it is handed to the step from there; under `JK_PACK_JAVA_OFFLINE` a
   locked jar on no path of this machine fails the plan naming it and how to fetch it.

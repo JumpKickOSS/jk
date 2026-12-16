@@ -117,8 +117,8 @@ class ResolutionsTest {
                 .extracting(d -> String.valueOf(d.get("message")))
                 .containsExactly(
                         "member missing was not read",
-                        "the lock does not cover b (frozen): resolve without --frozen to add it",
-                        "the lock does not cover d (frozen): resolve without --frozen to add it");
+                        "jk-lock.toml does not cover b's jk.toml: it has no entries for the member; run `jk lock` to complete it",
+                        "jk-lock.toml does not cover d's jk.toml: it has no entries for the member; run `jk lock` to complete it");
         assertThat(said)
                 .containsExactly("label resolving 7 members", "progress 1", "progress 2", "progress 3", "progress 4");
         assertThat(J.map(J.map(answer, "lock"), "members").keySet()).containsExactly("f", "e", "c", "a");

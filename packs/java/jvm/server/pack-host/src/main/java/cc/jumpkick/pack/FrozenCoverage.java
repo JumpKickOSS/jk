@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.ToolEntry;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.plugin.manifest.PluginContributions;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Whether a lock a member resolves frozen from covers what its manifest asks for. jkd resolves
+ * frozen while the manifests' digest matches the one the lock was written for, so a lock that
+ * lacks a row it should hold (written by a resolve that failed part-way, or edited by hand) is
+ * otherwise found late and named wrongly: a class missing at compile, a step the plan never made.
+ * The plan refuses it at once instead, naming what the lock lacks and {@code jk lock}, which
+ * completes it.
+ *
+ * <p>What is checked costs a walk of the lock's rows: every artifact a row depends on has a row,
+ * and every closure a carried plugin resolves for the lock (Quarkus's extensions' deployment
+ * closure) has its {@code [[tool]]} row.
+ */
+final class FrozenCoverage {
+
+    private FrozenCoverage() {}
+
+    /**
+     * What {@code lock} lacks for {@code m} built as {@code eff}, as words for the error, or null when
+     * it covers it. {@code siblings} are the {@code group:artifact}s the workspace's members serve,
+     * which have no row of their own.
+     */
+    static @Nullable String gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
+        String row = missingRow(lock, siblings);
+        if (row != null || !PluginShapes.anyLockClosure(eff, dir)) return row;
+        List<PluginContributions.LockClosureDep> carried = new ArrayList<>();
+        for (var closure : PluginContributions.lockClosures(eff, dir)) {
+            if (Plugins.carries(closure.manifest().id())) carried.add(closure);
+        }
+        return missingClosure(lock, carried);
+    }
+
+    /** The first artifact a row of {@code lock} depends on that has no row, said, or null. */
+    static @Nullable String missingRow(Lockfile lock, Set<String> siblings) {
+        Set<String> names = new HashSet<>();
+        for (Lockfile.Artifact a : lock.artifacts()) names.add(a.name());
+        for (Lockfile.Artifact a : lock.artifacts()) {
+            for (String dep : a.deps()) {
+                int at = dep.lastIndexOf('@');
+                String name = at < 0 ? dep : dep.substring(0, at);
+                if (names.contains(name) || siblings.contains(ga(name))) continue;
+                return "it has no row for " + ga(name) + ", which " + ga(a.name()) + " " + a.version() + " depends on";
+            }
+        }
+        return null;
+    }
+
+    /** The first of {@code closures} (the member's module is the lock's own) {@code lock} has no row for, said, or null. */
+    static @Nullable String missingClosure(Lockfile lock, List<PluginContributions.LockClosureDep> closures) {
+        for (var closure : closures) {
+            if (ToolEntry.resolvedIn(lock.tools(), closure.resolvedBy(), "") == null) {
+                return "it has no " + closure.resolvedBy() + " entries (the closure the "
+                        + closure.manifest().id() + " plugin resolves for the lock)";
+            }
+        }
+        return null;
+    }
+
+    /** The {@code group:artifact} of a lock row's name ({@code group:artifact:type:classifier}). */
+    private static String ga(String name) {
+        String[] parts = name.split(":", -1);
+        return parts.length >= 2 ? parts[0] + ":" + parts[1] : name;
+    }
+
+    /** The error of a frozen resolve whose lock does not cover {@code member}'s manifest. */
+    static String refusal(String member, String gap) {
+        return "jk-lock.toml does not cover " + member + "'s jk.toml: " + gap + "; run `jk lock` to complete it";
+    }
+}

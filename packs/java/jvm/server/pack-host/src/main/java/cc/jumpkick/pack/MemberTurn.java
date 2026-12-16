@@ -62,8 +62,7 @@ record MemberTurn(
                                 m,
                                 "error",
                                 "java:lock",
-                                "the lock does not cover " + m.name()
-                                        + " (frozen): resolve without --frozen to add it"),
+                                FrozenCoverage.refusal(m.name(), "it has no entries for the member")),
                         List.of());
             }
             long started = PhaseTrace.start();

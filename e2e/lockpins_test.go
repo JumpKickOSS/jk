@@ -130,3 +130,61 @@ func TestJavaLockRestoresMissingPins(t *testing.T) {
 		t.Errorf("jk lock -F moved the complete lock:\n%s", got)
 	}
 }
+
+// TestJavaFrozenLockMissingRow: a lock whose manifests have not moved is read frozen, so a row
+// missing from it (an artifact another row depends on) is not solved again. The plan refuses it at
+// once, naming the artifact and jk lock, instead of the compile failing on a class it cannot find;
+// jk lock completes it and the build passes.
+func TestJavaFrozenLockMissingRow(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langmixed")
+	lock := filepath.Join(dir, "jk-lock.toml")
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	complete := read(t, lock)
+	// An artifact some other row depends on: its name is in another row's deps.
+	var name, ga string
+	for _, b := range strings.Split(complete, "\n\n") {
+		b = strings.TrimLeft(b, "\n")
+		if !strings.HasPrefix(b, "[[artifact]]") {
+			continue
+		}
+		for _, line := range strings.Split(b, "\n") {
+			if n, ok := strings.CutPrefix(strings.TrimSpace(line), "name"); ok {
+				n = strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(n), "=")), `"`)
+				if strings.Contains(complete, `"`+n+"@") {
+					name = n
+				}
+			}
+		}
+		if name != "" {
+			break
+		}
+	}
+	if name == "" {
+		t.Fatalf("no artifact row of the lock is another's dependency:\n%s", complete)
+	}
+	parts := strings.Split(name, ":")
+	ga = parts[0] + ":" + parts[1]
+	dropLockRow(t, lock, "[[artifact]]", `name     = "`+name+`"`)
+
+	r := e.jk(dir, "build", "-S")
+	out := r.stdout + r.stderr
+	if r.code == 0 || !strings.Contains(out, "jk-lock.toml does not cover") || !strings.Contains(out, "has no row for "+ga) ||
+		!strings.Contains(out, "run `jk lock` to complete it") {
+		t.Fatalf("jk build over a lock without %s: want the plan to name it and jk lock, got %s", ga, r)
+	}
+	if strings.Contains(out, "cannot find symbol") || strings.Contains(out, "unresolved reference") {
+		t.Errorf("the compile ran over the incomplete lock: %s", r)
+	}
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock over the incomplete lock: %s", r)
+	}
+	if got := read(t, lock); got != complete {
+		t.Errorf("jk lock did not write the row back as it was:\n%s", got)
+	}
+	if r := e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build after jk lock: %s", r)
+	}
+}
