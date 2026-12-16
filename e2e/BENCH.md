@@ -14273,3 +14273,138 @@ wp-forge-name, wp-logstore-ctx and wp-workflow-order.
 
 Each arm has at most one solid difference, and every one is an improvement. The new host does not
 move the jk-against-plain picture on Opus. The walls are not comparable across hosts in any case.
+
+## Branch `tk-bench-t7`: the jk-full hook, and series mp-wp6s-adopt, three Sonnet adoption arms (2026-12-16, JK-0QB7C)
+
+### Does the jk-full arm's hook fire? Yes
+
+Every jk-full run's stderr says "Ignoring 73 permissions.allow entries … this workspace has not
+been trusted", and no transcript ever showed a nudge, so it looked as if the hook might never have
+fired. It does fire:
+- **Test.** One run ($0.01) on a copy of a jk-full sandbox, with tsbench's own command plus
+  `--include-hook-events` and jk wrapped to log its calls. Claude Code ran `jk agent-hook --rename`
+  on the Grep call, and the stream holds `hook_started` and `hook_response` with the nudge.
+- **The warning.** It concerns the allow list only. In `-p` mode Claude Code skips the trust
+  dialog, and project hooks and `.mcp.json` still load.
+- **Why no transcript showed it.** stream-json leaves hook events out unless
+  `--include-hook-events` is given. From a3ce8f68 every arm passes it, and rows carry `hook_runs`,
+  `hook_nudges`, `hook_denials` and `hooks`.
+
+**How often it fired before.** `jk agent-hook --rename` at 5e0a32f9, replayed on every Grep and
+Bash call of every jk-full transcript (the hook decides on the call alone):
+
+| series | Grep/Bash calls | nudges | runs with a nudge |
+|---|---|---|---|
+| mp-wp6-sonnet | 169 | 32 | 12 of 21 |
+| mp-wp6-opus | 46 | 6 | 4 of 6 |
+| wp6-opus | 204 | 28 | 16 |
+| wp5-opus | 196 | 26 | 16 |
+| wp5-sonnet | 167 | 22 | 11 |
+| t8-opus | 47 | 7 | 3 |
+| t8-sonnet | 39 | 6 | 6 |
+
+The replay found no denials.
+
+**mp-wp6-sonnet's 32 nudges:**
+- **False hits, 7:**
+  - `_test.go` ×6, from the exclusion `grep -v "_test.go"`;
+  - `flags.go`, a file name.
+- **On an edit command, 4:** `sed -i`, or a python script that writes a file (LogStore ×2,
+  LogDelete, randomPort).
+- **Real symbol searches, 21.** 6 of them name symbols the project does not declare: gin's
+  ContextWithFallback ×4, CreateTestContext, newTestContext.
+- **Conversion:** one. The next call after a nudge was a jk call once: `usages(Admins.IsAdmin)` in
+  wp-admin-revoke.3. One name was nudged 3 times in a row and ignored each time.
+
+The hook rewrite JK-8MM00 on main (2481be32) answers this: no nudge on file names, exclusion
+filters, edits or undeclared names; once per name per session; one line with the call to copy.
+
+### mp-wp6s-adopt: claude-sonnet-5-5, medium, 3 runs, the seven Woodpecker tasks
+
+The run used the same host and the same jk build (5e0a32f9) as mp-wp6-sonnet. Its plain, jk-full
+and jk-cli rows are the controls. Arms (commit 4dd62582; ARM_SPECS and WIRED in tsbench; the texts
+in arms/):
+
+| arm | MCP tools | text | hook |
+|---|---|---|---|
+| jk-sig-tool | build, usages, rename, signature | agents-mcp-sig.md: signature a tool of its own, its call form shown | no |
+| jk-cli-build | build | agents-cli-build.md: the graph verbs in the shell, the verdict over MCP | no |
+| jk-quiet-text | the default five | agents-full-text.md: jk-cli's shape with the MCP call forms | no |
+
+**Wiring check.** prep held each arm to its definition before any model run: its text present, no
+hook, instructions 0, exactly its tool list. jk-sig-tool lists signature at init. None of the texts
+carries the BEGIN/END markers.
+
+**Stop gate:** 9 of 9. **63 runs, 62 passed.** A row counts a hook-free arm against jk-full, which
+has the hook. Measured above, the hook converts about 1 nudge in 32 on Sonnet, so this confound is
+small. It is not zero.
+
+| arm | pass | turns | tokens in: fresh / cache read / cache write | out | wall s | USD | first request (median) | over plain's | jk tool s | jk calls by tool/verb | native Grep / Glob / Read / Edit / Write / Bash / shell edits | researched | runs with no jk call | chained jk lines | syntactic Go answers |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| plain | 20/21 | 235 | 420 / 4.04M / 369k | 79k | 2126 | 2.93 | 7389 | +0 | 0 | – | 31 / 0 / 31 / 2 / 0 / 170 / 53 | 0 | – | 0 | 0 |
+| jk-full | 20/21 | 272 | 402 / 4.19M / 369k | 78k | 1119 | 2.67 | 9304 | +1914 | 397 | build 19, usages 1 | 43 / 0 / 43 / 19 / 0 / 126 / 50 | 1 | 6 | 0 | 0 |
+| jk-cli | 20/21 | 216 | 398 / 3.48M / 323k | 63k | 1251 | 2.27 | 7979 | +588 | 746 | test 29, code usages 14, code find 12, code signature 11, skill 3 | 17 / 0 / 12 / 3 / 0 / 109 / 47 | 21 | 1 | 43 | 0 |
+| jk-sig-tool | 20/21 | 238 | 386 / 3.29M / 315k | 63k | 1079 | 2.22 | 9177 | +1786 | 373 | build 9, signature 5 | 38 / 0 / 27 / 12 / 0 / 126 / 47 | 14 | 13 | 0 | 0 |
+| jk-cli-build | 21/21 | 245 | 392 / 3.58M / 366k | 75k | 924 | 2.57 | 8309 | +920 | 178 | build 11 | 40 / 0 / 34 / 5 / 0 / 134 / 64 | 0 | 10 | 0 | 0 |
+| jk-quiet-text | 21/21 | 226 | 356 / 3.14M / 296k | 64k | 3082 | 2.44 | 9205 | +1815 | 221 | build 10, usages 2, call 1 | 35 / 0 / 32 / 23 / 0 / 133 / 48 | 4 | 13 | 0 | 0 |
+
+
+**Against jk-full, per task** (median change; * where the ranges do not overlap):
+
+| task | jk-sig-tool | jk-cli-build | jk-quiet-text |
+|---|---|---|---|
+| wp-cron-enabled | tokens −33%, wall −25%*, USD −34% | tokens −28%, USD −30% | USD −20% |
+| wp-cli-auth | tokens +59%, USD +15% | tokens +73%, USD +21% | tokens +29%*, USD +19% |
+| wp-admin-revoke | wall −41%*, tokens +19% | wall −40%* | wall −34%*, tokens +43% |
+| wp-forge-name | turns −19%*, wall −21%*, USD −14% | wall −35%* | turns −25%*, wall −29%* |
+| wp-logstore-ctx | tokens −45%*, USD −41%*, wall +48% | tokens −34%*, wall −19%*, pass 3/3 | tokens −30%*, USD −21%*, wall +603%* (stalls) |
+| wp-prerelease-env | tokens +19%, wall −54% | tokens +74%*, USD +36% | wall −44% |
+| wp-workflow-order | about even | turns +38%*, USD +15%* | turns +75%*, USD +21%* |
+
+**jk-sig-tool beats jk-full on Sonnet.** Its totals: tokens −21%, USD −17%, turns −13%, wall
+−4%. Against jk-full it is solidly better 6 times and never solidly worse.
+
+The target task shows why:
+- **wp-logstore-ctx:** Sonnet called `signature` in all 3 runs, against 0 of 3 for jk-full. All 5
+  calls applied, none was refused, and the Go form "ctx context.Context <- …" was used every time.
+- **jk-quiet-text:** one signature, through `call`.
+- **jk-cli-build:** none. Its text names `jk code signature`, but Sonnet edited by hand.
+
+Two signature runs still did not finish the job:
+- jk-sig-tool #2 failed, like jk-full #3: the testify `On("LogFind", …)` strings.
+- jk-sig-tool #3 took 213 s: 3 signature calls, then a hand repair of the mocks.
+
+As the coordinator asked, jk-sig-tool replaces jk-cli in mp-lad-sonnet at rungs 20 and 500. The
+follow-up is the same arm with the new hook.
+
+**The other two arms:**
+- **jk-cli-build:** the best wall (924 s) and 21 of 21 passed. It is the cheapest on wall wherever
+  a build happens, but it costs more tokens on the small tasks (wp-cli-auth, wp-prerelease-env,
+  wp-workflow-order). Against jk-cli it is solidly faster on wall on wp-admin-revoke and
+  wp-logstore-ctx, and worse on turns and USD on wp-workflow-order. The graph verbs went unused:
+  `jk code` 0 times.
+- **jk-quiet-text:** the fewest tokens (3.43M), but three stalls account for 2,400 s of its 3,082 s
+  wall:
+  - wp-prerelease-env #1 and wp-logstore-ctx #3: Sonnet ran `go test` in the background and waited
+    for Claude Code's task notification (739 s and 870 s).
+  - wp-logstore-ctx #2: a direct `go test` hung for 601 s. jk's hung-test cut would have named the
+    test, but the agent called `go test`, not jk.
+
+**Runs with no jk call:** jk-full 6, jk-sig-tool 13, jk-cli-build 10, jk-quiet-text 13, jk-cli 1
+(of 21 each).
+- **First tool call:** Grep in every MCP arm, 21 of 21. In jk-cli, 13 of 21 first calls were a jk
+  command: usages 5, find 4, skill 3.
+- **Did trying jk cost a turn?** In the MCP arms, no jk discovery call (skill, `--help`) ever had a
+  model call to itself. jk-cli had 3 skill-only turns in 21 runs. The adoption arms drop the
+  discovery round trip, as the research worker found.
+
+**Where plain still wins:**
+- wp-workflow-order, solid: jk-sig-tool on wall; jk-cli-build on turns, tokens and wall;
+  jk-quiet-text on turns and wall. jk has nothing to answer here and every arm pays its larger
+  first request.
+- wp-prerelease-env, solid: jk-cli-build on wall and USD, where the whole-tree `build` takes 22 s
+  against plain's 5 s `go test`.
+
+**Host load:** Windows CPU at run start was 0–4%, except one run at 24% (normal wall). The
+loadavg at start was 8.2–10.3 on 5 runs, the bench's own previous grade. The first gate run started
+right after warm.
