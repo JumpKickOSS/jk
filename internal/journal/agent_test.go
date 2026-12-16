@@ -152,6 +152,13 @@ func TestAgentVerdict(t *testing.T) {
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityError, Message: "jk.toml: unknown key [bogus]"}}}
 			return r
 		}, want: []string{" — jk.toml: unknown key [bogus]\n"}, not: []string{"E error:"}},
+		{name: "a long run-level error keeps its remedy", rec: func() *Record {
+			r := failed(base())
+			r.Members[0].Steps[0].Status = "skipped"
+			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityError,
+				Message: "the pack is not on this machine and could not be fetched: " + strings.Repeat("no route; ", 40) + "run jk pack install"}}}
+			return r
+		}, want: []string{"; run jk pack install\n"}},
 		{name: "notices on a green run", rec: func() *Record {
 			r := base()
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "notice", Message: "jk: warning: offline: no toolchain download"}}}

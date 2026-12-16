@@ -96,7 +96,8 @@ func AgentVerdict(rec *Record, tr *TestReport, form callform.Form) string {
 	}
 	sb.WriteString(v.headline())
 	if reason != "" {
-		sb.WriteString(" — " + v.one(reason))
+		// Whole: a run-level error ends with its remedy, and a cut would take that.
+		sb.WriteString(" — " + v.flat(reason))
 	}
 	sb.WriteByte('\n')
 	for _, w := range v.notices(reason) {
@@ -791,17 +792,22 @@ func (v *agentView) rel(file string) string {
 	return f
 }
 
-// one is s on one line: whitespace runs collapsed, the workspace path taken out, cut at 240
-// characters.
+// one is s on one line, cut at 240 characters.
 func (v *agentView) one(s string) string {
+	t := v.flat(s)
+	if r := []rune(t); len(r) > agentMaxOne {
+		t = strings.TrimSpace(string(r[:agentMaxOne])) + "…"
+	}
+	return t
+}
+
+// flat is s on one line: whitespace runs collapsed, the workspace path taken out.
+func (v *agentView) flat(s string) string {
 	t := strings.Join(strings.Fields(s), " ")
 	if ws := v.r.Workspace; ws != "" {
 		d := strings.ReplaceAll(ws, "\\", "/")
 		t = strings.ReplaceAll(t, strings.TrimSuffix(d, "/")+"/", "")
 		t = strings.ReplaceAll(t, ws, "")
-	}
-	if r := []rune(t); len(r) > agentMaxOne {
-		t = strings.TrimSpace(string(r[:agentMaxOne])) + "…"
 	}
 	return t
 }
